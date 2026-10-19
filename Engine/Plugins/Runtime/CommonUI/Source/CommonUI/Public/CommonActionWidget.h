@@ -143,6 +143,12 @@ protected:
 	UE_API void ListenToInputMethodChanged(bool bListen = true);
 	UE_API void HandleInputMethodChanged(ECommonInputType InInputType);
 
+	/** Registers/updates/removes this widget's per-action listener with UCommonInputSubsystem to match its current EnhancedInputAction (routed path only). */
+	UE_API void RefreshInputActionMappingRegistration();
+
+	/** Removes this widget's per-action listener from UCommonInputSubsystem, if any. */
+	UE_API void UnregisterInputActionMappingListener();
+
 	UFUNCTION()
 	UE_API void OnEnhancedInputMappingsRebuilt();
 
@@ -162,6 +168,15 @@ protected:
 	UPROPERTY()
 	FSlateBrush Icon;
 
+
+	/** Whether this widget currently wants mapping-rebuild notifications (true between OnWidgetRebuilt and ReleaseSlateResources). */
+	bool bListeningToInputMappings = false;
+
+	/** Handle for this widget's registration with UCommonInputSubsystem when routing is enabled; invalid when not registered. */
+	FDelegateHandle InputActionMappingListenerHandle;
+
+	/** The input action this widget is currently registered against, so it can unregister from the correct entry on rebind/release. */
+	TWeakObjectPtr<const UInputAction> RegisteredInputActionMappingKey;
 };
 
 #undef UE_API

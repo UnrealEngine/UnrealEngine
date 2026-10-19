@@ -5,6 +5,8 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "CommonInputBaseTypes.h"
 #include "Containers/Ticker.h"
+#include "InputCoreTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "CommonInputSubsystem.generated.h"
 
 #define UE_API COMMONINPUT_API
@@ -15,6 +17,8 @@ class APlayerController;
 class FCommonInputPreprocessor;
 class FSlateUser;
 class UCommonInputActionDomainTable;
+class UInputAction;
+class IEnhancedInputSubsystemInterface;
 struct FPlatformRect;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FInputMethodChangedDelegate, ECommonInputType, bNewInputType);
@@ -128,6 +132,24 @@ public:
 	/** Returns true if the input method changed in the last thrashing window. See UCommonInputSettings::GetInputMethodThrashingWindowInSeconds */
 	UE_API bool HadAnyChangeOfInputMethodInTheLastThrashingWindow() const;
 
+	/**
+	 * Registers OnMappingChanged to fire when the set of FKeys mapped to Action changes after an Enhanced Input
+	 * control-mapping rebuild. This subsystem is the single listener to ControlMappingsRebuiltDelegate and only
+	 * notifies registrants whose action mapping actually changed, so a rebuild costs O(changed) rather than
+	 * O(all widgets bound to the delegate). Returns a handle to pass to UnregisterInputActionMappingListener.
+	 * @see FORT-1083943
+	 */
+	UE_API FDelegateHandle RegisterInputActionMappingListener(const UInputAction* Action, const FSimpleDelegate& OnMappingChanged);
+
+	/** Removes a listener previously added with RegisterInputActionMappingListener. */
+	UE_API void UnregisterInputActionMappingListener(const UInputAction* Action, FDelegateHandle Handle);
+
+	/** Fires once per frame in which Enhanced Input rebuilt control mappings, for consumers that refresh wholesale rather than per input action. */
+	FSimpleMulticastDelegate& OnInputActionMappingsRebuilt() { return OnInputActionMappingsRebuiltDelegate; }
+
+	/** Whether CommonUI consumers should route mapping-rebuild updates through this subsystem. Controlled by CVar CommonInput.RouteActionMappingRebuilds. */
+	static UE_API bool ShouldRouteActionMappingRebuilds();
+
 protected:
 	UE_API virtual TSharedPtr<FCommonInputPreprocessor> MakeInputProcessor();
 
@@ -153,8 +175,35 @@ private:
 
 	UE_API void RecalculateCurrentInputType();
 
+	/** Bound to UEnhancedInputLocalPlayerSubsystem::ControlMappingsRebuiltDelegate; diffs registered actions and notifies only those whose key mapping changed. */
+	UFUNCTION()
+	UE_API void HandleControlMappingsRebuilt();
+
+	/** The owning local player's Enhanced Input subsystem as the query interface, or null if unavailable. */
+	UE_API IEnhancedInputSubsystemInterface* GetEnhancedInputInterface() const;
+
 	void HandleOnVirtualKeyboardShown(FPlatformRect VkRect);
 	void HandleOnVirtualKeyboardHidden();
+
+	/** A single per-action-mapping listener and the handle that identifies it for removal. */
+	struct FInputActionMappingListener
+	{
+		FDelegateHandle Handle;
+		FSimpleDelegate Delegate;
+	};
+
+	/** Listeners for one UInputAction plus the last observed key signature used to detect real changes. */
+	struct FRegisteredInputAction
+	{
+		TArray<FInputActionMappingListener> Listeners;
+		TArray<FKey> LastKnownKeys;
+	};
+
+	/** Per-action listeners keyed weakly so GC'd actions drop out on the next rebuild. Not a UPROPERTY by design (weak keys only). */
+	TMap<TWeakObjectPtr<const UInputAction>, FRegisteredInputAction> RegisteredInputActions;
+
+	/** Coarse "any mappings rebuilt" notification for wholesale consumers (e.g. UCommonBoundActionBar). */
+	FSimpleMulticastDelegate OnInputActionMappingsRebuiltDelegate;
 
 	FTSTicker::FDelegateHandle TickHandle;
 

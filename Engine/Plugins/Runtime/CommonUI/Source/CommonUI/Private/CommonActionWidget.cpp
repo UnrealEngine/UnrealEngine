@@ -272,6 +272,7 @@ void UCommonActionWidget::SetEnhancedInputAction(UInputAction* InInputAction)
 	EnhancedInputAction = InInputAction;
 	InputActions.Reset();
 	UpdateActionWidget();
+	RefreshInputActionMappingRegistration();
 }
 
 const UInputAction* UCommonActionWidget::GetEnhancedInputAction() const
@@ -287,6 +288,7 @@ void UCommonActionWidget::SetInputAction(FDataTableRowHandle InputActionRow)
 	InputActions.Add(InputActionRow);
 
 	UpdateActionWidget();
+	RefreshInputActionMappingRegistration();
 }
 
 void UCommonActionWidget::SetInputActionBinding(FUIActionBindingHandle BindingHandle)
@@ -308,6 +310,7 @@ void UCommonActionWidget::SetInputActionBinding(FUIActionBindingHandle BindingHa
 		}
 
 		UpdateActionWidget();
+		RefreshInputActionMappingRegistration();
 	}
 }
 
@@ -318,6 +321,7 @@ void UCommonActionWidget::SetInputActions(TArray<FDataTableRowHandle> InInputAct
 	InputActions = InInputActions;
 
 	UpdateActionWidget();
+	RefreshInputActionMappingRegistration();
 }
 
 void UCommonActionWidget::SetIconRimBrush(FSlateBrush InIconRimBrush)
@@ -465,22 +469,84 @@ void UCommonActionWidget::ListenToInputMethodChanged(bool bListen)
 		}
 	}
 
+	bListeningToInputMappings = bListen;
+
 	if (CommonUI::IsEnhancedInputSupportEnabled())
-	{	
-		const ULocalPlayer* BoundLocalPlayer = DisplayedBindingHandle.GetBoundLocalPlayer();
-     	const ULocalPlayer* LocalPlayer = BoundLocalPlayer ? BoundLocalPlayer : GetOwningLocalPlayer();
-		if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+	{
+		if (UCommonInputSubsystem::ShouldRouteActionMappingRebuilds())
 		{
-			if (bListen)
+			// Routed path: register against this widget's specific action so only relevant rebuilds wake it (FORT-1083943).
+			RefreshInputActionMappingRegistration();
+		}
+		else
+		{
+			// Legacy path: every widget binds the subsystem-wide rebuild delegate directly.
+			const ULocalPlayer* BoundLocalPlayer = DisplayedBindingHandle.GetBoundLocalPlayer();
+			const ULocalPlayer* LocalPlayer = BoundLocalPlayer ? BoundLocalPlayer : GetOwningLocalPlayer();
+			if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 			{
-				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
-			}
-			else
-			{
-				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
+				if (bListen)
+				{
+					EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
+				}
+				else
+				{
+					EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
+				}
 			}
 		}
 	}
+}
+
+void UCommonActionWidget::RefreshInputActionMappingRegistration()
+{
+	if (!UCommonInputSubsystem::ShouldRouteActionMappingRebuilds())
+	{
+		return;
+	}
+
+	// Only register while actively listening and when we actually have an Enhanced Input action to represent.
+	const UInputAction* TargetAction = nullptr;
+	if (bListeningToInputMappings && CommonUI::IsEnhancedInputSupportEnabled())
+	{
+		TargetAction = EnhancedInputAction;
+	}
+
+	const bool bRegistered = InputActionMappingListenerHandle.IsValid();
+	if (RegisteredInputActionMappingKey.Get() == TargetAction && bRegistered == (TargetAction != nullptr))
+	{
+		return;
+	}
+
+	UnregisterInputActionMappingListener();
+
+	if (TargetAction)
+	{
+		if (UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem())
+		{
+			InputActionMappingListenerHandle = CommonInputSubsystem->RegisterInputActionMappingListener(
+				TargetAction, FSimpleDelegate::CreateUObject(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt));
+			RegisteredInputActionMappingKey = TargetAction;
+		}
+	}
+}
+
+void UCommonActionWidget::UnregisterInputActionMappingListener()
+{
+	if (!InputActionMappingListenerHandle.IsValid())
+	{
+		return;
+	}
+
+	// GetInputSubsystem() still resolves to the previously-bound player here because binding-handle changes
+	// unregister before DisplayedBindingHandle is updated (see UpdateBindingHandleInternal).
+	if (UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem())
+	{
+		CommonInputSubsystem->UnregisterInputActionMappingListener(RegisteredInputActionMappingKey.Get(), InputActionMappingListenerHandle);
+	}
+
+	InputActionMappingListenerHandle = FDelegateHandle();
+	RegisteredInputActionMappingKey = nullptr;
 }
 
 void UCommonActionWidget::HandleInputMethodChanged(ECommonInputType InInputType)

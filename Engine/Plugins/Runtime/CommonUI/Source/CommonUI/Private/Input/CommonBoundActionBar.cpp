@@ -86,6 +86,7 @@ void UCommonBoundActionBar::ReleaseSlateResources(bool bReleaseChildren)
 			if (UCommonInputSubsystem* InputSubsystem = UCommonInputSubsystem::Get(LocalPlayer))
 			{
 				InputSubsystem->OnInputMethodChangedNative.RemoveAll(this);
+				InputSubsystem->OnInputActionMappingsRebuilt().RemoveAll(this);
 			}
 		}
 	}
@@ -412,7 +413,15 @@ void UCommonBoundActionBar::MonitorPlayerActions(const ULocalPlayer* NewPlayer)
 		const bool bFromOwningPlayer = NewPlayer == GetOwningLocalPlayer();
 		if (bFromOwningPlayer || !bDisplayOwningPlayerActionsOnly)
 		{
-			if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(NewPlayer))
+			if (UCommonInputSubsystem::ShouldRouteActionMappingRebuilds())
+			{
+				// Routed path: refresh once per rebuild via the input subsystem instead of binding Enhanced Input directly (FORT-1083943).
+				if (UCommonInputSubsystem* InputSubsystem = UCommonInputSubsystem::Get(NewPlayer))
+				{
+					InputSubsystem->OnInputActionMappingsRebuilt().AddUObject(this, &UCommonBoundActionBar::HandleInputMappingsRebuiltUpdated);
+				}
+			}
+			else if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(NewPlayer))
 			{
 				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonBoundActionBar::HandleInputMappingsRebuiltUpdated);
 			}

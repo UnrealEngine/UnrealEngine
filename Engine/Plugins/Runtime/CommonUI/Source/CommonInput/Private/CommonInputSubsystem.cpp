@@ -12,6 +12,8 @@
 #include "Engine/PlatformSettingsManager.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedInputSubsystemInterface.h"
+#include "InputAction.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -63,6 +65,15 @@ static const FAutoConsoleVariableRef CVarZeroCursorDeltaOnTeleport
 	TEXT("CommonInput.ZeroCursorDeltaOnTeleport"),
 	bZeroCursorDeltaOnTeleport,
 	TEXT("When a programmatic cursor move originates from off the viewport (e.g. the faux cursor's off-screen park position after switching to gamepad), emit the pointer event with a zero delta instead of a delta spanning the teleport.")
+);
+
+static bool GCommonInputRouteActionMappingRebuilds = true;
+static FAutoConsoleVariableRef CVarCommonInputRouteActionMappingRebuilds
+(
+	TEXT("CommonInput.RouteActionMappingRebuilds"),
+	GCommonInputRouteActionMappingRebuilds,
+	TEXT("When enabled (default), CommonUI consumers route Enhanced Input control-mapping-rebuild updates through UCommonInputSubsystem's per-action registry instead of each widget binding UEnhancedInputLocalPlayerSubsystem::ControlMappingsRebuiltDelegate directly. Set to 0 to roll back to the legacy per-widget subscription (FORT-1083943)."),
+	ECVF_Default
 );
 
 #if !UE_BUILD_SHIPPING
@@ -240,6 +251,13 @@ void UCommonInputSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			}
 		}
 	}
+
+	// Become the single listener to Enhanced Input's per-frame mapping-rebuild broadcast so registered consumers
+	// can be notified per input action instead of every widget binding the subsystem-wide delegate (FORT-1083943).
+	if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer<ULocalPlayer>()))
+	{
+		EnhancedInputSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonInputSubsystem::HandleControlMappingsRebuilt);
+	}
 }
 
 void UCommonInputSubsystem::Deinitialize()
@@ -261,6 +279,108 @@ void UCommonInputSubsystem::Deinitialize()
 			GenericApplication->OnVirtualKeyboardHidden().RemoveAll(this);
 		}
 	}
+
+	if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer<ULocalPlayer>()))
+	{
+		EnhancedInputSubsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &UCommonInputSubsystem::HandleControlMappingsRebuilt);
+	}
+	RegisteredInputActions.Empty();
+}
+
+bool UCommonInputSubsystem::ShouldRouteActionMappingRebuilds()
+{
+	return GCommonInputRouteActionMappingRebuilds;
+}
+
+IEnhancedInputSubsystemInterface* UCommonInputSubsystem::GetEnhancedInputInterface() const
+{
+	return ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer<ULocalPlayer>());
+}
+
+FDelegateHandle UCommonInputSubsystem::RegisterInputActionMappingListener(const UInputAction* Action, const FSimpleDelegate& OnMappingChanged)
+{
+	if (!Action || !OnMappingChanged.IsBound())
+	{
+		return FDelegateHandle();
+	}
+
+	FRegisteredInputAction& Entry = RegisteredInputActions.FindOrAdd(Action);
+
+	// Seed the signature on the first listener so the next rebuild only fires this action on an actual change.
+	if (Entry.Listeners.Num() == 0)
+	{
+		if (IEnhancedInputSubsystemInterface* EnhancedInput = GetEnhancedInputInterface())
+		{
+			Entry.LastKnownKeys = EnhancedInput->QueryKeysMappedToAction(Action);
+		}
+	}
+
+	FInputActionMappingListener& Listener = Entry.Listeners.AddDefaulted_GetRef();
+	Listener.Delegate = OnMappingChanged;
+	Listener.Handle = FDelegateHandle(FDelegateHandle::GenerateNewHandle);
+	return Listener.Handle;
+}
+
+void UCommonInputSubsystem::UnregisterInputActionMappingListener(const UInputAction* Action, FDelegateHandle Handle)
+{
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	if (FRegisteredInputAction* Entry = RegisteredInputActions.Find(Action))
+	{
+		Entry->Listeners.RemoveAll([Handle](const FInputActionMappingListener& Listener)
+		{
+			return Listener.Handle == Handle;
+		});
+
+		if (Entry->Listeners.Num() == 0)
+		{
+			RegisteredInputActions.Remove(Action);
+		}
+	}
+}
+
+void UCommonInputSubsystem::HandleControlMappingsRebuilt()
+{
+	if (RegisteredInputActions.Num() > 0)
+	{
+		IEnhancedInputSubsystemInterface* EnhancedInput = GetEnhancedInputInterface();
+
+		// Gather the listeners to fire and run them only after the scan: a callback (e.g. a widget icon update
+		// triggering a rebuild) may re-enter registration and mutate RegisteredInputActions.
+		TArray<FSimpleDelegate> ListenersToFire;
+		for (TMap<TWeakObjectPtr<const UInputAction>, FRegisteredInputAction>::TIterator It(RegisteredInputActions); It; ++It)
+		{
+			const UInputAction* Action = It.Key().Get();
+			if (!Action)
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+
+			FRegisteredInputAction& Entry = It.Value();
+			// Compared in mapping order, not as a set: icons show the first key valid for the input type, so a
+			// reorder (key swap, context priority change) must notify even when the set of keys is unchanged.
+			TArray<FKey> NewKeys = EnhancedInput ? EnhancedInput->QueryKeysMappedToAction(Action) : TArray<FKey>();
+			if (NewKeys != Entry.LastKnownKeys)
+			{
+				Entry.LastKnownKeys = MoveTemp(NewKeys);
+				for (const FInputActionMappingListener& Listener : Entry.Listeners)
+				{
+					ListenersToFire.Add(Listener.Delegate);
+				}
+			}
+		}
+
+		for (const FSimpleDelegate& Listener : ListenersToFire)
+		{
+			Listener.ExecuteIfBound();
+		}
+	}
+
+	OnInputActionMappingsRebuiltDelegate.Broadcast();
 }
 
 FGamepadChangeDetectedEvent& UCommonInputSubsystem::GetOnGamepadChangeDetected()
