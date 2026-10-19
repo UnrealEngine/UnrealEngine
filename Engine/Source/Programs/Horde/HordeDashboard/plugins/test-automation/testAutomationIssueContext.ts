@@ -830,14 +830,16 @@ export class TestIssueContext extends PollBase {
     private computeIssueResolved(issue: TestIssueType): boolean {
         if (this.getPhaseCount(issue)) return false;
         let seen = false;
+        let noResult = false;
         let resolved = true;
         this.walkAllLatestPhaseOutcomes((_, entry) => {
-            // Unknown is a no-result placeholder
-            if (!entry.isCurrent || entry.outcome === TestPhaseOutcome.Unknown) return;
+            if (!entry.isCurrent) return;
+            // Unknown is a no-result placeholder, the phase was fetched but didn't run in this stream
+            if (entry.outcome === TestPhaseOutcome.Unknown) { noResult = true; return; }
             seen = true;
             if (entry.outcome !== TestPhaseOutcome.Success || !!entry.errorFingerprint) resolved = false;
         }, this.getExpectedPhaseRefs(issue).map(p => p.id), this.stream);
-        return seen && resolved;
+        return (seen || noResult) && resolved;
     }
 
     get filteredIssues(): TestIssueType[] {

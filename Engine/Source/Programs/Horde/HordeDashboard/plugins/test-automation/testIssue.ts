@@ -452,10 +452,12 @@ class TestIssueHandler implements ITestIssueData {
                         began = true;
                     }
                     const fetchPromise = (async () => {
+                        const failedFetches = new Set<TestPhaseRef>();
                         const results = await executeInChunks(
                             phasesToFetched,
                             (phase: TestPhaseRef) => fetcher.fetchPhaseLatestOutcomes(streamId, phase, queryWeeks),
-                            10
+                            10,
+                            (phase) => failedFetches.add(phase)
                         );
 
                         results.forEach(outcomes => {
@@ -467,8 +469,9 @@ class TestIssueHandler implements ITestIssueData {
                         });
 
                         // Phases with no results for this stream (e.g. not run in latest) get an
-                        // Unknown-outcome chain so they are not re-queried forever.
+                        // Unknown-outcome chain so they are not re-queried forever. Failed fetches stay uncached to be retried.
                         phasesToFetched.forEach(phase => {
+                            if (failedFetches.has(phase)) return;
                             const cached = this._fetchedPhaseOutcomes.get(phase.id);
                             if (!cached?.some(o => o.streamId === streamId)) {
                                 const chain = new TestPhaseOutcomeChain(streamId, phase);

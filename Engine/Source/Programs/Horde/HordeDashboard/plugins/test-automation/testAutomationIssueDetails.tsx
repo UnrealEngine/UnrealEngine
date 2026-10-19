@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { MetadataRef, TestPhaseRef, TestPhaseStatus } from "./testData";
 import { TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { DomainNameColors, EditableTextField, getPhaseOutcomeColor, getStatusColors, TestPhaseOutcomeResult, PlatformTags } from "./testAutomationCommon";
+import { DomainNameColors, EditableTextField, getPhaseOutcomeColor, getPhaseOutcomeRate, getStatusColors, TestPhaseOutcomeResult, PlatformTags } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { getHordeStyling } from "horde/styles/Styles";
 import { TestPhaseOutcome } from "./api";
@@ -265,6 +265,48 @@ const HorizontalScrollStack: React.FC<{ minWidth?: number, children: React.React
     const [atStart, setAtStart] = useState(true);
     const [atEnd, setAtEnd] = useState(true);
     const scrollBy = (delta: number) => scrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+    const holdRef = useRef<{ timer?: number, frame?: number, active: boolean }>({ active: false });
+
+    const stopHold = useCallback(() => {
+        const hold = holdRef.current;
+        window.clearTimeout(hold.timer);
+        if (hold.frame !== undefined) window.cancelAnimationFrame(hold.frame);
+        hold.timer = hold.frame = undefined;
+    }, []);
+
+    // a quick press scrolls one step on click, holding past the delay scrolls continuously
+    const startHold = useCallback((direction: number) => {
+        stopHold();
+        const hold = holdRef.current;
+        hold.active = false;
+        hold.timer = window.setTimeout(() => {
+            hold.active = true;
+            let last = performance.now();
+            const step = (now: number) => {
+                const el = scrollRef.current;
+                if (!el) return;
+                el.scrollLeft += direction * (now - last) * 0.8;
+                last = now;
+                const atLimit = direction < 0 ? el.scrollLeft <= 0 : el.scrollLeft >= el.scrollWidth - el.clientWidth;
+                hold.frame = atLimit ? undefined : window.requestAnimationFrame(step);
+            };
+            hold.frame = window.requestAnimationFrame(step);
+        }, 150);
+    }, [stopHold]);
+
+    const holdProps = (direction: number) => ({
+        onPointerDown: () => startHold(direction),
+        onPointerUp: stopHold,
+        onPointerLeave: stopHold,
+        onPointerCancel: stopHold,
+        onClick: () => {
+            // the release after a hold must not add a step
+            if (holdRef.current.active) { holdRef.current.active = false; return; }
+            scrollBy(direction * 200);
+        }
+    });
+
+    useEffect(() => stopHold, [stopHold]);
 
     const updateEdges = useCallback(() => {
         const el = scrollRef.current;
@@ -298,7 +340,7 @@ const HorizontalScrollStack: React.FC<{ minWidth?: number, children: React.React
             style={{ position: 'relative', minWidth: minWidth, padding: 2, borderRadius: 4, marginBottom: 4, backgroundColor: fadeColor }}>
             <IconButton
                 iconProps={{ iconName: 'ChevronLeft', styles: { root: { fontSize: 12 } } }}
-                disabled={atStart} onClick={() => scrollBy(-200)}
+                disabled={atStart} {...holdProps(-1)}
                 styles={{ root: { zIndex: 2, width: 20, height: 'auto', alignSelf: 'stretch', borderRadius: 10 }, rootDisabled: { backgroundColor: 'transparent' } }}
             />
             <Stack.Item grow style={{ position: 'relative', overflow: 'hidden', minWidth: 0, margin: '2px 0' }}>
@@ -312,7 +354,7 @@ const HorizontalScrollStack: React.FC<{ minWidth?: number, children: React.React
             </Stack.Item>
             <IconButton
                 iconProps={{ iconName: 'ChevronRight', styles: { root: { fontSize: 12 } } }}
-                disabled={atEnd} onClick={() => scrollBy(200)}
+                disabled={atEnd} {...holdProps(1)}
                 styles={{ root: { zIndex: 2, width: 20, height: 'auto', alignSelf: 'stretch', borderRadius: 10 }, rootDisabled: { backgroundColor: 'transparent' } }}
             />
         </Stack>
@@ -363,6 +405,13 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
         }
         return () => { cancelled = true; }
     }, [issue, issue.errorFingerprints.join(), issue.phases?.map(p => p.phaseId).join(), statusContext, testIssueHandler.queryPhaseOutcomesLoading]);
+
+    // worst outcomes first, successes last
+    const sortedMissingPhases = useMemo(() => missingPhases
+        ?.map(phase => ({ phase, rate: getPhaseOutcomeRate(statusContext.getWorstPhaseOutcome([phase.id], statusContext.stream).outcome) }))
+        .sort((a, b) => b.rate - a.rate || a.phase.name.localeCompare(b.phase.name))
+        .map(entry => entry.phase),
+        [missingPhases, statusContext, testIssueHandler.queryPhaseOutcomesLoading, testIssueHandler.outcomesArrived]);
 
     useEffect(() => {
         setSelectedFingerprints(issue.errorFingerprints.slice(0));
@@ -528,11 +577,11 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                                         />
                             })
                         }
-                        { !!missingPhases?.length &&
+                        { !!sortedMissingPhases?.length &&
                             <Stack tokens={{childrenGap: 4}}>
                                 <Text>Phases not reproducing the expected outcome:</Text>
                                 <Stack style={{paddingLeft: 19}} tokens={{childrenGap: 5}}>
-                                    { missingPhases.map(phase => <MissingPhaseDetails key={`ep-${phase.id}`} phase={phase} issue={issue} context={statusContext} onIssueSelect={onIssueSelect}/>) }
+                                    { sortedMissingPhases.map(phase => <MissingPhaseDetails key={`ep-${phase.id}`} phase={phase} issue={issue} context={statusContext} onIssueSelect={onIssueSelect}/>) }
                                 </Stack>
                             </Stack>
                         }
