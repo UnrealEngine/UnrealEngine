@@ -49,7 +49,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		FRigInstance* RigInstance = TraitInstanceData->RigInstance.Get();
 
 		const FDNAIndexMapping* DNAIndexMapping = PoolInstanceData->CachedDNAIndexMapping.Get();
-		if (RigInstance && RigRuntimeContext && DNAIndexMapping)
+		if (RigInstance && DNAIndexMapping)
 		{
 			if (const FRigLogic* RigLogic = RigRuntimeContext->RigLogic.Get())
 			{
