@@ -979,7 +979,9 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 		{
 			const EMaterialQualityLevel::Type LoadedQualityLevel = LoadedShaderMap->GetShaderMapId().QualityLevel;
 			const ERHIFeatureLevel::Type LoadedFeatureLevel = LoadedShaderMap->GetShaderMapId().FeatureLevel;
-			check(GShaderPlatformForFeatureLevel[LoadedFeatureLevel] == GMaxRHIShaderPlatform);
+			// Editor preview can remap a feature level while cooked materials still load native shader maps.
+			// Resources are matched by shader platform, so the native map cannot replace a preview map.
+			check(GIsEditor || GShaderPlatformForFeatureLevel[LoadedFeatureLevel] == GMaxRHIShaderPlatform);
 
 			bool bIncludeShaderMap = true;
 			if (bDiscardUnusedQualityLevels)
