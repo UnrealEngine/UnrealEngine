@@ -9,6 +9,22 @@ class UScriptStruct;
 class IMassNetFragmentSerializer;
 
 /**
+ * One hard object reference inside a fragment, replicated through the proxy's reference array. A struct member made
+ * only of references contributes one entry per reference it holds.
+ */
+struct FMassNetObjectRefField
+{
+	/** Same hot-reload lifetime caveat as FMassNetFragmentFieldDesc::Properties. */
+	const FObjectProperty* Property = nullptr;
+
+	/** Byte offset of the reference from the start of the fragment. */
+	uint32 OffsetInFragment = 0;
+
+	/** Dotted member path from the fragment, such as "VisualizationData.KeyData". Hashed into the SchemaId. */
+	FString MemberPath;
+};
+
+/**
  * Describes one fragment's replication payload.
  *
  * Two modes, mutually exclusive:
@@ -50,6 +66,9 @@ struct FMassNetFragmentFieldDesc
 	 */
 	TArray<const FProperty*> InitialOnlyProperties;
 
+	/** Object references replicated through the proxy's reference array. Empty when Serializer is set. */
+	TArray<FMassNetObjectRefField> ObjectRefFields;
+
 	/** Optional custom serializer; null means use the POD fast path. */
 	const IMassNetFragmentSerializer* Serializer = nullptr;
 
@@ -73,7 +92,7 @@ struct FMassNetFragmentFieldDesc
 	 */
 	bool HasPayload() const
 	{
-		return !Properties.IsEmpty() || !InitialOnlyProperties.IsEmpty() || Serializer != nullptr;
+		return !Properties.IsEmpty() || !InitialOnlyProperties.IsEmpty() || !ObjectRefFields.IsEmpty() || Serializer != nullptr;
 	}
 };
 
@@ -109,6 +128,9 @@ struct FMassNetReplicationProfile
 
 	/** Total bytes of the initial-only header blob across all fragments (ReplicateOnce fields). */
 	uint32 InitialOnlySize = 0;
+
+	/** Length of the proxy's reference array: every fragment's ObjectRefFields, in Fragments order. */
+	int32 NumObjectRefs = 0;
 
 	bool IsEmpty() const
 	{

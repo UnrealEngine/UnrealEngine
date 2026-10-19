@@ -23,7 +23,10 @@
  *   UhtPropertyMemberSpecifiers.cs: "Struct members cannot be replicated") - the only legal
  *   USTRUCT-member replication specifier is NotReplicated. MassIrisReplication adopts this convention.
  *
- *   Non-POD UPROPERTY fields (TArray, FString, TObjectPtr, TMap, …) are silently excluded with a
+ *   Hard object references (TObjectPtr, raw UObject pointers, and structs made only of them) replicate
+ *   through the entity proxy's reference array and resolve on the client like any replicated reference.
+ *
+ *   Other non-POD UPROPERTY fields (TArray, FString, TMap, soft and weak references, etc.) are excluded with a
  *   Warning log - MassIrisReplication's binary-copy fast path can't handle them. For non-POD or quantized
  *   replication, implement IMassNetFragmentSerializer (see MassNetFragmentSerializer.h).
  *

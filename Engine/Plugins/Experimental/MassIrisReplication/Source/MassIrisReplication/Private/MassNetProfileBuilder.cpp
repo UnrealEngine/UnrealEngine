@@ -151,6 +151,122 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	return Profile;
 }
 
+namespace UE::Mass::Net::Private
+{
+	/** True when Property is a hard object reference, or a struct made only of them. OutFields is partial on false
+	 *  and must be discarded. */
+	static bool CollectObjectRefFields(const FProperty& Property, const uint32 ContainerOffset, const FString& ParentPath
+		, TArray<FMassNetObjectRefField>& OutFields)
+	{
+		// The client validates a reference against PropertyClass only, so a class reference with a typed MetaClass
+		// cannot be checked there.
+		const FClassProperty* ClassProperty = CastField<const FClassProperty>(&Property);
+		if (ClassProperty != nullptr && ClassProperty->MetaClass != UObject::StaticClass())
+		{
+			return false;
+		}
+
+		const FString MemberPath = ParentPath.IsEmpty() ? Property.GetName() : ParentPath + TEXT(".") + Property.GetName();
+
+		for (int32 ArrayIndex = 0; ArrayIndex < Property.ArrayDim; ++ArrayIndex)
+		{
+			const int32 ElementByteOffset = Property.GetOffset_ForInternal() + ArrayIndex * Property.GetElementSize();
+			const uint32 ElementOffset = ContainerOffset + static_cast<uint32>(ElementByteOffset);
+			const FString ElementPath = Property.ArrayDim > 1 ? FString::Printf(TEXT("%s[%d]"), *MemberPath, ArrayIndex) : MemberPath;
+
+			if (const FObjectProperty* ObjectProperty = CastField<const FObjectProperty>(&Property))
+			{
+				FMassNetObjectRefField& Field = OutFields.AddDefaulted_GetRef();
+				Field.Property = ObjectProperty;
+				Field.OffsetInFragment = ElementOffset;
+				Field.MemberPath = ElementPath;
+				continue;
+			}
+
+			const FStructProperty* StructProperty = CastField<const FStructProperty>(&Property);
+			if (StructProperty == nullptr || StructProperty->Struct == nullptr)
+			{
+				return false;
+			}
+
+			bool bHasReference = false;
+			for (TFieldIterator<FProperty> It(StructProperty->Struct, EFieldIteratorFlags::IncludeSuper); It; ++It)
+			{
+				if (It->HasAllPropertyFlags(CPF_RepSkip) || It->IsEditorOnlyProperty())
+				{
+					continue;
+				}
+				if (!CollectObjectRefFields(**It, ElementOffset, ElementPath, OutFields))
+				{
+					return false;
+				}
+				bHasReference = true;
+			}
+
+			if (!bHasReference)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/** True when Property is, or transitively contains, an object or interface pointer of any kind. */
+	static bool ContainsObjectPointer(const FProperty& Property)
+	{
+		if (Property.IsA<FObjectPropertyBase>() || Property.IsA<FInterfaceProperty>())
+		{
+			return true;
+		}
+
+		const FStructProperty* StructProperty = CastField<const FStructProperty>(&Property);
+		if (StructProperty == nullptr || StructProperty->Struct == nullptr)
+		{
+			return false;
+		}
+
+		for (TFieldIterator<FProperty> It(StructProperty->Struct, EFieldIteratorFlags::IncludeSuper); It; ++It)
+		{
+			if (ContainsObjectPointer(**It))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The first class reference with a MetaClass narrower than UObject in Property or its nested structs, skipping
+	 *  the members CollectObjectRefFields skips. */
+	static const FClassProperty* FindTypedClassReference(const FProperty& Property)
+	{
+		const FClassProperty* ClassProperty = CastField<const FClassProperty>(&Property);
+		if (ClassProperty != nullptr && ClassProperty->MetaClass != UObject::StaticClass())
+		{
+			return ClassProperty;
+		}
+
+		const FStructProperty* StructProperty = CastField<const FStructProperty>(&Property);
+		if (StructProperty == nullptr || StructProperty->Struct == nullptr)
+		{
+			return nullptr;
+		}
+
+		for (TFieldIterator<FProperty> It(StructProperty->Struct, EFieldIteratorFlags::IncludeSuper); It; ++It)
+		{
+			if (It->HasAllPropertyFlags(CPF_RepSkip) || It->IsEditorOnlyProperty())
+			{
+				continue;
+			}
+			if (const FClassProperty* NestedClassProperty = FindTypedClassReference(**It))
+			{
+				return NestedClassProperty;
+			}
+		}
+		return nullptr;
+	}
+}
+
 FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStruct& FragmentType
 	, const FMassNetResolvedExclusions& Exclusions
 	, EMassNetScanLogging Logging)
@@ -237,10 +353,54 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 			continue;
 		}
 
+		// Object references replicate through the proxy's reference array. Checked before the POD test, which a raw
+		// UObject* also passes.
+		{
+			const uint32 FragmentRootOffset = 0;
+			TArray<FMassNetObjectRefField> RefFields;
+			if (UE::Mass::Net::Private::CollectObjectRefFields(*Property, FragmentRootOffset, FString(), RefFields))
+			{
+				UE_CLOGF(bLog && Exclusions.IsPropertyReplicateOnce(&FragmentType, Property), LogMassIrisReplication, Warning
+					, "[ProfileBuilder]     Property '%ls::%ls' is an object reference; ReplicateOnce is ignored and it "
+						 "replicates whenever it changes."
+					, *FragmentType.GetName(), *Property->GetName());
+				for (const FMassNetObjectRefField& Field : RefFields)
+				{
+					UE_CLOGF(bLog, LogMassIrisReplication, Verbose
+						, "[ProfileBuilder]     Property '%ls::%ls' - INCLUDED (object reference)"
+						, *FragmentType.GetName(), *Field.MemberPath);
+				}
+				Desc.ObjectRefFields.Append(MoveTemp(RefFields));
+				continue;
+			}
+		}
+
+		// Typed class references stop at CollectObjectRefFields, and moving them into another struct does not help.
+		if (const FClassProperty* ClassProperty = UE::Mass::Net::Private::FindTypedClassReference(*Property))
+		{
+			UE_CLOGF(bLog, LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Property '%ls::%ls' holds a class reference to %ls, which clients cannot validate - "
+					"excluded from replication. Mark it UPROPERTY(NotReplicated)."
+				, *FragmentType.GetName(), *Property->GetName(), *GetNameSafe(ClassProperty->MetaClass));
+			continue;
+		}
+
+		// Class, weak or soft pointers, and structs mixing object pointers with other members, can pass the POD test, and
+		// copying them would ship server pointers to the client.
+		if (UE::Mass::Net::Private::ContainsObjectPointer(*Property))
+		{
+			UE_CLOGF(bLog, LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Property '%ls::%ls' holds object pointers that only replicate as hard references "
+					"(type: %ls) - excluded from replication. Use hard references in a struct of their own, or mark it "
+					"UPROPERTY(NotReplicated)."
+				, *FragmentType.GetName(), *Property->GetName(), *Property->GetCPPType());
+			continue;
+		}
+
 		// Only include properties safe for raw FMemory::Memcpy into flat staging buffers.
 		// CPF_IsPlainOldData is set via TIsPODType<T>::Value (see Class.h TCppStructOps) -
 		// covers FVector, FTransform, FQuat, FName, all numeric/enum types.
-		// Excludes TArray, FString, TObjectPtr, TMap which have internal heap pointers
+		// Excludes TArray, FString, TMap which have internal heap pointers
 		// that corrupt when binary-copied between staging buffers.
 		if (!Property->HasAllPropertyFlags(CPF_IsPlainOldData))
 		{
@@ -415,6 +575,18 @@ FMassNetSchemaId FMassNetProfileBuilder::ComputeSchemaId(const TArray<FMassNetFr
 				Hash = HashCombineFast(Hash, GetTypeHash(InitialOnlyPartitionTag));
 				++Ordinal;
 			}
+
+			// Wire-format break if this value changes; bump MassNetProtocolVersion with it.
+			static constexpr uint32 ObjectRefPartitionTag = 0x2U;
+			for (const FMassNetObjectRefField& Field : Desc.ObjectRefFields)
+			{
+				const FString CppType = static_cast<const FProperty*>(Field.Property)->GetCPPType();
+				Hash = FCrc::StrCrc32(*Field.MemberPath, Hash);
+				Hash = FCrc::StrCrc32(*CppType, Hash);
+				Hash = HashCombineFast(Hash, GetTypeHash(Ordinal));
+				Hash = HashCombineFast(Hash, GetTypeHash(ObjectRefPartitionTag));
+				++Ordinal;
+			}
 		}
 	}
 
@@ -476,8 +648,19 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 			, Property->GetSize());
 	}
 
+	FString ObjectRefList;
+	for (int32 Idx = 0; Idx < Desc.ObjectRefFields.Num(); ++Idx)
+	{
+		if (Idx > 0 || !PropertyList.IsEmpty() || !InitialOnlyList.IsEmpty())
+		{
+			ObjectRefList += TEXT(", ");
+		}
+		const FMassNetObjectRefField& Field = Desc.ObjectRefFields[Idx];
+		ObjectRefList += FString::Printf(TEXT("%s (%s) [ref]"), *Field.MemberPath, *static_cast<const FProperty*>(Field.Property)->GetCPPType());
+	}
+
 	UE_LOGF(LogMassIrisReplication, Log
-		, "[%ls]   Fragment '%ls': %d UPROPERTY%s on the wire = { %ls%ls }, total %u bytes (+%u initial-only). "
+		, "[%ls]   Fragment '%ls': %d UPROPERTY%s on the wire = { %ls%ls%ls }, total %u bytes (+%u initial-only, %d object refs). "
 			 "Mark fields UPROPERTY(NotReplicated) to exclude (UE struct-replication convention)."
 		, Label
 		, *FragmentType->GetName()
@@ -485,8 +668,10 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 		, Desc.Properties.Num() == 1 ? "" : "s"
 		, *PropertyList
 		, *InitialOnlyList
+		, *ObjectRefList
 		, Desc.TotalFieldSize
-		, Desc.InitialOnlyFieldSize);
+		, Desc.InitialOnlyFieldSize
+		, Desc.ObjectRefFields.Num());
 }
 
 void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile)
@@ -542,12 +727,15 @@ void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile
 	// misalign the blob with no SchemaId to catch it, since SchemaId hashes field identity, not the
 	// blob's byte layout. If such a path is ever added, store explicit initial-only offsets here.
 	uint32 InitialOnlyOffset = 0;
+	int32 NumObjectRefs = 0;
 	for (const FMassNetFragmentFieldDesc& Desc : Profile.Fragments)
 	{
 		for (const FProperty* Property : Desc.InitialOnlyProperties)
 		{
 			InitialOnlyOffset += static_cast<uint32>(Property->GetSize());
 		}
+		NumObjectRefs += Desc.ObjectRefFields.Num();
 	}
 	Profile.InitialOnlySize = InitialOnlyOffset;
+	Profile.NumObjectRefs = NumObjectRefs;
 }

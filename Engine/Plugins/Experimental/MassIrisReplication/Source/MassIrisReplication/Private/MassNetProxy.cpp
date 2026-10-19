@@ -4,6 +4,7 @@
 #include "MassNetProfile.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNetProxy)
 
@@ -14,6 +15,7 @@ void UMassNetGenericProxy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(UMassNetGenericProxy, ReplicatedStateBuffer, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UMassNetGenericProxy, ReplicatedObjectRefs, Params);
 }
 
 void UMassNetGenericProxy::InitForSchema(TSharedPtr<const FMassNetReplicationProfile> InProfile, uint32 InTemplateId)
@@ -39,6 +41,13 @@ void UMassNetGenericProxy::InitForSchema(TSharedPtr<const FMassNetReplicationPro
 
 	// Initialize the replicated buffer to match.
 	ReplicatedStateBuffer.SetNumZeroed(SlotSize);
+
+	ReplicatedObjectRefs.Reset();
+	ReplicatedObjectRefs.SetNum(Profile->NumObjectRefs);
+	if (Profile->NumObjectRefs > 0)
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(UMassNetGenericProxy, ReplicatedObjectRefs, this);
+	}
 
 	// Force the first post-init commit to send, independent of the buffer-zeroing above. A pooled
 	// proxy reused for a fresh entity whose frame-1 bytes happen to match the previous occupant's
@@ -77,6 +86,9 @@ void UMassNetGenericProxy::Reset()
 	EntityNetID = FMassNetworkID();
 	BindingGeneration = INDEX_NONE;
 	bReplicatedStateDirty = false;
+	// Releases the references held by a pooled proxy.
+	ReplicatedObjectRefs.Reset();
+	bReplicatedObjectRefsDirty = false;
 	// Drop the spawn-time initial-only blob so a reused proxy never re-applies a prior entity's
 	// values. Client proxies are not pooled today (created fresh per spawn), but clearing here keeps
 	// Reset() complete if that ever changes.
@@ -124,5 +136,33 @@ void UMassNetGenericProxy::CommitStateForReplication()
 	else
 	{
 		bStateDirty = false;
+	}
+}
+
+void UMassNetGenericProxy::WriteObjectRef(const int32 Slot, const UObject* Object)
+{
+	if (!ReplicatedObjectRefs.IsValidIndex(Slot) || ReplicatedObjectRefs[Slot] == Object)
+	{
+		return;
+	}
+
+	ReplicatedObjectRefs[Slot] = Object;
+	MARK_PROPERTY_DIRTY_FROM_NAME(UMassNetGenericProxy, ReplicatedObjectRefs, this);
+}
+
+void UMassNetGenericProxy::WriteObjectRefs(const TConstArrayView<TPair<const FMassNetFragmentFieldDesc*, const uint8*>> ObjectRefFragments)
+{
+	int32 ObjectRefSlot = 0;
+	for (const TPair<const FMassNetFragmentFieldDesc*, const uint8*>& ObjectRefFragment : ObjectRefFragments)
+	{
+		const FMassNetFragmentFieldDesc& FragDesc = *ObjectRefFragment.Key;
+		const uint8* FragmentData = ObjectRefFragment.Value;
+		for (const FMassNetObjectRefField& RefField : FragDesc.ObjectRefFields)
+		{
+			const UObject* Object = FragmentData
+				? RefField.Property->GetObjectPropertyValue(FragmentData + RefField.OffsetInFragment)
+				: nullptr;
+			WriteObjectRef(ObjectRefSlot++, Object);
+		}
 	}
 }

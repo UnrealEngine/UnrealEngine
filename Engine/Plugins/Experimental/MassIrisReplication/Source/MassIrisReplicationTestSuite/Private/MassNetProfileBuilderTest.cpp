@@ -6,6 +6,7 @@
 #include "MassNetFragments.h"
 #include "MassNetProfile.h"
 #include "MassNetProfileBuilder.h"
+#include "MassNetProxy.h"
 #include "MassNetReplicatedOnceTestTypes.h"
 #include "MassNetTypes.h"
 #include "MassIrisReplicationSettings.h"
@@ -1299,6 +1300,114 @@ struct FRegistry_FoldedEntriesAreNameOnly : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FRegistry_FoldedEntriesAreNameOnly, "System.Mass.IrisReplication.ProfileBuilder.Registry.FoldedEntriesAreNameOnly");
+
+//-----------------------------------------------------------------------------
+// ScanFragment object references
+//-----------------------------------------------------------------------------
+
+struct FObjectRef_HardObjectCollected : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FObjectRefTestFragment_Object::StaticStruct(), FMassNetResolvedExclusions());
+
+		AITEST_EQUAL("A TObjectPtr<UObject> is expected to replicate as one object reference", Desc.ObjectRefFields.Num(), 1);
+		AITEST_EQUAL("An object reference is expected to stay out of the POD state slot", Desc.Properties.Num(), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObjectRef_HardObjectCollected, "System.Mass.IrisReplication.ProfileBuilder.ObjectRef.HardObjectCollected");
+
+
+struct FObjectRef_PlainClassCollected : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FObjectRefTestFragment_PlainClass::StaticStruct(), FMassNetResolvedExclusions());
+
+		AITEST_EQUAL("A class reference with UObject as its MetaClass is expected to replicate as one object reference"
+			, Desc.ObjectRefFields.Num(), 1);
+		AITEST_EQUAL("A class reference is expected to stay out of the POD state slot", Desc.Properties.Num(), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObjectRef_PlainClassCollected, "System.Mass.IrisReplication.ProfileBuilder.ObjectRef.PlainClassCollected");
+
+
+struct FObjectRef_TypedClassExcluded : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("ObjectRefTestFragment_TypedClass::ActorClass' holds a class reference to Actor")
+			, EAutomationExpectedErrorFlags::Contains, 1);
+
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FObjectRefTestFragment_TypedClass::StaticStruct(), FMassNetResolvedExclusions());
+
+		AITEST_EQUAL("A TSubclassOf<AActor> is expected to be excluded from the reference array", Desc.ObjectRefFields.Num(), 0);
+		AITEST_EQUAL("A TSubclassOf<AActor> is expected to be excluded from the POD state slot", Desc.Properties.Num(), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObjectRef_TypedClassExcluded, "System.Mass.IrisReplication.ProfileBuilder.ObjectRef.TypedClassExcluded");
+
+struct FObjectRef_NestedTypedClassExcluded : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("ObjectRefTestFragment_NestedTypedClass::Refs' holds a class reference to Actor")
+			, EAutomationExpectedErrorFlags::Contains, 1);
+
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FObjectRefTestFragment_NestedTypedClass::StaticStruct(), FMassNetResolvedExclusions());
+
+		AITEST_EQUAL("A struct holding a TSubclassOf<AActor> is expected to be excluded from the reference array", Desc.ObjectRefFields.Num(), 0);
+		AITEST_EQUAL("A struct holding a TSubclassOf<AActor> is expected to be excluded from the POD state slot", Desc.Properties.Num(), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObjectRef_NestedTypedClassExcluded, "System.Mass.IrisReplication.ProfileBuilder.ObjectRef.NestedTypedClassExcluded");
+
+struct FObjectRef_AbsentFragmentClearsSlots : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const TSharedRef<FMassNetReplicationProfile> Profile = MakeShared<FMassNetReplicationProfile>();
+		Profile->Fragments.Add(FMassNetProfileBuilder::ScanFragment(*FObjectRefTestFragment_Object::StaticStruct(), FMassNetResolvedExclusions()));
+		Profile->Fragments.Add(FMassNetProfileBuilder::ScanFragment(*FObjectRefTestFragment_PlainClass::StaticStruct(), FMassNetResolvedExclusions()));
+		Profile->NumObjectRefs = 2;
+
+		UMassNetGenericProxy* Proxy = NewObject<UMassNetGenericProxy>(GetTransientPackage());
+		const uint32 TemplateId = 0;
+		Proxy->InitForSchema(Profile, TemplateId);
+
+		FObjectRefTestFragment_Object ObjectFragment;
+		ObjectFragment.Object = GetTransientPackage();
+		FObjectRefTestFragment_PlainClass ClassFragment;
+		ClassFragment.Class = UMassNetGenericProxy::StaticClass();
+
+		TArray<TPair<const FMassNetFragmentFieldDesc*, const uint8*>> ObjectRefFragments;
+		ObjectRefFragments.Emplace(&Profile->Fragments[0], reinterpret_cast<const uint8*>(&ObjectFragment));
+		ObjectRefFragments.Emplace(&Profile->Fragments[1], reinterpret_cast<const uint8*>(&ClassFragment));
+		Proxy->WriteObjectRefs(ObjectRefFragments);
+
+		AITEST_TRUE("A present fragment is expected to write its reference", Proxy->ReplicatedObjectRefs[0] == GetTransientPackage());
+		AITEST_TRUE("The second fragment is expected to write the next slot", Proxy->ReplicatedObjectRefs[1] == UMassNetGenericProxy::StaticClass());
+
+		ObjectRefFragments[0].Value = nullptr;
+		Proxy->WriteObjectRefs(ObjectRefFragments);
+
+		AITEST_NULL("An absent fragment is expected to clear its slot", Proxy->ReplicatedObjectRefs[0].Get());
+		AITEST_TRUE("An absent fragment is expected to leave later slots at their own positions"
+			, Proxy->ReplicatedObjectRefs[1] == UMassNetGenericProxy::StaticClass());
+
+		Proxy->MarkAsGarbage();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObjectRef_AbsentFragmentClearsSlots, "System.Mass.IrisReplication.ProfileBuilder.ObjectRef.AbsentFragmentClearsSlots");
 
 } // FMassNetProfileBuilderTest
 

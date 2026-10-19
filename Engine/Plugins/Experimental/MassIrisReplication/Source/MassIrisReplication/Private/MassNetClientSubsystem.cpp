@@ -60,6 +60,8 @@ void UMassNetClientSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 
 	// A reload can supply the missing type or change the layout, so let later refusals report again.
 	ReportedRefusalCauses.Empty();
+	ReportedObjectRefMismatches.Empty();
+	ReportedObjectRefClassMismatches.Empty();
 }
 #endif
 
@@ -112,6 +114,8 @@ void UMassNetClientSubsystem::Deinitialize()
 	ClientProxies.Empty();
 	ProfileRegistry.Empty();
 	ReportedRefusalCauses.Empty();
+	ReportedObjectRefMismatches.Empty();
+	ReportedObjectRefClassMismatches.Empty();
 
 	Super::Deinitialize();
 }
@@ -588,6 +592,67 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 	return true;
 }
 
+bool UMassNetClientSubsystem::ApplyProxyObjectRefsToEntity(
+	const UMassNetGenericProxy* Proxy, const FMassEntityHandle Entity)
+{
+	if (Proxy == nullptr || !Proxy->Profile.IsValid() || !Entity.IsValid())
+	{
+		return false;
+	}
+
+	const FMassNetReplicationProfile& Profile = *Proxy->Profile;
+	if (Proxy->ReplicatedObjectRefs.Num() != Profile.NumObjectRefs)
+	{
+		bool bAlreadyReported = false;
+		ReportedObjectRefMismatches.Add(Profile.SchemaId, &bAlreadyReported);
+		UE_CLOGF(!bAlreadyReported, LogMassIrisReplication, Warning
+			, "[ClientSubsystem] Object reference array has %d entries, profile expects %d. SchemaId=0x%08X. "
+				 "References will not apply until they match."
+			, Proxy->ReplicatedObjectRefs.Num(), Profile.NumObjectRefs, Profile.SchemaId);
+		return false;
+	}
+
+	UMassEntitySubsystem* MassEntitySubsystem = GetWorld() ? GetWorld()->GetSubsystem<UMassEntitySubsystem>() : nullptr;
+	if (!MassEntitySubsystem)
+	{
+		return false;
+	}
+
+	FMassEntityManager& EntityManager = MassEntitySubsystem->GetMutableEntityManager();
+	if (!EntityManager.IsEntityValid(Entity))
+	{
+		return false;
+	}
+
+	const FMassEntityView EntityView(EntityManager, Entity);
+	int32 ObjectRefSlot = 0;
+	for (const FMassNetFragmentFieldDesc& FragDesc : Profile.Fragments)
+	{
+		uint8* FragmentData = FragDesc.ObjectRefFields.IsEmpty()
+			? nullptr
+			: EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory();
+		for (const FMassNetObjectRefField& RefField : FragDesc.ObjectRefFields)
+		{
+			const UObject* Object = Proxy->ReplicatedObjectRefs[ObjectRefSlot++].Get();
+			if (Object != nullptr && !Object->IsA(RefField.Property->PropertyClass))
+			{
+				bool bAlreadyReported = false;
+				ReportedObjectRefClassMismatches.Add(Profile.SchemaId, &bAlreadyReported);
+				UE_CLOGF(!bAlreadyReported, LogMassIrisReplication, Warning
+					, "[ClientSubsystem] Object reference '%ls' resolved to %ls, field expects %ls. SchemaId=0x%08X. Writing null."
+					, *RefField.MemberPath, *Object->GetClass()->GetName(), *RefField.Property->PropertyClass->GetName(), Profile.SchemaId);
+				Object = nullptr;
+			}
+			if (FragmentData != nullptr)
+			{
+				RefField.Property->SetObjectPropertyValue(FragmentData + RefField.OffsetInFragment, const_cast<UObject*>(Object));
+			}
+		}
+	}
+
+	return true;
+}
+
 void UMassNetClientSubsystem::TickClientProxies()
 {
 	// Flat-array scan, no LOD or distance gate. Cost is O(N) cold-cache pointer chasing per frame,
@@ -612,6 +677,17 @@ void UMassNetClientSubsystem::TickClientProxies()
 			{
 				Proxy->bReplicatedStateDirty = false;
 				++Applied;
+			}
+		}
+
+		const bool bHasPendingObjectRefs = Proxy && Proxy->ClientEntityHandle.IsValid() && Proxy->Profile.IsValid()
+			&& Proxy->bReplicatedObjectRefsDirty;
+		if (bHasPendingObjectRefs)
+		{
+			if (ApplyProxyObjectRefsToEntity(Proxy, Proxy->ClientEntityHandle))
+			{
+				Proxy->bReplicatedObjectRefsDirty = false;
+				OnClientProxyObjectRefsApplied.Broadcast(Proxy);
 			}
 		}
 	}

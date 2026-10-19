@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassNetProfile.h"
+#include "Containers/ArrayView.h"
 #include "MassCommonTypes.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityHandle.h"
@@ -84,6 +85,28 @@ public:
 
 	/** Set by OnRep when Iris delivers new data. Cleared by TickClientProxies after applying. */
 	bool bReplicatedStateDirty = false;
+
+	/** Object references from the profile's ObjectRefFields, in profile order. */
+	UPROPERTY(ReplicatedUsing=OnRep_ReplicatedObjectRefs)
+	TArray<TObjectPtr<const UObject>> ReplicatedObjectRefs;
+
+	UFUNCTION()
+	void OnRep_ReplicatedObjectRefs()
+	{
+		bReplicatedObjectRefsDirty = true;
+	}
+
+	/** Set by OnRep_ReplicatedObjectRefs. Cleared by TickClientProxies after applying. */
+	bool bReplicatedObjectRefsDirty = false;
+
+	/** Server side. Marks the reference array dirty only when the value changes. */
+	UE_API void WriteObjectRef(int32 Slot, const UObject* Object);
+
+	/**
+	 * Server side. Writes the references of each profile fragment holding them, in profile order.
+	 * Null fragment data means the fragment is absent, and its slots are cleared.
+	 */
+	UE_API void WriteObjectRefs(TConstArrayView<TPair<const FMassNetFragmentFieldDesc*, const uint8*>> ObjectRefFragments);
 
 	// - Non-replicated state -
 

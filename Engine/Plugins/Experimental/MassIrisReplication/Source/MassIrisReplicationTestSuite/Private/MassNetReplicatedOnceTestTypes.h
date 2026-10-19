@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "GameFramework/Actor.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "Templates/SubclassOf.h"
 #include "MassNetReplicatedOnceTestTypes.generated.h"
 
 /**
@@ -52,4 +54,56 @@ struct FReplicatedOnceTestFragment_ConfigOnly : public FMassFragment
 
 	UPROPERTY()
 	int32 Cosmetic = 0;
+};
+
+/** A hard object reference, collected into the proxy's reference array. */
+USTRUCT()
+struct FObjectRefTestFragment_Object : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> Object = nullptr;
+};
+
+/** A class reference with UObject as its MetaClass, which the client's PropertyClass check covers fully. */
+USTRUCT()
+struct FObjectRefTestFragment_PlainClass : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UClass> Class = nullptr;
+};
+
+/** A class reference with a typed MetaClass, which the client cannot validate and the scan excludes. */
+USTRUCT()
+struct FObjectRefTestFragment_TypedClass : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<AActor> ActorClass;
+};
+
+/** A hard reference and a typed class reference in one struct, so reference collection stops at the nested class. */
+USTRUCT()
+struct FObjectRefTestNestedTypedClassRefs
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> Object = nullptr;
+
+	UPROPERTY()
+	TSubclassOf<AActor> ActorClass;
+};
+
+USTRUCT()
+struct FObjectRefTestFragment_NestedTypedClass : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FObjectRefTestNestedTypedClassRefs Refs;
 };

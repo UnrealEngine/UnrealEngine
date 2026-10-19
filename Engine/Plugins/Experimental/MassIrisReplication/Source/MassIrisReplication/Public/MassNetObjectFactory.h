@@ -22,7 +22,7 @@ namespace UE::Net
  * changes in a way an older receiver would mis-deserialize. SchemaId covers fragment-
  * layout drift; this constant covers the header itself.
  */
-inline constexpr uint32 MassNetProtocolVersion = 3;
+inline constexpr uint32 MassNetProtocolVersion = 4;
 
 /**
  * Creation header for Mass Iris replication.

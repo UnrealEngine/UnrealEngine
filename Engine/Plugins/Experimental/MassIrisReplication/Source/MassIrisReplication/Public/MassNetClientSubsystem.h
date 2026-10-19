@@ -29,6 +29,9 @@ struct FMassEntityManager;
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyAttached, UMassNetGenericProxy*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyDetached, UMassNetGenericProxy*);
+/** Broadcast after a proxy's replicated object references are written into its entity, including when a
+ *  reference that arrived unresolved resolves later. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyObjectRefsApplied, UMassNetGenericProxy*);
 
 /**
  * Why a creation header was refused. Reporting is gated per (SchemaId, cause), so a transient refusal
@@ -125,6 +128,9 @@ public:
 	 *  subsystem, no data yet, size mismatch, buffer overrun). Callers should clear the proxy's
 	 *  dirty flag only on a true result so a failed apply retries next frame. */
 	UE_API bool ApplyProxyStateToEntity(const UMassNetGenericProxy& Proxy, FMassEntityHandle Entity);
+	/** Apply the proxy's replicated object references to the entity's fragments. False while the reference array
+	 *  length differs from the profile's. */
+	UE_API bool ApplyProxyObjectRefsToEntity(const UMassNetGenericProxy* Proxy, FMassEntityHandle Entity);
 	/** Retain the proxy and create its entity, deferring until a named template is available. */
 	UE_API void RegisterClientProxy(UMassNetGenericProxy* Proxy);
 	/** Stop tracking the proxy and cancel pending creation. Disposal of an already-attached entity
@@ -147,6 +153,7 @@ public:
 	// - Extension points -
 
 	FOnMassNetClientProxyAttached OnClientProxyAttached;
+	FOnMassNetClientProxyObjectRefsApplied OnClientProxyObjectRefsApplied;
 	FOnMassNetClientProxyDetached OnClientProxyDetached;
 
 private:
@@ -212,6 +219,12 @@ private:
 	 */
 	TMap<FMassNetSchemaId, uint8> ReportedRefusalCauses;
 	static_assert(static_cast<uint8>(EMassNetClientRefusal::Count) <= 8, "Cause mask is a uint8.");
+
+	/** SchemaIds whose reference array length mismatch has been logged, so the per-frame retry logs once. */
+	TSet<FMassNetSchemaId> ReportedObjectRefMismatches;
+
+	/** SchemaIds whose resolved reference class mismatch has been logged. */
+	TSet<FMassNetSchemaId> ReportedObjectRefClassMismatches;
 
 	/** Whether this SchemaId has yet to report this cause. */
 	bool ShouldReportRefusal(FMassNetSchemaId SchemaId, EMassNetClientRefusal Cause) const;

@@ -417,6 +417,8 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 				const int32 StateBufferSize = static_cast<int32>(Profile.SlotSize);
 				uint32 BufferOffset = 0;
 				bool bAbortPack = false;
+				// Fragments holding object references, with null data for absent ones so their slots are cleared.
+				TArray<TPair<const FMassNetFragmentFieldDesc*, const uint8*>, TInlineAllocator<4>> ObjectRefFragments;
 				for (const FMassNetFragmentFieldDesc& FragDesc : Profile.Fragments)
 				{
 					if (bAbortPack)
@@ -426,6 +428,11 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 					FStructView FragView = EntityView.GetFragmentDataStruct(FragDesc.FragmentType);
 					const uint8* FragmentData = FragView.GetMemory();
+					if (!FragDesc.ObjectRefFields.IsEmpty())
+					{
+						ObjectRefFragments.Emplace(&FragDesc, FragmentData);
+					}
+
 					if (!FragmentData)
 					{
 						// Absent fragment: we skip the write but still advance past its slot, so the
@@ -489,6 +496,9 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 					++TotalSkipped;
 					continue;
 				}
+
+				// Written once the state pack has completed, so an aborted pack leaves the references untouched too.
+				Proxy->WriteObjectRefs(ObjectRefFragments);
 
 				// Commit the staging buffer to the replicated UPROPERTY via push model.
 				Proxy->CommitStateForReplication();
