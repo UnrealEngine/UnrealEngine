@@ -25,7 +25,6 @@
 #include "Internationalization/PackageLocalizationManager.h"
 #include "Internationalization/StringTable.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/OnDemandError.h"
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInterface.h"
@@ -1194,20 +1193,6 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 				return;
 			}
 
-			if (UE::GameFeatures::CommonErrorCodes::IsDownloadNotAllowed(Pair.Value))
-			{
-				// Carry the cause up so the requester can tell a download, not a broken dependency, is what's missing
-				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				const FStringView DepShortUrl = GameFeaturesSubsystem.GetPluginIdentifier(RemainingDependency).GetIdentifyingString();
-				UE_LOGF(LogGameFeatures, Display, "Plugin (%.*ls) dependency (%.*ls) needs a download that bDoNotDownload disallows",
-					ShortUrl.Len(), ShortUrl.GetData(),
-					DepShortUrl.Len(), DepShortUrl.GetData());
-				const bool bSuppressErrorLog = true;
-				StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(),
-					GetErrorResult(UE::GameFeatures::CommonErrorCodes::DownloadNotAllowed, Pair.Value.OptionalErrorText), bSuppressErrorLog);
-				return;
-			}
-
 			if (Pair.Value.HasError())
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
@@ -2098,17 +2083,10 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 					if (!OnDemandInstallResult.IsOk() && !Result.HasError())
 					{
 						const FText ErrorMessage	= OnDemandInstallResult.Error.GetValue().GetErrorMessage();
-						if (OnDemandInstallResult.Error.GetValue() == UE::IoStore::OnDemand::DownloadRequired)
-						{
-							Result = GetErrorResult(UE::GameFeatures::CommonErrorCodes::DownloadNotAllowed, FText::AsCultureInvariant(ErrorMessage));
-							bSuppressResultErrorLog = true;
-						}
-						else
-						{
-							FString ErrorCode = FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
-							ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
-							Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(ErrorMessage));
-						}
+						FString ErrorCode			= FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
+
+						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(ErrorMessage));
 						TryCancelState();
 					}
 
@@ -2208,7 +2186,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		// if not up to date, check to see if we allow downloading
 		if ((Options.bDoNotDownload && !UE::GameFeatures::CVarForceGFPIADDownload.GetValueOnGameThread()) && !bAllUpToDate)
 		{
-			Result = GetErrorResult(UE::GameFeatures::CommonErrorCodes::DownloadNotAllowed);
+			Result = GetErrorResult(TEXT("GFPStateMachine.DownloadNotAllowed"));
 			bSuppressResultErrorLog = true; // Don't log an error if the user disallowed the download
 			UpdateStateMachineImmediate();
 			return;
@@ -3278,13 +3256,11 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 	UE::GameFeatures::FResult Result{ MakeValue() };
 	bool bComplete = false;
-	bool bSuppressResultErrorLog = false;
 
 	void Cleanup()
 	{
 		Result = MakeValue();
 		bComplete = false;
-		bSuppressResultErrorLog = false;
 
 		if (IoStoreOnDemandContext)
 		{
@@ -3409,22 +3385,13 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 					if (!OnDemandInstallResult.IsOk() && !Result.HasError())
 					{
 						const FText ErrorMessage	= OnDemandInstallResult.Error.GetValue().GetErrorMessage();
-						if (OnDemandInstallResult.Error.GetValue() == UE::IoStore::OnDemand::DownloadRequired)
-						{
-							Result = GetErrorResult(UE::GameFeatures::CommonErrorCodes::DownloadNotAllowed, ErrorMessage);
-							bSuppressResultErrorLog = true;
-							UE_LOGFMT(LogGameFeatures, Display, "Install request {DebugName} needs a download that bDoNotDownload disallows",
-								("DebugName", DebugName));
-						}
-						else
-						{
-							FString ErrorCode = FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
-							ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
-							Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, ErrorMessage);
-							UE_LOGFMT(LogGameFeatures, Error, "Failed to install request {DebugName} due to error {Error}",
-								("DebugName", DebugName),
-								("Error", Result.GetError()));
-						}
+						FString ErrorCode			= FString(OnDemandInstallResult.Error.GetValue().GetModuleIdAndErrorCodeString());
+
+						ErrorCode.ReplaceCharInline(TEXT(' '), TEXT('_'), ESearchCase::CaseSensitive);
+						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, ErrorMessage);
+						UE_LOGFMT(LogGameFeatures, Error, "Failed to install request {DebugName} due to error {Error}",
+							("DebugName", DebugName),
+							("Error", Result.GetError()));
 						TryCancelState();
 					}
 
@@ -3466,7 +3433,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	{
 		if (!Result.HasValue())
 		{
-			StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorAssetDependencyStreaming, Result, bSuppressResultErrorLog);
+			StateStatus.SetTransitionError(EGameFeaturePluginState::ErrorAssetDependencyStreaming, Result);
 			return;
 		}
 

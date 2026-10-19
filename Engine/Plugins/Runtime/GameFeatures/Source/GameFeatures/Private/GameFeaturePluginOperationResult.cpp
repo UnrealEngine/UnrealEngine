@@ -145,23 +145,6 @@ namespace UE::GameFeatures
 		{
 			return ReleaseResult_Generic;
 		}
-
-		const TCHAR* const DownloadNotAllowed = TEXT("DownloadNotAllowed");
-
-		bool IsDownloadNotAllowed(const FResult& Result)
-		{
-			if (!Result.HasError())
-			{
-				return false;
-			}
-
-			// Error codes are built as <Namespace><State>.<Ending> (FGameFeaturePluginState::GetErrorResult)
-			const FString& Error = Result.ErrorCode.GetError();
-			const int32 EndingLen = FCString::Strlen(DownloadNotAllowed);
-			return Error.Len() > EndingLen
-				&& Error[Error.Len() - EndingLen - 1] == TEXT('.')
-				&& Error.EndsWith(DownloadNotAllowed, ESearchCase::CaseSensitive);
-		}
 	}
 
 }	// namespace UE::GameFeatures
