@@ -7,6 +7,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAFAssetInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFOverrideAssetSlotNode)
@@ -102,10 +103,10 @@ namespace UE::UAF
 
 		// A change of asset starts a new override, and thus a caller sets Asset alone for most requests. The
 		// serial number covers the one condition that the asset cannot: the caller wants the same asset to
-		// start again from its first frame.
+		// start again with the requested timing.
 		//
-		// Both fields are compared, and not the complete structure. The blend fields describe how an override
-		// starts and ends, and a change to them alone must not start the override again.
+		// Both fields are compared, and not the complete structure. Timing and blend settings describe a new
+		// override; changing them alone must not restart or reconfigure the active override.
 		const bool bIsNewRequest = PendingRequest.Asset != ActiveRequest.Asset
 			|| PendingRequest.RequestId != ActiveRequest.RequestId;
 
@@ -146,16 +147,26 @@ namespace UE::UAF
 				("Host", GetNameSafe(Context.GetHostObject())));
 		}
 
+		const bool bIsInvalidTiming = !FMath::IsFinite(NewRequest.StartTime) || !FMath::IsFinite(NewRequest.PlayRate);
+		if (NewAsset != nullptr && bIsInvalidTiming)
+		{
+			UE_LOGFMT(LogAnimation, Warning,
+				"FUAFOverrideAssetSlotNode: non-finite start time or play rate for '{Asset}', ignoring override request {RequestId}. Host: '{Host}'",
+				("Asset", GetNameSafe(NewAsset)),
+				("RequestId", NewRequest.RequestId),
+				("Host", GetNameSafe(Context.GetHostObject())));
+		}
+
 		FUAFAnimNodePtr OverrideNode;
-		if (NewAsset != nullptr && !bIsUnsupportedAsset)
+		if (NewAsset != nullptr && !bIsUnsupportedAsset && !bIsInvalidTiming)
 		{
 			OverrideNode = FUAFAnimNodeFactory::CreateUAFAnimNodeFromObject(NewAsset, Context);
 		}
 
 		if (!OverrideNode.IsValid())
 		{
-			// Three conditions have the same result: a null asset, an asset with no factory, and a factory
-			// that gives no node. In each condition, no override must play.
+			// A null asset, an unsupported asset, invalid timing, or a factory that gives no node all
+			// mean that no override must play.
 			//
 			// Blend to the fallback pose and not to a null pose. The slot has a correct base pose below it.
 			// A T-pose in that slot is a much worse result than a request that the node ignores.
@@ -174,6 +185,23 @@ namespace UE::UAF
 			// the same incorrect request again on each update.
 			ActiveRequest = NewRequest;
 			return;
+		}
+
+		// Initialize before adding our rate modifier: StartTime is in the asset node's timeline seconds,
+		// not the scaled time reported by Scale Play Rate. Leave factory defaults intact when it is zero.
+		if (NewRequest.StartTime != 0.0f)
+		{
+			if (IUAFAnimNodeTimeline* Timeline = OverrideNode->FindInterface<IUAFAnimNodeTimeline>())
+			{
+				Timeline->SetTimelineInitParams({EUAFAnimNodeTimelineInitType::Time, NewRequest.StartTime});
+			}
+		}
+
+		if (NewRequest.PlayRate != 1.0f)
+		{
+			FUAFScalePlayRateNodeDesc PlayRateDesc;
+			PlayRateDesc.PlayRateMultiplier = NewRequest.PlayRate;
+			OverrideNode = MakeAnimNode<FUAFScalePlayRateNode>(Context, PlayRateDesc, OverrideNode);
 		}
 
 		ActiveRequest = NewRequest;
