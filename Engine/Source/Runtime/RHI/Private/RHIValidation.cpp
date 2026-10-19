@@ -646,6 +646,8 @@ FValidationRHI::FValidationRHI(FDynamicRHI* InRHI)
 
 FValidationRHI::~FValidationRHI()
 {
+	delete RHI;
+
 	GRHIValidationEnabled = false;
 }
 

@@ -1161,6 +1161,10 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 
 FMetalDynamicRHI::~FMetalDynamicRHI()
 {
+}
+
+void FMetalDynamicRHI::Shutdown()
+{
 	check(IsInGameThread() && IsInRenderingThread());
 	
 	RHIBlockUntilGPUIdle();
