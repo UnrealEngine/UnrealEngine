@@ -382,6 +382,14 @@ public:
 		const FValidateAssetsSettings& InSettings,
 		FValidateAssetsResults& OutResults) const;
 
+	/**
+	 * Validates a changelist with the same settings as the SCC pre-submit check.
+	 * @param Changelist The changelist to validate.
+	 * @param bSilent When true, shows no progress dialog and does not open the message log, for callers that consume OutResult instead.
+	 * @param OutResult The verdict and the messages collected during validation.
+	 */
+	UE_API void ValidateChangelistForSubmit(FSourceControlChangelistPtr Changelist, bool bSilent, FSourceControlValidationDelegateResult& OutResult) const;
+
 	/*
 	* Adds a validator to the list, making sure it is a unique instance
 	*/
@@ -397,9 +405,10 @@ public:
 
 	/**
 	 * Iterate the enabled set of validators.
+	 * @param bShowProgress If false, suppresses the "Loading validators..." dialog shown when pending Blueprint validators need loading.
 	 * @note Return true to continue iteration, or false to stop.
 	 */
-	UE_API void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback) const;
+	UE_API void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback, bool bShowProgress = true) const;
 
 	/**
 	 * Runs registered validators on the provided object.
@@ -542,9 +551,10 @@ protected:
 
 	/**
 	 * Apply any pending changes to the list of active validators (@see ValidatorClassesPendingLoad, NativeModulesPendingLoad, and NativeModulesPendingUnload)
+	 * @param bShowProgress If false, suppresses the "Loading validators..." dialog shown when pending Blueprint validators need loading.
 	 */
-	UE_API void UpdateValidators() const;
-	UE_API void UpdateValidators();
+	UE_API void UpdateValidators(bool bShowProgress = true) const;
+	UE_API void UpdateValidators(bool bShowProgress = true);
 
 	/*
 	 * Adds a validator to the list making sure it is a unique instance, but wait for the first use to load the class (for Blueprints).
