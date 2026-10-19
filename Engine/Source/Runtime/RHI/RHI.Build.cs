@@ -18,11 +18,19 @@ public class RHI : ModuleRules
 		PrivateDependencyModuleNames.Add("TraceLog");
 		PrivateDependencyModuleNames.Add("ApplicationCore");
 		PrivateDependencyModuleNames.Add("Cbor");
-		PrivateDependencyModuleNames.Add("BuildSettings");
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			PrivateDependencyModuleNames.Add("WindowsD3D");
 		}
+
+		// Platforms append their entries in UEBuildPlatform.AddPlatformStaticShaders
+		FilesToGenerate.Add("RHIStaticShaderPlatformNames.gen.cpp", [
+			"#include \"RHIStaticShaderPlatformNames.h\"",
+			"RHI_API FStaticNameMapEntry GStaticShaderNames[] = ",
+			"{",
+			"	{ nullptr, nullptr, 0 },",
+			"};"
+		]);
 
 		PublicDefinitions.AddDefinition("WITH_MGPU", Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop));
 

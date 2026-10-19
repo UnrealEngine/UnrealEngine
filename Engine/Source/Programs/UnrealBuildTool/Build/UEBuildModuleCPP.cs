@@ -838,13 +838,14 @@ namespace UnrealBuildTool
 			}
 
 			// Generate files provided through module rules.
+			List<FileItem> rulesGeneratedCppFiles = [];
 			foreach (KeyValuePair<string, IEnumerable<string>> kv in Rules.FilesToGenerate)
 			{
 				FileReference generatedFileRef = FileReference.Combine(IntermediateDirectory, "Gen", kv.Key);
 				FileItem generatedFile = Graph.CreateIntermediateTextFile(generatedFileRef, kv.Value, false);
 				if (generatedFileRef.HasExtension(".cpp"))
 				{
-					cppFiles.Add(generatedFile);
+					rulesGeneratedCppFiles.Add(generatedFile);
 				}
 			}
 
@@ -1049,6 +1050,22 @@ namespace UnrealBuildTool
 						adaptiveFiles.RemoveAll(new HashSet<FileItem>(normalFiles).Contains);
 					}
 					linkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, cppCompileEnvironment, moduleCompileEnvironment, normalFiles, adaptiveFiles, Graph).ObjectFiles);
+				}
+			}
+
+			// Own unity group so content that varies between machines, such as installed platforms, does not change the module's other unity files
+			if (rulesGeneratedCppFiles.Count > 0)
+			{
+				if (bModuleUsesUnityBuild)
+				{
+					Unity.GenerateUnitySource(Target, rulesGeneratedCppFiles, [], cppCompileEnvironment, WorkingSet, $"Gen.{(Rules.ShortName ?? Name)}", IntermediateDirectory, Graph, sourceFileToUnityFile,
+						out List<FileItem> normalFiles, out List<FileItem> adaptiveFiles, numIncludedBytesPerUnityCPP);
+					moduleCompileEnvironment.FileInlineSourceMap = new(cppCompileEnvironment.FileInlineSourceMap);
+					linkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, cppCompileEnvironment, moduleCompileEnvironment, normalFiles, adaptiveFiles, Graph).ObjectFiles);
+				}
+				else
+				{
+					linkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(cppCompileEnvironment, rulesGeneratedCppFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
 				}
 			}
 

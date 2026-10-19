@@ -1767,15 +1767,14 @@ namespace UnrealBuildTool
 		{
 			if (target.bNeedsExtraShaderFormats || target.Platform == Platform)
 			{
-				if (rules.Name == "BuildSettings") // Put list of platforms in BuildSettings since this array will vary depending on what platforms machine has installed
+				if (rules.Name == "RHI")
 				{
-					List<string> content = [.. rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"]];
-					content.InsertRange(content.Count - 2, staticShaders.Select(shader =>
+					List<string> namesContent = [.. rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"]];
+					namesContent.InsertRange(namesContent.Count - 2, staticShaders.Select(shader =>
 						$"	{{ TEXT(\"{shader.Name}\"), TEXT(\"{Platform}\"), {shader.Index} }},"));
-					rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"] = [.. content];
-				}
-				else if (rules.Name == "RHI") // Add one file per platform with EShaderPlatform entries
-				{
+					rules.FilesToGenerate["RHIStaticShaderPlatformNames.gen.cpp"] = [.. namesContent];
+
+					// One file per platform with EShaderPlatform entries
 					IEnumerable<string> content = [
 						"#pragma once", "#include \"HAL/Platform.h\"", "enum EShaderPlatform : uint16;",
 						.. staticShaders.Select(shader => $"inline constexpr EShaderPlatform SP_{shader.Name} = EShaderPlatform({shader.Index});")

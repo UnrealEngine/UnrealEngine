@@ -105,23 +105,6 @@ public class BuildSettings : ModuleRules
 		}
 
 		PrivateDefinitions.Add($"UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE={GetPersistentAllocatorReserveSize()}ULL");
-
-		if (!FilesToGenerate.ContainsKey("RHIStaticShaderPlatformNames.gen.h"))
-		{
-			FilesToGenerate.TryAdd("RHIStaticShaderPlatformNames.gen.h", [
-				"#pragma once",
-				"#include \"HAL/Platform.h\"",
-				"struct FStaticNameMapEntry { const TCHAR* Name; const TCHAR* Platform; const int Enum; };",
-				"extern BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[];"
-			]);
-			FilesToGenerate.Add("RHIStaticShaderPlatformNames.gen.cpp", [
-				"#include \"RHIStaticShaderPlatformNames.gen.h\"",
-				"BUILDSETTINGS_API FStaticNameMapEntry GStaticShaderNames[] = ",
-				"{",
-				"	{ nullptr, nullptr, 0 },",
-				"};"
-			]);
-		}
 	}
 
 	private ulong GetPersistentAllocatorReserveSize()
