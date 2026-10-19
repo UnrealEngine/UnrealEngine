@@ -5,6 +5,7 @@
 
 #include "Layout/ArrangedChildren.h"
 #include "Layout/LayoutUtils.h"
+#include "Styling/WidgetStyle.h"
 
 void STextScroller::Construct(const FArguments& InArgs)
 {
@@ -62,17 +63,22 @@ int32 STextScroller::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		}
 	}
 
+	// Composite the fade onto the inherited style rather than onto our own render opacity. SWidget::Paint has
+	// already blended this widget's RenderOpacity into InWidgetStyle, so the two multiply here; writing our own
+	// render opacity instead would overwrite whatever the owning UMG widget authored.
+	const FWidgetStyle FadedWidgetStyle = FWidgetStyle(InWidgetStyle).BlendOpacity(FontAlpha);
+
 	if (ScrollOffset != 0)
 	{
 		const float ScrollDirection = GSlateFlowDirection == EFlowDirection::LeftToRight || ScrollOrientation == Orient_Vertical ? -1 : 1;
 		FVector2D GeometryOffset = FVector2D::ZeroVector;
 		GeometryOffset[AxisIndex] = ScrollOffset * ScrollDirection;
 		const FGeometry ScrolledGeometry = AllottedGeometry.MakeChild(FSlateRenderTransform(GeometryOffset));
-		return SCompoundWidget::OnPaint(Args, ScrolledGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+		return SCompoundWidget::OnPaint(Args, ScrolledGeometry, MyCullingRect, OutDrawElements, LayerId, FadedWidgetStyle, bParentEnabled);
 	}
 	else
 	{
-		return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+		return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, FadedWidgetStyle, bParentEnabled);
 	}
 }
 
@@ -86,7 +92,6 @@ void STextScroller::ResetScrollState()
 	{
 		ActiveState = EActiveState::Start;
 	}
-	SetRenderOpacity(1.0f);
 	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
@@ -220,7 +225,6 @@ EActiveTimerReturnType STextScroller::OnScrollTextTick(double CurrentTime, float
 	}
 	}
 
-	SetRenderOpacity(FontAlpha);
 	Invalidate(EInvalidateWidgetReason::Paint);
 
 	return EActiveTimerReturnType::Continue;
