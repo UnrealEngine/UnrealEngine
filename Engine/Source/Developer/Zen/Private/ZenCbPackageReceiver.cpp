@@ -84,7 +84,7 @@ FString FCbPackageReceiver::GetPayloadAsString(EHttpMediaType ContentType, FMemo
 	}
 }
 
-IHttpReceiver* FCbPackageReceiver::OnCreate(IHttpResponse& Response)
+TNotNull<IHttpReceiver*> FCbPackageReceiver::OnCreate(IHttpResponse& Response)
 {
 	return &BodyReceiver;
 }

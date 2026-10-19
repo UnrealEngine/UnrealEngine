@@ -4,6 +4,7 @@
 
 #include "Async/ManualResetEvent.h"
 #include "Containers/LockFreeList.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/MemoryView.h"
 #include "Misc/AsciiSet.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -12,6 +13,8 @@
 
 namespace UE
 {
+
+DEFINE_LOG_CATEGORY(LogHttp);
 
 FAnsiStringView LexToString(const EHttpMethod Method)
 {
@@ -387,7 +390,7 @@ FHttpByteArrayReceiver::FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpR
 	Array.Reset();
 }
 
-IHttpReceiver* FHttpByteArrayReceiver::OnBody(IHttpResponse& Response, FMemoryView& Data)
+TNotNull<IHttpReceiver*> FHttpByteArrayReceiver::OnBody(IHttpResponse& Response, FMemoryView& Data)
 {
 	if (Array.IsEmpty())
 	{
@@ -445,12 +448,12 @@ struct Http::Private::FHttpRequestQueueData
 		Client = ConnectionPool.CreateClient(QueueParams);
 	}
 
-	THttpUniquePtr<IHttpRequest> CreateRequest(const FHttpRequestParams& Params)
+	TNotNull<THttpUniquePtr<IHttpRequest>> CreateRequest(const FHttpRequestParams& Params)
 	{
 		if (Params.bIgnoreMaxRequests)
 		{
 			THttpUniquePtr<IHttpRequest> Request = Client->TryCreateRequest(Params);
-			checkf(Request, TEXT("IHttpClient::TryCreateRequest returned null in spite of bIgnoreMaxRequests."));
+			UE_CLOGFMT(!Request, LogHttp, Fatal, "IHttpClient::TryCreateRequest returned null in spite of bIgnoreMaxRequests.");
 			return Request;
 		}
 
@@ -479,14 +482,14 @@ struct Http::Private::FHttpRequestQueueData
 			}
 			if (LocalWaiter.Event.IsNotified())
 			{
-				checkf(LocalWaiter.Request, TEXT("CreateRequest returning null after IsNotified()."));
+				UE_CLOGFMT(!LocalWaiter.Request, LogHttp, Fatal, "CreateRequest returning null after IsNotified().");
 				return MoveTemp(LocalWaiter.Request);
 			}
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(HttpRequestQueue_Wait);
 		LocalWaiter.Event.Wait();
-		checkf(LocalWaiter.Request, TEXT("CreateRequest returning null after Wait()."));
+		UE_CLOGFMT(!LocalWaiter.Request, LogHttp, Fatal, "CreateRequest returning null after Wait().");
 		return MoveTemp(LocalWaiter.Request);
 	}
 
@@ -499,7 +502,7 @@ FHttpRequestQueue::FHttpRequestQueue(IHttpConnectionPool& ConnectionPool, const 
 {
 }
 
-THttpUniquePtr<IHttpRequest> FHttpRequestQueue::CreateRequest(const FHttpRequestParams& Params)
+TNotNull<THttpUniquePtr<IHttpRequest>> FHttpRequestQueue::CreateRequest(const FHttpRequestParams& Params)
 {
 	static_assert(sizeof(Params) == sizeof(bool), "CreateRequest only handles bIgnoreMaxRequests");
 	check(Data);
