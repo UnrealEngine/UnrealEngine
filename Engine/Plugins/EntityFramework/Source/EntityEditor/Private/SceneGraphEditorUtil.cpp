@@ -1264,6 +1264,12 @@ bool UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
 		return true;
 	}
 
+	// Already at the scope root, so there is nothing above it to check
+	if (ResolveEditingScopeRootRow(Storage, EditingContextRow, ValueRow) == ValueRow)
+	{
+		return true;
+	}
+
 	// The scope is resolved for each ancestor up the chain. This is because the scope an ancestor belongs to can differ
 	// from the candidate's partway up the walk in order to accomodate modes such as edit-in-place mode.
 	for (RowHandle Ancestor = Storage.GetParentRow(ObjectHierarchy, ValueRow);
