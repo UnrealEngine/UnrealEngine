@@ -98,6 +98,13 @@ static FAutoConsoleVariableRef CVarAllowDisconnectedSubGraphs(
 	TEXT("Keep a subgraph whole when node removal disconnects it internally (self-containment, not connectivity, is the correctness invariant; components re-partition naturally at the next rebuild). Set 0 to run a BFS split check on removal and dirty the subgraph for a full rebuild when it disconnects."),
 	ECVF_Default);
 
+static int32 GOptimizedGraphRun = 1;
+static FAutoConsoleVariableRef CVarOptimizedGraphRun(
+	TEXT("EntityFrameWork.Execution.OptimizedGraphRun"),
+	GOptimizedGraphRun,
+	TEXT("Graph runs. 0: every run walks every node of the run order. 1: runs visit only the signaled nodes and the nodes that run unsignaled, found through the graph's bitsets. 2: runs walk every node as in 0 while checking that every node that runs or suspends the run is one the walk of 1 would have visited; a failed check names the node (checkf, so where checks compile out 2 runs as 0)."),
+	ECVF_Default);
+
 static int32 GDeliverDeferredSignalsBeforeGraphs = 1;
 static FAutoConsoleVariableRef CVarDeliverDeferredSignalsBeforeGraphs(
 	TEXT("EntityFrameWork.Execution.DeliverDeferredSignalsBeforeGraphs"),
@@ -931,6 +938,23 @@ bool FExecutionManager::IsConnectedToDefaultRootNode(const FUpdateConnector& Con
 		Connector.UpdateNode->Dependencies.RunAfter.Contains(Root.UpdateNode);
 }
 
+// The GatedNode bit of a node (see FExecutionSubGraph::GatedNode)
+static bool IsSignalGatedNode(const FUpdateNodeBase& Node)
+{
+	return Node.bIsSignalable && Node.Type != FUpdateNodeBase::Continuation;
+}
+
+// A node signaled while its graph runs from its bitsets is scheduled for the run in progress
+// if the cursor has not passed it yet (see RunGraph)
+static void SetNodeSignaled(FExecutionSubGraph& Graph, const FUpdateNodeBase& Node)
+{
+	Graph.SignaledNode[Node.SubGraphIndex] = true;
+	if (Graph.ScheduledNodeMask)
+	{
+		(*Graph.ScheduledNodeMask)[Node.TopologicalIndex] = true;
+	}
+}
+
 // Full re-propagation of bIsSignalable in topological order. Used where stored values may be
 // wholesale stale (staging materialisation, full rebuild). Incremental mutations use the
 // change-driven worklist variants instead (PropagateSignalabilityFromInsert, and the removal
@@ -976,6 +1000,12 @@ bool FExecutionManager::RecomputeNodeSignalability(FExecutionSubGraph& Graph, FU
 			}
 		}
 		GraphNode.bIsSignalable = bPredecessorChainSignalable;
+	}
+	// Every placement path recomputes the node after its graph's bitsets are sized, so the bit is kept here.
+	// Staging graphs have no bitsets yet and get the pass that follows their materialisation.
+	if (!Graph.bStaging && Graph.GatedNode.IsValidIndex(GraphNode.SubGraphIndex))
+	{
+		Graph.GatedNode[GraphNode.SubGraphIndex] = IsSignalGatedNode(GraphNode);
 	}
 	return GraphNode.bIsSignalable != bOldIsSignalable;
 }
@@ -1163,6 +1193,7 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 	}
 
 	Graph.SignaledNode.Init(false, StagingNodeCount);
+	Graph.GatedNode.Init(false, StagingNodeCount);
 	Graph.bStaging = false;
 	if (bHasCycle)
 	{
@@ -1634,7 +1665,7 @@ void FExecutionManager::PropagateSignal(TNotNull<FUpdateNodeBase*> UpdateNode, u
 	}
 
 	// Immediately signal all bIsSignalable subnodes so they can be queried later
-	UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex] = true;
+	SetNodeSignaled(*UpdateNode->SubGraph, *UpdateNode);
 
 	for (FUpdateNodeBase* SignalableNode : UpdateNode->Dependencies.RunBefore)
 	{
@@ -1901,6 +1932,7 @@ void FExecutionManager::ConditionalValidate()
 // rebuild, so only their membership is checked.
 void FExecutionManager::ValidateGraphStructures()
 {
+#if DO_CHECK
 	for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
 	{
 		const FExecutionSubGraph& Graph = *OwnedGraph;
@@ -1928,15 +1960,24 @@ void FExecutionManager::ValidateGraphStructures()
 			TEXT("SubGraph %p: UpdateNodeList.Num() %d != Nodes.Num() %d"), &Graph, Graph.UpdateNodeList.Num(), Graph.Nodes.Num());
 		checkf(Graph.SignaledNode.Num() == 0 || Graph.SignaledNode.Num() == Graph.Nodes.Num(),
 			TEXT("SubGraph %p: SignaledNode.Num() %d vs Nodes.Num() %d"), &Graph, Graph.SignaledNode.Num(), Graph.Nodes.Num());
+		checkf(Graph.GatedNode.Num() == Graph.SignaledNode.Num(),
+			TEXT("SubGraph %p: GatedNode.Num() %d vs SignaledNode.Num() %d"), &Graph, Graph.GatedNode.Num(), Graph.SignaledNode.Num());
 
 		for (int32 i = 0; i < Graph.UpdateNodeList.Num(); ++i)
 		{
-			checkf(Graph.UpdateNodeList[i]->SubGraph == &Graph,
-				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) belongs to %p"), &Graph, i, *Graph.UpdateNodeList[i]->GetName(), Graph.UpdateNodeList[i]->SubGraph);
-			checkf(Graph.UpdateNodeList[i]->TopologicalIndex == i,
-				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) has TopologicalIndex %d"), &Graph, i, *Graph.UpdateNodeList[i]->GetName(), Graph.UpdateNodeList[i]->TopologicalIndex);
+			const FUpdateNodeBase* Node = Graph.UpdateNodeList[i];
+			checkf(Node->SubGraph == &Graph,
+				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) belongs to %p"), &Graph, i, *Node->GetName(), Node->SubGraph);
+			checkf(Node->TopologicalIndex == i,
+				TEXT("SubGraph %p: UpdateNodeList[%d] (%s) has TopologicalIndex %d"), &Graph, i, *Node->GetName(), Node->TopologicalIndex);
+			if (Graph.GatedNode.Num() > 0)
+			{
+				checkf(Graph.GatedNode[Node->SubGraphIndex] == IsSignalGatedNode(*Node),
+					TEXT("SubGraph %p: %s %s its gated bit"), &Graph, *Node->GetName(), IsSignalGatedNode(*Node) ? TEXT("is missing") : TEXT("wrongly holds"));
+			}
 		}
 	}
+#endif // DO_CHECK
 }
 
 // Always use this instead of setting Graph.bNeedReorder directly to keep the two flags in sync.
@@ -2072,15 +2113,11 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 		// Track index bounds so compaction passes only scan the range where removals can occur.
 		TBitArray<> RemovedBits;
 		RemovedBits.Init(false, OldSize);
-		int32 MinRemovedSubIdx = OldSize;
-		int32 MaxRemovedSubIdx = 0;
 		int32 MinRemovedTopIdx = Graph->UpdateNodeList.Num();
 		int32 MaxRemovedTopIdx = 0;
 		for (FUpdateNodeBase* Node : RemovedNodes)
 		{
 			RemovedBits[Node->SubGraphIndex] = true;
-			MinRemovedSubIdx = FMath::Min(MinRemovedSubIdx, static_cast<int32>(Node->SubGraphIndex));
-			MaxRemovedSubIdx = FMath::Max(MaxRemovedSubIdx, static_cast<int32>(Node->SubGraphIndex));
 			MinRemovedTopIdx = FMath::Min(MinRemovedTopIdx, Node->TopologicalIndex);
 			MaxRemovedTopIdx = FMath::Max(MaxRemovedTopIdx, Node->TopologicalIndex);
 		}
@@ -2145,31 +2182,6 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 
 		// Clean subgraph: batch compaction without a full Tarjan rebuild.
 
-		// Compact SignaledNode before mutating the lists. Iterating old indices 0..OldSize-1 in order
-		// and skipping removed produces new indices matching the post-compaction order of Graph->Nodes,
-		// so no pointer bookkeeping is required.
-		if (!Graph->bIsSignaled && Graph->SignaledNode.Find(true) == INDEX_NONE)
-		{
-			// No pending signal state (non-signalable graphs keep signals raised past their
-			// consume point as set bits without bIsSignaled): the compacted array is all zero:
-			// one Init instead of a per-bit rebuild. The common case.
-			Graph->SignaledNode.Init(false, OldSize - RemovedNodes.Num());
-		}
-		else
-		{
-			const bool bHadSignaledState = Graph->SignaledNode.Num() > 0;
-			TBitArray<> NewSignaled;
-			NewSignaled.Reserve(OldSize - RemovedNodes.Num());
-			for (int32 i = 0; i < OldSize; ++i)
-			{
-				if (!RemovedBits[i])
-				{
-					NewSignaled.Add(bHadSignaledState && Graph->SignaledNode[i]);
-				}
-			}
-			Graph->SignaledNode = MoveTemp(NewSignaled);
-		}
-
 		// Compact UpdateNodeList: only [MinRemovedTopIdx, MaxRemovedTopIdx] needs checking;
 		// the prefix is already in place and the tail is bulk-moved.
 		{
@@ -2192,27 +2204,31 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 			Graph->UpdateNodeList.SetNum(WritePos, EAllowShrinking::No);
 		}
 
-		// Compact Nodes: Nodes[i]->SubGraphIndex == i by invariant so RemovedBits[i] is a direct
-		// check with no pointer dereference. Only [MinRemovedSubIdx, MaxRemovedSubIdx] needs checking.
+		// Nodes is unordered: a removed slot takes the graph's last node, so one node is re-indexed per removal and both
+		// bitsets follow with the same swaps.
+		// Highest slot first, so the node moved in is never a removed one.
+		// A bitset never sized for this graph starts all clear (see FExecutionSubGraph::SignaledNode).
+		if (Graph->SignaledNode.Num() != OldSize)
 		{
-			FUpdateNodeBase** NodesData = Graph->Nodes.GetData();
-			int32 WritePos = MinRemovedSubIdx;
-			for (int32 i = MinRemovedSubIdx; i <= MaxRemovedSubIdx; ++i)
-			{
-				if (!RemovedBits[i])
-				{
-					NodesData[WritePos++] = NodesData[i];
-				}
-			}
-			const int32 TailCount = OldSize - (MaxRemovedSubIdx + 1);
-			if (TailCount > 0)
-			{
-				FMemory::Memmove(NodesData + WritePos, NodesData + MaxRemovedSubIdx + 1, TailCount * sizeof(FUpdateNodeBase*));
-				WritePos += TailCount;
-			}
-			Graph->Nodes.SetNum(WritePos, EAllowShrinking::No);
-			Graph->NumberOfNodes = WritePos;
+			Graph->SignaledNode.Init(false, OldSize);
 		}
+		if (Graph->GatedNode.Num() != OldSize)
+		{
+			Graph->GatedNode.Init(false, OldSize);
+		}
+		RemovedNodes.Sort([](const FUpdateNodeBase& A, const FUpdateNodeBase& B) { return A.SubGraphIndex > B.SubGraphIndex; });
+		for (const FUpdateNodeBase* Removed : RemovedNodes)
+		{
+			const int32 Slot = static_cast<int32>(Removed->SubGraphIndex);
+			Graph->Nodes.RemoveAtSwap(Slot, EAllowShrinking::No);
+			Graph->SignaledNode.RemoveAtSwap(Slot);
+			Graph->GatedNode.RemoveAtSwap(Slot);
+			if (Slot < Graph->Nodes.Num())
+			{
+				Graph->Nodes[Slot]->SubGraphIndex = Slot;
+			}
+		}
+		Graph->NumberOfNodes = Graph->Nodes.Num();
 
 		if (Graph->Nodes.IsEmpty())
 		{
@@ -2222,14 +2238,7 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 			continue;
 		}
 
-		// Rebuild SubGraphIndex for survivors. Positions below the first removal are untouched
-		// by the compaction, so only the shifted suffix needs rewriting.
-		for (int32 i = MinRemovedSubIdx; i < Graph->Nodes.Num(); i++)
-		{
-			Graph->Nodes[i]->SubGraphIndex = i;
-		}
-
-		// Rebuild TopologicalIndex for survivors (same bound, list-index space).
+		// Rebuild TopologicalIndex for survivors: positions below the first removal are untouched by the compaction.
 		for (int32 i = MinRemovedTopIdx; i < Graph->UpdateNodeList.Num(); i++)
 		{
 			Graph->UpdateNodeList[i]->TopologicalIndex = i;
@@ -2428,6 +2437,7 @@ void FExecutionManager::AssignSubGraphs()
 			FillFrom(FillFrom, Node);
 
 			Graph->SignaledNode.Init(false, SubGraphIndex);
+			Graph->GatedNode.Init(false, SubGraphIndex);
 			MarkSubGraphDirty(*Graph);
 			Graph->NumberOfNodes = SubGraphIndex;
 		}
@@ -2686,6 +2696,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		Node.SubGraphIndex = Graph->Nodes.Num() - 1;
 		Graph->NumberOfNodes++;
 		Graph->SignaledNode.Add(false);
+		Graph->GatedNode.Add(false);
 
 		// Targeted propagation: only the new node and the affected sub-DAG behind its RunBefore
 		// edges can change value (displaced nodes changed index, not edges).
@@ -3015,6 +3026,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 			GraphNode->SubGraphIndex = MergedGraph->Nodes.Num();
 			MergedGraph->Nodes.Add(GraphNode);
 			MergedGraph->SignaledNode.Add(bWasSignaled);
+			MergedGraph->GatedNode.Add(IsSignalGatedNode(*GraphNode));
 			MergedGraph->UpdateNodeList.Add(GraphNode);
 		}
 	}
@@ -3024,6 +3036,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 	Node.SubGraphIndex = MergedGraph->Nodes.Num();
 	MergedGraph->Nodes.Add(&Node);
 	MergedGraph->SignaledNode.Add(false);
+	MergedGraph->GatedNode.Add(false);
 
 	// The survivor's prefix below InsertPos is untouched, but transferred nodes carry their
 	// source graph's TopologicalIndex and must always be re-indexed, even below InsertPos.
@@ -3385,33 +3398,32 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 	TGuardValue<bool>	Executing(bIsExecuting, true);
 	TGuardValue<bool>	Running(Graph.bIsRunning, true);
 
-	for (FUpdateNodeBase* Node : Graph.UpdateNodeList)
+	// A run from the head of a graph that opens with a continuation stops there before any visit: no mask to build
+	if (!FromNode && !Graph.UpdateNodeList.IsEmpty() && Graph.UpdateNodeList[0]->Type == FUpdateNodeBase::Continuation)
 	{
-		// Restart execution at specified node if any
-		if(FromNode)
-		{
-			if(FromNode != Node)
-			{
-				continue;
-			}
-			FromNode = nullptr;
-			SetSuspendedNode(Graph, nullptr);
-		}
-		else if (Node->Type == FUpdateNodeBase::Continuation)
-		{
-			SetSuspendedNode(Graph, Node);
-			return false;
-		}
+		SetSuspendedNode(Graph, Graph.UpdateNodeList[0]);
+		return false;
+	}
 
+	// One node of either walk below, continuations excepted (the walks suspend on those themselves):
+	// a due node consumes its signal, runs, and signals its in-graph dependents.
+	// While a scheduled-node mask is published (see below), a node that runs must be in it: a tautology for the
+	// optimized walk, whose cursor only lands on set bits, and the comparison of OptimizedGraphRun 2, where the
+	// full walk runs against the mask the optimized walk would have followed.
+	auto VisitNode = [this, &Graph, DT](FUpdateNodeBase* Node)
+	{
 		// An unregistered node lingers in UpdateNodeList until the next rebuild or removal
 		// compaction; its callback must not run anymore
 		if (Node->bPendingRemove)
 		{
-			continue;
+			return;
 		}
 
 		if (!Node->bIsSignalable || Graph.SignaledNode[Node->SubGraphIndex])
 		{
+			checkf(!Graph.ScheduledNodeMask || (*Graph.ScheduledNodeMask)[Node->TopologicalIndex],
+				TEXT("'%s' runs but the optimized walk would have skipped it: gated, not signaled and not scheduled mid-run"), *Node->GetName());
+
 			// Consume the node's signal at its check: a signal raised later in the run (past this
 			// consume point) stays on the node and is consumed at the next frame's run
 			Graph.SignaledNode[Node->SubGraphIndex] = false;
@@ -3434,7 +3446,7 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 						++RunCounters.UnconditionalNodeRuns;
 					}
 				}
-#endif
+#endif // CSV_PROFILER_STATS
 			}
 
 			if (Node->bIsSignalable)
@@ -3449,14 +3461,122 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 					{
 						continue;
 					}
-					Graph.SignaledNode[DependantNode->SubGraphIndex] = true;
+					// A dependent that was not signalable, or not placed, when the signal was raised receives it here,
+					// and only here: PropagateSignal's cascade skips both, and placement never copies a predecessor's pending bit.
+					// The dependent runs after this node, so the optimized walk's cursor still finds the bit ahead of it,
+					// as for a mid-run signal (see PropagateSignal).
+					SetNodeSignaled(Graph, *DependantNode);
 				}
 			}
 		}
+	};
+
+	// The full walk dereferences every node of the run order to find the ones that run.
+	// The optimized walk visits only the signaled nodes and the nodes that are not gated: it maps their
+	// SubGraphIndex-keyed bits into a run-ordered mask of scheduled nodes, one dereference per scheduled node on top
+	// of its visit, and jumps between the set positions, so the idle gated nodes are never touched.
+	// Signals raised during the run schedule their node ahead of the cursor (see SetNodeSignaled).
+	// Behind the cursor they stay on the node for the next run, as in the full walk.
+	// The compared walk of OptimizedGraphRun 2 builds and publishes the same mask, then runs the full walk, so every
+	// node that runs or suspends the run is checked against it (see VisitNode and the full walk's continuation branch).
+	enum class EGraphWalk : uint8
+	{
+		Full,
+		Optimized,
+		Compared
+	};
+	// Dirty graphs rebuild before their bitsets can be trusted: they take the full walk
+	auto SelectGraphWalk = [&Graph, FromNode]() -> EGraphWalk
+	{
+		if (Graph.bNeedReorder || GOptimizedGraphRun == 0)
+		{
+			return EGraphWalk::Full;
+		}
+		// Bitsets that do not cover the run order, or a continuation off its position, cannot drive the run
+		const int32 NumNodes = Graph.UpdateNodeList.Num();
+		if (!ensureMsgf(Graph.SignaledNode.Num() == NumNodes && Graph.GatedNode.Num() == NumNodes && Graph.Nodes.Num() == NumNodes,
+			TEXT("Bitsets of %d signaled and %d gated bits over %d nodes do not cover the %d nodes in run order"), Graph.SignaledNode.Num(), Graph.GatedNode.Num(), Graph.Nodes.Num(), NumNodes))
+		{
+			return EGraphWalk::Full;
+		}
+		if (!ensureMsgf(!FromNode || (Graph.UpdateNodeList.IsValidIndex(FromNode->TopologicalIndex) && Graph.UpdateNodeList[FromNode->TopologicalIndex] == FromNode),
+			TEXT("Continuation '%s' is not at its position in the graph's run order"), *FromNode->GetName()))
+		{
+			return EGraphWalk::Full;
+		}
+		switch (GOptimizedGraphRun)
+		{
+		case 1:
+			return EGraphWalk::Optimized;
+		case 2:
+			return DO_CHECK ? EGraphWalk::Compared : EGraphWalk::Full;
+		default:
+			return EGraphWalk::Full;
+		}
+	};
+
+	const EGraphWalk Walk = SelectGraphWalk();
+	TBitArray<TInlineAllocator<256>> ScheduledNodes;
+	if (Walk != EGraphWalk::Full)
+	{
+		ScheduledNodes.Init(false, Graph.UpdateNodeList.Num());
+		for (int32 Index = Graph.GatedNode.Find(false); Index != INDEX_NONE; Index = Graph.GatedNode.FindFrom(false, Index + 1))
+		{
+			ScheduledNodes[Graph.Nodes[Index]->TopologicalIndex] = true;
+		}
+		for (TConstSetBitIterator<> It(Graph.SignaledNode); It; ++It)
+		{
+			ScheduledNodes[Graph.Nodes[It.GetIndex()]->TopologicalIndex] = true;
+		}
 	}
 
-	//@todo-ec: Execute pending after each graph? Or once after all graphs
-	//ExecutePendingOperations();
+	TGuardValue<TBitArray<TInlineAllocator<256>>*> PublishedScheduledNodes(Graph.ScheduledNodeMask, Walk != EGraphWalk::Full ? &ScheduledNodes : nullptr);
+
+	if (Walk == EGraphWalk::Optimized)
+	{
+		int32 IndexToVisit = FromNode ? FromNode->TopologicalIndex : ScheduledNodes.Find(true);
+		while (IndexToVisit != INDEX_NONE)
+		{
+			FUpdateNodeBase* Node = Graph.UpdateNodeList[IndexToVisit];
+			if (FromNode)
+			{
+				FromNode = nullptr;
+				SetSuspendedNode(Graph, nullptr);
+			}
+			else if (Node->Type == FUpdateNodeBase::Continuation)
+			{
+				SetSuspendedNode(Graph, Node);
+				return false;
+			}
+			VisitNode(Node);
+			// Looked up after the visit, so the bits it set ahead are found
+			IndexToVisit = ScheduledNodes.FindFrom(true, IndexToVisit + 1);
+		}
+		return true;
+	}
+
+	for (FUpdateNodeBase* Node : Graph.UpdateNodeList)
+	{
+		// Restart execution at specified node if any
+		if(FromNode)
+		{
+			if(FromNode != Node)
+			{
+				continue;
+			}
+			FromNode = nullptr;
+			SetSuspendedNode(Graph, nullptr);
+		}
+		else if (Node->Type == FUpdateNodeBase::Continuation)
+		{
+			checkf(!Graph.ScheduledNodeMask || (*Graph.ScheduledNodeMask)[Node->TopologicalIndex],
+				TEXT("'%s' suspends the run but the optimized walk would have skipped it: its gated bit is set"), *Node->GetName());
+			SetSuspendedNode(Graph, Node);
+			return false;
+		}
+
+		VisitNode(Node);
+	}
 
 	return true;
 }
@@ -3773,7 +3893,7 @@ SIZE_T FExecutionManager::GetAllocatedSize() const
 
 	for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
 	{
-		AllocatedSize += (sizeof(FExecutionSubGraph) + Graph->Nodes.GetAllocatedSize() + Graph->UpdateNodeList.GetAllocatedSize() + Graph->SignaledNode.GetAllocatedSize());
+		AllocatedSize += (sizeof(FExecutionSubGraph) + Graph->Nodes.GetAllocatedSize() + Graph->UpdateNodeList.GetAllocatedSize() + Graph->SignaledNode.GetAllocatedSize() + Graph->GatedNode.GetAllocatedSize());
 	}
 
 	FExecutionManager* MutableThis = const_cast<FExecutionManager*>(this);
@@ -4142,6 +4262,8 @@ void FExecutionManager::DumpState()
 		{
 			const bool bNodeSignaled = Graph->SignaledNode.IsValidIndex(Node->SubGraphIndex)
 				&& Graph->SignaledNode[Node->SubGraphIndex];
+			const bool bNodeGated = Graph->GatedNode.IsValidIndex(Node->SubGraphIndex)
+				&& Graph->GatedNode[Node->SubGraphIndex];
 
 			const TCHAR* HeaderBg = Node->bPendingRemove ? TEXT("#BDBDBD")
 			                      : bNodeSignaled        ? TEXT("#FF8A65")
@@ -4158,12 +4280,12 @@ void FExecutionManager::DumpState()
 				TEXT("        node%p [label=<<TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"2\" CELLPADDING=\"3\">")
 				TEXT("<TR><TD BGCOLOR=\"%s\"><B>%s</B></TD></TR>")
 				TEXT("<TR><TD ALIGN=\"LEFT\">Topo:%s  SgIdx:%d  Type:%s</TD></TR>")
-				TEXT("<TR><TD ALIGN=\"LEFT\">bSig:%s  bIsSig:%s  Pending:%s  NodeSig:%s</TD></TR>")
+				TEXT("<TR><TD ALIGN=\"LEFT\">bSig:%s  bIsSig:%s  Pending:%s  NodeSig:%s  Gated:%s</TD></TR>")
 				TEXT("</TABLE>>]"),
 				Node,
 				HeaderBg, *DisplayName,
 				*TopoStr, Node->SubGraphIndex, NodeTypeName(Node->Type),
-				B(Node->bSignalable), B(Node->bIsSignalable), B(Node->bPendingRemove), B(bNodeSignaled)
+				B(Node->bSignalable), B(Node->bIsSignalable), B(Node->bPendingRemove), B(bNodeSignaled), B(bNodeGated)
 			);
 		}
 

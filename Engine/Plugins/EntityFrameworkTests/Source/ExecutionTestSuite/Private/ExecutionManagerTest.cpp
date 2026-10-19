@@ -3,6 +3,8 @@
 #include "ExecutionManager.h"
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
 
@@ -21,6 +23,53 @@ namespace FExecutionManagerTest
 	UExecTestObject*	Obj2 = NewObject<UExecTestObject>();       \
 	UExecTestObject*	Obj3 = NewObject<UExecTestObject>();       \
 	ON_SCOPE_EXIT{ delete ExecutionManager; };
+
+// A parity failure must name the frame and the entries that differ:
+// ENTITY_TEST_EQUAL echoes only the compared expressions.
+// The frame is the latest entry in square brackets.
+// Empty when the two logs match.
+static FString DescribeFirstMismatch(const TCHAR* LeftName, const TArray<FString>& Left, const TCHAR* RightName, const TArray<FString>& Right)
+{
+	FString Frame = TEXT("the placement");
+	const int32 NumEntries = FMath::Max(Left.Num(), Right.Num());
+	for (int32 Index = 0; Index < NumEntries; ++Index)
+	{
+		const FString LeftEntry = Left.IsValidIndex(Index) ? Left[Index] : FString(TEXT("<end>"));
+		const FString RightEntry = Right.IsValidIndex(Index) ? Right[Index] : FString(TEXT("<end>"));
+		if (LeftEntry != RightEntry)
+		{
+			return FString::Printf(TEXT("%s and %s diverge in %s at entry %d: %s '%s', %s '%s'. %s: [%s]. %s: [%s]"),
+				LeftName, RightName, *Frame, Index, LeftName, *LeftEntry, RightName, *RightEntry,
+				LeftName, *FString::Join(Left, TEXT(", ")), RightName, *FString::Join(Right, TEXT(", ")));
+		}
+		if (LeftEntry.StartsWith(TEXT("[")))
+		{
+			Frame = LeftEntry;
+		}
+	}
+	return FString();
+}
+
+static bool ExpectSameSequence(FAutomationTestBase& Test, const TCHAR* LeftName, const TArray<FString>& Left, const TCHAR* RightName, const TArray<FString>& Right)
+{
+	const FString Mismatch = DescribeFirstMismatch(LeftName, Left, RightName, Right);
+	if (!Mismatch.IsEmpty())
+	{
+		if (FEntityTestHelpers::ShouldDebugBreakAndReturnOnFailure())
+		{
+			UE_DEBUG_BREAK();
+		}
+		Test.AddError(Mismatch);
+	}
+	return Mismatch.IsEmpty();
+}
+
+// A cvar held at a higher priority than SetByTemp ignores an FScopedCVar:
+// the specs read the value back rather than run under the wrong one
+static int32 GetCVarInt(const TCHAR* Name)
+{
+	return IConsoleManager::Get().FindConsoleVariable(Name)->GetInt();
+}
 
 //----------------------------------------------------------------------//
 // Tests
@@ -4337,6 +4386,1202 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(YC);
 				ExecutionManager->Unregister(XC);
 				ExecutionManager->Unregister(EndC);
+			});
+		});
+
+		Describe("StandAloneIdleRuns", [this]()
+		{
+			// Like the world's TransformComputation graph: a stand alone graph of gated nodes with outside sources,
+			// run several times a frame through links and flushes with nothing signaled
+			It("IdleRunCost", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				constexpr int32 NumGatedNodes = 5000;
+				constexpr int32 NumIdleRuns = 200;
+				int32 GatedRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+				TArray<FUpdateConnector> GatedNodes;
+				GatedNodes.Reserve(NumGatedNodes);
+				Deps.RunAfter.Add(Head);
+				Deps.SignaledBy.Add(Source);
+				for (int32 Index = 0; Index < NumGatedNodes; ++Index)
+				{
+					GatedNodes.Add(ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+					{
+						++GatedRuns;
+					}, Deps));
+				}
+
+				// Places the nodes and, like every frame, leaves the stand alone graph suspended at its head
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting no gated node to run at placement"), GatedRuns, 0);
+
+				const uint64 IdleStartCycles = FPlatformTime::Cycles64();
+				for (int32 Run = 0; Run < NumIdleRuns; ++Run)
+				{
+					ExecutionManager->RunStandAloneGraph(Head);
+				}
+				const double IdleSecondsPerRun = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - IdleStartCycles) / NumIdleRuns;
+				ENTITY_TEST_EQUAL(TEXT("Expecting idle runs to run no gated node"), GatedRuns, 0);
+
+				ExecutionManager->Signal(Source);
+				const uint64 SignaledStartCycles = FPlatformTime::Cycles64();
+				ExecutionManager->RunStandAloneGraph(Head);
+				const double SignaledSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - SignaledStartCycles);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the signaled run to run every gated node once"), GatedRuns, NumGatedNodes);
+
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the run to have consumed the signal"), GatedRuns, NumGatedNodes);
+
+				const FString Timing = FString::Printf(TEXT("Stand alone graph of %d gated nodes: idle run %.1f us (%.2f ns per node over %d runs), signaled run %.1f us"),
+					NumGatedNodes, IdleSecondsPerRun * 1e6, IdleSecondsPerRun / NumGatedNodes * 1e9, NumIdleRuns, SignaledSeconds * 1e6);
+				AddInfo(Timing);
+				UE_LOGF(LogExecutionManager, Display, "%ls", *Timing);
+
+				for (FUpdateConnector& Gated : GatedNodes)
+				{
+					ExecutionManager->Unregister(Gated);
+				}
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Unregister(Head);
+			});
+
+			It("UnconditionalNodeKeepsTheGraphRunning", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				int32 GatedRuns = 0;
+				int32 UnconditionalRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+				Deps.RunAfter.Add(Head);
+				Deps.SignaledBy.Add(Source);
+				FUpdateConnector Gated = ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+				{
+					++GatedRuns;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Head);
+				FUpdateConnector Unconditional = ExecutionManager->RegisterFunction([&UnconditionalRuns](float DT)
+				{
+					++UnconditionalRuns;
+				}, Deps);
+
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run on every run"), UnconditionalRuns, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node to stay idle"), GatedRuns, 0);
+
+				// Removed at the next Execute: the graph holds gated nodes only from there on
+				ExecutionManager->Unregister(Unconditional);
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the removed node to stop running"), UnconditionalRuns, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node to stay idle"), GatedRuns, 0);
+
+				ExecutionManager->Signal(Source);
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the signal to reach the gated node of the idle graph"), GatedRuns, 1);
+
+				// Back to a graph with work once the drain places the new unconditional node
+				FUpdateConnector Unconditional2 = ExecutionManager->RegisterFunction([&UnconditionalRuns](float DT)
+				{
+					++UnconditionalRuns;
+				}, Deps);
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the re-added unconditional node to run"), UnconditionalRuns, 3);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node to stay idle without a new signal"), GatedRuns, 1);
+
+				ExecutionManager->Unregister(Unconditional2);
+				ExecutionManager->Unregister(Gated);
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Unregister(Head);
+			});
+
+			It("GatedNodeLosingItsSourceRunsUnconditionally", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				int32 GatedRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+				Deps.RunAfter.Add(Head);
+				Deps.SignaledBy.Add(Source);
+				FUpdateConnector Gated = ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+				{
+					++GatedRuns;
+				}, Deps);
+
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node to stay idle"), GatedRuns, 0);
+
+				// Its only signal source goes away: the node free-runs from the next Execute's rebuild on
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the node to run unconditionally once its source is gone"), GatedRuns, 1);
+
+				ExecutionManager->Unregister(Gated);
+				ExecutionManager->Unregister(Head);
+			});
+
+			It("InnerContinuationStillSuspendsAnIdleGraph", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				int32 GatedRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+				Deps.RunAfter.Add(Head);
+				FUpdateConnector Inner = ExecutionManager->RegisterContinuation("Inner", Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Inner);
+				Deps.SignaledBy.Add(Source);
+				FUpdateConnector Gated = ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+				{
+					++GatedRuns;
+				}, Deps);
+
+				ExecutionManager->Execute();
+
+				// Nothing to run, but the run must still stop at the inner continuation for its own Continue
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_TRUE(TEXT("Expecting the graph to be suspended at the inner continuation"), ExecutionManager->CanBeContinued(Inner));
+				ENTITY_TEST_FALSE(TEXT("Expecting the head not to re-enter a graph suspended elsewhere"), ExecutionManager->CanBeContinued(Head));
+
+				ExecutionManager->Signal(Source);
+				ExecutionManager->Continue(Inner);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the continue to run the signaled node"), GatedRuns, 1);
+
+				ExecutionManager->Unregister(Gated);
+				ExecutionManager->Unregister(Inner);
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Unregister(Head);
+			});
+		});
+
+		Describe("OptimizedRuns", [this]()
+		{
+			// A run visits the signaled and unconditional nodes through the graph's bitsets instead of walking every
+			// node (EntityFrameWork.Execution.OptimizedGraphRun).
+			// These specs, the timed probe excepted, run with the structural validator on, so every registration and
+			// flush checks the gated bits, and they compare the optimized run with the full walk it replaces.
+
+			// The same stand alone graph driven through the same sequence under both walks: unconditional and gated
+			// callbacks, an unconditional sync node, an inner continuation, and signals raised from inside a run ahead
+			// of and behind the cursor.
+			// Built on a fresh manager per walk.
+			It("ParityWithTheFullWalk", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					bool bRaiseLateSignal = false;
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+					FUpdateConnector Source = Manager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+					FUpdateConnector LateSource = Manager->RegisterSyncNode(FName("LateSource"), /*bSignalable*/true, Deps);
+
+					// Runs every time, and raises the late signal when the sequence asks for it
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector Unconditional = Manager->RegisterFunction([&OutLog, &bRaiseLateSignal, Manager, &LateSource](float DT)
+					{
+						OutLog.Add(TEXT("Unconditional"));
+						if (bRaiseLateSignal)
+						{
+							Manager->Signal(LateSource);
+						}
+					}, Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					Deps.SignaledBy.Add(Source);
+					FUpdateConnector Gated1 = Manager->RegisterFunction(Record(TEXT("Gated1")), Deps);
+					FUpdateConnector Gated2 = Manager->RegisterFunction(Record(TEXT("Gated2")), Deps);
+
+					// Signalable through its predecessor only: runs when Gated1 runs and propagates to it
+					Deps.Clear();
+					Deps.RunAfter.Add(Gated1);
+					FUpdateConnector Chained = Manager->RegisterFunction(Record(TEXT("Chained")), Deps);
+
+					// Nothing to record: both walks visit it
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector Sync = Manager->RegisterSyncNode(FName("Sync"), /*bSignalable*/false, Deps);
+
+					// Gated by the late signal and ordered before the node raising it: the raise reaches it behind the
+					// cursor, so it runs at the next run only
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					Deps.RunBefore.Add(Unconditional);
+					Deps.SignaledBy.Add(LateSource);
+					FUpdateConnector Early = Manager->RegisterFunction(Record(TEXT("Early")), Deps);
+
+					// Gated by the late signal and ordered after the node raising it: runs in the same run
+					Deps.Clear();
+					Deps.RunAfter.Add(Unconditional);
+					Deps.SignaledBy.Add(LateSource);
+					FUpdateConnector Late = Manager->RegisterFunction(Record(TEXT("Late")), Deps);
+
+					// Inner continuation behind the callbacks, with a gated node behind it
+					Deps.Clear();
+					Deps.RunAfter.Add(Chained);
+					Deps.RunAfter.Add(Gated2);
+					Deps.RunAfter.Add(Late);
+					FUpdateConnector Inner = Manager->RegisterContinuation("Inner", Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Inner);
+					Deps.SignaledBy.Add(Source);
+					FUpdateConnector Gated3 = Manager->RegisterFunction(Record(TEXT("Gated3")), Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+					OutLog.Reset();
+
+					// 1. Nothing signaled: the unconditional node runs and the run stops at the inner continuation
+					OutLog.Add(TEXT("[run 1]"));
+					Manager->RunStandAloneGraph(Head);
+					OutLog.Add(TEXT("[continue 1]"));
+					Manager->Continue(Inner);
+
+					// 2. Source signaled and the late signal raised mid-run: Late runs this run, Early at the next
+					OutLog.Add(TEXT("[run 2]"));
+					Manager->Signal(Source);
+					bRaiseLateSignal = true;
+					Manager->RunStandAloneGraph(Head);
+					bRaiseLateSignal = false;
+					OutLog.Add(TEXT("[continue 2]"));
+					Manager->Continue(Inner);
+
+					// 3. Nothing new: Early consumes the signal raised behind the cursor in run 2
+					OutLog.Add(TEXT("[run 3]"));
+					Manager->RunStandAloneGraph(Head);
+					OutLog.Add(TEXT("[continue 3]"));
+					Manager->Continue(Inner);
+
+					Manager->Unregister(Gated3);
+					Manager->Unregister(Inner);
+					Manager->Unregister(Late);
+					Manager->Unregister(Early);
+					Manager->Unregister(Sync);
+					Manager->Unregister(Gated2);
+					Manager->Unregister(Chained);
+					Manager->Unregister(Gated1);
+					Manager->Unregister(Unconditional);
+					Manager->Unregister(LateSource);
+					Manager->Unregister(Source);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				RunScenario(1, OptimizedLog);
+				TArray<FString> FullLog;
+				RunScenario(0, FullLog);
+
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+
+				auto CountOf = [&OptimizedLog](const TCHAR* Name)
+				{
+					int32 Count = 0;
+					for (const FString& Entry : OptimizedLog)
+					{
+						Count += Entry == Name ? 1 : 0;
+					}
+					return Count;
+				};
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run in every run"), CountOf(TEXT("Unconditional")), 3);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated nodes to run once each"), CountOf(TEXT("Gated1")) + CountOf(TEXT("Gated2")) + CountOf(TEXT("Gated3")), 3);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the chained node to run once, with its predecessor"), CountOf(TEXT("Chained")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late to run once"), CountOf(TEXT("Late")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Early to run once"), CountOf(TEXT("Early")), 1);
+				auto IndexFrom = [&OptimizedLog](const TCHAR* Name, int32 From) -> int32
+				{
+					for (int32 Index = FMath::Max(From, 0); Index < OptimizedLog.Num(); ++Index)
+					{
+						if (OptimizedLog[Index] == Name)
+						{
+							return Index;
+						}
+					}
+					return INDEX_NONE;
+				};
+				const int32 Run2 = IndexFrom(TEXT("[run 2]"), 0);
+				const int32 Continue2 = IndexFrom(TEXT("[continue 2]"), 0);
+				const int32 Run3 = IndexFrom(TEXT("[run 3]"), 0);
+				const int32 LateIndex = IndexFrom(TEXT("Late"), 0);
+				const int32 Gated3Index = IndexFrom(TEXT("Gated3"), 0);
+				ENTITY_TEST_TRUE(TEXT("Expecting Late to run in run 2, after the node raising its signal"), LateIndex > IndexFrom(TEXT("Unconditional"), Run2) && LateIndex < Continue2);
+				ENTITY_TEST_TRUE(TEXT("Expecting Gated3 to run after continue 2"), Gated3Index > Continue2 && Gated3Index < Run3);
+				ENTITY_TEST_TRUE(TEXT("Expecting Early to run in run 3, the run after its signal"), IndexFrom(TEXT("Early"), 0) > Run3);
+			});
+
+			// A linked graph run inline signals a node of the graph hosting the link: the host run, optimized or full,
+			// consumes that signal in the same run
+			It("LinkRunSignalIntoTheHostGraphRunsThisFrame", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, int32& OutGatedRuns)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+					OutGatedRuns = 0;
+
+					FUpdateDependencies Deps;
+					FUpdateConnector LinkedHead = Manager->RegisterContinuation("LinkedHead", Deps, /*bStandAlone*/true);
+					FUpdateConnector HostHead = Manager->RegisterContinuation("HostHead", Deps, /*bStandAlone*/true);
+					FUpdateConnector Source = Manager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+					// The linked graph raises the signal when it runs
+					Deps.RunAfter.Add(LinkedHead);
+					FUpdateConnector Raiser = Manager->RegisterFunction([Manager, &Source](float DT)
+					{
+						Manager->Signal(Source);
+					}, Deps);
+
+					// The host graph runs the linked graph through its link, then a node gated by the signal
+					Deps.Clear();
+					Deps.RunAfter.Add(HostHead);
+					FUpdateConnector Link = Manager->RegisterGraphLink(FName("Link"), LinkedHead, Deps);
+					Deps.Clear();
+					Deps.RunAfter.Add(Link);
+					Deps.SignaledBy.Add(Source);
+					FUpdateConnector Gated = Manager->RegisterFunction([&OutGatedRuns](float DT)
+					{
+						++OutGatedRuns;
+					}, Deps);
+
+					Manager->Execute();
+					Manager->RunStandAloneGraph(HostHead);
+
+					Manager->Unregister(Gated);
+					Manager->Unregister(Link);
+					Manager->Unregister(Raiser);
+					Manager->Unregister(Source);
+					Manager->Unregister(HostHead);
+					Manager->Unregister(LinkedHead);
+				};
+
+				int32 OptimizedGatedRuns = 0;
+				RunScenario(1, OptimizedGatedRuns);
+				int32 FullGatedRuns = 0;
+				RunScenario(0, FullGatedRuns);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the optimized host run to consume the link's signal this run"), OptimizedGatedRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the full walk to consume the link's signal this run"), FullGatedRuns, 1);
+			});
+
+			// The gated bits follow the nodes through a window insert, a removal compaction and a merge, each
+			// checked by the validator and proven by the run that follows
+			It("BitsFollowInsertsRemovalsAndMerges", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				int32 GatedRuns = 0;
+				int32 InsertedRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+				Deps.RunAfter.Add(Head);
+				Deps.SignaledBy.Add(Source);
+				FUpdateConnector Gated1 = ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+				{
+					++GatedRuns;
+				}, Deps);
+				FUpdateConnector Gated2 = ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+				{
+					++GatedRuns;
+				}, Deps);
+				ExecutionManager->Execute();
+
+				// Window insert into the placed graph, between the head and a gated node: the new node is unconditional
+				// (an unconditional predecessor, no signal source) and is ungated from its placement on
+				Deps.Clear();
+				Deps.RunAfter.Add(Head);
+				Deps.RunBefore.Add(Gated1);
+				FUpdateConnector Inserted = ExecutionManager->RegisterFunction([&InsertedRuns](float DT)
+				{
+					++InsertedRuns;
+				}, Deps);
+				ExecutionManager->Execute();
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window-inserted unconditional node to run"), InsertedRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated nodes to stay idle"), GatedRuns, 0);
+
+				// Removal compaction: the survivors' bits follow their new indices
+				ExecutionManager->Unregister(Gated1);
+				ExecutionManager->Execute();
+				ExecutionManager->Signal(Source);
+				ExecutionManager->RunStandAloneGraph(Head);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the inserted node to run after the compaction"), InsertedRuns, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the remaining gated node to run on its signal"), GatedRuns, 1);
+
+				// Merge: two placed graphs bridged by a new node keep every node's bit through the transfer
+				int32 LeftRuns = 0;
+				int32 RightRuns = 0;
+				int32 BridgeRuns = 0;
+				Deps.Clear();
+				FUpdateConnector Left = ExecutionManager->RegisterFunction([&LeftRuns](float DT)
+				{
+					++LeftRuns;
+				}, Deps);
+				FUpdateConnector Right = ExecutionManager->RegisterFunction([&RightRuns](float DT)
+				{
+					++RightRuns;
+				}, Deps);
+				Deps.RunAfter.Add(Left);
+				Deps.RunAfter.Add(Right);
+				FUpdateConnector Bridge = ExecutionManager->RegisterFunction([&BridgeRuns](float DT)
+				{
+					++BridgeRuns;
+				}, Deps);
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting both merged sources to run"), LeftRuns + RightRuns, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the bridging node to run"), BridgeRuns, 1);
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting the merged graph to keep running its unconditional nodes"), LeftRuns + RightRuns + BridgeRuns, 6);
+
+				ExecutionManager->Unregister(Bridge);
+				ExecutionManager->Unregister(Right);
+				ExecutionManager->Unregister(Left);
+				ExecutionManager->Unregister(Inserted);
+				ExecutionManager->Unregister(Gated2);
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Unregister(Head);
+			});
+
+			// Signals pending on nodes placed after a removed node follow those nodes through the removal compaction,
+			// which renumbers the survivors: the next run executes exactly the signaled nodes, in both walks
+			It("SignalsSurviveARemovalCompaction", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+					// Registered before the gated chain, so it takes a lower slot than the nodes whose bits the removal moves
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector Removed = Manager->RegisterFunction(Record(TEXT("Removed")), Deps);
+					FUpdateConnector Source = Manager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+					Deps.Clear();
+					Deps.RunAfter.Add(Source);
+					FUpdateConnector Gated1 = Manager->RegisterFunction(Record(TEXT("Gated1")), Deps);
+					Deps.Clear();
+					Deps.RunAfter.Add(Gated1);
+					FUpdateConnector Gated2 = Manager->RegisterFunction(Record(TEXT("Gated2")), Deps);
+					Deps.Clear();
+					Deps.RunAfter.Add(Gated2);
+					FUpdateConnector Gated3 = Manager->RegisterFunction(Record(TEXT("Gated3")), Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+
+					OutLog.Add(TEXT("[frame 1]"));
+					Manager->RunStandAloneGraph(Head);
+
+					// Signaled before the removal, so the compaction runs with the chain's bits set
+					Manager->Signal(Source);
+					Manager->Unregister(Removed);
+
+					OutLog.Add(TEXT("[frame 2]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 3]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					Manager->Unregister(Gated3);
+					Manager->Unregister(Gated2);
+					Manager->Unregister(Gated1);
+					Manager->Unregister(Source);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				RunScenario(1, OptimizedLog);
+				TArray<FString> FullLog;
+				RunScenario(0, FullLog);
+
+				TArray<FString> Expected = { TEXT("[frame 1]"), TEXT("Removed"), TEXT("[frame 2]"), TEXT("Gated1"), TEXT("Gated2"), TEXT("Gated3"), TEXT("[frame 3]") };
+				if (!ExpectSameSequence(*this, TEXT("the full walk"), FullLog, TEXT("the expected sequence"), Expected))
+				{
+					return;
+				}
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+			});
+
+			// A rebuild re-inits the gated bits and backs up then reapplies the signaled bits: the optimized run after it
+			// must visit exactly what the full walk runs, including a signal deferred on a node the rebuild places
+			It("PendingSignalsSurviveTheFullRebuild", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+					FUpdateConnector Source = Manager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector Unconditional = Manager->RegisterFunction(Record(TEXT("Unconditional")), Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					Deps.SignaledBy.Add(Source);
+					FUpdateConnector Gated1 = Manager->RegisterFunction(Record(TEXT("Gated1")), Deps);
+					FUpdateConnector Gated2 = Manager->RegisterFunction(Record(TEXT("Gated2")), Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Gated1);
+					FUpdateConnector Chained = Manager->RegisterFunction(Record(TEXT("Chained")), Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector Sync = Manager->RegisterSyncNode(FName("Sync"), /*bSignalable*/false, Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+					OutLog.Reset();
+
+					OutLog.Add(TEXT("[frame 0]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 1]"));
+					Manager->Signal(Source);
+					Deps.Clear();
+					Deps.RunAfter.Add(Head);
+					Deps.SignaledBy.Add(Source);
+					FUpdateConnector Late1 = Manager->RegisterFunction(Record(TEXT("Late1")), Deps);
+					FUpdateConnector Late2 = Manager->RegisterFunction(Record(TEXT("Late2")), Deps);
+					Manager->Signal(Late1);
+					// Two pending inserts exceed max(threshold 1, 5 percent of the ten live nodes), so the drain dirties every
+					// graph and the single ReOrderNodesAndBreakCycles rebuilds them with Source's signal delivered and Late1's
+					// deferred: the late nodes are placed by that rebuild's flood-fill, not by a window insert
+					{
+						FScopedCVar<int32> BulkThresholdCVar(TEXT("EntityFrameWork.Execution.BulkInsertThreshold"), 1);
+						ENTITY_TEST_EQUAL(TEXT("Expecting the scope to lower the bulk insert threshold"), GetCVarInt(TEXT("EntityFrameWork.Execution.BulkInsertThreshold")), 1);
+						Manager->Execute();
+					}
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 2]"));
+					// The registration runs the structural validator over the rebuilt graph and window-inserts into it
+					FUpdateConnector Late3 = Manager->RegisterFunction(Record(TEXT("Late3")), Deps);
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 3]"));
+					Manager->Signal(Source);
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					Manager->Unregister(Late3);
+					Manager->Unregister(Late2);
+					Manager->Unregister(Late1);
+					Manager->Unregister(Sync);
+					Manager->Unregister(Chained);
+					Manager->Unregister(Gated2);
+					Manager->Unregister(Gated1);
+					Manager->Unregister(Unconditional);
+					Manager->Unregister(Source);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				RunScenario(1, OptimizedLog);
+				TArray<FString> FullLog;
+				RunScenario(0, FullLog);
+
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+
+				auto CountInFrame = [](const TArray<FString>& Log, const TCHAR* FrameTag, const TCHAR* Name) -> int32
+				{
+					int32 Count = 0;
+					bool bInFrame = false;
+					for (const FString& Entry : Log)
+					{
+						if (Entry.StartsWith(TEXT("[")))
+						{
+							bInFrame = Entry == FrameTag;
+						}
+						else if (bInFrame && Entry == Name)
+						{
+							++Count;
+						}
+					}
+					return Count;
+				};
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run in frame 0"), CountInFrame(FullLog, TEXT("[frame 0]"), TEXT("Unconditional")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run through the rebuild"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Unconditional")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Gated1 to run on the signal delivered before the rebuild"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Gated1")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Chained to run with its predecessor"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Chained")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Gated2 to run on the signal delivered before the rebuild"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Gated2")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late1 to run on its signal deferred until the rebuild placed it"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Late1")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late2, registered after Source's signal, to stay idle"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Late2")), 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late3 not to run before its registration"), CountInFrame(FullLog, TEXT("[frame 1]"), TEXT("Late3")), 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run in frame 2"), CountInFrame(FullLog, TEXT("[frame 2]"), TEXT("Unconditional")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Gated1 to stay idle once its signal is consumed"), CountInFrame(FullLog, TEXT("[frame 2]"), TEXT("Gated1")), 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late1 to stay idle once its deferred signal is consumed"), CountInFrame(FullLog, TEXT("[frame 2]"), TEXT("Late1")), 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unconditional node to run in frame 3"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Unconditional")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Gated1 to run on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Gated1")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Chained to run with its predecessor on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Chained")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Gated2 to run on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Gated2")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late1 to run on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Late1")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Late2 to run on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Late2")), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window-inserted Late3 to run on Source's second signal"), CountInFrame(FullLog, TEXT("[frame 3]"), TEXT("Late3")), 1);
+			});
+
+			// Nodes registered from inside Execute are placed by the next Execute's drain, under the validator: singletons
+			// flushed by the frame rebuild, a bridge merging the anchor's graph into the spawner's, and a chain tail placed
+			// on its own because its head was unregistered before the drain.
+			// The nodes unregistered before the drain are never placed and never run.
+			// Every other spawned node runs from the frame after its spawn.
+			It("StagingGraphsSurviveDestroysFlushesAndMerges", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				int32 SpawnRound = 0;
+				int32 SpawnerRuns = 0;
+				int32 DoomedRuns = 0;
+				int32 FlushedRuns = 0;
+				int32 AnchorRuns = 0;
+				int32 BridgeRuns = 0;
+				int32 ChainHeadRuns = 0;
+				int32 ChainTailRuns = 0;
+				TArray<FUpdateConnector> Doomed;
+				TArray<FUpdateConnector> Flushed;
+				TArray<FUpdateConnector> Anchors;
+				TArray<FUpdateConnector> Bridges;
+				TArray<FUpdateConnector> ChainHeads;
+				TArray<FUpdateConnector> ChainTails;
+
+				// Keeps the spawner off the Root auto-edge, so a bridge ordering itself after the spawner does not sever that
+				// edge and dirty the root graph: every round then takes the merge path
+				FUpdateDependencies Deps;
+				FUpdateConnector Base = ExecutionManager->RegisterSyncNode(FName("Base"), /*bSignalable*/false, Deps);
+
+				FUpdateConnector Spawner;
+				Deps.RunAfter.Add(Base);
+				Spawner = ExecutionManager->RegisterFunction([&SpawnRound, &SpawnerRuns, &DoomedRuns, &FlushedRuns, &AnchorRuns, &BridgeRuns,
+					&ChainHeadRuns, &ChainTailRuns, &Doomed, &Flushed, &Anchors, &Bridges, &ChainHeads, &ChainTails, &Spawner, ExecutionManager](float DT)
+				{
+					++SpawnerRuns;
+					if (SpawnRound == 0)
+					{
+						return;
+					}
+					SpawnRound = 0;
+
+					// Registered from inside Execute, these wait for the next Execute's drain: Doomed, Flushed, Anchor and ChainHead
+					// with no dependency, ChainTail behind ChainHead, and Bridge between the anchor and the spawner
+					FUpdateDependencies SpawnDeps;
+					Doomed.Add(ExecutionManager->RegisterFunction([&DoomedRuns](float DT) { ++DoomedRuns; }, SpawnDeps));
+					Flushed.Add(ExecutionManager->RegisterFunction([&FlushedRuns](float DT) { ++FlushedRuns; }, SpawnDeps));
+					Anchors.Add(ExecutionManager->RegisterFunction([&AnchorRuns](float DT) { ++AnchorRuns; }, SpawnDeps));
+					SpawnDeps.RunAfter.Add(Anchors.Last());
+					SpawnDeps.RunAfter.Add(Spawner);
+					Bridges.Add(ExecutionManager->RegisterFunction([&BridgeRuns](float DT) { ++BridgeRuns; }, SpawnDeps));
+					SpawnDeps.Clear();
+					ChainHeads.Add(ExecutionManager->RegisterFunction([&ChainHeadRuns](float DT) { ++ChainHeadRuns; }, SpawnDeps));
+					SpawnDeps.RunAfter.Add(ChainHeads.Last());
+					ChainTails.Add(ExecutionManager->RegisterFunction([&ChainTailRuns](float DT) { ++ChainTailRuns; }, SpawnDeps));
+				}, Deps);
+
+				// Places Base and the spawner, which spawns nothing yet
+				ExecutionManager->Execute();
+
+				SpawnRound = 1;
+				ExecutionManager->Execute();
+				// Unregistered before the next Execute places them
+				ExecutionManager->Unregister(Doomed[0]);
+				ExecutionManager->Unregister(ChainHeads[0]);
+
+				SpawnRound = 2;
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting the spawner to run in every frame"), SpawnerRuns, 3);
+				ENTITY_TEST_EQUAL(TEXT("Expecting round 1's flushed singleton to run from the frame after its spawn"), FlushedRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting round 1's anchor to run from the frame after its spawn"), AnchorRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting round 1's bridge to run from the frame after its spawn"), BridgeRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting round 1's chain tail, its head unregistered before the drain, to run from the frame after its spawn"), ChainTailRuns, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the doomed nodes never to run"), DoomedRuns, 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unregistered chain heads never to run"), ChainHeadRuns, 0);
+				ExecutionManager->Unregister(Doomed[1]);
+				ExecutionManager->Unregister(ChainHeads[1]);
+
+				SpawnRound = 3;
+				ExecutionManager->Execute();
+				ExecutionManager->Unregister(Doomed[2]);
+				ExecutionManager->Unregister(ChainHeads[2]);
+
+				ExecutionManager->Execute();
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting the spawner to run in every frame"), SpawnerRuns, 6);
+				ENTITY_TEST_EQUAL(TEXT("Expecting every flushed singleton to run in every frame after its spawn"), FlushedRuns, 9);
+				ENTITY_TEST_EQUAL(TEXT("Expecting every anchor to run in every frame after its spawn"), AnchorRuns, 9);
+				ENTITY_TEST_EQUAL(TEXT("Expecting every bridge to run in every frame after its spawn"), BridgeRuns, 9);
+				ENTITY_TEST_EQUAL(TEXT("Expecting every chain tail to run in every frame after its spawn"), ChainTailRuns, 9);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the doomed nodes never to run"), DoomedRuns, 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unregistered chain heads never to run"), ChainHeadRuns, 0);
+
+				for (FUpdateConnector& Connector : ChainTails)
+				{
+					ExecutionManager->Unregister(Connector);
+				}
+				for (FUpdateConnector& Connector : Bridges)
+				{
+					ExecutionManager->Unregister(Connector);
+				}
+				for (FUpdateConnector& Connector : Anchors)
+				{
+					ExecutionManager->Unregister(Connector);
+				}
+				for (FUpdateConnector& Connector : Flushed)
+				{
+					ExecutionManager->Unregister(Connector);
+				}
+				ExecutionManager->Unregister(Spawner);
+				ExecutionManager->Unregister(Base);
+				// So the removal flush and the validator run over the emptied graphs
+				ExecutionManager->Execute();
+			});
+
+			// Mirror of GatedNodeLosingItsSourceRunsUnconditionally: a node running every frame that gains a signal source,
+			// directly or through a signalable predecessor, must become gated with its bit and skip unless signaled,
+			// identically in both walks
+			It("UngatedNodeGainingASourceRunsOnlyWhenSignaled", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog, bool& bOutGainedSourceIsGated, bool& bOutChainedIsGated)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector X = Manager->RegisterSyncNode(FName("X"), /*bSignalable*/true, Deps);
+					FUpdateConnector D = Manager->RegisterFunction(Record(TEXT("D")), Deps);
+
+					// In the root graph: runs during Execute
+					Deps.Clear();
+					FUpdateConnector E = Manager->RegisterFunction(Record(TEXT("E")), Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+					OutLog.Reset();
+
+					OutLog.Add(TEXT("[frame 1]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 2]"));
+					// D gains a signal source in place: its graph is rebuilt and D is gated from then on
+					Deps.Clear();
+					Deps.Signaling.Add(D);
+					FUpdateConnector Source = Manager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+					// E leaves the root graph for X's and becomes chain-gated behind it
+					Manager->RunAfter(E, X);
+					Manager->Execute();
+					bOutGainedSourceIsGated = FExecutionTestUtils::GetNodeFromConnector(D)->bIsSignalable;
+					bOutChainedIsGated = FExecutionTestUtils::GetNodeFromConnector(E)->bIsSignalable;
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 3]"));
+					// A registration after the rebuild runs the structural validator over the rebuilt gated bits
+					Deps.Clear();
+					FUpdateConnector Probe = Manager->RegisterSyncNode(FName("Probe"), /*bSignalable*/false, Deps);
+					Manager->Signal(Source);
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 4]"));
+					Manager->Signal(X);
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 5]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					Manager->Unregister(Probe);
+					Manager->Unregister(Source);
+					Manager->Unregister(E);
+					Manager->Unregister(D);
+					Manager->Unregister(X);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				bool bOptimizedGainedSourceIsGated = false;
+				bool bOptimizedChainedIsGated = false;
+				RunScenario(1, OptimizedLog, bOptimizedGainedSourceIsGated, bOptimizedChainedIsGated);
+				TArray<FString> FullLog;
+				bool bFullGainedSourceIsGated = false;
+				bool bFullChainedIsGated = false;
+				RunScenario(0, FullLog, bFullGainedSourceIsGated, bFullChainedIsGated);
+
+				ENTITY_TEST_TRUE(TEXT("Expecting the node gaining a signal source to be gated in the optimized run"), bOptimizedGainedSourceIsGated);
+				ENTITY_TEST_TRUE(TEXT("Expecting the node ordered after a signalable node to be gated in the optimized run"), bOptimizedChainedIsGated);
+				ENTITY_TEST_TRUE(TEXT("Expecting the node gaining a signal source to be gated in the full walk"), bFullGainedSourceIsGated);
+				ENTITY_TEST_TRUE(TEXT("Expecting the node ordered after a signalable node to be gated in the full walk"), bFullChainedIsGated);
+
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+
+				TArray<FString> Expected = { TEXT("[frame 1]"), TEXT("E"), TEXT("D"), TEXT("[frame 2]"), TEXT("[frame 3]"), TEXT("D"), TEXT("[frame 4]"), TEXT("E"), TEXT("[frame 5]") };
+				if (!ExpectSameSequence(*this, TEXT("the full walk"), FullLog, TEXT("the expected sequence"), Expected))
+				{
+					return;
+				}
+			});
+
+			// A dependent placed by a window insert after its signalable predecessor was signaled is run by the full walk in
+			// the same run, through the dependent-join at the predecessor's visit.
+			// The optimized run must do the same: the join schedules the dependent (see VisitNode in RunGraph).
+			It("DependentPlacedAfterItsSourceWasSignaledRunsThisRun", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog, bool& bOutDependentIsChainGated)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector X = Manager->RegisterSyncNode(FName("X"), /*bSignalable*/true, Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+					OutLog.Reset();
+
+					OutLog.Add(TEXT("[frame 1]"));
+					Manager->Signal(X);
+					// Registered after the signal, so no propagation reached it: the drain window-inserts it behind X as
+					// chain-gated with a clear bit
+					Deps.Clear();
+					Deps.RunAfter.Add(X);
+					FUpdateConnector D = Manager->RegisterFunction(Record(TEXT("D")), Deps);
+					Manager->Execute();
+					bOutDependentIsChainGated = FExecutionTestUtils::GetNodeFromConnector(D)->bIsSignalable;
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 2]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 3]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					Manager->Unregister(D);
+					Manager->Unregister(X);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				bool bOptimizedDependentIsChainGated = false;
+				RunScenario(1, OptimizedLog, bOptimizedDependentIsChainGated);
+				TArray<FString> FullLog;
+				bool bFullDependentIsChainGated = false;
+				RunScenario(0, FullLog, bFullDependentIsChainGated);
+
+				// Reported whatever the outcome, so a green result still shows what ran
+				AddInfo(FString::Printf(TEXT("Optimized run: [%s]. Full walk: [%s]"), *FString::Join(OptimizedLog, TEXT(", ")), *FString::Join(FullLog, TEXT(", "))));
+				ENTITY_TEST_TRUE(TEXT("Expecting the dependent to be chain-gated behind its predecessor in the optimized run"), bOptimizedDependentIsChainGated);
+				ENTITY_TEST_TRUE(TEXT("Expecting the dependent to be chain-gated behind its predecessor in the full walk"), bFullDependentIsChainGated);
+
+				TArray<FString> Expected = { TEXT("[frame 1]"), TEXT("D"), TEXT("[frame 2]"), TEXT("[frame 3]") };
+				if (!ExpectSameSequence(*this, TEXT("the full walk"), FullLog, TEXT("the expected sequence"), Expected))
+				{
+					return;
+				}
+
+				// Last, so a failure here with the premise and the reference green can only be the dependent-join
+				// missing the scheduled-node mask
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+			});
+
+			// A dependent that becomes chain-gated after its predecessor was signaled (its unconditional predecessor
+			// unregisters) has no signaled bit.
+			// The full walk runs it through the dependent-join in the same run, and the optimized run must too.
+			It("DependentChainGatedAfterItsSourceWasSignaledRunsThisRun", [this]()
+			{
+				FScopedCVar<int32> ValidateCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scope to turn the structural validator on"), GetCVarInt(TEXT("EntityFrameWork.Execution.ValidateOnRegistration")), 1);
+
+				auto RunScenario = [](int32 OptimizedGraphRun, TArray<FString>& OutLog, bool& bOutDependentIsChainGated)
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), OptimizedGraphRun);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), OptimizedGraphRun);
+					FExecutionManager* Manager = new FExecutionManager();
+					ON_SCOPE_EXIT{ delete Manager; };
+
+					auto Record = [&OutLog](const TCHAR* Name)
+					{
+						return [&OutLog, Name](float DT) { OutLog.Add(Name); };
+					};
+
+					FUpdateDependencies Deps;
+					FUpdateConnector Head = Manager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+					Deps.RunAfter.Add(Head);
+					FUpdateConnector X = Manager->RegisterSyncNode(FName("X"), /*bSignalable*/true, Deps);
+					FUpdateConnector Y = Manager->RegisterFunction(Record(TEXT("Y")), Deps);
+
+					// Unconditional through Y
+					Deps.Clear();
+					Deps.RunAfter.Add(X);
+					Deps.RunAfter.Add(Y);
+					FUpdateConnector D = Manager->RegisterFunction(Record(TEXT("D")), Deps);
+
+					// Places the graph and leaves it suspended at its head
+					Manager->Execute();
+					OutLog.Reset();
+
+					OutLog.Add(TEXT("[frame 1]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 2]"));
+					// The signal must land while D is still unconditional, so no propagation reaches it.
+					// The removal then recomputes D as chain-gated without a bit.
+					Manager->Signal(X);
+					Manager->Unregister(Y);
+					Manager->Execute();
+					bOutDependentIsChainGated = FExecutionTestUtils::GetNodeFromConnector(D)->bIsSignalable;
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 3]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					OutLog.Add(TEXT("[frame 4]"));
+					Manager->Execute();
+					Manager->RunStandAloneGraph(Head);
+
+					Manager->Unregister(D);
+					Manager->Unregister(X);
+					Manager->Unregister(Head);
+				};
+
+				TArray<FString> OptimizedLog;
+				bool bOptimizedDependentIsChainGated = false;
+				RunScenario(1, OptimizedLog, bOptimizedDependentIsChainGated);
+				TArray<FString> FullLog;
+				bool bFullDependentIsChainGated = false;
+				RunScenario(0, FullLog, bFullDependentIsChainGated);
+
+				// Reported whatever the outcome, so a green result still shows what ran
+				AddInfo(FString::Printf(TEXT("Optimized run: [%s]. Full walk: [%s]"), *FString::Join(OptimizedLog, TEXT(", ")), *FString::Join(FullLog, TEXT(", "))));
+				ENTITY_TEST_TRUE(TEXT("Expecting the dependent to be chain-gated once its unconditional predecessor is gone in the optimized run"), bOptimizedDependentIsChainGated);
+				ENTITY_TEST_TRUE(TEXT("Expecting the dependent to be chain-gated once its unconditional predecessor is gone in the full walk"), bFullDependentIsChainGated);
+
+				TArray<FString> Expected = { TEXT("[frame 1]"), TEXT("Y"), TEXT("D"), TEXT("[frame 2]"), TEXT("D"), TEXT("[frame 3]"), TEXT("[frame 4]") };
+				if (!ExpectSameSequence(*this, TEXT("the full walk"), FullLog, TEXT("the expected sequence"), Expected))
+				{
+					return;
+				}
+
+				// Last, so a failure here with the premise and the reference green can only be the dependent-join
+				// missing the scheduled-node mask
+				if (!ExpectSameSequence(*this, TEXT("the optimized run"), OptimizedLog, TEXT("the full walk"), FullLog))
+				{
+					return;
+				}
+			});
+
+			// Like IdleRunCost: a stand alone graph of 5000 gated nodes, 8 of them signaled through a second source,
+			// timed under the optimized run and the full walk (timing logged)
+			It("OptimizedRunCost", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				constexpr int32 NumGatedNodes = 5000;
+				constexpr int32 NumHotNodes = 8;
+				constexpr int32 NumRuns = 50;
+				int32 GatedRuns = 0;
+				int32 HotRuns = 0;
+
+				FUpdateDependencies Deps;
+				FUpdateConnector Head = ExecutionManager->RegisterContinuation("Head", Deps, /*bStandAlone*/true);
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode(FName("Source"), /*bSignalable*/true, Deps);
+				FUpdateConnector HotSource = ExecutionManager->RegisterSyncNode(FName("HotSource"), /*bSignalable*/true, Deps);
+
+				// The hot nodes are spread through the run order
+				FUpdateDependencies GatedDeps;
+				GatedDeps.RunAfter.Add(Head);
+				GatedDeps.SignaledBy.Add(Source);
+				FUpdateDependencies HotDeps;
+				HotDeps.RunAfter.Add(Head);
+				HotDeps.SignaledBy.Add(HotSource);
+				TArray<FUpdateConnector> GatedNodes;
+				GatedNodes.Reserve(NumGatedNodes);
+				for (int32 Index = 0; Index < NumGatedNodes; ++Index)
+				{
+					if (Index % (NumGatedNodes / NumHotNodes) == 0)
+					{
+						GatedNodes.Add(ExecutionManager->RegisterFunction([&HotRuns](float DT)
+						{
+							++HotRuns;
+						}, HotDeps));
+					}
+					else
+					{
+						GatedNodes.Add(ExecutionManager->RegisterFunction([&GatedRuns](float DT)
+						{
+							++GatedRuns;
+						}, GatedDeps));
+					}
+				}
+
+				// Places the nodes and leaves the stand alone graph suspended at its head
+				ExecutionManager->Execute();
+
+				// Seconds per run, the signal raised outside the timed window
+				auto MeasureRuns = [ExecutionManager, &HotSource, &Head](bool bSignalHot) -> double
+				{
+					double Seconds = 0.0;
+					for (int32 Run = 0; Run < NumRuns; ++Run)
+					{
+						if (bSignalHot)
+						{
+							ExecutionManager->Signal(HotSource);
+						}
+						const uint64 StartCycles = FPlatformTime::Cycles64();
+						ExecutionManager->RunStandAloneGraph(Head);
+						Seconds += FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+					}
+					return Seconds / NumRuns;
+				};
+
+				double OptimizedIdleSeconds = 0.0;
+				double OptimizedHotSeconds = 0.0;
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), 1);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the optimized walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), 1);
+					OptimizedIdleSeconds = MeasureRuns(false);
+					OptimizedHotSeconds = MeasureRuns(true);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the optimized runs to run the hot nodes once per signal"), HotRuns, NumHotNodes * NumRuns);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the optimized runs to leave the other gated nodes idle"), GatedRuns, 0);
+				}
+
+				HotRuns = 0;
+				double FullIdleSeconds = 0.0;
+				double FullHotSeconds = 0.0;
+				{
+					FScopedCVar<int32> OptimizedCVar(TEXT("EntityFrameWork.Execution.OptimizedGraphRun"), 0);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the scope to select the full walk"), GetCVarInt(TEXT("EntityFrameWork.Execution.OptimizedGraphRun")), 0);
+					FullIdleSeconds = MeasureRuns(false);
+					FullHotSeconds = MeasureRuns(true);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the full walk to run the hot nodes once per signal"), HotRuns, NumHotNodes * NumRuns);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the full walk to leave the other gated nodes idle"), GatedRuns, 0);
+				}
+
+				const FString Timing = FString::Printf(TEXT("Stand alone graph of %d gated nodes, %d signaled: optimized run idle %.1f us / signaled %.1f us, full walk idle %.1f us / signaled %.1f us (%d runs each)"),
+					NumGatedNodes, NumHotNodes, OptimizedIdleSeconds * 1e6, OptimizedHotSeconds * 1e6, FullIdleSeconds * 1e6, FullHotSeconds * 1e6, NumRuns);
+				AddInfo(Timing);
+				UE_LOGF(LogExecutionManager, Display, "%ls", *Timing);
+
+				for (FUpdateConnector& Gated : GatedNodes)
+				{
+					ExecutionManager->Unregister(Gated);
+				}
+				ExecutionManager->Unregister(HotSource);
+				ExecutionManager->Unregister(Source);
+				ExecutionManager->Unregister(Head);
 			});
 		});
 

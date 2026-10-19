@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
+#include "Containers/ContainerAllocationPolicies.h"
 
 struct FUpdateNodeBase;
 
@@ -16,12 +17,24 @@ struct FUpdateNodeBase;
 struct FExecutionSubGraph
 {
 	TArray<FUpdateNodeBase*>			UpdateNodeList; /*Sorted in dependencies*/
-	TArray<FUpdateNodeBase*>			Nodes;
+	TArray<FUpdateNodeBase*>			Nodes; /*Indexed by SubGraphIndex (unordered)*/
 	//@todo-ec: use a different index/count for signalable nodes? would keep this array size down, but causes more space to be used in nodes....
 	// Sized whenever the graph is clean and non-staging: rebuilds and inserts keep it in step
 	// with Nodes. Only transiently empty on graphs already marked dirty; rebuild paths guard on
 	// its size.
 	TBitArray<>							SignaledNode;
+	// Set for the nodes a run skips unless they are signaled: the signalable nodes other than continuations.
+	// Clear for the nodes every run visits: continuations, which stop the run, and the nodes that are not signalable,
+	// which run unsignaled.
+	// Clear is the safe default: a node the run visits needlessly is rejected by its own signal check.
+	// Sized and keyed like SignaledNode, kept by RecomputeNodeSignalability (see IsSignalGatedNode).
+	// A pending-remove node keeps its bit until it leaves the graph.
+	TBitArray<>							GatedNode;
+	// Run-ordered mask of the nodes scheduled by the run in progress: the ungated and the signaled nodes when
+	// the run starts, plus the nodes signaled mid-run ahead of the cursor (see SetNodeSignaled).
+	// Null unless RunGraph built it for the run in progress, under OptimizedGraphRun 1 and 2.
+	// Under OptimizedGraphRun 2 the full walk checks every node that acts against it.
+	TBitArray<TInlineAllocator<256>>*	ScheduledNodeMask = nullptr;
 	bool								bNeedReorder = false;
 	bool								bIsSignaled = false;
 	bool								bIsSignalable = false;
