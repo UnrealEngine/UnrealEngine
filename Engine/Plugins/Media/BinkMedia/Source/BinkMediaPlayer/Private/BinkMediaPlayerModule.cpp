@@ -204,6 +204,21 @@ FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename)
 	return toPath;
 }
 
+// Null unless a game calls BinkMediaSetFilenameRetryOnFailure, so by default a movie that fails to open is not retried.
+static FBinkRetryOnFailureFunction GBinkRetryOnFailure = nullptr;
+
+void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnFailureFunction Callback)
+{
+	GBinkRetryOnFailure = Callback;
+}
+
+FString BinkGetRetryMoviePath(const FString& FailedPath, int32 RetryIndex)
+{
+	const FBinkRetryOnFailureFunction Callback = GBinkRetryOnFailure;
+
+	return Callback != nullptr ? Callback(FailedPath, RetryIndex) : FString();
+}
+
 struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 {
 	virtual void StartupModule() override 

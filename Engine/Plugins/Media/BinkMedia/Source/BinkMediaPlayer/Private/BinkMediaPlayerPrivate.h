@@ -26,6 +26,15 @@ extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
 extern BINKMEDIAPLAYER_API bool BinkInitialize();
 
+// Same signature as the public BinkMediaPlayer.h typedef, which this module only includes under BINKPLUGIN_UE4_EDITOR.
+typedef FString (*FBinkRetryOnFailureFunction)(const FString& FailedPath, int32 RetryIndex);
+
+// Mirrors the public declaration so the definition keeps its dllexport in a game build.
+extern BINKMEDIAPLAYER_API void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnFailureFunction Callback);
+
+// Asks the game's retry callback for retry RetryIndex of a movie whose normal path FailedPath did not open; empty means stop and report the error.
+FString BinkGetRetryMoviePath(const FString& FailedPath, int32 RetryIndex);
+
 // Mirrors the declaration in the public BinkMediaPlayer.h, which this module only includes under
 // BINKPLUGIN_UE4_EDITOR, so without this the definition loses its dllexport in a game build.
 extern BINKMEDIAPLAYER_API TSharedPtr<IMovieStreamer, ESPMode::ThreadSafe> BinkGetMovieStreamer();

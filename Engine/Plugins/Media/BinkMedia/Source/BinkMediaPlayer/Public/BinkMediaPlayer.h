@@ -16,6 +16,12 @@ class IMovieStreamer;
 extern BINKMEDIAPLAYER_API EPixelFormat bink_force_pixel_format;
 extern BINKMEDIAPLAYER_API FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename);
 
+// Game-supplied function for BinkMediaSetFilenameRetryOnFailure: returns the next path to try for a movie that failed to open, or an empty string to stop.
+typedef FString (*FBinkRetryOnFailureFunction)(const FString& FailedPath, int32 RetryIndex);
+
+/** Opt-in: sets the one function Bink calls after a movie fails to open, with the movie's normal path (which failed to open) and a retry index from 0; it returns the next path to try or an empty string to report the error. Set it once at startup; it may run off the game thread. Pass nullptr to clear it. */
+extern BINKMEDIAPLAYER_API void BinkMediaSetFilenameRetryOnFailure(FBinkRetryOnFailureFunction Callback);
+
 /**
  * Null in commandlets and before StartupModule. Game thread only, ShutdownModule resets the shared
  * pointer unsynchronised. The only route in, since RegisterMovieStreamer takes but does not give.

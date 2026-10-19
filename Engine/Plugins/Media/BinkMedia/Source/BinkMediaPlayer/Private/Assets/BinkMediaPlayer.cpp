@@ -448,6 +448,20 @@ void UBinkMediaPlayer::InitializePlayer()
 
 		FString FullUrl = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(URL) ? BINKCONTENTPATH / URL : URL);
 		OpenedSuccessfully = Open(FullUrl);
+
+		// Retries only after the open failed and only with paths a game supplied through BinkMediaSetFilenameRetryOnFailure; with no callback set nothing is retried.
+		for (int32 RetryIndex = 0; !OpenedSuccessfully; ++RetryIndex)
+		{
+			const FString RetryUrl = BinkGetRetryMoviePath(FullUrl, RetryIndex);
+
+			if (RetryUrl.IsEmpty())
+			{
+				break;
+			}
+
+			OpenedSuccessfully = Open(RetryUrl);
+		}
+
 		if (!OpenedSuccessfully) 
 		{
 			FString cookpath = BinkUE4CookOnTheFlyPath(FPaths::ConvertRelativePathToFull(BINKCONTENTPATH), *URL);

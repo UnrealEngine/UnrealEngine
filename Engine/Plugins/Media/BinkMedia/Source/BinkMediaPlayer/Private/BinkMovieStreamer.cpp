@@ -260,6 +260,31 @@ bool FBinkMovieStreamer::OpenNextMovie()
 #endif
 	}
 
+	// Only runs when the open above failed and a game set BinkMediaSetFilenameRetryOnFailure; with no callback the loop exits on its first check.
+	for (int32 RetryIndex = 0; !bnk; ++RetryIndex)
+	{
+		const FString RetryPath = BinkGetRetryMoviePath(BINKMOVIEPATH + MoviePathTbl[0], RetryIndex);
+
+		if (RetryPath.IsEmpty())
+		{
+			break;
+		}
+
+#if PLATFORM_ANDROID
+		if (IAndroidPlatformFile::GetPlatformPhysical().FileExists(*RetryPath))
+		{
+			const int64 FileOffset = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*RetryPath);
+			const FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*RetryPath);
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
+		}
+#else
+		if (PlatformFile.FileExists(*RetryPath))
+		{
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*RetryPath)), soundTrack, soundStart, bufferMode, 0);
+		}
+#endif
+	}
+
 	if (!bnk)
 	{
 		return false;
