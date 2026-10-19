@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDeleteModel.h"
+#include "AssetToolsModule.h"
 #include "HAL/FileManager.h"
+#include "IAssetTools.h"
+#include "Misc/NotNull.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
@@ -9,6 +12,7 @@
 #include "UObject/Class.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectRedirector.h"
+#include "UObject/Package.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Blueprint.h"
@@ -32,6 +36,11 @@
 #include "UObject/ReferencerFinder.h"
 
 #define LOCTEXT_NAMESPACE "FAssetDeleteModel"
+
+const FName FAssetDeleteModel::ColumnName_Asset("Asset");
+const FName FAssetDeleteModel::ColumnName_AssetClass("Class");
+const FName FAssetDeleteModel::ColumnName_DiskReferences("DiskReferences");
+const FName FAssetDeleteModel::ColumnName_MemoryReferences("MemoryReferences");
 
 FAssetDeleteModel::FAssetDeleteModel( const TArray<UObject*>& InObjectsToDelete )
 	: State( StartScanning )
@@ -105,7 +114,10 @@ void FAssetDeleteModel::Tick( const float InDeltaTime )
 		bIsAnythingReferencedInMemoryByNonUndo = false;
 		bIsAnythingReferencedInMemoryByUndo = false;
 		SourceFileToAssetCount.Empty();
+		DeletionDetails = UE::AssetTools::FAssetDeleteDetailsParams();
 		PendingDeleteIndex = 0;
+
+		GatherExternalDeletionDetails();
 
 		SetState(Scanning);
 		break;
@@ -155,6 +167,7 @@ void FAssetDeleteModel::Tick( const float InDeltaTime )
 		break;
 	case UpdateActions:
 		bPendingObjectsCanBeReplaced = ComputeCanReplaceReferences();
+		GatherDeletionDetails();
 		SetState(Finished);
 		break;
 	case Finished:
@@ -210,6 +223,111 @@ void FAssetDeleteModel::DiscoverSourceFileReferences(FPendingDelete& PendingDele
 		{
 			const int32 NumReferencingAssets = Utils::FindAssetsPertainingToFile(AssetRegistry, SourcePath).Num();
 			SourceFileToAssetCount.Add(SourcePath, NumReferencingAssets - 1);
+		}
+	}
+}
+
+void FAssetDeleteModel::GatherDeletionDetails()
+{
+	DeletionDetails.Reasons.Reset();
+
+	if (bIsAnythingReferencedInMemoryByNonUndo)
+	{
+		DeletionDetails.Reasons.Add(UE::AssetTools::FAssetDeleteReason{
+			.Text = NSLOCTEXT("SDeleteAssetsDialog", "References", "Some of the assets being deleted are still referenced in memory."),
+			.Severity = UE::AssetTools::FAssetDeleteReason::ESeverity::Error,
+			.bRequiresForceDelete = true });
+	}
+
+	if (bIsAnythingReferencedInMemoryByUndo)
+	{
+		DeletionDetails.Reasons.Add(UE::AssetTools::FAssetDeleteReason{
+			.Text = NSLOCTEXT("SDeleteAssetsDialog", "DeleteUndo", "There are references in the undo history, so the undo history will be cleared."),
+			.Severity = UE::AssetTools::FAssetDeleteReason::ESeverity::Warning });
+	}
+
+	DeletionDetails.Columns = {
+		{ ColumnName_Asset, UE::AssetTools::FAssetDeleteColumn{ .Label = NSLOCTEXT("SDeleteAssetsDialog", "Column_AssetName", "Asset") } },
+		{ ColumnName_AssetClass, UE::AssetTools::FAssetDeleteColumn{ .Label = NSLOCTEXT("SDeleteAssetsDialog", "Column_AssetClass", "Class") } },
+		{ ColumnName_DiskReferences, UE::AssetTools::FAssetDeleteColumn{ .Label = NSLOCTEXT("SDeleteAssetsDialog", "Column_DiskReferences", "Asset Referencers") } },
+		{ ColumnName_MemoryReferences, UE::AssetTools::FAssetDeleteColumn{ .Label = NSLOCTEXT("SDeleteAssetsDialog", "Column_MemoryReferences", "Memory References") } },
+	};
+	UE::AssetTools::FAssetDeleteColumn& AssetColumn = DeletionDetails.Columns.FindChecked(ColumnName_Asset);
+	UE::AssetTools::FAssetDeleteColumn& AssetClassColumn = DeletionDetails.Columns.FindChecked(ColumnName_AssetClass);
+	UE::AssetTools::FAssetDeleteColumn& DiskReferencesColumn = DeletionDetails.Columns.FindChecked(ColumnName_DiskReferences);
+	UE::AssetTools::FAssetDeleteColumn& MemoryReferencesColumn = DeletionDetails.Columns.FindChecked(ColumnName_MemoryReferences);
+
+	auto FormatDiskReferenceCount = [](int32 Count)
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("AssetCount"), FText::AsNumber(Count));
+		return Count > 1
+			? FText::Format(NSLOCTEXT("SDeleteAssetsDialog", "OnDiskAssetReferences", "{AssetCount} References"), Args)
+			: FText::Format(NSLOCTEXT("SDeleteAssetsDialog", "OnDiskAssetReference", "{AssetCount} Reference"), Args);
+	};
+
+	auto FormatMemoryReferenceCount = [](int32 Count)
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("ReferenceCount"), FText::AsNumber(Count));
+		return Count > 1
+			? FText::Format(NSLOCTEXT("SDeleteAssetsDialog", "InMemoryReferences", "{ReferenceCount} References"), Args)
+			: FText::Format(NSLOCTEXT("SDeleteAssetsDialog", "OnDiskReference", "{ReferenceCount} Reference"), Args);
+	};
+
+	for (const TSharedPtr<FPendingDelete>& PendingDelete : PendingDeletes)
+	{
+		if (PendingDelete->IsInternal())
+		{
+			continue;
+		}
+
+		UObject* Object = PendingDelete->GetObject();
+		AssetColumn.Cells.Add(Object, FText::FromString(Object->GetName()));
+		AssetClassColumn.Cells.Add(Object, FText::FromString(Object->GetClass()->GetName()));
+		if (PendingDelete->RemainingDiskReferences > 0)
+		{
+			DiskReferencesColumn.Cells.Add(Object, FormatDiskReferenceCount(PendingDelete->RemainingDiskReferences));
+		}
+		if (PendingDelete->RemainingMemoryReferences > 0)
+		{
+			MemoryReferencesColumn.Cells.Add(Object, FormatMemoryReferenceCount(PendingDelete->RemainingMemoryReferences));
+		}
+	}
+
+	// The external details are added after the built-in ones, so they cannot override the built-in columns.
+	DeletionDetails.Reasons.Append(ExternalDeletionDetails.Reasons);
+	for (const TPair<FName, UE::AssetTools::FAssetDeleteColumn>& Column : ExternalDeletionDetails.Columns)
+	{
+		if (ensureMsgf(!DeletionDetails.Columns.Contains(Column.Key), TEXT("Ignoring asset deletion column '%s', as it is a built-in column."), *Column.Key.ToString()))
+		{
+			DeletionDetails.Columns.Add(Column.Key, Column.Value);
+		}
+	}
+}
+
+void FAssetDeleteModel::GatherExternalDeletionDetails()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDeleteModel::GatherExternalDeletionDetails);
+
+	TArray<TNotNull<UObject*>> AssetsToDelete;
+	AssetsToDelete.Reserve(PendingDeletes.Num());
+	for (const TSharedPtr<FPendingDelete>& PendingDelete : PendingDeletes)
+	{
+		if (!PendingDelete->IsInternal())
+		{
+			AssetsToDelete.Add(PendingDelete->GetObject());
+		}
+	}
+
+	ExternalDeletionDetails = UE::AssetTools::FAssetDeleteDetailsParams();
+	FAssetToolsModule::GetModule().Get().GatherAssetDeleteDetails(AssetsToDelete, ExternalDeletionDetails);
+
+	for (const TSharedPtr<FPendingDelete>& PendingDelete : PendingDeletes)
+	{
+		if (TSet<FName>* ReferencingPackages = ExternalDeletionDetails.ReferencingPackages.Find(PendingDelete->GetObject()))
+		{
+			PendingDelete->ExternalDiskReferences.Append(MoveTemp(*ReferencingPackages));
 		}
 	}
 }
@@ -302,8 +420,11 @@ bool FAssetDeleteModel::DoDelete()
 
 bool FAssetDeleteModel::CanForceDelete() const
 {
-	// We can only force delete when they are still referenced in memory or still referenced on disk.
-	return bIsAnythingReferencedInMemoryByNonUndo || (OnDiskReferences.Num() > 0);
+	// We can only force delete when they are still referenced in memory or on disk, or when a reference reason requires it.
+	const bool bReasonRequiresForceDelete = DeletionDetails.Reasons.ContainsByPredicate(
+		[](const UE::AssetTools::FAssetDeleteReason& Reason) { return Reason.bRequiresForceDelete; });
+
+	return bIsAnythingReferencedInMemoryByNonUndo || (OnDiskReferences.Num() > 0) || bReasonRequiresForceDelete;
 }
 
 bool FAssetDeleteModel::DoForceDelete()
@@ -338,6 +459,17 @@ bool FAssetDeleteModel::ComputeCanReplaceReferences()
 bool FAssetDeleteModel::CanReplaceReferences() const
 {
 	return bPendingObjectsCanBeReplaced;
+}
+
+bool FAssetDeleteModel::HasReferencesToReplace() const
+{
+	if (OnDiskReferences.Num() > 0)
+	{
+		return true;
+	}
+
+	return DeletionDetails.Reasons.ContainsByPredicate(
+		[](const UE::AssetTools::FAssetDeleteReason& Reason) { return Reason.bEnablesReplaceReferences; });
 }
 
 bool FAssetDeleteModel::CanReplaceReferencesWith( const FAssetData& InAssetData ) const
@@ -407,6 +539,12 @@ bool FAssetDeleteModel::DoReplaceReferences(const FAssetData& ReplaceReferencesW
 	// Perform the object consolidation
 	bool bShowDeleteConfirmation = false;
 	ObjectTools::FConsolidationResults ConsResults = ObjectTools::ConsolidateObjects( ObjectToConsolidateTo, FinalConsolidationObjects, bShowDeleteConfirmation );
+
+	// Packages that only exist in memory (e.g. generated by Verse) cannot be saved.
+	ConsResults.DirtiedPackages.RemoveAll([](UPackage* Package)
+		{
+			return Package->HasAnyPackageFlags(PKG_InMemoryOnly | PKG_RuntimeGenerated | PKG_CompiledIn);
+		});
 
 	// If the consolidation went off successfully with no failed objects, prompt the user to checkout/save the packages dirtied by the operation
 	if ( ConsResults.DirtiedPackages.Num() > 0 && ConsResults.FailedConsolidationObjs.Num() == 0)
@@ -672,6 +810,10 @@ void FPendingDelete::CheckForReferences()
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	AssetRegistryModule.Get().GetReferencers(Object->GetOutermost()->GetFName(), DiskReferences);
+	for (FName PackageName : ExternalDiskReferences)
+	{
+		DiskReferences.AddUnique(PackageName);
+	}
 
 	IConsoleVariable* UseLegacyGetReferencersForDeletion = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.UseLegacyGetReferencersForDeletion"));
 	if (UseLegacyGetReferencersForDeletion == nullptr || !UseLegacyGetReferencersForDeletion->GetBool())

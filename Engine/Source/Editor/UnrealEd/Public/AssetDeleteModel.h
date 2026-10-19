@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "IAssetTools.h"
 
 struct FAssetData;
 
@@ -44,6 +45,9 @@ public:
 
 	/** The on disk references to this object */
 	TArray<FName> DiskReferences;
+
+	/** On-disk references reported by asset delete details events. */
+	TSet<FName> ExternalDiskReferences;
 
 	/** In memory references to this object (*excluding* the undo buffer) */
 	FReferencerInformationList MemoryReferences;
@@ -102,6 +106,12 @@ public:
 
 public:
 
+	/** Names of the built-in columns of the pending deleted assets list. */
+	static UNREALED_API const FName ColumnName_Asset;
+	static UNREALED_API const FName ColumnName_AssetClass;
+	static UNREALED_API const FName ColumnName_DiskReferences;
+	static UNREALED_API const FName ColumnName_MemoryReferences;
+
 	/** Constructor */
 	UNREALED_API FAssetDeleteModel( const TArray<UObject*>& InObjectsToDelete );
 
@@ -150,6 +160,9 @@ public:
 	/** Returns true if it's valid to replace the references of the pending deleted objects. */
 	UNREALED_API bool CanReplaceReferences() const;
 
+	/** Returns true if there are potential references that would need to be replaced. */
+	UNREALED_API bool HasReferencesToReplace() const;
+
 	/** Returns true if it is valid to force the delete of the current assets with the provided asset. */
 	UNREALED_API bool CanReplaceReferencesWith( const FAssetData& InAssetData ) const;
 
@@ -167,6 +180,12 @@ public:
 
 	/** Is any of the pending deleted assets being referenced in the undo stack. */
 	bool IsAnythingReferencedInMemoryByUndo() const { return bIsAnythingReferencedInMemoryByUndo; }
+
+	/** Reasons shown to the user why the delete needs attention. */
+	TConstArrayView<UE::AssetTools::FAssetDeleteReason> GetReasons() const { return DeletionDetails.Reasons; }
+
+	/** Columns of the pending deleted assets list. */
+	const TMap<FName, UE::AssetTools::FAssetDeleteColumn>& GetColumns() const { return DeletionDetails.Columns; }
 
 	/** Check whether we have any source files residing under monitored, mounted paths to delete */
 	UNREALED_API bool HasAnySourceContentFilesToDelete() const;
@@ -196,6 +215,12 @@ private:
 	/** Discover source file references for the specified object */
 	UNREALED_API void DiscoverSourceFileReferences(FPendingDelete& PendingDelete);
 
+	/** Collects the reasons and columns shown in the delete dialog, including those provided by asset delete details events */
+	UNREALED_API void GatherDeletionDetails();
+
+	/** Runs the asset delete details events before scanning, as the referencers they report are needed by it */
+	UNREALED_API void GatherExternalDeletionDetails();
+
 private:
 
 	/** Holds an event delegate that is executed when the state changes */
@@ -209,6 +234,12 @@ private:
 
 	/** On disk references to the currently to be deleted objects */
 	TSet< FName > OnDiskReferences;
+
+	/** Collected user-facing details on the deletion process. */
+	UE::AssetTools::FAssetDeleteDetailsParams DeletionDetails;
+
+	/** Details provided by the asset delete details events, which are merged into DeletionDetails after scanning. */
+	UE::AssetTools::FAssetDeleteDetailsParams ExternalDeletionDetails;
 
 	/** The internal progress/state of the delete model which can take several frames to recalculate deletion validity */
 	EState State;

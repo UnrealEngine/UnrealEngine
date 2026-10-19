@@ -107,6 +107,52 @@ namespace UE::AssetTools
 	};
 
 	DECLARE_DELEGATE_TwoParams(FRedirectorPreFixupEvent, TConstArrayView<TNotNull<const UObjectRedirector*>> /*Redirectors*/, TArrayView<FRedirectorPreFixupParams> /*Params*/);
+
+	/** A reason why the deletion may require force deletion or reference replacement. */
+	struct FAssetDeleteReason
+	{
+		enum class ESeverity : uint8
+		{
+			Info,
+			Warning,
+			Error,
+		};
+
+		/** The text to display to the user. */
+		FText Text;
+
+		ESeverity Severity = ESeverity::Warning;
+
+		/** Whether the delete can only proceed as a force delete. */
+		bool bRequiresForceDelete = false;
+
+		/** Whether the delete requires reference replacement to be fully deleted. */
+		bool bEnablesReplaceReferences = false;
+	};
+
+	/** A column to display in the asset deletion dialog on each asset. */
+	struct FAssetDeleteColumn
+	{
+		/** The label to display in the column header. */
+		FText Label;
+
+		/** What to show in the column for each object. */
+		TMap<TNotNull<const UObject*>, FText> Cells;
+	};
+
+	/** Asset deletion params for the callee to provide additional data with. */
+	struct FAssetDeleteDetailsParams
+	{
+		/** Reasons why the deletion may require force deletion or reference replacement. */
+		TArray<FAssetDeleteReason> Reasons;
+		/** Columns to display in the asset deletion dialog on each asset. */
+		TMap<FName, FAssetDeleteColumn> Columns;
+
+		/** Additional packages referencing each asset. */
+		TMap<TNotNull<const UObject*>, TSet<FName>> ReferencingPackages;
+	};
+
+	DECLARE_DELEGATE_TwoParams(FAssetDeleteDetailsEvent, TConstArrayView<TNotNull<UObject*>> /*AssetsToDelete*/, FAssetDeleteDetailsParams& /*Params*/);
 }
 
 UENUM()
@@ -585,6 +631,13 @@ public:
 	virtual void RegisterRedirectorPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate) = 0;
 	/** Unregisters a callback for before redirectors are fixed up. */
 	virtual void UnregisterRedirectorPreFixupEvent(FName OwnerName) = 0;
+
+	/** Registers a callback to provide additional details and referencers on asset deletion. */
+	virtual void RegisterAssetDeleteDetailsEvent(FName OwnerName, UE::AssetTools::FAssetDeleteDetailsEvent Delegate) = 0;
+	/** Unregisters a callback from the asset deletion details event. */
+	virtual void UnregisterAssetDeleteDetailsEvent(FName OwnerName) = 0;
+	/** Invokes every registered asset deletion details callback and merges their results. */
+	virtual void GatherAssetDeleteDetails(TConstArrayView<TNotNull<UObject*>> AssetsToDelete, UE::AssetTools::FAssetDeleteDetailsParams& InOutParams) const = 0;
 
 	/** Event issued at the end of the rename process */
 	virtual FAssetPostRenameEvent& OnAssetPostRename() = 0;

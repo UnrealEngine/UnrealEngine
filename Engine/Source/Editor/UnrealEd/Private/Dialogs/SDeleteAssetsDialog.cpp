@@ -13,8 +13,19 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Layout/SScrollBar.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Styling/AppStyle.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "EditorDirectories.h"
@@ -33,12 +44,69 @@
 namespace DeleteAssetsView
 {
 	/** IDs for list columns */
-	static const FName ColumnID_Asset( "Asset" );
-	static const FName ColumnID_AssetClass( "Class" );
-	static const FName ColumnID_DiskReferences( "DiskReferences" );
-	static const FName ColumnID_MemoryReferences( "MemoryReferences" );
 	static const FName ColumnID_Folder( "Folder" );
 	static const FName ColumnID_Path( "Path" );
+
+	/** Text style of the asset list header labels and cells. */
+	static const FName ColumnTextStyleName("NormalText");
+
+	/** Extra width on top of the measured text for header padding. */
+	static constexpr float ColumnTextPadding = 16.0f;
+
+	/** Upper bound for long text columns. */
+	static constexpr float MaxColumnWidth = 150.0f;
+
+	/** Calculates the maximum text width of a column's label and cells. Returns 0 when all cells are empty. */
+	static float GetAssetColumnWidth(
+		FName ColumnName,
+		const UE::AssetTools::FAssetDeleteColumn& Column,
+		const FTextBlockStyle& TextStyle,
+		float InMaxTextWidth)
+	{
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+
+		const FSlateFontInfo& Font = TextStyle.Font;
+
+		float MaxWidth = 0.0f;
+		for (const auto& [Object, Cell] : Column.Cells)
+		{
+			if (Cell.IsEmpty())
+			{
+				continue;
+			}
+
+			float CurrentWidth = FontMeasure->Measure(Cell, Font).X;
+			if (CurrentWidth >= InMaxTextWidth)
+			{
+				return InMaxTextWidth;
+			}
+
+			MaxWidth = FMath::Max(MaxWidth, CurrentWidth);
+		}
+
+		const bool bAlwaysShown = ColumnName == FAssetDeleteModel::ColumnName_Asset || ColumnName == FAssetDeleteModel::ColumnName_AssetClass;
+		if (MaxWidth == 0.0f && !bAlwaysShown)
+		{
+			return 0.0f;
+		}
+
+		float LabelWidth = FontMeasure->Measure(Column.Label, Font).X;
+		return FMath::Min(FMath::Max(LabelWidth, MaxWidth), InMaxTextWidth);
+	}
+
+	static FLinearColor GetReasonColor(UE::AssetTools::FAssetDeleteReason::ESeverity Severity)
+	{
+		switch (Severity)
+		{
+		case UE::AssetTools::FAssetDeleteReason::ESeverity::Error:
+			return FLinearColor::Red;
+		case UE::AssetTools::FAssetDeleteReason::ESeverity::Warning:
+			return FLinearColor::Yellow;
+		case UE::AssetTools::FAssetDeleteReason::ESeverity::Info:
+		default:
+			return FLinearColor::White;
+		}
+	}
 }
 
 static FLinearColor DangerColor( 0.715465432f, 0.034230207f, 0 );
@@ -55,59 +123,49 @@ public:
 	SLATE_BEGIN_ARGS( SPendingDeleteRow ) { }
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FPendingDelete> InItem )
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FPendingDelete> InItem, TSharedRef<FAssetDeleteModel> InDeleteModel)
 	{
 		Item = InItem;
+		DeleteModel = InDeleteModel;
 
 		SMultiColumnTableRow< TSharedPtr<FPendingDelete> >::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName )
 	{
-		if ( ColumnName == DeleteAssetsView::ColumnID_Asset )
+		const UE::AssetTools::FAssetDeleteColumn* Column = DeleteModel->GetColumns().Find(ColumnName);
+		if (!Column)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		const FText* Cell = Column->Cells.Find(Item->GetObject());
+		if (!Cell)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		TSharedRef<SWidget> CellWidget = SNew(STextBlock)
+			.TextStyle(FAppStyle::Get(), DeleteAssetsView::ColumnTextStyleName)
+			.Text(*Cell);
+
+		if (ColumnName == FAssetDeleteModel::ColumnName_Asset)
 		{
 			return SNew( SHorizontalBox )
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.Padding( 3, 0, 0, 0 )
 				[
-					SNew( STextBlock )
-					.Text(FText::FromString(Item->GetObject()->GetName()))
+					CellWidget
 				];
 		}
-		else if ( ColumnName == DeleteAssetsView::ColumnID_AssetClass )
-		{
-			return SNew( STextBlock )
-				.Text(FText::FromString(Item->GetObject()->GetClass()->GetName()));
-		}
-		else if ( ColumnName == DeleteAssetsView::ColumnID_DiskReferences )
-		{
-			FFormatNamedArguments Args;
-			Args.Add( TEXT( "AssetCount" ), FText::AsNumber( Item->RemainingDiskReferences ) );
 
-			FText OnDiskCountText = Item->RemainingDiskReferences > 1 ? FText::Format( LOCTEXT( "OnDiskAssetReferences", "{AssetCount} References" ), Args ) : FText::Format( LOCTEXT( "OnDiskAssetReference", "{AssetCount} Reference" ), Args );
-
-			return SNew( STextBlock )
-				.Text( OnDiskCountText )
-				.Visibility( Item->RemainingDiskReferences > 0 ? EVisibility::Visible : EVisibility::Hidden );
-		}
-		else if ( ColumnName == DeleteAssetsView::ColumnID_MemoryReferences )
-		{
-			FFormatNamedArguments Args;
-			Args.Add( TEXT( "ReferenceCount" ), FText::AsNumber( Item->RemainingMemoryReferences ) );
-
-			FText InMemoryCountText = Item->RemainingMemoryReferences > 1 ? FText::Format( LOCTEXT( "InMemoryReferences", "{ReferenceCount} References" ), Args ) : FText::Format( LOCTEXT( "OnDiskReference", "{ReferenceCount} Reference" ), Args );
-
-			return SNew( STextBlock )
-				.Text( InMemoryCountText )
-				.Visibility( Item->RemainingMemoryReferences > 0 ? EVisibility::Visible : EVisibility::Hidden );
-		}
-
-		return SNullWidget::NullWidget;
+		return CellWidget;
 	}
 
 private:
 	TSharedPtr<FPendingDelete> Item;
+	TSharedPtr<FAssetDeleteModel> DeleteModel;
 };
 
 class SPendingFolderDeleteRow : public SMultiColumnTableRow<TSharedPtr<FString>>
@@ -243,6 +301,9 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 	const bool bShowFolderList = !FoldersToDelete.IsEmpty();
 	const bool bShowAssetList = !DeleteModel->GetPendingDeletedAssets()->IsEmpty();
 
+	// Kept outside the horizontal scroll box so it stays visible while scrolling sideways.
+	TSharedRef<SScrollBar> AssetListScrollBar = SNew(SScrollBar);
+
 	return SNew( SVerticalBox )
 
 	// The folders to be deleted
@@ -324,60 +385,38 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
 			[
-				SAssignNew( ObjectsToDeleteList, SListView< TSharedPtr<FPendingDelete> > )
-				.ListItemsSource( DeleteModel->GetPendingDeletedAssets() )
-				.OnGenerateRow( this, &SDeleteAssetsDialog::HandleGenerateAssetRow )
-				.HeaderRow(
-					SNew( SHeaderRow )
-                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_Asset )
-                    .DefaultLabel( LOCTEXT( "Column_AssetName", "Asset" ) )
-                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
-                    .FillWidth(0.5f)
-                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_AssetClass )
-                    .DefaultLabel( LOCTEXT( "Column_AssetClass", "Class" ) )
-                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
-                    .FillWidth( 0.25f )
-                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_DiskReferences )
-                    .DefaultLabel( LOCTEXT( "Column_DiskReferences", "Asset Referencers" ) )
-                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
-                    .FillWidth( 0.25f )
-                    + SHeaderRow::Column( DeleteAssetsView::ColumnID_MemoryReferences )
-                    .DefaultLabel( LOCTEXT( "Column_MemoryReferences", "Memory References" ) )
-                    .HAlignHeader( EHorizontalAlignment::HAlign_Left )
-                    .FillWidth( 0.25f )
-				)
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Horizontal)
+
+					+ SScrollBox::Slot()
+					.FillSize(1.0f)
+					[
+						SAssignNew(ObjectsToDeleteList, SListView< TSharedPtr<FPendingDelete> >)
+						.ListItemsSource(DeleteModel->GetPendingDeletedAssets())
+						.OnGenerateRow(this, &SDeleteAssetsDialog::HandleGenerateAssetRow)
+						.ExternalScrollbar(AssetListScrollBar)
+						.HeaderRow(BuildAssetListHeaderRow())
+					]
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					AssetListScrollBar
+				]
 			]
 		]
 	]
 
 	+ SVerticalBox::Slot()
 	.AutoHeight()
-	.Padding( 5.0f )
 	[
-		SNew( SBorder )
-		.BorderBackgroundColor( FLinearColor::Red )
-		.BorderImage( FAppStyle::GetBrush( "ToolPanel.GroupBorder" ) )
-		.Visibility( this, &SDeleteAssetsDialog::GetReferencesVisiblity )
-		.Padding(5.0f)
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT( "References", "Some of the assets being deleted are still referenced in memory." ) )
-		]
-	]
-
-	+ SVerticalBox::Slot()
-	.AutoHeight()
-	.Padding( 5.0f )
-	[
-		SNew( SBorder )
-		.BorderBackgroundColor( FLinearColor::Yellow )
-		.BorderImage( FAppStyle::GetBrush( "ToolPanel.GroupBorder" ) )
-		.Visibility( this, &SDeleteAssetsDialog::GetUndoVisiblity )
-		.Padding( 5.0f )
-		[
-			SNew( STextBlock )
-			.Text( LOCTEXT( "DeleteUndo", "There are references in the undo history, so the undo history will be cleared." ) )
-		]
+		BuildReasonsWidget()
 	]
 
 	+ SVerticalBox::Slot()
@@ -534,6 +573,110 @@ TSharedRef<SWidget> SDeleteAssetsDialog::BuildDeleteDialog()
 			]
 		]
 	];
+}
+
+TSharedRef<SHeaderRow> SDeleteAssetsDialog::BuildAssetListHeaderRow()
+{
+	struct FColumnData
+	{
+		// Keeps the Asset and Class columns in front.
+		bool UEOpLessThan(const FColumnData& Other) const
+		{
+			return GetRank() < Other.GetRank();
+		}
+
+		int32 GetRank() const
+		{
+			if (Name == FAssetDeleteModel::ColumnName_Asset)
+			{
+				return 0;
+			}
+			if (Name == FAssetDeleteModel::ColumnName_AssetClass)
+			{
+				return 1;
+			}
+			return 2;
+		}
+
+		FName Name;
+		TNotNull<const UE::AssetTools::FAssetDeleteColumn*> Column;
+		float Width;
+	};
+	TArray<FColumnData> FilteredColumns;
+
+	const FTextBlockStyle& ColumnTextStyle = FAppStyle::GetWidgetStyle<FTextBlockStyle>(DeleteAssetsView::ColumnTextStyleName);
+	for (const auto& [Name, Column] : DeleteModel->GetColumns())
+	{
+		const float TextWidth = DeleteAssetsView::GetAssetColumnWidth(Name, Column, ColumnTextStyle, DeleteAssetsView::MaxColumnWidth - DeleteAssetsView::ColumnTextPadding);
+		if (TextWidth > 0.0f)
+		{
+			FilteredColumns.Add({ Name, &Column, TextWidth + DeleteAssetsView::ColumnTextPadding });
+		}
+	}
+
+	FilteredColumns.StableSort();
+
+	TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow);
+	for (int32 Index = 0; Index < FilteredColumns.Num(); ++Index)
+	{
+		const FColumnData& Column = FilteredColumns[Index];
+		SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(Column.Name)
+			.DefaultLabel(Column.Column->Label)
+			.HAlignHeader(EHorizontalAlignment::HAlign_Left)
+			[
+				SNew(SBox)
+				.HeightOverride(24.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), DeleteAssetsView::ColumnTextStyleName)
+					.Text(Column.Column->Label)
+				]
+			];
+
+		if (Index == FilteredColumns.Num() - 1)
+		{
+			ColumnArgs.FillWidth(1.0f);
+		}
+		else
+		{
+			ColumnArgs.ManualWidth(Column.Width);
+		}
+
+		HeaderRow->AddColumn(ColumnArgs);
+	}
+
+	return HeaderRow;
+}
+
+TSharedRef<SWidget> SDeleteAssetsDialog::BuildReasonsWidget()
+{
+	TConstArrayView<UE::AssetTools::FAssetDeleteReason> Reasons = DeleteModel->GetReasons();
+	if (Reasons.IsEmpty())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TSharedRef<SVerticalBox> ReasonsBox = SNew(SVerticalBox);
+	for (const UE::AssetTools::FAssetDeleteReason& Reason : Reasons)
+	{
+		ReasonsBox->AddSlot()
+		.AutoHeight()
+		.Padding(5.0f)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(DeleteAssetsView::GetReasonColor(Reason.Severity))
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.Padding(5.0f)
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text(Reason.Text)
+			]
+		];
+	}
+
+	return ReasonsBox;
 }
 
 FText SDeleteAssetsDialog::GetHandleText() const
@@ -781,19 +924,9 @@ TSharedRef<SWidget> SDeleteAssetsDialog::CreateThumbnailWidget()
 		];
 }
 
-EVisibility SDeleteAssetsDialog::GetReferencesVisiblity() const
-{
-	return DeleteModel->IsAnythingReferencedInMemoryByNonUndo() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-EVisibility SDeleteAssetsDialog::GetUndoVisiblity() const
-{
-	return DeleteModel->IsAnythingReferencedInMemoryByUndo() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
 TSharedRef<ITableRow> SDeleteAssetsDialog::HandleGenerateAssetRow( TSharedPtr<FPendingDelete> InItem, const TSharedRef<STableViewBase>& OwnerTable )
 {
-	return SNew(SPendingDeleteRow, OwnerTable, InItem)
+	return SNew(SPendingDeleteRow, OwnerTable, InItem, DeleteModel.ToSharedRef())
 		.Visibility(InItem->IsInternal() ? EVisibility::Collapsed : EVisibility::Visible);
 }
 
@@ -1048,13 +1181,7 @@ void SDeleteAssetsDialog::OnAssetsActivated(const TArray<FAssetData>& ActivatedA
 
 EVisibility SDeleteAssetsDialog::GetReplaceReferencesVisibility() const
 {
-	// We can't replace references if nobody is referencing the pending deleted assets
-	if ( DeleteModel->GetAssetReferences().Num() == 0 )
-	{
-		return EVisibility::Collapsed;
-	}
-
-	return EVisibility::Visible;
+	return DeleteModel->HasReferencesToReplace() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SDeleteAssetsDialog::GetForceDeleteVisibility() const

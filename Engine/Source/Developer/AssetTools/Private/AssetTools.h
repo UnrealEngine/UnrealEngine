@@ -139,6 +139,9 @@ public:
 	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) override { AssetRenameManager->UnregisterOnAssetPreRenameDelegate(OwnerName); }
 	virtual void RegisterRedirectorPreFixupEvent(FName OwnerName, UE::AssetTools::FRedirectorPreFixupEvent Delegate) override;
 	virtual void UnregisterRedirectorPreFixupEvent(FName OwnerName) override;
+	virtual void RegisterAssetDeleteDetailsEvent(FName OwnerName, UE::AssetTools::FAssetDeleteDetailsEvent Delegate) override;
+	virtual void UnregisterAssetDeleteDetailsEvent(FName OwnerName) override;
+	virtual void GatherAssetDeleteDetails(TConstArrayView<TNotNull<UObject*>> AssetsToDelete, UE::AssetTools::FAssetDeleteDetailsParams& InOutParams) const override;
 	virtual FAssetPostRenameEvent& OnAssetPostRename() override { return AssetRenameManager->OnAssetPostRenameEvent(); }
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
 	virtual void ExpandDirectoriesForImports(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
@@ -376,6 +379,8 @@ private:
 	
 	TMap<FName, UE::AssetTools::FCanSetAssetAccessTo> CanSetAssetAccessToDelegates;
 	TMap<FName, UE::AssetTools::FIsAssetAccessRelevant> IsAssetAccessRelevantDelegates;
+
+	TMap<FName, UE::AssetTools::FAssetDeleteDetailsEvent> AssetDeleteDetailsEvents;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

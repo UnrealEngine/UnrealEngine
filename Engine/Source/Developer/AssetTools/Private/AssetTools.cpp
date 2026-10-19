@@ -6494,6 +6494,51 @@ void UAssetToolsImpl::UnregisterRedirectorPreFixupEvent(FName OwnerName)
 	AssetFixUpRedirectors->UnregisterPreFixupEvent(OwnerName);
 }
 
+void UAssetToolsImpl::RegisterAssetDeleteDetailsEvent(FName OwnerName, UE::AssetTools::FAssetDeleteDetailsEvent Delegate)
+{
+	AssetDeleteDetailsEvents.Emplace(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterAssetDeleteDetailsEvent(FName OwnerName)
+{
+	AssetDeleteDetailsEvents.Remove(OwnerName);
+}
+
+void UAssetToolsImpl::GatherAssetDeleteDetails(TConstArrayView<TNotNull<UObject*>> AssetsToDelete, UE::AssetTools::FAssetDeleteDetailsParams& InOutParams) const
+{
+	if (AssetDeleteDetailsEvents.IsEmpty() || AssetsToDelete.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TPair<FName, UE::AssetTools::FAssetDeleteDetailsEvent>& Event : AssetDeleteDetailsEvents)
+	{
+		// Each callback gets its own params so it cannot modify other results.
+		UE::AssetTools::FAssetDeleteDetailsParams EventParams;
+		if (!Event.Value.ExecuteIfBound(AssetsToDelete, EventParams))
+		{
+			continue;
+		}
+
+		InOutParams.Reasons.Append(MoveTemp(EventParams.Reasons));
+		for (TPair<FName, UE::AssetTools::FAssetDeleteColumn>& Column : EventParams.Columns)
+		{
+			if (InOutParams.Columns.Contains(Column.Key))
+			{
+				UE_LOGF(LogAssetTools, Warning, "Ignoring duplicate asset deletion column '%ls' provided by '%ls'.", *Column.Key.ToString(), *Event.Key.ToString());
+				continue;
+			}
+
+			InOutParams.Columns.Add(Column.Key, MoveTemp(Column.Value));
+		}
+
+		for (TPair<TNotNull<const UObject*>, TSet<FName>>& Packages : EventParams.ReferencingPackages)
+		{
+			InOutParams.ReferencingPackages.FindOrAdd(Packages.Key).Append(MoveTemp(Packages.Value));
+		}
+	}
+}
+
 void UAssetToolsImpl::OpenEditorForAssets(const TArray<UObject*>& Assets)
 {
 #if WITH_EDITOR

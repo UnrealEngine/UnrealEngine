@@ -86,6 +86,8 @@ private:
 	TSharedRef<SWidget> BuildForceDeleteWidget();
 	TSharedRef<SWidget> BuildProgressDialog();
 	TSharedRef<SWidget> BuildDeleteDialog();
+	TSharedRef<SWidget> BuildReasonsWidget();
+	TSharedRef<SHeaderRow> BuildAssetListHeaderRow();
 
 private:
 	/** Active timer to tick the delete model until it reaches a "Finished" state */
@@ -153,12 +155,6 @@ private:
 
 	/** Gets the scanning progress for the progress bar */
 	TOptional< float > ScanningProgressFraction() const;
-
-	/** Gets the visibility of the memory references warning message */
-	EVisibility GetReferencesVisiblity() const;
-
-	/** Gets the visibility of the undo warning message */
-	EVisibility GetUndoVisiblity() const;
 
 	TSharedRef<ITableRow> HandleGenerateAssetRow( TSharedPtr<FPendingDelete> InItem, const TSharedRef<STableViewBase>& OwnerTable );
 
