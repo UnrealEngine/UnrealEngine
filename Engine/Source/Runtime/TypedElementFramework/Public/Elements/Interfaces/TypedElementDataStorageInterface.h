@@ -172,6 +172,21 @@ using CoreProviderCapabilities = Queries::ITableInfo<
 	Queries::IDynamicColumnInfo<
 	IModularFeature>>>>;
 
+/**
+ * The two sides of a relation.
+ */
+struct FResolvedRelationResult
+{
+	RowHandle Subject = InvalidRowHandle;
+	RowHandle Object = InvalidRowHandle;
+	
+	bool IsValid() const
+	{
+		return Subject != InvalidRowHandle
+			&& Object != InvalidRowHandle;
+	}
+};
+
 class ICoreProvider : public CoreProviderCapabilities
 {
 public:
@@ -602,6 +617,21 @@ public:
 	 * Finds the row representing the specified relation between two rows. 
 	 */
 	virtual RowHandle FindRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) const = 0;
+
+	/**
+	 * Resolves the Subject & Object of a relation row.
+	 */
+	virtual FResolvedRelationResult ResolveRelation(RowHandle RelationRow) const = 0;
+
+	/**
+	 * Iterates over the rows representing relations of the specified type using the specified subject.
+	 */
+	virtual void ForEachRelationBySubject(RelationTypeHandle Type, RowHandle Subject, TFunctionRef<void(RowHandle Relation, RowHandle Object)> Callback) const = 0;
+	
+	/**
+	 * Iterates over the rows representing relations of the specified type using the specified object.
+	 */
+	virtual void ForEachRelationByObject(RelationTypeHandle Type, RowHandle Object, TFunctionRef<void(RowHandle Relation, RowHandle Subject)> Callback) const = 0;
 
 	/** Returns true if Subject has at least one Object in this relation type. */
 	virtual bool HasRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;

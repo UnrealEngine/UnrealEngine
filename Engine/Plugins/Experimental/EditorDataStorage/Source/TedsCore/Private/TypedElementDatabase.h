@@ -234,6 +234,16 @@ public:
 		UE::Editor::DataStorage::RelationTypeHandle Type,
 		UE::Editor::DataStorage::RowHandle Subject,
 		UE::Editor::DataStorage::RowHandle Object) const override;
+	UE_API virtual UE::Editor::DataStorage::FResolvedRelationResult ResolveRelation(
+		UE::Editor::DataStorage::RowHandle RelationRow) const override;
+	UE_API virtual void ForEachRelationBySubject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle Relation, UE::Editor::DataStorage::RowHandle Object)> Callback) const override;
+	UE_API virtual void ForEachRelationByObject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle Relation, UE::Editor::DataStorage::RowHandle Subject)> Callback) const override;
 	UE_API virtual bool HasRelationObject(
 		UE::Editor::DataStorage::RelationTypeHandle Type,
 		UE::Editor::DataStorage::RowHandle Subject) const override;

@@ -1564,6 +1564,95 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::FindRelation(
 	return InvalidRowHandle;
 }
 
+UE::Editor::DataStorage::FResolvedRelationResult UEditorDataStorage::ResolveRelation(
+	UE::Editor::DataStorage::RowHandle RelationRow) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Mass;
+	
+	if (!ActiveEditorEntityManager || !IsRowAssigned(RelationRow))
+	{
+		return {};
+	}
+	
+	if (const FMassRelationFragment* Relation = ActiveEditorEntityManager->GetFragmentDataPtr<FMassRelationFragment>(FMassEntityHandle::FromNumber(RelationRow)))
+	{
+		const RowHandle Subject = Relation->Subject.AsNumber();
+		const RowHandle Object = Relation->Object.AsNumber();
+		
+		if (IsRowAvailable(Subject) && IsRowAvailable(Object))
+		{
+			return FResolvedRelationResult {
+				.Subject = Subject,
+				.Object = Object
+			};
+		}
+	}
+	return {};
+}
+
+void UEditorDataStorage::ForEachRelationBySubject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Subject,
+	TFunctionRef<void(UE::Editor::DataStorage::RowHandle Relation, UE::Editor::DataStorage::RowHandle Object)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Mass;
+	
+	if (!ActiveEditorEntityManager || !IsRowAssigned(Subject))
+	{
+		return;
+	}
+	
+	FTedsRelationAdapter& RelationAdapter = Environment->GetRelationAdapter();
+	if (!RelationAdapter.HasMassRelationData(Type))
+	{
+		return;
+	}
+	
+	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
+	if (FRelationData::FRelationInstanceData* SubjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Subject)))
+	{
+		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*SubjectData)[ERelationRole::Object])
+		{
+			const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
+			const FMassEntityHandle MassObject = RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager);
+			Callback(MassRelation.AsNumber(), MassObject.AsNumber());
+		}
+	}
+}
+
+void UEditorDataStorage::ForEachRelationByObject(
+	UE::Editor::DataStorage::RelationTypeHandle Type,
+	UE::Editor::DataStorage::RowHandle Object,
+	TFunctionRef<void(UE::Editor::DataStorage::RowHandle Relation, UE::Editor::DataStorage::RowHandle Subject)> Callback) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Mass;
+	
+	if (!ActiveEditorEntityManager || !IsRowAssigned(Object))
+	{
+		return;
+	}
+	
+	FTedsRelationAdapter& RelationAdapter = Environment->GetRelationAdapter();
+	if (!RelationAdapter.HasMassRelationData(Type))
+	{
+		return;
+	}
+	
+	FRelationData& RelationData = ActiveEditorEntityManager->GetRelationManager().GetRelationDataChecked(RelationAdapter.GetMassHandle(Type));
+	if (FRelationData::FRelationInstanceData* ObjectData = RelationData.RoleMap.Find(FMassEntityHandle::FromNumber(Object)))
+	{
+		for (const FMassRelationRoleInstanceHandle& RelationInstanceHandle : (*ObjectData)[ERelationRole::Subject])
+		{
+			const FMassEntityHandle MassRelation = RelationInstanceHandle.GetRelationEntityHandle(*ActiveEditorEntityManager);
+			const FMassEntityHandle MassSubject = RelationInstanceHandle.GetRoleEntityHandle(*ActiveEditorEntityManager);
+			Callback(MassRelation.AsNumber(), MassSubject.AsNumber());
+		}
+	}
+}
+
 bool UEditorDataStorage::HasRelationObject(
 	UE::Editor::DataStorage::RelationTypeHandle Type,
 	UE::Editor::DataStorage::RowHandle Subject) const
