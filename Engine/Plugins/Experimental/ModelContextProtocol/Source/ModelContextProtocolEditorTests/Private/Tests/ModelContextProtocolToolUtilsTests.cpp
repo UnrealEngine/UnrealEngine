@@ -2,6 +2,8 @@
 
 #include "ModelContextProtocolToolUtils.h"
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolMetaData.h"
+#include "Mocks/MockToolsetDefinition.h"
 
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -19,6 +21,31 @@ END_DEFINE_SPEC(FModelContextProtocolToolUtilsTests)
 void FModelContextProtocolToolUtilsTests::Define()
 {
 	using namespace UE::ModelContextProtocol;
+
+	Describe("GetToolInputJsonSchema", [this]()
+	{
+		for (const bool bSkipWorldContext : {false, true})
+		{
+			It(bSkipWorldContext ? "excludes the automatic world context parameter" : "keeps input parameters without return parameters", [this, bSkipWorldContext]()
+			{
+				UFunction* Function = UMockToolsetDefinition::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UMockToolsetDefinition, Add));
+				TestNotNull(TEXT("the reflected function exists"), Function);
+				if (Function == nullptr) { return; }
+				FModelContextProtocolFunctionMetaData Metadata;
+				if (bSkipWorldContext) { Metadata.WorldContext = TEXT("A"); }
+				const TSharedPtr<FJsonObject> Schema = GetToolInputJsonSchema(Function, bSkipWorldContext ? &Metadata : nullptr);
+				TestTrue(TEXT("input schema exists"), Schema.IsValid());
+				if (!Schema.IsValid()) { return; }
+				const TSharedPtr<FJsonObject>* Properties = nullptr;
+				TestTrue(TEXT("input properties exist"), Schema->TryGetObjectField(TEXT("properties"), Properties));
+				if (Properties == nullptr || !Properties->IsValid()) { return; }
+				TestEqual(TEXT("world context filtering preserves other inputs"), (*Properties)->Values.Contains(TEXT("A")), !bSkipWorldContext);
+				TestTrue(TEXT("the second input remains"), (*Properties)->Values.Contains(TEXT("B")));
+				TestFalse(TEXT("return parameters stay excluded"), (*Properties)->Values.Contains(TEXT("ReturnValue")));
+				TestFalse(TEXT("the helper returns input schema rather than its envelope"), Schema->HasField(TEXT("outputSchema")));
+			});
+		}
+	});
 
 	Describe("GetToolResultType", [this]()
 	{

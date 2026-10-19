@@ -7,6 +7,11 @@
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 
+namespace UE::ModelContextProtocol
+{
+	class FModalDialogPumpAccessor;
+}
+
 /**
  * Services the MCP server while a modal dialog stalls the core ticker: Slate modals from the modal-loop tick, native dialogs
  * from a platform timer between FCoreDelegates::PreModal and PostModal.
@@ -14,6 +19,8 @@
  */
 class FModelContextProtocolModalDialogPump
 {
+	friend class UE::ModelContextProtocol::FModalDialogPumpAccessor;
+
 public:
 
 	/** Must be called on the game thread. */
@@ -33,9 +40,9 @@ private:
 	/** The platform timer, defined in the .cpp so that platform headers stay out of this file. */
 	struct FNativeDialogTimer;
 
-	void HandleSlateModalLoopTick(float DeltaTime);
-	void HandlePreModal();
-	void HandlePostModal();
+	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandleSlateModalLoopTick(float DeltaTime);
+	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandlePreModal();
+	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandlePostModal();
 
 	void StartNativeDialogTimer();
 	void StopNativeDialogTimer();

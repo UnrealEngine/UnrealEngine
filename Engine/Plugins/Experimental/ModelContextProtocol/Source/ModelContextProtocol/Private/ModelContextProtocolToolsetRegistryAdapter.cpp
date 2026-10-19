@@ -8,14 +8,18 @@
 #include "ModelContextProtocolToolSearch.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolUtils.h"
 
 #include "Async/Async.h"
+#include "Containers/SharedString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonUtils/JsonPointer.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/ValueOrError.h"
@@ -55,14 +59,31 @@ namespace UE::ModelContextProtocol::Private
 		return Result;
 	}
 
-	// Cap recursive walks. Reflection-generated schemas are well under this; the cap protects the editor stack from arbitrary schemas reaching the API-exported `MakeMcpResultFromToolsetJson`.
-	constexpr int32 MaxSchemaWalkDepth = 64;
+	// Schema duplication is recursive, so arbitrary producer schemas need a stack depth limit.
+	constexpr int32 MaxSchemaCopyDepth = 64;
 
 	struct FWalkError
 	{
 		FString JsonPointer;  // RFC 6901
 		FString Message;      // surfaced verbatim in MakeErrorResult
 	};
+
+	// Tool result JSON trees are short-lived, so independent keys prevent string interning from dominating wide-object parsing.
+	struct FTransientResultJsonSerializerPolicy : FJsonSerializerPolicy_JsonObject
+	{
+		static void ReadObjectStart(FStackState& State)
+		{
+			State.Type = EJson::Object;
+			State.Object = MakeShared<FJsonObject>();
+		}
+
+		static void AddValueToObject(FStackState& State, const FString& Identifier, FValue& NewValue)
+		{
+			State.Object->Values.Add(UE::FSharedString(FStringView(Identifier)), NewValue);
+		}
+	};
+
+	using FTransientResultJsonSerializer = TJsonSerializer<FTransientResultJsonSerializerPolicy>;
 
 	// Returns true if `Schema` describes a `FToolsetImage` leaf (gated on `type=="object"` so a stray converter setting the same title on a non-object node is not mistaken for media).
 	bool IsImageLeaf(const TSharedPtr<FJsonObject>& Schema)
@@ -75,45 +96,83 @@ namespace UE::ModelContextProtocol::Private
 		return Type == TEXT("object") && Title == ImageTitle;
 	}
 
-	// Schema fast-path: keeps the transform byte-identical with `MakeTextResult` when there's nothing to extract.
-	bool SchemaHasMediaSlots(const TSharedPtr<FJsonObject>& SchemaNode, int32 Depth = 0)
+	void ProjectImageSchemasForMcp(const TSharedPtr<FJsonObject>& SchemaNode)
 	{
-		if (!SchemaNode.IsValid() || Depth > MaxSchemaWalkDepth)
+		if (!SchemaNode.IsValid())
 		{
-			return false;
+			return;
 		}
 		if (IsImageLeaf(SchemaNode))
 		{
-			return true;
+			SchemaNode->Values.Reset();
+			SchemaNode->SetArrayField(TEXT("type"), {MakeShared<FJsonValueString>(TEXT("string")), MakeShared<FJsonValueString>(TEXT("null"))});
+			return;
 		}
-		FString Type;
-		SchemaNode->TryGetStringField(TEXT("type"), Type);
-		if (Type == TEXT("object"))
+
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (SchemaNode->TryGetObjectField(TEXT("properties"), Properties) && Properties)
 		{
-			const TSharedPtr<FJsonObject>* Properties = nullptr;
-			if (SchemaNode->TryGetObjectField(TEXT("properties"), Properties) && Properties)
+			for (const auto& Property : (*Properties)->Values)
 			{
-				for (const auto& Pair : (*Properties)->Values)
+				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+				if (Property.Value.IsValid() && Property.Value->TryGetObject(PropertySchema) && PropertySchema)
 				{
-					const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
-					if (Pair.Value.IsValid() && Pair.Value->TryGetObject(PropertySchema) && PropertySchema && SchemaHasMediaSlots(*PropertySchema, Depth + 1))
-					{
-						return true;
-					}
+					ProjectImageSchemasForMcp(*PropertySchema);
 				}
 			}
-			return false;
 		}
-		if (Type == TEXT("array"))
+
+		const TSharedPtr<FJsonObject>* Items = nullptr;
+		if (SchemaNode->TryGetObjectField(TEXT("items"), Items) && Items)
 		{
-			const TSharedPtr<FJsonObject>* Items = nullptr;
-			if (SchemaNode->TryGetObjectField(TEXT("items"), Items) && Items && SchemaHasMediaSlots(*Items, Depth + 1))
-			{
-				return true;
-			}
-			return false;
+			ProjectImageSchemasForMcp(*Items);
 		}
-		return false;
+	}
+
+
+	bool IsSchemaCopySafe(const TSharedPtr<FJsonValue>& Value, TSet<const FJsonValue*>& ActiveValues, int32& RemainingValues, int32 Depth = 0)
+	{
+		if (!Value.IsValid()) { return false; }
+		if (Depth > MaxSchemaCopyDepth || RemainingValues-- <= 0 || ActiveValues.Contains(Value.Get())) { return false; }
+		ActiveValues.Add(Value.Get());
+		ON_SCOPE_EXIT { ActiveValues.Remove(Value.Get()); };
+		if (Value->Type == EJson::Object)
+		{
+			const TSharedPtr<FJsonObject> Object = Value->AsObject();
+			if (!Object.IsValid()) { return false; }
+			for (const auto& Field : Object->Values)
+			{
+				if (!IsSchemaCopySafe(Field.Value, ActiveValues, RemainingValues, Depth + 1)) { return false; }
+			}
+		}
+		else if (Value->Type == EJson::Array)
+		{
+			for (const TSharedPtr<FJsonValue>& Element : Value->AsArray())
+			{
+				if (!IsSchemaCopySafe(Element, ActiveValues, RemainingValues, Depth + 1)) { return false; }
+			}
+		}
+		return true;
+	}
+
+	bool IsSchemaCopySafe(const TSharedPtr<FJsonObject>& Schema)
+	{
+		TSet<const FJsonValue*> ActiveValues;
+		int32 RemainingValues = 65536;
+		return IsSchemaCopySafe(MakeShared<FJsonValueObject>(Schema), ActiveValues, RemainingValues);
+	}
+
+
+	TSharedPtr<FJsonObject> MakeMcpOutputSchema(const TSharedPtr<FJsonObject>& ToolsetOutputSchema)
+	{
+		if (!ToolsetOutputSchema.IsValid() || !IsSchemaCopySafe(ToolsetOutputSchema))
+		{
+			return nullptr;
+		}
+		TSharedPtr<FJsonObject> McpOutputSchema = MakeShared<FJsonObject>();
+		FJsonObject::Duplicate(ToolsetOutputSchema, McpOutputSchema);
+		ProjectImageSchemasForMcp(McpOutputSchema);
+		return McpOutputSchema;
 	}
 
 	// Reads `{mimeType, data}` from `Media`, appends an MCP `ImageContent` block to `OutContentBlocks`, and returns the URI that should replace the slot. `Guid` is an opaque per-call correlation id (disambiguates URIs across repeated invocations of the same tool; not a resolvable URL).
@@ -127,189 +186,224 @@ namespace UE::ModelContextProtocol::Private
 		{
 			return MakeError(FWalkError{Pointer, TEXT("media slot 'mimeType' or 'data' is empty")});
 		}
+		if (!IsCanonicalBase64(Base64Data)) { return MakeError(FWalkError{Pointer, TEXT("media slot 'data' is not canonical Base64")}); }
 		OutContentBlocks.Add(UE::ModelContextProtocol::MakeImageContentObject(MimeType, FString(Base64Data)));
 		const FString Uri = FString::Printf(TEXT("urn:toolresult:%s:%s:%s"), *ToolName, *Guid, *Pointer);
-		UE_LOGF(LogModelContextProtocol, Verbose, "Extracted image media (tool='%ls', pointer='%ls', uri='%ls', mimeType='%ls', bytes=%d)", *ToolName, *Pointer, *Uri, *MimeType, Base64Data.Len());
+		UE_LOGF(LogModelContextProtocol, Verbose, "Extracted image media (tool='%ls', pointer='%ls', uri='%ls', mimeType='%ls', bytes=%d)", *EscapeControlCharactersForLog(ToolName), *EscapeControlCharactersForLog(Pointer), *EscapeControlCharactersForLog(Uri), *EscapeControlCharactersForLog(MimeType), Base64Data.Len());
 		return MakeValue(Uri);
 	}
 
-	// Traverses `Schema` against the pre-duplicated `Node` and rewrites media slots in place (object fields via `SetField`, array elements via the mutable `TryGetArray` overload). `null` at a media slot is a documented producer signal for "no image this run" -- skipped with a Warning so a drifting producer is loud at runtime.
-	TValueOrError<void, FWalkError> ExtractMedia(const TSharedPtr<FJsonObject>& Schema, const TSharedPtr<FJsonValue>& Node, const FString& Pointer, const FString& ToolName, const FString& Guid, TArray<TSharedRef<FJsonObject>>& OutContentBlocks, int32 Depth)
+	bool SchemaHasMediaSlots(const TSharedPtr<FJsonObject>& Schema)
 	{
-		if (Depth > MaxSchemaWalkDepth)
+		TArray<TSharedPtr<FJsonObject>> Pending{Schema};
+		TSet<const FJsonObject*> Visited;
+		int32 RemainingWork = 65536;
+		while (!Pending.IsEmpty())
 		{
-			return MakeError(FWalkError{Pointer, FString::Printf(TEXT("schema walk exceeded depth %d (possible cyclic or pathological schema)"), MaxSchemaWalkDepth)});
-		}
-		if (!Schema.IsValid() || !Node.IsValid())
-		{
-			return MakeValue();
-		}
-
-		FString Type;
-		Schema->TryGetStringField(TEXT("type"), Type);
-		if (Type == TEXT("object"))
-		{
-			const TSharedPtr<FJsonObject>* Object = nullptr;
+			const TSharedPtr<FJsonObject> Current = Pending.Pop();
+			if (!Current.IsValid() || Visited.Contains(Current.Get())) { continue; }
+			Visited.Add(Current.Get());
+			if (RemainingWork-- <= 0 || IsImageLeaf(Current)) { return true; }
 			const TSharedPtr<FJsonObject>* Properties = nullptr;
-			if (!Node->TryGetObject(Object) || !Object || !Schema->TryGetObjectField(TEXT("properties"), Properties) || !Properties)
+			if (Current->TryGetObjectField(TEXT("properties"), Properties) && Properties && Properties->IsValid())
 			{
-				return MakeValue();
-			}
-			for (const auto& Pair : (*Properties)->Values)
-			{
-				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
-				if (!Pair.Value.IsValid() || !Pair.Value->TryGetObject(PropertySchema) || !PropertySchema)
+				for (const auto& Property : (*Properties)->Values)
 				{
-					continue;
-				}
-				const FStringView Key(*Pair.Key);
-				const TSharedPtr<FJsonValue> Child = (*Object)->TryGetField(Key);
-				if (!Child.IsValid())
-				{
-					continue;
-				}
-				const FString ChildPointer = Pointer + TEXT("/") + UE::Json::FJsonPointer::EscapePart(FString(Key));
-				if (IsImageLeaf(*PropertySchema))
-				{
-					if (Child->Type == EJson::Null)
-					{
-						UE_LOGF(LogModelContextProtocol, Warning, "Tool '%ls' emitted null at media slot '%ls'; skipping extraction", *ToolName, *ChildPointer);
-						continue;
-					}
-					const TSharedPtr<FJsonObject>* Media = nullptr;
-					if (!Child->TryGetObject(Media) || !Media || !Media->IsValid())
-					{
-						return MakeError(FWalkError{ChildPointer, TEXT("expected object at media slot")});
-					}
-					TValueOrError<FString, FWalkError> SlotResult = ExtractImageSlot(*Media, ChildPointer, ToolName, Guid, OutContentBlocks);
-					if (SlotResult.HasError())
-					{
-						return MakeError(SlotResult.StealError());
-					}
-					(*Object)->SetStringField(Key, SlotResult.StealValue());
-				}
-				else
-				{
-					TValueOrError<void, FWalkError> ChildResult = ExtractMedia(*PropertySchema, Child, ChildPointer, ToolName, Guid, OutContentBlocks, Depth + 1);
-					if (ChildResult.HasError())
-					{
-						return MakeError(ChildResult.StealError());
-					}
+					if (RemainingWork-- <= 0) { return true; }
+					const TSharedPtr<FJsonObject>* Child = nullptr;
+					if (Property.Value.IsValid() && Property.Value->TryGetObject(Child) && Child) { Pending.Add(*Child); }
 				}
 			}
-			return MakeValue();
-		}
-		if (Type == TEXT("array"))
-		{
-			TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
 			const TSharedPtr<FJsonObject>* Items = nullptr;
-			if (!Node->TryGetArray(Array) || !Array || !Schema->TryGetObjectField(TEXT("items"), Items) || !Items)
+			if (Current->TryGetObjectField(TEXT("items"), Items) && Items) { Pending.Add(*Items); }
+		}
+		return false;
+	}
+
+	struct FMediaWalkFrame
+	{
+		TSharedPtr<FJsonObject> Schema;
+		TSharedPtr<FJsonValue>* Node;
+		int32 PointerLength;
+		TOptional<decltype(FJsonObject::Values)::TConstIterator> PropertyIterator;
+		TSharedPtr<FJsonObject> Items;
+		TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+		int32 NextIndex = 0;
+		bool bStarted = false;
+	};
+
+	// Null media slots are a producer signal for "no image this run", not an extraction failure.
+	TValueOrError<void, FWalkError> ExtractMedia(const TSharedPtr<FJsonObject>& Schema, TSharedPtr<FJsonValue>& Node, const FString& Pointer, const FString& ToolName, const FString& Guid, TArray<TSharedRef<FJsonObject>>& OutContentBlocks)
+	{
+		TArray<FMediaWalkFrame> Frames;
+		FString CurrentPointer = Pointer;
+		Frames.Add(FMediaWalkFrame{Schema, &Node, CurrentPointer.Len()});
+		int32 RemainingWork = 65536;
+		while (!Frames.IsEmpty())
+		{
+			FMediaWalkFrame& Frame = Frames.Last();
+			CurrentPointer.LeftInline(Frame.PointerLength);
+			if (!Frame.bStarted)
 			{
-				return MakeValue();
-			}
-			const bool bItemsAreImage = IsImageLeaf(*Items);
-			for (int32 Index = 0; Index < Array->Num(); ++Index)
-			{
-				const FString ChildPointer = Pointer + TEXT("/") + FString::FromInt(Index);
-				if (bItemsAreImage)
+				if (RemainingWork-- <= 0) { return MakeError(FWalkError{CurrentPointer, TEXT("media extraction exceeds the work limit")}); }
+				Frame.bStarted = true;
+				if (!Frame.Schema.IsValid() || !Frame.Node->IsValid()) { Frames.Pop(); continue; }
+				if (IsImageLeaf(Frame.Schema))
 				{
-					if ((*Array)[Index].IsValid() && (*Array)[Index]->Type == EJson::Null)
+					if ((*Frame.Node)->Type == EJson::Null)
 					{
-						UE_LOGF(LogModelContextProtocol, Warning, "Tool '%ls' emitted null at media slot '%ls'; skipping extraction", *ToolName, *ChildPointer);
+						UE_LOGF(LogModelContextProtocol, Warning, "Tool '%ls' emitted null at media slot '%ls'; skipping extraction", *EscapeControlCharactersForLog(ToolName), *EscapeControlCharactersForLog(CurrentPointer));
+						Frames.Pop();
 						continue;
 					}
 					const TSharedPtr<FJsonObject>* Media = nullptr;
-					if (!(*Array)[Index].IsValid() || !(*Array)[Index]->TryGetObject(Media) || !Media || !Media->IsValid())
-					{
-						return MakeError(FWalkError{ChildPointer, TEXT("expected object at media slot")});
-					}
-					TValueOrError<FString, FWalkError> SlotResult = ExtractImageSlot(*Media, ChildPointer, ToolName, Guid, OutContentBlocks);
-					if (SlotResult.HasError())
-					{
-						return MakeError(SlotResult.StealError());
-					}
-					(*Array)[Index] = MakeShared<FJsonValueString>(SlotResult.StealValue());
+					if (!(*Frame.Node)->TryGetObject(Media) || !Media || !Media->IsValid()) { return MakeError(FWalkError{CurrentPointer, TEXT("expected object at media slot")}); }
+					TValueOrError<FString, FWalkError> SlotResult = ExtractImageSlot(*Media, CurrentPointer, ToolName, Guid, OutContentBlocks);
+					if (SlotResult.HasError()) { return MakeError(SlotResult.StealError()); }
+					*Frame.Node = MakeShared<FJsonValueString>(SlotResult.StealValue());
+					Frames.Pop();
+					continue;
+				}
+				const TSharedPtr<FJsonObject>* Properties = nullptr;
+				if ((*Frame.Node)->Type == EJson::Object && Frame.Schema->TryGetObjectField(TEXT("properties"), Properties) && Properties && Properties->IsValid())
+				{
+					Frame.PropertyIterator.Emplace((*Properties)->Values.CreateConstIterator());
 				}
 				else
 				{
-					TValueOrError<void, FWalkError> ChildResult = ExtractMedia(*Items, (*Array)[Index], ChildPointer, ToolName, Guid, OutContentBlocks, Depth + 1);
-					if (ChildResult.HasError())
-					{
-						return MakeError(ChildResult.StealError());
-					}
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					if ((*Frame.Node)->TryGetArray(Frame.Array) && Frame.Array && Frame.Schema->TryGetObjectField(TEXT("items"), Items) && Items) { Frame.Items = *Items; }
 				}
 			}
-			return MakeValue();
+			if (Frame.PropertyIterator.IsSet() && Frame.PropertyIterator.GetValue())
+			{
+				if (RemainingWork-- <= 0) { return MakeError(FWalkError{CurrentPointer, TEXT("media extraction exceeds the work limit")}); }
+				auto& Iterator = Frame.PropertyIterator.GetValue();
+				const FString Key(Iterator.Key());
+				const TSharedPtr<FJsonValue> Property = Iterator.Value();
+				++Iterator;
+				const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+				TSharedPtr<FJsonValue>* Child = (*Frame.Node)->AsObject()->Values.Find(FStringView(Key));
+				if (!Child || !Property.IsValid() || !Property->TryGetObject(PropertySchema) || !PropertySchema) { continue; }
+				CurrentPointer += TEXT("/") + UE::Json::FJsonPointer::EscapePart(Key);
+				FMediaWalkFrame ChildFrame{*PropertySchema, Child, CurrentPointer.Len()};
+				Frames.Add(MoveTemp(ChildFrame));
+				continue;
+			}
+			if (Frame.Array && Frame.Items.IsValid() && Frame.NextIndex < Frame.Array->Num())
+			{
+				if (RemainingWork-- <= 0) { return MakeError(FWalkError{CurrentPointer, TEXT("media extraction exceeds the work limit")}); }
+				const int32 Index = Frame.NextIndex++;
+				CurrentPointer += TEXT("/") + FString::FromInt(Index);
+				FMediaWalkFrame ChildFrame{Frame.Items, &(*Frame.Array)[Index], CurrentPointer.Len()};
+				Frames.Add(MoveTemp(ChildFrame));
+				continue;
+			}
+			Frames.Pop();
 		}
 		return MakeValue();
 	}
 
-	FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema)
+	FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema, TOptional<EProtocolVersion> Version)
 	{
-		// Skip the parse entirely when there's nothing to extract, keeping byte-identity with `MakeTextResult`.
-		if (!OutputSchema.IsValid() || !SchemaHasMediaSlots(OutputSchema))
+		if (!OutputSchema.IsValid())
 		{
 			return UE::ModelContextProtocol::MakeTextResult(JsonString);
 		}
 
-		TSharedPtr<FJsonObject> RootObject;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
-		if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
+		const EJsonValidationResult ValidationResult = ValidateJsonSyntax(FStringView(JsonString), MaximumJsonContainerDepth);
+		if (ValidationResult == EJsonValidationResult::DepthLimitExceeded)
 		{
-			UE_LOGF(LogModelContextProtocol, Verbose, "Toolset result for tool '%ls' is not valid JSON; passing through as plain text", *ToolName);
-			return UE::ModelContextProtocol::MakeTextResult(JsonString);
+			return UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' result exceeds the maximum JSON container depth of %d."), *ToolName, MaximumJsonContainerDepth));
+		}
+		if (ValidationResult != EJsonValidationResult::Valid)
+		{
+			return UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' returned invalid JSON for its declared output schema."), *ToolName));
 		}
 
-		TSharedPtr<FJsonObject> Duplicated = MakeShared<FJsonObject>();
-		FJsonObject::Duplicate(RootObject, Duplicated);
-
-		const FString CallGuid = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+		TSharedPtr<FJsonValue> RootValue;
+		FStringView TrimmedJson(JsonString);
+		while (!TrimmedJson.IsEmpty() && (TrimmedJson[0] == TEXT(' ') || TrimmedJson[0] == TEXT('\t') || TrimmedJson[0] == TEXT('\r') || TrimmedJson[0] == TEXT('\n')))
+		{
+			TrimmedJson.RemovePrefix(1);
+		}
+		bool bDeserialized = false;
+		if (!TrimmedJson.IsEmpty() && (TrimmedJson[0] == TEXT('{') || TrimmedJson[0] == TEXT('[')))
+		{
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::CreateFromView(FStringView(JsonString));
+			bDeserialized = FTransientResultJsonSerializer::Deserialize(Reader, RootValue, FTransientResultJsonSerializer::EFlags::StoreNumbersAsStrings);
+		}
+		else
+		{
+			TArray<TSharedPtr<FJsonValue>> RootValues;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(TEXT("[") + JsonString + TEXT("]"));
+			bDeserialized = FTransientResultJsonSerializer::Deserialize(Reader, RootValues, FTransientResultJsonSerializer::EFlags::StoreNumbersAsStrings) && RootValues.Num() == 1;
+			RootValue = bDeserialized ? RootValues[0] : nullptr;
+		}
+		if (!bDeserialized || !RootValue.IsValid())
+		{
+			return UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Tool '%s' returned invalid JSON for its declared output schema."), *ToolName));
+		}
 		TArray<TSharedRef<FJsonObject>> ContentBlocks;
-		TValueOrError<void, FWalkError> ExtractResult = ExtractMedia(OutputSchema, MakeShared<FJsonValueObject>(Duplicated), FString(), ToolName, CallGuid, ContentBlocks, /*Depth=*/0);
+		const FString CallGuid = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+		TValueOrError<void, FWalkError> ExtractResult = MakeValue();
+		if (SchemaHasMediaSlots(OutputSchema)) { ExtractResult = ExtractMedia(OutputSchema, RootValue, FString(), ToolName, CallGuid, ContentBlocks); }
 		if (ExtractResult.HasError())
 		{
 			const FWalkError Err = ExtractResult.StealError();
-			UE_LOGF(LogModelContextProtocol, Warning, "Extraction error in tool '%ls' result at pointer '%ls': %ls", *ToolName, *Err.JsonPointer, *Err.Message);
+			UE_LOGF(LogModelContextProtocol, Warning, "Extraction error in tool '%ls' result at pointer '%ls': %ls", *EscapeControlCharactersForLog(ToolName), *EscapeControlCharactersForLog(Err.JsonPointer), *EscapeControlCharactersForLog(Err.Message));
 			return UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Extraction error in tool '%s' result at pointer '%s': %s"), *ToolName, *Err.JsonPointer, *Err.Message));
 		}
 
-		// Schema declared media slots but runtime populated none -- usually a producer bug. Loud, then fall back to text.
-		if (ContentBlocks.Num() == 0)
+		FString SerializedResult;
+		FStringView TextContent(JsonString);
+		if (!ContentBlocks.IsEmpty())
 		{
-			UE_LOGF(LogModelContextProtocol, Warning, "Tool '%ls' declared media slot(s) in its outputSchema but populated none at runtime; falling back to text result. Possible producer bug.", *ToolName);
-			return UE::ModelContextProtocol::MakeTextResult(JsonString);
+			const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&SerializedResult);
+			const TArray<TSharedPtr<FJsonValue>> RootValues = {RootValue};
+			if (!FJsonSerializer::Serialize(RootValues, Writer) || !SerializedResult.StartsWith(TEXT("[")) || !SerializedResult.EndsWith(TEXT("]")))
+			{
+				return UE::ModelContextProtocol::MakeErrorResult(FString::Printf(TEXT("Could not serialize the result of tool '%s'."), *ToolName));
+			}
+			TextContent = FStringView(SerializedResult).Mid(1, SerializedResult.Len() - 2);
 		}
 
-		const TSharedPtr<FJsonValue> StructuredRoot = MakeShared<FJsonValueObject>(Duplicated);
-		FModelContextProtocolToolResult Envelope = UE::ModelContextProtocol::MakeStructuredContentResult(StructuredRoot);
-		if (!Envelope.JsonObject.IsValid())
+		FModelContextProtocolToolResult Envelope = UE::ModelContextProtocol::MakeTextResult(TextContent);
+		if (RootValue->Type == EJson::Object || (Version.IsSet() && Version.GetValue() == EProtocolVersion::Version2026_07_28))
 		{
-			return Envelope;
+			Envelope.JsonObject->SetField(TEXT("structuredContent"), RootValue);
 		}
-		const TArray<TSharedPtr<FJsonValue>>* ExistingContent = nullptr;
-		if (Envelope.JsonObject->TryGetArrayField(TEXT("content"), ExistingContent) && ExistingContent)
+		TArray<TSharedPtr<FJsonValue>> ContentArray = Envelope.JsonObject->GetArrayField(TEXT("content"));
+		for (const TSharedRef<FJsonObject>& Block : ContentBlocks)
 		{
-			TArray<TSharedPtr<FJsonValue>> ContentArray = *ExistingContent;
-			for (const TSharedRef<FJsonObject>& Block : ContentBlocks)
-			{
-				ContentArray.Add(MakeShared<FJsonValueObject>(Block));
-			}
-			Envelope.JsonObject->SetArrayField(TEXT("content"), ContentArray);
+			ContentArray.Add(MakeShared<FJsonValueObject>(Block));
 		}
+		Envelope.JsonObject->SetArrayField(TEXT("content"), MoveTemp(ContentArray));
 		return Envelope;
 	}
 }
 
-FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema, TSharedPtr<FJsonObject> InAnnotations)
+FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema, TSharedPtr<FJsonObject> InAnnotations, bool bPublishOutputSchema)
 	: ToolName(InToolName)
 	, Description(InDescription)
 	, InputSchema(MoveTemp(InInputSchema))
-	, OutputSchema(MoveTemp(InOutputSchema))
+	, ToolsetOutputSchema(MoveTemp(InOutputSchema))
+	, McpOutputSchema(bPublishOutputSchema ? UE::ModelContextProtocol::Private::MakeMcpOutputSchema(ToolsetOutputSchema) : nullptr)
 	, Annotations(MoveTemp(InAnnotations))
 {
 }
 
 void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete)
+{
+	ExecuteToolAsync(RequestId, Params, {}, OnComplete);
+}
+
+void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
+{
+	ExecuteToolAsync(RequestId, Params, Version, OnComplete);
+}
+
+void FToolsetRegistryToolAdapter::ExecuteToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete)
 {
 	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
@@ -337,7 +431,7 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 		}
 	}
 
-	UE_LOGF(LogModelContextProtocol, Log, "Running ToolsetRegistry tool: '%ls'", *ToolName);
+	UE_LOGF(LogModelContextProtocol, Log, "Running ToolsetRegistry tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolName));
 
 	check(IsInGameThread());
 	const TSharedRef<UE::Tasks::FCancellationToken> CancellationSource = MakeShared<UE::Tasks::FCancellationToken>();
@@ -345,10 +439,10 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 	UE::ToolsetRegistry::FToolCallContext Context;
 	Context.CancellationToken = CancellationSource;
 	const TWeakPtr<FToolsetRegistryToolAdapter> WeakThis = StaticCastSharedRef<FToolsetRegistryToolAdapter>(AsShared());
-	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson, MoveTemp(Context)).Then([WeakThis, RequestId, OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = OutputSchema](TFuture<TValueOrError<FString, FString>> Future)
+	ToolsetRegistry->ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson, MoveTemp(Context)).Then([WeakThis, RequestId, OnComplete, ToolNameCopy = ToolName, OutputSchemaCopy = ToolsetOutputSchema, Version](TFuture<TValueOrError<FString, FString>> Future)
 	{
 		TValueOrError<FString, FString> Result = Future.Get();
-		const FModelContextProtocolToolResult ToolResult = Result.HasError() ? UE::ModelContextProtocol::MakeErrorResult(Result.GetError()) : UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), ToolNameCopy, OutputSchemaCopy);
+		const FModelContextProtocolToolResult ToolResult = Result.HasError() ? UE::ModelContextProtocol::MakeErrorResult(Result.GetError()) : UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(Result.GetValue(), ToolNameCopy, OutputSchemaCopy, Version);
 		auto Complete = [WeakThis, RequestId, OnComplete, ToolResult]()
 		{
 			if (const TSharedPtr<FToolsetRegistryToolAdapter> Adapter = WeakThis.Pin())
@@ -650,7 +744,7 @@ TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::Resolv
 	const FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
 	// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
 	const TSharedPtr<FJsonObject> DispatchedOutputSchema = CachedOutputSchemas.FindRef(QualifiedName);
-	return MakeShared<FToolsetRegistryToolAdapter>(QualifiedName, FString(), nullptr, DispatchedOutputSchema);
+	return MakeShared<FToolsetRegistryToolAdapter>(QualifiedName, FString(), nullptr, DispatchedOutputSchema, nullptr, false);
 }
 
 FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const
@@ -708,5 +802,40 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 			*ToolsetName, *FString::Join(Names, TEXT(", "))));
 	}
 
-	return MakeValue(Toolset->GetJsonSchema().ToJsonString());
+	const TSharedPtr<FJsonObject> SourceToolsetSchema = Toolset->GetJsonSchema().GetJsonObject();
+	if (!SourceToolsetSchema.IsValid())
+	{
+		return MakeError(FString::Printf(TEXT("Toolset '%s' has no schema."), *ToolsetName));
+	}
+	const TSharedPtr<FJsonObject> ToolsetSchema = MakeShared<FJsonObject>();
+	ToolsetSchema->Values = SourceToolsetSchema->Values;
+	const TArray<TSharedPtr<FJsonValue>>* SourceTools = nullptr;
+	if (SourceToolsetSchema->TryGetArrayField(TEXT("tools"), SourceTools) && SourceTools)
+	{
+		TArray<TSharedPtr<FJsonValue>> Tools = *SourceTools;
+		for (TSharedPtr<FJsonValue>& Tool : Tools)
+		{
+			const TSharedPtr<FJsonObject>* SourceTool = nullptr;
+			if (!Tool.IsValid() || !Tool->TryGetObject(SourceTool) || !SourceTool || !SourceTool->IsValid()) { continue; }
+			const TSharedPtr<FJsonValue> Output = (*SourceTool)->TryGetField(TEXT("outputSchema"));
+			if (!Output.IsValid()) { continue; }
+			const TSharedRef<FJsonObject> ToolObject = MakeShared<FJsonObject>();
+			ToolObject->Values = (*SourceTool)->Values;
+			const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+			const TSharedPtr<FJsonObject> ProjectedSchema = Output->TryGetObject(OutputSchema) && OutputSchema ? UE::ModelContextProtocol::Private::MakeMcpOutputSchema(*OutputSchema) : nullptr;
+			if (ProjectedSchema.IsValid())
+			{
+				ToolObject->SetObjectField(TEXT("outputSchema"), ProjectedSchema);
+			}
+			else
+			{
+				ToolObject->RemoveField(TEXT("outputSchema"));
+				UE_LOGF(LogModelContextProtocol, Warning, "Toolset '%ls' has an invalid output schema or exceeds the schema copy limits; omitting the output schema", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolsetName));
+			}
+			Tool = MakeShared<FJsonValueObject>(ToolObject);
+		}
+		ToolsetSchema->SetArrayField(TEXT("tools"), MoveTemp(Tools));
+	}
+	if (!UE::ModelContextProtocol::Private::IsJsonObjectSerializable(ToolsetSchema)) { return MakeError(FString::Printf(TEXT("Toolset '%s' has an invalid schema or exceeds the serialization work limit."), *ToolsetName)); }
+	return MakeValue(UE::ToolsetRegistry::FToolsetJsonSchema(ToolsetSchema.ToSharedRef()).ToJsonString());
 }

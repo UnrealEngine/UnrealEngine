@@ -34,8 +34,9 @@ namespace UE::ModelContextProtocol::Private
 		}
 		if (Audiences.Num() > 0)
 		{
-			ResourceLinkContentObject.Set(TEXT("annotations"), FJsonDomBuilder::FObject()
-				.Set(TEXT("audience"), Audiences));
+			const TSharedPtr<FJsonObject>* ExistingAnnotations = nullptr;
+			FJsonDomBuilder::FObject Annotations(ResourceLinkContentObject.AsJsonObject()->TryGetObjectField(TEXT("annotations"), ExistingAnnotations) && ExistingAnnotations != nullptr && ExistingAnnotations->IsValid() ? *ExistingAnnotations : MakeShared<FJsonObject>());
+			ResourceLinkContentObject.Set(TEXT("annotations"), Annotations.Set(TEXT("audience"), Audiences));
 		}
 		return ResourceLinkContentObject.AsJsonObject();
 	}

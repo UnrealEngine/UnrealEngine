@@ -8,6 +8,7 @@
 #include "Misc/ScopeExit.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolUtils.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -89,9 +90,9 @@ FModelContextProtocolToolResult FDescribeToolsetTool::Run(const TSharedPtr<FJson
 	}
 
 	FString ToolsetName;
-	if (!Params->TryGetStringField(TEXT("toolset_name"), ToolsetName) || ToolsetName.IsEmpty())
+	if (!Params->HasTypedField<EJson::String>(TEXT("toolset_name")) || !Params->TryGetStringField(TEXT("toolset_name"), ToolsetName) || ToolsetName.IsEmpty())
 	{
-		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Missing required parameter: toolset_name"));
+		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected non-empty string parameter: toolset_name"));
 	}
 
 	TValueOrError<FString, FString> Result = DescribeDelegate(ToolsetName);
@@ -143,6 +144,16 @@ TSharedPtr<FJsonObject> FCallTool::GetInputJsonSchema() const
 
 void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete)
 {
+	DispatchToolAsync(RequestId, Params, {}, OnComplete);
+}
+
+void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
+{
+	DispatchToolAsync(RequestId, Params, Version, OnComplete);
+}
+
+void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete)
+{
 	if (!Params.IsValid())
 	{
 		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Missing parameters.")));
@@ -150,14 +161,26 @@ void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, co
 	}
 
 	FString ToolName;
-	if (!Params->TryGetStringField(TEXT("tool_name"), ToolName) || ToolName.IsEmpty())
+	if (!Params->HasTypedField<EJson::String>(TEXT("tool_name")) || !Params->TryGetStringField(TEXT("tool_name"), ToolName) || ToolName.IsEmpty())
 	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Missing required parameter: tool_name")));
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected non-empty string parameter: tool_name")));
+		return;
+	}
+
+	if (Params->HasField(TEXT("toolset_name")) && !Params->HasTypedField<EJson::String>(TEXT("toolset_name")))
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected string parameter: toolset_name")));
 		return;
 	}
 
 	FString ToolsetName;
 	Params->TryGetStringField(TEXT("toolset_name"), ToolsetName);
+
+	if (Params->HasField(TEXT("arguments")) && !Params->HasTypedField<EJson::Object>(TEXT("arguments")))
+	{
+		OnComplete(UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected object parameter: arguments")));
+		return;
+	}
 
 	const TSharedPtr<FJsonObject>* ArgumentsObject = nullptr;
 	Params->TryGetObjectField(TEXT("arguments"), ArgumentsObject);
@@ -186,13 +209,13 @@ void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, co
 	}
 
 	const FString ResolvedName = Tool->GetName();
-	UE_LOGF(LogModelContextProtocol, Log, "Dispatching tool: '%ls'", *ResolvedName);
+	UE_LOGF(LogModelContextProtocol, Log, "Dispatching tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ResolvedName));
 
 	check(IsInGameThread());
 	const TSharedRef<FActiveTool, ESPMode::ThreadSafe> ActiveTool = MakeShared<FActiveTool, ESPMode::ThreadSafe>(Tool);
 	ActiveTools.Add(RequestId, ActiveTool);
 	const TWeakPtr<FCallTool> WeakThis = StaticCastSharedRef<FCallTool>(AsShared());
-	Tool->RunAsync(RequestId, Arguments, [WeakThis, RequestId, OnComplete, ResolvedName, ActiveTool](const FModelContextProtocolToolResult& InnerResult)
+	FResultCallback HandleInnerResult = [WeakThis, RequestId, OnComplete, ResolvedName, ActiveTool](const FModelContextProtocolToolResult& InnerResult)
 	{
 		// A worker can finish before the game thread removes its active entry.
 		ActiveTool->CancellationAllowed.store(false);
@@ -222,7 +245,15 @@ void FCallTool::RunAsync(const FModelContextProtocolToolRequestId& RequestId, co
 		{
 			AsyncTask(ENamedThreads::GameThread, MoveTemp(Complete));
 		}
-	});
+	};
+	if (Version.IsSet())
+	{
+		Tool->RunAsync(RequestId, Arguments, Version.GetValue(), HandleInnerResult);
+	}
+	else
+	{
+		Tool->RunAsync(RequestId, Arguments, HandleInnerResult);
+	}
 }
 
 void FCallTool::CancelAsync(const FModelContextProtocolToolRequestId& RequestId)

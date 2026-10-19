@@ -12,7 +12,7 @@ namespace UE::Tasks { class FCancellationToken; }
 
 namespace UE::ModelContextProtocol::Private
 {
-	MODELCONTEXTPROTOCOL_API FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema);
+	MODELCONTEXTPROTOCOL_API FModelContextProtocolToolResult MakeMcpResultFromToolsetJson(const FString& JsonString, const FString& ToolName, const TSharedPtr<FJsonObject>& OutputSchema, TOptional<EProtocolVersion> Version);
 }
 
 /**
@@ -21,21 +21,25 @@ namespace UE::ModelContextProtocol::Private
  */
 struct FToolsetRegistryToolAdapter : IModelContextProtocolTool
 {
-	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema = nullptr, TSharedPtr<FJsonObject> InAnnotations = nullptr);
+	FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema = nullptr, TSharedPtr<FJsonObject> InAnnotations = nullptr, bool bPublishOutputSchema = true);
 
 	virtual FString GetName() const override { return ToolName; }
 	virtual FString GetDescription() const override { return Description; }
 	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const override { return InputSchema; }
-	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const override { return OutputSchema; }
+	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const override { return McpOutputSchema; }
 	virtual TSharedPtr<FJsonObject> GetAnnotations() const override { return Annotations; }
 	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, const FResultCallback& OnComplete) override;
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete) override;
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) override;
 
 private:
+	void ExecuteToolAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FResultCallback& OnComplete);
+
 	FString ToolName;
 	FString Description;
 	TSharedPtr<FJsonObject> InputSchema;
-	TSharedPtr<FJsonObject> OutputSchema;
+	TSharedPtr<FJsonObject> ToolsetOutputSchema;
+	TSharedPtr<FJsonObject> McpOutputSchema;
 	TSharedPtr<FJsonObject> Annotations;
 	TMap<FModelContextProtocolToolRequestId, TSharedPtr<UE::Tasks::FCancellationToken>> CancellationSources;
 };

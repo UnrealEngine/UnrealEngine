@@ -21,15 +21,13 @@ struct IModelContextProtocolResourceProvider : TSharedFromThis<IModelContextProt
 {
 	UE_API virtual ~IModelContextProtocolResourceProvider();
 	
-	/**
-	 * List / describe all resources this provider can currently provide.
-	 * 
-	 * Any listed resource Uri's which are then requested for read, will be routed back to this provider for reading via this provider's
-	 * ReadResource implementation.
-	 */  
+	/** List all resources this provider currently advertises. */
 	virtual void ListResources(FModelContextProtocolResourceDescriptorList& OutResourceDescriptors) const = 0;
 
-	/** Read the contents of a previously listed resource */
+	/** Override for resources this provider owns but does not advertise. The default checks listed descriptors. */
+	UE_API virtual bool CanReadResource(const FString& Uri) const;
+
+	/** Read a resource or return an error message. */
 	virtual TValueOrError<FModelContextProtocolResource, FString> ReadResource(const FString& Uri) const = 0;
 };
 

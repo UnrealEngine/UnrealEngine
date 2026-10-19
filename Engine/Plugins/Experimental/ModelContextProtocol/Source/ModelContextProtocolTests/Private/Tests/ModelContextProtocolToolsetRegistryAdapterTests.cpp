@@ -3,22 +3,83 @@
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolServerAccessor.h"
+#include "ModelContextProtocolSettings.h"
+#include "ModelContextProtocolUtils.h"
 
 #include "Containers/Set.h"
+#include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HttpServerRequest.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "JsonObjectConverter.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonUtils/JsonPointer.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Base64.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/StringOutputDevice.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "ModelContextProtocol.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::ModelContextProtocol::Tests
 {
+	constexpr const TCHAR* OutputContractImageData = TEXT("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+
+	class FOutputContractTestToolset : public UE::ToolsetRegistry::FToolset
+	{
+	public:
+		TSharedPtr<FJsonObject> OutputSchema;
+		TSharedPtr<FJsonObject> InputSchema;
+		FString JsonResult;
+		FString ReceivedToolName;
+		FString ReceivedArguments;
+		int32 InvocationCount = 0;
+
+		virtual FString GetToolsetName() const override { return TEXT("McpOutputContractTest"); }
+		virtual FString GetToolsetVersion() const override { return TEXT("1.0"); }
+		virtual FString GetToolsetDescription() const override { return TEXT("Returns the configured test result."); }
+
+	protected:
+		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(const FString& ToolName, const FString& JsonInput, UE::ToolsetRegistry::FToolCallContext Context) override
+		{
+			++InvocationCount;
+			ReceivedToolName = ToolName;
+			ReceivedArguments = JsonInput;
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeValue(FString(JsonResult))).GetFuture();
+		}
+
+		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override
+		{
+			const TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".Result"));
+			const TSharedRef<FJsonObject> DefaultInputSchema = MakeShared<FJsonObject>();
+			DefaultInputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			Tool->SetObjectField(TEXT("inputSchema"), InputSchema.IsValid() ? InputSchema : DefaultInputSchema);
+			if (OutputSchema.IsValid())
+			{
+				Tool->SetObjectField(TEXT("outputSchema"), OutputSchema);
+			}
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("name"), GetToolsetName());
+			Schema->SetArrayField(TEXT("tools"), {MakeShared<FJsonValueObject>(Tool)});
+			return UE::ToolsetRegistry::FToolsetJsonSchema(Schema);
+		}
+	};
+
 	TSharedPtr<FJsonObject> ParseObject(const FString& JsonString)
 	{
 		TSharedPtr<FJsonObject> Object;
@@ -129,20 +190,1066 @@ namespace UE::ModelContextProtocol::Tests
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant.ModelContextProtocol.ToolsetRegistryAdapter", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
-	FModelContextProtocolToolResult Transform(const FString& JsonString, const TSharedPtr<FJsonObject>& OutputSchema, const FString& ToolName = TEXT("T"))
+	TSharedPtr<FJsonObject> SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25);
+
+	FModelContextProtocolToolResult Transform(const FString& JsonString, const TSharedPtr<FJsonObject>& OutputSchema, const FString& ToolName = TEXT("T"), TOptional<UE::ModelContextProtocol::EProtocolVersion> Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25)
 	{
-		return UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(JsonString, ToolName, OutputSchema);
+		return UE::ModelContextProtocol::Private::MakeMcpResultFromToolsetJson(JsonString, ToolName, OutputSchema, Version);
 	}
 
 END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests)
+
+TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version)
+{
+	const TSharedRef<FJsonObject> Envelope = MakeShared<FJsonObject>();
+	Envelope->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+	Envelope->SetStringField(TEXT("id"), TEXT("output-contract"));
+	Envelope->SetStringField(TEXT("method"), Method);
+	const bool bRequestMetadata = Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28;
+	if (bRequestMetadata)
+	{
+		const TSharedRef<FJsonObject> RequestParameters = MakeShared<FJsonObject>();
+		RequestParameters->Values = Parameters->Values;
+		const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+		Metadata->SetStringField(TEXT("io.modelcontextprotocol/protocolVersion"), UE::ModelContextProtocol::ToString(Version));
+		Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientCapabilities"), MakeShared<FJsonObject>());
+		RequestParameters->SetObjectField(TEXT("_meta"), Metadata);
+		Envelope->SetObjectField(TEXT("params"), RequestParameters);
+	}
+	else
+	{
+		Envelope->SetObjectField(TEXT("params"), Parameters);
+	}
+	const FString Body = UE::ModelContextProtocol::Tests::SerializeValue(MakeShared<FJsonValueObject>(Envelope));
+	const FTCHARToUTF8 EncodedBody(*Body);
+	FHttpServerRequest Request;
+	Request.Verb = EHttpServerRequestVerbs::VERB_POST;
+	Request.Body.Append(reinterpret_cast<const uint8*>(EncodedBody.Get()), EncodedBody.Length());
+	if (bRequestMetadata)
+	{
+		Request.Headers.Add(TEXT("Mcp-Method"), {Method});
+		FString Name;
+		if (Parameters->TryGetStringField(TEXT("name"), Name)) { Request.Headers.Add(TEXT("Mcp-Name"), {Name}); }
+	}
+	else
+	{
+		Request.Headers.Add(TEXT("Mcp-Session-Id"), {SessionId});
+	}
+	Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {UE::ModelContextProtocol::ToString(Version)});
+	struct FResponseCapture
+	{
+		TUniquePtr<FHttpServerResponse> Response;
+		int32 Count = 0;
+	};
+	const TSharedRef<FResponseCapture> Capture = MakeShared<FResponseCapture>();
+	const FHttpResultCallback OnComplete = [Capture](TUniquePtr<FHttpServerResponse>&& Result)
+	{
+		++Capture->Count;
+		Capture->Response = MoveTemp(Result);
+	};
+	TestTrue(TEXT("POST request is handled"), UE::ModelContextProtocol::FServerAccessor::ProcessPostRequest(Server, Request, OnComplete));
+	TestEqual(TEXT("synchronous request produces one response"), Capture->Count, 1);
+	TUniquePtr<FHttpServerResponse>& Response = Capture->Response;
+	if (!TestTrue(TEXT("POST response exists"), Response.IsValid()))
+	{
+		return nullptr;
+	}
+	TestEqual(TEXT("POST request succeeds"), Response->Code, EHttpServerResponseCodes::Ok);
+	if (!TestFalse(TEXT("POST response has a JSON body"), Response->Body.IsEmpty()))
+	{
+		return nullptr;
+	}
+	const FString ResponseBody(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
+	const TSharedPtr<FJsonObject> ResponseEnvelope = UE::ModelContextProtocol::Tests::ParseObject(ResponseBody);
+	if (!TestTrue(TEXT("POST response is JSON"), ResponseEnvelope.IsValid()))
+	{
+		return nullptr;
+	}
+	TestEqual(TEXT("POST response preserves the request identifier"), ResponseEnvelope->GetStringField(TEXT("id")), TEXT("output-contract"));
+	const TSharedPtr<FJsonObject>* Result = nullptr;
+	if (!TestTrue(TEXT("POST response has a result"), ResponseEnvelope->TryGetObjectField(TEXT("result"), Result)))
+	{
+		return nullptr;
+	}
+	if (!Result || !Result->IsValid()) { AddError(TEXT("POST result exists")); return nullptr; }
+	TestFalse(TEXT("POST response has no protocol error"), ResponseEnvelope->HasField(TEXT("error")));
+	return *Result;
+}
 
 void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests;
 
+#if !NO_LOGGING
+	It(TEXT("escapes producer controls in media diagnostics"), [this]
+	{
+		AddExpectedError(TEXT("emitted null at media slot"), EAutomationExpectedErrorFlags::Contains, 1);
+		const TSharedPtr<FJsonObject> ImageSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+		const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		Properties->SetObjectField(TEXT("image\nslot"), ImageSchema);
+		const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetObjectField(TEXT("properties"), Properties);
+		FStringOutputDevice LogOutput;
+		{
+			FLogScopedVerbosityOverride VerbosityOverride(&LogModelContextProtocol, ELogVerbosity::VeryVerbose);
+			GLog->AddOutputDevice(&LogOutput);
+			ON_SCOPE_EXIT { GLog->RemoveOutputDevice(&LogOutput); };
+			Transform(TEXT("{\"image\\nslot\":null}"), Schema, TEXT("tool\rname"));
+			GLog->FlushThreadedLogs();
+		}
+		TestTrue(TEXT("tool name controls are escaped"), LogOutput.Contains(TEXT("tool\\u000Dname")));
+		TestTrue(TEXT("media pointer controls are escaped"), LogOutput.Contains(TEXT("/image\\u000Aslot")));
+		TestFalse(TEXT("raw tool name controls are absent"), LogOutput.Contains(TEXT("tool\rname")));
+		TestFalse(TEXT("raw media pointer controls are absent"), LogOutput.Contains(TEXT("/image\nslot")));
+	});
+
+#endif
+
+	Describe(TEXT("JsonContainerDepth"), [this]()
+	{
+		for (const UE::ModelContextProtocol::EProtocolVersion Version : {UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25, UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28})
+		{
+			for (const FString Shape : {TEXT("array"), TEXT("object"), TEXT("mixed"), TEXT("duplicate")})
+			{
+				for (const int32 Depth : {UE::ModelContextProtocol::MaximumJsonContainerDepth - 1, UE::ModelContextProtocol::MaximumJsonContainerDepth, UE::ModelContextProtocol::MaximumJsonContainerDepth + 1})
+				{
+					It(FString::Printf(TEXT("handles %s result containers at depth %d for %s"), *Shape, Depth, UE::ModelContextProtocol::ToString(Version)), [this, Shape, Depth, Version]()
+					{
+						FString Json = Shape == TEXT("duplicate") ? TEXT("{\"child\":") : TEXT("");
+						FString Closings;
+						for (int32 Index = Shape == TEXT("duplicate") ? 1 : 0; Index < Depth; ++Index)
+						{
+							const bool bObject = Shape == TEXT("object") || (Shape == TEXT("mixed") && Index % 2 == 0);
+							Json += bObject ? TEXT("{\"child\":") : TEXT("[");
+							Closings.InsertAt(0, bObject ? TEXT('}') : TEXT(']'));
+						}
+						Json += TEXT("0") + Closings;
+						if (Shape == TEXT("duplicate")) { Json += TEXT(",\"child\":0}"); }
+						const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+						Schema->SetStringField(TEXT("type"), Shape == TEXT("array") ? TEXT("array") : TEXT("object"));
+						const FModelContextProtocolToolResult Result = Transform(Json, Schema, TEXT("T"), Version);
+						const bool bExceedsLimit = Depth > UE::ModelContextProtocol::MaximumJsonContainerDepth;
+						bool bIsError = false;
+						Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+						TestEqual(TEXT("the result respects the container boundary"), bIsError, bExceedsLimit);
+						const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+						if (!TestEqual(TEXT("the result contains one text block"), TextBlocks.Num(), 1)) { return; }
+						TestEqual(TEXT("text is preserved or gives a distinct depth error"), TextBlocks[0]->GetStringField(TEXT("text")), bExceedsLimit ? FString::Printf(TEXT("Tool 'T' result exceeds the maximum JSON container depth of %d."), UE::ModelContextProtocol::MaximumJsonContainerDepth) : Json);
+						const bool bStructured = !bExceedsLimit && (Shape != TEXT("array") || Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+						TestEqual(TEXT("depth errors publish no structured content"), Result.JsonObject->HasField(TEXT("structuredContent")), bStructured);
+						TestEqual(TEXT("depth errors publish no image blocks"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 0);
+						const TSharedRef<FJsonObject> Response = MakeShared<FJsonObject>();
+						Response->SetObjectField(TEXT("result"), Result.JsonObject);
+						TestFalse(TEXT("accepted response envelopes serialize"), SerializeValue(MakeShared<FJsonValueObject>(Response)).IsEmpty());
+					});
+				}
+			}
+		}
+
+		It(TEXT("leaves no-schema result strings unrestricted"), [this]()
+		{
+			FString Json;
+			for (int32 Depth = 0; Depth <= UE::ModelContextProtocol::MaximumJsonContainerDepth; ++Depth) { Json += TEXT("["); }
+			Json += TEXT("0");
+			for (int32 Depth = 0; Depth <= UE::ModelContextProtocol::MaximumJsonContainerDepth; ++Depth) { Json += TEXT("]"); }
+			const FModelContextProtocolToolResult Result = Transform(Json, nullptr);
+			const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+			if (TestEqual(TEXT("unparsed output remains one text block"), TextBlocks.Num(), 1)) { TestEqual(TEXT("unparsed output stays unchanged"), TextBlocks[0]->GetStringField(TEXT("text")), Json); }
+		});
+
+		It(TEXT("checks media fields that extraction discards"), [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+			FString Json = TEXT("{\"mimeType\":\"image/png\",\"data\":\"AA==\",\"extra\":");
+			for (int32 Depth = 0; Depth < UE::ModelContextProtocol::MaximumJsonContainerDepth; ++Depth) { Json += TEXT("["); }
+			Json += TEXT("0");
+			for (int32 Depth = 0; Depth < UE::ModelContextProtocol::MaximumJsonContainerDepth; ++Depth) { Json += TEXT("]"); }
+			Json += TEXT("}");
+			const FModelContextProtocolToolResult Result = Transform(Json, Schema);
+			if (!TestTrue(TEXT("adapter result exists"), Result.JsonObject.IsValid())) { return; }
+			bool bIsError = false;
+			TestTrue(TEXT("discarded deep fields produce an error field"), Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError));
+			TestTrue(TEXT("discarded deep fields still cause a tool error"), bIsError);
+			TestEqual(TEXT("rejection occurs before media publication"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 0);
+		});
+	});
+
+	Describe(TEXT("RawOutputContract"), [this]
+	{
+		struct FJsonCase
+		{
+			const TCHAR* SchemaType;
+			const TCHAR* Json;
+			EJson ValueType;
+		};
+		for (const FJsonCase& Case : {FJsonCase{TEXT("object"), TEXT("{\"status\":\"ok\"}"), EJson::Object}, FJsonCase{TEXT("array"), TEXT("[1,\"two\",null]"), EJson::Array}, FJsonCase{TEXT("string"), TEXT("\"hello\""), EJson::String}, FJsonCase{TEXT("number"), TEXT("9007199254740993"), EJson::Number}, FJsonCase{TEXT("boolean"), TEXT("true"), EJson::Boolean}, FJsonCase{TEXT("null"), TEXT("null"), EJson::Null}})
+		{
+			It(FString::Printf(TEXT("preserves the declared %s result type"), Case.SchemaType), [this, Case]
+			{
+				const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+				Schema->SetStringField(TEXT("type"), Case.SchemaType);
+				const FModelContextProtocolToolResult Result = Transform(Case.Json, Schema, TEXT("T"), UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+				const TSharedPtr<FJsonValue> StructuredContent = Result.JsonObject->TryGetField(TEXT("structuredContent"));
+				if (TestTrue(TEXT("declared output has structured content"), StructuredContent.IsValid()))
+				{
+					TestEqual(TEXT("structured output keeps its declared JSON type"), StructuredContent->Type, Case.ValueType);
+					if (Case.ValueType == EJson::Number)
+					{
+						TestEqual(TEXT("structured numeric output keeps its exact value"), StructuredContent->AsString(), Case.Json);
+					}
+				}
+				const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+				if (TestEqual(TEXT("one compatibility text block remains"), TextBlocks.Num(), 1))
+				{
+					TestEqual(TEXT("compatibility text is unchanged"), TextBlocks[0]->GetStringField(TEXT("text")), Case.Json);
+				}
+			});
+		}
+
+		It(TEXT("rejects malformed or multiple JSON values for declared output"), [this]
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			const TArray<FString> InvalidValues = {TEXT(""), TEXT(" \t\r\n"), TEXT("not JSON"), TEXT("0,1"), TEXT("0 1"), TEXT("0,\"extra\":true"), TEXT("{\"a\":1},{}"), TEXT("0]"), TEXT("{\"a\":1,}"), TEXT("[1,]"), TEXT("{\"a\":1]"), TEXT("[1,2}"), TEXT("{\"extra\":[}}"), TEXT("True"), TEXT("NULL"), TEXT("NaN"), TEXT("Inf"), TEXT("-Inf"), FString::Printf(TEXT("\"%c\""), TCHAR(0x0001))};
+			for (const FString& InvalidJson : InvalidValues)
+			{
+				const FModelContextProtocolToolResult Result = Transform(InvalidJson, Schema);
+				bool bIsError = false;
+				Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+				TestTrue(FString::Printf(TEXT("declared output rejects %s"), *InvalidJson.ReplaceCharWithEscapedChar()), bIsError);
+			}
+		});
+
+		It(TEXT("retains deep non-media output without an extraction error"), [this]
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			TSharedRef<FJsonObject> SchemaNode = Schema;
+			FString Json;
+			for (int32 Depth = 0; Depth < 66; ++Depth)
+			{
+				SchemaNode->SetStringField(TEXT("type"), TEXT("object"));
+				const TSharedRef<FJsonObject> ChildSchema = MakeShared<FJsonObject>();
+				const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+				Properties->SetObjectField(TEXT("value"), ChildSchema);
+				SchemaNode->SetObjectField(TEXT("properties"), Properties);
+				SchemaNode = ChildSchema;
+				Json += TEXT("{\"value\":");
+			}
+			SchemaNode->SetStringField(TEXT("type"), TEXT("string"));
+			Json += TEXT("\"leaf\"");
+			for (int32 Depth = 0; Depth < 66; ++Depth)
+			{
+				Json += TEXT("}");
+			}
+			const FModelContextProtocolToolResult Result = Transform(Json, Schema);
+			bool bIsError = false;
+			Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+			TestFalse(TEXT("deep non-media output succeeds"), bIsError);
+			TestTrue(TEXT("deep non-media output remains structured"), Result.JsonObject->HasField(TEXT("structuredContent")));
+		});
+
+		for (const bool bMalformed : {false, true})
+		{
+			It(bMalformed ? TEXT("rejects malformed media below the former depth limit") : TEXT("extracts media below the former depth limit"), [this, bMalformed]()
+			{
+				const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+				TSharedRef<FJsonObject> SchemaNode = Schema;
+				FString Json;
+				FString Pointer = TEXT("/structuredContent");
+				for (int32 Depth = 0; Depth < 66; ++Depth)
+				{
+					SchemaNode->SetStringField(TEXT("type"), TEXT("object"));
+					const TSharedRef<FJsonObject> ChildSchema = MakeShared<FJsonObject>();
+					const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+					Properties->SetObjectField(TEXT("value"), ChildSchema);
+					SchemaNode->SetObjectField(TEXT("properties"), Properties);
+					SchemaNode = ChildSchema;
+					Json += TEXT("{\"value\":");
+					Pointer += TEXT("/value");
+				}
+				SchemaNode->Values = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct())->Values;
+				Json += bMalformed ? TEXT("{\"mimeType\":\"image/png\",\"data\":\"\"}") : TEXT("{\"mimeType\":\"image/png\",\"data\":\"AA==\"}");
+				for (int32 Depth = 0; Depth < 66; ++Depth) { Json += TEXT("}"); }
+				if (bMalformed) { AddExpectedError(TEXT("Extraction error"), EAutomationExpectedErrorFlags::Contains, 1); }
+				const FModelContextProtocolToolResult Result = Transform(Json, Schema);
+				bool bIsError = false;
+				Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+				TestEqual(TEXT("deep media validity determines success"), bIsError, bMalformed);
+				TestEqual(TEXT("deep media produces no partial image on failure"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), bMalformed ? 0 : 1);
+				if (!bMalformed)
+				{
+					const TSharedPtr<FJsonValue> Slot = ResolvePointer(Result.JsonObject, Pointer);
+					if (TestTrue(TEXT("deep media slot exists"), Slot.IsValid())) { TestEqual(TEXT("deep media slot becomes a URI"), Slot->Type, EJson::String); }
+				}
+			});
+		}
+
+		It(TEXT("walks a recursive schema against a finite result"), [this]()
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("type"), TEXT("object"));
+			const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+			Properties->SetObjectField(TEXT("next"), Schema);
+			Properties->SetObjectField(TEXT("image"), FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct()));
+			Schema->SetObjectField(TEXT("properties"), Properties);
+			ON_SCOPE_EXIT { Properties->RemoveField(TEXT("next")); };
+			const FModelContextProtocolToolResult Result = Transform(TEXT("{\"next\":{\"next\":{\"image\":{\"mimeType\":\"image/png\",\"data\":\"AA==\"}}}}"), Schema);
+			TestEqual(TEXT("recursive schema extracts one finite image"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 1);
+			TestFalse(TEXT("recursive schema result succeeds"), Result.JsonObject->HasField(TEXT("isError")) && Result.JsonObject->GetBoolField(TEXT("isError")));
+		});
+
+		for (const int32 ElementCount : {21844, 21845, 21846})
+		{
+			It(FString::Printf(TEXT("bounds media extraction work for %d array elements"), ElementCount), [this, ElementCount]()
+			{
+				const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+				Schema->SetStringField(TEXT("type"), TEXT("array"));
+				const TSharedRef<FJsonObject> Items = MakeShared<FJsonObject>();
+				Items->SetStringField(TEXT("type"), TEXT("object"));
+				const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+				Properties->SetObjectField(TEXT("image"), FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct()));
+				Items->SetObjectField(TEXT("properties"), Properties);
+				Schema->SetObjectField(TEXT("items"), Items);
+				FString Json = TEXT("[");
+				for (int32 Index = 0; Index < ElementCount; ++Index) { if (Index) { Json += TEXT(","); } Json += TEXT("{}"); }
+				Json += TEXT("]");
+				const bool bExceedsLimit = ElementCount == 21846;
+				if (bExceedsLimit) { AddExpectedError(TEXT("media extraction exceeds the work limit"), EAutomationExpectedErrorFlags::Contains, 1); }
+				const FModelContextProtocolToolResult Result = Transform(Json, Schema, TEXT("T"), UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+				bool bIsError = false;
+				Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+				TestEqual(TEXT("the complete traversal respects the work limit"), bIsError, bExceedsLimit);
+				TestEqual(TEXT("work-limit errors publish no partial structured content"), Result.JsonObject->HasField(TEXT("structuredContent")), !bExceedsLimit);
+			});
+		}
+
+		It(TEXT("preserves a large array without media"), [this]()
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("type"), TEXT("array"));
+			const TSharedRef<FJsonObject> Items = MakeShared<FJsonObject>();
+			Items->SetStringField(TEXT("type"), TEXT("number"));
+			Schema->SetObjectField(TEXT("items"), Items);
+			FString Json = TEXT("[");
+			for (int32 Index = 0; Index < 65536; ++Index) { if (Index) { Json += TEXT(","); } Json += TEXT("0"); }
+			Json += TEXT("]");
+			const FModelContextProtocolToolResult Result = Transform(Json, Schema, TEXT("T"), UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+			TestFalse(TEXT("non-media array does not exhaust extraction work"), Result.JsonObject->HasField(TEXT("isError")) && Result.JsonObject->GetBoolField(TEXT("isError")));
+			if (TestTrue(TEXT("large array retains structured content"), Result.JsonObject->HasField(TEXT("structuredContent")))) { TestEqual(TEXT("all values remain available"), Result.JsonObject->GetArrayField(TEXT("structuredContent")).Num(), 65536); }
+		});
+
+		It(TEXT("omits non-object structured content for legacy protocols"), [this]
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("type"), TEXT("string"));
+			const FModelContextProtocolToolResult Result = Transform(TEXT("\"legacy\""), Schema);
+			TestFalse(TEXT("legacy output omits primitive structured content"), Result.JsonObject->HasField(TEXT("structuredContent")));
+			const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+			if (TestEqual(TEXT("legacy output retains one text block"), TextBlocks.Num(), 1))
+			{
+				TestEqual(TEXT("legacy output retains the primitive text"), TextBlocks[0]->GetStringField(TEXT("text")), FString(TEXT("\"legacy\"")));
+			}
+		});
+
+		It(TEXT("omits non-object structured content without a negotiated protocol version"), [this]
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("type"), TEXT("string"));
+			const FModelContextProtocolToolResult Result = Transform(TEXT("\"version-neutral\""), Schema, TEXT("T"), {});
+			TestFalse(TEXT("version-neutral output omits primitive structured content"), Result.JsonObject->HasField(TEXT("structuredContent")));
+		});
+
+		It(TEXT("preserves exact numeric values inside structured output"), [this]
+		{
+			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+			Schema->SetStringField(TEXT("type"), TEXT("object"));
+			const FString Json = TEXT("{\"integer\":9007199254740993,\"fraction\":1.234567890123456789}");
+			const FModelContextProtocolToolResult Result = Transform(Json, Schema, TEXT("T"), UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+			const TSharedPtr<FJsonValue> Integer = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/integer"));
+			const TSharedPtr<FJsonValue> Fraction = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/fraction"));
+			if (TestTrue(TEXT("structured integer exists"), Integer.IsValid()))
+			{
+				TestEqual(TEXT("integer remains a JSON number"), Integer->Type, EJson::Number);
+				TestEqual(TEXT("integer precision is preserved"), Integer->AsString(), TEXT("9007199254740993"));
+			}
+			if (TestTrue(TEXT("structured fraction exists"), Fraction.IsValid()))
+			{
+				TestEqual(TEXT("fraction remains a JSON number"), Fraction->Type, EJson::Number);
+				TestEqual(TEXT("fraction precision is preserved"), Fraction->AsString(), TEXT("1.234567890123456789"));
+			}
+		});
+	});
+
+
+	for (const bool bWrapped : {false, true})
+	{
+		for (const FString SchemaKind : {TEXT("deep"), TEXT("cyclic"), TEXT("null field"), TEXT("null element"), TEXT("shared subtree")})
+		{
+			It(FString::Printf(TEXT("bounds %s schema copies for %s discovery"), *SchemaKind, bWrapped ? TEXT("wrapped") : TEXT("direct")), [this, bWrapped, SchemaKind]()
+			{
+				using namespace UE::ModelContextProtocol;
+				UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+				if (!TestNotNull(TEXT("toolset registry exists"), Registry)) { return; }
+				UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+				const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+				Settings->bEnableToolSearch = bWrapped;
+				TGuardValue<int32> PageSize(PaginationPageSize, 0);
+				OnToolSearchEnabledChanged().Broadcast();
+				ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPreviousToolSearch; OnToolSearchEnabledChanged().Broadcast(); };
+				const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+				Toolset->OutputSchema = MakeShared<FJsonObject>();
+				Toolset->OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+				if (SchemaKind == TEXT("cyclic"))
+				{
+					Toolset->OutputSchema->SetObjectField(TEXT("items"), Toolset->OutputSchema);
+				}
+				else if (SchemaKind == TEXT("shared subtree"))
+				{
+					TSharedPtr<FJsonObject> Node = Toolset->OutputSchema;
+					for (int32 Depth = 0; Depth < 20; ++Depth)
+					{
+						const TSharedRef<FJsonObject> Child = MakeShared<FJsonObject>();
+						const TSharedRef<FJsonValueObject> Value = MakeShared<FJsonValueObject>(Child);
+						Node->SetArrayField(TEXT("items"), {Value, Value});
+						Node = Child;
+					}
+				}
+				else if (SchemaKind == TEXT("null field"))
+				{
+					Toolset->OutputSchema->SetField(TEXT("items"), nullptr);
+				}
+				else if (SchemaKind == TEXT("null element"))
+				{
+					Toolset->OutputSchema->SetArrayField(TEXT("items"), {TSharedPtr<FJsonValue>()});
+				}
+				else
+				{
+					TSharedPtr<FJsonObject> Node = Toolset->OutputSchema;
+					for (int32 Depth = 0; Depth < 70; ++Depth)
+					{
+						const TSharedRef<FJsonObject> Child = MakeShared<FJsonObject>();
+						Child->SetStringField(TEXT("type"), TEXT("object"));
+						Node->SetObjectField(TEXT("items"), Child);
+						Node = Child;
+					}
+				}
+				ON_SCOPE_EXIT { Toolset->OutputSchema->RemoveField(TEXT("items")); };
+				if (!TestTrue(TEXT("the unsafe-schema toolset registers without a recursive copy"), Registry->RegisterToolset(Toolset))) { return; }
+				ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+				FModelContextProtocolServer Server;
+				const FString SessionId = TEXT("schema-copy-session");
+				FServerAccessor::AddInitializedSession(Server, SessionId);
+				if (bWrapped)
+				{
+					const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+					Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+					const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+					Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+					Parameters->SetObjectField(TEXT("arguments"), Arguments);
+					AddExpectedError(TEXT("omitting the output schema"), EAutomationExpectedErrorFlags::Contains, 1);
+					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
+					if (!TestTrue(TEXT("wrapped discovery returns a result"), Result.IsValid())) { return; }
+					bool bIsError = false;
+					Result->TryGetBoolField(TEXT("isError"), bIsError);
+					TestFalse(TEXT("wrapped discovery preserves the usable toolset"), bIsError);
+					const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result, TEXT("text"));
+					if (!TestEqual(TEXT("wrapped discovery returns schema text"), TextBlocks.Num(), 1)) { return; }
+					TSharedPtr<FJsonObject> DescribedSchema;
+					if (!TestTrue(TEXT("wrapped discovery schema parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TextBlocks[0]->GetStringField(TEXT("text"))), DescribedSchema))) { return; }
+					const TArray<TSharedPtr<FJsonValue>>* DescribedTools = nullptr;
+					if (!TestTrue(TEXT("wrapped discovery contains tools"), DescribedSchema->TryGetArrayField(TEXT("tools"), DescribedTools)) || !TestEqual(TEXT("wrapped discovery contains one tool"), DescribedTools->Num(), 1)) { return; }
+					TestFalse(TEXT("wrapped discovery omits only the unsafe output schema"), (*DescribedTools)[0]->AsObject()->HasField(TEXT("outputSchema")));
+				}
+				else
+				{
+					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/list"), MakeShared<FJsonObject>());
+					if (!TestTrue(TEXT("direct discovery returns a result"), Result.IsValid())) { return; }
+					const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+					if (!TestTrue(TEXT("direct discovery contains tools"), Result->TryGetArrayField(TEXT("tools"), Tools))) { return; }
+					const FString Name = Toolset->GetToolsetName() + TEXT(".Result");
+					const TSharedPtr<FJsonValue>* Tool = Tools->FindByPredicate([&Name](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::Object && Value->AsObject()->GetStringField(TEXT("name")) == Name; });
+					if (!TestNotNull(TEXT("direct discovery contains the tool"), Tool)) { return; }
+					TestFalse(TEXT("direct discovery omits the unsafe output schema"), (*Tool)->AsObject()->HasField(TEXT("outputSchema")));
+				}
+				TestTrue(TEXT("schema checking preserves the producer graph"), Toolset->OutputSchema->Values.Contains(TEXT("items")));
+			});
+		}
+	}
+
+	for (const FString Shape : {TEXT("deep"), TEXT("wide"), TEXT("cyclic"), TEXT("null value"), TEXT("shared expansion"), TEXT("depth 127"), TEXT("depth 128"), TEXT("depth 129")})
+	{
+		It(FString::Printf(TEXT("wrapped discovery preserves a %s input schema without copying it"), *Shape), [this, Shape]()
+		{
+			using namespace UE::ModelContextProtocol;
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("toolset registry exists"), Registry)) { return; }
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPreviousToolSearch; OnToolSearchEnabledChanged().Broadcast(); };
+			const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+			Toolset->InputSchema = MakeShared<FJsonObject>();
+			Toolset->InputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			TSharedPtr<FJsonObject> Node = Toolset->InputSchema;
+			TArray<TSharedPtr<FJsonObject>> DepthParents;
+			if (Shape == TEXT("deep") || Shape.StartsWith(TEXT("depth ")))
+			{
+				const int32 ContainerDepth = Shape == TEXT("deep") ? 74 : FCString::Atoi(*Shape.Right(3));
+				for (int32 Depth = 0; Depth < ContainerDepth - 4; ++Depth)
+				{
+					const TSharedRef<FJsonObject> Child = MakeShared<FJsonObject>();
+					Child->SetStringField(TEXT("type"), TEXT("object"));
+					DepthParents.Add(Node);
+					Node->SetObjectField(TEXT("items"), Child);
+					Node = Child;
+				}
+			}
+			else if (Shape == TEXT("wide"))
+			{
+				TArray<TSharedPtr<FJsonValue>> Values;
+				for (int32 Index = 0; Index < 65536; ++Index) { Values.Add(MakeShared<FJsonValueNumber>(Index)); }
+				Node->SetArrayField(TEXT("enum"), MoveTemp(Values));
+			}
+			else if (Shape == TEXT("cyclic")) { Node->SetObjectField(TEXT("items"), Node); }
+			else if (Shape == TEXT("shared expansion"))
+			{
+				for (int32 Depth = 0; Depth < 20; ++Depth)
+				{
+					const TSharedRef<FJsonObject> Child = MakeShared<FJsonObject>();
+					Node->SetObjectField(TEXT("left"), Child);
+					Node->SetObjectField(TEXT("right"), Child);
+					Node = Child;
+				}
+			}
+			else { Node->SetField(TEXT("items"), nullptr); }
+			ON_SCOPE_EXIT { for (const TSharedPtr<FJsonObject>& Parent : DepthParents) { Parent->RemoveField(TEXT("items")); } if (Shape == TEXT("cyclic") || Shape == TEXT("null value")) { Node->RemoveField(TEXT("items")); } };
+			Toolset->OutputSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+			if (!TestTrue(TEXT("the input-schema toolset registers"), Registry->RegisterToolset(Toolset))) { return; }
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+			FModelContextProtocolServer Server;
+			const FString SessionId = TEXT("input-copy-session");
+			FServerAccessor::AddInitializedSession(Server, SessionId);
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+			const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+			Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+			Parameters->SetObjectField(TEXT("arguments"), Arguments);
+			const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
+			if (!TestTrue(TEXT("the toolset description exists"), Result.IsValid())) { return; }
+			bool bIsError = false;
+			Result->TryGetBoolField(TEXT("isError"), bIsError);
+			if (Shape == TEXT("cyclic") || Shape == TEXT("null value") || Shape == TEXT("shared expansion") || Shape == TEXT("depth 129"))
+			{
+				TestTrue(TEXT("unserializable input schema rejects discovery"), bIsError);
+				TestTrue(TEXT("serialization checking preserves the producer graph"), Shape == TEXT("shared expansion") ? Toolset->InputSchema->Values.Contains(TEXT("left")) : Shape == TEXT("depth 129") ? Toolset->InputSchema->Values.Contains(TEXT("items")) : Node->Values.Contains(TEXT("items")));
+				return;
+			}
+			if (!TestFalse(TEXT("input schema size does not reject discovery"), bIsError)) { return; }
+			const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result, TEXT("text"));
+			if (!TestEqual(TEXT("discovery returns schema text"), TextBlocks.Num(), 1)) { return; }
+			TSharedPtr<FJsonObject> Described;
+			if (!TestTrue(TEXT("the toolset description parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TextBlocks[0]->GetStringField(TEXT("text"))), Described))) { return; }
+			const TArray<TSharedPtr<FJsonValue>>* DescribedTools = nullptr;
+			if (!TestTrue(TEXT("discovery contains a tool array"), Described->TryGetArrayField(TEXT("tools"), DescribedTools)) || !TestEqual(TEXT("discovery contains one tool"), DescribedTools->Num(), 1)) { return; }
+			const TSharedPtr<FJsonObject> Tool = (*DescribedTools)[0]->AsObject();
+			if (!TestTrue(TEXT("the described tool exists"), Tool.IsValid())) { return; }
+			const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+			const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+			if (!TestTrue(TEXT("the input schema exists"), Tool->TryGetObjectField(TEXT("inputSchema"), InputSchema))) { return; }
+			if (!TestTrue(TEXT("the output schema exists"), Tool->TryGetObjectField(TEXT("outputSchema"), OutputSchema))) { return; }
+			const TArray<TSharedPtr<FJsonValue>>* OutputTypes = nullptr;
+			if (!TestTrue(TEXT("the output schema type array exists"), (*OutputSchema)->TryGetArrayField(TEXT("type"), OutputTypes))) { return; }
+			TestTrue(TEXT("the input schema remains unchanged"), FJsonValue::CompareEqual(FJsonValueObject(Toolset->InputSchema), FJsonValueObject(*InputSchema)));
+			TestEqual(TEXT("the output schema alone is projected"), OutputTypes->Num(), 2);
+			TestEqual(TEXT("the producer output schema remains an image"), Toolset->OutputSchema->GetStringField(TEXT("type")), FString(TEXT("object")));
+		});
+	}
+
+	Describe(TEXT("MediaBase64"), [this]
+	{
+		using namespace UE::ModelContextProtocol;
+		struct FBase64Case
+		{
+			const TCHAR* Name;
+			const TCHAR* Data;
+			bool bValid;
+		};
+		const FBase64Case Cases[] = {
+			{TEXT("two padding characters"), TEXT("AA=="), true},
+			{TEXT("one padding character"), TEXT("AAA="), true},
+			{TEXT("no padding characters"), TEXT("AAAA"), true},
+			{TEXT("standard alphabet"), TEXT("+/8="), true},
+			{TEXT("PNG fixture"), OutputContractImageData, true},
+			{TEXT("missing padding"), TEXT("AA"), false},
+			{TEXT("line break"), TEXT("AAAA\nAAAA"), false},
+			{TEXT("URL alphabet"), TEXT("-w=="), false},
+			{TEXT("excess padding"), TEXT("A==="), false},
+			{TEXT("internal padding"), TEXT("AA=A"), false},
+			{TEXT("two padding nonzero bits"), TEXT("AB=="), false},
+			{TEXT("one padding nonzero bits"), TEXT("AAB="), false},
+		};
+		for (const FProtocolVersionInfo& VersionInfo : GetProtocolVersions())
+		{
+			const EProtocolVersion Version = VersionInfo.Version;
+			for (const FBase64Case Case : Cases)
+			{
+				It(FString::Printf(TEXT("%s %s"), ToString(Version), Case.Name), [this, Version, Case]
+				{
+					const TSharedRef<FJsonObject> Schema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
+					if (!Case.bValid) { AddExpectedError(TEXT("media slot 'data' is not canonical Base64"), EAutomationExpectedErrorFlags::Contains, 1); }
+					const FModelContextProtocolToolResult Result = Transform(SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), Case.Data)), Schema, TEXT("Base64Tool"), Version);
+					if (!TestTrue(TEXT("adapter result exists"), Result.JsonObject.IsValid())) { return; }
+					bool bIsError = false;
+					Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+					TestEqual(TEXT("error state matches Base64 validity"), bIsError, !Case.bValid);
+					const TArray<TSharedPtr<FJsonObject>> Images = ContentBlocksOfType(Result.JsonObject, TEXT("image"));
+					TestEqual(TEXT("only valid media produces an image"), Images.Num(), Case.bValid ? 1 : 0);
+					if (Case.bValid && Images.Num() == 1) { TestEqual(TEXT("canonical data stays unchanged"), Images[0]->GetStringField(TEXT("data")), FString(Case.Data)); }
+					if (!Case.bValid)
+					{
+						TestFalse(TEXT("invalid media has no structured output"), Result.JsonObject->HasField(TEXT("structuredContent")));
+						const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+						if (TestEqual(TEXT("one diagnostic replaces producer output"), Blocks.Num(), 1))
+						{
+							FString Diagnostic;
+							TestTrue(TEXT("diagnostic text exists"), Blocks[0]->TryGetStringField(TEXT("text"), Diagnostic));
+							TestTrue(TEXT("diagnostic identifies tool and slot"), Diagnostic.Contains(TEXT("tool 'Base64Tool' result at pointer '/returnValue'")));
+						}
+					}
+					const TUniquePtr<FHttpServerResponse> Response = FServerAccessor::CreateResultResponse(MakeShared<FJsonValueString>(TEXT("base64")), MakeShared<FJsonValueObject>(Result.JsonObject), Version, TEXT("tools/call"));
+					if (!TestTrue(TEXT("production response exists"), Response.IsValid())) { return; }
+					TestEqual(TEXT("media validation remains a tool response"), Response->Code, EHttpServerResponseCodes::Ok);
+					const FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
+					const TSharedPtr<FJsonObject> Envelope = ParseObject(Body);
+					if (!TestTrue(TEXT("production response is JSON"), Envelope.IsValid())) { return; }
+					TestFalse(TEXT("media validation is not a protocol error"), Envelope->HasField(TEXT("error")));
+					const TSharedPtr<FJsonObject>* PublishedResult = nullptr;
+					if (!TestTrue(TEXT("production response contains a result"), Envelope->TryGetObjectField(TEXT("result"), PublishedResult) && PublishedResult && PublishedResult->IsValid())) { return; }
+					if (!PublishedResult) { return; }
+					bool bPublishedError = false;
+					(*PublishedResult)->TryGetBoolField(TEXT("isError"), bPublishedError);
+					TestEqual(TEXT("production preserves tool error state"), bPublishedError, !Case.bValid);
+				});
+			}
+			It(FString::Printf(TEXT("%s discards partial extraction"), ToString(Version)), [this, Version]
+			{
+				const TSharedRef<FJsonObject> ArraySchema = MakeShared<FJsonObject>();
+				ArraySchema->SetStringField(TEXT("type"), TEXT("array"));
+				ArraySchema->SetObjectField(TEXT("items"), MakeMediaStructSchema(TEXT("ToolsetImage")));
+				const TArray<TSharedPtr<FJsonValue>> Images = {MakeShared<FJsonValueObject>(MakeMediaJson(TEXT("image/png"), TEXT("AA=="))), MakeShared<FJsonValueObject>(MakeMediaJson(TEXT("image/png"), TEXT("AB==")))};
+				AddExpectedError(TEXT("media slot 'data' is not canonical Base64"), EAutomationExpectedErrorFlags::Contains, 1);
+				const FModelContextProtocolToolResult Result = Transform(SerializeReturnValue(MakeShared<FJsonValueArray>(Images)), MakeReturnValueOutputSchema(ArraySchema), TEXT("Base64Tool"), Version);
+				if (!TestTrue(TEXT("adapter result exists"), Result.JsonObject.IsValid())) { return; }
+				bool bIsError = false;
+				TestTrue(TEXT("error field exists"), Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError));
+				TestTrue(TEXT("second invalid slot rejects the result"), bIsError);
+				TestEqual(TEXT("first valid image is not published"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 0);
+				TestFalse(TEXT("partial structured output is not published"), Result.JsonObject->HasField(TEXT("structuredContent")));
+				const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+				if (TestEqual(TEXT("one diagnostic replaces the array"), Blocks.Num(), 1))
+				{
+					FString Diagnostic;
+					TestTrue(TEXT("diagnostic text exists"), Blocks[0]->TryGetStringField(TEXT("text"), Diagnostic));
+					TestTrue(TEXT("diagnostic identifies second slot"), Diagnostic.Contains(TEXT("'/returnValue/1'")));
+				}
+			});
+			for (const bool bWrapped : {false, true})
+			{
+				It(FString::Printf(TEXT("%s %s POST rejects malformed media"), ToString(Version), bWrapped ? TEXT("wrapped") : TEXT("direct")), [this, Version, bWrapped]
+				{
+					UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+					if (!TestNotNull(TEXT("toolset registry exists"), Registry)) { return; }
+					UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+					const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+					const EProtocolVersion PreviousMaximumProtocolVersion = Settings->MaximumProtocolVersion;
+					Settings->MaximumProtocolVersion = Version;
+					Settings->bEnableToolSearch = bWrapped;
+					OnToolSearchEnabledChanged().Broadcast();
+					ON_SCOPE_EXIT { Settings->MaximumProtocolVersion = PreviousMaximumProtocolVersion; Settings->bEnableToolSearch = bPreviousToolSearch; OnToolSearchEnabledChanged().Broadcast(); };
+					const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+					Toolset->OutputSchema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
+					Toolset->JsonResult = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("AB==")));
+					if (!TestTrue(TEXT("test toolset registers"), Registry->RegisterToolset(Toolset))) { return; }
+					ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+					FModelContextProtocolServer Server;
+					const FString SessionId = TEXT("base64-session");
+					if (Version != EProtocolVersion::Version2026_07_28) { FServerAccessor::AddInitializedSession(Server, SessionId, Version); }
+					const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+					Parameters->SetStringField(TEXT("name"), bWrapped ? TEXT("call_tool") : TEXT("McpOutputContractTest.Result"));
+					const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+					if (bWrapped)
+					{
+						Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+						Arguments->SetStringField(TEXT("tool_name"), TEXT("Result"));
+						Arguments->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+					}
+					Parameters->SetObjectField(TEXT("arguments"), Arguments);
+					AddExpectedError(TEXT("media slot 'data' is not canonical Base64"), EAutomationExpectedErrorFlags::Contains, 1);
+					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version);
+					TestEqual(TEXT("registered producer executes once"), Toolset->InvocationCount, 1);
+					if (!TestTrue(TEXT("POST tool result exists"), Result.IsValid())) { return; }
+					bool bIsError = false;
+					TestTrue(TEXT("POST tool error field exists"), Result->TryGetBoolField(TEXT("isError"), bIsError));
+					TestTrue(TEXT("POST reports a tool error"), bIsError);
+					TestEqual(TEXT("POST does not publish malformed media"), ContentBlocksOfType(Result, TEXT("image")).Num(), 0);
+					TestFalse(TEXT("POST does not publish producer output"), Result->HasField(TEXT("structuredContent")));
+				});
+			}
+		}
+	});
+
+	Describe(TEXT("RegisteredOutputContract"), [this]
+	{
+		for (const bool bWrapped : {false, true})
+		{
+			for (const FString ResultKind : {TEXT("non-media"), TEXT("image"), TEXT("no-schema")})
+			{
+				It(FString::Printf(TEXT("%s %s result matches discovery"), bWrapped ? TEXT("wrapped") : TEXT("direct"), *ResultKind), [this, bWrapped, ResultKind]
+				{
+					using namespace UE::ModelContextProtocol;
+					UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+					if (!TestNotNull(TEXT("toolset registry exists"), Registry))
+					{
+						return;
+					}
+					UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+					const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+					const int32 PreviousPageSize = PaginationPageSize;
+					Settings->bEnableToolSearch = bWrapped;
+					PaginationPageSize = 0;
+					OnToolSearchEnabledChanged().Broadcast();
+					ON_SCOPE_EXIT
+					{
+						Settings->bEnableToolSearch = bPreviousToolSearch;
+						PaginationPageSize = PreviousPageSize;
+						OnToolSearchEnabledChanged().Broadcast();
+					};
+					const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+					const bool bImage = ResultKind == TEXT("image");
+					const bool bWithSchema = ResultKind != TEXT("no-schema");
+					FString ImageData;
+					if (bImage)
+					{
+						const TSharedPtr<FJsonObject> ImageSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+						if (!TestTrue(TEXT("image schema generated"), ImageSchema.IsValid()))
+						{
+							return;
+						}
+						Toolset->OutputSchema = MakeReturnValueOutputSchema(ImageSchema.ToSharedRef());
+						if (bWrapped)
+						{
+							Toolset->OutputSchema->SetArrayField(TEXT("type"), {MakeShared<FJsonValueString>(TEXT("object")), MakeShared<FJsonValueString>(TEXT("null"))});
+						}
+						FToolsetImage Image;
+						Image.MimeType = TEXT("image/png");
+						ImageData = OutputContractImageData;
+						Image.Data = ImageData;
+						Image.Label = TEXT("primary");
+						const TSharedPtr<FJsonObject> ImageJson = FJsonObjectConverter::UStructToJsonObject(Image);
+						if (!TestTrue(TEXT("image payload generated"), ImageJson.IsValid()))
+						{
+							return;
+						}
+						Toolset->JsonResult = SerializeReturnValueObject(ImageJson.ToSharedRef());
+					}
+					else
+					{
+						Toolset->OutputSchema = bWithSchema ? MakeReturnValueOutputSchema(MakeStringSchema()).ToSharedPtr() : nullptr;
+						Toolset->JsonResult = bWithSchema ? TEXT("{\"returnValue\":\"ok\"}") : TEXT("plain output");
+					}
+					const FString ProducerSchemaBefore = bWithSchema ? SerializeValue(MakeShared<FJsonValueObject>(Toolset->OutputSchema)) : FString();
+					if (!TestTrue(TEXT("test toolset registers"), Registry->RegisterToolset(Toolset)))
+					{
+						return;
+					}
+					ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+					FModelContextProtocolServer Server;
+					const FString SessionId = TEXT("output-contract-session");
+					FServerAccessor::AddInitializedSession(Server, SessionId);
+					TSharedPtr<FJsonObject> Catalogue;
+					if (bWrapped)
+					{
+						const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+						Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+						const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+						Parameters->SetStringField(TEXT("name"), TEXT("describe_toolset"));
+						Parameters->SetObjectField(TEXT("arguments"), Arguments);
+						const TSharedPtr<FJsonObject> DescriptionResult = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
+						const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(DescriptionResult, TEXT("text"));
+						if (!TestEqual(TEXT("toolset description contains one text block"), TextBlocks.Num(), 1))
+						{
+							return;
+						}
+						Catalogue = ParseObject(TextBlocks[0]->GetStringField(TEXT("text")));
+					}
+					else
+					{
+						Catalogue = SendRequest(Server, SessionId, TEXT("tools/list"), MakeShared<FJsonObject>());
+					}
+					if (!TestTrue(TEXT("discovery result is an object"), Catalogue.IsValid()))
+					{
+						return;
+					}
+					const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+					if (!TestTrue(TEXT("discovery result contains tools"), Catalogue->TryGetArrayField(TEXT("tools"), Tools)))
+					{
+						return;
+					}
+					const FString QualifiedName = Toolset->GetToolsetName() + TEXT(".Result");
+					TSharedPtr<FJsonObject> ToolDefinition;
+					for (const TSharedPtr<FJsonValue>& Value : *Tools)
+					{
+						const TSharedPtr<FJsonObject>* Tool = nullptr;
+						if (Value.IsValid() && Value->TryGetObject(Tool) && (*Tool)->GetStringField(TEXT("name")) == QualifiedName)
+						{
+							ToolDefinition = *Tool;
+							break;
+						}
+					}
+					if (!TestTrue(TEXT("discovery contains the registered tool"), ToolDefinition.IsValid()))
+					{
+						return;
+					}
+					TestEqual(TEXT("output schema presence matches the declaration"), ToolDefinition->HasField(TEXT("outputSchema")), bWithSchema);
+					const TSharedRef<FJsonObject> InnerArguments = MakeShared<FJsonObject>();
+					InnerArguments->SetStringField(TEXT("marker"), TEXT("preserved"));
+					const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+					Parameters->SetStringField(TEXT("name"), bWrapped ? TEXT("call_tool") : QualifiedName);
+					if (bWrapped)
+					{
+						const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+						Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+						Arguments->SetStringField(TEXT("tool_name"), TEXT("Result"));
+						Arguments->SetObjectField(TEXT("arguments"), InnerArguments);
+						Parameters->SetObjectField(TEXT("arguments"), Arguments);
+					}
+					else
+					{
+						Parameters->SetObjectField(TEXT("arguments"), InnerArguments);
+					}
+					const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters);
+					TestEqual(TEXT("the registry executes the tool once"), Toolset->InvocationCount, 1);
+					TestEqual(TEXT("the registry receives the tool name"), Toolset->ReceivedToolName, TEXT("Result"));
+					const TSharedPtr<FJsonObject> ReceivedArguments = ParseObject(Toolset->ReceivedArguments);
+					if (TestTrue(TEXT("the registry receives object arguments"), ReceivedArguments.IsValid()))
+					{
+						TestEqual(TEXT("the registry receives the supplied arguments"), ReceivedArguments->GetStringField(TEXT("marker")), TEXT("preserved"));
+					}
+					if (!Result.IsValid())
+					{
+						return;
+					}
+					bool bIsError = false;
+					Result->TryGetBoolField(TEXT("isError"), bIsError);
+					TestFalse(TEXT("valid producer output succeeds"), bIsError);
+					if (bWithSchema)
+					{
+						const FString ProducerSchemaAfter = SerializeValue(MakeShared<FJsonValueObject>(Toolset->OutputSchema));
+						TestEqual(TEXT("discovery and dispatch preserve the shared producer schema"), ProducerSchemaAfter, ProducerSchemaBefore);
+						const TSharedPtr<FJsonValue> DeclaredType = ResolvePointer(ToolDefinition, TEXT("/outputSchema/properties/returnValue/type"));
+						const TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result, TEXT("/structuredContent/returnValue"));
+						if (TestTrue(TEXT("discovery declares the result type"), DeclaredType.IsValid()) && TestTrue(TEXT("the result contains structured output"), ReturnValue.IsValid()))
+						{
+							const FString ActualType = ReturnValue->Type == EJson::Object ? TEXT("object") : ReturnValue->Type == EJson::String ? TEXT("string") : TEXT("other");
+							if (bImage)
+							{
+								TestEqual(TEXT("media output publishes a nullable type"), DeclaredType->Type, EJson::Array);
+								if (DeclaredType->Type == EJson::Array)
+								{
+									const TArray<TSharedPtr<FJsonValue>>& Types = DeclaredType->AsArray();
+									TestTrue(TEXT("media output permits strings"), Types.ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::String && Value->AsString() == TEXT("string"); }));
+									TestTrue(TEXT("media output permits null"), Types.ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value) { return Value.IsValid() && Value->Type == EJson::String && Value->AsString() == TEXT("null"); }));
+								}
+								TestEqual(TEXT("media output uses the string alternative"), ActualType, FString(TEXT("string")));
+							}
+							else
+							{
+								TestEqual(TEXT("structured output matches the published type"), ActualType, DeclaredType->AsString());
+							}
+						}
+					}
+					else
+					{
+						const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result, TEXT("text"));
+						if (TestEqual(TEXT("undeclared output remains text"), TextBlocks.Num(), 1))
+						{
+							TestEqual(TEXT("undeclared output text is preserved"), TextBlocks[0]->GetStringField(TEXT("text")), Toolset->JsonResult);
+						}
+					}
+					const TArray<TSharedPtr<FJsonObject>> ImageBlocks = ContentBlocksOfType(Result, TEXT("image"));
+					TestEqual(TEXT("image content follows the producer output"), ImageBlocks.Num(), bImage ? 1 : 0);
+					if (bImage && ImageBlocks.Num() == 1)
+					{
+						TestEqual(TEXT("image bytes are preserved"), ImageBlocks[0]->GetStringField(TEXT("data")), ImageData);
+					}
+				});
+			}
+		}
+	});
+
+	Describe(TEXT("OutputContract"), [this]
+	{
+		It(TEXT("decodes the shared PNG fixture"), [this]
+		{
+			TArray<uint8> Compressed;
+			if (!TestTrue(TEXT("the image fixture is Base64"), FBase64::Decode(OutputContractImageData, Compressed))) { return; }
+			IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+			const TSharedPtr<IImageWrapper> Image = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+			if (!TestTrue(TEXT("the PNG decoder exists"), Image.IsValid())) { return; }
+			if (!TestTrue(TEXT("the fixture has a PNG header"), Image->SetCompressed(Compressed.GetData(), Compressed.Num()))) { return; }
+			TestEqual(TEXT("the fixture is one pixel wide"), Image->GetWidth(), int64(1));
+			TestEqual(TEXT("the fixture is one pixel high"), Image->GetHeight(), int64(1));
+			TArray64<uint8> Pixels;
+			if (!TestTrue(TEXT("the PNG fixture decodes"), Image->GetRaw(Pixels))) { return; }
+			TestTrue(TEXT("the decoder returns pixel data"), !Pixels.IsEmpty());
+		});
+
+		It(TEXT("returns structured content for an advertised non-media schema"), [this]
+		{
+			const TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeStringSchema());
+			const FString JsonString = TEXT("{\"returnValue\":\"ok\"}");
+			const FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema);
+			const TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue"));
+			if (TestTrue(TEXT("advertised output has structuredContent"), ReturnValue.IsValid()))
+			{
+				TestEqual(TEXT("returnValue matches the advertised string type"), ReturnValue->Type, EJson::String);
+				TestEqual(TEXT("returnValue is preserved"), ReturnValue->AsString(), TEXT("ok"));
+			}
+			const TArray<TSharedPtr<FJsonObject>> TextBlocks = ContentBlocksOfType(Result.JsonObject, TEXT("text"));
+			if (TestEqual(TEXT("one compatibility text block"), TextBlocks.Num(), 1))
+			{
+				TestEqual(TEXT("compatibility text preserves the result"), TextBlocks[0]->GetStringField(TEXT("text")), JsonString);
+			}
+		});
+
+		It(TEXT("replaces an image slot with a URI"), [this]
+		{
+			const TSharedPtr<FJsonObject> ImageSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+			if (!TestTrue(TEXT("image schema generated"), ImageSchema.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(ImageSchema.ToSharedRef());
+			FToolsetImage Image;
+			Image.MimeType = TEXT("image/png");
+			Image.Data = OutputContractImageData;
+			Image.Label = TEXT("primary");
+			const TSharedPtr<FJsonObject> ImageJson = FJsonObjectConverter::UStructToJsonObject(Image);
+			if (!TestTrue(TEXT("image payload generated"), ImageJson.IsValid()))
+			{
+				return;
+			}
+			const FModelContextProtocolToolResult Result = Transform(SerializeReturnValueObject(ImageJson.ToSharedRef()), OutputSchema);
+			TestEqual(TEXT("one image content block"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 1);
+			const TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue"));
+			if (TestTrue(TEXT("image slot exists"), ReturnValue.IsValid()))
+			{
+				TestEqual(TEXT("the image slot becomes a URI string"), ReturnValue->Type, EJson::String);
+				TestTrue(TEXT("the image slot contains a generated URI"), ReturnValue->AsString().StartsWith(TEXT("urn:toolresult:")));
+			}
+		});
+
+		It(TEXT("replaces a root image with a URI"), [this]
+		{
+			const TSharedRef<FJsonObject> OutputSchema = MakeMediaStructSchema(TEXT("ToolsetImage"));
+			FString JsonString;
+			const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonString);
+			FJsonSerializer::Serialize(MakeMediaJson(TEXT("image/png"), OutputContractImageData), Writer);
+			const FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema, TEXT("RootImage"), UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28);
+			TestEqual(TEXT("one root image content block"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 1);
+			const TSharedPtr<FJsonValue> RootValue = Result.JsonObject->TryGetField(TEXT("structuredContent"));
+			if (TestTrue(TEXT("root image structured content exists"), RootValue.IsValid()))
+			{
+				TestEqual(TEXT("the root image becomes a URI string"), RootValue->Type, EJson::String);
+				TestTrue(TEXT("the root image contains a generated URI"), RootValue->AsString().StartsWith(TEXT("urn:toolresult:RootImage:")));
+			}
+		});
+
+		It(TEXT("replaces an image array item with a URI"), [this]
+		{
+			const TSharedRef<FJsonObject> ArraySchema = MakeShared<FJsonObject>();
+			ArraySchema->SetStringField(TEXT("type"), TEXT("array"));
+			ArraySchema->SetObjectField(TEXT("items"), MakeMediaStructSchema(TEXT("ToolsetImage")));
+			const TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(ArraySchema);
+			const TArray<TSharedPtr<FJsonValue>> Images = {MakeShared<FJsonValueObject>(MakeMediaJson(TEXT("image/png"), OutputContractImageData))};
+			const FModelContextProtocolToolResult Result = Transform(SerializeReturnValue(MakeShared<FJsonValueArray>(Images)), OutputSchema);
+			TestEqual(TEXT("one image content block"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 1);
+			const TSharedPtr<FJsonValue> Image = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/0"));
+			if (TestTrue(TEXT("image array item exists"), Image.IsValid()))
+			{
+				TestEqual(TEXT("the image item becomes a URI string"), Image->Type, EJson::String);
+				TestTrue(TEXT("the image item contains a generated URI"), Image->AsString().StartsWith(TEXT("urn:toolresult:")));
+			}
+		});
+
+		It(TEXT("returns structured content when an optional image is absent"), [this]
+		{
+			const TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
+			const FModelContextProtocolToolResult Result = Transform(TEXT("{}"), OutputSchema);
+			const TSharedPtr<FJsonObject>* StructuredContent = nullptr;
+			if (TestTrue(TEXT("valid empty object has structuredContent"), Result.JsonObject->TryGetObjectField(TEXT("structuredContent"), StructuredContent)))
+			{
+				TestEqual(TEXT("optional field stays absent"), (*StructuredContent)->Values.Num(), 0);
+			}
+			TestEqual(TEXT("no image content block"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 0);
+		});
+
+		It(TEXT("does not report malformed declared output as success"), [this]
+		{
+			const TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeStringSchema());
+			const FModelContextProtocolToolResult Result = Transform(TEXT("not JSON"), OutputSchema);
+			bool bIsError = false;
+			Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
+			TestTrue(TEXT("invalid declared output produces a tool error"), bIsError);
+		});
+
+		It(TEXT("uses matching field names for generated image schemas and payloads"), [this]
+		{
+			const TSharedPtr<FJsonObject> ImageSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct());
+			FToolsetImage Image;
+			Image.MimeType = TEXT("image/png");
+			Image.Data = TEXT("AA==");
+			Image.Label = TEXT("primary");
+			const TSharedPtr<FJsonObject> ImageJson = FJsonObjectConverter::UStructToJsonObject(Image);
+			if (!TestTrue(TEXT("image schema generated"), ImageSchema.IsValid()) || !TestTrue(TEXT("image payload generated"), ImageJson.IsValid()))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject>* Properties = nullptr;
+			if (TestTrue(TEXT("schema properties exist"), ImageSchema->TryGetObjectField(TEXT("properties"), Properties)))
+			{
+				for (const TCHAR* Field : {TEXT("mimeType"), TEXT("data"), TEXT("label")})
+				{
+					TestTrue(FString::Printf(TEXT("schema declares %s"), Field), (*Properties)->HasField(Field));
+					TestTrue(FString::Printf(TEXT("payload contains %s"), Field), ImageJson->HasField(Field));
+				}
+			}
+		});
+	});
+
+	It(TEXT("preserves embedded nulls in media property names"), [this]
+	{
+		const TCHAR Characters[] = {TEXT('a'), TCHAR(0), TEXT('b')};
+		const FString Key = FString::ConstructFromPtrSize(Characters, UE_ARRAY_COUNT(Characters));
+		const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TEXT("type"), TEXT("object"));
+		const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		Properties->SetObjectField(Key, MakeMediaStructSchema(TEXT("ToolsetImage")));
+		Schema->SetObjectField(TEXT("properties"), Properties);
+
+		const FString Json = TEXT("{\"returnValue\":{\"a\":\"unchanged\",\"a\\u0000b\":{\"mimeType\":\"image/png\",\"data\":\"AA==\"}}}");
+		const FModelContextProtocolToolResult Result = Transform(Json, MakeReturnValueOutputSchema(Schema));
+		TestEqual(TEXT("the complete key selects the media slot"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 1);
+		const TSharedPtr<FJsonValue> Sibling = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/a"));
+		if (TestTrue(TEXT("the sibling remains present"), Sibling.IsValid()))
+		{
+			TestEqual(TEXT("the sibling remains unchanged"), Sibling->AsString(), TEXT("unchanged"));
+		}
+	});
+
 	Describe(TEXT("with no media in the output schema"), [this]
 	{
-		It(TEXT("returns a TextContent envelope byte-identical to MakeTextResult"), [this]
+		It(TEXT("keeps TextContent byte-identical while adding structuredContent"), [this]
 		{
 			TSharedRef<FJsonObject> NonMediaSchema = MakeShared<FJsonObject>();
 			NonMediaSchema->SetStringField(TEXT("type"), TEXT("object"));
@@ -159,13 +1266,12 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema);
 			FModelContextProtocolToolResult Expected = UE::ModelContextProtocol::MakeTextResult(JsonString);
 
-			FString ResultJson;
-			TSharedRef<TJsonWriter<>> ResultWriter = TJsonWriterFactory<>::Create(&ResultJson);
-			FJsonSerializer::Serialize(Result.JsonObject.ToSharedRef(), ResultWriter);
-			FString ExpectedJson;
-			TSharedRef<TJsonWriter<>> ExpectedWriter = TJsonWriterFactory<>::Create(&ExpectedJson);
-			FJsonSerializer::Serialize(Expected.JsonObject.ToSharedRef(), ExpectedWriter);
-			TestEqual(TEXT("envelope is byte-identical"), ResultJson, ExpectedJson);
+			if (!TestTrue(TEXT("the transformed result object exists"), Result.JsonObject.IsValid())) { return; }
+			const TSharedPtr<FJsonValue> Content = Result.JsonObject->TryGetField(TEXT("content"));
+			const TSharedPtr<FJsonValue> ExpectedContent = Expected.JsonObject->TryGetField(TEXT("content"));
+			if (!TestTrue(TEXT("the transformed content exists"), Content.IsValid()) || !TestTrue(TEXT("the expected content exists"), ExpectedContent.IsValid())) { return; }
+			TestEqual(TEXT("content is byte-identical"), SerializeValue(Content), SerializeValue(ExpectedContent));
+			TestTrue(TEXT("declared output includes structured content"), Result.JsonObject->HasTypedField<EJson::Object>(TEXT("structuredContent")));
 		});
 
 		It(TEXT("returns MakeTextResult fallback when the OutputSchema is null"), [this]
@@ -183,7 +1289,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 		It(TEXT("extracts the bytes into an ImageContent block and replaces returnValue with a URI"), [this]
 		{
 			TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
-			const FString JsonString = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("abc123")));
+			const FString JsonString = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("YWJjMTIz")));
 
 			FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema, TEXT("CaptureViewport"));
 
@@ -195,7 +1301,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				ImageBlocks[0]->TryGetStringField(TEXT("mimeType"), Mime);
 				ImageBlocks[0]->TryGetStringField(TEXT("data"), Data);
 				TestEqual(TEXT("mimeType preserved"), Mime, TEXT("image/png"));
-				TestEqual(TEXT("base64 data preserved"), Data, TEXT("abc123"));
+				TestEqual(TEXT("base64 data preserved"), Data, TEXT("YWJjMTIz"));
 			}
 
 			TSharedPtr<FJsonValue> ReturnValue = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue"));
@@ -341,7 +1447,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 
 			TSharedRef<FJsonObject> InnerValue = MakeShared<FJsonObject>();
 			InnerValue->SetObjectField(TEXT("Png"), MakeMediaJson(TEXT("image/png"), TEXT("AA==")));
-			InnerValue->SetObjectField(TEXT("Jpeg"), MakeMediaJson(TEXT("image/jpeg"), TEXT("BB==")));
+			InnerValue->SetObjectField(TEXT("Jpeg"), MakeMediaJson(TEXT("image/jpeg"), TEXT("BA==")));
 			const FString JsonString = SerializeReturnValueObject(InnerValue);
 
 			FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema);
@@ -384,7 +1490,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 		It(TEXT("two consecutive calls with identical inputs produce different URIs (per-call correlation id)"), [this]
 		{
 			TSharedRef<FJsonObject> OutputSchema = MakeReturnValueOutputSchema(MakeMediaStructSchema(TEXT("ToolsetImage")));
-			const FString JsonString = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("XX==")));
+			const FString JsonString = SerializeReturnValueObject(MakeMediaJson(TEXT("image/png"), TEXT("WA==")));
 
 			FModelContextProtocolToolResult ResultA = Transform(JsonString, OutputSchema);
 			FModelContextProtocolToolResult ResultB = Transform(JsonString, OutputSchema);
@@ -400,7 +1506,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 
 	Describe(TEXT("with a null at the only declared media slot"), [this]
 	{
-		It(TEXT("skips the slot with a Warning and falls back to MakeTextResult (no extraction error, no ImageContent)"), [this]
+		It(TEXT("skips the slot with a Warning and keeps structured output without ImageContent"), [this]
 		{
 			TSharedRef<FJsonObject> InnerSchema = MakeShared<FJsonObject>();
 			InnerSchema->SetStringField(TEXT("type"), TEXT("object"));
@@ -416,12 +1522,16 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const FString JsonString = SerializeReturnValueObject(InnerValue);
 
 			AddExpectedError(TEXT("emitted null at media slot"), EAutomationExpectedErrorFlags::Contains, 1);
-			AddExpectedError(TEXT("declared media slot.*but populated none"), EAutomationExpectedErrorFlags::Contains, 1);
 
 			FModelContextProtocolToolResult Result = Transform(JsonString, OutputSchema);
 
 			TestEqual(TEXT("no ImageContent emitted"), ContentBlocksOfType(Result.JsonObject, TEXT("image")).Num(), 0);
-			TestEqual(TEXT("text content fallback"), ContentBlocksOfType(Result.JsonObject, TEXT("text")).Num(), 1);
+			TestEqual(TEXT("compatibility text remains"), ContentBlocksOfType(Result.JsonObject, TEXT("text")).Num(), 1);
+			const TSharedPtr<FJsonValue> Thumbnail = ResolvePointer(Result.JsonObject, TEXT("/structuredContent/returnValue/Thumbnail"));
+			if (TestTrue(TEXT("null media slot stays in structured output"), Thumbnail.IsValid()))
+			{
+				TestEqual(TEXT("media slot remains null"), Thumbnail->Type, EJson::Null);
+			}
 			bool bIsError = false;
 			Result.JsonObject->TryGetBoolField(TEXT("isError"), bIsError);
 			TestFalse(TEXT("call is not an error"), bIsError);
@@ -466,7 +1576,6 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			}
 		});
 	});
-
 	Describe(TEXT("OnGatherInstructions"), [this]
 	{
 		It(TEXT("forwards the toolset registry instructions to the MCP module"), [this]

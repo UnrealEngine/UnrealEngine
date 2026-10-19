@@ -3,6 +3,7 @@
 #include "ModelContextProtocolModalDialogPump.h"
 
 #include "Framework/Application/SlateApplication.h"
+
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
@@ -18,23 +19,33 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace UE::ModelContextProtocol
+{
+	class FModalDialogPumpAccessor
+	{
+	public:
+		static void TickSlateModal(FModelContextProtocolModalDialogPump& Pump, float DeltaTime) { Pump.HandleSlateModalLoopTick(DeltaTime); }
+		static void EnterNativeModal(FModelContextProtocolModalDialogPump& Pump) { Pump.HandlePreModal(); }
+		static void LeaveNativeModal(FModelContextProtocolModalDialogPump& Pump) { Pump.HandlePostModal(); }
+	};
+}
+
 namespace UE::ModelContextProtocol::Tests::ModalDialogPump
 {
-	/**
-	 * Broadcasts PreModal now and the matching PostModal on scope exit, as FScopedSystemModalMode does around a native dialog.
-	 * Broadcasts must stay paired: the editor's own PostModal handler asserts on an unmatched call.
-	 */
 	struct FScopedNativeModal
 	{
-		FScopedNativeModal()
+		explicit FScopedNativeModal(FModelContextProtocolModalDialogPump& InPump)
+			: Pump(InPump)
 		{
-			FCoreDelegates::PreModal.Broadcast();
+			FModalDialogPumpAccessor::EnterNativeModal(Pump);
 		}
 
 		~FScopedNativeModal()
 		{
-			FCoreDelegates::PostModal.Broadcast();
+			FModalDialogPumpAccessor::LeaveNativeModal(Pump);
 		}
+
+		FModelContextProtocolModalDialogPump& Pump;
 	};
 
 #if PLATFORM_WINDOWS
@@ -139,15 +150,21 @@ END_DEFINE_SPEC(FModelContextProtocolModalDialogPumpTests)
 void FModelContextProtocolModalDialogPumpTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests::ModalDialogPump;
+	using UE::ModelContextProtocol::FModalDialogPumpAccessor;
+
+	It("registers the pump with the engine modal delegates", [this]()
+	{
+		FModelContextProtocolModalDialogPump Pump([](float) {});
+		TestTrue(TEXT("the pump subscribes to PreModal"), FCoreDelegates::PreModal.IsBoundToObject(&Pump));
+		TestTrue(TEXT("the pump subscribes to PostModal"), FCoreDelegates::PostModal.IsBoundToObject(&Pump));
+		if (FSlateApplication::IsInitialized())
+		{
+			TestTrue(TEXT("the pump subscribes to Slate modal ticks"), FSlateApplication::Get().GetOnModalLoopTickEvent().IsBoundToObject(&Pump));
+		}
+	});
 
 	It("services the server from the Slate modal-loop tick", [this]()
 	{
-		if (!FSlateApplication::IsInitialized())
-		{
-			AddInfo(TEXT("Slate is not initialized; skipping."));
-			return;
-		}
-
 		int32 ServiceCount = 0;
 		float LastDeltaTime = 0.0f;
 		FModelContextProtocolModalDialogPump Pump([&ServiceCount, &LastDeltaTime](float DeltaTime)
@@ -155,10 +172,35 @@ void FModelContextProtocolModalDialogPumpTests::Define()
 			++ServiceCount;
 			LastDeltaTime = DeltaTime;
 		});
-		FSlateApplication::Get().GetOnModalLoopTickEvent().Broadcast(0.25f);
+		FModalDialogPumpAccessor::TickSlateModal(Pump, 0.25f);
 		TestEqual(TEXT("One service per modal-loop tick"), ServiceCount, 1);
 		TestEqual(TEXT("The modal loop's delta time is passed through"), LastDeltaTime, 0.25f);
 		TestFalse(TEXT("A Slate modal does not start the native dialog timer"), Pump.IsNativeDialogTimerActive());
+	});
+
+	It("keeps test modal events local to the selected pump", [this]()
+	{
+		int32 ServiceCount = 0;
+		int32 OtherServiceCount = 0;
+		int32 GlobalModalEventCount = 0;
+		FModelContextProtocolModalDialogPump OtherPump([&OtherServiceCount](float) { ++OtherServiceCount; });
+		FModelContextProtocolModalDialogPump Pump([&ServiceCount](float) { ++ServiceCount; });
+		const FDelegateHandle PreModalHandle = FCoreDelegates::PreModal.AddLambda([&GlobalModalEventCount]() { ++GlobalModalEventCount; });
+		const FDelegateHandle PostModalHandle = FCoreDelegates::PostModal.AddLambda([&GlobalModalEventCount]() { ++GlobalModalEventCount; });
+		FModalDialogPumpAccessor::TickSlateModal(Pump, 0.25f);
+		TestEqual(TEXT("The selected pump services its server from the Slate modal tick"), ServiceCount, 1);
+		{
+			FScopedNativeModal Modal(Pump);
+			TestEqual(TEXT("The selected pump timer follows platform support"), Pump.IsNativeDialogTimerActive(), FNativeDialogEventLoop::bHasNativeDialogTimer);
+			TestFalse(TEXT("The other pump does not start a timer"), OtherPump.IsNativeDialogTimerActive());
+			Pump.OnNativeDialogTimer();
+			TestEqual(TEXT("Only the selected pump services its server from the native timer"), ServiceCount, FNativeDialogEventLoop::bHasNativeDialogTimer ? 2 : 1);
+		}
+		TestFalse(TEXT("The selected pump timer stops after the native dialog closes"), Pump.IsNativeDialogTimerActive());
+		FCoreDelegates::PreModal.Remove(PreModalHandle);
+		FCoreDelegates::PostModal.Remove(PostModalHandle);
+		TestEqual(TEXT("The other pump does not service its server"), OtherServiceCount, 0);
+		TestEqual(TEXT("No process-wide native modal events"), GlobalModalEventCount, 0);
 	});
 
 	It("runs the timer only between PreModal and the matching PostModal", [this]()
@@ -168,12 +210,12 @@ void FModelContextProtocolModalDialogPumpTests::Define()
 		});
 		TestFalse(TEXT("Idle before a native dialog"), Pump.IsNativeDialogTimerActive());
 		{
-			FScopedNativeModal OuterModal;
+			FScopedNativeModal OuterModal(Pump);
 			if constexpr (FNativeDialogEventLoop::bHasNativeDialogTimer)
 			{
 				TestTrue(TEXT("Active during a native dialog"), Pump.IsNativeDialogTimerActive());
 				{
-					FScopedNativeModal InnerModal;
+					FScopedNativeModal InnerModal(Pump);
 					TestTrue(TEXT("Active during a nested native dialog"), Pump.IsNativeDialogTimerActive());
 				}
 				TestTrue(TEXT("Still active after the nested dialog closes"), Pump.IsNativeDialogTimerActive());
@@ -200,7 +242,7 @@ void FModelContextProtocolModalDialogPumpTests::Define()
 		Pump.OnNativeDialogTimer();
 		TestEqual(TEXT("No service without a native dialog"), ServiceCount, 0);
 		{
-			FScopedNativeModal Modal;
+			FScopedNativeModal Modal(Pump);
 			Pump.OnNativeDialogTimer();
 		}
 		if constexpr (FNativeDialogEventLoop::bHasNativeDialogTimer)
@@ -226,7 +268,7 @@ void FModelContextProtocolModalDialogPumpTests::Define()
 				LastDeltaTime = DeltaTime;
 			});
 			{
-				FScopedNativeModal Modal;
+				FScopedNativeModal Modal(Pump);
 				DispatchTimerEventsUntil([&ServiceCount]()
 				{
 					return ServiceCount >= 2;
@@ -263,7 +305,7 @@ void FModelContextProtocolModalDialogPumpTests::Define()
 				bServiced = true;
 			});
 			{
-				FScopedNativeModal Modal;
+				FScopedNativeModal Modal(Pump);
 				FNativeDialogEventLoop::WaitForMainThreadDialog(bServiced, 5.0);
 				TestTrue(TEXT("The platform timer serviced the server while the game thread waited in MainThreadCall"), ServiceCount >= 1);
 			}

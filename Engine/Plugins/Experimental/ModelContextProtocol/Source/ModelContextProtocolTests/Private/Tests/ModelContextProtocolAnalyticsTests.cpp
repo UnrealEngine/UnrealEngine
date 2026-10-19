@@ -108,6 +108,16 @@ void FModelContextProtocolAnalyticsTests::Define()
 			}
 		});
 
+		It("should omit SessionId for sessionless tool calls", [this]()
+		{
+			if (!TestNotNull("Module should exist", Module)) { return; }
+
+			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(FString(), TEXT("tool"), 0.0, true);
+
+			if (!TestEqual("Should record one event", MockProvider->RecordedEvents.Num(), 1)) { return; }
+			TestNull("Sessionless events should omit SessionId", MockProvider->FindAttribute(MockProvider->RecordedEvents[0], TEXT("SessionId")));
+		});
+
 		It("should emit ResultStatus=Error for failed tool calls", [this]()
 		{
 			if (!TestNotNull("Module should exist", Module)) { return; }

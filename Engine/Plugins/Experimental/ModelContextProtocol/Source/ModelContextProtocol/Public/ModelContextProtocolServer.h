@@ -103,20 +103,16 @@ private:
 	TArray<FDeferredToolCancellation> DeferredToolCancellations;
 
 	TArray<TSharedPtr<FModelContextProtocolSession>> Sessions;
+	FModelContextProtocolRequestState RequestState;
+	bool bStopping = false;
 
 	TSharedPtr<FModelContextProtocolSession> FindSession(const FString& SessionId) const;
 
 	/** Cancel the tool requests active on `Session` at entry (server-initiated teardown), iterating a key snapshot so the map can safely mutate under a synchronous completion. No-op if none are active. */
-	static void CancelActiveRequests(
-		FModelContextProtocolSession& Session,
-		TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
+	static void CancelActiveRequests(FModelContextProtocolSession& Session, TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
 
-	/** Supply OutDeferredToolCancellations to postpone CancelAsync. RequestId is by value because removing the entry invalidates its key. */
-	static void CancelActiveRequest(
-		FModelContextProtocolSession& Session,
-		FModelContextProtocolToolRequestId RequestId,
-		bool bWriteCancelledResponse = true,
-		TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
+	/** Supply OutDeferredToolCancellations to postpone CancelAsync. RequestId is copied because removing the entry invalidates its key. */
+	static void CancelActiveRequest(FModelContextProtocolRequestState& InRequestState, FModelContextProtocolToolRequestId RequestId, const FString& SessionId, bool bWriteCancelledResponse = true, TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
 
 	/** Owns the queue because CancelAsync can re-enter or destroy the server. */
 	static void DrainDeferredToolCancellations(TArray<FDeferredToolCancellation> Cancellations);
@@ -140,18 +136,20 @@ private:
 
 	FModelContextProtocolResourceDescriptorList LastResourceDescriptorList;
 
+	bool ValidateRequestHeaders(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) const;
+
 	bool ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool ProcessGetRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool ProcessOptionsRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool ProcessDeleteRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
-	bool ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete);
+	bool ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, TOptional<UE::ModelContextProtocol::EProtocolVersion> Version, const FHttpResultCallback& OnComplete);
 	bool ProcessPingJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete);
 	bool ProcessInitializeJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete);
 	bool ProcessInitializedNotificationJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
 	bool ProcessNotificationCancelledJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
-	bool ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
-	bool ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
-	bool ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
-	bool ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedRef<FModelContextProtocolSession>& Session, const FHttpResultCallback& OnComplete);
+	bool ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete);
+	bool ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const TSharedPtr<FModelContextProtocolSession>& Session, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete);
+	bool ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete);
+	bool ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FHttpResultCallback& OnComplete);
 };

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolVersion.h"
 
 #include "Dom/JsonObject.h"
 #include "JsonDomBuilder.h"
@@ -101,6 +102,12 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	{
 		const FModelContextProtocolToolResult Result = Run(Params);
 		OnComplete(Result);
+	}
+
+	/** Version-free callers still use RunAsync, so version-aware tools must retain a Run or RunAsync implementation and forwarding tools must propagate Version through this method. */
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
+	{
+		RunAsync(RequestId, Params, OnComplete);
 	}
 
 	/** OnComplete must still run, inline or later, to release invocation ownership; compare the complete RequestId to select the correct session and invocation. */

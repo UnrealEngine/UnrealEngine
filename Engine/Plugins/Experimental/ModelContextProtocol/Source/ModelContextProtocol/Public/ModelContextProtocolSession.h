@@ -6,6 +6,7 @@
 #include "ModelContextProtocolCapabilities.h"
 
 #include "HttpResultCallback.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
@@ -15,6 +16,9 @@ class FInternetAddr;
 class FJsonValue;
 struct FHttpConnectionLiveness;
 struct IModelContextProtocolTool;
+struct FModelContextProtocolToolRequestId;
+
+MODELCONTEXTPROTOCOL_API uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId);
 
 UENUM()
 enum struct EModelContextProtocolSessionStatus
@@ -98,13 +102,15 @@ struct FModelContextProtocolInitializeResult
 struct FModelContextProtocolToolRequestId
 {
 	FModelContextProtocolToolRequestId() = default;
-	explicit FModelContextProtocolToolRequestId(const TSharedPtr<FJsonValue>& InRequestId, const FString& InSessionId = FString(), uint64 InInvocationSerial = 0) : RequestId(InRequestId), SessionId(InSessionId), InvocationSerial(InInvocationSerial) {}
+	MODELCONTEXTPROTOCOL_API explicit FModelContextProtocolToolRequestId(const TSharedPtr<FJsonValue>& InRequestId, const FString& InSessionId = FString(), uint64 InInvocationSerial = 0);
+	MODELCONTEXTPROTOCOL_API explicit FModelContextProtocolToolRequestId(const TSharedPtr<FJsonValue>& InRequestId, const FGuid& InInvocationId);
 
-	TSharedPtr<FJsonValue> RequestId;
 	FString SessionId;
 	uint64 InvocationSerial = 0;
+	FGuid InvocationId;
 
-	bool IsValid() const { return RequestId.IsValid(); }
+	const TSharedPtr<FJsonValue>& GetRequestId() const { return RequestId; }
+	MODELCONTEXTPROTOCOL_API bool IsValid() const;
 
 	MODELCONTEXTPROTOCOL_API bool operator==(const FModelContextProtocolToolRequestId& RHS) const;
 
@@ -112,9 +118,18 @@ struct FModelContextProtocolToolRequestId
 	{
 		return !operator==(RHS);
 	}
-};
 
-MODELCONTEXTPROTOCOL_API uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId);
+private:
+	void InitializeRequestId();
+
+	TSharedPtr<FJsonValue> RequestId;
+	FString RequestIdKey;
+	uint32 RequestIdHash = 0;
+	uint8 RequestIdType = 0;
+	bool bRequestIdValid = false;
+
+	friend MODELCONTEXTPROTOCOL_API uint32 GetTypeHash(const FModelContextProtocolToolRequestId& InRequestId);
+};
 
 struct FModelContextProtocolToolContext
 {
@@ -143,21 +158,26 @@ struct FModelContextProtocolToolContext
 	int32 LastProgressValue = 0;
 };
 
-struct FModelContextProtocolSession : TSharedFromThis<FModelContextProtocolSession>
+struct FModelContextProtocolRequestState
 {
-	FModelContextProtocolSession() = default;
-
-	FString ID;
-	EModelContextProtocolSessionStatus Status = EModelContextProtocolSessionStatus::Initializing;
-	FString NegotiatedProtocolVersion = UE::ModelContextProtocol::ProtocolVersion;
-	TSharedPtr<FInternetAddr> ClientAddress;
-	FModelContextProtocolClientCapabilities ClientCapabilities;
-
 	TMap<FModelContextProtocolToolRequestId, FModelContextProtocolToolContext> ActiveRequests;
 
-	/** Pre-incremented per tools/call, so `InvocationSerial` 0 is never issued. */
+	/** Pre-incremented for each session tool call, so `InvocationSerial` 0 is never issued to one. */
 	uint64 NextInvocationSerial = 0;
 
 	/** Invocation serials prevent an older unreserved completion from releasing a newer reservation for the same client id. */
 	TMap<FModelContextProtocolToolRequestId, uint64> CancelledRequestsPendingCompletion;
+};
+
+struct FModelContextProtocolSession : TSharedFromThis<FModelContextProtocolSession>
+{
+	explicit FModelContextProtocolSession(UE::ModelContextProtocol::EProtocolVersion InProtocolVersion) : NegotiatedProtocolVersion(InProtocolVersion) {}
+
+	FString ID;
+	EModelContextProtocolSessionStatus Status = EModelContextProtocolSessionStatus::Initializing;
+	const UE::ModelContextProtocol::EProtocolVersion NegotiatedProtocolVersion;
+	TSharedPtr<FInternetAddr> ClientAddress;
+	FModelContextProtocolClientCapabilities ClientCapabilities;
+
+	FModelContextProtocolRequestState RequestState;
 };

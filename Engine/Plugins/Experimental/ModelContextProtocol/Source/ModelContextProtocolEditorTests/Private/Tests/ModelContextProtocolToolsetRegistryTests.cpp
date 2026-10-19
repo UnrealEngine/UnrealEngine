@@ -147,17 +147,6 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 		HttpRequest->ProcessRequest();
 	}
 
-	TSharedPtr<FJsonObject> ParseJsonResponse(FHttpResponsePtr Response)
-	{
-		if (!Response.IsValid())
-		{
-			return nullptr;
-		}
-		TSharedPtr<FJsonObject> JsonObject;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-		FJsonSerializer::Deserialize(Reader, JsonObject);
-		return JsonObject;
-	}
 
 	void InitializeSession(const FDoneDelegate& Done)
 	{
@@ -307,7 +296,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -380,7 +369,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -551,7 +540,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -618,7 +607,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;

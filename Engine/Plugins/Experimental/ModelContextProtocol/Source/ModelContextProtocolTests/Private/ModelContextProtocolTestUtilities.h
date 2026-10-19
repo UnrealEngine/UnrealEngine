@@ -137,7 +137,9 @@ namespace UE::ModelContextProtocol::Tests
 		}
 		FString Content = Response->GetContentAsString();
 		// SSE format: "data: {json}\n\n" — extract only the first data line's payload
-		int32 DataIndex = Content.Find(TEXT("data: "));
+		// Ordinary JSON can contain the SSE prefix inside a tool description.
+		const bool bEventStream = Response->GetContentType().StartsWith(UE::ModelContextProtocol::ContentTypeEventStream, ESearchCase::IgnoreCase);
+		int32 DataIndex = bEventStream ? Content.Find(TEXT("data: ")) : INDEX_NONE;
 		if (DataIndex == INDEX_NONE)
 		{
 			// Not SSE-framed: a single application/json response (non-progress tools/call, or any of

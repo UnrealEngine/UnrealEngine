@@ -115,11 +115,71 @@ void FModelContextProtocolToolsetCancellationTests::Define()
 			FServerAccessor::Tick(Server, 0.016f);
 			TestFalse("The connected session's token remains uncancelled", Toolset->Tokens[0]->IsCanceled());
 			TestTrue("The disconnected session's token is cancelled", Toolset->Tokens[1]->IsCanceled());
-			TestEqual("The disconnected invocation awaits completion", SecondSession->CancelledRequestsPendingCompletion.Num(), 1);
+			TestEqual("The disconnected invocation awaits completion", SecondSession->RequestState.CancelledRequestsPendingCompletion.Num(), 1);
 			Toolset->CompleteAll();
-			TestTrue("The first request completed normally", FirstSession->ActiveRequests.IsEmpty());
-			TestTrue("The disconnected request retired", SecondSession->ActiveRequests.IsEmpty());
-			TestTrue("Completion drained the cancellation marker", SecondSession->CancelledRequestsPendingCompletion.IsEmpty());
+			TestTrue("The first request completed normally", FirstSession->RequestState.ActiveRequests.IsEmpty());
+			TestTrue("The disconnected request retired", SecondSession->RequestState.ActiveRequests.IsEmpty());
+			TestTrue("Completion drained the cancellation marker", SecondSession->RequestState.CancelledRequestsPendingCompletion.IsEmpty());
+		});
+
+		It(bWrapped ? TEXT("Sessionless: signals only the disconnected toolset invocation through call_tool") : TEXT("Sessionless: signals only the disconnected toolset invocation through a native adapter"), [this, bWrapped]()
+		{
+			using namespace UE::ModelContextProtocol;
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull("The toolset registry is available", Registry))
+			{
+				return;
+			}
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPreviousToolSearch = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = bWrapped;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT
+			{
+				Settings->bEnableToolSearch = bPreviousToolSearch;
+				OnToolSearchEnabledChanged().Broadcast();
+			};
+			const TSharedRef<Tests::FCancellationTestToolset> Toolset = MakeShared<Tests::FCancellationTestToolset>();
+			if (!TestTrue("The test toolset registered", Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+			int32 ConnectedResponseCount = 0;
+			int32 DisconnectedResponseCount = 0;
+			FModelContextProtocolServer Server;
+			ON_SCOPE_EXIT { Toolset->CompleteAll(); };
+			const TSharedPtr<FJsonValue> ClientId = MakeShared<FJsonValueNumber>(1);
+			const TSharedPtr<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			if (bWrapped)
+			{
+				Arguments->SetStringField(TEXT("toolset_name"), Toolset->GetToolsetName());
+				Arguments->SetStringField(TEXT("tool_name"), TEXT("Wait"));
+			}
+			const FString ToolName = bWrapped ? TEXT("call_tool") : Toolset->GetToolsetName() + TEXT(".Wait");
+			TSharedPtr<FHttpConnectionLiveness> Disconnected = MakeShared<FHttpConnectionLiveness>();
+			FHttpServerRequest SecondRequest;
+			SecondRequest.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(Disconnected);
+			FServerAccessor::RunToolCall(Server, nullptr, ClientId, ToolName, FHttpServerRequest(), Arguments, [&ConnectedResponseCount](TUniquePtr<FHttpServerResponse>&&) { ++ConnectedResponseCount; });
+			FServerAccessor::RunToolCall(Server, nullptr, ClientId, ToolName, SecondRequest, Arguments, [&DisconnectedResponseCount](TUniquePtr<FHttpServerResponse>&&) { ++DisconnectedResponseCount; });
+			if (!TestEqual("Both calls reached the toolset", Toolset->Tokens.Num(), 2) || !TestTrue("Both calls received cancellation tokens", Toolset->Tokens[0].IsValid() && Toolset->Tokens[1].IsValid()))
+			{
+				return;
+			}
+			TestFalse("The first token starts uncancelled", Toolset->Tokens[0]->IsCanceled());
+			TestFalse("The second token starts uncancelled", Toolset->Tokens[1]->IsCanceled());
+			TestEqual("Both sessionless invocations are active", FServerAccessor::GetSessionlessActiveRequestCount(Server), 2);
+			Disconnected.Reset();
+			FServerAccessor::Tick(Server, 0.016f);
+			TestFalse("The connected invocation's token remains uncancelled", Toolset->Tokens[0]->IsCanceled());
+			TestTrue("The disconnected invocation's token is cancelled", Toolset->Tokens[1]->IsCanceled());
+			TestEqual("Only the connected sessionless invocation remains active", FServerAccessor::GetSessionlessActiveRequestCount(Server), 1);
+			TestEqual("The connected invocation waits for its result", ConnectedResponseCount, 0);
+			const int32 DisconnectedResponsesBeforeCompletion = DisconnectedResponseCount;
+			Toolset->CompleteAll();
+			TestEqual("The connected invocation writes one result", ConnectedResponseCount, 1);
+			TestEqual("The disconnected invocation writes no late result", DisconnectedResponseCount, DisconnectedResponsesBeforeCompletion);
+			TestEqual("Completion retires the connected sessionless invocation", FServerAccessor::GetSessionlessActiveRequestCount(Server), 0);
 		});
 	}
 }

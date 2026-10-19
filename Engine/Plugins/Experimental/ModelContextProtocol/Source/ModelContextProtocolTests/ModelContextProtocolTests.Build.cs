@@ -24,6 +24,7 @@ public class ModelContextProtocolTests : ModuleRules
 				"JsonUtilities",
 				"HTTPServer",
 				"HTTP",
+				"ImageWrapper",
 				"ModelContextProtocol",
 				"Sockets",
 				"ToolsetRegistry"

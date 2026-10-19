@@ -5,12 +5,14 @@
 #include "ModelContextProtocolToolResults.h"
 
 class FProperty;
+class UFunction;
 struct FModelContextProtocolFunctionMetaData;
 
 #define UE_API MODELCONTEXTPROTOCOLENGINE_API
 
 namespace UE::ModelContextProtocol
 {
+	UE_API TSharedPtr<FJsonObject> GetToolInputJsonSchema(UFunction* Function, const FModelContextProtocolFunctionMetaData* FunctionMetaData);
 	UE_API EModelContextProtocolToolResultType GetToolResultType(FProperty* Property, const FModelContextProtocolFunctionMetaData* MetaData, TSharedPtr<FJsonObject>& OutSchema);
 	UE_API FModelContextProtocolToolResult GetToolResultFromType(EModelContextProtocolToolResultType ResultType, FProperty* Property, void* Container, uint16 ReturnValueOffset);
 };

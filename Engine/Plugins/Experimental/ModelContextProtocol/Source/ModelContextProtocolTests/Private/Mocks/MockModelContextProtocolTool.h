@@ -9,7 +9,7 @@ struct FMockModelContextProtocolTool : IModelContextProtocolTool
 {
 	FString Name = TEXT("test_mock_tool");
 	FString Description = TEXT("A test mock tool for testing");
-	TSharedPtr<FJsonObject> InputSchema;
+	TSharedPtr<FJsonObject> InputSchema = IModelContextProtocolTool::GetInputJsonSchema();
 	TSharedPtr<FJsonObject> OutputSchema;
 
 	TFunction<FModelContextProtocolToolResult(const TSharedPtr<FJsonObject>&)> RunFunction;

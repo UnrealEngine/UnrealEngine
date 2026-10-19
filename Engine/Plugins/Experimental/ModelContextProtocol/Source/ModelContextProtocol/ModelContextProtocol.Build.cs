@@ -7,6 +7,7 @@ public class ModelContextProtocol : ModuleRules
 	public ModelContextProtocol(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		bAllowUETypesInNamespaces = true;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]

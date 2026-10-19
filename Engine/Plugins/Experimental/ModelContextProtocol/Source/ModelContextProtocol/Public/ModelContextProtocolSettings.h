@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolVersion.h"
 
 #include "ModelContextProtocolSettings.generated.h"
 
@@ -64,7 +65,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	bool bAutoStartServer = false;
 
-	/** Lets the application call AutoStartServer() latter in the engine boot. Commandlets still use the engine initialization path. */
+	/** Lets the application call AutoStartServer() later in the engine boot. Commandlets still use the engine initialization path. */
 	UPROPERTY(Config)
 	bool bAutoStartServerExternallyManaged = false;
 
@@ -72,11 +73,15 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	TArray<FString> AdditionalAllowedOrigins;
 
+	/** The newest protocol version that clients can select. The server also accepts older supported versions. */
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Protocol")
+	UE::ModelContextProtocol::EProtocolVersion MaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
+
 	/** If true, tools/list returns only list_toolsets, describe_toolset, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Tools")
 	bool bEnableToolSearch = UE::ModelContextProtocol::DefaultToolSearchEnabled;
 
-	/** If true, every image and audio block transmitted through the plugin is written to the ModelContextProtocol subdirectory of the project Saved directory as it is base64-encoded into the protocol payload. Clients that consume media as inline content, such as routing images to vision input, do not otherwise persist it, so this is the only way to retrieve the transmitted media from disk. */
+	/** If true, every image and audio block transmitted through the plugin is written to the ModelContextProtocol subdirectory of the project Saved directory as it is base64-encoded into the protocol payload. Clients that consume media as inline content, such as routing images to vision input, do not otherwise persist it, so this is the only way to retrieve the transmitted media from disk. The plugin does not remove these files, so they remain until the user deletes them. */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Media")
 	bool bDumpMediaToDisk = false;
 

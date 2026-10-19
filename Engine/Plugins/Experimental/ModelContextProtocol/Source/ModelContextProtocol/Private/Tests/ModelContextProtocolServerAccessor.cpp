@@ -41,54 +41,101 @@ namespace UE::ModelContextProtocol::Tests
 
 namespace UE::ModelContextProtocol
 {
-	TSharedRef<FModelContextProtocolSession> FServerAccessor::AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId)
+	bool FServerAccessor::ProcessPostRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 	{
-		const TSharedRef<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		return Server.ProcessPostRequest(Request, OnComplete);
+	}
+
+	bool FServerAccessor::ProcessJsonRpcCall(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, TOptional<EProtocolVersion> Version, const FHttpResultCallback& OnComplete)
+	{
+		return Server.ProcessJsonRpcCall(Request, RequestId, Method, Params, Version, OnComplete);
+	}
+
+	bool FServerAccessor::ProcessGetRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		return Server.ProcessGetRequest(Request, OnComplete);
+	}
+
+	bool FServerAccessor::ProcessDeleteRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		return Server.ProcessDeleteRequest(Request, OnComplete);
+	}
+
+	bool FServerAccessor::ProcessOptionsRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		return Server.ProcessOptionsRequest(Request, OnComplete);
+	}
+
+	TSharedRef<FModelContextProtocolSession> FServerAccessor::AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId, EProtocolVersion Version)
+	{
+		const TSharedRef<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(Version);
 		Session->ID = SessionId;
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		Server.Sessions.Add(Session);
 		return Session;
 	}
 
-	bool FServerAccessor::RunToolCall(FModelContextProtocolServer& Server, const TSharedRef<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments, const FHttpResultCallback& OnComplete)
+	int32 FServerAccessor::GetSessionCount(const FModelContextProtocolServer& Server)
+	{
+		return Server.Sessions.Num();
+	}
+
+	int32 FServerAccessor::GetSessionlessActiveRequestCount(const FModelContextProtocolServer& Server)
+	{
+		return Server.RequestState.ActiveRequests.Num();
+	}
+
+	bool FServerAccessor::RunToolCall(FModelContextProtocolServer& Server, const TSharedPtr<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments, const FHttpResultCallback& OnComplete, bool bWithProgressToken)
 	{
 		const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
 		Parameters->SetStringField(TEXT("name"), ToolName);
 		Parameters->SetObjectField(TEXT("arguments"), Arguments.IsValid() ? Arguments.ToSharedRef() : MakeShared<FJsonObject>());
+		if (bWithProgressToken)
+		{
+			const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+			Metadata->SetNumberField(TEXT("progressToken"), 1);
+			Parameters->SetObjectField(TEXT("_meta"), Metadata);
+		}
 		const FHttpResultCallback Complete = OnComplete.IsSet() ? OnComplete : FHttpResultCallback([](TUniquePtr<FHttpServerResponse>&&) {});
-		return Server.ProcessToolCallJsonRpcCall(Request, RequestId, Parameters, Session, Complete);
+		if (!Session.IsValid())
+		{
+			return Server.ProcessJsonRpcCall(Request, RequestId, TEXT("tools/call"), Parameters, EProtocolVersion::Version2026_07_28, Complete);
+		}
+		FHttpServerRequest SessionRequest = Request;
+		SessionRequest.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
+		return Server.ProcessJsonRpcCall(SessionRequest, RequestId, TEXT("tools/call"), Parameters, TOptional<EProtocolVersion>(), Complete);
 	}
 
 	void FServerAccessor::AddInitializedSessionWithEventStream(FModelContextProtocolServer& Server, const FHttpResultCallback& StreamWrite)
 	{
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		FModelContextProtocolToolRequestId RequestId(MakeShared<FJsonValueString>(TEXT("test")));
-		FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(RequestId);
+		FModelContextProtocolToolContext& Context = Session->RequestState.ActiveRequests.Add(RequestId);
 		Context.EventStreamWrite = StreamWrite;
-		Context.InvocationSerial = ++Session->NextInvocationSerial;
+		Context.InvocationSerial = ++Session->RequestState.NextInvocationSerial;
 		Server.Sessions.Add(Session);
 	}
 
 	FModelContextProtocolToolRequestId FServerAccessor::AddInitializedSessionWithTool(FModelContextProtocolServer& Server, const FString& SessionId, const TSharedPtr<IModelContextProtocolTool>& Tool, const FHttpResultCallback& OnComplete, const FHttpResultCallback& EventStreamWrite, const TSharedPtr<FHttpConnectionLiveness>& ConnectionLiveness)
 	{
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->ID = SessionId;
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 
 		FModelContextProtocolToolRequestId RequestId(MakeShared<FJsonValueString>(FString::Printf(TEXT("test-request-%s"), *SessionId)));
-		FModelContextProtocolToolContext& Context = Session->ActiveRequests.Add(RequestId);
+		FModelContextProtocolToolContext& Context = Session->RequestState.ActiveRequests.Add(RequestId);
 		Context.Tool = Tool;
 		Context.OnComplete = OnComplete;
 		Context.EventStreamWrite = EventStreamWrite;
-		Context.InvocationSerial = ++Session->NextInvocationSerial;
+		Context.InvocationSerial = ++Session->RequestState.NextInvocationSerial;
 		if (ConnectionLiveness.IsValid())
 		{
 			Context.ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(ConnectionLiveness);
 		}
 
 		Server.Sessions.Add(Session);
-		return FModelContextProtocolToolRequestId(RequestId.RequestId, Session->ID, Context.InvocationSerial);
+		return FModelContextProtocolToolRequestId(RequestId.GetRequestId(), Session->ID, Context.InvocationSerial);
 	}
 
 	void FServerAccessor::ProcessDeleteRequestForSession(FModelContextProtocolServer& Server, const FString& SessionId)
@@ -125,8 +172,15 @@ namespace UE::ModelContextProtocol
 		};
 
 		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueString>(TEXT("test-initialize"));
+		TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+		Params->SetStringField(TEXT("protocolVersion"), ProtocolVersion);
+		Params->SetObjectField(TEXT("capabilities"), MakeShared<FJsonObject>());
+		TSharedRef<FJsonObject> ClientInfo = MakeShared<FJsonObject>();
+		ClientInfo->SetStringField(TEXT("name"), TEXT("server-accessor-test"));
+		ClientInfo->SetStringField(TEXT("version"), TEXT("1"));
+		Params->SetObjectField(TEXT("clientInfo"), ClientInfo);
 		const FHttpServerRequest Request;
-		Server.ProcessInitializeJsonRpcCall(Request, RequestId, MakeShared<FJsonObject>(), Capture);
+		Server.ProcessInitializeJsonRpcCall(Request, RequestId, Params, Capture);
 
 		return *Captured;
 	}
@@ -137,7 +191,7 @@ namespace UE::ModelContextProtocol
 		bool bWithProgressToken)
 	{
 		// The handler resolves the tool through IModelContextProtocolModule::FindTool, so it must be registered for the call.
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->ID = TEXT("accessor-toolcall-session");
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		Server.Sessions.Add(Session);
@@ -165,7 +219,7 @@ namespace UE::ModelContextProtocol
 
 		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueString>(TEXT("test-call"));
 		const FHttpServerRequest Request;
-		Server.ProcessToolCallJsonRpcCall(Request, RequestId, Params, Session.ToSharedRef(), Capture);
+		Server.ProcessToolCallJsonRpcCall(Request, RequestId, Params, Session, Session->NegotiatedProtocolVersion, Capture);
 
 		Module.RemoveTool(Tool);
 		Server.Sessions.Remove(Session);
@@ -181,7 +235,7 @@ namespace UE::ModelContextProtocol
 	{
 		const FString SessionIdString = TEXT("accessor-deferred-session");
 
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->ID = SessionIdString;
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		Server.Sessions.Add(Session);
@@ -209,7 +263,7 @@ namespace UE::ModelContextProtocol
 		}
 
 		const FHttpServerRequest Request;
-		Server.ProcessToolCallJsonRpcCall(Request, ToolCallRequestId, ToolCallParams, Session.ToSharedRef(), Capture);
+		Server.ProcessToolCallJsonRpcCall(Request, ToolCallRequestId, ToolCallParams, Session, Session->NegotiatedProtocolVersion, Capture);
 
 		// Both paths reach CancelActiveRequest through live production code, so a synchronous completion routes back through the real HandleToolResult continuation.
 		if (bCancelViaDelete)
@@ -242,7 +296,7 @@ namespace UE::ModelContextProtocol
 	{
 		const FString SessionIdString = TEXT("reissue-race-session");
 
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->ID = SessionIdString;
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		Server.Sessions.Add(Session);
@@ -267,7 +321,7 @@ namespace UE::ModelContextProtocol
 
 		// Invocation 1: parked in-flight (deferred). FirstConnectionWrites counts writes to its connection.
 		FHttpResultCallback FirstCapture = [Out](TUniquePtr<FHttpServerResponse>&&) { ++Out->FirstConnectionWrites; };
-		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session.ToSharedRef(), FirstCapture);
+		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session, Session->NegotiatedProtocolVersion, FirstCapture);
 
 		// The tool has not completed, so this leaves the id pending-completion.
 		TSharedPtr<FJsonObject> CancelParams = MakeShared<FJsonObject>();
@@ -286,8 +340,8 @@ namespace UE::ModelContextProtocol
 				*DuringDrainWroteError |= Body.Contains(TEXT("\"error\""));
 			}
 		};
-		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session.ToSharedRef(), DuringDrainCapture);
-		Out->bReissueDuringDrainRejected = *DuringDrainWroteError && !Session->ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
+		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session, Session->NegotiatedProtocolVersion, DuringDrainCapture);
+		Out->bReissueDuringDrainRejected = *DuringDrainWroteError && !Session->RequestState.ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
 
 		// The late completion is discarded and drains the marker, freeing the id.
 		CompleteInvocation(0);
@@ -302,8 +356,8 @@ namespace UE::ModelContextProtocol
 				*AfterDrainWroteError |= Body.Contains(TEXT("\"error\""));
 			}
 		};
-		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session.ToSharedRef(), AfterDrainCapture);
-		Out->bReissueAfterDrainAccepted = !*AfterDrainWroteError && Session->ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
+		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session, Session->NegotiatedProtocolVersion, AfterDrainCapture);
+		Out->bReissueAfterDrainAccepted = !*AfterDrainWroteError && Session->RequestState.ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
 
 		// Drain the accepted reissue's own completion so no callback outlives this call.
 		CompleteInvocation(1);
@@ -321,7 +375,7 @@ namespace UE::ModelContextProtocol
 	{
 		const FString SessionIdString = TEXT("untracked-reissue-session");
 
-		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
+		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
 		Session->ID = SessionIdString;
 		Session->Status = EModelContextProtocolSessionStatus::Initialized;
 		Server.Sessions.Add(Session);
@@ -347,7 +401,7 @@ namespace UE::ModelContextProtocol
 
 		// Invocation 1: parked in-flight, then cancelled by the client. Its connection is not under test here.
 		FHttpResultCallback FirstCapture = [](TUniquePtr<FHttpServerResponse>&&) {};
-		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session.ToSharedRef(), FirstCapture);
+		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session, Session->NegotiatedProtocolVersion, FirstCapture);
 
 		TSharedPtr<FJsonObject> CancelParams = MakeShared<FJsonObject>();
 		CancelParams->SetField(TEXT("requestId"), ReusedRequestId);
@@ -355,11 +409,11 @@ namespace UE::ModelContextProtocol
 		Server.ProcessNotificationCancelledJsonRpcCall(Request, /*RequestId*/nullptr, CancelParams, Session.ToSharedRef(), NoOp);
 
 		// Stand in for the cap having been reached: past it CancelActiveRequest records nothing, so the reissue below is admitted.
-		Session->CancelledRequestsPendingCompletion.Empty();
+		Session->RequestState.CancelledRequestsPendingCompletion.Empty();
 
 		FHttpResultCallback ReissueCapture = [ReissuedWrites](TUniquePtr<FHttpServerResponse>&&) { ++(*ReissuedWrites); };
-		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session.ToSharedRef(), ReissueCapture);
-		Out.bReissueAccepted = Session->ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
+		Server.ProcessToolCallJsonRpcCall(Request, ReusedRequestId, MakeParams(), Session, Session->NegotiatedProtocolVersion, ReissueCapture);
+		Out.bReissueAccepted = Session->RequestState.ActiveRequests.Contains(FModelContextProtocolToolRequestId(ReusedRequestId));
 
 		// The serial mismatch must discard this late result rather than write it to the reissued call, which now owns the only entry under this id.
 		CompleteInvocation(0);

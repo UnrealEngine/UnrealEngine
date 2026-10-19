@@ -49,8 +49,18 @@ namespace UE::ModelContextProtocol
 	class FServerAccessor
 	{
 	public:
-		static MODELCONTEXTPROTOCOL_API TSharedRef<FModelContextProtocolSession> AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId);
-		static MODELCONTEXTPROTOCOL_API bool RunToolCall(FModelContextProtocolServer& Server, const TSharedRef<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments = nullptr, const FHttpResultCallback& OnComplete = FHttpResultCallback());
+		static MODELCONTEXTPROTOCOL_API bool ProcessPostRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+		static MODELCONTEXTPROTOCOL_API bool ProcessJsonRpcCall(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, TOptional<EProtocolVersion> Version, const FHttpResultCallback& OnComplete);
+		static MODELCONTEXTPROTOCOL_API bool ProcessGetRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+		static MODELCONTEXTPROTOCOL_API bool ProcessDeleteRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+		static MODELCONTEXTPROTOCOL_API bool ProcessOptionsRequest(FModelContextProtocolServer& Server, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+		static MODELCONTEXTPROTOCOL_API TUniquePtr<FHttpServerResponse> CreateResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method, const FString* SessionId = nullptr);
+		static MODELCONTEXTPROTOCOL_API TUniquePtr<FHttpServerResponse> CreateErrorResponse(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage);
+		static MODELCONTEXTPROTOCOL_API TSharedRef<FModelContextProtocolSession> AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId, EProtocolVersion Version = EProtocolVersion::Version2025_11_25);
+		static MODELCONTEXTPROTOCOL_API bool RunToolCall(FModelContextProtocolServer& Server, const TSharedPtr<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments = nullptr, const FHttpResultCallback& OnComplete = FHttpResultCallback(), bool bWithProgressToken = false);
+		static MODELCONTEXTPROTOCOL_API int32 GetUnfinishedToolInvocationCount();
+		static MODELCONTEXTPROTOCOL_API int32 GetSessionCount(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API int32 GetSessionlessActiveRequestCount(const FModelContextProtocolServer& Server);
 
 		// The accessor never removes the session, so Server teardown drives StreamWrite: declare the Server after anything that callback captures.
 		static MODELCONTEXTPROTOCOL_API void AddInitializedSessionWithEventStream(FModelContextProtocolServer& Server, const FHttpResultCallback& StreamWrite);
@@ -77,7 +87,7 @@ namespace UE::ModelContextProtocol
 		// Peek whether the given session id is still in Server.Sessions. Reports membership only.
 		static MODELCONTEXTPROTOCOL_API bool HasSession(const FModelContextProtocolServer& Server, const FString& SessionId);
 
-		// Drive an `initialize` request with empty params; the handler answers synchronously, so the single write has landed on return.
+		// Drive a valid `initialize` request; the handler answers synchronously, so the single write has landed on return.
 		static MODELCONTEXTPROTOCOL_API FCapturedResponse RunInitializeAndCaptureResponse(FModelContextProtocolServer& Server);
 
 		// Captures every response in order; the tool runs synchronously, so all writes have landed on return.
