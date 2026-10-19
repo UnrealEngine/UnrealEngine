@@ -44,7 +44,7 @@ const StreamChooser: React.FC = observer(() => {
     }, [stream, teamsKey]);
     
     return <Stack style={{ paddingBottom: 4 }} horizontal>
-            <DefaultButton style={{ width: 220, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select a stream first"} />
+            <DefaultButton style={{ width: 220, textAlign: "left", height: 30, borderRadius: 6 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select a stream first"} />
         </Stack>   
 });
 
@@ -234,10 +234,19 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
         items: options,
     };
 
-    return <Stack style={{ paddingBottom: 4 }} horizontal horizontalAlign="end" title="add a meta filter">
-                <Stack style={{ padding: 5, fontSize: 18, cursor: "default" }} verticalAlign="center"><FontIcon iconName="AddTo" /></Stack>
-                <DefaultButton style={{width: 150, textAlign: "left", height: 30 }} menuProps={menuProps} text="More filters" disabled={!streamMetadataKeys.length}/>
-            </Stack>   
+    const { modeColors } = getHordeStyling();
+    const activeStyle = { color: modeColors.text };
+
+    // menu only opens on icon click
+    return <Stack style={{ paddingBottom: 4 }} horizontal horizontalAlign="end">
+                <IconButton title="More filters" iconProps={{ iconName: "AddTo" }} menuIconProps={{ style: { display: "none" } }}
+                    styles={{
+                        root: { height: 30, borderRadius: 6 },
+                        rootHovered: activeStyle, rootPressed: activeStyle, rootExpanded: activeStyle, rootChecked: activeStyle,
+                        icon: activeStyle, iconHovered: activeStyle, iconPressed: activeStyle, iconExpanded: activeStyle
+                    }}
+                    menuProps={menuProps} disabled={!streamMetadataKeys.length} />
+            </Stack>
 });
 
 const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => void }> = observer(({ metakey, onRemove }) => {
@@ -267,7 +276,7 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
                 <Stack style={{ paddingBottom: 4 }} horizontal>
                 <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey.charAt(0).toUpperCase()+metakey.slice(1)}</Label>
                 <Stack style={{ width: 220, borderWidth: 1, borderStyle: "solid", borderColor: noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent" }}>
-                    <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()} disabled={!metavalues.length}
+                    <MultiOptionChooser liveUpdate style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()} disabled={!metavalues.length}
                         updateKeys={(keys) => {
                             keys.forEach(t => {
                                 if (!cmetavalues.has(t)) addMeta(metakey, t);

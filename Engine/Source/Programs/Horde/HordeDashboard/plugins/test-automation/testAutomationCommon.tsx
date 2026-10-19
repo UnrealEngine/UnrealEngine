@@ -64,7 +64,7 @@ export const styles = {
         height: 24,
         backgroundColor: "#8e8e8e48",
         padding: '3px 16px',
-        borderRadius: 2
+        borderRadius: 6
     }
 }
 
@@ -171,7 +171,7 @@ export const testHealthDetailsIcons = new Map<TestHealthDetailsType, string>([
     [TestHealthDetailsType.Issues, "Bug"]
 ]);
 
-export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
+export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean, liveUpdate?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled, liveUpdate }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];
 
@@ -192,7 +192,9 @@ export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSe
         onChange={(_, option) => {
             if (option) {
                 if (option.itemType === SelectableOptionMenuItemType.SelectAll) {
-                    setSelection(option.selected? optionsWithSelectAll.map((o) => o.key as string) : []);
+                    const all = option.selected? optionsWithSelectAll.map((o) => o.key as string) : [];
+                    setSelection(all);
+                    liveUpdate && updateKeys(all.filter((k) => k !== 'selectAll'));
                     return;
                 }
                 const key = option.key as string;
@@ -203,9 +205,11 @@ export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSe
                     selection.splice(index, 1);
                 }
                 setSelection([...selection]);
+                liveUpdate && updateKeys(selection.filter((k) => k !== 'selectAll'));
             }
         }}
         onMenuDismissed={() => {
+            if (liveUpdate) return;
             updateKeys(selection.filter((k) => k !== 'selectAll'));
         }} />
 };
@@ -1152,7 +1156,7 @@ export const getTestUniqueMetaIdentifiers = (testMeta: Map<string, [TestNameRef,
 export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
     const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
     return <DefaultButton
-                style={{ height: 24, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0, backgroundColor: styles.streamBadge.backgroundColor }}
+                style={{ height: 24, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0, borderRadius: 6, backgroundColor: styles.streamBadge.backgroundColor }}
                 menuProps={menuProps}
                 text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
                 disabled={disabled}

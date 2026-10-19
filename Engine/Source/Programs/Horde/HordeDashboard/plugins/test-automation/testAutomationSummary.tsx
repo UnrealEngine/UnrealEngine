@@ -153,7 +153,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                 </Stack>
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>
                     <Stack style={{ width: 170 }}>
-                        <MultiOptionChooser style={{height: 24, fontSize: 11}} placeholder="Filter by metadata"
+                        <MultiOptionChooser style={{height: 24, fontSize: 11}} placeholder="Filter by environments"
                             options={metaOptions} initialSelection={selectedMeta.keys().toArray()} disabled={metaOptions.length <= 1}
                             updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
                     </Stack>

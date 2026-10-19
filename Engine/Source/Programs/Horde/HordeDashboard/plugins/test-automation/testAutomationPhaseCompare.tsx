@@ -16,7 +16,7 @@ export const comparisonContext = new PhaseComparisonContext();
 const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
     const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
     return <DefaultButton
-                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
+                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0, borderRadius: 6 }}
                 menuProps={menuProps}
                 text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
                 disabled={disabled}
