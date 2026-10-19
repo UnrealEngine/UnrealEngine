@@ -14,7 +14,14 @@ ENGINE_API int32 GUseMobileLODBiasOnDesktopES31 = 1;
 static FAutoConsoleVariableRef CVarUseMobileLODBiasOnDesktopES31(
 	TEXT("r.Streaming.UseMobileLODBiasOnDesktopES31"),
 	GUseMobileLODBiasOnDesktopES31,
-	TEXT("If set apply mobile Min LOD bias on desktop platforms when running in ES31 mode")
+	TEXT("If set apply mobile Min LOD bias on desktop platforms when running in ES31 mode"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		if (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+		{
+			USkeletalMesh::OnLodStrippingQualityLevelChanged(Variable);
+		}
+	})
 );
 #endif
 
