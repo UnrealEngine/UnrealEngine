@@ -1594,6 +1594,98 @@ namespace HordeServer.Tests.Jobs
 		}
 
 		[TestMethod]
+		public async Task FindJobsScanPagesByMatchingJobsAsync()
+		{
+			IGraph graph = await GraphCollection.AddAsync(_template1);
+
+			List<IJob> jobs = [];
+			for (int i = 0; i < 12; i++)
+			{
+				IJob job = await AddJobAtChangeAsync(graph, 100 + i);
+				if (i % 2 == 0)
+				{
+					job = await RunBatchAsync(job, 0);
+					job = await RunStepAsync(job, 0, 0, JobStepOutcome.Failure);
+				}
+				jobs.Add(job);
+			}
+
+			FindJobOptions options = new FindJobOptions(StreamId: _streamId, Outcome: [JobStepOutcome.Failure]);
+
+			IReadOnlyList<IJob> page1 = await JobCollection.FindAsync(options, index: 0, count: 2);
+			CollectionAssert.AreEqual(new[] { jobs[10].Id, jobs[8].Id }, page1.Select(x => x.Id).ToArray());
+
+			IReadOnlyList<IJob> page2 = await JobCollection.FindAsync(options, index: 2, count: 2);
+			CollectionAssert.AreEqual(new[] { jobs[6].Id, jobs[4].Id }, page2.Select(x => x.Id).ToArray());
+
+			IReadOnlyList<IJob> page3 = await JobCollection.FindAsync(options, index: 4, count: 10);
+			CollectionAssert.AreEqual(new[] { jobs[2].Id, jobs[0].Id }, page3.Select(x => x.Id).ToArray());
+
+			IReadOnlyList<IJob> page4 = await JobCollection.FindAsync(options, index: 6, count: 10);
+			Assert.AreEqual(0, page4.Count);
+		}
+
+		[TestMethod]
+		public async Task FindJobsScanKeepsJobsAtMaxCommitAsync()
+		{
+			IGraph graph = await GraphCollection.AddAsync(_template1);
+
+			for (int i = 0; i < 7; i++)
+			{
+				IJob job = await AddJobAtChangeAsync(graph, 100);
+				job = await RunBatchAsync(job, 0);
+				await RunStepAsync(job, 0, 0, JobStepOutcome.Failure);
+			}
+
+			FindJobOptions options = new FindJobOptions(StreamId: _streamId, MaxCommitId: CommitId.FromPerforceChange(100), Outcome: [JobStepOutcome.Failure]);
+			IReadOnlyList<IJob> jobsFound = await JobCollection.FindAsync(options, count: 10);
+			Assert.AreEqual(7, jobsFound.Count);
+		}
+
+		[TestMethod]
+		public async Task FindJobsExcludeCancelledAsync()
+		{
+			IGraph graph = await GraphCollection.AddAsync(_template1);
+
+			IJob job1 = await AddJobAtChangeAsync(graph, 100);
+			IJob job2 = await AddJobAtChangeAsync(graph, 101);
+			await JobService.UpdateJobAsync(job2, abortedByUserId: UserId.Anonymous);
+
+			IReadOnlyList<IJob> jobsFound = await JobCollection.FindAsync(new FindJobOptions(StreamId: _streamId, ExcludeCancelled: true), count: 10);
+			CollectionAssert.AreEqual(new[] { job1.Id }, jobsFound.Select(x => x.Id).ToArray());
+		}
+
+		[TestMethod]
+		public async Task FindJobsScanLimitAsync()
+		{
+			IGraph graph = await GraphCollection.AddAsync(_template1);
+
+			for (int i = 0; i < 3; i++)
+			{
+				await AddJobAtChangeAsync(graph, 100 + i);
+			}
+
+			FindJobOptions options = new FindJobOptions(StreamId: _streamId, Outcome: [JobStepOutcome.Failure]);
+			await Assert.ThrowsExactlyAsync<JobScanLimitExceededException>(() => JobCollection.FindAsync(options with { MaxScanCount = 2 }, count: 1));
+
+			IReadOnlyList<IJob> jobsFound = await JobCollection.FindAsync(options with { MaxScanCount = 3 }, count: 1);
+			Assert.AreEqual(0, jobsFound.Count);
+		}
+
+		[TestMethod]
+		public async Task FindJobsValidatesIndexAndCountAsync()
+		{
+			IGraph graph = await GraphCollection.AddAsync(_template1);
+			await AddJobAtChangeAsync(graph, 100);
+
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await JobsController.FindJobsAsync(index: -1)).Result);
+			Assert.IsInstanceOfType<BadRequestObjectResult>((await JobsController.FindJobsAsync(count: -1)).Result);
+
+			ActionResult<List<object>> result = await JobsController.FindJobsAsync(count: 0);
+			Assert.AreEqual(0, result.Value!.Count);
+		}
+
+		[TestMethod]
 		public async Task TestParentChildStepsAsync()
 		{
 			ProjectId projectId = new ProjectId("ue5");
@@ -1707,6 +1799,14 @@ namespace HordeServer.Tests.Jobs
 		private async Task<IJob> AddJobAsync(IGraph graph, string commitId)
 		{
 			return await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), _streamId, _templateId1, _template1.Hash, graph, "jobName", new CommitId(commitId), null, new CreateJobOptions());
+		}
+
+		private async Task<IJob> AddJobAtChangeAsync(IGraph graph, int change)
+		{
+			// Jobs are sorted by creation time, so make sure each one gets a distinct timestamp
+			await Task.Delay(2);
+			CommitIdWithOrder commitId = CommitIdWithOrder.FromPerforceChange(change);
+			return await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), _streamId, _templateId1, _template1.Hash, graph, "jobName", commitId, commitId, new CreateJobOptions());
 		}
 
 		[TestMethod]

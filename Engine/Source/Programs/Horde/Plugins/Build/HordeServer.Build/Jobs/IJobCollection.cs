@@ -260,6 +260,7 @@ namespace HordeServer.Jobs
 	/// <param name="BatchState">One or more batches matches this state</param>
 	/// <param name="ExcludeUserJobs">Whether to exclude user jobs from the find</param>
 	/// <param name="ExcludeCancelled">Whether to exclude cancelled jobs</param>
+	/// <param name="MaxScanCount">Maximum number of jobs to examine when filtering by target, state, outcome or cancellation. Exceeding it throws <see cref="JobScanLimitExceededException"/>. Unlimited if null.</param>
 	public record class FindJobOptions
 	(
 		JobId[]? JobIds = null,
@@ -282,6 +283,28 @@ namespace HordeServer.Jobs
 		JobStepOutcome[]? Outcome = null,
 		JobStepBatchState? BatchState = null,
 		bool? ExcludeUserJobs = null,
-		bool? ExcludeCancelled = null
+		bool? ExcludeCancelled = null,
+		int? MaxScanCount = null
 	);
+
+	/// <summary>
+	/// Thrown when a job search examines more jobs than <see cref="FindJobOptions.MaxScanCount"/> allows
+	/// </summary>
+	public sealed class JobScanLimitExceededException : Exception
+	{
+		/// <summary>
+		/// Number of jobs the search was allowed to examine
+		/// </summary>
+		public int MaxScanCount { get; }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="maxScanCount">Number of jobs the search was allowed to examine</param>
+		public JobScanLimitExceededException(int maxScanCount)
+			: base($"Job search examined {maxScanCount} jobs without finding enough matches")
+		{
+			MaxScanCount = maxScanCount;
+		}
+	}
 }

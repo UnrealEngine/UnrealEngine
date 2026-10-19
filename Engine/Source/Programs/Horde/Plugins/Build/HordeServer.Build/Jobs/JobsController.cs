@@ -1253,6 +1253,11 @@ namespace HordeServer.Jobs
 		}
 
 		/// <summary>
+		/// Maximum number of jobs a search may examine when filtering by target, state or outcome
+		/// </summary>
+		const int MaxFindJobsScanCount = 5000;
+
+		/// <summary>
 		/// Find jobs matching a criteria
 		/// </summary>
 		/// <param name="ids">The job ids to return</param>
@@ -1277,6 +1282,7 @@ namespace HordeServer.Jobs
 		/// <param name="filter">Filter for properties to return</param>
 		/// <param name="index">Index of the first result to be returned</param>
 		/// <param name="count">Number of results to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>List of jobs</returns>
 		[HttpGet]
 		[Route("/api/v1/jobs")]
@@ -1299,12 +1305,27 @@ namespace HordeServer.Jobs
 			[FromQuery] DateTimeOffset? modifiedBefore = null,
 			[FromQuery] DateTimeOffset? modifiedAfter = null,
 			[FromQuery] string? target = null,
-			[FromQuery] JobStepState[]? state = null,
-			[FromQuery] JobStepOutcome[]? outcome = null,
+			// Explicit names stop MVC falling back to an empty prefix, which binds a bare 'index' query parameter as [Unspecified] and forces a scan
+			[FromQuery(Name = "state")] JobStepState[]? state = null,
+			[FromQuery(Name = "outcome")] JobStepOutcome[]? outcome = null,
 			[FromQuery] PropertyFilter? filter = null,
 			[FromQuery] int index = 0,
-			[FromQuery] int count = 100)
+			[FromQuery] int count = 100,
+			CancellationToken cancellationToken = default)
 		{
+			if (index < 0)
+			{
+				return BadRequest("Index must not be negative.");
+			}
+			if (count < 0)
+			{
+				return BadRequest("Count must not be negative.");
+			}
+			if (count == 0)
+			{
+				return new List<object>();
+			}
+
 			JobId[]? jobIdValues = (ids == null) ? (JobId[]?)null : Array.ConvertAll(ids, x => JobId.Parse(x));
 			StreamId? streamIdValue = (streamId == null) ? (StreamId?)null : new StreamId(streamId);
 
@@ -1339,11 +1360,18 @@ namespace HordeServer.Jobs
 			}
 
 			IReadOnlyList<IJob> jobs;
-			jobs = await _jobService.FindJobsAsync(new FindJobOptions(jobIdValues, streamIdValue, name, templateRefIds, minChange,
-				maxChange, preflightChange, preflightOnly, includePreflight, preflightStartedByUserIdValue, startedByUserIdValue, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, Target: target, State: state, Outcome: outcome,
-				ModifiedBefore: modifiedBefore, ModifiedAfter: modifiedAfter), index, count);
+			try
+			{
+				jobs = await _jobService.FindJobsAsync(new FindJobOptions(jobIdValues, streamIdValue, name, templateRefIds, minChange,
+					maxChange, preflightChange, preflightOnly, includePreflight, preflightStartedByUserIdValue, startedByUserIdValue, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, Target: target, State: state, Outcome: outcome,
+					ModifiedBefore: modifiedBefore, ModifiedAfter: modifiedAfter, MaxScanCount: MaxFindJobsScanCount), index, count, cancellationToken);
+			}
+			catch (JobScanLimitExceededException ex)
+			{
+				return BadRequest($"{ex.Message}. Narrow the search, for example with a template, minChange or minCreateTime.");
+			}
 
-			return await CreateAuthorizedJobResponsesAsync(jobs, filter);
+			return await CreateAuthorizedJobResponsesAsync(jobs, filter, cancellationToken);
 		}
 
 		/// <summary>

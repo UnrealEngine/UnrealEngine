@@ -843,6 +843,16 @@ namespace HordeServer.Jobs
 		/// </summary>
 		const int MaxRetries = 2;
 
+		/// <summary>
+		/// Number of jobs in each creation-time group that a scan reorders by commit
+		/// </summary>
+		const int ScanGroupSize = 5;
+
+		/// <summary>
+		/// Number of documents fetched from the database per cursor batch when scanning
+		/// </summary>
+		const int ScanBatchSize = 50;
+
 		readonly IMongoCollection<JobDocument> _jobs;
 
 		readonly MongoIndex<JobDocument> _streamThenCreationTimeIndex;
@@ -1049,76 +1059,132 @@ namespace HordeServer.Jobs
 			span.SetAttribute("MinCreateTime", options.MinCreateTime);
 			span.SetAttribute("MaxCreateTime", options.MaxCreateTime);
 			span.SetAttribute("Target", options.Target);
-			span.SetAttribute("State", options.State?.ToString());
-			span.SetAttribute("Outcome", options.Outcome?.ToString());
+			span.SetAttribute("State", (options.State == null) ? null : String.Join(',', options.State));
+			span.SetAttribute("Outcome", (options.Outcome == null) ? null : String.Join(',', options.Outcome));
 			span.SetAttribute("ModifiedBefore", options.ModifiedBefore);
 			span.SetAttribute("ModifiedAfter", options.ModifiedAfter);
 			span.SetAttribute("Index", index);
 			span.SetAttribute("Count", count);
+			span.SetAttribute("MaxScanCount", options.MaxScanCount);
 
-			if (options.Target == null && (options.State == null || options.State.Length == 0) && (options.Outcome == null || options.Outcome.Length == 0))
+			if (!RequiresScan(options))
 			{
 				return await FindInternalAsync(options, index, count, cancellationToken: cancellationToken);
 			}
-			else
+
+			int skip = index ?? 0;
+			int maxCount = count ?? 1;
+			int scanCount = 0;
+
+			List<IJob> results = new List<IJob>();
+			await foreach (IJob job in ScanAsync(options, cancellationToken))
 			{
-				List<IJob> results = new List<IJob>();
-				_logger.LogInformation("Performing scan for job with ");
-
-				const int Count = 5;
-				bool excludeMaxCommitId = false;
-				int scanIndex = 0;
-				int maxCount = (count ?? 1);
-				while (results.Count < maxCount)
+				scanCount++;
+				if (options.MaxScanCount is int maxScanCount && scanCount > maxScanCount)
 				{
-					IReadOnlyList<IJob> scanJobs = await FindInternalAsync(options, scanIndex, Count, cancellationToken: cancellationToken);
-					if (scanJobs.Count == 0)
-					{
-						break;
-					}
-
-					foreach (IJob job in scanJobs.OrderByDescending(x => x.CommitId))
-					{
-						if (excludeMaxCommitId && job.CommitId == options.MaxCommitId)
-						{
-							continue;
-						}
-
-						if (options.ExcludeCancelled != null && options.ExcludeCancelled.Value && WasCancelled(job))
-						{
-							continue;
-						}
-
-						(JobStepState, JobStepOutcome)? result;
-						if (options.Target == null)
-						{
-							result = job.GetTargetState();
-						}
-						else
-						{
-							result = job.GetTargetState(await _graphCollection.GetAsync(job.GraphHash, cancellationToken), options.Target);
-						}
-
-						if (result != null)
-						{
-							(JobStepState jobState, JobStepOutcome jobOutcome) = result.Value;
-							if ((options.State == null || options.State.Length == 0 || options.State.Contains(jobState)) && (options.Outcome == null || options.Outcome.Length == 0 || options.Outcome.Contains(jobOutcome)))
-							{
-								results.Add(job);
-								if (results.Count == maxCount)
-								{
-									break;
-								}
-							}
-						}
-					}
-
-					scanIndex += Count;
-					excludeMaxCommitId = true;
+					throw new JobScanLimitExceededException(maxScanCount);
 				}
 
-				return results;
+				if (await MatchesScanFilterAsync(job, options, cancellationToken))
+				{
+					if (skip > 0)
+					{
+						skip--;
+					}
+					else
+					{
+						results.Add(job);
+						if (results.Count >= maxCount)
+						{
+							break;
+						}
+					}
+				}
 			}
+
+			span.SetAttribute("ScanCount", scanCount);
+			return results;
+		}
+
+		/// <summary>
+		/// Whether a search filters on properties that can only be evaluated in memory, requiring a scan of matching documents
+		/// </summary>
+		static bool RequiresScan(FindJobOptions options)
+		{
+			return options.Target != null
+				|| (options.State != null && options.State.Length > 0)
+				|| (options.Outcome != null && options.Outcome.Length > 0)
+				|| (options.ExcludeCancelled != null && options.ExcludeCancelled.Value);
+		}
+
+		/// <summary>
+		/// Enumerates jobs matching the database filters through a single cursor, ordered by creation time in groups
+		/// of <see cref="ScanGroupSize"/> with each group ordered by descending commit
+		/// </summary>
+		async IAsyncEnumerable<IJob> ScanAsync(FindJobOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			FilterDefinition<JobDocument> filter = await CreateFindFilterAsync(options, cancellationToken);
+
+			FindOptions findOptions = new FindOptions { BatchSize = ScanBatchSize };
+			IMongoCollection<JobDocument> collection = _jobs.WithReadPreference(ReadPreference.SecondaryPreferred);
+
+			List<IJob> group = new List<IJob>(ScanGroupSize);
+			using (IAsyncCursor<JobDocument> cursor = await collection.Find(filter, findOptions).SortByDescending(x => x.CreateTimeUtc!).ToCursorAsync(cancellationToken))
+			{
+				while (await cursor.MoveNextAsync(cancellationToken))
+				{
+					foreach (JobDocument document in cursor.Current)
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+
+						await PostLoadAsync(document);
+						group.Add(await CreateJobObjectAsync(document, cancellationToken));
+
+						if (group.Count == ScanGroupSize)
+						{
+							foreach (IJob job in group.OrderByDescending(x => x.CommitId))
+							{
+								yield return job;
+							}
+							group.Clear();
+						}
+					}
+				}
+			}
+
+			foreach (IJob job in group.OrderByDescending(x => x.CommitId))
+			{
+				yield return job;
+			}
+		}
+
+		/// <summary>
+		/// Tests whether a job matches the in-memory filters of a search
+		/// </summary>
+		async ValueTask<bool> MatchesScanFilterAsync(IJob job, FindJobOptions options, CancellationToken cancellationToken)
+		{
+			if (options.ExcludeCancelled != null && options.ExcludeCancelled.Value && WasCancelled(job))
+			{
+				return false;
+			}
+
+			(JobStepState, JobStepOutcome)? result;
+			if (options.Target == null)
+			{
+				result = job.GetTargetState();
+			}
+			else
+			{
+				result = job.GetTargetState(await _graphCollection.GetAsync(job.GraphHash, cancellationToken), options.Target);
+			}
+
+			if (result == null)
+			{
+				return false;
+			}
+
+			(JobStepState jobState, JobStepOutcome jobOutcome) = result.Value;
+			return (options.State == null || options.State.Length == 0 || options.State.Contains(jobState)) && (options.Outcome == null || options.Outcome.Length == 0 || options.Outcome.Contains(jobOutcome));
 		}
 
 		/// <summary>
@@ -1131,6 +1197,30 @@ namespace HordeServer.Jobs
 
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<IJob>> FindInternalAsync(FindJobOptions options, int? index = null, int? count = null, bool consistentRead = false, string? indexHint = null, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<JobDocument> filter = await CreateFindFilterAsync(options, cancellationToken);
+
+			List<JobDocument> documents;
+			using (TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobCollection)}.{nameof(FindAsync)}"))
+			{
+				IMongoCollection<JobDocument> collection = consistentRead ? _jobs : _jobs.WithReadPreference(ReadPreference.SecondaryPreferred);
+				documents = await collection.FindWithHintAsync(filter, indexHint, x => x.SortByDescending(x => x.CreateTimeUtc!).Range(index, count).ToListAsync(cancellationToken));
+			}
+
+			List<IJob> jobs = new List<IJob>();
+			foreach (JobDocument document in documents)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				await PostLoadAsync(document);
+				jobs.Add(await CreateJobObjectAsync(document, cancellationToken));
+			}
+			return jobs;
+		}
+
+		/// <summary>
+		/// Creates the database filter for a job search
+		/// </summary>
+		async Task<FilterDefinition<JobDocument>> CreateFindFilterAsync(FindJobOptions options, CancellationToken cancellationToken)
 		{
 			FilterDefinitionBuilder<JobDocument> filterBuilder = Builders<JobDocument>.Filter;
 
@@ -1231,21 +1321,7 @@ namespace HordeServer.Jobs
 			{
 				filter &= filterBuilder.ElemMatch(x => x.Batches, batch => batch.State == options.BatchState);
 			}
-
-			List<JobDocument> documents;
-			using (TelemetrySpan _ = _tracer.StartActiveSpan($"{nameof(JobCollection)}.{nameof(FindAsync)}"))
-			{
-				IMongoCollection<JobDocument> collection = consistentRead ? _jobs : _jobs.WithReadPreference(ReadPreference.SecondaryPreferred);
-				documents = await collection.FindWithHintAsync(filter, indexHint, x => x.SortByDescending(x => x.CreateTimeUtc!).Range(index, count).ToListAsync());
-			}
-
-			List<IJob> jobs = new List<IJob>();
-			foreach (JobDocument document in documents)
-			{
-				await PostLoadAsync(document);
-				jobs.Add(await CreateJobObjectAsync(document, cancellationToken));
-			}
-			return jobs;
+			return filter;
 		}
 
 		/// <inheritdoc/>
