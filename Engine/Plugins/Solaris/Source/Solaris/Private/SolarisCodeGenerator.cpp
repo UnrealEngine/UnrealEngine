@@ -6671,21 +6671,33 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitRush(const uLang::CExprRush* Exp
 FCodeGenerator::EEmitResult FCodeGenerator::EmitRace(const uLang::CExprRace* Expr, FProperty* ResultDestination)
 {
 	// `EmitCancelArmTasks` generates code that cancels all arm tasks.
-	// A completed arm nulls its task local; canceling a null Task is a no-op.
+	// A completed arm nulls its task local; canceling a null Task is a no-op, as is canceling an already
+	// canceled one, such as a nested `race`'s losing arm.
 	UFunction* TaskCancelFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskCancel));
 	ULANG_ASSERT(TaskCancelFunction);
 
-	auto EmitCancelArmTasks = [this, TaskCancelFunction](FTaskBlock* Blocks, int32 NumBlocks)
+	auto EmitCancelTask = [this, TaskCancelFunction](FObjectProperty* TaskProperty)
+	{
+		// @code@ TaskCancel(Task)  # no-op when Task is null
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << TaskCancelFunction;
+		EmitLocal(TaskProperty);
+		ScriptWriter << EX_EndFunctionParms;
+	};
+
+	auto EmitCancelArmTasks = [&EmitCancelTask](FTaskBlock* Blocks, int32 NumBlocks)
 	{
 		for (const FTaskBlock& Block : MakeArrayView(Blocks, NumBlocks))
 		{
 			if (Block.CoroutineTaskProperty)
 			{
-				// @code@ TaskCancel(Task)  # no-op when Task is null
-				ScriptWriter << EX_CallMath;
-				ScriptWriter << TaskCancelFunction;
-				EmitLocal(Block.CoroutineTaskProperty);
-				ScriptWriter << EX_EndFunctionParms;
+				EmitCancelTask(Block.CoroutineTaskProperty);
+			}
+
+			// Newest first, like `task::CancelSubtasks`.
+			for (int32 Index = Block.NestedCoroutineTaskProperties.Num() - 1; Index >= 0; --Index)
+			{
+				EmitCancelTask(Block.NestedCoroutineTaskProperties[Index]);
 			}
 		}
 	};
@@ -7701,7 +7713,23 @@ void FCodeGenerator::TaskBlockPush()
 
 void FCodeGenerator::TaskBlockPop(int32 NumBlocksToPop)
 {
-	TaskBlockStack.RemoveAt(TaskBlockStack.Num() - NumBlocksToPop, NumBlocksToPop, EAllowShrinking::No);
+	// An enclosing `race` cancels these when the arm containing them loses; see `NestedCoroutineTaskProperties`.
+	const int32 FirstPoppedIndex = TaskBlockStack.Num() - NumBlocksToPop;
+	if (FirstPoppedIndex > 0)
+	{
+		FTaskBlock& ParentBlock = TaskBlockStack[FirstPoppedIndex - 1];
+		for (int32 Index = FirstPoppedIndex; Index < TaskBlockStack.Num(); ++Index)
+		{
+			const FTaskBlock& Block = TaskBlockStack[Index];
+			if (Block.CoroutineTaskProperty)
+			{
+				ParentBlock.NestedCoroutineTaskProperties.Add(Block.CoroutineTaskProperty);
+			}
+			ParentBlock.NestedCoroutineTaskProperties.Append(Block.NestedCoroutineTaskProperties);
+		}
+	}
+
+	TaskBlockStack.RemoveAt(FirstPoppedIndex, NumBlocksToPop, EAllowShrinking::No);
 	CurrentTaskBlock = TaskBlockStack.Num() > 0 ? &TaskBlockStack.Last() : nullptr;
 }
 

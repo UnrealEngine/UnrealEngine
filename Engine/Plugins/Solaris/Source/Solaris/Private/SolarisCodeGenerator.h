@@ -777,6 +777,11 @@ private:
 		FObjectProperty* CoroutineTaskProperty = nullptr; // Local variable where we store the coroutine task pointer at suspend points
 		FProperty* CoroutineResultProperty = nullptr;     // Local variable where we store the result of the most recent coroutine update call
 
+		// Arms aren't tasks on the BPVM, so a `race` can only cancel the subtasks a losing arm left running in
+		// nested constructs, whether a `sync` or `race` it was suspended in or a `rush` or `branch` whose arms
+		// outlived it, through those constructs' task locals (FORT-1165112).
+		TArray<FObjectProperty*> NestedCoroutineTaskProperties;
+
 		FTaskBlock(uint32 InScopeId, FScriptWriter::LabelId InBeginLabel) : ScopeId(InScopeId), BeginLabel(InBeginLabel) {}
 	};
 
