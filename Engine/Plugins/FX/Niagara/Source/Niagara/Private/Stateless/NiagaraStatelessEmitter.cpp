@@ -15,6 +15,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/Package.h"
@@ -71,7 +72,7 @@ namespace NiagaraStatelessEmitterPrivate
 	/** Saved parameter collections sorted by package name. Read from the asset registry so the set does not depend on what is loaded. */
 	TArray<FAssetData> GetParameterCollectionAssets()
 	{
-		// Callers that depend on the result declare MakeParameterCollectionFilter as a dependency themselves.
+		// OnCookEvent declares the collections the bindings can resolve.
 		UE::CookAssetRegistryAccessTracker::FIgnoreScope IgnoreAssetRegistryAccess;
 
 		TArray<FAssetData> CollectionAssets;
@@ -329,24 +330,36 @@ void UNiagaraStatelessEmitter::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::C
 
 	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
-	// A binding resolves to the first saved collection whose namespace and parameters hold it, and editing any
-	// collection's namespace can change that. So with any binding, every saved collection is a dependency, as is
-	// the set of collections itself.
-	bool bHasParameterCollectionBinding = false;
+	// A binding resolves to the first saved collection whose namespace and parameters hold it, so every collection
+	// whose namespace can hold a binding is an input: its parameters decide the resolution.
+	TArray<FNiagaraVariableBase> BindingVariables;
 	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(Modules,
-		[&bHasParameterCollectionBinding](const FNiagaraVariableBase&)
+		[&BindingVariables](const FNiagaraVariableBase& Variable)
 		{
-			bHasParameterCollectionBinding = true;
+			BindingVariables.AddUnique(Variable);
 		}
 	);
 
 	TArray<FName> CollectionPackageNames;
-	if (bHasParameterCollectionBinding)
+	if (!BindingVariables.IsEmpty())
 	{
-		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(NiagaraStatelessEmitterPrivate::MakeParameterCollectionFilter()));
+		TArray<FName> BindingVariableNames;
+		for (const FNiagaraVariableBase& Variable : BindingVariables)
+		{
+			BindingVariableNames.Add(Variable.GetName());
+		}
+		UE::Niagara::AddParameterCollectionResolutionCookDependency(CookContext, MoveTemp(BindingVariableNames));
+
 		for (const FAssetData& CollectionAsset : NiagaraStatelessEmitterPrivate::GetParameterCollectionAssets())
 		{
-			CollectionPackageNames.Add(CollectionAsset.PackageName);
+			const bool bCanHoldABinding = Algo::AnyOf(BindingVariables, [&CollectionAsset](const FNiagaraVariableBase& Variable)
+				{
+					return NiagaraStatelessEmitterPrivate::CanHoldParameter(CollectionAsset, Variable);
+				});
+			if (bCanHoldABinding)
+			{
+				CollectionPackageNames.Add(CollectionAsset.PackageName);
+			}
 		}
 	}
 

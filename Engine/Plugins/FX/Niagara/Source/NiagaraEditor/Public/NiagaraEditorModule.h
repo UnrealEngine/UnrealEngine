@@ -6,6 +6,10 @@
 #include "RHIShaderPlatform.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "NiagaraTypes.h"
@@ -357,6 +361,12 @@ private:
 	class TAssetPreloadCache
 	{
 	public:
+		/** bInUsersDeclareCookDependencies: readers declare their own cook dependencies, so the query and loads here are not recorded. */
+		explicit TAssetPreloadCache(bool bInUsersDeclareCookDependencies = false)
+			: bUsersDeclareCookDependencies(bInUsersDeclareCookDependencies)
+		{
+		}
+
 		void RefreshCache(bool bAllowLoading)
 		{
 			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -366,7 +376,22 @@ private:
 			Filter.ClassPaths.Add(AssetType::StaticClass()->GetClassPathName());
 			Filter.bRecursiveClasses = false;
 			Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// Enumerate disk-only assets during cook to ensure deterministic results
-			AssetRegistryModule.GetRegistry().GetAssets(Filter, AssetData);
+			{
+				TOptional<UE::CookAssetRegistryAccessTracker::FIgnoreScope> IgnoreAssetRegistryAccess;
+				if (bUsersDeclareCookDependencies)
+				{
+					IgnoreAssetRegistryAccess.Emplace();
+				}
+				AssetRegistryModule.GetRegistry().GetAssets(Filter, AssetData);
+			}
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+			TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> IgnorePackageAccess;
+			if (bUsersDeclareCookDependencies)
+			{
+				IgnorePackageAccess.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, UE::Cook::ResultProjection::None);
+			}
+#endif
 
 			FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 			CachedAssets.Reset(AssetData.Num());
@@ -412,6 +437,7 @@ private:
 	private:
 		TArray<TWeakObjectPtr<AssetType>> CachedAssets;
 		bool bForceLoadSilent = false;
+		bool bUsersDeclareCookDependencies = false;
 	};
 
 	void RegisterDefaultRendererFactories();
@@ -590,7 +616,8 @@ private:
 
 	TUniquePtr<FNiagaraGraphDataCache> GraphDataCache;
 
-	TAssetPreloadCache<UNiagaraParameterCollection> ParameterCollectionAssetCache;
+	// Readers declare the collections they can resolve; see UE::Niagara::AddParameterCollectionResolutionCookDependency.
+	TAssetPreloadCache<UNiagaraParameterCollection> ParameterCollectionAssetCache{ /*bInUsersDeclareCookDependencies*/ true };
 	TAssetPreloadCache<UNiagaraParameterDefinitions> ParameterDefinitionsAssetCache;
 
 	TArray<UClass*> PluginAssetClassesPreloaded;

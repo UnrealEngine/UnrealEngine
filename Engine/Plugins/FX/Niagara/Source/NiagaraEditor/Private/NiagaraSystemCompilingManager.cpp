@@ -11,6 +11,7 @@
 #include "NiagaraShaderType.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/PackageAccessTracking.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ShaderCompiler.h"
 #include "UObject/UObjectIterator.h"
@@ -550,7 +551,11 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 		CompilationTask->PrepareStartTime = FPlatformTime::Seconds();
 
 		// we're going to have to compile something so let's digest all the collections and build our compilation task
-		CompilationTask->DigestParameterCollections(CompileOptions.ParameterCollections);
+		{
+			// Only the resolved collections are inputs; UNiagaraScript and UNiagaraSystem declare them in OnCookEvent.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			CompilationTask->DigestParameterCollections(CompileOptions.ParameterCollections);
+		}
 		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType); // must precede DigestSystemInfo so TargetPlatform is set for emitter platform filtering
 		CompilationTask->DigestSystemInfo();
 

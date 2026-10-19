@@ -2,16 +2,27 @@
 
 #include "NiagaraParameterCollection.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
 #include "Engine/World.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraCompileHash.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
+#include "NiagaraParameters.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterCollection)
 
@@ -1091,3 +1102,123 @@ void UNiagaraParameterCollection::PostLoad()
 	}
 }
 
+
+#if WITH_EDITOR
+namespace NiagaraParameterCollectionPrivate
+{
+	constexpr int32 ResolutionArgsVersion = 1;
+
+	/** Case-folded package name and full namespace ("NPC.<Namespace>."), the latter empty without a Namespace tag. */
+	struct FSavedCollection
+	{
+		FString PackageName;
+		FString FullNamespace;
+	};
+
+	static bool TryGetSavedCollections(TArray<FSavedCollection>& OutCollections)
+	{
+		IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+		if (!AssetRegistry)
+		{
+			return false;
+		}
+
+		static const FName NAME_Namespace("Namespace");
+		FARFilter Filter;
+		Filter.ClassPaths.Add(UNiagaraParameterCollection::StaticClass()->GetClassPathName());
+		Filter.bRecursiveClasses = true;
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		AssetRegistry->EnumerateAssets(Filter, [&OutCollections](const FAssetData& AssetData)
+			{
+				FSavedCollection& Collection = OutCollections.AddDefaulted_GetRef();
+				// Case-folded: FName display casing follows the first reference registered in the process.
+				Collection.PackageName = AssetData.PackageName.ToString().ToLower();
+				FString Namespace;
+				if (AssetData.GetTagValue(NAME_Namespace, Namespace) && !Namespace.IsEmpty())
+				{
+					Collection.FullNamespace = PARAM_MAP_NPC_STR + Namespace + TEXT(".");
+				}
+				return true;
+			});
+		Algo::SortBy(OutCollections, &FSavedCollection::PackageName);
+		return true;
+	}
+
+	static void HashResolutionForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+	{
+		FCbFieldViewIterator ArgField(Args);
+		const int32 ArgsVersion = (ArgField++).AsInt32();
+		if (ArgsVersion != ResolutionArgsVersion)
+		{
+			Context.LogError(FString::Printf(TEXT("Unsupported arguments version %d."), ArgsVersion));
+			return;
+		}
+
+		const int32 VariableCount = (ArgField++).AsInt32();
+		TArray<FName> VariableNames;
+		VariableNames.Reserve(VariableCount);
+		for (int32 Index = 0; Index < VariableCount; ++Index)
+		{
+			VariableNames.Emplace((ArgField++).AsString());
+		}
+
+		TArray<FSavedCollection> Collections;
+		if (!TryGetSavedCollections(Collections))
+		{
+			Context.LogError(TEXT("The asset registry is not available."));
+			return;
+		}
+
+		const TCHAR Separator = TEXT('\0');
+		for (const FSavedCollection& Collection : Collections)
+		{
+			const bool bCanResolveAVariable = Collection.FullNamespace.IsEmpty()
+				|| Algo::AnyOf(VariableNames, [&Collection](FName VariableName)
+					{
+						return FNameBuilder(VariableName).ToView().StartsWith(Collection.FullNamespace, ESearchCase::IgnoreCase);
+					});
+			if (bCanResolveAVariable)
+			{
+				Context.Update(*Collection.PackageName, Collection.PackageName.Len() * sizeof(TCHAR));
+				Context.Update(&Separator, sizeof(Separator));
+				Context.Update(*Collection.FullNamespace, Collection.FullNamespace.Len() * sizeof(TCHAR));
+				Context.Update(&Separator, sizeof(Separator));
+			}
+		}
+	}
+}
+
+UE_COOK_DEPENDENCY_FUNCTION(HashNiagaraParameterCollectionResolution, NiagaraParameterCollectionPrivate::HashResolutionForCook);
+
+void UE::Niagara::AppendParameterCollectionVariableNames(const FNiagaraParameters& CompiledParameters, TArray<FName>& OutVariableNames)
+{
+	for (const FNiagaraVariable& Parameter : CompiledParameters.Parameters)
+	{
+		if (Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespace))
+		{
+			OutVariableNames.Add(Parameter.GetName());
+		}
+	}
+}
+
+void UE::Niagara::AddParameterCollectionResolutionCookDependency(UE::Cook::FCookEventContext& CookContext, TArray<FName> ParameterCollectionVariableNames)
+{
+	if (ParameterCollectionVariableNames.IsEmpty())
+	{
+		return;
+	}
+	Algo::Sort(ParameterCollectionVariableNames, FNameLexicalLess());
+	ParameterCollectionVariableNames.SetNum(Algo::Unique(ParameterCollectionVariableNames));
+
+	FCbWriter Writer;
+	Writer << NiagaraParameterCollectionPrivate::ResolutionArgsVersion;
+	Writer << ParameterCollectionVariableNames.Num();
+	for (FName VariableName : ParameterCollectionVariableNames)
+	{
+		Writer << VariableName.ToString();
+	}
+
+	CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(
+		UE_COOK_DEPENDENCY_FUNCTION_CALL(HashNiagaraParameterCollectionResolution), Writer.Save()));
+}
+#endif // WITH_EDITOR

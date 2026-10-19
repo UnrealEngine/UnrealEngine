@@ -7,6 +7,7 @@
 #include "EngineAnalytics.h"
 #include "Components/PrimitiveComponent.h"
 #include "NiagaraSystemImpl.h"
+#include "NiagaraParameterCollection.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "INiagaraEditorOnlyDataUtlities.h"
@@ -379,6 +380,27 @@ void UNiagaraSystem::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCook
 
 		// The system graph is synchronized with its subscribed parameter definitions on load, which makes them compile inputs.
 		AddParameterDefinitionsCookDependencies(CookContext, *this, GetParameterDefinitionsSubscriptions());
+
+		// The compile's collection cache does not record its asset registry query; declare what the scripts can resolve.
+		TArray<FName> CollectionVariableNames;
+		TArray<UNiagaraScript*> Scripts;
+		Scripts.Add(SystemSpawnScript);
+		Scripts.Add(SystemUpdateScript);
+		for (const FNiagaraEmitterHandle& Handle : EmitterHandles)
+		{
+			if (const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData())
+			{
+				EmitterData->GetScripts(Scripts, /*bCompilableOnly*/ false, /*bEnabledOnly*/ false);
+			}
+		}
+		for (const UNiagaraScript* Script : Scripts)
+		{
+			if (Script)
+			{
+				UE::Niagara::AppendParameterCollectionVariableNames(Script->GetVMExecutableData().Parameters, CollectionVariableNames);
+			}
+		}
+		UE::Niagara::AddParameterCollectionResolutionCookDependency(CookContext, MoveTemp(CollectionVariableNames));
 	}
 }
 

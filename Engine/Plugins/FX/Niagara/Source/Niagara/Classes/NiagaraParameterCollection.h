@@ -300,3 +300,21 @@ protected:
 #endif
 
 };
+
+#if WITH_EDITOR
+namespace UE::Cook { class FCookEventContext; }
+struct FNiagaraParameters;
+
+namespace UE::Niagara
+{
+	/** Appends the NPC.* variable names among the compiled script parameters. */
+	NIAGARA_API void AppendParameterCollectionVariableNames(const FNiagaraParameters& CompiledParameters, TArray<FName>& OutVariableNames);
+
+	/**
+	 * Declares a cook dependency on the saved collections that the given NPC.* variables can resolve to: those whose
+	 * namespace prefixes a variable, plus those saved without a Namespace tag. The resolved collections themselves are
+	 * declared as Package dependencies by their users.
+	 */
+	NIAGARA_API void AddParameterCollectionResolutionCookDependency(UE::Cook::FCookEventContext& CookContext, TArray<FName> ParameterCollectionVariableNames);
+}
+#endif
