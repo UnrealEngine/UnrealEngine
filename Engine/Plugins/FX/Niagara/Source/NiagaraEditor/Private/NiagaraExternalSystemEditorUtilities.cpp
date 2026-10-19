@@ -567,7 +567,11 @@ namespace
 		Options.bCanSimulate                   = false;
 		Options.bCanAutoCompile                = false;
 		Options.bIsForDataProcessingOnly       = bForDataProcessingOnly;
-		Options.MessageLogGuid                 = System.GetAssetGuid();
+		// Deliberately not the system's asset guid. Stack objects subscribe to the message manager under this key,
+		// and the asset editor's message log view model clears the whole entry for that guid when it closes, taking
+		// these view models' registrations with it - their stack objects then assert on Unsubscribe. Nothing reads
+		// the log for a headless view model, so it gets a key of its own.
+		Options.MessageLogGuid                 = FGuid::NewGuid();
 		VM->Initialize(System, Options);
 		return VM;
 	}
