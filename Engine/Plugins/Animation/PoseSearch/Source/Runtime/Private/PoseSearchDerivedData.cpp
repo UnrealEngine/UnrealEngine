@@ -14,6 +14,7 @@
 #include "Editor.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
 #if ENABLE_ANIM_DEBUG
 #include "Misc/FileHelper.h"
 #endif //ENABLE_ANIM_DEBUG
@@ -2526,8 +2527,13 @@ void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object, EObjectFl
 			TaskPtr->PreCancelIfDependsOn(Object);
 		}
 
-		// collecting databases to synchronize prior modifying the Object
-		CollectDatabasesToSynchronize(Object);
+		// A cook modifies sequences as a side effect of cooking them, so a database synchronized here would gain the
+		// branch-in sequences that happened to be cooked before it was saved; a cooked database keeps what it was saved with.
+		if (!IsRunningCookCommandlet())
+		{
+			// collecting databases to synchronize prior modifying the Object
+			CollectDatabasesToSynchronize(Object);
+		}
 	}
 }
 
@@ -2539,10 +2545,13 @@ void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object, EObjectF
 
 		FScopeLock Lock(&Mutex);
 
-		// collecting databases to synchronize, and merging the results with the PreModified collection
-		CollectDatabasesToSynchronize(Object);
+		if (!IsRunningCookCommandlet())
+		{
+			// collecting databases to synchronize, and merging the results with the PreModified collection
+			CollectDatabasesToSynchronize(Object);
 
-		SynchronizeDatabases();
+			SynchronizeDatabases();
+		}
 
 		// promoting the EState::PreCancelled into EState::Cancelled
 		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
