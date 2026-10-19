@@ -24,17 +24,6 @@
 /** Array to keep track of SkeletalMeshes we have built metadata for, and log out the results just once. */
 //static TArray<USkeleton*> UniqueSkeletonsMetadataArray;
 
-bool FAnimationUtils::IsCookedAsset(const UObject* Object)
-{
-#if WITH_EDITOR
-	// The filter flag, not the cooked flag: a platform that keeps editor-only data cooks packages that still carry their source data.
-	const UPackage* Package = Object ? Object->GetPackage() : nullptr;
-	return !Package || Package->HasAnyPackageFlags(PKG_FilterEditorOnly);
-#else
-	return true;
-#endif
-}
-
 void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneData>& OutBoneData)
 {
 	// Disable logging by default. Except if we deal with a new Skeleton. Then we log out its details. (just once).

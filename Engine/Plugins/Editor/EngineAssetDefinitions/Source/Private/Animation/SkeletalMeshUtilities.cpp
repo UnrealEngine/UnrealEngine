@@ -440,12 +440,8 @@ namespace UE::SkeletalMeshUtilities
 		GEditor->EditorAddModalWindow(WidgetWindow);
 		USkeleton* SelectedSkeleton = SkeletonSelectorWindow->GetSelectedSkeleton();
 
-		// Merging bones into a cooked skeleton would change a GUID that none of its cooked animations can follow.
-		if (SelectedSkeleton && SelectedSkeleton->GetOutermost()->bIsCookedForEditor)
-		{
-			FAssetNotifications::CannotEditCookedAsset(SelectedSkeleton);
-		}
-		else if ( SelectedSkeleton )
+		// only do this if not same
+		if ( SelectedSkeleton )
 		{
 			FDlgMergeSkeleton AssetDlg( SkelMesh, SelectedSkeleton );
 			if(AssetDlg.ShowModal() == FDlgMergeSkeleton::Confirm)

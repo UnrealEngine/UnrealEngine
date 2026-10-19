@@ -489,40 +489,39 @@ bool UAnimationAsset::ReplaceSkeleton(USkeleton* NewSkeleton, bool bConvertSpace
 		//Firstly need to remap
 		for (UAnimationAsset* AnimAsset : AnimAssetsToReplace)
 		{
+			if (AnimAsset->GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
+			{
+				// Skip over cooked assets as we cannot change them.
+				UE_LOGF(LogAnimation, Warning, "ReplaceSkeleton called on [%ls] but referenced asset [%ls] is cooked so it cannot be updated.", *GetPathNameSafe(this), *AnimAsset->GetPathName());
+				continue;
+			}
+			
 			//Make sure animation has finished loading before we start messing with it
 			AnimAsset->ConditionalPreload();
 			AnimAsset->ConditionalPostLoad();
 
-			// A cooked referenced asset has no source data to remap and keeps its cooked skeleton binding.
-			if (FAnimationUtils::IsCookedAsset(AnimAsset))
+			if (AnimAsset->GetSkeleton() != GetSkeleton())
 			{
-				UE_LOGF(LogAnimation, Warning, "Cooked animation asset %ls keeps skeleton %ls and cannot conform to %ls", *AnimAsset->GetPathName(), *GetPathNameSafe(AnimAsset->GetSkeleton()), *NewSkeleton->GetPathName());
+				UE_LOGF(LogAnimation, Warning, "AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%ls] (Skeleton: [%ls]) - ReferencedAsset : [%ls] (Skeleton: [%ls]) (Conforming Skeleton from [%ls] to [%ls]",
+					*GetPathName(),
+					*GetSkeleton()->GetPathName(),
+					*AnimAsset->GetPathName(),
+					*AnimAsset->GetSkeleton()->GetPathName(),
+					*AnimAsset->GetSkeleton()->GetPathName(),
+					*NewSkeleton->GetPathName());
+			}
+
+			// This ensure that in subsequent behaviour the RawData GUID is never 'new-ed' but always calculated from the 
+			// raw animation data itself.
+			if (UAnimSequence* Sequence = Cast<UAnimSequence>(AnimAsset))
+			{
+				Sequences.Add(Sequence);
 			}
 			else
 			{
-				if (AnimAsset->GetSkeleton() != GetSkeleton())
-				{
-					UE_LOGF(LogAnimation, Warning, "AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%ls] (Skeleton: [%ls]) - ReferencedAsset : [%ls] (Skeleton: [%ls]) (Conforming Skeleton from [%ls] to [%ls]",
-						*GetPathName(),
-						*GetSkeleton()->GetPathName(),
-						*AnimAsset->GetPathName(),
-						*AnimAsset->GetSkeleton()->GetPathName(),
-						*AnimAsset->GetSkeleton()->GetPathName(),
-						*NewSkeleton->GetPathName());
-				}
-
-				// This ensure that in subsequent behaviour the RawData GUID is never 'new-ed' but always calculated from the
-				// raw animation data itself.
-				if (UAnimSequence* Sequence = Cast<UAnimSequence>(AnimAsset))
-				{
-					Sequences.Add(Sequence);
-				}
-				else
-				{
-					// these two are different functions for now
-					// technically if you have implementation for Remap, it will also set skeleton
-					AnimAsset->RemapTracksToNewSkeleton(NewSkeleton, bConvertSpaces);
-				}
+				// these two are different functions for now
+				// technically if you have implementation for Remap, it will also set skeleton 
+				AnimAsset->RemapTracksToNewSkeleton(NewSkeleton, bConvertSpaces);
 			}
 		}
 
@@ -704,15 +703,17 @@ void UAnimationAsset::ValidateSkeleton()
 	if (Skeleton && Skeleton->GetGuid() != SkeletonGuid)
 	{
 #if WITH_EDITOR
-		// Cooked data cannot conform to a changed skeleton; it plays with the stale GUID, exactly as it does in a cooked game.
-		if (!FAnimationUtils::IsCookedAsset(this))
+		if (!GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
 		{
+			// reset Skeleton
 			ReplaceSkeleton(Skeleton);
 			UE_LOGF(LogAnimation, Verbose, "Needed to reset skeleton. Resave this asset to speed up load time: %ls", *GetPathNameSafe(this));
-			return;
 		}
+		else
 #endif
-		UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
+		{
+			UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
+		}
 	}
 }
 

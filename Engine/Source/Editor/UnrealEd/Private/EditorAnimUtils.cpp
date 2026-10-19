@@ -6,8 +6,6 @@
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimSequence.h"
-#include "AnimationUtils.h"
-#include "EngineLogs.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
@@ -291,27 +289,22 @@ namespace EditorAnimUtils
 		// however this can be re-investigated and fixed better in the future
 		for(auto Iter = AnimationAssetsToRetarget.CreateIterator(); Iter; ++Iter)
 		{
+			UAnimSequence* AnimSequenceToRetarget = Cast<UAnimSequence>(*Iter);
+			if (AnimSequenceToRetarget)
+			{
+				if (OldSkeleton)
+				{
+					// clear transform curves since those curves won't work in new skeleton
+					// since we're deleting curves, mark this rebake flag off
+					IAnimationDataController& Controller = AnimSequenceToRetarget->GetController();
+					Controller.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Transform);
+
+					// I can't copy transform curves yet because transform curves need retargeting. 
+					//EditorAnimUtils::CopyAnimCurves(OldSkeleton, NewSkeleton, AssetToRetarget, USkeleton::AnimTrackCurveMappingName, FRawCurveTracks::TransformType);
+				}
+			}
+
 			UAnimationAsset* AssetToRetarget = (*Iter);
-
-			// Retargeting in place cannot touch a cooked asset, which keeps the skeleton it was cooked against.
-			if (FAnimationUtils::IsCookedAsset(AssetToRetarget))
-			{
-				UE_LOGF(LogAnimation, Warning, "Skipping retarget of cooked animation asset %ls, its source data is not available", *AssetToRetarget->GetPathName());
-				continue;
-			}
-
-			UAnimSequence* AnimSequenceToRetarget = Cast<UAnimSequence>(AssetToRetarget);
-			if (AnimSequenceToRetarget && OldSkeleton)
-			{
-				// clear transform curves since those curves won't work in new skeleton
-				// since we're deleting curves, mark this rebake flag off
-				IAnimationDataController& Controller = AnimSequenceToRetarget->GetController();
-				Controller.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Transform);
-
-				// I can't copy transform curves yet because transform curves need retargeting.
-				//EditorAnimUtils::CopyAnimCurves(OldSkeleton, NewSkeleton, AssetToRetarget, USkeleton::AnimTrackCurveMappingName, FRawCurveTracks::TransformType);
-			}
-
 			if (HasDuplicates())
 			{
 				AssetToRetarget->ReplaceReferredAnimations(RemappedAnimAssets);
