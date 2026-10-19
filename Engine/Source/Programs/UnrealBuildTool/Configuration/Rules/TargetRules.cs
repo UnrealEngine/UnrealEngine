@@ -2274,6 +2274,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-NoPCH", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bUsePCHFiles")]
+		[RequiresUniqueBuildEnvironment]
 		public bool bUsePCHFiles { get; set; } = true;
 
 		/// <summary>
@@ -2316,6 +2318,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-NoPCHChain", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[RequiresUniqueBuildEnvironment]
 		public bool bChainPCHs { get; set; } = false;
 
 		/// <summary>
