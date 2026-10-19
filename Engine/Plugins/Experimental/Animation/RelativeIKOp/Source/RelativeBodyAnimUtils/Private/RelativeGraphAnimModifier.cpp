@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RelativeGraphAnimModifier.h"
+#include "RelativeBodyAnimAttributes.h"
 #include "RelativeBodyAnnotation.h"
 #include "RelativeBodyAnnotationWriter.h"
 #include "RelativeBodyBakeUtils.h"
@@ -13,6 +14,31 @@
 #include "Animation/AnimData/AttributeIdentifier.h"
 
 #define LOCTEXT_NAMESPACE "RelativeGraphAnimModifier"
+
+namespace UE::RelativeBody::Private
+{
+	/**
+	 * Removes the graph and frame attributes that bakes wrote before the annotation asset. The framework only removes them by reverting the bake that wrote
+	 * them, which needs that bake's modifier instance to still be found on the sequence; this finds them by name and type so a re-bake never leaves both.
+	 */
+	static void RemoveAttributeAnnotations(UAnimSequence& Sequence)
+	{
+		TArray<FAnimationAttributeIdentifier> Identifiers;
+		for (const FAnimatedBoneAttribute& Attribute : Sequence.GetDataModel()->GetAttributes())
+		{
+			const FAnimationAttributeIdentifier& Identifier = Attribute.Identifier;
+			if ((Identifier.GetName() == FRelativeBodyGraphData::GetAttributeName() && Identifier.GetType() == FRelativeBodyGraphData::StaticStruct())
+				|| (Identifier.GetName() == FRelativeBodyFrameData::GetAttributeName() && Identifier.GetType() == FRelativeBodyFrameData::StaticStruct()))
+			{
+				Identifiers.Add(Identifier);
+			}
+		}
+		for (const FAnimationAttributeIdentifier& Identifier : Identifiers)
+		{
+			Sequence.GetController().RemoveAttribute(Identifier);
+		}
+	}
+}
 
 void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimation)
 {
@@ -97,6 +123,7 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 			return;
 		}
 		GeneratedAttributes.Add(RefAttribId);
+		UE::RelativeBody::Private::RemoveAttributeAnnotations(*InAnimation);
 	}
 	else
 	{
