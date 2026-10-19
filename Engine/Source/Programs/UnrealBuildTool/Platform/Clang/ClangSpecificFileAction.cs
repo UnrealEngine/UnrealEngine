@@ -13,18 +13,16 @@ namespace UnrealBuildTool
 	{
 		readonly DirectoryReference _sourceDir;
 		readonly DirectoryReference _outputDir;
-		readonly IEnumerable<string> _rspLines;
 
 		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
 
-		internal ClangSpecificFileAction(DirectoryReference source, DirectoryReference output, Action action, IEnumerable<string> contentLines) : base(action)
+		internal ClangSpecificFileAction(DirectoryReference source, DirectoryReference output, Action action) : base(action)
 		{
 			ProducedItems.Clear();
 			DependencyListFile = null;
 
 			_sourceDir = source;
 			_outputDir = output;
-			_rspLines = contentLines;
 			ArtifactMode = ArtifactMode.None;
 		}
 
@@ -32,7 +30,6 @@ namespace UnrealBuildTool
 		{
 			_sourceDir = reader.ReadCompactDirectoryReference();
 			_outputDir = reader.ReadCompactDirectoryReference();
-			_rspLines = reader.ReadList(() => reader.ReadString())!;
 		}
 
 		public new void Write(BinaryArchiveWriter writer)
@@ -40,7 +37,6 @@ namespace UnrealBuildTool
 			base.Write(writer);
 			writer.WriteCompactDirectoryReference(_sourceDir);
 			writer.WriteCompactDirectoryReference(_outputDir);
-			writer.WriteList(_rspLines.ToList(), (str) => writer.WriteString(str));
 		}
 
 		public DirectoryReference RootDirectory => _sourceDir;
@@ -84,7 +80,7 @@ namespace UnrealBuildTool
 				File.WriteAllLines(SourceFile.FullName, generatedHeaderCppContents);
 			}
 
-			foreach (string l in _rspLines)
+			foreach (string l in ResponseFileContents)
 			{
 				string line = l;
 				if (line.Contains(".cpp.bc", System.StringComparison.Ordinal) ||
@@ -120,7 +116,7 @@ namespace UnrealBuildTool
 			FileItem producedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".n"));
 			action.ProducedItems.Add(producedItem);
 
-			if (_rspLines.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
+			if (ResponseFileContents.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
 			{
 				FileItem preprocessedItem = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, uniqueDummyName + ".i"));
 				action.ProducedItems.Add(preprocessedItem);
@@ -155,9 +151,7 @@ namespace UnrealBuildTool
 		}
 		public override void CreateIntermediateTextFile(FileItem Location, IEnumerable<string> ContentLines, bool AllowAsync = true)
 		{
-			this.ContentLines = ContentLines;
+			// The template's response file is never written; CreateAction writes one for each file from the template's ResponseFileContents
 		}
-
-		public IEnumerable<string> ContentLines = [];
 	}
 }

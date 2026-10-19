@@ -1483,7 +1483,7 @@ namespace UnrealBuildTool
 			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.bBuildLocallyWithSNDBS;
 			action.Weight = CompileActionWeight;
 
-			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, action, graphBuilder.ContentLines));
+			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, action));
 		}
 
 		/// <summary>
