@@ -1845,11 +1845,12 @@ namespace UnrealBuildTool
 					// See if we need to replace forward declarations with includes
 					info.ForwardDeclarations.RemoveAll(entry =>
 					{
-						// WhyInclude keeps the declaration as spelled, eg. "class\tUObject;"
+						// WhyInclude keeps the declaration as spelled, eg. "class\tUObject;". One made by a macro is spelled as its invocation, eg.
+						// "EOS_ENUM_FORWARD_DECL(EOS_EApplicationStatus);", and is kept: no forwarding header declares a type that way.
 						int lastSpace = entry.Printable.LastIndexOfAny([' ', '\t']);
 						if (lastSpace == -1)
 						{
-							throw new BuildException($"{info.Source?.Name} contains ForwardDeclaration that is empty ({entry.Printable})");
+							return false;
 						}
 						string typeName = entry.Printable.Substring(lastSpace + 1, entry.Printable.Length - lastSpace - 2);
 						IWYUIncludeEntry? includeEntry;
