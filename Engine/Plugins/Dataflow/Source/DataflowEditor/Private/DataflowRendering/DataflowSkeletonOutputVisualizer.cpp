@@ -4,7 +4,6 @@
 
 #include "Algo/StableSort.h"
 #include "Animation/Skeleton.h"
-#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowInputOutput.h"
@@ -13,6 +12,7 @@
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
 #include "Dataflow/DataflowTypePolicy.h"
 #include "Dataflow/SkeletonConstructionVisualization.h"
+#include "DataflowRendering/DataflowSkeletonSourceRegistry.h"
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/SkeletalMesh.h"
@@ -34,14 +34,6 @@ namespace UE::Dataflow::Private
 {
 	namespace
 	{
-		struct FSkeletonSource
-		{
-			FName ConnectionType;
-			/** Cheap test on the cached output value, used to decide whether the node has anything to visualize. */
-			TFunction<bool (const FDataflowOutput& Output, FContext& Context)> HasReferenceSkeletonFunc;
-			TFunction<bool (const FDataflowOutput& Output, FContext& Context, FReferenceSkeleton& OutReferenceSkeleton)> ReadReferenceSkeletonFunc;
-		};
-
 		template<typename T>
 		const T* ReadObjectOutput(const FDataflowOutput& Output, FContext& Context)
 		{
@@ -345,52 +337,6 @@ namespace UE::Dataflow::Private
 			return MakeReferenceSkeleton(BoneNames, BoneParentIndices, BoneLocalTransforms, OutReferenceSkeleton);
 		}
 
-		template<typename T>
-		FSkeletonSource MakeSkeletonSource(bool (*HasReferenceSkeleton)(const FDataflowOutput&, FContext&),
-			bool (*ReadReferenceSkeleton)(const FDataflowOutput&, FContext&, FReferenceSkeleton&))
-		{
-			return FSkeletonSource{ FName(TDataflowPolicyTypeName<T>::GetName()), HasReferenceSkeleton, ReadReferenceSkeleton };
-		}
-
-		// NOTE: this registry could be made public to support external types
-		TConstArrayView<FSkeletonSource> GetSkeletonSources()
-		{
-			static const TArray<FSkeletonSource> SkeletonSources
-			{
-				MakeSkeletonSource<TObjectPtr<USkeletalMesh>>(&HasSkeletalMeshReferenceSkeleton, &ReadSkeletalMeshReferenceSkeleton),
-				MakeSkeletonSource<TObjectPtr<USkeleton>>(&HasSkeletonReferenceSkeleton, &ReadSkeletonReferenceSkeleton),
-				MakeSkeletonSource<TObjectPtr<UDataflowMesh>>(&HasDataflowMeshReferenceSkeleton, &ReadDataflowMeshReferenceSkeleton),
-				MakeSkeletonSource<FManagedArrayCollection>(&HasCollectionReferenceSkeleton, &ReadCollectionReferenceSkeleton),
-			};
-			return SkeletonSources;
-		}
-
-		const FSkeletonSource* FindSkeletonSource(const FDataflowOutput& Output)
-		{
-			return GetSkeletonSources().FindByPredicate([OutputType = Output.GetType()](const FSkeletonSource& SkeletonSource)
-			{
-				return SkeletonSource.ConnectionType == OutputType;
-			});
-		}
-
-		bool HasReferenceSkeleton(const FDataflowOutput& Output, FContext& Context)
-		{
-			if (const FSkeletonSource* const SkeletonSource = FindSkeletonSource(Output))
-			{
-				return SkeletonSource->HasReferenceSkeletonFunc(Output, Context);
-			}
-			return false;
-		}
-
-		bool ReadReferenceSkeleton(const FDataflowOutput& Output, FContext& Context, FReferenceSkeleton& OutReferenceSkeleton)
-		{
-			if (const FSkeletonSource* const SkeletonSource = FindSkeletonSource(Output))
-			{
-				return SkeletonSource->ReadReferenceSkeletonFunc(Output, Context, OutReferenceSkeleton);
-			}
-			return false;
-		}
-
 		void DrawSkeleton(IDataflowDebugDrawInterface& DebugDrawInterface, const FReferenceSkeleton& ReferenceSkeleton)
 		{
 			const TSharedPtr<const std::atomic<bool>> BonesVisibility = FSkeletonConstructionVisualization::GetBonesVisibility();
@@ -407,15 +353,34 @@ namespace UE::Dataflow::Private
 		}
 	}
 
+	void RegisterBuiltInSkeletonSources()
+	{
+		FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
+		Registry.Register<TObjectPtr<USkeletalMesh>>(&HasSkeletalMeshReferenceSkeleton, &ReadSkeletalMeshReferenceSkeleton);
+		Registry.Register<TObjectPtr<USkeleton>>(&HasSkeletonReferenceSkeleton, &ReadSkeletonReferenceSkeleton);
+		Registry.Register<TObjectPtr<UDataflowMesh>>(&HasDataflowMeshReferenceSkeleton, &ReadDataflowMeshReferenceSkeleton);
+		Registry.Register<FManagedArrayCollection>(&HasCollectionReferenceSkeleton, &ReadCollectionReferenceSkeleton);
+	}
+
+	void UnregisterBuiltInSkeletonSources()
+	{
+		FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
+		Registry.Unregister<TObjectPtr<USkeletalMesh>>();
+		Registry.Unregister<TObjectPtr<USkeleton>>();
+		Registry.Unregister<TObjectPtr<UDataflowMesh>>();
+		Registry.Unregister<FManagedArrayCollection>();
+	}
+
 	const FName FDataflowSkeletonOutputVisualizer::SkipVisualizationMetaData = TEXT("DataflowSkipVisualization");
 
 	bool FDataflowSkeletonOutputVisualizer::CanVisualize(FContext& Context, const FDataflowNode& Node, const FName& ViewModeName)
 	{
 		if (ViewModeName == FDataflowConstruction3DViewMode::Name)
 		{
-			return Node.GetOutputs().ContainsByPredicate([&Context](const FDataflowOutput* Output)
+			const FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
+			return Node.GetOutputs().ContainsByPredicate([&Context, &Registry](const FDataflowOutput* Output)
 			{
-				return IsVisualizedOutput(Output) && HasReferenceSkeleton(*Output, Context);
+				return IsVisualizedOutput(Output) && Registry.HasReferenceSkeleton(*Output, Context);
 			});
 		}
 		return false;
@@ -423,9 +388,10 @@ namespace UE::Dataflow::Private
 
 	void FDataflowSkeletonOutputVisualizer::Draw(FContext& Context, const FDataflowNode& Node, IDataflowDebugDrawInterface& DebugDrawInterface)
 	{
+		const FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
 		for (const FDataflowOutput* Output : Node.GetOutputs())
 		{
-			if (FReferenceSkeleton ReferenceSkeleton; IsVisualizedOutput(Output) && ReadReferenceSkeleton(*Output, Context, ReferenceSkeleton))
+			if (FReferenceSkeleton ReferenceSkeleton; IsVisualizedOutput(Output) && Registry.ReadReferenceSkeleton(*Output, Context, ReferenceSkeleton))
 			{
 				DrawSkeleton(DebugDrawInterface, ReferenceSkeleton);
 			}

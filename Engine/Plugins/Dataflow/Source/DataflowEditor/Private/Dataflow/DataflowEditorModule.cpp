@@ -53,6 +53,7 @@
 #include "DataflowRendering/DataflowSamplerRenderableType.h"
 #include "DataflowRendering/DataflowPlaneRenderableType.h"
 #include "DataflowRendering/DataflowPhysicsAssetRenderableType.h"
+#include "DataflowRendering/DataflowSkeletonOutputVisualizer.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "ContentBrowserModule.h"
@@ -371,6 +372,8 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::Private::RegisterPlaneRenderableTypes();
 	UE::Dataflow::Private::RegisterPhysicsAssetRenderableTypes();
 
+	UE::Dataflow::Private::RegisterBuiltInSkeletonSources();
+
 	if (!OnGetExtraObjectTagsWithContextHandle.IsValid())
 	{
 		OnGetExtraObjectTagsWithContextHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&UE::Dataflow::InstanceUtils::GetAssetRegistryTagsWithContext);
@@ -475,6 +478,8 @@ void FDataflowEditorModule::ShutdownModule()
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FDebugDrawText3dVisualization::Name);
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FSkeletonConstructionVisualization::Name);
+
+	UE::Dataflow::Private::UnregisterBuiltInSkeletonSources();
 
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{

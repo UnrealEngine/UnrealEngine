@@ -13,6 +13,10 @@ namespace UE::Dataflow
 
 	namespace Private
 	{
+		/** Adds the connection types DataflowEditor itself knows how to read a skeleton from to the FSkeletonSourceRegistry. */
+		void RegisterBuiltInSkeletonSources();
+		void UnregisterBuiltInSkeletonSources();
+
 		/** Displays reference skeletons exposed by node outputs. */
 		class FDataflowSkeletonOutputVisualizer
 		{
