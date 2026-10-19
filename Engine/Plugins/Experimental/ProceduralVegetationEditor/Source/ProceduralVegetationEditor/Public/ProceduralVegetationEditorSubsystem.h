@@ -36,14 +36,21 @@ public:
 	virtual UObject* ResolveToolDispatchTarget() const override;
 
 	/**
-	 * Creates a new, empty PVE asset and returns the graph inside it. Pass that graph to AddNode
-	 * and to PCG's graph tools. The asset is left unsaved.
+	 * Creates a new PVE asset and returns the graph inside it. Pass that graph to AddNode and to
+	 * PCG's graph tools. The asset is left unsaved.
 	 *
-	 * @param Name	Asset name, e.g. "PVE_Birch". If it's taken, a unique name is used instead.
-	 * @param Path	Content folder for the asset.
+	 * Without a Source the graph is empty. With one, the new asset is a copy of it, made the same
+	 * way as the editor's Create dialog. The samples that ship with PVE are listed by
+	 * ListAssets(FolderPath = "/ProceduralVegetationEditor"). A copy keeps the source's Export node
+	 * settings, so set your own export destination before exporting a copied sample.
+	 *
+	 * @param Name          Asset name, e.g. "PVE_Birch". If it's taken, a unique name is used instead.
+	 * @param Path          Content folder for the asset.
+	 * @param Source        Optional PVE asset, or the graph inside one, to copy. Anything else raises an
+	 *                      error, including the instance inside a Subgraph node, and nothing is created.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "PVE")
-	PROCEDURALVEGETATIONEDITOR_API UProceduralVegetationGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PVE"));
+	PROCEDURALVEGETATIONEDITOR_API UProceduralVegetationGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PVE"), UObject* Source = nullptr);
 	
 	/**
 	 * Returns the graph inside a PVE asset. Pass it to AddNode and to PCG's graph tools.
@@ -84,6 +91,20 @@ public:
 		const FString& ClassName = TEXT(""),
 		const FString& FolderPath = TEXT(""),
 		const FString& NameContains = TEXT("")) const;
+	
+	/**
+	 * Returns the object paths of PVE assets (plants), sorted. Pass a path to load_asset, or use it
+	 * as the Source of CreateGraph over MCP. The samples that ship with PVE are under
+	 * "/ProceduralVegetationEditor". All filters are optional.
+	 *
+	 * @param FolderPath    Only assets under this content folder, e.g. "/ProceduralVegetationEditor".
+	 *                                              Raises an error if the folder doesn't exist.
+	 * @param NameContains  Only assets whose name contains this text (case-insensitive), e.g. "Shrub".
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API TArray<FString> ListAssets(
+			const FString& FolderPath = TEXT(""),
+			const FString& NameContains = TEXT("")) const;
 
 	/**
 	 * Adds a PVE node to a PVE graph as one undoable step, and returns the node with the name it got.

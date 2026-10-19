@@ -50,7 +50,34 @@ namespace UE::ProceduralVegetationEditor::SubsystemPrivate
 		TEXT("%s: %s is %d characters long; the limit is %d."), FunctionName, ParamName, Value.Len(), NAME_SIZE - 1));
 		return false;
 	}
+	
+	// Asset registry folder paths have no trailing slash, so "/Game/PVE/" would otherwise match nothing.
+	static bool AddFolderFilterOrRaise(const TCHAR* FunctionName, const FString& FolderPath, FARFilter& OutFilter)
+	{
+		FString NormalizedFolderPath = FolderPath;
+		NormalizedFolderPath.RemoveFromEnd(TEXT("/"));
+		if (NormalizedFolderPath.IsEmpty())
+		{
+			return true;
+		}
 
+		if (!CheckNameLengthOrRaise(FunctionName, TEXT("FolderPath"), NormalizedFolderPath))
+		{
+			return false;
+		}
+
+		if (!IAssetRegistry::GetChecked().PathExists(NormalizedFolderPath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("%s: Folder '%s' doesn't exist."), FunctionName, *FolderPath));
+			return false;
+		}
+
+		OutFilter.PackagePaths.Add(FName(*NormalizedFolderPath));
+		OutFilter.bRecursivePaths = true;
+		return true;
+	}
+	
 	// Deprecated PVE nodes are marked with meta=(DeprecatedNode) rather than CLASS_Deprecated, so both are checked.
 	// Nodes that don't derive from UPVBaseSettings (e.g. the subgraph node and Point Scatter) aren't listed yet.
 	// Classes replaced by Live Coding stay alive until garbage collection, so those are skipped too.
@@ -110,6 +137,46 @@ namespace UE::ProceduralVegetationEditor::SubsystemPrivate
 		}
 		return Cast<UProceduralVegetationGraph>(GraphOrAsset);
 	}
+	
+	// The factory copies whole assets, so a graph resolves to the asset that owns it.
+	static UProceduralVegetation* ResolveSourceAssetOrRaise(UObject* Source)
+	{
+		if (UProceduralVegetation* SourceAsset = Cast<UProceduralVegetation>(Source))
+		{
+			if (!Cast<UProceduralVegetationGraph>(SourceAsset->GetGraph()))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("CreateGraph: Source '%s' has no graph to copy."), *SourceAsset->GetPathName()));
+				return nullptr;
+			}
+			return SourceAsset;
+		}
+		
+		if (const UProceduralVegetationInstance* Instance = Cast<UProceduralVegetationInstance>(Source))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("CreateGraph: Source '%s' is the instance inside a Subgraph node, not a PVE asset. It points at '%s'; pass that asset instead."),
+				*Source->GetPathName(), *GetPathNameSafe(Instance->GetProceduralVegetationAsset())));
+			return nullptr;
+		}
+		
+		if (const UProceduralVegetationGraph* SourceGraph = Cast<UProceduralVegetationGraph>(Source))
+		{
+			UProceduralVegetation* OwningAsset = Cast<UProceduralVegetation>(SourceGraph->GetOuter());
+			if (OwningAsset && OwningAsset->GetGraph() == SourceGraph)
+			{
+				return OwningAsset;
+			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("CreateGraph: Source '%s' isn't the main graph of a PVE asset (e.g. an embedded subgraph). Pass the PVE asset that contains it."),
+				*Source->GetPathName()));
+			return nullptr;
+		}
+		
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("CreateGraph: Source '%s' isn't a PVE asset or PVE graph."), *GetPathNameSafe(Source)));
+		return nullptr;
+	}
 
 	// Single place for asset path rules, so editor-specific rules (e.g. for UEFN) can be added here later.
 	static bool ResolveTargetPackagePath(const FString& FolderPath, const FString& AssetName, FString& OutPackagePath, FString& OutAssetName, FText& OutReason)
@@ -151,7 +218,7 @@ UObject* UProceduralVegetationEditorSubsystem::ResolveToolDispatchTarget() const
 	return GEditor ? GEditor->GetEditorSubsystem<UProceduralVegetationEditorSubsystem>() : nullptr;
 }
 
-UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::CreateGraph(const FString& Name, const FString& Path)
+UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::CreateGraph(const FString& Name, const FString& Path, UObject* Source)
 {
 	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
 
@@ -160,10 +227,20 @@ UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::CreateGraph(co
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateGraph: Name must be provided."));
 		return nullptr;
 	}
-	
+
 	if (!CheckNameLengthOrRaise(TEXT("CreateGraph"), TEXT("The asset path"), Path / Name))
 	{
 		return nullptr;
+	}
+
+	UProceduralVegetation* SourceAsset = nullptr;
+	if (Source)
+	{
+		SourceAsset = ResolveSourceAssetOrRaise(Source);
+		if (!SourceAsset)
+		{
+			return nullptr;
+		}
 	}
 
 	FString PackagePath;
@@ -184,6 +261,7 @@ UProceduralVegetationGraph* UProceduralVegetationEditorSubsystem::CreateGraph(co
 	}
 
 	UProceduralVegetationFactory* Factory = NewObject<UProceduralVegetationFactory>();
+	Factory->SetSourceAsset(SourceAsset);
 	UProceduralVegetation* Asset = Cast<UProceduralVegetation>(
 		IAssetTools::Get().CreateAsset(AssetName, PackagePath, UProceduralVegetation::StaticClass(), Factory));
 	if (!Asset)
@@ -298,25 +376,9 @@ TArray<FPVEDataAssetSummary> UProceduralVegetationEditorSubsystem::ListDataAsset
 		return {};
 	}
 
-	// Asset registry folder paths have no trailing slash, so "/Game/PVE/" would otherwise match nothing.
-	FString NormalizedFolderPath = FolderPath;
-	NormalizedFolderPath.RemoveFromEnd(TEXT("/"));
-	if (!NormalizedFolderPath.IsEmpty())
+	if (!AddFolderFilterOrRaise(TEXT("ListDataAssets"), FolderPath, Filter))
 	{
-		if (!CheckNameLengthOrRaise(TEXT("ListDataAssets"), TEXT("FolderPath"), NormalizedFolderPath))
-		{
-			return {};
-		}
-		
-		if (!IAssetRegistry::GetChecked().PathExists(NormalizedFolderPath))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("ListDataAssets: Folder '%s' doesn't exist."), *FolderPath));
-			return {};
-		}
-
-		Filter.PackagePaths.Add(FName(*NormalizedFolderPath));
-		Filter.bRecursivePaths = true;
+		return {};
 	}
 
 	TArray<FAssetData> Assets;
@@ -337,6 +399,33 @@ TArray<FPVEDataAssetSummary> UProceduralVegetationEditorSubsystem::ListDataAsset
 		Summary.DisplayName = AssetName;
 	}
 	return Summaries;
+}
+
+TArray<FString> UProceduralVegetationEditorSubsystem::ListAssets(const FString& FolderPath, const FString& NameContains) const
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FARFilter Filter;
+	Filter.ClassPaths.Add(UProceduralVegetation::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
+	if (!AddFolderFilterOrRaise(TEXT("ListAssets"), FolderPath, Filter))
+	{
+		return {};
+	}
+
+	TArray<FAssetData> Assets;
+	IAssetRegistry::GetChecked().GetAssets(Filter, Assets);
+
+	TArray<FString> AssetPaths;
+	for (const FAssetData& Asset : Assets)
+	{
+		if (NameContains.IsEmpty() || Asset.AssetName.ToString().Contains(NameContains))
+		{
+			AssetPaths.Add(Asset.GetSoftObjectPath().ToString());
+		}
+	}
+	AssetPaths.Sort();
+	return AssetPaths;
 }
 
 FPVEAddNodeResult UProceduralVegetationEditorSubsystem::AddNode(

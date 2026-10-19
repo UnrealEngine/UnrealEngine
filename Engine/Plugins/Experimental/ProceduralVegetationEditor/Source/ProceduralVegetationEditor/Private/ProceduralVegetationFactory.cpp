@@ -65,4 +65,9 @@ FString UProceduralVegetationFactory::GetDefaultNewAssetName() const
 	return Super::GetDefaultNewAssetName();
 }
 
+void UProceduralVegetationFactory::SetSourceAsset(UProceduralVegetation* InSource)
+{
+	SampleProceduralVegetation = InSource;
+}
+
 #undef LOCTEXT_NAMESPACE
