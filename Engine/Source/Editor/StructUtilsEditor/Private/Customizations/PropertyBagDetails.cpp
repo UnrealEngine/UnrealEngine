@@ -8,9 +8,11 @@
 #include "StructUtilsEditorUtilsPrivate.h"
 
 #include "Algo/IndexOf.h"
+#include "BlueprintActionDatabase.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
@@ -610,12 +612,55 @@ void CopyPropertyValue(const FPropertyBagPropertyDesc* InSourcePropertyDesc, con
 	InSourcePropertyDesc->CachedProperty->CopyCompleteValue(TargetValueAddress, SourceValueAddress);
 }
 
+/** Applies the same pin type and asset permissions as the Blueprint editor variable type picker. */
+bool IsPinTypeTreeItemAllowed(const UEdGraphSchema_K2::FPinTypeTreeInfo& PinTypeInfo, const IAssetReferenceFilter* AssetReferenceFilter)
+{
+	const FAssetData& AssetData = PinTypeInfo.GetCachedAssetData();
+	const FTopLevelAssetPath AssetPath = AssetData.IsValid() ? FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName) : FTopLevelAssetPath();
+	const FEdGraphPinType& PinType = PinTypeInfo.GetPinTypeNoResolve();
+
+	bool bIsPinTypeAllowed = false;
+	if (PinType.PinCategory == UEdGraphSchema_K2::AllObjectTypes)
+	{
+		// AllObjectTypes only exists in the picker and is never in pin category permission lists, so test the reference categories it expands to.
+		for (const FName ReferenceCategory : { UEdGraphSchema_K2::PC_Object, UEdGraphSchema_K2::PC_Class, UEdGraphSchema_K2::PC_SoftObject, UEdGraphSchema_K2::PC_SoftClass })
+		{
+			FEdGraphPinType ReferencePinType = PinType;
+			ReferencePinType.PinCategory = ReferenceCategory;
+			if (FBlueprintActionDatabase::IsPinTypeAllowed(ReferencePinType, AssetPath))
+			{
+				bIsPinTypeAllowed = true;
+				break;
+			}
+		}
+	}
+	else
+	{
+		bIsPinTypeAllowed = FBlueprintActionDatabase::IsPinTypeAllowed(PinType, AssetPath);
+	}
+
+	if (!bIsPinTypeAllowed)
+	{
+		return false;
+	}
+
+	return !AssetReferenceFilter || !AssetData.IsValid() || AssetReferenceFilter->PassesFilter(AssetData);
+}
+
 void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructProperty, TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter, const UPropertyBagSchema* Schema)
 {
 	// The type selector popup might outlive this details view, so bag struct property can be invalid here.
 	if (!BagStructProperty || !BagStructProperty->IsValidHandle())
 	{
 		return;
+	}
+
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter;
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAssetsFromPropertyHandle(BagStructProperty);
+		AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
 	}
 
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsPinTypeAccepted, FEdGraphPinType, bool);
@@ -650,6 +695,12 @@ void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructPro
 			continue;
 		}
 
+		// Like the Blueprint editor, only test leaves: category roots can have a different pin category than their children (e.g. enum vs byte).
+		if (PinType->Children.IsEmpty() && !IsPinTypeTreeItemAllowed(*PinType, AssetReferenceFilter.Get()))
+		{
+			continue;
+		}
+
 		for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num();)
 		{
 			TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
@@ -657,7 +708,7 @@ void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructPro
 			{
 				const FEdGraphPinType& ChildPinType = Child->GetPinType(/*bForceLoadSubCategoryObject*/false);
 
-				if (!CanHaveMemberVariableOfType(ChildPinType) || !IsPinTypeAccepted(ChildPinType, /*bInIsChild=*/ true))
+				if (!CanHaveMemberVariableOfType(ChildPinType) || !IsPinTypeAccepted(ChildPinType, /*bInIsChild=*/ true) || !IsPinTypeTreeItemAllowed(*Child, AssetReferenceFilter.Get()))
 				{
 					PinType->Children.RemoveAt(ChildIndex);
 					continue;
