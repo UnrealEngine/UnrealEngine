@@ -1289,6 +1289,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					FRayTracingPipelineStateInitializer Initializer;
 					Initializer.bPartial = true; // Indicates that this RTPSO is used only as input for later RTPSO linking step (not for rendering)						
 					Initializer.MaxPayloadSizeInBytes = RayTracingShader->RayTracingPayloadSize;
+					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 					Initializer.ShaderBindingLayout = PSO.RayTracingDesc.ShaderBindingLayout.GetNumUniformBufferEntries() > 0 ? &PSO.RayTracingDesc.ShaderBindingLayout : nullptr;
 
 					FRHIRayTracingShader* ShaderTable[] =

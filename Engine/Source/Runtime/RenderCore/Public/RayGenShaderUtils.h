@@ -12,6 +12,7 @@
 #include "RenderResource.h"
 #include "RenderGraphUtils.h"
 #include "PipelineStateCache.h"
+#include "RenderUtils.h"
 #include "ShaderParameters.h"
 
 /** All utils for ray generation shaders. */
@@ -38,6 +39,8 @@ struct FRayGenShaderUtils
 			SetShaderParameters(GlobalResources, RayGenerationShader, *Parameters);
 
 			FRayTracingPipelineStateInitializer Initializer;
+			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
+
 			FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 			Initializer.SetRayGenShaderTable(RayGenShaderTable);
 

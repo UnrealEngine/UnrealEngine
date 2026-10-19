@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHI.h"
+#include "RenderUtils.h"
 #include "ScenePrivate.h"
 #include "ScreenPass.h"
 
@@ -1032,6 +1033,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 
 		FRayTracingPipelineStateInitializer Initializer;
 		Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+		Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 		const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
 		if (ShaderBindingLayout)
@@ -1281,6 +1283,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 
 	FRayTracingPipelineStateInitializer Initializer;
 	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 	
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
 	if (ShaderBindingLayout)
@@ -1832,6 +1835,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		{
 			FRayTracingPipelineStateInitializer Initializer;
 			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 			const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
 			if (ShaderBindingLayout)

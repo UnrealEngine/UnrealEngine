@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ScenePrivate.h"
+#include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -257,6 +258,7 @@ void RenderHardwareRayTracingShortRangeAO(
 					}
 
 					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 					FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 					Initializer.SetRayGenShaderTable(RayGenShaderTable);

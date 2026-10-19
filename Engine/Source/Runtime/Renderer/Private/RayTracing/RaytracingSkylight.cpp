@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "DeferredShadingRenderer.h"
+#include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneTextureParameters.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -505,6 +506,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 				}
 
 				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+				Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 				FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 				Initializer.SetRayGenShaderTable(RayGenShaderTable);
 

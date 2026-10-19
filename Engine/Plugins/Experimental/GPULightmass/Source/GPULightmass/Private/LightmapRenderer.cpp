@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LightmapRenderer.h"
+#include "RenderUtils.h"
 #include "GPULightmassModule.h"
 #include "GPULightmassCommon.h"
 #include "SceneRendering.h"
@@ -1277,6 +1278,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 			FRayTracingPipelineStateInitializer PSOInitializer;
 
 			PSOInitializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::GPULightmass);
+			PSOInitializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 

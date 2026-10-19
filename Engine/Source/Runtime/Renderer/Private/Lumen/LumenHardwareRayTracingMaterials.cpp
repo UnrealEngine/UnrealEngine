@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIDefinitions.h"
+#include "RenderUtils.h"
 
 #if RHI_RAYTRACING
 
@@ -208,6 +209,7 @@ void FDeferredShadingSceneRenderer::CreateLumenHardwareRayTracingMaterialPipelin
 	Initializer.SetRayGenShaderTable(RayGenShaderTable);
 
 	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::LumenMinimal);
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	// Get the ray tracing materials
 	FLumenHardwareRayTracingMaterialHitGroup::FPermutationDomain PermutationVector;

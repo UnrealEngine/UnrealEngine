@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HeterogeneousVolumes.h"
+#include "RenderUtils.h"
 #include "HeterogeneousVolumeInterface.h"
 
 #include "LightRendering.h"
@@ -544,6 +545,7 @@ FRayTracingPipelineState* BuildRayTracingPipelineState(
 {
 	FRayTracingPipelineStateInitializer Initializer;
 	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::SparseVoxel);
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	// Get the ray tracing materials
 	auto HitGroupShaders = View.ShaderMap->GetShader<FHeterogeneousVolumesSparseVoxelsHitGroup>();
