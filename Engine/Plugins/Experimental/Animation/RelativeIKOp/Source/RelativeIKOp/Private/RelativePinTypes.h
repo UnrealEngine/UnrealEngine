@@ -40,15 +40,15 @@ struct FPinBoneSettings
 	
 	// Use static (underlying asset) base bounding box (otherwise component dynamic bounds)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
-	uint8 bUseStaticBounds : 1 = true;
+	bool bUseStaticBounds = true;
 	
 	// Apply intersection pushout to pin attach
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
-	uint8 bIntersectPin : 1 = true;
+	bool bIntersectPin = true;
 	
 	// Use physics asset instead of bounds for closest-point computations
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach")
-	uint8 bUsePhysicsAssetClosestPoint : 1 = false;
+	bool bUsePhysicsAssetClosestPoint = false;
 
 	// Runtime overrideable component attachment 
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Attach") 
