@@ -29,11 +29,12 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/Blueprint.h"
-#include "EntityStreamingSubsystem.h"
 #include "EntityNameHelpers.h"
+#include "EntityReInstancingHelpers.h"
+#include "EntityStreamingSubsystem.h"
 #include "ISolarisEditorModule.h"
-#include "Kismet2/KismetReinstanceUtilities.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/KismetReinstanceUtilities.h"
 #include "ScopedTransaction.h"
 #include "SolarisLoadCompilerModule.h"
 #include "UnrealEdGlobals.h"
@@ -1109,6 +1110,9 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 		const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
 		ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
 
+		TArray<verse::entity*> EntitiesToTearDown;
+		TArray<verse::component*> ComponentsToTearDown;
+
 		for(TMap<UObject*, UObject*>::TConstIterator Itr(OldToNewInstanceMap); Itr; ++Itr)
 		{
 			UObject* OldObject = Itr.Key();
@@ -1154,7 +1158,7 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 				if (ReplacedEntity->NotificationState != EEntityNotificationState::TearedDown)
 				{
 					UE_LOGF(LogEntityLevel, Verbose, "Tearing down Entity %ls(0x%p), replaced by %ls(0x%p)", *GetNameSafe(OldObject), OldObject, *GetNameSafe(NewObject), NewObject);
-					ReplacedEntity->TearDownForReInstantiation(World);
+					EntitiesToTearDown.Add(ReplacedEntity);
 				}
 				// Support deleted objects during reinstantiation
 				if (!NewObject)
@@ -1170,7 +1174,7 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 				if (ReplacedComp->NotificationState != EEntityNotificationState::TearedDown)
 				{
 					UE_LOGF(LogEntityLevel, Verbose, "Tearing down Component %ls(0x%p), replaced by %ls(0x%p)", *GetNameSafe(OldObject), OldObject, *GetNameSafe(NewObject), NewObject);
-					ReplacedComp->TearDownForReInstantiation(World);
+					ComponentsToTearDown.Add(ReplacedComp);
 				}
 			}
 			else if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(OldObject))
@@ -1185,6 +1189,10 @@ void ALevelEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& OldToNe
 				}
 			}
 		}
+
+		UE::EntityReInstancingHelpers::TearDownReplaced(ComponentsToTearDown, EntitiesToTearDown,
+			[World](verse::component* ReplacedComp) { ReplacedComp->TearDownForReInstantiation(World); },
+			[World](verse::entity* ReplacedEntity) { ReplacedEntity->TearDownForReInstantiation(World); });
 	}
 }
 

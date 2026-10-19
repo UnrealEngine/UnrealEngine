@@ -2477,6 +2477,15 @@ void entity::TearDownForReInstantiation(TNotNull<const UWorld*> InWorld)
 		EntityRegistry->Unregister(this);
 	}
 
+	// Stop replicating a simulating entity and its subobjects like EndSimulation does, or Iris polls them after GC
+	if (IsSimulating())
+	{
+		if (replication_component* ReplicationComponent = GetComponentByType<replication_component>())
+		{
+			UE::Net::FEntityNetAccess::PostEndSimulation(ReplicationComponent);
+		}
+	}
+
 	NotificationState = EEntityNotificationState::TearingDown;
 
 	// During reinstancing the UObject backing this entity is being swapped. This callback

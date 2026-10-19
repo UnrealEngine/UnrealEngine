@@ -7,6 +7,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EntityPlayspaceRegistryBase.h"
+#include "EntityReInstancingHelpers.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntitySubsystem.h"
 #include "SimulationLifetimeComponent.h"
@@ -587,6 +588,9 @@ void ASimulationEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& Ol
 		};
 		CollectOwnedObjects(SimulationEntityPtr, CollectOwnedObjects);
 
+		TArray<verse::entity*> EntitiesToTearDown;
+		TArray<verse::component*> ComponentsToTearDown;
+
 		for(TMap<UObject*, UObject*>::TConstIterator Itr(OldToNewInstanceMap); Itr; ++Itr)
 		{
 			UObject* OldObject = Itr.Key();
@@ -613,7 +617,7 @@ void ASimulationEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& Ol
 				if (ReplacedEntity->NotificationState != EEntityNotificationState::TearedDown)
 				{
 					UE_LOGF(LogSimulationEntity, Verbose, "Tearing down Simulation Entity %ls(0x%p), replaced by %ls(0x%p)", *GetNameSafe(OldObject), OldObject, *GetNameSafe(NewObject), NewObject);
-					ReplacedEntity->TearDownForReInstantiation(World);
+					EntitiesToTearDown.Add(ReplacedEntity);
 				}
 			}
 			else if (OldObject->GetClass()->IsChildOf(SavedEntityComponentClass))
@@ -622,10 +626,14 @@ void ASimulationEntity::HandleObjectsReplaced(const TMap<UObject*, UObject*>& Ol
 				if (ReplacedComp->NotificationState != EEntityNotificationState::TearedDown)
 				{
 					UE_LOGF(LogSimulationEntity, Verbose, "Tearing down Simulation Entity Component %ls(0x%p), replaced by %ls(0x%p)", *GetNameSafe(OldObject), OldObject, *GetNameSafe(NewObject), NewObject);
-					ReplacedComp->TearDownForReInstantiation(World);
+					ComponentsToTearDown.Add(ReplacedComp);
 				}
 			}
 		}
+
+		UE::EntityReInstancingHelpers::TearDownReplaced(ComponentsToTearDown, EntitiesToTearDown,
+			[World](verse::component* ReplacedComp) { ReplacedComp->TearDownForReInstantiation(World); },
+			[World](verse::entity* ReplacedEntity) { ReplacedEntity->TearDownForReInstantiation(World); });
 	}
 }
 
