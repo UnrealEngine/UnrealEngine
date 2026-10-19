@@ -71,6 +71,11 @@ public:
 		UObject* Result = Object;
 		if (IsValid(Object))
 		{
+			// Duplicates are owned by the cache, which may outlive the active transaction as a transaction annotation.
+			// If they were recorded as created in it, undo would mark them garbage and reset their properties right
+			// before the annotation re-applies them to the reconstructed component.
+			TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
 			// Check for an existing duplicate of the object.
 			FDuplicatedObject DupObjectInfo = DuplicatedObjectAnnotation.GetAnnotation( Object );
 			if( !DupObjectInfo.IsDefault() )
