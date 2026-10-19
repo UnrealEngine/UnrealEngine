@@ -890,28 +890,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		private readonly Dictionary<FileItem, FileItem> _linkToImportStubFileList = [];
 
-		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
-		{
-			if (ShouldSkipCompile(CompileEnvironment))
-			{
-				return new CPPOutput();
-			}
-
-			List<string> globalArguments = [];
-			GetCompileArguments_Global(CompileEnvironment, globalArguments);
-
-			//UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform);
-
-			// Create a compile action for each source file.
-			CPPOutput result = new();
-			foreach (FileItem sourceFile in InputFiles)
-			{
-				CompileCPPFile(CompileEnvironment, sourceFile, OutputDir, ModuleName, Graph, globalArguments, result);
-			}
-
-			return result;
-		}
-
 		public static FileItem GetImportStubOutput(DirectoryReference intermediateDir, FileItem output)
 		{
 			// Check if output is the exe. If so, format import stub to use lib<output>.so format to ensure correct bindings
