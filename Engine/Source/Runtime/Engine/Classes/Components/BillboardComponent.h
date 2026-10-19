@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/PrimitiveComponent.h"
+#include "StateStream/Annotation/AnnotationEntity.h"
 #include "BillboardComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -86,7 +87,18 @@ class UBillboardComponent : public UPrimitiveComponent
 	ENGINE_API virtual bool ComponentIsTouchingSelectionBox(const FBox& InSelBBox, const bool bConsiderOnlyBSP, const bool bMustEncompassEntireComponent) const override;
 	ENGINE_API virtual bool ComponentIsTouchingSelectionFrustum(const FConvexVolume& InFrustum, const bool bConsiderOnlyBSP, const bool bMustEncompassEntireComponent) const override;
 #endif
+	ENGINE_API virtual void PushSelectionToProxy() override;
+	ENGINE_API virtual void PushHoveredToProxy(const bool bInHovered) override;
+	ENGINE_API virtual void PushEditorVisibilityToProxy(uint64 InVisibility) override;
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	ENGINE_API virtual void PushPrimitiveColorToProxy(const FLinearColor& InPrimitiveColor) override;
+#endif
 	//~ End UPrimitiveComponent Interface
+
+	//~ Begin UActorComponent Interface
+	ENGINE_API virtual void SendRenderTransform_Concurrent() override;
+	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
+	//~ End UActorComponent Interface
 
 #if WITH_EDITORONLY_DATA
 	/** Set the scale that we use when rendering in-editor */
@@ -95,6 +107,10 @@ class UBillboardComponent : public UPrimitiveComponent
 	/** The scale we use when rendering in-editor */
 	static ENGINE_API float EditorScale;
 #endif
+
+private:
+	/** Valid while the sprite renders as an annotation, decided per render state creation; the scene proxy is not created then. */
+	UE::StateStream::Annotation::FAnnotationHandle AnnotationHandle;
 };
 
 

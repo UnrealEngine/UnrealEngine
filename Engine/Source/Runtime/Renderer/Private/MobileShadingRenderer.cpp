@@ -2076,7 +2076,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 							}
 							else
 							{
-								AddMobilePostProcessingPasses(GraphBuilder, Scene, Views[ViewIndex], ViewIndex, GetSceneUniforms(), PostProcessingInputs, InstanceCullingManager);
+								AddMobilePostProcessingPasses(GraphBuilder, *this, Scene, Views[ViewIndex], ViewIndex, GetSceneUniforms(), PostProcessingInputs, InstanceCullingManager);
 							}
 
 							if (CVarMobileXRMSAAMode.GetValueOnAnyThread() == 1)

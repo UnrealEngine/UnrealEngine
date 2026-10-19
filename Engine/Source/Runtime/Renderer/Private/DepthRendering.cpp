@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "DepthRendering.h"
+#include "Annotations/AnnotationSceneExtension.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
 #include "RendererInterface.h"
@@ -437,20 +438,28 @@ static void AddViewMeshElementsPass(const TIndirectArray<FMeshBatch>& MeshElemen
 
 static void RenderPrePassEditorPrimitives(
 	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	FDepthPassParameters* PassParameters,
 	const FMeshPassProcessorRenderState& DrawRenderState)
 {
+	const FAnnotationSceneExtensionRenderer* AnnotationRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>();
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("EditorPrimitives"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, DrawRenderState](FRHICommandList& RHICmdList)
+		[&View, DrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
 	{
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
 
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, View.GetStereoPassInstanceFactor());
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, View.GetStereoPassInstanceFactor());
+		if (AnnotationRenderer)
+		{
+			AnnotationRenderer->DrawInPass(EAnnotationPass::SceneColor, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, View.GetStereoPassInstanceFactor());
+			AnnotationRenderer->DrawInPass(EAnnotationPass::SceneColor, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, View.GetStereoPassInstanceFactor());
+		}
 	});
 }
 
@@ -521,7 +530,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 					}
 
-					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState);
+					RenderPrePassEditorPrimitives(GraphBuilder, *this, View, PassParameters, DrawRenderState);
 				}
 			}
 		}
@@ -562,7 +571,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 					}
 
-					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState);
+					RenderPrePassEditorPrimitives(GraphBuilder, *this, View, PassParameters, DrawRenderState);
 				}
 			}
 		}

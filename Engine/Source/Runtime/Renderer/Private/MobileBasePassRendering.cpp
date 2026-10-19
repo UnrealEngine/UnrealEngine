@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MobileBasePassRendering.h"
+#include "Annotations/AnnotationSceneExtension.h"
 #include "ShadowRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
@@ -574,6 +575,12 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 
 	View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
 	View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
+
+	if (const FAnnotationSceneExtensionRenderer* AnnotationRenderer = GetSceneExtensionRendererPtr<FAnnotationSceneExtensionRenderer>())
+	{
+		AnnotationRenderer->DrawInPass(EAnnotationPass::SceneColor, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
+		AnnotationRenderer->DrawInPass(EAnnotationPass::SceneColor, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
+	}
 
 #if !UE_ENABLE_DEBUG_DRAWING
 	// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.

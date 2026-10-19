@@ -197,6 +197,7 @@ static FScreenPassTexture AddCompositeAuthoringOverlayPass(FRDGBuilder& GraphBui
 
 FScreenPassTexture AddAuthoringOverlayPasses(
 	FRDGBuilder& GraphBuilder,
+	const FSceneRendererBase& SceneRenderer,
 	const FViewInfo& View,
 	int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
@@ -262,7 +263,7 @@ FScreenPassTexture AddAuthoringOverlayPasses(
 		PassInputs.OccludedDithering = View.CompositePrimitiveParams.OccludedDithering;
 		PassInputs.OccludedBrightness = View.CompositePrimitiveParams.OccludedBrightness;
 #endif
-		AddEditorPrimitivePass(GraphBuilder, View, PassInputs, *Inputs.InstanceCullingManager, AuthoringOverlay);
+		AddEditorPrimitivePass(GraphBuilder, SceneRenderer, View, PassInputs, *Inputs.InstanceCullingManager, AuthoringOverlay);
 	}
 
 	if (Inputs.Layers.bDebugPrimitives)

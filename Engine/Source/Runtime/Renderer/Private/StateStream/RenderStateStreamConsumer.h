@@ -10,17 +10,24 @@
 
 namespace UE::StateStream
 {
+	/** Specialize with `using Type = <scene data id>;` to have the renderer allocate scene data per entity of
+	 *  EntityType, keyed by that id. Lives on the renderer side so the id type never has to be visible where the
+	 *  entity is declared. The specialization must be visible wherever the consumer walks that entity type. */
+	template<typename EntityType>
+	struct TEntitySceneDataId
+	{
+	};
+
 	namespace Private
 	{
-		/** True when the renderer allocates scene data per entity of this type, which it declares by
-		 *  naming the id type that data is keyed by. The gate below and GetSceneDataId() key off this SAME
-		 *  trait, so they cannot disagree: an entity type that can be asked for its id is gated on
+		/** True when TEntitySceneDataId names an id type for EntityType. The gate below and GetSceneDataId() key
+		 *  off this SAME trait, so they cannot disagree: an entity type that can be asked for its id is gated on
 		 *  having one, and one that cannot is visited unconditionally. */
 		template<typename EntityType, typename = void>
 		struct TBindsSceneData : std::false_type {};
 
 		template<typename EntityType>
-		struct TBindsSceneData<EntityType, std::void_t<typename EntityType::SceneDataIdType>> : std::true_type {};
+		struct TBindsSceneData<EntityType, std::void_t<typename TEntitySceneDataId<EntityType>::Type>> : std::true_type {};
 	}
 
 	/** Consumer that reads its lanes on the render thread, and owns the binding between an entity and
@@ -80,13 +87,13 @@ namespace UE::StateStream
 			return ExtractComponentData<EntityType, ComponentType>(GetEntityIndex<EntityType>(PersistentIndex), OutComponentData);
 		}
 
-		/** The scene data bound to the entity a walk is visiting, typed as that entity declares it.
+		/** The scene data bound to the entity a walk is visiting, typed as TEntitySceneDataId declares it.
 		 *  Always valid inside a walk, because the gate below admits only entities that have it - except
 		 *  in a created walk, where it is INDEX_NONE by definition. */
 		template<typename EntityType>
-		typename EntityType::SceneDataIdType GetSceneDataId(const TEntityConsumerContext<EntityType>& Context) const
+		typename TEntitySceneDataId<EntityType>::Type GetSceneDataId(const TEntityConsumerContext<EntityType>& Context) const
 		{
-			return typename EntityType::SceneDataIdType(GetRenderIndex<EntityType>(Context.EntityIndex));
+			return typename TEntitySceneDataId<EntityType>::Type(GetRenderIndex<EntityType>(Context.EntityIndex));
 		}
 
 		/** The gate TEntityConsumerQueries asks per entity: created walks visit only unbound entities, every
