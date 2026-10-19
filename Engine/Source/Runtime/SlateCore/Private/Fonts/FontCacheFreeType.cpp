@@ -630,13 +630,28 @@ void FFreeTypeFace::ParseAttributes()
 FFreeTypeFace::FFTStreamHandler::FFTStreamHandler()
 	: FileHandle(nullptr)
 	, FontSizeBytes(0)
+	, FontDataOffsetBytes(0)
+	, bIgnoredPreprocessedGeometry(false)
 {
 }
 
 FFreeTypeFace::FFTStreamHandler::FFTStreamHandler(const FString& InFilename)
 	: FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*InFilename))
 	, FontSizeBytes(FileHandle ? FileHandle->Size() : 0)
+	, FontDataOffsetBytes(0)
+	, bIgnoredPreprocessedGeometry(false)
 {
+	// FreeType must only see the font bytes of a cooked .ufont
+	if (FileHandle && InFilename.EndsWith(TEXT(".ufont")))
+	{
+		int64 CookedOffsetBytes = 0;
+		int64 CookedSizeBytes = 0;
+		if (FFontFaceData::ReadCookedLayout(*FileHandle, CookedOffsetBytes, CookedSizeBytes, bIgnoredPreprocessedGeometry))
+		{
+			FontDataOffsetBytes = CookedOffsetBytes;
+			FontSizeBytes = CookedSizeBytes;
+		}
+	}
 }
 
 FFreeTypeFace::FFTStreamHandler::~FFTStreamHandler()
@@ -661,7 +676,7 @@ unsigned long FFreeTypeFace::FFTStreamHandler::ReadData(FT_Stream InStream, unsi
 
 	if (MyStream->FileHandle)
 	{
-		if (!MyStream->FileHandle->Seek(InOffset))
+		if (!MyStream->FileHandle->Seek(MyStream->FontDataOffsetBytes + static_cast<int64>(InOffset)))
 		{
 			return 0;
 		}
@@ -685,7 +700,6 @@ unsigned long FFreeTypeFace::FFTStreamHandler::ReadData(FT_Stream InStream, unsi
 	return InCount;
 }
 #endif // WITH_FREETYPE
-
 
 #if WITH_FREETYPE
 

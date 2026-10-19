@@ -9,6 +9,7 @@
 #include "Fonts/PreprocessedFontGeometry.h"
 #include "Templates/Casts.h"
 #include "Fonts/FontBulkData.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeFont)
 
@@ -59,6 +60,7 @@ SIZE_T FFontFaceData::GetAllocatedSize() const
 
 void FFontFaceData::Serialize(FArchive& Ar)
 {
+	// ReadCookedLayout below locates Data inside this layout without deserializing; keep the two in step
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	if (Ar.IsLoading())
 	{
@@ -77,6 +79,46 @@ void FFontFaceData::Serialize(FArchive& Ar)
 	{
 		TrackMemoryUsage();
 	}
+}
+
+bool FFontFaceData::IsRawFontData(const uint8* InData, int32 InNumBytes)
+{
+	return InNumBytes >= 4 && (
+		(InData[0] == 0x00 && InData[1] == 0x01 && InData[2] == 0x00 && InData[3] == 0x00) ||
+		(InData[0] == 'O' && InData[1] == 'T' && InData[2] == 'T' && InData[3] == 'O') ||
+		(InData[0] == 't' && InData[1] == 't' && InData[2] == 'c' && InData[3] == 'f') ||
+		(InData[0] == 'w' && InData[1] == 'O' && InData[2] == 'F' && InData[3] == 'F') ||
+		(InData[0] == 'w' && InData[1] == 'O' && InData[2] == 'F' && InData[3] == '2'));
+}
+
+bool FFontFaceData::ReadCookedLayout(IFileHandle& InFileHandle, int64& OutFontDataOffsetBytes, int64& OutFontDataSizeBytes, bool& bOutHasPreprocessedGeometry)
+{
+	// Serialize writes Data as an int32 count then the bytes, followed by the PreprocessedFontGeometries array
+	const int64 FileSizeBytes = InFileHandle.Size();
+	uint8 Header[4] = { 0, 0, 0, 0 };
+	if (FileSizeBytes <= static_cast<int64>(sizeof(Header)) || !InFileHandle.Seek(0) || !InFileHandle.Read(Header, sizeof(Header)))
+	{
+		return false;
+	}
+
+	if (IsRawFontData(Header, sizeof(Header)))
+	{
+		return false;
+	}
+
+	int32 SerializedNumBytes = 0;
+	FMemory::Memcpy(&SerializedNumBytes, Header, sizeof(SerializedNumBytes));
+	const int64 TrailingBytes = FileSizeBytes - static_cast<int64>(sizeof(int32)) - SerializedNumBytes;
+	if (SerializedNumBytes <= 0 || TrailingBytes < 0)
+	{
+		return false;
+	}
+
+	OutFontDataOffsetBytes = sizeof(int32);
+	OutFontDataSizeBytes = SerializedNumBytes;
+	// An empty geometry array still serializes its int32 count
+	bOutHasPreprocessedGeometry = TrailingBytes > static_cast<int64>(sizeof(int32));
+	return true;
 }
 
 void FFontFaceData::TrackMemoryUsage() const

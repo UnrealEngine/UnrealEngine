@@ -243,6 +243,16 @@ public:
 #endif // WITH_FREETYPE
 	}
 
+	/** @return true if this streamed face came from a cooked .ufont whose preprocessed font geometry had to be ignored */
+	FORCEINLINE bool IgnoredPreprocessedGeometry() const
+	{
+#if WITH_FREETYPE
+		return FTStreamHandler.bIgnoredPreprocessedGeometry;
+#else
+		return false;
+#endif // WITH_FREETYPE
+	}
+
 	FORCEINLINE bool SupportsSdf() const
 	{
 #if WITH_FREETYPE
@@ -379,6 +389,10 @@ private:
 
 		IFileHandle* FileHandle;
 		int64 FontSizeBytes;
+		/** Offset of the font bytes within the file (non-zero for cooked .ufont files) */
+		int64 FontDataOffsetBytes;
+		/** A cooked .ufont carried preprocessed font geometry that a streamed face cannot use */
+		bool bIgnoredPreprocessedGeometry;
 	};
 
 	FFTStreamHandler FTStreamHandler;

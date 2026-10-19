@@ -125,12 +125,8 @@ namespace Private
 	}
 
 	bool IsFontFileData(const TArray<uint8>& FontFaceDataArray)
-	{	//Detect ttf, otf, ttc/otc, woff1 and woff2
-		return FontFaceDataArray.Num() >= 4 &&	((FontFaceDataArray[0] == 0x00 && FontFaceDataArray[1] == 0x01 && FontFaceDataArray[2] == 0x00 && FontFaceDataArray[3] == 0x00) ||
-												(FontFaceDataArray[0] == 0x4f && FontFaceDataArray[1] == 0x54 && FontFaceDataArray[2] == 0x54 && FontFaceDataArray[3] == 0x4f) ||
-												(FontFaceDataArray[0] == 0x74 && FontFaceDataArray[1] == 0x74 && FontFaceDataArray[2] == 0x63 && FontFaceDataArray[3] == 0x66) ||	//TTC
-												(FontFaceDataArray[0] == 0x77 && FontFaceDataArray[1] == 0x4f && FontFaceDataArray[2] == 0x46 && FontFaceDataArray[3] == 0x46) ||	//WOFF1
-												(FontFaceDataArray[0] == 0x77 && FontFaceDataArray[1] == 0x4f && FontFaceDataArray[2] == 0x46 && FontFaceDataArray[3] == 0x32));	//WOFF2
+	{
+		return FFontFaceData::IsRawFontData(FontFaceDataArray.GetData(), FontFaceDataArray.Num());
 	}
 }
 
@@ -780,6 +776,8 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			{
 				UE_LOGF(LogSlate, Display, "%ls", *LogMessage);
 			}
+			// A streamed face has no FFontFaceData, so the cooked SDF geometry cannot be used
+			UE_CLOGF(FaceAndMemory->IgnoredPreprocessedGeometry(), LogSlate, Warning, "Streaming font file '%ls' ignores its preprocessed font geometry; use the LazyLoad or Inline loading policy for SDF fonts", *FontFilename);
 #if WITH_EDITOR //Triggers texts layout regeneration only in editor, don't want to slow down things in engine.
 			GSlateLayoutGeneration++;
 #endif

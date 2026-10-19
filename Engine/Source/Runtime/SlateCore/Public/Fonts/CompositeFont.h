@@ -11,6 +11,7 @@
 
 class UFontBulkData;
 struct FFontFaceData;
+class IFileHandle;
 
 namespace UE
 {
@@ -105,6 +106,15 @@ public:
 
 	/** Serialize the data on this instance to/from an archive */
 	SLATECORE_API void Serialize(FArchive& Ar);
+
+	/** @return true if the bytes start with a TTF, OTF, TTC/OTC, WOFF1 or WOFF2 signature */
+	static SLATECORE_API bool IsRawFontData(const uint8* InData, int32 InNumBytes);
+
+	/**
+	 * Locate the font bytes inside a cooked .ufont file, which is the Serialize output of this struct.
+	 * @return false for a raw font file, which the standalone editor also writes under the .ufont name. The handle position afterwards is unspecified.
+	 */
+	static SLATECORE_API bool ReadCookedLayout(IFileHandle& InFileHandle, int64& OutFontDataOffsetBytes, int64& OutFontDataSizeBytes, bool& bOutHasPreprocessedGeometry);
 
 	/** Helper function to construct a default font face data */
 	static FFontFaceDataRef MakeFontFaceData()
