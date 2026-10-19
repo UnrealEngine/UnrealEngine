@@ -237,14 +237,14 @@ FLinkerBatchLoader::FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch
 		}
 	}
 
-	// Read object map and the state of each export it maps
+	// Read object map and the payload type of each export it maps
 	{
 		FByteReader It(Packet.GetObjectMapStream());
 		ObjectMap = GrabNumAndArray<uint32>(It);
-		ObjectState = GrabNumAndArray<EObjectState>(It);
+		ObjectPayloadTypes = GrabNumAndArray<EObjectPayloadType>(It);
 	}
 	check(ObjectMap.Num() >= Objects.Num());
-	check(ObjectState.Num() == ObjectMap.Num());
+	check(ObjectPayloadTypes.Num() == ObjectMap.Num());
 	check(!Objects.IsEmpty());
 
 	// Read default instances, keyed by object index
@@ -407,13 +407,13 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 void FLinkerBatchLoader::MarkSkipped(int32 ObjectIndex)
 {
 	// todo: update once we actually use the Incomplete state at save
-	check(ObjectState[ObjectIndex] == EObjectState::NoData);
+	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::None);
 	GetUObjectLoadStats().NumSkippedObjects.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
-	check(ObjectState[ObjectIndex] == EObjectState::FullObject);
+	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Full);
 
 	// for now only data defined types are saved as full objects
 	if (UStruct* Struct = Cast<UStruct>(Dst))
@@ -440,7 +440,7 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 
 void FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 {
-	check(ObjectState[ObjectIndex] == EObjectState::Properties);
+	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Properties);
 
 	FStructView In = GetStructView(ObjectIndex);
 

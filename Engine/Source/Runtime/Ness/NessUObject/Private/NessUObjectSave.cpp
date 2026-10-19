@@ -160,7 +160,7 @@ FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
-	ObjectState.Reserve(NumReserve);
+	ObjectPayloadTypes.Reserve(NumReserve);
 }
 
 FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch)
@@ -194,15 +194,15 @@ FBuiltStruct* FBatchSaver::SaveImpl(FBindId Id, const UClass* Class, const UObje
 	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, DeltaCtx);
 }
 
-void FBatchSaver::AddObject(uint32 Index, EObjectState State)
+void FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
 {
-	check(ObjectMap.Num() == ObjectState.Num());
+	check(ObjectMap.Num() == ObjectPayloadTypes.Num());
 
 	ObjectMap.Add(Index);
-	ObjectState.Add(State);
+	ObjectPayloadTypes.Add(PayloadType);
 }
 
-void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectState State)
+void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
 {
 	FBuiltStruct* Built;
 	if (Arch)
@@ -217,14 +217,14 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, E
 	{
 		Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
 	}
-	AddObject(SavedObjects.Num(), State);
+	AddObject(SavedObjects.Num(), PayloadType);
 	SavedObjects.Emplace(Id, Built);
 }
 
 void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 {
 	const int32 ObjectIndex = SavedObjects.Num();
-	Save(Id, Struct, Struct->GetClass()->GetDefaultObject(), EObjectState::FullObject);
+	Save(Id, Struct, Struct->GetClass()->GetDefaultObject(), EObjectPayloadType::Full);
 	check(ObjectIndex == SavedObjects.Num() - 1);
 
 	if (FOptionalBindId DefaultId = GetStructDefaultInstanceId(Struct))
@@ -236,20 +236,20 @@ void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 
 void FBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
 {
-	Save(Id, Enum, Enum->GetClass()->GetDefaultObject(), EObjectState::FullObject);
+	Save(Id, Enum, Enum->GetClass()->GetDefaultObject(), EObjectPayloadType::Full);
 }
 
 void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
 {
 	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
 
-	AddObject(SavedObjects.Num(), EObjectState::Properties);
+	AddObject(SavedObjects.Num(), EObjectPayloadType::Properties);
 	SavedObjects.Emplace(Id, Built);
 }
 
 void FBatchSaver::Skip(FBindId Id, const UObject* Object)
 {
-	AddObject(~0u, EObjectState::NoData);
+	AddObject(~0u, EObjectPayloadType::None);
 }
 
 void FBatchSaver::SavePropertyBags()
@@ -368,7 +368,7 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	// should do with each of the exports they map
 	Out = Builder.Enter(FMagics::ObjectMap);
 	WriteNumAndArray(Out, ObjectMap);
-	WriteNumAndArray(Out, ObjectState);
+	WriteNumAndArray(Out, ObjectPayloadTypes);
 
 	// Write default instances on the side, keyed by object index (only objects that have one)
 	Out = Builder.Enter(FMagics::Defaults);
@@ -459,7 +459,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		}
 		else
 		{
-			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectState::Properties);
+			BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
 		}
 	}
 

@@ -80,8 +80,8 @@ bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 	check(Object == SerializeContext.SerializedObject);
 
 	const int32 ExportIndex = GetExportIndex(Object);
-	const EObjectState State = BatchLoader.GetObjectState(ExportIndex);
-	if (State != EObjectState::Properties)
+	const EObjectPayloadType PayloadType = BatchLoader.GetObjectPayloadType(ExportIndex);
+	if (PayloadType != EObjectPayloadType::Properties)
 	{
 		BatchLoader.MarkSkipped(ExportIndex);
 		return false;
@@ -126,7 +126,7 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 	}
 
 	const int32 ExportIndex = GetExportIndex(Object);
-	if (BatchLoader.GetObjectState(ExportIndex) != EObjectState::FullObject)
+	if (BatchLoader.GetObjectPayloadType(ExportIndex) != EObjectPayloadType::Full)
 	{
 		return false;
 	}

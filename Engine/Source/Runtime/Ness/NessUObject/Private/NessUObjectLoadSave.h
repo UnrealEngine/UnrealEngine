@@ -9,6 +9,7 @@
 #include "NessSave.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Misc/EnumClassFlags.h"
 
 class FArchive;
 class FLinkerLoad;
@@ -59,14 +60,15 @@ struct FMagics
 
 
 ////////////////////////////////////////////////////////////////////////////////
-// What the save decided the load should do with an export
-enum class EObjectState : uint8
+// What the save decided the load should do with an export, a payload kind and optionally the Incomplete flag
+enum class EObjectPayloadType : uint8
 {
-	NoData,			// nothing saved, the legacy stream carries the whole export
-	Properties,		// the export's property block
-	FullObject,		// the whole object, loaded through the object override (meta types for now)
-	Incomplete,		// saved, but not loadable (not used yet)
+	None		= 0,		// nothing saved, the legacy stream carries the whole export
+	Properties	= 1 << 0,	// the export's property block
+	Full		= 1 << 1,	// the whole object, loaded through the object override (meta types for now)
+	Incomplete	= 1 << 7,	// flag, unused for now
 };
+ENUM_CLASS_FLAGS(EObjectPayloadType);
 
 
 
@@ -116,7 +118,7 @@ class FBatchSaver
 public:
 	~FBatchSaver();
 	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
-	void Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectState State);
+	void Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
 	void SaveStructMeta(FBindId Id, const UStruct* Struct);
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
@@ -129,7 +131,7 @@ private:
 	struct FSavedDefault;
 
 	FBuiltStruct* SaveImpl(FBindId Id, const UClass* Class, const UObject* Object, const UClass* ArchClass, const UObject* Arch);
-	void AddObject(uint32 Index, EObjectState State);
+	void AddObject(uint32 Index, EObjectPayloadType PayloadType);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
 	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;
@@ -137,7 +139,7 @@ private:
 	FInstancedStructTypeHandleBinding			InstancedStructTypeHandleBinding;
 	TArray<FSavedObject>						SavedObjects;
 	TArray<uint32>								ObjectMap;
-	TArray<EObjectState>						ObjectState;
+	TArray<EObjectPayloadType>					ObjectPayloadTypes;
 	TArray<FSavedDefault>						SavedDefaults;
 	TArray<FSavedObject>						SavedPropertyBags;
 	mutable FScratchAllocator					Scratch;
@@ -192,7 +194,7 @@ public:
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
 	FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FLinkerBatchLoader();
-	EObjectState GetObjectState(int32 ObjectIndex) const { return ObjectState[ObjectIndex]; }
+	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
 	void LoadProperties(UObject* Dst, int32 ObjectIndex);
 	void MarkSkipped(int32 ObjectIndex);
@@ -215,7 +217,7 @@ private:
 	const FCustomBindings&							Customs;
 	TArray<FStructView>								Objects;
 	TConstArrayView<uint32>							ObjectMap;
-	TConstArrayView<EObjectState>					ObjectState;
+	TConstArrayView<EObjectPayloadType>				ObjectPayloadTypes;
 	TMap<int32, FStructView>						DefaultInstanceViews;
 	FLoadBatchPtr									Plans;
 };

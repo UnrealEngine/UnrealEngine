@@ -362,7 +362,7 @@ public:
 		
 		It = FByteReader(Packet.GetObjectMapStream());
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
-		verify(GrabNumAndArray<EObjectState>(It).Num() == Objects.Num());
+		verify(GrabNumAndArray<EObjectPayloadType>(It).Num() == Objects.Num());
 
 		// We are not expecting the packet to carry these streams in the in-memory tests.
 		verify(FByteReader(Packet.GetDefaultInstanceStream()).GrabVarIntU() == 0);
@@ -604,7 +604,7 @@ FORCENOINLINE static void SaveNess(FBatchSaver& Batch, TConstArrayView<FInstance
 {
 	for (const FInstance& Instance : Instances)
 	{
-		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch, EObjectState::Properties);
+		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch, EObjectPayloadType::Properties);
 	}
 }
 
