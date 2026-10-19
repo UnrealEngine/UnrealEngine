@@ -87,8 +87,11 @@ void UVerseTypeAssetRelationFactory::RegisterQueries(UE::Editor::DataStorage::IC
 					return;
 				}
 
-				Context.AddColumns<FVerseAssetTag>(Row);
-				Context.AddColumn(Row, FUnresolvedVerseAssetRelationColumn{ .AssetPath = MoveTemp(AssetPath) });
+				FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+				Context.ChangeColumns(Scope)
+					.AddZeroed<FVerseAssetTag>()
+					.AddData(FUnresolvedVerseAssetRelationColumn{ .AssetPath = MoveTemp(AssetPath) })
+					.Commit();
 			})
 		.Where()
 			.All<FVerseTypeInfoTag>()

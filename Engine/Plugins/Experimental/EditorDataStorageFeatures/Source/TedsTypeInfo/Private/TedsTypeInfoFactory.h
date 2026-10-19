@@ -4,6 +4,7 @@
 #include "DataStorage/CommonTypes.h"
 
 #include "DataStorage/Handles.h"
+#include "Elements/Framework/ColumnOperationBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "UObject/ObjectMacros.h"
 
@@ -21,6 +22,11 @@ namespace UE::Editor::DataStorage
 	class ICoreProvider;
 	class ICompatibilityProvider;
 	class IHierarchyAccessInterface;
+
+	namespace Internal
+	{
+		struct FClassFilterContext;
+	} // Internal
 } // UE::Editor::DataStorage
 
 UCLASS()
@@ -55,21 +61,30 @@ private:
 	template <class TagToClear>
 	void ClearTypeInfoByTag();
 
-	bool TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo, UE::Editor::DataStorage::RowHandle& OutTypeRowHandle);
+	bool TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		const UE::Editor::DataStorage::Internal::FClassFilterContext& ClassFilter, const UStruct* InTypeInfo,
+		UE::Editor::DataStorage::RowHandle& OutTypeRowHandle);
 	void AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle, const UStruct* InTypeInfo);
 
 	bool FilterStructInfo(const UStruct* StructInfo);
-	bool FilterClassInfo(const UClass* ClassInfo);
+	bool FilterClassInfo(const UE::Editor::DataStorage::Internal::FClassFilterContext& ClassFilter, const UClass* ClassInfo);
 
-	void AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UStruct* InTypeInfo);
-	void AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UScriptStruct* InStructInfo);
-	void AddClassColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo);
-	void AddPlaceholderColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo);
-	void AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
-	void AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
+	void AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		const UStruct* InTypeInfo);
+	void AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		const UScriptStruct* InStructInfo);
+	void AddClassColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		const UClass* InClassInfo);
+	void AddPlaceholderColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		const UClass* InClassInfo);
+	void AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		const UVerseClass* InVerseTypeInfo);
+	void AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
+		UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
 
-	void AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowhandle,
-		UE::Editor::DataStorage::RowHandle PropertyRowhandle, const FProperty* InPropertyInfo);
+	void AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::Queries::FBuilderScope& Scope, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
+		const FProperty* InPropertyInfo);
 
 	bool bRefreshTypeInfoQueued = false;
 

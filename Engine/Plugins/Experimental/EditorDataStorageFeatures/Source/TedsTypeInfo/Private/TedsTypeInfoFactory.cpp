@@ -51,6 +51,20 @@ namespace UE::Editor::DataStorage::Internal
 		}
 		return Result;
 	}
+
+	/** Class viewer filter state shared by every class checked in one pass. */
+	struct FClassFilterContext
+	{
+		explicit FClassFilterContext(FClassViewerModule& ClassViewerModule)
+			: GlobalClassFilter(ClassViewerModule.GetGlobalClassViewerFilter())
+			, ClassFilterFuncs(ClassViewerModule.CreateFilterFuncs())
+		{
+		}
+
+		TSharedPtr<IClassViewerFilter> GlobalClassFilter;
+		TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs;
+		FClassViewerInitializationOptions ClassViewerOptions;
+	};
 }
 
 TAutoConsoleVariable<bool> CVarTEDSTypeInfoOnlyVerseProperties(TEXT("TEDS.Feature.TypeInfoIntegration.OnlyStoreVerseProperties"),
@@ -119,12 +133,14 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 			TEXT("Invalidate Type Relations"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.MakeActivatable(TypeInfo::ClassSetupActionName),
-			[](IQueryContext& Context, RowHandle Row)
+			[](IQueryContext& Context, const RowHandle* Rows)
 			{
-				Context.AddColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+				Context.AddColumns<FTypeInfoRequiresRelationUpdateTag>(
+					FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
 			})
 			.Where()
 				.Any<FClassTypeInfoTag, FTypeInstanceTag>()
+				.None<FTypeInfoRequiresRelationUpdateTag>()
 			.Compile());
 
 	DataStorage.RegisterQuery(
@@ -171,7 +187,8 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 				Context.SetRelations(TypeRelation, Row, FRowHandleArrayView(ParentRows, FRowHandleArrayView::EFlags::IsUnique));
 				if (!bPendingParent)
 				{
-					Context.RemoveColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+					Queries::FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(Scope).Remove<FTypeInfoRequiresRelationUpdateTag>().Commit();
 				}
 			})
 			.Where()
@@ -200,7 +217,8 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 				{
 					Context.SetRelations(TypeRelation, Row, FRowHandleArrayView({ ClassRow }, FRowHandleArrayView::EFlags::IsUnique));
 				}
-				Context.RemoveColumns<FTypeInfoRequiresRelationUpdateTag>(Row);
+				Queries::FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+				Context.ChangeColumns(Scope).Remove<FTypeInfoRequiresRelationUpdateTag>().Commit();
 			})
 			.Where()
 				.All<FTypeInfoRequiresRelationUpdateTag, FTypeInstanceTag>()
@@ -259,8 +277,10 @@ UE::Editor::DataStorage::RowHandle UTypeInfoFactory::AddTypeInfo(UE::Editor::Dat
 		return ExistingRow;
 	}
 
+	const UE::Editor::DataStorage::Internal::FClassFilterContext ClassFilter(
+		FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer"));
 	RowHandle NewRow = InvalidRowHandle;
-	if (TryAddTypeInfo(DataStorage, Type, NewRow))
+	if (TryAddTypeInfo(DataStorage, ClassFilter, Type, NewRow))
 	{
 		DataStorage.ActivateQueries(TypeInfo::ClassSetupActionName);
 		DataStorage.ActivateQueries(TypeInfo::PostClassSetupActionName);
@@ -286,12 +306,14 @@ void UTypeInfoFactory::PopulateTypeInfo()
 
 	bool bOnlyAddVerseProperties = CVarTEDSTypeInfoOnlyVerseProperties.GetValueOnGameThread();
 
-	TMap<Type*, UE::Editor::DataStorage::RowHandle> TypesWithPendingPropertyInfo;
+	const UE::Editor::DataStorage::Internal::FClassFilterContext ClassFilter(
+		FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer"));
+	TArray<TPair<Type*, UE::Editor::DataStorage::RowHandle>> TypesWithPendingPropertyInfo;
 	UE::Editor::DataStorage::RowHandle OutRowhandle = UE::Editor::DataStorage::InvalidRowHandle;
 	for (TObjectIterator<Type> TypeIterator; TypeIterator; ++TypeIterator)
 	{
 		Type* CurrentType = *TypeIterator;
-		if (CurrentType && TryAddTypeInfo(*DataStorage, CurrentType, OutRowhandle))
+		if (CurrentType && TryAddTypeInfo(*DataStorage, ClassFilter, CurrentType, OutRowhandle))
 		{
 			if (!bOnlyAddVerseProperties || Cast<UVerseClass>(CurrentType))
 			{
@@ -301,7 +323,7 @@ void UTypeInfoFactory::PopulateTypeInfo()
 	}
 
 	// Separate type info pass from property info pass. We can lookup types during property pass and time slice properties in the future
-	for (const TPair<Type*, UE::Editor::DataStorage::RowHandle> TypeWithPendingPropertyInfo : TypesWithPendingPropertyInfo)
+	for (const TPair<Type*, UE::Editor::DataStorage::RowHandle>& TypeWithPendingPropertyInfo : TypesWithPendingPropertyInfo)
 	{
 		AddPropertyInfo(*DataStorage, TypeWithPendingPropertyInfo.Value, TypeWithPendingPropertyInfo.Key);
 	}
@@ -311,7 +333,8 @@ void UTypeInfoFactory::PopulateTypeInfo()
 	TypeInfo::FTedsTypeInfoModule::GetChecked().NotifyTypeInfoPopulated();
 }
 
-bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* InTypeInfo,
+bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	const UE::Editor::DataStorage::Internal::FClassFilterContext& ClassFilter, const UStruct* InTypeInfo,
 	UE::Editor::DataStorage::RowHandle& OutTypeRowHandle)
 {
 	if (!IsValid(InTypeInfo) || InTypeInfo->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
@@ -334,25 +357,22 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 
 	// Case 1: Classes and Verse Classes
 	const UClass* ClassInfo = Cast<UClass>(InTypeInfo);
-	if (ClassInfo && FilterClassInfo(ClassInfo))
+	if (ClassInfo && FilterClassInfo(ClassFilter, ClassInfo))
 	{
 		const UVerseClass* VerseClassInfo = Cast<UVerseClass>(ClassInfo);
 
-		if (VerseClassInfo && Verse::Names::HasVerseDeadPrefix(ClassInfo->GetName()))
-		{
-			return false;
-		}
-
 		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)))
 		{
-			AddCommonColumns(DataStorage, TypeRowHandle, ClassInfo);
-			AddClassColumns(DataStorage, TypeRowHandle, ClassInfo);
-			AddPlaceholderColumns(DataStorage, TypeRowHandle, ClassInfo);
+			// The row is only reserved at this point, so every separate column change would queue its own deferred command.
+			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(TypeRowHandle);
+			AddCommonColumns(DataStorage, Scope, ClassInfo);
+			AddClassColumns(DataStorage, Scope, ClassInfo);
+			AddPlaceholderColumns(DataStorage, Scope, ClassInfo);
 
 			if (VerseClassInfo)
 			{
-				AddVerseColumns(DataStorage, TypeRowHandle, VerseClassInfo);
-				AddIdoColumns(DataStorage, TypeRowHandle, VerseClassInfo);
+				AddVerseColumns(DataStorage, Scope, VerseClassInfo);
+				AddIdoColumns(DataStorage, Scope, TypeRowHandle, VerseClassInfo);
 			}
 
 			DataStorage.MapRow(TypeInfo::TypeMappingDomain, FMapKey(ClassInfo), TypeRowHandle);
@@ -369,8 +389,9 @@ bool UTypeInfoFactory::TryAddTypeInfo(UE::Editor::DataStorage::ICoreProvider& Da
 	{
 		if (RowHandle TypeRowHandle = Compatibility->AddCompatibleObject(const_cast<UStruct*>(InTypeInfo)))
 		{
-			AddCommonColumns(DataStorage, TypeRowHandle, StructData);
-			AddStructColumns(DataStorage, TypeRowHandle, StructData);
+			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(TypeRowHandle);
+			AddCommonColumns(DataStorage, Scope, StructData);
+			AddStructColumns(DataStorage, Scope, StructData);
 
 			DataStorage.MapRow(TypeInfo::TypeMappingDomain, FMapKey(StructData), TypeRowHandle);
 			OutTypeRowHandle = TypeRowHandle;
@@ -387,6 +408,8 @@ void UTypeInfoFactory::AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& D
 	using namespace UE::Editor::DataStorage;
 	checkf(InTypeInfo, TEXT("Attempted to add property info row(s) with null TypeInfo"));
 
+	const bool bIsVerseType = Cast<UVerseClass>(InTypeInfo) != nullptr;
+
 	// Use a TFieldIterator with IncludeSuper and IncludeInterface properties default off
 	// We only want to store the immediate properties per class and will reference interface and super through class hierarchy
 	for (TFieldIterator<FProperty> CurrentPropertyIt(InTypeInfo); CurrentPropertyIt; ++CurrentPropertyIt)
@@ -397,12 +420,13 @@ void UTypeInfoFactory::AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& D
 			// We get away with it for now because Verse Properties are destroyed during compiles and we refresh the whole type info table then
 			DataStorage.SetParentRow(PropertyHierarchyHandle, PropertyRowHandle, OwnerTypeRowHandle);
 
-			if (Cast<UVerseClass>(InTypeInfo))
+			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(PropertyRowHandle);
+			if (bIsVerseType)
 			{
-				DataStorage.AddColumn<FVersePropertyTag>(PropertyRowHandle);
+				DataStorage.ChangeColumns(Scope).AddZeroed<FVersePropertyTag>().Commit();
 			}
 
-			AddCommonPropertyColumns(DataStorage, OwnerTypeRowHandle, PropertyRowHandle, *CurrentPropertyIt);
+			AddCommonPropertyColumns(DataStorage, Scope, OwnerTypeRowHandle, *CurrentPropertyIt);
 		}
 	}
 }
@@ -413,100 +437,113 @@ bool UTypeInfoFactory::FilterStructInfo(const UStruct* /*StructInfo*/)
 	return false;
 }
 
-bool UTypeInfoFactory::FilterClassInfo(const UClass* ClassInfo)
+bool UTypeInfoFactory::FilterClassInfo(const UE::Editor::DataStorage::Internal::FClassFilterContext& ClassFilter, const UClass* ClassInfo)
 {
-	if (!ClassInfo)
+	// Exclude reinstanced (REINST_) trash classes, Blueprint/Verse editor-only skeleton stubs (SKEL_) and dead Verse classes. None are
+	// intended to appear as selectable type-info rows. These checks go first because they're cheaper than the class viewer filter.
+	bool bPassesFilter = ClassInfo && !ClassInfo->HasAnyClassFlags(CLASS_NewerVersionExists);
+
+	const bool bIsVerseClass = bPassesFilter && Cast<UVerseClass>(ClassInfo) != nullptr;
+	if (bPassesFilter && (ClassInfo->ClassGeneratedBy || bIsVerseClass))
 	{
-		return false;
+		const FNameBuilder ClassName(ClassInfo->GetFName());
+		const FStringView ClassNameView = ClassName.ToView();
+		if (ClassInfo->ClassGeneratedBy && ClassNameView.StartsWith(TEXT("SKEL_")))
+		{
+			bPassesFilter = false;
+		}
+		if (bIsVerseClass && Verse::Names::HasVerseDeadPrefix(ClassNameView))
+		{
+			bPassesFilter = false;
+		}
 	}
 
-	// Exclude reinstanced (REINST_) trash classes and Blueprint/Verse editor-only skeleton stubs (SKEL_). Both are not intended to appear as selectable
-	// type-info rows.
-	if (ClassInfo->HasAnyClassFlags(CLASS_NewerVersionExists))
+	if (bPassesFilter && ClassFilter.GlobalClassFilter.IsValid())
 	{
-		return false;
-	}
-	if (ClassInfo->ClassGeneratedBy && ClassInfo->GetName().StartsWith(TEXT("SKEL_")))
-	{
-		return false;
+		bPassesFilter =
+			ClassFilter.GlobalClassFilter->IsClassAllowed(ClassFilter.ClassViewerOptions, ClassInfo, ClassFilter.ClassFilterFuncs);
 	}
 
-	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-	const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
-	TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
-
-	FClassViewerInitializationOptions ClassViewerOptions = {};
-	const bool bPassesClassViewerFilter = !GlobalClassFilter.IsValid() || GlobalClassFilter->IsClassAllowed(ClassViewerOptions, ClassInfo, ClassFilterFuncs);
-
-	return bPassesClassViewerFilter;
+	return bPassesFilter;
 }
 
-void UTypeInfoFactory::AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UStruct* InTypeInfo)
+void UTypeInfoFactory::AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, const UStruct* InTypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	checkf(InTypeInfo, TEXT("Attempted to add type info columns with null TypeInfo"));
 
-	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetDisplayNameText().ToString() });
-	DataStorage.AddColumn(TypeRowHandle, FTypeInfoObjectPathColumn{ .ObjectPath = InTypeInfo->GetPathName() });
-	DataStorage.AddColumn(TypeRowHandle, FTypeInfoVersePathColumn{ .VersePath = InTypeInfo->GetVersePath().AsText() });
-	DataStorage.AddColumns<FTypeInfoTag, FTypeInfoRequiresRelationUpdateTag>(TypeRowHandle);
+	DataStorage.ChangeColumns(Scope)
+		.AddData(
+			FTypedElementLabelColumn{ .Label = InTypeInfo->GetDisplayNameText().ToString() },
+			FTypeInfoObjectPathColumn{ .ObjectPath = InTypeInfo->GetPathName() },
+			FTypeInfoVersePathColumn{ .VersePath = InTypeInfo->GetVersePath().AsText() })
+		.AddZeroed<FTypeInfoTag, FTypeInfoRequiresRelationUpdateTag>()
+		.Commit();
 }
 
-void UTypeInfoFactory::AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UScriptStruct* InStructInfo)
+void UTypeInfoFactory::AddStructColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, const UScriptStruct* InStructInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	checkf(InStructInfo, TEXT("Attempted to add type info columns with null StructInfo"));
 
-	DataStorage.AddColumn(TypeRowHandle, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = InStructInfo });
-	DataStorage.AddColumn<FStructTypeInfoTag>(TypeRowHandle);
+	DataStorage.ChangeColumns(Scope)
+		.AddData(FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = InStructInfo })
+		.AddZeroed<FStructTypeInfoTag>()
+		.Commit();
 }
 
-void UTypeInfoFactory::AddClassColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo)
+void UTypeInfoFactory::AddClassColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, const UClass* InClassInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	checkf(InClassInfo, TEXT("Attempted to add type info columns with null ClassInfo"));
 
-	DataStorage.AddColumn(TypeRowHandle, FTypedElementClassTypeInfoColumn{ .TypeInfo = InClassInfo });
+	DataStorage.ChangeColumns(Scope)
+		.AddData(FTypedElementClassTypeInfoColumn{ .TypeInfo = InClassInfo })
+		.AddZeroed<FClassTypeInfoTag>()
+		.Commit();
 
 	if (InClassInfo->HasAnyClassFlags(CLASS_Interface))
 	{
-		DataStorage.AddColumns<FClassTypeInfoTag, FTypeInfoInterfaceTag>(TypeRowHandle);
-	}
-	else
-	{
-		DataStorage.AddColumn<FClassTypeInfoTag>(TypeRowHandle);
+		DataStorage.ChangeColumns(Scope).AddZeroed<FTypeInfoInterfaceTag>().Commit();
 	}
 }
 
-void UTypeInfoFactory::AddPlaceholderColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UClass* InClassInfo)
+void UTypeInfoFactory::AddPlaceholderColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, const UClass* InClassInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	checkf(InClassInfo, TEXT("Attempted to add type info columns with null ClassInfo"));
 
 	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(InClassInfo))
 	{
-		DataStorage.AddColumn<FPlaceholderTypeTag>(TypeRowHandle);
+		DataStorage.ChangeColumns(Scope).AddZeroed<FPlaceholderTypeTag>().Commit();
 	}
 }
 
-void UTypeInfoFactory::AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo)
+void UTypeInfoFactory::AddVerseColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, const UVerseClass* InVerseTypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	checkf(InVerseTypeInfo, TEXT("Attempted to add type info columns with null VerseTypeInfo"));
 
-	DataStorage.AddColumn<FVerseTypeInfoTag>(TypeRowHandle);
+	DataStorage.ChangeColumns(Scope).AddZeroed<FVerseTypeInfoTag>().Commit();
 
 	if (InVerseTypeInfo->IsUniversallyAccessible())
 	{
-		DataStorage.AddColumn<FVerseTypeInfoAccessLevel>(TypeRowHandle, TEXT("Public"));
+		DataStorage.ChangeColumns(Scope).AddZeroed<FVerseTypeInfoAccessLevel>(FName("Public")).Commit();
 	}
 	else if (InVerseTypeInfo->IsEpicInternal())
 	{
-		DataStorage.AddColumn<FVerseTypeInfoAccessLevel>(TypeRowHandle, TEXT("Epic_Internal"));
+		DataStorage.ChangeColumns(Scope).AddZeroed<FVerseTypeInfoAccessLevel>(FName("Epic_Internal")).Commit();
 	}
 }
 
-void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo)
+void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, UE::Editor::DataStorage::RowHandle TypeRowHandle,
+	const UVerseClass* InVerseTypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -516,7 +553,7 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 	// Try find an InstanceDataObject from type
 	if (UE::FPropertyBagRepository::Get().FindFirstInstanceThatNeedsFixup(InVerseTypeInfo) != nullptr)
 	{
-		DataStorage.AddColumn<FHasUnknownPropertiesTag>(TypeRowHandle);
+		DataStorage.ChangeColumns(Scope).AddZeroed<FHasUnknownPropertiesTag>().Commit();
 
 		TArray<UObject*> AllInstances;
 		GetObjectsOfClass(InVerseTypeInfo, AllInstances, /*bIncludeDerivedClasses =*/ false);
@@ -544,8 +581,9 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 	}
 }
 
-void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
-	UE::Editor::DataStorage::RowHandle PropertyRowHandle, const FProperty* InPropertyInfo)
+void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
+	const FProperty* InPropertyInfo)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -555,22 +593,19 @@ void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICorePr
 	FString PropertyName = UE::Editor::DataStorage::Internal::UnmanglePropertyName(InPropertyInfo->GetFName(), bNameWasMangled);
 
 	UE::FPropertyTypeName PropertyTypeNameInfo(InPropertyInfo);
-	DataStorage.AddColumn(PropertyRowHandle, FPropertyNameColumn{ .PropertyName = FName(PropertyName) });
-	DataStorage.AddColumn(PropertyRowHandle, FPropertyOwnerTypeRowHandleColumn{ .PropertyOwnerTypeRowHandle = OwnerTypeRowHandle });
-	DataStorage.AddColumn(PropertyRowHandle, FPropertyTypeNameInfoColumn{ .PropertyTypeNameInfo = PropertyTypeNameInfo });
-
-	if (FFieldClass* PropertyClass = InPropertyInfo->GetClass())
-	{
-		DataStorage.AddColumn(PropertyRowHandle,
-			FPropertyTypeNameColumn{ .PropertyTypeName = FText::FromString(PropertyTypeNameInfo.GetName().ToString()) });
-	}
+	DataStorage.ChangeColumns(Scope)
+		.AddData(
+			FPropertyNameColumn{ .PropertyName = FName(PropertyName) },
+			FPropertyOwnerTypeRowHandleColumn{ .PropertyOwnerTypeRowHandle = OwnerTypeRowHandle },
+			FPropertyTypeNameColumn{ .PropertyTypeName = FText::FromString(PropertyTypeNameInfo.GetName().ToString()) },
+			FPropertyTypeNameInfoColumn{ .PropertyTypeNameInfo = PropertyTypeNameInfo })
+		.AddZeroed<FPropertyInfoTag>()
+		.Commit();
 
 	if (!InPropertyInfo->HasAnyPropertyFlags(CPF_BlueprintReadOnly))
 	{
-		DataStorage.AddColumn<FPropertyMutableTag>(PropertyRowHandle);
+		DataStorage.ChangeColumns(Scope).AddZeroed<FPropertyMutableTag>().Commit();
 	}
-
-	DataStorage.AddColumn<FPropertyInfoTag>(PropertyRowHandle);
 }
 
 template <class TagToClear>

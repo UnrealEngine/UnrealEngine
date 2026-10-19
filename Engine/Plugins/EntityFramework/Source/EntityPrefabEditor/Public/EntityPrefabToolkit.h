@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include <atomic>
+
 #include "AdvancedPreviewScene.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -327,8 +329,9 @@ private:
 
 	bool bNeedsRefresh = true;
 	bool bSelectionDirty = true;
-	bool bRebuildFilters = false;
-	bool bVerseAccessNeedsRefresh = false;
+	/** Atomic because the type info processor can set these from worker threads. */
+	std::atomic<bool> bRebuildFilters = false;
+	std::atomic<bool> bVerseAccessNeedsRefresh = false;
 
 	/**
 	 * Selection is stored in TEDS as the source of truth. To get updated selection, use QuerySelectedEntities()

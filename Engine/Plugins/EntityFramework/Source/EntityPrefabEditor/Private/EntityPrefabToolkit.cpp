@@ -3775,13 +3775,23 @@ void FEntityPrefabToolkit::SetupQueries()
 				TEXT("Update component filters and Verse access on Built Class Hierarchy"),
 				FProcessor(EQueryTickPhase::PostPhysics, DataStorage->GetQueryTickGroupName(EQueryTickGroups::Default))
 					.MakeActivatable(UE::Editor::DataStorage::TypeInfo::PostClassSetupActionName),
-				[this](IQueryContext& Context, RowHandle, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
+				[this](IQueryContext& Context, const RowHandle*, const FTypedElementClassTypeInfoColumn* ClassTypeColumns)
 				{
-					if (const UClass* ClassTypeInfo = ClassTypeColumn.TypeInfo.Get(); ClassTypeInfo && ClassTypeInfo->IsChildOf(verse::component::StaticClass()))
+					bVerseAccessNeedsRefresh.store(true, std::memory_order_relaxed);
+					if (!bRebuildFilters.load(std::memory_order_relaxed))
 					{
-						bRebuildFilters = true;
+						const UClass* ComponentClass = verse::component::StaticClass();
+						for (const FTypedElementClassTypeInfoColumn& ClassTypeColumn :
+							MakeArrayView(ClassTypeColumns, static_cast<int32>(Context.GetRowCount())))
+						{
+							const UClass* ClassTypeInfo = ClassTypeColumn.TypeInfo.Get();
+							if (ClassTypeInfo && ClassTypeInfo->IsChildOf(ComponentClass))
+							{
+								bRebuildFilters.store(true, std::memory_order_relaxed);
+								break;
+							}
+						}
 					}
-					bVerseAccessNeedsRefresh = true;
 				})
 			.Where()
 				.Any<FVerseTypeInfoTag>()
