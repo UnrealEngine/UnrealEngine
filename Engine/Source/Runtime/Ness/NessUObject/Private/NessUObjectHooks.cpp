@@ -7,6 +7,7 @@
 #include "NessLinker.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
+#include "NessUObjectRuntime.h"
 #include "NessUObjectStatsInternal.h"
 #include "HAL/CriticalSection.h"
 #include "Logging/StructuredLog.h"
@@ -57,9 +58,8 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
 
 FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State)
 : Packet(MoveTemp(InPacket))
-, Properties(State.LinkerLoad)
-, Customs(Properties, GUE.Customs)
-, BatchLoader(Customs.Overlay, MoveTemp(InBatch), Packet)
+, BatchCustoms(GUE.Customs, State.LinkerLoad)
+, BatchLoader(BatchCustoms, MoveTemp(InBatch), Packet)
 {
 	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
 }
@@ -197,15 +197,8 @@ bool ShouldUseHooks(FArchive& Archive)
 
 static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet, FLinkerLoad& Linker)
 {
-	// Check against the same custom-binding overlay the loader will use, so linker-bound custom types
-	// (FName, FText, FObjectHandle, FSoftObjectPtr, FSoftObjectPath, ...) resolve to declarations.
-	FLinkerPropertyBatch CheckProperties(Linker);
-	FLinkerPropertyBindings CheckCustoms(CheckProperties, GUE.Customs);
-
-	// InstancedStructTypeHandle has a fixed, engine-defined schema but the loader binds it lazily in
-	// FLinkerBatchLoader's ctor (after this match). Bind it into the same overlay here so packages containing
-	// instanced structs / property bags resolve its declaration and get validated rather than skipped.
-	FInstancedStructTypeHandleBinding InstancedStructScope(CheckCustoms.Overlay);
+	// Check against the same custom-binding overlay the loader will use
+	FLinkerPropertyBindings CheckCustoms(GUE.Customs, Linker);
 
 	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), CheckCustoms.Overlay))
 	{

@@ -5,12 +5,17 @@
 #include "NessBind.h"
 #include "NessDeclare.h"
 #include "NessIndexUE.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/LazyObjectPtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandle.h"
+#include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
+#include <type_traits>
+
+class UScriptStruct;
 
 namespace UE::Ness
 {
@@ -21,6 +26,7 @@ struct FSaveContext;
 struct FStructLoadView;
 
 ////////////////////////////////////////////////////////////////////////////////
+
 template <typename T>
 bool DiffProperty(const T& A, const T& B)
 {
@@ -30,16 +36,20 @@ bool DiffProperty(const T& A, const T& B)
 
 template <> inline bool DiffProperty(const FName& A, const FName& B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
 template <> inline bool DiffProperty(const FObjectHandle& A, const FObjectHandle& B) { return A != B; }
+template <> inline bool DiffProperty(const TObjectPtr<const UScriptStruct>& A, const TObjectPtr<const UScriptStruct>& B) { return A != B; }
 template <> inline bool DiffProperty(const FSoftObjectPath& A, const FSoftObjectPath& B) { return A != B; }
 template <> inline bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
 template <> inline bool DiffProperty(const FSoftObjectPtr& A, const FSoftObjectPtr& B) { return A != B; }
 template <> inline bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { return A != B; }
 
+////////////////////////////////////////////////////////////////////////////////
+
+// TCustomPropertyBinding, saves and loads one property type through its batch serializer
 template<class Type, class BatchType>
 struct TCustomPropertyBinding final
 	: public ICustomBinding
 {
-	static constexpr bool bFastLoad = requires(Type* Tag, FMemcpyLoadPlan& Out) { BatchType::Plan(Tag, Out); };
+	static constexpr bool bFastLoad = requires(FMemcpyLoadPlan& Out) { BatchType::Plan(typename BatchType::template Tag<Type>{}, Out); };
 
 	TCustomPropertyBinding(BatchType& InBatch) : Batch(InBatch) {}
 
@@ -71,42 +81,76 @@ struct TCustomPropertyBinding final
 	{
 		if constexpr (bFastLoad)
 		{
-			Batch.Plan((Type*)nullptr, Out);
+			Batch.Plan(typename BatchType::template Tag<Type>{}, Out);
 		}
 	}
 };
 
+// A batch custom property serializer binds exactly the property types it specifies
+template<class Type, class BatchType>
+concept BatchBound = requires(FDeclId Id) { BatchType::Spec(typename BatchType::template Tag<Type>{}, Id); };
+
+template<class BatchType>
+struct TUnboundCustomPropertyBinding
+{
+	explicit TUnboundCustomPropertyBinding(BatchType&) {}
+};
+
+template<class Type, class BatchType>
+using TOptionalCustomPropertyBinding =
+	std::conditional_t<BatchBound<Type, BatchType>,
+	TCustomPropertyBinding<Type, BatchType>,
+	TUnboundCustomPropertyBinding<BatchType>>;
+
+////////////////////////////////////////////////////////////////////////////////
+
+// TCustomPropertyBindings, owns its batch custom property serializer
+// and overlays the property types it specifies on top of the shared custom bindings.
+// The Serializer may hold de-dupliced state like lookup tables.
 template<class BatchType>
 struct TCustomPropertyBindings
 {
-	TCustomPropertyBindings(BatchType& Batch, const FCustomBindings& Underlay)
-	: Overlay(Underlay)
-	, Name(Batch)
-	, ObjectPtr(Batch)
-	, SoftObjectPtr(Batch)
-	, WeakObjectPtr(Batch)
-	, LazyObjectPtr(Batch)
+	template<typename... Ts>
+	explicit TCustomPropertyBindings(const FCustomBindings& Customs, Ts&&... SerializerArgs)
+	: Serializer(Forward<Ts>(SerializerArgs)...)
+	, Overlay(Customs)
+	, Name(Serializer)
+	, ObjectPtr(Serializer)
+	, ScriptStructPtr(Serializer)
+	, SoftObjectPath(Serializer)
+	, SoftObjectPtr(Serializer)
+	, WeakObjectPtr(Serializer)
+	, LazyObjectPtr(Serializer)
 	{
 		Bind(GUEIds.Structs.Name, Name);
 		Bind(GUEIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
 		Bind(GUEIds.Structs.ObjectPtr, ObjectPtr);
+		Bind(GUEIds.Structs.ScriptStructPtr, ScriptStructPtr);
+		Bind(GUEIds.Structs.SoftObjectPath, SoftObjectPath);
 		Bind(GUEIds.Structs.SoftObjectPtr, SoftObjectPtr);
 		Bind(GUEIds.Structs.WeakObjectPtr, WeakObjectPtr);
 		Bind(GUEIds.Structs.LazyObjectPtr, LazyObjectPtr);
 	}
 
+	BatchType				Serializer;
+	FCustomBindingsOverlay	Overlay;
+
+private:
 	template<class Type>
 	void Bind(FDualStructId Id, TCustomPropertyBinding<Type, BatchType>& Binding)
 	{
-		Overlay.BindStruct(Id, Binding, Declare(BatchType::Spec((Type*)nullptr, Id)), {});
+		Overlay.BindStruct(Id, Binding, Declare(BatchType::Spec(typename BatchType::template Tag<Type>{}, Id)), {});
 	}
 
-	FCustomBindingsOverlay								Overlay;
-	TCustomPropertyBinding<FName, BatchType>			Name;
-	TCustomPropertyBinding<FObjectHandle, BatchType>	ObjectPtr;
-	TCustomPropertyBinding<FSoftObjectPtr, BatchType>	SoftObjectPtr;
-	TCustomPropertyBinding<FWeakObjectPtr, BatchType>	WeakObjectPtr;
-	TCustomPropertyBinding<FLazyObjectPtr, BatchType>	LazyObjectPtr;
+	void Bind(FDualStructId, TUnboundCustomPropertyBinding<BatchType>&) {}
+
+	TOptionalCustomPropertyBinding<FName, BatchType>								Name;
+	TOptionalCustomPropertyBinding<FObjectHandle, BatchType>						ObjectPtr;
+	TOptionalCustomPropertyBinding<TObjectPtr<const UScriptStruct>, BatchType>		ScriptStructPtr;
+	TOptionalCustomPropertyBinding<FSoftObjectPath, BatchType>						SoftObjectPath;
+	TOptionalCustomPropertyBinding<FSoftObjectPtr, BatchType>						SoftObjectPtr;
+	TOptionalCustomPropertyBinding<FWeakObjectPtr, BatchType>						WeakObjectPtr;
+	TOptionalCustomPropertyBinding<FLazyObjectPtr, BatchType>						LazyObjectPtr;
 };
 
 } // namespace UE::Ness

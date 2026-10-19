@@ -13,14 +13,14 @@ namespace UE::Ness
 FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
 	: MemberIds{ GUEIds.Indexer.NameMember("ScriptStruct"), GUEIds.Indexer.NameMember("ScriptMemory")}
 {
-	Spec.Members[0] = GUEIds.Structs.InstancedStructTypeHandle;
+	Spec.Members[0] = GUEIds.Structs.ScriptStructPtr;
 	Spec.Members[1] = SpecDynamicStruct;
 }
 
 void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& Src, const FInstancedStruct* Default, const FSaveContext& Ctx) const
 {
 	const TObjectPtr<const UScriptStruct> StructRef(Src.GetScriptStruct());
-	Dst.AddStruct(MemberIds[0], GUEIds.Structs.InstancedStructTypeHandle, SaveStruct(&StructRef, GUEIds.Structs.InstancedStructTypeHandle, Ctx));
+	Dst.AddStruct(MemberIds[0], GUEIds.Structs.ScriptStructPtr, SaveStruct(&StructRef, GUEIds.Structs.ScriptStructPtr, Ctx));
 
 	if (!StructRef)
 	{
@@ -41,10 +41,10 @@ void FInstancedStructBinding::Load(FInstancedStruct& Dst, FStructLoadView Src, E
 {
 	FMemberLoader It(Src);
 
-	TObjectPtr<UObject> StructRef;
+	TObjectPtr<const UScriptStruct> StructRef;
 	LoadStruct(&StructRef, It.GrabStruct());
 
-	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructRef);
+	const UScriptStruct* ScriptStruct = StructRef;
 	if (!ScriptStruct)
 	{
 		Dst.Reset();
@@ -128,7 +128,7 @@ bool FInstancedStructContainerItemBinding::Diff(const FInstancedStructContainerI
 FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<2>& Spec)
 	: IItemRangeBinding(FUEIds::IndexTypename(ToAnsiView(RangeBindName)))
 	, MemberIds{ GUEIds.Members.Type, GUEIds.Members.Items }
-	, TypeSerializer(Spec, FDualStructId(GUEIds.Structs.InstancedStructTypeHandle))
+	, TypeSerializer(Spec, FDualStructId(GUEIds.Structs.ScriptStructPtr))
 {
 	Spec.Members[0] = TypeSerializer.SpecMember();
 	Spec.Members[1] = DefaultRangeOf(FMemberSpec(GUEIds.Structs.InstancedStructContainerItem));

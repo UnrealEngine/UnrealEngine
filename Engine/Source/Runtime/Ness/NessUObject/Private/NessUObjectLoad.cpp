@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBind.h"
+#include "NessLinker.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRestoreOverridableInternal.h"
@@ -52,37 +53,6 @@ static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArra
 	check(LoadStructIds.IsValidIndex(SuperSchemaId.Idx));
 	const bool bIsChild = FBindId(LoadStructIds[SuperSchemaId.Idx]) == Base || IsChildOf(Base, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, Cache);
 	return Cache.Emplace(BindId, bIsChild);
-}
-
-void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const
-{
-	const UScriptStruct*& DstStruct = *static_cast<const UScriptStruct**>(Dst);
-	DstStruct = nullptr;
-
-	FMemberLoader It(Src);
-	if (!It.HasMore())
-	{
-		return;
-	}
-
-	if (It.PeekName() == IndexMember)
-	{
-		const int32 Index = It.GrabLeaf().AsS32();
-		if (PropertyBags.IsValidIndex(Index))
-		{
-			DstStruct = PropertyBags[Index];
-		}
-		else
-		{
-			UE_LOGFMT(LogNessUObject, Warning, "PropertyBag index {Index} out of range ({Num}).", Index, PropertyBags.Num());
-		}
-	}
-	else
-	{
-		TObjectPtr<UObject> Export;
-		LoadStruct(&Export, It.GrabStruct());
-		DstStruct = Cast<UScriptStruct>(Export);
-	}
 }
 
 FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames)
@@ -220,10 +190,9 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
 }
 
-FLinkerBatchLoader::FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
+FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
 : Batch(MoveTemp(InBatch))
-, InstancedStructTypeHandleBinding(InCustoms)
-, Customs(InCustoms)
+, BatchCustoms(InBatchCustoms)
 {
 	// Read objects
 	{
@@ -269,7 +238,7 @@ FLinkerBatchLoader::FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch
 	SchemaBindPendingDataDefinedTypes();
 
 	// Create load plans
-	Plans = CreateLoadPlans(Batch.MountedBatch, Customs, GUE.Schemas, Batch.LoadStructIds, ESchemaFormat::StableNames);
+	Plans = CreateLoadPlans(Batch.MountedBatch, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds, ESchemaFormat::StableNames);
 
 	// Load and bind property bags before any export is loaded
 	{
@@ -371,8 +340,8 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 
 void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 {
-	TArray<const UPropertyBag*> LoadedPropertyBags;
 	bool bBoundAny = false;
+	[[maybe_unused]] int32 ExpectedIndex = 0;
 	while (uint64 NumBytes = It.GrabVarIntU())
 	{
 		FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
@@ -384,7 +353,8 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 		GetUObjectLoadStats().NumLoadedPropertyBags.fetch_add(1, std::memory_order_relaxed);
 
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
-		LoadedPropertyBags.AddUnique(PropertyBag);
+		const int32 Index = BatchCustoms.Serializer.PropertyBags.FindOrAdd(PropertyBag);
+		check(Index == ExpectedIndex++);
 
 		const FBindId BindId = GUEIds.Indexer.IndexBindId(IndexType(PropertyBag));
 		if (!GUE.Schemas.FindStruct(BindId))
@@ -395,11 +365,9 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 		}
 	}
 
-	InstancedStructTypeHandleBinding.PropertyBags = MoveTemp(LoadedPropertyBags);
-
 	if (bBoundAny)
 	{
-		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
+		UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
 		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 }
@@ -430,7 +398,7 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
-		UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
+		UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
 		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 
@@ -491,7 +459,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, Batch.LoadStructIds);
+	UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
 	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);

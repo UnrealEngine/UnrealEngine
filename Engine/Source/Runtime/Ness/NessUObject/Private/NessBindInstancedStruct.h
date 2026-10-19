@@ -26,7 +26,7 @@ struct FInstancedStructBinding : ICustomBinding
 struct FInstancedStructContainerBinding : ICustomBinding, IItemRangeBinding
 {
 	using Type = FInstancedStructContainer;
-	// Item types are saved as a range of InstancedStructTypeHandle
+	// Item types are saved as a range of ScriptStructPtr
 	using FItemTypes = TArray<TObjectPtr<const UScriptStruct>>;
 
 	const FMemberId						MemberIds[2];

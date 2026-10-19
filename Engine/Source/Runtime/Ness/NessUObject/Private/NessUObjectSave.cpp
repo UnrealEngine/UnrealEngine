@@ -43,52 +43,6 @@ struct FBatchSaver::FSavedDefault
 	FBuiltStruct*	Built;
 };
 
-FInstancedStructTypeHandleBinding::FInstancedStructTypeHandleBinding(FCustomBindings& InCustoms)
-	: ExportMember(GUEIds.Indexer.NameMember(FName("Export")))
-	, IndexMember(GUEIds.Indexer.NameMember(FName("Index")))
-	, Customs(InCustoms)
-{
-	if (!Customs.FindStruct(GUEIds.Structs.InstancedStructTypeHandle))
-	{
-		const FMemberId		Names[] = { ExportMember, IndexMember };
-		const FMemberSpec	Specs[] = { FMemberSpec(GUEIds.Structs.ObjectPtr), Specify<int32>() };
-		Customs.BindStruct(GUEIds.Structs.InstancedStructTypeHandle, *this,
-			UE::Ness::Declare({ LowerCast(FBindId(GUEIds.Structs.InstancedStructTypeHandle)), NoId, 0, EMemberPresence::AllowSparse, Names, Specs }), {});
-		bBound = true;
-	}
-}
-
-FInstancedStructTypeHandleBinding::~FInstancedStructTypeHandleBinding()
-{
-	if (bBound)
-	{
-		Customs.DropStruct(GUEIds.Structs.InstancedStructTypeHandle);
-	}
-}
-
-void FInstancedStructTypeHandleBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx)
-{
-	const UScriptStruct* SrcStruct = *static_cast<const UScriptStruct* const*>(Src);
-	if (const UPropertyBag* Bag = Cast<UPropertyBag>(SrcStruct))
-	{
-		int32 BagIndex = PropertyBags.IndexOfByKey(Bag);
-		if (BagIndex == INDEX_NONE)
-		{
-			BagIndex = PropertyBags.Add(Bag);
-		}
-		Dst.Add(IndexMember, BagIndex);
-	}
-	else
-	{
-		Dst.AddStruct(ExportMember, GUEIds.Structs.ObjectPtr, SaveStruct(&SrcStruct, GUEIds.Structs.ObjectPtr, Ctx));
-	}
-}
-
-bool FInstancedStructTypeHandleBinding::DiffCustom(const void* A, const void* B, const FBindContext&) const
-{
-	return *static_cast<const UScriptStruct* const*>(A) != *static_cast<const UScriptStruct* const*>(B);
-}
-
 const TSet<FBindId>& FUnsupportedStructCache::GetUnsupportedStructs(FBindId Id)
 {
 	if (const TSet<FBindId>* Found = Unsupported.Find(Id))
@@ -153,10 +107,9 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 
 FBatchSaver::~FBatchSaver() = default;
 
-FBatchSaver::FBatchSaver(FCustomBindings& InCustoms, int32 NumReserve)
-: InstancedStructTypeHandleBinding(InCustoms)
-, FlatCtx{FDefaultRuntime::MakeBindContext(InCustoms), Scratch, nullptr}
-, DeltaCtx{FDefaultRuntime::MakeBindContext(InCustoms), Scratch, &GUE.Defaults}
+FBatchSaver::FBatchSaver(const FCustomBindings& Customs, int32 NumReserve)
+: FlatCtx{FDefaultRuntime::MakeBindContext(Customs), Scratch, nullptr}
+, DeltaCtx{FDefaultRuntime::MakeBindContext(Customs), Scratch, &GUE.Defaults}
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
@@ -252,10 +205,10 @@ void FBatchSaver::Skip(FBindId Id, const UObject* Object)
 	AddObject(~0u, EObjectPayloadType::None);
 }
 
-void FBatchSaver::SavePropertyBags()
+void FBatchSaver::SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags)
 {
-	SavedPropertyBags.Reserve(InstancedStructTypeHandleBinding.PropertyBags.Num());
-	for (const UPropertyBag* Bag : InstancedStructTypeHandleBinding.PropertyBags)
+	SavedPropertyBags.Reserve(PropertyBags.Num());
+	for (const UPropertyBag* Bag : PropertyBags)
 	{
 		FPropertyBagMeta Meta(Bag);
 		FBindId Id(GUEIds.Structs.PropertyBagMeta);
@@ -306,7 +259,6 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	{
 		SchemaBuilders.NoteStructAndMembers(Default.Id, *Default.Built);
 	}
-	check(SavedPropertyBags.Num() == InstancedStructTypeHandleBinding.PropertyBags.Num());
 	for (const FSavedObject& Object : SavedPropertyBags)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
@@ -405,10 +357,9 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 
 	SchemaBindPendingDataDefinedTypes();
 
-	FLinkerPropertyBatch Properties(LinkerSave);
-	FLinkerPropertyBindings Customs(Properties, GUE.Customs);
-	FBatchSaver BatchSaver(Customs.Overlay, LinkerSave.ExportMap.Num());
-	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, Customs.Overlay, GUE.Schemas);
+	FLinkerPropertyBindings BatchCustoms(GUE.Customs, LinkerSave);
+	FBatchSaver BatchSaver(BatchCustoms.Overlay, LinkerSave.ExportMap.Num());
+	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchCustoms.Overlay, GUE.Schemas);
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
@@ -463,7 +414,8 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		}
 	}
 
-	BatchSaver.SavePropertyBags();
+	// Todo: Split FBatchSaver into FMemoryBatchSaver and FLinkerBatchSaver and move this into FLinkerBatchSaver
+	BatchSaver.SavePropertyBags(BatchCustoms.Serializer.PropertyBags.GetValues());
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
 	FUObjectPacket Ret = BatchSaver.Write();

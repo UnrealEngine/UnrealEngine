@@ -8,7 +8,9 @@
 #include "NessRead.h"
 #include "NessSave.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
 
 class FArchive;
@@ -29,6 +31,7 @@ class FUObjectPacket;
 class FUObjectPacketBuilder;
 struct FUObjectPacketReport;
 class FWriter;
+struct FLinkerPropertyBindings;
 
 ////////////////////////////////////////////////////////////////////////////////
 inline consteval uint32 MakeMagic(const char (&Value)[4])
@@ -73,24 +76,6 @@ ENUM_CLASS_FLAGS(EObjectPayloadType);
 
 
 ////////////////////////////////////////////////////////////////////////////////
-struct FInstancedStructTypeHandleBinding : ICustomBinding
-{
-	FMemberId				ExportMember;
-	FMemberId				IndexMember;
-	bool					bBound = false;
-	FCustomBindings&		Customs;
-	TArray<const UPropertyBag*>	PropertyBags;
-
-	FInstancedStructTypeHandleBinding(FCustomBindings& InCustoms);
-	~FInstancedStructTypeHandleBinding();
-
-	void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override;
-	void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override;
-	bool DiffCustom(const void* A, const void* B, const FBindContext&) const override;
-};
-
-
-////////////////////////////////////////////////////////////////////////////////
 // Finds the unsupported structs each struct transitively reaches through its static declaration members, caching each queried struct
 class FUnsupportedStructCache
 {
@@ -117,13 +102,13 @@ class FBatchSaver
 {
 public:
 	~FBatchSaver();
-	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
+	FBatchSaver(const FCustomBindings& Customs, int32 NumReserve);
 	void Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
 	void SaveStructMeta(FBindId Id, const UStruct* Struct);
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
-	void SavePropertyBags();
+	void SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags);
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
 
 private:
@@ -136,7 +121,6 @@ private:
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
 	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;
 
-	FInstancedStructTypeHandleBinding			InstancedStructTypeHandleBinding;
 	TArray<FSavedObject>						SavedObjects;
 	TArray<uint32>								ObjectMap;
 	TArray<EObjectPayloadType>					ObjectPayloadTypes;
@@ -192,7 +176,7 @@ class FLinkerBatchLoader
 {
 public:
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
-	FLinkerBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
+	FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FLinkerBatchLoader();
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
@@ -212,14 +196,13 @@ private:
 	FStructView GetStructView(int32 ObjectIndex) const;
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 
-	const FUObjectBatch								Batch;
-	FInstancedStructTypeHandleBinding				InstancedStructTypeHandleBinding;
-	const FCustomBindings&							Customs;
-	TArray<FStructView>								Objects;
-	TConstArrayView<uint32>							ObjectMap;
-	TConstArrayView<EObjectPayloadType>				ObjectPayloadTypes;
-	TMap<int32, FStructView>						DefaultInstanceViews;
-	FLoadBatchPtr									Plans;
+	const FUObjectBatch					Batch;
+	FLinkerPropertyBindings&			BatchCustoms;
+	TArray<FStructView>					Objects;
+	TConstArrayView<uint32>				ObjectMap;
+	TConstArrayView<EObjectPayloadType>	ObjectPayloadTypes;
+	TMap<int32, FStructView>			DefaultInstanceViews;
+	FLoadBatchPtr						Plans;
 };
 
 } // namespace UE::Ness

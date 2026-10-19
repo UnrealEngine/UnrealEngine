@@ -34,8 +34,7 @@ public:
 
 private:
 	FUObjectPacket			Packet;
-	FLinkerPropertyBatch	Properties;
-	FLinkerPropertyBindings	Customs;
+	FLinkerPropertyBindings	BatchCustoms;
 	FLinkerBatchLoader		BatchLoader;
 
 private:

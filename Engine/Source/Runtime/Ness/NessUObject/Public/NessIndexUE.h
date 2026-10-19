@@ -137,6 +137,7 @@ struct FCommonStructIds
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
 	FDualStructId				ObjectPtr;
+	FDualStructId				ScriptStructPtr;
 	FDualStructId				WeakObjectPtr;
 	FDualStructId				LazyObjectPtr;
 	FDualStructId				SoftObjectPtr;
@@ -149,7 +150,6 @@ struct FCommonStructIds
 	FDualStructId				PropertyBagContainerTypes;
 	FDualStructId				PropertyBagMeta;
 	FDualStructId				PropertyBagPropertyDesc;
-	FDualStructId				InstancedStructTypeHandle;
 	FDualStructId				InstancedStruct;
 	FDualStructId				InstancedStructContainer;
 	FDualStructId				InstancedStructContainerItem;
@@ -175,6 +175,7 @@ struct FCommonMemberIds
 	FMemberId					Modify;
 	FMemberId					Id;
 	FMemberId					Object;
+	FMemberId					PropertyBag;
 	FMemberId					Function;
 	FMemberId					Invocations;
 	FMemberId					Path;
@@ -326,6 +327,7 @@ inline FStructId NameStruct(TUEId<FText>)						{ return GUEIds.Structs.Text; }
 inline FStructId NameStruct(TUEId<FGuid>)						{ return GUEIds.Structs.Guid; }
 inline FStructId NameStruct(TUEId<TObjectPtr<UClass>>)			{ return GUEIds.Structs.ClassPtr; }
 inline FStructId NameStruct(TUEId<TObjectPtr<UObject>>)			{ return GUEIds.Structs.ObjectPtr; }
+inline FStructId NameStruct(TUEId<TObjectPtr<UScriptStruct>>)	{ return GUEIds.Structs.ScriptStructPtr; }
 inline FStructId NameStruct(TUEId<FPropertyBagPropertyDesc>)	{ return GUEIds.Structs.PropertyBagPropertyDesc; }
 inline FStructId NameStruct(TUEId<FIntPoint>)					{ return GUEIds.Structs.IntPoint; }
 inline FStructId NameStruct(TUEId<FQuat>)						{ return GUEIds.Structs.Quat; }

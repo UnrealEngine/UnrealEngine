@@ -2,17 +2,19 @@
 
 #pragma once
 
-#include "NessBind.h"
 #include "NessBindBatch.h"
-#include "NessUObjectBindingsInternal.h"
-#include "NessUObjectRuntime.h"
-#include "UObject/LazyObjectPtr.h"
-#include "UObject/LinkerSave.h"
+#include "NessSpecify.h"
+#include "Containers/Set.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectHandle.h"
+#include "UObject/ObjectPtr.h"
 
 ////////////////////////////////////////////////////////////////////////////////
+class FLinker;
 class FLinkerLoad;
 class FLinkerSave;
+class UPropertyBag;
+class UScriptStruct;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
 struct FSoftObjectPtr;
@@ -22,28 +24,58 @@ namespace UE::Ness
 {
 
 class FMemberBuilder;
-struct FDeclId;
 struct FSaveContext;
-struct FSoleMemberSpec;
 struct FStructLoadView;
 
 ////////////////////////////////////////////////////////////////////////////////
+
+// TLinkerBatchTable, holds values that are de-duplicated while saving, and referenced by index when loading.
+template<typename T>
+class TLinkerBatchTable
+{
+public:
+	template<typename U>
+	int32 FindOrAdd(U&& Value)
+	{
+		return Values.Emplace(Forward<U>(Value)).AsInteger();
+	}
+
+	const T* At(int32 Idx) const
+	{
+		const FSetElementId Id = FSetElementId::FromInteger(Idx);
+		return Values.IsValidId(Id) ? &Values[Id] : nullptr;
+	}
+
+	const TSet<T>&	GetValues() const	{ return Values; }
+	int32			Num() const			{ return Values.Num(); }
+
+private:
+	TSet<T>			Values;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+
+// Saves the property types that reference linker tables as indices into those tables and resolves them on load
 struct FLinkerPropertyBatch
 {
+	template<typename T> using Tag = TUEId<T>;
+
 	explicit FLinkerPropertyBatch() = default;
 	explicit FLinkerPropertyBatch(const FLinkerSave& InLinkerSave);
 	explicit FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad);
 
-	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id);	
-	static FSoleMemberSpec Spec(FName*, FDeclId Id);
-	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id);
-	static FSoleMemberSpec Spec(FSoftObjectPath*, FDeclId Id);
-	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id);
-	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FObjectHandle>, FDeclId Id);
+	static FStructSpec Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPath>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id);
+	static FSoleMemberSpec Spec(Tag<FWeakObjectPtr>, FDeclId Id);
 
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In);
 	void Load(FName& Out, FStructLoadView In);
 	void Load(FObjectHandle& Out, FStructLoadView In);
+	void Load(TObjectPtr<const UScriptStruct>& Out, FStructLoadView In);
 	void Load(FSoftObjectPath& Out, FStructLoadView In);
 	void Load(FSoftObjectPtr& Out, FStructLoadView In);
 	void Load(FWeakObjectPtr& Out, FStructLoadView In);
@@ -51,13 +83,19 @@ struct FLinkerPropertyBatch
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, FName In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&);
+	void Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx);
 
+	// Ness de-duplicated table for property bags, they are never saved as exports by the linker. 
+	TLinkerBatchTable<const UPropertyBag*>	PropertyBags;
+
 private:
-	int32		MapObject(const UObject* Object) const;
-	UObject*	ResolveObject(int32 Idx) const;
+	int32					MapObject(const UObject* Object) const;
+	UObject*				ResolveObject(int32 Idx) const;
+	int32					MapPropertyBag(const UPropertyBag* PropertyBag);
+	const UPropertyBag*		ResolvePropertyBag(int32 Idx) const;
 
 	union
 	{
@@ -67,17 +105,9 @@ private:
 	};
 };
 
-struct FLinkerPropertyBindings
-	: public TCustomPropertyBindings<FLinkerPropertyBatch>
+struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
 {
-	FLinkerPropertyBindings(FLinkerPropertyBatch& Batch, const FCustomBindings& Underlay)
-	: TCustomPropertyBindings<FLinkerPropertyBatch>(Batch, Underlay)
-	, SoftObjectPath(Batch)
-	{
-		Bind(GUEIds.Structs.SoftObjectPath, SoftObjectPath);
-	}
-	
-	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;
+	using TCustomPropertyBindings<FLinkerPropertyBatch>::TCustomPropertyBindings;
 };
 
 } // namespace UE::Ness

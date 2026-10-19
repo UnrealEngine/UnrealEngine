@@ -2,8 +2,12 @@
 
 #include "NessLinker.h"
 #include "Logging/StructuredLog.h"
+#include "NessLoadMember.h"
 #include "NessSpecify.h"
 #include "NessUObjectBindingsInternal.h"
+#include "StructUtils/PropertyBag.h"
+#include "Templates/Casts.h"
+#include "UObject/Class.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
 
@@ -28,7 +32,7 @@ FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
 {
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FName*, FDeclId Id)
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FName>, FDeclId Id)
 {
 	return {Id, GUEIds.Members.Id, Specify<uint64>()};
 }
@@ -69,7 +73,7 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 	}
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FObjectHandle*, FDeclId Id)
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
 {
 	return {Id, GUEIds.Members.Id, Specify<int32>()};
 }
@@ -117,9 +121,53 @@ void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
 	Out = ::UE::CoreUObject::Private::MakeObjectHandle(ResolveObject(Idx));
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FWeakObjectPtr*, FDeclId Id)
+int32 FLinkerPropertyBatch::MapPropertyBag(const UPropertyBag* PropertyBag)
 {
-	return Spec((FObjectHandle*)nullptr, Id);
+	return PropertyBags.FindOrAdd(PropertyBag);
+}
+
+const UPropertyBag* FLinkerPropertyBatch::ResolvePropertyBag(int32 Idx) const
+{
+	if (const UPropertyBag* const* PropertyBag = PropertyBags.At(Idx))
+	{
+		return *PropertyBag;
+	}
+	checkf(false, TEXT("Ness PropertyBag index %d out of range (%d)."), Idx, PropertyBags.Num());
+	return nullptr;
+}
+
+FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
+{
+	// Use same 'Id' member as ObjectPtr and ClassPtr for a normal export/import reference
+	static const FMemberId		Names[] = { GUEIds.Members.Id, GUEIds.Members.PropertyBag };
+	static const FMemberSpec	Types[] = { Specify<int32>(), Specify<int32>() };
+	return { Id, NoId, 0, EMemberPresence::AllowSparse, Names, Types };
+}
+
+void FLinkerPropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
+{
+	if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(In.Get()))
+	{
+		Out.Add(GUEIds.Members.PropertyBag, MapPropertyBag(PropertyBag));
+	}
+	else
+	{
+		Out.Add(GUEIds.Members.Id, MapObject(In.Get()));
+	}
+}
+
+void FLinkerPropertyBatch::Load(TObjectPtr<const UScriptStruct>& Out, FStructLoadView In)
+{
+	FMemberLoader It(In);
+	checkSlow(It.HasMore()); // Sparse without a default struct
+	const bool bPropertyBag = It.PeekName() == GUEIds.Members.PropertyBag;
+	const int32 Index = It.GrabLeaf().AsS32();
+	Out = bPropertyBag ? ResolvePropertyBag(Index) : Cast<UScriptStruct>(ResolveObject(Index));
+}
+
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FWeakObjectPtr>, FDeclId Id)
+{
+	return Spec(Tag<FObjectHandle>{}, Id);
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
@@ -135,7 +183,7 @@ void FLinkerPropertyBatch::Load(FWeakObjectPtr& Out, FStructLoadView In)
 	Out = ::UE::CoreUObject::Private::ResolveObjectHandle(Handle);
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FSoftObjectPath*, FDeclId Id)
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FSoftObjectPath>, FDeclId Id)
 {
 	return {Id, GUEIds.Members.Id, Specify<int32>()};
 }
@@ -168,9 +216,9 @@ void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
 	}
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FSoftObjectPtr*, FDeclId Id)
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FSoftObjectPtr>, FDeclId Id)
 {
-	return Spec((FSoftObjectPath*)nullptr, Id);
+	return Spec(Tag<FSoftObjectPath>{}, Id);
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
@@ -185,7 +233,7 @@ void FLinkerPropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
 	Out = Temp;
 }
 
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FLazyObjectPtr*, FDeclId Id)
+FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FLazyObjectPtr>, FDeclId Id)
 {
 	return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
 }

@@ -2,6 +2,7 @@
 
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectPacketInternal.h"
+#include "NessUObjectRuntime.h"
 #include "NessWrite.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/LargeMemoryReader.h"

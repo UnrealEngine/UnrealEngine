@@ -236,7 +236,9 @@ static void StringifyUObjectToJsonFile(const UObject* Object)
 
 struct FMemoryPropertyBatch
 {
-	static FSoleMemberSpec Spec(FName*, FDeclId Id)
+	template<typename T> using Tag = TUEId<T>;
+
+	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id)
 	{
 		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
@@ -251,7 +253,7 @@ struct FMemoryPropertyBatch
 		Out = FSensitiveName::FromUnstableInt(LoadSole<FSensitiveName::IntType>(In)).ToName();
 	}
 
-	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
+	static FSoleMemberSpec Spec(Tag<FObjectHandle>, FDeclId Id)
 	{
 		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
@@ -262,12 +264,28 @@ struct FMemoryPropertyBatch
 		Out.Add(GUEIds.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 	
-	static constexpr void Plan(FObjectHandle*, FMemcpyLoadPlan& Out)
+	static constexpr void Plan(Tag<FObjectHandle>, FMemcpyLoadPlan& Out)
 	{
 		Out.Size = sizeof(FObjectHandle);
 	}
 
-	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
+	static FSoleMemberSpec Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
+	{
+		return Spec(Tag<FObjectHandle>{}, Id);
+	}
+
+	static void Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
+	{
+		static_assert(sizeof(In) == sizeof(uint64));
+		Out.Add(GUEIds.Members.Id, reinterpret_cast<const uint64&>(In));
+	}
+
+	static constexpr void Plan(Tag<TObjectPtr<const UScriptStruct>>, FMemcpyLoadPlan& Out)
+	{
+		Out.Size = sizeof(TObjectPtr<const UScriptStruct>);
+	}
+
+	static FSoleMemberSpec Spec(Tag<FWeakObjectPtr>, FDeclId Id)
 	{
 		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
@@ -283,7 +301,9 @@ struct FMemoryPropertyBatch
 		Out = reinterpret_cast<UObject*>(LoadSole<uint64>(In));
 	}
 
-	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
+	// static FSoleMemberSpec Spec(Tag<FSoftObjectPath>, FDeclId Id); // FMemoryPropertyBatch uses schema binding
+
+	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id)
 	{
 		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.SoftObjectPath)};
 	}
@@ -300,7 +320,7 @@ struct FMemoryPropertyBatch
 		LoadSoleStruct(&Out.GetUniqueID(), In);
 	}
 	
-	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
+	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id)
 	{
 		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
 	}
@@ -320,15 +340,7 @@ struct FMemoryPropertyBatch
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FMemoryPropertyBatchBindings
-	: public TCustomPropertyBindings<FMemoryPropertyBatch>
-{
-	FMemoryPropertyBatchBindings(FMemoryPropertyBatch& Batch, const FCustomBindings& Underlay)
-	: TCustomPropertyBindings<FMemoryPropertyBatch>(Batch, Underlay)
-	{
-		Bind(GUEIds.Structs.InstancedStructTypeHandle, ObjectPtr);
-	}
-};
+using FMemoryPropertyBatchBindings = TCustomPropertyBindings<FMemoryPropertyBatch>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -336,7 +348,6 @@ struct FMemoryBatch
 {
 	FUObjectPacket				Packet;
 	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
-	FMemoryPropertyBatch		Properties;
 };
 
 class FMemoryBatchLoader
@@ -1301,7 +1312,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	}
 
 	FMemoryBatch Plain;
-	FMemoryPropertyBatchBindings Customs(Plain.Properties, GUE.Customs);
+	FMemoryPropertyBatchBindings Customs(GUE.Customs);
 
 	// We want to ignore diffs that happen during TPS serialization when comparing the
 	// results of UE::Ness serialization. For this reason we start with TPS. Such
