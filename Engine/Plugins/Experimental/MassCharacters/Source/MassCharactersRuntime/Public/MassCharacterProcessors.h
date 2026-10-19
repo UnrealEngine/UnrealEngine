@@ -179,6 +179,13 @@ private:
 	/** Throttles the missing-owning-connection warning to one line per processor instance. */
 	bool bWarnedMissingOwningConnection = false;
 
+	/** Logs once when locked pawns holding their decision first push a connection over MaxPawns non-owned pawns. */
+	void ReportLockedPawnsOverMax(const FMassCharacterPawnReplicationFilterSharedFragment* Config, uint32 ClientConnectionId,
+		int32 ReplicatedCount, int32 MaxPawns, int32 LockedReplicatedCount);
+
+	// Config and connection pairs currently over Max, so each burst logs once.
+	TSet<TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, uint32>> LockedOverMaxConnections;
+
 	// Entities grouped by the shared fragment instance bound to their chunk, and the per-archetype
 	// collections built from each group, to make sure we don't walk through all entities several times.
 	TMap<const FMassCharacterPawnReplicationFilterSharedFragment*, TArray<FMassEntityHandle>> HandlesByConfig;

@@ -831,10 +831,10 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				}
 			}
 
-			// Bypass mode (opt-in required, client not opted in): force every entity to replicate, as
-			// if selective filtering weren't installed. The pending-init token is intentionally NOT
-			// consumed here so the OFF->ON edge survives bypass ticks and fires on the first opted-in
-			// tick to flush this state.
+			// Bypass mode (opt-in required, client not opted in): force every unlocked entity and the
+			// connection's own pawn to replicate, as if selective filtering weren't installed. The pending-init
+			// token is intentionally NOT consumed here so the OFF->ON edge survives bypass ticks and fires on
+			// the first opted-in tick to flush this state.
 			//
 			// Cost note: walks every chunk and probes TMap per entity per opted-out connection per
 			// tick. Mutation is edge-triggered, but iteration + probe are not. For high-entity counts
@@ -860,6 +860,11 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 						{
 							continue;
 						}
+						const bool bIsOwnPawn = ReplicationFilterFragment.OwningConnectionId == ClientConnectionId;
+						if (ReplicationFilterFragment.bReplicationLocked && !bIsOwnPawn)
+						{
+							continue;
+						}
 						if (!ReplicationFilterFragment.PawnSpawnTime.Contains(ClientConnectionId))
 						{
 							ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, CurrentTimeSeconds);
@@ -867,6 +872,9 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 						}
 					}
 				});
+				// Bypass replicates every unlocked entity, which ends any over-Max episode on this pair.
+				LockedOverMaxConnections.Remove(
+					TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, uint32>(ConfigPair.Key, ClientConnectionId));
 				continue;
 			}
 
@@ -892,7 +900,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 					for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 					{
 						FMassCharacterPawnReplicationFilterFragment& ReplicationFilterFragment = ReplicationFilterList[EntityIt];
-						if (!ReplicationFilterFragment.IsValid())
+						if (!ReplicationFilterFragment.IsValid() || ReplicationFilterFragment.bReplicationLocked)
 						{
 							continue;
 						}
@@ -908,7 +916,8 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 			EntitySignificances.Reset();
 			EntityHandles.Reset();
 			ProximityCandidates.Reset();
-			
+			int32 LockedReplicatedCount = 0;
+
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(CalculateSignificance)
 
@@ -917,7 +926,8 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 				// Go through this config's entities and calculate significance relative to this connection
 				EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
-					[this, &Viewers, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SignificanceCalculator]
+					[this, &Viewers, &LockedReplicatedCount, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SignificanceCalculator,
+						CurrentTimeSeconds]
 					(FMassExecutionContext& Context)
 				{
 					TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
@@ -928,6 +938,25 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 						FMassCharacterPawnReplicationFilterFragment& ReplicationFilterFragment = ReplicationFilterList[EntityIt];
 						if (!ReplicationFilterFragment.IsValid())
 						{
+							continue;
+						}
+
+						// Locked entities keep their decision and stay out of the ranking. A connection's local pawn still
+						// replicates to it, since the early out below skips the main pass.
+						if (ReplicationFilterFragment.bReplicationLocked)
+						{
+							const bool bIsOwnPawn = ReplicationFilterFragment.OwningConnectionId == ClientConnectionId;
+							const bool bIsReplicated = ReplicationFilterFragment.PawnSpawnTime.Contains(ClientConnectionId);
+							if (bIsOwnPawn && !bIsReplicated)
+							{
+								ReplicationFilterFragment.PawnSpawnTime.Add(ClientConnectionId, CurrentTimeSeconds);
+								Context.GetMutableSubsystemChecked<UMassCharacterSubsystem>().SetPawnReplicatedToConnection(
+									ReplicationFilterFragment.NetRefHandle, ClientConnectionId, true);
+							}
+							else if (!bIsOwnPawn && bIsReplicated)
+							{
+								++LockedReplicatedCount;
+							}
 							continue;
 						}
 
@@ -971,9 +1000,11 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				});
 			}
 
-			// Early out if there's no entities being considered
+			// Early out if there's no entities being considered. Locked entities keep their decision, so they need no pass.
 			if (EntitySignificances.Num() == 0)
 			{
+				ReportLockedPawnsOverMax(ConfigPair.Key, ClientConnectionId, LockedReplicatedCount,
+					FMath::Max(0, ResolvedConfig.MaxPawnsPerClient), LockedReplicatedCount);
 				continue;
 			}
 
@@ -1018,9 +1049,15 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				return A > B;
 			});
 
+			// Locked pawns absorb the budget above Min that forced pawns leave, and any beyond that replicate over Max.
+			const int32 BudgetAboveMin = FMath::Max(0, ResolvedMax - ResolvedMin - ForcedSet.Num());
+			const int32 BudgetedLockedCount = FMath::Min(LockedReplicatedCount, BudgetAboveMin);
+
+			int32 ReplicatedCount = 0;
+
 			// Calculate whether to replicate pawns with hysteresis
 			EntityQuery.ForEachEntityChunkInCollections(ConfigCollections, Context,
-				[this, ClientConnectionId, &ResolvedConfig, ResolvedMin, ResolvedMax, CurrentTimeSeconds]
+				[this, ClientConnectionId, &ResolvedConfig, &ReplicatedCount, ResolvedMin, ResolvedMax, BudgetedLockedCount, CurrentTimeSeconds]
 				(FMassExecutionContext& Context)
 			{
 				check(NonForcedSignificances.Num() > 0 || ForcedSet.Num() > 0);
@@ -1032,7 +1069,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				}
 
 				const bool bHasNonForced = NonForcedSignificances.Num() > 0;
-				const int32 EffectiveMaxBudget = FMath::Max(0, ResolvedMax - ForcedSet.Num());
+				const int32 EffectiveMaxBudget = FMath::Max(0, ResolvedMax - ForcedSet.Num() - BudgetedLockedCount);
 				const int32 MinPawnIndex = bHasNonForced ?
 					FMath::Clamp(ResolvedMin - 1, 0, NonForcedSignificances.Num() - 1) : 0;
 				const int32 MaxPawnIndex = bHasNonForced ?
@@ -1063,6 +1100,10 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 					{
 						// Always replicate own pawn regardless of settings
 						bShouldReplicate = true;
+					}
+					else if (ReplicationFilterFragment.bReplicationLocked)
+					{
+						bShouldReplicate = bWasReplicated;
 					}
 					else if (ResolvedMax == 0)
 					{
@@ -1142,10 +1183,36 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 					{
 						CharacterSubsystem->SetPawnReplicatedToConnection(ReplicationFilterFragment.NetRefHandle, ClientConnectionId, bShouldReplicate);
 					}
+
+					if (bShouldReplicate && ClientConnectionId != ReplicationFilterFragment.OwningConnectionId)
+					{
+						++ReplicatedCount;
+					}
 				}
 			});
+
+			ReportLockedPawnsOverMax(ConfigPair.Key, ClientConnectionId, ReplicatedCount, ResolvedMax, LockedReplicatedCount);
 		}
 	}
+}
+
+void UMassCharacterPawnReplicationFilterProcessor::ReportLockedPawnsOverMax(const FMassCharacterPawnReplicationFilterSharedFragment* Config,
+	const uint32 ClientConnectionId, const int32 ReplicatedCount, const int32 MaxPawns, const int32 LockedReplicatedCount)
+{
+	const TPair<const FMassCharacterPawnReplicationFilterSharedFragment*, uint32> Key(Config, ClientConnectionId);
+	const bool bUnlockedFitInMax = ReplicatedCount - LockedReplicatedCount <= MaxPawns;
+	const bool bIsOverMax = LockedReplicatedCount > 0 && ReplicatedCount > MaxPawns && bUnlockedFitInMax;
+	if (!bIsOverMax)
+	{
+		LockedOverMaxConnections.Remove(Key);
+		return;
+	}
+
+	bool bAlreadyOverMax = false;
+	LockedOverMaxConnections.Add(Key, &bAlreadyOverMax);
+	UE_CLOGF(!bAlreadyOverMax, LogMassCharacters, Log,
+		"Connection %u replicates %d pawns, over its Max of %d, while %d locked pawns hold their replication. CVarPrefix=%ls",
+		ClientConnectionId, ReplicatedCount, MaxPawns, LockedReplicatedCount, *Config->CVarPrefix.ToString());
 }
 
 void UMassCharacterPawnReplicationFilterProcessor::CleanupStaleConnectionIds(FMassExecutionContext& Context, bool bHasEntities)
@@ -1171,6 +1238,8 @@ void UMassCharacterPawnReplicationFilterProcessor::CleanupStaleConnectionIds(FMa
 					ChunkContext.GetMutableFragmentView<FMassCharacterPawnReplicationFilterFragment>())
 				{
 					Fragment.PawnSpawnTime.Reset();
+					// With every connection's decision gone there is nothing left to hold. Game code locks it again.
+					Fragment.bReplicationLocked = false;
 				}
 			});
 		}
@@ -1193,6 +1262,21 @@ void UMassCharacterPawnReplicationFilterProcessor::CleanupStaleConnectionIds(FMa
 					}
 				}
 			});
+		}
+	}
+
+	if (bFullReset)
+	{
+		LockedOverMaxConnections.Reset();
+	}
+	else if (!PendingRemovals.IsEmpty())
+	{
+		for (auto It = LockedOverMaxConnections.CreateIterator(); It; ++It)
+		{
+			if (PendingRemovals.Contains(It->Value))
+			{
+				It.RemoveCurrent();
+			}
 		}
 	}
 

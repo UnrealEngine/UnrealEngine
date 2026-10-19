@@ -347,6 +347,10 @@ struct FMassCharacterPawnReplicationFilterFragment : public FMassFragment
 	float CapsuleHalfHeight = 0.f;
 	float CapsuleRadius = 0.f;
 
+	// Server only. While set, every connection keeps its current pawn replication decision. The holder sets it every
+	// tick and clears it when done; the filter clears it only on a full connection reset.
+	bool bReplicationLocked = false;
+
 	// Calculated for this frame (server-only significance input); NotReplicated keeps it off the MassIris wire.
 	UPROPERTY(Transient, NotReplicated)
 	float EntitySignificance = 0.0f;
