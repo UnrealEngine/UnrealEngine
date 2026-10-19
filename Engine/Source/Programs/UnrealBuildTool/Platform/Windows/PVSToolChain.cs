@@ -719,12 +719,19 @@ namespace UnrealBuildTool
 			return analyzerVersion;
 		}
 
-		class ActionGraphCapture(IActionGraphBuilder inner, List<IExternalAction> actions) : ForwardingActionGraphBuilder(inner)
+		class ActionGraphCapture(IActionGraphBuilder inner, List<IExternalAction> actions, Dictionary<FileItem, IReadOnlyList<string>> textFileLines) : ForwardingActionGraphBuilder(inner)
 		{
 			public override void AddAction(IExternalAction Action)
 			{
 				base.AddAction(Action);
 				actions.Add(Action);
+			}
+
+			public override void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
+			{
+				List<string> lines = [.. ContentLines];
+				base.CreateIntermediateTextFile(FileItem, lines, AllowAsync);
+				textFileLines[FileItem] = lines;
 			}
 		}
 
@@ -763,7 +770,7 @@ namespace UnrealBuildTool
 			return compileEnvironment;
 		}
 
-		CPPOutput PreprocessCppFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph, out List<IExternalAction> preprocessActions)
+		CPPOutput PreprocessCppFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph, out List<IExternalAction> preprocessActions, out Dictionary<FileItem, IReadOnlyList<string>> textFileLines)
 		{
 			// Preprocess the source files with the regular toolchain
 			CppCompileEnvironment preprocessCompileEnvironment = new(compileEnvironment)
@@ -777,10 +784,11 @@ namespace UnrealBuildTool
 			preprocessCompileEnvironment.CppCompileWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Off; // Not sure why THIRD_PARTY_INCLUDES_START doesn't pick this up; the _Pragma appears in the preprocessed output. Perhaps in preprocess-only mode the compiler doesn't respect these?
 
 			preprocessActions = [];
-			return _innerToolChain.CompileAllCPPFiles(preprocessCompileEnvironment, inputFiles, outputDir, moduleName, new ActionGraphCapture(graph, preprocessActions));
+			textFileLines = [];
+			return _innerToolChain.CompileAllCPPFiles(preprocessCompileEnvironment, inputFiles, outputDir, moduleName, new ActionGraphCapture(graph, preprocessActions, textFileLines));
 		}
 
-		void AnalyzeCppFile(VCCompileAction preprocessAction, CppCompileEnvironment compileEnvironment, DirectoryReference outputDir, CPPOutput result, IActionGraphBuilder graph)
+		void AnalyzeCppFile(VCCompileAction preprocessAction, IReadOnlyList<string> preprocessArguments, CppCompileEnvironment compileEnvironment, DirectoryReference outputDir, CPPOutput result, IActionGraphBuilder graph)
 		{
 			FileItem sourceFileItem = preprocessAction.SourceFile!;
 			FileItem preprocessedFileItem = preprocessAction.PreprocessedFile!;
@@ -835,7 +843,7 @@ namespace UnrealBuildTool
 			};
 			configFileContents.Append($"preprocessor={preprocessor}\n");
 
-			bool shouldCompileAsC = ShouldCompileAsC(String.Join(" ", preprocessAction.Arguments), sourceFileItem.AbsolutePath);
+			bool shouldCompileAsC = ShouldCompileAsC(String.Join(" ", preprocessArguments), sourceFileItem.AbsolutePath);
 			configFileContents.AppendFormat("language={0}\n", shouldCompileAsC ? "C" : "C++");
 
 			configFileContents.Append("skip-cl-exe=yes\n");
@@ -848,12 +856,12 @@ namespace UnrealBuildTool
 
 				configFileContents.AppendFormat("std={0}\n", languageStandardForCfg);
 
-				bool disableMsExtensionsFromArgs = preprocessAction.Arguments.Any(arg => arg.Equals("/Za", StringComparison.Ordinal) || arg.Equals("-Za", StringComparison.Ordinal) || arg.Equals("/permissive-", StringComparison.Ordinal));
+				bool disableMsExtensionsFromArgs = preprocessArguments.Any(arg => arg.Equals("/Za", StringComparison.Ordinal) || arg.Equals("-Za", StringComparison.Ordinal) || arg.Equals("/permissive-", StringComparison.Ordinal));
 				bool disableMsExtensions = isVisualCppCompiler && (languageStandardForCfg == CPP_20 || disableMsExtensionsFromArgs);
 				configFileContents.AppendFormat("disable-ms-extensions={0}\n", disableMsExtensions ? "yes" : "no");
 			}
 
-			if (isVisualCppCompiler && preprocessAction.Arguments.Any(arg => arg.StartsWith("/await", StringComparison.Ordinal)))
+			if (isVisualCppCompiler && preprocessArguments.Any(arg => arg.StartsWith("/await", StringComparison.Ordinal)))
 			{
 				configFileContents.Append("msvc-await=yes\n");
 			}
@@ -1010,7 +1018,7 @@ namespace UnrealBuildTool
 			outputDir = DirectoryReference.Combine(outputDir, "PVS");
 
 			// Preprocess the source files with the regular toolchain
-			CPPOutput result = PreprocessCppFiles(compileEnvironment, inputFiles, outputDir, moduleName, graph, out List<IExternalAction> preprocessActions);
+			CPPOutput result = PreprocessCppFiles(compileEnvironment, inputFiles, outputDir, moduleName, graph, out List<IExternalAction> preprocessActions, out Dictionary<FileItem, IReadOnlyList<string>> textFileLines);
 
 			// Run the source files through PVS-Studio
 			for (int idx = 0; idx < preprocessActions.Count; idx++)
@@ -1036,7 +1044,12 @@ namespace UnrealBuildTool
 				// We don't want to run these remotely since they are very lightweight but has lots of I/O
 				preprocessAction.bCanExecuteRemotely = false;
 
-				AnalyzeCppFile(preprocessAction, compileEnvironment, outputDir, result, graph);
+				// Writing the response file clears the action's arguments, so read them back from the lines that were written
+				IReadOnlyList<string> preprocessArguments = preprocessAction.ResponseFile != null && textFileLines.TryGetValue(preprocessAction.ResponseFile, out IReadOnlyList<string>? responseFileLines)
+					? responseFileLines
+					: preprocessAction.Arguments;
+
+				AnalyzeCppFile(preprocessAction, preprocessArguments, compileEnvironment, outputDir, result, graph);
 			}
 			return result;
 		}
