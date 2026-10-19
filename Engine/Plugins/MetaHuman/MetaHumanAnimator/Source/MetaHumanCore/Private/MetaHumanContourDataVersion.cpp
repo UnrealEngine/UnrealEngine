@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanContourDataVersion.h"
+#include "MetaHumanTrackingContent.h"
 #include "Serialization/CustomVersion.h"
 #include "MetaHumanCoreLog.h"
 #include "Misc/EngineVersion.h"
@@ -14,9 +15,16 @@ const FString FMetaHumanContourDataVersion::ConfigFileName = TEXT("curves_config
 
 FString FMetaHumanContourDataVersion::GetContourDataVersionString()
 {
+	const TSharedPtr<IPlugin> TrackingContentPlugin = IPluginManager::Get().FindPlugin(TEXT(UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME));
+	if (!TrackingContentPlugin.IsValid() || !TrackingContentPlugin->IsEnabled())
+	{
+		UE_LOGF(LogMetaHumanCore, Error, "Unable to retrieve contour data version: " UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME " plugin is missing or disabled");
+		return FString();
+	}
+
 	FString VersionString;
 	FString JsonString;
-	const FString JsonFilePath = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir() +
+	const FString JsonFilePath = TrackingContentPlugin->GetContentDir() +
 		"/MeshFitting/Template/" + FMetaHumanContourDataVersion::ConfigFileName;
 
 	FFileHelper::LoadFileToString(JsonString, *JsonFilePath);

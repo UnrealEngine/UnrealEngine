@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/HyprsenseSparseNode.h"
+#include "MetaHumanTrackingContent.h"
 #include "MetaHumanTrace.h"
 #include "UObject/Package.h"
 
@@ -112,7 +113,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		using namespace UE::NNE;
 
-		UNNEModelData* FaceTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/FaceTracker.FaceTracker"));
+		UNNEModelData* FaceTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/FaceTracker.FaceTracker"));
 		UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
 
 		NNEBackend = InNNEBackend;

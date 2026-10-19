@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/HyprsenseNode.h"
+#include "MetaHumanTrackingContent.h"
 #include "MetaHumanTrace.h"
 #include "UObject/Package.h"
 
@@ -240,16 +241,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		using namespace UE::NNE;
 
-		UNNEModelData* FaceTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/FaceTracker.FaceTracker"));
+		UNNEModelData* FaceTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/FaceTracker.FaceTracker"));
 		UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
-		UNNEModelData* EyebrowTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/LeftBrowWholeFace.LeftBrowWholeFace"));
-		UNNEModelData* EyeTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/LeftEye.LeftEye"));
-		UNNEModelData* LipsTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/Lips.Lips"));
-		UNNEModelData* LipZipTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/LipZip.LipZip"));
-		UNNEModelData* NasolabialNoseTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/NasolabialNose.NasolabialNose"));
-		UNNEModelData* ChinTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/Chin.Chin"));
-		UNNEModelData* TeethTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/Teeth.Teeth"));
-		UNNEModelData* TeethConfidenceModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/TeethConfidence.TeethConfidence"));
+		UNNEModelData* EyebrowTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/LeftBrowWholeFace.LeftBrowWholeFace"));
+		UNNEModelData* EyeTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/LeftEye.LeftEye"));
+		UNNEModelData* LipsTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/Lips.Lips"));
+		UNNEModelData* LipZipTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/LipZip.LipZip"));
+		UNNEModelData* NasolabialNoseTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/NasolabialNose.NasolabialNose"));
+		UNNEModelData* ChinTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/Chin.Chin"));
+		UNNEModelData* TeethTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/Teeth.Teeth"));
+		UNNEModelData* TeethConfidenceModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME "/GenericTracker/TeethConfidence.TeethConfidence"));
 
 		NNEBackend = InNNEBackend;
 		const FString Backend = GetNNEBackend();

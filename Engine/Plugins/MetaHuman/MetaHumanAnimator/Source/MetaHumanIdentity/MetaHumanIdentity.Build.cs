@@ -32,6 +32,7 @@ public class MetaHumanIdentity : ModuleRules
 			"Projects",
 			"JsonUtilities",
 			"MetaHumanFaceContourTracker",
+			"NNE",
 			"MetaHumanFaceFittingSolver",
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanConfig",

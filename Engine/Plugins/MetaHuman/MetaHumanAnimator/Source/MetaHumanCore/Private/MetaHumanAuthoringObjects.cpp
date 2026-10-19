@@ -1,16 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanAuthoringObjects.h"
+#include "MetaHumanTrackingContent.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 
 
 
-static TArray<FString> PluginNames = { UE_PLUGIN_NAME, UE_PLUGIN_NAME "Authoring"}; // All possible places MetaHuman assets can be
+static TArray<FString> PluginNames = { UE_PLUGIN_NAME, UE_PLUGIN_NAME "Authoring", TEXT(UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME) }; // All possible places MetaHuman assets can be
 
 static bool DoesAssetExistInPlugin(const FString& InPluginName, const FString& InSubPath)
 {
-	return true;
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(InPluginName);
+	if (!Plugin.IsValid() || !Plugin->IsEnabled())
+	{
+		return false;
+	}
+
+	const FString ObjectPath = TEXT("/") + InPluginName + TEXT("/") + InSubPath;
+	return FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(ObjectPath));
 }
 
 bool FMetaHumanAuthoringObjects::ArePresent()

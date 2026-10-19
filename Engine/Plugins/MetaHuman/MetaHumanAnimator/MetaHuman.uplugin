@@ -163,6 +163,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "MetaHumanTrackingContent",
+			"Enabled": true
+		},
+		{
 			"Name": "RigLogic",
 			"Enabled": true
 		},

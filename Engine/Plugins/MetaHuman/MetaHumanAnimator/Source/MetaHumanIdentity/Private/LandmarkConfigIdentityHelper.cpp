@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandmarkConfigIdentityHelper.h"
+#include "MetaHumanTrackingContent.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanIdentityLog.h"
@@ -18,6 +19,7 @@
 const FString FLandmarkConfigIdentityHelper::ConfigGroupFileName = TEXT("curve_groups.json");
 
 FLandmarkConfigIdentityHelper::FLandmarkConfigIdentityHelper()
+	: MarkerDefs(MakeShared<FMarkerDefs>())
 {
 	NeutralPoseCurveExclusionList = {"pt_tooth_lower", "pt_tooth_upper", "pt_tooth_lower_2", "pt_tooth_upper_2", "pt_frankfurt_fl", "pt_frankfurt_fr", "pt_frankfurt_rl", "pt_frankfurt_rr"};
 	NeutralPoseGroupExclusionList = {"teeth", "cheeks_l", "cheeks_r"};
@@ -42,6 +44,8 @@ FLandmarkConfigIdentityHelper::FLandmarkConfigIdentityHelper()
 
 	if (!LoadCurvesAndLandmarksFromJson(TEXT("curves_config.json")) || !LoadGroupsFromJson(TEXT("curve_groups.json")))
 	{
+		// Keep all public queries safe and avoid exposing partially loaded definitions.
+		*MarkerDefs = FMarkerDefs();
 		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load curve data for the outliner");
 	}
 }
@@ -57,11 +61,21 @@ TSharedPtr<FMarkerDefs> FLandmarkConfigIdentityHelper::GetMarkerDefs() const
 
 bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString& InFileName)
 {
-	const FString JsonFilePath = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir() + "/MeshFitting/Template/" + InFileName;
+	const TSharedPtr<IPlugin> TrackingContentPlugin = IPluginManager::Get().FindPlugin(TEXT(UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME));
+	if (!TrackingContentPlugin.IsValid() || !TrackingContentPlugin->IsEnabled())
+	{
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to load %ls: " UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME " plugin is missing or disabled", *InFileName);
+		return false;
+	}
+	const FString JsonFilePath = TrackingContentPlugin->GetContentDir() + "/MeshFitting/Template/" + InFileName;
 
 	FString JsonString;
 
-	FFileHelper::LoadFileToString(JsonString, *JsonFilePath);
+	if (!FFileHelper::LoadFileToString(JsonString, *JsonFilePath))
+	{
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to load %ls", *JsonFilePath);
+		return false;
+	}
 
 	TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
 	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -76,6 +90,7 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 		else
 		{
 			UE_LOGF(LogMetaHumanIdentity, Error, "Unable to parse curves_config.json. The config does not contain data field");
+			return false;
 		}
 	}
 	else
@@ -89,11 +104,21 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 
 bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName) const
 {
-	const FString JsonFilePath = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir() + "/MeshFitting/Template/" + InFileName;
+	const TSharedPtr<IPlugin> TrackingContentPlugin = IPluginManager::Get().FindPlugin(TEXT(UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME));
+	if (!TrackingContentPlugin.IsValid() || !TrackingContentPlugin->IsEnabled())
+	{
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to load %ls: " UE_METAHUMAN_TRACKING_CONTENT_PLUGIN_NAME " plugin is missing or disabled", *InFileName);
+		return false;
+	}
+	const FString JsonFilePath = TrackingContentPlugin->GetContentDir() + "/MeshFitting/Template/" + InFileName;
 
 	FString JsonString;
 
-	FFileHelper::LoadFileToString(JsonString, *JsonFilePath);
+	if (!FFileHelper::LoadFileToString(JsonString, *JsonFilePath))
+	{
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to load %ls", *JsonFilePath);
+		return false;
+	}
 
 	TSharedPtr<FJsonObject> RootJsonObject = MakeShareable(new FJsonObject());
 	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
@@ -139,7 +164,6 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 
 void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<FJsonObject::FStringType, TSharedPtr<class FJsonValue>>& InConfigContourData)
 {
-	MarkerDefs = MakeShared<FMarkerDefs>();
 	for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
 	{
 		FString Name(Pair.Key);
