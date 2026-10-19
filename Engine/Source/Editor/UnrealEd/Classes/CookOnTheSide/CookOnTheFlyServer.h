@@ -1085,6 +1085,14 @@ private:
 	 */
 	void SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FName>& PossiblePackages,
 		const ITargetPlatform* TargetPlatform);
+	/**
+	 * If cooking a DLC plugin only, report as available at runtime the PossiblePackages that are in plugins the DLC
+	 * plugin depends on, because those are expected to be cooked by the cooks of those plugins. Plugins that were
+	 * enabled in the basegame cook are excluded if the basegame's CookMetadata is available; call
+	 * SelectivelyRecordDLCPackagesFromBaseGame for those.
+	 */
+	void RecordDLCPackagesFromPluginDependencies(const TSet<FName>& PossiblePackages,
+		const ITargetPlatform* TargetPlatform);
 
 	void RegisterCookByTheBookDelegates();
 	void UnregisterCookByTheBookDelegates();

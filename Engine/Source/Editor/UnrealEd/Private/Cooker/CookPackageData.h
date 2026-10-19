@@ -1451,9 +1451,13 @@ public:
 	/** Normalize the given FileName for use in looking up the cached data associated with the FileName. */
 	static FName GetStandardFileName(FStringView FileName);
 
-	/** Create and mark-cooked a batch of PackageDatas, used by DLC for cooked-in-earlier-release packages. */
+	/**
+	 * Create and mark-cooked a batch of PackageDatas, used by DLC for packages cooked in an earlier release or in
+	 * another plugin's cook. WhereCooked is recorded on each package's PlatformData.
+	 */
 	void AddExistingPackageDatasForPlatform(TConstArrayView<FConstructPackageData> ExistingPackages,
-		const ITargetPlatform* TargetPlatform, bool bExpectPackageDatasAreNew, int32& OutPackageDataFromBaseGameNum);
+		const ITargetPlatform* TargetPlatform, EWhereCooked WhereCooked, bool bExpectPackageDatasAreNew,
+		int32& OutPackageDataFromBaseGameNum);
 
 	/**
 	 * Try to find the PackageData for the given PackageName.

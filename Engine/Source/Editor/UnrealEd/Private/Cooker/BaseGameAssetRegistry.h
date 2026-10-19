@@ -69,6 +69,14 @@ public:
 	void ClearPackageDatas();
 	const TArray<FConstructPackageData>& GetPackageDatas() const;
 
+	/** Returns the path of the CookMetadata file written by the base-game cook next to its AssetRegistry. */
+	FString GetCookMetadataPath() const;
+	/**
+	 * Returns the names of the plugins that were enabled during the base-game cook, read from the CookMetadata
+	 * file on first call. Returns null if the CookMetadata file does not exist or could not be read.
+	 */
+	const TSet<FString>* GetPluginsEnabledInBaseGameCook();
+
 	/**
 	 * Looks for the possible locations that could hold the DevelopmentAssetRegistry for the given platform;
 	 * reports the filename and returns true if found. Sets OutAttemptedNames to all of the searched locations.
@@ -105,7 +113,10 @@ private:
 private:
 	FString FileName;
 	TArray<FConstructPackageData> PackageDatas;
+	TSet<FString> PluginsEnabledInBaseGameCook;
 	bool bPackageDatasLoadAttempted = false;
+	bool bPluginsEnabledInBaseGameCookLoadAttempted = false;
+	bool bPluginsEnabledInBaseGameCookValid = false;
 	bool bPreloaded = false;
 	bool bPreloadReviewed = false;
 

@@ -12,11 +12,13 @@
 #include "Cooker/CookSavePackageContext.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "CookMetadata.h"
 #include "Engine/AssetManager.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/IPluginManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
@@ -441,6 +443,41 @@ const TArray<UE::Cook::FConstructPackageData>& FBaseGameAssetRegistry::GetPackag
 	return PackageDatas;
 }
 
+FString FBaseGameAssetRegistry::GetCookMetadataPath() const
+{
+	FString Directory = FPaths::GetPath(FileName);
+	// TryGetBaseGameAssetRegistryFilename can return either <Platform>/Metadata/DevelopmentAssetRegistry.bin or
+	// <Platform>/AssetRegistry.bin; the CookMetadata file is always in the Metadata directory.
+	if (FPaths::GetCleanFilename(FileName) == GetAssetRegistryFilename())
+	{
+		Directory /= TEXT("Metadata");
+	}
+	return Directory / GetCookMetadataFilename();
+}
+
+const TSet<FString>* FBaseGameAssetRegistry::GetPluginsEnabledInBaseGameCook()
+{
+	if (!bPluginsEnabledInBaseGameCookLoadAttempted)
+	{
+		bPluginsEnabledInBaseGameCookLoadAttempted = true;
+		if (!FileName.IsEmpty())
+		{
+			FString CookMetadataPath = GetCookMetadataPath();
+			FCookMetadataState CookMetadata;
+			if (IFileManager::Get().FileExists(*CookMetadataPath) && CookMetadata.ReadFromFile(CookMetadataPath)
+				&& CookMetadata.IsValid())
+			{
+				for (const FCookMetadataPluginEntry& Entry : CookMetadata.GetPluginHierarchy().PluginsEnabledAtCook)
+				{
+					PluginsEnabledInBaseGameCook.Add(Entry.Name);
+				}
+				bPluginsEnabledInBaseGameCookValid = true;
+			}
+		}
+	}
+	return bPluginsEnabledInBaseGameCookValid ? &PluginsEnabledInBaseGameCook : nullptr;
+}
+
 FString FBaseGameAssetRegistry::GetBasedOnReleaseVersionAssetRegistryPath(const FString& ReleaseVersion,
 	const FString& PlatformName)
 {
@@ -719,7 +756,7 @@ void UCookOnTheFlyServer::RecordDLCPackagesFromBaseGame(FBeginCookContext& Begin
 			if (!BaseGameAssetRegistry->GetPackageDatas().IsEmpty())
 			{
 				PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
-					bFirstPlatformForStatusReporting, NumForStatusReporting);
+					EWhereCooked::BaseGame, bFirstPlatformForStatusReporting, NumForStatusReporting);
 			}
 			{
 				// allow game or plugins to modify if certain packages from the base game should be recooked.
@@ -831,7 +868,120 @@ void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FN
 		? PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
 	
 	PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
-		false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
+		EWhereCooked::BaseGame, false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
+}
+
+void UCookOnTheFlyServer::RecordDLCPackagesFromPluginDependencies(const TSet<FName>& PossiblePackages,
+	const ITargetPlatform* TargetPlatform)
+{
+	using namespace UE::Cook;
+
+	check(IsCookingDLCPluginOnly());
+
+	FCookSavePackageContext& Context = FindOrCreateSaveContext(TargetPlatform);
+	TRefCountPtr<FBaseGameAssetRegistry> BaseGameAssetRegistry = Context.BaseGameAssetRegistry;
+	if (!BaseGameAssetRegistry)
+	{
+		return;
+	}
+	const TSet<FString>* BaseGamePlugins = BaseGameAssetRegistry->GetPluginsEnabledInBaseGameCook();
+	if (!BaseGamePlugins)
+	{
+		UE_CALL_ONCE([&BaseGameAssetRegistry]
+			{
+				UE_LOGF(LogCook, Display,
+					"The plugin-only cook could not read the list of plugins enabled in the base-game cook from %ls. "
+					"Assuming that every plugin dependency is cooked separately; Content is Missing from Cook will "
+					"not be reported for references to packages in plugin dependencies.",
+					*BaseGameAssetRegistry->GetCookMetadataPath());
+			});
+	}
+
+	// Collect the mount points of the DLC plugin's transitive dependencies, excluding plugins that were enabled in
+	// the base-game cook: packages from those are available only if the base-game AssetRegistry has them.
+	// Without the base-game plugin list we cannot exclude any, and some missing content will go unreported.
+	TSet<FString> DependencyMountPoints;
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		TSet<FString> Visited;
+		TArray<TSharedRef<IPlugin>> Stack;
+		Visited.Add(CookByTheBookOptions->DlcName);
+		if (TSharedPtr<IPlugin> DlcPlugin = PluginManager.FindPlugin(CookByTheBookOptions->DlcName))
+		{
+			Stack.Add(DlcPlugin.ToSharedRef());
+		}
+		while (!Stack.IsEmpty())
+		{
+			TSharedRef<IPlugin> Plugin = Stack.Pop(EAllowShrinking::No);
+			for (const FPluginReferenceDescriptor& Reference : Plugin->GetDescriptor().Plugins)
+			{
+				if (!Reference.bEnabled)
+				{
+					continue;
+				}
+				bool bAlreadyVisited;
+				Visited.Add(Reference.Name, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					continue;
+				}
+
+				// A reference can leave its plugin disabled, e.g. if it is optional or excluded for the current
+				// target; such a plugin is not a dependency, and neither are its own references.
+				TSharedPtr<IPlugin> DependencyPlugin = PluginManager.FindPlugin(Reference.Name);
+				if (!DependencyPlugin || !DependencyPlugin->IsEnabled())
+				{
+					continue;
+				}
+				Stack.Add(DependencyPlugin.ToSharedRef());
+
+				if (DependencyPlugin->CanContainContent()
+					&& (!BaseGamePlugins || !BaseGamePlugins->Contains(Reference.Name)))
+				{
+					DependencyMountPoints.Add(DependencyPlugin->GetMountedAssetPath());
+				}
+			}
+		}
+	}
+	if (DependencyMountPoints.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FConstructPackageData> ConstructDatas;
+	TStringBuilder<256> PackageNameStr;
+	for (FName PackageName : PossiblePackages)
+	{
+		PackageNameStr.Reset();
+		PackageNameStr << PackageName;
+		// Request the slashes to match the format of IPlugin::GetMountedAssetPath.
+		FStringView MountPoint = FPackageName::SplitPackageNameRoot(PackageNameStr.ToView(), nullptr,
+			FPackageName::EPathFormatFlags::MountPointSlashes);
+		if (!DependencyMountPoints.ContainsByHash(GetTypeHash(MountPoint), MountPoint))
+		{
+			continue;
+		}
+
+		FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		if (!PackageData)
+		{
+			// The package does not exist on disk, so the other plugin's cook will not produce it either.
+			continue;
+		}
+		const FPackagePlatformData* PlatformData = PackageData->FindPlatformData(TargetPlatform);
+		if (PlatformData && PlatformData->GetWhereCooked() != EWhereCooked::ThisSession)
+		{
+			// Already recorded as available, e.g. found in the base-game AssetRegistry.
+			continue;
+		}
+		FConstructPackageData& ConstructData = ConstructDatas.Emplace_GetRef();
+		ConstructData.PackageName = PackageData->GetPackageName();
+		ConstructData.NormalizedFileName = PackageData->GetFileName();
+	}
+
+	int32 UnusedPackageDataFromBaseGameNum = 0;
+	PackageDatas->AddExistingPackageDatasForPlatform(ConstructDatas, TargetPlatform,
+		EWhereCooked::PluginDependency, false /* bExpectPackageDatasAreNew */, UnusedPackageDataFromBaseGameNum);
 }
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested

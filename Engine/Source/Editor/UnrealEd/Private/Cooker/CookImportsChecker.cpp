@@ -747,7 +747,7 @@ namespace
 bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
 {
 	using namespace UE::Cook;
-	static_assert((int32)EWhereCooked::Count == 3, "Need to update this function for the new value");
+	static_assert((int32)EWhereCooked::Count == 4, "Need to update this function for the new value");
 	switch (WhereCooked)
 	{
 	case EWhereCooked::ThisSession:
@@ -755,6 +755,8 @@ bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
 	case EWhereCooked::BaseGame:
 		return true;
 	case EWhereCooked::ExtraReleaseVersionAssets:
+		return true;
+	case EWhereCooked::PluginDependency:
 		return true;
 	default:
 		checkNoEntry();
@@ -779,9 +781,9 @@ bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlySe
 		PackageData ? PackageData->FindPlatformData(TargetPlatform) : nullptr;
 	if (PackagePlatformData && IsAvailableAtRuntimeFromAnotherCook(PackagePlatformData->GetWhereCooked()))
 	{
-		// The node is in a package that was cooked in the base game; this is another source of packages with
-		// unknown exports. We know the package will be available at runtime, and we make the assumption that
-		// the export within it was cooked and will be available at runtime.
+		// The node is in a package that was cooked in another cook, e.g. the base game or a plugin dependency;
+		// this is another source of packages with unknown exports. We know the package will be available at
+		// runtime, and we make the assumption that the export within it was cooked and will be available at runtime.
 		return true;
 	}
 	return false;

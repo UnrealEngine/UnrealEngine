@@ -397,6 +397,11 @@ namespace UE::Cook
 		 * in which other session they were cooked.
 		 */
 		ExtraReleaseVersionAssets,
+		/**
+		 * Current session is a DLC plugin-only cook, and the package is in a plugin that the DLC plugin depends on.
+		 * The package is expected to be cooked by the cook of that other plugin.
+		 */
+		PluginDependency,
 
 		Count,
 		NumBits = FPlatformMath::ConstExprCeilLogTwo(EWhereCooked::Count),

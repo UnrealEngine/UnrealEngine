@@ -10163,6 +10163,12 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			FFileHelper::SaveStringToFile(FString(), *(GetSandboxDirectory(PlatformNameString) / TEXT("fastcook.txt")));
 		}
 
+		// Write cook metadata file for each platform
+		{
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(WriteCookMetadata);
+			WriteCookMetadata(TargetPlatform, DevelopmentAssetRegistryHash);
+		}
+
 		if (bSaveAssetRegistry && IsCreatingReleaseVersion())
 		{
 			const FString VersionedRegistryPath = UE::Cook::FBaseGameAssetRegistry::GetCreateReleaseVersionAssetRegistryPath(
@@ -10177,12 +10183,10 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			const FString DevVersionedRegistryFilename = VersionedRegistryFilename.Replace(TEXT("AssetRegistry.bin"), *DevelopmentAssetRegistryRelativePath);
 			const FString DevCookedAssetRegistryFilename = CookedAssetRegistryFilename.Replace(TEXT("AssetRegistry.bin"), *DevelopmentAssetRegistryRelativePath);
 			IFileManager::Get().Copy(*DevVersionedRegistryFilename, *DevCookedAssetRegistryFilename, true, true);
-		}
 
-		// Write cook metadata file for each platform
-		{
-			UE_SCOPED_HIERARCHICAL_COOKTIMER(WriteCookMetadata);
-			WriteCookMetadata(TargetPlatform, DevelopmentAssetRegistryHash);
+			// Also copy cook metadata if it exists; DLC plugin-only cooks read its list of enabled plugins.
+			const FString VersionedCookMetadataFilename = VersionedRegistryPath / TEXT("Metadata") / UE::Cook::GetCookMetadataFilename();
+			IFileManager::Get().Copy(*VersionedCookMetadataFilename, *GetCookedCookMetadataFilename(TargetPlatform), true, true);
 		}
 
 		// Write ReferencedSet for use by staging and zen commands on incremental cook oplogs: they use only the ops
@@ -13041,12 +13045,13 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 			// cooking of packages in the plugin. But we still allowed runtime references of packages from elsewhere,
 			// and those were collected by EDLCookChecker. Get a list of those referenced packages, and record their
 			// WhereCooked information if present in the basegame's AssetRegistry, loading the basegame AssetRegistry
-			// as cheaply as possible. Only after setting that up should we call Verify and
-			// WriteReferencesOfUncooked.
+			// as cheaply as possible, or if they are in a plugin dependency that will be cooked separately. Only after
+			// setting that up should we call Verify and WriteReferencesOfUncooked.
 			TSet<FName> UncookedPackages = EDLCookChecker.GetReferencedUncookedPackages(*this, TargetPlatform);
 			if (!UncookedPackages.IsEmpty())
 			{
 				SelectivelyRecordDLCPackagesFromBaseGame(UncookedPackages, TargetPlatform);
+				RecordDLCPackagesFromPluginDependencies(UncookedPackages, TargetPlatform);
 			}
 		}
 

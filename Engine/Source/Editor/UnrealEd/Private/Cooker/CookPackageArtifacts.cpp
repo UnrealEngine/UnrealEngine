@@ -2091,6 +2091,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 		for (const FPackageIncrementalCookId& Id : PackageIds)
 		{
 			InProgressResults.FindOrAdd(Id.PackageName).WhereCooked = Id.WhereCooked;
+			static_assert((int32)EWhereCooked::Count == 4, "Need to update this switch for the new value");
 			switch (Id.WhereCooked)
 			{
 			case EWhereCooked::ThisSession:
@@ -2104,6 +2105,17 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 					{
 						UE_LOGF(LogCook, Warning,
 							"CookDependency fetch was requested for package %ls with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. "
+							"TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
+							*Id.PackageName.ToString());
+					});
+				Callback(Id.PackageName, FIncrementalCookAttachments());
+				break;
+			case EWhereCooked::PluginDependency:
+				// The package is cooked by another plugin's cook, and we do not have access to that cook's oplog.
+				UE_CALL_ONCE([&]
+					{
+						UE_LOGF(LogCook, Warning,
+							"CookDependency fetch was requested for package %ls with EWhereCooked::PluginDependency, which is not handled. "
 							"TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
 							*Id.PackageName.ToString());
 					});

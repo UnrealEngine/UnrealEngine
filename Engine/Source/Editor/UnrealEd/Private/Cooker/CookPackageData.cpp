@@ -2859,7 +2859,8 @@ FName FPackageDatas::GetStandardFileName(FStringView InFileName)
 }
 
 void FPackageDatas::AddExistingPackageDatasForPlatform(TConstArrayView<FConstructPackageData> ExistingPackages,
-	const ITargetPlatform* TargetPlatform, bool bExpectPackageDatasAreNew, int32& OutPackageDataFromBaseGameNum)
+	const ITargetPlatform* TargetPlatform, EWhereCooked WhereCooked, bool bExpectPackageDatasAreNew,
+	int32& OutPackageDataFromBaseGameNum)
 {
 	int32 NumPackages = ExistingPackages.Num();
 	if (NumPackages == 0)
@@ -2909,7 +2910,7 @@ void FPackageDatas::AddExistingPackageDatasForPlatform(TConstArrayView<FConstruc
 		}
 		PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded, /*bWasCookedThisSession=*/false);
 		FPackagePlatformData& PlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
-		PlatformData.SetWhereCooked(EWhereCooked::BaseGame);
+		PlatformData.SetWhereCooked(WhereCooked);
 	}
 	OutPackageDataFromBaseGameNum += ExistingPackages.Num();
 }
