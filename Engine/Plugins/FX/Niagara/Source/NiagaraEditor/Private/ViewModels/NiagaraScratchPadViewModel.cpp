@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraScratchPadViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/UObjectIterator.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -41,6 +44,8 @@
 
 void UNiagaraScratchPadViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScratchPadViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 	ObjectSelection = MakeShared<FNiagaraObjectSelection>();
 	RefreshScriptViewModels();
@@ -53,6 +58,8 @@ void UNiagaraScratchPadViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel>
 
 void UNiagaraScratchPadViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScratchPadViewModel::Finalize, NiagaraChannel);
+
 	for (TSharedRef<FNiagaraScratchPadScriptViewModel> ScriptViewModel : ScriptViewModels)
 	{
 		TearDownScriptViewModel(ScriptViewModel);
@@ -101,6 +108,8 @@ void UpdateChangeId(TSharedRef<FNiagaraSystemViewModel> SystemViewModel)
 
 void UNiagaraScratchPadViewModel::RefreshScriptViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScratchPadViewModel::RefreshScriptViewModels, NiagaraChannel);
+
 	TArray<TSharedRef<FNiagaraScratchPadScriptViewModel>> OldScriptViewModelsRemaining = ScriptViewModels;
 	ScriptViewModels.Empty();
 	bHasUnappliedChangesCache.Reset();
@@ -769,6 +778,8 @@ void UNiagaraScratchPadViewModel::TearDownScriptViewModel(TSharedRef<FNiagaraScr
 
 void UNiagaraScratchPadViewModel::RefreshEditScriptViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScratchPadViewModel::RefreshEditScriptViewModels, NiagaraChannel);
+
 	EditScriptViewModels.Empty();
 	EditScriptViewModels.Append(PinnedScriptViewModels);
 	if (ActiveScriptViewModel.IsValid())

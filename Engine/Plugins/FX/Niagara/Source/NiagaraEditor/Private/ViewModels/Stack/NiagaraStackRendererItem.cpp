@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackRenderersOwner.h"
 #include "NiagaraEmitter.h"
@@ -44,6 +47,8 @@ UNiagaraStackRendererItem::UNiagaraStackRendererItem()
 
 void UNiagaraStackRendererItem::Initialize(FRequiredEntryData InRequiredEntryData, TSharedPtr<INiagaraStackRenderersOwner> InRenderersOwner, UNiagaraRendererProperties* InRendererProperties)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::Initialize, NiagaraChannel);
+
 	checkf(RendererProperties.IsValid() == false, TEXT("Can not initialize more than once."));
 	Super::Initialize(InRequiredEntryData, FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*InRendererProperties));
 	RenderersOwner = InRenderersOwner;
@@ -53,6 +58,8 @@ void UNiagaraStackRendererItem::Initialize(FRequiredEntryData InRequiredEntryDat
 
 void UNiagaraStackRendererItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::FinalizeInternal, NiagaraChannel);
+
 	if (RendererProperties.IsValid())
 	{
 		RendererProperties->OnChanged().RemoveAll(this);
@@ -524,6 +531,8 @@ const FSlateBrush* UNiagaraStackRendererItem::GetIconBrush() const
 
 void UNiagaraStackRendererItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (RendererObject == nullptr)
 	{
 		RendererObject = NewObject<UNiagaraStackObject>(this);
@@ -594,6 +603,8 @@ void UNiagaraStackRendererItem::ProcessRendererIssues(const TArray<FNiagaraRende
 
 void UNiagaraStackRendererItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::RefreshIssues, NiagaraChannel);
+
 	if (!GetIsEnabled())
 	{
 		NewIssues.Empty();

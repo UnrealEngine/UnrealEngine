@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/Linker.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
@@ -33,6 +36,8 @@ FNiagaraScratchPadScriptViewModel::FNiagaraScratchPadScriptViewModel(bool bInIsF
 
 FNiagaraScratchPadScriptViewModel::~FNiagaraScratchPadScriptViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScratchPadScriptViewModel::~FNiagaraScratchPadScriptViewModel, NiagaraChannel);
+
 	if (EditScript.Script != nullptr)
 	{
 		if (EditScript.Script->GetLatestSource() != nullptr)
@@ -50,6 +55,8 @@ FNiagaraScratchPadScriptViewModel::~FNiagaraScratchPadScriptViewModel()
 
 void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiagaraScript* InEditScript, TWeakPtr<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScratchPadScriptViewModel::Initialize, NiagaraChannel);
+
 	OriginalScript = Script;
 	SystemViewModel = InSystemViewModel;
 
@@ -114,6 +121,8 @@ void FNiagaraScratchPadScriptViewModel::OnGraphSubObjectSelectionChanged(const U
 
 void FNiagaraScratchPadScriptViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScratchPadScriptViewModel::Finalize, NiagaraChannel);
+
 	// This pointer needs to be reset manually here because there is a shared ref cycle.
 	if (ParameterPaneViewModel.IsValid())
 	{

@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackSimulationStageGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraSimulationStageBase.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
@@ -28,6 +31,8 @@
 
 void UNiagaraStackSimulationStagePropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraSimulationStageBase* InSimulationStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::Initialize, NiagaraChannel);
+
 	checkf(SimulationStage.IsValid() == false, TEXT("Can not initialize more than once."));
 	SimulationStage = InSimulationStage;
 	FString SimulationStageStackEditorDataKey = FString::Printf(TEXT("SimulationStage-%s-Properties"), *SimulationStage->Script->GetUsageId().ToString(EGuidFormats::DigitsWithHyphens));
@@ -38,6 +43,8 @@ void UNiagaraStackSimulationStagePropertiesItem::Initialize(FRequiredEntryData I
 
 void UNiagaraStackSimulationStagePropertiesItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::FinalizeInternal, NiagaraChannel);
+
 	if (SimulationStage.IsValid())
 	{
 		SimulationStage->OnChanged().RemoveAll(this);
@@ -100,6 +107,8 @@ void UNiagaraStackSimulationStagePropertiesItem::ResetToBase()
 
 void UNiagaraStackSimulationStagePropertiesItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStagePropertiesItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (SimulationStageObject == nullptr)
 	{
 		SimulationStageObject = NewObject<UNiagaraStackObject>(this);
@@ -216,6 +225,8 @@ void UNiagaraStackSimulationStageGroup::Initialize(
 	TSharedRef<FNiagaraScriptViewModel> InScriptViewModel,
 	UNiagaraSimulationStageBase* InSimulationStage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::Initialize, NiagaraChannel);
+
 	SimulationStage = InSimulationStage;
 	SimulationStage->OnChanged().AddUObject(this, &UNiagaraStackSimulationStageGroup::SimulationStagePropertiesChanged);
 
@@ -264,6 +275,8 @@ int32 UNiagaraStackSimulationStageGroup::GetStageIndex() const
 
 void UNiagaraStackSimulationStageGroup::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::FinalizeInternal, NiagaraChannel);
+
 	if (SimulationStage.IsValid())
 	{
 		SimulationStage->OnChanged().RemoveAll(this);
@@ -273,6 +286,8 @@ void UNiagaraStackSimulationStageGroup::FinalizeInternal()
 
 void UNiagaraStackSimulationStageGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSimulationStageGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	bHasBaseSimulationStageCache.Reset();
 
 	SetDisplayName(FText::FromName(SimulationStage->SimulationStageName));

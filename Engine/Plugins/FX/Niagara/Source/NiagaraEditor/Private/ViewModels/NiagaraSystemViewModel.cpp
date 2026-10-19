@@ -2,6 +2,9 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EdGraphSchema_NiagaraSystemOverview.h"
 #include "EdGraphUtilities.h"
@@ -81,6 +84,32 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - SystemViewModel - CompileSystem"), STAT_Niaga
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemViewModel"
 
+#if CPUPROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_Initialize, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, System)
+	UE_TRACE_EVENT_FIELD(int32, EmitterCount)
+	UE_TRACE_EVENT_FIELD(bool, DataProcessingOnly)
+	UE_TRACE_EVENT_FIELD(bool, CompileForEdit)
+	UE_TRACE_EVENT_FIELD(bool, CanSimulate)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_Cleanup, NoSync)
+	UE_TRACE_EVENT_FIELD(int32, EmitterCount)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_Tick, NoSync)
+	UE_TRACE_EVENT_FIELD(int32, EmitterCount)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_RefreshAll, NoSync)
+	UE_TRACE_EVENT_FIELD(int32, EmitterCount)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraSystemViewModel_RefreshEmitterHandleViewModels, NoSync)
+	UE_TRACE_EVENT_FIELD(int32, EmitterCount)
+UE_TRACE_EVENT_END()
+#endif
+
 template<> TMap<UNiagaraSystem*, TArray<FNiagaraSystemViewModel*>> TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::ObjectsToViewModels{};
 
 FNiagaraSystemViewModel::FNiagaraSystemViewModel()
@@ -109,6 +138,15 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 
 void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSystemViewModelOptions InOptions)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_Initialize, CpuChannel | NiagaraChannel)
+		<< NiagaraSystemViewModel_Initialize.System(*InSystem.GetPathName())
+		<< NiagaraSystemViewModel_Initialize.EmitterCount(InSystem.GetNumEmitters())
+		<< NiagaraSystemViewModel_Initialize.DataProcessingOnly(InOptions.bIsForDataProcessingOnly)
+		<< NiagaraSystemViewModel_Initialize.CompileForEdit(InOptions.bCompileForEdit)
+		<< NiagaraSystemViewModel_Initialize.CanSimulate(InOptions.bCanSimulate);
+#endif
+
 	System = &InSystem;
 
 	RegisteredHandle = RegisterViewModelWithMap(System, this);
@@ -248,6 +286,11 @@ void FNiagaraSystemViewModel::InvalidateCachedParams()
 
 void FNiagaraSystemViewModel::Cleanup()
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_Cleanup, CpuChannel | NiagaraChannel)
+		<< NiagaraSystemViewModel_Cleanup.EmitterCount(EmitterHandleViewModels.Num());
+#endif
+
 	if (SystemInstance)
 	{
 		SystemInstance->OnInitialized().RemoveAll(this);
@@ -382,6 +425,8 @@ void FNiagaraSystemViewModel::Cleanup()
 
 FNiagaraSystemViewModel::~FNiagaraSystemViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::~FNiagaraSystemViewModel, NiagaraChannel);
+
 	Cleanup();
 }
 
@@ -456,6 +501,8 @@ void FNiagaraSystemViewModel::SetCompileForEdit(bool bNewState)
 
 void FNiagaraSystemViewModel::CompileSystem(bool bForce)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::CompileSystem, NiagaraChannel);
+
 	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterDuringMerge && bForce == false)
 	{
 		return;
@@ -1102,6 +1149,11 @@ bool FNiagaraSystemViewModel::WaitingOnCompilation() const
 
 void FNiagaraSystemViewModel::Tick(float DeltaTime)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_Tick, CpuChannel | NiagaraChannel)
+		<< NiagaraSystemViewModel_Tick.EmitterCount(EmitterHandleViewModels.Num());
+#endif
+
 	if (System == nullptr)
 	{
 		// If the system pointer is no longer valid, this system view model has been cleaned up and is invalid
@@ -1819,6 +1871,8 @@ void FNiagaraSystemViewModel::GetSystemMessageStores(TArray<FNiagaraMessageSourc
 
 void FNiagaraSystemViewModel::RefreshAssetMessagesDeferred()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshAssetMessagesDeferred, NiagaraChannel);
+
 	bPendingAssetMessagesChanged = true;
 }
 
@@ -1926,6 +1980,8 @@ void FNiagaraSystemViewModel::InvalidateCachedCompileStatus()
 
 void FNiagaraSystemViewModel::TickCompileStatus()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::TickCompileStatus, NiagaraChannel);
+
 	// Checking the compile status is expensive which is why it's updated on tick, and multiple scripts
 	// are time sliced across multiple frames.
 	if (WaitingOnCompilation())
@@ -2029,6 +2085,8 @@ void FNiagaraSystemViewModel::TickCompileStatus()
 
 void FNiagaraSystemViewModel::SetupPreviewComponentAndInstance()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::SetupPreviewComponentAndInstance, NiagaraChannel);
+
 	if (bCanSimulate)
 	{
 		PreviewComponent = NewObject<UNiagaraComponent>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -2053,6 +2111,11 @@ void FNiagaraSystemViewModel::SetupPreviewComponentAndInstance()
 
 void FNiagaraSystemViewModel::RefreshAll()
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_RefreshAll, CpuChannel | NiagaraChannel)
+		<< NiagaraSystemViewModel_RefreshAll.EmitterCount(EmitterHandleViewModels.Num());
+#endif
+
 	if (GetSystem().HasOutstandingCompilationRequests() == false)
 	{
 		// Data changes which require full refreshes can cause stability problems when resetting the accompanying system, especially
@@ -2076,6 +2139,8 @@ void FNiagaraSystemViewModel::RefreshAll()
 
 void FNiagaraSystemViewModel::ResetStack()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetStack, NiagaraChannel);
+
 	SystemStackViewModel->Reset();
 	ResetEmitterHandleViewModelsAndTracks();
 	RefreshAll();
@@ -2366,6 +2431,8 @@ void FNiagaraSystemViewModel::ToggleEmitterIsolation(TSharedRef<FNiagaraEmitterH
 
 void FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks, NiagaraChannel);
+
 	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : EmitterHandleViewModels)
 	{
 		EmitterHandleViewModel->Reset();
@@ -2387,6 +2454,11 @@ void FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks()
 
 void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_RefreshEmitterHandleViewModels, CpuChannel | NiagaraChannel)
+		<< NiagaraSystemViewModel_RefreshEmitterHandleViewModels.EmitterCount(EmitterHandleViewModels.Num());
+#endif
+
 	TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> OldViewModels = EmitterHandleViewModels;
 	EmitterHandleViewModels.Empty();
 	GuidToCachedStackModuleData.Empty();
@@ -2404,6 +2476,8 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 		bool bAdd = OldViewModels.Num() <= i;
 		if (bAdd)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(NiagaraSystemViewModel_CreateEmitterHandleViewModel, NiagaraChannel);
+
 			ViewModel = MakeShared<FNiagaraEmitterHandleViewModel>(bIsForDataProcessingOnly);
 			ViewModel->OnNameChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterHandleNameChanged);
 			ViewModel->GetEmitterViewModel()->OnPropertyChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterPropertyChanged);
@@ -2492,6 +2566,8 @@ void PopulateChildMovieSceneFoldersFromNiagaraFolders(const UNiagaraSystemEditor
 
 void FNiagaraSystemViewModel::RefreshSequencerTracks()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshSequencerTracks, NiagaraChannel);
+
 	TGuardValue<bool> UpdateGuard(bUpdatingSequencerFromEmitterDataChange, true);
 
 	if (Sequencer.IsValid())
@@ -2571,6 +2647,8 @@ UMovieSceneNiagaraEmitterTrack* FNiagaraSystemViewModel::GetTrackForHandleViewMo
 
 void FNiagaraSystemViewModel::SetupSequencer()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::SetupSequencer, NiagaraChannel);
+
 	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterDuringMerge || !FSlateApplicationBase::IsInitialized())
 	{
 		// we don't need a sequencer when merging emitters or if we're in a commandlet with no slate application
@@ -2713,11 +2791,15 @@ void FNiagaraSystemViewModel::DisableSelectedEmitters()
 
 void FNiagaraSystemViewModel::ResetSystem()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetSystem, NiagaraChannel);
+
 	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::ResetThisInstance, EReinitMode::ResetSystem);
 }
 
 void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiResetMode MultiResetMode, EReinitMode ReinitMode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::ResetSystem, NiagaraChannel);
+
 	// During deferred bulk editing, coalesce every reset into a single pending one (flushed by SetDeferModelUpdates(false) or the next tick) rather than reinitializing the whole system on each change.
 	if (bDeferModelUpdates)
 	{
@@ -3481,6 +3563,8 @@ void FNiagaraSystemViewModel::UpdateSystemFixedBounds()
 
 void FNiagaraSystemViewModel::RefreshPreviewLocalBounds()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshPreviewLocalBounds, NiagaraChannel);
+
 	if (PreviewComponent == nullptr || SystemInstance == nullptr)
 	{
 		return;
@@ -3673,6 +3757,8 @@ void FNiagaraSystemViewModel::ScratchPadScriptsChanged()
 
 void FNiagaraSystemViewModel::RefreshStackViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshStackViewModels, NiagaraChannel);
+
 	if (SystemStackViewModel)
 	{
 		SystemStackViewModel->RequestRefreshDeferred();
@@ -3685,6 +3771,8 @@ void FNiagaraSystemViewModel::RefreshStackViewModels()
 
 void FNiagaraSystemViewModel::RefreshAssetMessages()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshAssetMessages, NiagaraChannel);
+
 	FNiagaraMessageManager* MessageManager = FNiagaraMessageManager::Get();
 	for (const FObjectKey& MessageSourceObjectKey : MessageSourceObjectKeys)
 	{

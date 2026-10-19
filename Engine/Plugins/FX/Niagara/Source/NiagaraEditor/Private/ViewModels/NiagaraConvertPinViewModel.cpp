@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraConvertPinViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraNodeConvert.h"
 #include "NiagaraConvertNodeViewModel.h"
 #include "NiagaraConvertPinSocketViewModel.h"
@@ -113,6 +116,8 @@ void GenerateSocketViewModelsRecursive(const UEdGraphSchema_Niagara* Schema, TSh
 
 void FNiagaraConvertPinViewModel::RefreshSocketViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraConvertPinViewModel::RefreshSocketViewModels, NiagaraChannel);
+
 	SocketViewModels.Empty();
 	const UEdGraphSchema_Niagara* Schema = Cast<UEdGraphSchema_Niagara>(GraphPin.GetSchema());
 	GenerateSocketViewModelsRecursive(Schema, GetOwnerConvertNodeViewModel(), this->AsShared(), TSharedPtr<FNiagaraConvertPinSocketViewModel>(), GraphPin.Direction, Schema->PinToTypeDefinition(&GraphPin), SocketViewModels);

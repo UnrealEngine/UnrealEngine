@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackItem.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackItemFooter.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackErrorItem.h"
@@ -15,6 +18,8 @@
 
 void UNiagaraStackItem::Initialize(FRequiredEntryData InRequiredEntryData, FString InStackEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InStackEditorDataKey);
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackItem::FilterAdvancedChildren));
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackItem::FilterHiddenChildren));
@@ -51,6 +56,8 @@ void UNiagaraStackItem::SetIsEnabled(bool bInIsEnabled)
 
 void UNiagaraStackItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (ItemFooter == nullptr)
 	{
 		ItemFooter = NewObject<UNiagaraStackItemFooter>(this);
@@ -79,6 +86,8 @@ void GetContentChildren(UNiagaraStackEntry& CurrentEntry, TArray<UNiagaraStackIt
 
 void UNiagaraStackItem::PostRefreshChildrenInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItem::PostRefreshChildrenInternal, NiagaraChannel);
+
 	Super::PostRefreshChildrenInternal();
 	bool bHasAdvancedContent = false;
 	bool bHasChangedContent = false;
@@ -140,6 +149,8 @@ void UNiagaraStackItem::ToggleShowAdvancedInternal()
 
 void UNiagaraStackItemContent::Initialize(FRequiredEntryData InRequiredEntryData, FString InOwningStackItemEditorDataKey, FString InStackEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemContent::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InStackEditorDataKey);
 	OwningStackItemEditorDataKey = InOwningStackItemEditorDataKey;
 	bIsAdvanced = false;
@@ -215,6 +226,8 @@ bool UNiagaraStackItemContent::FilterHiddenChildren(const UNiagaraStackEntry& Ch
 
 void UNiagaraStackItemTextContent::Initialize(FRequiredEntryData InRequiredEntryData, FText InDisplayText, FString InOwningStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemTextContent::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey, InOwningStackItemEditorDataKey + InDisplayText.ToString());
 	DisplayText = InDisplayText;
 }

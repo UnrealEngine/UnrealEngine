@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackRenderersOwner.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "Framework/Notifications/NotificationManager.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorStyle.h"
@@ -27,6 +30,8 @@ TSharedRef<INiagaraStackRenderersOwner> FNiagaraStackRenderersOwnerStandard::Cre
 
 void FNiagaraStackRenderersOwnerStandard::Initialize(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStandard::Initialize, NiagaraChannel);
+
 	EmitterWeak = EmitterViewModel->GetEmitter().ToWeakPtr();
 	if (UNiagaraEmitter* Emitter = EmitterWeak.Emitter.Get())
 	{
@@ -36,6 +41,8 @@ void FNiagaraStackRenderersOwnerStandard::Initialize(TSharedRef<FNiagaraEmitterV
 
 FNiagaraStackRenderersOwnerStandard::~FNiagaraStackRenderersOwnerStandard()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStandard::~FNiagaraStackRenderersOwnerStandard, NiagaraChannel);
+
 	if (EmitterWeak.IsValid())
 	{
 		EmitterWeak.Emitter->OnRenderersChanged().RemoveAll(this);
@@ -149,6 +156,8 @@ TSharedRef<INiagaraStackRenderersOwner> FNiagaraStackRenderersOwnerStateless::Cr
 
 void FNiagaraStackRenderersOwnerStateless::Initialize(TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStateless::Initialize, NiagaraChannel);
+
 	StatelessEmitterWeak = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
 	if (StatelessEmitterWeak.IsValid())
 	{
@@ -158,6 +167,8 @@ void FNiagaraStackRenderersOwnerStateless::Initialize(TSharedRef<FNiagaraEmitter
 
 FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless, NiagaraChannel);
+
 	if (StatelessEmitterWeak.IsValid())
 	{
 		StatelessEmitterWeak->OnRenderersChanged().RemoveAll(this);

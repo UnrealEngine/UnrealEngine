@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "ViewModels/Stack/NiagaraStackItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackItem.h"
@@ -37,6 +40,8 @@ UNiagaraSystemSelectionViewModel::FSelectionEntry::FSelectionEntry(UNiagaraStack
 
 void UNiagaraSystemSelectionViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemSelectionViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 
 	StackSelection = NewObject<UNiagaraStackSelection>(this);
@@ -56,6 +61,8 @@ void UNiagaraSystemSelectionViewModel::Initialize(TSharedRef<FNiagaraSystemViewM
 
 void UNiagaraSystemSelectionViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemSelectionViewModel::Finalize, NiagaraChannel);
+
 	SystemViewModelWeak.Reset();
 
 	if (StackSelection != nullptr)
@@ -257,6 +264,8 @@ void CollectGroupAndItemEntries(TSharedRef<FNiagaraSystemViewModel> SystemViewMo
 
 bool UNiagaraSystemSelectionViewModel::Refresh()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemSelectionViewModel::Refresh, NiagaraChannel);
+
 	bool bSelectionChanged = false;
 
 	TMap<FGuid, TMap<FString, UNiagaraStackEntry*>> EmitterGuidToEntryKeyToEntryMap;
@@ -302,6 +311,8 @@ bool UNiagaraSystemSelectionViewModel::Refresh()
 
 void UNiagaraSystemSelectionViewModel::RefreshDeferred()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemSelectionViewModel::RefreshDeferred, NiagaraChannel);
+
 	bRefreshIsPending = true;
 }
 
@@ -371,6 +382,8 @@ void FindStackGroupsAndItemsForEntryKeysRecursive(UNiagaraStackEntry* StackEntry
 
 void UNiagaraSystemSelectionViewModel::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemSelectionViewModel::Tick, NiagaraChannel);
+
 	bool bSelectionChanged = false;
 
 	TArray<UNiagaraStackEntry*> FoundStackEntries;

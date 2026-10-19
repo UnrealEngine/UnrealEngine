@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitterHandle.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -20,6 +23,13 @@
 #include "Widgets/SNiagaraDebugger.h"
 
 #define LOCTEXT_NAMESPACE "EmitterHandleViewModel"
+
+#if CPUPROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraEmitterHandleViewModel_Initialize, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EmitterGuid)
+	UE_TRACE_EVENT_FIELD(int32, EmitterIndex)
+UE_TRACE_EVENT_END()
+#endif
 
 FNiagaraEmitterHandleViewModel::FNiagaraEmitterHandleViewModel(bool bInIsForDataProcessingOnly)
 	: EmitterHandleIndex(INDEX_NONE)
@@ -46,6 +56,8 @@ bool FNiagaraEmitterHandleViewModel::IsValid() const
 
 void FNiagaraEmitterHandleViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Cleanup, NiagaraChannel);
+
 	EmitterViewModel->Cleanup();
 	if (EmitterStackViewModel != nullptr)
 	{
@@ -105,12 +117,20 @@ void FNiagaraEmitterHandleViewModel::RemoveMessage(const FGuid& MessageKey) cons
 
 FNiagaraEmitterHandleViewModel::~FNiagaraEmitterHandleViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::~FNiagaraEmitterHandleViewModel, NiagaraChannel);
+
 	Cleanup();
 }
 
 
 void FNiagaraEmitterHandleViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InOwningSystemViewModel, int32 InEmitterHandleIndex, TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> InSimulation)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraEmitterHandleViewModel_Initialize, CpuChannel | NiagaraChannel)
+		<< NiagaraEmitterHandleViewModel_Initialize.EmitterGuid(*InOwningSystemViewModel->GetSystem().GetEmitterHandle(InEmitterHandleIndex).GetId().ToString())
+		<< NiagaraEmitterHandleViewModel_Initialize.EmitterIndex(InEmitterHandleIndex);
+#endif
+
 	OwningSystemViewModelWeak = InOwningSystemViewModel;
 	EmitterHandleIndex = InEmitterHandleIndex;
 	EmitterHandle = &InOwningSystemViewModel->GetSystem().GetEmitterHandle(InEmitterHandleIndex);
@@ -122,6 +142,8 @@ void FNiagaraEmitterHandleViewModel::Initialize(TSharedRef<FNiagaraSystemViewMod
 
 void FNiagaraEmitterHandleViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Reset, NiagaraChannel);
+
 	EmitterStackViewModel->Reset();
 	OwningSystemViewModelWeak.Reset();
 	EmitterHandleIndex = INDEX_NONE;

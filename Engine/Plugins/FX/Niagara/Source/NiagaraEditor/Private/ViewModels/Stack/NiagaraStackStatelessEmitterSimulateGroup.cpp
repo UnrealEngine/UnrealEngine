@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackStatelessEmitterSimulateGroup.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "IDetailTreeNode.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraEditorStyle.h"
@@ -175,6 +178,8 @@ protected:
 
 void UNiagaraStackStatelessEmitterSimulateGroup::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessEmitter* InStatelessEmitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterSimulateGroup::Initialize, NiagaraChannel);
+
 	AddUtilities = MakeShared<FNiagaraStatelessEmitterSimulateGroupAddUtilities>(*InStatelessEmitter, *InRequiredEntryData.StackEditorData,
 		FNiagaraStatelessEmitterSimulateGroupAddUtilities::FOnItemAdded::CreateUObject(this, &UNiagaraStackStatelessEmitterSimulateGroup::ModuleAdded));
 	Super::Initialize(
@@ -222,6 +227,8 @@ void UNiagaraStackStatelessEmitterSimulateGroup::OnTemplateChanged()
 
 void UNiagaraStackStatelessEmitterSimulateGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessEmitterSimulateGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
@@ -271,6 +278,8 @@ FString UNiagaraStackStatelessModuleItem::GenerateStackEditorDataKey(const UNiag
 
 void UNiagaraStackStatelessModuleItem::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraStatelessModule* InStatelessModule)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessModuleItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, GenerateStackEditorDataKey(InStatelessModule));
 	StatelessModuleWeak = InStatelessModule;
 	DisplayName = InStatelessModule->GetClass()->GetDisplayNameText();
@@ -394,6 +403,8 @@ UNiagaraStatelessEmitter* UNiagaraStackStatelessModuleItem::GetStatelessEmitter(
 
 void UNiagaraStackStatelessModuleItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackStatelessModuleItem::RefreshChildrenInternal, NiagaraChannel);
+
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 
 	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();

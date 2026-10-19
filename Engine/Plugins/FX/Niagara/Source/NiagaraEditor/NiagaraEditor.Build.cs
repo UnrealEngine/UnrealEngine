@@ -12,6 +12,7 @@ public class NiagaraEditor : ModuleRules
                 "RHI",
                 "Core",
 				"CoreUObject",
+				"TraceLog",
 				"CurveEditor",
 				"DerivedDataCache",
 				"ApplicationCore",

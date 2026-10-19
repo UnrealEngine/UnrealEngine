@@ -2,6 +2,9 @@
 
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "EdGraphSchema_Niagara.h"
 #include "NiagaraActions.h"
 #include "NiagaraClipboard.h"
@@ -807,6 +810,8 @@ void INiagaraParameterPanelViewModel::SelectParameterItemByName(const FName Para
 
 FNiagaraSystemToolkitParameterPanelViewModel::FNiagaraSystemToolkitParameterPanelViewModel(const TSharedPtr<FNiagaraSystemViewModel>& InSystemViewModel/*, const TWeakPtr<FNiagaraSystemGraphSelectionViewModel>& InSystemGraphSelectionViewModelWeak*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemToolkitParameterPanelViewModel::FNiagaraSystemToolkitParameterPanelViewModel, NiagaraChannel);
+
 	SystemViewModel = InSystemViewModel;
 	SystemGraphSelectionViewModelWeak = InSystemViewModel->GetSystemGraphSelectionViewModel();
 	SystemScriptGraph = SystemViewModel->GetSystemScriptViewModel()->GetGraphViewModel()->GetGraph();
@@ -814,6 +819,8 @@ FNiagaraSystemToolkitParameterPanelViewModel::FNiagaraSystemToolkitParameterPane
 
 void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemToolkitParameterPanelViewModel::Cleanup, NiagaraChannel);
+
 	UnregisterViewModelWithMap(RegisteredHandle);
 
 	UNiagaraSystem& System = SystemViewModel->GetSystem();
@@ -1682,6 +1689,8 @@ bool FNiagaraSystemToolkitParameterPanelViewModel::GetCanHandleDragDropOperation
 
 void FNiagaraSystemToolkitParameterPanelViewModel::RefreshDueToActiveDocumentChanged()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemToolkitParameterPanelViewModel::RefreshDueToActiveDocumentChanged, NiagaraChannel);
+
 	// We want to recall the section you were last in when you swapped between Primary and Scratch documents, which
 	// will invoke a full parameter refresh.
 	if (SystemViewModel->GetDocumentViewModel()->IsPrimaryDocumentActive())
@@ -2736,6 +2745,8 @@ void FNiagaraSystemToolkitParameterPanelViewModel::ReconcileOnGraphChangedBindin
 
 FNiagaraScriptToolkitParameterPanelViewModel::FNiagaraScriptToolkitParameterPanelViewModel(TSharedPtr<FNiagaraScriptViewModel> InScriptViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptToolkitParameterPanelViewModel::FNiagaraScriptToolkitParameterPanelViewModel, NiagaraChannel);
+
 	ScriptViewModel = InScriptViewModel;
 	VariableObjectSelection = ScriptViewModel->GetVariableSelection();
 
@@ -2744,6 +2755,8 @@ FNiagaraScriptToolkitParameterPanelViewModel::FNiagaraScriptToolkitParameterPane
 
 void FNiagaraScriptToolkitParameterPanelViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptToolkitParameterPanelViewModel::Cleanup, NiagaraChannel);
+
 	UnregisterViewModelWithMap(RegisteredHandle);
 
 	UNiagaraGraph* NiagaraGraph = static_cast<UNiagaraGraph*>(ScriptViewModel->GetGraphViewModel()->GetGraph());
@@ -3500,6 +3513,8 @@ void FNiagaraScriptToolkitParameterPanelViewModel::OnGraphSubObjectSelectionChan
 
 FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::FNiagaraParameterDefinitionsToolkitParameterPanelViewModel(UNiagaraParameterDefinitions* InParameterDefinitions, const TSharedPtr<FNiagaraObjectSelection>& InObjectSelection)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::FNiagaraParameterDefinitionsToolkitParameterPanelViewModel, NiagaraChannel);
+
 	ParameterDefinitionsWeak = InParameterDefinitions;
 	VariableObjectSelection = InObjectSelection;
 }
@@ -3521,6 +3536,8 @@ void FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::Init(const FPar
 
 void FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraParameterDefinitionsToolkitParameterPanelViewModel::Cleanup, NiagaraChannel);
+
 	if (ParameterDefinitionsWeak.IsValid())
 	{
 		ParameterDefinitionsWeak.Get()->GetOnParameterDefinitionsChanged().RemoveAll(this);

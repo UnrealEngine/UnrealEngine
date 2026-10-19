@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraScriptInputCollectionViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraTypes.h"
@@ -25,6 +28,8 @@ FNiagaraScriptInputCollectionViewModel::FNiagaraScriptInputCollectionViewModel(T
 
 FNiagaraScriptInputCollectionViewModel::~FNiagaraScriptInputCollectionViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptInputCollectionViewModel::~FNiagaraScriptInputCollectionViewModel, NiagaraChannel);
+
 	for (int32 i = 0; i < ParameterViewModels.Num(); i++)
 	{
 		FNiagaraScriptParameterViewModel* ParameterViewModel = (FNiagaraScriptParameterViewModel*)(&ParameterViewModels[i].Get());
@@ -47,6 +52,8 @@ FNiagaraScriptInputCollectionViewModel::~FNiagaraScriptInputCollectionViewModel(
 
 void FNiagaraScriptInputCollectionViewModel::SetScripts(TArray<FVersionedNiagaraScript>& InScripts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptInputCollectionViewModel::SetScripts, NiagaraChannel);
+
 	if (Graph.IsValid())
 	{
 		Graph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
@@ -209,6 +216,8 @@ const TArray<TSharedRef<INiagaraParameterViewModel>>& FNiagaraScriptInputCollect
 
 void FNiagaraScriptInputCollectionViewModel::RefreshParameterViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptInputCollectionViewModel::RefreshParameterViewModels, NiagaraChannel);
+
 	for (int32 i = 0; i < ParameterViewModels.Num(); i++)
 	{
 		FNiagaraScriptParameterViewModel* ParameterViewModel = (FNiagaraScriptParameterViewModel*)(&ParameterViewModels[i].Get());

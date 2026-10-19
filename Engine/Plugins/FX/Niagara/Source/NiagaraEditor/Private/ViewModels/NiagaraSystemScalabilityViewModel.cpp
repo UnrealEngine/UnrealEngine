@@ -2,6 +2,9 @@
 
 #include "ViewModels/NiagaraSystemScalabilityViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraSystem.h"
 #include "NiagaraPlatformSet.h"
@@ -26,6 +29,8 @@ UNiagaraSystemScalabilityViewModel::UNiagaraSystemScalabilityViewModel()
 
 void UNiagaraSystemScalabilityViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemScalabilityViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModel = InSystemViewModel;
 
 	PreviewPlatforms = MakeShared<FNiagaraPlatformSet>(FNiagaraPlatformSet::CreateQualityLevelMask(3));

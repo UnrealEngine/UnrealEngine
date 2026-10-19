@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
@@ -44,11 +47,15 @@
 
 void UNiagaraSystemEditorDocumentsViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemEditorDocumentsViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 }
 
 void UNiagaraSystemEditorDocumentsViewModel::Finalize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemEditorDocumentsViewModel::Finalize, NiagaraChannel);
+
 	DocumentManager.Reset();
 	TabManager.Reset();
 	ActiveDocumentTabScriptViewModel.Reset();
@@ -250,6 +257,8 @@ TSharedRef<FNiagaraSystemViewModel> UNiagaraSystemEditorDocumentsViewModel::GetS
 
 void UNiagaraSystemEditorDocumentsViewModel::InitializePreTabManager(TSharedPtr<FNiagaraSystemToolkit> InToolkit)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemEditorDocumentsViewModel::InitializePreTabManager, NiagaraChannel);
+
 	DocumentManager = MakeShareable(new FDocumentTracker);
 	DocumentManager->Initialize(InToolkit);
 
@@ -270,6 +279,8 @@ void UNiagaraSystemEditorDocumentsViewModel::InitializePreTabManager(TSharedPtr<
 
 void UNiagaraSystemEditorDocumentsViewModel::InitializePostTabManager(TSharedPtr<FNiagaraSystemToolkit> InToolkit)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSystemEditorDocumentsViewModel::InitializePostTabManager, NiagaraChannel);
+
 	TabManager = InToolkit->GetTabManager();
 
 	if (DocumentManager.IsValid())

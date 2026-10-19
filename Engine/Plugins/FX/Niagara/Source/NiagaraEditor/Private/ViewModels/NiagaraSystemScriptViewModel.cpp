@@ -2,6 +2,9 @@
 
 #include "NiagaraSystemScriptViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeInput.h"
@@ -21,6 +24,8 @@ FNiagaraSystemScriptViewModel::FNiagaraSystemScriptViewModel(bool bInIsForDataPr
 
 void FNiagaraSystemScriptViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemScriptViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 
 	UNiagaraSystem* System = GetSystem();
@@ -33,6 +38,8 @@ void FNiagaraSystemScriptViewModel::Initialize(TSharedRef<FNiagaraSystemViewMode
 
 FNiagaraSystemScriptViewModel::~FNiagaraSystemScriptViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemScriptViewModel::~FNiagaraSystemScriptViewModel, NiagaraChannel);
+
 	if (UNiagaraSystem* System = GetSystem())
 	{
 		System->OnSystemCompiled().RemoveAll(this);
@@ -173,6 +180,8 @@ FNiagaraSystemScriptViewModel::FOnSystemCompiled& FNiagaraSystemScriptViewModel:
 
 void FNiagaraSystemScriptViewModel::CompileSystem(bool bForce)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemScriptViewModel::CompileSystem, NiagaraChannel);
+
 	UNiagaraSystem* System = GetSystem();
 	if (ensure(System))
 	{

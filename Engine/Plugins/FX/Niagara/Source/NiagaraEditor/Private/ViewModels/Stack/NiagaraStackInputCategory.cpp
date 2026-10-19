@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackInputCategory.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "IDetailTreeNode.h"
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "NiagaraNodeFunctionCall.h"
@@ -29,6 +32,8 @@ using namespace FNiagaraStackGraphUtilities;
 
 void UNiagaraStackCategory::Initialize(FRequiredEntryData InRequiredEntryData, FString InOwningStackItemEditorDataKey, FString InStackEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackCategory::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey, InStackEditorDataKey);
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackCategory::FilterForVisibleCondition));
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackCategory::FilterOnlyModified));
@@ -74,6 +79,8 @@ int32 UNiagaraStackCategory::GetChildIndentLevel() const
 
 void UNiagaraStackCategory::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren,	TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackCategory::RefreshChildrenInternal, NiagaraChannel);
+
 	if (IsTopLevelCategory())
 	{
 		if (CategorySpacer == nullptr)
@@ -117,6 +124,8 @@ bool UNiagaraStackCategory::FilterForIsInlineEditConditionToggle(const UNiagaraS
 
 void UNiagaraStackScriptHierarchyCategory::Initialize(FRequiredEntryData InRequiredEntryData, const UHierarchyCategory& InHierarchyCategory, FString InOwningStackItemEditorDataKey, FString InStackEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyCategory::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey, InStackEditorDataKey);
 	HierarchyCategory = &InHierarchyCategory;
 }
@@ -235,6 +244,8 @@ FText UNiagaraStackScriptHierarchyCategory::GetTooltipText() const
 
 void UNiagaraStackScriptHierarchyCategory::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptHierarchyCategory::RefreshChildrenInternal, NiagaraChannel);
+
 	for(const UHierarchyElement* ChildHierarchyItem : HierarchyCategory->GetChildren())
 	{
 		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildHierarchyItem))
@@ -298,6 +309,8 @@ void UNiagaraStackScriptHierarchyCategory::RefreshChildrenInternal(const TArray<
 
 void UNiagaraStackSummaryCategory::Initialize(FRequiredEntryData InRequiredEntryData, TSharedPtr<FHierarchyCategoryViewModel> InCategoryViewModel, FString InOwnerStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryCategory::Initialize, NiagaraChannel);
+
 	CategoryViewModelWeakPtr = InCategoryViewModel;
 	
 	FString EditorDataKey = FString::Printf(TEXT("%s-%s"), *InOwnerStackItemEditorDataKey, *InCategoryViewModel->GetCategoryName().ToString());
@@ -316,6 +329,8 @@ FText UNiagaraStackSummaryCategory::GetDisplayName() const
 
 void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryCategory::RefreshChildrenInternal, NiagaraChannel);
+
 	FInputDataCollection State;
 	GatherInputRelationsForStack(State, GetEmitterViewModel().ToSharedRef());
 

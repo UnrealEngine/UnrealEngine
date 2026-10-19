@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackItemFooter.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraStackEditorData.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "NiagaraNode.h"
@@ -11,6 +14,8 @@ void UNiagaraStackItemFooter::Initialize(
 	FRequiredEntryData InRequiredEntryData,
 	FString InOwnerStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemFooter::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, FString());
 	OwnerStackItemEditorDataKey = InOwnerStackItemEditorDataKey;
 	bHasAdvancedContent = false;

@@ -2,6 +2,9 @@
 
 #include "ViewModels/NiagaraSystemGraphSelectionViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "Misc/Guid.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
@@ -14,6 +17,8 @@
 
 void FNiagaraSystemGraphSelectionViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemGraphSelectionViewModel::Initialize, NiagaraChannel);
+
 	SystemViewModelWeak = InSystemViewModel;
 	InSystemViewModel->GetSelectionViewModel()->OnEmitterHandleIdSelectionChanged().AddSP(this, &FNiagaraSystemGraphSelectionViewModel::RefreshSelectedEmitterScriptGraphs);
 	InSystemViewModel->OnEmitterHandleViewModelsChanged().AddSP(this, &FNiagaraSystemGraphSelectionViewModel::RefreshSelectedEmitterScriptGraphs);
@@ -27,6 +32,8 @@ const TArray<TWeakObjectPtr<UNiagaraGraph>> FNiagaraSystemGraphSelectionViewMode
 
 void FNiagaraSystemGraphSelectionViewModel::RefreshSelectedEmitterScriptGraphs()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemGraphSelectionViewModel::RefreshSelectedEmitterScriptGraphs, NiagaraChannel);
+
 	SelectedEmitterScriptGraphs.Reset();
 
 	const TArray<FGuid>& SelectedEmitterHandleIds = GetSystemSelectionViewModel()->GetSelectedEmitterHandleIds();

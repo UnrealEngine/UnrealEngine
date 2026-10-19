@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraEmitterViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraEmitterInstanceImpl.h"
@@ -50,6 +53,8 @@ FNiagaraEmitterViewModel::FNiagaraEmitterViewModel(bool bInIsForDataProcessingOn
 
 void FNiagaraEmitterViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Cleanup, NiagaraChannel);
+
 	if (NewParentWindow.IsValid())
 	{
 		NewParentWindow.Reset();
@@ -83,6 +88,8 @@ void FNiagaraEmitterViewModel::Cleanup()
 
 bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmitter, TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> InSimulation)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Initialize, NiagaraChannel);
+
 	SetEmitter(InEmitter);
 	SetSimulation(InSimulation);
 	SummaryViewHierarchyViewModel->Initialize(AsShared());
@@ -93,6 +100,8 @@ bool FNiagaraEmitterViewModel::Initialize(const FVersionedNiagaraEmitter& InEmit
 
 void FNiagaraEmitterViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::Reset, NiagaraChannel);
+
 	SetEmitter(FVersionedNiagaraEmitter());
 	SummaryViewHierarchyViewModel->GetOnHierarchyChangedDelegate().RemoveAll(this);
 	SetSimulation(nullptr);
@@ -105,6 +114,8 @@ INiagaraParameterDefinitionsSubscriber* FNiagaraEmitterViewModel::GetParameterDe
 
 FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel, NiagaraChannel);
+
 	Cleanup();
 	UnregisterViewModelWithMap(RegisteredHandle);
 
@@ -113,6 +124,8 @@ FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 
 void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterViewModel::SetEmitter, NiagaraChannel);
+
 	if (EmitterWeakPtr.IsValid())
 	{
 		EmitterWeakPtr.Emitter->OnEmitterVMCompiled().RemoveAll(this);

@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackSummaryViewInputCollection.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "IDetailTreeNode.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraConstants.h"
@@ -37,6 +40,8 @@ using namespace FNiagaraStackGraphUtilities;
 
 void UNiagaraStackSummaryViewCollection::Initialize(FRequiredEntryData InRequiredEntryData,FVersionedNiagaraEmitterWeakPtr InEmitter, FString InOwningStackItemEditorDataKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryViewCollection::Initialize, NiagaraChannel);
+
 	checkf(Emitter.Emitter == nullptr, TEXT("Can only initialize once."));
 	FString ObjectStackEditorDataKey = FString::Printf(TEXT("%s-FilteredView"), *InOwningStackItemEditorDataKey);
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey, ObjectStackEditorDataKey);
@@ -50,6 +55,8 @@ void UNiagaraStackSummaryViewCollection::Initialize(FRequiredEntryData InRequire
 
 void UNiagaraStackSummaryViewCollection::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryViewCollection::FinalizeInternal, NiagaraChannel);
+
 	TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModelPtr = GetEmitterViewModel();
 	if (EmitterViewModelPtr.IsValid() && GetEmitterViewModel()->GetEmitter().GetEmitterData())
 	{
@@ -76,6 +83,8 @@ bool UNiagaraStackSummaryViewCollection::GetIsEnabled() const
 
 void UNiagaraStackSummaryViewCollection::RefreshForAdvancedToggle()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryViewCollection::RefreshForAdvancedToggle, NiagaraChannel);
+
 	if (!IsFinalized())
 	{
 		CacheLastActiveSection();
@@ -93,7 +102,9 @@ bool UNiagaraStackSummaryViewCollection::GetShouldShowInStack() const
 }
 
 void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
-{	
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSummaryViewCollection::RefreshChildrenInternal, NiagaraChannel);
+	
 	TSharedPtr<FNiagaraEmitterViewModel> ViewModel = GetEmitterViewModel();
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ViewModel->GetSharedScriptViewModel();
 	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not refresh children when the script view model has been deleted."));

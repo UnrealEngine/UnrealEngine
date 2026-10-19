@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackEmitterPropertiesGroup.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -140,6 +143,8 @@ UNiagaraStackEmitterPropertiesGroup::UNiagaraStackEmitterPropertiesGroup()
 
 void UNiagaraStackEmitterPropertiesGroup::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesGroup::Initialize, NiagaraChannel);
+
 	FText DisplayName = LOCTEXT("EmitterPropertiesGroupName", "Properties");
 	FText Tooltip = LOCTEXT("EmitterPropertiesTooltip", "Properties which are set per Emitter.");
 	AddUtilities = MakeShared<FNiagaraStackEmitterStageAddUtilities>(InRequiredEntryData.EmitterViewModel.ToSharedRef(),
@@ -190,6 +195,8 @@ const FSlateBrush* UNiagaraStackEmitterPropertiesGroup::GetSecondaryIconBrush() 
 
 void UNiagaraStackEmitterPropertiesGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	if (PropertiesItem == nullptr)
 	{
 		PropertiesItem = NewObject<UNiagaraStackEmitterPropertiesItem>(this);
