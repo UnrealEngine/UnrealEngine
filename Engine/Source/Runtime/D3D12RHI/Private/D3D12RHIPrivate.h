@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/SingleThreadRunnable.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/ThreadManager.h"
