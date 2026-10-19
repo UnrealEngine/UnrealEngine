@@ -1861,11 +1861,12 @@ namespace UnrealBuildTool
 				//Result += " /VERBOSE";
 			}
 
-			// Avoid /INCREMENTAL getting ignored (LNK4075) due to /LTCG, /RELEASE, and /OPT:ICF
+			// Avoid /INCREMENTAL getting ignored (LNK4075) due to /LTCG, /RELEASE, /OPT:ICF, and /DYNAMICDEOPT
 			bool bUseIncrementalLinking = LinkEnvironment.bUseIncrementalLinking &&
 				LinkEnvironment.Configuration != CppConfiguration.Shipping &&
 				!Target.WindowsPlatform.bMergeIdenticalCOMDATs &&
 				!LinkEnvironment.bAllowLTCG &&
+				!IsDynamicDebuggingEnabled &&
 				Target.WindowsPlatform.Architecture == UnrealArch.X64;
 
 			// Generate an image checksum. Always for Shipping, and for other non-incremental links if enabled (see bSetImageChecksum)
@@ -2102,6 +2103,12 @@ namespace UnrealBuildTool
 				if (!Target.WindowsPlatform.Compiler.IsClang() && Target.StaticAnalyzer == StaticAnalyzer.Default && !compileEnvironment.bDisableStaticAnalysis)
 				{
 					baseCompileAction.Arguments.Add("/analyze");
+				}
+
+				// Nor does /dynamicdeopt enable dynamic debugging
+				if (IsDynamicDebuggingEnabled)
+				{
+					baseCompileAction.Arguments.Add("/dynamicdeopt");
 				}
 			}
 

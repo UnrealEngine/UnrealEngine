@@ -964,6 +964,15 @@ namespace UnrealBuildTool
 							FileItem newOutputFileItem = FileItem.GetItemByFileReference(newOutputFile);
 							newAction.ProducedItems.Add(newOutputFileItem);
 
+							// cl derives the /dynamicdeopt object name from /Fo
+							FileReference oldAltOutputFile = oldOutputFile.ChangeExtension(".alt.obj");
+							FileItem? oldAltOutputFileItem = action.ProducedItems.FirstOrDefault(x => x.Location == oldAltOutputFile);
+							if (oldAltOutputFileItem != null)
+							{
+								newAction.ProducedItems.Remove(oldAltOutputFileItem);
+								newAction.ProducedItems.Add(FileItem.GetItemByFileReference(newOutputFile.ChangeExtension(".alt.obj")));
+							}
+
 							originalFileToPatchedFile[oldOutputFile] = newOutputFile;
 
 							string newOutputPath = newOutputFile.FullName;
