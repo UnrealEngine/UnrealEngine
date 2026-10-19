@@ -71,8 +71,8 @@ void SNiagaraStackModuleItem::Tick(const FGeometry& AllottedGeometry, const doub
 
 void SNiagaraStackModuleItem::AddCustomRowWidgets(TSharedRef<SHorizontalBox> HorizontalBox)
 {
-	// Scratch navigation
-	if(ModuleItem->IsScratchModule())
+	// Scratch navigation, which opens the script for editing.
+	if(ModuleItem->IsScratchModule() && ModuleItem->IsReadOnly() == false)
 	{
 		HorizontalBox->AddSlot()
 		.AutoWidth()
@@ -189,7 +189,7 @@ TSharedRef<SWidget> SNiagaraStackModuleItem::AddContainerForRowWidgets(TSharedRe
 
 bool SNiagaraStackModuleItem::GetButtonsEnabled() const
 {
-	return ModuleItem->GetOwnerIsEnabled() && ModuleItem->GetIsEnabled();
+	return ModuleItem->GetIsEnabledAndEditable();
 }
 
 EVisibility SNiagaraStackModuleItem::GetRaiseActionMenuVisibility() const
@@ -221,13 +221,17 @@ EVisibility SNiagaraStackModuleItem::GetVersionSelectionMenuVisibility() const
 bool SNiagaraStackModuleItem::GetVersionSelectionMenuEnabled() const
 {
 	// if the module is inherited we do not allow version changes, in that case only the parent emitter can define the module version
-	return ModuleItem->CanMoveAndDelete();
+	return ModuleItem->CanMoveAndDelete() && ModuleItem->IsReadOnly() == false;
 }
 
 FText SNiagaraStackModuleItem::GetVersionSelectionMenuTooltip() const
 {
 	FText BaseText;
-	if (ModuleItem->CanMoveAndDelete())
+	if (ModuleItem->IsReadOnly())
+	{
+		BaseText = LOCTEXT("VersionTooltipReadOnly", "The version of this module script can't be changed because the stack is read only.");
+	}
+	else if (ModuleItem->CanMoveAndDelete())
 	{
 		BaseText = LOCTEXT("VersionTooltip", "Change the version of this module script.");
 	}

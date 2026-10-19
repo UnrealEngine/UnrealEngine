@@ -99,6 +99,9 @@ struct FNiagaraSystemViewModelOptions
 	/** Specifies that the view model is being constructed for data processing only and will not be displayed in the UI. */
 	bool bIsForDataProcessingOnly = false;
 
+	/** The stack can be browsed, searched and copied from, but nothing in it can be changed; emitter, parameter and timeline edits through the view model are refused too. */
+	bool bIsReadOnly = false;
+
 	/**
 	Should we compile the system for edit or not, this is only relevant if it's allowed.
 	For example when bIsForDataProcessingOnly is true we won't allow edit mode.
@@ -490,6 +493,9 @@ public:
 	/** Gets whether or not this view model is for data processing only and will not be displayed in the UI. */
 	bool GetIsForDataProcessingOnly() const;
 
+	/** Gets whether the stack and other views of this system must not allow edits. */
+	NIAGARAEDITOR_API bool GetIsReadOnly() const;
+
 	INiagaraParameterPanelViewModel* GetParameterPanelViewModel() const {
 		return ParameterPanelViewModel.Pin().Get();
 	}
@@ -863,6 +869,8 @@ private:
 
 	/** Specifies that this view model is for data processing only and will not be displayed in the UI. */
 	bool bIsForDataProcessingOnly;
+
+	bool bIsReadOnly = false;
 
 	/** If performance stats should be enable in the editor or not. */
 	bool bPerformanceStatsEnabled = false;

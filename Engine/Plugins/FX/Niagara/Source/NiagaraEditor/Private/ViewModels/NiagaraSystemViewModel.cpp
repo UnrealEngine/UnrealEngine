@@ -151,13 +151,14 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 
 	RegisteredHandle = RegisterViewModelWithMap(System, this);
 
-	bCanModifyEmittersFromTimeline = InOptions.bCanModifyEmittersFromTimeline;
+	bCanModifyEmittersFromTimeline = InOptions.bCanModifyEmittersFromTimeline && InOptions.bIsReadOnly == false;
 	bCanAutoCompile = InOptions.bCanAutoCompile;
 	bCanSimulate = InOptions.bCanSimulate;
 	EditMode = InOptions.EditMode;
 	OnGetSequencerAddMenuContent = InOptions.OnGetSequencerAddMenuContent;
 	SystemMessageLogGuidKey = InOptions.MessageLogGuid;
 	bIsForDataProcessingOnly = InOptions.bIsForDataProcessingOnly;
+	bIsReadOnly = InOptions.bIsReadOnly;
 
 	if (bIsForDataProcessingOnly == false)
 	{
@@ -347,6 +348,9 @@ void FNiagaraSystemViewModel::Cleanup()
 		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
 		Sequencer->GetSelectionChangedTracks().RemoveAll(this);
 		Sequencer->GetSelectionChangedSections().RemoveAll(this);
+
+		// Without Close, OnCloseEvent never fires and extensions bound to the sequencer (e.g. the ease curve tool) outlive it.
+		Sequencer->Close();
 		Sequencer.Reset();
 	}
 
@@ -596,6 +600,11 @@ FNiagaraSystemViewModel::FOnEmitterThumbnailRequested& FNiagaraSystemViewModel::
 
 TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitterFromAssetData(const FAssetData& AssetData)
 {
+	if (bIsReadOnly)
+	{
+		return nullptr;
+	}
+
 	UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(AssetData.GetAsset());
 	if (Emitter != nullptr)
 	{
@@ -608,6 +617,11 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitterFr
 
 TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmitter(UNiagaraEmitter& Emitter, FGuid EmitterVersion)
 {
+	if (bIsReadOnly)
+	{
+		return nullptr;
+	}
+
 	// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
 	ResetEmitterHandleViewModelsAndTracks();
 
@@ -682,6 +696,11 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddEmptyEmit
 
 TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddStatelessEmitter()
 {
+	if (bIsReadOnly)
+	{
+		return nullptr;
+	}
+
 	UNiagaraSystem& NiagaraSystem = GetSystem();
 
 	auto SetupStatelessEmitter =
@@ -778,7 +797,7 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::AddMinimalEm
 
 void FNiagaraSystemViewModel::DuplicateEmitters(TArray<FEmitterHandleToDuplicate> EmitterHandlesToDuplicate)
 {
-	if (EmitterHandlesToDuplicate.Num() <= 0)
+	if (EmitterHandlesToDuplicate.Num() <= 0 || bIsReadOnly)
 	{
 		return;
 	}
@@ -1040,7 +1059,7 @@ void FNiagaraSystemViewModel::DismissMessageAndRefresh(FNiagaraMessageSourceAndS
 
 void FNiagaraSystemViewModel::DeleteEmitters(TSet<FGuid> EmitterHandleIdsToDelete)
 {
-	if (EmitterHandleIdsToDelete.Num() > 0)
+	if (EmitterHandleIdsToDelete.Num() > 0 && bIsReadOnly == false)
 	{
 		// Reset view models before modifying the emitter handle list to prevent accessing deleted data.
 		ResetEmitterHandleViewModelsAndTracks();
@@ -1470,8 +1489,18 @@ bool FNiagaraSystemViewModel::GetIsForDataProcessingOnly() const
 	return bIsForDataProcessingOnly;
 }
 
+bool FNiagaraSystemViewModel::GetIsReadOnly() const
+{
+	return bIsReadOnly;
+}
+
 void FNiagaraSystemViewModel::AddParameter(const FNiagaraVariableBase& InUserParameter)
 {
+	if (bIsReadOnly)
+	{
+		return;
+	}
+
 	FScopedTransaction RenameParameterTransaction(LOCTEXT("AddParameterTransaction", "Add parameter"));
 	System->Modify();
 	System->GetExposedParameters().AddParameter(InUserParameter);
@@ -1479,6 +1508,11 @@ void FNiagaraSystemViewModel::AddParameter(const FNiagaraVariableBase& InUserPar
 
 bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode)
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+
 	FScopedTransaction RenameParameterTransaction(LOCTEXT("RenameParameter", "Rename parameter"));
 
 	System->Modify();
@@ -1588,6 +1622,11 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 
 bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Parameter)
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+
 	FScopedTransaction RenameParameterTransaction(LOCTEXT("DeleteParameter", "Delete parameter"));
 
 	System->Modify();
@@ -1623,6 +1662,11 @@ bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Paramet
 
 bool FNiagaraSystemViewModel::SetParameterDefaultValue(const FNiagaraVariableBase& InUserParameter, const FNiagaraVariant& InDefaultValue)
 {
+	if (bIsReadOnly)
+	{
+		return false;
+	}
+
 	int32 ParameterOffset = System->GetExposedParameters().IndexOf(InUserParameter);
 	if (ParameterOffset == INDEX_NONE)
 	{
@@ -2354,6 +2398,11 @@ void FNiagaraSystemViewModel::SetSystenIsolationEnabled(bool bIsolationEnabled)
 
 void FNiagaraSystemViewModel::EnableEmitters(TArray<FGuid> EmitterHandlesIdsToEnable)
 {
+	if (bIsReadOnly)
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("EnableSelectedEmitters", "Enable selected emitters"));
 	GetSystem().Modify();
 
@@ -2384,6 +2433,11 @@ void FNiagaraSystemViewModel::EnableEmitters(TArray<FGuid> EmitterHandlesIdsToEn
 
 void FNiagaraSystemViewModel::DisableEmitters(TArray<FGuid> EmitterHandlesIdsToDisable)
 {
+	if (bIsReadOnly)
+	{
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("DisableSelectedEmitters", "Disabled selected emitters"));
 	GetSystem().Modify();
 	
@@ -3174,7 +3228,7 @@ void FNiagaraSystemViewModel::SequencerMovieSceneModified(const UMovieScene* Mov
 
 void FNiagaraSystemViewModel::SequencerDataChanged(EMovieSceneDataChangeType DataChangeType)
 {
-	if (bUpdatingSequencerFromEmitterDataChange == false && GIsTransacting == false && NiagaraSequence)
+	if (bUpdatingSequencerFromEmitterDataChange == false && GIsTransacting == false && NiagaraSequence && bIsReadOnly == false)
 	{
 		TGuardValue<bool> UpdateGuard(bUpdatingEmittersFromSequencerDataChange, true);
 
@@ -3507,6 +3561,11 @@ void FNiagaraSystemViewModel::SystemInstanceInitialized()
 
 void FNiagaraSystemViewModel::UpdateEmitterFixedBounds()
 {
+	if (bIsReadOnly)
+	{
+		return;
+	}
+
 	for (TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
 	{
 		// if we are an emitter asset we don't require pre-selection
@@ -3535,7 +3594,7 @@ void FNiagaraSystemViewModel::UpdateEmitterFixedBounds()
 void FNiagaraSystemViewModel::UpdateSystemFixedBounds()
 {
 	// early out as we only allow system fixed bounds update on system assets
-	if(GetEditMode() != ENiagaraSystemViewModelEditMode::SystemAsset)
+	if(GetEditMode() != ENiagaraSystemViewModelEditMode::SystemAsset || bIsReadOnly)
 	{
 		return;
 	}
@@ -3627,7 +3686,7 @@ void FNiagaraSystemViewModel::ClearEmitterStats()
 // this switches the viewed emitter version in the editor, for the version selector of the referenced parent version see SNiagaraOverviewStackNode::SwitchToVersion
 bool FNiagaraSystemViewModel::ChangeEmitterVersion(const FVersionedNiagaraEmitter& Emitter, const FGuid& NewVersion)
 {
-	if (System->ChangeEmitterVersion(Emitter, NewVersion))
+	if (bIsReadOnly == false && System->ChangeEmitterVersion(Emitter, NewVersion))
 	{
 		ResetStack();
 		System->RequestCompile(false);

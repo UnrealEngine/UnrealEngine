@@ -3237,11 +3237,12 @@ bool FNiagaraEditorUtilities::AddEmitterContextMenuActions(FMenuBuilder& MenuBui
 		TSharedRef<FNiagaraSystemViewModel> OwningSystemViewModel = EmitterHandleViewModel->GetOwningSystemViewModel();
 
 		bool bSingleSelection = OwningSystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds().Num() == 1;
+		const bool bCanEdit = OwningSystemViewModel->GetIsReadOnly() == false;
 		TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel = EmitterHandleViewModel->GetEmitterViewModel();
 		MenuBuilder.BeginSection("EmitterActions", LOCTEXT("EmitterActions", "Emitter Actions"));
 		{
-		
-			if (OwningSystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
+
+			if (OwningSystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset && bCanEdit)
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("ToggleEmittersEnabled", "Enabled"),
@@ -3277,9 +3278,9 @@ bool FNiagaraEditorUtilities::AddEmitterContextMenuActions(FMenuBuilder& MenuBui
 				FUIAction(
 					FExecuteAction::CreateStatic(&FNiagaraEditorUtilities::CreateAssetFromEmitter, EmitterHandleViewModel),
 					FCanExecuteAction::CreateLambda(
-						[bSingleSelection, EmitterHandleViewModel]()
+						[bSingleSelection, bCanEdit, EmitterHandleViewModel]()
 						{
-							return bSingleSelection && EmitterHandleViewModel->GetOwningSystemEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset;
+							return bSingleSelection && bCanEdit && EmitterHandleViewModel->GetOwningSystemEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset;
 						}
 					)
 				)
@@ -3296,9 +3297,9 @@ bool FNiagaraEditorUtilities::AddEmitterContextMenuActions(FMenuBuilder& MenuBui
 				FUIAction(
 					FExecuteAction::CreateSP(EmitterViewModel, &FNiagaraEmitterViewModel::CreateNewParentWindow, EmitterHandleViewModel),
 					FCanExecuteAction::CreateLambda(
-						[bSingleSelection]()
+						[bSingleSelection, bCanEdit]()
 						{
-							return bSingleSelection;
+							return bSingleSelection && bCanEdit;
 						}
 					)
 				)
@@ -3311,9 +3312,9 @@ bool FNiagaraEditorUtilities::AddEmitterContextMenuActions(FMenuBuilder& MenuBui
 			FUIAction(
 				FExecuteAction::CreateSP(EmitterViewModel, &FNiagaraEmitterViewModel::RemoveParentEmitter),
 				FCanExecuteAction::CreateLambda(
-					[bSingleSelection, bHasParent = EmitterViewModel->HasParentEmitter()]()
+					[bSingleSelection, bCanEdit, bHasParent = EmitterViewModel->HasParentEmitter()]()
 					{
-						return bSingleSelection && bHasParent;
+						return bSingleSelection && bCanEdit && bHasParent;
 					}
 				)
 			)

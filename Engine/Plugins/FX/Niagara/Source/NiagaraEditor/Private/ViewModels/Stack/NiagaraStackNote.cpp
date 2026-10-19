@@ -39,6 +39,10 @@ TOptional<FNiagaraStackNoteData> UNiagaraStackNote::GetTargetStackNoteData() con
 
 void UNiagaraStackNote::ToggleInlineDisplay()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("ToggleNoteDisplayTransaction", "Toggled Note Display"));
 	GetStackEditorData().Modify();
 
@@ -50,6 +54,10 @@ void UNiagaraStackNote::ToggleInlineDisplay()
 
 void UNiagaraStackNote::DeleteTargetStackNote()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("DeleteNoteTransaction", "Deleted Note"));
 	GetStackEditorData().Modify();
 
@@ -60,6 +68,10 @@ void UNiagaraStackNote::DeleteTargetStackNote()
 
 void UNiagaraStackNote::UpdateNoteColor(FLinearColor LinearColor)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	FScopedTransaction Transaction(LOCTEXT("ChangeNoteColorTransaction", "Changed Note Color"));
 	GetStackEditorData().Modify();
 

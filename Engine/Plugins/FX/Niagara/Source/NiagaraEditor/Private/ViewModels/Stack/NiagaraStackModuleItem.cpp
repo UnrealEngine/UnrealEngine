@@ -165,7 +165,7 @@ TSharedPtr<IToolTip> UNiagaraStackModuleItem::GetCustomTooltipWidget() const
 
 INiagaraStackItemGroupAddUtilities* UNiagaraStackModuleItem::GetGroupAddUtilities()
 {
-	return GroupAddUtilities;
+	return IsReadOnly() ? nullptr : GroupAddUtilities;
 }
 
 void UNiagaraStackModuleItem::FinalizeInternal()
@@ -1786,6 +1786,11 @@ void UNiagaraStackModuleItem::Paste(const UNiagaraClipboardContent* ClipboardCon
 
 bool UNiagaraStackModuleItem::TestCanDeleteWithMessage(FText& OutCanDeleteMessage) const
 {
+	if (IsReadOnly())
+	{
+		OutCanDeleteMessage = LOCTEXT("CantDeleteReadOnlyToolTip", "This stack is read only.");
+		return false;
+	}
 	if (GetOwnerIsEnabled() == false)
 	{
 		OutCanDeleteMessage = LOCTEXT("CantDeleteOwnerDisabledToolTip", "This module can not be deleted because its owner is disabled.");
@@ -1810,6 +1815,10 @@ FText UNiagaraStackModuleItem::GetDeleteTransactionText() const
 
 void UNiagaraStackModuleItem::Delete()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	checkf(CanMoveAndDelete(), TEXT("This module can't be deleted"));
 	const FNiagaraEmitterHandle* EmitterHandle = GetEmitterViewModel().IsValid()
 		? FNiagaraEditorUtilities::GetEmitterHandleForEmitter(GetSystemViewModel()->GetSystem(), GetEmitterViewModel()->GetEmitter())

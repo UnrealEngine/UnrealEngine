@@ -322,6 +322,10 @@ bool UNiagaraStackEventScriptItemGroup::TestCanDeleteWithMessage(FText& OutCanDe
 
 void UNiagaraStackEventScriptItemGroup::Delete()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ScriptViewModel.Pin();
 	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not delete when the script view model has been deleted."));
 

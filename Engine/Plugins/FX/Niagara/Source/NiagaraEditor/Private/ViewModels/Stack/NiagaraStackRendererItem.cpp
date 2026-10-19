@@ -402,7 +402,7 @@ FText UNiagaraStackRendererItem::GetDeleteTransactionText() const
 
 void UNiagaraStackRendererItem::Delete()
 {
-	if (RenderersOwner.IsValid() && RenderersOwner->IsValid())
+	if (RenderersOwner.IsValid() && RenderersOwner->IsValid() && IsReadOnly() == false)
 	{
 		GetStackEditorData().Modify();
 		GetStackEditorData().SetStackEntryDisplayName(GetStackEditorDataKey(), FText());

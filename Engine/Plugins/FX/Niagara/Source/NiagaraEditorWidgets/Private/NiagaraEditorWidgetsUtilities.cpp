@@ -365,6 +365,10 @@ void ToggleShouldDebugDraw(TWeakObjectPtr<UNiagaraStackItem> StackItemWeak)
 
 bool FNiagaraStackEditorWidgetsUtilities::AddStackItemContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackItem& StackItem)
 {
+	if (StackItem.IsReadOnly())
+	{
+		return false;
+	}
 	if (StackItem.SupportsChangeEnabled())
 	{
 		MenuBuilder.BeginSection("ItemActions", LOCTEXT("ItemActions", "Item Actions"));
@@ -497,6 +501,10 @@ void ShowInsertSimulationStageMenu(TWeakObjectPtr<UNiagaraStackSimulationStageGr
 
 void FNiagaraStackEditorWidgetsUtilities::AddStackSimulationStageGroupContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackSimulationStageGroup* StackSimulationStageGroup, TSharedRef<SWidget> TargetWidget)
 {
+	if (StackSimulationStageGroup->GetEmitterStageAddUtilities() == nullptr)
+	{
+		return;
+	}
 	MenuBuilder.BeginSection("SimulationStageActions", LOCTEXT("SimulationStageActions", "Simulation Stage Actions"));
 	{
 		MenuBuilder.AddMenuEntry(
@@ -516,10 +524,11 @@ void FNiagaraStackEditorWidgetsUtilities::AddStackSimulationStageGroupContextMen
 
 bool FNiagaraStackEditorWidgetsUtilities::AddStackNoteContextMenuActions(FMenuBuilder& MenuBuilder, UNiagaraStackEntry& StackEntry)
 {
-	if(StackEntry.SupportsStackNotes())
+	const bool bCanEdit = StackEntry.IsReadOnly() == false;
+	if(StackEntry.SupportsStackNotes() && (bCanEdit || StackEntry.HasStackNoteData()))
 	{
 		MenuBuilder.BeginSection("NoteActions", LOCTEXT("NoteActions", "Note Actions"));
-		
+
 		if(StackEntry.HasStackNoteData() == false)
 		{
 			MenuBuilder.AddMenuEntry(
@@ -530,14 +539,17 @@ bool FNiagaraStackEditorWidgetsUtilities::AddStackNoteContextMenuActions(FMenuBu
 			);
 		}
 		else
-		{				
-			MenuBuilder.AddMenuEntry(
-			LOCTEXT("ToggleInlineNote", "Toggle Inline Note Display"),
-			LOCTEXT("ToggleInlineNoteTooltip", "Toggle the inline display for this row's note.\nAn inlined note will show up in the row itself, saving on space"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
-			FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::ToggleStackNoteInlineDisplay))
-			);
-		
+		{
+			if (bCanEdit)
+			{
+				MenuBuilder.AddMenuEntry(
+				LOCTEXT("ToggleInlineNote", "Toggle Inline Note Display"),
+				LOCTEXT("ToggleInlineNoteTooltip", "Toggle the inline display for this row's note.\nAn inlined note will show up in the row itself, saving on space"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
+				FUIAction(FExecuteAction::CreateUObject(&StackEntry, &UNiagaraStackEntry::ToggleStackNoteInlineDisplay))
+				);
+			}
+
 			MenuBuilder.AddMenuEntry(
 			LOCTEXT("CopyNote", "Copy Note"),
 			LOCTEXT("CopyNoteTooltip", "Copy the note of this row"),
@@ -546,7 +558,7 @@ bool FNiagaraStackEditorWidgetsUtilities::AddStackNoteContextMenuActions(FMenuBu
 			);
 		}
 			
-		if(const UNiagaraClipboardContent* ClipboardContent = FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent())
+		if(const UNiagaraClipboardContent* ClipboardContent = bCanEdit ? FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent() : nullptr)
 		{
 			if(ClipboardContent->StackNote.IsValid())
 			{
@@ -559,7 +571,7 @@ bool FNiagaraStackEditorWidgetsUtilities::AddStackNoteContextMenuActions(FMenuBu
 			}
 		}
 
-		if(StackEntry.HasStackNoteData())
+		if(StackEntry.HasStackNoteData() && bCanEdit)
 		{
 			MenuBuilder.AddMenuEntry(
 			LOCTEXT("DeleteNote", "Delete Note"),

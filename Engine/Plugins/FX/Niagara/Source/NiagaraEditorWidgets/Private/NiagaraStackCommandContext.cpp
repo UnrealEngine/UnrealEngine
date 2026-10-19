@@ -51,11 +51,12 @@ bool FNiagaraStackCommandContext::ProcessCommandBindings(const FKeyEvent& InKeyE
 
 bool FNiagaraStackCommandContext::AddEditMenuItems(FMenuBuilder& MenuBuilder)
 {
-	bool bSupportsCut = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsCut(); });
+	const bool bIsReadOnly = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->IsReadOnly(); });
+	bool bSupportsCut = bIsReadOnly == false && SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsCut(); });
 	bool bSupportsCopy = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsCopy(); });
-	bool bSupportsPaste = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsPaste(); });
-	bool bSupportsDelete = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsDelete(); });
-	bool bSupportsRename = SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsRename(); });
+	bool bSupportsPaste = bIsReadOnly == false && SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsPaste(); });
+	bool bSupportsDelete = bIsReadOnly == false && SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsDelete(); });
+	bool bSupportsRename = bIsReadOnly == false && SelectedEntries.ContainsByPredicate([](const UNiagaraStackEntry* SelectedEntry) { return SelectedEntry->SupportsRename(); });
 	const bool bSupportsJumpToParameterUsage = CanJumpToParameterUsage();
 	if (bSupportsCut || bSupportsCopy || bSupportsPaste || bSupportsDelete || bSupportsRename || bSupportsJumpToParameterUsage)
 	{
@@ -263,7 +264,7 @@ bool FNiagaraStackCommandContext::CanRenameSelectedEntries() const
 {
 	if (SelectedEntries.Num() == 1)
 	{
-		return SelectedEntries[0]->SupportsRename();
+		return SelectedEntries[0]->SupportsRename() && SelectedEntries[0]->IsReadOnly() == false;
 	}
 
 	return false;

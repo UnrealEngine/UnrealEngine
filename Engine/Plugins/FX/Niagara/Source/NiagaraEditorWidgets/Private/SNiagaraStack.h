@@ -52,6 +52,8 @@ private:
 
 	TSharedRef<ITableRow> OnGenerateRowForStackItem(UNiagaraStackEntry* Item, const TSharedRef<STableViewBase>& OwnerTable);
 
+	void DisableValueWidgetIfReadOnly(UNiagaraStackEntry* Item, const FRowWidgets& RowWidgets) const;
+
 	TSharedRef<ITableRow> OnGenerateRowForTopLevelObject(TSharedRef<UNiagaraStackViewModel::FTopLevelViewModel> Item, const TSharedRef<STableViewBase>& OwnerTable);
 
 	

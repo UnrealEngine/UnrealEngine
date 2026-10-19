@@ -74,7 +74,7 @@ TSharedRef<SWidget> SNiagaraStackDisplayName::ConstructChildren()
 	TopLevelViewModelCountAtLastConstruction = NumTopLevelEmitters;
 
 	// Next add the main name widget which will be the alternate name if it's available, otherwise it's the regular display name.
-	if (StackEntryItem->SupportsRename())
+	if (StackEntryItem->SupportsRename() && StackEntryItem->IsReadOnly() == false)
 	{
 		// If the entry can be renamed we need an editable text block.
 		NameWidgets.Add(SAssignNew(EditableTextBlock, SInlineEditableTextBlock)

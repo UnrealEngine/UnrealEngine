@@ -25,8 +25,11 @@ void FNiagaraStackPropertyRowUtilities::OnFillPropertyRowContextMenu(FMenuBuilde
 		return;
 	}
 
+	const bool bIsReadOnly = PropertyRow->IsReadOnly();
+
 	// Allow the property customization to contribute context menu actions regardless of copy/paste support.
-	if (TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization = PropertyRow->GetCustomization())
+	TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization = bIsReadOnly ? nullptr : PropertyRow->GetCustomization();
+	if (Customization.IsValid())
 	{
 		Customization->GenerateContextMenuActions(PropertyRow, MenuBuilder);
 	}
@@ -62,14 +65,22 @@ void FNiagaraStackPropertyRowUtilities::OnFillPropertyRowContextMenu(FMenuBuilde
 				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				CopyAction);
 
-			MenuBuilder.AddMenuEntry(
-				NSLOCTEXT("NiagaraStackPropertyRowUtilities", "PasteProperty", "Paste"),
-				NSLOCTEXT("NiagaraStackPropertyRowUtilities", "PastePropertyToolTip", "Paste the copied value here"),
-				FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Paste"),
-				PasteAction);
+			if (bIsReadOnly == false)
+			{
+				MenuBuilder.AddMenuEntry(
+					NSLOCTEXT("NiagaraStackPropertyRowUtilities", "PasteProperty", "Paste"),
+					NSLOCTEXT("NiagaraStackPropertyRowUtilities", "PastePropertyToolTip", "Paste the copied value here"),
+					FSlateIcon(FCoreStyle::Get().GetStyleSetName(), "GenericCommands.Paste"),
+					PasteAction);
+			}
 		}
 		MenuBuilder.EndSection();
 		bEditSectionAdded = true;
+	}
+
+	if (bIsReadOnly)
+	{
+		return;
 	}
 
 	if (bEditSectionAdded && PropertyNodeWidgetActions.CustomMenuItems.Num() > 0)

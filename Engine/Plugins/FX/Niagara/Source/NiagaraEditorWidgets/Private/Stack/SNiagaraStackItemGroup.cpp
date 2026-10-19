@@ -48,7 +48,7 @@ void SNiagaraStackItemGroup::Construct(const FArguments& InArgs, UNiagaraStackIt
 	}
 
 	// Delete group button
-	if (Group->SupportsDelete())
+	if (Group->SupportsDelete() && Group->IsReadOnly() == false)
 	{
 		RowBox->AddSlot()
 		.AutoWidth()
@@ -141,7 +141,7 @@ ECheckBoxState SNiagaraStackItemGroup::CheckEnabledStatus() const
 
 bool SNiagaraStackItemGroup::GetEnabledCheckBoxEnabled() const
 {
-	return Group->GetOwnerIsEnabled();
+	return Group->GetOwnerIsEnabled() && Group->IsReadOnly() == false;
 }
 
 #undef LOCTEXT_NAMESPACE

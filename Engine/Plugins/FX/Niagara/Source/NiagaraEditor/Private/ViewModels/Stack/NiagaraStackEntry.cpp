@@ -611,8 +611,19 @@ bool UNiagaraStackEntry::CanDrag() const
 	return false;
 }
 
+bool UNiagaraStackEntry::IsReadOnly() const
+{
+	TSharedPtr<FNiagaraSystemViewModel> PinnedSystemViewModel = SystemViewModel.Pin();
+	return PinnedSystemViewModel.IsValid() && PinnedSystemViewModel->GetIsReadOnly();
+}
+
 TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::CanDrop(const FDropRequest& DropRequest)
 {
+	if (IsReadOnly())
+	{
+		return TOptional<FDropRequestResponse>();
+	}
+
 	TOptional<FDropRequestResponse> Response = CanDropInternal(DropRequest);
 	if (Response.IsSet())
 	{
@@ -628,6 +639,11 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::CanDrop(
 
 TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::Drop(const FDropRequest& DropRequest)
 {
+	if (IsReadOnly())
+	{
+		return TOptional<FDropRequestResponse>();
+	}
+
 	TOptional<FDropRequestResponse> Response = DropInternal(DropRequest);
 	if (Response.IsSet())
 	{
@@ -1176,6 +1192,11 @@ void UNiagaraStackEntry::ChildRequestFullRefreshDeferred()
 
 TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::ChildRequestCanDrop(const UNiagaraStackEntry& TargetChild, const FDropRequest& DropRequest)
 {
+	if (IsReadOnly())
+	{
+		return TOptional<FDropRequestResponse>();
+	}
+
 	TOptional<FDropRequestResponse> Response = ChildRequestCanDropInternal(TargetChild, DropRequest);
 	if (Response.IsSet())
 	{
@@ -1191,6 +1212,11 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::ChildReq
 
 TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::ChildRequestDrop(const UNiagaraStackEntry& TargetChild, const FDropRequest& DropRequest)
 {
+	if (IsReadOnly())
+	{
+		return TOptional<FDropRequestResponse>();
+	}
+
 	TOptional<FDropRequestResponse> Response = ChildRequestDropInternal(TargetChild, DropRequest);
 	if (Response.IsSet())
 	{
@@ -1206,12 +1232,12 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::ChildReq
 
 bool UNiagaraStackEntry::GetIsRenamePending() const
 {
-	return SupportsRename() && IsFinalized() == false && GetStackEditorData().GetStackEntryIsRenamePending(StackEditorDataKey);
+	return SupportsRename() && IsReadOnly() == false && IsFinalized() == false && GetStackEditorData().GetStackEntryIsRenamePending(StackEditorDataKey);
 }
 
 void UNiagaraStackEntry::SetIsRenamePending(bool bIsRenamePending)
 {
-	if (SupportsRename() && IsFinalized() == false)
+	if (SupportsRename() && IsReadOnly() == false && IsFinalized() == false)
 	{
 		GetStackEditorData().SetStackEntryIsRenamePending(StackEditorDataKey, bIsRenamePending);
 	}
@@ -1219,7 +1245,7 @@ void UNiagaraStackEntry::SetIsRenamePending(bool bIsRenamePending)
 
 void UNiagaraStackEntry::OnRenamed(FText NewName)
 {
-	if (SupportsRename())
+	if (SupportsRename() && IsReadOnly() == false)
 	{
 		if (!NewName.EqualTo(AlternateDisplayName.Get(FText::GetEmpty())))
 		{
@@ -1254,6 +1280,11 @@ FNiagaraStackNoteData UNiagaraStackEntry::GetStackNoteData() const
 
 void UNiagaraStackEntry::SetStackNoteData(FNiagaraStackNoteData InStackNoteData)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
+
 	if(InStackNoteData.IsValid())
 	{
 		GetStackEditorData().AddOrReplaceStackNote(GetStackEditorDataKey(), InStackNoteData);
@@ -1268,7 +1299,7 @@ void UNiagaraStackEntry::SetStackNoteData(FNiagaraStackNoteData InStackNoteData)
 
 void UNiagaraStackEntry::DeleteStackNoteData()
 {
-	if(HasStackNoteData())
+	if(HasStackNoteData() && IsReadOnly() == false)
 	{
 		FScopedTransaction Transaction(LOCTEXT("DeleteStackNoteTransaction", "Deleted Stack Note"));
 		GetStackEditorData().Modify();
@@ -1280,7 +1311,7 @@ void UNiagaraStackEntry::DeleteStackNoteData()
 
 void UNiagaraStackEntry::AddStackNote()
 {
-	if(SupportsStackNotes())
+	if(SupportsStackNotes() && IsReadOnly() == false)
 	{
 		if(HasStackNoteData() == false)
 		{
@@ -1305,7 +1336,7 @@ void UNiagaraStackEntry::AddStackNote()
 
 void UNiagaraStackEntry::ToggleStackNoteInlineDisplay()
 {
-	if(GetStackNote() != nullptr)
+	if(GetStackNote() != nullptr && IsReadOnly() == false)
 	{
 		GetStackNote()->ToggleInlineDisplay();
 	}
@@ -1318,7 +1349,7 @@ void UNiagaraStackEntry::CopyStackNote()
 
 void UNiagaraStackEntry::PasteStackNote()
 {
-	if(SupportsStackNotes())
+	if(SupportsStackNotes() && IsReadOnly() == false)
 	{
 		if(const UNiagaraClipboardContent* ClipboardContent = FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent())
 		{

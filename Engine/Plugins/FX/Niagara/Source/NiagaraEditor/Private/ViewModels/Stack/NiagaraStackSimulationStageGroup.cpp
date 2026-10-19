@@ -253,11 +253,18 @@ bool UNiagaraStackSimulationStageGroup::GetIsEnabled() const
 
 void UNiagaraStackSimulationStageGroup::SetIsEnabled(bool bEnabled)
 {
-	SimulationStageProperties->SetSimulationStageEnabled(bEnabled);
+	if (IsReadOnly() == false)
+	{
+		SimulationStageProperties->SetSimulationStageEnabled(bEnabled);
+	}
 }
 
 INiagaraStackItemGroupAddUtilities* UNiagaraStackSimulationStageGroup::GetEmitterStageAddUtilities() const
 {
+	if (IsReadOnly())
+	{
+		return nullptr;
+	}
 	if (EmitterStageAddUtilities.IsValid() == false)
 	{
 		EmitterStageAddUtilities = MakeShared<FNiagaraStackEmitterStageAddUtilities>(GetEmitterViewModel(), FNiagaraStackEmitterStageAddUtilities::FOnItemAdded::CreateUObject(this, &UNiagaraStackSimulationStageGroup::StageAdded), false, true);
@@ -418,6 +425,10 @@ bool UNiagaraStackSimulationStageGroup::TestCanDeleteWithMessage(FText& OutCanDe
 
 void UNiagaraStackSimulationStageGroup::Delete()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ScriptViewModel.Pin();
 	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not delete when the script view model has been deleted."));
 

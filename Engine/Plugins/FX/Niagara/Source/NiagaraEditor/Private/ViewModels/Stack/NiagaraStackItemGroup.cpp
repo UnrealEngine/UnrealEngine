@@ -51,7 +51,7 @@ bool UNiagaraStackItemGroup::GetIsEnabled() const
 
 INiagaraStackItemGroupAddUtilities* UNiagaraStackItemGroup::GetAddUtilities() const
 {
-	return AddUtilities;
+	return IsReadOnly() ? nullptr : AddUtilities;
 }
 
 uint32 UNiagaraStackItemGroup::GetRecursiveStackIssuesCount() const

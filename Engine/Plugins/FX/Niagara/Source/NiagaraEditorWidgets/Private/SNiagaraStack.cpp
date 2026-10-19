@@ -166,6 +166,7 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<FNiagaraEmitterHandleViewModel> InEmitterHandleViewModel, UNiagaraStackEntry* InRootEntry, UNiagaraStackViewModel* InStackViewModel)
 	{
 		EmitterHandleViewModel = InEmitterHandleViewModel;
+		const bool bIsReadOnly = InEmitterHandleViewModel->GetOwningSystemViewModel()->GetIsReadOnly();
 		ChildSlot
 		[
 			SNew(SBorder)
@@ -190,6 +191,7 @@ public:
 						.ToolTipText(LOCTEXT("EnabledToolTip", "Toggles whether this emitter is enabled. Disabled emitters don't simulate or render."))
 						.IsChecked(EmitterHandleViewModel.ToSharedRef(), &FNiagaraEmitterHandleViewModel::GetIsEnabledCheckState)
 						.OnCheckStateChanged(EmitterHandleViewModel.ToSharedRef(), &FNiagaraEmitterHandleViewModel::OnIsEnabledCheckStateChanged)
+						.IsEnabled(bIsReadOnly == false)
 					]
 					+ SHorizontalBox::Slot()
 					.Padding(2)
@@ -211,7 +213,7 @@ public:
 							.Text(EmitterHandleViewModel.ToSharedRef(), &FNiagaraEmitterHandleViewModel::GetNameText)
 							.OnTextCommitted(EmitterHandleViewModel.ToSharedRef(), &FNiagaraEmitterHandleViewModel::OnNameTextComitted)
 							.OnVerifyTextChanged(EmitterHandleViewModel.ToSharedRef(), &FNiagaraEmitterHandleViewModel::VerifyNameTextChanged)
-							.IsReadOnly(EmitterHandleViewModel->CanRenameEmitter() == false)
+							.IsReadOnly(bIsReadOnly || EmitterHandleViewModel->CanRenameEmitter() == false)
 						]
 						+ SWrapBox::Slot()
 						.Padding(4, 0, 0, 0)
@@ -521,6 +523,15 @@ bool SNiagaraStack::IsEntryFocusedInSearch(UNiagaraStackEntry* Entry) const
 
 void SNiagaraStack::SelectStackEntry(UNiagaraStackEntry* StackEntry, FNiagaraStackEntrySelectionConfig Config)
 {
+	if (StackEntry == nullptr)
+	{
+		if (Config.bSelectRow)
+		{
+			StackTree->ClearSelection();
+		}
+		return;
+	}
+
 	if(StackViewModel && StackEntry->IsFinalized() == false)
 	{
 		if(Config.bScrollToAndExpand)
@@ -663,7 +674,7 @@ TSharedRef<SWidget> SNiagaraStack::GetViewOptionsMenu() const
 
 FReply SNiagaraStack::OnRowDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, UNiagaraStackEntry* InStackEntry)
 {
-	if (InStackEntry->CanDrag())
+	if (InStackEntry->CanDrag() && InStackEntry->IsReadOnly() == false)
 	{
 		TArray<UNiagaraStackEntry*> DraggedEntries;
 		DraggedEntries.Add(InStackEntry);
@@ -754,6 +765,7 @@ TSharedRef<ITableRow> SNiagaraStack::OnGenerateRowForStackItem(UNiagaraStackEntr
 {
 	TSharedRef<SNiagaraStackTableRow> Container = ConstructContainerForItem(Item);
 	FRowWidgets RowWidgets = ConstructNameAndValueWidgetsForItem(Item, Container);
+	DisableValueWidgetIfReadOnly(Item, RowWidgets);
 	Container->SetNameAndValueContent(RowWidgets.NameWidget, RowWidgets.ValueWidget);
 	return Container;
 }
@@ -812,19 +824,26 @@ TSharedPtr<SWidget> SNiagaraStack::GenerateStackMenu(TWeakPtr<UNiagaraStackViewM
 
 		FNiagaraEditorUtilities::AddEmitterContextMenuActions(MenuBuilder, TopLevelViewModel->EmitterHandleViewModel);
 
+		const bool bCanEdit = TopLevelViewModel->RootEntry->IsReadOnly() == false;
 		{
 			MenuBuilder.BeginSection("EmitterEditSection", LOCTEXT("Edit", "Edit"));
 
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+			if (bCanEdit)
+			{
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+			}
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
-			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+			if (bCanEdit)
+			{
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+			}
 
 			MenuBuilder.EndSection();
 		}
 		MenuBuilder.BeginSection("StackActions", LOCTEXT("StackActions", "Stack Actions"));
 		{
-			if (StackViewModel->HasDismissedStackIssues())
+			if (StackViewModel->HasDismissedStackIssues() && bCanEdit)
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("UndismissIssues", "Undismiss All Stack Issues"),
@@ -1008,6 +1027,11 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 			FunctionInput->GetInlineDisplayMode() == ENiagaraStackEntryInlineDisplayMode::GraphVertical ||
 			FunctionInput->GetInlineDisplayMode() == ENiagaraStackEntryInlineDisplayMode::GraphHybrid))
 		{
+			// Graph displays use a whole row, so the read-only value disable done for name and value rows doesn't reach them.
+			if (FunctionInput->IsReadOnly())
+			{
+				FunctionInputValueWidget->SetEnabled(false);
+			}
 			return FRowWidgets(
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
@@ -1112,8 +1136,12 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 		FNodeWidgets PropertyRowWidgets = PropertyRow->GetDetailTreeNode()->CreateNodeWidgets();
 
 		TAttribute<bool> IsEnabled;
-		IsEnabled.BindUObject(Item, &UNiagaraStackEntry::GetIsEnabledAndOwnerIsEnabled);
-		
+		IsEnabled.BindUObject(Item, &UNiagaraStackEntry::GetIsEnabledAndEditable);
+		if (PropertyRowWidgets.EditConditionWidget.IsValid())
+		{
+			PropertyRowWidgets.EditConditionWidget->SetEnabled(IsEnabled);
+		}
+
 		Container->AddFillRowContextMenuHandler(FNiagaraStackPropertyRowUtilities::CreateOnFillRowContextMenu(*PropertyRow, PropertyRowWidgets.Actions));
 
 		if (PropertyRowWidgets.WholeRowWidget.IsValid())
@@ -1146,6 +1174,7 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 				.Padding(3, 0, 0, 0)
 				[
 					SNew(SResetToDefaultPropertyEditor, PropertyHandle)
+					.IsEnabled(IsEnabled)
 				];
 			}
 
@@ -1208,6 +1237,7 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 				.Padding(3, 0, 0, 0)
 				[
 					SNew(SResetToDefaultPropertyEditor, PropertyHandle)
+					.IsEnabled(IsEnabled)
 				];
 			}
 
@@ -1261,7 +1291,17 @@ void SNiagaraStack::ReconstructNameAndValueWidgetsForItem(UNiagaraStackEntry* It
 		TSharedRef<SNiagaraStackTableRow> Container = StaticCastSharedRef<SNiagaraStackTableRow>(TableRow.ToSharedRef());
 		Container->Reset();
 		FRowWidgets RowWidgets = ConstructNameAndValueWidgetsForItem(Item, Container);
+		DisableValueWidgetIfReadOnly(Item, RowWidgets);
 		Container->SetNameAndValueContent(RowWidgets.NameWidget, RowWidgets.ValueWidget);
+	}
+}
+
+void SNiagaraStack::DisableValueWidgetIfReadOnly(UNiagaraStackEntry* Item, const FRowWidgets& RowWidgets) const
+{
+	// Name widgets stay enabled so labels remain readable; their individual edit controls check IsReadOnly themselves.
+	if (Item->IsReadOnly() && RowWidgets.ValueWidget.IsValid())
+	{
+		RowWidgets.ValueWidget->SetEnabled(false);
 	}
 }
 

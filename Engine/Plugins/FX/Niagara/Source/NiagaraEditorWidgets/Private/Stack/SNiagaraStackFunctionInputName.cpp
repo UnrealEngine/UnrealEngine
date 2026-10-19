@@ -40,8 +40,9 @@ void SNiagaraStackFunctionInputName::Construct(const FArguments& InArgs, UNiagar
 	TSharedRef<SCheckBox> InlineEnableToggle = SNew(SCheckBox)
 		.Visibility(this, &SNiagaraStackFunctionInputName::GetEditConditionCheckBoxVisibility)
 		.IsChecked(this, &SNiagaraStackFunctionInputName::GetEditConditionCheckState)
-		.OnCheckStateChanged(this, &SNiagaraStackFunctionInputName::OnEditConditionCheckStateChanged);
-		
+		.OnCheckStateChanged(this, &SNiagaraStackFunctionInputName::OnEditConditionCheckStateChanged)
+		.IsEnabled(FunctionInput->IsReadOnly() == false);
+
 	if(FunctionInput->GetHasEditCondition() && EditVariable.IsSet())
 	{
 		TSharedRef<SToolTip> Tooltip = FNiagaraParameterUtilities::GetTooltipWidget(EditVariable.GetValue(), false);
@@ -65,7 +66,7 @@ void SNiagaraStackFunctionInputName::Construct(const FArguments& InArgs, UNiagar
 			SAssignNew(ParameterTextBlock, SNiagaraParameterNameTextBlock)
 			.EditableTextStyle(FNiagaraEditorStyle::Get(), "NiagaraEditor.ParameterInlineEditableText")
 			.ParameterText_UObject(FunctionInput, &UNiagaraStackEntry::GetDisplayName)
-			.IsReadOnly(FunctionInput->SupportsRename() == false)
+			.IsReadOnly(GetIsNameReadOnly())
 			.IsEnabled(this, &SNiagaraStackFunctionInputName::GetIsEnabled)
 			.IsSelected(this, &SNiagaraStackFunctionInputName::GetIsNameWidgetSelected)
 			.OnTextCommitted(this, &SNiagaraStackFunctionInputName::OnNameTextCommitted)
@@ -142,17 +143,20 @@ void SNiagaraStackFunctionInputName::FillRowContextMenu(class FMenuBuilder& Menu
 					FExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputName::OnCopyParameterReference),
 					FCanExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputName::CanCopyParameterReference)));
 
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("ChangeNamespace", "Namespace"),
-				LOCTEXT("ChangeNamespaceToolTip", "Select a new namespace for the selected parameter."),
-				FNewMenuDelegate::CreateSP(this, &SNiagaraStackFunctionInputName::GetChangeNamespaceSubMenu));
+			if (FunctionInput->IsReadOnly() == false)
+			{
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("ChangeNamespace", "Namespace"),
+					LOCTEXT("ChangeNamespaceToolTip", "Select a new namespace for the selected parameter."),
+					FNewMenuDelegate::CreateSP(this, &SNiagaraStackFunctionInputName::GetChangeNamespaceSubMenu));
 
-			MenuBuilder.AddSubMenu(
-				LOCTEXT("ChangeNamespaceModifier", "Namespace Modifier"),
-				LOCTEXT("ChangeNamespaceModifierToolTip", "Edit the namespace modifier for the selected parameter."),
-				FNewMenuDelegate::CreateSP(this, &SNiagaraStackFunctionInputName::GetChangeNamespaceModifierSubMenu));
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("ChangeNamespaceModifier", "Namespace Modifier"),
+					LOCTEXT("ChangeNamespaceModifierToolTip", "Edit the namespace modifier for the selected parameter."),
+					FNewMenuDelegate::CreateSP(this, &SNiagaraStackFunctionInputName::GetChangeNamespaceModifierSubMenu));
+			}
 
-			if (FunctionInput->CanDeleteInput())
+			if (FunctionInput->CanDeleteInput() && FunctionInput->IsReadOnly() == false)
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("DeleteInput", "Remove this parameter"),
@@ -164,6 +168,11 @@ void SNiagaraStackFunctionInputName::FillRowContextMenu(class FMenuBuilder& Menu
 			}
 		}
 		MenuBuilder.EndSection();
+	}
+
+	if (FunctionInput->IsReadOnly())
+	{
+		return;
 	}
 
 	{
@@ -264,7 +273,7 @@ void SNiagaraStackFunctionInputName::OnEditConditionCheckStateChanged(ECheckBoxS
 
 bool SNiagaraStackFunctionInputName::GetIsNameReadOnly() const
 {
-	return FunctionInput->SupportsRename() == false;
+	return FunctionInput->SupportsRename() == false || FunctionInput->IsReadOnly();
 }
 
 bool SNiagaraStackFunctionInputName::GetIsNameWidgetSelected() const

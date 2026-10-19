@@ -341,6 +341,7 @@ void SNiagaraStackInlineDynamicInput::ConstructWrappedExpressionInputWidgets(TSh
 					.Visibility(this, &SNiagaraStackInlineDynamicInput::GetEditConditionCheckBoxVisibility, FunctionInput)
 					.IsChecked(this, &SNiagaraStackInlineDynamicInput::GetEditConditionCheckState, FunctionInput)
 					.OnCheckStateChanged(this, &SNiagaraStackInlineDynamicInput::OnEditConditionCheckStateChanged, FunctionInput)
+					.IsEnabled(FunctionInput->IsReadOnly() == false)
 				]
 				+ SHorizontalBox::Slot()
 				[

@@ -12,8 +12,33 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraStackClipboardUtilities"
 
+namespace NiagaraStackClipboardUtilitiesPrivate
+{
+	bool IsAnyReadOnly(const TArray<UNiagaraStackEntry*>& Entries, FText& OutMessage)
+	{
+		const bool bIsAnyReadOnly = Entries.ContainsByPredicate([](const UNiagaraStackEntry* Entry) { return Entry != nullptr && Entry->IsReadOnly(); });
+		if (bIsAnyReadOnly)
+		{
+			OutMessage = LOCTEXT("ReadOnlyMessage", "This stack is read only.");
+		}
+		return bIsAnyReadOnly;
+	}
+
+	bool IsAnyReadOnly(const TArray<UNiagaraStackEntry*>& Entries)
+	{
+		FText UnusedMessage;
+		return IsAnyReadOnly(Entries, UnusedMessage);
+	}
+}
+
 bool FNiagaraStackClipboardUtilities::TestCanCutSelectionWithMessage(const TArray<UNiagaraStackEntry*>& SelectedEntries, FText& OutCanCutMessage)
 {
+	using namespace NiagaraStackClipboardUtilitiesPrivate;
+
+	if (IsAnyReadOnly(SelectedEntries, OutCanCutMessage))
+	{
+		return false;
+	}
 	if (SelectedEntries.Num() == 1)
 	{
 		return SelectedEntries[0]->TestCanCutWithMessage(OutCanCutMessage);
@@ -72,6 +97,11 @@ bool FNiagaraStackClipboardUtilities::TestCanCutSelectionWithMessage(const TArra
 
 void FNiagaraStackClipboardUtilities::CutSelection(const TArray<UNiagaraStackEntry*>& SelectedEntries)
 {
+	if (NiagaraStackClipboardUtilitiesPrivate::IsAnyReadOnly(SelectedEntries))
+	{
+		return;
+	}
+
 	FText TransactionMessage;
 	if (SelectedEntries.Num() == 1)
 	{
@@ -168,6 +198,10 @@ void FNiagaraStackClipboardUtilities::CopySelection(const TArray<UNiagaraStackEn
 
 bool FNiagaraStackClipboardUtilities::TestCanPasteSelectionWithMessage(const TArray<UNiagaraStackEntry*>& SelectedEntries, FText& OutCanPasteMessage)
 {
+	if (NiagaraStackClipboardUtilitiesPrivate::IsAnyReadOnly(SelectedEntries, OutCanPasteMessage))
+	{
+		return false;
+	}
 	if (SelectedEntries.Num() > 1)
 	{
 		OutCanPasteMessage = LOCTEXT("CantPasteToMultipleTargets", "Can not paste with multiple rows selected.");
@@ -186,6 +220,10 @@ bool FNiagaraStackClipboardUtilities::TestCanPasteSelectionWithMessage(const TAr
 
 void FNiagaraStackClipboardUtilities::PasteSelection(const TArray<UNiagaraStackEntry*>& SelectedEntries, FText& OutPasteWarning)
 {
+	if (NiagaraStackClipboardUtilitiesPrivate::IsAnyReadOnly(SelectedEntries, OutPasteWarning))
+	{
+		return;
+	}
 	if (SelectedEntries.Num() == 1)
 	{
 		const UNiagaraClipboardContent* ClipboardContent = FNiagaraEditorModule::Get().GetClipboard().GetClipboardContent();
@@ -212,6 +250,10 @@ void FNiagaraStackClipboardUtilities::PasteSelection(const TArray<UNiagaraStackE
 
 bool FNiagaraStackClipboardUtilities::TestCanDeleteSelectionWithMessage(const TArray<UNiagaraStackEntry*>& SelectedEntries, FText& OutCanDeleteMessage)
 {
+	if (NiagaraStackClipboardUtilitiesPrivate::IsAnyReadOnly(SelectedEntries, OutCanDeleteMessage))
+	{
+		return false;
+	}
 	if (SelectedEntries.Num() == 1)
 	{
 		if (SelectedEntries[0]->SupportsDelete())
@@ -268,6 +310,11 @@ void FNiagaraStackClipboardUtilities::CopyNote(const UNiagaraStackEntry* StackEn
 
 void FNiagaraStackClipboardUtilities::DeleteSelection(const TArray<UNiagaraStackEntry*>& SelectedEntries)
 {
+	if (NiagaraStackClipboardUtilitiesPrivate::IsAnyReadOnly(SelectedEntries))
+	{
+		return;
+	}
+
 	FText TransactionMessage;
 	if (SelectedEntries.Num() == 1)
 	{

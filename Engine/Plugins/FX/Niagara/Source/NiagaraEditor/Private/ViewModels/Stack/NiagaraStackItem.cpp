@@ -47,6 +47,10 @@ void UNiagaraStackItem::SetOnRequestPaste(FOnRequestPaste InOnRequestCanPaste)
 
 void UNiagaraStackItem::SetIsEnabled(bool bInIsEnabled)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	if (ItemFooter != nullptr)
 	{
 		ItemFooter->SetIsEnabled(bInIsEnabled);

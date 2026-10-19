@@ -2547,7 +2547,7 @@ void UNiagaraStackFunctionInput::Reset()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::Reset, NiagaraChannel);
 
-	if (CanReset())
+	if (CanReset() && IsReadOnly() == false)
 	{
 		bool bBroadcastDataObjectChanged = false;
 		bool bBroadcastUObjectChanged = false;
@@ -2671,7 +2671,7 @@ bool UNiagaraStackFunctionInput::CanResetToBase() const
 
 void UNiagaraStackFunctionInput::ResetToBase()
 {
-	if (CanResetToBase())
+	if (CanResetToBase() && IsReadOnly() == false)
 	{
 		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
 
@@ -2807,6 +2807,10 @@ bool UNiagaraStackFunctionInput::SupportsRename() const
 
 void UNiagaraStackFunctionInput::OnRenamed(FText NewNameText)
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	FName NewName(*NewNameText.ToString());
 	FNiagaraVariable OldVar = FNiagaraVariable(InputType, InputParameterHandle.GetName());
 	FNiagaraVariable NewVar = FNiagaraVariable(InputType, NewName);

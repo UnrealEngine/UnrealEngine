@@ -133,7 +133,7 @@ public:
 	NIAGARAEDITOR_API double GetLastScrollPosition() const;
 	NIAGARAEDITOR_API void SetLastScrollPosition(double InLastScrollPosition);
 
-	/** Select a stack entry. This selection is distinct from the Selection from the FNiagaraSystemSelectionViewModel which changes the root stack selection. */
+	/** Select a stack entry. This selection is distinct from the Selection from the FNiagaraSystemSelectionViewModel which changes the root stack selection. A null entry with bSelectRow clears the row selection. */
 	NIAGARAEDITOR_API void SelectStackEntry(UNiagaraStackEntry* StackEntryToSelect, FNiagaraStackEntrySelectionConfig Config) const;
 
 	NIAGARAEDITOR_API virtual void Tick();

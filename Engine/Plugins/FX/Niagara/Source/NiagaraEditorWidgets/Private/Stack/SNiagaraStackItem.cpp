@@ -226,8 +226,10 @@ void SNiagaraStackItem::Construct(const FArguments& InArgs, UNiagaraStackItem& I
 	// Allow derived classes to add additional widgets.
 	AddCustomRowWidgets(RowBox);
 
+	const bool bCanEdit = Item->IsReadOnly() == false;
+
 	// Edit Mode Button
-	if (Item->SupportsEditMode())
+	if (Item->SupportsEditMode() && bCanEdit)
 	{
 		TSharedPtr<SButton> EditButton;
 		
@@ -264,7 +266,7 @@ void SNiagaraStackItem::Construct(const FArguments& InArgs, UNiagaraStackItem& I
 	}
 
 	// Reset to base button
-	if (Item->SupportsResetToBase())
+	if (Item->SupportsResetToBase() && bCanEdit)
 	{
 		RowBox->AddSlot()
 		.AutoWidth()
@@ -300,7 +302,7 @@ void SNiagaraStackItem::Construct(const FArguments& InArgs, UNiagaraStackItem& I
 	}
 
 	// Delete button
-	if (Item->SupportsDelete())
+	if (Item->SupportsDelete() && bCanEdit)
 	{
 		RowBox->AddSlot()
 		.AutoWidth()
@@ -499,12 +501,12 @@ ECheckBoxState SNiagaraStackItem::CheckEnabledStatus() const
 
 bool SNiagaraStackItem::GetEnabledCheckBoxEnabled() const
 {
-	return Item->IsFinalized() == false && Item->GetOwnerIsEnabled();
+	return Item->IsFinalized() == false && Item->GetOwnerIsEnabled() && Item->IsReadOnly() == false;
 }
 
 bool SNiagaraStackItem::GetEntryIsEnabled() const
 {
-	return Item->IsFinalized() == false && Item->GetIsEnabledAndOwnerIsEnabled();
+	return Item->IsFinalized() == false && Item->GetIsEnabledAndEditable();
 }
 
 #undef LOCTEXT_NAMESPACE

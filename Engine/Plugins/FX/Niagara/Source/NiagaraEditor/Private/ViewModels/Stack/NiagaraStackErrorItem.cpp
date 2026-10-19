@@ -172,6 +172,12 @@ void UNiagaraStackErrorItemFix::Initialize(FRequiredEntryData InRequiredEntryDat
 
 FReply UNiagaraStackErrorItemFix::OnTryFixError()
 {
+	// Link fixes only navigate, so they stay usable when read only.
+	if (IsReadOnly() && IssueFix.GetStyle() != EStackIssueFixStyle::Link)
+	{
+		return FReply::Handled();
+	}
+
 	// Request a deferred refresh before running the fix since this entry might be finalized during the fix and it's delegate will be lost.
 	OnRequestFullRefreshDeferred().Broadcast();
 	IssueFix.GetFixDelegate().ExecuteIfBound();
@@ -227,6 +233,10 @@ void UNiagaraStackErrorItemDismiss::Initialize(FRequiredEntryData InRequiredEntr
 
 void UNiagaraStackErrorItemDismiss::DismissIssue()
 {
+	if (IsReadOnly())
+	{
+		return;
+	}
 	if (StackIssue.GetDismissHandler().IsBound())
 	{
 		StackIssue.GetDismissHandler().Execute();

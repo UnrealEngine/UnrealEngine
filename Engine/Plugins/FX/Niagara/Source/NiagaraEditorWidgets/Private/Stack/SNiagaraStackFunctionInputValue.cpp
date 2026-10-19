@@ -588,7 +588,7 @@ bool SNiagaraStackFunctionInputValue::GetInputEnabled() const
 
 bool SNiagaraStackFunctionInputValue::GetEntryEnabled() const
 {
-	return FunctionInput->IsFinalized() == false && FunctionInput->GetIsEnabledAndOwnerIsEnabled();
+	return FunctionInput->IsFinalized() == false && FunctionInput->GetIsEnabledAndEditable();
 }
 
 void SNiagaraStackFunctionInputValue::ConstructTextValueWidgets(TSharedRef<SHorizontalBox>& ValueBox, TAttribute<FText> GetText)
@@ -1162,7 +1162,7 @@ FReply SNiagaraStackFunctionInputValue::ResetToBaseButtonPressed() const
 FReply SNiagaraStackFunctionInputValue::OnFunctionInputDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
 	TSharedPtr<FNiagaraParameterDragOperation> InputDragDropOperation = InDragDropEvent.GetOperationAs<FNiagaraParameterDragOperation>();
-	if (InputDragDropOperation)
+	if (InputDragDropOperation && FunctionInput->IsReadOnly() == false)
 	{
 		TSharedPtr<FNiagaraParameterAction> Action = StaticCastSharedPtr<FNiagaraParameterAction>(InputDragDropOperation->GetSourceAction());
 		if (Action.IsValid())
@@ -1193,7 +1193,7 @@ FReply SNiagaraStackFunctionInputValue::OnFunctionInputDrop(const FGeometry& InG
 
 bool SNiagaraStackFunctionInputValue::OnFunctionInputAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation)
 {
-	if (FunctionInput && DragDropOperation->IsOfType<FNiagaraParameterDragOperation>())
+	if (FunctionInput && FunctionInput->IsReadOnly() == false && DragDropOperation->IsOfType<FNiagaraParameterDragOperation>())
 	{
 		if (FunctionInput->IsStaticParameter())
 		{

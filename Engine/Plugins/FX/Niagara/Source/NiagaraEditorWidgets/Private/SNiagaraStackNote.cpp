@@ -80,7 +80,7 @@ void SNiagaraStackInlineNote::OnMouseEnter(const FGeometry& MyGeometry, const FP
 void SNiagaraStackNote::Construct(const FArguments& InArgs, UNiagaraStackNote& InStackNote)
 {
 	StackNote = &InStackNote;
-	ShowEditTextButtons = InArgs._bShowEditTextButtons;
+	ShowEditTextButtons = InStackNote.IsReadOnly() ? TAttribute<bool>(false) : InArgs._bShowEditTextButtons;
 	
 	StackNote->OnRequestEditHeader().BindSP(this, &SNiagaraStackNote::EditHeaderText);
 
@@ -139,6 +139,7 @@ void SNiagaraStackNote::Rebuild()
 					SNew(SButton)
 					.ButtonStyle(&FAppStyle::GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
 					.OnClicked(this, &SNiagaraStackNote::OnToggleInlineDisplayClicked)
+					.IsEnabled(StackNote->IsReadOnly() == false)
 					.ToolTipText(LOCTEXT("InlineNoteButtonTooltip", "Converts this note to an inline note."))
 					.Content()
 					[
@@ -162,6 +163,7 @@ void SNiagaraStackNote::Rebuild()
 						SAssignNew(HeaderText, SInlineEditableTextBlock)
 						.Text(this, &SNiagaraStackNote::GetStackNoteHeader)
 						.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteHeaderUpdate)
+						.IsReadOnly(StackNote->IsReadOnly())
 						.Style(&FNiagaraEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("NiagaraEditor.Stack.Note.HeaderEditableText"))
 						.IsSelected(FIsSelected::CreateLambda([]() { return false; }))
 						.AutoWrapNonEditText(true)
@@ -192,6 +194,7 @@ void SNiagaraStackNote::Rebuild()
 					SAssignNew(BodyText, SInlineEditableTextBlock)
 					.Text(this, &SNiagaraStackNote::GetStackNoteBody)
 					.OnTextCommitted(this, &SNiagaraStackNote::CommitStackNoteBodyUpdate)
+					.IsReadOnly(StackNote->IsReadOnly())
 					.AutoWrapNonEditText(true)
 					.AutoWrapMultilineEditText(true)
 					.MultiLine(true)

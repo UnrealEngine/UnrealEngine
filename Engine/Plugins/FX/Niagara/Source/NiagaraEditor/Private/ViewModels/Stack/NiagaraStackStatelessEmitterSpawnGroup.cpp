@@ -370,7 +370,10 @@ FText UNiagaraStackStatelessEmitterSpawnItem::GetDeleteTransactionText() const
 
 void UNiagaraStackStatelessEmitterSpawnItem::Delete()
 {
-	OnRequestDeleteDelegate.ExecuteIfBound(SourceId);
+	if (IsReadOnly() == false)
+	{
+		OnRequestDeleteDelegate.ExecuteIfBound(SourceId);
+	}
 }
 
 bool UNiagaraStackStatelessEmitterSpawnItem::SupportsChangeEnabled() const

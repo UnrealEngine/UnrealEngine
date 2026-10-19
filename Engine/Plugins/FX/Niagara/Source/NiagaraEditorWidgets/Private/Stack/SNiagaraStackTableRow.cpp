@@ -659,7 +659,7 @@ void SNiagaraStackTableRow::NavigateTo(UNiagaraStackEntry* Item)
 
 void SNiagaraStackTableRow::ToggleShowInSummaryView() const
 {
-	if(StackEntry->GetEmitterViewModel().IsValid())
+	if(StackEntry->GetEmitterViewModel().IsValid() && StackEntry->IsReadOnly() == false)
 	{
 		FHierarchyElementIdentity Identity = StackEntry->DetermineSummaryIdentity();
 		if(Identity.IsValid())
@@ -687,11 +687,16 @@ bool SNiagaraStackTableRow::IsStackEntryInSummary() const
 
 bool SNiagaraStackTableRow::CanToggleShowInSummary() const
 {	
-	return StackEntry->IsAnyParentInSummaryView() == false && StackEntry->IsAnyChildInSummaryView() == false && StackEntry->ExistsInParentEmitterSummary() == false;
+	return StackEntry->IsReadOnly() == false && StackEntry->IsAnyParentInSummaryView() == false && StackEntry->IsAnyChildInSummaryView() == false && StackEntry->ExistsInParentEmitterSummary() == false;
 }
 
 FText SNiagaraStackTableRow::GetToggleShowSummaryActionTooltip() const
 {
+	if(StackEntry->IsReadOnly())
+	{
+		return LOCTEXT("CantToggleSummaryReadOnly", "This stack is read only.");
+	}
+
 	if(CanToggleShowInSummary())
 	{
 		return LOCTEXT("CanToggleSummaryStatus", "You can add or remove this item to or from summary view.\nTo view the emitter summary, please collapse the emitter node.");

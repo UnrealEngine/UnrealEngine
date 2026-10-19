@@ -302,6 +302,11 @@ public:
 
 	bool GetIsEnabledAndOwnerIsEnabled() const { return GetIsEnabled() && GetOwnerIsEnabled(); }
 
+	/** True when the owning system view model is read only, in which case every edit path refuses. Unrelated to GetIsEnabled, which is the authored enabled state. */
+	NIAGARAEDITOR_API bool IsReadOnly() const;
+
+	bool GetIsEnabledAndEditable() const { return GetIsEnabledAndOwnerIsEnabled() && IsReadOnly() == false; }
+
 	NIAGARAEDITOR_API FName GetExecutionCategoryName() const;
 
 	NIAGARAEDITOR_API FName GetExecutionSubcategoryName() const;

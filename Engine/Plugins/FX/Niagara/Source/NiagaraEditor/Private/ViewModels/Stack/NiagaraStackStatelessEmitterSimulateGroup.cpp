@@ -363,7 +363,7 @@ FText UNiagaraStackStatelessModuleItem::GetDeleteTransactionText() const
 void UNiagaraStackStatelessModuleItem::Delete()
 {
 	UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
-	if (StatelessModule != nullptr && StatelessModule->CanDisableModule())
+	if (StatelessModule != nullptr && StatelessModule->CanDisableModule() && IsReadOnly() == false)
 	{
 		StatelessModule->Modify();
 
