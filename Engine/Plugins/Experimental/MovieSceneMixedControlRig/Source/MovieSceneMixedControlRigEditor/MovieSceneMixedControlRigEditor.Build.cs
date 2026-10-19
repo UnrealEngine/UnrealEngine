@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"Sequencer",
 					"ControlRig",
 					"ControlRigEditor",
+					"UAFAnimNode",
 				}
 			);
 		}

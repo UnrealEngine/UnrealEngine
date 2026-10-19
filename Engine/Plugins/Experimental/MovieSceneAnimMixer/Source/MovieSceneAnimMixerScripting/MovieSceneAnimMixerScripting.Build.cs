@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 					"Sequencer",
 					"SequencerScripting",
 					"UAF",
+					"UAFAnimNode",
 					"UnrealEd",
 				}
 			);
