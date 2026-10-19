@@ -50,7 +50,7 @@ namespace UE::SceneGraphEditorSubsystem::Tests
 		{
 			USceneGraphEditorSubsystem* Subsystem = GetSubsystem();
 			UFunction* FrameFunction = USceneGraphEditorSubsystem::StaticClass()->FindFunctionByName(
-				GET_FUNCTION_NAME_CHECKED(USceneGraphEditorSubsystem, FindEntities));
+				GET_FUNCTION_NAME_CHECKED(USceneGraphEditorSubsystem, ListEntities));
 			check(Subsystem && FrameFunction);
 			FFrame Frame(Subsystem, FrameFunction, nullptr);
 			Call();

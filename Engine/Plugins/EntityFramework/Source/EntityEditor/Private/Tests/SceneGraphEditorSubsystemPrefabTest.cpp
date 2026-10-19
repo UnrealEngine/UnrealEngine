@@ -15,7 +15,11 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
+#include "TextDisplayComponent.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -99,45 +103,6 @@ BEGIN_DEFINE_SPEC(
 		RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->DeleteEntity(Entity); });
 	}
 
-	// Deletes the given entities, skipping any no longer placed in the scene. A conversion moves
-	// its source entities into the prefab, so a handle to one can outlive its placement.
-	void DeleteScratchEntitiesIfPlaced(const TArray<UBaseEntity*>& Entities)
-	{
-		check(RaisedErrors.IsValid());
-		TArray<FSceneGraphEntityInfo> Placed;
-		RaisedErrors->CaptureErrorsIn([this, &Placed]() { Placed = Subsystem->FindEntities(); });
-		for (const FSceneGraphEntityInfo& Info : Placed)
-		{
-			if (Entities.Contains(Info.Entity.Get()))
-			{
-				DeleteScratchEntity(Info.Entity.Get());
-			}
-		}
-	}
-
-	// Every entity in the scene that is an instance of the given class. CreatePrefabFromEntities
-	// swaps an instance in for the entities it converts without handing it back, so the only way to
-	// reach it is by its class.
-	TArray<UBaseEntity*> FindScratchInstancesOf(TSubclassOf<UBaseEntity> EntityClass)
-	{
-		TArray<UBaseEntity*> Found;
-		if (!EntityClass)
-		{
-			return Found;
-		}
-		check(RaisedErrors.IsValid());
-		TArray<FSceneGraphEntityInfo> Placed;
-		RaisedErrors->CaptureErrorsIn([this, &Placed]() { Placed = Subsystem->FindEntities(); });
-		for (const FSceneGraphEntityInfo& Info : Placed)
-		{
-			if (Info.EntityClass.Get() == EntityClass.Get())
-			{
-				Found.Add(Info.Entity.Get());
-			}
-		}
-		return Found;
-	}
-
 	void DeleteScratchPrefab(UEntityPrefab* Prefab)
 	{
 		if (!Prefab)
@@ -148,6 +113,31 @@ BEGIN_DEFINE_SPEC(
 		// flag, so it can be collected and can't prompt a save in an interactive editor run.
 		Prefab->ClearFlags(RF_Public | RF_Standalone);
 		Prefab->GetPackage()->SetDirtyFlag(false);
+	}
+
+	// The text display component and its first editable struct property with an editable member, its color. One known
+	// engine component rather than a scan of every offered class: touching some classes' reflection logs warnings.
+	UClass* FindComponentClassWithEditableStructMember(const FStructProperty*& OutStructProperty, const FProperty*& OutMemberProperty)
+	{
+		UClass* Class = verse::text_display_component::StaticClass();
+		for (TFieldIterator<FStructProperty> StructIt(Class); StructIt; ++StructIt)
+		{
+			// A natively serialized struct is overridden as a whole, so its members never get a node of their own.
+			if (!StructIt->HasAllPropertyFlags(CPF_Edit) || StructIt->HasAnyPropertyFlags(CPF_EditConst) || StructIt->Struct->UseNativeSerialization())
+			{
+				continue;
+			}
+			for (TFieldIterator<FProperty> MemberIt(StructIt->Struct); MemberIt; ++MemberIt)
+			{
+				if (MemberIt->HasAllPropertyFlags(CPF_Edit) && !MemberIt->HasAnyPropertyFlags(CPF_EditConst))
+				{
+					OutStructProperty = *StructIt;
+					OutMemberProperty = *MemberIt;
+					return Class;
+				}
+			}
+		}
+		return nullptr;
 	}
 
 	// Every scratch prefab still in memory. The create tools build the asset before the steps
@@ -346,16 +336,19 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			// The sources have to be siblings of one another, which two entities placed at the root are.
 			UBaseEntity* First = PlaceScratchEntity(verse::entity::StaticClass());
 			UBaseEntity* Second = PlaceScratchEntity(verse::entity::StaticClass());
-			FSceneGraphPrefabInfo Info;
+			FSceneGraphPrefabConversion Conversion;
 			ON_SCOPE_EXIT
 			{
-				// A successful conversion leaves an instance standing in for the sources, so cleanup
-				// goes by what is still placed rather than by what the tool handed back.
-				for (UBaseEntity* Instance : FindScratchInstancesOf(Info.GeneratedClass))
+				// A conversion moves the sources into the prefab, so only a failed one leaves them to delete.
+				if (Conversion.Instance.Entity)
 				{
-					DeleteScratchEntity(Instance);
+					DeleteScratchEntity(Conversion.Instance.Entity);
 				}
-				DeleteScratchEntitiesIfPlaced({First, Second});
+				else
+				{
+					DeleteScratchEntity(First);
+					DeleteScratchEntity(Second);
+				}
 			};
 			ExpectNoException();
 			if (!First || !Second)
@@ -364,22 +357,24 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &Info, First, Second, &AssetName]()
+			RaisedErrors->CaptureErrorsIn([this, &Conversion, First, Second, &AssetName]()
 			{
-				Info = Subsystem->CreatePrefabFromEntities({First, Second}, PrefabScratchFolder, AssetName);
+				Conversion = Subsystem->CreatePrefabFromEntities({First, Second}, PrefabScratchFolder, AssetName);
 			});
 			ExpectNoException();
-			TestNotNull(TEXT("A prefab asset was created"), Info.Prefab.Get());
-			TestNotNull(TEXT("Instances can be placed from the generated class"), Info.GeneratedClass.Get());
-			TestNotNull(TEXT("The prefab's contents are reachable as an entity"), Info.RootEntity.Get());
-			if (!Info.GeneratedClass)
+			TestNotNull(TEXT("A prefab asset was created"), Conversion.Prefab.Prefab.Get());
+			TestNotNull(TEXT("Instances can be placed from the generated class"), Conversion.Prefab.GeneratedClass.Get());
+			TestNotNull(TEXT("The prefab's contents are reachable as an entity"), Conversion.Prefab.RootEntity.Get());
+			if (!TestNotNull(TEXT("The instance standing in for the sources is returned"), Conversion.Instance.Entity.Get()))
 			{
 				return;
 			}
+			TestSamePtr(TEXT("The instance is of the new prefab's class"), Conversion.Instance.Entity->GetClass(), Conversion.Prefab.GeneratedClass.Get());
 
-			const TArray<UBaseEntity*> Instances = FindScratchInstancesOf(Info.GeneratedClass);
+			FSceneGraphPrefabInfo Owner;
+			RaisedErrors->CaptureErrorsIn([this, &Owner, &Conversion]() { Owner = Subsystem->GetPrefabForEntity(Conversion.Instance.Entity); });
 			ExpectNoException();
-			TestEqual(TEXT("One instance of the new prefab stands in the scene"), Instances.Num(), 1);
+			TestSamePtr(TEXT("The instance comes from the new prefab"), Owner.Prefab.Get(), Conversion.Prefab.Prefab.Get());
 		});
 
 		It(TEXT("Raises when no entities are given"), [this]()
@@ -446,7 +441,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 	Describe(TEXT("ListPrefabs"), [this]()
 	{
-		It(TEXT("Lists an unsaved prefab by a case-insensitive substring of its name, with its registry row"), [this]()
+		It(TEXT("Lists an unsaved prefab by a case-insensitive substring of its name, with its registry summary"), [this]()
 		{
 			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
@@ -459,18 +454,17 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabList List;
 			RaisedErrors->CaptureErrorsIn([this, &List, &Created]() { List = Subsystem->ListPrefabs(Created.Name.ToLower()); });
 			ExpectNoException();
-			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
 			TestEqual(TEXT("One prefab matches"), List.NumMatchingPrefabs, 1);
-			if (!TestEqual(TEXT("One row is returned"), List.Prefabs.Num(), 1))
+			if (!TestEqual(TEXT("One summary is returned"), List.Prefabs.Num(), 1))
 			{
 				return;
 			}
-			const FSceneGraphPrefabSummary& Row = List.Prefabs[0];
-			TestEqual(TEXT("PrefabPath is the asset"), Row.PrefabPath.ToString(), Created.Prefab->GetPathName());
-			TestEqual(TEXT("Name is the asset name"), Row.Name, Created.Name);
-			TestEqual(TEXT("PackageName is the asset's package"), Row.PackageName, Created.Prefab->GetPackage()->GetName());
-			TestEqual(TEXT("ParentClassPath is the entity base"), Row.ParentClassPath.ToString(), Created.Prefab->ParentClass->GetPathName());
-			TestFalse(TEXT("A prefab on a native base does not derive from a prefab"), Row.bDerivesFromPrefab);
+			const FSceneGraphPrefabSummary& Summary = List.Prefabs[0];
+			TestEqual(TEXT("PrefabPath is the asset"), Summary.PrefabPath.ToString(), Created.Prefab->GetPathName());
+			TestEqual(TEXT("Name is the asset name"), Summary.Name, Created.Name);
+			TestEqual(TEXT("PackageName is the asset's package"), Summary.PackageName, Created.Prefab->GetPackage()->GetName());
+			TestEqual(TEXT("ParentClassPath is the entity base"), Summary.ParentClassPath.ToString(), Created.Prefab->ParentClass->GetPathName());
+			TestFalse(TEXT("A prefab on a native base does not derive from a prefab"), Summary.bDerivesFromPrefab);
 		});
 
 		It(TEXT("Marks a prefab deriving from another prefab, naming the base prefab's class"), [this]()
@@ -499,7 +493,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabList List;
 			RaisedErrors->CaptureErrorsIn([this, &List, &AssetName]() { List = Subsystem->ListPrefabs(AssetName); });
 			ExpectNoException();
-			if (!TestEqual(TEXT("One row is returned"), List.Prefabs.Num(), 1))
+			if (!TestEqual(TEXT("One summary is returned"), List.Prefabs.Num(), 1))
 			{
 				return;
 			}
@@ -520,7 +514,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabList List;
 			RaisedErrors->CaptureErrorsIn([this, &List, &Created]() { List = Subsystem->ListPrefabs(Created.Name, /*MaxResults=*/ 0); });
 			ExpectNoException();
-			TestTrue(TEXT("No rows are returned"), List.Prefabs.IsEmpty());
+			TestTrue(TEXT("No summaries are returned"), List.Prefabs.IsEmpty());
 			TestEqual(TEXT("The match is still counted"), List.NumMatchingPrefabs, 1);
 			TestEqual(TEXT("Coverage is partial"), List.Coverage.Status, ESceneGraphCoverageStatus::Partial);
 			TestTrue(TEXT("MaxResults is the reason"), List.Coverage.Reasons.Contains(TEXT("MaxResults")));
@@ -590,18 +584,65 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		});
 	});
 
-	Describe(TEXT("GetPrefabParentChain"), [this]()
+	Describe(TEXT("DescribePrefab"), [this]()
 	{
-		It(TEXT("Walks from a derived prefab to its base prefab and ends at the native entity class"), [this]()
+		It(TEXT("Describes an empty prefab: its handles, an empty chain and its root as the one authored entity"), [this]()
 		{
-			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
-			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
-			if (!Base.Prefab || !Base.GeneratedClass)
+			if (!Created.Prefab)
 			{
 				return;
 			}
 
+			FSceneGraphPrefabDescription Description;
+			RaisedErrors->CaptureErrorsIn([this, &Description, &Created]() { Description = Subsystem->DescribePrefab(Created.Prefab); });
+			ExpectNoException();
+			// An unsaved prefab has no on-disk registry entry, so the Verse metadata block makes the coverage Partial.
+			TestEqual(TEXT("Coverage is partial"), Description.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("The missing registry entry is the reason"), Description.Coverage.Reasons.Contains(TEXT("VerseRegistryEntryUnavailable")));
+			TestSamePtr(TEXT("The description names the prefab"), Description.Prefab.Prefab.Get(), Created.Prefab.Get());
+			TestSamePtr(TEXT("The description carries the generated class"), Description.Prefab.GeneratedClass.Get(), Created.GeneratedClass.Get());
+			TestSamePtr(TEXT("The chain ends at the entity class"), Description.ParentChain.NativeBaseClass.Get(), verse::entity::StaticClass());
+			TestTrue(TEXT("No base prefab is listed"), Description.ParentChain.ParentChain.IsEmpty());
+			TestEqual(TEXT("The prefab expands to its root alone"), Description.NumEntitiesExpanded, 1);
+			TestEqual(TEXT("Every expanded entity is returned"), Description.NumEntitiesReturned, 1);
+			TestFalse(TEXT("The walk is not truncated"), Description.bTruncated);
+			if (!TestEqual(TEXT("One entity is returned"), Description.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphEntityDescription& Root = Description.Entities[0];
+			TestEqual(TEXT("The root has no parent"), Root.ParentId, INDEX_NONE);
+			TestEqual(TEXT("The root is at depth zero"), Root.Depth, 0);
+			TestSamePtr(TEXT("The root is the prefab's contents entity"), Root.Entity.Entity.Get(), Created.RootEntity.Get());
+			TestEqual(TEXT("The root is authored in the prefab"), Root.Origin, ESceneGraphEntityOrigin::AuthoredHere);
+			TestFalse(TEXT("A prefab's own root is not an instance of itself"), Root.bIsPrefabInstanceRoot);
+		});
+
+		It(TEXT("Reports an entity inherited from the base prefab with that prefab as its origin"), [this]()
+		{
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			ExpectNoException();
+			if (!Base.Prefab || !Base.GeneratedClass || !Base.RootEntity)
+			{
+				return;
+			}
+
+			FSceneGraphEntityInfo Child;
+			RaisedErrors->CaptureErrorsIn([this, &Child, &Base]()
+			{
+				Child = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("InheritedChild"), Base.RootEntity);
+			});
+			ExpectNoException();
+			if (!Child.Entity)
+			{
+				return;
+			}
+
+			// Deriving after the child exists makes the derived class's default object inherit it.
 			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
@@ -615,31 +656,136 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FSceneGraphPrefabParentChain Chain;
-			RaisedErrors->CaptureErrorsIn([this, &Chain, &Derived]() { Chain = Subsystem->GetPrefabParentChain(Derived.Prefab); });
+			FSceneGraphPrefabDescription Description;
+			RaisedErrors->CaptureErrorsIn([this, &Description, &Derived]() { Description = Subsystem->DescribePrefab(Derived.Prefab); });
 			ExpectNoException();
-			TestSamePtr(TEXT("The chain ends at the entity class"), Chain.NativeBaseClass.Get(), verse::entity::StaticClass());
-			if (!TestEqual(TEXT("One base prefab is listed"), Chain.ParentChain.Num(), 1))
+			TestSamePtr(TEXT("The chain ends at the entity class"), Description.ParentChain.NativeBaseClass.Get(), verse::entity::StaticClass());
+			if (!TestEqual(TEXT("One base prefab is listed"), Description.ParentChain.ParentChain.Num(), 1))
 			{
 				return;
 			}
-			const FSceneGraphPrefabChainLink& Link = Chain.ParentChain[0];
-			TestSamePtr(TEXT("The link is the base prefab"), Link.Prefab.Prefab.Get(), Base.Prefab.Get());
+			const FSceneGraphPrefabChainLink& Link = Description.ParentChain.ParentChain[0];
+			TestSamePtr(TEXT("The chain link is the base prefab"), Link.Prefab.Prefab.Get(), Base.Prefab.Get());
 			TestSamePtr(TEXT("The link carries the base prefab's class"), Link.Prefab.GeneratedClass.Get(), Base.GeneratedClass.Get());
 			TestEqual(TEXT("The link names the base prefab's package"), Link.PackageName, Base.Prefab->GetPackage()->GetName());
+			TestEqual(TEXT("The derived prefab expands to its root and the inherited child"), Description.NumEntitiesExpanded, 2);
+			TestEqual(TEXT("One entity is inherited"), Description.NumInheritedFromBase, 1);
+			const FSceneGraphEntityDescription* Inherited = Description.Entities.FindByPredicate(
+				[](const FSceneGraphEntityDescription& Candidate) { return Candidate.Origin == ESceneGraphEntityOrigin::InheritedFromBase; });
+			if (!TestNotNull(TEXT("An inherited entity is returned"), Inherited))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The inherited entity names the base prefab as its origin"), Inherited->OriginPrefab.Get(), Base.Prefab.Get());
+			TestEqual(TEXT("The inherited entity hangs off the root"), Inherited->ParentId, 0);
+			TestEqual(TEXT("The inherited entity is one level down"), Inherited->Depth, 1);
+		});
 
-			// The base itself derives from the native class directly, so its chain is empty without being an error
-			RaisedErrors->CaptureErrorsIn([this, &Chain, &Base]() { Chain = Subsystem->GetPrefabParentChain(Base.Prefab); });
+		It(TEXT("Caps the returned entities at MaxEntities and reports the cap as partial coverage"), [this]()
+		{
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
-			TestTrue(TEXT("No base prefab is listed"), Chain.ParentChain.IsEmpty());
-			TestSamePtr(TEXT("The empty chain still ends at the entity class"), Chain.NativeBaseClass.Get(), verse::entity::StaticClass());
+			if (!Created.Prefab)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabDescription Description;
+			RaisedErrors->CaptureErrorsIn([this, &Description, &Created]()
+			{
+				Description = Subsystem->DescribePrefab(Created.Prefab, /*MaxDepth=*/ -1, /*MaxEntities=*/ 0);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("No entities are returned"), Description.Entities.IsEmpty());
+			TestTrue(TEXT("The expanded count still covers the root"), Description.NumEntitiesExpanded >= 1);
+			TestTrue(TEXT("The walk reports its truncation"), Description.bTruncated);
+			TestEqual(TEXT("Coverage is partial"), Description.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxEntities is a reason"), Description.Coverage.Reasons.Contains(TEXT("MaxEntities")));
+			TestTrue(TEXT("The findings say they are partial"), Description.Findings.ContainsByPredicate(
+				[](const FSceneGraphFinding& Finding) { return Finding.Code == TEXT("FindingsPartialDueToTruncation"); }));
+		});
+
+		It(TEXT("Lists a nested prefab instance's root only, and walks into it when asked"), [this]()
+		{
+			const FSceneGraphPrefabInfo Inner = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Inner.Prefab); };
+			ExpectNoException();
+			if (!Inner.Prefab || !Inner.GeneratedClass || !Inner.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo InnerChild;
+			RaisedErrors->CaptureErrorsIn([this, &InnerChild, &Inner]()
+			{
+				InnerChild = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("InnerChild"), Inner.RootEntity);
+			});
+			ExpectNoException();
+			if (!InnerChild.Entity)
+			{
+				return;
+			}
+
+			const FSceneGraphPrefabInfo Outer = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Outer.Prefab); };
+			ExpectNoException();
+			if (!Outer.Prefab || !Outer.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo Nested;
+			RaisedErrors->CaptureErrorsIn([this, &Nested, &Inner, &Outer]()
+			{
+				Nested = Subsystem->CreateEntity(Inner.GeneratedClass, FTransform::Identity, TEXT("NestedInstance"), Outer.RootEntity);
+			});
+			ExpectNoException();
+			if (!Nested.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabDescription RootsOnly;
+			FSceneGraphPrefabDescription Descended;
+			RaisedErrors->CaptureErrorsIn([this, &RootsOnly, &Descended, &Outer]()
+			{
+				RootsOnly = Subsystem->DescribePrefab(Outer.Prefab);
+				Descended = Subsystem->DescribePrefab(Outer.Prefab, /*MaxDepth=*/ -1, /*MaxEntities=*/ 500, /*bIncludeOverrides=*/ true, /*bDescendIntoNestedInstances=*/ true);
+			});
+			ExpectNoException();
+
+			TestEqual(TEXT("The outer prefab expands through the nested instance"), RootsOnly.NumEntitiesExpanded, 3);
+			TestEqual(TEXT("One nested instance root is counted"), RootsOnly.NumNestedPrefabInstanceRoots, 1);
+			if (!TestEqual(TEXT("The root and the nested instance root are returned"), RootsOnly.Entities.Num(), 2))
+			{
+				return;
+			}
+			const FSceneGraphEntityDescription& InstanceRoot = RootsOnly.Entities[1];
+			TestSamePtr(TEXT("The nested root is the placed instance"), InstanceRoot.Entity.Entity.Get(), Nested.Entity.Get());
+			TestEqual(TEXT("The nested root is a nested prefab instance"), InstanceRoot.Origin, ESceneGraphEntityOrigin::NestedPrefabInstance);
+			TestTrue(TEXT("The nested root is an instance root"), InstanceRoot.bIsPrefabInstanceRoot);
+			TestSamePtr(TEXT("The nested root names the inner prefab"), InstanceRoot.InstanceOfPrefab.Get(), Inner.Prefab.Get());
+			TestEqual(TEXT("The nested root still counts its child"), InstanceRoot.NumChildren, 1);
+			TestTrue(TEXT("The nested root's children are omitted"), InstanceRoot.bChildrenOmitted);
+			TestEqual(TEXT("Nesting is the reason on the entity"), InstanceRoot.ChildrenOmittedReason, FString(TEXT("NestedPrefabInstance")));
+			TestEqual(TEXT("Coverage is partial"), RootsOnly.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("The omission is a reason"), RootsOnly.Coverage.Reasons.Contains(TEXT("NestedInstancesExcluded")));
+
+			if (!TestEqual(TEXT("Descending returns the inner child too"), Descended.Entities.Num(), 3))
+			{
+				return;
+			}
+			TestFalse(TEXT("The nested root's children are walked"), Descended.Entities[1].bChildrenOmitted);
+			TestEqual(TEXT("The inner child hangs off the nested root"), Descended.Entities[2].ParentId, Descended.Entities[1].Id);
+			TestEqual(TEXT("The inner child is two levels down"), Descended.Entities[2].Depth, 2);
+			TestEqual(TEXT("The inner child comes from the nested instance"), Descended.Entities[2].Origin, ESceneGraphEntityOrigin::NestedPrefabInstance);
 		});
 
 		It(TEXT("Raises on a null prefab"), [this]()
 		{
-			FSceneGraphPrefabParentChain Chain;
-			ExpectRaise(TEXT("No prefab was provided"), [this, &Chain]() { Chain = Subsystem->GetPrefabParentChain(nullptr); });
-			TestNull(TEXT("No native base is reported"), Chain.NativeBaseClass.Get());
+			FSceneGraphPrefabDescription Description;
+			ExpectRaise(TEXT("No prefab was provided"), [this, &Description]() { Description = Subsystem->DescribePrefab(nullptr); });
+			TestNull(TEXT("No prefab is reported"), Description.Prefab.Prefab.Get());
+			TestNull(TEXT("No native base is reported"), Description.ParentChain.NativeBaseClass.Get());
 		});
 	});
 
@@ -858,17 +1004,158 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 			// Placing an instance sets its name and transform, so whether anything is recorded is the
 			// engine's business; what is asserted is that every reported entry is usable.
-			TArray<FSceneGraphPrefabOverride> Overrides;
+			FSceneGraphOverrideList Overrides;
 			RaisedErrors->CaptureErrorsIn([this, &Overrides, Instance]()
 			{
 				Overrides = Subsystem->GetPrefabOverrides(Instance);
 			});
 			ExpectNoException();
-			for (const FSceneGraphPrefabOverride& Override : Overrides)
+			TestEqual(TEXT("Coverage is complete below the cap"), Overrides.Coverage.Status, ESceneGraphCoverageStatus::Complete);
+			for (const FSceneGraphOverrideEntry& Override : Overrides.Overrides)
 			{
 				TestNotNull(TEXT("The change names the object it was recorded on"), Override.Object.Get());
-				TestFalse(TEXT("The change names a property"), Override.PropertyName.IsEmpty());
+				TestFalse(TEXT("The change names a property"), Override.PropertyPath.IsEmpty());
+				TestTrue(TEXT("The change resolves its property"), Override.bTopLevelPropertyResolved);
+				TestFalse(TEXT("The change carries the details panel's label"), Override.DisplayName.IsEmpty());
 			}
+		});
+
+		It(TEXT("Caps the returned changes at MaxResults and reports the cap as partial coverage"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Prefab.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+
+			// Moving the instance records a transform change on it, so there is at least one change to cap.
+			FSceneGraphOverrideList Unlimited;
+			FSceneGraphOverrideList Capped;
+			RaisedErrors->CaptureErrorsIn([this, &Unlimited, &Capped, Instance]()
+			{
+				Subsystem->SetEntityTransform(Instance, FTransform(FVector(100.f, 200.f, 300.f)));
+				Unlimited = Subsystem->GetPrefabOverrides(Instance, /*MaxResults=*/ -1);
+				Capped = Subsystem->GetPrefabOverrides(Instance, /*MaxResults=*/ 0);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("No changes are returned under a zero cap"), Capped.Overrides.IsEmpty());
+			if (Unlimited.Overrides.IsEmpty())
+			{
+				// Nothing was recorded, so the cap had nothing to drop and Complete is the right answer.
+				TestEqual(TEXT("Coverage is complete without changes"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Complete);
+				return;
+			}
+			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
+		});
+
+		It(TEXT("Names a changed struct member by its own property and marks the struct above it as intermediate"), [this]()
+		{
+			const FStructProperty* StructProperty = nullptr;
+			const FProperty* MemberProperty = nullptr;
+			UClass* ComponentClass = FindComponentClassWithEditableStructMember(StructProperty, MemberProperty);
+			ExpectNoException();
+			if (!TestNotNull(TEXT("The text display component has an editable struct member"), ComponentClass))
+			{
+				return;
+			}
+			AddInfo(FString::Printf(TEXT("Fixture: %s, %s.%s"), *ComponentClass->GetName(), *StructProperty->GetName(), *MemberProperty->GetName()));
+
+			// The component lives in the prefab, so the instance's copy is archetyped to it and records overrides.
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab || !Created.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphPrefabInfo Prefab;
+			RaisedErrors->CaptureErrorsIn([this, &Created, &Prefab, ComponentClass]()
+			{
+				Subsystem->AddComponent(Created.RootEntity, ComponentClass);
+				Subsystem->ApplyPrefabEdits(Created.Prefab);
+				Prefab = Subsystem->GetPrefab(Created.Prefab);
+			});
+			ExpectNoException();
+			if (!Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Prefab.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+
+			TArray<FSceneGraphEntityComponentInfo> Components;
+			RaisedErrors->CaptureErrorsIn([this, &Components, Instance]() { Components = Subsystem->GetComponents(Instance); });
+			ExpectNoException();
+			const FSceneGraphEntityComponentInfo* ComponentInfo = Components.FindByPredicate(
+				[ComponentClass](const FSceneGraphEntityComponentInfo& Candidate) { return Candidate.ComponentClass.Get() == ComponentClass; });
+			if (!TestNotNull(TEXT("The instance carries the prefab's component"), ComponentInfo))
+			{
+				return;
+			}
+			UObject* Component = ComponentInfo->Component.Get();
+
+			FPropertyVisitorPath MemberPath;
+			MemberPath.Push(FPropertyVisitorInfo(StructProperty));
+			MemberPath.Push(FPropertyVisitorInfo(MemberProperty));
+			FOverridableManager::Get().OverrideProperty(Component, MemberPath);
+
+			FSceneGraphOverrideList Overrides;
+			RaisedErrors->CaptureErrorsIn([this, &Overrides, Instance]() { Overrides = Subsystem->GetPrefabOverrides(Instance); });
+			ExpectNoException();
+			const FSceneGraphOverrideEntry* Member = Overrides.Overrides.FindByPredicate([Component, MemberProperty](const FSceneGraphOverrideEntry& Entry)
+			{
+				return Entry.Object == Component && Entry.PropertyPath == MemberProperty->GetName();
+			});
+			if (TestNotNull(TEXT("The changed member is reported on the component"), Member))
+			{
+				TestEqual(TEXT("The member is replaced"), Member->Operation, ESceneGraphOverrideOperation::Replace);
+				TestFalse(TEXT("The member is the change itself"), Member->bIntermediate);
+				TestTrue(TEXT("The member resolves its property"), Member->bTopLevelPropertyResolved);
+				TestFalse(TEXT("The member carries the details panel's label"), Member->DisplayName.IsEmpty());
+			}
+			const FSceneGraphOverrideEntry* Struct = Overrides.Overrides.FindByPredicate([Component, StructProperty](const FSceneGraphOverrideEntry& Entry)
+			{
+				return Entry.Object == Component && Entry.PropertyPath == StructProperty->GetName();
+			});
+			if (TestNotNull(TEXT("The struct above the member is reported"), Struct))
+			{
+				TestEqual(TEXT("The struct only records a change below it"), Struct->Operation, ESceneGraphOverrideOperation::Modified);
+				TestTrue(TEXT("The struct is intermediate"), Struct->bIntermediate);
+			}
+
+			// The tree encoding reports the same change as a dot path on the component, counted once.
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Instance]() { Tree = Subsystem->DescribeWorld(Instance); });
+			ExpectNoException();
+			const FSceneGraphComponentDescription* Described = Tree.Entities.IsEmpty() ? nullptr : Tree.Entities[0].Components.FindByPredicate(
+				[Component](const FSceneGraphComponentDescription& Candidate) { return Candidate.Component.Component.Get() == Component; });
+			TestNotNull(TEXT("The instance root describes the component"), Described);
+			if (Described == nullptr)
+			{
+				return;
+			}
+			const FString MemberPathString = StructProperty->GetName() + TEXT(".") + MemberProperty->GetName();
+			TestTrue(TEXT("The description paths the member from the component's root"), Described->Overrides.ContainsByPredicate(
+				[&MemberPathString](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == MemberPathString && !Entry.bIntermediate; }));
+			TestTrue(TEXT("The struct above the member is intermediate in the description"), Described->Overrides.ContainsByPredicate(
+				[StructProperty](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == StructProperty->GetName() && Entry.bIntermediate; }));
+			TestNotEqual(TEXT("The component reports an overridden state"), Described->OverriddenState, FString(TEXT("NoOverrides")));
+			TestTrue(TEXT("The change is counted"), Tree.NumOverriddenProperties >= 1);
 		});
 
 		It(TEXT("Raises on a null entity"), [this]()

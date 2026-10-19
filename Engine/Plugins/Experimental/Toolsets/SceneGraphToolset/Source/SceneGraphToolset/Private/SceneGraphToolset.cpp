@@ -7,7 +7,6 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Component.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Containers/VersePath.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
@@ -16,24 +15,19 @@
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "GameFramework/Actor.h"
-#include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
-#include "MeshEntityComponent.h"
 #include "Misc/PackageName.h"
-#include "Misc/StringOutputDevice.h"
-#include "ReplicationEntityComponent.h"
 #include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
-#include "UObject/PropertyVisitor.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
-#include "VerseVM/VVMVerseSubobjectBase.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Kismet2/KismetEditorUtilities.h"
@@ -47,1166 +41,10 @@ namespace UE::SceneGraphToolset::Private
 {
 	using namespace UE::SceneGraphInspection;
 
-	static const TCHAR* OverriddenStateToString(const EOverriddenState State)
-	{
-		switch (State)
-		{
-		case EOverriddenState::NoOverrides: return TEXT("NoOverrides");
-		case EOverriddenState::HasOverrides: return TEXT("HasOverrides");
-		case EOverriddenState::AllOverridden: return TEXT("AllOverridden");
-		case EOverriddenState::SubObjectsHasOverrides: return TEXT("SubObjectsHasOverrides");
-		case EOverriddenState::Added: return TEXT("Added");
-		}
-
-		return TEXT("Unknown");
-	}
-
-	static const TCHAR* OverriddenOperationToString(const EOverriddenPropertyOperation Operation)
-	{
-		switch (Operation)
-		{
-		case EOverriddenPropertyOperation::None: return TEXT("None");
-		case EOverriddenPropertyOperation::Modified: return TEXT("Modified");
-		case EOverriddenPropertyOperation::Replace: return TEXT("Replace");
-		case EOverriddenPropertyOperation::Add: return TEXT("Add");
-		case EOverriddenPropertyOperation::Remove: return TEXT("Remove");
-		case EOverriddenPropertyOperation::SubObjectsShadowing: return TEXT("SubObjectsShadowing");
-		case EOverriddenPropertyOperation::Externalized: return TEXT("Externalized");
-		}
-
-		return TEXT("Unknown");
-	}
-
-	static const FOverriddenPropertySet* GetUsableOverrides(const UObject* Object)
-	{
-		FOverridableManager* Manager = FOverridableManager::TryGet();
-		return Object && Manager && Manager->IsEnabled(Object) ? Manager->GetOverriddenProperties(Object) : nullptr;
-	}
-
-	static FString GetRootOverrideOperation(const UObject* Object)
-	{
-		const FOverriddenPropertySet* Set = GetUsableOverrides(Object);
-		return Set ? OverriddenOperationToString(Set->GetRootOverriddenPropertyNode().GetOperation()) : TEXT("NotTracked");
-	}
-
-	static EOverriddenPropertyOperation GetPropertyOverrideOperation(const FOverriddenPropertySet& Set, const FProperty* Property)
-	{
-		const FPropertyVisitorPath Path{FPropertyVisitorInfo(Property)};
-		return Set.GetOverriddenPropertyOperation(Path.GetRootIterator());
-	}
-
-	/**
-	 * The segment one node contributes to a readable property path. A node ID is not a path: for a property it is the
-	 * property name followed by the type-name nodes (FOverriddenPropertyNodeID's FProperty constructor), and for an
-	 * array element or an object map key it is "ID_<index>" with the object itself kept alongside. Take the property
-	 * name for the first and the object's name for the second.
-	 */
-	static FString GetOverrideNodeSegment(const FOverriddenPropertyNodeID& InNodeID)
-	{
-		if (const UObject* Object = InNodeID.GetObject())
-		{
-			return Object->GetName();
-		}
-
-		const TArray<FName>& Names = InNodeID.GetPath().GetNames();
-		return Names.IsEmpty() ? FString() : Names[0].ToString();
-	}
-
-	/**
-	 * Every node under InNode that records an operation, in tree order, each with the path from the object's root.
-	 * Sub-nodes are keyed by their own ID alone and never by the parent's, so the ancestor chain has to be carried down
-	 * for a path to exist at all.
-	 *
-	 * A node whose operation only says "something below me changed" is still listed -- it names the property a reader
-	 * would open -- but is marked bIntermediate, so a count of overridden properties does not charge one changed leaf
-	 * to every ancestor above it.
-	 */
-	static void CollectOverrideNodes(const FOverriddenPropertyNode& InNode, const FString& InOwner, const FString& InPrefix,
-		TArray<FSceneGraphOverrideEntry>& OutEntries)
-	{
-		for (const FOverriddenPropertyNode& SubNode : InNode.GetSubPropertyNodes())
-		{
-			const FString Segment = GetOverrideNodeSegment(SubNode.GetNodeID());
-			const FString Path = InPrefix.IsEmpty() ? Segment : InPrefix + TEXT(".") + Segment;
-
-			int32 EntryIndex = INDEX_NONE;
-			if (SubNode.GetOperation() != EOverriddenPropertyOperation::None)
-			{
-				EntryIndex = OutEntries.Num();
-
-				FSceneGraphOverrideEntry& Entry = OutEntries.AddDefaulted_GetRef();
-				Entry.Owner = InOwner;
-				Entry.PropertyPath = Path;
-				Entry.Operation = OverriddenOperationToString(SubNode.GetOperation());
-			}
-
-			CollectOverrideNodes(SubNode, InOwner, Path, OutEntries);
-
-			// Anything the recursion added sits below this node, which makes this node an ancestor of a change rather
-			// than the change itself. Index rather than reference: the recursion reallocates OutEntries.
-			if (EntryIndex != INDEX_NONE)
-			{
-				OutEntries[EntryIndex].bIntermediate = OutEntries.Num() > EntryIndex + 1;
-			}
-		}
-	}
-
-	/** Overrides that name a property that actually changed, i.e. not the ancestors recorded on the way down to one */
-	static int32 CountLeafOverrides(const TArray<FSceneGraphOverrideEntry>& InEntries)
-	{
-		int32 Count = 0;
-		for (const FSceneGraphOverrideEntry& Entry : InEntries)
-		{
-			Count += Entry.bIntermediate ? 0 : 1;
-		}
-
-		return Count;
-	}
-
-	/**
-	 * Summary state for the object and the overrides recorded on it. Objects that do not use overridable serialization
-	 * report NotOverridable.
-	 *
-	 * Overrides are collected even when the caller did not request the lists, so leaf-operation counts stay available.
-	 * The caller drops the list afterwards. Per-property effective operations are queried separately, including root Replace.
-	 */
-	static void DescribeOverrides(UObject* InObject, const FString& InOwner, FString& OutState, TArray<FSceneGraphOverrideEntry>& OutEntries)
-	{
-		FOverridableManager* Manager = FOverridableManager::TryGet();
-		if (Manager == nullptr || InObject == nullptr || Manager->IsEnabled(InObject) == false)
-		{
-			OutState = TEXT("NotOverridable");
-			return;
-		}
-
-		OutState = OverriddenStateToString(Manager->GetOverriddenState(InObject));
-
-		if (const FOverriddenPropertySet* OverriddenProperties = Manager->GetOverriddenProperties(InObject))
-		{
-			const int32 Begin = OutEntries.Num();
-			CollectOverrideNodes(OverriddenProperties->GetRootOverriddenPropertyNode(), InOwner, FString(), OutEntries);
-			for (int32 Index = Begin; Index < OutEntries.Num(); ++Index)
-			{
-				FSceneGraphOverrideEntry& Entry = OutEntries[Index];
-				if (!Entry.PropertyPath.Split(TEXT("."), &Entry.TopLevelProperty, nullptr))
-				{
-					Entry.TopLevelProperty = Entry.PropertyPath;
-				}
-				if (const FProperty* Property = InObject->GetClass()->FindPropertyByName(FName(*Entry.TopLevelProperty)))
-				{
-					Entry.bTopLevelPropertyResolved = true;
-					Entry.bTopLevelTransient = Property->HasAnyPropertyFlags(CPF_Transient);
-					Entry.bTopLevelDuplicateTransient = Property->HasAnyPropertyFlags(CPF_DuplicateTransient);
-					Entry.bTopLevelSkipSerialization = Property->HasAnyPropertyFlags(CPF_SkipSerialization);
-					Entry.bTopLevelAlwaysOverridden = Property->HasAnyPropertyFlags(CPF_ExperimentalAlwaysOverriden);
-				}
-			}
-		}
-	}
-
-	/**
-	 * The prefab whose default object owns InEntity's archetype, and whether the archetype is that default object
-	 * itself. This is most of what tells inheritance apart from nesting:
-	 *
-	 *   - an entity authored in the prefab is archetyped to a native class default object -> no prefab;
-	 *   - an entity inherited from a base prefab is archetyped to the matching entity inside the base's default
-	 *     object -> the base prefab, archetype is not a CDO;
-	 *   - the root of a nested instance is archetyped to the nested prefab's default object -> that prefab, archetype
-	 *     is a CDO;
-	 *   - an entity inside a nested instance is archetyped to an entity inside the nested prefab's default object ->
-	 *     that prefab, archetype is not a CDO.
-	 *
-	 * Only most, because the second and fourth cases coincide whenever a prefab both derives from another and places an
-	 * instance of it: same prefab, same non-CDO archetype. The walk settles that pair from ancestry instead; the flag
-	 * still separates the first and third, which ancestry cannot.
-	 *
-	 * UE::SceneGraphUtil::GetPrefab cannot answer any of this: it walks up the parent chain when the archetype chain
-	 * yields nothing, so for an inherited entity it reports the derived prefab, not the base.
-	 */
-	static UEntityPrefab* FindArchetypeOwningPrefab(const verse::entity* InEntity, bool& bOutArchetypeIsDefaultObject)
-	{
-		bOutArchetypeIsDefaultObject = false;
-
-		const UObject* Archetype = InEntity ? InEntity->GetArchetype() : nullptr;
-		if (Archetype == nullptr)
-		{
-			return nullptr;
-		}
-
-		const UObject* DefaultObject = Archetype;
-		while (DefaultObject != nullptr && DefaultObject->HasAnyFlags(RF_ClassDefaultObject) == false)
-		{
-			DefaultObject = DefaultObject->GetOuter();
-		}
-
-		if (DefaultObject == nullptr)
-		{
-			return nullptr;
-		}
-
-		bOutArchetypeIsDefaultObject = (DefaultObject == Archetype);
-
-		const UClass* DefaultObjectClass = DefaultObject->GetClass();
-		return DefaultObjectClass ? Cast<UEntityPrefab>(DefaultObjectClass->ClassGeneratedBy) : nullptr;
-	}
-
-	/**
-	 * The specifier text Verse sees, built the way the asset-reflection digest builds it
-	 * (EntityFrameworkAssetTypes.cpp, FormatAccessSpecifier -- static there, so mirrored here): the level keyword in
-	 * angle brackets, and for scoped the module paths sorted so the text is stable across runs.
-	 */
-	/** The keyword FormatAccessSpecifier emits for a level, or null for a level added after this table was written. */
-	static const TCHAR* GetVerseAccessLevelKeyword(const EVerseAccessLevel InLevel)
-	{
-		switch (InLevel)
-		{
-		case EVerseAccessLevel::Public: return TEXT("public");
-		case EVerseAccessLevel::Internal: return TEXT("internal");
-		case EVerseAccessLevel::Protected: return TEXT("protected");
-		case EVerseAccessLevel::Private: return TEXT("private");
-		case EVerseAccessLevel::Scoped: return TEXT("scoped");
-		case EVerseAccessLevel::EpicInternal: return TEXT("epic_internal");
-		default: return nullptr;
-		}
-	}
-
-	static FSceneGraphVerseAccess DescribeVerseAccess(const FVerseAccessSpecifier& InSpec)
-	{
-		FSceneGraphVerseAccess Access;
-
-		if (InSpec.GetAccess().IsSet() == false)
-		{
-			return Access;
-		}
-
-		const EVerseAccessLevel Level = InSpec.GetAccess().GetValue();
-
-		Access.bSet = true;
-		// Same keyword table as the digest, so the text matches what Verse compiles against by construction. The enum's
-		// UMETA display names happen to be the same keywords; they are only the fallback for a level this table predates.
-		const TCHAR* Keyword = GetVerseAccessLevelKeyword(Level);
-		Access.Level = Keyword ? FString(Keyword) : StaticEnum<EVerseAccessLevel>()->GetDisplayNameTextByValue(static_cast<int64>(Level)).ToString();
-
-		const TConstArrayView<FString> Scopes = InSpec.GetAccessScopes();
-		Access.Scopes.Append(Scopes.GetData(), Scopes.Num());
-
-		if (Level == EVerseAccessLevel::Scoped)
-		{
-			TArray<FString> SortedScopes = Access.Scopes;
-			SortedScopes.Sort();
-			Access.Specifier = SortedScopes.IsEmpty() ? FString() : FString::Printf(TEXT("<scoped{%s}>"), *FString::Join(SortedScopes, TEXT(",")));
-		}
-		else
-		{
-			Access.Specifier = FString::Printf(TEXT("<%s>"), *Access.Level);
-		}
-
-		return Access;
-	}
-
-	/**
-	 * Read access of the Verse field that owns InObject, and whether the object declares that field or merely inherits
-	 * its presence from an archetype. Declaration is answered the way VerseFieldsAPI.cpp answers it (WasSubobjectAddedHere):
-	 * an override record that says Added, or no record at all, which is treated as declared here on purpose so a field
-	 * nothing else claims is not locked.
-	 */
-	static void DescribeFieldAccess(const UObject* InObject, FSceneGraphVerseAccess& OutAccess, bool& bOutDeclaredHere,
-		FSceneGraphFieldAccessInfo& OutInfo)
-	{
-		OutAccess = FSceneGraphVerseAccess();
-		bOutDeclaredHere = true;
-		OutInfo = FSceneGraphFieldAccessInfo();
-
-		const UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(InObject);
-		if (Subobject == nullptr)
-		{
-			return;
-		}
-
-		OutAccess = DescribeVerseAccess(UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject));
-
-		if (FOverridableManager* Manager = FOverridableManager::TryGet())
-		{
-			if (const FOverriddenPropertySet* Overrides = Manager->GetOverriddenProperties(InObject))
-			{
-				bOutDeclaredHere = Overrides->WasAdded();
-			}
-		}
-
-		if (!bOutDeclaredHere)
-		{
-			const FProperty* AccessProperty = InObject->GetClass()->FindPropertyByName(TEXT("VerseAccessibility"));
-			const UObject* Archetype = InObject->GetArchetype();
-			if (AccessProperty && IsValid(Archetype) && !Archetype->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-			{
-				OutInfo.bHasInvalidLocalAccessOverride = !AccessProperty->Identical_InContainer(InObject, Archetype);
-				if (const FOverriddenPropertySet* Overrides = GetUsableOverrides(InObject))
-				{
-					for (const FOverriddenPropertyNode& Node : Overrides->GetRootOverriddenPropertyNode().GetSubPropertyNodes())
-					{
-						// A whole-object replacement alone does not prove an access edit.
-						if (Node.GetNodeID() == FOverriddenPropertyNodeID(AccessProperty) && Node.GetOperation() != EOverriddenPropertyOperation::None)
-						{
-							OutInfo.bHasInvalidLocalAccessOverride = true;
-						}
-					}
-				}
-			}
-		}
-
-		TSet<const UObject*> Seen;
-		for (const UBaseVerseSubobject* Current = Subobject; IsValid(Current) && !Seen.Contains(Current);
-			Current = Cast<UBaseVerseSubobject>(Current->GetArchetype()))
-		{
-			if (Current->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-			{
-				break;
-			}
-			Seen.Add(Current);
-			const FOverriddenPropertySet* Overrides = GetUsableOverrides(Current);
-			if (!Overrides || Overrides->WasAdded())
-			{
-				OutInfo.bResolved = true;
-				OutInfo.DeclaringObjectPath = Current->GetPathName();
-				OutInfo.DeclaringOwnerPath = Current->GetOuter() ? Current->GetOuter()->GetPathName() : FString();
-				const FVerseAccessSpecifier Spec = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Current);
-				OutInfo.EffectiveReadAccess = DescribeVerseAccess(Spec.GetAccess().IsSet() ? Spec : FVerseAccessSpecifier(EVerseAccessLevel::Public));
-				return;
-			}
-		}
-	}
-
-	/**
-	 * What the digest falls back to for the class name when access was not authored on the asset: the package's own
-	 * scope. Approximate -- the real fallback goes through the Verse asset-reflection access level -- but it names
-	 * the right specifier for the two exposed cases, which is what a reader needs.
-	 */
-	static FString GetFallbackVerseAccessSpecifier(const UObject* InObject)
-	{
-		const UPackage* Package = InObject ? InObject->GetPackage() : nullptr;
-		if (Package == nullptr)
-		{
-			return FString();
-		}
-
-		switch (Package->GetAssetAccessSpecifier())
-		{
-		case EAssetAccessSpecifier::Public: return TEXT("<public>");
-		case EAssetAccessSpecifier::EpicInternal: return TEXT("<epic_internal>");
-		case EAssetAccessSpecifier::Private: return TEXT("<internal>");
-		}
-
-		return FString();
-	}
-
-	/**
-	 * What the prefab told Verse about itself at last save. Read from the same asset-registry tag the Verse digest reads
-	 * (EntityFrameworkAssetTypes.cpp, ReflectInstancedAsset) rather than from the live object, so the answer is the one
-	 * Verse code is actually compiled against; bVerseDataFromLastSave says so on the result.
-	 */
-	static void ReadPrefabVerseData(const UEntityPrefab* InPrefab, const FAssetData& AssetData, FSceneGraphPrefabDescription& OutDescription)
-	{
-		OutDescription.bVerseRegistryEntryAvailable = AssetData.IsValid();
-		if (AssetData.IsValid() == false)
-		{
-			// Nothing was read, so every field below keeps its default. Say so rather than let a reader -- or the lint --
-			// take "no access authored" from what is really "no answer".
-			OutDescription.bVerseDataFromLastSave = false;
-			MarkIncomplete(OutDescription.Coverage, TEXT("VerseRegistryEntryUnavailable"));
-			return;
-		}
-
-		OutDescription.VersePath = AssetData.GetVersePath().ToString();
-
-		FString SimulationTag;
-		OutDescription.bIsSimulationPrefab = AssetData.GetTagValue(EntityPrefabMetaData::Name_SimulationPrefabAssetRegistryTag.Resolve(), SimulationTag)
-			&& SimulationTag.Equals(TEXT("True"), ESearchCase::IgnoreCase);
-
-		FString MetaDataString;
-		OutDescription.bVerseMetadataTagAvailable =
-			AssetData.GetTagValue(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), MetaDataString);
-		if (OutDescription.bVerseMetadataTagAvailable)
-		{
-			FEntityPrefabMetaData MetaData;
-			FStringOutputDevice ErrorPipe;
-			const TCHAR* ImportResult = FEntityPrefabMetaData::StaticStruct()->ImportText(
-				*MetaDataString, &MetaData, nullptr, PPF_None, &ErrorPipe, FEntityPrefabMetaData::StaticStruct()->GetName());
-
-			if (ImportResult != nullptr && FString(ImportResult).TrimStartAndEnd().IsEmpty() && ErrorPipe.IsEmpty())
-			{
-				OutDescription.bVerseMetadataParsed = true;
-				OutDescription.bVerseDataFromLastSave = true;
-				OutDescription.bIsConcrete = MetaData.bIsConcrete;
-				OutDescription.ReadAccess = DescribeVerseAccess(MetaData.ReadAccess);
-				OutDescription.ConstructAccess = DescribeVerseAccess(MetaData.ConstructAccess);
-			}
-		}
-		if (!OutDescription.bVerseMetadataParsed)
-		{
-			MarkIncomplete(OutDescription.Coverage, OutDescription.bVerseMetadataTagAvailable ? TEXT("InvalidVerseMetadata") : TEXT("MissingVerseMetadata"));
-			return;
-		}
-
-		// The digest only honours authored access when both halves are present, since presave writes them atomically
-		OutDescription.bVerseAccessAuthored = OutDescription.ReadAccess.bSet && OutDescription.ConstructAccess.bSet;
-
-		// Rebuilt to match the digest's two shapes. Prefabs are unconditionally <final> until SOL-9782.
-		const FString Name = InPrefab->GetName();
-		const TCHAR* Concrete = OutDescription.bIsConcrete ? TEXT("<concrete>") : TEXT("");
-
-		if (OutDescription.bVerseAccessAuthored)
-		{
-			OutDescription.VerseClassStub = FString::Printf(TEXT("%s%s := class%s<final>%s(entity){}"),
-				*Name, *OutDescription.ReadAccess.Specifier, *OutDescription.ConstructAccess.Specifier, Concrete);
-		}
-		else
-		{
-			OutDescription.VerseClassStub = FString::Printf(TEXT("%s%s := class<final>%s(entity){}"),
-				*Name, *GetFallbackVerseAccessSpecifier(InPrefab), Concrete);
-		}
-	}
-
-	static void AddFinding(FSceneGraphPrefabDescription& OutDescription, const TCHAR* InCode, bool bWarning, const FString& InSubject,
-		const FString& InMessage, const FString& InObjectPath = FString())
-	{
-		FSceneGraphFinding& Finding = OutDescription.Findings.AddDefaulted_GetRef();
-		Finding.Code = InCode;
-		Finding.Severity = bWarning ? TEXT("Warning") : TEXT("Info");
-		Finding.Subject = InSubject;
-		Finding.ObjectPath = InObjectPath.IsEmpty() ? OutDescription.PrefabPath : InObjectPath;
-		Finding.Message = InMessage;
-
-		if (bWarning)
-		{
-			OutDescription.NumWarnings++;
-		}
-	}
-
-	/**
-	 * How restrictive a level is, for comparing the two halves of a prefab's access. Higher is narrower. The order is a
-	 * heuristic: scoped and epic_internal both restrict to a set of modules and are not strictly comparable to each
-	 * other, so they share a rank; what matters is that both sit between public and internal.
-	 */
-	static int32 GetAccessRestrictiveness(const FString& InLevel)
-	{
-		if (InLevel == TEXT("public"))
-		{
-			return 0;
-		}
-		if (InLevel == TEXT("epic_internal"))
-		{
-			return 1;
-		}
-		if (InLevel == TEXT("scoped"))
-		{
-			return 1;
-		}
-		if (InLevel == TEXT("internal"))
-		{
-			return 2;
-		}
-		if (InLevel == TEXT("protected"))
-		{
-			return 2;
-		}
-		if (InLevel == TEXT("private"))
-		{
-			return 3;
-		}
-		return 0;
-	}
-
-	static bool ReadBoolCVar(const TCHAR* InName, bool bDefault)
-	{
-		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(InName);
-		return Variable ? Variable->GetBool() : bDefault;
-	}
-
-	/**
-	 * Cross-checks the Verse access data against itself, the package, and the reflection switches. Every rule here is
-	 * something that is silently ignored or contradicts itself rather than a style preference:
-	 *
-	 *   - the digest only honours authored access when both halves are set (EntityFrameworkAssetTypes.cpp), so a
-	 *     half-authored asset gets the package fallback with no warning anywhere;
-	 *   - construction wider than reference is the class-level analogue of the var rule the Verse book gives
-	 *     (write access "must be at least as restrictive as the read specifier");
-	 *   - authored field access on an inherited presence is discarded (VerseFieldsAPI.cpp only records it when
-	 *     WasSubobjectAddedHere), so it looks authored in the details panel and does nothing;
-	 *   - the two reflection CVars gate whether any of this reaches Verse at all.
-	 *
-	 * Two of the findings are about the answer rather than the asset: one when the Verse data could not be read at all,
-	 * and one when the walk was truncated, since the per-entity rule below then only saw part of the tree. Both exist so
-	 * an empty Findings never has to be read as an all-clear it did not earn.
-	 */
-	static void LintPrefabDescription(const UEntityPrefab* InPrefab, FSceneGraphPrefabDescription& OutDescription)
-	{
-		const FString PrefabSubject = TEXT("prefab");
-
-		const UPackage* Package = InPrefab ? InPrefab->GetPackage() : nullptr;
-		const EAssetAccessSpecifier PackageAccess = Package ? Package->GetAssetAccessSpecifier() : EAssetAccessSpecifier::Private;
-		const bool bPackageExposed = PackageAccess == EAssetAccessSpecifier::Public || PackageAccess == EAssetAccessSpecifier::EpicInternal;
-
-		// Nothing was read, so every access field is a default. Said first, because it makes the rest unanswerable
-		// rather than merely unauthored.
-		if (OutDescription.bVerseDataFromLastSave == false)
-		{
-			AddFinding(OutDescription, TEXT("VerseDataUnavailable"), true, PrefabSubject,
-				TEXT("The prefab's Verse metadata could not be read. Check bVerseRegistryEntryAvailable, bVerseMetadataTagAvailable ")
-				TEXT("and bVerseMetadataParsed. Access and concrete fields are defaults, not evidence of unauthored values."));
-		}
-
-		// Reflection switches. Off means the rest of the access data is decorative, which is the first thing to know.
-		if (ReadBoolCVar(TEXT("Entity.EnableVerseEntityPrefabAccessSpecifierReflection"), true) == false)
-		{
-			AddFinding(OutDescription, TEXT("AccessReflectionDisabled"), true, PrefabSubject,
-				TEXT("Entity.EnableVerseEntityPrefabAccessSpecifierReflection is off in this editor, so authored read/construct access ")
-				TEXT("is not emitted to Verse; every prefab falls back to its package scope."));
-		}
-
-		// Entity.EnableConcreteEntityPrefabs is the console name of bEnableVerseEntityConcretePrefabReflection
-		// (EntityFrameworkAssetTypes.cpp); it is the only switch on <concrete> emission.
-		if (ReadBoolCVar(TEXT("Entity.EnableConcreteEntityPrefabs"), true) == false)
-		{
-			AddFinding(OutDescription, TEXT("ConcreteReflectionDisabled"), false, PrefabSubject,
-				OutDescription.bIsConcrete
-					? TEXT("The prefab qualifies as <concrete> but Entity.EnableConcreteEntityPrefabs is off in this editor, ")
-					  TEXT("so <concrete> is not emitted to Verse.")
-					: TEXT("Entity.EnableConcreteEntityPrefabs is off in this editor, so <concrete> is never emitted to Verse ")
-					  TEXT("regardless of bIsConcrete."));
-		}
-
-		// Half-authored access: the one state the editor lets you save that the digest then ignores entirely
-		if (OutDescription.ReadAccess.bSet != OutDescription.ConstructAccess.bSet)
-		{
-			AddFinding(OutDescription, TEXT("HalfAuthoredAccess"), true, PrefabSubject,
-				FString::Printf(TEXT("Only %s access is authored. The Verse digest requires both read and construct access to be set ")
-					TEXT("and otherwise ignores both, so this prefab currently gets the package fallback: %s."),
-					OutDescription.ReadAccess.bSet ? TEXT("read") : TEXT("construct"),
-					*GetFallbackVerseAccessSpecifier(InPrefab)));
-		}
-
-		if (OutDescription.bVerseAccessAuthored)
-		{
-			// Construction should not be wider than reference: code that can write PE_Foo{} but cannot name PE_Foo
-			if (GetAccessRestrictiveness(OutDescription.ConstructAccess.Level) < GetAccessRestrictiveness(OutDescription.ReadAccess.Level))
-			{
-				AddFinding(OutDescription, TEXT("ConstructWiderThanRead"), true, PrefabSubject,
-					FString::Printf(TEXT("Construct access %s is wider than read access %s. Callers who may construct the prefab cannot ")
-						TEXT("reference its type; construct access should be at least as restrictive as read access."),
-						*OutDescription.ConstructAccess.Specifier, *OutDescription.ReadAccess.Specifier));
-			}
-
-			// Verse says one thing about exposure, the package says another
-			const FString& ReadLevel = OutDescription.ReadAccess.Level;
-			if (ReadLevel == TEXT("public") && PackageAccess != EAssetAccessSpecifier::Public)
-			{
-				AddFinding(OutDescription, TEXT("VerseAccessContradictsPackage"), true, PrefabSubject,
-					FString::Printf(TEXT("Read access is <public> but the package is %s. ")
-						TEXT("Verse declares the type public while the asset itself is not publicly referenceable."),
-						*OutDescription.AccessSpecifier));
-			}
-			else if (ReadLevel == TEXT("epic_internal") && PackageAccess == EAssetAccessSpecifier::Public)
-			{
-				AddFinding(OutDescription, TEXT("VerseAccessContradictsPackage"), true, PrefabSubject,
-					TEXT("Read access is <epic_internal> but the package is Public. ")
-					TEXT("The asset is exposed to creators while its Verse type is restricted to Epic code; check which one is intended."));
-			}
-			else if ((ReadLevel == TEXT("internal") || ReadLevel == TEXT("private") || ReadLevel == TEXT("protected")) && bPackageExposed)
-			{
-				AddFinding(OutDescription, TEXT("VerseAccessContradictsPackage"), false, PrefabSubject,
-					FString::Printf(TEXT("Read access is %s while the package is %s. The asset is exposed but its Verse type is not usable outside its own module."),
-						*OutDescription.ReadAccess.Specifier, *OutDescription.AccessSpecifier));
-			}
-		}
-		else if (OutDescription.bVerseDataFromLastSave && bPackageExposed
-			&& OutDescription.ReadAccess.bSet == false && OutDescription.ConstructAccess.bSet == false)
-		{
-			// Not wrong, but an exposed asset whose Verse access is whatever the package happens to imply is worth knowing about
-			AddFinding(OutDescription, TEXT("PackageExposedWithoutAuthoredAccess"), false, PrefabSubject,
-				FString::Printf(TEXT("The package is %s but no Verse access is authored, ")
-					TEXT("so the type's access is the package fallback %s and construction has no specifier of its own."),
-					*OutDescription.AccessSpecifier, *GetFallbackVerseAccessSpecifier(InPrefab)));
-		}
-
-		// Everything above holds for the asset whatever slice of it was walked. The per-entity rule below can only see
-		// the nodes that came back, so say when that is not the whole prefab: no finding on a truncated walk means
-		// "not inspected", not "clean".
-		if (OutDescription.NumNodesReturned < OutDescription.NumEntitiesExpanded
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("InvalidOwnership"))
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("NotFullyLoaded"))
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("FieldAccessUnresolved")))
-		{
-			AddFinding(OutDescription, TEXT("FindingsPartialDueToTruncation"), true, PrefabSubject,
-				FString::Printf(TEXT("Per-entity findings cover %d of %d counted entities. Check Coverage.Reasons for node/depth limits, ")
-					TEXT("skipped nested instances or unavailable objects before interpreting an empty finding list."),
-					OutDescription.NumNodesReturned, OutDescription.NumEntitiesExpanded));
-		}
-
-		// Field access authored on a presence this prefab does not declare is recorded on the object but never reaches
-		// Verse. The declaring object path identifies where the field's access can be authored.
-		for (const FSceneGraphEntityNode& Node : OutDescription.Nodes)
-		{
-			if (Node.ParentId >= 0 && Node.FieldAccess.bHasInvalidLocalAccessOverride)
-			{
-				AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Name,
-					FString::Printf(TEXT("A local field access change on this inherited entity is ignored. Edit the declaration at %s instead."),
-						*Node.FieldAccess.DeclaringObjectPath), Node.EntityPath);
-			}
-
-			for (const FSceneGraphComponentInfo& Component : Node.Components)
-			{
-				if (Component.FieldAccess.bHasInvalidLocalAccessOverride)
-				{
-					AddFinding(OutDescription, TEXT("StaleFieldAccessOnInheritedField"), true, Node.Name + TEXT(".") + Component.Name,
-						FString::Printf(TEXT("A local field access change on this inherited component is ignored. Edit the declaration at %s instead."),
-							*Component.FieldAccess.DeclaringObjectPath), Component.ComponentPath);
-				}
-			}
-		}
-	}
-
-	/**
-	 * Every property the object's class declares below InBase, as export text. Stopping at InBase keeps the engine
-	 * plumbing (owner pointers, notification state, the entity's own owned-entities array) out of the answer and leaves
-	 * what the Verse class actually authored. Verse mangles field names as "__verse_0x<hash>_<Name>"; Name is the tail.
-	 */
-	static void DescribeProperties(const UObject* InObject, const UClass* InBase, TArray<FSceneGraphPropertyValue>& OutProperties)
-	{
-		if (InObject == nullptr)
-		{
-			return;
-		}
-
-		for (TFieldIterator<FProperty> It(InObject->GetClass(), EFieldIteratorFlags::IncludeSuper); It; ++It)
-		{
-			const FProperty* Property = *It;
-			const UClass* OwnerClass = Property->GetOwnerClass();
-			if (OwnerClass == nullptr || OwnerClass->IsChildOf(InBase) == false || OwnerClass == InBase)
-			{
-				continue;
-			}
-
-			if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient))
-			{
-				continue;
-			}
-
-			FSceneGraphPropertyValue& Value = OutProperties.AddDefaulted_GetRef();
-			Value.RawName = Property->GetName();
-			Value.Type = Property->GetCPPType();
-
-			// "__verse_0xC6DF029C_AlwaysRelevant" -> "AlwaysRelevant"
-			Value.Name = Value.RawName;
-			const FStringView VerseManglingPrefix = TEXTVIEW("__verse_0x");
-			if (Value.Name.StartsWith(VerseManglingPrefix))
-			{
-				int32 Underscore = INDEX_NONE;
-				if (Value.Name.RightChop(VerseManglingPrefix.Len()).FindChar(TEXT('_'), Underscore))
-				{
-					Value.Name = Value.Name.RightChop(10 + Underscore + 1);
-				}
-			}
-
-			// The parent argument only scopes relative object paths in the exported text; ExportText does not write to it.
-			Property->ExportText_InContainer(0, Value.Value, InObject, InObject, const_cast<UObject*>(InObject), PPF_None);
-
-			const FOverriddenPropertySet* Set = GetUsableOverrides(InObject);
-			Value.bOverrideStateKnown = Set != nullptr;
-			const EOverriddenPropertyOperation Operation = Set ? GetPropertyOverrideOperation(*Set, Property) : EOverriddenPropertyOperation::None;
-			Value.OverrideOperation = Set ? OverriddenOperationToString(Operation) : TEXT("NotTracked");
-			Value.bOverridden = Operation != EOverriddenPropertyOperation::None;
-		}
-	}
-
-	/**
-	 * The asset a wrapper object points at, found by reflection rather than by class, so it works for every flavour of
-	 * Verse asset pointer without this module depending on them. The first non-null asset reference wins: these
-	 * wrappers hold one.
-	 */
-	static FString DescribeReferencedAsset(const UObject* InObject)
-	{
-		for (TFieldIterator<FProperty> It(InObject->GetClass()); It; ++It)
-		{
-			if (const FSoftObjectProperty* SoftProperty = CastField<FSoftObjectProperty>(*It))
-			{
-				const FSoftObjectPtr& Value = SoftProperty->GetPropertyValue_InContainer(InObject);
-				if (Value.IsNull() == false)
-				{
-					return Value.ToString();
-				}
-			}
-			else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(*It))
-			{
-				const UObject* Value = ObjectProperty->GetObjectPropertyValue_InContainer(InObject);
-				if (Value != nullptr && Value->IsAsset())
-				{
-					return Value->GetPathName();
-				}
-			}
-		}
-
-		return FString();
-	}
-
-	struct FWalkOptions
-	{
-		/** Negative is unlimited for both, matching the tool parameters; zero really does mean zero */
-		int32 MaxDepth = -1;
-		int32 MaxNodes = 500;
-		bool bIncludeOverrides = true;
-		bool bDescendIntoNestedInstances = false;
-		bool bIncludeProperties = false;
-
-		/** List the objects outered to each entity and component. They are counted either way. */
-		bool bIncludeSubobjects = false;
-
-		/**
-		 * A world walk classifies against the level rather than a prefab: nothing is inherited, any entity archetyped to a
-		 * prefab is part of a placed instance, the root itself may be an instance root, and global positions are meaningful.
-		 */
-		bool bWorld = false;
-	};
-
-	struct FWalkCounters
-	{
-		FWalkCounters()
-		{
-			BeginCoverage(Coverage, TEXT("Entity traversal"), {});
-		}
-
-		FSceneGraphCoverage Coverage;
-		int32 NumAuthoredHere = 0;
-		int32 NumInheritedFromBase = 0;
-		int32 NumPrefabInstanceRoots = 0;
-		int32 NumOverriddenProperties = 0;
-		int32 NumEntitiesInExternalPackages = 0;
-		bool bTruncated = false;
-
-		struct FClassTally
-		{
-			int32 Count = 0;
-
-			/** Only populated for classes that wrap an asset reference, so that a redundant population is visible */
-			TSet<FString> DistinctAssets;
-		};
-
-		TMap<FString, FClassTally> ClassTallies;
-
-		void TallyObject(const UObject* InObject, const FString& InReferencedAsset)
-		{
-			FClassTally& Tally = ClassTallies.FindOrAdd(InObject->GetClass()->GetPathName());
-			Tally.Count++;
-			if (InReferencedAsset.IsEmpty() == false)
-			{
-				Tally.DistinctAssets.Add(InReferencedAsset);
-			}
-		}
-	};
-
-	/**
-	 * Counts, and optionally lists, the objects outered to an entity or component. The recursion stops at every entity
-	 * and component because the walk reports those itself and attributes their subobjects to them -- without that the
-	 * populations under child entities would be counted once per ancestor.
-	 */
-	static void GatherSubobjects(const UObject* InOwner,
-		TArray<FSceneGraphSubobjectInfo>* OutList,
-		int32& OutCount,
-		FWalkCounters& Counters)
-	{
-		ForEachObjectWithOuter(InOwner, [OutList, &OutCount, &Counters](UObject* Object)
-		{
-			if (!IsValid(Object))
-			{
-				MarkIncomplete(Counters.Coverage, TEXT("InvalidObject"));
-				return;
-			}
-			if (Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-			{
-				MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
-				return;
-			}
-			if (Object->IsA<verse::entity>() || Object->IsA<verse::component>())
-			{
-				return;
-			}
-
-			const FString ReferencedAsset = DescribeReferencedAsset(Object);
-			Counters.TallyObject(Object, ReferencedAsset);
-			OutCount++;
-
-			int32 NumNested = 0;
-			GatherSubobjects(Object, OutList, NumNested, Counters);
-			OutCount += NumNested;
-
-			if (OutList != nullptr)
-			{
-				FSceneGraphSubobjectInfo& Info = OutList->AddDefaulted_GetRef();
-				Info.Name = Object->GetName();
-				Info.ObjectPath = Object->GetPathName();
-				Info.OuterPath = Object->GetOuter()->GetPathName();
-				Info.ClassPath = Object->GetClass()->GetPathName();
-				Info.ClassName = GetNameSafe(Object->GetClass());
-				Info.ReferencedAsset = ReferencedAsset;
-				Info.NumNestedSubobjects = NumNested;
-			}
-		}, EGetObjectsFlags::None);
-	}
-
-	/** Flattens the tallies into the reported array, most numerous first so the head of the list is the cost. */
-	static void EmitClassCounts(const FWalkCounters& Counters, TArray<FSceneGraphClassCount>& OutCounts, int32& OutTotal)
-	{
-		OutCounts.Reserve(Counters.ClassTallies.Num());
-		OutTotal = 0;
-
-		for (const TPair<FString, FWalkCounters::FClassTally>& Pair : Counters.ClassTallies)
-		{
-			FSceneGraphClassCount& Entry = OutCounts.AddDefaulted_GetRef();
-			Entry.ClassPath = Pair.Key;
-			Entry.ClassName = FPackageName::ObjectPathToObjectName(Pair.Key);
-			Entry.Count = Pair.Value.Count;
-			Entry.NumDistinctReferencedAssets = Pair.Value.DistinctAssets.Num();
-			OutTotal += Pair.Value.Count;
-		}
-
-		OutCounts.Sort([](const FSceneGraphClassCount& Left, const FSceneGraphClassCount& Right)
-		{
-			// Name breaks ties so repeated calls on an unchanged scene return the same order
-			return Left.Count != Right.Count ? Left.Count > Right.Count : Left.ClassPath < Right.ClassPath;
-		});
-	}
-
-	/**
-	 * The one tree walk both the prefab and the world tools use, so a node means the same thing whichever produced it.
-	 * Appends to OutNodes; a caller walking several roots gets one flat array with a ParentId of -1 per root.
-	 *
-	 * @param Prefab The prefab whose default object is being walked, or null for a world walk.
-	 * @param ChainSet The prefab's base prefabs, for telling inherited entities apart from nested instances. Empty for a world walk.
-	 * @param HomePackage The package entities are expected to live in; anything elsewhere is reported as external.
-	 */
-	static void WalkEntityTree(verse::entity* RootEntity,
-		const UEntityPrefab* Prefab,
-		const TSet<const UEntityPrefab*>& ChainSet,
-		const UPackage* HomePackage,
-		const FWalkOptions& Options,
-		TArray<FSceneGraphEntityNode>& OutNodes,
-		FWalkCounters& Counters)
-	{
-		if (IsValid(RootEntity) == false)
-		{
-			MarkIncomplete(Counters.Coverage, TEXT("InvalidObject"));
-			return;
-		}
-
-		struct FPending
-		{
-			verse::entity* Entity = nullptr;
-			int32 ParentId = -1;
-			int32 Depth = 0;
-
-			/** Set on everything below a prefab instance root, which is what tells nesting apart from inheritance */
-			bool bInsideNestedInstance = false;
-		};
-
-		// Explicit stack rather than recursion so MaxNodes can stop the walk cleanly, and so the output order is
-		// depth-first with children in authored order (pushed reversed, popped forwards)
-		TArray<FPending> Stack;
-		TSet<verse::entity*> Seen;
-		Stack.Push({ RootEntity, -1, 0, false });
-
-		TArray<TNonNullPtr<verse::component>> Components;
-		TArray<TNonNullPtr<verse::entity>> Children;
-
-		while (Stack.IsEmpty() == false)
-		{
-			if (Options.MaxNodes >= 0 && OutNodes.Num() >= Options.MaxNodes)
-			{
-				Counters.bTruncated = true;
-				MarkIncomplete(Counters.Coverage, TEXT("MaxNodes"));
-				break;
-			}
-
-			const FPending Pending = Stack.Pop(EAllowShrinking::No);
-			verse::entity* Entity = Pending.Entity;
-			if (!IsValid(Entity) || Seen.Contains(Entity))
-			{
-				MarkIncomplete(Counters.Coverage, TEXT("InvalidOwnership"));
-				break;
-			}
-			if (Entity->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-			{
-				MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
-				continue;
-			}
-			Seen.Add(Entity);
-			const bool bIsRoot = (Entity == RootEntity);
-
-			FSceneGraphEntityNode& Node = OutNodes.AddDefaulted_GetRef();
-			Node.Id = OutNodes.Num() - 1;
-			Node.ParentId = Pending.ParentId;
-			Node.Depth = Pending.Depth;
-			Node.Name = Entity->GetName();
-			Node.EntityPath = Entity->GetPathName();
-			Node.ClassPath = Entity->GetClass()->GetPathName();
-			Node.OuterPath = Entity->GetOuter() ? Entity->GetOuter()->GetPathName() : FString();
-			Node.ParentEntityPath = Entity->GetParentNative() ? Entity->GetParentNative()->GetPathName() : FString();
-			Node.ClassName = GetNameSafe(Entity->GetClass());
-			Counters.TallyObject(Entity, FString());
-
-			// An instance root carries the instanced prefab's generated class. A prefab's own root carries its own generated
-			// class and is not an instance of itself; a world walk's root may well be one. Answered before the origin
-			// below, which needs it.
-			if (Options.bWorld || bIsRoot == false)
-			{
-				if (const UEntityPrefab* InstanceOf = Cast<UEntityPrefab>(Entity->GetClass()->ClassGeneratedBy))
-				{
-					Node.bIsPrefabInstanceRoot = true;
-					Node.InstanceOfPrefab = InstanceOf->GetPathName();
-					Counters.NumPrefabInstanceRoots++;
-				}
-			}
-
-			// Origin
-			bool bArchetypeIsDefaultObject = false;
-			const UEntityPrefab* ArchetypePrefab = FindArchetypeOwningPrefab(Entity, bArchetypeIsDefaultObject);
-
-			if (Options.bWorld)
-			{
-				// In a level there are two kinds of entity: authored in the level, or part of a placed instance
-				if (ArchetypePrefab == nullptr)
-				{
-					Node.Origin = ESceneGraphEntityOrigin::AuthoredHere;
-					Counters.NumAuthoredHere++;
-				}
-				else
-				{
-					Node.Origin = ESceneGraphEntityOrigin::NestedPrefabInstance;
-					Node.OriginPrefab = ArchetypePrefab->GetPathName();
-				}
-			}
-			else if (bIsRoot)
-			{
-				Node.Origin = ESceneGraphEntityOrigin::AuthoredHere;
-				Counters.NumAuthoredHere++;
-			}
-			else if (Pending.bInsideNestedInstance)
-			{
-				// Ancestry, not the archetype. A prefab that both derives from another and places an instance of it
-				// archetypes that instance's interior into the same default object as the entities it inherits, so the
-				// archetype alone would call the interior inherited. Being under an instance root settles it.
-				Node.Origin = ESceneGraphEntityOrigin::NestedPrefabInstance;
-				Node.OriginPrefab = ArchetypePrefab ? ArchetypePrefab->GetPathName() : FString();
-			}
-			else if (Node.bIsPrefabInstanceRoot && bArchetypeIsDefaultObject)
-			{
-				// A placement made in this prefab: archetyped straight to the instanced prefab's default object. An
-				// instance root that came from a base is archetyped inside that base instead and falls through to
-				// InheritedFromBase below, which is the truer answer for it -- the placement was not authored here.
-				Node.Origin = ESceneGraphEntityOrigin::NestedPrefabInstance;
-				Node.OriginPrefab = ArchetypePrefab ? ArchetypePrefab->GetPathName() : FString();
-			}
-			else if (ArchetypePrefab == nullptr || ArchetypePrefab == Prefab)
-			{
-				Node.Origin = ESceneGraphEntityOrigin::AuthoredHere;
-				Counters.NumAuthoredHere++;
-			}
-			else if (ChainSet.Contains(ArchetypePrefab))
-			{
-				Node.Origin = ESceneGraphEntityOrigin::InheritedFromBase;
-				Node.OriginPrefab = ArchetypePrefab->GetPathName();
-				Counters.NumInheritedFromBase++;
-			}
-			else
-			{
-				Node.Origin = ESceneGraphEntityOrigin::NestedPrefabInstance;
-				Node.OriginPrefab = ArchetypePrefab->GetPathName();
-			}
-
-			// Transform
-			if (const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
-			{
-				Node.bHasTransformComponent = true;
-				if (IsValid(TransformComponent) && !TransformComponent->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-				{
-					const FTransform LocalTransform = TransformComponent->GetLocalFTransform();
-					Node.bHasLocalTransform = true;
-					Node.Translation = LocalTransform.GetTranslation();
-					Node.Rotation = LocalTransform.Rotator();
-					Node.Scale = LocalTransform.GetScale3D();
-				}
-				else
-				{
-					MarkIncomplete(Counters.Coverage, TEXT("LocalTransformUnavailable"));
-				}
-			}
-
-			// Only meaningful for placed entities; a prefab default object has no position in any world
-			if (Options.bWorld && (!Node.bHasTransformComponent || Node.bHasLocalTransform))
-			{
-				Node.bHasGlobalTransform = true;
-				Node.GlobalTranslation = UE::SceneGraphAPI::GetGlobalFTransform(Entity).GetTranslation();
-			}
-
-			// Overrides on the entity object itself, then on each component as its own object
-			DescribeOverrides(Entity, TEXT("entity"), Node.OverriddenState, Node.Overrides);
-			Node.RootOverrideOperation = GetRootOverrideOperation(Entity);
-			Counters.NumOverriddenProperties += CountLeafOverrides(Node.Overrides);
-
-			// A prefab's root is its class default object, not a field of anything, so "declared here" has no meaning for
-			// it and its override record would report it as inherited
-			if (Options.bWorld || bIsRoot == false)
-			{
-				DescribeFieldAccess(Entity, Node.FieldReadAccess, Node.bFieldDeclaredHere, Node.FieldAccess);
-				if (!Node.FieldAccess.bResolved)
-				{
-					MarkIncomplete(Counters.Coverage, TEXT("FieldAccessUnresolved"));
-				}
-			}
-
-			if (Options.bIncludeProperties)
-			{
-				DescribeProperties(Entity, verse::entity::StaticClass(), Node.Properties);
-			}
-
-			// Collected either way; dropped here when the caller only wanted the summary state
-			if (Options.bIncludeOverrides == false)
-			{
-				Node.Overrides.Empty();
-			}
-
-			Components.Reset();
-			Entity->GetComponents(Components);
-			for (const TNonNullPtr<verse::component>& Component : Components)
-			{
-				if (!IsValid(Component.Get()) || Component->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-				{
-					MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
-					continue;
-				}
-				FSceneGraphComponentInfo& ComponentInfo = Node.Components.AddDefaulted_GetRef();
-				ComponentInfo.Name = Component->GetName();
-				ComponentInfo.ComponentPath = Component->GetPathName();
-				ComponentInfo.ClassPath = Component->GetClass()->GetPathName();
-				ComponentInfo.EntityPath = Node.EntityPath;
-				ComponentInfo.OuterPath = Component->GetOuter() ? Component->GetOuter()->GetPathName() : FString();
-				ComponentInfo.RootOverrideOperation = GetRootOverrideOperation(Component.Get());
-				ComponentInfo.ClassName = GetNameSafe(Component->GetClass());
-				Counters.TallyObject(Component.Get(), FString());
-				GatherSubobjects(Component.Get(),
-					Options.bIncludeSubobjects ? &ComponentInfo.Subobjects : nullptr,
-					ComponentInfo.NumSubobjects,
-					Counters);
-				DescribeOverrides(Component, ComponentInfo.Name, ComponentInfo.OverriddenState, ComponentInfo.Overrides);
-				Counters.NumOverriddenProperties += CountLeafOverrides(ComponentInfo.Overrides);
-				DescribeFieldAccess(Component.Get(), ComponentInfo.FieldReadAccess, ComponentInfo.bFieldDeclaredHere, ComponentInfo.FieldAccess);
-				if (!ComponentInfo.FieldAccess.bResolved)
-				{
-					MarkIncomplete(Counters.Coverage, TEXT("FieldAccessUnresolved"));
-				}
-
-				if (Options.bIncludeProperties)
-				{
-					DescribeProperties(Component.Get(), verse::component::StaticClass(), ComponentInfo.Properties);
-				}
-
-				if (Options.bIncludeOverrides == false)
-				{
-					ComponentInfo.Overrides.Empty();
-				}
-
-				// The settings an authored replication component carries. On an asset IsReplicationEnabled() reduces to the
-				// authored EnableReplication, since a default object has no parents to fold in.
-				if (const verse::replication_component* ReplicationComponent = Cast<verse::replication_component>(Component.Get()))
-				{
-					ComponentInfo.bIsReplication = true;
-					ComponentInfo.bReplicationEnabled = ReplicationComponent->IsReplicationEnabled();
-					ComponentInfo.bAlwaysRelevant = ReplicationComponent->IsAlwaysRelevant();
-					ComponentInfo.NetCullDistance = ReplicationComponent->GetNetCullDistance();
-				}
-
-				// Collision flags decide whether a marker component on this entity can ever be reached through a physics
-				// hit, which is the question a duplicated marker (visual entity and collision proxy both tagged) turns on
-				if (const verse::mesh_component* MeshComponent = Cast<verse::mesh_component>(Component.Get()))
-				{
-					ComponentInfo.bIsMesh = true;
-					ComponentInfo.bCollidable = MeshComponent->IsCollidable();
-					ComponentInfo.bQueryable = MeshComponent->IsQueryable(Eaccessor{});
-					ComponentInfo.bNeverDistanceCull = MeshComponent->GetNeverDistanceCull();
-					ComponentInfo.bCastFarShadow = MeshComponent->GetCastFarShadow();
-				}
-			}
-
-			// Anything else hanging off the entity: the components above were skipped by the recursion, and so were the
-			// child entities, which report their own
-			GatherSubobjects(Entity,
-				Options.bIncludeSubobjects ? &Node.Subobjects : nullptr,
-				Node.NumSubobjects,
-				Counters);
-
-			// Storage
-			const UPackage* EntityPackage = Entity->GetPackage();
-			Node.PackageName = GetNameSafe(EntityPackage);
-			Node.bInExternalPackage = (HomePackage != nullptr && EntityPackage != HomePackage);
-			if (Node.bInExternalPackage)
-			{
-				Counters.NumEntitiesInExternalPackages++;
-			}
-
-			// Children
-			Children.Reset();
-			Entity->GetEntities(Children);
-			Node.NumChildren = Children.Num();
-
-			if (Children.IsEmpty())
-			{
-				continue;
-			}
-
-			// A caller who names an instance root as the walk's root wants its contents, so the omission applies below it
-			if (Node.bIsPrefabInstanceRoot && bIsRoot == false && Options.bDescendIntoNestedInstances == false)
-			{
-				Node.bChildrenOmitted = true;
-				Node.ChildrenOmittedReason = TEXT("NestedPrefabInstance");
-				MarkIncomplete(Counters.Coverage, TEXT("NestedInstancesExcluded"));
-				continue;
-			}
-
-			if (Options.MaxDepth >= 0 && Pending.Depth >= Options.MaxDepth)
-			{
-				Node.bChildrenOmitted = true;
-				Node.ChildrenOmittedReason = TEXT("MaxDepth");
-				MarkIncomplete(Counters.Coverage, TEXT("MaxDepth"));
-				continue;
-			}
-
-			// A prefab's own root is never flagged as an instance root, so this only starts counting at a real nesting
-			const bool bChildrenInsideNestedInstance = Pending.bInsideNestedInstance || Node.bIsPrefabInstanceRoot;
-
-			for (int32 Index = Children.Num() - 1; Index >= 0; --Index)
-			{
-				Stack.Push({ Children[Index], Node.Id, Pending.Depth + 1, bChildrenInsideNestedInstance });
-			}
-		}
-	}
-
-	/** Shared scope validation: a loaded asset/preview/PIE entity is not an editor-scene root. */
+	/** The path form of the shared check: a loaded asset/preview/PIE entity is not an editor-scene root. */
 	static bool ResolveEditorSubtree(const TArray<FLevelRoot>& Roots, const FString& Path, FLevelRoot& OutRoot)
 	{
-		verse::entity* Selected = FindObject<verse::entity>(nullptr, *Path);
-		if (!IsValid(Selected) || Selected->HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad | RF_NeedPostLoad))
-		{
-			return false;
-		}
-		TSet<verse::entity*> Seen;
-		for (verse::entity* Ancestor = Selected; IsValid(Ancestor) && !Seen.Contains(Ancestor); Ancestor = Ancestor->GetParentNative())
-		{
-			Seen.Add(Ancestor);
-			if (const FLevelRoot* Root = Roots.FindByPredicate([Ancestor](const FLevelRoot& Entry) { return Entry.Root == Ancestor; }))
-			{
-				OutRoot = { Root->Level, Selected };
-				return true;
-			}
-		}
-		return false;
+		return UE::SceneGraphInspection::ResolveEditorSubtree(Roots, FindObject<verse::entity>(nullptr, *Path), OutRoot);
 	}
 
 	/**
@@ -1220,7 +58,7 @@ namespace UE::SceneGraphToolset::Private
 			Ancestor = Ancestor->GetParentNative())
 		{
 			Seen.Add(Ancestor);
-			if (Cast<UEntityPrefab>(Ancestor->GetClass()->ClassGeneratedBy) != nullptr)
+			if (GetGeneratingPrefab(Ancestor->GetClass()) != nullptr)
 			{
 				return Ancestor;
 			}
@@ -1237,7 +75,7 @@ UEntityPrefab* USceneGraphToolset::ResolvePrefab(const FString& PrefabNameOrPath
 
 	if (PrefabNameOrPath.IsEmpty())
 	{
-		RaiseError(TEXT("No prefab name or path given."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No prefab name or path given."));
 		return nullptr;
 	}
 
@@ -1247,14 +85,14 @@ UEntityPrefab* USceneGraphToolset::ResolvePrefab(const FString& PrefabNameOrPath
 		UEntityPrefab* Prefab = Cast<UEntityPrefab>(FSoftObjectPath(PrefabNameOrPath).TryLoad());
 		if (Prefab == nullptr)
 		{
-			RaiseError(FString::Printf(TEXT("\"%s\" did not load as an entity prefab."), *PrefabNameOrPath));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("\"%s\" did not load as an entity prefab."), *PrefabNameOrPath));
 		}
 		return Prefab;
 	}
 
 	if (IAssetRegistry::GetChecked().IsLoadingAssets())
 	{
-		RaiseError(TEXT("Prefab name discovery is incomplete while the asset registry scans. Use an exact asset path or retry after scanning."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Prefab name discovery is incomplete while the asset registry scans. Use an exact asset path or retry after scanning."));
 		return nullptr;
 	}
 
@@ -1272,7 +110,7 @@ UEntityPrefab* USceneGraphToolset::ResolvePrefab(const FString& PrefabNameOrPath
 
 	if (ExactMatches.IsEmpty())
 	{
-		RaiseError(FString::Printf(TEXT("No entity prefab named \"%s\". Use ListPrefabs (SceneGraphEditorSubsystem) to search by substring."), *PrefabNameOrPath));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No entity prefab named \"%s\". Use ListPrefabs (SceneGraphEditorSubsystem) to search by substring."), *PrefabNameOrPath));
 		return nullptr;
 	}
 
@@ -1284,182 +122,16 @@ UEntityPrefab* USceneGraphToolset::ResolvePrefab(const FString& PrefabNameOrPath
 		{
 			Paths.Add(Match->GetObjectPathString());
 		}
-		RaiseError(FString::Printf(TEXT("\"%s\" is ambiguous; pass one of these paths instead: %s"), *PrefabNameOrPath, *FString::Join(Paths, TEXT(", "))));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("\"%s\" is ambiguous; pass one of these paths instead: %s"), *PrefabNameOrPath, *FString::Join(Paths, TEXT(", "))));
 		return nullptr;
 	}
 
 	UEntityPrefab* Prefab = Cast<UEntityPrefab>(ExactMatches[0]->GetAsset());
 	if (Prefab == nullptr)
 	{
-		RaiseError(FString::Printf(TEXT("\"%s\" failed to load."), *ExactMatches[0]->GetObjectPathString()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("\"%s\" failed to load."), *ExactMatches[0]->GetObjectPathString()));
 	}
 	return Prefab;
-}
-
-FSceneGraphPrefabDescription USceneGraphToolset::DescribePrefab(const FString& PrefabNameOrPath, int32 MaxDepth, int32 MaxNodes,
-	const bool bIncludeOverrides, bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects)
-{
-	using namespace UE::SceneGraphToolset::Private;
-
-	FSceneGraphPrefabDescription Description;
-	BeginCoverage(Description.Coverage, TEXT("Expanded prefab tree: ") + PrefabNameOrPath,
-		{ TEXT("Entities"), TEXT("Components"), TEXT("LocalTransforms"), TEXT("OverrideState"), TEXT("VerseMetadata"),
-			TEXT("ObjectCounts"), TEXT("FieldAccess"), TEXT("ParentChain"), TEXT("Findings") });
-	IncludeOptionalData(Description.Coverage, bIncludeProperties, bIncludeOverrides, bIncludeSubobjects);
-	if (!RequireGameThread(Description.Coverage, TEXT("DescribePrefab")))
-	{
-		return Description;
-	}
-
-	UEntityPrefab* Prefab = ResolvePrefab(PrefabNameOrPath);
-	if (Prefab == nullptr)
-	{
-		MarkUnavailable(Description.Coverage, TEXT("PrefabUnavailable"));
-		return Description;
-	}
-
-	UClass* GeneratedClass = Prefab->GeneratedClass;
-	verse::entity* RootEntity = GeneratedClass ? GeneratedClass->GetDefaultObject<verse::entity>() : nullptr;
-	if (RootEntity == nullptr)
-	{
-		RaiseError(FString::Printf(TEXT("\"%s\" has no generated entity class; it may need compiling."), *Prefab->GetPathName()));
-		MarkUnavailable(Description.Coverage, TEXT("PrefabUnavailable"));
-		return Description;
-	}
-
-	const UPackage* PrefabPackage = Prefab->GetPackage();
-
-	Description.PrefabPath = Prefab->GetPathName();
-	Description.Coverage.Scope = TEXT("Expanded prefab tree: ") + Description.PrefabPath;
-	Description.PackageName = GetNameSafe(PrefabPackage);
-	Description.AccessSpecifier = GetAccessSpecifierString(Prefab);
-	Description.GeneratedClassName = GeneratedClass->GetName();
-
-	TSet<const UEntityPrefab*> ChainSet;
-	TSubclassOf<UBaseEntity> NativeBaseClass;
-	BuildParentChain(Prefab, Description.ParentChain, ChainSet, NativeBaseClass);
-	Description.NativeBaseClassName = GetNameSafe(NativeBaseClass.Get());
-	ReadPrefabVerseData(Prefab, IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Prefab), true), Description);
-
-	// The expanded count ignores the walk's limits on purpose: it is the size of the thing, whatever slice of it the
-	// caller asked to see
-	VisitEntitySubtree(RootEntity, Description.Coverage, [&Description](verse::entity*) { ++Description.NumEntitiesExpanded; });
-
-	FWalkOptions Options;
-	Options.MaxDepth = MaxDepth;
-	Options.MaxNodes = MaxNodes;
-	Options.bIncludeOverrides = bIncludeOverrides;
-	Options.bDescendIntoNestedInstances = bDescendIntoNestedInstances;
-	Options.bIncludeProperties = bIncludeProperties;
-	Options.bIncludeSubobjects = bIncludeSubobjects;
-
-	FWalkCounters Counters;
-	WalkEntityTree(RootEntity, Prefab, ChainSet, PrefabPackage, Options, Description.Nodes, Counters);
-	EmitClassCounts(Counters, Description.ObjectClassCounts, Description.NumObjectsTotal);
-
-	Description.NumNodesReturned = Description.Nodes.Num();
-	Description.bTruncated = Counters.bTruncated;
-	MergeCoverage(Description.Coverage, Counters.Coverage);
-	Description.NumAuthoredHere = Counters.NumAuthoredHere;
-	Description.NumInheritedFromBase = Counters.NumInheritedFromBase;
-	Description.NumNestedPrefabInstanceRoots = Counters.NumPrefabInstanceRoots;
-	Description.NumOverriddenProperties = Counters.NumOverriddenProperties;
-	Description.NumEntitiesInExternalPackages = Counters.NumEntitiesInExternalPackages;
-
-	LintPrefabDescription(Prefab, Description);
-
-	return Description;
-}
-
-FSceneGraphWorldTree USceneGraphToolset::GetWorldEntityTree(const FString& RootEntityPath, int32 MaxDepth, int32 MaxNodes,
-	const bool bIncludeOverrides, bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects)
-{
-	using namespace UE::SceneGraphToolset::Private;
-
-	FSceneGraphWorldTree Tree;
-	BeginCoverage(Tree.Coverage,
-		RootEntityPath.IsEmpty() ? TEXT("Loaded editor Scene Graph roots; unloaded cells excluded") : TEXT("Loaded editor subtree: ") + RootEntityPath,
-		{ TEXT("Entities"), TEXT("Components"), TEXT("LocalTransforms"), TEXT("GlobalPositions"), TEXT("OverrideState"), TEXT("ObjectCounts"),
-			TEXT("FieldAccess") });
-	IncludeOptionalData(Tree.Coverage, bIncludeProperties, bIncludeOverrides, bIncludeSubobjects);
-	if (!RequireGameThread(Tree.Coverage, TEXT("GetWorldEntityTree")))
-	{
-		return Tree;
-	}
-
-	FWalkOptions Options;
-	Options.MaxDepth = MaxDepth;
-	Options.MaxNodes = MaxNodes;
-	Options.bIncludeOverrides = bIncludeOverrides;
-	Options.bDescendIntoNestedInstances = bDescendIntoNestedInstances;
-	Options.bIncludeProperties = bIncludeProperties;
-	Options.bIncludeSubobjects = bIncludeSubobjects;
-	Options.bWorld = true;
-
-	TArray<FLevelRoot> Roots;
-
-	if (RootEntityPath.IsEmpty())
-	{
-		Roots = GatherEditorLevelRoots();
-		if (Roots.IsEmpty())
-		{
-			MarkUnavailable(Tree.Coverage, TEXT("NoSceneGraphRoots"));
-			RaiseError(TEXT("No level open for editing has a scene graph. Open a map and retry."));
-			return Tree;
-		}
-	}
-	else
-	{
-		FLevelRoot Selected;
-		if (!ResolveEditorSubtree(GatherEditorLevelRoots(), RootEntityPath, Selected))
-		{
-			MarkUnavailable(Tree.Coverage, TEXT("InvalidRoot"));
-			RaiseError(TEXT("Root is not an entity in the loaded editor scene: ") + RootEntityPath);
-			return Tree;
-		}
-		Roots.Add(Selected);
-	}
-
-	TSet<const UEntityPrefab*> DistinctPrefabs;
-	const TSet<const UEntityPrefab*> NoChain;
-	FWalkCounters Counters;
-
-	TArray<TNonNullPtr<verse::entity>> Children;
-	for (const FLevelRoot& LevelRoot : Roots)
-	{
-		FSceneGraphWorldLevelInfo& Info = Tree.Levels.AddDefaulted_GetRef();
-		Info.LevelPackage = GetLevelPackageName(LevelRoot);
-		Info.Root = MakeEntityInfo(LevelRoot.Root);
-
-		Children.Reset();
-		LevelRoot.Root->GetEntities(Children);
-		Info.NumChildren = Children.Num();
-
-		// Expanded counts ignore the walk's limits on purpose: they are the size of the thing, whatever slice was asked
-		// for. Gathered for every level even after the walk has stopped, so truncating the nodes does not also shrink
-		// the world the caller is told about.
-		CountSubtree(LevelRoot.Root, Info.NumEntitiesExpanded, Info.NumComponentsExpanded, Info.NumPrefabInstanceRoots, &DistinctPrefabs, Tree.Coverage);
-		Tree.NumEntitiesExpanded += Info.NumEntitiesExpanded;
-
-		if (Counters.bTruncated == false)
-		{
-			const UPackage* HomePackage = LevelRoot.Level ? LevelRoot.Level->GetPackage() : LevelRoot.Root->GetPackage();
-			WalkEntityTree(LevelRoot.Root, nullptr, NoChain, HomePackage, Options, Tree.Nodes, Counters);
-		}
-	}
-
-	EmitClassCounts(Counters, Tree.ObjectClassCounts, Tree.NumObjectsTotal);
-
-	Tree.NumNodesReturned = Tree.Nodes.Num();
-	Tree.bTruncated = Counters.bTruncated;
-	MergeCoverage(Tree.Coverage, Counters.Coverage);
-	Tree.NumAuthoredInLevel = Counters.NumAuthoredHere;
-	Tree.NumPrefabInstanceRoots = Counters.NumPrefabInstanceRoots;
-	Tree.NumDistinctPrefabs = DistinctPrefabs.Num();
-	Tree.NumOverriddenProperties = Counters.NumOverriddenProperties;
-	Tree.NumEntitiesInExternalPackages = Counters.NumEntitiesInExternalPackages;
-
-	return Tree;
 }
 
 FSceneGraphInstancedMeshReport USceneGraphToolset::ListInstancedMeshPopulations(const FString& NameFilter,
@@ -1496,7 +168,7 @@ FSceneGraphInstancedMeshReport USceneGraphToolset::ListInstancedMeshPopulations(
 	if (GEngine == nullptr)
 	{
 		MarkUnavailable(Report.Coverage, TEXT("NoEditorWorld"));
-		RaiseError(TEXT("No engine world context is available."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No engine world context is available."));
 		return Report;
 	}
 
@@ -1650,7 +322,7 @@ FSceneGraphInstancedMeshReport USceneGraphToolset::ListInstancedMeshPopulations(
 	if (bAnyEditorWorld == false)
 	{
 		MarkUnavailable(Report.Coverage, TEXT("NoEditorWorld"));
-		RaiseError(TEXT("No level is open for editing. Open a map and retry."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No level is open for editing. Open a map and retry."));
 		return Report;
 	}
 
@@ -1701,11 +373,9 @@ FSceneGraphPrefabInstances USceneGraphToolset::ListPrefabInstances(const FString
 		return Result;
 	}
 
-	const TArray<FLevelRoot> Roots = GatherEditorLevelRoots();
-	if (Roots.IsEmpty())
+	TArray<FLevelRoot> Roots;
+	if (!RequireEditorLevelRoots(Result.Coverage, Roots))
 	{
-		MarkUnavailable(Result.Coverage, TEXT("NoSceneGraphRoots"));
-		RaiseError(TEXT("No level open for editing has a scene graph. Open a map and retry."));
 		return Result;
 	}
 
@@ -1718,7 +388,7 @@ FSceneGraphPrefabInstances USceneGraphToolset::ListPrefabInstances(const FString
 		// top-level one and is what bNestedInsideAnotherInstance is for
 		VisitEntitySubtree(LevelRoot.Root, Result.Coverage, [&](verse::entity* Entity)
 		{
-			if (Cast<UEntityPrefab>(Entity->GetClass()->ClassGeneratedBy) != Prefab)
+			if (GetGeneratingPrefab(Entity->GetClass()) != Prefab)
 			{
 				return;
 			}
@@ -1733,7 +403,7 @@ FSceneGraphPrefabInstances USceneGraphToolset::ListPrefabInstances(const FString
 
 			// Root and its components only; descendants are the instance's interior and belong to a tree walk
 			TArray<FSceneGraphOverrideEntry> Entries;
-			DescribeOverrides(Entity, TEXT("entity"), Instance.OverriddenState, Entries);
+			DescribeOverrides(Entity, Instance.OverriddenState, Entries);
 			Components.Reset();
 			Entity->GetComponents(Components);
 			for (const TNonNullPtr<verse::component>& Component : Components)
@@ -1744,14 +414,14 @@ FSceneGraphPrefabInstances USceneGraphToolset::ListPrefabInstances(const FString
 					continue;
 				}
 				FString Unused;
-				DescribeOverrides(Component, Component->GetName(), Unused, Entries);
+				DescribeOverrides(Component, Unused, Entries);
 			}
 			Instance.NumRootOverrides = CountLeafOverrides(Entries);
 
 			if (const verse::entity* Enclosing = FindEnclosingInstanceRoot(Entity))
 			{
 				Instance.bNestedInsideAnotherInstance = true;
-				Instance.EnclosingInstanceOfPrefab = GetPathNameSafe(Enclosing->GetClass()->ClassGeneratedBy);
+				Instance.EnclosingInstanceOfPrefab = GetPathNameSafe(GetGeneratingPrefab(Enclosing->GetClass()));
 			}
 		});
 	}
@@ -1785,19 +455,6 @@ namespace UE::SceneGraphToolset::Private
 			Count += !Entry.bIntermediate && (TopProperty == LocalName || TopProperty == GlobalName) ? 1 : 0;
 		}
 		return Count;
-	}
-
-	/** InObject itself when it is a class default object, else the nearest outer that is one, else null */
-	static const UObject* FindOwningClassDefaultObject(const UObject* InObject)
-	{
-		for (const UObject* Current = InObject; Current != nullptr; Current = Current->GetOuter())
-		{
-			if (Current->HasAnyFlags(RF_ClassDefaultObject))
-			{
-				return Current;
-			}
-		}
-		return nullptr;
 	}
 
 	struct FArchetypeGraphBuilder
@@ -1834,7 +491,7 @@ namespace UE::SceneGraphToolset::Private
 			Record.bIsClassDefaultObject = Object->HasAnyFlags(RF_ClassDefaultObject);
 			Record.bIsArchetypeObject = Object->HasAnyFlags(RF_ArchetypeObject);
 			Record.ClassCDOPath = ArchetypePathOrEmpty(Object->GetClass()->GetDefaultObject(false));
-			if (const UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object->GetClass()->ClassGeneratedBy))
+			if (const UEntityPrefab* Prefab = GetGeneratingPrefab(Object->GetClass()))
 			{
 				Record.ClassPrefabPath = Prefab->GetPathName();
 			}
@@ -1847,7 +504,7 @@ namespace UE::SceneGraphToolset::Private
 				{
 					Record.PathWithinCDO = Object->GetPathName(OwningCDO);
 				}
-				if (const UEntityPrefab* Prefab = Cast<UEntityPrefab>(OwningCDO->GetClass()->ClassGeneratedBy))
+				if (const UEntityPrefab* Prefab = GetGeneratingPrefab(OwningCDO->GetClass()))
 				{
 					Record.OwningPrefabPath = Prefab->GetPathName();
 				}
@@ -1870,7 +527,7 @@ namespace UE::SceneGraphToolset::Private
 				Record.ArchetypePath = ArchetypePathOrEmpty(Archetype);
 				FOverridableManager* Manager = FOverridableManager::TryGet();
 				Record.bOverrideTrackingEnabled = Manager && Manager->IsEnabled(Object);
-				DescribeOverrides(Object, Record.ObjectPath, Record.OverriddenState, Record.Overrides);
+				DescribeOverrides(Object, Record.OverriddenState, Record.Overrides);
 				Record.NumOverriddenProperties = CountLeafOverrides(Record.Overrides);
 				Record.NumPlacementOverrides = CountPlacementOverrides(Object, Record.Overrides);
 				Record.bIsTransformComponent = Object->IsA<verse::transform_component>();
@@ -2103,7 +760,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetObjectArchetypeChain(const FSt
 		const FString Error = TEXT("GetObjectArchetypeChain requires the game thread, a nonempty full object path and positive MaxChainDepth.");
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	UObject* Object = FindObject<UObject>(nullptr, *ObjectPath);
@@ -2112,7 +769,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetObjectArchetypeChain(const FSt
 		const FString Error = FString::Printf(TEXT("Object is not loaded: %s"), *ObjectPath);
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	const verse::entity* Entity = Cast<verse::entity>(Object);
@@ -2148,7 +805,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetWorldArchetypeGraph(const FStr
 		const FString Error = TEXT("GetWorldArchetypeGraph requires the game thread and positive MaxChainDepth.");
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	TArray<FLevelRoot> Roots = GatherEditorLevelRoots();
@@ -2160,7 +817,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetWorldArchetypeGraph(const FStr
 			const FString Error = TEXT("Root is not an entity in the loaded editor scene: ") + RootEntityPath;
 			Report.Warnings.Add(Error);
 			MarkUnavailable(Report.Coverage, TEXT("InvalidRoot"));
-			RaiseError(Error);
+			UKismetSystemLibrary::RaiseScriptError(Error);
 			return Report;
 		}
 		Roots = { Selected };
@@ -2170,7 +827,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetWorldArchetypeGraph(const FStr
 		const FString Error = TEXT("No loaded editor Scene Graph roots. Open a map and load the relevant cells.");
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	return BuildArchetypeGraph(MoveTemp(Roots), MoveTemp(Report), MaxEntities, MaxObjects, MaxChainDepth,
@@ -2193,7 +850,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetPrefabArchetypeGraph(const FSt
 		const FString Error = TEXT("GetPrefabArchetypeGraph requires the game thread and positive MaxChainDepth.");
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	UEntityPrefab* Prefab = ResolvePrefab(PrefabNameOrPath);
@@ -2211,7 +868,7 @@ FSceneGraphArchetypeReport USceneGraphToolset::GetPrefabArchetypeGraph(const FSt
 		const FString Error = TEXT("Prefab has no entity CDO: ") + Prefab->GetPathName();
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	return BuildArchetypeGraph({ { nullptr, CDO } }, MoveTemp(Report), MaxEntities, MaxObjects, MaxChainDepth,
@@ -2247,7 +904,7 @@ FSceneGraphPrefabPackingContext USceneGraphToolset::GetPrefabPackingContext(cons
 		const FString Error = TEXT("GetPrefabPackingContext requires the editor game thread.");
 		Report.Warnings.Add(Error);
 		MarkUnavailable(Report.Coverage, TEXT("InvalidRequest"));
-		RaiseError(Error);
+		UKismetSystemLibrary::RaiseScriptError(Error);
 		return Report;
 	}
 	UEntityPrefab* Prefab = ResolvePrefab(PrefabNameOrPath);
@@ -2411,7 +1068,7 @@ FSceneGraphPrefabPackingContext USceneGraphToolset::GetPrefabPackingContext(cons
 				}
 				FString State;
 				TArray<FSceneGraphOverrideEntry> Overrides;
-				DescribeOverrides(Object, Object->GetName(), State, Overrides);
+				DescribeOverrides(Object, State, Overrides);
 				Placement.NumRootOverrides += CountLeafOverrides(Overrides);
 				Placement.NumRootPlacementOverrides += CountPlacementOverrides(Object, Overrides);
 				if (const FOverriddenPropertySet* Set = Manager->GetOverriddenProperties(Object))
@@ -2650,20 +1307,20 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	Options.bIncludeSubobjects = true;
 	UObject* Wrapper = NewObject<USceneGraphToolsetTestObject>(Transform);
 	UObject* NestedWrapper = NewObject<USceneGraphToolsetTestObject>(Wrapper);
-	TArray<FSceneGraphEntityNode> Nodes;
+	TArray<FSceneGraphEntityDescription> Nodes;
 	FWalkCounters Counters;
 	WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Nodes, Counters);
 	if (TestEqual(TEXT("Complete tree contains root and child"), Nodes.Num(), 2))
 	{
-		TestEqual(TEXT("Entity path round trips"), FindObject<verse::entity>(nullptr, *Nodes[1].EntityPath), Child);
-		TestEqual(TEXT("Actual parent path retained"), Nodes[1].ParentEntityPath, Root->GetPathName());
+		TestEqual(TEXT("Entity handle is the child"), Nodes[1].Entity.Entity.Get(), static_cast<UBaseEntity*>(Child));
+		TestEqual(TEXT("Actual parent retained"), Nodes[1].ParentEntity.Get(), static_cast<UBaseEntity*>(Root));
 		TestFalse(TEXT("Identity defaults do not imply component presence"), Nodes[0].bHasTransformComponent);
 		TestTrue(TEXT("Child has its identity transform component"), Nodes[1].bHasTransformComponent);
 		TestTrue(TEXT("Local transform values are available"), Nodes[1].bHasLocalTransform);
 		if (TestEqual(TEXT("Component row returned"), Nodes[1].Components.Num(), 1))
 		{
-			TestEqual(TEXT("Component path round trips"), FindObject<verse::transform_component>(nullptr, *Nodes[1].Components[0].ComponentPath), Transform);
-			const FSceneGraphArchetypeReport Chain = USceneGraphToolset::GetObjectArchetypeChain(Nodes[1].Components[0].ComponentPath);
+			TestEqual(TEXT("Component handle is the transform"), Nodes[1].Components[0].Component.Component.Get(), static_cast<UBaseComponent*>(Transform));
+			const FSceneGraphArchetypeReport Chain = USceneGraphToolset::GetObjectArchetypeChain(GetPathNameSafe(Nodes[1].Components[0].Component.Component));
 			TestEqual(TEXT("Tree identity feeds the object tool"), Chain.Sources.Num(), 1);
 			const TArray<FSceneGraphSubobjectInfo>& Subobjects = Nodes[1].Components[0].Subobjects;
 			TestTrue(TEXT("Nested subobjects carry exact identity and outer"), Subobjects.ContainsByPredicate([&](const FSceneGraphSubobjectInfo& Info)
@@ -2679,10 +1336,10 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Depth omission is partial without a node-limit truncation"),
 		Counters.Coverage.Reasons.Contains(TEXT("MaxDepth")) && !Counters.bTruncated);
 	FSceneGraphPrefabDescription Partial;
-	Partial.PrefabPath = Prefab->GetPathName();
+	Partial.Prefab.Prefab = Prefab;
 	Partial.NumEntitiesExpanded = 2;
-	Partial.NumNodesReturned = Nodes.Num();
-	Partial.Nodes = Nodes;
+	Partial.NumEntitiesReturned = Nodes.Num();
+	Partial.Entities = Nodes;
 	MergeCoverage(Partial.Coverage, Counters.Coverage);
 	LintPrefabDescription(Prefab, Partial);
 	TestTrue(TEXT("Depth-limited lint discloses incomplete findings"),
@@ -2690,9 +1347,9 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	Nodes.Reset();
 	Counters = {};
 	Options.MaxDepth = -1;
-	Options.MaxNodes = 0;
+	Options.MaxEntities = 0;
 	WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Nodes, Counters);
-	TestTrue(TEXT("Zero node budget discloses omitted data"), Nodes.IsEmpty() && Counters.Coverage.Reasons.Contains(TEXT("MaxNodes")));
+	TestTrue(TEXT("Zero node budget discloses omitted data"), Nodes.IsEmpty() && Counters.Coverage.Reasons.Contains(TEXT("MaxEntities")));
 
 	FLevelRoot Selected;
 	TestTrue(TEXT("An attached descendant belongs to the requested root"), ResolveEditorSubtree({ { nullptr, Root } }, Child->GetPathName(), Selected));
@@ -2747,8 +1404,8 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Returned placement count includes selected root"), Counters.NumPrefabInstanceRoots, 2);
 	Partial = {};
 	Partial.NumEntitiesExpanded = 3;
-	Partial.NumNodesReturned = Nodes.Num();
-	Partial.Nodes = Nodes;
+	Partial.NumEntitiesReturned = Nodes.Num();
+	Partial.Entities = Nodes;
 	MergeCoverage(Partial.Coverage, Counters.Coverage);
 	LintPrefabDescription(FixturePrefab, Partial);
 	TestTrue(TEXT("Nested-limited lint discloses incomplete findings"),

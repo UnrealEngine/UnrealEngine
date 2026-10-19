@@ -39,26 +39,41 @@ public:
 	virtual UObject* ResolveToolDispatchTarget() const override;
 
 	/**
-	 * Lists the scene graph root of every level open for editing, with the size of what hangs off it.
-	 * @return Loaded level roots and counts with explicit coverage; failures also raise a script error.
+	 * Walks the entities placed in the loaded levels, in the same entity encoding DescribePrefab uses. With overrides
+	 * included, every entity's Overrides are the deltas the level records against the prefab archetype -- the per-instance
+	 * changes a prefab description cannot see.
+	 * @param RootEntity The entity to start from; omit to walk every loaded level from its root. Must be placed in a
+	 *        loaded editor level: a prefab's contents are described by DescribePrefab instead.
+	 * @param MaxDepth Deepest level to return, roots being 0. Negative means unlimited.
+	 * @param MaxEntities Cap on returned entities. The walk stops there and bTruncated is set. Negative is unlimited; zero
+	 *        returns the per-level roots and summary counts and no entities, which is how a caller lists the level roots.
+	 * @param bIncludeOverrides Return the per-property override lists. Off returns only the summary state per object;
+	 *        the override counts and each property's bOverridden are unaffected either way.
+	 * @param bDescendIntoNestedInstances Walk into placed prefab instances. Off lists their roots only.
+	 * @param bIncludeProperties Also return every reflected property value on each entity and component, as text.
+	 *        Large; ask for it on a bounded walk.
+	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
+	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
+	 * @return Tree and Coverage. An invalid root or a scene with no Scene Graph raises a script error.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FSceneGraphWorldRoots ListWorldRoots() const;
+	FSceneGraphWorldTree DescribeWorld(UBaseEntity* RootEntity = nullptr, int32 MaxDepth = -1, int32 MaxEntities = 5000,
+		bool bIncludeOverrides = true, bool bDescendIntoNestedInstances = true, bool bIncludeProperties = false, bool bIncludeSubobjects = false) const;
 
 	/**
-	 * Find Verse entities in the current editor scene, optionally scoped and filtered.
+	 * List Verse entities in the current editor scene, optionally scoped and filtered.
 	 *
 	 * @param RootEntity An entity to list under; omit to list from the root of every loaded level.
 	 *        A prefab's contents are only reachable by passing its root entity here.
 	 * @param bRecursive Whole subtree when true; immediate children when false.
 	 * @param NameFilter Case-insensitive substring matched against each entity's friendly name; empty matches all.
-	 * @return One entry per matching entity.
+	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
+	 * @return Matching entities and the pre-cap count, with the coverage of the walk: Partial with MaxResults when the
+	 *         cap dropped some, and when an entity under the root was invalid or still loading, so what hangs below it
+	 *         was not visited.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FSceneGraphEntityInfo> FindEntities(
-		UBaseEntity* RootEntity = nullptr,
-		bool bRecursive = true,
-		const FString& NameFilter = TEXT("")) const;
+	FSceneGraphEntityList ListEntities(UBaseEntity* RootEntity = nullptr, bool bRecursive = true, const FString& NameFilter = TEXT(""), int32 MaxResults = 1000) const;
 
 	/**
 	 * List the components attached to a Verse entity.
@@ -208,10 +223,10 @@ public:
 	 * @param FolderPath Folder under the open level's content root, e.g. "Prefabs/Enemies"; empty for the root.
 	 *        An unsaved level resolves under /Game. A path that already starts with a mounted root is used as-is.
 	 * @param AssetName Name for the new asset; nothing may exist at that path yet.
-	 * @return The created prefab, unsaved.
+	 * @return The created prefab, unsaved, and the instance of it now standing where the entities were.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FSceneGraphPrefabInfo CreatePrefabFromEntities(
+	FSceneGraphPrefabConversion CreatePrefabFromEntities(
 		const TArray<UBaseEntity*>& Entities,
 		const FString& FolderPath,
 		const FString& AssetName);
@@ -244,13 +259,27 @@ public:
 	FSceneGraphPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
 
 	/**
-	 * Walks the prefabs a prefab derives from, nearest first, down to the native entity class.
-	 * @param Prefab The prefab asset to start from.
-	 * @return Base prefabs and the native base class. The chain is empty when the prefab derives from a native class directly.
-	 *         Raises on a null or invalid prefab and on one with no generated class, so an empty chain is never one of those.
+	 * Describes a prefab asset: its inheritance chain, its entity tree with each entity's origin (authored here,
+	 * inherited from a base prefab, or part of a nested prefab instance), the components on each entity, and the
+	 * property overrides recorded against the archetypes.
+	 * @param Prefab The prefab asset to describe.
+	 * @param MaxDepth Deepest level to return, root being 0. Negative means unlimited.
+	 * @param MaxEntities Cap on returned entities. The walk stops there and bTruncated is set. Negative is unlimited; zero
+	 *        returns the chain, the Verse metadata and the summary counts and no entities.
+	 * @param bIncludeOverrides Return the per-property override lists. Off returns only the summary state per object;
+	 *        the override counts and each property's bOverridden are unaffected either way.
+	 * @param bDescendIntoNestedInstances Walk into the contents of nested prefab instances. Off lists their roots only,
+	 *        since their contents belong to the other prefab and are better read by describing it directly.
+	 * @param bIncludeProperties Also return every reflected property value on each entity and component, as text.
+	 *        Large; ask for it on a bounded walk.
+	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
+	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
+	 * @return Description and Coverage, including depth/nested omissions and unavailable metadata. A null or invalid
+	 *         prefab raises a script error.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FSceneGraphPrefabParentChain GetPrefabParentChain(UEntityPrefab* Prefab) const;
+	FSceneGraphPrefabDescription DescribePrefab(UEntityPrefab* Prefab, int32 MaxDepth = -1, int32 MaxEntities = 500,
+		bool bIncludeOverrides = true, bool bDescendIntoNestedInstances = false, bool bIncludeProperties = false, bool bIncludeSubobjects = false) const;
 
 	/**
 	 * Recompile a prefab so that edits to its contents reach its already-placed instances.
@@ -282,12 +311,16 @@ public:
 	FSceneGraphEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
 
 	/**
-	 * List a placed prefab instance's local changes: what differs between it and its prefab. A change
-	 * recorded on an outer prefab rather than on the instance itself is not reported.
+	 * List a placed prefab instance's local changes: what differs between it and its prefab, as the details panel
+	 * shows them. A change recorded on an outer prefab rather than on the instance itself is not reported, and
+	 * neither is serialization bookkeeping (SubObjectsShadowing, Externalized). An entry names the changed property
+	 * itself, a struct member by its own name rather than a dot path, and its DisplayName and TopLevel* fields describe
+	 * that property. The instance root's own transform is not a change, as the panel does not show it as one.
 	 *
 	 * @param Entity The prefab instance's root entity, as placed in a level.
-	 * @return One entry per change. Empty when the instance matches its prefab.
+	 * @param MaxResults Cap on returned changes. Negative is unlimited; zero returns none.
+	 * @return One entry per change, Partial with MaxResults when the cap dropped some. Empty and Complete when the instance matches its prefab.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FSceneGraphPrefabOverride> GetPrefabOverrides(UBaseEntity* Entity) const;
+	FSceneGraphOverrideList GetPrefabOverrides(UBaseEntity* Entity, int32 MaxResults = 100) const;
 };

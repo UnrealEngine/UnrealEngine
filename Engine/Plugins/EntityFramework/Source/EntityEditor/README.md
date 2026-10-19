@@ -14,29 +14,32 @@ This file covers `USceneGraphEditorSubsystem` (`Public/SceneGraph/`). The rest o
 - The subsystem is one toolset for the AI toolset registry and one Python API. Every tool is a `UFUNCTION` with `meta = (AICallable, PythonCallable, AIAccessMode = "Read"|"Write")`. Registration goes through `UE::Toolset::FToolsetRegistration` in `EntityEditorModule.cpp` and is gated by the CVar `SceneGraphEditorSubsystem.EnableToolset`; when it is off, Python can still call the functions.
 - Tools are reached by instance dispatch (`UsesInstanceDispatch` is true, `ResolveToolDispatchTarget` returns the live editor subsystem). Every tool is an instance method, `const` when it only reads.
 - Entity and prefab arguments are typed handles, `UBaseEntity*` and `UEntityPrefab*`, because `verse::entity` is not yet usable in reflection. Over the toolset registry a handle may also be given as the object's path, which the registry loads on the way in; Python callers load the object themselves. Given entities from a prefab asset's contents, the edit tools edit the prefab rather than a placed hierarchy; those edits reach placed instances only once `ApplyPrefabEdits` recompiles the prefab.
-- Failures raise through `UKismetSystemLibrary::RaiseScriptError` and return an empty result. The registry surfaces the raise as a tool exception. `RaiseScriptError` is silent without a script frame, so direct C++ and test callers see nothing unless they open one; the inspection helpers' `RaiseError` also logs for that reason.
+- Failures raise through `UKismetSystemLibrary::RaiseScriptError` and return an empty result. The registry surfaces the raise as a tool exception. `RaiseScriptError` is silent without a script frame, so direct C++ and test callers see nothing unless they open one, which the specs do through `FRaisedErrors`.
 - Writes transact so they participate in undo. Prefab creation and `ApplyPrefabEdits` compile a Blueprint and are deliberately not transacted: an undone compile leaves the class invalid.
-- A result carries an `FSceneGraphCoverage` (`Public/SceneGraph/SceneGraphEditorTypes.h`) only when it can be partial: a row or depth cap, a traversal that can stop early, or a dependency on the asset registry still scanning. A result without one is complete whenever the call did not raise, so an empty collection there does mean none. With one, `Status=Complete` means the inspection covered its `Scope` and the categories in `IncludedData`; `Partial` means useful data with `Reasons` naming what was omitted; `Unavailable` means the source could not be inspected, so an empty collection is not evidence of absence. Treat an unfamiliar reason code as incomplete coverage.
+- A result carries an `FSceneGraphCoverage` (`Public/SceneGraph/SceneGraphEditorTypes.h`) whenever it can be partial: a result or depth cap, a traversal that can stop early (`ListEntities` included, since a subtree under an invalid or still-loading entity is not walked), or a dependency on the asset registry still scanning. A result without one is complete whenever the call did not raise, so an empty collection there does mean none. With one, `Status=Complete` means the inspection covered its `Scope` and the categories in `IncludedData`; `Partial` means useful data with `Reasons` naming what was omitted, and a `NumMatching*` count is taken before the cap that caused it. Treat an unfamiliar reason code as incomplete coverage. A refused call raises and returns a default result whose coverage is `Unavailable` with the reason `InvalidRequest`, so a caller that cannot see the raise still cannot read the empty result as absence.
+- Over MCP, field names are lower camel case (`returnValue.coverage.status`, `returnValue.entities`) and reflected booleans keep their `b` prefix.
 
 ## Tools
 
-Every entity or prefab argument is a handle; `FindEntities`, `ListWorldRoots`, `ListPrefabs` and the prefab getters are how a caller obtains one.
+Every entity or prefab argument is a handle; `ListEntities`, `DescribeWorld` (whose `Levels` carry each level root), `ListPrefabs` and the prefab getters are how a caller obtains one.
 
 ### Read
 
 | Tool | Result and scope |
 | --- | --- |
-| `ListWorldRoots` | `Coverage`, `Levels`: loaded editor level roots and expanded entity/component/placement counts. Each level's `Root` is an `FSceneGraphEntityInfo` to hand to `FindEntities`. |
-| `FindEntities` | `FSceneGraphEntityInfo` per entity under a root entity, or under every loaded level root when none is given, whole subtree or direct children, filtered by a case-insensitive substring of the friendly name. A prefab's contents are reached by passing its root entity. Empty on a level with no Scene Graph, not an error. |
-| `GetComponents` | `FSceneGraphEntityComponentInfo` per component attached to the entity. |
-| `ListEntityClasses` | `Coverage`, `Classes`: an `FSceneGraphEntityClassInfo` per concrete `verse::entity` subclass the editor offers, loaded classes and unloaded prefab classes together, filtered by friendly name. `bIsPrefab` marks generated prefab classes. Partial with `RegistryLoading` while the asset registry scans. |
+| `DescribeWorld` | The entities placed in the loaded levels as a flat tree, from every level root or from a given placed entity. A prefab's own root is refused; `DescribePrefab` is the tool for it. `MaxEntities=0` lists the level roots with their expanded counts and no entities. |
+| `ListEntities` | Entity handles under a root, or under every loaded level root when none is given. A prefab's contents are reached by passing its root entity. Empty and Complete on a level with no Scene Graph, not an error. |
+| `GetComponents` | Component handles attached to the entity. |
+| `ListEntityClasses` | Concrete `verse::entity` subclasses the editor offers, loaded classes and unloaded prefab classes together. Partial with `RegistryLoading` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
 | `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
-| `ListPrefabs` | `Coverage`, `Prefabs`, `NumMatchingPrefabs`: entity prefab assets in the asset registry, unsaved ones included, matched by a case-insensitive substring of the asset name, without loading them. Each row carries the asset path, package, parent class path and whether that parent is another prefab. Count is before the row cap. Unlike `ListEntityClasses`, this lists assets rather than placeable classes. |
-| `GetPrefab` | `FSceneGraphPrefabInfo` for a prefab asset: its root entity (the contents), generated class and parent class. |
-| `GetPrefabForEntity` | `FSceneGraphPrefabInfo` of the prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
-| `GetPrefabParentChain` | `ParentChain`, `NativeBaseClass`: the base prefabs a prefab derives from, nearest first, each as an `FSceneGraphPrefabInfo` with package, access specifier and Verse path, stopping at the native class. An empty chain means the prefab derives from a native class directly. |
-| `GetPrefabOverrides` | `FSceneGraphPrefabOverride` per local change on a placed prefab instance: object, display property name, Modified/Replaced/Added/Removed, sub-object. Changes recorded on an outer prefab are not reported. Empty when the instance matches its prefab. |
+| `ListPrefabs` | Entity prefab assets in the asset registry, unsaved ones included, without loading them. Assets rather than placeable classes: a cooked plugin's prefabs exist only as generated classes, so they appear in `ListEntityClasses` and not here. |
+| `GetPrefab` | A prefab asset's handles: its root entity (the contents), generated class and parent class. |
+| `GetPrefabForEntity` | The prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
+| `DescribePrefab` | A prefab asset's contents as a flat tree with each entity's origin, its parent chain, the Verse metadata saved on the asset and access lint `Findings`. Nested instances list their roots only unless asked. `MaxEntities=0` returns the chain, the metadata and the counts alone. The metadata is what Verse last compiled against, read from the asset registry entry on disk, so an unsaved prefab is always Partial with a `VerseDataUnavailable` finding. `FindingsPartialDueToTruncation` says the per-entity rules saw only part of the tree, so an empty list on a partial walk is not a clean prefab. |
+| `GetPrefabOverrides` | A placed prefab instance's local changes as the details panel shows them, the instance root's own transform excluded. An entry names the changed property itself, a struct member by its own name rather than a dot path. Changes recorded on an outer prefab are not reported. |
+
+`DescribeWorld` and `DescribePrefab` share one entity encoding. `Entities` is a flat, depth-first array with `Id`, `ParentId` and `Depth`: IDs are local to one report, every root has `ParentId=-1`, and the first N entities are always a connected subtree, which is what makes `MaxEntities` truncation well defined. Depth and nested-instance omissions are marked on the entity and make coverage Partial even when requested. Each entity and component description carries the handle `ListEntities` or `GetComponents` returns, so a tree feeds every other tool directly. Expanded counts come from a separate full traversal that ignores the walk's limits: limits bound output, not work. A description lists every recorded override, serialization bookkeeping included, while `NumOverriddenProperties` counts only the leaves that are creator changes.
 
 ### Write
 
@@ -65,7 +68,6 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 ## Dependencies
 
 - `UnrealEd`, `Slate`, `PropertyEditor`, `TypedElementFramework` and the TEDS modules are public because this module is the editor boundary for the Scene Graph. `ToolsetCore` is public for `IToolsetProvider`; the registry itself (`ToolsetRegistry`) is not a dependency, registration is reached through `ToolsetCore`.
-- `SceneGraphToolset` depends on this module for the coverage structs and the shared inspection helpers (`Public/SceneGraph/SceneGraphInspectionUtil.h`, namespace `UE::SceneGraphInspection`). Keep that header free of anything the toolset cannot link.
 - `USceneGraphEditorSubsystem` is not a C++ API. The class is `MinimalAPI` and none of its members are exported, so it is reached through Python, MCP and reflection only, and a direct call from another module fails to link. That is what lets its functions change without a deprecation cycle; export a member only as a deliberate decision for a named caller.
 
 ## Adding new code
@@ -73,7 +75,3 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 - Is it a new AI-callable Scene Graph operation? Add it to `USceneGraphEditorSubsystem`. Validate every object argument up front through the `Resolve...` helpers so a bad call raises instead of crashing in the engine path, which `check()`s.
 - Is it a traversal or coverage helper used by more than one report? It belongs in `SceneGraphInspectionUtil`, not in a tool body and not duplicated.
 - The Pinball plugin's `USceneGraphScriptSubsystem` is a separate script API over the same utilities. It is not the model to extend; the operations it has that this subsystem lacks (duplicate, bounds, grouping, asset-path components, selection) are candidates to add here.
-
-## Deviations
-
-- This README documents one subsystem in a module that holds much more. The other areas are undocumented and should be filled in by whoever next changes them, not described from guesswork.

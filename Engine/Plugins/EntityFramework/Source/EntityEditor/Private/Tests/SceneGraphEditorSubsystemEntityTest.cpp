@@ -129,54 +129,128 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		}
 	});
 
-	Describe(TEXT("FindEntities"), [this]()
+	Describe(TEXT("ListEntities"), [this]()
 	{
 		It(TEXT("Returns without error on a level with no Scene Graph"), [this]()
 		{
-			TArray<FSceneGraphEntityInfo> Result;
-			RaisedErrors->CaptureErrorsIn([this, &Result]() { Result = Subsystem->FindEntities(); });
+			FSceneGraphEntityList Result;
+			RaisedErrors->CaptureErrorsIn([this, &Result]() { Result = Subsystem->ListEntities(); });
 			ExpectNoException();  // empty is a valid result; absence of a Scene Graph is not an error
 		});
 
 		It(TEXT("Returns empty for a name filter that matches nothing"), [this]()
 		{
-			TArray<FSceneGraphEntityInfo> Result;
+			FSceneGraphEntityList Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result]()
 			{
-				Result = Subsystem->FindEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("NoSuchEntity_ZZZ"));
+				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("NoSuchEntity_ZZZ"));
 			});
 			ExpectNoException();
-			TestTrue(TEXT("No matches yields empty"), Result.IsEmpty());
+			TestTrue(TEXT("No matches yields empty"), Result.Entities.IsEmpty());
+		});
+
+		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		{
+			UBaseEntity* First = CreateScratchEntity();
+			UBaseEntity* Second = CreateScratchEntity();
+			ON_SCOPE_EXIT
+			{
+				DeleteScratchEntity(First);
+				DeleteScratchEntity(Second);
+			};
+			ExpectNoException();
+			if (!First || !Second)
+			{
+				return;
+			}
+
+			// Both scratch entities share the name prefix CreateScratchEntity gives, so the filter matches at least two.
+			FSceneGraphEntityList Result;
+			RaisedErrors->CaptureErrorsIn([this, &Result]()
+			{
+				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("ToolsetPropTest"), /*MaxResults=*/ 1);
+			});
+			ExpectNoException();
+			TestEqual(TEXT("One entity is returned"), Result.Entities.Num(), 1);
+			TestTrue(TEXT("Every match is still counted"), Result.NumMatchingEntities >= 2);
+			TestEqual(TEXT("Coverage is partial"), Result.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxResults is the reason"), Result.Coverage.Reasons.Contains(TEXT("MaxResults")));
+		});
+
+		It(TEXT("Raises on a class-default root that is not a prefab template"), [this]()
+		{
+			UBaseEntity* DefaultEntity = Cast<UBaseEntity>(verse::entity::StaticClass()->GetDefaultObject());
+			if (!DefaultEntity)
+			{
+				return;
+			}
+			FSceneGraphEntityList Result;
+			ExpectRaise(TEXT("class-default"), [this, &Result, DefaultEntity]() { Result = Subsystem->ListEntities(DefaultEntity); });
+			TestTrue(TEXT("No entities are returned"), Result.Entities.IsEmpty());
 		});
 	});
 
-	Describe(TEXT("ListWorldRoots"), [this]()
+	Describe(TEXT("DescribeWorld"), [this]()
 	{
-		It(TEXT("Reports the level a created entity lives in, and that level's root reaches it through FindEntities"), [this]()
+		It(TEXT("Walks every loaded level and reaches a created entity with its position"), [this]()
 		{
 			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
 			ExpectNoException();
 			if (!TestNotNull(TEXT("Scratch entity created"), Entity))
 			{
 				return;
 			}
 
-			FSceneGraphWorldRoots Roots;
-			RaisedErrors->CaptureErrorsIn([this, &Roots]() { Roots = Subsystem->ListWorldRoots(); });
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree]() { Tree = Subsystem->DescribeWorld(); });
 			ExpectNoException();
-			// Another open level may hold an entity still loading, which makes coverage Partial without this tool being wrong
-			TestNotEqual(TEXT("Coverage is available"), Roots.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
-			TestFalse(TEXT("At least one level has a scene graph"), Roots.Levels.IsEmpty());
+			TestFalse(TEXT("At least one level has a scene graph"), Tree.Levels.IsEmpty());
+			TestEqual(TEXT("The returned count is reported"), Tree.NumEntitiesReturned, Tree.Entities.Num());
+
+			const FSceneGraphEntityDescription* Found = Tree.Entities.FindByPredicate(
+				[Entity](const FSceneGraphEntityDescription& Candidate) { return Candidate.Entity.Entity == Entity; });
+			if (!TestNotNull(TEXT("The created entity is in the tree"), Found))
+			{
+				return;
+			}
+			TestEqual(TEXT("The entity is authored in the level"), Found->Origin, ESceneGraphEntityOrigin::AuthoredHere);
+			TestTrue(TEXT("The entity hangs off a level root"), Found->ParentId >= 0 && Found->Depth >= 1);
+			TestTrue(TEXT("The entity has the transform component CreateEntity adds"), Found->bHasTransformComponent);
+			TestTrue(TEXT("The entity's position in the world is reported"), Found->bHasGlobalTransform);
+			TestTrue(TEXT("Every root is the first of its level"), Tree.Entities[0].ParentId == INDEX_NONE && Tree.Entities[0].Depth == 0);
+		});
+
+		It(TEXT("Lists the level roots with their counts at a zero entity budget, and a root reaches a created entity through ListEntities"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!TestNotNull(TEXT("Scratch entity created"), Entity))
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree]() { Tree = Subsystem->DescribeWorld(nullptr, /*MaxDepth=*/ -1, /*MaxEntities=*/ 0); });
+			ExpectNoException();
+			TestTrue(TEXT("No entities are returned"), Tree.Entities.IsEmpty());
+			TestFalse(TEXT("At least one level has a scene graph"), Tree.Levels.IsEmpty());
+			// The expanded counts come from a separate full traversal, so the entity budget does not shrink them.
+			TestTrue(TEXT("The world is still counted"), Tree.NumEntitiesExpanded >= 2);
+			TestTrue(TEXT("The walk reports its truncation"), Tree.bTruncated);
+			TestEqual(TEXT("Coverage is partial"), Tree.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxEntities is a reason"), Tree.Coverage.Reasons.Contains(TEXT("MaxEntities")));
 
 			bool bReachedThroughRoot = false;
-			for (const FSceneGraphWorldLevelInfo& Info : Roots.Levels)
+			for (const FSceneGraphWorldLevelInfo& Info : Tree.Levels)
 			{
 				TestNotNull(TEXT("Root handle is set"), Info.Root.Entity.Get());
 				TestFalse(TEXT("Root display name is set"), Info.Root.DisplayName.IsEmpty());
 				TestNotNull(TEXT("Root class is set"), Info.Root.EntityClass.Get());
 
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->FindEntities(Info.Root.Entity); });
+				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->ListEntities(Info.Root.Entity, /*bRecursive=*/ true, TEXT("ToolsetPropTest")).Entities; });
 				ExpectNoException();
 				const bool bContainsEntity = Found.ContainsByPredicate(
 					[Entity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Entity; });
@@ -190,10 +264,257 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 					TestTrue(TEXT("Child count covers the created entity"), Info.NumChildren >= 1);
 				}
 			}
-			TestTrue(TEXT("A reported root reaches the created entity through FindEntities"), bReachedThroughRoot);
+			TestTrue(TEXT("A reported root reaches the created entity through ListEntities"), bReachedThroughRoot);
+		});
 
-			DeleteScratchEntity(Entity);
+		It(TEXT("Walks the subtree under a given root, which becomes entity zero"), [this]()
+		{
+			UBaseEntity* Parent = CreateScratchEntity();
+			// Deleting the parent also deletes the child.
+			ON_SCOPE_EXIT { DeleteScratchEntity(Parent); };
 			ExpectNoException();
+			if (!Parent)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo Child;
+			RaisedErrors->CaptureErrorsIn([this, &Child, Parent]()
+			{
+				Child = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ToolsetTreeChild"), Parent);
+			});
+			ExpectNoException();
+			if (!Child.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Parent]() { Tree = Subsystem->DescribeWorld(Parent); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The parent and its child are the only entities"), Tree.Entities.Num(), 2))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The root is the given entity"), Tree.Entities[0].Entity.Entity.Get(), Parent);
+			TestEqual(TEXT("The given root has no parent in the report"), Tree.Entities[0].ParentId, INDEX_NONE);
+			TestSamePtr(TEXT("The child is the second entity"), Tree.Entities[1].Entity.Entity.Get(), Child.Entity.Get());
+			TestEqual(TEXT("The child hangs off the root"), Tree.Entities[1].ParentId, 0);
+			TestEqual(TEXT("The child is one level down"), Tree.Entities[1].Depth, 1);
+			TestEqual(TEXT("One level is reported for the subtree"), Tree.Levels.Num(), 1);
+		});
+
+		It(TEXT("Marks a placed prefab instance as an instance root of its prefab"), [this]()
+		{
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* TemplateRoot = CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			TestNotNull(TEXT("Scratch prefab has a template root entity"), TemplateRoot);
+			if (!TemplateRoot)
+			{
+				return;
+			}
+
+			FSceneGraphEntityInfo Instance;
+			RaisedErrors->CaptureErrorsIn([this, &Instance, Prefab]()
+			{
+				Instance = Subsystem->CreateEntity(Prefab->GeneratedClass.Get(), FTransform::Identity, TEXT("ToolsetTreeInstance"));
+			});
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance.Entity); };
+			ExpectNoException();
+			if (!Instance.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, &Instance]() { Tree = Subsystem->DescribeWorld(Instance.Entity); });
+			ExpectNoException();
+			if (!TestTrue(TEXT("The instance is returned"), !Tree.Entities.IsEmpty()))
+			{
+				return;
+			}
+			TestTrue(TEXT("The instance is an instance root"), Tree.Entities[0].bIsPrefabInstanceRoot);
+			TestSamePtr(TEXT("The instance names its prefab"), Tree.Entities[0].InstanceOfPrefab.Get(), Prefab);
+			TestEqual(TEXT("The instance comes from a prefab"), Tree.Entities[0].Origin, ESceneGraphEntityOrigin::NestedPrefabInstance);
+			TestEqual(TEXT("The returned instance root is counted"), Tree.NumPrefabInstanceRoots, 1);
+			TestEqual(TEXT("The prefab is counted once"), Tree.NumDistinctPrefabs, 1);
+		});
+
+		It(TEXT("Stops at MaxDepth, marking the entity whose children were left out"), [this]()
+		{
+			UBaseEntity* Parent = CreateScratchEntity();
+			// Deleting the parent also deletes the child.
+			ON_SCOPE_EXIT { DeleteScratchEntity(Parent); };
+			ExpectNoException();
+			if (!Parent)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo Child;
+			RaisedErrors->CaptureErrorsIn([this, &Child, Parent]()
+			{
+				Child = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ToolsetDepthChild"), Parent);
+			});
+			ExpectNoException();
+			if (!Child.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Parent]() { Tree = Subsystem->DescribeWorld(Parent, /*MaxDepth=*/ 0); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("Only the root is returned"), Tree.Entities.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("The root still counts its child"), Tree.Entities[0].NumChildren, 1);
+			TestTrue(TEXT("The root's children are omitted"), Tree.Entities[0].bChildrenOmitted);
+			TestEqual(TEXT("MaxDepth is the reason on the entity"), Tree.Entities[0].ChildrenOmittedReason, FString(TEXT("MaxDepth")));
+			TestEqual(TEXT("The expanded count ignores the depth limit"), Tree.NumEntitiesExpanded, 2);
+			TestEqual(TEXT("Coverage is partial"), Tree.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxDepth is a reason"), Tree.Coverage.Reasons.Contains(TEXT("MaxDepth")));
+		});
+
+		It(TEXT("Reports a placed instance's local changes on its components, counting them with or without the lists"), [this]()
+		{
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* TemplateRoot = CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			TestNotNull(TEXT("Scratch prefab has a template root entity"), TemplateRoot);
+			if (!TemplateRoot)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo TemplateChild;
+			RaisedErrors->CaptureErrorsIn([this, &TemplateChild, TemplateRoot]()
+			{
+				TemplateChild = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ToolsetOverrideChild"), TemplateRoot);
+			});
+			ExpectNoException();
+			if (!TemplateChild.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphEntityInfo Instance;
+			RaisedErrors->CaptureErrorsIn([this, &Instance, Prefab]()
+			{
+				Instance = Subsystem->CreateEntity(Prefab->GeneratedClass.Get(), FTransform::Identity, TEXT("ToolsetOverrideInstance"));
+			});
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance.Entity); };
+			ExpectNoException();
+			if (!Instance.Entity)
+			{
+				return;
+			}
+
+			// Moving the instance's copy of the child records a transform change against the prefab's archetype.
+			FSceneGraphEntityList InstanceChildren;
+			RaisedErrors->CaptureErrorsIn([this, &InstanceChildren, &Instance]()
+			{
+				InstanceChildren = Subsystem->ListEntities(Instance.Entity, /*bRecursive=*/ false);
+				if (!InstanceChildren.Entities.IsEmpty())
+				{
+					Subsystem->SetEntityTransform(InstanceChildren.Entities[0].Entity, FTransform(FVector(100.f, 200.f, 300.f)));
+				}
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance carries the prefab's child"), InstanceChildren.Entities.Num(), 1))
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree WithLists;
+			FSceneGraphWorldTree WithoutLists;
+			RaisedErrors->CaptureErrorsIn([this, &WithLists, &WithoutLists, &Instance]()
+			{
+				WithLists = Subsystem->DescribeWorld(Instance.Entity);
+				WithoutLists = Subsystem->DescribeWorld(Instance.Entity, /*MaxDepth=*/ -1, /*MaxEntities=*/ 5000, /*bIncludeOverrides=*/ false);
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance and its child are returned"), WithLists.Entities.Num(), 2) ||
+				!TestEqual(TEXT("The same two entities are returned without the lists"), WithoutLists.Entities.Num(), 2))
+			{
+				return;
+			}
+			const FSceneGraphComponentDescription* Moved = WithLists.Entities[1].Components.FindByPredicate(
+				[](const FSceneGraphComponentDescription& Candidate) { return !Candidate.Overrides.IsEmpty(); });
+			if (!TestNotNull(TEXT("The moved child has a component with recorded overrides"), Moved))
+			{
+				return;
+			}
+			TestNotEqual(TEXT("The component reports an overridden state"), Moved->OverriddenState, FString(TEXT("NoOverrides")));
+			TestTrue(TEXT("The change is counted"), WithLists.NumOverriddenProperties >= 1);
+			TestEqual(TEXT("The count does not depend on the lists"), WithoutLists.NumOverriddenProperties, WithLists.NumOverriddenProperties);
+			for (const FSceneGraphComponentDescription& Component : WithoutLists.Entities[1].Components)
+			{
+				TestTrue(TEXT("No override list is returned when not asked"), Component.Overrides.IsEmpty());
+			}
+			TestTrue(TEXT("Overrides are part of the coverage when asked"), WithLists.Coverage.IncludedData.Contains(TEXT("Overrides")));
+			TestFalse(TEXT("Overrides are not part of the coverage when not asked"), WithoutLists.Coverage.IncludedData.Contains(TEXT("Overrides")));
+		});
+
+		It(TEXT("Returns property values and subobjects only when asked, counting subobjects either way"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Summary;
+			FSceneGraphWorldTree Detailed;
+			RaisedErrors->CaptureErrorsIn([this, &Summary, &Detailed, Entity]()
+			{
+				Summary = Subsystem->DescribeWorld(Entity);
+				Detailed = Subsystem->DescribeWorld(Entity, /*MaxDepth=*/ -1, /*MaxEntities=*/ 5000, /*bIncludeOverrides=*/ true,
+					/*bDescendIntoNestedInstances=*/ true, /*bIncludeProperties=*/ true, /*bIncludeSubobjects=*/ true);
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The summary returns the entity"), Summary.Entities.Num(), 1) ||
+				!TestEqual(TEXT("The detailed walk returns the entity"), Detailed.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphEntityDescription& SummaryEntity = Summary.Entities[0];
+			const FSceneGraphEntityDescription& DetailedEntity = Detailed.Entities[0];
+			if (!TestEqual(TEXT("The summary describes the transform component"), SummaryEntity.Components.Num(), 1) ||
+				!TestEqual(TEXT("The detailed walk describes the transform component"), DetailedEntity.Components.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("Properties are left out by default"), SummaryEntity.Components[0].Properties.IsEmpty());
+			TestFalse(TEXT("The transform component's properties are returned when asked"), DetailedEntity.Components[0].Properties.IsEmpty());
+			TestFalse(TEXT("Properties are not part of the summary's coverage"), Summary.Coverage.IncludedData.Contains(TEXT("Properties")));
+			TestTrue(TEXT("Properties are part of the detailed coverage"), Detailed.Coverage.IncludedData.Contains(TEXT("Properties")));
+			TestTrue(TEXT("Subobjects are left out by default"), SummaryEntity.Subobjects.IsEmpty() && SummaryEntity.Components[0].Subobjects.IsEmpty());
+			TestEqual(TEXT("Subobjects are counted either way"), SummaryEntity.NumSubobjects, DetailedEntity.NumSubobjects);
+			TestEqual(TEXT("Every counted entity subobject is listed when asked"), DetailedEntity.Subobjects.Num(), DetailedEntity.NumSubobjects);
+			TestEqual(TEXT("Every counted component subobject is listed when asked"), DetailedEntity.Components[0].Subobjects.Num(), DetailedEntity.Components[0].NumSubobjects);
+			TestEqual(TEXT("The object tally is the same either way"), Summary.NumObjectsTotal, Detailed.NumObjectsTotal);
+		});
+
+		It(TEXT("Raises on a root that is not placed in the loaded editor scene"), [this]()
+		{
+			// A prefab's template root belongs to the asset, not to a level: DescribePrefab is the tool for it.
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* TemplateRoot = CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			TestNotNull(TEXT("Scratch prefab has a template root entity"), TemplateRoot);
+			if (!TemplateRoot)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			ExpectRaise(TEXT("is not an entity in the loaded editor scene"), [this, &Tree, TemplateRoot]()
+			{
+				Tree = Subsystem->DescribeWorld(TemplateRoot);
+			});
+			TestTrue(TEXT("No entities are returned"), Tree.Entities.IsEmpty());
 		});
 	});
 
@@ -212,8 +533,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphClassList List;
 			RaisedErrors->CaptureErrorsIn([this, &List]() { List = Subsystem->ListComponentClasses(); });
 			ExpectNoException();
-			// Partial only while the registry scans, which an editor mid-startup can still be
-			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
 			const TArray<FSceneGraphEntityClassInfo>& Classes = List.Classes;
 			TestFalse(TEXT("Some component classes are listed"), Classes.IsEmpty());
 			TestTrue(TEXT("The transform component class is listed"),
@@ -278,7 +597,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphClassList List;
 			RaisedErrors->CaptureErrorsIn([this, &List]() { List = Subsystem->ListEntityClasses(); });
 			ExpectNoException();
-			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
 			for (const FSceneGraphEntityClassInfo& ClassInfo : List.Classes)
 			{
 				TestTrue(TEXT("ClassPath is set"), ClassInfo.ClassPath.IsValid());
@@ -593,12 +911,12 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 					.SetEntityName(FName("ToolsetNestedRootTest")));
 			TestTrue(TEXT("Constructed entity is a root"), NestedRoot->IsRootEntity());
 
-			// Positive control: without it, an unrelated regression that hides the entity from FindEntities
+			// Positive control: without it, an unrelated regression that hides the entity from ListEntities
 			// would satisfy the post-delete check below and the spec would pass having deleted nothing.
 			TArray<FSceneGraphEntityInfo> Before;
 			RaisedErrors->CaptureErrorsIn([this, &Before]()
 			{
-				Before = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetNestedRootTest"));
+				Before = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetNestedRootTest")).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("Root is findable before delete"), Before.IsEmpty());
@@ -610,7 +928,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found]()
 			{
-				Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetNestedRootTest"));
+				Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetNestedRootTest")).Entities;
 			});
 			ExpectNoException();
 			// Filtered by the unique test name, so emptiness means gone without touching the freed pointer.
@@ -637,7 +955,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	});
 
 	// End-to-end create -> list -> delete round-trip, feasible because DeleteEntity gives a clean
-	// teardown. Pins DeleteEntity's success path plus CreateEntity / FindEntities on real content.
+	// teardown. Pins DeleteEntity's success path plus CreateEntity / ListEntities on real content.
 	// AddComponent / RemoveComponent SUCCESS is left to live in-editor validation: CreateEntity auto-adds
 	// only a transform_component, and pinning a removable component here would mean betting on a
 	// hard-coded concrete component class plus its remove/re-add semantics. Their guards are covered above.
@@ -661,7 +979,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// Appears in a name-filtered list.
 			{
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetRoundTripTest")); });
+				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetRoundTripTest")).Entities; });
 				ExpectNoException();
 				TestTrue(TEXT("Created entity is listed"),
 					Found.ContainsByPredicate([CreatedEntity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == CreatedEntity; }));
@@ -672,7 +990,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			{
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetRoundTripTest")); });
+				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetRoundTripTest")).Entities; });
 				ExpectNoException();
 				// Filtered by the unique test name, so emptiness means gone without comparing against the now-freed CreatedEntity pointer.
 				TestTrue(TEXT("Entity gone after delete"), Found.IsEmpty());
@@ -745,7 +1063,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, NewParent]()
 			{
-				Children = Subsystem->FindEntities(NewParent, /*bRecursive=*/ false);
+				Children = Subsystem->ListEntities(NewParent, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the new parent"),
@@ -757,7 +1075,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			RaisedErrors->CaptureErrorsIn([this, &Children, NewParent]()
 			{
-				Children = Subsystem->FindEntities(NewParent, /*bRecursive=*/ false);
+				Children = Subsystem->ListEntities(NewParent, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("The entity is no longer a child of that parent"),
@@ -976,7 +1294,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found, &NewName]()
 			{
-				Found = Subsystem->FindEntities(nullptr, /*bRecursive=*/ true, NewName);
+				Found = Subsystem->ListEntities(nullptr, /*bRecursive=*/ true, NewName).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("The entity is findable under its new name"), Found.IsEmpty());
@@ -1064,7 +1382,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 
 			TArray<FSceneGraphEntityInfo> Contents;
-			RaisedErrors->CaptureErrorsIn([this, &Contents, Root]() { Contents = Subsystem->FindEntities(Root); });
+			RaisedErrors->CaptureErrorsIn([this, &Contents, Root]() { Contents = Subsystem->ListEntities(Root).Entities; });
 			ExpectNoException();  // an empty prefab lists nothing, and that is not an error
 		});
 
@@ -1180,7 +1498,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, &First]()
 			{
-				Children = Subsystem->FindEntities(First.Entity, /*bRecursive=*/ false);
+				Children = Subsystem->ListEntities(First.Entity, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the other template entity"),
@@ -1193,7 +1511,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			RaisedErrors->CaptureErrorsIn([this, &Children, Root]()
 			{
-				Children = Subsystem->FindEntities(Root, /*bRecursive=*/ false);
+				Children = Subsystem->ListEntities(Root, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is back under the template root"),

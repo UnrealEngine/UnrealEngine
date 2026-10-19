@@ -12,16 +12,13 @@
 class UEntityPrefab;
 
 /**
- * Read-only inspection of the Scene Graph: entity prefab assets, the prefabs they derive from, the entities and
- * components they contain, and the property overrides recorded on them.
+ * Read-only inspection of the Scene Graph: placed prefab instances, instanced meshes, exact archetype chains and the
+ * registry context a prefab packs in.
  *
  * Prefabs are named either by full object path or by bare asset name; a bare name is resolved through the asset
- * registry and is an error when it is ambiguous. Trees are returned flat (see FSceneGraphEntityNode) and bounded by
- * MaxDepth and MaxNodes, so start with the defaults and widen only where the summary counts say there is more.
- *
- * Typical flow: ListPrefabs and GetPrefabParentChain on SceneGraphEditorSubsystem to find the asset and what it derives
- * from, then DescribePrefab for the tree and its overrides. Every result includes Coverage; only Complete establishes
- * absence in the requested scope.
+ * registry and is an error when it is ambiguous. The prefab and world trees themselves are SceneGraphEditorSubsystem's
+ * DescribePrefab and DescribeWorld. Every result includes Coverage; only Complete establishes absence in the
+ * requested scope.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class USceneGraphToolset : public UToolsetDefinition
@@ -30,54 +27,11 @@ class USceneGraphToolset : public UToolsetDefinition
 
 public:
 	/**
-	 * Describes a prefab asset: its inheritance chain, its entity tree with each entity's origin (authored here,
-	 * inherited from a base prefab, or part of a nested prefab instance), the components on each entity, and the
-	 * property overrides recorded against the archetypes.
-	 * @param PrefabNameOrPath Full object path, or bare asset name if it is unique.
-	 * @param MaxDepth Deepest level to return, root being 0. Negative means unlimited.
-	 * @param MaxNodes Cap on returned entities. The walk stops there and bTruncated is set. Negative is unlimited; zero
-	 *        returns the summary counts and no nodes.
-	 * @param bIncludeOverrides Return the per-property override lists. Off returns only the summary state per object;
-	 *        the override counts and each property's bOverridden are unaffected either way.
-	 * @param bDescendIntoNestedInstances Walk into the contents of nested prefab instances. Off lists their roots only,
-	 *        since their contents belong to the other prefab and are better read by describing it directly.
-	 * @param bIncludeProperties Also return every reflected property value on each entity and component, as text.
-	 *        Large; ask for it on a bounded walk.
-	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
-	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
-	 * @return Description and Coverage, including depth/nested omissions and unavailable metadata. Source errors raise a script error.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphPrefabDescription DescribePrefab(const FString& PrefabNameOrPath, int32 MaxDepth = -1, int32 MaxNodes = 500,
-		bool bIncludeOverrides = true, bool bDescendIntoNestedInstances = false, bool bIncludeProperties = false, bool bIncludeSubobjects = false);
-
-	/**
-	 * Walks the entities placed in the loaded levels, in the same node encoding DescribePrefab uses. With overrides
-	 * included, every node's Overrides are the deltas the level records against the prefab archetype -- the per-instance
-	 * changes a prefab description cannot see.
-	 * @param RootEntityPath Full object path of the entity to start from. Empty walks every loaded level from its root.
-	 * @param MaxDepth Deepest level to return, roots being 0. Negative means unlimited.
-	 * @param MaxNodes Cap on returned entities. The walk stops there and bTruncated is set. Negative is unlimited; zero
-	 *        returns the per-level summary counts and no nodes.
-	 * @param bIncludeOverrides Return the per-property override lists. Off returns only the summary state per object;
-	 *        the override counts and each property's bOverridden are unaffected either way.
-	 * @param bDescendIntoNestedInstances Walk into placed prefab instances. Off lists their roots only.
-	 * @param bIncludeProperties Also return every reflected property value on each entity and component, as text.
-	 *        Large; ask for it on a bounded walk.
-	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
-	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
-	 * @return Tree and Coverage. Explicit roots must belong to a loaded editor level; invalid sources raise a script error.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphWorldTree GetWorldEntityTree(const FString& RootEntityPath, int32 MaxDepth = -1, int32 MaxNodes = 5000,
-		bool bIncludeOverrides = true, bool bDescendIntoNestedInstances = true, bool bIncludeProperties = false, bool bIncludeSubobjects = false);
-
-	/**
 	 * Lists the instanced-static-mesh components in the loaded levels and projects what they would cost as entities.
 	 *
 	 * Content that was moved out of the scene graph into instanced actors is invisible to every entity walk -- the
 	 * large instanced crowds are the worked example. This reports that content in terms comparable to a world walk, so the two
-	 * representations of the same geometry can be put side by side: NumObjectsTotal from GetWorldEntityTree is measured,
+	 * representations of the same geometry can be put side by side: NumObjectsTotal from DescribeWorld is measured,
 	 * AsEntities.NumObjectsTotal here is a projection from a stated model.
 	 *
 	 * Reads the loaded editor levels only. Instanced actors in World Partition are per-actor packages, so anything whose
@@ -135,7 +89,7 @@ public:
 
 	/**
 	 * Surveys a prefab CDO tree and exact archetype chains, including independently authored nested templates.
-	 * Loads the requested prefab if necessary, like DescribePrefab; does not modify or save it.
+	 * Loads the requested prefab if necessary and does not modify or save it.
 	 * @param PrefabNameOrPath Full prefab asset path, or a unique bare asset name.
 	 * @param MaxEntities Maximum source entities in the CDO tree. Negative is unlimited; zero returns none.
 	 * @param MaxObjects Maximum unique records including archetypes. Negative is unlimited; zero returns none.
