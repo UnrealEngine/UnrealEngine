@@ -121,9 +121,9 @@ void FJsonVariantSpec::Define()
 			TestFalse("No struct", IsVariantStruct(nullptr));
 
 			TestTrue("FVariant property", IsVariantProperty(VariantProperty.Get()));
-			FStructProperty IntPointProperty(FFieldVariant(), FName(TEXT("TestIntPoint")));
-			IntPointProperty.Struct = TBaseStructure<FIntPoint>::Get();
-			TestFalse("IntPoint property", IsVariantProperty(&IntPointProperty));
+			const TUniquePtr<FStructProperty> IntPointProperty = MakeUnique<FStructProperty>(FFieldVariant(), FName(TEXT("TestIntPoint")));
+			IntPointProperty->Struct = TBaseStructure<FIntPoint>::Get();
+			TestFalse("IntPoint property", IsVariantProperty(IntPointProperty.Get()));
 			TestFalse("No property", IsVariantProperty(nullptr));
 		});
 	});
