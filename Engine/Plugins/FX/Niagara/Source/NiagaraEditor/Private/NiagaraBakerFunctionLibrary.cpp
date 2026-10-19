@@ -4,11 +4,19 @@
 
 #include "AssetCompilingManager.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/Scene.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/FileManager.h"
 #include "HAL/UnrealMemory.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Containers/Set.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "ContentStreaming.h"
+#include "Engine/StreamableRenderAsset.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraRendererProperties.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/BoxSphereBounds.h"
 #include "Math/Color.h"
@@ -39,12 +47,12 @@ namespace UE::Niagara::BakerFunctionLibrary
 	/** A capture clears to black and an additive effect leaves a wide near-black tail, which would otherwise read as full coverage. */
 	constexpr int32 VisibleLuminanceThreshold = 8;
 
-	constexpr float PreviewFOVDegrees = 50.0f;
+	constexpr float MinPreviewFOVDegrees = 5.0f;
+	constexpr float MaxPreviewFOVDegrees = 170.0f;
+	constexpr float MinFrameFill = 0.05f;
+	constexpr float MaxFrameFill = 4.0f;
 
-	/** Fraction of the half-frame the bounding sphere is fitted to, leaving a margin for particles the bounds lag behind. */
-	constexpr float FrameFillFraction = 0.85f;
-
-	/** Floor on the framed radius, so a system that spawns nothing still produces a sensibly scaled empty frame instead of a camera inside the origin. */
+	/** Keeps a system that spawns nothing from putting the camera inside the origin. */
 	constexpr float MinimumFramedRadius = 25.0f;
 
 	constexpr int32 MaxPreviewFrames = 32;
@@ -55,36 +63,148 @@ namespace UE::Niagara::BakerFunctionLibrary
 	const FColor SheetSeparatorColor(64, 64, 64, 255);
 	constexpr int32 SheetSeparatorPixels = 2;
 
-	FRotator MakeViewRotation(ENiagaraSystemPreviewView View)
+	void GetViewBasis(ENiagaraSystemPreviewView View, FVector& OutDirection, FVector& OutScreenUp)
 	{
-		FVector ViewDirection = FVector(0.0f, 1.0f, 0.0f);
-		FVector ScreenUp = FVector::UpVector;
+		OutDirection = FVector(0.0f, 1.0f, 0.0f);
+		OutScreenUp = FVector::UpVector;
 		switch (View)
 		{
 			case ENiagaraSystemPreviewView::Side:
 				break;
 
 			case ENiagaraSystemPreviewView::ThreeQuarter:
-				ViewDirection = FVector(0.6124f, 0.6124f, -0.5f);
+				OutDirection = FVector(0.6124f, 0.6124f, -0.5f);
 				break;
 
 			case ENiagaraSystemPreviewView::Top:
-				ViewDirection = FVector(0.0f, 0.0f, -1.0f);
-				ScreenUp = FVector::ForwardVector;
+				OutDirection = FVector(0.0f, 0.0f, -1.0f);
+				OutScreenUp = FVector::ForwardVector;
 				break;
 
 			case ENiagaraSystemPreviewView::Bottom:
-				ViewDirection = FVector(0.0f, 0.0f, 1.0f);
-				ScreenUp = FVector::ForwardVector;
+				OutDirection = FVector(0.0f, 0.0f, 1.0f);
+				OutScreenUp = FVector::ForwardVector;
+				break;
+
+			case ENiagaraSystemPreviewView::Front:
+				OutDirection = FVector(-1.0f, 0.0f, 0.0f);
+				break;
+
+			case ENiagaraSystemPreviewView::Back:
+				OutDirection = FVector(1.0f, 0.0f, 0.0f);
 				break;
 		}
+	}
 
-		// The capture takes its forward from the rotator's Z axis and its screen right and up from the
-		// rotator's X and Y, so the rotation has to be built from that basis rather than from Euler angles.
+	/** A screen up parallel to the view has no projection to fall back on, so it is swapped for one that does. */
+	FRotator MakeViewRotation(FVector ViewDirection, FVector ScreenUp)
+	{
 		ViewDirection = ViewDirection.GetSafeNormal();
+		ScreenUp = ScreenUp.GetSafeNormal();
+		if (ScreenUp.IsNearlyZero() || FMath::IsNearlyEqual(FMath::Abs(ScreenUp | ViewDirection), 1.0f, UE_KINDA_SMALL_NUMBER))
+		{
+			ScreenUp = FMath::Abs(ViewDirection.Z) > 0.99f ? FVector::ForwardVector : FVector::UpVector;
+		}
+
+		// The capture takes forward from the rotator's Z and screen right/up from its X and Y, so build the basis directly rather than from Euler angles.
 		const FVector CameraRight = (ScreenUp ^ ViewDirection).GetSafeNormal();
 		const FVector CameraUp = (ViewDirection ^ CameraRight).GetSafeNormal();
 		return FMatrix(CameraRight, CameraUp, ViewDirection, FVector::ZeroVector).Rotator();
+	}
+
+	/** How long to hold the preview's textures resident; the capture takes far less than this. */
+	constexpr float ForceResidentSeconds = 60.0f;
+
+	/** Upper bound on the global streaming flush; 0 would let it block indefinitely. */
+	constexpr float StreamAllResourcesSeconds = 30.0f;
+
+	/**
+	 * Finishing asset compilation only gets an asset built; its mips and LODs still stream in afterwards, so a capture
+	 * straight after an import renders blurred textures and crude LODs. Residency is forced rather than requested
+	 * because streaming serves the detail the view asks for and a preview world has no real view.
+	 */
+	void WaitForRenderAssetResidency(UNiagaraSystem& System, UNiagaraComponent& PreviewComponent, FNiagaraPreviewSequence& OutSequence)
+	{
+		TSet<UStreamableRenderAsset*> Assets;
+
+		TArray<UMaterialInterface*> Materials;
+		PreviewComponent.GetUsedMaterials(Materials);
+		for (const UMaterialInterface* Material : Materials)
+		{
+			if (Material == nullptr)
+			{
+				continue;
+			}
+			TArray<UTexture*> UsedTextures;
+			Material->GetUsedTextures(UsedTextures);
+			for (UTexture* Texture : UsedTextures)
+			{
+				Assets.Add(Texture);
+			}
+		}
+
+		// Meshes come off the renderers because the component only reports streaming assets, and only material textures at that, once its instance controller is live.
+		for (const FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
+			if (EmitterData == nullptr)
+			{
+				continue;
+			}
+			for (const UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			{
+				if (Renderer == nullptr)
+				{
+					continue;
+				}
+				TArray<UObject*> UsedMeshes;
+				Renderer->GetUsedMeshes(nullptr, UsedMeshes);
+				for (UObject* Mesh : UsedMeshes)
+				{
+					Assets.Add(Cast<UStreamableRenderAsset>(Mesh));
+				}
+			}
+		}
+		Assets.Remove(nullptr);
+
+		for (UStreamableRenderAsset* Asset : Assets)
+		{
+			Asset->SetForceMipLevelsToBeResident(ForceResidentSeconds);
+			Asset->WaitForStreaming();
+		}
+
+		// Catches anything the walk above does not know to ask for, data interfaces included.
+		IStreamingManager::Get().StreamAllResources(StreamAllResourcesSeconds);
+
+		for (const UStreamableRenderAsset* Asset : Assets)
+		{
+			// NumResidentLODs/MaxNumLODs is the one residency measure textures and meshes share.
+			const FStreamableRenderResourceState& State = Asset->GetStreamableResourceState();
+
+			FNiagaraPreviewAssetResidency& Residency = OutSequence.AssetResidency.AddDefaulted_GetRef();
+			Residency.AssetName = Asset->GetName();
+			Residency.bSupportsStreaming = State.bSupportsStreaming;
+			Residency.ResidentLevels = State.NumResidentLODs;
+			Residency.TotalLevels = State.MaxNumLODs;
+
+			if (State.bSupportsStreaming && State.NumResidentLODs < State.MaxNumLODs)
+			{
+				OutSequence.Warnings.Emplace(FString::Printf(
+					TEXT("'%s' is only %d of %d streaming levels resident, so it renders coarser here than it will in game."),
+					*Asset->GetName(), int32(State.NumResidentLODs), int32(State.MaxNumLODs)));
+			}
+		}
+	}
+
+	FPostProcessSettings MakeExposureSettings()
+	{
+		// Clamping adaptation to a single brightness pins exposure without the manual method, which drags in the physical camera's ISO and aperture and renders near black.
+		FPostProcessSettings Settings;
+		Settings.bOverride_AutoExposureMinBrightness = true;
+		Settings.AutoExposureMinBrightness = 1.0f;
+		Settings.bOverride_AutoExposureMaxBrightness = true;
+		Settings.AutoExposureMaxBrightness = 1.0f;
+		return Settings;
 	}
 
 	void MeasureFrame(const TArray<FColor>& Pixels, FIntPoint FrameSize, FNiagaraPreviewFrame& OutFrame)
@@ -117,7 +237,6 @@ namespace UE::Niagara::BakerFunctionLibrary
 		OutFrame.LitBounds = VisiblePixels > 0 ? LitBounds : FIntRect(0, 0, 0, 0);
 	}
 
-	/** Tiles roughly square, since a single row of more than a few frames is too wide to read at once. */
 	FIntPoint MakeSheetGrid(int32 NumFrames)
 	{
 		const int32 Columns = FMath::Max(1, FMath::CeilToInt(FMath::Sqrt(float(NumFrames))));
@@ -175,20 +294,8 @@ namespace UE::Niagara::BakerFunctionLibrary
 		return FImageUtils::SaveImageByExtension(*FilePath, FImageView(SheetPixels.GetData(), SheetSize.X, SheetSize.Y));
 	}
 
-	/**
-	 * Renders the system at each of Times into OutFramePixels, filling the matching per-frame statistics and
-	 * the framing bounds on OutSequence.
-	 *
-	 * Runs headless in its own preview scene with no editor window. Framing has to know how far the simulation
-	 * travels, which costs a first pass over the times to gather bounds.
-	 */
-	bool RenderFrames(
-		UNiagaraSystem& System,
-		const TArray<float>& Times,
-		FIntPoint FrameSize,
-		ENiagaraSystemPreviewView View,
-		TArray<TArray<FColor>>& OutFramePixels,
-		FNiagaraPreviewSequence& OutSequence)
+	/** Framing has to know how far the simulation travels, which costs a first pass over the times to gather bounds. */
+	bool RenderFrames(UNiagaraSystem& System, const TArray<float>& Times, FIntPoint FrameSize, const FNiagaraPreviewOptions& Options, TArray<TArray<FColor>>& OutFramePixels, FNiagaraPreviewSequence& OutSequence)
 	{
 		System.WaitForCompilationComplete(true, false);
 
@@ -197,10 +304,25 @@ namespace UE::Niagara::BakerFunctionLibrary
 		PreviewSettings->bLockToSimulationFrameRate = false;
 		PreviewSettings->CurrentCameraIndex = int32(ENiagaraBakerViewMode::Perspective);
 
+		FVector ViewDirection = Options.ViewDirection;
+		FVector ScreenUp = Options.ScreenUp;
+		if (ViewDirection.IsNearlyZero())
+		{
+			FVector PresetUp = FVector::UpVector;
+			GetViewBasis(Options.View, ViewDirection, PresetUp);
+			if (ScreenUp.IsNearlyZero())
+			{
+				ScreenUp = PresetUp;
+			}
+		}
+
+		const float FOVDegrees = FMath::Clamp(Options.FOVDegrees, MinPreviewFOVDegrees, MaxPreviewFOVDegrees);
+		const float FrameFill = FMath::Clamp(Options.FrameFill, MinFrameFill, MaxFrameFill);
+
 		FNiagaraBakerCameraSettings& Camera = PreviewSettings->GetCurrentCamera();
 		Camera.ViewMode = ENiagaraBakerViewMode::Perspective;
-		Camera.ViewportRotation = MakeViewRotation(View);
-		Camera.FOV = PreviewFOVDegrees;
+		Camera.ViewportRotation = MakeViewRotation(ViewDirection, ScreenUp);
+		Camera.FOV = FOVDegrees;
 		Camera.bUseAspectRatio = true;
 		Camera.AspectRatio = float(FrameSize.X) / float(FrameSize.Y);
 
@@ -217,6 +339,7 @@ namespace UE::Niagara::BakerFunctionLibrary
 		// Matches the bake path: an unfinished material or mesh compile renders as a placeholder and the frames silently lie.
 		UMaterialInterface::SubmitRemainingJobsForWorld(BakerRenderer.GetWorld());
 		FAssetCompilingManager::Get().FinishAllCompilation();
+		WaitForRenderAssetResidency(System, *PreviewComponent, OutSequence);
 
 		FBoxSphereBounds SimulatedBounds(ForceInit);
 		bool bHasBounds = false;
@@ -234,19 +357,20 @@ namespace UE::Niagara::BakerFunctionLibrary
 			OutSequence.Warnings.Emplace(FString::Printf(TEXT("Simulation bounds radius is only %f, framing at %f instead. The system may not be spawning anything."), SimulatedBounds.SphereRadius, FramedRadius));
 		}
 
-		// The projection derives its vertical FOV from the horizontal one, so a non-square frame has to be
-		// fitted to whichever axis is narrower or the bounds overflow it.
-		const float HalfHorizontalFOV = FMath::DegreesToRadians(PreviewFOVDegrees) * 0.5f;
+		// The projection derives vertical FOV from horizontal, so a non-square frame must fit to the narrower axis or the bounds overflow it.
+		const float HalfHorizontalFOV = FMath::DegreesToRadians(FOVDegrees) * 0.5f;
 		const float HalfVerticalFOV = FMath::Atan(FMath::Tan(HalfHorizontalFOV) / Camera.AspectRatio);
 		const float HalfNarrowFOV = FMath::Min(HalfHorizontalFOV, HalfVerticalFOV);
 
 		Camera.ViewportLocation = SimulatedBounds.Origin;
-		Camera.OrbitDistance = FramedRadius / (FMath::Tan(HalfNarrowFOV) * FrameFillFraction);
+		Camera.OrbitDistance = FramedRadius / (FMath::Tan(HalfNarrowFOV) * FrameFill);
 
 		OutSequence.BoundsOrigin = SimulatedBounds.Origin;
 		OutSequence.BoundsExtent = SimulatedBounds.BoxExtent;
 
 		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		const FPostProcessSettings ExposureSettings = MakeExposureSettings();
+
 		RenderTarget->AddToRoot();
 		RenderTarget->ClearColor = FLinearColor::Black;
 		RenderTarget->TargetGamma = 1.0f;
@@ -258,7 +382,7 @@ namespace UE::Niagara::BakerFunctionLibrary
 		for (float Time : Times)
 		{
 			BakerRenderer.SetAbsoluteTime(Time);
-			BakerRenderer.RenderSceneCapture(RenderTarget, ESceneCaptureSource::SCS_FinalColorLDR);
+			BakerRenderer.RenderSceneCapture(RenderTarget, ESceneCaptureSource::SCS_FinalColorLDR, &ExposureSettings);
 
 			TArray<FFloat16Color> CapturedPixels;
 			RenderTarget->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(CapturedPixels);
@@ -365,7 +489,25 @@ UNiagaraBakerOutput* UNiagaraBakerFunctionLibrary::AddNiagaraBakerOutput(UNiagar
 
 FNiagaraPreviewSequence UNiagaraBakerFunctionLibrary::PreviewNiagaraSystem(UNiagaraSystem* NiagaraSystem, float StartSeconds, float EndSeconds, int32 NumFrames, ENiagaraSystemPreviewView View, int32 FrameSize, const FString& OutputDirectory)
 {
+	FNiagaraPreviewOptions Options;
+	Options.StartSeconds = StartSeconds;
+	Options.EndSeconds = EndSeconds;
+	Options.NumFrames = NumFrames;
+	Options.View = View;
+	Options.FrameSize = FrameSize;
+	Options.OutputDirectory = OutputDirectory;
+	return PreviewNiagaraSystemWithOptions(NiagaraSystem, Options);
+}
+
+FNiagaraPreviewSequence UNiagaraBakerFunctionLibrary::PreviewNiagaraSystemWithOptions(UNiagaraSystem* NiagaraSystem, const FNiagaraPreviewOptions& Options)
+{
 	using namespace UE::Niagara::BakerFunctionLibrary;
+
+	const float StartSeconds = Options.StartSeconds;
+	const float EndSeconds = Options.EndSeconds;
+	const int32 NumFrames = Options.NumFrames;
+	const int32 FrameSize = Options.FrameSize;
+	const FString& OutputDirectory = Options.OutputDirectory;
 
 	FNiagaraPreviewSequence Result;
 	if (NiagaraSystem == nullptr)
@@ -402,7 +544,7 @@ FNiagaraPreviewSequence UNiagaraBakerFunctionLibrary::PreviewNiagaraSystem(UNiag
 
 	const FIntPoint FrameDimensions(FrameSize, FrameSize);
 	TArray<TArray<FColor>> FramePixels;
-	if (!RenderFrames(*NiagaraSystem, Times, FrameDimensions, View, FramePixels, Result))
+	if (!RenderFrames(*NiagaraSystem, Times, FrameDimensions, Options, FramePixels, Result))
 	{
 		return Result;
 	}

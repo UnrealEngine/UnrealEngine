@@ -110,8 +110,8 @@ public:
 
 	void SetAbsoluteTime(float AbsoluteTime, bool bShouldTickComponent = true);
 
-	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource) const;
-	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource) const;
+	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride = nullptr) const;
+	void RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride = nullptr) const;
 	void RenderBufferVisualization(UTextureRenderTarget2D* RenderTarget, FName BufferVisualizationMode = NAME_None) const;
 	void RenderDataInterface(UTextureRenderTarget2D* RenderTarget, FName BindingName) const;
 	void RenderParticleAttribute(UTextureRenderTarget2D* RenderTarget, FName BindingName) const;

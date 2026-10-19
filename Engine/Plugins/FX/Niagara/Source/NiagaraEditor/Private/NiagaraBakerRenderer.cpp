@@ -531,12 +531,12 @@ void FNiagaraBakerRenderer::SetAbsoluteTime(float AbsoluteTime, bool bShouldTick
 	}
 }
 
-void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource) const
+void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride) const
 {
-	RenderSceneCapture(RenderTarget, GetPreviewComponent(), CaptureSource);
+	RenderSceneCapture(RenderTarget, GetPreviewComponent(), CaptureSource, PostProcessOverride);
 }
 
-void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource) const
+void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTarget, UPrimitiveComponent* BakedDataComponent, ESceneCaptureSource CaptureSource, const FPostProcessSettings* PostProcessOverride) const
 {
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
 	if (!BakedDataComponent || !RenderTarget || !BakerSettings)
@@ -564,6 +564,9 @@ void FNiagaraBakerRenderer::RenderSceneCapture(UTextureRenderTarget2D* RenderTar
 	SceneCaptureComponent->RegisterComponentWithWorld(World);
 	SceneCaptureComponent->TextureTarget = RenderTarget;
 	SceneCaptureComponent->CaptureSource = CaptureSource;
+
+	SceneCaptureComponent->PostProcessSettings = PostProcessOverride ? *PostProcessOverride : FPostProcessSettings();
+	SceneCaptureComponent->PostProcessBlendWeight = PostProcessOverride ? 1.0f : 0.0f;
 
 	// Set view location
 	const FNiagaraBakerCameraSettings& CurrentCamera = BakerSettings->GetCurrentCamera();

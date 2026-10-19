@@ -35,6 +35,65 @@ enum class ENiagaraSystemPreviewView : uint8
 	Top,
 	/** Looking straight up, world +X on screen up. */
 	Bottom,
+	/** Level with the bounds centre, looking along -X from in front, world up on screen up. */
+	Front,
+	/** Level with the bounds centre, looking along +X from behind, world up on screen up. */
+	Back,
+};
+
+/**
+ * How a preview is framed and exposed. Defaults reproduce the behaviour of the view-only entry point, so a caller
+ * only sets what it needs to move.
+ */
+USTRUCT(BlueprintType)
+struct FNiagaraPreviewOptions
+{
+	GENERATED_BODY()
+
+	/** First simulation age to capture, in seconds from spawn. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	float StartSeconds = 0.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	float EndSeconds = 2.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	int32 NumFrames = 8;
+
+	/** Width and height of each frame in pixels. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	int32 FrameSize = 256;
+
+	/** Used only when ViewDirection is zero. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	ENiagaraSystemPreviewView View = ENiagaraSystemPreviewView::ThreeQuarter;
+
+	/** World-space direction the camera looks along. Zero defers to View. Need not be normalised. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	FVector ViewDirection = FVector::ZeroVector;
+
+	/** World-space direction to put at the top of frame. Zero picks world up, or world +X when looking straight up or down. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	FVector ScreenUp = FVector::ZeroVector;
+
+	/** Horizontal field of view in degrees. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	float FOVDegrees = 50.0f;
+
+	/** Fraction of the half-frame the bounds are fitted to. Below 1 leaves a margin; above 1 crops. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	float FrameFill = 0.85f;
+
+	/**
+	 * Exposure and background are deliberately absent. The capture pins auto-exposure, so brightness is already
+	 * comparable between runs, but neither an exposure offset nor a background colour reaches this path: the scene
+	 * capture composites over its own black and ignores both a post process volume in the preview world and
+	 * post process settings on the capture component. Frames are therefore always fixed-exposure on black.
+	 */
+
+	/** Where to write the frames and contact sheet. Empty uses a temporary directory under Saved. */
+	UPROPERTY(BlueprintReadWrite, Category = "Niagara Baker")
+	FString OutputDirectory;
 };
 
 /** One rendered frame of a preview sequence, and the statistics needed to judge it without opening the image. */
@@ -71,6 +130,33 @@ struct FNiagaraPreviewFrame
 	FIntRect LitBounds;
 };
 
+/**
+ * How much of one streaming asset was actually resident when the frames were captured.
+ *
+ * A capture taken before an asset has streamed in renders its coarsest level, which reads as a blurred texture or a
+ * crude mesh and silently misrepresents the effect. The preview forces residency and waits, so these should come
+ * back complete; they are reported rather than assumed so a soft-looking frame can be told apart from a soft effect.
+ */
+USTRUCT(BlueprintType)
+struct FNiagaraPreviewAssetResidency
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
+	FString AssetName;
+
+	/** Mips for a texture, LODs for a mesh. */
+	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
+	int32 ResidentLevels = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
+	int32 TotalLevels = 0;
+
+	/** False when the asset is not streamed at all, in which case the levels above carry no meaning. */
+	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
+	bool bSupportsStreaming = false;
+};
+
 /** Frames from one preview, plus what the camera was framed to. */
 USTRUCT(BlueprintType)
 struct FNiagaraPreviewSequence
@@ -103,6 +189,10 @@ struct FNiagaraPreviewSequence
 	/** Half-extents of those bounds, which is the quickest way to check an effect's scale. */
 	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
 	FVector BoundsExtent = FVector::ZeroVector;
+
+	/** One entry per streaming asset the frames were drawn with, so soft output can be attributed or ruled out. */
+	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
+	TArray<FNiagaraPreviewAssetResidency> AssetResidency;
 
 	/** Non-fatal adjustments, such as framing a system whose bounds came back degenerate. */
 	UPROPERTY(BlueprintReadOnly, Category = "Niagara Baker")
@@ -158,4 +248,11 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Niagara Baker", meta = (Keywords = "Niagara Baker Preview Sequence Render"))
 	static FNiagaraPreviewSequence PreviewNiagaraSystem(UNiagaraSystem* NiagaraSystem, float StartSeconds = 0.0f, float EndSeconds = 4.0f, int32 NumFrames = 8, ENiagaraSystemPreviewView View = ENiagaraSystemPreviewView::ThreeQuarter, int32 FrameSize = 256, const FString& OutputDirectory = TEXT(""));
+
+	/**
+	As PreviewNiagaraSystem, but with the camera and framing given explicitly. Use this when a fixed view will not
+	frame the effect, or when the default field of view and margin crop or shrink it.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Niagara Baker", meta = (Keywords = "Niagara Baker Preview Sequence Render Camera"))
+	static FNiagaraPreviewSequence PreviewNiagaraSystemWithOptions(UNiagaraSystem* NiagaraSystem, const FNiagaraPreviewOptions& Options);
 };
