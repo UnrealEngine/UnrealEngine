@@ -804,6 +804,13 @@ public:
 		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
 
 	/**
+	 * Patches old/new object pairs in order, caching export parent relationships for this call.
+	 * Export indices and OuterIndex values must remain stable throughout the batch, including during PostLinkerChange callbacks.
+	 */
+	COREUOBJECT_API static void PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
+		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
+
+	/**
 	 * Wraps a call to the package linker's ResolveAllImports().
 	 * 
 	 * @param  Package    The package whose imports you want all loaded.
@@ -870,16 +877,24 @@ private:
 	void ReplaceExportIndexes(const FPackageIndex& OldIndex, const FPackageIndex& NewIndex);
 
 #endif // WITH_EDITOR
+	struct FExportPatchContext;
+
+	/**
+	 * Shared implementation for individual and batched export patches.
+	 */
+	void PatchNewObjectIntoExportInternal(int32 OldExportIndex, UObject* NewObject, FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects, FExportPatchContext* PatchContext);
+
 	/**
 	 * Helper for recursion in PRIVATE_ForceLoadAllDependencies; searches the Export table to find
 	 * all children of the given ExportIndex. Does not search recursively - does not find children of children.
 	 */
-	void FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports);
+	void FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports, FExportPatchContext* PatchContext = nullptr);
+
 	/**
 	 * Recursive helper for InvalidateExport. Invalidates an export even if it does not have a UObject* in memory,
 	 * and recursively invalidates child exports.
 	 */
-	void InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects);
+	void InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects, FExportPatchContext* PatchContext = nullptr);
 
 	/**
 	 * Validate if the current linker may reference a certain package
