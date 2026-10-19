@@ -2,6 +2,7 @@
 
 #include "AnimNode/MotionMatchingNode.h"
 
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
@@ -26,6 +27,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
+#include "UAF/AnimNodes/UAFCompositePlayerNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -368,6 +370,14 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 		SequencePlayerNodeDesc.LoopMode = LoopMode;
 		SequencePlayerNodeDesc.StartTime = SelectedTime;
 		PlayerNode = MakeAnimNodeWithDesc<FUAFSequencePlayerNode>(Context, SequencePlayerNodeDesc);
+	}
+	else if (UAnimComposite* Composite = Cast<UAnimComposite>(AnimationAsset))
+	{
+		FUAFCompositePlayerNodeDesc CompositePlayerNodeDesc;
+		CompositePlayerNodeDesc.Composite = Composite;
+		CompositePlayerNodeDesc.LoopMode = LoopMode;
+		CompositePlayerNodeDesc.StartTime = SelectedTime;
+		PlayerNode = MakeAnimNodeWithDesc<FUAFCompositePlayerNode>(Context, CompositePlayerNodeDesc);
 	}
 	else
 	{

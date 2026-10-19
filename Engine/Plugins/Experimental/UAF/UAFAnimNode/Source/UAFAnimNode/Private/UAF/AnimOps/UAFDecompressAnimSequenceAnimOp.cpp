@@ -6,9 +6,9 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "Notify/UAFAnimNotify.h"
-#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/AnimOps/UAFPoseAttributeSampling.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 
@@ -16,25 +16,6 @@ namespace UE::UAF
 {
 	namespace Private
 	{
-		// @TODO: Consider moving this utility method to a shared place. Avoiding for now to keep change smaller.
-		static FName ResolveBoneLabelBoneName(const FUAFAnimOpValueEvaluationContext& EvaluationContext, const FUAFLabelBinding& InLabelBinding)
-		{
-			const TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding = EvaluationContext.GetLabelBinding();
-
-			const TOptional<FAbstractSkeleton_LabelBinding> BindingDesc = LabelBinding->FindBinding(InLabelBinding.LabelReference);
-			if (!BindingDesc.IsSet())
-			{
-				return NAME_None;
-			}
-
-			if (InLabelBinding.LabelRequiredType != BindingDesc->Label.FindType())
-			{
-				return NAME_None;
-			}
-
-			return BindingDesc->AttributeName;
-		}
-
 		// Resolves requested pose attributes into the value bundle
 		static void ResolvePoseAttributeRequests(
 			const FUAFPoseAttributeRequestsView& PoseAttributeRequestsView,
@@ -45,14 +26,8 @@ namespace UE::UAF
 			for (int32 RequestIndex = 0; RequestIndex < PoseAttributeRequestsView.Num(); ++RequestIndex)
 			{
 				const FInstancedStruct& RequestStruct = PoseAttributeRequestsView.GetRequest(RequestIndex);
-				const FUAFPoseAttributeRequest* Request = RequestStruct.GetPtr<FUAFPoseAttributeRequest>();
+				const FUAFPoseAttributeRequest* Request = PoseAttributeSampling::GetResolvableRequest(RequestStruct);
 				if (Request == nullptr)
-				{
-					continue;
-				}
-
-				// Zero offsets are rejected at registration, so one arriving here indicates a bookkeeping bug.
-				if (!ensureMsgf(Request->SampleOffsetTime > 0.0f, TEXT("Pose attribute request '%s' has a zero sample offset. Sample the current pose instead."), *Request->RequestName.ToString()))
 				{
 					continue;
 				}
@@ -79,7 +54,7 @@ namespace UE::UAF
 						continue;
 					}
 
-					const FName BoneName = ResolveBoneLabelBoneName(EvaluationContext, BoneRequest.BoneLabel);
+					const FName BoneName = PoseAttributeSampling::ResolveBoneLabelBoneName(EvaluationContext, BoneRequest.BoneLabel);
 					const FReferenceSkeleton& RefSkeleton = AnimSequence->GetSkeleton()->GetReferenceSkeleton();
 					const int32 SkeletonBoneIndex = RefSkeleton.FindBoneIndex(BoneName);
 					if (SkeletonBoneIndex == INDEX_NONE)
@@ -91,17 +66,7 @@ namespace UE::UAF
 					FAnimationRuntime::AdvanceTime(bIsLooping, Request->SampleOffsetTime, SampleTime, Duration);
 					const FAnimExtractContext SampleContext((double)SampleTime, true, FDeltaTimeRecord(), bIsLooping);
 
-					// Compose the parent chain bone-by-bone with the root kept ref-pose locked to match root motion extraction
-					FTransform BoneRelativeToRoot = FTransform::Identity;
-					for (int32 BoneIndex = SkeletonBoneIndex; BoneIndex != INDEX_NONE; BoneIndex = RefSkeleton.GetParentIndex(BoneIndex))
-					{
-						FTransform BoneTransform = RefSkeleton.GetRefBonePose()[BoneIndex];
-						if (RefSkeleton.GetParentIndex(BoneIndex) != INDEX_NONE)
-						{
-							AnimSequence->GetBoneTransform(BoneTransform, FSkeletonPoseBoneIndex(BoneIndex), SampleContext, bUseRawData);
-						}
-						BoneRelativeToRoot = BoneRelativeToRoot * BoneTransform;
-					}
+					const FTransform BoneRelativeToRoot = PoseAttributeSampling::GetBoneTransformRelativeToRoot(*AnimSequence, SkeletonBoneIndex, SampleContext, bUseRawData);
 
 					// Convert from component to current-root-transform-relative world
 					FTransform RootMotionToSample = FTransform::Identity;

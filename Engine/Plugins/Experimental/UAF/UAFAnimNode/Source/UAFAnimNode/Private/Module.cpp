@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimComposite.h"
 #include "Asset/UAFAnimGraphAssetData.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -20,6 +21,7 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodes/UAFCompositePlayerNode.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
@@ -63,6 +65,12 @@ public:
 					return MakeAnimNode<FUAFSequencePlayerNode>(Context, Sequence);
 				});
 		
+		CompositePath = FUAFAnimNodeFactory::RegisterAsset(UAnimComposite::StaticClass(),
+			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
+				{
+					return MakeAnimNode<FUAFCompositePlayerNode>(Context, CastChecked<UAnimComposite>(Object));
+				});
+
 		SequenceStructPath = FUAFGraphFactoryAssetAnimNodeFactory::RegisterStruct(FUAFGraphFactoryAsset_Animation::StaticStruct() ,
 			[](TConstStructView<FUAFGraphFactoryAsset> Struct, FUAFAnimGraphUpdateContext& Context)
 				{
@@ -120,6 +128,7 @@ public:
 		FUAFAnimNodeFactory::UnregisterAsset(AnimNodeDescAssetPath);
 		FUAFAnimNodeFactory::UnregisterAsset(UAFAnimTreePath);
 		FUAFAnimNodeFactory::UnregisterAsset(SequencePath);
+		FUAFAnimNodeFactory::UnregisterAsset(CompositePath);
 		FUAFGraphFactoryAssetAnimNodeFactory::UnregisterStruct(SequenceStructPath);
 	}
 
@@ -128,6 +137,7 @@ private:
 	FTopLevelAssetPath UAFAnimTreePath;
 	FTopLevelAssetPath UAFAnimTreeAssetPath;
 	FTopLevelAssetPath SequencePath;
+	FTopLevelAssetPath CompositePath;
 	FTopLevelAssetPath SequenceStructPath;
 	
 };

@@ -22,8 +22,7 @@ UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::TUAFAnimNodeDescContainer<UE::UAF::FUAFSeq
 
 namespace UE::UAF
 {
-	// Return if the sequence player should loop, based on the setting on the Sequence itself, and the LoopMode enum
-	bool ShouldLoopSequence(const UAnimSequence* Sequence, EAnimAssetLoopMode LoopMode)
+	bool ShouldLoopSequence(const UAnimSequenceBase* Sequence, EAnimAssetLoopMode LoopMode)
 	{
 		switch (LoopMode)
 		{
