@@ -472,16 +472,10 @@ public:
 			UE::Zen::FZenServiceInstance& ZenServiceInstance = ScopeZenService->GetInstance();
 			if (ZenServiceInstance.IsServiceRunning())
 			{
-
-				ProcessingThreadEvent = FPlatformProcess::GetSynchEventFromPool(/* bIsManualReset = */ false);
-				ProcessingThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FRemoteBuildWorkerExecutor"), 0, TPri_BelowNormal));
-				bEnabled = ProcessingThread.IsValid();
-			}
-
-			if (bEnabled)
-			{
 				RequestPool = MakeUnique<UE::Zen::FZenHttpRequestPool>(ZenServiceInstance.GetEndpoint());
 
+				// Set up the queue client before starting the processing thread, because Run()
+				// reads bUseQueueApi and QueueClient as soon as the thread starts.
 				if (bUseQueueApi)
 				{
 					// Idempotency key is per-editor-instance; surviving the same process keeps
@@ -507,15 +501,28 @@ public:
 					}
 				}
 
+				ProcessingThreadEvent = FPlatformProcess::GetSynchEventFromPool(/* bIsManualReset = */ false);
+				ProcessingThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FRemoteBuildWorkerExecutor"), 0, TPri_BelowNormal));
+				bEnabled = ProcessingThread.IsValid();
+			}
+
+			if (bEnabled)
+			{
 				IModularFeatures::Get().RegisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
 			}
 			else
 			{
 				// Cleanup: bEnabled is false because ProcessingThread is null/invalid (or was
 				// never created because the service wasn't running). Only release what was
-				// actually allocated; ProcessingThreadEvent may be nullptr if we never reached
-				// the IsServiceRunning() branch.
+				// actually allocated; the queue client, request pool and ProcessingThreadEvent
+				// are all null if we never reached the IsServiceRunning() branch.
 				bProcessingThreadRunning = false;
+				if (QueueClient.IsValid())
+				{
+					QueueClient->Drain();
+					QueueClient.Reset();
+				}
+				RequestPool.Reset();
 				if (ProcessingThreadEvent != nullptr)
 				{
 					FPlatformProcess::ReturnSynchEventToPool(ProcessingThreadEvent);
