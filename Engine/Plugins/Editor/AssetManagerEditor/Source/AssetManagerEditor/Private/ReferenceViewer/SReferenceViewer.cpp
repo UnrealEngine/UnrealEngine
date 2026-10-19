@@ -205,8 +205,6 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 	// Retrieve and apply Breadth limit and show searchable names values from Project Settings
 	if (const UEditorProjectAppearanceSettings* DefaultProjectAppearanceSettings = GetDefault<UEditorProjectAppearanceSettings>())
 	{
-		FixAndHideSearchBreadthLimit = DefaultProjectAppearanceSettings->ReferenceViewerDefaultMaxSearchBreadth;
-
 		switch (DefaultProjectAppearanceSettings->ShowSearchableNames)
 		{
 			case EReferenceViewerSettingMode::NoPreference:
@@ -228,7 +226,7 @@ void SReferenceViewer::Construct(const FArguments& InArgs)
 
 		if (Settings)
 		{
-			Settings->SetSearchBreadthLimit(FixAndHideSearchBreadthLimit);
+			Settings->SetSearchBreadthLimit(DefaultProjectAppearanceSettings->ReferenceViewerDefaultMaxSearchBreadth);
 			Settings->SetShowSearchableNames(bShowShowSearchableNames);
 		}
 	}
