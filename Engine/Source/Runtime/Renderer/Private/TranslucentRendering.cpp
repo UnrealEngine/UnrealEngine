@@ -5,6 +5,7 @@
 #include "BasePassRendering.h"
 #include "BatchedElements.h"
 #include "BlueNoise.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -13,6 +14,7 @@
 #include "DynamicRenderScaling.h"
 #include "DynamicResolutionState.h"
 #include "Engine/EngineTypes.h"
+#include "EngineModule.h"
 #include "FrontLayerTranslucency.h"
 #include "GlobalShader.h"
 #include "HairStrands/HairStrandsComposition.h"
@@ -24,6 +26,7 @@
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "LightSceneInfo.h"
 #include "LightSceneProxy.h"
+#include "LogRenderer.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
 #include "Lumen/RayTracedTranslucency.h"
@@ -34,6 +37,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "OIT/OIT.h"
 #include "OIT/OITParameters.h"
 #include "PixelShaderUtils.h"
@@ -64,6 +68,7 @@
 #include "ShaderParameterMacros.h"
 #include "ShaderParameterStruct.h"
 #include "ShowFlags.h"
+#include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Stats/Stats.h"
 #include "Substrate/Substrate.h"
 #include "SystemTextures.h"
@@ -167,6 +172,17 @@ static TAutoConsoleVariable<int32> CVarParallelTranslucency(
 	TEXT("Toggles parallel translucency rendering. Parallel rendering must be enabled for this to have an effect."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarTranslucencyCachedMeshDrawCommands(
+	TEXT("r.Translucency.CachedMeshDrawCommands"),
+	0,
+	TEXT("Whether static meshes use cached mesh draw commands in the deferred translucency passes.\n")
+	TEXT(" 0: off, the draw commands are built every frame (default)\n")
+	TEXT(" 1: cached, identical draws are not merged\n")
+	TEXT(" 2: cached, and identical adjacent draws are merged into one instanced draw. Overlapping instances inside a merged draw blend in undefined order: ")
+	TEXT("their instance slots come from an atomic in the instance culling compute shader, and instance order preservation disables merging.\n")
+	TEXT("Changing the value recreates all component render states and re-caches the draw commands of every primitive, which hitches for a frame."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 DynamicRenderScaling::FHeuristicSettings GetDynamicTranslucencyResolutionSettings()
 {
 	DynamicRenderScaling::FHeuristicSettings BucketSetting;
@@ -241,6 +257,119 @@ EMeshPass::Type TranslucencyPassToMeshPass(ETranslucencyPass::Type TranslucencyP
 
 	return TranslucencyMeshPass;
 }
+
+bool IsTranslucencyMeshPass(EMeshPass::Type MeshPass)
+{
+	switch (MeshPass)
+	{
+	case EMeshPass::TranslucencyStandard:
+	case EMeshPass::TranslucencyStandardModulate:
+	case EMeshPass::TranslucencyAfterDOF:
+	case EMeshPass::TranslucencyAfterDOFModulate:
+	case EMeshPass::TranslucencyAfterMotionBlur:
+	case EMeshPass::TranslucencyHoldout:
+	case EMeshPass::TranslucencyAll:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// Set by the sink rather than read from the live cvars. Their render-thread values change before the sink re-caches, so a
+// decision based on them would merge the commands still cached for mode 1.
+static bool GAllowTranslucencyMeshDrawCommandMerging = true;
+
+bool AllowTranslucencyMeshDrawCommandMerging()
+{
+	return GAllowTranslucencyMeshDrawCommandMerging;
+}
+
+// Enqueued after any re-cache, so the render thread switches merging together with the cached commands.
+static void SetTranslucencyMeshDrawCommandMerging(bool bAllowMerging)
+{
+	ENQUEUE_RENDER_COMMAND(SetTranslucencyMeshDrawCommandMerging)(
+		[bAllowMerging](FRHICommandListImmediate& RHICmdList)
+		{
+			GAllowTranslucencyMeshDrawCommandMerging = bAllowMerging;
+		});
+}
+
+// Pass flags can only change on the game thread, so the cvar is applied from a sink.
+static void OnTranslucencyCachedMeshDrawCommandsChanged()
+{
+	static bool bCachedMeshDrawCommandsApplied = false;
+	static bool bAVBOITConflictLogged = false;
+
+	const bool bRequested = CVarTranslucencyCachedMeshDrawCommands.GetValueOnGameThread() > 0;
+
+	// Cached commands are built without a view, so they can't carry the per-view AVBOIT translucent render state.
+	const bool bAVBOITConflict = bRequested && AVBOIT::IsNonNaniteTranslucencyEnabled();
+	UE_CLOGF(bAVBOITConflict && !bAVBOITConflictLogged, LogRenderer, Warning, "r.Translucency.CachedMeshDrawCommands is ignored while r.AVBOIT.NonNanite is enabled.");
+	// Once per conflict: cleared when it ends, so the next one warns again.
+	bAVBOITConflictLogged = bAVBOITConflict;
+
+	const bool bEnable = bRequested && !bAVBOITConflict;
+	// Only an applied mode 1 turns merging off. Otherwise keep the default: translucent draws that aren't cached never merge anyway.
+	const bool bAllowMerging = !bEnable || CVarTranslucencyCachedMeshDrawCommands.GetValueOnGameThread() != 1;
+	if (bEnable == bCachedMeshDrawCommandsApplied)
+	{
+		SetTranslucencyMeshDrawCommandMerging(bAllowMerging);
+		return;
+	}
+	bCachedMeshDrawCommandsApplied = bEnable;
+
+	{
+		// Tears the render states down once for all passes, so the contexts that SetPassFlags opens inside it have no render state left to recreate.
+		// Each still flushes rendering commands and scans the components; a toggle is a one-off hitch, so that cost is accepted.
+		FGlobalComponentRecreateRenderStateContext RecreateRenderStateContext;
+		for (int32 TranslucencyPass = 0; TranslucencyPass < ETranslucencyPass::TPT_MAX; ++TranslucencyPass)
+		{
+			const EMeshPass::Type MeshPass = TranslucencyPassToMeshPass(ETranslucencyPass::Type(TranslucencyPass));
+			EMeshPassFlags PassFlags = FPassProcessorManager::GetPassFlags(EShadingPath::Deferred, MeshPass);
+			if (bEnable)
+			{
+				EnumAddFlags(PassFlags, EMeshPassFlags::CachedMeshCommands);
+			}
+			else
+			{
+				EnumRemoveFlags(PassFlags, EMeshPassFlags::CachedMeshCommands);
+			}
+			FPassProcessorManager::SetPassFlags(EShadingPath::Deferred, MeshPass, PassFlags);
+		}
+	}
+
+	// Recreating render states only re-caches primitives owned by a component. Re-cache every primitive of every scene, so that a
+	// translucency pass without a cached command for a mesh means the mesh isn't drawn in it, as in every other cached pass.
+	TArray<FScene*> Scenes;
+	for (FSceneInterface* SceneInterface : GetRendererModule().GetAllocatedScenes())
+	{
+		if (FScene* Scene = SceneInterface->GetRenderScene())
+		{
+			Scenes.Add(Scene);
+		}
+	}
+
+	// Primitive adds from the recreated render states can go through render command pipes; sync them so the re-cache runs after them.
+	UE::RenderCommandPipe::FSyncScope SyncScope;
+
+	ENQUEUE_RENDER_COMMAND(RecacheTranslucencyMeshDrawCommands)(
+		[Scenes = MoveTemp(Scenes)](FRHICommandListImmediate& RHICmdList)
+		{
+			for (FScene* Scene : Scenes)
+			{
+				// Adds the primitives the recreated render states queued before re-caching, as UpdateStaticMeshesForMaterials does.
+				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+
+				TArray<FPrimitiveSceneInfo*> SceneInfos;
+				Scene->PrimitiveComponentIdToInfoMap.GenerateValueArray(SceneInfos);
+				Scene->GetExtension<FStaticMeshSceneExtension>().UpdateStaticMeshes(SceneInfos);
+			}
+		});
+
+	SetTranslucencyMeshDrawCommandMerging(bAllowMerging);
+}
+
+static FAutoConsoleVariableSink CVarTranslucencyCachedMeshDrawCommandsSink(FConsoleCommandDelegate::CreateStatic(&OnTranslucencyCachedMeshDrawCommandsChanged));
 
 ETranslucencyView GetTranslucencyView(const FViewInfo& View)
 {

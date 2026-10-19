@@ -2031,9 +2031,13 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 						{
 							if (View.Family->AllowTranslucencyAfterDOF())
 							{
+								// With a before-DOF boundary, the Standard and AfterDOF pass processors pick the pass from the view distance, which cached commands can't do.
+								FAddCommandsForMeshContext AutoBeforeDOFMeshContext = MeshContext;
+								AutoBeforeDOFMeshContext.bCanCache = MeshContext.bCanCache && View.AutoBeforeDOFTranslucencyBoundary <= 0.0f;
+
 								if ((ViewRelevance.bNormalTranslucency || (View.AutoBeforeDOFTranslucencyBoundary > 0.0f && ViewRelevance.bSeparateTranslucency)))
 								{
-									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyStandard);
+									DrawCommandPacket.AddCommandsForMesh(AutoBeforeDOFMeshContext, EMeshPass::TranslucencyStandard);
 								}
 
 								if ((ViewRelevance.bNormalTranslucency || (View.AutoBeforeDOFTranslucencyBoundary > 0.0f && ViewRelevance.bSeparateTranslucency)) && ViewRelevance.bTranslucencyModulate && View.Family->AllowStandardTranslucencySeparated())
@@ -2043,12 +2047,12 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 								if (ViewRelevance.bSeparateTranslucency)
 								{
-									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAfterDOF);
+									DrawCommandPacket.AddCommandsForMesh(AutoBeforeDOFMeshContext, EMeshPass::TranslucencyAfterDOF);
 								}
 
 								if (ViewRelevance.bSeparateTranslucency && ViewRelevance.bTranslucencyModulate)
 								{
-									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::TranslucencyAfterDOFModulate);
+									DrawCommandPacket.AddCommandsForMesh(AutoBeforeDOFMeshContext, EMeshPass::TranslucencyAfterDOFModulate);
 								}
 
 								if (ViewRelevance.bPostMotionBlurTranslucency)

@@ -999,6 +999,7 @@ FMeshDrawCommandPassSetupTaskContext::FMeshDrawCommandPassSetupTaskContext()
 	, ShadingPath(EShadingPath::Num)
 	, PassType(EMeshPass::Num)
 	, bDynamicInstancing(false)
+	, bCompactIdenticalCommands(true)
 	, bReverseCulling(false)
 	, bRenderSceneTwoSided(false)
 	, BasePassDepthStencilAccess(FExclusiveDepthStencil::DepthNop_StencilNop)
@@ -1166,7 +1167,7 @@ public:
 
 			Context.InstanceCullingContext.SetupDrawCommands(
 				Context.MeshDrawCommands, 
-				true, 
+				Context.bCompactIdenticalCommands,
 				Context.Scene,
 				Context.MaxInstances, 
 				Context.VisibleMeshDrawCommandsNum, 
@@ -1419,6 +1420,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
 	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
+	TaskContext.bCompactIdenticalCommands = !IsTranslucencyMeshPass(PassType) || AllowTranslucencyMeshDrawCommandMerging();
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
 	TaskContext.BasePassDepthStencilAccess = BasePassDepthStencilAccess;

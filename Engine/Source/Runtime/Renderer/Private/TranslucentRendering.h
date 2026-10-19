@@ -76,6 +76,12 @@ void AddTranslucentHoldoutWithCoverageToSceneColorAlphaPass(
 /** Converts the translucency pass into the respective mesh pass. */
 EMeshPass::Type TranslucencyPassToMeshPass(ETranslucencyPass::Type TranslucencyPass);
 
+/** Returns whether the mesh pass is one of the translucency passes of ETranslucencyPass. */
+bool IsTranslucencyMeshPass(EMeshPass::Type MeshPass);
+
+/** Returns whether identical adjacent draws of the translucency mesh passes may be merged into one instanced draw (r.Translucency.CachedMeshDrawCommands). Render thread only. */
+bool AllowTranslucencyMeshDrawCommandMerging();
+
 /** Converts the translucency pass into a string name. */
 const TCHAR* TranslucencyPassToString(ETranslucencyPass::Type TranslucencyPass);
 
