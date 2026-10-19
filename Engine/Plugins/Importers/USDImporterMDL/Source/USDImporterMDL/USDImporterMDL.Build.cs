@@ -31,6 +31,12 @@ public class USDImporterMDL : ModuleRules
 			}
 		);
 
+		if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			// The USD Python bindings resolve their CPython symbols at load time, from the interpreter the Python plugin loads.
+			bIgnoreUnresolvedSymbols = true;
+		}
+
 		UnrealUSDWrapper.CheckAndSetupUsdSdk(Target, this);
 
 		if (Target.bBuildEditor)
