@@ -3662,8 +3662,21 @@ void UNiagaraComponent::ApplyOverridesToParameterStore()
 void UNiagaraComponent::FixDataInterfaceOuters()
 {
 	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
+	// A child Blueprint's inherited template points at its parent template's data interface, which lives in another package
+	// and may not have been serialized yet when this component loads; an object still carrying RF_NeedLoad holds its constructor
+	// defaults, so copying it would drop everything the parent authored. Serialize it first.
+	auto PreloadIfNeeded = [](UNiagaraDataInterface* DataInterface)
+	{
+		if (DataInterface->HasAnyFlags(RF_NeedLoad))
+		{
+			if (FLinkerLoad* Linker = DataInterface->GetLinker())
+			{
+				Linker->Preload(DataInterface);
+			}
+		}
+	};
 
-	auto FixParameterOverrides = [this, DataInterfaceObjectFlags](TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, TMap<FNiagaraVariableBase, UNiagaraDataInterface*>& OutFixedDataInterfaces)
+	auto FixParameterOverrides = [this, DataInterfaceObjectFlags, &PreloadIfNeeded](TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, TMap<FNiagaraVariableBase, UNiagaraDataInterface*>& OutFixedDataInterfaces)
 	{
 		for (TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : ParameterOverrides)
 		{
@@ -3671,6 +3684,7 @@ void UNiagaraComponent::FixDataInterfaceOuters()
 			{
 				if (VariableValuePair.Value.GetDataInterface()->GetOuter() != this)
 				{
+					PreloadIfNeeded(VariableValuePair.Value.GetDataInterface());
 					UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, VariableValuePair.Value.GetDataInterface()->GetClass(), NAME_None, DataInterfaceObjectFlags);
 					VariableValuePair.Value.GetDataInterface()->CopyTo(FixedDataInterface);
 					VariableValuePair.Value.SetDataInterface(FixedDataInterface);
@@ -3702,6 +3716,7 @@ void UNiagaraComponent::FixDataInterfaceOuters()
 		UNiagaraDataInterface* OverrideParameterDataInterface = OverrideParameters.GetDataInterface(i);
 		if (OverrideParameterDataInterface != nullptr && OverrideParameterDataInterface->GetOuter() != this)
 		{
+			PreloadIfNeeded(OverrideParameterDataInterface);
 			UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, OverrideParameterDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
 			OverrideParameterDataInterface->CopyTo(FixedDataInterface);
 			OverrideParameters.SetDataInterface(FixedDataInterface, i);
