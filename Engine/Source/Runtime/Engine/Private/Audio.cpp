@@ -1308,12 +1308,18 @@ void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 		WaveData->AddReferencedObjectsForWaveInstance(Collector);
 	}
 
+	// Sends carry an optional external send level curve that the mixer source evaluates every update,
+	// so it needs to stay alive alongside the bus or submix it controls.
 	auto AddSubmixSendRef = [&Collector](FSoundSubmixSendInfoBase& Info)
 	{
 		if (Info.SoundSubmix)
 		{
 			Collector.AddReferencedObject(Info.SoundSubmix);
-		}	
+		}
+		if (Info.CustomSendLevelCurve.ExternalCurve)
+		{
+			Collector.AddReferencedObject(Info.CustomSendLevelCurve.ExternalCurve);
+		}
 	};
 
 	Algo::ForEach(SoundSubmixSends, AddSubmixSendRef);
@@ -1340,6 +1346,10 @@ void FWaveInstance::AddReferencedObjects( FReferenceCollector& Collector )
 					WaveInstanceBusSends::WarnIfBusReferenceUnusable(Info.AudioBus, "AudioBus", WaveData);
 				}
 				Collector.AddReferencedObject(Info.AudioBus);
+			}
+			if (Info.CustomSendLevelCurve.ExternalCurve)
+			{
+				Collector.AddReferencedObject(Info.CustomSendLevelCurve.ExternalCurve);
 			}
 		};
 

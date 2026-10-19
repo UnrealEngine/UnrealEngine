@@ -314,11 +314,14 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObjects(AttenuationSettings.PluginSettings.SourceDataOverridePluginSettingsArray);
 	Collector.AddReferencedObjects(AttenuationSettings.PluginSettings.SpatializationPluginSettingsArray);
 
+	// Sends carry an optional external send level curve that the mixer source evaluates every update,
+	// so it needs to stay alive alongside the bus or submix it controls.
 	for (FAudioVolumeSubmixSendSettings& SendSettings : AudioVolumeSubmixSendSettings)
 	{
 		for (FSoundSubmixSendInfo& SendInfo : SendSettings.SubmixSends)
 		{
 			Collector.AddReferencedObject(SendInfo.SoundSubmix);
+			Collector.AddReferencedObject(SendInfo.CustomSendLevelCurve.ExternalCurve);
 		}
 	}
 
@@ -327,6 +330,7 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 		for (FSoundSubmixSendInfo& SendInfo : SendSettings.SubmixSends)
 		{
 			Collector.AddReferencedObject(SendInfo.SoundSubmix);
+			Collector.AddReferencedObject(SendInfo.CustomSendLevelCurve.ExternalCurve);
 		}
 	}
 
@@ -335,6 +339,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		Collector.AddReferencedObject(BusSendTuple.Value.AudioBus);
 		Collector.AddReferencedObject(BusSendTuple.Value.SoundSourceBus);
+		Collector.AddReferencedObject(BusSendTuple.Value.CustomSendLevelCurve.ExternalCurve);
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -344,12 +349,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			Collector.AddReferencedObject(BusSend.AudioBus);
 			Collector.AddReferencedObject(BusSend.SoundSourceBus);
+			Collector.AddReferencedObject(BusSend.CustomSendLevelCurve.ExternalCurve);
 		}
 	}
 
 	for (FSoundSubmixSendInfo& SendInfo : SoundSubmixSendsOverride)
 	{
 		Collector.AddReferencedObject(SendInfo.SoundSubmix);
+		Collector.AddReferencedObject(SendInfo.CustomSendLevelCurve.ExternalCurve);
 	}
 
 	Collector.AddReferencedObjects(ModulationRouting.VolumeModulationDestination.Modulators);
