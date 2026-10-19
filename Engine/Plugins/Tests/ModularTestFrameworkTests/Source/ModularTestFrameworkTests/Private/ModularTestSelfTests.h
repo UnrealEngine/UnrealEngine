@@ -527,6 +527,45 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// An error an AddExpectedError pattern already covers must leave the captured-error budget untouched, so a
+// flood of expected noise cannot crowd the one real failure out of the result.
+UCLASS()
+class USelfTest_ExpectedErrorDoesNotSpendCaptureBudget : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Occurrence tallies come from AddError, so a pattern expecting more matches than the budget holds is only
+// met if every match still reaches it.
+UCLASS()
+class USelfTest_ExpectedErrorTallyCountsPastCap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// The budget still bounds errors nothing expects, and still says so once.
+UCLASS()
+class USelfTest_UnexpectedErrorsStillCap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// The capture must test the same text the engine's matcher will: AddError flattens, so a pattern spanning a
+// line break matches only once both sides see the flattened form.
+UCLASS()
+class USelfTest_ExpectedErrorMatchesFlattenedText : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Test-owned windows downgrade, framework-owned windows drop. Suspends the stack-local capture directly:
 // the RAII scope targets the executor's registered capture, not locals.
 UCLASS()

@@ -47,6 +47,7 @@ public:
 	static constexpr const TCHAR* SuspendedPrefix = TEXT("[muted:scope]");
 	static constexpr const TCHAR* IgnoreListedPrefix = TEXT("[muted:ini]");
 
+	static constexpr int32 MaxCapturedErrors = 10;
 	static constexpr int32 MaxCapturedSuppressed = 25;
 	static constexpr int32 MaxCapturedAmbientWarnings = 25;
 	static constexpr int32 MaxDeferredRecords = 10;
@@ -120,6 +121,13 @@ public:
 		if (bTolerant && IgnoredCategories.Contains(Category))
 		{
 			RecordCaptured(Test, SuppressedCount, MaxCapturedSuppressed, TaggedMessage, FString::Printf(TEXT("%ls %ls"), IgnoreListedPrefix, *TaggedMessage), SuppressedCapMarker, SuppressedBehavior);
+			return;
+		}
+
+		// Still reaches AddError so the occurrence tally advances, but must not spend the failure budget.
+		if (Test->IsExpectedErrorMessage(TaggedMessage))
+		{
+			Test->AddError(TaggedMessage);
 			return;
 		}
 
@@ -283,7 +291,6 @@ private:
 	MODULARTESTFRAMEWORK_API void TryDeferredEnsureCapture(const FString& EnsureMessage);
 	void AppendDeferredRecord(const FName& Category, const TCHAR* Message);
 
-	static constexpr int32 MaxCapturedErrors = 10;
 	static constexpr const TCHAR* SuppressedCapMarker = TEXT("[muted:cap] (additional muted entries suppressed)");
 	static constexpr const TCHAR* AmbientCapMarker = TEXT("(additional warning-level log entries suppressed)");
 	std::atomic<UModularTest*> CurrentTest{nullptr};

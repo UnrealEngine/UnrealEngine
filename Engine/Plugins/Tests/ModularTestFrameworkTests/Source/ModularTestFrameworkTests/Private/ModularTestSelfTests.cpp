@@ -2251,6 +2251,116 @@ void USelfTest_ConfigCategoryDowngradedOnlyWhenTolerant::RunTest_Implementation(
 #endif
 }
 
+void USelfTest_ExpectedErrorDoesNotSpendCaptureBudget::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("ambient boot noise"), -1);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedErrors + 2; ++Index)
+	{
+		Capture.Serialize(TEXT("ambient boot noise"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestNoise")));
+	}
+
+	Capture.Serialize(TEXT("the one real failure"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestReal")));
+
+	Capture.SetCurrentTest(nullptr);
+
+	bool bRealErrorRecorded = false;
+	for (const FAutomationExecutionEntry& Entry : Inner->GetExecutionInfo().GetEntries())
+	{
+		if (Entry.Event.Message.Contains(TEXT("the one real failure")))
+		{
+			bRealErrorRecorded = true;
+		}
+	}
+
+	AssertTrue(TEXT("Real error survives a flood of expected ones"), bRealErrorRecorded);
+#else
+	AddError(TEXT("Expected-error budget test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedErrorTallyCountsPastCap::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	const int32 Occurrences = FErrorLogCapture::MaxCapturedErrors + 2;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("repeated boot warning"), Occurrences);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < Occurrences; ++Index)
+	{
+		Capture.Serialize(TEXT("repeated boot warning"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestRepeat")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertTrue(TEXT("Every match past the budget still tallies"), Inner->HasMetExpectedErrors());
+#else
+	AddError(TEXT("Expected-error tally test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_UnexpectedErrorsStillCap::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+
+	// A registered pattern none of the flood matches: without it the capture short-circuits on the
+	// empty-mirror fast-out and a match loop that answered "expected" for everything would still pass.
+	Inner->AddExpectedError(TEXT("a pattern nothing here matches"), -1);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedErrors + 5; ++Index)
+	{
+		Capture.Serialize(TEXT("unexpected failure"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUncapped")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertEqual_Int(TEXT("Unexpected errors cap with one marker entry"), Inner->GetExecutionInfo().GetErrorTotal(), FErrorLogCapture::MaxCapturedErrors + 1);
+#else
+	AddError(TEXT("Captured-error cap test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedErrorMatchesFlattenedText::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FErrorLogCapture Capture;
+
+	const int32 Occurrences = FErrorLogCapture::MaxCapturedErrors + 2;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("split across lines"), Occurrences);
+
+	Capture.SetCurrentTest(Inner);
+
+	for (int32 Index = 0; Index < Occurrences; ++Index)
+	{
+		Capture.Serialize(TEXT("split across\nlines"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestMultiline")));
+	}
+
+	Capture.SetCurrentTest(nullptr);
+
+	AssertTrue(TEXT("Multi-line message matches the pattern its flattened form matches"), Inner->HasMetExpectedErrors());
+#else
+	AddError(TEXT("Flattened-match test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
 void USelfTest_SuspendedErrorDowngradedToWarning::RunTest_Implementation(UModularTestSuite* Suite)
 {
 #if WITH_MODULAR_TEST_RUNNER

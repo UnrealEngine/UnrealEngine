@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include <atomic>
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -132,6 +133,42 @@ public:
 		PendingCapturedRecords.Reset();
 	}
 
+	// The engine's public accessor GetExpectedMessages reads ExpectedMessages unlocked, so the capture cannot
+	// consult it off the game thread; MTF mirrors the patterns here under a lock of its own instead.
+	void MirrorExpectedError(const FString& Pattern, EAutomationExpectedErrorFlags::MatchType CompareType, int32 Occurrences)
+	{
+		FString PatternCopy = Pattern;
+
+		UE::TScopeLock Lock(ExpectedMirrorLock);
+
+		MirroredExpected.Emplace(PatternCopy, ELogVerbosity::Warning, CompareType, Occurrences);
+		MirroredExpectedNum.store(MirroredExpected.Num(), std::memory_order_relaxed);
+	}
+
+	bool IsExpectedErrorThreadSafe(const FString& Message)
+	{
+		if (MirroredExpectedNum.load(std::memory_order_relaxed) == 0)
+		{
+			return false;
+		}
+
+		// ReportError flattens before the engine's matcher sees the text; match the same string or the two disagree.
+		const FString FlattenedMessage = FlattenToSingleLine(Message);
+
+		UE::TScopeLock Lock(ExpectedMirrorLock);
+
+		for (FAutomationExpectedMessage& Expected : MirroredExpected)
+		{
+			// Matches bumps these copies' tallies; HasMetExpectedErrors reads the engine's originals.
+			if (Expected.Matches(FlattenedMessage))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// Game-thread snapshot for the executor's report build; the lock orders it against any capture write still in flight.
 	void CopyEntriesForReport(TArray<FAutomationExecutionEntry>& OutEntries)
 	{
@@ -187,6 +224,9 @@ private:
 	EAutomationTestFlags Flags;
 	FTransactionallySafeCriticalSection ReportingLock;
 	TArray<FPendingCapturedRecord> PendingCapturedRecords;
+	FTransactionallySafeCriticalSection ExpectedMirrorLock;
+	TArray<FAutomationExpectedMessage> MirroredExpected;
+	std::atomic<int32> MirroredExpectedNum{0};
 };
 
 #else // !WITH_MODULAR_TEST_RUNNER
