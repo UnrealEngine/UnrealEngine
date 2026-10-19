@@ -135,12 +135,15 @@ bool IsPlatformIoDispatcherEnabled()
 {
 	static struct FIoDispatcherConfig
 	{
-		bool bPlatformIoDispatcherEnabled = false;
+		bool bPlatformIoDispatcherEnabled = UE_PLATFORM_IO_DISPATCHER_ENABLED;
 		FIoDispatcherConfig(const TCHAR* CmdLine)
 		{
-#if UE_PLATFORM_IO_DISPATCHER_ENABLED
-			bPlatformIoDispatcherEnabled = true;
-#endif
+			FUtf8StringView ConfigRulesValue = FPlatformMisc::GetConfigRulesVariableAsUtf8("PlatformIo");
+			if (!ConfigRulesValue.IsEmpty())
+			{
+				bPlatformIoDispatcherEnabled = ConfigRulesValue.Equals("1");
+			}
+
 			if (FParse::Param(CmdLine, TEXT("NoPlatformIo")))
 			{
 				bPlatformIoDispatcherEnabled = false;
