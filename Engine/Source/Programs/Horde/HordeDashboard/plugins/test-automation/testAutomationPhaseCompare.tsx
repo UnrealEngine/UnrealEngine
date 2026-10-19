@@ -245,6 +245,12 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
 
     const selectedMeta = !!comparisonContext.metaKey ? options.find(o => o.key === comparisonContext.metaKey)?.data?.ref as MetadataRef : undefined;
 
+    // streams with this test, current one always listed
+    const availableStreams = handler.getStreamsWithTest(test);
+    if (!!comparisonContext.streamId && !availableStreams.includes(comparisonContext.streamId)) {
+        availableStreams.push(comparisonContext.streamId);
+    }
+
     return <Stack style={{overflow: 'hidden', borderWidth: '1px 0px 0px 0px', borderStyle: 'solid', borderColor: "#035ca1", paddingTop: 5}} grow>
                 {!!comparisonContext.streamId &&
                     <Stack disableShrink tokens={{childrenGap: 3}}>
@@ -267,7 +273,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                                 onRenderOption={onRenderOption}
                             />
 
-                            <StreamSelector streams={handler.availableStreams} selected={comparisonContext.streamId} disabled={handler.availableStreams.length <= 1}
+                            <StreamSelector streams={availableStreams} selected={comparisonContext.streamId} disabled={availableStreams.length <= 1}
                                 onClick={(stream) => {
                                     comparisonContext.setStreamId(stream);
                                     comparisonContext.setPhaseStatus(undefined);
