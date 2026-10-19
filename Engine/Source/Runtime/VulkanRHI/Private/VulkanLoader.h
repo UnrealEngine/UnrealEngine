@@ -309,7 +309,8 @@
 	EnumMacro(PFN_vkDestroyPipelineBinaryKHR, vkDestroyPipelineBinaryKHR) \
 	EnumMacro(PFN_vkGetPipelineKeyKHR, vkGetPipelineKeyKHR) \
 	EnumMacro(PFN_vkGetPipelineBinaryDataKHR, vkGetPipelineBinaryDataKHR) \
-	EnumMacro(PFN_vkReleaseCapturedPipelineDataKHR, vkReleaseCapturedPipelineDataKHR)
+	EnumMacro(PFN_vkReleaseCapturedPipelineDataKHR, vkReleaseCapturedPipelineDataKHR) \
+	EnumMacro(PFN_vkSetDeviceMemoryPriorityEXT, vkSetDeviceMemoryPriorityEXT)
 
 
 // List of all Vulkan entry points

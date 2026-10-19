@@ -85,6 +85,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasKHRPipelineBinary : 1;
 			uint64 HasKHRPresentId2 : 1;
 			uint64 HasEXTPresentTiming : 1;
+			uint64 HasEXTPageableDeviceLocalMemory : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;

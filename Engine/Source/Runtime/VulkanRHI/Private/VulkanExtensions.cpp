@@ -73,6 +73,14 @@ TAutoConsoleVariable<int32> GVulkanAllowHostQueryResetCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowPageableDeviceLocalMemoryCVar(
+	TEXT("r.Vulkan.AllowPageableDeviceLocalMemory"),
+	0,
+	TEXT("0: Do not enable support for VK_EXT_pageable_device_local_memory (default)\n")
+	TEXT("1: Enable pageable device local memory when the device supports it"),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> GVulkanAllowSync2BarriersCVar(
 	TEXT("r.Vulkan.AllowSynchronization2"),
 	1,
@@ -2569,6 +2577,40 @@ private:
 	VkPhysicalDeviceImageCompressionControlFeaturesEXT PhysicalDeviceImageCompressionControlFeatures;
 };
 
+// ***** VK_EXT_pageable_device_local_memory
+class FVulkanEXTPageableDeviceLocalMemoryExtension : public FVulkanDeviceExtension
+{
+public:
+	FVulkanEXTPageableDeviceLocalMemoryExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+		bEnabledInCode = bEnabledInCode && (GVulkanAllowPageableDeviceLocalMemoryCVar.GetValueOnAnyThread() != 0);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PageableDeviceLocalMemoryFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PAGEABLE_DEVICE_LOCAL_MEMORY_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, PageableDeviceLocalMemoryFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (PageableDeviceLocalMemoryFeatures.pageableDeviceLocalMemory == VK_TRUE);
+		ExtensionFlags.HasEXTPageableDeviceLocalMemory = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PageableDeviceLocalMemoryFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT PageableDeviceLocalMemoryFeatures;
+};
+
 // ***** VK_EXT_graphics_pipeline_library
 class FVulkanEXTGraphicsPipelineLibraryExtension : public FVulkanDeviceExtension
 {
@@ -3578,6 +3620,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanKHRTimelineSemaphoreExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMeshShaderExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTImageCompressionControlExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTPageableDeviceLocalMemoryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTGraphicsPipelineLibraryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMutableDescriptorTypeExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingExtension);			// must be kept BEFORE DynamicRenderingLocalRead!
