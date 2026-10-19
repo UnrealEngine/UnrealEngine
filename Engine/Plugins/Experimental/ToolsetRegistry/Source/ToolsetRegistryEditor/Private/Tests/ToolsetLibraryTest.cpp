@@ -3577,6 +3577,44 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("string parsed to int"), Obj->IntField, 42);
 		});
 
+		// The parsing rules live in FJsonObjectConverter and are covered by the JsonUtilities spec. These two only
+		// check that its refusal reaches the caller as a could-not-set error naming the property, with the value kept.
+		It(TEXT("reports a string the converter refuses for an int scalar via could-not-set."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntField = 5;
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("intField"), TEXT("lots"));
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj, &Root]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set intField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("intField")));
+			TestEqual(TEXT("value left untouched"), Obj->IntField, 5);
+		});
+
+		It(TEXT("reports a string the converter refuses for a bool scalar via could-not-set."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->BoolFlag = true;
+			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetStringField(TEXT("boolFlag"), TEXT("maybe"));
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj, &Root]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, JsonToString(Root.ToSharedRef())));
+			});
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set boolFlag, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("boolFlag")));
+			TestTrue(TEXT("value left untouched"), Obj->BoolFlag);
+		});
+
 		It(TEXT("accepts a number for a string field (no false positive)."), [this]()
 		{
 			// number -> string stringifies; drive structProp.name with a number and assert it

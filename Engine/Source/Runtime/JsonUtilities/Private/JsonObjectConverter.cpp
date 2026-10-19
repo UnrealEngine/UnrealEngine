@@ -5,6 +5,7 @@
 #include "JsonObjectWrapper.h"
 #include "JsonVariant.h"
 #include "JsonSchema/JsonSchemaMetadata.h"
+#include "CoreGlobals.h"
 #include "Internationalization/Culture.h"
 #include "Misc/PackageName.h"
 #include "Misc/Variant.h"
@@ -24,6 +25,8 @@
 #include "VerseVM/VVMNames.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+
+#include <cerrno>
 
 #define LOCTEXT_NAMESPACE "JsonObjectConverter"
 
@@ -729,8 +732,8 @@ namespace
 		return Out;
 	}
 
-	// Appends a TypeMismatch diagnostic for Property if collecting. Caller still performs (or
-	// skips) the default coercion; the converter's return value is unchanged by design.
+	// Appends a TypeMismatch diagnostic for Property if collecting. Collecting never changes the converter's
+	// return value: the caller decides whether to fail, coerce a default, or leave the property alone.
 	void EmitTypeMismatch(TArray<FJsonImportDiagnostic>* OutDiagnostics,
 		const FImportPathNode* PathNode, FProperty* Property, EJson ActualType)
 	{
@@ -741,6 +744,57 @@ namespace
 		OutDiagnostics->Add(FJsonImportDiagnostic{
 			EJsonImportDiagnosticKind::TypeMismatch,
 			BuildImportPath(PathNode), nullptr, Property, FString(), ActualType });
+	}
+
+	bool ImportIntegerFromString(const FString& Text, const FNumericProperty* NumericProperty, void* OutValue)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		const TCHAR* Start = *Trimmed;
+		TCHAR* End = nullptr;
+		errno = 0;
+		auto ValidateAndSet = [&](auto Value)
+		{
+			if (End == Start || *End != TEXT('\0') || errno == ERANGE || !NumericProperty->CanHoldValue(Value))
+			{
+				return false;
+			}
+			NumericProperty->SetIntPropertyValue(OutValue, Value);
+			return true;
+		};
+
+		const bool bUnsignedProperty = NumericProperty->IsA<FByteProperty>() || NumericProperty->IsA<FUInt16Property>() ||
+									   NumericProperty->IsA<FUInt32Property>() || NumericProperty->IsA<FUInt64Property>();
+		if (bUnsignedProperty)
+		{
+			return *Start != TEXT('-') && ValidateAndSet(FCString::Strtoui64(Start, &End, 10));
+		}
+		return ValidateAndSet(FCString::Strtoi64(Start, &End, 10));
+	}
+
+	bool ImportBoolFromString(const FString& Text, const FBoolProperty* BoolProperty, void* OutValue)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		if (Trimmed.ToBool())
+		{
+			// Convert method accepted the string as true
+			BoolProperty->SetPropertyValue(OutValue, true);
+			return true;
+		}
+
+		// Determine if it's either an invalid value or false
+		const FCoreTexts& CoreTexts = FCoreTexts::Get();
+		const FString FalseSpellings[] = { TEXT("False"), TEXT("No"), TEXT("Off"), TEXT("0"), CoreTexts.False.ToString(), CoreTexts.No.ToString() };
+		for (const FString& Spelling : FalseSpellings)
+		{
+			if (Trimmed.Equals(Spelling, ESearchCase::IgnoreCase))
+			{
+				BoolProperty->SetPropertyValue(OutValue, false);
+				return true;
+			}
+		}
+
+		// Invalid bool value
+		return false;
 	}
 
 	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
@@ -833,8 +887,17 @@ namespace
 			{
 				if (JsonValue->Type == EJson::String)
 				{
-					// parse string -> int64 ourselves so we don't lose any precision going through AsNumber (aka double)
-					NumericProperty->SetIntPropertyValue(OutValue, FCString::Atoi64(*JsonValue->AsString()));
+					const FString StrValue = JsonValue->AsString();
+					if (!ImportIntegerFromString(StrValue, NumericProperty, OutValue))
+					{
+						UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import integer from string value %ls for property %ls", *StrValue, *Property->GetAuthoredName());
+						if (OutFailReason)
+						{
+							*OutFailReason = FText::Format(LOCTEXT("FailImportIntegerFromString", "Unable to import integer from string value {0} for property {1}"), FText::FromString(StrValue), FText::FromString(Property->GetAuthoredName()));
+						}
+						EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+						return false;
+					}
 				}
 				else
 				{
@@ -864,7 +927,22 @@ namespace
 		else if (FBoolProperty *BoolProperty = CastField<FBoolProperty>(Property))
 		{
 			bool BoolValue;
-			if (JsonValue->TryGetBool(BoolValue))
+			if (JsonValue->Type == EJson::String)
+			{
+				// A string's TryGetBool never fails: Validate we received a recognizable boolean string
+				const FString StrValue = JsonValue->AsString();
+				if (!ImportBoolFromString(StrValue, BoolProperty, OutValue))
+				{
+					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import bool from string value %ls for property %ls", *StrValue, *Property->GetAuthoredName());
+					if (OutFailReason)
+					{
+						*OutFailReason = FText::Format(LOCTEXT("FailImportBoolFromString", "Unable to import bool from string value {0} for property {1}"), FText::FromString(StrValue), FText::FromString(Property->GetAuthoredName()));
+					}
+					EmitTypeMismatch(OutDiagnostics, PathNode, Property, JsonValue->Type);
+					return false;
+				}
+			}
+			else if (JsonValue->TryGetBool(BoolValue))
 			{
 				BoolProperty->SetPropertyValue(OutValue, BoolValue);
 			}

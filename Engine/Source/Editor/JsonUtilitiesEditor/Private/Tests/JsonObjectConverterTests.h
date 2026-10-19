@@ -125,6 +125,34 @@ struct FJsonObjectConverterContainers
 };
 
 /**
+ * Fixture for importing JSON strings into integer and bool properties: one field per width the
+ * range checks depend on, plus a bool.
+ */
+USTRUCT()
+struct FJsonObjectConverterStrictScalars
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 TestUInt8 = 0;
+
+	UPROPERTY()
+	int8 TestInt8 = 0;
+
+	UPROPERTY()
+	int32 TestInt32 = 0;
+
+	UPROPERTY()
+	int64 TestInt64 = 0;
+
+	UPROPERTY()
+	uint64 TestUInt64 = 0;
+
+	UPROPERTY()
+	bool TestBool = false;
+};
+
+/**
  * A payload struct that gets stored inside an FInstancedStruct to exercise the
  * converter's polymorphic _structType discriminator branch.
  */

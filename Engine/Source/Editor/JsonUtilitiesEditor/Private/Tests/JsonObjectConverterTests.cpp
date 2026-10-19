@@ -1357,6 +1357,150 @@ void FJsonObjectConverterSpec::Define()
 		});
 	});
 
+	Describe("String import into integer and bool properties", [this]()
+	{
+		// Imports {"<Field>": "<Text>"} into Target. Returns the converter's result and reports how many
+		// TypeMismatch diagnostics it collected and the fail reason it set.
+		auto ImportString = [](const TCHAR* Field, const TCHAR* Text, FJsonObjectConverterStrictScalars& Target, int32& OutMismatches, FText& OutFailReason)
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(Field, Text);
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false, &OutFailReason, nullptr, &Diagnostics);
+			OutMismatches = 0;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					++OutMismatches;
+				}
+			}
+			return bImported;
+		};
+
+		// Every rejection logs from the scalar branch and again from the struct loop.
+		auto ExpectRejectionLogs = [this]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+		};
+
+		It("Accepts a decimal string with an optional sign and surrounding whitespace", [this, ImportString]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestTrue("\"42\"", ImportString(TEXT("testInt32"), TEXT("42"), Target, Mismatches, FailReason));
+			TestEqual("\"42\" value", Target.TestInt32, 42);
+			TestTrue("\" 5 \"", ImportString(TEXT("testInt32"), TEXT(" 5 "), Target, Mismatches, FailReason));
+			TestEqual("\" 5 \" value", Target.TestInt32, 5);
+			TestTrue("\"+7\"", ImportString(TEXT("testInt32"), TEXT("+7"), Target, Mismatches, FailReason));
+			TestEqual("\"+7\" value", Target.TestInt32, 7);
+			TestTrue("\"-7\"", ImportString(TEXT("testInt32"), TEXT("-7"), Target, Mismatches, FailReason));
+			TestEqual("\"-7\" value", Target.TestInt32, -7);
+			TestTrue("\"010\" is decimal", ImportString(TEXT("testInt32"), TEXT("010"), Target, Mismatches, FailReason));
+			TestEqual("\"010\" value", Target.TestInt32, 10);
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Accepts the full unsigned range for a uint64 and the full signed range for an int64", [this, ImportString]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestTrue("Above INT64_MAX into uint64", ImportString(TEXT("testUInt64"), TEXT("18446744073709551615"), Target, Mismatches, FailReason));
+			TestTrue("uint64 value", Target.TestUInt64 == MAX_uint64);
+			TestTrue("INT64_MIN into int64", ImportString(TEXT("testInt64"), TEXT("-9223372036854775808"), Target, Mismatches, FailReason));
+			TestTrue("int64 value", Target.TestInt64 == MIN_int64);
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Rejects text that is not a whole decimal number and leaves the property untouched", [this, ImportString, ExpectRejectionLogs]()
+		{
+			ExpectRejectionLogs();
+			const TCHAR* Rejected[] = { TEXT("lots"), TEXT(""), TEXT(" "), TEXT("-"), TEXT("+"), TEXT("0x10"), TEXT("1.5"), TEXT("5 apples"), TEXT("Alpha") };
+			for (const TCHAR* Text : Rejected)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestInt32 = 99;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestFalse(FString::Printf(TEXT("\"%s\" rejected"), Text), ImportString(TEXT("testInt32"), Text, Target, Mismatches, FailReason));
+				TestEqual(FString::Printf(TEXT("\"%s\" leaves the value"), Text), Target.TestInt32, 99);
+				TestEqual(FString::Printf(TEXT("\"%s\" one mismatch"), Text), Mismatches, 1);
+				TestFalse(FString::Printf(TEXT("\"%s\" fail reason set"), Text), FailReason.IsEmpty());
+			}
+		});
+
+		It("Rejects a number the property cannot hold", [this, ImportString, ExpectRejectionLogs]()
+		{
+			ExpectRejectionLogs();
+			FJsonObjectConverterStrictScalars Target;
+			Target.TestUInt8 = 9;
+			Target.TestInt8 = 9;
+			Target.TestUInt64 = 9;
+			Target.TestInt64 = 9;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestFalse("\"300\" into uint8", ImportString(TEXT("testUInt8"), TEXT("300"), Target, Mismatches, FailReason));
+			TestEqual("uint8 untouched", (int32)Target.TestUInt8, 9);
+			TestFalse("\"-1\" into uint8", ImportString(TEXT("testUInt8"), TEXT("-1"), Target, Mismatches, FailReason));
+			TestEqual("uint8 untouched by -1", (int32)Target.TestUInt8, 9);
+			TestFalse("\"128\" into int8", ImportString(TEXT("testInt8"), TEXT("128"), Target, Mismatches, FailReason));
+			TestEqual("int8 untouched", (int32)Target.TestInt8, 9);
+			TestFalse("\"-1\" into uint64", ImportString(TEXT("testUInt64"), TEXT("-1"), Target, Mismatches, FailReason));
+			TestTrue("uint64 untouched", Target.TestUInt64 == 9);
+			TestFalse("Above UINT64_MAX into uint64", ImportString(TEXT("testUInt64"), TEXT("99999999999999999999"), Target, Mismatches, FailReason));
+			TestTrue("uint64 untouched by overflow", Target.TestUInt64 == 9);
+			TestFalse("Above INT64_MAX into int64", ImportString(TEXT("testInt64"), TEXT("9223372036854775808"), Target, Mismatches, FailReason));
+			TestTrue("int64 untouched", Target.TestInt64 == 9);
+			TestEqual("Last rejection reported one mismatch", Mismatches, 1);
+		});
+
+		It("Accepts the bool words and integers FString::ToBool recognizes, case-insensitive", [this, ImportString]()
+		{
+			// Same answers ToBool gives for these: the word spellings, and anything its Atoi reads as non-zero,
+			// which is why "1.5" counts as true here while the integer branch refuses it.
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			const TCHAR* TrueSpellings[] = { TEXT("true"), TEXT("TRUE"), TEXT("Yes"), TEXT("on"), TEXT("1"), TEXT("2"), TEXT("-1"), TEXT("1.5"), TEXT(" true ") };
+			for (const TCHAR* Text : TrueSpellings)
+			{
+				Target.TestBool = false;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestTrue(FString::Printf(TEXT("\"%s\" is true"), Text), Target.TestBool);
+			}
+			const TCHAR* FalseSpellings[] = { TEXT("false"), TEXT("False"), TEXT("no"), TEXT("OFF"), TEXT("0"), TEXT(" 0 ") };
+			for (const TCHAR* Text : FalseSpellings)
+			{
+				Target.TestBool = true;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestFalse(FString::Printf(TEXT("\"%s\" is false"), Text), Target.TestBool);
+			}
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Rejects bool text ToBool could not parse and leaves the property untouched", [this, ImportString, ExpectRejectionLogs]()
+		{
+			// ToBool answered false to all of these; they are the bool counterpart of "lots" into an int. Only a
+			// plain "0" is kept as a false integer, so "000" and "-0" fall in here too.
+			ExpectRejectionLogs();
+			const TCHAR* Rejected[] = { TEXT("maybe"), TEXT("true x"), TEXT(""), TEXT("0.5"), TEXT("000"), TEXT("-0"), TEXT("yes please") };
+			for (const TCHAR* Text : Rejected)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestBool = true;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestFalse(FString::Printf(TEXT("\"%s\" rejected"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestTrue(FString::Printf(TEXT("\"%s\" leaves the value"), Text), Target.TestBool);
+				TestEqual(FString::Printf(TEXT("\"%s\" one mismatch"), Text), Mismatches, 1);
+				TestFalse(FString::Printf(TEXT("\"%s\" fail reason set"), Text), FailReason.IsEmpty());
+			}
+		});
+	});
+
 	//
 	// EJsonObjectConversionFlags::OmitStructMemberDefaults
 	//
