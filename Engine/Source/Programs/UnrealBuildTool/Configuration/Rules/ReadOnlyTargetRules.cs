@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 		/// Determines if the automation tests should be compiled based on the current configuration and optional forced settings.
 		/// If either the development tests or performance tests are compiled (unless explicitly disabled), this property returns true.
 		/// </summary>
-		private bool? _bWithAutomationTestsPrivate = null;
+		private bool? _withAutomationTestsPrivate = null;
 
 		/// <summary>
 		/// Whether automation tests should be compiled, based on configuration and the force flags.
@@ -126,7 +126,7 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (!_bWithAutomationTestsPrivate.HasValue)
+				if (!_withAutomationTestsPrivate.HasValue)
 				{
 					bool bCompileDevTests = (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping);
 					bool bCompilePerfTests = bCompileDevTests;
@@ -144,10 +144,10 @@ namespace UnrealBuildTool
 						bCompileDevTests = bCompilePerfTests = false;
 					}
 
-					_bWithAutomationTestsPrivate = bCompileDevTests || bCompilePerfTests;
+					_withAutomationTestsPrivate = bCompileDevTests || bCompilePerfTests;
 				}
 
-				return _bWithAutomationTestsPrivate.Value;
+				return _withAutomationTestsPrivate.Value;
 			}
 		}
 	}

@@ -20,10 +20,10 @@ namespace UnrealBuildTool
 
 		public bool ForDistribution
 		{
-			get => _bForDistribution;
-			set => _bForDistribution = value;
+			get => _forDistribution;
+			set => _forDistribution = value;
 		}
-		bool _bForDistribution = false;
+		bool _forDistribution = false;
 
 		public class VersionUtilities
 		{

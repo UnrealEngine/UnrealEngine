@@ -83,7 +83,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Force using system compiler and error out if not possible
 		/// </summary>
-		private int _bForceUseSystemCompiler = -1;
+		private int _forceUseSystemCompiler = -1;
 
 		/// <summary>
 		/// Whether to compile with the verbose flag
@@ -156,22 +156,22 @@ namespace UnrealBuildTool
 		public virtual bool ForceUseSystemCompiler()
 		{
 			// by default tools chains don't parse arguments, but we want to be able to check the -bForceUseSystemCompiler flag.
-			if (_bForceUseSystemCompiler == -1)
+			if (_forceUseSystemCompiler == -1)
 			{
-				_bForceUseSystemCompiler = 0;
+				_forceUseSystemCompiler = 0;
 				string[] cmdLine = Environment.GetCommandLineArgs();
 
 				foreach (string cmdLineArg in cmdLine)
 				{
 					if (cmdLineArg.Equals("-ForceUseSystemCompiler", StringComparison.OrdinalIgnoreCase))
 					{
-						_bForceUseSystemCompiler = 1;
+						_forceUseSystemCompiler = 1;
 						break;
 					}
 				}
 			}
 
-			return _bForceUseSystemCompiler == 1;
+			return _forceUseSystemCompiler == 1;
 		}
 
 		/// <summary>

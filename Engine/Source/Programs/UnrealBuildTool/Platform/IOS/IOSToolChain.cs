@@ -38,8 +38,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If this is set, then we do not do any post-compile steps -- except moving the executable into the proper spot on Mac.
 		/// </summary>
-		[XmlConfigFile]
-		public static bool bUseDangerouslyFastMode = false;
+		[XmlConfigFile(Name = "bUseDangerouslyFastMode")]
+		public static bool UseDangerouslyFastMode = false;
 
 		/// <summary>
 		/// Which compiler\linker frontend to use
@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 				FileReference stubFile = FileReference.Combine(Binary.OutputFilePath.Directory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".stub");
 				BuildProducts.Add(stubFile, BuildProductType.Package);
 			}
-			if (Target.IOSPlatform.bGeneratedSYM && ProjectSettings.bGenerateCrashReportSymbols && Binary.Type == UEBuildBinaryType.StaticLibrary)
+			if (Target.IOSPlatform.bGeneratedSYM && ProjectSettings.GenerateCrashReportSymbols && Binary.Type == UEBuildBinaryType.StaticLibrary)
 			{
 				FileReference debugFile = FileReference.Combine(Binary.OutputFilePath.Directory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".udebugsymbols");
 				BuildProducts.Add(debugFile, BuildProductType.SymbolFile);
@@ -594,7 +594,7 @@ namespace UnrealBuildTool
 			genDebugAction.WorkingDirectory = GetMacDevSrcRoot();
 			genDebugAction.CommandPath = BuildHostPlatform.Current.Shell;
 			string dsymutilPath = "/usr/bin/dsymutil";
-			if (ProjectSettings.bGeneratedSYMBundle)
+			if (ProjectSettings.GenerateDsymBundle)
 			{
 				genDebugAction.CommandArguments = String.Format("-c \"rm -rf \\\"{2}\\\"; \\\"{0}\\\" \\\"{1}\\\" -o \\\"{2}\\\"; cd \\\"{2}/..\\\"; zip -r -y -1 {3}.zip {3}\"",
 					dsymutilPath,
@@ -933,7 +933,7 @@ namespace UnrealBuildTool
 				{
 					outputFiles.Add(item);
 				}
-				if (ProjectSettings.bGenerateCrashReportSymbols)
+				if (ProjectSettings.GenerateCrashReportSymbols)
 				{
 					outputFiles.Add(GeneratePseudoPDB(Executable, Graph));
 				}

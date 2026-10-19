@@ -188,7 +188,7 @@ namespace UnrealBuildTool
 		/// <returns>True if this is a valid combination for this project, otherwise false</returns>
 		public static bool IsValidProjectPlatformAndConfiguration(Project projectTarget, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration)
 		{
-			if (!ProjectFileGenerator.bIncludeTestAndShippingConfigs)
+			if (!ProjectFileGenerator.IncludeTestAndShippingConfigs)
 			{
 				if (configuration == UnrealTargetConfiguration.Test || configuration == UnrealTargetConfiguration.Shipping)
 				{
@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (!ProjectFileGenerator.bIncludeDebugConfigs)
+			if (!ProjectFileGenerator.IncludeDebugConfigs)
 			{
 				if (configuration == UnrealTargetConfiguration.Debug || configuration == UnrealTargetConfiguration.DebugGame)
 				{
@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (!ProjectFileGenerator.bIncludeDevelopmentConfigs)
+			if (!ProjectFileGenerator.IncludeDevelopmentConfigs)
 			{
 				if (configuration == UnrealTargetConfiguration.Development)
 				{
@@ -285,8 +285,8 @@ namespace UnrealBuildTool
 	class VCProjectFile : MSBuildProjectFile
 	{
 		readonly VCProjectFileFormat _projectFileFormat;
-		readonly bool _bUsePrecompiled;
-		readonly bool _bMakeProjectPerTarget;
+		readonly bool _usePrecompiled;
+		readonly bool _makeProjectPerTarget;
 		readonly string? _buildToolOverride;
 		readonly Dictionary<DirectoryReference, string> _moduleDirToForceIncludePaths = [];
 		readonly Dictionary<DirectoryReference, string> _moduleDirToPchHeaderFile = [];
@@ -315,8 +315,8 @@ namespace UnrealBuildTool
 			: base(filePath, baseDir, tryReadProjectGuid)
 		{
 			_projectFileFormat = projectFileFormat;
-			_bUsePrecompiled = bUsePrecompiled;
-			_bMakeProjectPerTarget = bMakeProjectPerTarget;
+			_usePrecompiled = bUsePrecompiled;
+			_makeProjectPerTarget = bMakeProjectPerTarget;
 			_buildToolOverride = buildToolOverride;
 			_settings = settings;
 		}
@@ -368,7 +368,7 @@ namespace UnrealBuildTool
 					{
 						if (projectTarget.TargetRules != null)
 						{
-							if (_bMakeProjectPerTarget || targetConfigurationName == projectTarget.TargetRules.Type)
+							if (_makeProjectPerTarget || targetConfigurationName == projectTarget.TargetRules.Type)
 							{
 								matchingProjectTargets.Add(projectTarget);
 							}
@@ -525,7 +525,7 @@ namespace UnrealBuildTool
 		{
 			base.AddModuleForIntelliSense(Module, CompileEnvironment);
 
-			if (_settings.bUsePerFileIntellisense)
+			if (_settings.UsePerFileIntellisense)
 			{
 				foreach (DirectoryItem moduleDirectory in Module.ModuleDirectories)
 				{
@@ -746,7 +746,7 @@ namespace UnrealBuildTool
 										}
 
 										TargetType targetConfigurationType = projectTarget.TargetRules!.Type;
-										if (!_bMakeProjectPerTarget && targetConfigurationType != TargetType.Game && targetConfigurationType != TargetType.Program)
+										if (!_makeProjectPerTarget && targetConfigurationType != TargetType.Game && targetConfigurationType != TargetType.Program)
 										{
 											projectConfigurationName += "_" + targetConfigurationType.ToString();
 										}
@@ -1059,7 +1059,7 @@ namespace UnrealBuildTool
 				{
 					vcProjectFileContent.AppendLine("    <IsTestTarget>true</IsTestTarget>");
 				}
-				if (ProjectFileGenerator.bVisualStudioLinux)
+				if (ProjectFileGenerator.VisualStudioLinux)
 				{
 					vcProjectFileContent.AppendLine("      <Keyword>Linux</Keyword>");
 					vcProjectFileContent.AppendLine("      <ApplicationType>Linux</ApplicationType>");
@@ -2138,7 +2138,7 @@ namespace UnrealBuildTool
 				case VCFileType.CCode:
 					return "ClCompile";
 				case VCFileType.Header:
-					return _settings.bHeadersAsClCompile ? "ClCompile" : "ClInclude";
+					return _settings.HeadersAsClCompile ? "ClCompile" : "ClInclude";
 				case VCFileType.Inline:
 					return "ClInclude";
 				case VCFileType.Resource:
@@ -2155,7 +2155,7 @@ namespace UnrealBuildTool
 
 		private bool CanVCFileTypeBeCompiled(VCFileType fileType)
 		{
-			return fileType == VCFileType.CCode || (fileType == VCFileType.Header && _settings.bHeadersAsClCompile);
+			return fileType == VCFileType.CCode || (fileType == VCFileType.Header && _settings.HeadersAsClCompile);
 		}
 
 		/// <summary>
@@ -2309,11 +2309,11 @@ namespace UnrealBuildTool
 				combination.ProjectTarget!, uprojectPath, _buildToolOverride)
 			{
 				ProjectGenerator = projGenerator,
-				bEditorDependsOnShaderCompileWorker = _settings.bEditorDependsOnShaderCompileWorker,
-				bBuildLiveCodingConsole = _settings.bBuildLiveCodingConsole,
-				bAddFastPDBToProjects = _settings.bAddFastPDBToProjects,
+				bEditorDependsOnShaderCompileWorker = _settings.EditorDependsOnShaderCompileWorker,
+				bBuildLiveCodingConsole = _settings.BuildLiveCodingConsole,
+				bAddFastPDBToProjects = _settings.AddFastPDBToProjects,
 				bIsForeignProject = IsForeignProject,
-				bUsePrecompiled = _bUsePrecompiled,
+				bUsePrecompiled = _usePrecompiled,
 				// Always include a flag to format log messages for MSBuild
 				bIsFromMSBuild = true
 			};
@@ -2359,7 +2359,7 @@ namespace UnrealBuildTool
 					vcProjectFileContent.AppendLine("    <NMakeBuildCommandLine>@rem Nothing to do.</NMakeBuildCommandLine>");
 					vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>@rem Nothing to do.</NMakeReBuildCommandLine>");
 					vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>@rem Nothing to do.</NMakeCleanCommandLine>");
-					if (ProjectFileGenerator.bVisualStudioLinux)
+					if (ProjectFileGenerator.VisualStudioLinux)
 					{
 						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
 						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
@@ -2380,7 +2380,7 @@ namespace UnrealBuildTool
 					vcProjectFileContent.AppendLine("    <NMakeReBuildCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeReBuildCommandLine>", combination.Platform!, targetName, validPlatforms);
 					vcProjectFileContent.AppendLine("    <NMakeCleanCommandLine>@echo {0} is not a supported platform for {1}. Valid platforms are {2}.</NMakeCleanCommandLine>", combination.Platform!, targetName, validPlatforms);
 					vcProjectFileContent.AppendLine("    <NMakeOutput/>");
-					if (ProjectFileGenerator.bVisualStudioLinux)
+					if (ProjectFileGenerator.VisualStudioLinux)
 					{
 						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
 						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
@@ -2523,7 +2523,7 @@ namespace UnrealBuildTool
 					{
 						vcProjectFileContent.AppendLine("    <NMakeOutput>{0}</NMakeOutput>", NormalizeProjectPath(nmakePath));
 					}
-					if (ProjectFileGenerator.bVisualStudioLinux)
+					if (ProjectFileGenerator.VisualStudioLinux)
 					{
 						vcProjectFileContent.AppendLine("    <BuildCommandLine>$(NMakeBuildCommandLine)</BuildCommandLine>");
 						vcProjectFileContent.AppendLine("    <ReBuildCommandLine>$(NMakeReBuildCommandLine)</ReBuildCommandLine>");
@@ -2566,7 +2566,7 @@ namespace UnrealBuildTool
 						vcProjectFileContent.AppendLine("      <SubSystem>Console</SubSystem>");
 						vcProjectFileContent.AppendLine("    </Link>");
 					}
-					if (ProjectFileGenerator.bVisualStudioLinux && targetRulesObject.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+					if (ProjectFileGenerator.VisualStudioLinux && targetRulesObject.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 					{
 						vcProjectFileContent.AppendLine("    <PostBuildEvent>");
 						vcProjectFileContent.AppendLine("      <AdditionalSourcesToCopyMapping>{0}:=$(RemoteDeployDir)/{1};{2}:=$(RemoteDeployDir)/{3};{4}:=$(RemoteDeployDir)/{5}</AdditionalSourcesToCopyMapping>",

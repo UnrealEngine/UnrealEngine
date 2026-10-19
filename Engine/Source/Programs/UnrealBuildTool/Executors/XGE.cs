@@ -21,44 +21,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to use the no_watchdog_thread option to prevent VS2015 toolchain stalls.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		bool bXGENoWatchdogThread = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bXGENoWatchdogThread")]
+		bool _xgeNoWatchdogThread = false;
 
 		/// <summary>
 		/// Whether to display the XGE build monitor.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		bool bShowXGEMonitor = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bShowXGEMonitor")]
+		bool _showXGEMonitor = false;
 
 		/// <summary>
 		/// When enabled, XGE will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		bool bStopXGECompilationAfterErrors = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bStopXGECompilationAfterErrors")]
+		bool _stopXGECompilationAfterErrors = false;
 
 		/// <summary>
 		/// When set to false, XGE will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
 		/// </summary>
-		[XmlConfigFile(Category = ExecutorName)]
-		static bool bAllowOverVpn = true;
+		[XmlConfigFile(Category = ExecutorName, Name = "bAllowOverVpn")]
+		static bool s_allowOverVpn = true;
 
 		/// <summary>
 		/// List of subnets containing IP addresses assigned by VPN
 		/// </summary>
-		[XmlConfigFile(Category = ExecutorName)]
-		static string[]? VpnSubnets = null;
+		[XmlConfigFile(Category = ExecutorName, Name = "VpnSubnets")]
+		static string[]? s_vpnSubnets = null;
 
 		/// <summary>
 		/// Whether to allow remote linking
 		/// </summary>
-		[XmlConfigFile(Category = ExecutorName)]
-		static bool bAllowRemoteLinking = false;
+		[XmlConfigFile(Category = ExecutorName, Name = "bAllowRemoteLinking")]
+		static bool s_allowRemoteLinking = false;
 
 		/// <summary>
 		/// Whether to enable the VCCompiler=true setting. This requires an additional license for VC tools. 
 		/// </summary>
-		[XmlConfigFile(Category = ExecutorName)]
-		static bool bUseVCCompilerMode = false;
+		[XmlConfigFile(Category = ExecutorName, Name = "bUseVCCompilerMode")]
+		static bool s_useVCCompilerMode = false;
 
 		/// <summary>
 		/// Minimum number of actions to use XGE execution.
@@ -70,8 +70,8 @@ namespace UnrealBuildTool
 		/// Check for a concurrent XGE build and treat the XGE executor as unavailable if it's in use.
 		/// This will allow UBT to fall back to another executor such as the parallel executor. 
 		/// </summary>
-		[XmlConfigFile(Category = ExecutorName)]
-		static bool bUnavailableIfInUse = false;
+		[XmlConfigFile(Category = ExecutorName, Name = "bUnavailableIfInUse")]
+		static bool s_unavailableIfInUse = false;
 #pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action";
@@ -263,14 +263,14 @@ namespace UnrealBuildTool
 			}
 
 			// If there aren't any defined subnets, just early out
-			if (VpnSubnets == null || VpnSubnets.Length == 0)
+			if (s_vpnSubnets == null || s_vpnSubnets.Length == 0)
 			{
 				return false;
 			}
 
 			// Parse all the subnets from the config file
 			List<Subnet> parsedVpnSubnets = [];
-			foreach (string vpnSubnet in VpnSubnets)
+			foreach (string vpnSubnet in s_vpnSubnets)
 			{
 				parsedVpnSubnets.Add(Subnet.Parse(vpnSubnet));
 			}
@@ -289,7 +289,7 @@ namespace UnrealBuildTool
 						{
 							if (subnet.Contains(addressBytes))
 							{
-								if (!bAllowOverVpn)
+								if (!s_allowOverVpn)
 								{
 									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, Interface.Description, unicastAddressInfo.Address, subnet);
 								}
@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check if we're connected over VPN
-			if (!bAllowOverVpn && VpnSubnets != null && VpnSubnets.Length > 0)
+			if (!s_allowOverVpn && s_vpnSubnets != null && s_vpnSubnets.Length > 0)
 			{
 				string? coordinatorHost;
 				if (TryGetCoordinatorHost(out coordinatorHost) && IsHostOnVpn(coordinatorHost, logger))
@@ -344,7 +344,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check if there's an XGE build already running 
-			if (bUnavailableIfInUse)
+			if (s_unavailableIfInUse)
 			{
 				Process xgeProcess = new()
 				{
@@ -389,7 +389,7 @@ namespace UnrealBuildTool
 
 		public static void ExportActions(List<LinkedAction> actionsToExecute, string outFile, ILogger logger)
 		{
-			WriteTaskFile(actionsToExecute, outFile, ProgressWriter.s_bWriteMarkup, bXGEExport: true, logger);
+			WriteTaskFile(actionsToExecute, outFile, ProgressWriter.s_writeMarkup, bXGEExport: true, logger);
 			logger.LogInformation("XGEEXPORT: Exported '{OutFile}'", outFile);
 		}
 
@@ -482,7 +482,7 @@ namespace UnrealBuildTool
 				bool canExecuteRemotely = action.bCanExecuteRemotely && action.bCanExecuteRemotelyWithXGE;
 				if (canExecuteRemotely && action.ActionType == ActionType.Link)
 				{
-					if (hostOnVpn || !bAllowRemoteLinking)
+					if (hostOnVpn || !s_allowRemoteLinking)
 					{
 						canExecuteRemotely = false;
 					}
@@ -518,7 +518,7 @@ namespace UnrealBuildTool
 				toolElement.SetAttribute("Params", action.CommandArguments);
 				toolElement.SetAttribute("Path", action.CommandPath.FullName);
 				toolElement.SetAttribute("SkipIfProjectFailed", "true");
-				if (action.ActionType == ActionType.Compile && bUseVCCompilerMode)
+				if (action.ActionType == ActionType.Compile && s_useVCCompilerMode)
 				{
 					string fileName = action.CommandPath.GetFileName();
 					if (fileName.Equals("cl.exe", StringComparison.OrdinalIgnoreCase))
@@ -632,7 +632,7 @@ namespace UnrealBuildTool
 					// Per Xoreax support, subtract 1001000 from the registry value to get the build number of the installed XGE.
 					if (xgeBuildNumber - 1001000 >= 1659)
 					{
-						bXGENoWatchdogThread = true;
+						_xgeNoWatchdogThread = true;
 					}
 					// @todo: Stalls are possible and we don't have a workaround. What should we do? Most people still won't encounter stalls, we don't really
 					// want to disable XGE on them if it would have worked.
@@ -652,9 +652,9 @@ namespace UnrealBuildTool
 				xgConsolePath,
 				String.Format("\"{0}\" /Rebuild /NoWait {1} /NoLogo {2} /ShowAgent /ShowTime {3}",
 					taskFilePath,
-					bStopXGECompilationAfterErrors ? "/StopOnErrors" : "",
+					_stopXGECompilationAfterErrors ? "/StopOnErrors" : "",
 					silentOption,
-					bXGENoWatchdogThread ? "/no_watchdog_thread" : "")
+					_xgeNoWatchdogThread ? "/no_watchdog_thread" : "")
 				);
 			xgeStartInfo.UseShellExecute = false;
 			xgeStartInfo.Arguments += " /Title=\"UnrealBuildTool Compile\"";
@@ -663,7 +663,7 @@ namespace UnrealBuildTool
 			xgeStartInfo.Arguments += " /UseIdeMonitor";
 
 			// Optionally display the external XGE monitor.
-			if (bShowXGEMonitor)
+			if (_showXGEMonitor)
 			{
 				xgeStartInfo.Arguments += " /OpenMonitor";
 			}

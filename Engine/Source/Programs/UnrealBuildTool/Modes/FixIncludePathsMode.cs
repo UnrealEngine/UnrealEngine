@@ -26,23 +26,23 @@ namespace UnrealBuildTool
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]
-		List<string> FilterRules = [];
+		List<string> _filterRules = [];
 
 		[CommandLine("-IncludeFilter=", Description = "Set of filters for #include'd lines to allow updating. Relative to the root directory, or to the project file.")]
-		List<string> IncludeFilterRules = [];
+		List<string> _includeFilterRules = [];
 #pragma warning restore IDE0044
 
 		[CommandLine("-CheckoutWithP4", Description = "Flags that this task should use p4 to check out the file before updating it.")]
-		public bool bCheckoutWithP4 = false;
+		public bool CheckoutWithP4 = false;
 
 		[CommandLine("-NoOutput", Description = "Flags that the updated files shouldn't be saved.")]
-		public bool bNoOutput = false;
+		public bool NoOutput = false;
 
 		[CommandLine("-NoIncludeSorting", Description = "Flags that includes should not be sorted.")]
-		public bool bNoIncludeSorting = false;
+		public bool NoIncludeSorting = false;
 
 		[CommandLine("-ForceUpdate", Description = "Forces updating and sorting the includes.")]
-		public bool bForceUpdate = false;
+		public bool ForceUpdate = false;
 
 		/// <summary>
 		/// Execute the command
@@ -61,10 +61,10 @@ namespace UnrealBuildTool
 
 			// Parse the filter argument
 			FileFilter? fileFilter = null;
-			if (FilterRules.Count > 0)
+			if (_filterRules.Count > 0)
 			{
 				fileFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string filterRule in FilterRules)
+				foreach (string filterRule in _filterRules)
 				{
 					fileFilter.AddRules(filterRule.Split(';'));
 				}
@@ -72,10 +72,10 @@ namespace UnrealBuildTool
 
 			// Parse the include filter argument
 			FileFilter? includeFilter = null;
-			if (IncludeFilterRules.Count > 0)
+			if (_includeFilterRules.Count > 0)
 			{
 				includeFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string filterRule in IncludeFilterRules)
+				foreach (string filterRule in _includeFilterRules)
 				{
 					includeFilter.AddRules(filterRule.Split(';'));
 				}
@@ -298,7 +298,7 @@ namespace UnrealBuildTool
 											}
 										}
 
-										if (bForceUpdate || (preferredInclude != null && include != preferredInclude))
+										if (ForceUpdate || (preferredInclude != null && include != preferredInclude))
 										{
 											Logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", inputFile.FullName, lineNumber, include, preferredInclude);
 											text[i] = line.Replace(include, preferredInclude, StringComparison.Ordinal);
@@ -310,17 +310,17 @@ namespace UnrealBuildTool
 
 								if (updatedText)
 								{
-									if (!bNoIncludeSorting)
+									if (!NoIncludeSorting)
 									{
 										SortIncludes(inputFile, linesUpdated, text);
 									}
 
-									if (!bNoOutput)
+									if (!NoOutput)
 									{
 										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 										try
 										{
-											if (bCheckoutWithP4)
+											if (CheckoutWithP4)
 											{
 												using System.Diagnostics.Process process = new();
 												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;

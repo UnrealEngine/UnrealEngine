@@ -38,19 +38,19 @@ namespace UnrealBuildTool
 		[CommandLine("-Rider", Value = nameof(ProjectFileFormat.Rider))]
 		[CommandLine("-AndroidStudio", Value = nameof(ProjectFileFormat.AndroidStudio))]
 		[CommandLine("-VProject", Value = nameof(ProjectFileFormat.VProject))]
-		HashSet<ProjectFileFormat> ProjectFileFormats = [];
+		HashSet<ProjectFileFormat> _projectFileFormats = [];
 
 		/// <summary>
 		/// Disable native project file generators for platforms. Platforms with native project file generators typically require IDE extensions to be installed.
 		/// </summary>
-		[XmlConfigFile(Category = "ProjectFileGenerator")]
-		string[]? DisablePlatformProjectGenerators = null;
+		[XmlConfigFile(Category = "ProjectFileGenerator", Name = "DisablePlatformProjectGenerators")]
+		string[]? _disablePlatformProjectGenerators = null;
 
 		/// <summary>
 		/// Whether this command is being run in an automated mode
 		/// </summary>
 		[CommandLine("-Automated")]
-		bool bAutomated = false;
+		bool _automated = false;
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -82,7 +82,7 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 
 			// Warn if there are explicit project file formats specified
-			if (ProjectFileFormats.Count > 0 && !bAutomated)
+			if (_projectFileFormats.Count > 0 && !_automated)
 			{
 				StringBuilder configuration = new();
 				configuration.Append("Project file formats specified via the command line will be ignored when generating\n");
@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 				configuration.Append("<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n");
 				configuration.Append("<Configuration xmlns=\"https://www.unrealengine.com/BuildConfiguration\">\n");
 				configuration.Append("  <ProjectFileGenerator>\n");
-				foreach (ProjectFileFormat projectFileFormat in ProjectFileFormats)
+				foreach (ProjectFileFormat projectFileFormat in _projectFileFormats)
 				{
 					configuration.AppendFormat("    <Format>{0}</Format>\n", projectFileFormat);
 				}
@@ -104,25 +104,25 @@ namespace UnrealBuildTool
 			}
 
 			// If there aren't any formats set, read the default project file format from the config file
-			if (ProjectFileFormats.Count == 0)
+			if (_projectFileFormats.Count == 0)
 			{
 				// Read from the XML config
 				if (!String.IsNullOrEmpty(ProjectFileGeneratorSettings.Format))
 				{
-					ProjectFileFormats.UnionWith(ProjectFileGeneratorSettings.ParseFormatList(ProjectFileGeneratorSettings.Format, Logger));
+					_projectFileFormats.UnionWith(ProjectFileGeneratorSettings.ParseFormatList(ProjectFileGeneratorSettings.Format, Logger));
 				}
 
 				// Read from the editor config
 				ProjectFileFormat preferredSourceCodeAccessor;
 				if (ProjectFileGenerator.GetPreferredSourceCodeAccessor(projectFile, out preferredSourceCodeAccessor))
 				{
-					ProjectFileFormats.Add(preferredSourceCodeAccessor);
+					_projectFileFormats.Add(preferredSourceCodeAccessor);
 				}
 
 				// If there's still nothing set, get the default project file format for this platform
-				if (ProjectFileFormats.Count == 0)
+				if (_projectFileFormats.Count == 0)
 				{
-					ProjectFileFormats.UnionWith(BuildHostPlatform.Current.GetDefaultProjectFileFormats());
+					_projectFileFormats.UnionWith(BuildHostPlatform.Current.GetDefaultProjectFileFormats());
 				}
 			}
 
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 					PlatformProjectGenerator generator = (PlatformProjectGenerator)Activator.CreateInstance(checkType, Arguments, Logger)!;
 					foreach (UnrealTargetPlatform platform in generator.GetPlatforms())
 					{
-						if (DisablePlatformProjectGenerators == null || !DisablePlatformProjectGenerators.Any(x => x.Equals(platform.ToString(), StringComparison.OrdinalIgnoreCase)))
+						if (_disablePlatformProjectGenerators == null || !_disablePlatformProjectGenerators.Any(x => x.Equals(platform.ToString(), StringComparison.OrdinalIgnoreCase)))
 						{
 							Logger.LogDebug("Registering project generator {CheckType} for {Platform}", checkType, platform);
 							platformProjectGenerators.RegisterPlatformProjectGenerator(platform, generator, Logger);
@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 
 			// Create each project generator and run it
 			Dictionary<ProjectFileFormat, ProjectFileGenerator> generators = [];
-			foreach (ProjectFileFormat projectFileFormat in ProjectFileFormats.Distinct())
+			foreach (ProjectFileFormat projectFileFormat in _projectFileFormats.Distinct())
 			{
 				ProjectFileGenerator generator;
 				switch (projectFileFormat)
@@ -275,11 +275,11 @@ namespace UnrealBuildTool
 
 		private void ValidateProjectFileFormats(ILogger logger)
 		{
-			if (ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2022) && ProjectFileFormats.Contains(ProjectFileFormat.VisualStudio2026))
+			if (_projectFileFormats.Contains(ProjectFileFormat.VisualStudio2022) && _projectFileFormats.Contains(ProjectFileFormat.VisualStudio2026))
 			{
 				logger.LogWarning("Cannot generate projects for both Visual Studio 2022 and Visual Studio S2026 - please check your settings " +
 					"(BuildConfiguration.xml and Editor Preferences). Generating for Visual Studio 2026.");
-				ProjectFileFormats.Remove(ProjectFileFormat.VisualStudio2022);
+				_projectFileFormats.Remove(ProjectFileFormat.VisualStudio2022);
 			}
 		}
 	}

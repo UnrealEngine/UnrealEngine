@@ -20,12 +20,12 @@ namespace UnrealBuildTool
 		public VProjectFileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
 			: base(inOnlyGameProject, csharpProjCache)
 		{
-			bIncludeEngineSource = true; // So ProjectFileGenerator.AddProjectsForAllVersePackages does not bail
+			IncludeEngineSource = true; // So ProjectFileGenerator.AddProjectsForAllVersePackages does not bail
 										 //bIncludeEnterpriseSource = true; // TODO
-			bIncludeShaderSource = false;
-			bIncludeConfigFiles = false;
-			bIncludeTemplateFiles = false;
-			bIncludeEnginePrograms = true;
+			IncludeShaderSource = false;
+			IncludeConfigFiles = false;
+			IncludeTemplateFiles = false;
+			IncludeEnginePrograms = true;
 		}
 
 		public override string ProjectFileExtension => ".vproject";

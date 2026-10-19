@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
 		{
 			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
-			bIncludeEnginePrograms = true;
+			IncludeEnginePrograms = true;
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")

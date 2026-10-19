@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 		/// Set of filters for files to include in the database. Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Filter=")]
-		List<string> FilterRules = [];
+		List<string> _filterRules = [];
 #pragma warning restore IDE0044
 
 		class TimingData
@@ -121,10 +121,10 @@ namespace UnrealBuildTool
 
 			// Parse the filter argument
 			FileFilter? fileFilter = null;
-			if (FilterRules.Count > 0)
+			if (_filterRules.Count > 0)
 			{
 				fileFilter = new FileFilter(FileFilterType.Exclude);
-				foreach (string filterRule in FilterRules)
+				foreach (string filterRule in _filterRules)
 				{
 					fileFilter.AddRules(filterRule.Split(';'));
 				}
@@ -314,7 +314,7 @@ namespace UnrealBuildTool
 
 					// Add the module name to the cmdline
 					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append([$"-BytesPerUnityCPP={unitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride"]);
-					targetDescriptor.bUseUnityBuild = !bDisableUnity;
+					targetDescriptor.UseUnityBuild = !bDisableUnity;
 				}
 
 				using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())

@@ -1435,7 +1435,7 @@ namespace UnrealBuildTool
 
 			Task runTask = new(() =>
 			{
-				if (ProgressWriter.s_bWriteMarkup)
+				if (ProgressWriter.s_writeMarkup)
 				{
 					logger.LogInformation("@progress push 5%");
 				}
@@ -1614,7 +1614,7 @@ namespace UnrealBuildTool
 
 					progress.Write(3, 3);
 				}
-				if (ProgressWriter.s_bWriteMarkup)
+				if (ProgressWriter.s_writeMarkup)
 				{
 					logger.LogInformation("@progress pop");
 				}

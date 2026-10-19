@@ -18,19 +18,19 @@ namespace UnrealBuildTool
 		/// Platforms to validate
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = [];
+		HashSet<UnrealTargetPlatform> _platforms = [];
 
 		/// <summary>
 		/// Whether to validate all platforms
 		/// </summary>
 		[CommandLine("-AllPlatforms")]
-		bool bAllPlatforms = false;
+		bool _allPlatforms = false;
 
 		/// <summary>
 		/// Whether to output SDK versions.
 		/// </summary>
 		[CommandLine("-OutputSDKs")]
-		bool bOutputSDKs = false;
+		bool _outputSDKs = false;
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -46,18 +46,18 @@ namespace UnrealBuildTool
 			Arguments.CheckAllArgumentsUsed();
 
 			// If the -AllPlatforms argument is specified, add all the known platforms into the list
-			if (bAllPlatforms)
+			if (_allPlatforms)
 			{
-				Platforms.UnionWith(UnrealTargetPlatform.GetValidPlatforms());
+				_platforms.UnionWith(UnrealTargetPlatform.GetValidPlatforms());
 			}
 
 			// Output a line for each registered platform
 			List<string> exceptionMessages = [];
-			foreach (UnrealTargetPlatform platform in Platforms)
+			foreach (UnrealTargetPlatform platform in _platforms)
 			{
 				UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlatform);
 				string platformSDKString = "";
-				if (bOutputSDKs)
+				if (_outputSDKs)
 				{
 					platformSDKString = "<UNKNOWN>";
 					if (buildPlatform != null)

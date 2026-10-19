@@ -34,43 +34,43 @@ namespace UnrealBuildTool
 		/// Platforms to generate project files for
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = [];
+		HashSet<UnrealTargetPlatform> _platforms = [];
 
 		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
-		HashSet<TargetType> TargetTypes = [];
+		HashSet<TargetType> _targetTypes = [];
 
 		/// <summary>
 		/// Target configurations to generate project files for
 		/// </summary>
 		[CommandLine("-TargetConfigurations=", ListSeparator = '+')]
-		HashSet<UnrealTargetConfiguration> TargetConfigurations = [];
+		HashSet<UnrealTargetConfiguration> _targetConfigurations = [];
 
 		/// <summary>
 		/// Projects to generate project files for
 		/// </summary>
 		[CommandLine("-ProjectNames=", ListSeparator = '+')]
-		HashSet<string> ProjectNames = [];
+		HashSet<string> _projectNames = [];
 
 		/// <summary>
 		/// Should format JSON files in human readable form, or use packed one without indents
 		/// </summary>
 		[CommandLine("-Minimize", Value = nameof(JsonWriterStyle.Compact))]
-		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
+		private JsonWriterStyle _minimize = JsonWriterStyle.Readable;
 
 		[CommandLine("-Query=", Description = "Outputs all the available configurations, platforms and targets to a file provided by the user.")]
-		private string Query = String.Empty;
+		private string _query = String.Empty;
 
 		[CommandLine("-TargetDescriptionFile=", Description = "")]
-		private string TargetDescriptionFile = String.Empty;
+		private string _targetDescriptionFile = String.Empty;
 
 		[CommandLine("-WorkspaceGeneratorVersion", Description = "Show version information and exit.")]
-		private bool ShowVersionInfo = false;
+		private bool _showVersionInfo = false;
 
 		[CommandLine("-GenerateVsConfigOnly", Description = "Generate .vsconfig file with dependencies and exit")]
-		private bool GenerateVsConfigOnly = false;
+		private bool _generateVsConfigOnly = false;
 #pragma warning restore IDE0044
 
 		public VSWorkspaceProjectFileGenerator(
@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
 			VSWorkspaceProjectFile projectFile = new(InitFilePath, BaseDir, rootPath: InitFilePath.Directory,
-				arguments: _arguments, targetTypes: TargetTypes);
+				arguments: _arguments, targetTypes: _targetTypes);
 			return projectFile;
 		}
 
@@ -108,30 +108,30 @@ namespace UnrealBuildTool
 			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter progress = new("Writing project files...", true, Logger);
 			List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
-			if (ProjectNames.Any())
+			if (_projectNames.Any())
 			{
 				projectsToGenerate = [.. projectsToGenerate.Where(project =>
-					ProjectNames.Contains(project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
+					_projectNames.Contains(project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 			}
 
 			int totalProjectFileCount = projectsToGenerate.Count;
 
 			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-			if (Platforms.Any())
+			if (_platforms.Any())
 			{
-				platformsToGenerate.IntersectWith(Platforms);
+				platformsToGenerate.IntersectWith(_platforms);
 			}
 
 			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
-				return (!_deprecatedPlatforms.Contains(platform) || Platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
+				return (!_deprecatedPlatforms.Contains(platform) || _platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
 			HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
-			if (TargetConfigurations.Any())
+			if (_targetConfigurations.Any())
 			{
-				configurationsToGenerate.IntersectWith(TargetConfigurations);
+				configurationsToGenerate.IntersectWith(_targetConfigurations);
 			}
 
 			List<UnrealTargetConfiguration> configurations = [.. configurationsToGenerate];
@@ -145,14 +145,14 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, PlatformProjectGenerators, Minimize, Logger, projectGenerationDescriptionData, vcFormat))
+				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, PlatformProjectGenerators, _minimize, Logger, projectGenerationDescriptionData, vcFormat))
 				{
 					return false;
 				}
 
 				foreach (ProjectTarget target in currentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (!TargetTypes.Any() || (target.TargetRules != null && TargetTypes.Contains(target.TargetRules.Type)))
+					if (!_targetTypes.Any() || (target.TargetRules != null && _targetTypes.Contains(target.TargetRules.Type)))
 					{
 						// Ignore errors.
 						WriteVCProjectFileForTarget(currentProject.RootPath, target, vcFormat, filteredPlatforms, configurations, PlatformProjectGenerators, projectGenerationDescriptionData, Logger);
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 			List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(platform =>
 			{
 				// Skip deprecated unless explicitly specified in the command line.
-				return (!_deprecatedPlatforms.Contains(platform) || Platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
+				return (!_deprecatedPlatforms.Contains(platform) || _platforms.Contains(platform)) && UEBuildPlatform.IsPlatformAvailable(platform);
 			})];
 
 			for (int projectFileIndex = 0; projectFileIndex < GeneratedProjectFiles.Count; ++projectFileIndex)
@@ -193,7 +193,7 @@ namespace UnrealBuildTool
 				currentProject.CollectAvailableConfigurations(availableConfigurations, filteredPlatforms, new HashSet<UnrealTargetConfiguration>(SupportedConfigurations).ToList());
 			}
 
-			FileReference outputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, Query);
+			FileReference outputFile = FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, _query);
 			DirectoryReference.CreateDirectory(outputFile.Directory);
 			using FileStream stream = new(outputFile.FullName, FileMode.Create, FileAccess.Write);
 
@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 			JsonSerializer.Serialize(stream, result, options: new JsonSerializerOptions()
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-				WriteIndented = Minimize == JsonWriterStyle.Readable,
+				WriteIndented = _minimize == JsonWriterStyle.Readable,
 			});
 
 			return true;
@@ -212,14 +212,14 @@ namespace UnrealBuildTool
 
 		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
-			if (ShowVersionInfo)
+			if (_showVersionInfo)
 			{
 				Logger.LogInformation("Workspace Generator Version: {WorkspaceGeneratorVersion}", WorkspaceGeneratorVersion);
 				return Task.FromResult(true);
 			}
 
 			WriteVsConfigFile(Logger, OnlyGameProject!.Directory);
-			if (GenerateVsConfigOnly)
+			if (_generateVsConfigOnly)
 			{
 				return Task.FromResult(true);
 			}
@@ -248,8 +248,8 @@ namespace UnrealBuildTool
 					Logger,
 					OnlyGameProject,
 					SupportedPlatforms,
-					bIncludeEngineSource: bIncludeEngineSource,
-					bIncludeTempTargets: bIncludeTempTargets);
+					bIncludeEngineSource: IncludeEngineSource,
+					bIncludeTempTargets: IncludeTempTargets);
 
 				// If there are multiple targets of a given type for a project, use the order to determine which one gets a suffix.
 				allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
@@ -276,7 +276,7 @@ namespace UnrealBuildTool
 				AddAllGameProjects(gameProjects);
 			}
 
-			if (!String.IsNullOrEmpty(Query))
+			if (!String.IsNullOrEmpty(_query))
 			{
 				return Task.FromResult(WriteAvailableConfigurations());
 			}
@@ -325,7 +325,7 @@ namespace UnrealBuildTool
 				JsonSerializer.Serialize(stream, result, new JsonSerializerOptions
 				{
 					PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-					WriteIndented = Minimize == JsonWriterStyle.Readable,
+					WriteIndented = _minimize == JsonWriterStyle.Readable,
 				});
 			}
 			catch (Exception ex)
@@ -345,12 +345,12 @@ namespace UnrealBuildTool
 
 		private AvailableTargetsConfigurations? ReadProjectGenerateDescriptionFilePath()
 		{
-			if (String.IsNullOrEmpty(TargetDescriptionFile))
+			if (String.IsNullOrEmpty(_targetDescriptionFile))
 			{
 				return null;
 			}
 
-			using FileStream stream = new(TargetDescriptionFile, FileMode.Open, FileAccess.Read);
+			using FileStream stream = new(_targetDescriptionFile, FileMode.Open, FileAccess.Read);
 			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, new JsonSerializerOptions
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

@@ -283,7 +283,7 @@ namespace UnrealBuildTool
 				Mode = Mode[..^4];
 			}
 
-			if (descriptor?.bRebuild == true && Mode == "Build")
+			if (descriptor?.Rebuild == true && Mode == "Build")
 			{
 				Mode = "Rebuild";
 			}
@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 	internal class TelemetryService : ITelemetryService<TelemetryEvent>
 	{
 #if DEBUG
-		readonly bool _bAllowRecordingEventsDebug = false;
+		readonly bool _allowRecordingEventsDebug = false;
 #endif
 
 		const string ConfigCategoryPrefix = "StudioTelemetry.";
@@ -412,7 +412,7 @@ namespace UnrealBuildTool
 		public void RecordEvent(TelemetryEvent eventData)
 		{
 #if DEBUG
-			if (_bAllowRecordingEventsDebug)
+			if (_allowRecordingEventsDebug)
 			{
 				foreach (KeyValuePair<Tuple<Uri, string>, TelemetryEndpoint> endpoint in _endpoints)
 				{

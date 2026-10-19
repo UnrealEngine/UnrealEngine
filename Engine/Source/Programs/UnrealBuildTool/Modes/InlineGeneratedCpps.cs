@@ -41,10 +41,10 @@ namespace UnrealBuildTool
 		public List<string> FilterRules = [];
 
 		[CommandLine("-CheckoutWithP4", Description = "Flags that this task should use p4 to check out the file before updating it.")]
-		public bool bCheckoutWithP4 = false;
+		public bool CheckoutWithP4 = false;
 
 		[CommandLine("-NoOutput", Description = "Flags that the updated files shouldn't be saved.")]
-		public bool bNoOutput = false;
+		public bool NoOutput = false;
 
 		/// <summary>
 		/// Execute the command
@@ -227,9 +227,9 @@ namespace UnrealBuildTool
 
 										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 
-										if (!bNoOutput)
+										if (!NoOutput)
 										{
-											if (bCheckoutWithP4)
+											if (CheckoutWithP4)
 											{
 												using System.Diagnostics.Process process = new();
 												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;

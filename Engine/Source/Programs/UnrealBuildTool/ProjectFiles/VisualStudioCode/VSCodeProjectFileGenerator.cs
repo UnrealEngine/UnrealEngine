@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 	class VSCodeProjectFileGenerator : ProjectFileGenerator
 	{
 		private UnrealTargetPlatform _hostPlatform = BuildHostPlatform.Current.Platform;
-		private bool _bForeignProject;
+		private bool _foreignProject;
 		private readonly DirectoryReference _projectRoot;
 		private readonly string _frameworkExecutableExtension = OperatingSystem.IsWindows() ? ".exe" : "";
 		private readonly string _frameworkLibraryExtension = ".dll";
@@ -37,19 +37,19 @@ namespace UnrealBuildTool
 		/// Includes all files in the generated workspace.
 		/// </summary>
 		[XmlConfigFile(Name = "IncludeAllFiles")]
-		private bool IncludeAllFiles = false;
+		private bool _includeAllFiles = false;
 
 		/// <summary>
 		/// Whether VS Code project generation should include debug configurations to allow attaching to already running processes
 		/// </summary>
 		[XmlConfigFile(Name = "AddDebugAttachConfig")]
-		private bool bAddDebugAttachConfig = false;
+		private bool _addDebugAttachConfig = false;
 
 		/// <summary>
 		/// Whether VS Code project generation should include debug configurations to allow core dump debugging
 		/// </summary>
 		[XmlConfigFile(Name = "AddDebugCoreConfig")]
-		private bool bAddDebugCoreConfig = false;
+		private bool _addDebugCoreConfig = false;
 
 		/// <summary>
 		/// Do not create compile commands json files with compiler arguments for each file; works better with VS Code extension using
@@ -57,20 +57,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Name = "NoCompileCommands")]
 		[CommandLine("-NoCompileCommands")]
-		private bool bNoCompileCommands = false;
+		private bool _noCompileCommands = false;
 
 		/// <summary>
 		/// Create a workspace file for use with VS Code extension that communicates directly with UBT. 
 		/// </summary>
 		[XmlConfigFile(Name = "UseVSCodeExtension")]
 		[CommandLine("-UseVSCodeExtension")]
-		private bool bUseVSCodeExtension = false;
+		private bool _useVSCodeExtension = false;
 
 		/// <summary>
 		/// Debugger type to be used with Linux.  Defaults to cppdbg.
 		/// </summary>
 		[XmlConfigFile(Name = "LinuxDebuggerType")]
-		private string LinuxDebuggerType = "cppdbg";
+		private string _linuxDebuggerType = "cppdbg";
 #pragma warning restore IDE0044
 
 		private enum EPathType
@@ -253,7 +253,7 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData()
 		{
-			return !bNoCompileCommands && !bUseVSCodeExtension;
+			return !_noCompileCommands && !_useVSCodeExtension;
 		}
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
@@ -266,11 +266,11 @@ namespace UnrealBuildTool
 			DirectoryReference vsCodeDir = DirectoryReference.Combine(PrimaryProjectPath, ".vscode");
 			DirectoryReference.CreateDirectory(vsCodeDir);
 
-			_bForeignProject = !vsCodeDir.IsUnderDirectory(_projectRoot);
+			_foreignProject = !vsCodeDir.IsUnderDirectory(_projectRoot);
 
 			List<ProjectFile> projects;
 
-			if (_bForeignProject)
+			if (_foreignProject)
 			{
 				projects = [];
 				foreach (ProjectFile project in AllProjectFiles)
@@ -294,7 +294,7 @@ namespace UnrealBuildTool
 			WriteCppPropertiesFile(vsCodeDir, projectData);
 			WriteWorkspaceFile(projectData);
 
-			if (_bForeignProject && bIncludeEngineSource)
+			if (_foreignProject && IncludeEngineSource)
 			{
 				// for installed builds we need to write the cpp properties file under the installed engine as well for intellisense to work
 				DirectoryReference vsCodeDirectory = DirectoryReference.Combine(Unreal.RootDirectory, ".vscode");
@@ -749,7 +749,7 @@ namespace UnrealBuildTool
 			// make msvc-x64, clang-arm64, etc
 			outFile.AddField("intelliSenseMode", $"{compilerPrefix}-{archSuffix}");
 
-			if (bUseVSCodeExtension)
+			if (_useVSCodeExtension)
 			{
 				outFile.AddField("configurationProvider", "epic.ue");
 			}
@@ -963,7 +963,7 @@ namespace UnrealBuildTool
 								outFile.AddUnnamedField(target.Name);
 								outFile.AddUnnamedField(buildProduct.Platform.ToString());
 								outFile.AddUnnamedField(buildProduct.Config.ToString());
-								if (_bForeignProject)
+								if (_foreignProject)
 								{
 									outFile.AddUnnamedField(MakeUnquotedPathString(buildProduct.UProjectFile!, EPathType.Relative, null));
 								}
@@ -976,11 +976,11 @@ namespace UnrealBuildTool
 							}
 							outFile.EndArray();
 							outFile.AddField("problemMatcher", "$msCompile");
-							if (!_bForeignProject || baseCommand == "Rebuild")
+							if (!_foreignProject || baseCommand == "Rebuild")
 							{
 								outFile.BeginArray("dependsOn");
 								{
-									if (!_bForeignProject)
+									if (!_foreignProject)
 									{
 										if (command == "Build" && target.Type == TargetType.Editor)
 										{
@@ -1132,7 +1132,7 @@ namespace UnrealBuildTool
 
 			outFile.BeginArray("tasks");
 			{
-				if (!bUseVSCodeExtension)
+				if (!_useVSCodeExtension)
 				{
 					foreach (ProjectData.Project nativeProject in projectData.NativeProjects)
 					{
@@ -1335,12 +1335,12 @@ namespace UnrealBuildTool
 			bool bIsLinux = buildProduct.Platform == UnrealTargetPlatform.Linux;
 			List<string> types = ["Launch"];
 
-			if (bAddDebugAttachConfig && bIsLinux)
+			if (_addDebugAttachConfig && bIsLinux)
 			{
 				types.Add("Attach");
 			}
 
-			if (bAddDebugCoreConfig && bIsLinux)
+			if (_addDebugCoreConfig && bIsLinux)
 			{
 				types.Add("Debug Core");
 			}
@@ -1375,7 +1375,7 @@ namespace UnrealBuildTool
 							{
 								if (inProject.Name != "UE")
 								{
-									if (_bForeignProject)
+									if (_foreignProject)
 									{
 										outFile.AddUnnamedField(MakePathString(buildProduct.UProjectFile!, false, true));
 									}
@@ -1412,7 +1412,7 @@ namespace UnrealBuildTool
 					}
 					else if (_hostPlatform == UnrealTargetPlatform.Linux)
 					{
-						outFile.AddField("type", LinuxDebuggerType);
+						outFile.AddField("type", _linuxDebuggerType);
 						outFile.AddField("visualizerFile", MakeUnquotedPathString(FileReference.Combine(_projectRoot, "Engine", "Extras", "VisualStudioDebugging", "Unreal.natvis"), EPathType.Absolute));
 						outFile.AddField("showDisplayString", true);
 					}
@@ -1550,7 +1550,7 @@ namespace UnrealBuildTool
 		private void WriteLaunch(JsonFile outFile, ProjectData projectData)
 		{
 			outFile.AddField("version", "0.2.0");
-			if (bAddDebugCoreConfig)
+			if (_addDebugCoreConfig)
 			{
 				outFile.BeginArray("inputs");
 				outFile.BeginObject();
@@ -1571,7 +1571,7 @@ namespace UnrealBuildTool
 
 			outFile.BeginArray("configurations");
 			{
-				if (!bUseVSCodeExtension)
+				if (!_useVSCodeExtension)
 				{
 					foreach (ProjectData.Project project in projectData.NativeProjects)
 					{
@@ -1594,12 +1594,12 @@ namespace UnrealBuildTool
 				args.Add("-project=" + MakeUnquotedPathString(OnlyGameProject!, EPathType.Absolute));
 				args.Add("-game");
 			}
-			if (bIncludeEngineSource)
+			if (IncludeEngineSource)
 			{
 				args.Add("-engine");
 			}
 
-			if (bIncludeDotNetPrograms)
+			if (IncludeDotNetPrograms)
 			{
 				args.Add("-dotnet");
 				preLaunchTask = "UnrealBuildTool " + _hostPlatform.ToString() + " Development Build";
@@ -1648,16 +1648,16 @@ namespace UnrealBuildTool
 			}
 
 			StringBuilder outFile = new();
-			if (!IncludeAllFiles)
+			if (!_includeAllFiles)
 			{
 				// TODO: Adding ignore patterns to .ignore hides files from Open File Dialog but it does not hide them in the File Explorer
 				// but using files.exclude with our full set of excludes breaks vscode for larger code bases so a verbose file explorer
 				// seems like less of an issue and thus we are not adding these to files.exclude.
 				// see https://github.com/microsoft/vscode/issues/109380 for discussions with vscode team
-				DirectoryReference workspaceRoot = _bForeignProject ? projects[0].BaseDir : Unreal.RootDirectory;
+				DirectoryReference workspaceRoot = _foreignProject ? projects[0].BaseDir : Unreal.RootDirectory;
 				string workspaceRootPath = workspaceRoot.ToString().Replace('\\', '/') + "/";
 
-				if (!_bForeignProject)
+				if (!_foreignProject)
 				{
 					outFile.AppendLine(".vscode");
 				}
@@ -1702,14 +1702,14 @@ namespace UnrealBuildTool
 					// This is also known as ${workspaceRoot}
 					workspaceFile.BeginObject();
 					{
-						string projectName = _bForeignProject ? GameProjectName! : "UE";
+						string projectName = _foreignProject ? GameProjectName! : "UE";
 						workspaceFile.AddField("name", projectName);
 						workspaceFile.AddField("path", ".");
 					}
 					workspaceFile.EndObject();
 
 					// If this project is outside the engine folder, add the root engine directory
-					if (bIncludeEngineSource && _bForeignProject)
+					if (IncludeEngineSource && _foreignProject)
 					{
 						workspaceFile.BeginObject();
 						{
@@ -1739,7 +1739,7 @@ namespace UnrealBuildTool
 				}
 				workspaceFile.EndObject();
 
-				if (bUseVSCodeExtension)
+				if (_useVSCodeExtension)
 				{
 					if (_hostPlatform == UnrealTargetPlatform.Win64)
 					{
@@ -1780,7 +1780,7 @@ namespace UnrealBuildTool
 					workspaceFile.AddUnnamedField("ms-vscode.cpptools");
 					workspaceFile.AddUnnamedField("ms-dotnettools.csharp");
 
-					if (bUseVSCodeExtension)
+					if (_useVSCodeExtension)
 					{
 						workspaceFile.AddUnnamedField("epic.vscode-ue");
 					}

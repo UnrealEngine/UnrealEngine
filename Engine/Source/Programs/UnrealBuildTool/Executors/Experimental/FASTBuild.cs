@@ -89,8 +89,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Controls network build distribution
 		/// </summary>
-		[XmlConfigFile]
-		public static bool bEnableDistribution = true;
+		[XmlConfigFile(Name = "bEnableDistribution")]
+		public static bool EnableDistribution = true;
 
 		/// <summary>
 		/// Used to specify the location of the brokerage. If null, FASTBuild will fall back to checking FASTBUILD_BROKERAGE_PATH
@@ -110,11 +110,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Controls whether to use caching at all. CachePath and FASTCacheMode are only relevant if this is enabled.
 		/// </summary>
-		[XmlConfigFile]
-		public static bool bEnableCaching = true;
+		[XmlConfigFile(Name = "bEnableCaching")]
+		public static bool EnableCaching = true;
 
 		/// <summary>
-		/// Cache access mode - only relevant if bEnableCaching is true;
+		/// Cache access mode - only relevant if <see cref="EnableCaching"/> is true;
 		/// </summary>
 		[XmlConfigFile]
 		public static FASTBuildCacheMode CacheMode = FASTBuildCacheMode.ReadOnly;
@@ -131,14 +131,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to force remote
 		/// </summary>
-		[XmlConfigFile]
-		public static bool bForceRemote = false;
+		[XmlConfigFile(Name = "bForceRemote")]
+		public static bool ForceRemote = false;
 
 		/// <summary>
 		/// Whether to stop on error
 		/// </summary>
-		[XmlConfigFile]
-		public static bool bStopOnError = false;
+		[XmlConfigFile(Name = "bStopOnError")]
+		public static bool StopOnError = false;
 
 		/// <summary>
 		/// Which MSVC CRT Redist version to use
@@ -1050,7 +1050,7 @@ namespace UnrealBuildTool
 
 			AddText("Settings \n{\n");
 
-			if (bEnableCaching)
+			if (EnableCaching)
 			{
 				string? cachePath = GetCachePath();
 				if (!String.IsNullOrEmpty(cachePath))
@@ -1059,7 +1059,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bEnableDistribution)
+			if (EnableDistribution)
 			{
 				string? brokeragePath = GetBrokeragePath();
 				if (!String.IsNullOrEmpty(brokeragePath))
@@ -1311,7 +1311,7 @@ namespace UnrealBuildTool
 		{
 			string cacheArgument = "";
 
-			if (bEnableCaching)
+			if (EnableCaching)
 			{
 				switch (CacheMode)
 				{
@@ -1327,9 +1327,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			string distArgument = bEnableDistribution ? "-dist" : "";
-			string forceRemoteArgument = bForceRemote ? "-forceremote" : "";
-			string noStopOnErrorArgument = bStopOnError ? "" : "-nostoponerror";
+			string distArgument = EnableDistribution ? "-dist" : "";
+			string forceRemoteArgument = ForceRemote ? "-forceremote" : "";
+			string noStopOnErrorArgument = StopOnError ? "" : "-nostoponerror";
 			string ideArgument = IsApple() ? "" : "-ide";
 			string maxProcesses = "-j" + _localExecutor.NumParallelProcesses;
 

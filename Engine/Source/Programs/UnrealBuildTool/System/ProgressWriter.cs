@@ -13,7 +13,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Global setting controlling whether to output markup
 		/// </summary>
-		internal static bool s_bWriteMarkup = false;
+		internal static bool s_writeMarkup = false;
 
 		/// <summary>
 		/// Logger for output
@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 
 					string progressString = $"{progressValue}%";
 
-					if (s_bWriteMarkup)
+					if (s_writeMarkup)
 					{
 						_logger.LogInformation("@progress '{Message}' {ProgressString}", _message, progressString);
 					}

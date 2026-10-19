@@ -22,26 +22,26 @@ namespace UnrealBuildTool
 		/// Whether to avoid cleaning targets
 		/// </summary>
 		[CommandLine("-SkipRulesCompile")]
-		bool bSkipRulesCompile = false;
+		bool _skipRulesCompile = false;
 #pragma warning restore IDE0044
 
 		/// <summary>
 		/// Skip pre build targets; just do the main target.
 		/// </summary>
 		[CommandLine("-SkipPreBuildTargets")]
-		public bool bSkipPreBuildTargets = false;
+		public bool SkipPreBuildTargets = false;
 
 		/// <summary>
 		/// If true, also deletes the generated code directories.
 		/// </summary>
 		[CommandLine("-CleanGenerated")]
-		public bool bCleanGenerated { get; set; } = false;
+		public bool CleanGenerated { get; set; } = false;
 
 		/// <summary>
 		/// If true, lists entries to be cleaned but does not clean them.
 		/// </summary>
 		[CommandLine("-DryRun")]
-		public bool bDryRun { get; set; } = false;
+		public bool DryRun { get; set; } = false;
 
 		/// <summary>
 		/// Main entry point
@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 					TargetDescriptor targetDescriptor = targetDescriptors[idx];
 
 					// Create the rules assembly
-					RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDescriptor.ProjectFile, targetDescriptor.Name, bSkipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, targetDescriptor.ForeignPlugin, targetDescriptor.bBuildPluginAsLocal, logger);
+					RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDescriptor.ProjectFile, targetDescriptor.Name, _skipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, targetDescriptor.ForeignPlugin, targetDescriptor.BuildPluginAsLocal, logger);
 
 					// Create the rules object
 					ReadOnlyTargetRules target = new(rulesAssembly.CreateTargetRules(targetDescriptor.Name, targetDescriptor.Platform, targetDescriptor.Configuration, targetDescriptor.Architectures, targetDescriptor.ProjectFile, targetDescriptor.AdditionalArguments, logger, targetDescriptor.IsTestsTarget));
@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 					// Get the intermediate environment for this target
 					UnrealIntermediateEnvironment intermediateEnvironment = targetDescriptor.IntermediateEnvironment != UnrealIntermediateEnvironment.Default ? targetDescriptor.IntermediateEnvironment : target.IntermediateEnvironment;
 
-					if (!bSkipPreBuildTargets && target.PreBuildTargets.Count > 0)
+					if (!SkipPreBuildTargets && target.PreBuildTargets.Count > 0)
 					{
 						foreach (TargetInfo preBuildTarget in target.PreBuildTargets)
 						{
@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 						foreach (string namePrefix in namePrefixes)
 						{
 							string namePrefixWithEnv = UEBuildTarget.GetTargetIntermediateFolderName(namePrefix, intermediateEnvironment);
-							if (bCleanGenerated)
+							if (CleanGenerated)
 							{
 								// This path generally isn't used
 								DirectoryReference generatedCodeDir = DirectoryReference.Combine(baseDir, UEBuildTarget.GetPlatformIntermediateFolder(target.Platform, target.Architectures, false), namePrefixWithEnv, "Inc");
@@ -255,10 +255,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			RunCleanScript(preCleanScripts, bDryRun, logger);
+			RunCleanScript(preCleanScripts, DryRun, logger);
 
 			// Defer deleting the makefile directories until the post-clean scripts have run, since the scripts live there
-			if (!bDryRun)
+			if (!DryRun)
 			{
 				directoriesToDelete.ExceptWith(makefileDirectories);
 			}
@@ -299,7 +299,7 @@ namespace UnrealBuildTool
 				});
 			}
 
-			LogLevel deleteLogLevel = bDryRun ? LogLevel.Information : LogLevel.Debug;
+			LogLevel deleteLogLevel = DryRun ? LogLevel.Information : LogLevel.Debug;
 
 			Task deleteDirectories = Task.Run(() =>
 			{
@@ -312,7 +312,7 @@ namespace UnrealBuildTool
 					{
 						logger.Log(deleteLogLevel, "    Deleting {DirectoryToDelete}...", $"{directoryToDelete}{Path.DirectorySeparatorChar}");
 
-						if (bDryRun)
+						if (DryRun)
 						{
 							return;
 						}
@@ -338,7 +338,7 @@ namespace UnrealBuildTool
 					{
 						logger.Log(deleteLogLevel, "    Deleting {FileToDelete}...", fileToDelete);
 
-						if (bDryRun)
+						if (DryRun)
 						{
 							return;
 						}
@@ -358,9 +358,9 @@ namespace UnrealBuildTool
 			deleteDirectories.Wait();
 			deleteFiles.Wait();
 
-			RunCleanScript(postCleanScripts, bDryRun, logger);
+			RunCleanScript(postCleanScripts, DryRun, logger);
 
-			if (bDryRun)
+			if (DryRun)
 			{
 				return;
 			}

@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this assembly contains engine modules. Used to set default values for bTreatAsEngineModule.
 		/// </summary>
-		private readonly bool _bContainsEngineModules;
+		private readonly bool _containsEngineModules;
 
 		/// <summary>
 		/// Whether to use backwards compatible default settings for module and target rules. This is enabled by default for game projects to support a simpler migration path, but
@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the modules and targets in this assembly are read-only
 		/// </summary>
-		private readonly bool _bReadOnly;
+		private readonly bool _readOnly;
 
 		/// <summary>
 		/// The parent rules assembly that this assembly inherits. Game assemblies inherit the engine assembly, and the engine assembly inherits nothing.
@@ -162,9 +162,9 @@ namespace UnrealBuildTool
 			_baseDirs = baseDirs;
 			_plugins = plugins;
 			_moduleFileToContext = moduleFileToContext;
-			_bContainsEngineModules = bContainsEngineModules;
+			_containsEngineModules = bContainsEngineModules;
 			_defaultBuildSettings = defaultBuildSettings;
-			_bReadOnly = bReadOnly;
+			_readOnly = bReadOnly;
 			Parent = parent;
 
 			// Find all the source files
@@ -289,7 +289,7 @@ namespace UnrealBuildTool
 		{
 			if (_baseDirs.Any(x => Location.IsUnderDirectory(x)))
 			{
-				return _bReadOnly;
+				return _readOnly;
 			}
 			else if (Parent != null)
 			{
@@ -565,13 +565,13 @@ namespace UnrealBuildTool
 				rulesObject.Directory = moduleFileName.Directory;
 				rulesObject.Context = _moduleFileToContext[rulesObject.File];
 				rulesObject._plugin = rulesObject.Context.Plugin;
-				rulesObject.bTreatAsEngineModule = _bContainsEngineModules;
+				rulesObject.bTreatAsEngineModule = _containsEngineModules;
 				if (_defaultBuildSettings.HasValue)
 				{
 					rulesObject.DefaultBuildSettings = _defaultBuildSettings.Value;
 				}
 				rulesObject.bPrecompile = (rulesObject.bTreatAsEngineModule || ModuleName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase)) && Target.bPrecompile;
-				rulesObject.bUsePrecompiled = _bReadOnly;
+				rulesObject.bUsePrecompiled = _readOnly;
 				rulesObject._rulesAssembly = this;
 				rulesObject._directoriesForModuleSubClasses = [];
 				rulesObject._directoriesForModuleSubClasses.Add(baseRulesObjectType, rulesObject.Directory);

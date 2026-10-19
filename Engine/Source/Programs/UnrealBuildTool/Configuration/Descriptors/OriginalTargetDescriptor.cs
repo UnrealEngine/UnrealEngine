@@ -38,10 +38,10 @@ internal record class OriginalTargetDescriptor
 	/// <inheritdoc cref="TargetDescriptor.ForeignPlugin"/>
 	public FileReference? ForeignPlugin { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bBuildPluginAsLocal"/>
+	/// <inheritdoc cref="TargetDescriptor.BuildPluginAsLocal"/>
 	public bool bBuildPluginAsLocal { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bBuildDependantPlugins"/>
+	/// <inheritdoc cref="TargetDescriptor.BuildDependantPlugins"/>
 	public bool bBuildDependantPlugins { get; init; }
 
 	/// <inheritdoc cref="TargetDescriptor.OnlyModuleNames"/>
@@ -59,7 +59,7 @@ internal record class OriginalTargetDescriptor
 	/// <inheritdoc cref="TargetDescriptor.WorkingDir"/>
 	public string? WorkingDir { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bSingleFileBuildDependents"/>
+	/// <inheritdoc cref="TargetDescriptor.SingleFileBuildDependents"/>
 	public bool bSingleFileBuildDependents { get; init; }
 
 	/// <inheritdoc cref="TargetDescriptor.HotReloadMode"/>
@@ -77,24 +77,24 @@ internal record class OriginalTargetDescriptor
 	/// <inheritdoc cref="TargetDescriptor.LiveCodingLimit"/>
 	public uint LiveCodingLimit { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bQuiet"/>
+	/// <inheritdoc cref="TargetDescriptor.Quiet"/>
 	[JsonIgnore]
 	public bool bQuiet { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bRebuild"/>
+	/// <inheritdoc cref="TargetDescriptor.Rebuild"/>
 	[JsonIgnore]
 	public bool bRebuild { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bUseUnityBuild"/>
+	/// <inheritdoc cref="TargetDescriptor.UseUnityBuild"/>
 	public bool bUseUnityBuild { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bForceUnityBuild"/>
+	/// <inheritdoc cref="TargetDescriptor.ForceUnityBuild"/>
 	public bool bForceUnityBuild { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bIWYU"/>
+	/// <inheritdoc cref="TargetDescriptor.EnableIWYU"/>
 	public bool bIWYU { get; init; }
 
-	/// <inheritdoc cref="TargetDescriptor.bProfilingCompile"/>
+	/// <inheritdoc cref="TargetDescriptor.ProfilingCompile"/>
 	public bool bProfilingCompile { get; init; }
 
 	/// <inheritdoc cref="TargetDescriptor.IntermediateEnvironment"/>
@@ -115,14 +115,14 @@ internal record class OriginalTargetDescriptor
 			AdditionalArguments = targetDescriptor.AdditionalArguments,
 			IsTestsTarget = targetDescriptor.IsTestsTarget,
 			ForeignPlugin = targetDescriptor.ForeignPlugin,
-			bBuildPluginAsLocal = targetDescriptor.bBuildPluginAsLocal,
-			bBuildDependantPlugins = targetDescriptor.bBuildDependantPlugins,
+			bBuildPluginAsLocal = targetDescriptor.BuildPluginAsLocal,
+			bBuildDependantPlugins = targetDescriptor.BuildDependantPlugins,
 			OnlyModuleNames = ImmutableHashSet.Create(targetDescriptor.OnlyModuleNames.Comparer, [.. targetDescriptor.OnlyModuleNames]),
 			FileLists = ImmutableArray.Create(fileLists),
 			SpecificFilesToCompile = ImmutableArray.Create(specificFilesToCompile),
 			RelativePathsToSpecificFilesToCompile = ImmutableArray.Create(relativePathsToSpecificFiles),
 			WorkingDir = targetDescriptor.WorkingDir,
-			bSingleFileBuildDependents = targetDescriptor.bSingleFileBuildDependents,
+			bSingleFileBuildDependents = targetDescriptor.SingleFileBuildDependents,
 			HotReloadMode = targetDescriptor.HotReloadMode,
 			HotReloadModuleNameToSuffix = ImmutableDictionary.CreateRange<string, int>(
 				targetDescriptor.HotReloadModuleNameToSuffix.Comparer,
@@ -130,12 +130,12 @@ internal record class OriginalTargetDescriptor
 			LiveCodingModules = targetDescriptor.LiveCodingModules,
 			LiveCodingManifest = targetDescriptor.LiveCodingManifest,
 			LiveCodingLimit = targetDescriptor.LiveCodingLimit,
-			bQuiet = targetDescriptor.bQuiet,
-			bRebuild = targetDescriptor.bRebuild,
-			bUseUnityBuild = targetDescriptor.bUseUnityBuild,
-			bForceUnityBuild = targetDescriptor.bForceUnityBuild,
-			bIWYU = targetDescriptor.bIWYU,
-			bProfilingCompile = targetDescriptor.bProfilingCompile,
+			bQuiet = targetDescriptor.Quiet,
+			bRebuild = targetDescriptor.Rebuild,
+			bUseUnityBuild = targetDescriptor.UseUnityBuild,
+			bForceUnityBuild = targetDescriptor.ForceUnityBuild,
+			bIWYU = targetDescriptor.EnableIWYU,
+			bProfilingCompile = targetDescriptor.ProfilingCompile,
 			IntermediateEnvironment = targetDescriptor.IntermediateEnvironment,
 		};
 	}

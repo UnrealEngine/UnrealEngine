@@ -21,32 +21,32 @@ namespace UnrealBuildTool
 		/// Path to the project file to query
 		/// </summary>
 		[CommandLine("-Project=")]
-		FileReference? ProjectFile = null;
+		FileReference? _projectFile = null;
 
 		/// <summary>
 		/// Path to the output file to receive information about the targets
 		/// </summary>
 		[CommandLine("-Output=")]
-		FileReference? OutputFile = null;
+		FileReference? _outputFile = null;
 
 		/// <summary>
 		/// Write out program targets, has presedence over IncludeAllTargets.
 		/// </summary>
 		[CommandLine("-DontIncludeProgramTargets", Value = "false")]
-		bool bIncludeProgramTargets = true;
+		bool _includeProgramTargets = true;
 
 		/// <summary>
 		/// Write out all targets, even if a default is specified in the BuildSettings section of the Default*.ini files.
 		/// </summary>
 		[CommandLine("-IncludeAllTargets")]
-		bool bIncludeAllTargets = false;
+		bool _includeAllTargets = false;
 
 		/// <summary>
 		/// Write all targets from parent assemblies (useful for EngineRules which can be chained)
 		/// </summary>
 		[CommandLine("-IncludeParentAssembly", Value = "true")]
 		[CommandLine("-DontIncludeParentAssembly", Value = "false")]
-		bool bIncludeParentAssembly = true;
+		bool _includeParentAssembly = true;
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -65,21 +65,21 @@ namespace UnrealBuildTool
 			arguments.ApplyTo(buildConfiguration);
 
 			// Ensure the path to the output file is valid
-			OutputFile ??= GetDefaultOutputFile(ProjectFile);
+			_outputFile ??= GetDefaultOutputFile(_projectFile);
 
 			// Create the rules assembly
 			RulesAssembly assembly;
 			string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
 			using (await SingleInstanceMutex.AcquireAsync(mutexName))
 			{
-				assembly = ProjectFile != null
-					? RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger)
+				assembly = _projectFile != null
+					? RulesCompiler.CreateProjectRulesAssembly(_projectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger)
 					: RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger);
 			}
 
 			// Write information about these targets
-			WriteTargetInfo(ProjectFile, assembly, OutputFile, arguments, logger, bIncludeAllTargets, bIncludeParentAssembly, bIncludeProgramTargets);
-			logger.LogInformation("Written {OutputFile}", OutputFile);
+			WriteTargetInfo(_projectFile, assembly, _outputFile, arguments, logger, _includeAllTargets, _includeParentAssembly, _includeProgramTargets);
+			logger.LogInformation("Written {OutputFile}", _outputFile);
 			return 0;
 		}
 

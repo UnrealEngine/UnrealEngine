@@ -865,28 +865,28 @@ namespace UnrealBuildTool.GDK
 
 #pragma warning disable IDE0044 // Make field readonly - these private fields are set by the command line.
 		[CommandLine("-Executable", Required = false)]
-		string? Executable = null;
+		string? _executable = null;
 
 		[CommandLine("-Configuration", Required = false)]
-		UnrealTargetConfiguration? Configuration = null;
+		UnrealTargetConfiguration? _configuration = null;
 
 		[CommandLine("-Architecture", Required = false)]
-		UnrealArch? Architecture = null;
+		UnrealArch? _architecture = null;
 
 		[CommandLine("-Project", Required = false)]
-		FileReference? ProjectFile = null;
+		FileReference? _projectFile = null;
 
 		[CommandLine("-Platform", Required = true)]
-		UnrealTargetPlatform? Platform = null;
+		UnrealTargetPlatform? _platform = null;
 
 		[CommandLine("-Target", Required = true)]
-		string? TargetName = null;
+		string? _targetName = null;
 
 		[CommandLine("-CustomConfig", Required = false)]
-		string CustomConfig = "";
+		string _customConfig = "";
 
 		[CommandLine("-OutputDirectory", Required = true)]
-		DirectoryReference? OutputDirectory = null;
+		DirectoryReference? _outputDirectory = null;
 #pragma warning restore IDE0044
 
 		/// <inheritdoc/>
@@ -896,16 +896,16 @@ namespace UnrealBuildTool.GDK
 			Arguments.CheckAllArgumentsUsed();
 
 			List<AppXManifestExecutable> executables;
-			if (Executable == null || Configuration == null)
+			if (_executable == null || _configuration == null)
 			{
 				executables = [];
 			}
 			else
 			{
-				executables = [ new (Configuration!.Value, Executable!, Architecture ) ];
+				executables = [ new (_configuration!.Value, _executable!, _architecture ) ];
 			}
 
-			GDKGameConfigGenerator.Create((UnrealTargetPlatform)Platform!, Logger, OutputDirectory!, TargetName, ProjectFile, executables, CustomConfig: CustomConfig);
+			GDKGameConfigGenerator.Create((UnrealTargetPlatform)_platform!, Logger, _outputDirectory!, _targetName, _projectFile, executables, CustomConfig: _customConfig);
 
 			return Task.FromResult(0);
 		}

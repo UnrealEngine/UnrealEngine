@@ -388,10 +388,10 @@ namespace UnrealBuildTool
 			includeDirectoriesList.Append(CMakeSectionEnd);
 			preprocessorDefinitionsList.Append(CMakeSectionEnd);
 
-			if (bIncludeShaderSource)
+			if (IncludeShaderSource)
 			{
 				cmakefileContent.Append("# Optional Shader Include\n");
-				if (!IsProjectBuild || bIncludeEngineSource)
+				if (!IsProjectBuild || IncludeEngineSource)
 				{
 					cmakefileContent.Append("include(\"" + engineShadersFilePath + "\")\n");
 					cmakefileContent.Append("set_source_files_properties(${ENGINE_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
@@ -401,10 +401,10 @@ namespace UnrealBuildTool
 				cmakefileContent.Append("source_group(\"Shader Files\" REGULAR_EXPRESSION .*.usf)\n\n");
 			}
 
-			if (bIncludeConfigFiles)
+			if (IncludeConfigFiles)
 			{
 				cmakefileContent.Append("# Optional Config Include\n");
-				if (!IsProjectBuild || bIncludeEngineSource)
+				if (!IsProjectBuild || IncludeEngineSource)
 				{
 					cmakefileContent.Append("include(\"" + engineConfigsFilePath + "\")\n");
 					cmakefileContent.Append("set_source_files_properties(${ENGINE_CONFIG_FILES} PROPERTIES HEADER_FILE_ONLY TRUE)\n");
@@ -422,7 +422,7 @@ namespace UnrealBuildTool
 				ubtArguements += " -game";
 			}
 			// Should the builder output progress ticks
-			if (ProgressWriter.s_bWriteMarkup)
+			if (ProgressWriter.s_writeMarkup)
 			{
 				ubtArguements += " -progress";
 			}
@@ -487,7 +487,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create Build Template
-			if (IsProjectBuild && !bIncludeEngineSource)
+			if (IsProjectBuild && !IncludeEngineSource)
 			{
 				cmakefileContent.AppendLine("add_executable(FakeTarget ${PROJECT_HEADER_FILES} ${PROJECT_SOURCE_FILES} ${PROJECT_CSHARP_FILES} ${PROJECT_SHADER_FILES} ${PROJECT_CONFIG_FILES})");
 			}
@@ -664,10 +664,10 @@ namespace UnrealBuildTool
 				{
 					case "-CMAKEMINIMALTARGETS":
 						// To speed things up
-						bIncludeDocumentation = false;
-						bIncludeShaderSource = true;
-						bIncludeTemplateFiles = false;
-						bIncludeConfigFiles = true;
+						IncludeDocumentation = false;
+						IncludeShaderSource = true;
+						IncludeTemplateFiles = false;
+						IncludeConfigFiles = true;
 						// We want to filter out sets of targets to speed up builds via cmake
 						bCmakeMinimalTargets = true;
 						break;

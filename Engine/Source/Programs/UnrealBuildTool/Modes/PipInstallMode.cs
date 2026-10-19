@@ -54,7 +54,7 @@ namespace UnrealBuildTool.Modes
 		/// Disable requiring hashes in pip install requirements (NOTE: this is insecure and may simplify supply-chain attacks)
 		/// </summary>
 		[CommandLine("-IgnoreHashes", Description = "Do not require package hashes (WARNING: Enabling this flag is security risk)")]
-		public bool bIgnoreHashes = false;
+		public bool IgnoreHashes = false;
 
 		/// <summary>
 		/// Allow overriding the index url (this will also disable extra-urls)
@@ -66,7 +66,7 @@ namespace UnrealBuildTool.Modes
 		/// Run pip installer on all plugins in project and engine
 		/// </summary>
 		[CommandLine("-AllPlugins", Description = "Run pip installer on all plugins in project and engine")]
-		public bool bAllPlugins = false;
+		public bool AllPlugins = false;
 
 		/// <summary>
 		/// Execute the command
@@ -128,13 +128,13 @@ namespace UnrealBuildTool.Modes
 				installDir = envInstallPath;
 			}
 
-			PipEnv pip = new(installDir, targetDescriptor, logger, ProgressWriter.s_bWriteMarkup);
+			PipEnv pip = new(installDir, targetDescriptor, logger, ProgressWriter.s_writeMarkup);
 			if ((Action & (PipAction)ActionBits.GenReqs) != 0)
 			{
 				// Make sure the virtual environment used for installs is compatible with python interpreter version
 				pip.RemoveInvalidVenv(PythonInterpreter);
 
-				pip.WritePluginsListing(target, logger, bAllPlugins);
+				pip.WritePluginsListing(target, logger, AllPlugins);
 				if (!pip.WritePluginDependencies())
 				{
 					return 1;
@@ -152,7 +152,7 @@ namespace UnrealBuildTool.Modes
 			if ((Action & (PipAction)ActionBits.ParseReqs) != 0)
 			{
 
-				if (!pip.ParsePluginDependencies(!bIgnoreHashes))
+				if (!pip.ParsePluginDependencies(!IgnoreHashes))
 				{
 					return 1;
 				}
@@ -160,7 +160,7 @@ namespace UnrealBuildTool.Modes
 
 			if ((Action & (PipAction)ActionBits.InstallReqs) != 0)
 			{
-				if (!pip.InstallPluginDependencies(!bIgnoreHashes, false, OverrideIndexUrl))
+				if (!pip.InstallPluginDependencies(!IgnoreHashes, false, OverrideIndexUrl))
 				{
 					return 1;
 				}

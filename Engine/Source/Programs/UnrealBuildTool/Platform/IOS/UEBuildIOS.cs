@@ -176,51 +176,51 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework")]
 		[CommandLine("-build-as-framework")]
-		public readonly bool bBuildAsFramework = false;
+		public readonly bool BuildAsFramework = false;
 
 		/// <summary>
 		/// Whether to generate a native Xcode project as a wrapper for the framework.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject")]
-		public readonly bool bGenerateFrameworkWrapperProject = false;
+		public readonly bool GenerateFrameworkWrapperProject = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM file or not.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGeneratedSYMFile")]
 		[CommandLine("-generatedsymfile")]
-		public readonly bool bGeneratedSYMFile = false;
+		public readonly bool GenerateDsymFile = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM bundle (as opposed to single file dSYM)
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGeneratedSYMBundle")]
 		[CommandLine("-generatedsymbundle")]
-		public readonly bool bGeneratedSYMBundle = false;
+		public readonly bool GenerateDsymBundle = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM file or not.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateCrashReportSymbols")]
-		public readonly bool bGenerateCrashReportSymbols = false;
+		public readonly bool GenerateCrashReportSymbols = false;
 
 		/// <summary>
 		/// The minimum supported version
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "MinimumiOSVersion")]
-		private readonly string? MinimumIOSVersion = null;
+		private readonly string? _minimumIOSVersion = null;
 
 		/// <summary>
 		/// Whether to support iPhone
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone")]
-		private readonly bool bSupportsIPhone = true;
+		private readonly bool _supportsIPhone = true;
 
 		/// <summary>
 		/// Whether to support iPad
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad")]
-		private readonly bool bSupportsIPad = true;
+		private readonly bool _supportsIPad = true;
 
 		/// <summary>
 		/// additional linker flags for shipping
@@ -250,31 +250,31 @@ namespace UnrealBuildTool
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableStoreKitSupport")]
-		public readonly bool bEnableStoreKitSupport = true;
+		public readonly bool EnableStoreKitSupport = true;
 
 		/// <summary>
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport")]
-		public readonly bool bNotificationsEnabled = false;
+		public readonly bool NotificationsEnabled = false;
 
 		/// <summary>
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch")]
-		public readonly bool bBackgroundFetchEnabled = false;
+		public readonly bool BackgroundFetchEnabled = false;
 
 		/// <summary>
 		/// true if iTunes file sharing support is enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing")]
-		public readonly bool bFileSharingEnabled = false;
+		public readonly bool FileSharingEnabled = false;
 
 		/// <summary>
 		/// true if the iOS app should adopt the UIScene-based lifecycle (TN3187). Compile-time only.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle")]
-		public readonly bool bUseSceneBasedLifecycle = false;
+		public readonly bool UseSceneBasedLifecycle = false;
 
 		/// <summary>
 		/// The bundle identifier
@@ -286,7 +286,7 @@ namespace UnrealBuildTool
 		/// true if using Xcode managed provisioning, else false
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bAutomaticSigning")]
-		public readonly bool bAutomaticSigning = false;
+		public readonly bool AutomaticSigning = false;
 
 		/// <summary>
 		/// The IOS Team ID
@@ -298,19 +298,19 @@ namespace UnrealBuildTool
 		/// true to change FORCEINLINE to a regular INLINE.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableForceInline")]
-		public readonly bool bDisableForceInline = false;
+		public readonly bool DisableForceInline = false;
 
 		/// <summary>
 		/// true if IDFA are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableAdvertisingIdentifier")]
-		public readonly bool bEnableAdvertisingIdentifier = false;
+		public readonly bool EnableAdvertisingIdentifier = false;
 
 		/// <summary>
 		/// true when building for distribution
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/UnrealEd.ProjectPackagingSettings", "ForDistribution")]
-		public readonly bool bForDistribution = false;
+		public readonly bool ForDistribution = false;
 
 		/// <summary>
 		/// override for the app's display name if different from the project name
@@ -331,7 +331,7 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				switch (MinimumIOSVersion)
+				switch (_minimumIOSVersion)
 				{
 					case "IOS_15":
 						return "15.0";
@@ -345,14 +345,14 @@ namespace UnrealBuildTool
 						return "26.0";
 					case "IOS_Minimum":
 					default:
-						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_", StringComparison.Ordinal))
+						if (String.IsNullOrEmpty(_minimumIOSVersion) || _minimumIOSVersion.StartsWith("IOS_", StringComparison.Ordinal))
 						{
 							return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
 						}
 						else
 						{
 							// Assume the user is overriding the defaults, ie: "17.4.1"
-							return MinimumIOSVersion;
+							return _minimumIOSVersion;
 						}
 				}
 			}
@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 		/// Enables iOS 16 dynamic linker workaround
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableIOS16DynLinkerBugWAR")]
-		public readonly bool bEnableIOS16DynLinkerBugWAR = false;
+		public readonly bool EnableIOS16DynLinkerBugWAR = false;
 
 		/// <summary>
 		/// which devices the game is allowed to run on
@@ -371,11 +371,11 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (bSupportsIPad && !bSupportsIPhone)
+				if (_supportsIPad && !_supportsIPhone)
 				{
 					return "2";
 				}
-				else if (!bSupportsIPad && bSupportsIPhone)
+				else if (!_supportsIPad && _supportsIPhone)
 				{
 					return "1";
 				}
@@ -634,14 +634,14 @@ namespace UnrealBuildTool
 			if (AppleExports.CreatingAppOnWindows(Target.ProjectFile))
 			{
 				// In apple on windows mode, if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
-				if (Target.IOSPlatform.bStripSymbols || Target.IOSPlatform.ProjectSettings.bGeneratedSYMFile || Unreal.IsBuildMachine())
+				if (Target.IOSPlatform.bStripSymbols || Target.IOSPlatform.ProjectSettings.GenerateDsymFile || Unreal.IsBuildMachine())
 				{
 					Target.IOSPlatform.bGeneratedSYM = true;
 				}
 			}
 
 			// Set bShouldCompileAsDLL when building as a framework
-			Target.bShouldCompileAsDLL = Target.IOSPlatform.ProjectSettings.bBuildAsFramework;
+			Target.bShouldCompileAsDLL = Target.IOSPlatform.ProjectSettings.BuildAsFramework;
 		}
 
 		public override void ValidateTarget(TargetRules Target)
@@ -873,7 +873,7 @@ namespace UnrealBuildTool
 				IOSProjectSettings projectSettings = ReadProjectSettings(InTarget.ProjectFile);
 
 				// which format?
-				if (projectSettings.bGeneratedSYMBundle)
+				if (projectSettings.GenerateDsymBundle)
 				{
 					return [".dSYM.zip"];
 				}
@@ -1073,7 +1073,7 @@ namespace UnrealBuildTool
 				Rules.PublicFrameworks.Add("QuartzCore");
 
 				IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
-				if (projectSettings.bEnableIOS16DynLinkerBugWAR &&
+				if (projectSettings.EnableIOS16DynLinkerBugWAR &&
 					Target.Platform == UnrealTargetPlatform.IOS)
 				{
 					Rules.PublicDependencyModuleNames.Add("Interpose");
@@ -1118,7 +1118,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
 			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
-			if (projectSettings.bNotificationsEnabled)
+			if (projectSettings.NotificationsEnabled)
 			{
 				CompileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=1");
 			}
@@ -1126,7 +1126,7 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=0");
 			}
-			if (projectSettings.bBackgroundFetchEnabled)
+			if (projectSettings.BackgroundFetchEnabled)
 			{
 				CompileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=1");
 			}
@@ -1134,7 +1134,7 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=0");
 			}
-			if (projectSettings.bFileSharingEnabled)
+			if (projectSettings.FileSharingEnabled)
 			{
 				CompileEnvironment.Definitions.Add("FILESHARING_ENABLED=1");
 			}
@@ -1143,7 +1143,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add("FILESHARING_ENABLED=0");
 			}
 
-			CompileEnvironment.Definitions.Add("UE_DISABLE_FORCE_INLINE=" + (projectSettings.bDisableForceInline ? "1" : "0"));
+			CompileEnvironment.Definitions.Add("UE_DISABLE_FORCE_INLINE=" + (projectSettings.DisableForceInline ? "1" : "0"));
 
 			if (Target.Architecture == UnrealArch.IOSSimulator || Target.Architecture == UnrealArch.TVOSSimulator)
 			{
@@ -1154,7 +1154,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add("WITH_IOS_SIMULATOR=0");
 			}
 
-			if (projectSettings.bEnableAdvertisingIdentifier)
+			if (projectSettings.EnableAdvertisingIdentifier)
 			{
 				CompileEnvironment.Definitions.Add("ENABLE_ADVERTISING_IDENTIFIER=1");
 			}
@@ -1181,7 +1181,7 @@ namespace UnrealBuildTool
 			LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("GameKit"));
 			LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("DeviceCheck"));
 
-			if (projectSettings.bEnableStoreKitSupport)
+			if (projectSettings.EnableStoreKitSupport)
 			{
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=1");
 				LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("StoreKit"));
@@ -1191,7 +1191,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
 			}
 
-			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (projectSettings.bUseSceneBasedLifecycle ? "1" : "0"));
+			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (projectSettings.UseSceneBasedLifecycle ? "1" : "0"));
 
 			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
 			{

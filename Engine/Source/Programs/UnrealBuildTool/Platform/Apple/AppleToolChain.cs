@@ -69,7 +69,7 @@ namespace UnrealBuildTool
 		public readonly ReadOnlyTargetRules? Target;
 
 		// cache some ini settings
-		readonly bool _bUseSwiftUIMain;
+		readonly bool _useSwiftUIMain;
 
 		/// <summary>
 		/// Serializer options for serializing <see cref="ApplePostBuildSyncTarget"/> instances.
@@ -90,7 +90,7 @@ namespace UnrealBuildTool
 			ProjectFile = target?.ProjectFile;
 			_toolChainSettings = new Lazy<AppleToolChainSettings>(inCreateSettings);
 
-			AppleExports.GetSwiftIntegrationSettings(ProjectFile, target == null ? TargetType.Game : target.Type, target == null ? UnrealTargetPlatform.Mac : target.Platform, out _bUseSwiftUIMain, out _);
+			AppleExports.GetSwiftIntegrationSettings(ProjectFile, target == null ? TargetType.Game : target.Type, target == null ? UnrealTargetPlatform.Mac : target.Platform, out _useSwiftUIMain, out _);
 			// Initialize portable toolchain for distributed compilation of non-SDK files
 			InitializePortableToolchain(target);
 		}
@@ -697,7 +697,7 @@ namespace UnrealBuildTool
 			// swift doesn't pass it's defines along to C++ when importing a C header, and it also doesn't have values for defines
 			arguments.Add($"-DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}");
 			arguments.Add($"-Xcc -DPLATFORM_{Target.Platform.ToString().ToUpperInvariant()}=1");
-			if (_bUseSwiftUIMain)
+			if (_useSwiftUIMain)
 			{
 				arguments.Add("-DUE_USE_SWIFT_UI_MAIN");
 				if (_toolChainSettings.Value.SDKVersionFloat < 2.0)
@@ -1243,10 +1243,10 @@ namespace UnrealBuildTool
 
 		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")] 
 		[CommandLine("-ModernXcode")]
-		public bool bModernXcode = true;
+		public bool ModernXcode = true;
 
 		[CommandLine("-noEntitlements")]
-		public bool bNoEntitlements;
+		public bool NoEntitlements;
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{

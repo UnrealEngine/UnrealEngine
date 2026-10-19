@@ -15,21 +15,21 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Whether to verify that any libs the application links to are using the same GDK edition
 			/// </summary>
-			[XmlConfigFile(Category = "GDKPlatform")]
-			public bool bVerifyLibGDKEditions = false;
+			[XmlConfigFile(Category = "GDKPlatform", Name = "bVerifyLibGDKEditions")]
+			public bool VerifyLibGDKEditions = false;
 
 			/// <summary>
 			/// Whether to verify that any DLLs the application links to are using the same GDK edition
 			/// </summary>
-			[XmlConfigFile(Category = "GDKPlatform")]
-			public bool bVerifyDLLGDKEditions = false;
+			[XmlConfigFile(Category = "GDKPlatform", Name = "bVerifyDLLGDKEditions")]
+			public bool VerifyDLLGDKEditions = false;
 
 			public Config()
 			{
 				XmlConfig.ApplyTo(this);
 
-				bVerifyLibGDKEditions |= Environment.GetCommandLineArgs().Contains("-VerifyLibGDKEditions", StringComparer.InvariantCultureIgnoreCase);
-				bVerifyDLLGDKEditions |= Environment.GetCommandLineArgs().Contains("-VerifyDLLGDKEditions", StringComparer.InvariantCultureIgnoreCase);
+				VerifyLibGDKEditions |= Environment.GetCommandLineArgs().Contains("-VerifyLibGDKEditions", StringComparer.InvariantCultureIgnoreCase);
+				VerifyDLLGDKEditions |= Environment.GetCommandLineArgs().Contains("-VerifyDLLGDKEditions", StringComparer.InvariantCultureIgnoreCase);
 			}
 		};
 
@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 		internal static void VerifyLinkEnvironment(VCEnvironment envVars, LinkEnvironment linkEnvironment, bool bBuildImportLibraryOnly, ILogger logger)
 		{
 			Config config = new();
-			if (linkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly || !config.bVerifyLibGDKEditions)
+			if (linkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly || !config.VerifyLibGDKEditions)
 			{
 				return;
 			}
@@ -121,7 +121,7 @@ namespace UnrealBuildTool
 		internal static void VerifyRuntimeDependencies(VCEnvironment envVars, UnrealTargetPlatform platform, IEnumerable<FileReference> runtimeFileDependencies, ILogger logger)
 		{
 			Config config = new();
-			if (!config.bVerifyDLLGDKEditions)
+			if (!config.VerifyDLLGDKEditions)
 			{
 				return;
 			}

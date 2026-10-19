@@ -25,44 +25,44 @@ namespace UnrealBuildTool
 		/// Whether we're building implicit tests (default is explicit)
 		/// </summary>
 		[CommandLine("-Implicit")]
-		bool bImplicit = false;
+		bool _implicit = false;
 
 		/// <summary>
 		/// Whether we're cleaning tests instead of just building
 		/// </summary>
 		[CommandLine("-CleanTests")]
-		bool bCleanTests = false;
+		bool _cleanTests = false;
 
 		/// <summary>
 		/// Whether we're rebuilding tests instead of just building
 		/// </summary>
 		[CommandLine("-RebuildTests")]
-		bool bRebuildTests = false;
+		bool _rebuildTests = false;
 
 		/// <summary>
 		/// Updates tests' build graph metadata files for explicit tests
 		/// </summary>
 		[CommandLine("-GenerateMetadata")]
-		bool bGenerateMetadata = false;
+		bool _generateMetadata = false;
 
 		/// <summary>
 		/// Specific project file to run tests on or update test metadata
 		/// </summary>
 		[CommandLine("-Project")]
-		FileReference? ProjectFile = null;
+		FileReference? _projectFile = null;
 
 		/// <summary>
 		/// Specific modules to be selected as the only test bearers, as a comma separated string
 		/// </summary>
 		[CommandLine("-SelectModules")]
-		string SelectModules = String.Empty;
+		string _selectModules = String.Empty;
 
 		/// <summary>
 		/// Whether this build needs code coverage. Read here too (not just via TargetRules.bCodeCoverage) so
 		/// -SelectModules can scope instrumentation - see AnalyzeDependencyGraph.
 		/// </summary>
 		[CommandLine("-CodeCoverage", Value = "true")]
-		bool bCodeCoverage = false;
+		bool _codeCoverage = false;
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -93,22 +93,22 @@ namespace UnrealBuildTool
 				moduleNames = [.. generateFor!.Split(',')];
 			}
 
-			if (bGenerateMetadata)
+			if (_generateMetadata)
 			{
 				Logger.LogInformation("Retrieving rules...");
 
 				RulesAssembly rulesAssembly;
 
-				if (ProjectFile != null)
+				if (_projectFile != null)
 				{
-					rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
+					rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(_projectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
 				}
 				else
 				{
 					rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
 				}
 				GenerateMetadataForTestsInAssembly(rulesAssembly, moduleNames, Logger);
-				if (ProjectFile == null && rulesAssembly.Parent != null)
+				if (_projectFile == null && rulesAssembly.Parent != null)
 				{
 					// Non-program rules (includes plugins)
 					GenerateMetadataForTestsInAssembly(rulesAssembly.Parent, moduleNames, Logger);
@@ -132,11 +132,11 @@ namespace UnrealBuildTool
 
 			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
 			List<string> additionalArgs = [.. testTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
-			if (!String.IsNullOrWhiteSpace(SelectModules))
+			if (!String.IsNullOrWhiteSpace(_selectModules))
 			{
-				additionalArgs.Add($"-SelectModules={SelectModules}");
+				additionalArgs.Add($"-SelectModules={_selectModules}");
 			}
-			if (bCodeCoverage)
+			if (_codeCoverage)
 			{
 				// Consumed above into this mode's field, dropped from AdditionalArguments; re-inject so
 				// TargetRules still sees it.
@@ -148,7 +148,7 @@ namespace UnrealBuildTool
 			}
 			testTargetDescriptor.AdditionalArguments = new([.. additionalArgs]);
 
-			if (bImplicit)
+			if (_implicit)
 			{
 				testTargetDescriptor.Name += "Tests";
 				testTargetDescriptor.IsTestsTarget = true;
@@ -156,12 +156,12 @@ namespace UnrealBuildTool
 
 			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
 			{
-				if (bCleanTests)
+				if (_cleanTests)
 				{
 					Logger.LogInformation("Cleaning tests for target {Target}...", testTargetDescriptor.Name);
 					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
 				}
-				else if (bRebuildTests)
+				else if (_rebuildTests)
 				{
 					Logger.LogInformation("Rebuilding tests for target {Target}...", testTargetDescriptor.Name);
 					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
@@ -342,9 +342,9 @@ namespace UnrealBuildTool
 			// coverage instrumentation.
 			List<DirectoryReference> selectedModuleDirectories = [];
 
-			if (SelectModules.Length > 0)
+			if (_selectModules.Length > 0)
 			{
-				string[] selectModulesArray = SelectModules.Split(',');
+				string[] selectModulesArray = _selectModules.Split(',');
 				List<string> selectModulesArrayCopy = [.. selectModulesArray];
 				moduleNames.AddRange(selectModulesArray);
 				foreach (string moduleName in selectModulesArray)
@@ -359,7 +359,7 @@ namespace UnrealBuildTool
 						logger.LogInformation("Module {Module} will not be selected because it could not be found for target {Target}.", moduleName, targetDescriptor.Name);
 						moduleNames.Remove(moduleName);
 						selectModulesArrayCopy.Remove(moduleName);
-						SelectModules = String.Join(",", selectModulesArrayCopy);
+						_selectModules = String.Join(",", selectModulesArrayCopy);
 					}
 					if (module != null)
 					{
@@ -383,7 +383,7 @@ namespace UnrealBuildTool
 							}
 							moduleNames.Remove(moduleName);
 							selectModulesArrayCopy.Remove(moduleName);
-							SelectModules = String.Join(",", selectModulesArrayCopy);
+							_selectModules = String.Join(",", selectModulesArrayCopy);
 						}
 					}
 				}
@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 
 			// With coverage + a module selection, restrict instrumentation to the selected module(s)' own
 			// source; dependencies still compile/link, just uninstrumented.
-			if (bCodeCoverage && selectedModuleDirectories.Count > 0)
+			if (_codeCoverage && selectedModuleDirectories.Count > 0)
 			{
 				FileReference filterListFile = FileReference.Combine(target.ReceiptFileName.Directory, "CodeCoverageFilterFiles.txt");
 				IEnumerable<string> filterLines = selectedModuleDirectories.Select(dir => $"src:{dir.FullName.Replace('\\', '/')}/*");

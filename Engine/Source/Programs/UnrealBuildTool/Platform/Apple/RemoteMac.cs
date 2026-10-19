@@ -34,32 +34,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// These two variables will be loaded from the XML config file in XmlConfigLoader.Init().
 		/// </summary>
-		[XmlConfigFile]
-		private string? ServerName;
+		[XmlConfigFile(Name = "ServerName")]
+		private string? _serverName;
 
 		/// <summary>
 		/// The remote username.
 		/// </summary>
-		[XmlConfigFile]
-		private string? UserName;
+		[XmlConfigFile(Name = "UserName")]
+		private string? _userName;
 
 		/// <summary>
 		/// If set, instead of looking for RemoteToolChainPrivate.key in the usual places (Documents/Unreal, Engine/UnrealBuildTool/SSHKeys or Engine/Build/SSHKeys), this private key will be used.
 		/// </summary>
-		[XmlConfigFile]
-		private FileReference? SshPrivateKey;
+		[XmlConfigFile(Name = "SshPrivateKey")]
+		private FileReference? _sshPrivateKey;
 
 		/// <summary>
 		/// The authentication used for Rsync (for the -e rsync flag).
 		/// </summary>
-		[XmlConfigFile]
-		private string RsyncAuthentication = "./ssh -i '${CYGWIN_SSH_PRIVATE_KEY}'";
+		[XmlConfigFile(Name = "RsyncAuthentication")]
+		private string _rsyncAuthentication = "./ssh -i '${CYGWIN_SSH_PRIVATE_KEY}'";
 
 		/// <summary>
 		/// The authentication used for SSH (probably similar to RsyncAuthentication).
 		/// </summary>
-		[XmlConfigFile]
-		private string SshAuthentication = "-i '${CYGWIN_SSH_PRIVATE_KEY}'";
+		[XmlConfigFile(Name = "SshAuthentication")]
+		private string _sshAuthentication = "-i '${CYGWIN_SSH_PRIVATE_KEY}'";
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -169,14 +169,14 @@ namespace UnrealBuildTool
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, engineIniPath, UnrealTargetPlatform.IOS);
 
 			// Read the project settings if we don't have anything in the build configuration settings
-			if (String.IsNullOrEmpty(ServerName))
+			if (String.IsNullOrEmpty(_serverName))
 			{
 				// Read the server name
 				string iniServerName;
 
 				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerName", out iniServerName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerName", out iniServerName)) && !String.IsNullOrEmpty(iniServerName))
 				{
-					ServerName = iniServerName;
+					_serverName = iniServerName;
 				}
 				else
 				{
@@ -187,56 +187,56 @@ namespace UnrealBuildTool
 				string iniUserName;
 				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RSyncUsername", out iniUserName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRSyncUsername", out iniUserName)) && !String.IsNullOrEmpty(iniUserName))
 				{
-					UserName = iniUserName;
+					_userName = iniUserName;
 				}
 			}
 
 			// Split port out from the server name
-			int portIdx = ServerName.LastIndexOf(':');
+			int portIdx = _serverName.LastIndexOf(':');
 			if (portIdx != -1)
 			{
-				string port = ServerName[(portIdx + 1)..];
+				string port = _serverName[(portIdx + 1)..];
 				if (!Int32.TryParse(port, out _serverPort))
 				{
-					throw new BuildException("Unable to parse port number from '{0}'", ServerName);
+					throw new BuildException("Unable to parse port number from '{0}'", _serverName);
 				}
-				ServerName = ServerName[..portIdx];
+				_serverName = _serverName[..portIdx];
 			}
 
 			// If a user name is not set, use the current user
-			if (String.IsNullOrEmpty(UserName))
+			if (String.IsNullOrEmpty(_userName))
 			{
-				UserName = Environment.UserName;
+				_userName = Environment.UserName;
 			}
 
 			// Print out the server info
-			logger.LogInformation("[Remote] Using remote server '{ServerName}' on port {ServerPort} (user '{UserName}')", ServerName, _serverPort, UserName);
+			logger.LogInformation("[Remote] Using remote server '{ServerName}' on port {ServerPort} (user '{UserName}')", _serverName, _serverPort, _userName);
 
 			// Get the path to the SSH private key
 			string overrideSshPrivateKeyPath;
 			if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondarySSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath)) && !String.IsNullOrEmpty(overrideSshPrivateKeyPath))
 			{
-				SshPrivateKey = new FileReference(overrideSshPrivateKeyPath);
-				if (!FileReference.Exists(SshPrivateKey))
+				_sshPrivateKey = new FileReference(overrideSshPrivateKeyPath);
+				if (!FileReference.Exists(_sshPrivateKey))
 				{
-					throw new BuildException("SSH private key specified in config file ({0}) does not exist.", SshPrivateKey);
+					throw new BuildException("SSH private key specified in config file ({0}) does not exist.", _sshPrivateKey);
 				}
 			}
 
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out _iniBundleIdentifier);
 
 			// If it's not set, look in the standard locations. If that fails, spawn the batch file to generate one.
-			if (SshPrivateKey == null && !TryGetSshPrivateKey(out SshPrivateKey))
+			if (_sshPrivateKey == null && !TryGetSshPrivateKey(out _sshPrivateKey))
 			{
-				logger.LogWarning("No SSH private key found for {UserName}@{ServerName}. Launching SSH to generate one.", UserName, ServerName);
+				logger.LogWarning("No SSH private key found for {UserName}@{ServerName}. Launching SSH to generate one.", _userName, _serverName);
 
 				StringBuilder commandLine = new();
 				commandLine.AppendFormat("/C \"\"{0}\"", FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", "MakeAndInstallSSHKey.bat"));
 				commandLine.AppendFormat(" \"{0}\"", _sshExe);
 				commandLine.AppendFormat(" \"{0}\"", _serverPort);
 				commandLine.AppendFormat(" \"{0}\"", _rsyncExe);
-				commandLine.AppendFormat(" \"{0}\"", UserName);
-				commandLine.AppendFormat(" \"{0}\"", ServerName);
+				commandLine.AppendFormat(" \"{0}\"", _userName);
+				commandLine.AppendFormat(" \"{0}\"", _serverName);
 				commandLine.AppendFormat(" \"{0}\"", DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments));
 				commandLine.AppendFormat(" \"{0}\"", GetLocalCygwinPath(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.MyDocuments)!));
 				commandLine.AppendFormat(" \"{0}\"", Unreal.EngineDirectory);
@@ -247,26 +247,26 @@ namespace UnrealBuildTool
 					childProcess.WaitForExit();
 				}
 
-				if (!TryGetSshPrivateKey(out SshPrivateKey))
+				if (!TryGetSshPrivateKey(out _sshPrivateKey))
 				{
-					throw new BuildException("Failed to generate SSH private key for {0}@{1}.", UserName, ServerName);
+					throw new BuildException("Failed to generate SSH private key for {0}@{1}.", _userName, _serverName);
 				}
 			}
 
 			// Print the path to the private key
-			logger.LogInformation("[Remote] Using private key at {SshPrivateKey}", SshPrivateKey);
+			logger.LogInformation("[Remote] Using private key at {SshPrivateKey}", _sshPrivateKey);
 
 			// resolve the rest of the strings
-			RsyncAuthentication = ExpandVariables(RsyncAuthentication);
-			SshAuthentication = ExpandVariables(SshAuthentication);
+			_rsyncAuthentication = ExpandVariables(_rsyncAuthentication);
+			_sshAuthentication = ExpandVariables(_sshAuthentication);
 
 			// Build a list of arguments for SSH
 			_commonSshArguments =
 			[
 				"-o BatchMode=yes",
-				SshAuthentication,
+				_sshAuthentication,
 				String.Format("-p {0}", _serverPort),
-				String.Format("\"{0}@{1}\"", UserName, ServerName),
+				String.Format("\"{0}@{1}\"", _userName, _serverName),
 			];
 
 			// Build a list of arguments for Rsync
@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 			[
 				"--compress",
 				"--verbose",
-				String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, _serverPort),
+				String.Format("--rsh=\"{0} -p {1}\"", _rsyncAuthentication, _serverPort),
 				"--chmod=ugo=rwx",
 			];
 
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 				// use MacOS default system rsync for the upload of the 2.6.9 rsync binary
 				String.Format("--rsync-path=\"mkdir -p {0} && rsync\"", _remoteBaseDir),
 				String.Format("\"{0}\"", GetLocalCygwinPath(FileReference.Combine(cwrsync, "mac", "rsync"))),
-				String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, remoteFile),
+				String.Format("\"{0}@{1}\":'{2}'", _userName, _serverName, remoteFile),
 				"-q",
 			];
 
@@ -372,7 +372,7 @@ namespace UnrealBuildTool
 			// Find the first that exists
 			foreach (DirectoryReference location in locations)
 			{
-				FileReference keyFile = FileReference.Combine(location, "SSHKeys", ServerName!, UserName!, "RemoteToolChainPrivate.key");
+				FileReference keyFile = FileReference.Combine(location, "SSHKeys", _serverName!, _userName!, "RemoteToolChainPrivate.key");
 				if (FileReference.Exists(keyFile))
 				{
 					// MacOS Mojave includes a new version of SSH that generates keys that are incompatible with our version of SSH. Make sure the detected keys have the right signature.
@@ -398,8 +398,8 @@ namespace UnrealBuildTool
 		private string ExpandVariables(string input)
 		{
 			string result = input;
-			result = result.Replace("${SSH_PRIVATE_KEY}", SshPrivateKey!.FullName, StringComparison.Ordinal);
-			result = result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(SshPrivateKey), StringComparison.Ordinal);
+			result = result.Replace("${SSH_PRIVATE_KEY}", _sshPrivateKey!.FullName, StringComparison.Ordinal);
+			result = result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(_sshPrivateKey), StringComparison.Ordinal);
 			return result;
 		}
 
@@ -462,7 +462,7 @@ namespace UnrealBuildTool
 		public bool Build(TargetDescriptor targetDesc, FileReference remoteLogFile, bool bSkipPreBuildTargets, ILogger logger)
 		{
 			// Compile the rules assembly
-			RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDesc.ProjectFile, targetDesc.Name, false, false, false, targetDesc.ForeignPlugin, targetDesc.bBuildPluginAsLocal, logger);
+			RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDesc.ProjectFile, targetDesc.Name, false, false, false, targetDesc.ForeignPlugin, targetDesc.BuildPluginAsLocal, logger);
 
 			// Create the target rules
 			TargetRules rules = rulesAssembly.CreateTargetRules(targetDesc.Name, targetDesc.Platform, targetDesc.Configuration, targetDesc.Architectures, targetDesc.ProjectFile, targetDesc.AdditionalArguments, logger);
@@ -897,7 +897,7 @@ namespace UnrealBuildTool
 
 			List<string> arguments = RsyncArgumentsForUpload(_commonRsyncArguments, remoteDirectory);
 			arguments.Add(String.Format("\"{0}\"", GetLocalCygwinPath(localFile)));
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}'", UserName, ServerName, remoteFile));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}'", _userName, _serverName, remoteFile));
 			arguments.Add("-q");
 
 			int result = Rsync(String.Join(" ", arguments), logger);
@@ -919,7 +919,7 @@ namespace UnrealBuildTool
 			List<string> arguments = RsyncArgumentsForUpload(_basicRsyncArguments, remoteDirectory);
 			arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(localFileList)));
 			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", _userName, _serverName, remoteDirectory));
 			arguments.Add("-q");
 
 			int result = Rsync(String.Join(" ", arguments), logger);
@@ -940,7 +940,7 @@ namespace UnrealBuildTool
 
 			List<string> arguments = RsyncArgumentsForUpload(_commonRsyncArguments, remoteDirectory);
 			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", _userName, _serverName, remoteDirectory));
 			arguments.Add("-q");
 
 			int result = Rsync(String.Join(" ", arguments), logger);
@@ -966,7 +966,7 @@ namespace UnrealBuildTool
 			}
 			arguments.Add("--exclude='*'");
 			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", _userName, _serverName, remoteDirectory));
 
 			int result = Rsync(String.Join(" ", arguments), logger);
 			if (result != 0)
@@ -1127,7 +1127,7 @@ namespace UnrealBuildTool
 			}
 
 			List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}/{3}'", UserName, ServerName, mapping.RemoteDirectory, localFile.MakeRelativeTo(mapping.LocalDirectory).Replace('\\', '/')));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/{3}'", _userName, _serverName, mapping.RemoteDirectory, localFile.MakeRelativeTo(mapping.LocalDirectory).Replace('\\', '/')));
 			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localFile.Directory)));
 			arguments.Add("-q");
 
@@ -1169,7 +1169,7 @@ namespace UnrealBuildTool
 
 					List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
 					arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(downloadListLocation)));
-					arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, _mappings[idx].RemoteDirectory));
+					arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", _userName, _serverName, _mappings[idx].RemoteDirectory));
 					arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(_mappings[idx].LocalDirectory)));
 
 					int result = Rsync(String.Join(" ", arguments), logger);
@@ -1205,7 +1205,7 @@ namespace UnrealBuildTool
 			string remoteDirectory = GetRemotePath(localDirectory);
 
 			List<string> arguments = RsyncArgumentsForDownload(_commonRsyncArguments);
-			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, remoteDirectory));
+			arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", _userName, _serverName, remoteDirectory));
 			arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(localDirectory)));
 
 			int result = Rsync(String.Join(" ", arguments), logger);

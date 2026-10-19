@@ -53,26 +53,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		bool bPrioritizeDependencyScanning = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bPrioritizeDependencyScanning")]
+		bool _prioritizeDependencyScanning = false;
 
 		/// <summary>
 		/// When enabled, SN-DBS will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		bool bStopSNDBSCompilationAfterErrors = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bStopSNDBSCompilationAfterErrors")]
+		bool _stopSNDBSCompilationAfterErrors = false;
 
 		/// <summary>
 		/// When set to false, SNDBS will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
 		/// </summary>
-		[XmlConfigFile(Category = "SNDBS")]
-		static bool bAllowOverVpn = true;
+		[XmlConfigFile(Category = "SNDBS", Name = "bAllowOverVpn")]
+		static bool s_allowOverVpn = true;
 
 		/// <summary>
 		/// List of subnets containing IP addresses assigned by VPN
 		/// </summary>
-		[XmlConfigFile(Category = "SNDBS")]
-		static string[]? VpnSubnets = null;
+		[XmlConfigFile(Category = "SNDBS", Name = "VpnSubnets")]
+		static string[]? s_vpnSubnets = null;
 #pragma warning restore IDE0044
 
 		private const string ProgressMarkupPrefix = "@action:";
@@ -152,14 +152,14 @@ namespace UnrealBuildTool
 		public static bool IsHostOnVpn(string hostName, ILogger logger)
 		{
 			// If there aren't any defined subnets, just early out
-			if (VpnSubnets == null || VpnSubnets.Length == 0)
+			if (s_vpnSubnets == null || s_vpnSubnets.Length == 0)
 			{
 				return false;
 			}
 
 			// Parse all the subnets from the config file
 			List<Subnet> parsedVpnSubnets = [];
-			foreach (string vpnSubnet in VpnSubnets)
+			foreach (string vpnSubnet in s_vpnSubnets)
 			{
 				parsedVpnSubnets.Add(Subnet.Parse(vpnSubnet));
 			}
@@ -178,7 +178,7 @@ namespace UnrealBuildTool
 						{
 							if (subnet.Contains(addressBytes))
 							{
-								if (!bAllowOverVpn)
+								if (!s_allowOverVpn)
 								{
 									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, Interface.Description, unicastAddressInfo.Address, subnet);
 								}
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check if we're connected over VPN
-			if (!bAllowOverVpn && VpnSubnets != null && VpnSubnets.Length > 0)
+			if (!s_allowOverVpn && s_vpnSubnets != null && s_vpnSubnets.Length > 0)
 			{
 				string? brokerHost;
 				if (TryGetBrokerHost(out brokerHost) && IsHostOnVpn(brokerHost, logger))
@@ -382,11 +382,11 @@ namespace UnrealBuildTool
 			{
 				startInfo.Arguments += $" --include-rewrite-rules \"{s_includeRewriteRulesFile}\"";
 			}
-			if (!bStopSNDBSCompilationAfterErrors)
+			if (!_stopSNDBSCompilationAfterErrors)
 			{
 				startInfo.Arguments += " -k";
 			}
-			if (bPrioritizeDependencyScanning)
+			if (_prioritizeDependencyScanning)
 			{
 				startInfo.Arguments += " --prioritize-dependency-scanning";
 			}

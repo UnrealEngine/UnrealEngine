@@ -27,27 +27,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets the provider to use for determining the working set.
 		/// </summary>
-		[XmlConfigFile]
-		static ProviderType Provider = ProviderType.Default;
+		[XmlConfigFile(Name = "Provider")]
+		static ProviderType s_provider = ProviderType.Default;
 #pragma warning restore IDE0044
 
 		/// <summary>
 		/// Sets the path to use for the repository. Interpreted relative to the Unreal Engine root directory (the folder above the Engine folder) -- if relative.
 		/// </summary>
-		[XmlConfigFile]
-		internal static string? RepositoryPath = null;
+		[XmlConfigFile(Name = "RepositoryPath")]
+		internal static string? s_repositoryPath = null;
 
 		/// <summary>
 		/// Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
 		/// </summary>
-		[XmlConfigFile]
-		internal static string GitPath = "git";
+		[XmlConfigFile(Name = "GitPath")]
+		internal static string s_gitPath = "git";
 
 		/// <summary>
 		/// Sets the path to use for the Lore executable. Defaults to "lore" (assuming it is in the PATH).
 		/// </summary>
-		[XmlConfigFile]
-		internal static string LorePath = "lore";
+		[XmlConfigFile(Name = "LorePath")]
+		internal static string s_lorePath = "lore";
 
 		/// <summary>
 		/// Create an ISourceFileWorkingSet instance suitable for the given project or root directory
@@ -58,41 +58,41 @@ namespace UnrealBuildTool
 		/// <returns>Working set instance for the given directory</returns>
 		public static ISourceFileWorkingSet Create(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger)
 		{
-			if (Provider == ProviderType.None || ProjectFileGenerator.bGenerateProjectFiles)
+			if (s_provider == ProviderType.None || ProjectFileGenerator.bGenerateProjectFiles)
 			{
 				return new EmptySourceFileWorkingSet();
 			}
-			else if (Provider == ProviderType.Git)
+			else if (s_provider == ProviderType.Git)
 			{
 				ISourceFileWorkingSet? workingSet;
-				if (!String.IsNullOrEmpty(RepositoryPath))
+				if (!String.IsNullOrEmpty(s_repositoryPath))
 				{
-					workingSet = new GitSourceFileWorkingSet(GitPath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
+					workingSet = new GitSourceFileWorkingSet(s_gitPath, DirectoryReference.Combine(RootDir, s_repositoryPath), null, Logger);
 				}
 				else if (!TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					workingSet = new GitSourceFileWorkingSet(GitPath, RootDir, null, Logger);
+					workingSet = new GitSourceFileWorkingSet(s_gitPath, RootDir, null, Logger);
 				}
 				return workingSet;
 			}
-			else if (Provider == ProviderType.Lore)
+			else if (s_provider == ProviderType.Lore)
 			{
 				ISourceFileWorkingSet? workingSet;
-				if (!String.IsNullOrEmpty(RepositoryPath))
+				if (!String.IsNullOrEmpty(s_repositoryPath))
 				{
-					workingSet = new LoreSourceFileWorkingSet(LorePath, DirectoryReference.Combine(RootDir, RepositoryPath), null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(s_lorePath, DirectoryReference.Combine(RootDir, s_repositoryPath), null, Logger);
 				}
 				else if (!TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
-					workingSet = new LoreSourceFileWorkingSet(LorePath, RootDir, null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(s_lorePath, RootDir, null, Logger);
 				}
 				return workingSet;
 			}
-			else if (Provider == ProviderType.Perforce)
+			else if (s_provider == ProviderType.Perforce)
 			{
 				return new PerforceSourceFileWorkingSet();
 			}
-			else if (Provider == ProviderType.Writable)
+			else if (s_provider == ProviderType.Writable)
 			{
 				return new WritableSourceFileWorkingSet();
 			}
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 			// Create the working set for the engine directory
 			if (IsGitRepository(rootDir))
 			{
-				workingSet = new GitSourceFileWorkingSet(GitPath, rootDir, workingSet, logger);
+				workingSet = new GitSourceFileWorkingSet(s_gitPath, rootDir, workingSet, logger);
 			}
 
 			// Try to create a working set for the project directory
@@ -138,11 +138,11 @@ namespace UnrealBuildTool
 				{
 					if (IsGitRepository(projectDir))
 					{
-						workingSet = new GitSourceFileWorkingSet(GitPath, projectDir, workingSet, logger);
+						workingSet = new GitSourceFileWorkingSet(s_gitPath, projectDir, workingSet, logger);
 					}
 					else if (IsGitRepository(projectDir.ParentDirectory!))
 					{
-						workingSet = new GitSourceFileWorkingSet(GitPath, projectDir.ParentDirectory!, workingSet, logger);
+						workingSet = new GitSourceFileWorkingSet(s_gitPath, projectDir.ParentDirectory!, workingSet, logger);
 					}
 				}
 			}
@@ -162,7 +162,7 @@ namespace UnrealBuildTool
 			// Create the working set for the engine directory
 			if (IsLoreRepository(rootDir))
 			{
-				workingSet = new LoreSourceFileWorkingSet(LorePath, rootDir, workingSet, logger);
+				workingSet = new LoreSourceFileWorkingSet(s_lorePath, rootDir, workingSet, logger);
 			}
 
 			// Try to create a working set for the project directory
@@ -172,11 +172,11 @@ namespace UnrealBuildTool
 				{
 					if (IsLoreRepository(projectDir))
 					{
-						workingSet = new LoreSourceFileWorkingSet(LorePath, projectDir, workingSet, logger);
+						workingSet = new LoreSourceFileWorkingSet(s_lorePath, projectDir, workingSet, logger);
 					}
 					else if (IsLoreRepository(projectDir.ParentDirectory!))
 					{
-						workingSet = new LoreSourceFileWorkingSet(LorePath, projectDir.ParentDirectory!, workingSet, logger);
+						workingSet = new LoreSourceFileWorkingSet(s_lorePath, projectDir.ParentDirectory!, workingSet, logger);
 					}
 				}
 			}

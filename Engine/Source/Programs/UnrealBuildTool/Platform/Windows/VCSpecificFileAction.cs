@@ -13,8 +13,8 @@ namespace UnrealBuildTool
 		readonly VCCompileAction _baseAction;
 
 		// TODO: Entire CppCompileEnvironment needs to be saved with BinaryArchiveWriter, some options may still be unused
-		readonly bool _bPreprocessOnly;
-		readonly bool _bWithAssembly;
+		readonly bool _preprocessOnly;
+		readonly bool _withAssembly;
 
 		readonly Dictionary<string, List<FileItem>> _singleFiles = [];
 
@@ -23,16 +23,16 @@ namespace UnrealBuildTool
 			_sourceDir = source;
 			_outputDir = output;
 			_baseAction = action;
-			_bPreprocessOnly = compileEnvironment?.bPreprocessOnly ?? false;
-			_bWithAssembly = compileEnvironment?.bWithAssembly ?? false;
+			_preprocessOnly = compileEnvironment?.bPreprocessOnly ?? false;
+			_withAssembly = compileEnvironment?.bWithAssembly ?? false;
 		}
 
 		public VcSpecificFileAction(BinaryArchiveReader reader) : base(ActionType.Compile)
 		{
 			_sourceDir = reader.ReadCompactDirectoryReference();
 			_outputDir = reader.ReadCompactDirectoryReference();
-			_bPreprocessOnly = reader.ReadBool();
-			_bWithAssembly = reader.ReadBool();
+			_preprocessOnly = reader.ReadBool();
+			_withAssembly = reader.ReadBool();
 			_baseAction = new VCCompileAction(reader);
 		}
 
@@ -40,8 +40,8 @@ namespace UnrealBuildTool
 		{
 			writer.WriteCompactDirectoryReference(_sourceDir);
 			writer.WriteCompactDirectoryReference(_outputDir);
-			writer.WriteBool(_bPreprocessOnly);
-			writer.WriteBool(_bWithAssembly);
+			writer.WriteBool(_preprocessOnly);
+			writer.WriteBool(_withAssembly);
 			_baseAction.Write(writer);
 		}
 
@@ -89,14 +89,14 @@ namespace UnrealBuildTool
 				File.WriteAllLines(action.SourceFile.FullName, generatedHeaderCppContents);
 			}
 			
-			if (_bPreprocessOnly)
+			if (_preprocessOnly)
 			{
 				action.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.i"));
 			}
 			else
 			{
 				action.ObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.obj"));
-				if (_baseAction.CompilerType.IsMSVC() && _bWithAssembly)
+				if (_baseAction.CompilerType.IsMSVC() && _withAssembly)
 				{
 					action.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{filename}.asm"));
 				}

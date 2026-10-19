@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 
 		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
 		{
-			bIncludeEnginePrograms = false;
+			IncludeEnginePrograms = false;
 			bGeneratingGameProjectFiles = true;
 			
 			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);

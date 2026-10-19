@@ -29,37 +29,37 @@ namespace UnrealBuildTool
 		/// Normally project files for specific configurations are generated together with primary project file.
 		/// </summary>
 		[CommandLine("-OnlyPrimaryProjectFile")]
-		bool bOnlyPrimaryProjectFile = false;
+		bool _onlyPrimaryProjectFile = false;
 
 		/// <summary>
 		/// Platforms to generate project files for
 		/// </summary>
 		[CommandLine("-Platforms=", ListSeparator = '+')]
-		HashSet<UnrealTargetPlatform> Platforms = [];
+		HashSet<UnrealTargetPlatform> _platforms = [];
 
 		/// <summary>
 		/// Target types to generate project files for
 		/// </summary>
 		[CommandLine("-TargetTypes=", ListSeparator = '+')]
-		HashSet<TargetType> TargetTypes = [];
+		HashSet<TargetType> _targetTypes = [];
 
 		/// <summary>
 		/// Target configurations to generate project files for
 		/// </summary>
 		[CommandLine("-TargetConfigurations=", ListSeparator = '+')]
-		HashSet<UnrealTargetConfiguration> TargetConfigurations = [];
+		HashSet<UnrealTargetConfiguration> _targetConfigurations = [];
 
 		/// <summary>
 		/// Projects to generate project files for
 		/// </summary>
 		[CommandLine("-ProjectNames=", ListSeparator = '+')]
-		HashSet<string> ProjectNames = [];
+		HashSet<string> _projectNames = [];
 
 		/// <summary>
 		/// Should format JSON files in human readable form, or use packed one without indents
 		/// </summary>
 		[CommandLine("-Minimize", Value = nameof(JsonWriterStyle.Compact))]
-		private JsonWriterStyle Minimize = JsonWriterStyle.Readable;
+		private JsonWriterStyle _minimize = JsonWriterStyle.Readable;
 #pragma warning restore IDE0044
 
 		public RiderProjectFileGenerator(FileReference? inOnlyGameProject,
@@ -81,26 +81,26 @@ namespace UnrealBuildTool
 
 		private void ConfigureProjectFileGeneration()
 		{
-			bIncludeConfigFiles = true;
-			bIncludeEngineSource = true;
-			bIncludeDocumentation = false;
-			bIncludeShaderSource = true;
+			IncludeConfigFiles = true;
+			IncludeEngineSource = true;
+			IncludeDocumentation = false;
+			IncludeShaderSource = true;
 			bGenerateProjectFiles = true;
-			bIncludeTemplateFiles = false;
-			bIncludeTestAndShippingConfigs = true;
-			bIncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
+			IncludeTemplateFiles = false;
+			IncludeTestAndShippingConfigs = true;
+			IncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
 		}
 
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
 			RiderProjectFile projectFile = new(InitFilePath, BaseDir, rootPath: InitFilePath.Directory,
-				arguments: _arguments, targetTypes: TargetTypes);
+				arguments: _arguments, targetTypes: _targetTypes);
 			return projectFile;
 		}
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			if (bOnlyPrimaryProjectFile)
+			if (_onlyPrimaryProjectFile)
 			{
 				return true;
 			}
@@ -108,24 +108,24 @@ namespace UnrealBuildTool
 			using (ProgressWriter progress = new("Writing project files...", true, Logger))
 			{
 				List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
-				if (ProjectNames.Any())
+				if (_projectNames.Any())
 				{
 					projectsToGenerate = [.. projectsToGenerate.Where(it =>
-						ProjectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
+						_projectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
 				}
 
 				int totalProjectFileCount = projectsToGenerate.Count;
 
 				HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-				if (Platforms.Any())
+				if (_platforms.Any())
 				{
-					platformsToGenerate.IntersectWith(Platforms);
+					platformsToGenerate.IntersectWith(_platforms);
 				}
 
 				List<UnrealTargetPlatform> filteredPlatforms = [.. platformsToGenerate.Where(it =>
 				{
 					// Skip deprecated platforms if they are not specified in commandline arguments directly 
-					if (_deprecatedPlatforms.Contains(it) && !Platforms.Contains(it))
+					if (_deprecatedPlatforms.Contains(it) && !_platforms.Contains(it))
 					{
 						return false;
 					}
@@ -143,9 +143,9 @@ namespace UnrealBuildTool
 				})];
 
 				HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
-				if (TargetConfigurations.Any())
+				if (_targetConfigurations.Any())
 				{
-					configurationsToGenerate.IntersectWith(TargetConfigurations);
+					configurationsToGenerate.IntersectWith(_targetConfigurations);
 				}
 
 				for (int projectFileIndex = 0; projectFileIndex < projectsToGenerate.Count; ++projectFileIndex)
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 					if (curProject != null)
 					{
 						if (!curProject.WriteProjectFile(filteredPlatforms, [.. configurationsToGenerate],
-							PlatformProjectGenerators, Minimize, Logger))
+							PlatformProjectGenerators, _minimize, Logger))
 						{
 							return false;
 						}
@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 
 			// Find all of the target files.  This will filter out any modules or targets that don't
 			// belong to platforms we're generating project files for.
-			List<FileReference> allTargetFiles = DiscoverTargets(allGames, logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: bIncludeTempTargets);
+			List<FileReference> allTargetFiles = DiscoverTargets(allGames, logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource: IncludeEngineSource, bIncludeTempTargets: IncludeTempTargets);
 
 			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
 			allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
@@ -220,11 +220,11 @@ namespace UnrealBuildTool
 
 					if (targetFilePath.IsUnderDirectory(_engineSourceProgramsDirectory))
 					{
-						wantProjectFileForTarget = bIncludeEnginePrograms;
+						wantProjectFileForTarget = IncludeEnginePrograms;
 					}
 					else if (targetFilePath.IsUnderDirectory(Unreal.EngineSourceDirectory))
 					{
-						wantProjectFileForTarget = bIncludeEngineSource;
+						wantProjectFileForTarget = IncludeEngineSource;
 					}
 				}
 
@@ -470,7 +470,7 @@ namespace UnrealBuildTool
 			GatherProjects(PlatformProjectGenerators, allGameProjects, Logger);
 
 			WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
-			if (!bOnlyPrimaryProjectFile)
+			if (!_onlyPrimaryProjectFile)
 			{
 				WriteProjectFiles(PlatformProjectGenerators, Logger);
 			}

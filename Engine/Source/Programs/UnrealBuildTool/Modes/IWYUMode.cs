@@ -270,13 +270,13 @@ namespace UnrealBuildTool
 		/// Will check out files from p4 and write to disk
 		/// </summary>
 		[CommandLine("-Write")]
-		public bool bWrite = false;
+		public bool Write = false;
 
 		/// <summary>
 		/// Update only includes in cpp files and don't touch headers
 		/// </summary>
 		[CommandLine("-UpdateOnlyPrivate")]
-		public bool bUpdateOnlyPrivate = false;
+		public bool UpdateOnlyPrivate = false;
 
 		/// <summary>
 		/// Which module to run IWYU on. Will also include all modules depending on this module
@@ -304,31 +304,31 @@ namespace UnrealBuildTool
 		/// Also update modules that are depending on the module we are updating
 		/// </summary>
 		[CommandLine("-UpdateDependents")]
-		public bool bUpdateDependents = false;
+		public bool UpdateDependents = false;
 
 		/// <summary>
 		/// Will check out files from p4 and write to disk
 		/// </summary>
 		[CommandLine("-NoP4")]
-		public bool bNoP4 = false;
+		public bool NoP4 = false;
 
 		/// <summary>
 		/// Allow files to not add includes if they are transitively included by other includes
 		/// </summary>
 		[CommandLine("-NoTransitive")]
-		public bool bNoTransitiveIncludes = false;
+		public bool NoTransitiveIncludes = false;
 
 		/// <summary>
 		/// Will remove headers that are needed but redundant because they are included through other needed includes
 		/// </summary>
 		[CommandLine("-RemoveRedundant")]
-		public bool bRemoveRedundantIncludes = false;
+		public bool RemoveRedundantIncludes = false;
 
 		/// <summary>
 		/// Will skip compiling before updating. Handle with care, this is dangerous since files might not match .iwyu files
 		/// </summary>
 		[CommandLine("-NoCompile")]
-		public bool bNoCompile = false;
+		public bool NoCompile = false;
 
 		/// <summary>
 		/// Builds only the header generating actions (ISPC) and writes every other action to this UbaCli yaml file, outdated or not, then exits.
@@ -369,45 +369,45 @@ namespace UnrealBuildTool
 		/// Will ignore update check that .iwyu is newer than source files.
 		/// </summary>
 		[CommandLine("-IgnoreUpToDateCheck")]
-		public bool bIgnoreUpToDateCheck = false;
+		public bool IgnoreUpToDateCheck = false;
 
 		/// <summary>
 		/// If set, this will keep removed includes in #if/#endif scope at the end of updated file.
 		/// Applied to non-private headers that are part of the Engine folder.
 		/// </summary>
 		[CommandLine("-DeprecateTag")]
-		private string? HeaderDeprecationTagOverride;
+		private string? _headerDeprecationTagOverride;
 
 		public string HeaderDeprecationTag
 		{
 			get
 			{
-				if (!String.IsNullOrEmpty(HeaderDeprecationTagOverride))
+				if (!String.IsNullOrEmpty(_headerDeprecationTagOverride))
 				{
-					return HeaderDeprecationTagOverride;
+					return _headerDeprecationTagOverride;
 				}
 				return EngineIncludeOrderHelper.GetLatestDeprecationDefine();
 			}
-			set => HeaderDeprecationTagOverride = value;
+			set => _headerDeprecationTagOverride = value;
 		}
 
 		/// <summary>
 		/// Compare current include structure with how it would look like if iwyu was applied on all files
 		/// </summary>
 		[CommandLine("-Compare")]
-		public bool bCompare = false;
+		public bool Compare = false;
 
 		/// <summary>
 		/// For Development only - Will write a toc referencing all .iwyu files. Toc can be used by -ReadToc
 		/// </summary>
 		[CommandLine("-WriteToc")]
-		public bool bWriteToc = false;
+		public bool WriteToc = false;
 
 		/// <summary>
 		/// For Development only - Will read a toc to find all .iwyu files instead of building the code.
 		/// </summary>
 		[CommandLine("-ReadToc")]
-		public bool bReadToc = false;
+		public bool ReadToc = false;
 
 		/// <summary>
 		/// Will print out info about the file in question. Transitive includes etc
@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			Logger.LogInformation($"====================================================");
-			Logger.LogInformation("Running IWYU. {PreviewMode}", bWrite ? "" : "(Preview mode. Add -Write to write modifications to files)");
+			Logger.LogInformation("Running IWYU. {PreviewMode}", Write ? "" : "(Preview mode. Add -Write to write modifications to files)");
 			Logger.LogInformation($"====================================================");
 
 			// Create the build configuration object, and read the settings
@@ -527,7 +527,7 @@ namespace UnrealBuildTool
 				// Create target to be able to traverse all existing modules
 				Logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
 				UEBuildTarget target = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, Logger);
-				Logger.LogInformation("Analyzing with {Tool}", IWYUToolChain.s_bUseWhyInclude ? "WhyInclude" : "include-what-you-use");
+				Logger.LogInformation("Analyzing with {Tool}", IWYUToolChain.s_useWhyInclude ? "WhyInclude" : "include-what-you-use");
 
 				if (targetDescriptors[0].Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 				{
@@ -689,7 +689,7 @@ namespace UnrealBuildTool
 					UEBuildModule module = toUpdateQueue.Dequeue();
 					AddModuleDirs(module);
 
-					if (bUpdateDependents)
+					if (UpdateDependents)
 					{
 						foreach (UEBuildModule refModule in module.ReferenceStackParentModules!)
 						{
@@ -728,7 +728,7 @@ namespace UnrealBuildTool
 				List<string>? tocContent = null;
 				int readSuccess = 1;
 
-				if (bReadToc)
+				if (ReadToc)
 				{
 					string tocName = targetName + ".txt";
 					FileReference tocReference = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU", tocName);
@@ -748,7 +748,7 @@ namespace UnrealBuildTool
 					// Use the make file to build unless -NoCompile is set. -WriteActionsYaml builds only the generated headers and writes the rest to the yaml.
 					// The dependency cache is mounted while creating the makefile, which knows the target's own intermediate folder (eg. FortniteClientIWYU
 					// rather than UnrealClientIWYU for targets with a unique build environment).
-					CppDependencyCache? dependencyCache = (!bNoCompile || WriteActionsYaml != null) ? new() : null;
+					CppDependencyCache? dependencyCache = (!NoCompile || WriteActionsYaml != null) ? new() : null;
 
 					TargetMakefile makefile;
 					try
@@ -1091,7 +1091,7 @@ namespace UnrealBuildTool
 					return -1;
 				}
 
-				if (bWriteToc)
+				if (WriteToc)
 				{
 					Logger.LogInformation($"Writing TOC that references all .iwyu files ");
 					DirectoryReference tocDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
@@ -1532,13 +1532,13 @@ namespace UnrealBuildTool
 				Logger.LogInformation("Exported IWYU metadata to {Path}", Path.GetFullPath(ExportMetadataPath));
 
 				// If only exporting metadata (no -Write or -Compare), skip the update/compare step
-				if (!bWrite && !bCompare)
+				if (!Write && !Compare)
 				{
 					return 0;
 				}
 			}
 
-			if (bCompare)
+			if (Compare)
 			{
 				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
 				return CompareFiles(infos, validPaths, pathToModule, nameToModule, platformHeaderName, Logger);
@@ -1868,7 +1868,7 @@ namespace UnrealBuildTool
 			}
 
 			// If we only want to update private files we early out for non-private headers
-			return info.IsPrivate || !(bUpdateOnlyPrivate || info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow);
+			return info.IsPrivate || !(UpdateOnlyPrivate || info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow);
 		}
 
 		static bool IsValidForUpdate(IWYUInfo info, HashSet<string> validPaths, bool obeyModuleRules)
@@ -1910,7 +1910,7 @@ namespace UnrealBuildTool
 		int UpdateFiles(Dictionary<string, IWYUInfo> infos, HashSet<string> validPaths, string platformHeaderName, ILogger logger)
 		{
 			SortedDictionary<string, List<string>>? sortedLog = null;
-			if (!bWrite)
+			if (!Write)
 			{
 				sortedLog = [];
 			}
@@ -1993,7 +1993,7 @@ namespace UnrealBuildTool
 					{
 						keep = true;
 					}
-					else if (!bNoTransitiveIncludes)
+					else if (!NoTransitiveIncludes)
 					{
 						foreach (IWYUIncludeEntry include2 in info.Includes)
 						{
@@ -2023,7 +2023,7 @@ namespace UnrealBuildTool
 				}
 
 				// We don't remove seen includes that are redundant because they are included through other includes that are needed.
-				if (!bRemoveRedundantIncludes)
+				if (!RemoveRedundantIncludes)
 				{
 					List<string> toReadd = [];
 					foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
@@ -2042,7 +2042,7 @@ namespace UnrealBuildTool
 					foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 					{
 						bool add = forwardDeclaration.Present == false;
-						if (!bNoTransitiveIncludes)
+						if (!NoTransitiveIncludes)
 						{
 							foreach (IWYUIncludeEntry include2 in info.Includes)
 							{
@@ -2253,7 +2253,7 @@ namespace UnrealBuildTool
 				}
 
 				// If code file last write time is newer than IWYU file this means that iwyu is not up to date and needs to compile before we can apply anything
-				if (!bIgnoreUpToDateCheck)
+				if (!IgnoreUpToDateCheck)
 				{
 					FileInfo iwyuFileInfo = new(info.Source!.Name!);
 					FileInfo codeFileInfo = new(info.File!);
@@ -2638,7 +2638,7 @@ namespace UnrealBuildTool
 				return p4Success;
 			}
 
-			if (!bNoP4)
+			if (!NoP4)
 			{
 				List<IWYUInfo> readOnlyFileInfos = [];
 				foreach ((IWYUInfo info, List<string> newLines) in updatedFiles)

@@ -532,8 +532,8 @@ namespace UnrealBuildTool
 		private UnrealTargetPlatform _targetPlatform;
 
 		/** Trace flag to enable debugging */
-		private static bool s_bGlobalTrace = false;
-		private static bool s_bGlobalTraceFilename = false;
+		private static bool s_globalTrace = false;
+		private static bool s_globalTraceFilename = false;
 
 		/** Project file reference */
 		private readonly FileReference? _projectFile;
@@ -650,12 +650,12 @@ namespace UnrealBuildTool
 
 		public string? GetLastError() { return _lastError; }
 
-		public static bool GetTrace() { return s_bGlobalTrace; }
-		public static void SetTrace() { s_bGlobalTrace = true; }
-		public static void ClearTrace() { s_bGlobalTrace = false; }
-		public static bool GetTraceFilename() { return s_bGlobalTraceFilename; }
-		public static void SetTraceFilename() { s_bGlobalTraceFilename = true; }
-		public static void ClearTraceFilename() { s_bGlobalTraceFilename = false; }
+		public static bool GetTrace() { return s_globalTrace; }
+		public static void SetTrace() { s_globalTrace = true; }
+		public static void ClearTrace() { s_globalTrace = false; }
+		public static bool GetTraceFilename() { return s_globalTraceFilename; }
+		public static void SetTraceFilename() { s_globalTraceFilename = true; }
+		public static void ClearTraceFilename() { s_globalTraceFilename = false; }
 
 		public string GetUPLHash()
 		{
@@ -1158,9 +1158,9 @@ namespace UnrealBuildTool
 			while (executionStack.Count > 0)
 			{
 				XElement node = executionStack.Pop();
-				if (s_bGlobalTrace || currentContext.bTrace)
+				if (s_globalTrace || currentContext.bTrace)
 				{
-					_logger.LogInformation("Execute: '{Node}'", TraceNodeString(currentContext, node, s_bGlobalTraceFilename || currentContext.bTraceFilename));
+					_logger.LogInformation("Execute: '{Node}'", TraceNodeString(currentContext, node, s_globalTraceFilename || currentContext.bTraceFilename));
 				}
 				switch (node.Name.ToString())
 				{
@@ -1175,7 +1175,7 @@ namespace UnrealBuildTool
 							if (enable != null)
 							{
 								currentContext.bTrace = StringToBool(enable);
-								if (!s_bGlobalTrace && currentContext.bTrace)
+								if (!s_globalTrace && currentContext.bTrace)
 								{
 									_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 								}
@@ -1185,7 +1185,7 @@ namespace UnrealBuildTool
 
 					case "dumpvars":
 						{
-							if (!s_bGlobalTrace && !currentContext.bTrace)
+							if (!s_globalTrace && !currentContext.bTrace)
 							{
 								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
@@ -1204,7 +1204,7 @@ namespace UnrealBuildTool
 								executionStack.Push(instruction);
 							}
 
-							if (s_bGlobalTrace || currentContext.bTrace)
+							if (s_globalTrace || currentContext.bTrace)
 							{
 								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
@@ -2728,7 +2728,7 @@ namespace UnrealBuildTool
 				ProcessPluginNode(arch, "init", "");
 			}
 
-			if (s_bGlobalTrace)
+			if (s_globalTrace)
 			{
 				_logger.LogInformation("\nVariables:\n{Variables}", DumpVariables());
 			}
@@ -2862,7 +2862,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if we are loading a hierarchy of config files that should be merged together
 		/// </summary>
-		readonly bool _bIsMergingConfigs = false;
+		readonly bool _isMergingConfigs = false;
 
 		/// <summary>
 		/// All sections parsed from ini file
@@ -2881,7 +2881,7 @@ namespace UnrealBuildTool
 		/// <param name="logger"></param>
 		public ConfigCacheIni_UPL(FileReference filename, ILogger logger) : this()
 		{
-			_bIsMergingConfigs = false;
+			_isMergingConfigs = false;
 			ParseIniFile(filename, logger);
 		}
 
@@ -2928,7 +2928,7 @@ namespace UnrealBuildTool
 		/// <param name="logger"></param>
 		public ConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger) : this()
 		{
-			_bIsMergingConfigs = true;
+			_isMergingConfigs = true;
 
 			foreach (FileReference iniFileName in EnumerateConfigFileLocations(platform, baseIniName, projectDirectory))
 			{
@@ -3217,7 +3217,7 @@ namespace UnrealBuildTool
 			{
 				// We use Add rather than New when we're not merging config files together in order 
 				// to mimic the behavior of the C++ config cache when loading a single file
-				return (_bIsMergingConfigs) ? ParseAction.New : ParseAction.Add;
+				return (_isMergingConfigs) ? ParseAction.New : ParseAction.Add;
 			}
 		}
 

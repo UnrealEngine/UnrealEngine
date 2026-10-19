@@ -18,8 +18,8 @@ namespace UnrealBuildTool
 		/// 
 		/// The is also dependent on the new remote Windows dev tools. See https://aka.ms/GameRemoteDevtools and assumes the remote device has the game deployed already
 		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		protected bool bConfigureVSRemoteDebugger = true;
+		[XmlConfigFile(Category = "WindowsPlatform", Name = "bConfigureVSRemoteDebugger")]
+		protected bool ConfigureVSRemoteDebugger = true;
 
 		/// <summary>
 		/// Default remote deployment path for Windows Remote Deployment. Must match wdendpoint
@@ -42,8 +42,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether remote debugging should use authentication or not
 		/// </summary>
-		[XmlConfigFile(Category="WindowsPlatform")]
-		protected bool bRemoteDebuggerAuthentication = false;
+		[XmlConfigFile(Category="WindowsPlatform", Name = "bRemoteDebuggerAuthentication")]
+		protected bool RemoteDebuggerAuthentication = false;
 
 		/// <summary>
 		/// Location of the windows remote deployment tools (not user-configurable)
@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 		{
 			base.GetVisualStudioPathsEntries(InVSSettings, TargetType, TargetRulesPath, ProjectFilePath, NMakeOutputPath, ProjectFileBuilder);
 
-			if (bConfigureVSRemoteDebugger && 
+			if (ConfigureVSRemoteDebugger && 
 				(TargetType == TargetType.Game || TargetType == TargetType.Client || TargetType == TargetType.Server) &&
 				GetRemoteDebugProperties(InVSSettings, out string? remoteDebugMachine))
 			{			
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 
 				DirectoryReference remoteWorkingDir = DirectoryReference.Combine( new DirectoryReference(RemoteWinRoot), remoteDeployFolder);
 				FileReference remoteDebugCommand = FileReference.Combine(remoteWorkingDir, NMakeOutputPath.Directory.MakeRelativeTo(baseDir), NMakeOutputPath.GetFileName());
-				string remoteAuthentication = bRemoteDebuggerAuthentication ? "RemoteWithAuthentication" : "RemoteWithoutAuthentication";
+				string remoteAuthentication = RemoteDebuggerAuthentication ? "RemoteWithAuthentication" : "RemoteWithoutAuthentication";
 				string outDir = ProjectFile.NormalizeProjectPath(baseDir); // need to override OutDir for remote debugging so that VS deploys the executable relative to the project root, not the engine root
 
 				ProjectFileBuilder.AppendLine($"    <OutDir>{outDir}</OutDir>");
@@ -158,7 +158,7 @@ namespace UnrealBuildTool
 		public override bool GetVisualStudioDeploymentEnabled(VSSettings InVSSettings)
 		{
 			// remote debugging requires deployment
-			if (bConfigureVSRemoteDebugger && GetRemoteDebugProperties(InVSSettings, out _))
+			if (ConfigureVSRemoteDebugger && GetRemoteDebugProperties(InVSSettings, out _))
 			{
 				return true;
 			}

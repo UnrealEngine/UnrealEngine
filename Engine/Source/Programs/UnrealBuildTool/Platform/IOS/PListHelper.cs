@@ -17,14 +17,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		public XmlDocument Doc;
 
-		bool _bReadOnly = false;
+		bool _readOnly = false;
 
 		/// <summary>
 		/// Set read only
 		/// </summary>
 		public void SetReadOnly(bool bNowReadOnly)
 		{
-			_bReadOnly = bNowReadOnly;
+			_readOnly = bNowReadOnly;
 		}
 
 		/// <summary>
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void AddKeyValuePair(XmlNode DictRoot, string KeyName, object Value)
 		{
-			if (_bReadOnly)
+			if (_readOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void MergePlistIn(string dominantPlist)
 		{
-			if (_bReadOnly)
+			if (_readOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
@@ -428,7 +428,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void RemoveKeyValue(string KeyName)
 		{
-			if (_bReadOnly)
+			if (_readOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}
@@ -456,7 +456,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void SetValueForKey(string KeyName, object Value)
 		{
-			if (_bReadOnly)
+			if (_readOnly)
 			{
 				throw new AccessViolationException("PList has been set to read only and may not be modified");
 			}

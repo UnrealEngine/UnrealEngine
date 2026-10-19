@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 				bAutomaticSigning = false;
 				return;
 			}
-			if (projectSettings.bAutomaticSigning)
+			if (projectSettings.AutomaticSigning)
 			{
 				MobileProvision = null;
 				SigningCertificate = null;

@@ -332,7 +332,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public bool bIsContentOnlyProject;
 
 		public TargetRules TargetRules => _targetRules!;
-		bool _bIsAppBundle;
+		bool _isAppBundle;
 
 		public bool bUseAutomaticSigning = false;
 		public bool bIsMergingProjects = false;
@@ -417,7 +417,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// mobile always need app bundles
 				return true;
 			}
-			return _bIsAppBundle;
+			return _isAppBundle;
 		}
 
 		public UnrealData(FileReference xcodeProjectFileLocation, bool bIsForDistribution, bool bForceNoEntitlements, string bundleID, string appName, bool bMakeProjectPerTarget)
@@ -547,7 +547,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			_targetRules = AllConfigs[0].ProjectTarget!.TargetRules;
 
 			// this project makes an app bundle (.app directory instead of a raw executable or dylib) if none of the fings make a non-appbundle
-			_bIsAppBundle = !AllConfigs.Any(x => x.ProjectTarget!.TargetRules!.bIsBuildingConsoleApplication || x.ProjectTarget.TargetRules.bShouldCompileAsDLL);
+			_isAppBundle = !AllConfigs.Any(x => x.ProjectTarget!.TargetRules!.bIsBuildingConsoleApplication || x.ProjectTarget.TargetRules.bShouldCompileAsDLL);
 
 			// read config settings
 			if (AllConfigs.Any(x => x.bSupportsIOS))
@@ -1099,12 +1099,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public UnrealBuildConfig Info;
 		// Because we don't make project-wide .xcconfig files, we need to specify at the project level that all of the platforms are supported,
 		// so that the _Build targets will have any platform as a supported platform, otherwise it can only compile for Mac (default Xcode platform)
-		private readonly bool _bIncludeAllPlatforms;
+		private readonly bool _includeAllPlatforms;
 
 		public XcodeBuildConfig(UnrealBuildConfig info, bool bIncludeAllPlatforms)
 		{
 			Info = info;
-			_bIncludeAllPlatforms = bIncludeAllPlatforms;
+			_includeAllPlatforms = bIncludeAllPlatforms;
 		}
 
 		public override void Write(StringBuilder Content)
@@ -1117,7 +1117,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			Content.WriteLine(3, "buildSettings = {");
 			Content.WriteLine(4, "SWIFT_VERSION = 5.0;");
-			if (_bIncludeAllPlatforms)
+			if (_includeAllPlatforms)
 			{
 				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphoneos appletvos xros xrsimulator\";");
 				Content.WriteLine(4, $"ONLY_ACTIVE_ARCH = YES;");
@@ -3239,7 +3239,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public Dictionary<XcodeProject, UnrealTargetPlatform?> RootProjects = [];
 
 		private XcodeProjectLegacy.XcodeProjectFile? _legacyProjectFile = null;
-		private bool _bHasCheckedForLegacy = false;
+		private bool _hasCheckedForLegacy = false;
 		public bool bHasLegacyProject => _legacyProjectFile != null;
 
 		/// <summary>
@@ -3268,9 +3268,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void ConditionalCreateLegacyProject()
 		{
-			if (!_bHasCheckedForLegacy)
+			if (!_hasCheckedForLegacy)
 			{
-				_bHasCheckedForLegacy = true;
+				_hasCheckedForLegacy = true;
 				if (ProjectTargets.Count == 0)
 				{
 					throw new BuildException("Expected to have a target before AddModuleForIntelliSense is called");

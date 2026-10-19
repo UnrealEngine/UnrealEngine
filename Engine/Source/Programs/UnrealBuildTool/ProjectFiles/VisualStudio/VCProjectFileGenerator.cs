@@ -53,56 +53,56 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to write a solution option (suo) file for the sln.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bWriteSolutionOptionFile = true;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bWriteSolutionOptionFile")]
+		public bool WriteSolutionOptionFile = true;
 
 		/// <summary>
 		/// Whether to write a .vsconfig file next to the sln to suggest components to install.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bVsConfigFile = true;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bVsConfigFile")]
+		public bool WriteVsConfigFile = true;
 
 		/// <summary>
 		/// Forces UBT to be built in debug configuration, regardless of the solution configuration
 		/// </summary>
-		[XmlConfigFile(Category = "VCProjectFileGenerator")]
-		public bool bBuildUBTInDebug = false;
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bBuildUBTInDebug")]
+		public bool BuildUBTInDebug = false;
 
 		/// <summary>
 		/// Whether to add the -FastPDB option to build command lines by default.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bAddFastPDBToProjects = false;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bAddFastPDBToProjects")]
+		public bool AddFastPDBToProjects = false;
 
 		/// <summary>
 		/// Whether to generate per-file intellisense data.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bUsePerFileIntellisense = true;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bUsePerFileIntellisense")]
+		public bool UsePerFileIntellisense = true;
 
 		/// <summary>
 		/// Whether to treat headers as ClCompile. May cause intellisense issues but allows the VS Compile command to build headers.
 		/// </summary>
-		[XmlConfigFile(Category = "VCProjectFileGenerator")]
-		public bool bHeadersAsClCompile = false;
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bHeadersAsClCompile")]
+		public bool HeadersAsClCompile = false;
 
 		/// <summary>
 		/// Whether to include a dependency on ShaderCompileWorker when generating project files for the editor.
 		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bEditorDependsOnShaderCompileWorker = true;
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEditorDependsOnShaderCompileWorker")]
+		public bool EditorDependsOnShaderCompileWorker = true;
 
 		/// <summary>
 		/// Whether to include a dependency on LiveCodingConsole when building targets that support live coding.
 		/// </summary>
-		[XmlConfigFile(Category = "VCProjectFileGenerator")]
-		public bool bBuildLiveCodingConsole = false;
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bBuildLiveCodingConsole")]
+		public bool BuildLiveCodingConsole = false;
 
 		/// <summary>
 		/// Whether to generate a project file for each individual target, and not include e.g. Editor/Client/Server in the Configuration.
 		/// </summary>
-		[XmlConfigFile(Category = "VCProjectFileGenerator")]
-		public bool bMakeProjectPerTarget = false;
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bMakeProjectPerTarget")]
+		public bool MakeProjectPerTarget = false;
 	}
 
 	/// <summary>
@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set to true to enable a project for each target, and do not put the target type into the configuration
 		/// </summary>
-		protected override bool bMakeProjectPerTarget => Settings.bMakeProjectPerTarget;
+		protected override bool bMakeProjectPerTarget => Settings.MakeProjectPerTarget;
 
 		/// <summary>
 		/// Override for the build tool to use in generated projects. If the compiler version is specified on the command line, we use the same argument on the 
@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 		/// <returns>The newly allocated project file object</returns>
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
-			return new VCProjectFile(InitFilePath, BaseDir, Settings.ProjectFileFormat, bUsePrecompiled, bMakeProjectPerTarget, _buildToolOverride, Settings, false);
+			return new VCProjectFile(InitFilePath, BaseDir, Settings.ProjectFileFormat, UsePrecompiled, bMakeProjectPerTarget, _buildToolOverride, Settings, false);
 		}
 
 		/// "4.0", "12.0", or "14.0", etc...
@@ -420,18 +420,18 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bIncludeDotNetPrograms && Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
+			if (IncludeDotNetPrograms && Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
 			{
 #if NET10_0_OR_GREATER
 				Logger.LogInformation("Visual Studio 2022 does not support .NET 10.0 C# projects, these projects will not be added to the generated solution.");
 				Logger.LogInformation("Please generate the Visual Studio 2026 solution if .NET 10.0 C# project support is required.");
-				bIncludeDotNetPrograms = false;
+				IncludeDotNetPrograms = false;
 #else
 				if (System.Environment.Version.Major >= 10)
 				{
 					Logger.LogInformation("Visual Studio 2022 does not support .NET 10.0 C# projects, these projects will not be added to the generated solution as the current dotnet runtime version is '{Version}'. Compiling with an older dotnet SDK from Visual Studio can cause errors.", System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
 					Logger.LogInformation("Please generate the Visual Studio 2026 solution if .NET 10.0 C# project support is required.");
-					bIncludeDotNetPrograms = false;
+					IncludeDotNetPrograms = false;
 				}
 #endif
 			}
@@ -507,7 +507,7 @@ namespace UnrealBuildTool
 					// Save a solution config file which selects the development configuration by default.
 					// .suo file writable only on Windows, requires ole32
 					const string DefaultAutomationConfiguration = "Development";
-					if (Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows() &&
+					if (Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows() &&
 						solutionConfigurations.Contains(DefaultAutomationConfiguration, StringComparer.OrdinalIgnoreCase))
 					{
 						WriteSolutionOptionFile(solutionFileName, $"{DefaultAutomationConfiguration}|Any CPU", startupProject: null);
@@ -771,7 +771,7 @@ namespace UnrealBuildTool
 			HashSet<UnrealTargetPlatform> platformsValidForProjects;
 				CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget,
 					out platformsValidForProjects, out projectParamsList);
-			bool DebugPredicate(MSBuildProjectFile project) => Settings.bBuildUBTInDebug && project == UBTProject;
+			bool DebugPredicate(MSBuildProjectFile project) => Settings.BuildUBTInDebug && project == UBTProject;
 
 			// Save the solution file
 			FileReference slnFilePath = FileReference.Combine(PrimaryProjectPath, solutionFileName);
@@ -796,7 +796,7 @@ namespace UnrealBuildTool
 
 			// Save a solution config file which selects the development editor configuration by default.
 			// .suo file writable only on Windows, requires ole32
-			if (bSuccess && Settings.bWriteSolutionOptionFile && OperatingSystem.IsWindows())
+			if (bSuccess && Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows())
 			{
 				VisualStudioPrimarySolutionProjectParams? defaultConfig = projectParamsList.Find(x =>
 					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
@@ -806,7 +806,7 @@ namespace UnrealBuildTool
 				WriteSolutionOptionFile(solutionFileName, defaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
 			}
 
-			if (bSuccess && Settings.bVsConfigFile && OperatingSystem.IsWindows())
+			if (bSuccess && Settings.WriteVsConfigFile && OperatingSystem.IsWindows())
 			{
 				bSuccess = WriteVsConfigFile(Logger);
 			}

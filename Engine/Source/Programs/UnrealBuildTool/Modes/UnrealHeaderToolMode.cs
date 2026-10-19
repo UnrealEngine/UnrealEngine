@@ -522,49 +522,49 @@ namespace UnrealBuildTool.Modes
 		[CommandLine(Prefix = "-Help", Description = "Display this help.")]
 		[CommandLine(Prefix = "-h")]
 		[CommandLine(Prefix = "--help")]
-		public bool bGetHelp = false;
+		public bool GetHelp = false;
 
 		[CommandLine("-Mode", Description = "Optional UBT mode used to invoke the tool")]
 		public string? Mode = null;
 
 		[CommandLine("-WarningsAsErrors", Description = "Treat warnings as errors")]
-		public bool bWarningsAsErrors = false;
+		public bool WarningsAsErrors = false;
 
 		[CommandLine("-NoGoWide", Description = "Disable concurrent parsing and code generation")]
-		public bool bNoGoWide = false;
+		public bool NoGoWide = false;
 
 		[CommandLine("-WriteRef", Description = "Write all the output to a reference directory")]
-		public bool bWriteRef = false;
+		public bool WriteRef = false;
 
 		[CommandLine("-VerifyRef", Description = "Write all the output to a verification directory and compare to the reference output")]
-		public bool bVerifyRef = false;
+		public bool VerifyRef = false;
 
 		[CommandLine("-FailIfGeneratedCodeChanges", Description = "Consider any changes to output files as being an error")]
-		public bool bFailIfGeneratedCodeChanges = false;
+		public bool FailIfGeneratedCodeChanges = false;
 
 		[CommandLine("-NoOutput", Description = "Do not save any output files other than reference output")]
-		public bool bNoOutput = false;
+		public bool NoOutput = false;
 
 		[CommandLine("-IncludeDebugOutput", Description = "Include extra content in generated output to assist with debugging")]
-		public bool bIncludeDebugOutput = false;
+		public bool IncludeDebugOutput = false;
 
 		[CommandLine("-NoDefaultExporters", Description = "Disable all default exporters.  Useful for when a specific exporter is to be run")]
-		public bool bNoDefaultExporters = false;
+		public bool NoDefaultExporters = false;
 
 		[CommandLine("-EnableAllCodeGen", Description = "Include both the params and constinit code generation")]
-		public bool bEnableAllCodeGen = false;
+		public bool EnableAllCodeGen = false;
 
 		[CommandLine("-EnableInputCache", Description = "Enable the input cache in read/write mode")]
-		public bool bEnableInputCache = false;
+		public bool EnableInputCache = false;
 
 		[CommandLine("-EnableInputCacheRead", Description = "Enable the input cache in read mode")]
-		public bool bEnableInputCacheRead = false;
+		public bool EnableInputCacheRead = false;
 
 		[CommandLine("-EnableInputCacheWrite", Description = "Enable the input cache in write mode")]
-		public bool bEnableInputCacheWrite = false;
+		public bool EnableInputCacheWrite = false;
 
 		[CommandLine("-ReportEmptyHeaders", Description = "Report on any headers that don't contain types but were parsed")]
-		public bool bReportEmptyHeaders = false;
+		public bool ReportEmptyHeaders = false;
 
 		/// <summary>
 		/// Initialize the options with the given command line arguments
@@ -673,10 +673,10 @@ namespace UnrealBuildTool.Modes
 					}
 				}
 				int requiredArgCount = targetArgumentIndex >= 0 ? 0 : 2;
-				if (Arguments.GetPositionalArgumentCount() != requiredArgCount || options.bGetHelp)
+				if (Arguments.GetPositionalArgumentCount() != requiredArgCount || options.GetHelp)
 				{
 					PrintUsage(tables.ExporterTable, config);
-					return options.bGetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
+					return options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 				}
 
 				string? projectFile = null;
@@ -737,35 +737,35 @@ namespace UnrealBuildTool.Modes
 					ProjectDirectory = String.IsNullOrEmpty(projectPath) ? null : projectPath,
 					ReferenceDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "ReferenceExports").FullName,
 					VerifyDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "VerifyExports").FullName,
-					WarningsAsErrors = options.bWarningsAsErrors,
-					GoWide = !options.bNoGoWide,
-					FailIfGeneratedCodeChanges = options.bFailIfGeneratedCodeChanges,
-					NoOutput = options.bNoOutput,
-					IncludeDebugOutput = options.bIncludeDebugOutput,
-					NoDefaultExporters = options.bNoDefaultExporters,
-					ReportEmptyHeaders = options.bReportEmptyHeaders,
+					WarningsAsErrors = options.WarningsAsErrors,
+					GoWide = !options.NoGoWide,
+					FailIfGeneratedCodeChanges = options.FailIfGeneratedCodeChanges,
+					NoOutput = options.NoOutput,
+					IncludeDebugOutput = options.IncludeDebugOutput,
+					NoDefaultExporters = options.NoDefaultExporters,
+					ReportEmptyHeaders = options.ReportEmptyHeaders,
 				};
 
-				if (options.bEnableInputCacheRead | options.bEnableInputCache)
+				if (options.EnableInputCacheRead | options.EnableInputCache)
 				{
 					session.EnableInputCacheRead = true;
 				}
 
-				if (options.bEnableInputCacheWrite | options.bEnableInputCache)
+				if (options.EnableInputCacheWrite | options.EnableInputCache)
 				{
 					session.EnableInputCacheWrite = true;
 				}
 
-				if (options.bEnableAllCodeGen)
+				if (options.EnableAllCodeGen)
 				{
 					session.CompiledInObjectFormat = UhtCompiledInObjectFormat.All;
 				}
 
-				if (options.bWriteRef)
+				if (options.WriteRef)
 				{
 					session.ReferenceMode = UhtReferenceMode.Reference;
 				}
-				else if (options.bVerifyRef)
+				else if (options.VerifyRef)
 				{
 					session.ReferenceMode = UhtReferenceMode.Verify;
 				}

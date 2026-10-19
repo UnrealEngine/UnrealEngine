@@ -1386,7 +1386,7 @@ namespace UnrealBuildTool
 			RulesAssembly rulesAssembly;
 			using (UbtTracer.StartActiveSpan("RulesCompiler.CreateTargetRulesAssembly()"))
 			{
-				rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(descriptor.ProjectFile, descriptor.Name, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, descriptor.ForeignPlugin, descriptor.bBuildPluginAsLocal, logger);
+				rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(descriptor.ProjectFile, descriptor.Name, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, descriptor.ForeignPlugin, descriptor.BuildPluginAsLocal, logger);
 			}
 
 			TargetRules rulesObject;
@@ -1949,7 +1949,7 @@ namespace UnrealBuildTool
 			RulesAssembly = inRulesAssembly;
 			TargetType = Rules.Type;
 			ForeignPlugin = inDescriptor.ForeignPlugin;
-			bBuildDependantPlugins = inDescriptor.bBuildDependantPlugins;
+			bBuildDependantPlugins = inDescriptor.BuildDependantPlugins;
 			bDeployAfterCompile = inRules.bDeployAfterCompile && !inRules.bDisableLinking && inDescriptor.OnlyModuleNames.Count == 0;
 
 			// now that we have the platform, we can set the intermediate path to include the platform/architecture name
@@ -2797,7 +2797,7 @@ namespace UnrealBuildTool
 				_makefile = context._makefile,
 				_targetName = TargetName,
 				_generateHeaderFuncs = context._generateHeaderFuncs,
-				_bPrecompile = false,
+				_precompile = false,
 			};
 
 			RunCodeGen(buildConfiguration, [codeGenContext], logger);
@@ -2984,7 +2984,7 @@ namespace UnrealBuildTool
 			internal required TargetMakefile _makefile;
 			internal required string _targetName;
 			internal required List<GenerateHeaderFunc> _generateHeaderFuncs;
-			internal required bool _bPrecompile;
+			internal required bool _precompile;
 
 			/// <summary>
 			/// Span covering all the work for this target. Code gen runs on a thread that has no relation to

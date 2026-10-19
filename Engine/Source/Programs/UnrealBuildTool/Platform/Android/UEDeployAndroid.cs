@@ -83,8 +83,8 @@ namespace UnrealBuildTool
 		/// If false will, disable bDontBundleLibrariesInAPK, unless forced .
 		/// </summary>
 		[CommandLine(Prefix = "-FromMsBuild", Value = "true")]
-		public bool bFromMSBuild = false;
-		bool IAndroidDeploy.bFromMSBuild => bFromMSBuild;
+		public bool FromMSBuild = false;
+		bool IAndroidDeploy.bFromMSBuild => FromMSBuild;
 
 		/// <summary>
 		/// Forcing bDontBundleLibrariesInAPK to "true" or "false" ignoring any other option.
@@ -96,26 +96,26 @@ namespace UnrealBuildTool
 		/// Adds LD_PRELOAD'ed .so to capture all malloc/free/etc calls to libc.so and route them to our memory tracing.
 		/// </summary>
 		[CommandLine("-ScudoMemoryTracing", Value = "true")]
-		public bool bEnableScudoMemoryTracing = false;
+		public bool EnableScudoMemoryTracing = false;
 
 		/// <summary>
 		/// Makes build interation faster 
 		/// </summary>
 		[CommandLine("-FastIterate", Value = "true")]
-		public bool bFastIterate = false;
+		public bool FastIterate = false;
 		
 		/// <summary>
 		/// Only generates gradle 
 		/// </summary>
 		[CommandLine("-OnlyGradleGeneration", Value = "true")]
-		public bool bOnlyGradleGeneration = false;
+		public bool OnlyGradleGeneration = false;
 
 		/// <summary>
 		/// Won't generate or use OBBs if set
 		/// </summary>
 		[CommandLine("-NoObbs", Value = "true")]
-		public bool bNoObbs = false;
-		bool IAndroidDeploy.bNoObbs => bNoObbs;
+		public bool NoObbs = false;
+		bool IAndroidDeploy.bNoObbs => NoObbs;
 
 		public UEDeployAndroid(FileReference? inProjectFile, bool inForcePackageData, ILogger inLogger)
 			: base(inLogger)
@@ -2351,7 +2351,7 @@ LD_HWASAN=1 exec $cmd";
 			currentSettings.AppendLine(String.Format("bEnableBundle={0}", bEnableBundle));
 			currentSettings.AppendLine(String.Format("bDontBundleLibrariesInAPK={0}", bDontBundleLibrariesInAPK));
 			currentSettings.AppendLine(String.Format("bUsesZenStreaming={0}", bUsesZenStreaming));
-			currentSettings.AppendLine(String.Format("bNoObbs={0}", bNoObbs));
+			currentSettings.AppendLine(String.Format("bNoObbs={0}", NoObbs));
 			currentSettings.AppendLine(String.Format("bRequiresOBB={0}", bRequiresOBB));
 
 			// all AndroidRuntimeSettings ini settings in here
@@ -2525,7 +2525,7 @@ LD_HWASAN=1 exec $cmd";
 				inputFiles.AddRange(settingsFiles);
 
 				// rebuild if .pak files exist for OBB in APK case
-				if (!bNoObbs && bPackageDataInsideApk)
+				if (!NoObbs && bPackageDataInsideApk)
 				{
 					string pakFileLocation = projectDirectory + "/Saved/StagedBuilds/Android" + cookFlavor + "/" + projectName + "/Content/Paks";
 					if (Directory.Exists(pakFileLocation))
@@ -2911,7 +2911,7 @@ LD_HWASAN=1 exec $cmd";
 			return playLicenseKey;
 		}
 
-		private bool _bHaveReadEngineVersion = false;
+		private bool _haveReadEngineVersion = false;
 		private string _engineMajorVersion = "4";
 		private string _engineMinorVersion = "0";
 		private string _enginePatchVersion = "0";
@@ -2920,7 +2920,7 @@ LD_HWASAN=1 exec $cmd";
 
 		private string ReadEngineVersion()
 		{
-			if (!_bHaveReadEngineVersion)
+			if (!_haveReadEngineVersion)
 			{
 				ReadOnlyBuildVersion version = ReadOnlyBuildVersion.Current;
 
@@ -2930,7 +2930,7 @@ LD_HWASAN=1 exec $cmd";
 				_engineChangelist = version.Changelist.ToString();
 				_engineBranch = version.BranchName;
 
-				_bHaveReadEngineVersion = true;
+				_haveReadEngineVersion = true;
 			}
 
 			return _engineMajorVersion + "." + _engineMinorVersion + "." + _enginePatchVersion;
@@ -3735,7 +3735,7 @@ LD_HWASAN=1 exec $cmd";
 
 		private bool RequiresOBB(bool bDisallowPackageInAPK, string obbLocation)
 		{
-			if (bNoObbs)
+			if (NoObbs)
 			{
 				Logger.LogInformation("OBBs have been disabled.");
 				return false;
@@ -3828,7 +3828,7 @@ LD_HWASAN=1 exec $cmd";
 
 		private bool BundleEnabled()
 		{
-			if (bFastIterate || ForceAPKGeneration)
+			if (FastIterate || ForceAPKGeneration)
 			{
 				return false;
 			}
@@ -4276,7 +4276,7 @@ LD_HWASAN=1 exec $cmd";
 			ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bExtractNativeLibs", out bool bExtractNativeLibs);
 			AndroidToolChain.ClangSanitizer sanitizer = toolChain.BuildWithSanitizer();
 			// hwasan on NDK r26b+ requires wrap.sh that needs to be unpacked
-			if ((sanitizer != AndroidToolChain.ClangSanitizer.None && (sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
+			if ((sanitizer != AndroidToolChain.ClangSanitizer.None && (sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || EnableScudoMemoryTracing)
 			{
 				bExtractNativeLibs = true;
 			}
@@ -4494,17 +4494,17 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				return ForceDontBundleLibrariesInAPK.Value;
 			}
 
-			if (bFastIterate)
+			if (FastIterate)
 			{
 				return true;
 			}
 
-			// Deprecated in 5.7, remove everything below in 5.9 and just return bFastIterate
+			// Deprecated in 5.7, remove everything below in 5.9 and just return FastIterate
 			// this feature requires extra step to install the app besides just .apk install
 			// limit where the feature is enabled because we're not in control of deployment step but in VS/AGDE and UAT
-			if (!(bFromMSBuild || bIsFromUAT))
+			if (!(FromMSBuild || bIsFromUAT))
 			{
-				Logger?.LogInformation("bDontBundleLibrariesInAPK is set to false, due to not called from MSBuild or UAT (bFromMSBuild={FromMSBuild}, bIsFromUAT={IsFromUAT}), use \"-ForceDontBundleLibrariesInAPK=true\" to override.", bFromMSBuild, bIsFromUAT);
+				Logger?.LogInformation("bDontBundleLibrariesInAPK is set to false, due to not called from MSBuild or UAT (bFromMSBuild={FromMSBuild}, bIsFromUAT={IsFromUAT}), use \"-ForceDontBundleLibrariesInAPK=true\" to override.", FromMSBuild, bIsFromUAT);
 				return false;
 			}
 
@@ -4558,7 +4558,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			}
 
 			// we do not need to really build an engine UnrealGame.apk so short-circuit it
-			if (!bFastIterate &&
+			if (!FastIterate &&
 				!ForceAPKGeneration &&
 				projectName == "UnrealGame" &&
 				outputPath.Replace("\\", "/", StringComparison.Ordinal).Contains("/Engine/Binaries/Android/", StringComparison.Ordinal) &&
@@ -4666,7 +4666,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			{
 				buildTypeID += sanitizer.ToString() + "Sanitizer";
 			}
-			else if (bEnableScudoMemoryTracing)
+			else if (EnableScudoMemoryTracing)
 			{
 				buildTypeID += sanitizer.ToString() + "ScudoMemoryTrace";
 			}
@@ -4736,7 +4736,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			// cache if we want data in the Apk
 			bool bPackageDataInsideApk = !bDisallowPackagingDataInApk && GetPackageDataInsideApk();
-			bool bDisableVerifyOBBOnStartUp = bNoObbs || DisableVerifyOBBOnStartUp();
+			bool bDisableVerifyOBBOnStartUp = NoObbs || DisableVerifyOBBOnStartUp();
 			bool bUseExternalFilesDir = UseExternalFilesDir(bDisallowExternalFilesDir);
 
 			// Generate Java files
@@ -4759,15 +4759,15 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			string obbFileLocation = projectDirectory + "/Saved/StagedBuilds/Android" + cookFlavor + ".obb";
 			string patchFileLocation = projectDirectory + "/Saved/StagedBuilds/Android" + cookFlavor + ".patch.obb";
 			bool bRequiresOBB = RequiresOBB(bDisallowPackagingDataInApk, obbFileLocation);
-			List<string> requiredOBBFiles = bNoObbs ? [] : [obbFileLocation];
-			if (!bNoObbs && File.Exists(patchFileLocation))
+			List<string> requiredOBBFiles = NoObbs ? [] : [obbFileLocation];
+			if (!NoObbs && File.Exists(patchFileLocation))
 			{
 				requiredOBBFiles.Add(patchFileLocation);
 			}
 
 			// Generate the OBBData.java file if out of date (can skip rewriting it if packaging inside Apk in some cases)
 			// Note: this may be replaced per architecture later if store version is different
-			WriteJavaOBBDataFile(unrealOBBDataFileName, packageName, requiredOBBFiles, cookFlavor, !bNoObbs && bPackageDataInsideApk, _architectures.Architectures[0]);
+			WriteJavaOBBDataFile(unrealOBBDataFileName, packageName, requiredOBBFiles, cookFlavor, !NoObbs && bPackageDataInsideApk, _architectures.Architectures[0]);
 
 			// Make sure any existing proguard file in project is NOT used (back it up)
 			string projectBuildProguardFile = Path.Combine(gameBuildFilesPath, "proguard-project.txt");
@@ -4994,7 +4994,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			Tuple<UnrealArch, string>[] buildList;
 
-			if (!bBuildSettingsMatch || bOnlyGradleGeneration)
+			if (!bBuildSettingsMatch || OnlyGradleGeneration)
 			{
 				// LINQ query is subsequently used multiple times, so must copy results
 				buildList = [.. (from Arch in _architectures.Architectures
@@ -5069,13 +5069,13 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 
 			// Now we have to spin over all the arch/gpu combinations to make sure they all match
 			int buildListComboTotal = buildList.Length;
-			if (buildListComboTotal == 0 && !bOnlyGradleGeneration)
+			if (buildListComboTotal == 0 && !OnlyGradleGeneration)
 			{
 				Logger.LogInformation("Output .apk file(s) are up to date (dependencies and build settings are up to date)");
 				return;
 			}
 
-			if (BypassGradlePackaging && !bEnableBundle && !bSkipGradleBuild && !bOnlyGradleGeneration && !bCreateFromScratch)
+			if (BypassGradlePackaging && !bEnableBundle && !bSkipGradleBuild && !OnlyGradleGeneration && !bCreateFromScratch)
 			{
 				Logger.LogInformation("Attempting BypassGradlePackaging");
 				int buildListComboRemaining = buildListComboTotal;
@@ -5284,7 +5284,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				string unrealBuildGradlePath = Path.Combine(unrealBuildPath, "gradle");
 
 				bool bInApkAssetChange = false;
-				if (!bNoObbs)
+				if (!NoObbs)
 				{
 					// If we are packaging for Amazon then we need to copy the  file to the correct location
 					Logger.LogInformation("bPackageDataInsideApk = {PackageDataInsideApk}", bPackageDataInsideApk);
@@ -5362,7 +5362,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				CopyFileDirectory(gameBuildFilesPath_NR, unrealBuildPath, replacements, excludeFolders);
 				CopyFileDirectory(gameBuildFilesPath_LA, unrealBuildPath, replacements, excludeFolders);
 
-				if (bNoObbs || !bPackageDataInsideApk)
+				if (NoObbs || !bPackageDataInsideApk)
 				{
 					// Try to remove main.obb.png file if we don't want OBBs
 					SafeDeleteFile(Path.Combine(unrealBuildPath, "assets", "main.obb.png"));
@@ -5435,7 +5435,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				{
 					sourceSOName = AndroidToolChain.InlineArchName(outputPath, arch);
 					string sourceSONameStripped = Path.Combine(Path.GetDirectoryName(sourceSOName)!, Path.GetFileNameWithoutExtension(sourceSOName) + "-stripped" + Path.GetExtension(sourceSOName));
-					if (!bOnlyGradleGeneration && !File.Exists(sourceSONameStripped))
+					if (!OnlyGradleGeneration && !File.Exists(sourceSONameStripped))
 					{
 						Logger.LogWarning("Did not find compiled .so [{FinalSONameStripped}]", sourceSONameStripped);
 					}
@@ -5500,7 +5500,7 @@ popd
 					string soPushScriptName = Path.Combine(Path.GetDirectoryName(sourceSOName)!, "Push_" + Path.GetFileNameWithoutExtension(sourceSOName) + "_so.bat");
 					File.WriteAllText(soPushScriptName, soPushScript);
 
-					if (!bOnlyGradleGeneration)
+					if (!OnlyGradleGeneration)
 					{
 						// Remove libUnreal.so from gradle project if any
 						string jniDir = unrealBuildPath + "/jni/" + ndkArch;
@@ -5518,11 +5518,11 @@ popd
 					// As we are always making separate APKs we need to put the architecture into the name
 					destApkName = AndroidToolChain.InlineArchName(destApkName, arch);
 
-					if (!bOnlyGradleGeneration && !File.Exists(sourceSOName))
+					if (!OnlyGradleGeneration && !File.Exists(sourceSOName))
 					{
 						throw new BuildException("Can't make an APK without the compiled .so [{0}]", sourceSOName);
 					}
-					if (!bOnlyGradleGeneration && !Directory.Exists(unrealBuildPath + "/jni"))
+					if (!OnlyGradleGeneration && !Directory.Exists(unrealBuildPath + "/jni"))
 					{
 						throw new BuildException("Can't make an APK without the jni directory [{0}/jni]", unrealBuildFilesPath);
 					}
@@ -5536,7 +5536,7 @@ popd
 					DeleteDirectory(libsDir, Logger);
 					Directory.CreateDirectory(libsDir);
 					
-					if (!bOnlyGradleGeneration)
+					if (!OnlyGradleGeneration)
 					{
 						string jniDir = Path.Combine(unrealBuildPath, "jni", ndkArch);
 						Directory.CreateDirectory(jniDir);
@@ -5568,12 +5568,12 @@ popd
 				{
 					CopyClangSanitizerLib(toolChain, unrealBuildPath, ndkArch, sanitizer);
 
-					if (bEnableScudoMemoryTracing)
+					if (EnableScudoMemoryTracing)
 					{
 						throw new BuildException("ScudoMemoryTrace not supported with sanitizer enabled");
 					}
 				}
-				else if (bEnableScudoMemoryTracing)
+				else if (EnableScudoMemoryTracing)
 				{
 					CopyScudoMemoryTracerLib(unrealBuildPath, arch, ndkArch, packageName);
 				}
@@ -5605,7 +5605,7 @@ popd
 
 				CleanCopyDirectory(Path.Combine(unrealBuildPath, "jni"), Path.Combine(unrealBuildGradleMainPath, "jniLibs"), excludes);  // has debug symbols
 				CleanCopyDirectory(Path.Combine(unrealBuildPath, "libs"), Path.Combine(unrealBuildGradleMainPath, "libs"), excludes);
-				if ((sanitizer != AndroidToolChain.ClangSanitizer.None && (sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || bEnableScudoMemoryTracing)
+				if ((sanitizer != AndroidToolChain.ClangSanitizer.None && (sanitizer != AndroidToolChain.ClangSanitizer.HwAddress || AndroidToolChain.HasEmbeddedHWASanSupport())) || EnableScudoMemoryTracing)
 				{
 					CleanCopyDirectory(Path.Combine(unrealBuildPath, "resources"), Path.Combine(unrealBuildGradleMainPath, "resources"), excludes);
 				}
@@ -5639,7 +5639,7 @@ popd
 
 				CheckSOInGradleFolderAre16KbCompatible(unrealBuildGradleMainPath);
 
-				if (!bSkipGradleBuild && !bOnlyGradleGeneration)
+				if (!bSkipGradleBuild && !OnlyGradleGeneration)
 				{
 					string gradleScriptPath = Path.Combine(unrealBuildGradlePath, "gradlew");
 					if (!OperatingSystem.IsWindows())
@@ -5760,7 +5760,7 @@ popd
 				ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSaveSymbols", out bool bSaveSymbols);
 				// Deprecated check of bBuildWithHiddenSymbolVisibility and forced bSaveSymbols = true. Remove in 5.8+
 				bSaveSymbols = true;
-				if ((bBuildWithHiddenSymbolVisibility || bSaveSymbols) && !bOnlyGradleGeneration)
+				if ((bBuildWithHiddenSymbolVisibility || bSaveSymbols) && !OnlyGradleGeneration)
 				{
 					// Copy .so with symbols to 
 					int storeVersion = GetStoreVersion(bEnableBundle ? null : arch);
@@ -5774,7 +5774,7 @@ popd
 			}
 
 			// Deal with generating an App Bundle
-			if (bEnableBundle && !bSkipGradleBuild && !bOnlyGradleGeneration)
+			if (bEnableBundle && !bSkipGradleBuild && !OnlyGradleGeneration)
 			{
 				bool bCombinedBundleOK = true;
 

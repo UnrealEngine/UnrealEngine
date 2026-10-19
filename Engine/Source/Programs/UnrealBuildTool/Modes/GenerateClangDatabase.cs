@@ -21,14 +21,14 @@ namespace UnrealBuildTool
 		/// Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Include=")]
-		List<string> IncludeRules = [];
+		List<string> _includeRules = [];
 
 		/// <summary>
 		/// Optional set of source files to exclude from the compile database. 
 		/// Relative to the root directory, or to the project file.
 		/// </summary>
 		[CommandLine("-Exclude=")]
-		List<string> ExcludeRules = [];
+		List<string> _excludeRules = [];
 #pragma warning restore IDE0044
 
 		/// <summary>
@@ -36,7 +36,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-ExecCodeGenActions")]
 		[CommandLine("-NoExecCodeGenActions", Value = "false")]
-		public bool bExecCodeGenActions = true;
+		public bool ExecCodeGenActions = true;
 
 		/// <summary>
 		/// Optionally override the output filename for handling multiple targets
@@ -67,12 +67,12 @@ namespace UnrealBuildTool
 
 			// If we have specific rules on what to include, exclude anything not covered by such a rule.
 			// Otherwise, include everything not covered by explicit Exclude rules
-			FileFilter fileFilter = new(IncludeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
-			foreach (string include in IncludeRules)
+			FileFilter fileFilter = new(_includeRules.Count == 0 ? FileFilterType.Include : FileFilterType.Exclude);
+			foreach (string include in _includeRules)
 			{
 				fileFilter.Include(include.Split(';'));
 			}	
-			foreach (string exclude in ExcludeRules)
+			foreach (string exclude in _excludeRules)
 			{
 				fileFilter.Exclude(exclude.Split(';'));
 			}
@@ -91,7 +91,7 @@ namespace UnrealBuildTool
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Disable PCHs and unity builds for the target
-					targetDescriptor.bUseUnityBuild = false;
+					targetDescriptor.UseUnityBuild = false;
 					targetDescriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateClangDatabase;
 					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
 					// Default the compiler to clang
@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 					List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
 					ActionGraph.Link(actions, Logger);
 
-					if (bExecCodeGenActions)
+					if (ExecCodeGenActions)
 					{
 						// Filter all the actions to execute
 						HashSet<FileItem> prerequisiteItems = [.. makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))];

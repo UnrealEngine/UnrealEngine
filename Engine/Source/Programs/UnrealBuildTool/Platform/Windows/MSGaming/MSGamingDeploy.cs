@@ -28,21 +28,21 @@ namespace UnrealBuildTool
 		/// When pressing F5 in Visual Studio, copy the built executable into the installed MSGameStore (GDK) package, launch the package with the debugger command line from the project, and attach Visual Studio to it.
 		/// Allows debugging an installed package with a locally built executable.
 		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bMSGameStorePackageDebuggingAssistance = false;
+		[XmlConfigFile(Category = "WindowsPlatform", Name = "bMSGameStorePackageDebuggingAssistance")]
+		public bool MSGameStorePackageDebuggingAssistance = false;
 
 		/// <summary>
 		/// Logs out additional information during package debugging assistance. Mostly useful for debugging this system
 		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bMSGameStoreVerboseVSDeployment = false;
+		[XmlConfigFile(Category = "WindowsPlatform", Name = "bMSGameStoreVerboseVSDeployment")]
+		public bool MSGameStoreVerboseVSDeployment = false;
 
 		/// <summary>
 		/// When the build is not compatible with package debugging assistance (e.g. the package is not installed, or the debugger is remote), carry on and let Visual Studio debug the loose build instead of failing the build.
 		/// Beware: it is then easy to spend a long time debugging the loose build without realizing it is not the installed package.
 		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bMSGameStoreFallbackWhenIncompatible = false;
+		[XmlConfigFile(Category = "WindowsPlatform", Name = "bMSGameStoreFallbackWhenIncompatible")]
+		public bool MSGameStoreFallbackWhenIncompatible = false;
 
 		// properties from the current vcproj configuration
 		protected class VCProjProperties
@@ -86,7 +86,7 @@ namespace UnrealBuildTool
 			}
 
 			// only if the user has opted in
-			return new MSGamingDeploy(NullLogger.Instance).bMSGameStorePackageDebuggingAssistance;
+			return new MSGamingDeploy(NullLogger.Instance).MSGameStorePackageDebuggingAssistance;
 		}
 
 		/// <summary>
@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 					throw new Exception($"Could not attach a Visual Studio instance. {receipt.TargetName} {runState} - attach to process {processId} manually.");
 				}
 			}
-			catch (IncompatibleBuildException) when (bMSGameStoreFallbackWhenIncompatible)
+			catch (IncompatibleBuildException) when (MSGameStoreFallbackWhenIncompatible)
 			{
 				// the reason has already been logged
 				Logger.LogWarning("\n------ Package Debugging Assistance skipped ------\nThis build is not compatible with package debugging assistance (see above) and bMSGameStoreFallbackWhenIncompatible is set, so Visual Studio will launch the loose {TargetName} build. It will NOT be debugging an installed package.\nRemove bMSGameStoreFallbackWhenIncompatible from BuildConfiguration.xml to make this a build error instead.\n", receipt.TargetName);
@@ -243,7 +243,7 @@ namespace UnrealBuildTool
 		private void VerifySettings(TargetReceipt receipt, GDKInstalledApp? installedApp, string aumid, string packageFamilyName, List<GDKInstalledApp> allInstalledApps)
 		{
 			// log the current settings
-			if (bMSGameStoreVerboseVSDeployment)
+			if (MSGameStoreVerboseVSDeployment)
 			{
 				Logger.LogInformation("\tCurrent build");
 				Logger.LogInformation("\t\tInstalled App Type={InstalledAppType}", (installedApp == null) ? "not installed" : installedApp.Type.ToString());
@@ -342,7 +342,7 @@ namespace UnrealBuildTool
 				bTerminated |= bMatch;
 				return bMatch;
 			}
-			ProcessUtils.TerminateProcesses(ShouldTerminate, bMSGameStoreVerboseVSDeployment ? Logger : NullLogger.Instance, CancellationToken.None);
+			ProcessUtils.TerminateProcesses(ShouldTerminate, MSGameStoreVerboseVSDeployment ? Logger : NullLogger.Instance, CancellationToken.None);
 
 			if (bTerminated)
 			{
@@ -357,7 +357,7 @@ namespace UnrealBuildTool
 		private int LaunchPackage(string aumid, string arguments, bool bWaitForDebugger)
 		{
 			string waitParam = bWaitForDebugger ? "-WaitForDebuggerNoBreak " : String.Empty;
-			string launchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {aumid} {waitParam}{arguments}".TrimEnd(), out int exitCode, bLog: bMSGameStoreVerboseVSDeployment);
+			string launchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {aumid} {waitParam}{arguments}".TrimEnd(), out int exitCode, bLog: MSGameStoreVerboseVSDeployment);
 			Match processIdMatch = ProcessIdRegex().Match(launchOutput);
 			if (exitCode != 0 || !processIdMatch.Success)
 			{
@@ -517,7 +517,7 @@ namespace UnrealBuildTool
 			}
 
 			// write out the final configuration from VC
-			if (bMSGameStoreVerboseVSDeployment)
+			if (MSGameStoreVerboseVSDeployment)
 			{
 				Logger.LogInformation("\tCurrent VCProj Properties:");
 				Logger.LogInformation("\t\tCondition={Condition}", vcCondition);

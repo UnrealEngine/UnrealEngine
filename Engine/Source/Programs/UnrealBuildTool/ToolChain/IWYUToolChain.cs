@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 		// and is used by default on hosts that have it. Set UE_IWYU_USE_INCLUDE_WHAT_YOU_USE=1 to use include-what-you-use instead.
 		internal const string UseIncludeWhatYouUseEnvVar = "UE_IWYU_USE_INCLUDE_WHAT_YOU_USE";
 		private static readonly FileReference s_whyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
-		internal static readonly bool s_bUseWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(s_whyIncludePath);
+		internal static readonly bool s_useWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(s_whyIncludePath);
 
 		public static void ValidateTarget(TargetRules target)
 		{
@@ -50,7 +50,7 @@ namespace UnrealBuildTool
 			_innerToolChain = internalToolChain;
 
 			// set up the path to our toolchains
-			FileReference iwyuMappingFileLocation = FileReference.Combine(s_bUseWhyInclude ? s_whyIncludePath.Directory : s_iwyuDirectory, "ue_mapping.imp");
+			FileReference iwyuMappingFileLocation = FileReference.Combine(s_useWhyInclude ? s_whyIncludePath.Directory : s_iwyuDirectory, "ue_mapping.imp");
 			_iwyuMappingFileItem = FileItem.GetItemByFileReference(iwyuMappingFileLocation);
 			_iwyuMappingFile = iwyuMappingFileLocation.ToNormalizedPath();
 			if (_iwyuMappingFile == null)
@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 				_crossCompilingArguments.Add(GetSystemIncludePathArgument(systemPath, crossCompileEnvironment));
 			}
 
-			if (s_bUseWhyInclude)
+			if (s_useWhyInclude)
 			{
 				return new ClangToolChainInfo(s_whyIncludePath.Directory, s_whyIncludePath, s_whyIncludePath, Logger);
 			}
@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
 			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
-			if (s_bUseWhyInclude)
+			if (s_useWhyInclude)
 			{
 				// Only the selected set, in just the fields IWYUMode reads (no Reasons); no .wio next to it
 				Arguments.Add("-Xiwyu --iwyu_output_only");

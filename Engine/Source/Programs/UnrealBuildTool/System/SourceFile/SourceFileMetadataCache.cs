@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the cache has been modified and needs to be saved
 		/// </summary>
-		bool _bModified;
+		bool _modified;
 
 		/// <summary>
 		/// Logger for output
@@ -198,7 +198,7 @@ namespace UnrealBuildTool
 
 					sourceFileInfo.IncludeText = ParseFirstInclude(sourceFile, fileTextLines);
 
-					_bModified = true;
+					_modified = true;
 					return sourceFileInfo;
 				}
 
@@ -270,7 +270,7 @@ namespace UnrealBuildTool
 
 					ParseHeader(headerFileInfo, fileTextLines);
 
-					_bModified = true;
+					_modified = true;
 					return headerFileInfo;
 				};
 
@@ -540,7 +540,7 @@ namespace UnrealBuildTool
 			Parallel.ForEach(s_caches.Values, cacheLazy =>
 			{
 				SourceFileMetadataCache cache = cacheLazy.Value;
-				if (cache._bModified)
+				if (cache._modified)
 				{
 					cache.Write();
 				}
@@ -632,7 +632,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			_bModified = false;
+			_modified = false;
 		}
 	}
 }

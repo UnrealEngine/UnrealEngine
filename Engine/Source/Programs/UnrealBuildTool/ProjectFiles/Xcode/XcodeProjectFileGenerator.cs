@@ -37,12 +37,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Mark for distribution builds
 		/// </summary>
-		readonly bool _bForDistribution = false;
+		readonly bool _forDistribution = false;
 
 		/// <summary>
 		/// Don't use entitlements
 		/// </summary>
-		readonly bool _bNoEntitlements = false;
+		readonly bool _noEntitlements = false;
 
 		/// <summary>
 		/// Override BundleID
@@ -111,11 +111,11 @@ namespace UnrealBuildTool
 			SingleGameProject = inOnlyGameProject;
 			if (commandLine.HasOption("-distribution"))
 			{
-				_bForDistribution = true;
+				_forDistribution = true;
 			}
 			if (commandLine.HasOption("-noEntitlements"))
 			{
-				_bNoEntitlements = true;
+				_noEntitlements = true;
 			}
 			if (commandLine.HasValue("-bundleID="))
 			{
@@ -219,7 +219,7 @@ namespace UnrealBuildTool
 			// unfortunately, we can't read the project configs now because we don't have enough information to 
 			// find the .uproject file for that would make this project (we could change the high level to pass it 
 			// down but it would touch all project generators - not worth it if we end up removing the legacy)
-			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _bForDistribution, _bNoEntitlements, _bundleIdentifier, _appName, bMakeProjectPerTarget, SingleTargetName);
+			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _forDistribution, _noEntitlements, _bundleIdentifier, _appName, bMakeProjectPerTarget, SingleTargetName);
 		}
 
 		private static bool WriteWorkspaceSettingsFile(string path, ILogger logger)
@@ -516,10 +516,10 @@ namespace UnrealBuildTool
 
 			if (bGenerateRunOnlyProject)
 			{
-				bIncludeConfigFiles = false;
-				bIncludeDocumentation = false;
-				bIncludeShaderSource = false;
-				bIncludeEngineSource = true;
+				IncludeConfigFiles = false;
+				IncludeDocumentation = false;
+				IncludeShaderSource = false;
+				IncludeEngineSource = true;
 				bGeneratingTemporaryProjects = true;
 
 				// generate just the engine project
@@ -576,7 +576,7 @@ namespace UnrealBuildTool
 					try
 					{
 						// Create the target
-						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, bUsePrecompiled, Logger);
+						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, Logger);
 
 						List<UEBuildFramework> frameworks = [];
 						List<UEBuildBundleResource> bundles = [];

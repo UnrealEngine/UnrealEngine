@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static List<FileReference> FindProvisions(string CFBundleIdentifier, bool bForDistribution, out FileReference? MatchedProvision)
 		{
-			CodeSigningConfig.s_bForDistribution = bForDistribution;
+			CodeSigningConfig.s_forDistribution = bForDistribution;
 
 			List<FileReference> provisions = [];
 
@@ -785,7 +785,7 @@ namespace UnrealBuildTool
 				Directory.CreateDirectory(provisionDirectory);
 			}
 
-			if (CodeSigningConfig.s_bProvision)
+			if (CodeSigningConfig.s_installOnProvision)
 			{
 				if (File.Exists(provisionDirectory + "/" + CodeSigningConfig.s_provision))
 				{
@@ -820,7 +820,7 @@ namespace UnrealBuildTool
 			Log.Logger.LogDebug(
 				"Searching for mobile provisions that match the game '{GameName}' (distribution: {ForDistribution}) with CFBundleIdentifier='{CFBundleIdentifier}' in '{ProvisionDirectory}'",
 				gameName,
-				CodeSigningConfig.s_bForDistribution,
+				CodeSigningConfig.s_forDistribution,
 				CFBundleIdentifier,
 				provisionDirectory);
 
@@ -901,7 +901,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					if (CodeSigningConfig.s_bForDistribution)
+					if (CodeSigningConfig.s_forDistribution)
 					{
 						// Check to see if this is a distribution provision. get-task-allow must be false for distro profiles.
 						// TestProvision.ProvisionedDeviceIDs.Count==0 is not a valid check as ad-hoc distro profiles do list devices.
@@ -910,7 +910,7 @@ namespace UnrealBuildTool
 						{
 							Log.Logger.LogDebug(
 								"  .. Failed distribution check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
-								CodeSigningConfig.s_bForDistribution,
+								CodeSigningConfig.s_forDistribution,
 								testProvision.bDebug,
 								testProvision.ProvisionedDeviceIDs?.Count);
 							continue;
@@ -925,7 +925,7 @@ namespace UnrealBuildTool
 							{
 								Log.Logger.LogDebug(
 									" .. Failed debugging check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
-									CodeSigningConfig.s_bForDistribution,
+									CodeSigningConfig.s_forDistribution,
 									testProvision.bDebug,
 									testProvision.ProvisionedDeviceIDs?.Count ?? 0);
 								continue;
@@ -933,7 +933,7 @@ namespace UnrealBuildTool
 						}
 						else if (!testProvision.bDebug)
 						{
-							CodeSigningConfig.s_bForceStripSymbols = true;
+							CodeSigningConfig.s_forceStripSymbols = true;
 						}
 					}
 
@@ -963,7 +963,7 @@ namespace UnrealBuildTool
 							return "";
 						}
 						bPassesHasMatchingCertCheck = (cert != null);
-						if (bPassesHasMatchingCertCheck && CodeSigningConfig.s_bCert)
+						if (bPassesHasMatchingCertCheck && CodeSigningConfig.s_cert)
 						{
 							bPassesHasMatchingCertCheck &= (AppleCodeSign.GetFriendlyNameFromCert(cert!) == CodeSigningConfig.s_certificate);
 						}
@@ -1058,7 +1058,7 @@ namespace UnrealBuildTool
 				}
 
 				// For distribution builds, the entitlements from mobileprovisioning have a modified syntax
-				if (CodeSigningConfig.s_bForDistribution)
+				if (CodeSigningConfig.s_forDistribution)
 				{
 					// remove the wildcards from the ubiquity-kvstore-identifier string
 					if (xcentPlist.HasKey("com.apple.developer.ubiquity-kvstore-identifier"))
@@ -1137,7 +1137,7 @@ namespace UnrealBuildTool
 						containerEnvironmentGroup.Clear();
 
 						// The new value is a string, not an array
-						string newContainerEnvironment = CodeSigningConfig.s_bForDistribution ? "Production" : "Development";
+						string newContainerEnvironment = CodeSigningConfig.s_forDistribution ? "Production" : "Development";
 						xcentPlist.SetValueForKey("com.apple.developer.icloud-container-environment", newContainerEnvironment);
 					}
 				}
@@ -1490,17 +1490,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Is this a distribution packaging build?  Controls a number of aspects of packing (which signing prefix and provisioning profile to use, etc...)
 		/// </summary>
-		internal static bool s_bForDistribution = false;
+		internal static bool s_forDistribution = false;
 
 		/// <summary>
 		/// Whether or not to strip symbols (they will always be stripped when packaging for distribution)
 		/// </summary>
-		internal static bool s_bForceStripSymbols = false;
+		internal static bool s_forceStripSymbols = false;
 
 		/// <summary>
 		/// Whether the install should be performed on a provision
 		/// </summary>
-		internal static bool s_bProvision = false;
+		internal static bool s_installOnProvision = false;
 
 		/// <summary>
 		/// provision to be installed
@@ -1515,7 +1515,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the install should be performed on a certificate
 		/// </summary>
-		internal static bool s_bCert = false;
+		internal static bool s_cert = false;
 
 		/// <summary>
 		/// Certificate to be installed
@@ -1599,12 +1599,12 @@ namespace UnrealBuildTool
 				s_binariesDirectory = s_gameDirectory;
 			}
 
-			CodeSigningConfig.s_codeSigningIdentity = CodeSigningConfig.s_bForDistribution ? "iPhone Distribution" : "iPhone Developer";
+			CodeSigningConfig.s_codeSigningIdentity = CodeSigningConfig.s_forDistribution ? "iPhone Distribution" : "iPhone Developer";
 
 			// Windows doesn't allow environment vars to be set to blank so detect "none" and treat it as such
 			if (CodeSigningConfig.s_signingPrefix == "none")
 			{
-				CodeSigningConfig.s_signingPrefix = CodeSigningConfig.s_bForDistribution ? "Distro_" : "";
+				CodeSigningConfig.s_signingPrefix = CodeSigningConfig.s_forDistribution ? "Distro_" : "";
 			}
 
 			return true;

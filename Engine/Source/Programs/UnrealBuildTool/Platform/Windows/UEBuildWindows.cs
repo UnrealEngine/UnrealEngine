@@ -249,10 +249,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoSetResourceVersions", Value = "false")]
 		public bool bSetResourceVersions
 		{
-			get => _bSetResourceVersionPrivate ?? _target.bPrecompile || _target.Configuration == UnrealTargetConfiguration.Shipping;
-			set => _bSetResourceVersionPrivate = value;
+			get => _setResourceVersionPrivate ?? _target.bPrecompile || _target.Configuration == UnrealTargetConfiguration.Shipping;
+			set => _setResourceVersionPrivate = value;
 		}
-		private bool? _bSetResourceVersionPrivate = null;
+		private bool? _setResourceVersionPrivate = null;
 
 		/// <summary>
 		/// If enabled, resource files will be shared between Modular target dlls for non-formal builds rather than linking in different resources to each dll.
@@ -261,10 +261,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bSharedResourceFiles
 		{
-			get => _bSharedResourceFilesPrivate ?? _target.LinkType != TargetLinkType.Monolithic && !_target.bFormalBuild;
-			set => _bSharedResourceFilesPrivate = value;
+			get => _sharedResourceFilesPrivate ?? _target.LinkType != TargetLinkType.Monolithic && !_target.bFormalBuild;
+			set => _sharedResourceFilesPrivate = value;
 		}
-		private bool? _bSharedResourceFilesPrivate = null;
+		private bool? _sharedResourceFilesPrivate = null;
 
 		/// <summary>
 		/// If -PGOOptimize is specified but the linker flags have changed since the last -PGOProfile, this will emit a warning and build without PGO instead of failing during link with LNK1268. 
@@ -630,10 +630,10 @@ namespace UnrealBuildTool
 		[CommandLine("-Strict")]
 		public bool bStrictConformanceMode
 		{
-			get => _bStrictConformanceModePrivate ?? _target.DefaultBuildSettings >= BuildSettingsVersion.V4;
-			set => _bStrictConformanceModePrivate = value;
+			get => _strictConformanceModePrivate ?? _target.DefaultBuildSettings >= BuildSettingsVersion.V4;
+			set => _strictConformanceModePrivate = value;
 		}
-		private bool? _bStrictConformanceModePrivate;
+		private bool? _strictConformanceModePrivate;
 
 		/// <summary>
 		/// Enables updated __cplusplus macro (/Zc:__cplusplus).
@@ -698,15 +698,15 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		public int? StructMemberAlignment
 		{
-			get => _bStructMemberAlignmentPrivateSet ? _structMemberAlignmentPrivate : ((_target.DefaultBuildSettings < BuildSettingsVersion.V9) ? 8 : null);
+			get => _structMemberAlignmentPrivateSet ? _structMemberAlignmentPrivate : ((_target.DefaultBuildSettings < BuildSettingsVersion.V9) ? 8 : null);
 			set
 			{
 				_structMemberAlignmentPrivate = value;
-				_bStructMemberAlignmentPrivateSet = true;
+				_structMemberAlignmentPrivateSet = true;
 			}
 		}
 		private int? _structMemberAlignmentPrivate;
-		private bool _bStructMemberAlignmentPrivateSet;
+		private bool _structMemberAlignmentPrivateSet;
 
 		/// <summary>
 		/// Whether to request the linker create a stripped pdb file as part of the build.
@@ -810,30 +810,30 @@ namespace UnrealBuildTool
 		[ReadOnlyWrapperIgnore]
 		public bool bCreateHotPatchableImage
 		{
-			get => _bCreateHotPatchableImagePrivate ?? _target.bWithLiveCoding;
-			set => _bCreateHotPatchableImagePrivate = value;
+			get => _createHotPatchableImagePrivate ?? _target.bWithLiveCoding;
+			set => _createHotPatchableImagePrivate = value;
 		}
-		private bool? _bCreateHotPatchableImagePrivate;
+		private bool? _createHotPatchableImagePrivate;
 
 		/// <summary>
 		/// Strip unreferenced symbols (/OPT:REF)
 		/// </summary>
 		public bool bStripUnreferencedSymbols
 		{
-			get => _bStripUnreferencedSymbolsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
-			set => _bStripUnreferencedSymbolsPrivate = value;
+			get => _stripUnreferencedSymbolsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
+			set => _stripUnreferencedSymbolsPrivate = value;
 		}
-		private bool? _bStripUnreferencedSymbolsPrivate;
+		private bool? _stripUnreferencedSymbolsPrivate;
 
 		/// <summary>
 		/// Merge identical COMDAT sections together (/OPT:ICF)
 		/// </summary>
 		public bool bMergeIdenticalCOMDATs
 		{
-			get => _bMergeIdenticalCOMDATsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
-			set => _bMergeIdenticalCOMDATsPrivate = value;
+			get => _mergeIdenticalCOMDATsPrivate ?? ((_target.Configuration == UnrealTargetConfiguration.Test || _target.Configuration == UnrealTargetConfiguration.Shipping) && !_target.bWithLiveCoding);
+			set => _mergeIdenticalCOMDATsPrivate = value;
 		}
-		private bool? _bMergeIdenticalCOMDATsPrivate;
+		private bool? _mergeIdenticalCOMDATsPrivate;
 
 		/// <summary>
 		/// Write the PE image checksum (/RELEASE) for all non-incremental links, not just Shipping. Windows only verifies the
@@ -846,10 +846,10 @@ namespace UnrealBuildTool
 		[CommandLine("-NoSetImageChecksum", Value = "false")]
 		public bool bSetImageChecksum
 		{
-			get => _bSetImageChecksumPrivate ?? (_target.Platform == UnrealTargetPlatform.Win64);
-			set => _bSetImageChecksumPrivate = value;
+			get => _setImageChecksumPrivate ?? (_target.Platform == UnrealTargetPlatform.Win64);
+			set => _setImageChecksumPrivate = value;
 		}
-		private bool? _bSetImageChecksumPrivate;
+		private bool? _setImageChecksumPrivate;
 
 		/// <summary>
 		/// Whether to put global symbols in their own sections (/Gw), allowing the linker to discard any that are unused.

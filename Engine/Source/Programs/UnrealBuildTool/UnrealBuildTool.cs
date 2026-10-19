@@ -283,7 +283,7 @@ namespace UnrealBuildTool
 
 				// Configure the log system
 				Log.OutputLevel = options.LogOutputLevel;
-				Log.IncludeTimestamps = options.bLogTimestamps;
+				Log.IncludeTimestamps = options.LogTimestamps;
 				Log.IncludeProgramNameWithSeverityPrefix = options.LogFromMsBuild;
 
 				// Reducing SDK warning events in the log to LogEventType.Log
@@ -305,7 +305,7 @@ namespace UnrealBuildTool
 				}
 
 				// Configure the progress writer
-				ProgressWriter.s_bWriteMarkup = options.WriteProgressMarkup;
+				ProgressWriter.s_writeMarkup = options.WriteProgressMarkup;
 
 				// Add the application directory to PATH
 				DirectoryReference.AddDirectoryToPath(Unreal.UnrealBuildToolDllPath.Directory);

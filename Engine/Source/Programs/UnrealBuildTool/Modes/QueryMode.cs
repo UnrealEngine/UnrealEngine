@@ -96,10 +96,10 @@ namespace UnrealBuildTool
 		public QueryType? Query = null;
 
 		[CommandLine("-LoadTargets")]
-		public bool bLoadTargets = false;
+		public bool LoadTargets = false;
 
 		[CommandLine("-IncludeEngineSource=")]
-		public bool bIncludeEngineSource = true;
+		public bool IncludeEngineSource = true;
 
 		[CommandLine("-Target=")]
 		public string? TargetName;
@@ -111,10 +111,10 @@ namespace UnrealBuildTool
 		public string? TargetPlatform;
 
 		[CommandLine("-Indented")]
-		public bool bIndented;
+		public bool Indented;
 
 		[CommandLine("-NoIntellisense")]
-		public bool bNoIntellisense = false;
+		public bool NoIntellisense = false;
 
 		private readonly BuildConfiguration _buildConfiguration = new();
 
@@ -136,7 +136,7 @@ namespace UnrealBuildTool
 			JsonSerializerOptions responseOptions = new()
 			{
 				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-				WriteIndented = bIndented,
+				WriteIndented = Indented,
 			};
 			switch (Query)
 			{
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 				}
 
 				List<FileReference> projects = projectFileArg != null ? [projectFileArg] : [.. NativeProjectsBase.EnumerateProjectFiles(logger)];
-				List<FileReference> allTargetFiles = ProjectFileGenerator.DiscoverTargets(projects, logger, null, platforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: false);
+				List<FileReference> allTargetFiles = ProjectFileGenerator.DiscoverTargets(projects, logger, null, platforms, bIncludeEngineSource: IncludeEngineSource, bIncludeTempTargets: false);
 
 				Dictionary<string, TargetConfigs> targets = [];
 				string? defaultTarget = null;
@@ -237,7 +237,7 @@ namespace UnrealBuildTool
 						string targetType = String.Empty;
 						List<UnrealTargetConfiguration> supportedConfigurations = [.. configurations];
 						List<UnrealTargetPlatform> supportedPlatforms = [.. platforms];
-						if (bLoadTargets)
+						if (LoadTargets)
 						{
 							List<string> rawArgs = [targetFilePath.GetFileNameWithoutAnyExtensions(), UnrealTargetConfiguration.Development.ToString(), UnrealTargetPlatform.Win64.ToString()];
 							if (projectPath != null)
@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 				}
 
 				TargetIntellisenseInfo? currentTargetIntellisenseInfo = null;
-				if (!bNoIntellisense)
+				if (!NoIntellisense)
 				{
 					// Create the makefile for the target and export the module information
 					{

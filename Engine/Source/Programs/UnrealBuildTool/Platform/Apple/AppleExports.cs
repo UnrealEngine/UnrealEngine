@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0052
 #pragma warning restore CA1823
 
-		private static readonly bool s_bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool s_noEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
 		private static DirectoryReference? s_mobileProvisionDir;
 
@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		/// <returns>bool</returns>
 		public static bool ForceNoEntitlements()
 		{
-			return s_bNoEntitlements;
+			return s_noEntitlements;
 		}
 
 		/// <summary>
@@ -229,7 +229,7 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference? generatedProjectFile;
 			// we don't use distro flag when making a modern project
-			AppleExports.GenerateRunOnlyXcodeProject(ProjectFile, Platform, TargetName, bForDistribution: false, bNoEntitlements: s_bNoEntitlements, Logger, out generatedProjectFile);
+			AppleExports.GenerateRunOnlyXcodeProject(ProjectFile, Platform, TargetName, bForDistribution: false, bNoEntitlements: s_noEntitlements, Logger, out generatedProjectFile);
 
 			if (generatedProjectFile == null)
 			{

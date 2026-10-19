@@ -41,7 +41,7 @@ namespace UnrealBuildTool
 		/// Whether to include timestamps in the log
 		/// </summary>
 		[CommandLine(Prefix = "-Timestamps", Description = "Include timestamps in the log")]
-		public bool bLogTimestamps = false;
+		public bool LogTimestamps = false;
 
 		/// <summary>
 		/// Whether to format messages in MsBuild format

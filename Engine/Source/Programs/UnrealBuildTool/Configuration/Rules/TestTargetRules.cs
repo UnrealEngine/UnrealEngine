@@ -32,7 +32,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tracks whether platform extensions have been initialized.
 		/// </summary>
-		private static bool s_bPlatformExtensionsInitialized = false;
+		private static bool s_platformExtensionsInitialized = false;
 
 		/// <summary>
 		/// Register a platform-specific customization delegate.
@@ -51,7 +51,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void InitializePlatformExtensions()
 		{
-			if (s_bPlatformExtensionsInitialized)
+			if (s_platformExtensionsInitialized)
 			{
 				return;
 			}
@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			s_bPlatformExtensionsInitialized = true;
+			s_platformExtensionsInitialized = true;
 		}
 
 		/// <summary>

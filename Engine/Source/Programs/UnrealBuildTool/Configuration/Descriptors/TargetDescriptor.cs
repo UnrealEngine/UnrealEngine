@@ -41,13 +41,13 @@ namespace UnrealBuildTool
 		/// Whether we should treat the ForeignPlugin argument as a local plugin for building purposes
 		/// </summary>
 		[CommandLine("-BuildPluginAsLocal")]
-		public bool bBuildPluginAsLocal { get; set; }
+		public bool BuildPluginAsLocal { get; set; }
 
 		/// <summary>
 		/// When building a foreign plugin, whether to build plugins it depends on as well.
 		/// </summary>
 		[CommandLine("-BuildDependantPlugins")]
-		public bool bBuildDependantPlugins { get; set; }
+		public bool BuildDependantPlugins { get; set; }
 
 		/// <summary>
 		/// Set of module names to compile.
@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 		/// Will build all files that directly include any of the files provided in -SingleFile, not including generated code
 		/// </summary>
 		[CommandLine("-SingleFileBuildDependents")]
-		public bool bSingleFileBuildDependents { get; set; }
+		public bool SingleFileBuildDependents { get; set; }
 
 		/// <summary>
 		/// Whether to perform hot reload for this target
@@ -121,37 +121,37 @@ namespace UnrealBuildTool
 		/// Suppress messages about building this target
 		/// </summary>
 		[CommandLine("-Quiet")]
-		public bool bQuiet { get; set; }
+		public bool Quiet { get; set; }
 
 		/// <summary>
 		/// Clean the target before trying to build it
 		/// </summary>
 		[CommandLine("-Rebuild")]
-		public bool bRebuild { get; set; }
+		public bool Rebuild { get; set; }
 
 		/// <summary>
 		/// Whether to unify C++ code into larger files for faster compilation.
 		/// </summary>
 		[CommandLine("-DisableUnity", Value = "false")]
-		public bool bUseUnityBuild { get; set; } = true;
+		public bool UseUnityBuild { get; set; } = true;
 
 		/// <summary>
 		/// Whether to force C++ source files to be combined into larger files for faster compilation.
 		/// </summary>
 		[CommandLine("-ForceUnity")]
-		public bool bForceUnityBuild { get; set; }
+		public bool ForceUnityBuild { get; set; }
 
 		/// <summary>
 		/// Enables "include what you use" mode.
 		/// </summary>
 		[CommandLine("-IWYU")]
-		public bool bIWYU { get; set; }
+		public bool EnableIWYU { get; set; }
 
 		/// <summary>
 		/// Set when trying to profile a compile to make sure the environment is setup correctly.
 		/// </summary>
 		[CommandLine("-ProfilingCompile")]
-		public bool bProfilingCompile { get; set; }
+		public bool ProfilingCompile { get; set; }
 
 		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.
@@ -164,15 +164,15 @@ namespace UnrealBuildTool
 				{
 					return _intermediateEnvironmentOverride.Value;
 				}
-				if (bIWYU)
+				if (EnableIWYU)
 				{
 					return UnrealIntermediateEnvironment.IWYU;
 				}
-				if (!bUseUnityBuild && !bForceUnityBuild)
+				if (!UseUnityBuild && !ForceUnityBuild)
 				{
 					return UnrealIntermediateEnvironment.NonUnity;
 				}
-				if (bProfilingCompile)
+				if (ProfilingCompile)
 				{
 					return UnrealIntermediateEnvironment.ProfilingCompile;
 				}

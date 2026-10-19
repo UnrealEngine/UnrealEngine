@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 		/// Execute any actions which result in code generation (eg. ISPC compilation)
 		/// </summary>
 		[CommandLine("-ExecCodeGenActions")]
-		public bool bExecCodeGenActions = false;
+		public bool ExecCodeGenActions = false;
 
 		/// <summary>
 		/// Execute this command
@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 				}
 
 				// Execute code generation actions
-				if (bExecCodeGenActions)
+				if (ExecCodeGenActions)
 				{
 #pragma warning disable CA2000 // False positive, the using statement disposes it
 					using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())

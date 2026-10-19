@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 
 			if (bGeneratingGameProjectFiles)
 			{
-				bIncludeEngineSource = true;
+				IncludeEngineSource = true;
 			}
 		}
 	}

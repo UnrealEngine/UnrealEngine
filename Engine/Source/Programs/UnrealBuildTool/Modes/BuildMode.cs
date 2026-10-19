@@ -51,33 +51,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to skip checking for files identified by the junk manifest.
 		/// </summary>
-		[XmlConfigFile]
+		[XmlConfigFile(Name = "bIgnoreJunk")]
 		[CommandLine("-IgnoreJunk")]
-		public bool bIgnoreJunk = false;
+		public bool IgnoreJunk = false;
 
 		/// <summary>
 		/// Skip building; just do setup and terminate.
 		/// </summary>
 		[CommandLine("-SkipBuild")]
-		public bool bSkipBuild = false;
+		public bool SkipBuild = false;
 
 		/// <summary>
 		/// Skip pre build targets; just do the main target.
 		/// </summary>
 		[CommandLine("-SkipPreBuildTargets")]
-		public bool bSkipPreBuildTargets = false;
+		public bool SkipPreBuildTargets = false;
 
 		/// <summary>
 		/// Whether we should just export the XGE XML and pretend it succeeded
 		/// </summary>
 		[CommandLine("-XGEExport")]
-		public bool bXGEExport = false;
+		public bool RunXGEExport = false;
 
 		/// <summary>
 		/// Do not allow any engine files to be output (used by compile on startup functionality)
 		/// </summary>
 		[CommandLine("-NoEngineChanges")]
-		public bool bNoEngineChanges = false;
+		public bool NoEngineChanges = false;
 
 		/// <summary>
 		/// Whether we should just export the outdated actions list
@@ -135,7 +135,7 @@ namespace UnrealBuildTool
 			}
 
 			// now that we know the available platforms, we can delete other platforms' junk. if we're only building specific modules from the editor, don't touch anything else (it may be in use).
-			if (!bIgnoreJunk && !Unreal.IsEngineInstalled())
+			if (!IgnoreJunk && !Unreal.IsEngineInstalled())
 			{
 				using (UbtTracer.StartActiveSpan("DeleteJunk()"))
 				{
@@ -168,11 +168,11 @@ namespace UnrealBuildTool
 				}
 
 				// Clean any target that wanted to be cleaned before being rebuilt
-				if (targetDescriptors.Any(d => d.bRebuild))
+				if (targetDescriptors.Any(d => d.Rebuild))
 				{
 					CleanMode cleanMode = new();
-					cleanMode.bSkipPreBuildTargets = bSkipPreBuildTargets;
-					cleanMode.Clean([.. targetDescriptors.Where(d => d.bRebuild)], buildConfiguration, Logger);
+					cleanMode.SkipPreBuildTargets = SkipPreBuildTargets;
+					cleanMode.Clean([.. targetDescriptors.Where(d => d.Rebuild)], buildConfiguration, Logger);
 				}
 
 				// If we're using the UBA executor (very likely), we want to get a headstart on creating it, so it'll be ready when it needs it.
@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 						int remoteIniIndex = targetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));
 						string? remoteIni = remoteIniIndex == -1 ? null : new string(targetDesc.AdditionalArguments[remoteIniIndex].Substring(11));
 						RemoteMac remoteMac = new(targetDesc.ProjectFile, Logger, remoteIni);
-						if (!remoteMac.Build(targetDesc, remoteLogFile, bSkipPreBuildTargets, Logger))
+						if (!remoteMac.Build(targetDesc, remoteLogFile, SkipPreBuildTargets, Logger))
 						{
 							return (int)CompilationResult.Unknown;
 						}
@@ -221,15 +221,15 @@ namespace UnrealBuildTool
 
 					// Get all the build options
 					BuildOptions options = BuildOptions.None;
-					if (bSkipBuild)
+					if (SkipBuild)
 					{
 						options |= BuildOptions.SkipBuild;
 					}
-					if (bXGEExport)
+					if (RunXGEExport)
 					{
 						options |= BuildOptions.XGEExport;
 					}
-					if (bNoEngineChanges)
+					if (NoEngineChanges)
 					{
 						options |= BuildOptions.NoEngineChanges;
 					}
@@ -750,7 +750,7 @@ namespace UnrealBuildTool
 					// Execute the actions
 					if (mergedActionsToExecute.Count != 0)
 					{
-						if (targetDescriptors.Any(x => !x.bQuiet))
+						if (targetDescriptors.Any(x => !x.Quiet))
 						{
 							logger.LogInformation("Building {Targets}...", StringUtils.FormatList(targetDescriptors.Select(x => x.Name).Distinct()));
 						}
@@ -842,7 +842,7 @@ namespace UnrealBuildTool
 				if (filesToBuild.Count != 0)
 				{
 					// If there are headers in the list, expand the FilesToBuild to also include all files that include those headers
-					if (targetDescriptor.bSingleFileBuildDependents)
+					if (targetDescriptor.SingleFileBuildDependents)
 					{
 						filesToBuild = GetAllSourceFilesIncludingHeader(filesToBuild, targetDescriptor.ProjectFile, makefile.Actions, logger);
 					}
@@ -1023,7 +1023,7 @@ namespace UnrealBuildTool
 			Dictionary<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> distinctTargets = [];
 			for (int idx = 0; idx < targetDescriptors.Count; idx++)
 			{
-				if (!targetDescriptors[idx].bQuiet && makefiles[idx].Diagnostics.Count > 0)
+				if (!targetDescriptors[idx].Quiet && makefiles[idx].Diagnostics.Count > 0)
 				{
 					distinctTargets.TryAdd((targetDescriptors[idx].Name, targetDescriptors[idx].Platform, targetDescriptors[idx].Configuration), makefiles[idx].Diagnostics);
 				}
@@ -1382,7 +1382,7 @@ namespace UnrealBuildTool
 									_makefile = makefile,
 									_targetName = buildTarget.TargetName,
 									_generateHeaderFuncs = generatedHeaderFuncs,
-									_bPrecompile = buildTarget.Rules.bPrecompile,
+									_precompile = buildTarget.Rules.bPrecompile,
 									_codeGenSpan = targetTimelines[index],
 								};
 
@@ -1414,7 +1414,7 @@ namespace UnrealBuildTool
 							// Because of this, we need to wait for UHT to finish and reset the FileItem cache
 							// before moving on to makefile generation (which also generates receipts).
 							// UHT plugin exporter output can only be found by scanning once UHT is done, so it needs the wait too.
-							if (contextsForCodeGen.Any(c => c._bPrecompile || c._makefile.EnabledUhtPlugins?.Length > 0))
+							if (contextsForCodeGen.Any(c => c._precompile || c._makefile.EnabledUhtPlugins?.Length > 0))
 							{
 								UEBuildTarget.WaitCodeGen(contextsForCodeGen, prefetchAfterReset: true);
 							}

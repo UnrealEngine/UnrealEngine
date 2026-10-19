@@ -94,10 +94,10 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		public XcodeProjectFile(FileReference initFilePath, DirectoryReference baseDir, bool isForDistribution, string bundleID, string inAppName, bool bMakeProjectPerTarget)
 			: base(initFilePath, baseDir)
 		{
-			_bForDistribution = isForDistribution;
+			_forDistribution = isForDistribution;
 			_bundleIdentifier = bundleID;
 			_appName = inAppName;
-			_bMakeProjectPerTarget = bMakeProjectPerTarget;
+			_makeProjectPerTarget = bMakeProjectPerTarget;
 		}
 
 		public override string ToString()
@@ -108,12 +108,12 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Temporary for developing this feature
 		/// </summary>
-		readonly bool _bMakeProjectPerTarget;
+		readonly bool _makeProjectPerTarget;
 
 		/// <summary>
 		///  Used to mark the project for distribution (some platforms require this)
 		/// </summary>
-		readonly bool _bForDistribution = false;
+		readonly bool _forDistribution = false;
 
 		/// <summary>
 		/// Override for bundle identifier
@@ -805,7 +805,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			{
 				IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 				IOSProjectSettings projectSettings = iosPlatform.ReadProjectSettings(projectFile);
-				bAutomaticSigning = projectSettings.bAutomaticSigning;
+				bAutomaticSigning = projectSettings.AutomaticSigning;
 			}
 
 			if (InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
@@ -813,7 +813,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 				TVOSProjectSettings projectSettings = tvosPlatform.ReadProjectSettings(projectFile);
 				//TVOSProvisioningData ProvisioningData = TVOSPlatform.ReadProvisioningData(ProjectSettings, bForDistribution);
-				bAutomaticSigning = projectSettings.bAutomaticSigning;
+				bAutomaticSigning = projectSettings.AutomaticSigning;
 			}
 
 			if (bAutomaticSigning)
@@ -995,11 +995,11 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			{
 				IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 				IOSProjectSettings projectSettings = iosPlatform.ReadProjectSettings(projectFile);
-				IOSProvisioningData provisioningData = iosPlatform.ReadProvisioningData(projectSettings, _bForDistribution);
+				IOSProvisioningData provisioningData = iosPlatform.ReadProvisioningData(projectSettings, _forDistribution);
 				iosRunTimeVersion = projectSettings.RuntimeVersion;
 				iosRunTimeDevices = projectSettings.RuntimeDevices;
 				supportedPlatforms += " iphoneos";
-				bAutomaticSigning = projectSettings.bAutomaticSigning;
+				bAutomaticSigning = projectSettings.AutomaticSigning;
 				if (!bAutomaticSigning)
 				{
 					uuidIOS = provisioningData.MobileProvisionUUID;
@@ -1013,7 +1013,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			{
 				TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 				TVOSProjectSettings projectSettings = tvosPlatform.ReadProjectSettings(projectFile);
-				TVOSProvisioningData provisioningData = tvosPlatform.ReadProvisioningData(projectSettings, _bForDistribution);
+				TVOSProvisioningData provisioningData = tvosPlatform.ReadProvisioningData(projectSettings, _forDistribution);
 				tvosRunTimeVersion = projectSettings.RuntimeVersion;
 				tvosRunTimeDevices = projectSettings.RuntimeDevices;
 				supportedPlatforms += " appletvos";
@@ -1453,7 +1453,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 										}
 
 										string configName = configuration.ToString();
-										if (!_bMakeProjectPerTarget && projectTarget.TargetRules!.Type != TargetType.Game && projectTarget.TargetRules.Type != TargetType.Program)
+										if (!_makeProjectPerTarget && projectTarget.TargetRules!.Type != TargetType.Game && projectTarget.TargetRules.Type != TargetType.Program)
 										{
 											configName += " " + projectTarget.TargetRules.Type.ToString();
 										}
@@ -1588,7 +1588,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			string defaultConfiguration = _bMakeProjectPerTarget && bHasEditorConfiguration && !XcodeProjectFileGenerator.bGenerateRunOnlyProject ? "Development Editor" : "Development";
+			string defaultConfiguration = _makeProjectPerTarget && bHasEditorConfiguration && !XcodeProjectFileGenerator.bGenerateRunOnlyProject ? "Development Editor" : "Development";
 
 			StringBuilder content = new();
 

@@ -36,7 +36,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set to true if the reader encounters an error
 		/// </summary>
-		bool _bHasErrors;
+		bool _hasErrors;
 
 		/// <summary>
 		/// Private constructor. Use XmlConfigFile.TryRead to read an XML config file.
@@ -78,15 +78,15 @@ namespace UnrealBuildTool
 				}
 				catch (XmlException ex)
 				{
-					if (!configFile._bHasErrors)
+					if (!configFile._hasErrors)
 					{
 						Log.TraceErrorTask(file, ex.LineNumber, "{0}", ex.Message);
-						configFile._bHasErrors = true;
+						configFile._hasErrors = true;
 					}
 				}
 
 				// If we hit any errors while parsing
-				if (configFile._bHasErrors)
+				if (configFile._hasErrors)
 				{
 					outConfigFile = null;
 					return false;

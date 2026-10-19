@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 		readonly IEnumerable<TargetDescriptor> _targetDescriptors;
 		readonly Task _initTask;
 		readonly CancellationTokenSource _cancellationSource;
-		readonly bool _bCompactOutput;
+		readonly bool _compactOutput;
 		readonly ILogger _logger;
 
 		IConfig? _config;
@@ -203,7 +203,7 @@ namespace UnrealBuildTool
 			// Figure out how many processors to use
 			NumParallelProcesses = GetDefaultNumParallelProcesses(config, maxLocalActions, bAllCores, logger);
 
-			_bCompactOutput = bCompactOutput;
+			_compactOutput = bCompactOutput;
 
 			_targetDescriptors = targetDescriptors;
 			_cancellationSource = new();
@@ -1015,7 +1015,7 @@ namespace UnrealBuildTool
 				PrintActionTargetNames = UBAConfig.bPrintActionTargetNames,
 				LogActionCommandLines = UBAConfig.bLogActionCommandLines,
 				ShowPerActionCompilationTimes = UBAConfig.bShowPerActionCompilationTimes,
-				CompactOutput = _bCompactOutput,
+				CompactOutput = _compactOutput,
 			};
 
 			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, _config!, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
