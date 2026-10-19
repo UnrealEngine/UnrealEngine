@@ -113,6 +113,14 @@ enum EPasteTo : int
 	PT_WorldOrigin		= 2
 };
 
+/** Whether rebuilding a static brush also rebuilds the level BSP, or leaves the level flagged for a later RebuildAlteredBSP. */
+UENUM()
+enum class EBrushBSPRebuild : uint8
+{
+	Immediate,
+	Deferred
+};
+
 USTRUCT()
 struct FCopySelectedInfo
 {
@@ -1040,6 +1048,12 @@ public:
 	 * @param		InWorld			World in which to create the builder brush.
 	 */
 	UNREALED_API void InitBuilderBrush( UWorld* InWorld );
+
+	/**
+	 * Rebuilds an existing brush actor with the given builder inside a transaction, leaving the actor's transform, pivot and visibility untouched.
+	 * Also supports interactive PIE/SIE editing. Defer the BSP rebuild to batch static brushes and call RebuildAlteredBSP once afterwards.
+	 */
+	UNREALED_API bool RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild = EBrushBSPRebuild::Immediate);
 
 	/** Access user setting for audio mute. */
 	UNREALED_API bool IsRealTimeAudioMuted() const;

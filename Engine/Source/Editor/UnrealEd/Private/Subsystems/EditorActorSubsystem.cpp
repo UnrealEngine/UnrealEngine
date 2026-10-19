@@ -29,6 +29,7 @@
 #include "GameFramework/Actor.h"
 #include "InteractiveFoliageActor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintGraphBridge.h"
 #include "Layers/LayersSubsystem.h"
 #include "LevelEditorViewport.h"
@@ -1879,6 +1880,30 @@ void UEditorActorSubsystem::ConvertSelectedBrushesToVolumes(UClass* InVolumeClas
 			GEditor->RebuildLevel(*ChangedLevel);
 		}
 	}
+}
+
+bool UEditorActorSubsystem::RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush requires the editor game thread with no active PIE/SIE session."));
+		return false;
+	}
+
+	if (!InternalActorUtilitiesSubsystemLibrary::IsEditorLevelActor(BrushActor))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush: The brush actor is invalid or is not part of the world editor."));
+		return false;
+	}
+
+	if (!GEditor->RebuildBrush(BrushActor, BrushBuilder, BSPRebuild))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RebuildBrush: The brush model, component or builder is invalid, or the builder rejected its parameters."));
+		return false;
+	}
+
+	return true;
 }
 
 /** Utility for copying properties that differ from defaults between mesh types. */

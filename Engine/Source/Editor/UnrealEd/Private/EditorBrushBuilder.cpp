@@ -18,10 +18,14 @@
 #include "Builders/TetrahedronBuilder.h"
 #include "Builders/VolumetricBuilder.h"
 #include "Engine/Brush.h"
+#include "ActorEditorUtils.h"
+#include "Components/BrushComponent.h"
 #include "Engine/Polys.h"
 #include "Editor.h"
 #include "BSPOps.h"
+#include "ScopedTransaction.h"
 #include "SnappingUtils.h"
+#include "UObject/UnrealType.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Engine/Selection.h"
@@ -29,6 +33,114 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorBrushBuilder)
 
 #define LOCTEXT_NAMESPACE "BrushBuilder"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBrushRebuild, Log, All);
+
+/*-----------------------------------------------------------------------------
+	UEditorEngine brush rebuilding.
+-----------------------------------------------------------------------------*/
+bool UEditorEngine::RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild)
+{
+	if (!IsInGameThread() || !IsValid(BrushActor) || !IsValid(BrushBuilder) || !BrushActor->GetWorld()
+		|| !BrushActor->Brush || !BrushActor->Brush->Polys || !BrushActor->Brush->RootOutside
+		|| !BrushActor->GetBrushComponent() || BrushActor->GetBrushComponent()->Brush != BrushActor->Brush)
+	{
+		return false;
+	}
+
+	// Cancelling a nested transaction would discard the caller's whole transaction, so only open one
+	// when none is active. Builders must leave the brush unchanged when rejecting their parameters.
+	const bool bOwnsTransaction = !IsTransactionActive();
+
+	// The actor-owned builder is recorded below, after the caller already edited it, so undo would
+	// restore the geometry but keep the edited parameters.
+	if (bOwnsTransaction && CanTransact() && BrushBuilder->GetOuter() == BrushActor)
+	{
+		UE_LOGF(LogBrushRebuild, Warning, "RebuildBrush: '%ls' was rebuilt with its own builder outside a transaction, so undo cannot restore the builder parameters. Start a transaction and call Modify() on the builder before editing it.", *BrushActor->GetActorLabel());
+	}
+
+	// Build mutates the builder's working vertices and polygons. Build from the actor-owned copy
+	// so reusing a template does not change it, including when the builder rejects its parameters.
+	const bool bDuplicatedBuilder = BrushBuilder->GetOuter() != BrushActor;
+	if (bDuplicatedBuilder)
+	{
+		BrushBuilder = DuplicateObject<UBrushBuilder>(BrushBuilder, BrushActor);
+	}
+
+	// Brush models created outside the actor factories may lack the flag EndBrush needs to record them.
+	UModel* Model = BrushActor->Brush;
+	const bool bModelWasTransactional = Model->HasAnyFlags(RF_Transactional);
+	const bool bPolysWereTransactional = Model->Polys->HasAnyFlags(RF_Transactional);
+	Model->SetFlags(RF_Transactional);
+	Model->Polys->SetFlags(RF_Transactional);
+
+	FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "RebuildBrush", "Rebuild Brush"), bOwnsTransaction);
+
+	// Volume undo relies on the actor's record to run its shape-change notification and collision rebuild.
+	BrushActor->Modify(false);
+
+	// Keep the components unregistered while the model is rewritten, as the actor factories do.
+	const bool bReregisterComponents = BrushActor->ReregisterComponentsWhenModified();
+	if (bReregisterComponents)
+	{
+		BrushActor->UnregisterAllComponents();
+	}
+
+	if (!BrushBuilder->Build(BrushActor->GetWorld(), BrushActor))
+	{
+		if (bReregisterComponents)
+		{
+			BrushActor->ReregisterAllComponents();
+		}
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
+		if (!bModelWasTransactional)
+		{
+			Model->ClearFlags(RF_Transactional);
+		}
+		if (!bPolysWereTransactional)
+		{
+			Model->Polys->ClearFlags(RF_Transactional);
+		}
+		if (bDuplicatedBuilder)
+		{
+			// Nothing references the rejected copy. Do not leave it behind as a subobject of the actor.
+			BrushBuilder->MarkAsGarbage();
+		}
+		return false;
+	}
+
+	BrushBuilder->SetFlags(RF_Transactional);
+	BrushBuilder->Modify(false);
+	BrushActor->BrushBuilder = BrushBuilder;
+
+	// The volume shape-change listener that rebuilds collision is only bound by the interactive editor.
+	FBSPOps::csgPrepMovingBrush(BrushActor);
+
+	// Flag the level so unselected brushes are included in immediate and deferred BSP rebuilds.
+	if (BrushActor->IsStaticBrush())
+	{
+		ABrush::SetNeedRebuild(BrushActor->GetLevel());
+	}
+
+	const bool bWasBSPRegenerationSuppressed = ABrush::GetSuppressBSPRegeneration();
+	// The last actor in a batch may be a volume, whose property-change callback does not rebuild BSP.
+	if (!bWasBSPRegenerationSuppressed && BSPRebuild == EBrushBSPRebuild::Immediate && ABrush::NeedsRebuild())
+	{
+		RebuildAlteredBSP();
+	}
+
+	// Keep shape-change notifications without repeating the BSP rebuild handled above.
+	ABrush::SetSuppressBSPRegeneration(true);
+	FPropertyChangedEvent PropertyChangedEvent(FindFieldChecked<FProperty>(ABrush::StaticClass(), GET_MEMBER_NAME_CHECKED(ABrush, BrushBuilder)));
+	BrushActor->PostEditChangeProperty(PropertyChangedEvent);
+	ABrush::SetSuppressBSPRegeneration(bWasBSPRegenerationSuppressed);
+
+	BrushActor->MarkPackageDirty();
+	return true;
+}
 
 /*-----------------------------------------------------------------------------
 	UEditorBrushBuilder.
@@ -64,19 +176,13 @@ bool UEditorBrushBuilder::EndBrush( UWorld* InWorld, ABrush* InBrush )
 		return false;
 	}
 
-	// Ensure the builder brush is unhidden.
-	BuilderBrush->SetHidden(false);
-	BuilderBrush->bHiddenEdLayer = false;
-
-	AActor* Actor = GEditor->GetSelectedActors()->GetTop<AActor>();
-	FVector Location;
-	if ( InBrush == nullptr )
+	// Only the interactive builder brush is unhidden, snapped and re-pivoted here. An existing brush
+	// actor keeps its own placement, pivot and visibility.
+	const bool bIsBuilderBrush = (InBrush == nullptr) || FActorEditorUtils::IsABuilderBrush(BuilderBrush);
+	if (bIsBuilderBrush)
 	{
-		Location = Actor ? Actor->GetActorLocation() : BuilderBrush->GetActorLocation();
-	}
-	else
-	{
-		Location = InBrush->GetActorLocation();
+		BuilderBrush->SetHidden(false);
+		BuilderBrush->bHiddenEdLayer = false;
 	}
 
 	UModel* Brush = BuilderBrush->Brush;
@@ -88,10 +194,15 @@ bool UEditorBrushBuilder::EndBrush( UWorld* InWorld, ABrush* InBrush )
 	Brush->Modify(false);
 	BuilderBrush->Modify(false);
 
-	FRotator Temp(0.0f,0.0f,0.0f);
-	FSnappingUtils::SnapToBSPVertex( Location, FVector::ZeroVector, Temp );
-	BuilderBrush->SetActorLocation(Location, false);
-	BuilderBrush->SetPivotOffset( FVector::ZeroVector );
+	if (bIsBuilderBrush)
+	{
+		AActor* SelectedActor = GEditor->GetSelectedActors()->GetTop<AActor>();
+		FVector Location = (InBrush == nullptr && SelectedActor) ? SelectedActor->GetActorLocation() : BuilderBrush->GetActorLocation();
+		FRotator Temp(0.0f,0.0f,0.0f);
+		FSnappingUtils::SnapToBSPVertex( Location, FVector::ZeroVector, Temp );
+		BuilderBrush->SetActorLocation(Location, false);
+		BuilderBrush->SetPivotOffset( FVector::ZeroVector );
+	}
 
 	// Try and maintain the materials assigned to the surfaces. 
 	TArray<FPoly> CachedPolys;
@@ -163,7 +274,10 @@ bool UEditorBrushBuilder::EndBrush( UWorld* InWorld, ABrush* InBrush )
 	Brush->BuildBound();
 
 	GEditor->RedrawLevelEditingViewports();
-	GEditor->SetPivot(BuilderBrush->GetActorLocation(), false, true);
+	if (bIsBuilderBrush)
+	{
+		GEditor->SetPivot(BuilderBrush->GetActorLocation(), false, true);
+	}
 
 	BuilderBrush->ReregisterAllComponents();
 
@@ -187,7 +301,7 @@ int32 UEditorBrushBuilder::GetPolyCount() const
 
 bool UEditorBrushBuilder::BadParameters(const FText& Msg)
 {
-	if ( NotifyBadParams )
+	if ( NotifyBadParams && !GIsRunningUnattendedScript )
 	{
 		FFormatNamedArguments Arguments;
 		Arguments.Add(TEXT("Msg"), Msg);
