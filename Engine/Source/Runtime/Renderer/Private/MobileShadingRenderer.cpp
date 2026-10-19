@@ -67,7 +67,6 @@
 #include "MobileBasePassRendering.h"
 #include "MobileDeferredShadingPass.h"
 #include "MobileDistortionPass.h"
-#include "MobileFogRendering.h"
 #include "MobileSeparateTranslucencyPass.h"
 #include "MobileSSR.h"
 #include "MultiGPU.h"
@@ -269,7 +268,7 @@ static void RenderOpaqueFX(
 	TConstStridedView<FSceneView> Views,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	FFXSystemInterface* FXSystem,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer)
+	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> MobileSceneTexturesUniformBuffer)
 {
 	// Notify the FX system that opaque primitives have been rendered and we now have a valid depth buffer.
 	if (FXSystem)
@@ -313,8 +312,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OcclusionFeedback)
 	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LocalFogVolumeInstances)
 	RDG_BUFFER_ACCESS(LocalFogVolumeTileDrawIndirectBuffer, ERHIAccess::IndirectArgs)
@@ -328,112 +325,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	RDG_TEXTURE_ACCESS(ColorGradingLUT, ERHIAccess::SRVGraphics)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredBasePassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OcclusionFeedback)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileOcclusionPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OcclusionFeedback)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredLightingPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredLocalLightPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredFogPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LocalFogVolumeInstances)
-	RDG_BUFFER_ACCESS(LocalFogVolumeTileDrawIndirectBuffer, ERHIAccess::IndirectArgs)
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, LocalFogVolumeTileDataTexture)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LocalFogVolumeTileDataBuffer)
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, HalfResLocalFogVolumeViewSRV)
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, HalfResLocalFogVolumeDepthSRV)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredTranslucentPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMobileDebugViewPassParameters,)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDebugViewModePassUniformParameters, DebugViewMode)
-	RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-
-struct FMobileDebugViewPassInputs
-{
-	FViewShaderParameters View;
-	FRDGTextureRef SceneColor = nullptr;
-	FRDGTextureRef SceneColorResolve = nullptr;
-	uint8 MultiViewCount = 0;
-};
-
-static FMobileDebugViewPassInputs MakeMobileDebugViewPassInputs(const FViewShaderParameters& View, const FRenderTargetBindingSlots& RenderTargets)
-{
-	FMobileDebugViewPassInputs Inputs;
-	Inputs.View = View;
-	Inputs.SceneColor = RenderTargets[0].GetTexture();
-	Inputs.SceneColorResolve = RenderTargets[0].GetResolveTexture();
-	Inputs.MultiViewCount = RenderTargets.MultiViewCount;
-	return Inputs;
-}
-
-struct FMobileDeferredPassSetup
-{
-	FViewShaderParameters View;
-	TRDGUniformBufferBinding<FSceneUniformParameters> Scene;
-	TRDGUniformBufferBinding<FMobileBasePassUniformParameters> MobileBasePass;
-	TUniformBufferBinding<FMobileReflectionCaptureShaderData> ReflectionCapture;
-	TRDGUniformBufferBinding<FAmbientLightingVolumeUniformParameters> ALV;
-	FMobileAmbientLightingVolumeBakedTintsParameters AmbientLightingVolumeBakedTints;
-	FRDGTextureRef BentNormalAOTexture = nullptr;
-	FRenderTargetBindingSlots RenderTargets;
-	const FMobileBasePassUniformParameters* BasePassUniformParameters = nullptr;
-	FInstanceCullingDrawParams TranslucencyInstanceCullingDrawParams;
-	EMobileSSRQuality MobileSSRQuality = EMobileSSRQuality::Disabled;
-};
-
-static FRenderTargetBindingSlots MakeMobileDeferredShadingRenderTargets(const FRenderTargetBindingSlots& BasePassRenderTargets)
-{
-	FRenderTargetBindingSlots RenderTargets;
-	RenderTargets[0] = BasePassRenderTargets[0];
-	// Keep identical depth/stencil access across lighting, fog and translucency for RDG merging.
-	RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
-	RenderTargets.MultiViewCount = BasePassRenderTargets.MultiViewCount;
-	return RenderTargets;
-}
 
 static bool PostProcessUsesSceneDepth(const FViewInfo& View)
 {
@@ -475,15 +366,6 @@ struct FRenderViewContext
 	bool bIsLastView;
 };
 using FRenderViewContextArray = TArray<FRenderViewContext, TInlineAllocator<2, SceneRenderingAllocator>>;
-
-struct FMobileDeferredBasePassInputs
-{
-	FRenderViewContext ViewContext;
-	FRenderTargetBindingSlots RenderTargets;
-	FMobileBasePassTextures BasePassTextures;
-	int32 NumColorTargets = 0;
-	FViewOcclusionQueries* ViewOcclusionQueries = nullptr;
-};
 
 static void GetRenderViews(TArrayView<FViewInfo> InViews, int32 DecalViewOffset, FRenderViewContextArray& RenderViews)
 {
@@ -1005,20 +887,6 @@ void FMobileSceneRenderer::InitViews(
 	}
 }
 
-static FRDGBufferUAVRef CreateMobileOcclusionFeedbackUAV(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FViewOcclusionQueries* ViewQueries)
-{
-	if (ViewQueries && ViewQueries->bFlushQueries && View.GetFeatureLevel() == ERHIFeatureLevel::ES3_1 &&
-		View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
-	{
-		FRDGBufferRef FeedbackBuffer = View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer();
-		if (FeedbackBuffer)
-		{
-			return GraphBuilder.CreateUAV(FeedbackBuffer);
-		}
-	}
-	return nullptr;
-}
-
 static void BeginOcclusionScope(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views)
 {
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -1060,6 +928,9 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	}
 #endif
 
+	// Per-view uniform buffer, the occlusion feedback draws write into the feedback buffer of the view bound in MobileBasePass
+	TArray<TRDGUniformBufferBinding<FMobileBasePassUniformParameters>, TInlineAllocator<2, SceneRenderingAllocator>> ViewMobileBasePassUBs;
+	ViewMobileBasePassUBs.SetNum(InViews.Num());
 	if (DepthPass.IsRasterStencilDitherEnabled())
 	{
 		AddDitheredStencilFillPass(GraphBuilder, InViews, DepthTargetTexture, DepthPass);
@@ -1090,9 +961,10 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
 		PassParameters->View = View.GetShaderParameters();
-		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, ESceneTextureSetupMode::None);
+		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, EMobileSceneTextureSetupMode::None);
 		//if the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
 		PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+		ViewMobileBasePassUBs[ViewContext.ViewIndex] = PassParameters->MobileBasePass;
 
 		if (!ViewContext.bIsFirstView)
 		{
@@ -1147,10 +1019,10 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 		{
 			FViewInfo& View = *ViewContext.ViewInfo;
 
-			FMobileOcclusionPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileOcclusionPassParameters>();
+			auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, &QueriesPerView[ViewContext.ViewIndex]);
+			PassParameters->MobileBasePass = ViewMobileBasePassUBs[ViewContext.ViewIndex];
 			PassParameters->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
 			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
@@ -1158,10 +1030,10 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 				RDG_EVENT_NAME("RenderOcclusion"),
 				PassParameters,
 				ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
-				[this, PassParameters, ViewContext, ViewQueries = MoveTemp(QueriesPerView[ViewContext.ViewIndex])](FRHICommandList& RHICmdList)
+				[this, ViewContext, ViewQueries = bDoOcclusionQueries ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 				{
 					FViewInfo& View = *ViewContext.ViewInfo;
-					RenderOcclusion(RHICmdList, View, ViewQueries, PassParameters->OcclusionFeedback);
+					RenderOcclusion(RHICmdList, View, ViewQueries);
 				});
 		}
 	}
@@ -1218,8 +1090,8 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		};
 		auto ParameterCollection = GraphBuilder.AllocParameters<FCustomPassParameterCollection>();
 
-		ESceneTextureSetupMode SetupMode = (bIsFullDepthPrepassEnabled ?
-			(ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneVelocity) : ESceneTextureSetupMode::None) | ESceneTextureSetupMode::CustomDepth;
+		EMobileSceneTextureSetupMode SetupMode = bIsFullDepthPrepassEnabled ? 
+			(EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneVelocity) : EMobileSceneTextureSetupMode::None;
 		auto PassParameters = &ParameterCollection->PassParameters;
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
@@ -1230,13 +1102,11 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		{
 			TranslucencyPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			TranslucencyPassParameters->View = View.GetShaderParameters();
+			TranslucencyPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
 			TranslucencyPassParameters->RenderTargets[0] = BasePassRenderTargets[0];
 			TranslucencyPassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
 			TranslucencyPassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
-			TranslucencyPassParameters->RenderTargets.DepthStencil.SetResolveTexture(nullptr);
 			TranslucencyPassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
-			TranslucencyPassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
-			TranslucencyPassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
 		}
 
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
@@ -1294,20 +1164,8 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 			RenderDeferredMultiPassDecals(GraphBuilder, View, ViewContext.DecalViewOffset, ViewContext.ViewIndex, SceneTextures, InstanceCullingManager);
 		}
 
-		if (!bIsFullDepthPrepassEnabled)
-		{
-			AddResolveSceneDepthPass(GraphBuilder, View, SceneTextures.Depth);
-		}
-		if (bRequiresSceneDepthAux)
-		{
-			AddResolveSceneColorPass(GraphBuilder, View, SceneTextures.DepthAux);
-		}
-
 		if (bIncludeTranslucent)
 		{
-			const ESceneTextureSetupMode TranslucencySetupMode = SetupMode | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux;
-			TranslucencyPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, TranslucencySetupMode);
-
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RenderMobileTranslucentPass"),
 				TranslucencyPassParameters,
@@ -1318,6 +1176,15 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 					FViewInfo& View = *ViewContext.ViewInfo;
 					RenderTranslucency(RHICmdList, View, InViews, ETranslucencyPass::TPT_AllTranslucency, EMeshPass::TranslucencyAll, &TranslucencyPassParameters->InstanceCullingDrawParams);
 				});
+		}
+
+		if (!bIsFullDepthPrepassEnabled)
+		{
+			AddResolveSceneDepthPass(GraphBuilder, View, SceneTextures.Depth);
+		}
+		if (bRequiresSceneDepthAux)
+		{
+			AddResolveSceneColorPass(GraphBuilder, View, SceneTextures.DepthAux);
 		}
 	}
 }
@@ -1508,8 +1375,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	FSortedLightSetSceneInfo& SortedLightSet = *GraphBuilder.AllocObject<FSortedLightSetSceneInfo>();
 
-	SceneTextures.SetupMode = ESceneTextureSetupMode::None;
-	SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
+	SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::None;
+	SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 
 	// We must have a full depth buffer in order to render half res and upsample
 	const bool bUseHalfResLocalFogVolume = bIsFullDepthPrepassEnabled && IsLocalFogVolumeHalfResolution();
@@ -1700,8 +1567,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 			// We want to reset the scene texture uniform buffer to its original state after custom render passes,
 			// so they can't affect downstream rendering.
-			ESceneTextureSetupMode OriginalSceneTextureSetupMode = CustomRenderPassSceneTextures.SetupMode;
-			TRDGUniformBufferRef<FSceneTextureUniformParameters> OriginalSceneTextureUniformBuffer = CustomRenderPassSceneTextures.UniformBuffer;
+			EMobileSceneTextureSetupMode OriginalSceneTextureSetupMode = CustomRenderPassSceneTextures.MobileSetupMode;
+			TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> OriginalSceneTextureUniformBuffer = CustomRenderPassSceneTextures.MobileUniformBuffer;
 
 			CustomRenderPass->BeginPass(GraphBuilder);
 
@@ -1725,8 +1592,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				}
 
 				// Render base pass if the custom pass requires it. Otherwise if full depth prepass is not enabled, then depth is generated in the base pass.
-				const bool bRenderBasePass = CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass || (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthPass && !bIsFullDepthPrepassEnabled);
-				if (bRenderBasePass)
+				if (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass || (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthPass && !bIsFullDepthPrepassEnabled))
 				{
 					FMobileBasePassTextures CustomRenderPassBasePassTextures{};
 
@@ -1757,25 +1623,21 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, CustomRenderPassSceneTextures, CustomRenderPassBasePassTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
 				}
 
-				CustomRenderPassSceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth;
-				if (bRenderBasePass)
-				{
-					CustomRenderPassSceneTextures.SetupMode |= ESceneTextureSetupMode::SceneColor | ESceneTextureSetupMode::SceneDepthAux;
-				}
+				CustomRenderPassSceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneColor | EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux;
 
 				if (!IsForwardShadingEnabled(ViewFamily.GetShaderPlatform()))
 				{
 					if (bNeedGBufferC)
 					{
-						CustomRenderPassSceneTextures.SetupMode |= ESceneTextureSetupMode::GBufferC;
+						CustomRenderPassSceneTextures.MobileSetupMode |= EMobileSceneTextureSetupMode::GBufferC;
 					}
 					if (bNeedGBufferA)
 					{
-						CustomRenderPassSceneTextures.SetupMode |= ESceneTextureSetupMode::GBufferA;
+						CustomRenderPassSceneTextures.MobileSetupMode |= EMobileSceneTextureSetupMode::GBufferA;
 					}
 				}
 
-				CustomRenderPassSceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &CustomRenderPassSceneTextures, CustomRenderPassSceneTextures.SetupMode);
+				CustomRenderPassSceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &CustomRenderPassSceneTextures, CustomRenderPassSceneTextures.MobileSetupMode);
 
 				CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, CustomRenderPass->GetRenderTargetTexture(), ViewFamily, CustomRenderPassViews);
 
@@ -1831,8 +1693,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 			CustomRenderPass->EndPass(GraphBuilder);
 
-			CustomRenderPassSceneTextures.SetupMode = OriginalSceneTextureSetupMode;
-			CustomRenderPassSceneTextures.UniformBuffer = OriginalSceneTextureUniformBuffer;
+			CustomRenderPassSceneTextures.MobileSetupMode = OriginalSceneTextureSetupMode;
+			CustomRenderPassSceneTextures.MobileUniformBuffer = OriginalSceneTextureUniformBuffer;
 
 			// Clear DBuffer produced flags after Custom Render Pass rendering, so they will be cleared when they render again
 			CustomRenderPassSceneTextures.DBufferTextures->bDBufferProduced = false;
@@ -1860,8 +1722,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			AddResolveSceneDepthPass(GraphBuilder, Views, SceneTextures.Depth);
 		}
 
-		SceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneVelocity;
-		SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
+		SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneVelocity;
+		SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 	}
 
 	if (bRendererOutputFinalSceneColor)
@@ -1992,8 +1854,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		    FenceOcclusionTests(GraphBuilder);
 		}
 
-		SceneTextures.SetupMode = ESceneTextureSetupMode::All;
-		SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
+		SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::All;
+		SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 
 		if (bShouldRenderVelocities)
 		{
@@ -2005,8 +1867,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			}
 			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false);
 
-			SceneTextures.SetupMode = ESceneTextureSetupMode::All;
-			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
+			SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::All;
+			SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 		}
 
 		if (!(bDeferredShading && bRequiresMultiPass))
@@ -2014,7 +1876,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 			RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
 			
-			RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
+			RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.MobileUniformBuffer);
 		}
 
 		if (Views[0].IsRuntimeReflectionCapture())
@@ -2048,7 +1910,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					FMobilePostProcessingInputs PostProcessingInputs;
 					PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 					PostProcessingInputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
-					PostProcessingInputs.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, ESceneTextureSetupMode::All);
+					PostProcessingInputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, EMobileSceneTextureSetupMode::All);
 					
 					if (ShouldVisualizeCSMDepthBuffers(*MainView))
 					{
@@ -2181,6 +2043,7 @@ void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, 
 			MotionVectorRenderTargets.SubpassHint = ESubpassHint::None;
 			bClearedRTs = true;
 
+			EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::SceneVelocity;
 			FMotionVectorPassParameters* PassParameters = GraphBuilder.AllocParameters<FMotionVectorPassParameters>();
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
@@ -2342,7 +2205,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, View);
 			
-		ESceneTextureSetupMode SetupMode = (bIsFullDepthPrepassEnabled ? ESceneTextureSetupMode::SceneDepth : ESceneTextureSetupMode::None) | ESceneTextureSetupMode::CustomDepth;
+		EMobileSceneTextureSetupMode SetupMode = (bIsFullDepthPrepassEnabled ? EMobileSceneTextureSetupMode::SceneDepth : EMobileSceneTextureSetupMode::None) | EMobileSceneTextureSetupMode::CustomDepth;
 		FMobileRenderPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
@@ -2387,7 +2250,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	auto ParameterCollection = GraphBuilder.AllocParameters<FForwardSinglePassParameterCollection>();
 
 	FViewInfo& View = *ViewContext.ViewInfo;
-	PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, bIsFullDepthPrepassEnabled ? ESceneTextureSetupMode::SceneDepth : ESceneTextureSetupMode::None);
 	if (!bIsFullDepthPrepassEnabled)
 	{
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DepthPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DepthPassInstanceCullingDrawParams);
@@ -2408,7 +2270,6 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	const int32 NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 	const bool bVulkanAdrenoOcclusionMode = bAdrenoOcclusionMode && IsVulkanPlatform(ShaderPlatform);
 	const bool bDoOcclusionInMainPass = bDoOcclusionQueries && !bVulkanAdrenoOcclusionMode;
-	PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, bDoOcclusionInMainPass ? ViewOcclusionQueries : nullptr);
 	PassParameters->RenderTargets.NumOcclusionQueries = bVulkanAdrenoOcclusionMode ? 0u : NumOcclusionQueries;
 	
 	EDecalRenderStage DecalStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
@@ -2458,7 +2319,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 
 		if (bDoOcclusionInMainPass)
 		{
-			RenderOcclusion(RHICmdList, View, ViewQueries, PassParameters->OcclusionFeedback);
+			RenderOcclusion(RHICmdList, View, ViewQueries);
 		}
 
 		// Pre-tonemap before MSAA resolve (iOS only)
@@ -2470,7 +2331,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		}
 	});
 
-	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, MakeMobileDebugViewPassInputs(PassParameters->View, PassParameters->RenderTargets));
+	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene->InstanceCullingOcclusionQueryRenderer)
@@ -2487,9 +2348,8 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 
 	if (bDoOcclusionQueries && bVulkanAdrenoOcclusionMode)
 	{
-		FMobileOcclusionPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileOcclusionPassParameters>();
+		FMobileRenderPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 		OcclusionPassParams->View = PassParameters->View;
-		OcclusionPassParams->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, ViewOcclusionQueries);
 		OcclusionPassParams->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
 		OcclusionPassParams->RenderTargets.MultiViewCount = PassParameters->RenderTargets.MultiViewCount;
 		OcclusionPassParams->RenderTargets.NumOcclusionQueries = NumOcclusionQueries;
@@ -2504,10 +2364,10 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 			// The occlusion pass needs to be unique to be optimized properly by the driver, don't merge it.
 			// This pass has no observable outputs on the RenderGraph, so it needs to be marked as NeverCull.
 			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge | ERDGPassFlags::NeverCull,
-			[this, OcclusionPassParams, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
+			[this, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
 		{
 			FViewInfo& View = *ViewContext.ViewInfo;
-			RenderOcclusion(RHICmdList, View, ViewQueries, OcclusionPassParams->OcclusionFeedback);
+			RenderOcclusion(RHICmdList, View, ViewQueries);
 		});
 	}
 }
@@ -2556,7 +2416,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		PostRenderBasePass(RHICmdList, View);
 	});
 
-	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, MakeMobileDebugViewPassInputs(PassParameters->View, PassParameters->RenderTargets));
+	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 
 	// resolve MSAA depth
 	if (!bIsFullDepthPrepassEnabled)
@@ -2574,9 +2434,9 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 
 	if (ViewOcclusionQueries != nullptr)
 	{
-		FMobileOcclusionPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileOcclusionPassParameters>();
+		FMobileRenderPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 		OcclusionPassParams->View = PassParameters->View;
-		OcclusionPassParams->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, ViewOcclusionQueries);
+		OcclusionPassParams->MobileBasePass = PassParameters->MobileBasePass;
 		OcclusionPassParams->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
 		OcclusionPassParams->RenderTargets.MultiViewCount = PassParameters->RenderTargets.MultiViewCount;
 		OcclusionPassParams->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
@@ -2585,10 +2445,10 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 			RDG_EVENT_NAME("RenderOcclusion"),
 			OcclusionPassParams,
 			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge | ERDGPassFlags::NeverCull,
-			[this, OcclusionPassParams, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
+			[this, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
-				RenderOcclusion(RHICmdList, View, ViewQueries, OcclusionPassParams->OcclusionFeedback);
+				RenderOcclusion(RHICmdList, View, ViewQueries);
 			});
 	}
 
@@ -2599,7 +2459,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
 	}
 
-	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth;
+	EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux | EMobileSceneTextureSetupMode::CustomDepth;
 
 	struct FForwardSecondPassParameterCollection
 	{
@@ -2611,11 +2471,9 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	auto SecondPassParameters = &SecondParameterCollection->PassParameters;
 	*SecondPassParameters = *PassParameters;
 	SecondPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
-	SecondPassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, SetupMode);
 	SecondPassParameters->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 	SecondPassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets[1] = FRenderTargetBinding();
-	SecondPassParameters->RenderTargets.DepthStencil.SetResolveTexture(nullptr);
 	SecondPassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(ExclusiveDepthStencil);
@@ -2868,8 +2726,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, View);
 
-		ESceneTextureSetupMode SetupMode = (bIsFullDepthPrepassEnabled ?
-			(ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneVelocity) : ESceneTextureSetupMode::None) | ESceneTextureSetupMode::CustomDepth;
+		EMobileSceneTextureSetupMode SetupMode = (bIsFullDepthPrepassEnabled ? EMobileSceneTextureSetupMode::SceneDepth : EMobileSceneTextureSetupMode::None) | EMobileSceneTextureSetupMode::CustomDepth;
 
 		struct FDeferredSinglePassParameterCollection
 		{
@@ -2884,7 +2741,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		auto PassParameters = &ParameterCollection->PassParameters;
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
-		PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, SetupMode);
 		PassParameters->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 		PassParameters->LocalFogVolumeInstances = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
 		PassParameters->LocalFogVolumeTileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
@@ -2898,7 +2754,6 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		PassParameters->RenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
 		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
-		PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, bDoOcclusionQueries ? &QueriesPerView[ViewContext.ViewIndex] : nullptr);
 
 		if (!bIsFullDepthPrepassEnabled)
 		{
@@ -2961,11 +2816,11 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				if (bDoOcclusionQueries)
 				{
 					// Issue occlusion queries
-					RenderOcclusion(RHICmdList, View, ViewQueries, PassParameters->OcclusionFeedback);
+					RenderOcclusion(RHICmdList, View, ViewQueries);
 				}
 			});
 
-		RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, MakeMobileDebugViewPassInputs(PassParameters->View, PassParameters->RenderTargets));
+		RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 	}
 }
 
@@ -3014,10 +2869,10 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 			ERenderTargetLoadAction::ELoad,
 			FExclusiveDepthStencil::DepthRead_StencilWrite);
 
-		ESceneTextureSetupMode TextureReadAccess = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::CustomDepth;
+		EMobileSceneTextureSetupMode TextureReadAccess = EMobileSceneTextureSetupMode::SceneDepth;
 		if (DecalRenderTargetMode == EDecalRenderTargetMode::SceneColorAndGBufferNoNormal)
 		{
-			TextureReadAccess |= ESceneTextureSetupMode::GBufferA;
+			TextureReadAccess |= EMobileSceneTextureSetupMode::GBufferA;
 		}
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, TextureReadAccess);
 		PassParameters->RenderTargets = RenderTargets;
@@ -3039,180 +2894,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 				RenderDecals(RHICmdList, View, DecalViewInfo, &PassParameters->InstanceCullingDrawParams);
 			});
 	}
-}
-
-void FMobileSceneRenderer::RenderDeferredMultiPassTranslucency(
-	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	FSceneTextures& SceneTextures,
-	const FMobileDeferredPassSetup& PassSetup,
-	FRDGTextureRef SceneDepthCopyTexture,
-	bool bRenderSingleLayerWater,
-	bool bIsCameraUnderWater)
-{
-	FMobileDeferredTranslucentPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDeferredTranslucentPassParameters>();
-	PassParameters->View = PassSetup.View;
-	PassParameters->InstanceCullingDrawParams = PassSetup.TranslucencyInstanceCullingDrawParams;
-	PassParameters->MobileBasePass = PassSetup.MobileBasePass;
-	PassParameters->ReflectionCapture = PassSetup.ReflectionCapture;
-	PassParameters->ALV = PassSetup.ALV;
-	PassParameters->RenderTargets = PassSetup.RenderTargets;
-
-	// No need to copy SceneColor before translucencies when underwater
-	if (View.TranslucentPrimCount.UseSceneColorCopy(StandardTranslucencyPass) && (!bRenderSingleLayerWater || !bIsCameraUnderWater))
-	{
-		FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false, false, true);
-		FMobileBasePassUniformParameters* TranslucencyUniformParameters = GraphBuilder.AllocParameters(PassSetup.BasePassUniformParameters);
-		if (SceneColorCopyTexture != nullptr)
-		{
-			TranslucencyUniformParameters->SceneColorCopyTexture = SceneColorCopyTexture;
-		}
-		if (SceneDepthCopyTexture != nullptr)
-		{
-			TranslucencyUniformParameters->SceneDepthCopyTexture = SceneDepthCopyTexture;
-		}
-
-		PassParameters->MobileBasePass = GraphBuilder.CreateUniformBuffer(TranslucencyUniformParameters);
-	}
-
-	// Deferred culling finalizes draw offsets in this original allocation.
-	const FInstanceCullingDrawParams* TranslucencyDrawParams = &PassSetup.TranslucencyInstanceCullingDrawParams;
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Translucency"),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[this, &View, TranslucencyDrawParams](FRHICommandList& RHICmdList)
-		{
-			RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, TranslucencyDrawParams);
-		});
-}
-
-void FMobileSceneRenderer::RenderDeferredMultiPassSingleLayerWater(
-	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	FSceneTextures& SceneTextures,
-	FMobileBasePassTextures& BasePassTextures,
-	FInstanceCullingManager& InstanceCullingManager,
-	const FMobileDeferredPassSetup& PassSetup,
-	FRDGTextureRef SceneDepthCopyTexture)
-{
-	RDG_EVENT_SCOPE(GraphBuilder, "SingleLayerWater");
-
-	FMobileDeferredTranslucentPassParameters* SLWPassParameters = GraphBuilder.AllocParameters<FMobileDeferredTranslucentPassParameters>();
-	SLWPassParameters->View = PassSetup.View;
-	SLWPassParameters->ReflectionCapture = PassSetup.ReflectionCapture;
-	SLWPassParameters->ALV = PassSetup.ALV;
-	SLWPassParameters->RenderTargets = PassSetup.RenderTargets;
-	SLWPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(PassSetup.RenderTargets.DepthStencil.GetTexture(), ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
-
-	// Water samples SceneDepthCopyTexture while writing scene depth.
-	ESceneTextureSetupMode SetupMode =
-		ESceneTextureSetupMode::CustomDepth |
-		ESceneTextureSetupMode::SceneVelocity |
-		ESceneTextureSetupMode::GBuffers |
-		ESceneTextureSetupMode::SceneDepthAux;
-
-	FMobileBasePassUniformParameters* SLWBasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
-	SetupMobileBasePassUniformParameters(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode, *SLWBasePassParameters, BasePassTextures);
-	
-	FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false, false, false);
-	if (SceneColorCopyTexture != nullptr)
-	{
-		SLWBasePassParameters->SceneColorCopyTexture = SceneColorCopyTexture;
-	}
-	if (SceneDepthCopyTexture != nullptr)
-	{
-		SLWBasePassParameters->SceneDepthCopyTexture = SceneDepthCopyTexture;
-	}
-	SLWPassParameters->MobileBasePass = GraphBuilder.CreateUniformBuffer(SLWBasePassParameters);
-	
-	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SingleLayerWaterPass, View, Scene->GPUScene, InstanceCullingManager, SLWPassParameters->InstanceCullingDrawParams);
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("SingleLayerWater"),
-		SLWPassParameters,
-		ERDGPassFlags::Raster,
-		[this, &View, SLWPassParameters](FRHICommandList& RHICmdList)
-		{
-			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-
-			if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass])
-			{
-				Pass->Draw(RHICmdList, &SLWPassParameters->InstanceCullingDrawParams);
-			}
-		});
-}
-
-void FMobileSceneRenderer::RenderDeferredMultiPassBasePass(
-	FRDGBuilder& GraphBuilder,
-	FSceneTextures& SceneTextures,
-	FInstanceCullingManager& InstanceCullingManager,
-	const FMobileDeferredBasePassInputs& Inputs)
-{
-	const FRenderViewContext ViewContext = Inputs.ViewContext;
-	FViewInfo& View = *ViewContext.ViewInfo;
-	const bool bDoOcclusionQueries = Inputs.ViewOcclusionQueries != nullptr;
-
-	struct FDeferredMultiPassParameterCollection
-	{
-		FMobileDeferredBasePassParameters PassParameters;
-		FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
-		FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
-	};
-	FDeferredMultiPassParameterCollection* ParameterCollection = GraphBuilder.AllocParameters<FDeferredMultiPassParameterCollection>();
-
-	FMobileDeferredBasePassParameters* PassParameters = &ParameterCollection->PassParameters;
-	PassParameters->View = View.GetShaderParameters();
-	ESceneTextureSetupMode SetupMode = bIsFullDepthPrepassEnabled ? ESceneTextureSetupMode::SceneDepth : ESceneTextureSetupMode::None;
-	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, Inputs.BasePassTextures, false, true);
-	PassParameters->RenderTargets = Inputs.RenderTargets;
-	if (!ViewContext.bIsFirstView)
-	{
-		for (int32 ColorTargetIndex = 0; ColorTargetIndex < Inputs.NumColorTargets; ++ColorTargetIndex)
-		{
-			PassParameters->RenderTargets[ColorTargetIndex].SetLoadAction(ERenderTargetLoadAction::ELoad);
-		}
-		PassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
-	}
-
-	PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
-	PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, Inputs.ViewOcclusionQueries);
-
-	if (!bIsFullDepthPrepassEnabled)
-	{
-		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DepthPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DepthPassInstanceCullingDrawParams);
-	}
-	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
-	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("BasePass"),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[this,
-		ParameterCollection,
-		ViewContext,
-		bDoOcclusionQueries,
-		ViewQueries = Inputs.ViewOcclusionQueries ? MoveTemp(*Inputs.ViewOcclusionQueries) : FViewOcclusionQueries()]
-		(FRHICommandList& RHICmdList)
-		{
-			FMobileDeferredBasePassParameters* PassParameters = &ParameterCollection->PassParameters;
-			FViewInfo& View = *ViewContext.ViewInfo;
-
-			RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
-			RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
-
-			PostRenderBasePass(RHICmdList, View);
-
-			if (bDoOcclusionQueries)
-			{
-				RenderOcclusion(RHICmdList, View, ViewQueries, PassParameters->OcclusionFeedback);
-			}
-		});
-
-	RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, MakeMobileDebugViewPassInputs(PassParameters->View, PassParameters->RenderTargets));
 }
 
 void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager)
@@ -3241,17 +2922,76 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		
 		View.BeginRenderView();
 
-		FMobileDeferredBasePassInputs Inputs;
-		Inputs.ViewContext = ViewContext;
-		Inputs.RenderTargets = BasePassRenderTargets;
-		Inputs.BasePassTextures = BasePassTextures;
-		Inputs.NumColorTargets = ColorTargets.Num();
-		Inputs.ViewOcclusionQueries = bDoOcclusionQueries ? &QueriesPerView[ViewContext.ViewIndex] : nullptr;
-		RenderDeferredMultiPassBasePass(GraphBuilder, SceneTextures, InstanceCullingManager, Inputs);
+		struct FDeferredMultiPassParameterCollection
+		{
+			FMobileRenderPassParameters PassParameters;
+			FInstanceCullingDrawParams DepthPassInstanceCullingDrawParams;
+			FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
+			FInstanceCullingDrawParams MeshDecalSceneColorAndGBufferInstanceCullingDrawParams;
+		};
+		auto ParameterCollection = GraphBuilder.AllocParameters<FDeferredMultiPassParameterCollection>();
+
+		auto PassParameters = &ParameterCollection->PassParameters;
+		PassParameters->View = View.GetShaderParameters();
+		EMobileSceneTextureSetupMode SetupMode = bIsFullDepthPrepassEnabled ? EMobileSceneTextureSetupMode::SceneDepth : EMobileSceneTextureSetupMode::None;
+		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures, false, true);
+		PassParameters->RenderTargets = BasePassRenderTargets;
+		if (!ViewContext.bIsFirstView)
+		{
+			// Load targets for a non-first view 
+			for (int32 i = 0; i < ColorTargets.Num(); ++i)
+			{
+				PassParameters->RenderTargets[i].SetLoadAction(ERenderTargetLoadAction::ELoad);
+			}
+			PassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
+		}
+
+		PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
+
+		if (!bIsFullDepthPrepassEnabled)
+		{
+			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::DepthPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->DepthPassInstanceCullingDrawParams);
+		}
+		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
+		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("BasePass"),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[this, 
+			ParameterCollection, 
+			ViewContext, 
+			&SceneTextures, 
+			bDoOcclusionQueries, 
+			ViewQueries = (bDoOcclusionQueries) ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()]
+			(FRHICommandList& RHICmdList)
+			{
+				auto PassParameters = &ParameterCollection->PassParameters;
+				FViewInfo& View = *ViewContext.ViewInfo;
+
+				// Depth pre-pass
+				RenderMaskedPrePass(RHICmdList, View, &ParameterCollection->DepthPassInstanceCullingDrawParams);
+				// Opaque and masked
+				RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
+
+				PostRenderBasePass(RHICmdList, View);
+
+				if (bDoOcclusionQueries)
+				{
+					// Issue occlusion queries
+					RenderOcclusion(RHICmdList, View, ViewQueries);
+				}
+
+			});
+
+		RenderMobileDebugViewMode(GraphBuilder, View, SceneTextures, InstanceCullingManager, *PassParameters);
 	}
 
-	SceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::SceneVelocity;
-	SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
+	SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::GBuffers | EMobileSceneTextureSetupMode::SceneVelocity;
+	SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
 
 	if (bShouldRenderHZB && !bIsFullDepthPrepassEnabled)
 	{
@@ -3261,7 +3001,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 	RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
 
-	RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
+	RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.MobileUniformBuffer);
 
 	if (bShouldRenderVolumetricFog && !bIsFullDepthPrepassEnabled)
 	{
@@ -3350,32 +3090,36 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, View);
 
 		FRDGTextureRef DynamicBentNormalAOTexture = DynamicBentNormalAOTextures.IsEmpty() ? nullptr : DynamicBentNormalAOTextures[CurrentViewIndex];;
-		FMobileDeferredPassSetup* MutablePassSetup = GraphBuilder.AllocParameters<FMobileDeferredPassSetup>();
-		MutablePassSetup->View = View.GetShaderParameters();
+		auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+		PassParameters->View = View.GetShaderParameters();
 
-		ESceneTextureSetupMode SetupMode =
-			ESceneTextureSetupMode::SceneDepth |
-			ESceneTextureSetupMode::CustomDepth |
-			ESceneTextureSetupMode::SceneVelocity |
-			ESceneTextureSetupMode::GBuffers |
-			ESceneTextureSetupMode::SceneDepthAux;
+		EMobileSceneTextureSetupMode SetupMode = 
+			EMobileSceneTextureSetupMode::SceneDepth | 
+			EMobileSceneTextureSetupMode::CustomDepth |
+			EMobileSceneTextureSetupMode::SceneVelocity |
+			EMobileSceneTextureSetupMode::GBuffers;
 
 		FMobileBasePassUniformParameters* BasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
 		SetupMobileBasePassUniformParameters(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode, *BasePassParameters, BasePassTextures);
-		MutablePassSetup->BasePassUniformParameters = BasePassParameters;
-		MutablePassSetup->MobileBasePass = GraphBuilder.CreateUniformBuffer(BasePassParameters);
+		PassParameters->MobileBasePass = GraphBuilder.CreateUniformBuffer(BasePassParameters);
 
-		MutablePassSetup->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
-		MutablePassSetup->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
-		MutablePassSetup->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTexture);
-		MutablePassSetup->BentNormalAOTexture = DynamicBentNormalAOTexture;
-		MutablePassSetup->RenderTargets = MakeMobileDeferredShadingRenderTargets(BasePassRenderTargets);
+		PassParameters->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
+		PassParameters->LocalFogVolumeInstances = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
+		PassParameters->LocalFogVolumeTileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
+		PassParameters->LocalFogVolumeTileDataTexture = View.LocalFogVolumeViewData.TileDataTextureArraySRV;
+		PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
+		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
+		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+		PassParameters->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTexture);
+		PassParameters->BentNormalAOTexture = DynamicBentNormalAOTexture;
+		// Only SceneColor and Depth
+		PassParameters->RenderTargets[0] = BasePassRenderTargets[0];
+		PassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
 
-		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, MutablePassSetup->TranslucencyInstanceCullingDrawParams);
-		MutablePassSetup->Scene = GetSceneUniforms().GetBuffer(GraphBuilder);
+		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 
-		MutablePassSetup->MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
-		const FMobileDeferredPassSetup& PassSetup = *MutablePassSetup;
+		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
 
 		// Determine if a shadow point light is present.
 		TArray<int32, TInlineAllocator<8>> ShadowPointLightIndexes;
@@ -3387,27 +3131,16 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 			if (bRenderDeferredLighting)
 			{
-				{
-					FMobileDeferredLightingPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDeferredLightingPassParameters>();
-					PassParameters->View = PassSetup.View;
-					PassParameters->Scene = PassSetup.Scene;
-					PassParameters->MobileBasePass = PassSetup.MobileBasePass;
-					PassParameters->ReflectionCapture = PassSetup.ReflectionCapture;
-					PassParameters->ALV = PassSetup.ALV;
-					PassParameters->AmbientLightingVolumeBakedTints = PassSetup.AmbientLightingVolumeBakedTints;
-					PassParameters->BentNormalAOTexture = PassSetup.BentNormalAOTexture;
-					PassParameters->RenderTargets = PassSetup.RenderTargets;
-					const EMobileSSRQuality MobileSSRQuality = PassSetup.MobileSSRQuality;
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("Lighting"),
-						PassParameters,
-						ERDGPassFlags::Raster,
-						[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
-						{
-							FViewInfo& View = *ViewContext.ViewInfo;
-							MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints, PassParameters->BentNormalAOTexture);
-						});
-				}
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("Lighting"),
+					PassParameters,
+					ERDGPassFlags::Raster,
+					[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
+					{
+						FViewInfo& View = *ViewContext.ViewInfo;
+						MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints, PassParameters->BentNormalAOTexture);
+					});
+
 
 				if (bSeparateShadowPointLights)
 				{
@@ -3423,13 +3156,6 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 							FShadowMaskTexture SubPixelShadowMask {};
 							RenderShadowProjections(GraphBuilder, SceneTextures, ShadowMask, SubPixelShadowMask, &LightSceneInfo, false);
 
-							FMobileDeferredLocalLightPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDeferredLocalLightPassParameters>();
-							PassParameters->View = PassSetup.View;
-							PassParameters->Scene = PassSetup.Scene;
-							PassParameters->MobileBasePass = PassSetup.MobileBasePass;
-							PassParameters->ReflectionCapture = PassSetup.ReflectionCapture;
-							PassParameters->ALV = PassSetup.ALV;
-							PassParameters->RenderTargets = PassSetup.RenderTargets;
 							GraphBuilder.AddPass(
 								RDG_EVENT_NAME("PointLightShadowPass"),
 								PassParameters,
@@ -3443,27 +3169,14 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 				}
 			}
 
-			{
-				FMobileDeferredFogPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDeferredFogPassParameters>();
-				PassParameters->View = PassSetup.View;
-				PassParameters->Scene = PassSetup.Scene;
-				PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, ESceneTextureSetupMode::SceneDepth);
-				PassParameters->LocalFogVolumeInstances = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
-				PassParameters->LocalFogVolumeTileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
-				PassParameters->LocalFogVolumeTileDataTexture = View.LocalFogVolumeViewData.TileDataTextureArraySRV;
-				PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
-				PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
-				PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
-				PassParameters->RenderTargets = PassSetup.RenderTargets;
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("Fog"),
-					PassParameters,
-					ERDGPassFlags::Raster,
-					[this, &View](FRHICommandList& RHICmdList)
-					{
-						RenderFog(RHICmdList, View);
-					});
-			}
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("Fog"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[this, &View](FRHICommandList& RHICmdList)
+				{
+					RenderFog(RHICmdList, View);
+				});
 		}
 
 		if (IsMobileDistortionBeforeTranslucency())
@@ -3478,19 +3191,84 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		
 		// - Above water : render water then translucencies
 		// - Under water : render translucencies then water
+		auto AddTranslucencyPass = [&]()
+		{
+			check(bRenderTranslucency);
+
+			// No need to copy SceneColor before translucencies when underwater
+			if (View.TranslucentPrimCount.UseSceneColorCopy(StandardTranslucencyPass) && (!bRenderSingleLayerWater || !bIsCameraUnderWater))
+			{
+				FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false, false, true);
+				if (SceneColorCopyTexture != nullptr)
+				{
+					BasePassParameters->SceneColorCopyTexture = SceneColorCopyTexture;
+				}
+				if (SceneDepthCopyTexture != nullptr)
+				{
+					BasePassParameters->SceneDepthCopyTexture = SceneDepthCopyTexture;
+				}
+
+				PassParameters->MobileBasePass = GraphBuilder.CreateUniformBuffer(BasePassParameters);
+			}
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("Translucency"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[this, &View, PassParameters](FRHICommandList& RHICmdList)
+				{
+					RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &PassParameters->InstanceCullingDrawParams);
+				});
+		};
+
 		if (bIsCameraUnderWater && bRenderTranslucency)
 		{
-			RenderDeferredMultiPassTranslucency(GraphBuilder, View, SceneTextures, PassSetup, SceneDepthCopyTexture, bRenderSingleLayerWater, bIsCameraUnderWater);
+			AddTranslucencyPass();
 		}
 			
 		if (bRenderSingleLayerWater)
 		{
-			RenderDeferredMultiPassSingleLayerWater(GraphBuilder, View, SceneTextures, BasePassTextures, InstanceCullingManager, PassSetup, SceneDepthCopyTexture);
+			RDG_EVENT_SCOPE(GraphBuilder, "SingleLayerWater");
+
+			auto* SLWPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+			*SLWPassParameters = *PassParameters;
+			SLWPassParameters->RenderTargets[0] = BasePassRenderTargets[0];
+			SLWPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(BasePassRenderTargets.DepthStencil.GetTexture(), ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
+			FMobileBasePassUniformParameters* SLWBasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
+			SetupMobileBasePassUniformParameters(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode, *SLWBasePassParameters, BasePassTextures);
+			
+			FRDGTextureRef SceneColorCopyTexture = AddCopySceneColorPass(GraphBuilder, Views, SceneTextures.Color, false, false, false);
+			if (SceneColorCopyTexture != nullptr)
+			{
+				SLWBasePassParameters->SceneColorCopyTexture = SceneColorCopyTexture;
+			}
+			if (SceneDepthCopyTexture != nullptr)
+			{
+				SLWBasePassParameters->SceneDepthCopyTexture = SceneDepthCopyTexture;
+			}
+			SLWPassParameters->MobileBasePass = GraphBuilder.CreateUniformBuffer(SLWBasePassParameters);
+			
+			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SingleLayerWaterPass, View, Scene->GPUScene, InstanceCullingManager, SLWPassParameters->InstanceCullingDrawParams);
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("SingleLayerWater"),
+				SLWPassParameters,
+				ERDGPassFlags::Raster,
+				[this, &View, SLWPassParameters](FRHICommandList& RHICmdList)
+				{
+					RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
+
+					if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass])
+					{
+						Pass->Draw(RHICmdList, &SLWPassParameters->InstanceCullingDrawParams);
+					}
+				});
 		}
 
 		if (!bIsCameraUnderWater && bRenderTranslucency)
 		{
-			RenderDeferredMultiPassTranslucency(GraphBuilder, View, SceneTextures, PassSetup, SceneDepthCopyTexture, bRenderSingleLayerWater, bIsCameraUnderWater);
+			AddTranslucencyPass();
 		}
 	}
 }
@@ -3500,7 +3278,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	FViewInfo& View,
 	FSceneTextures& SceneTextures,
 	FInstanceCullingManager& InstanceCullingManager,
-	const FMobileDebugViewPassInputs& Inputs)
+	const FMobileRenderPassParameters& BasePassParameters)
 {
 #if WITH_DEBUG_VIEW_MODES
 	if (!ViewFamily.UseDebugViewPS())
@@ -3514,16 +3292,23 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		return;
 	}
 
-	FRDGTextureRef SceneColorTexture = Inputs.SceneColor;
+	FRDGTextureRef SceneColorTexture = BasePassParameters.RenderTargets[0].GetTexture();
 	if (!SceneColorTexture)
 	{
 		return;
 	}
-	FRDGTextureRef SceneColorResolveTexture = Inputs.SceneColorResolve;
+	FRDGTextureRef SceneColorResolveTexture = BasePassParameters.RenderTargets[0].GetResolveTexture();
 
-	FMobileDebugViewPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDebugViewPassParameters>();
-	PassParameters->View = Inputs.View;
-	PassParameters->DebugViewMode = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, SceneTextures.DebugAux);
+	auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+	PassParameters->View = BasePassParameters.View;
+	PassParameters->MobileBasePass = BasePassParameters.MobileBasePass;
+	PassParameters->ReflectionCapture = BasePassParameters.ReflectionCapture;
+	PassParameters->LocalFogVolumeInstances = BasePassParameters.LocalFogVolumeInstances;
+	PassParameters->LocalFogVolumeTileDrawIndirectBuffer = BasePassParameters.LocalFogVolumeTileDrawIndirectBuffer;
+	PassParameters->LocalFogVolumeTileDataTexture = BasePassParameters.LocalFogVolumeTileDataTexture;
+	PassParameters->LocalFogVolumeTileDataBuffer = BasePassParameters.LocalFogVolumeTileDataBuffer;
+	PassParameters->HalfResLocalFogVolumeViewSRV = BasePassParameters.HalfResLocalFogVolumeViewSRV;
+	PassParameters->HalfResLocalFogVolumeDepthSRV = BasePassParameters.HalfResLocalFogVolumeDepthSRV;
 	// Shader-complexity output is additive over black; folding the clear into the load action avoids
 	// an extra render-pass scope on tile GPUs.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
@@ -3551,7 +3336,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		SceneTextures.Depth.Target,
 		ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad,
 		FExclusiveDepthStencil::DepthRead_StencilRead);
-	PassParameters->RenderTargets.MultiViewCount = Inputs.MultiViewCount;
+	PassParameters->RenderTargets.MultiViewCount = BasePassParameters.RenderTargets.MultiViewCount;
 
 	BuildMeshRenderingCommands(
 			GraphBuilder, EMeshPass::DebugViewMode, View, Scene->GPUScene,

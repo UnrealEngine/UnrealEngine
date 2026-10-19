@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Common.ush"
 
-RWStructuredBuffer<uint> OcclusionFeedback;
+#if SHADING_PATH_MOBILE 
+	#define OcclusionBuffer MobileBasePass.RWOcclusionBufferUAV
+#else
+	#define OcclusionBuffer DummyBuffer
+#endif
 
 uint StartIndex;
 #if INSTANCED_STEREO
@@ -47,7 +51,7 @@ void MainPS(
 )
 {
 	// TODO: write only some pixels? 
-	OcclusionFeedback[PrimitiveIdx] = 1u;
+	OcclusionBuffer[PrimitiveIdx] = 1u;
 
 #if PERMUTATION_PIXEL_DISCARD
 	clip(-1.0f);

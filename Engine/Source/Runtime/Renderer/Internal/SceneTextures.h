@@ -64,11 +64,13 @@ struct FMinimalSceneTextures
 	// Immutable copy of the config used to create scene textures.
 	FSceneTexturesConfig Config;
 
-	// Uniform buffer for scene texture reads.
+	// Uniform buffers for deferred or mobile.
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> UniformBuffer{};
+	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> MobileUniformBuffer{};
 
 	// Setup modes used when creating uniform buffers. These are updated on demand.
 	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::None;
+	EMobileSceneTextureSetupMode MobileSetupMode = EMobileSceneTextureSetupMode::None;
 
 	// Texture containing scene color information with lighting but without post processing. Will be two textures if MSAA.
 	FRDGTextureMSAA Color{};

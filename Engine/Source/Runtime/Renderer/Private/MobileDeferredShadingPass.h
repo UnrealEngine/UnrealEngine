@@ -7,7 +7,7 @@
 #include "SceneRendering.h"
 
 enum class EMobileSSRQuality;
-class FSceneTextureUniformParameters;
+class FMobileSceneTextureUniformParameters;
 class FRDGBuilder;
 class FRHICommandListImmediate;
 class FScene;

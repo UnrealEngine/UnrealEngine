@@ -29,7 +29,7 @@
 
 // Needs to bind MobileBasePass UB since the modulated shadow is in mobile base pass. 
 #if MODULATED_SHADOWS
-	#define SceneTexturesStruct MobileBasePass.SceneTextures
+	#define MobileSceneTextures MobileBasePass.SceneTextures
 #endif
 #if SHADING_PATH_MOBILE
 #include "MobileLightingCommon.ush"

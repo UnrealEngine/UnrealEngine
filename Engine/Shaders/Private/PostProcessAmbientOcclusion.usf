@@ -781,8 +781,13 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 	// Get the normal derived from the depth buffer
 	float2 DeltaUV = View.BufferSizeAndInvSize.zw;
 
+#if SHADING_PATH_MOBILE
+	Texture2D DepthTexture = MobileSceneTextures.SceneDepthTexture;
+	SamplerState DepthTextureSampler = MobileSceneTextures.SceneDepthTextureSampler;
+#else
 	Texture2D DepthTexture = SceneTexturesStruct.SceneDepthTexture;
 	SamplerState DepthTextureSampler = SceneTexturesStruct_SceneDepthTextureSampler;
+#endif
 	
 	float DeviceZ		= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV,0).r;
 	float DeviceZLeft	= Texture2DSampleLevel(DepthTexture, DepthTextureSampler, UV + float2(-DeltaUV.x,  0.0f),0).r;
@@ -808,8 +813,13 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 
 float GetLinearDepthProj(float2 ScreenUV)
 {
+#if SHADING_PATH_MOBILE
+	Texture2D DepthTexture = MobileSceneTextures.SceneDepthTexture;
+	SamplerState DepthTextureSampler = MobileSceneTextures.SceneDepthTextureSampler;
+#else
 	Texture2D DepthTexture = SceneTexturesStruct.SceneDepthTexture;
 	SamplerState DepthTextureSampler = SceneTexturesStruct_SceneDepthTextureSampler;
+#endif
 	
 	float DeviceZ = Texture2DSampleLevel(DepthTexture, DepthTextureSampler, ScreenUV, 0).r;
 	return  1.0f / (DeviceZ * View.InvDeviceZToWorldZTransform[2] - View.InvDeviceZToWorldZTransform[3]);

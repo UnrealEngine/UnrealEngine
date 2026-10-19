@@ -21,7 +21,7 @@
 #define SceneTexturesStruct ShadowDepthPass.SceneTextures 
 #else
 #define PassStruct MobileShadowDepthPass
-#define SceneTexturesStruct MobileShadowDepthPass.SceneTextures
+#define MobileSceneTextures MobileShadowDepthPass.SceneTextures 
 #endif
 
 #include "/Engine/Generated/Material.ush"

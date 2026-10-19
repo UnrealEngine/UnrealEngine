@@ -69,16 +69,6 @@ public:
 			const FRDGTextureRef BlackDummy = GSystemTextures.GetBlackDummy(GraphBuilder);
 			const FRDGTextureRef DepthDummy = GSystemTextures.GetDepthDummy(GraphBuilder);
 			DummyParams->PointClampSampler = TStaticSamplerState<SF_Point>::GetRHI();
-			DummyParams->SceneColorTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->SceneDepthTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->ScenePartialDepthTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->CustomDepthTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->GBufferVelocityTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->GBufferATextureSampler = DummyParams->PointClampSampler;
-			DummyParams->GBufferBTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->GBufferCTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->GBufferDTextureSampler = DummyParams->PointClampSampler;
-			DummyParams->SceneDepthAuxTextureSampler = DummyParams->PointClampSampler;
 			DummyParams->SceneColorTexture = BlackDummy;
 			DummyParams->SceneDepthTexture = DepthDummy;
 			DummyParams->ScenePartialDepthTexture = DepthDummy;
@@ -93,11 +83,6 @@ public:
 			DummyParams->ScreenSpaceAOTexture = BlackDummy;
 			DummyParams->CustomDepthTexture = DepthDummy;
 			DummyParams->CustomStencilTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(GSystemTextures.GetStencilDummy(GraphBuilder)));
-			DummyParams->SceneDepthAuxTexture = BlackDummy;
-			DummyParams->SceneDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_B8G8R8A8, FClearValueBinding::Black);
-			DummyParams->SceneDepthAuxTextureArray = DummyParams->SceneDepthTextureArray;
-			DummyParams->CustomDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_DepthStencil, FClearValueBinding::Black);
-			DummyParams->CustomStencilTextureArray = DummyParams->CustomStencilTexture;
 			SceneTextures.SceneTextures = GraphBuilder.CreateUniformBuffer(DummyParams);
 
 			// Ensure the view has a valid uniform buffer. During early preprocessing (e.g. scene captures),

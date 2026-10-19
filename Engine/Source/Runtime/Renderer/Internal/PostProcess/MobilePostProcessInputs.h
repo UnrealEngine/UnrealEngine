@@ -4,11 +4,11 @@
 
 #include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
 
-class FSceneTextureUniformParameters;
+class FMobileSceneTextureUniformParameters;
 
 struct FMobilePostProcessingInputs
 {
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures = nullptr;
+	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> SceneTextures = nullptr;
 	FRDGTextureRef ViewFamilyTexture = nullptr;
 	FRDGTextureRef ViewFamilyDepthTexture = nullptr;
 	TArray<FVisualizeCSMDepthBufferTile> CSMDepthBufferTiles;

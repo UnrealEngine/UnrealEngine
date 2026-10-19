@@ -8,12 +8,12 @@
 
 #if SHADING_PATH_MOBILE
 #if DECAL_RENDERTARGETMODE == DECAL_RENDERTARGETMODE_DBUFFER
-	#define SceneTexturesStruct DecalPass.SceneTextures
+	#define MobileSceneTextures DecalPass.MobileSceneTextures
 	#define EyeAdaptationStruct DecalPass
 	#define SubstrateStruct DecalPass.SubstratePublic
 #else
-	// Reroute SceneTexturesStruct uniform buffer references to the base pass uniform buffer
-	#define SceneTexturesStruct MobileBasePass.SceneTextures
+	// Reroute MobileSceneTextures uniform buffer references to the base pass uniform buffer
+	#define MobileSceneTextures MobileBasePass.SceneTextures
 	#define EyeAdaptationStruct MobileBasePass
 	#define SubstrateStruct MobileBasePass.SubstratePublic
 #endif

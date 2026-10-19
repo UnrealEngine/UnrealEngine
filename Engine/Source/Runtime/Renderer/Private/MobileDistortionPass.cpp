@@ -15,7 +15,7 @@ MobileDistortionPass.cpp - Mobile specific rendering of primtives with refractio
 #include "DistortionRendering.h"
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileDistortionPassUniformParameters, RENDERER_API)
-	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT(FMobileSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER(FVector4f, DistortionParams)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -61,13 +61,23 @@ TRDGUniformBufferRef<FMobileDistortionPassUniformParameters> CreateMobileDistort
 {
 	auto* Parameters = GraphBuilder.AllocParameters<FMobileDistortionPassUniformParameters>();
 
-	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux;
+	EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::None;
 	if (View.bCustomDepthStencilValid)
 	{
-		SetupMode |= ESceneTextureSetupMode::CustomDepth;
+		SetupMode |= EMobileSceneTextureSetupMode::CustomDepth;
 	}
 
-	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel(), SetupMode, Parameters->SceneTextures);
+	if (MobileRequiresSceneDepthAux(View.GetShaderPlatform()))
+	{
+		SetupMode |= EMobileSceneTextureSetupMode::SceneDepthAux;
+	}
+	else
+	{
+		SetupMode |= EMobileSceneTextureSetupMode::SceneDepth;
+	}
+
+	SetupMobileSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), SetupMode, Parameters->SceneTextures);
+
 	SetupDistortionParams(Parameters->DistortionParams, View);
 
 	return GraphBuilder.CreateUniformBuffer(Parameters);

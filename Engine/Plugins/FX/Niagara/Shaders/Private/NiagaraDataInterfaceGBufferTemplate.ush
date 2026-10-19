@@ -253,9 +253,13 @@ void DecodeStencil_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOff
 void DecodePartialDepth_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOffset, out bool IsValid, out float OutValue)
 {
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
-#if (NDIGBUFFER_HAS_GBUFFER && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)) || NDIGBUFFER_IS_MOBILE
+	// Make we don't try to access SceneTexturesStruct on a mobile feature level
+#if NDIGBUFFER_HAS_GBUFFER && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
 	IsValid = true;
 	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.ScenePartialDepthTexture, SceneTexturesStruct_ScenePartialDepthTextureSampler, ScreenUV, 0).r);
+#elif NDIGBUFFER_IS_MOBILE
+	IsValid = true;
+	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(MobileSceneTextures.ScenePartialDepthTexture, MobileSceneTextures.ScenePartialDepthTextureSampler, ScreenUV, 0).r);
 #else
 	IsValid = false;
 	OutValue = 0;
@@ -272,7 +276,7 @@ void DecodeCustomDepth_{ParameterName}(in float2 ScreenUV, in bool bApplyViewpor
 	OutValue = GBufferData.CustomDepth;
 #elif NDIGBUFFER_IS_MOBILE
 	IsValid = true;
-	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.CustomDepthTexture, SceneTexturesStruct_CustomDepthTextureSampler, ScreenUV, 0).r);
+	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(MobileSceneTextures.CustomDepthTexture, MobileSceneTextures.CustomDepthTextureSampler, ScreenUV, 0).r);
 #else
 	IsValid = false;
 	OutValue = 0;
@@ -288,7 +292,7 @@ void DecodeCustomStencil_{ParameterName}(in float2 ScreenUV, in bool bApplyViewp
 	OutValue = GBufferData.CustomStencil;
 #elif NDIGBUFFER_IS_MOBILE
 	IsValid = true;
-	OutValue = SceneTexturesStruct.CustomStencilTexture.Load(int3(ScreenUV, 0)) STENCIL_COMPONENT_SWIZZLE;
+	OutValue = MobileSceneTextures.CustomStencilTexture.Load(int3(ScreenUV, 0)) STENCIL_COMPONENT_SWIZZLE;
 #else
 	IsValid = false;
 	OutValue = 0;
@@ -297,10 +301,15 @@ void DecodeCustomStencil_{ParameterName}(in float2 ScreenUV, in bool bApplyViewp
 
 void DecodeSceneColor_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOffset, out bool IsValid, out float4 OutValue)
 {
-#if (NDIGBUFFER_HAS_GBUFFER && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)) || NDIGBUFFER_IS_MOBILE
+	// Make we don't try to access SceneTexturesStruct on a mobile feature level
+#if NDIGBUFFER_HAS_GBUFFER && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
 	IsValid = true;
 	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
-	OutValue = Texture2DSampleLevel(SceneTexturesStruct.SceneColorTexture, SceneTexturesStruct_SceneColorTextureSampler, ScreenUV, 0);
+	OutValue = Texture2DSampleLevel(SceneTexturesStruct_SceneColorTexture, SceneTexturesStruct_SceneColorTextureSampler, ScreenUV, 0);
+	OutValue.rgb *= View.OneOverPreExposure.xxx;
+#elif NDIGBUFFER_IS_MOBILE
+	IsValid = true;
+	OutValue = Texture2DSampleLevel(MobileSceneTextures.SceneColorTexture, MobileSceneTextures.SceneColorTextureSampler, ScreenUV, 0);
 	OutValue.rgb *= View.OneOverPreExposure.xxx;
 #else
 	IsValid = false;

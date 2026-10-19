@@ -10,7 +10,7 @@
 		#define MOBILE_SSR_STEPS 8
 	#endif
 #else
-	#define MOBILE_SSR_VELOCITY_TEXTURE_SAMPLER SceneTexturesStruct.GBufferVelocityTexture, SceneTexturesStruct_GBufferVelocityTextureSampler,
+	#define MOBILE_SSR_VELOCITY_TEXTURE_SAMPLER MobileSceneTextures.SceneVelocityTexture, MobileSceneTextures.SceneVelocityTextureSampler, 
 	#ifndef MOBILE_SSR_STEPS
 		#define MOBILE_SSR_STEPS 12
 	#endif

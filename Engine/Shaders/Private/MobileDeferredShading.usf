@@ -26,8 +26,8 @@
 #include "Common.ush"
 #include "SHCommon.ush"
 
-// Reroute SceneTexturesStruct uniform buffer references to the base pass uniform buffer
-#define SceneTexturesStruct MobileBasePass.SceneTextures
+// Reroute MobileSceneTextures uniform buffer references to the base pass uniform buffer 
+#define MobileSceneTextures		MobileBasePass.SceneTextures
 #define ForwardLightStruct		MobileBasePass.Forward
 #define PlanarReflectionStruct	MobileBasePass.PlanarReflection
 #define ReflectionStruct		MobileBasePass.ReflectionsParameters

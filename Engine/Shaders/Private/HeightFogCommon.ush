@@ -40,7 +40,6 @@
 #define NEEDS_BASEPASS_VERTEX_FOGGING 0
 #endif
 
-#ifndef FogStructISR
 #if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	#define FogStructISR MobileBasePass.Fog
 #elif INSTANCED_STEREO
@@ -49,7 +48,6 @@
 	#else
 		#define FogStructISR OpaqueBasePass.Shared.FogISR
 	#endif
-#endif
 #endif
 
 #if SUPPORTS_INDEPENDENT_SAMPLERS

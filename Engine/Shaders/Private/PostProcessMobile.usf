@@ -197,9 +197,9 @@ void SunMaskPS_Mobile(
 	half4 SceneColor = SampleSceneColor(InUVPos.xy,GetEyeIndex(StereoInput));
 
 	#if MOBILE_USEDEPTHTEXTURE 
-		half InDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, InUVPos.xy, 0).r);
+		half InDepth = ConvertFromDeviceZ(MobileSceneTextures.SceneDepthTexture.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, InUVPos.xy, 0).r);
 	#else
-		half InDepth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthAuxTexture.SampleLevel(SceneTexturesStruct_SceneDepthAuxTextureSampler, InUVPos.xy, 0).r);
+		half InDepth = ConvertFromDeviceZ(MobileSceneTextures.SceneDepthAuxTexture.SampleLevel(MobileSceneTextures.SceneDepthAuxTextureSampler, InUVPos.xy, 0).r);
 	#endif
 	
 	#if MOBILE_USESUN

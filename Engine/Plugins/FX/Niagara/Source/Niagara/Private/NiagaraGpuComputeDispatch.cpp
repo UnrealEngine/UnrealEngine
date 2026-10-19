@@ -1165,7 +1165,14 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	// Setup Parameters that can be read from data interfaces
 	SimulationSceneViews = Views;
 
-	SceneTexturesUniformParams = UE::FXRenderingUtils::GetOrCreateSceneTextureUniformBuffer(GraphBuilder, SimulationSceneViews, FeatureLevel, ESceneTextureSetupMode::SceneVelocity);
+	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
+	{
+		SceneTexturesUniformParams = UE::FXRenderingUtils::GetOrCreateSceneTextureUniformBuffer(GraphBuilder, SimulationSceneViews, FeatureLevel, ESceneTextureSetupMode::SceneVelocity);
+	}
+	else if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile)
+	{
+		MobileSceneTexturesUniformParams = UE::FXRenderingUtils::GetOrCreateMobileSceneTextureUniformBuffer(GraphBuilder, SimulationSceneViews, EMobileSceneTextureSetupMode::None);
+	}
 
 	SubstratePublicGlobalUniformParams = UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(GraphBuilder, SimulationSceneViews);
 
@@ -1461,6 +1468,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	// Tear down for tick pass
 	SimulationSceneViews = TConstStridedView<FSceneView>();
 	SceneTexturesUniformParams = nullptr;
+	MobileSceneTexturesUniformParams = nullptr;
 	SubstratePublicGlobalUniformParams = nullptr;
 	bIsExecutingFirstDispatchGroup = false;
 
@@ -1731,6 +1739,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 		DispatchParameters->View = SimulationSceneViews[0].ViewUniformBuffer;
 	}
 	DispatchParameters->SceneTextures.SceneTextures			= SceneTexturesUniformParams;
+	DispatchParameters->SceneTextures.MobileSceneTextures	= MobileSceneTexturesUniformParams;
 	DispatchParameters->SubstratePublic						= SubstratePublicGlobalUniformParams;
 
 	// Indirect Gpu Dispatch
