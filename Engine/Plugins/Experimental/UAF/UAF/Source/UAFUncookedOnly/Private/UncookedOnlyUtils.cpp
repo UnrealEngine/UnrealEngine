@@ -2215,10 +2215,12 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 			}
 		}
 
-		else if (TypeObject == FInstancedStruct::StaticStruct())
+		else if (TypeObject == FInstancedStruct::StaticStruct() && !InPin->IsArray())
 		{
 			// RigVM builds no sub-pins for an instanced struct, so a hierarchy held in one - an anim node descriptor
 			// and its modifiers, say - is only reachable by importing the pin's value back into a struct.
+			// An array pin reports its element type here, but its value is the whole array; its element sub-pins are
+			// visited below instead.
 			const FString PinDefaultValue = InPin->GetDefaultValue();
 
 			FInstancedStruct PinValue;
