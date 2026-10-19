@@ -1644,24 +1644,28 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					{
 						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta);
 						const FNodeFloorResult& NodeFloor = FloorResults[TargetNodeIdx];
+						
+						const double SourceScale = Processor.GetSourceScaleFactor();
+						const int32 SourceBoneIdx = NodeFrameData[TargetNodeIdx].SourceSkelIndex;
+						const FTransform SourceBoneTfm = InSourceGlobalPose.IsValidIndex(SourceBoneIdx) ? InSourceGlobalPose[SourceBoneIdx] : FTransform::Identity;
+						const double FloorRelativeScale = (FloorNormal*ApplyBoneTfm.GetScale3D()/SourceBoneTfm.GetScale3D()).Length();
+						
+						double SourceFloorDist = 0.0;
+						double TargetFloorDist = 0.0;
 						if (FMath::IsNearlyZero(NodeFloor.ConstraintWeight))
 						{
-							double DistOffset;
-							FVector SurfaceA;
-							FVector PlanePt;
-							const double FloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, ApplyBoneTfm, FloorTfm, PinShapes, Settings.SmoothMinK, 1.0);
-							if (FloorDist > 0.0)
-							{
-								UpdateDelta += FloorDist * FloorNormal;
+							if (NodeFloor.LocalLowestPoint == FVector3f::ZeroVector)
+							{ // If Floor node is never baked or calculated
+								double DistOffset;
+								FVector SurfaceA;
+								FVector PlanePt;
+								SourceFloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, SourceBoneTfm, FloorTfm, PinShapes, Settings.SmoothMinK, SourceScale);
+								TargetFloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, ApplyBoneTfm, FloorTfm, PinShapes, Settings.SmoothMinK, 1.0);
 							}
 						}
 						else
 						{
 							const FVector LocalLowestPoint(NodeFloor.LocalLowestPoint);
-							const double SourceScale = Processor.GetSourceScaleFactor();
-							const int32 SourceBoneIdx = NodeFrameData[TargetNodeIdx].SourceSkelIndex;
-							const FTransform SourceBoneTfm = InSourceGlobalPose.IsValidIndex(SourceBoneIdx) ? InSourceGlobalPose[SourceBoneIdx] : FTransform::Identity;
-							
 							FRelativeBodyTransform SourcePropTfm;
 							FRelativeBodyTransform TargetPropTfm;
 							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, SourceScale);
@@ -1671,17 +1675,17 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							
 							const FVector SourcePlaneVec = FloorTfm.GetTranslation() - SourceWorldLowestPoint;
 							const FVector TargetPlaneVec = FloorTfm.GetTranslation() - TargetWorldLowestPoint;
-							const double SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal);
-							const double TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
-							const double FloorRelativeScale = (FloorNormal*ApplyBoneTfm.GetScale3D()/SourceBoneTfm.GetScale3D()).Length();
-							if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
-							{
-								UpdateDelta += (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
-							}
-							else if (TargetFloorDist > 0.0) // Floor pushout part
-							{
-								UpdateDelta += TargetFloorDist* FloorNormal;
-							}
+							SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal);
+							TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
+						}
+						
+						if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
+						{
+							UpdateDelta += (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
+						}
+						else if (TargetFloorDist > 0.0) // Floor pushout part
+						{
+							UpdateDelta += TargetFloorDist* FloorNormal;
 						}
 					}
 				}
