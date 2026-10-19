@@ -4,12 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "ConsoleInputBoxParameters.h"
+#include "Containers/ArrayView.h"
 #include "Misc/NamePermissionList.h"
 #include "Modules/ModuleInterface.h"
 #include "OutputLogCreationParams.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
 
+class IConsoleCommandExecutor;
+class IModularFeature;
 class SMultiLineEditableTextBox;
 class FOutputLogHistory;
 class SOutputLog;
@@ -48,7 +51,7 @@ public:
 	static OUTPUTLOG_API FOutputLogModule& Get();
 	static OUTPUTLOG_API FOutputLogModule* TryGet();
 
-	/** Returns whether debug console widgets should be hidden */
+	/** Returns whether all console widgets should be hidden, including those with custom execution delegates. */
 	virtual bool ShouldHideConsole() const;
 
 	/** Generates a console input box widget.  Remember, this widget will become invalid if the
@@ -123,11 +126,24 @@ public:
 	/** Returns list used to filter which command executors are allowed */
 	virtual const TUniquePtr<FNamePermissionList>& GetConsoleCommandExecutorPermissionList() const;
 
+	/** Returns a read-only view of the cached permitted executors, optionally sorting by display name. Do not retain the view or entries across cache changes. */
+	virtual TConstArrayView<IConsoleCommandExecutor*> GetAllowedConsoleCommandExecutors(bool bSortByDisplayName = false);
+
+	/** Notifies widgets after registration or permission changes refresh the executor cache. */
+	DECLARE_EVENT(FOutputLogModule, FOnAllowedConsoleCommandExecutorsChanged);
+	FOnAllowedConsoleCommandExecutorsChanged& OnAllowedConsoleCommandExecutorsChanged()
+	{
+		return AllowedConsoleCommandExecutorsChanged;
+	}
+
 private:
 	TSharedRef<SDockTab> SpawnOutputLogTab(const FSpawnTabArgs& Args);
 	void SaveDockedTabSettings();
 
 	TSharedRef<SDockTab> SpawnDeviceOutputLogTab(const FSpawnTabArgs& Args);
+
+	void OnConsoleCommandExecutorChanged(const FName& Type, IModularFeature* ModularFeature);
+	void RefreshAllowedConsoleCommandExecutors();
 
 private:
 	/** Our global output log app spawner */
@@ -153,4 +169,8 @@ private:
 
 	/** List used to filter which command executors are allowed */
 	TUniquePtr<FNamePermissionList> ConsoleCommandExecutorPermissionList;
+
+	/** Shared by console visibility, executor selection, cycling and menus. */
+	TArray<IConsoleCommandExecutor*> AllowedConsoleCommandExecutors;
+	FOnAllowedConsoleCommandExecutorsChanged AllowedConsoleCommandExecutorsChanged;
 };

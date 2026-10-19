@@ -141,10 +141,6 @@ protected:
 
 	void ClearSuggestions();
 
-	void OnCommandExecutorRegistered(const FName& Type, class IModularFeature* ModularFeature);
-
-	void OnCommandExecutorUnregistered(const FName& Type, class IModularFeature* ModularFeature);
-
 	void SyncActiveCommandExecutor();
 
 	void SetActiveCommandExecutor(const FName InExecName);

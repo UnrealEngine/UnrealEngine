@@ -29,7 +29,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSpacer.h"
-#include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -48,40 +47,6 @@
 
 
 #define LOCTEXT_NAMESPACE "SOutputLog"
-
-namespace OutputLogUtils
-{
-	TArray<IConsoleCommandExecutor*> GetAllowedConsoleCommandExecutors()
-	{
-		// This is reached from the modular feature registration delegates, which can broadcast while modules are being
-		// unloaded at shutdown. Query for the already-loaded module rather than forcing a load of one that is gone.
-		FOutputLogModule* OutputLogModule = FOutputLogModule::TryGet();
-		if (!OutputLogModule)
-		{
-			return {};
-		}
-
-		TArray<IConsoleCommandExecutor*> CommandExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
-
-		const TUniquePtr<FNamePermissionList>& PermissionList = OutputLogModule->GetConsoleCommandExecutorPermissionList();
-		if (PermissionList->HasFiltering())
-		{
-			TArray<IConsoleCommandExecutor*> FilteredCommandExecutors;
-			FilteredCommandExecutors.Reserve(CommandExecutors.Num());
-			for (IConsoleCommandExecutor* CommandExecutor : CommandExecutors)
-			{
-				if (PermissionList->PassesFilter(CommandExecutor->GetName()))
-				{
-					FilteredCommandExecutors.Add(CommandExecutor);
-				}
-			}
-
-			return FilteredCommandExecutors;
-		}
-
-		return CommandExecutors;
-	}
-}
 
 class FCategoryLineHighlighter : public ISlateLineHighlighter
 {
@@ -215,9 +180,7 @@ void SConsoleInputBox::Construct(const FArguments& InArgs)
 
 	SyncActiveCommandExecutor();
 
-	IModularFeatures::Get().OnModularFeatureRegistered().AddSP(this, &SConsoleInputBox::OnCommandExecutorRegistered);
-	IModularFeatures::Get().OnModularFeatureUnregistered().AddSP(this, &SConsoleInputBox::OnCommandExecutorUnregistered);
-	FOutputLogModule::Get().GetConsoleCommandExecutorPermissionList()->OnFilterChanged().AddSP(this, &SConsoleInputBox::SyncActiveCommandExecutor);
+	FOutputLogModule::Get().OnAllowedConsoleCommandExecutorsChanged().AddSP(this, &SConsoleInputBox::SyncActiveCommandExecutor);
 
 	EPopupMethod PopupMethod = GIsEditor ? EPopupMethod::CreateNewWindow : EPopupMethod::UseCurrentWindow;
 	ChildSlot
@@ -700,29 +663,9 @@ void SConsoleInputBox::ClearSuggestions()
 	Suggestions.Reset();
 }
 
-void SConsoleInputBox::OnCommandExecutorRegistered(const FName& Type, class IModularFeature* ModularFeature)
-{
-	if (Type == IConsoleCommandExecutor::ModularFeatureName())
-	{
-		SyncActiveCommandExecutor();
-	}
-}
-
-void SConsoleInputBox::OnCommandExecutorUnregistered(const FName& Type, class IModularFeature* ModularFeature)
-{
-	if (Type == IConsoleCommandExecutor::ModularFeatureName() && ModularFeature == ActiveCommandExecutor)
-	{
-		SyncActiveCommandExecutor();
-	}
-}
-
 void SConsoleInputBox::SyncActiveCommandExecutor()
 {
-	TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
-	CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
-	{
-		return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
-	});
+	const TConstArrayView<IConsoleCommandExecutor*> CommandExecutors = FOutputLogModule::Get().GetAllowedConsoleCommandExecutors(true);
 	ActiveCommandExecutor = nullptr;
 
 	if (CommandExecutors.IsValidIndex(0))
@@ -799,12 +742,7 @@ bool SConsoleInputBox::IsCommandExecutorMenuEnabled() const
 
 void SConsoleInputBox::MakeNextCommandExecutorActive()
 {
-	// Sorted so the iteration order matches the displayed order.
-	TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
-	CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
-		{
-			return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
-		});
+	const TConstArrayView<IConsoleCommandExecutor*> CommandExecutors = FOutputLogModule::Get().GetAllowedConsoleCommandExecutors(true);
 
 	int32 CurrentIndex = CommandExecutors.IndexOfByKey(ActiveCommandExecutor);
 	if (CurrentIndex >= 0)
@@ -833,11 +771,7 @@ TSharedRef<SWidget> SConsoleInputBox::GetCommandExecutorMenuContent()
 			{
 				if (TSharedPtr<SConsoleInputBox> This = Context->GetConsoleInputBox())
 				{
-					TArray<IConsoleCommandExecutor*> CommandExecutors = OutputLogUtils::GetAllowedConsoleCommandExecutors();
-					CommandExecutors.Sort([](IConsoleCommandExecutor& LHS, IConsoleCommandExecutor& RHS)
-					{
-						return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
-					});
+					const TConstArrayView<IConsoleCommandExecutor*> CommandExecutors = FOutputLogModule::Get().GetAllowedConsoleCommandExecutors(true);
 
 					FToolMenuSection& Section = InMenu->AddSection("CmdExecEntries");
 					for (const IConsoleCommandExecutor* CommandExecutor : CommandExecutors)
@@ -1473,8 +1407,10 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 		.AutoHeight()
 		[
 			SAssignNew(ConsoleInputBox, SConsoleInputBox)
-			.Visibility(MakeAttributeLambda([]() {
-				return FOutputLogModule::Get().ShouldHideConsole() ? EVisibility::Collapsed : EVisibility::Visible;
+			.Visibility(MakeAttributeLambda([]()
+			{
+				FOutputLogModule& OutputLogModule = FOutputLogModule::Get();
+				return OutputLogModule.ShouldHideConsole() || OutputLogModule.GetAllowedConsoleCommandExecutors().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
 			}))
 			.OnConsoleCommandExecuted(this, &SOutputLog::OnConsoleCommandExecuted)
 			.OnCloseConsole(OnCloseConsole)

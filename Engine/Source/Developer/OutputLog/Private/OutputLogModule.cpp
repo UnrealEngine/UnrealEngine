@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OutputLogModule.h"
+#include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Textures/SlateIcon.h"
@@ -186,12 +188,24 @@ void FOutputLogModule::StartupModule()
 	OutputLogHistory = MakeShareable(new FOutputLogHistory);
 	OutputLogFilterCache = MakeUnique<FOutputLogFilter>();
 	ConsoleCommandExecutorPermissionList = MakeUnique<FNamePermissionList>();
+	ConsoleCommandExecutorPermissionList->OnFilterChanged().AddRaw(this, &FOutputLogModule::RefreshAllowedConsoleCommandExecutors);
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FOutputLogModule::OnConsoleCommandExecutorChanged);
+	ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FOutputLogModule::OnConsoleCommandExecutorChanged);
+	RefreshAllowedConsoleCommandExecutors();
 
 	SOutputLog::RegisterSettingsMenu();
 }
 
 void FOutputLogModule::ShutdownModule()
 {
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	ModularFeatures.OnModularFeatureRegistered().RemoveAll(this);
+	ModularFeatures.OnModularFeatureUnregistered().RemoveAll(this);
+	ConsoleCommandExecutorPermissionList->OnFilterChanged().RemoveAll(this);
+	AllowedConsoleCommandExecutors.Reset();
+
 #if WITH_EDITOR || (IS_PROGRAM && WITH_UNREAL_DEVELOPER_TOOLS)
 	if (FSlateApplication::IsInitialized())
 	{
@@ -224,11 +238,58 @@ bool FOutputLogModule::ShouldHideConsole() const
 	return OutputLogModule::bHideConsole;
 }
 
+TConstArrayView<IConsoleCommandExecutor*> FOutputLogModule::GetAllowedConsoleCommandExecutors(bool bSortByDisplayName)
+{
+	if (bSortByDisplayName)
+	{
+		AllowedConsoleCommandExecutors.Sort([](const IConsoleCommandExecutor& LHS, const IConsoleCommandExecutor& RHS)
+		{
+			return LHS.GetDisplayName().CompareTo(RHS.GetDisplayName()) < 0;
+		});
+	}
+	return AllowedConsoleCommandExecutors;
+}
+
+void FOutputLogModule::OnConsoleCommandExecutorChanged(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IConsoleCommandExecutor::ModularFeatureName())
+	{
+		RefreshAllowedConsoleCommandExecutors();
+	}
+}
+
+void FOutputLogModule::RefreshAllowedConsoleCommandExecutors()
+{
+	AllowedConsoleCommandExecutors.Reset();
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	const FName FeatureName = IConsoleCommandExecutor::ModularFeatureName();
+	const int32 NumExecutors = ModularFeatures.GetModularFeatureImplementationCount(FeatureName);
+	for (int32 ExecutorIndex = 0; ExecutorIndex < NumExecutors; ++ExecutorIndex)
+	{
+		IConsoleCommandExecutor* CommandExecutor = static_cast<IConsoleCommandExecutor*>(ModularFeatures.GetModularFeatureImplementation(FeatureName, ExecutorIndex));
+		if (ConsoleCommandExecutorPermissionList->PassesFilter(CommandExecutor->GetName()))
+		{
+			AllowedConsoleCommandExecutors.Add(CommandExecutor);
+		}
+	}
+
+	// Widgets must resynchronize after the cache is refreshed, regardless of upstream delegate order.
+	AllowedConsoleCommandExecutorsChanged.Broadcast();
+	if (AllowedConsoleCommandExecutors.IsEmpty())
+	{
+		CloseDebugConsole();
+	}
+}
+
 TSharedRef<SWidget> FOutputLogModule::MakeConsoleInputBox(TSharedPtr<SMultiLineEditableTextBox>& OutExposedEditableTextBox, const FSimpleDelegate& OnCloseConsole, const FSimpleDelegate& OnConsoleCommandExecuted) const
 {
 	TSharedRef<SConsoleInputBox> NewConsoleInputBox =
 		SNew(SConsoleInputBox)
-		.Visibility(MakeAttributeLambda([](){ return FOutputLogModule::Get().ShouldHideConsole() ? EVisibility::Collapsed : EVisibility::Visible; }))
+		.Visibility(MakeAttributeLambda([]()
+		{
+			FOutputLogModule& OutputLogModule = FOutputLogModule::Get();
+			return OutputLogModule.ShouldHideConsole() || OutputLogModule.GetAllowedConsoleCommandExecutors().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+		}))
 		.OnCloseConsole(OnCloseConsole)
 		.OnConsoleCommandExecuted(OnConsoleCommandExecuted);
 
@@ -240,7 +301,12 @@ UE::OutputLog::FConsoleInputBoxCreationResult FOutputLogModule::MakeConsoleInput
 {
 	// Create requested widget
 	TSharedRef<SConsoleInputBox> NewConsoleInputBox = SNew(SConsoleInputBox)
-		.Visibility(MakeAttributeLambda([]() { return FOutputLogModule::Get().ShouldHideConsole() ? EVisibility::Collapsed : EVisibility::Visible; }))
+		.Visibility(MakeAttributeLambda([InterceptConsoleCommand = InCreationParams.OnInterceptConsoleCommand]()
+		{
+			FOutputLogModule& OutputLogModule = FOutputLogModule::Get();
+			const bool bHasCommandExecutor = InterceptConsoleCommand.IsBound() || !OutputLogModule.GetAllowedConsoleCommandExecutors().IsEmpty();
+			return OutputLogModule.ShouldHideConsole() || !bHasCommandExecutor ? EVisibility::Collapsed : EVisibility::Visible;
+		}))
 		.OnCloseConsole(InCreationParams.OnCloseConsole)
 		.OnConsoleCommandExecuted(InCreationParams.OnConsoleCommandExecuted)
 		.OnInterceptConsoleCommand(InCreationParams.OnInterceptConsoleCommand)
@@ -308,7 +374,7 @@ void FOutputLogModule::ResumeGlobalLog()
 
 void FOutputLogModule::ToggleDebugConsoleForWindow(const TSharedRef<SWindow>& Window, const EDebugConsoleStyle::Type InStyle, const FDebugConsoleDelegates& DebugConsoleDelegates)
 {
-	if (ShouldHideConsole())
+	if (ShouldHideConsole() || AllowedConsoleCommandExecutors.IsEmpty())
 	{
 		return;
 	}
