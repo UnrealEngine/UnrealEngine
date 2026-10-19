@@ -15,3 +15,7 @@
 
 // Total uint4 count of the per view instance constant buffer array (384 uint4 = 6144 bytes).
 #define ALV_INSTANCE_DATA_UINT4_COUNT	(ALV_MAX_INSTANCE_COUNT * ALV_UINT4_PER_INSTANCE)
+
+// When set, the screen space tiled culling of instances is disabled: the tiled culling compute pass is not dispatched and dummy tile culling resources are always bound.
+// Shaders sample ambient lighting volumes using the world culling data (see SampleAmbientLightingVolumesFromWorld).
+#define D_ALV_DISABLE_TILE_CULLING		1

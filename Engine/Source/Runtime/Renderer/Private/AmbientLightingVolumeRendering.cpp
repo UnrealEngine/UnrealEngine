@@ -640,6 +640,7 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FAmbientLightingVolumeTiledCullingCS, "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCulling.usf", "AmbientLightingVolumeTiledCullingCS", SF_Compute);
 
+#if !D_ALV_DISABLE_TILE_CULLING
 static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& GraphBuilder)
 {
 	check(View.AmbientLightingVolumeViewData.GPUInstanceCount > 0);
@@ -710,6 +711,7 @@ static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuild
 	TShaderMapRef<FAmbientLightingVolumeTiledCullingCS> ComputeShader(View.ShaderMap);
 	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("AmbientLightingVolume.TiledCulling"), PassFlag, ComputeShader, PassParameters, NumGroups);
 }
+#endif // !D_ALV_DISABLE_TILE_CULLING
 
 
 /*=============================================================================
@@ -1237,14 +1239,6 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		TranslatedWorldCullingData, FinalCount * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F);
 
-	// Create the texture that will contain the tiled culled result: count in the first slice, indices in remaining slices.
-	const uint32 AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
-
-	const FIntPoint TileCullingDataTextureResolutionUnsafe	= FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), FIntPoint(AmbientLightingVolumeTilePixelSize, AmbientLightingVolumeTilePixelSize));
-	const FIntPoint TileCullingDataTextureResolution		= FIntPoint(FMath::Max(1, TileCullingDataTextureResolutionUnsafe.X), FMath::Max(1, TileCullingDataTextureResolutionUnsafe.Y));
-	const uint32 AmbientLightingVolumeMaxPerPixel = FMath::Clamp(CVarAmbientLightingVolumeMaxPerPixel.GetValueOnRenderThread(), 1, ALV_MAX_INSTANCE_COUNT);
-	const uint32 TileCullingDataTextureSliceCount = FMath::Min(AmbientLightingVolumeTileMaxInstanceCount, AmbientLightingVolumeMaxPerPixel) + 1;
-
 	EPixelFormat TileDataFormat = PF_R8_UINT;
 	if (!UE::PixelFormat::HasCapabilities(TileDataFormat, EPixelFormatCapabilities::UAV))
 	{
@@ -1253,12 +1247,29 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		check(UE::PixelFormat::HasCapabilities(TileDataFormat, EPixelFormatCapabilities::UAV));
 	}
 
-	FRDGTextureDesc TileCullingDataTexture2DArrayDesc(FRDGTextureDesc::Create2DArray(TileCullingDataTextureResolution, TileDataFormat, FClearValueBinding(EClearBinding::ENoneBound), 
+	const uint32 AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
+
+#if D_ALV_DISABLE_TILE_CULLING
+	// Tiled culling is disabled: always bind the dummy tile culling texture, the tiled culling pass is never dispatched.
+	const FIntPoint TileCullingDataTextureResolution = FIntPoint(1, 1);
+
+	View.AmbientLightingVolumeViewData.TileCullingDataTextureArray		= GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder);
+	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray);
+	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= nullptr;
+#else
+	// Create the texture that will contain the tiled culled result: count in the first slice, indices in remaining slices.
+	const FIntPoint TileCullingDataTextureResolutionUnsafe	= FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), FIntPoint(AmbientLightingVolumeTilePixelSize, AmbientLightingVolumeTilePixelSize));
+	const FIntPoint TileCullingDataTextureResolution		= FIntPoint(FMath::Max(1, TileCullingDataTextureResolutionUnsafe.X), FMath::Max(1, TileCullingDataTextureResolutionUnsafe.Y));
+	const uint32 AmbientLightingVolumeMaxPerPixel			= FMath::Clamp(CVarAmbientLightingVolumeMaxPerPixel.GetValueOnRenderThread(), 1, ALV_MAX_INSTANCE_COUNT);
+	const uint32 TileCullingDataTextureSliceCount			= FMath::Min(AmbientLightingVolumeTileMaxInstanceCount, AmbientLightingVolumeMaxPerPixel) + 1;
+
+	FRDGTextureDesc TileCullingDataTexture2DArrayDesc(FRDGTextureDesc::Create2DArray(TileCullingDataTextureResolution, TileDataFormat, FClearValueBinding(EClearBinding::ENoneBound),
 		TexCreate_ShaderResource | TexCreate_UAV | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling, TileCullingDataTextureSliceCount));
 
 	View.AmbientLightingVolumeViewData.TileCullingDataTextureArray		= GraphBuilder.CreateTexture(TileCullingDataTexture2DArrayDesc, TEXT("AmbientLightingVolume.TiledCullingDataTexture"));
 	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray));
 	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= GraphBuilder.CreateUAV(FRDGTextureUAVDesc(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray));
+#endif
 
 	// Create the 3D texture that will contain the world culled result: a block of depth slices with the per voxel instance count, followed by one block of depth slices per culled instance index.
 	const uint32 AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount();
@@ -1334,7 +1345,9 @@ void InitAmbientLightingVolumesForViews(
 
 			if (View.AmbientLightingVolumeViewData.GPUInstanceCount > 0)
 			{
+#if !D_ALV_DISABLE_TILE_CULLING
 				AmbientLightingVolumeViewTiledCullingPass(View, GraphBuilder);
+#endif
 
 				if (ShouldAddALVsWorldCullingPass(View))
 				{

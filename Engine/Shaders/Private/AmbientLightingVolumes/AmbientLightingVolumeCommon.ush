@@ -199,28 +199,6 @@ void ApplyAmbientLightingVolumeInstance(inout FALVSample ALVSample, uint Instanc
 	}
 }
 
-FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin, float3 TranslatedWorldPosition)
-{
-	const uint2 ALVPixelPos = uint2(SVPos.xy - ViewRectMin);
-	const uint2 ALVTilePos = ALVPixelPos / ALVTilePixelSize;
-
-	FALVSample ALVSample = GetDefaultALVSample();
-	if (all(ALVTilePos < ALVTileDataResolution))
-	{
-		const uint ALVCount = ALVTileDataTex[uint3(ALVTilePos, 0)];
-
-		// For each visible volume in the current screen tile
-		// The instance buffer is in ascending priority order, higher priority will be blended above the low priority volume.
-		LOOP
-		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
-		{
-			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
-			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
-		}
-	}
-	return ALVSample;
-}
-
 #define BRUTEFORCE_ALV_SAMPLING 0
 
 // Position-based ALV instances sampling using a spatial acceleration structure. 
@@ -270,4 +248,31 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
 {
 	int DummyALVCount = -1;
 	return SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition, DummyALVCount);
+}
+
+FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin, float3 TranslatedWorldPosition)
+{
+#if D_ALV_DISABLE_TILE_CULLING
+	return SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
+#else // D_ALV_DISABLE_TILE_CULLING
+	const uint2 ALVPixelPos = uint2(SVPos.xy - ViewRectMin);
+	const uint2 ALVTilePos = ALVPixelPos / ALVTilePixelSize;
+
+	FALVSample ALVSample = GetDefaultALVSample();
+	if (all(ALVTilePos < ALVTileDataResolution))
+	{
+		const uint ALVCount = ALVTileDataTex[uint3(ALVTilePos, 0)];
+
+		// For each visible volume in the current screen tile
+		// The instance buffer is in ascending priority order, higher priority will be blended above the low priority volume.
+		LOOP
+
+		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
+		{
+			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
+			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
+		}
+	}
+	return ALVSample;
+#endif // D_ALV_DISABLE_TILE_CULLING
 }
