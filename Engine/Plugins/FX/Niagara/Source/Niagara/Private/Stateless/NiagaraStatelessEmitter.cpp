@@ -1047,7 +1047,12 @@ FNiagaraStatelessSpawnInfo& UNiagaraStatelessEmitter::AddSpawnInfo()
 		UpdateContext.Add(Owner, true);
 	}
 
-	return SpawnInfos.AddDefaulted_GetRef();
+	FNiagaraStatelessSpawnInfo& SpawnInfo = SpawnInfos.AddDefaulted_GetRef();
+#if WITH_EDITORONLY_DATA
+	// Without this the entry cannot be addressed by FindSpawnInfoBySourceId or RemoveSpawnInfoBySourceId.
+	SpawnInfo.SourceId = FGuid::NewGuid();
+#endif
+	return SpawnInfo;
 }
 
 #if WITH_EDITORONLY_DATA

@@ -85,6 +85,7 @@ namespace NiagaraStackStatelessEmitterSpawnGroupPrivate
 
 				FNiagaraStatelessSpawnInfo& SpawnInfo = StatelessEmitter->AddSpawnInfo();
 				SpawnInfo = NewSpawnInfo.GetValue();
+				// Re-assigned because the paste above overwrote the one AddSpawnInfo set with the copied entry's id.
 				SpawnInfo.SourceId = FGuid::NewGuid();
 			}
 
@@ -157,8 +158,6 @@ public:
 
 			FNiagaraStatelessSpawnInfo& SpawnInfo = StatelessEmitter->AddSpawnInfo();
 			SpawnInfo.Type = AddSpawnInfoAction->GetSpawnInfoType();
-
-			SpawnInfo.SourceId = FGuid::NewGuid();
 			OnItemAdded.ExecuteIfBound(SpawnInfo.SourceId);
 		}
 	}
