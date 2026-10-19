@@ -106,6 +106,24 @@ bool UGeometryScriptLibrary_MeshQueryFunctions::GetMeshHasAttributeSet( UDynamic
 	return SimpleMeshQuery<bool>(TargetMesh, true, [&](const FDynamicMesh3& Mesh) { return Mesh.HasAttributes(); });
 }
 
+void UGeometryScriptLibrary_MeshQueryFunctions::GetAttachedAttributeList(
+	const UDynamicMesh* TargetMesh,
+	TArray<FName>& AttributeNames)
+{
+	AttributeNames.Reset();
+	if (TargetMesh == nullptr)
+	{
+		return;
+	}
+	TargetMesh->ProcessMesh([&AttributeNames](const FDynamicMesh3& ReadMesh)
+	{
+		if (ReadMesh.HasAttributes())
+		{
+			ReadMesh.Attributes()->GetUserAttributeNames(AttributeNames);
+		}
+	});
+}
+
 FBox UGeometryScriptLibrary_MeshQueryFunctions::GetMeshBoundingBox( UDynamicMesh* TargetMesh )
 {
 	return SimpleMeshQuery<FBox>(TargetMesh, FBox(EForceInit::ForceInit), [&](const FDynamicMesh3& Mesh) { return (FBox)Mesh.GetBounds(true); });

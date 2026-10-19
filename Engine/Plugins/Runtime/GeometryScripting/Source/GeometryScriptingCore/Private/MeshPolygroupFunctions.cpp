@@ -133,6 +133,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::AddNamedPolygroupLa
 	bool& bAlreadyExisted,
 	UGeometryScriptDebug* Debug)
 {
+	bAlreadyExisted = false;
 	if (TargetMesh == nullptr)
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddNamedPolygroupLayer_InvalidInput", "AddNamedPolygroupLayer: TargetMesh is Null"));
@@ -150,6 +151,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::AddNamedPolygroupLa
 		{
 			if (EditMesh.Attributes()->GetPolygroupLayer(LayerIdx)->GetName() == LayerName)
 			{
+				bAlreadyExisted = true;
 				GroupLayer.bDefaultLayer = false;
 				GroupLayer.ExtendedLayerIndex = LayerIdx;
 				return;
@@ -162,6 +164,149 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::AddNamedPolygroupLa
 		GroupLayer.ExtendedLayerIndex = InitialNumLayers;
 	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
+	return TargetMesh;
+}
+
+// Find the first extended PolyGroup layer with the given name, or INDEX_NONE if none exists.
+// Matches the first-match semantics of FindExtendedPolygroupLayerByName.
+static int32 FindPolygroupLayerIndexByName(const FDynamicMesh3& Mesh, FName LayerName)
+{
+	if (Mesh.HasAttributes())
+	{
+		const int32 NumLayers = Mesh.Attributes()->NumPolygroupLayers();
+		for (int32 LayerIdx = 0; LayerIdx < NumLayers; ++LayerIdx)
+		{
+			if (Mesh.Attributes()->GetPolygroupLayer(LayerIdx)->GetName() == LayerName)
+			{
+				return LayerIdx;
+			}
+		}
+	}
+	return INDEX_NONE;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::DeleteNamedPolygroupLayer(
+	UDynamicMesh* TargetMesh,
+	FName LayerName,
+	bool& bFound,
+	UGeometryScriptDebug* Debug)
+{
+	bFound = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("DeleteNamedPolygroupLayer_InvalidInput", "DeleteNamedPolygroupLayer: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (LayerName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("DeleteNamedPolygroupLayer_EmptyName", "DeleteNamedPolygroupLayer: LayerName is empty"));
+		return TargetMesh;
+	}
+
+	// Check existence via read-only access first, so a not-found call never fires a mesh change
+	// notification. The actual lookup-and-remove happens atomically inside the EditMesh lambda.
+	bool bExists = false;
+	TargetMesh->ProcessMesh([&bExists, LayerName](const FDynamicMesh3& ReadMesh)
+	{
+		bExists = FindPolygroupLayerIndexByName(ReadMesh, LayerName) != INDEX_NONE;
+	});
+
+	if (bExists)
+	{
+		TargetMesh->EditMesh([&bFound, LayerName](FDynamicMesh3& EditMesh)
+		{
+			const int32 LayerIdx = FindPolygroupLayerIndexByName(EditMesh, LayerName);
+			if (LayerIdx != INDEX_NONE)
+			{
+				bFound = EditMesh.Attributes()->RemovePolygroupLayer(LayerIdx);
+			}
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+	}
+
+	if (!bFound)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("DeleteNamedPolygroupLayer_NotFound", "DeleteNamedPolygroupLayer: No PolyGroup layer named '{0}'"),
+				FText::FromName(LayerName)));
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::RenameNamedPolygroupLayer(
+	UDynamicMesh* TargetMesh,
+	FName OldLayerName,
+	FName NewLayerName,
+	bool& bFound,
+	UGeometryScriptDebug* Debug)
+{
+	bFound = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameNamedPolygroupLayer_InvalidInput", "RenameNamedPolygroupLayer: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (OldLayerName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameNamedPolygroupLayer_EmptyOld", "RenameNamedPolygroupLayer: OldLayerName is empty"));
+		return TargetMesh;
+	}
+	if (NewLayerName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameNamedPolygroupLayer_EmptyNew", "RenameNamedPolygroupLayer: NewLayerName is empty"));
+		return TargetMesh;
+	}
+
+	// Read-only lookup first: find the old layer and check for name conflicts, so a failed
+	// call never fires a mesh change notification
+	bool bOldExists = false;
+	bool bDuplicateName = false;
+	TargetMesh->ProcessMesh([&bOldExists, &bDuplicateName, OldLayerName, NewLayerName](const FDynamicMesh3& ReadMesh)
+	{
+		bOldExists = FindPolygroupLayerIndexByName(ReadMesh, OldLayerName) != INDEX_NONE;
+		if (OldLayerName != NewLayerName)
+		{
+			bDuplicateName = FindPolygroupLayerIndexByName(ReadMesh, NewLayerName) != INDEX_NONE;
+		}
+	});
+
+	if (!bOldExists)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("RenameNamedPolygroupLayer_NotFound", "RenameNamedPolygroupLayer: No PolyGroup layer named '{0}'"),
+				FText::FromName(OldLayerName)));
+	}
+	else if (bDuplicateName)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("RenameNamedPolygroupLayer_Duplicate", "RenameNamedPolygroupLayer: A PolyGroup layer named '{0}' already exists"),
+				FText::FromName(NewLayerName)));
+	}
+	else if (OldLayerName != NewLayerName)
+	{
+		// Re-resolve by name inside the edit so the rename targets the first matching layer
+		// at the time of mutation, and bFound reflects what actually happened
+		TargetMesh->EditMesh([&bFound, OldLayerName, NewLayerName](FDynamicMesh3& EditMesh)
+		{
+			const int32 LayerIdx = FindPolygroupLayerIndexByName(EditMesh, OldLayerName);
+			if (LayerIdx != INDEX_NONE)
+			{
+				EditMesh.Attributes()->GetPolygroupLayer(LayerIdx)->SetName(NewLayerName);
+				bFound = true;
+			}
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+		if (!bFound)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed,
+				FText::Format(LOCTEXT("RenameNamedPolygroupLayer_Failed", "RenameNamedPolygroupLayer: failed to rename PolyGroup layer '{0}'"),
+					FText::FromName(OldLayerName)));
+		}
+	}
+	else
+	{
+		// Renaming to the same name is a no-op success
+		bFound = true;
+	}
 	return TargetMesh;
 }
 

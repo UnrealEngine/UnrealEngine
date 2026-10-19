@@ -38,6 +38,17 @@ public:
 	static UE_API bool GetMeshHasAttributeSet( UDynamicMesh* TargetMesh );
 
 	/**
+	 * Fills AttributeNames with the names of all attached attributes on the Target Mesh that were
+	 * created by AddAttachedAttribute. Any existing contents of AttributeNames are cleared first.
+	 * This does not include standard attribute types (UVs, normals, colors, polygroups, weight maps),
+	 * which are managed through their own dedicated APIs, or attributes attached internally by engine code.
+	 */
+	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries", meta = (ScriptMethod, DisplayName = "Get Attached Attribute List"))
+	static UE_API void GetAttachedAttributeList(
+		const UDynamicMesh* TargetMesh,
+		TArray<FName>& AttributeNames);
+
+	/**
 	* Computes the bounding box of the mesh vertices in the local space of the mesh.
 	*/
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))

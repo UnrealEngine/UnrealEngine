@@ -109,6 +109,24 @@ public:
 
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptAttributeElementType : uint8
+{
+	Vertex = 0,
+	Triangle = 1
+};
+
+UENUM(BlueprintType)
+enum class EGeometryScriptAttributeDataType : uint8
+{
+	Int32 = 0,
+	Float = 1,
+	Vector2 = 2,
+	Vector3 = 3,
+	Vector4 = 4
+};
+
+
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshEdits"))
 class UGeometryScriptLibrary_MeshBasicEditFunctions : public UBlueprintFunctionLibrary
 {
@@ -116,15 +134,78 @@ class UGeometryScriptLibrary_MeshBasicEditFunctions : public UBlueprintFunctionL
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
-	DiscardMeshAttributes( 
-		UDynamicMesh* TargetMesh, 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	DiscardMeshAttributes(
+		UDynamicMesh* TargetMesh,
 		bool bDeferChangeNotifications = false );
 
+	// NOTE: Attached (generic) attributes are not serialized when saving assets. They survive
+	// undo/redo (full mesh copy), but are lost on save/load. Use the dedicated attribute APIs
+	// (UV sets, vertex colors, weight maps, polygroup layers) for data that must persist to disk.
+	// These functions only see attributes created by AddAttachedAttribute; attributes attached
+	// internally by engine code are not visible to or modifiable by them.
 
+	/**
+	 * Remove an attached attribute from the Target Mesh by name.
+	 *
+	 * @param TargetMesh Mesh to update
+	 * @param AttributeName Name of the attribute to remove
+	 * @param bFound Set to true if the attribute was found and removed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Remove Attached Attribute"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	RemoveAttachedAttribute(
+		UDynamicMesh* TargetMesh,
+		FName AttributeName,
+		bool& bFound,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Rename an attached attribute on the Target Mesh. Fails if OldName does not exist, or if NewName
+	 * already exists (unless OldName == NewName, which is a no-op success).
+	 *
+	 * @param TargetMesh Mesh to update
+	 * @param OldName Current name of the attribute
+	 * @param NewName New name for the attribute
+	 * @param bFound Set to true if the attribute was found and renamed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Rename Attached Attribute"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	RenameAttachedAttribute(
+		UDynamicMesh* TargetMesh,
+		FName OldName,
+		FName NewName,
+		bool& bFound,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Add a new attached attribute to the Target Mesh. If an attribute with the same name already exists,
+	 * bAlreadyExisted is set to true and no new attribute is created.
+	 *
+	 * Note: attached attributes are not serialized when saving assets (see class-level note above).
+	 *
+	 * Note: attached attributes are stored on the mesh's attribute set. If the Target Mesh does not have
+	 * an attribute set yet, one is enabled as a side effect, which also creates the default UV and
+	 * normal overlays (same as EnableAttributes).
+	 *
+	 * @param TargetMesh Mesh to update
+	 * @param AttributeName Name for the new attribute
+	 * @param bAlreadyExisted Set to true if an attribute with this name already exists
+	 * @param ElementType Whether the attribute is per-vertex or per-triangle
+	 * @param DataType The data type of the attribute values
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Add Attached Attribute"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	AddAttachedAttribute(
+		UDynamicMesh* TargetMesh,
+		FName AttributeName,
+		bool& bAlreadyExisted,
+		EGeometryScriptAttributeElementType ElementType = EGeometryScriptAttributeElementType::Vertex,
+		EGeometryScriptAttributeDataType DataType = EGeometryScriptAttributeDataType::Float,
+		UGeometryScriptDebug* Debug = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
-	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetVertexPosition( 
 		UDynamicMesh* TargetMesh, 
 		int VertexID, 

@@ -53,6 +53,48 @@ public:
 		UGeometryScriptDebug* Debug = nullptr );
 
 	/**
+	 * Delete an extended PolyGroup layer by name. If the layer does not exist, bFound is set to false.
+	 * If multiple layers share the same name, only the first is deleted (consistent with
+	 * FindExtendedPolygroupLayerByName).
+	 *
+	 * Warning: deleting a layer shifts the indices of all layers above it. Any FGeometryScriptGroupLayer
+	 * handles previously obtained (e.g. from AddNamedPolygroupLayer or FindExtendedPolygroupLayerByName)
+	 * may refer to a different layer or be out of range after deletion. This is the same caveat as
+	 * SetNumExtendedPolygroupLayers when reducing the count. Re-query by name after deletion if needed.
+	 *
+	 * @param TargetMesh Mesh to update
+	 * @param LayerName Name of the PolyGroup layer to delete
+	 * @param bFound Set to true if the layer was found and deleted, false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Delete Named PolyGroup Layer"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	DeleteNamedPolygroupLayer(
+		UDynamicMesh* TargetMesh,
+		FName LayerName,
+		bool& bFound,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Rename an extended PolyGroup layer. Fails if OldLayerName does not exist, or if NewLayerName
+	 * already exists (unless OldLayerName == NewLayerName, which is a no-op success).
+	 * If multiple layers share OldLayerName, only the first is renamed (consistent with
+	 * FindExtendedPolygroupLayerByName).
+	 *
+	 * @param TargetMesh Mesh to update
+	 * @param OldLayerName Current name of the PolyGroup layer
+	 * @param NewLayerName New name for the PolyGroup layer
+	 * @param bFound Set to true if the layer was found and renamed, false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Rename Named PolyGroup Layer"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	RenameNamedPolygroupLayer(
+		UDynamicMesh* TargetMesh,
+		FName OldLayerName,
+		FName NewLayerName,
+		bool& bFound,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	 * Find an extended PolyGroup layer by its name. If there are multiple layers with the same name, returns the first such layer.
 	 * 
 	 * @param TargetMesh Mesh to search

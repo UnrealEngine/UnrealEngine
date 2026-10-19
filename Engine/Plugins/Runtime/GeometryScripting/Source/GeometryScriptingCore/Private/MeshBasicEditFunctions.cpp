@@ -30,9 +30,218 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::DiscardMeshAttribut
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::RemoveAttachedAttribute(
+	UDynamicMesh* TargetMesh,
+	FName AttributeName,
+	bool& bFound,
+	UGeometryScriptDebug* Debug)
+{
+	bFound = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RemoveAttachedAttribute_InvalidInput", "RemoveAttachedAttribute: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (AttributeName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RemoveAttachedAttribute_EmptyName", "RemoveAttachedAttribute: AttributeName is empty"));
+		return TargetMesh;
+	}
 
+	// Check existence via read-only access, only EditMesh if found
+	bool bExists = false;
+	TargetMesh->ProcessMesh([&bExists, AttributeName](const FDynamicMesh3& ReadMesh)
+	{
+		bExists = ReadMesh.HasAttributes() && ReadMesh.Attributes()->FindUserAttribute(AttributeName) != nullptr;
+	});
 
+	if (bExists)
+	{
+		TargetMesh->EditMesh([&bFound, AttributeName](FDynamicMesh3& EditMesh)
+		{
+			if (EditMesh.HasAttributes())
+			{
+				bFound = EditMesh.Attributes()->RemoveUserAttribute(AttributeName);
+			}
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+	}
 
+	if (!bFound)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("RemoveAttachedAttribute_NotFound", "RemoveAttachedAttribute: No attached attribute named '{0}'"),
+				FText::FromName(AttributeName)));
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::RenameAttachedAttribute(
+	UDynamicMesh* TargetMesh,
+	FName OldName,
+	FName NewName,
+	bool& bFound,
+	UGeometryScriptDebug* Debug)
+{
+	bFound = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameAttachedAttribute_InvalidInput", "RenameAttachedAttribute: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	if (OldName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameAttachedAttribute_EmptyOldName", "RenameAttachedAttribute: OldName is empty"));
+		return TargetMesh;
+	}
+	if (NewName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("RenameAttachedAttribute_EmptyNewName", "RenameAttachedAttribute: NewName is empty"));
+		return TargetMesh;
+	}
+
+	// Read-only lookup: check old exists, new doesn't conflict
+	bool bOldExists = false;
+	bool bDuplicateName = false;
+	TargetMesh->ProcessMesh([&bOldExists, &bDuplicateName, OldName, NewName](const FDynamicMesh3& ReadMesh)
+	{
+		if (!ReadMesh.HasAttributes())
+		{
+			return;
+		}
+		bOldExists = ReadMesh.Attributes()->FindUserAttribute(OldName) != nullptr;
+		if (OldName != NewName)
+		{
+			bDuplicateName = ReadMesh.Attributes()->FindUserAttribute(NewName) != nullptr;
+		}
+	});
+
+	if (!bOldExists)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("RenameAttachedAttribute_NotFound", "RenameAttachedAttribute: No attached attribute named '{0}'"),
+				FText::FromName(OldName)));
+	}
+	else if (bDuplicateName)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("RenameAttachedAttribute_Duplicate", "RenameAttachedAttribute: An attached attribute named '{0}' already exists"),
+				FText::FromName(NewName)));
+	}
+	else if (OldName != NewName)
+	{
+		// RenameUserAttribute re-validates and reports whether the rename actually happened
+		TargetMesh->EditMesh([&bFound, OldName, NewName](FDynamicMesh3& EditMesh)
+		{
+			if (EditMesh.HasAttributes())
+			{
+				bFound = EditMesh.Attributes()->RenameUserAttribute(OldName, NewName);
+			}
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+		if (!bFound)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed,
+				FText::Format(LOCTEXT("RenameAttachedAttribute_Failed", "RenameAttachedAttribute: failed to rename attribute '{0}'"),
+					FText::FromName(OldName)));
+		}
+	}
+	else
+	{
+		// Renaming to the same name is a no-op success
+		bFound = true;
+	}
+	return TargetMesh;
+}
+
+UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(
+	UDynamicMesh* TargetMesh,
+	FName AttributeName,
+	bool& bAlreadyExisted,
+	EGeometryScriptAttributeElementType ElementType,
+	EGeometryScriptAttributeDataType DataType,
+	UGeometryScriptDebug* Debug)
+{
+	bAlreadyExisted = false;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidInput", "AddAttachedAttribute: TargetMesh is Null"));
+		return TargetMesh;
+	}
+	if (AttributeName.IsNone())
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_EmptyName", "AddAttachedAttribute: AttributeName is empty"));
+		return TargetMesh;
+	}
+
+	// Validate the enum combination before touching the mesh
+	const bool bValidCombination =
+		(ElementType == EGeometryScriptAttributeElementType::Vertex || ElementType == EGeometryScriptAttributeElementType::Triangle) &&
+		(DataType == EGeometryScriptAttributeDataType::Int32 || DataType == EGeometryScriptAttributeDataType::Float ||
+		 DataType == EGeometryScriptAttributeDataType::Vector2 || DataType == EGeometryScriptAttributeDataType::Vector3 ||
+		 DataType == EGeometryScriptAttributeDataType::Vector4);
+	if (!bValidCombination)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidType", "AddAttachedAttribute: unsupported ElementType/DataType combination"));
+		return TargetMesh;
+	}
+
+	// User attributes are float or int32 valued with 1-4 components
+	FDynamicAttributeValueLayout Layout;
+	Layout.Element = (ElementType == EGeometryScriptAttributeElementType::Triangle) ? EDynamicAttributeElement::Triangle : EDynamicAttributeElement::Vertex;
+	switch (DataType)
+	{
+	case EGeometryScriptAttributeDataType::Int32:
+		Layout.ValueType = EDynamicAttributeValueType::Int32;
+		Layout.Dimension = 1;
+		break;
+	case EGeometryScriptAttributeDataType::Float:
+		Layout.ValueType = EDynamicAttributeValueType::Float;
+		Layout.Dimension = 1;
+		break;
+	case EGeometryScriptAttributeDataType::Vector2:
+		Layout.ValueType = EDynamicAttributeValueType::Float;
+		Layout.Dimension = 2;
+		break;
+	case EGeometryScriptAttributeDataType::Vector3:
+		Layout.ValueType = EDynamicAttributeValueType::Float;
+		Layout.Dimension = 3;
+		break;
+	case EGeometryScriptAttributeDataType::Vector4:
+		Layout.ValueType = EDynamicAttributeValueType::Float;
+		Layout.Dimension = 4;
+		break;
+	}
+
+	// Check existence via read-only access first
+	TargetMesh->ProcessMesh([&bAlreadyExisted, AttributeName](const FDynamicMesh3& ReadMesh)
+	{
+		bAlreadyExisted = ReadMesh.HasAttributes() && ReadMesh.Attributes()->FindUserAttribute(AttributeName) != nullptr;
+	});
+
+	if (!bAlreadyExisted)
+	{
+		TargetMesh->EditMesh([&bAlreadyExisted, AttributeName, Layout](FDynamicMesh3& EditMesh)
+		{
+			// Re-check inside the edit so we never silently replace an existing attribute,
+			// and so the early-return path does not modify the mesh at all
+			if (EditMesh.HasAttributes() && EditMesh.Attributes()->FindUserAttribute(AttributeName) != nullptr)
+			{
+				bAlreadyExisted = true;
+				return;
+			}
+			if (!EditMesh.HasAttributes())
+			{
+				EditMesh.EnableAttributes();
+			}
+
+			const FDynamicMeshAttributeBase* NewAttrib = EditMesh.Attributes()->AddUserAttribute(AttributeName, Layout);
+			check(NewAttrib != nullptr);
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+	}
+
+	return TargetMesh;
+}
 
 UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::SetVertexPosition(UDynamicMesh* TargetMesh, int32 VertexID, FVector NewPosition, bool& bIsValidVertex, bool bDeferChangeNotifications)
 {
