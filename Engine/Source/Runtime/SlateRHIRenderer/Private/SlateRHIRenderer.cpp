@@ -1761,7 +1761,9 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		check(DeferredUpdateContexts.IsEmpty());
 	}
 
-	if (bScreenshotProcessed)
+	// The caller may release the array after this draw, even if the window was skipped.
+	const bool bScreenshotPending = ScreenshotState.ColorData != nullptr || ScreenshotState.ColorDataHDR != nullptr;
+	if (bScreenshotProcessed || (bScreenshotPending && IsInGameThread()))
 	{
 		FlushRenderingCommands();
 		ScreenshotState = {};
