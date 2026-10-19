@@ -3,9 +3,7 @@
 #include "PixelInspectorResult.h"
 
 #include "ColorManagement/ColorSpace.h"
-#include "ColorManagement/TransferFunctions.h"
 #include "HAL/PlatformCrt.h"
-#include "HDRHelper.h"
 #include "Math/Float16.h"
 #include "Math/Float16Color.h"
 #include "PixelInspectorView.h"
@@ -15,24 +13,7 @@
 
 namespace PixelInspector
 {
-	static UE::Color::EColorSpace GetDisplayGamutColorSpace(EDisplayColorGamut Gamut)
-	{
-		switch (Gamut)
-		{
-		case EDisplayColorGamut::DCIP3_D65: return UE::Color::EColorSpace::P3D65;
-		case EDisplayColorGamut::Rec2020_D65: return UE::Color::EColorSpace::Rec2020;
-		case EDisplayColorGamut::ACES_D60: return UE::Color::EColorSpace::ACESAP0;
-		case EDisplayColorGamut::ACEScg_D60: return UE::Color::EColorSpace::ACESAP1;
-		default: return UE::Color::EColorSpace::sRGB;
-		}
-	}
-
-	void PixelInspectorResult::DecodeFinalColor(
-		TArray<FLinearColor>& BufferFinalColorValue,
-		float InGamma,
-		bool bHasAlphaChannel,
-		EDisplayOutputFormat OutputDevice,
-		EDisplayColorGamut OutputGamut)
+	void PixelInspectorResult::DecodeFinalColor(TArray<FLinearColor>& BufferFinalColorValue, float InGamma, bool bHasAlphaChannel)
 	{
 		FinalColor.Empty();
 		if (BufferFinalColorValue.Num() <= 0)
@@ -44,33 +25,13 @@ namespace PixelInspector
 			}
 			return;
 		}
-
-		const bool bOutputST2084 = OutputDevice == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 || OutputDevice == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
-		const bool bOutputScRGB = OutputDevice == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || OutputDevice == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
-		const UE::Color::FColorSpaceTransform OutputGamutToRec709(UE::Color::FColorSpace(GetDisplayGamutColorSpace(OutputGamut)), UE::Color::FColorSpace(UE::Color::EColorSpace::sRGB));
-
 		for (FLinearColor ReadBackColor : BufferFinalColorValue)
 		{
+			//Set the color in linear, with sign/abs functions to prevent NaNs on negative values.
 			FLinearColor FinalColorTemp;
-			if (bOutputST2084)
-			{
-				const FLinearColor Nits(
-					UE::Color::DecodeST2084(FMath::Max(ReadBackColor.R, 0.0f)),
-					UE::Color::DecodeST2084(FMath::Max(ReadBackColor.G, 0.0f)),
-					UE::Color::DecodeST2084(FMath::Max(ReadBackColor.B, 0.0f)));
-				FinalColorTemp = OutputGamutToRec709.Apply(Nits) / UE_BT1886_WHITE_NITS;
-			}
-			else if (bOutputScRGB)
-			{
-				FinalColorTemp = OutputGamutToRec709.Apply(ReadBackColor) * (UE_SCRGB_WHITE_NITS / UE_BT1886_WHITE_NITS);
-			}
-			else
-			{
-				// Preserve negative values without producing NaNs.
-				FinalColorTemp.R = FMath::Sign(ReadBackColor.R) * FMath::Pow(FMath::Abs(ReadBackColor.R), InGamma);
-				FinalColorTemp.G = FMath::Sign(ReadBackColor.G) * FMath::Pow(FMath::Abs(ReadBackColor.G), InGamma);
-				FinalColorTemp.B = FMath::Sign(ReadBackColor.B) * FMath::Pow(FMath::Abs(ReadBackColor.B), InGamma);
-			}
+			FinalColorTemp.R = FMath::Sign(ReadBackColor.R) * FMath::Pow(FMath::Abs(ReadBackColor.R), InGamma);
+			FinalColorTemp.G = FMath::Sign(ReadBackColor.G) * FMath::Pow(FMath::Abs(ReadBackColor.G), InGamma);
+			FinalColorTemp.B = FMath::Sign(ReadBackColor.B) * FMath::Pow(FMath::Abs(ReadBackColor.B), InGamma);
 
 			if (bHasAlphaChannel)
 			{

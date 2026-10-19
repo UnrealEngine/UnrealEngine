@@ -4,7 +4,6 @@
 
 #include "Containers/Array.h"
 #include "Engine/EngineTypes.h"
-#include "GenericPlatform/GenericPlatformMisc.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
@@ -136,13 +135,8 @@ namespace PixelInspector
 		float IrisMask;
 		float IrisDistance;
 
-		/** PQ/scRGB: linear Rec.709, 1.0 = 100 nits. Other outputs: inverse gamma. */
-		void DecodeFinalColor(
-			TArray<FLinearColor> &BufferFinalColorValue,
-			float InGamma,
-			bool bHasAlphaChannel,
-			EDisplayOutputFormat OutputDevice,
-			EDisplayColorGamut OutputGamut);
+		/** Decodes final color from HDR input. */
+		void DecodeFinalColor(TArray<FLinearColor> &BufferFinalColorValue, float InGamma, bool bHasAlphaChannel);
 		void DecodeSceneColorBeforePostProcessing(TArray<FLinearColor> &BufferSceneColorValue);
 		void DecodeDepth(TArray<FLinearColor> &BufferDepthValue);
 		void DecodeSceneColorBeforeToneMap(TArray<FLinearColor>& BufferSceneColorValue, bool bHasAlphaChannel);

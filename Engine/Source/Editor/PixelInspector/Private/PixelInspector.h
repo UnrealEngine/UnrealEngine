@@ -39,22 +39,11 @@ namespace PixelInspector
 		const EPixelFormat GetFinalColorPixelFormat() const { return FinalColorPixelFormat; }
 		const EPixelFormat GetHDRPixelFormat() const { return HDRPixelFormat; }
 		const float GetGamma() const { return FinalColorGamma; }
-		EDisplayOutputFormat GetOutputDevice() const
-		{
-			return FinalColorOutputDevice;
-		}
-		EDisplayColorGamut GetOutputGamut() const
-		{
-			return FinalColorOutputGamut;
-		}
-
+		
 	private:
 		EPixelFormat FinalColorPixelFormat;
 		EPixelFormat HDRPixelFormat;
 		float FinalColorGamma;
-		// SDR when the tonemapper only applies display gamma.
-		EDisplayOutputFormat FinalColorOutputDevice;
-		EDisplayColorGamut FinalColorOutputGamut;
 	};
 
 
