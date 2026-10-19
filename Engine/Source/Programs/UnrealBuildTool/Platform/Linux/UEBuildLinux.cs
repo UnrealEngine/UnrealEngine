@@ -54,6 +54,7 @@ namespace UnrealBuildTool
 		Full,
 	}
 
+#pragma warning disable IDE1006, SA1305 // Rules classes are used by Build.cs and Target.cs files, so their names can't change
 	/// <summary>
 	/// Linux-specific target settings
 	/// </summary>
@@ -151,6 +152,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings", "RayTracingMode")]
 		public LinuxRayTracingRuntimeMode RayTracingMode { get; set; } = LinuxRayTracingRuntimeMode.Disabled;
 	}
+#pragma warning restore IDE1006, SA1305
 
 	// Usable by both Linux and LinuxArm64 (platform passed to constructor)
 	class LinuxArchitectureConfig : UnrealArchitectureConfig

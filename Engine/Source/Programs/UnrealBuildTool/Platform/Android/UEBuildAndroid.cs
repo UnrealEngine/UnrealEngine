@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
+#pragma warning disable IDE1006, SA1305 // Rules classes are used by Build.cs and Target.cs files, so their names can't change
 	/// <summary>
 	/// Android-specific target settings
 	/// </summary>
@@ -66,6 +67,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidSingleInstanceServiceEditor.AndroidSingleInstanceServiceRuntimeSettings")]
 		public bool bEnableASISPlugin { get; set; } = false;
 	}
+#pragma warning restore IDE1006, SA1305
 
 	class AndroidArchitectureConfig : UnrealArchitectureConfig
 	{

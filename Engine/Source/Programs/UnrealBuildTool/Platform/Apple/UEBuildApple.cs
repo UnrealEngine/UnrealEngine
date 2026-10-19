@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
+#pragma warning disable IDE1006, SA1305 // Rules classes are used by Build.cs and Target.cs files, so their names can't change
 	/// <summary>
 	/// Apple-specific target settings
 	/// </summary>
@@ -110,6 +111,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
 		public int ThreadsWithTlsSlotsBatchSize { get; set; } = 128;
 	}
+#pragma warning restore IDE1006, SA1305
 
 	/// <summary>
 	/// Architecture config for Apple platforms

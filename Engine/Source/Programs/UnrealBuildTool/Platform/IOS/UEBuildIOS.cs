@@ -46,6 +46,7 @@ namespace UnrealBuildTool
 		}
 	}
 
+#pragma warning disable IDE1006, SA1305 // Rules classes are used by Build.cs and Target.cs files, so their names can't change
 	/// <summary>
 	/// IOS-specific target settings
 	/// </summary>
@@ -158,6 +159,7 @@ namespace UnrealBuildTool
 		public float RuntimeVersion => Single.Parse(Inner.ProjectSettings!.RuntimeVersion, System.Globalization.CultureInfo.InvariantCulture);
 #pragma warning restore CS1591
 	}
+#pragma warning restore IDE1006, SA1305
 
 	/// <summary>
 	/// Stores project-specific IOS settings. Instances of this object are cached by IOSPlatform.

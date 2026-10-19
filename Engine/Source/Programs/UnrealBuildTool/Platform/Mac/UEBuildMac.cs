@@ -7,6 +7,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
+#pragma warning disable IDE1006, SA1305 // Rules classes are used by Build.cs and Target.cs files, so their names can't change
 	/// <summary>
 	/// Mac-specific target settings
 	/// </summary>
@@ -62,6 +63,7 @@ namespace UnrealBuildTool
 			}
 		}
 	}
+#pragma warning restore IDE1006, SA1305
 
 	class MacArchitectureConfig : AppleArchitectureConfig
 	{
