@@ -274,7 +274,7 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -325,6 +325,9 @@ namespace UnrealToolbox
 			_isWindows = isWindows ?? OperatingSystem.IsWindows;
 			_msiExecutablePath = msiExecutablePath ?? MsiInvocation.GetMsiExecPath;
 			_peFileVersionReader = peFileVersionReader;
+			_externalFileAttributesReader = externalFileAttributesReader ?? File.GetAttributes;
+			_peProductVersionReader = peProductVersionReader ?? (path => FileVersionInfo.GetVersionInfo(path).ProductVersion);
+			_externalObservationTimeout = externalObservationTimeout ?? TimeSpan.FromSeconds(3);
 			_managedToolRootProbe = managedToolRootProbe ?? ManagedToolStorage.ProbeRoot;
 			_managedToolPathProbe = managedToolPathProbe ?? ManagedToolStorage.ProbePath;
 			_managedToolWritableProbe = managedToolWritableProbe ?? ProbeManagedToolWritable;
@@ -335,7 +338,8 @@ namespace UnrealToolbox
 			_stateWriteSemaphore = new SemaphoreSlim(1);
 
 			Dictionary<ToolId, Item> loadedItems = LoadState();
-			CleanupOrphanedStagingDirectories(loadedItems.Values.Select(item => item._state.ManagedToolsRoot));
+			CleanupOrphanedStagingDirectories(loadedItems.Values.Select(item => item._state.ManagedToolsRoot),
+				loadedItems.Values.Where(item => item._state.ToolOwnedIntegration != null || item._state.InvalidToolOwnedState != null).Select(item => item.Id).ToHashSet());
 			bool prunedDisabledMarketplaceTools = false;
 			HashSet<ToolSourceInfo> disabledSources = _marketplaces
 				.Where(marketplace => !marketplace.IsConfigured)
@@ -505,7 +509,7 @@ namespace UnrealToolbox
 		}
 
 		bool IsUnavailableAndUninstalled(Item item)
-			=> _unavailableToolIds.Contains(item.Id) && item._state.Current == null && item._state.Pending == null && item._state.LatestMarketplace == null && item._state.MsiLifecycleIntent == null;
+			=> _unavailableToolIds.Contains(item.Id) && item._state.Current == null && item._state.Pending == null && item._state.LatestMarketplace == null && item._state.MsiLifecycleIntent == null && item._state.ToolOwnedIntegration == null && item._state.InvalidToolOwnedState == null;
 
 		public void Start()
 		{

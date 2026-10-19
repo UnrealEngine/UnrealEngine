@@ -154,6 +154,7 @@ namespace UnrealToolbox
 			}
 
 			SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds);
+			await RefreshExternalInstallationsAsync(cancellationToken);
 			InjectLocalTools();
 			bool initialRefreshCompleted = _initialRefreshCompletion.Task.IsCompleted;
 			if (!initialRefreshCompleted && HasInstalledWorkspaceTool() && !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools())
@@ -372,6 +373,10 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
+				foreach (Item externalItem in _items.Values.Where(candidate => candidate._state.ToolOwnedIntegration != null))
+				{
+					externalItem._state = externalItem._state with { ToolOwnedSourceAvailable = false };
+				}
 				List<MarketplaceTool> selectedTools = new List<MarketplaceTool>();
 				HashSet<ToolId> ambiguousToolIds = new HashSet<ToolId>();
 				HashSet<ToolId> rejectedToolIds = new HashSet<ToolId>();
@@ -451,6 +456,22 @@ namespace UnrealToolbox
 
 					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
+						if (item._state.InvalidToolOwnedState != null)
+						{
+							if (tool.ToolOwnedIntegration == null || !Equals(item._state.MarketplaceSource, tool.Source))
+							{
+								_logger.LogWarning("Ignoring marketplace tool {ToolId} from {Source} because its cached tool-owned state from {SavedSource} is invalid", tool.Id, tool.Source, item._state.MarketplaceSource);
+								continue;
+							}
+							item._state = item._state with { InvalidToolOwnedState = null, LifecycleTransitionBlocked = false, LifecycleError = null };
+						}
+						if (item._state.Current != null && item._state.MarketplaceSource != null && tool.Source != null
+							&& (!item._state.SourceIdentityUnverified || item._state.MarketplaceSource.Kind != tool.Source.Kind)
+							&& !Equals(item._state.MarketplaceSource, tool.Source))
+						{
+							_logger.LogWarning("Ignoring marketplace tool {ToolId} from {Source} because the installed deployment belongs to {InstalledSource}", tool.Id, tool.Source, item._state.MarketplaceSource);
+							continue;
+						}
 						bool hasManagedState = item._state.Current != null || item._state.Pending != null
 							|| item._state.LatestMarketplace != null || item._state.MsiLifecycleIntent != null;
 						if ((item._state.ToolOwnedIntegration != null && (tool.ToolOwnedIntegration == null || !Equals(item._state.MarketplaceSource, tool.Source)))
@@ -500,11 +521,16 @@ namespace UnrealToolbox
 							Description = tool.Description,
 							MsiProductId = msiProductId,
 							LatestMarketplace = latestDeployment,
-							MarketplaceSource = tool.Source,
+							MarketplaceSource = tool.Source ?? (item._state.SourceIdentityUnverified ? null : item._state.MarketplaceSource),
+							SourceIdentityUnverified = item._state.SourceIdentityUnverified && tool.Source == null,
 							DependencyNames = depNames,
 							DependencyIds = depIds,
 							MarketplaceIcon = tool.IconData,
 							ToolOwnedIntegration = tool.ToolOwnedIntegration,
+							ToolOwnedSourceAvailable = tool.ToolOwnedIntegration != null,
+							// Evidence about one executable must not vouch for a different declared executable.
+							ExternalObservation = item._state.ToolOwnedIntegration?.ReadDescriptor().ExternalInstallation?.ExecutablePath
+								== tool.ToolOwnedIntegration?.ReadDescriptor().ExternalInstallation?.ExecutablePath ? item._state.ExternalObservation : null,
 							ManagedToolsRoot = managedToolsRoot,
 							CurrentMsiProductCode = isUnrealGameSync ? null : item._state.CurrentMsiProductCode,
 							CurrentMsiUpgradeCode = isUnrealGameSync ? null : item._state.CurrentMsiUpgradeCode,
@@ -521,7 +547,7 @@ namespace UnrealToolbox
 					}
 					else
 					{
-						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData, ToolOwnedIntegration: tool.ToolOwnedIntegration));
+						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData, ToolOwnedIntegration: tool.ToolOwnedIntegration, ToolOwnedSourceAvailable: tool.ToolOwnedIntegration != null));
 						newItems[item.Id] = item;
 					}
 
@@ -649,6 +675,8 @@ namespace UnrealToolbox
 					bool availabilityChanged = _unavailableToolIds.Add(id);
 					// Only authoritative discovery may discard UGS-owned installed state. Disabling the source retains it.
 					if ((item._state.Current == null || (pruneInstalledUgs && source?.Kind == ToolSourceKind.UnrealGameSync))
+						&& item._state.ToolOwnedIntegration == null
+						&& item._state.InvalidToolOwnedState == null
 						&& item._state.ManagedToolsRoot == null
 						&& item._state.SaveRecovery == null
 						&& item._state.MsiLifecycleIntent == null

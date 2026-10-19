@@ -1,0 +1,218 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+
+namespace UnrealToolbox
+{
+	partial class ToolCatalog
+	{
+		// A timed-out filesystem call can finish later. Keep one read per item and at most four native reads.
+#pragma warning disable CA2213
+		readonly SemaphoreSlim _externalObservationSemaphore = new SemaphoreSlim(4);
+#pragma warning restore CA2213
+		readonly Func<string, FileAttributes> _externalFileAttributesReader;
+		readonly WindowsInstalledVersion.PeFileVersionReader _peProductVersionReader;
+		readonly TimeSpan _externalObservationTimeout;
+
+		static ToolOwnedToolInfo CreateToolOwnedInfo(ItemState state, ToolOwnedIntegration integration)
+		{
+			ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+			return new ToolOwnedToolInfo(descriptor.ExternalInstallation!.OwnerName, integration.Revision,
+				state.ExternalObservation ?? new ExternalToolObservation(), state.ToolOwnedSourceAvailable,
+				descriptor.ExternalInstallation.ManagementUrl);
+		}
+
+		async Task RefreshExternalInstallationsAsync(CancellationToken cancellationToken)
+		{
+			Item[] items;
+			lock (_workerThreadLockObject)
+			{
+				items = _items.Values.Where(item => item._state.ToolOwnedIntegration != null).ToArray();
+			}
+			await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+				async (item, token) =>
+				{
+					// One unexpected observation failure must not fail the marketplace refresh for every tool.
+					try
+					{
+						await RefreshExternalInstallationAsync(item, token);
+					}
+					catch (Exception exception) when (exception is not OperationCanceledException)
+					{
+						_logger.LogWarning(exception, "Unable to refresh external installation for {ToolId}", item.Id);
+					}
+				});
+		}
+
+		async Task RefreshExternalInstallationAsync(Item item, CancellationToken cancellationToken)
+		{
+			ToolOwnedIntegration integration;
+			Task<ExternalToolObservation> readTask;
+			ToolOwnedIntegration? readIntegration;
+			long generation;
+			lock (_workerThreadLockObject)
+			{
+				if (item._state.ToolOwnedIntegration is not ToolOwnedIntegration currentIntegration)
+				{
+					return;
+				}
+				integration = currentIntegration;
+				generation = ++item._externalObservationGeneration;
+				if (item._externalObservationReadTask == null || item._externalObservationReadTask.IsCompleted)
+				{
+					item._externalObservationReadIntegration = integration;
+					item._externalObservationReadTask = Task.Run(async () =>
+					{
+						await _externalObservationSemaphore.WaitAsync(cancellationToken);
+						try
+						{
+							return ReadExternalInstallation(integration);
+						}
+						finally
+						{
+							_externalObservationSemaphore.Release();
+						}
+					}, cancellationToken);
+				}
+				readTask = item._externalObservationReadTask;
+				readIntegration = item._externalObservationReadIntegration;
+			}
+
+			ExternalToolObservation observation;
+			try
+			{
+				observation = await readTask.WaitAsync(_externalObservationTimeout, cancellationToken);
+				if (!ReferenceEquals(readIntegration, integration))
+				{
+					observation = new ExternalToolObservation(Error: "The previous status check has finished. Refresh status to check the current descriptor.");
+				}
+			}
+			catch (TimeoutException exception)
+			{
+				_logger.LogWarning(exception, "External installation observation timed out for {ToolId} source {Source} revision {Revision}", item.Id, integration.Source, integration.Revision);
+				observation = new ExternalToolObservation(Error: "The installation status check timed out. Refresh status to try again.");
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				observation = new ExternalToolObservation(Error: "The previous status check was canceled. Refresh status to try again.");
+			}
+			cancellationToken.ThrowIfCancellationRequested();
+			lock (_workerThreadLockObject)
+			{
+				if (item._externalObservationGeneration != generation || !ReferenceEquals(item._state.ToolOwnedIntegration, integration))
+				{
+					return;
+				}
+				ExternalToolObservation? previous = item._state.ExternalObservation;
+				if (observation.Presence == ExternalToolPresence.Unknown)
+				{
+					observation = observation with
+					{
+						ExecutablePath = observation.ExecutablePath ?? previous?.ExecutablePath,
+						Version = previous?.Version,
+						LastSuccessfulObservation = previous?.LastSuccessfulObservation,
+						LastConfirmedPresence = previous?.LastConfirmedPresence ?? ExternalToolPresence.Unknown,
+						IsStale = previous?.LastSuccessfulObservation != null,
+					};
+				}
+				item._state = item._state with { ExternalObservation = observation };
+			}
+			_logger.LogInformation("External installation observation for {ToolId} source {Source} revision {Revision}: {Presence}", item.Id, integration.Source, integration.Revision, observation.Presence);
+			PostMainThreadUpdate();
+		}
+
+		ExternalToolObservation ReadExternalInstallation(ToolOwnedIntegration integration)
+		{
+			if (!_isWindows())
+			{
+				return new ExternalToolObservation(Error: "This installation descriptor requires Windows.");
+			}
+			ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+			string executable = Environment.ExpandEnvironmentVariables(descriptor.ExternalInstallation!.ExecutablePath);
+			try
+			{
+				if (!Path.IsPathFullyQualified(executable))
+				{
+					throw new InvalidDataException("The external executable path did not resolve to an absolute path.");
+				}
+				executable = Path.GetFullPath(executable);
+				FileAttributes attributes = _externalFileAttributesReader(executable);
+				if ((attributes & FileAttributes.Directory) != 0)
+				{
+					throw new InvalidDataException("The declared executable is a directory.");
+				}
+			}
+			catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+			{
+				return new ExternalToolObservation(ExternalToolPresence.Absent, executable, LastSuccessfulObservation: DateTimeOffset.UtcNow, LastConfirmedPresence: ExternalToolPresence.Absent);
+			}
+			catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+			{
+				_logger.LogWarning(exception, "Unable to observe external installation for {ToolId} source {Source} revision {Revision}", integration.ToolId, integration.Source, integration.Revision);
+				return new ExternalToolObservation(ExecutablePath: executable, Error: "The installation could not be checked. Refresh status or use the owner's management instructions.");
+			}
+
+			string? versionError = null;
+			void LogVersionFailure(Exception exception)
+			{
+				versionError = "The installed version could not be read. Launch remains available.";
+				_logger.LogWarning(exception, "Unable to observe external version for {ToolId} source {Source} revision {Revision}", integration.ToolId, integration.Source, integration.Revision);
+			}
+			ToolInstalledVersionConfig? versionConfig = descriptor.InstalledVersion;
+			EpicGames.Core.DirectoryReference applicationDirectory = new EpicGames.Core.DirectoryReference(Path.GetDirectoryName(executable)!);
+			string? version = versionConfig switch
+			{
+				{ WindowsProductVersionPath: not null } => WindowsInstalledVersion.ReadPeProductVersion(true, applicationDirectory, versionConfig.WindowsProductVersionPath, _peProductVersionReader, LogVersionFailure),
+				{ WindowsFileVersionPath: not null } => WindowsInstalledVersion.ReadPeFileVersion(true, applicationDirectory, versionConfig.WindowsFileVersionPath, _peFileVersionReader ?? (path => FileVersionInfo.GetVersionInfo(path).FileVersion), LogVersionFailure),
+				{ WindowsArpDisplayVersion: not null } when OperatingSystem.IsWindows() => WindowsInstalledVersion.ReadArpDisplayVersion(versionConfig.WindowsArpDisplayVersion, LogVersionFailure),
+				_ => null,
+			};
+			return new ExternalToolObservation(ExternalToolPresence.Present, executable, version, DateTimeOffset.UtcNow, versionError, ExternalToolPresence.Present);
+		}
+
+		async Task RefreshExternalStatusAsync(Item item, CancellationToken cancellationToken)
+		{
+			await RefreshExternalInstallationAsync(item, cancellationToken);
+			await SaveStateAsync(cancellationToken);
+		}
+
+		ItemState LoadToolOwnedItemState(JsonItemState jsonItem, ToolSourceInfo source)
+		{
+			try
+			{
+				if (jsonItem.Current != null || jsonItem.LatestMarketplace != null || jsonItem.MsiProductId != null
+					|| jsonItem.ManagedToolsRoot != null || jsonItem.MsiLifecycleIntent != null || source.Kind == ToolSourceKind.UnrealGameSync)
+				{
+					throw new InvalidDataException("Tool-owned state cannot contain managed installation records.");
+				}
+				JsonToolOwnedState saved = jsonItem.ToolOwned!.Value.Deserialize<JsonToolOwnedState>(s_jsonSerializerOptions)
+					?? throw new InvalidDataException("Tool-owned state is missing.");
+				if (saved.Descriptor.ValueKind != JsonValueKind.Object)
+				{
+					throw new InvalidDataException("The cached descriptor must be an object.");
+				}
+				ToolOwnedToolDescriptor descriptor = saved.Descriptor.Deserialize<ToolOwnedToolDescriptor>(ToolManifestJson.DeserializerOptions)
+					?? throw new InvalidDataException("The cached descriptor is missing.");
+				ToolOwnedIntegration integration = new ToolOwnedIntegration(descriptor, saved.Source ?? throw new InvalidDataException("The cached source is missing."));
+				if (integration.ToolId != jsonItem.Id || !Equals(integration.Source, source))
+				{
+					throw new InvalidDataException("The cached descriptor does not match its source and ToolId.");
+				}
+				ExternalToolObservation previous = saved.Observation ?? new ExternalToolObservation();
+				ExternalToolObservation observation = previous with { Presence = ExternalToolPresence.Unknown, IsStale = previous.LastSuccessfulObservation != null, Error = "Refresh status to check this installation after restart." };
+				return new ItemState(integration.Name, integration.Description, null, null, null, MarketplaceSource: source,
+					IsPinned: jsonItem.IsPinned, PinOrder: jsonItem.PinOrder, ToolOwnedIntegration: integration, ExternalObservation: observation,
+					LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked);
+			}
+			catch (Exception exception) when (exception is JsonException or InvalidDataException or ArgumentException)
+			{
+				_logger.LogWarning(exception, "Unable to restore tool-owned descriptor for {ToolId} source {Source}", jsonItem.Id, source);
+				return new ItemState(jsonItem.Name, jsonItem.Description, null, null, null, MarketplaceSource: source,
+					IsPinned: jsonItem.IsPinned, PinOrder: jsonItem.PinOrder, LifecycleError: "The cached tool-owned descriptor is invalid. Refresh its trusted source.", LifecycleTransitionBlocked: true,
+					InvalidToolOwnedState: jsonItem.ToolOwned);
+			}
+		}
+	}
+}

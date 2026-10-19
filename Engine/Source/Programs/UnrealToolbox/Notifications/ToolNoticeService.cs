@@ -93,7 +93,7 @@ namespace UnrealToolbox
 		{
 			lock (_lockObject)
 			{
-				return item.Current != null && item.Source != null && _notices.TryGetValue(new NoticeKey(item.Source, item.Id), out ToolNotice? notice) ? notice : null;
+				return item.IsNoticeEligible && item.Source != null && _notices.TryGetValue(new NoticeKey(item.Source, item.Id), out ToolNotice? notice) ? notice : null;
 			}
 		}
 
@@ -103,7 +103,7 @@ namespace UnrealToolbox
 			Dictionary<NoticeKey, string> installedTools = new Dictionary<NoticeKey, string>();
 			foreach (IToolCatalogItem item in _catalog.Items)
 			{
-				if (item.Current != null && item.Source != null)
+				if (item.IsNoticeEligible && item.Source != null)
 				{
 					installedTools[new NoticeKey(item.Source, item.Id)] = item.Name;
 				}

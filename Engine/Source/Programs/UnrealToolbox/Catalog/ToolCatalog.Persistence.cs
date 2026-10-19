@@ -126,6 +126,10 @@ namespace UnrealToolbox
 			ToolSourceInfo source = (jsonItem.SourceKind != null)
 				? new ToolSourceInfo(jsonItem.SourceKind.Value, jsonItem.SourceDetail ?? String.Empty)
 				: new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			if (jsonItem.ToolOwned.HasValue)
+			{
+				return LoadToolOwnedItemState(jsonItem, source);
+			}
 			string? managedToolsRoot = source.Kind == ToolSourceKind.UnrealGameSync ? null : jsonItem.ManagedToolsRoot;
 			CurrentToolDeploymentInfo? current = null;
 			string? lifecycleError = null;
@@ -398,7 +402,9 @@ namespace UnrealToolbox
 			PendingToolDeploymentInfo? pendingHandoff = !hasInvalidMsiLifecycleIntent && msiLifecycleIntent?.InstallHandoff != null
 				? new PendingToolDeploymentInfo(true, "Installation handoff needs recovery. Retry the same release to resume.", new ToolDeploymentInfo(msiLifecycleIntent.DeploymentId, msiLifecycleIntent.MarketplaceVersion), ShowLogLink: true)
 				: null;
-			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked);
+			bool sourceIdentityUnverified = !jsonItem.SourceKind.HasValue || String.IsNullOrWhiteSpace(jsonItem.SourceDetail)
+				|| (jsonItem.SourceIdentityUnverified ?? String.Equals(jsonItem.SourceDetail, source.Kind.ToString(), StringComparison.Ordinal));
+			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified);
 		}
 
 		async Task SaveStateAsync(CancellationToken cancellationToken)
@@ -452,7 +458,7 @@ namespace UnrealToolbox
 				{
 					// Hidden tools retain their install location for a future marketplace relisting.
 					if ((!IsUnavailableAndUninstalled(item) || item._state.ManagedToolsRoot != null)
-						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null || item._state.ManagedToolsRoot != null || item._state.MsiLifecycleIntent != null)
+						&& (item._state.Current != null || item._state.IsPinned || item._state.MarketplaceSource != null || item._state.LatestMarketplace != null || item._state.ManagedToolsRoot != null || item._state.MsiLifecycleIntent != null || item._state.ToolOwnedIntegration != null || item._state.InvalidToolOwnedState != null)
 						&& !item.Id.ToString().StartsWith("local-", StringComparison.Ordinal))
 					{
 						state.Items.Add(new JsonItemState(item.Id, item == recoveryItem && recoveredState != null ? ApplyDeploymentState(item._state, recoveredState) : item._state));

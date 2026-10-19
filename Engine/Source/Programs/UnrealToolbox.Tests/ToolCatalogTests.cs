@@ -1577,7 +1577,7 @@ namespace UnrealToolbox.Tests
 			ToolDeploymentId attemptedDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000108"));
 			DirectoryReference currentDirectory = CreateManagedStagingDirectory(toolId, currentDeploymentId);
 			File.WriteAllText(Path.Combine(currentDirectory.FullName, "Toolbox.json"), "{}");
-			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceDetail: "horde.example.com"));
 			MarketplaceToolDeployment attempted = new MarketplaceToolDeployment(attemptedDeploymentId, "2.0")
 			{
 				ExtractAsync = (_, cancellationToken) => cancelled
@@ -1769,7 +1769,7 @@ namespace UnrealToolbox.Tests
 			{
 				CreateManagedStagingDirectory(toolId, previousId);
 			}
-			WriteState(new PersistedToolState(toolId, previousId, IncludeCurrent: installed, ManagedToolsRoot: installed ? _toolsDir.FullName : null, IsPinned: true));
+			WriteState(new PersistedToolState(toolId, previousId, IncludeCurrent: installed, ManagedToolsRoot: installed ? _toolsDir.FullName : null, IsPinned: true, SourceKind: ToolSourceKind.External, SourceDetail: "Test marketplace"));
 			int writes = 0;
 			int extractions = 0;
 			int cleanupRequests = 0;
@@ -4999,7 +4999,7 @@ namespace UnrealToolbox.Tests
 		{
 			ToolId toolId = new ToolId("update-pending-before-process-check");
 			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
-			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind, SourceDetail: "Test"));
 			CreateManagedStagingDirectory(toolId, currentDeploymentId);
 			TaskCompletionSource processCheckEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			using ManualResetEventSlim releaseProcessCheck = new ManualResetEventSlim();
@@ -5207,7 +5207,7 @@ namespace UnrealToolbox.Tests
 			ToolId toolId = new ToolId("duplicate-manual-update");
 			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
-			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind, SourceDetail: "Test"));
 			CreateManagedStagingDirectory(toolId, currentDeploymentId);
 			TaskCompletionSource<CancellationToken> extractStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
 			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -5261,7 +5261,7 @@ namespace UnrealToolbox.Tests
 			ToolId toolId = new ToolId("retry-terminal-update");
 			ToolDeploymentId currentDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000002"));
-			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind));
+			WriteState(new PersistedToolState(toolId, currentDeploymentId, ManagedToolsRoot: _toolsDir.FullName, SourceKind: sourceKind, SourceDetail: "Test"));
 			CreateManagedStagingDirectory(toolId, currentDeploymentId);
 			TaskCompletionSource extractStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			TaskCompletionSource releaseExtract = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -15043,9 +15043,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task SwitchingFromHordeToUnrealGameSyncClearsMsiStateWithoutResurrection()
+		public async Task UnrealGameSyncCannotClearAnotherSourcesBlockedMsiState()
 		{
-			ToolId toolId = new ToolId("source-switch-clears-msi-state");
+			ToolId toolId = new ToolId("ugs-cannot-clear-blocked-msi-state");
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000001a4"));
 			CreateManagedStagingDirectory(toolId, deploymentId);
 			DirectoryReference.CreateDirectory(_tempRoot);
@@ -15057,7 +15057,7 @@ namespace UnrealToolbox.Tests
 					new
 					{
 						id = toolId.ToString(),
-						name = "Source switch clears MSI state",
+						name = "UGS cannot clear blocked MSI state",
 						description = "Test tool",
 						msiProductId = LegacyMsiProductCode,
 						sourceKind = ToolSourceKind.Horde,
@@ -15084,43 +15084,31 @@ namespace UnrealToolbox.Tests
 			await using ToolCatalog catalog = CreateCatalog();
 			IToolCatalogItem initialItem = Assert.Single(((IToolCatalog)catalog).Items);
 			Assert.Equal("MSI lifecycle intent is invalid.", initialItem.LifecycleError);
+			await SaveStateAsync(catalog);
+			using JsonDocument originalDocument = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			string originalState = Assert.Single(originalDocument.RootElement.GetProperty("items").EnumerateArray()).GetRawText();
 
 			ToolSourceInfo unrealGameSyncSource = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync");
-			catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "Source switch clears MSI state", source: unrealGameSyncSource) });
+			catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "UGS cannot clear blocked MSI state", source: unrealGameSyncSource) });
 			catalog.UpdateMainThread();
 			IToolCatalogItem ugsItem = Assert.Single(((IToolCatalog)catalog).Items);
-			Assert.Equal(unrealGameSyncSource, ugsItem.Source);
-			Assert.Null(ugsItem.LifecycleError);
+			Assert.Equal(new ToolSourceInfo(ToolSourceKind.Horde, "Horde"), ugsItem.Source);
+			Assert.Equal("MSI lifecycle intent is invalid.", ugsItem.LifecycleError);
 			Assert.Null(ugsItem.ObservedVersion);
+			await SaveStateAsync(catalog);
+			using JsonDocument unchangedDocument = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
+			Assert.Equal(originalState, Assert.Single(unchangedDocument.RootElement.GetProperty("items").EnumerateArray()).GetRawText());
 
 			ToolSourceInfo hordeSource = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
-			catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "Source switch clears MSI state", source: hordeSource) });
+			catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "UGS cannot clear blocked MSI state", source: hordeSource) });
 			catalog.UpdateMainThread();
 			IToolCatalogItem hordeItem = Assert.Single(((IToolCatalog)catalog).Items);
 			Assert.Equal(hordeSource, hordeItem.Source);
-			Assert.Null(hordeItem.LifecycleError);
+			Assert.NotNull(hordeItem.LifecycleError);
 			Assert.Null(hordeItem.ObservedVersion);
 			Assert.Equal(_toolsDir.FullName, hordeItem.ManagedToolsRoot);
-			Assert.True(hordeItem.TryGetOperationDeployment(out CurrentToolDeploymentInfo? operationDeployment));
-			Assert.Equal(deploymentId, operationDeployment?.Id);
-
-			await SaveStateAsync(catalog);
-			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
-			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
-			foreach (string propertyName in new[]
-			{
-				"msiProductId",
-				"currentMsiProductCode",
-				"currentMsiUpgradeCode",
-				"currentMsiInstallContext",
-				"currentMsiUserSid",
-				"currentMsiManualInstall",
-				"currentMsiRequiresElevation",
-				"msiLifecycleIntent",
-			})
-			{
-				Assert.False(savedItem.TryGetProperty(propertyName, out _));
-			}
+			Assert.False(hordeItem.TryGetOperationDeployment(out _));
+			Assert.Equal(deploymentId, hordeItem.Current?.Id);
 		}
 
 		[Fact]

@@ -116,6 +116,10 @@ namespace UnrealToolbox
 		void QueueUninstall(Item item)
 		{
 			ItemState state = GetItemStateSnapshot(item);
+			if (state.ToolOwnedIntegration != null || state.InvalidToolOwnedState != null)
+			{
+				return;
+			}
 			if (state.LifecycleTransitionBlocked || state.SaveRecovery != null || !TryBeginMsiLifecycleOperation(item))
 			{
 				return;
@@ -238,6 +242,11 @@ namespace UnrealToolbox
 						return;
 					}
 					state = item._state;
+					if (state.ToolOwnedIntegration != null || state.InvalidToolOwnedState != null)
+					{
+						queueCompletion?.TrySetResult();
+						return;
+					}
 					deployment = state.LatestMarketplace;
 					if (CanResumeRetainedMsi(state, state.MsiLifecycleIntent?.DeploymentId) && state.MsiLifecycleIntent is MsiLifecycleIntent intent)
 					{

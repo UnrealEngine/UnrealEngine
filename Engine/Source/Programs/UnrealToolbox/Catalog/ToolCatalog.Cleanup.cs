@@ -97,7 +97,7 @@ namespace UnrealToolbox
 						result = false;
 						continue;
 					}
-					if (state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
+					if (state.ToolOwnedIntegration != null || state.InvalidToolOwnedState != null || state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync)
 					{
 						// Leave UGS installations and legacy synthetic folders untouched.
 						continue;
@@ -264,7 +264,7 @@ namespace UnrealToolbox
 			return entries.Length == 1 && String.Equals(entries[0].Name, ManagedToolStorage.MarkerFileName, StringComparison.Ordinal);
 		}
 
-		void CleanupOrphanedStagingDirectories(IEnumerable<string?> managedRoots)
+		void CleanupOrphanedStagingDirectories(IEnumerable<string?> managedRoots, IReadOnlySet<ToolId> externalToolIds)
 		{
 			HashSet<string> roots = new HashSet<string>(ProjectContextPath.Comparer) { _toolsDir.FullName };
 			string? configuredRoot = _generalSettings?.Current.ManagedToolsRoot;
@@ -292,6 +292,10 @@ namespace UnrealToolbox
 				{
 					foreach (DirectoryInfo toolDirectory in toolsDirectory.EnumerateDirectories())
 					{
+						if (externalToolIds.Any(id => String.Equals(id.ToString(), toolDirectory.Name, StringComparison.OrdinalIgnoreCase)))
+						{
+							continue;
+						}
 						if (ManagedToolStorage.IsReparsePoint(toolDirectory.FullName))
 						{
 							continue;

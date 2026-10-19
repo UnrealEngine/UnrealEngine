@@ -146,6 +146,13 @@ namespace UnrealToolbox
 			public List<JsonItemState> Items { get; set; } = new List<JsonItemState>();
 		}
 
+		class JsonToolOwnedState
+		{
+			public ToolSourceInfo? Source { get; set; }
+			public JsonElement Descriptor { get; set; }
+			public ExternalToolObservation? Observation { get; set; }
+		}
+
 		class JsonItemState
 		{
 			public ToolId Id { get; set; }
@@ -173,10 +180,14 @@ namespace UnrealToolbox
 			public string? ManagedToolsRoot { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public MsiLifecycleIntent? MsiLifecycleIntent { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public JsonElement? ToolOwned { get; set; }
 			public JsonDeploymentState? Current { get; set; }
 			public JsonDeploymentState? LatestMarketplace { get; set; }
 			public ToolSourceKind? SourceKind { get; set; }
 			public string? SourceDetail { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public bool? SourceIdentityUnverified { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 			public bool LifecycleTransitionBlocked { get; set; }
 			public bool IsPinned { get; set; }
@@ -195,6 +206,14 @@ namespace UnrealToolbox
 				Id = id;
 				Name = state.Name;
 				Description = state.Description;
+				ToolOwned = state.ToolOwnedIntegration is ToolOwnedIntegration integration
+					? JsonSerializer.SerializeToElement(new JsonToolOwnedState
+					{
+						Source = integration.Source,
+						Descriptor = JsonSerializer.SerializeToElement(integration.ReadDescriptor(), ToolManifestJson.SerializerOptions),
+						Observation = state.ExternalObservation,
+					}, s_jsonSerializerOptions)
+					: state.InvalidToolOwnedState;
 				MsiProductId = state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync ? null : state.MsiProductId;
 				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
 				if (state.Current != null
@@ -216,6 +235,7 @@ namespace UnrealToolbox
 				LatestMarketplace = (state.LatestMarketplace == null) ? null : new JsonDeploymentState(state.LatestMarketplace);
 				SourceKind = state.MarketplaceSource?.Kind;
 				SourceDetail = state.MarketplaceSource?.Detail;
+				SourceIdentityUnverified = state.MarketplaceSource == null ? null : state.SourceIdentityUnverified;
 				LifecycleTransitionBlocked = state.LifecycleTransitionBlocked;
 				if (!id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
 					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync)

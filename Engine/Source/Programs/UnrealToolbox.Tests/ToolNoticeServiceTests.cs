@@ -394,6 +394,66 @@ namespace UnrealToolbox.Tests
 			public void SetPinned(ToolId id, bool pinned) { }
 		}
 
+		[Fact]
+		public async Task ExternalNoticeEligibilitySurvivesUnknownAndSelfUpdateButEndsOnAbsence()
+		{
+			FakeItem item = AddTool(installed: false);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Present, ExternalToolPresence.Present);
+			_catalog.RaiseChanged();
+			await using ToolNoticeService service = CreateService();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(s_notice, service.GetNotice(item));
+			Assert.Single(_displayed);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Unknown, ExternalToolPresence.Present);
+			_catalog.RaiseChanged();
+			Assert.Equal(s_notice, service.GetNotice(item));
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Present, ExternalToolPresence.Present) with
+			{
+				Observation = new ExternalToolObservation(ExternalToolPresence.Present, Version: "999.0", LastConfirmedPresence: ExternalToolPresence.Present),
+			};
+			_catalog.RaiseChanged();
+			_clock.Advance(TimeSpan.FromSeconds(34));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Single(_displayed);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Absent, ExternalToolPresence.Absent);
+			_catalog.RaiseChanged();
+			Assert.Null(service.GetNotice(item));
+			Assert.Null(item.Current);
+		}
+
+		[Fact]
+		public async Task UnknownExternalInstallationWithoutConfirmedPresenceDoesNotPollNotices()
+		{
+			FakeItem item = AddTool(installed: false);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Unknown, ExternalToolPresence.Unknown);
+			await using ToolNoticeService service = CreateService();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(0, _source.Requests);
+			Assert.Null(service.GetNotice(item));
+			Assert.Empty(_displayed);
+		}
+
+		[Fact]
+		public async Task InFlightExternalNoticeCannotRestoreEligibilityAfterConfirmedAbsence()
+		{
+			FakeItem item = AddTool(installed: false);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Present, ExternalToolPresence.Present);
+			TaskCompletionSource<IReadOnlyDictionary<ToolId, ToolNotice>?> response = new TaskCompletionSource<IReadOnlyDictionary<ToolId, ToolNotice>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_source.ReadAsync = _ => response.Task;
+			await using ToolNoticeService service = CreateService();
+			Task refresh = service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(1, _source.Requests);
+			item.ToolOwned = ExternalNoticeState(ExternalToolPresence.Absent, ExternalToolPresence.Absent);
+			_catalog.RaiseChanged();
+			response.SetResult(new Dictionary<ToolId, ToolNotice> { [item.Id] = s_notice });
+			await refresh;
+			Assert.Empty(_displayed);
+			Assert.Null(service.GetNotice(item));
+		}
+
+		static ToolOwnedToolInfo ExternalNoticeState(ExternalToolPresence presence, ExternalToolPresence confirmed)
+			=> new ToolOwnedToolInfo("Fixture Owner", "revision", new ExternalToolObservation(presence, LastConfirmedPresence: confirmed), true, null);
+
 		sealed class FakeItem : IToolCatalogItem
 		{
 			public ToolId Id { get; init; }
@@ -402,6 +462,7 @@ namespace UnrealToolbox.Tests
 			public ToolDeploymentInfo? Latest => Current;
 			public bool IsInstallReady => true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
+			public ToolOwnedToolInfo? ToolOwned { get; set; }
 			public PendingToolDeploymentInfo? Pending => null;
 			public ToolSourceInfo? Source { get; init; }
 			public IReadOnlyList<string> DependencyNames => Array.Empty<string>();

@@ -10,7 +10,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false, bool CurrentMsiRequiresToolbox = false, ToolOwnedIntegration? ToolOwnedIntegration = null, bool LifecycleTransitionBlocked = false);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false, bool CurrentMsiRequiresToolbox = false, ToolOwnedIntegration? ToolOwnedIntegration = null, bool LifecycleTransitionBlocked = false, ExternalToolObservation? ExternalObservation = null, bool ToolOwnedSourceAvailable = false, System.Text.Json.JsonElement? InvalidToolOwnedState = null, bool SourceIdentityUnverified = false);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -20,6 +20,9 @@ namespace UnrealToolbox
 			readonly ToolCatalog _catalog;
 			readonly object _recheckLockObject = new object();
 			Task _recheckTask = Task.CompletedTask;
+			public Task<ExternalToolObservation>? _externalObservationReadTask;
+			public ToolOwnedIntegration? _externalObservationReadIntegration;
+			public long _externalObservationGeneration;
 
 			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
 			public ItemState _mainThreadState;
@@ -41,7 +44,8 @@ namespace UnrealToolbox
 			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
 			bool IToolCatalogItem.IsOwnedMsiRetryPending => false;
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
-			bool IToolCatalogItem.SupportsManagedRootSelection => _mainThreadState.MarketplaceSource != null
+			bool IToolCatalogItem.SupportsManagedRootSelection => _mainThreadState.ToolOwnedIntegration == null && _mainThreadState.InvalidToolOwnedState == null
+				&& _mainThreadState.MarketplaceSource != null
 				&& _mainThreadState.MarketplaceSource.Kind != ToolSourceKind.UnrealGameSync
 				&& !Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase);
 			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
@@ -49,7 +53,13 @@ namespace UnrealToolbox
 			bool IToolCatalogItem.CanForgetInstallation => _mainThreadRequiredByNames.Count == 0 && _catalog.CanForgetInstallation(Id, _mainThreadState);
 			bool IToolCatalogItem.CanRetrySaving => CanRetrySaving(_mainThreadState);
 			bool IToolCatalogItem.CanRecheckLocation => CanRecheckLocation(Id, _mainThreadState);
-			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ObservedVersion;
+			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ToolOwnedIntegration != null ? _mainThreadState.ExternalObservation?.Version : _mainThreadState.ObservedVersion;
+			ToolOwnedToolInfo? IToolCatalogItem.ToolOwned => _mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration
+				? CreateToolOwnedInfo(_mainThreadState, integration)
+				: null;
+
+			public Task RefreshStatusAsync(CancellationToken cancellationToken)
+				=> _catalog.RefreshExternalStatusAsync(this, cancellationToken);
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
 			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;

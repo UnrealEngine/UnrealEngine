@@ -86,6 +86,15 @@ namespace UnrealToolbox
 		/// </summary>
 		string? ObservedVersion => null;
 
+		/// <summary>External application evidence, separate from managed deployment ownership.</summary>
+		ToolOwnedToolInfo? ToolOwned => null;
+
+		/// <summary>Whether the trusted source has confirmed installation, retaining eligibility during unknown observations.</summary>
+		bool IsNoticeEligible => Current != null || ToolOwned?.Observation.LastConfirmedPresence == ExternalToolPresence.Present;
+
+		/// <summary>Refreshes external installation evidence without running the application or an installer.</summary>
+		Task RefreshStatusAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
 		/// <summary>
 		/// Pending tool deployment, if an install or uninstall operation 
 		/// </summary>
