@@ -304,12 +304,13 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				BufferedInterp.CurrentRotation = InitRotation;
 				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
 				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+				BufferedInterp.LastProcessedReplicatedVelocity = ReplicatedTransform.ReplicatedVelocity;
 
 				// Seed the buffer with the initial position so we don't stall on the next frame
 				FReplicatedTransformSnapshot InitSnapshot;
 				InitSnapshot.Location = ReplicatedTransform.ReplicatedLocation;
 				InitSnapshot.Yaw = ReplicatedTransform.ReplicatedYaw;
-				InitSnapshot.Velocity = VelocityFragment.Value;
+				InitSnapshot.Velocity = ReplicatedTransform.ReplicatedVelocity;
 				InitSnapshot.ReceiveTime = CurrentWorldTime;
 				BufferedInterp.PushSnapshot(InitSnapshot);
 				BufferedInterp.bInitialized = true;
@@ -329,6 +330,7 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				BufferedInterp.CurrentRotation = PawnTransform.GetRotation();
 				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
 				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+				BufferedInterp.LastProcessedReplicatedVelocity = ReplicatedTransform.ReplicatedVelocity;
 
 				// Seed the buffer with the pawn's current position so that when pawn viz
 				// turns off, normal interpolation can resume immediately from here instead
@@ -337,7 +339,7 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				FReplicatedTransformSnapshot PawnSnapshot;
 				PawnSnapshot.Location = PawnTransform.GetLocation();
 				PawnSnapshot.Yaw = PawnTransform.GetRotation().Rotator().Yaw;
-				PawnSnapshot.Velocity = VelocityFragment.Value;
+				PawnSnapshot.Velocity = ReplicatedTransform.ReplicatedVelocity;
 				PawnSnapshot.ReceiveTime = CurrentWorldTime;
 				BufferedInterp.PushSnapshot(PawnSnapshot);
 				continue;
@@ -357,6 +359,7 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 					// Still update last-processed so we don't stale-detect on normal path
 					BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
 					BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+					BufferedInterp.LastProcessedReplicatedVelocity = ReplicatedTransform.ReplicatedVelocity;
 				}
 				else
 				{
@@ -386,23 +389,36 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 					FReplicatedTransformSnapshot ConvergenceSnapshot;
 					ConvergenceSnapshot.Location = ConvergedLocation;
 					ConvergenceSnapshot.Yaw = ConvergedRotation.Rotator().Yaw;
-					ConvergenceSnapshot.Velocity = BufferedInterp.LocalVelocity;
+					ConvergenceSnapshot.Velocity = ReplicatedTransform.ReplicatedVelocity;
 					ConvergenceSnapshot.ReceiveTime = CurrentWorldTime;
 					BufferedInterp.PushSnapshot(ConvergenceSnapshot);
 
 					BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
 					BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+					BufferedInterp.LastProcessedReplicatedVelocity = ReplicatedTransform.ReplicatedVelocity;
 					continue;
 				}
 			}
 
-			// 3. Ingest new replication data (detect changes in location OR yaw)
+			// 3. Compute render time (use per-entity adaptive delay if enabled)
+			const float EffectiveBufferDelay = Params.bAdaptiveBufferDelay
+				? FMath::Max(BufferedInterp.AdaptiveDelay, BaseBufferDelay)
+				: BaseBufferDelay;
+			const double RenderTime = CurrentWorldTime - EffectiveBufferDelay;
+
+			// 4. Ingest new replication data (detect changes in location, yaw or velocity)
 			const bool bLocationChanged = !ReplicatedTransform.ReplicatedLocation.Equals(
 				BufferedInterp.LastProcessedReplicatedLocation, 0.01f);
 			const bool bYawChanged = !FMath::IsNearlyEqual(
 				ReplicatedTransform.ReplicatedYaw, BufferedInterp.LastProcessedReplicatedYaw, 0.1f);
+			// A stop can arrive as a velocity change alone, with the position already settled.
+			constexpr float VelocityChangeTolerance = 1.f;
+			const bool bStoppedOrStarted =
+				ReplicatedTransform.ReplicatedVelocity.IsZero() != BufferedInterp.LastProcessedReplicatedVelocity.IsZero();
+			const bool bVelocityChanged = bStoppedOrStarted
+				|| !ReplicatedTransform.ReplicatedVelocity.Equals(BufferedInterp.LastProcessedReplicatedVelocity, VelocityChangeTolerance);
 
-			if (bLocationChanged || bYawChanged)
+			if (bLocationChanged || bYawChanged || bVelocityChanged)
 			{
 				// Teleport detection: if the position jumped too far, flush and snap
 				bool bTeleported = false;
@@ -419,24 +435,31 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 					bTeleported = true;
 				}
 
+				// Resuming after the buffer ran dry starts from what is on screen, so the change plays out over the buffer delay.
+				const bool bBufferRanDry = BufferedInterp.SnapshotCount > 0
+					&& RenderTime > BufferedInterp.GetSnapshot(BufferedInterp.SnapshotCount - 1).ReceiveTime;
+				if (!bTeleported && bBufferRanDry)
+				{
+					FReplicatedTransformSnapshot DisplayedSnapshot;
+					DisplayedSnapshot.Location = InterpolatedTransform.GetLocation();
+					DisplayedSnapshot.Yaw = BufferedInterp.CurrentRotation.Rotator().Yaw;
+					DisplayedSnapshot.Velocity = VelocityFragment.Value;
+					DisplayedSnapshot.ReceiveTime = RenderTime;
+					BufferedInterp.PushSnapshot(DisplayedSnapshot);
+					BufferedInterp.bIsExtrapolating = false;
+				}
+
 				FReplicatedTransformSnapshot Snapshot;
 				Snapshot.Location = ReplicatedTransform.ReplicatedLocation;
 				Snapshot.Yaw = ReplicatedTransform.ReplicatedYaw;
-				const FVector SnapshotVelocity = ReplicatedTransform.ReplicatedVelocity.IsNearlyZero()
-					? VelocityFragment.Value
-					: ReplicatedTransform.ReplicatedVelocity;
-				Snapshot.Velocity = bTeleported ? FVector::ZeroVector : SnapshotVelocity;
+				// Zero replicated velocity means the entity stopped.
+				Snapshot.Velocity = bTeleported ? FVector::ZeroVector : ReplicatedTransform.ReplicatedVelocity;
 				Snapshot.ReceiveTime = CurrentWorldTime;
-				BufferedInterp.PushSnapshot(Snapshot);
+				BufferedInterp.PushSnapshot(Snapshot, RenderTime);
 				BufferedInterp.LastProcessedReplicatedLocation = ReplicatedTransform.ReplicatedLocation;
 				BufferedInterp.LastProcessedReplicatedYaw = ReplicatedTransform.ReplicatedYaw;
+				BufferedInterp.LastProcessedReplicatedVelocity = ReplicatedTransform.ReplicatedVelocity;
 			}
-
-			// 4. Compute render time (use per-entity adaptive delay if enabled)
-			const float EffectiveBufferDelay = Params.bAdaptiveBufferDelay
-				? FMath::Max(BufferedInterp.AdaptiveDelay, BaseBufferDelay)
-				: BaseBufferDelay;
-			const double RenderTime = CurrentWorldTime - EffectiveBufferDelay;
 
 			// 5. Sample the buffer
 			if (BufferedInterp.SnapshotCount == 0)
@@ -447,6 +470,7 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 			const FVector OldLocation = InterpolatedTransform.GetLocation();
 			FVector NewLocation = OldLocation;
 			float SampledYaw = 0.f;
+			FVector SampledVelocity = FVector::ZeroVector;
 
 			const FReplicatedTransformSnapshot& Newest = BufferedInterp.GetSnapshot(BufferedInterp.SnapshotCount - 1);
 
@@ -456,22 +480,25 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				const double TimePastNewest = RenderTime - Newest.ReceiveTime;
 				BufferedInterp.bIsExtrapolating = true;
 
-				const double ClampedTime = FMath::Min(TimePastNewest, static_cast<double>(Params.MaxExtrapolationTime));
+				const double MaxExtrapolationTime = static_cast<double>(Params.MaxExtrapolationTime);
+				const double ClampedTime = FMath::Min(TimePastNewest, MaxExtrapolationTime);
 				NewLocation = Newest.Location + Newest.Velocity * ClampedTime;
 				SampledYaw = Newest.Yaw;
+
+				// The position holds once extrapolation is clamped, so the entity reads as stopped from then on.
+				const bool bStillExtrapolating = TimePastNewest < MaxExtrapolationTime;
+				SampledVelocity = bStillExtrapolating ? Newest.Velocity : FVector::ZeroVector;
 			}
 			else
 			{
 				FVector InterpolatedLocation;
 				float InterpolatedYaw;
-				BufferedInterp.SampleAtTime(RenderTime, InterpolatedLocation, InterpolatedYaw);
+				BufferedInterp.SampleAtTime(RenderTime, InterpolatedLocation, InterpolatedYaw, SampledVelocity);
 
 				if (BufferedInterp.bIsExtrapolating)
 				{
-					// Transitioning from extrapolation back to interpolation. The visual
-					// position may have drifted (e.g. entity changed direction during
-					// packet loss). Blend from the current visual position toward the
-					// correct interpolated position to avoid a hard pop.
+					// Render time moved back behind the newest snapshot, which happens when the adaptive delay grows faster
+					// than real time. Blend toward the interpolated pose to avoid a pop.
 					constexpr float RecoverySpeed = 10.f;
 					NewLocation = FMath::VInterpTo(OldLocation, InterpolatedLocation, DeltaTime, RecoverySpeed);
 					const FQuat TargetRot = FQuat::MakeFromEuler(FVector(0.f, 0.f, InterpolatedYaw));
@@ -485,10 +512,11 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				BufferedInterp.bIsExtrapolating = false;
 			}
 
-			// 5b. Adaptive buffer delay: grow when extrapolating, shrink when stable
+			// 5b. Adaptive buffer delay: grow when extrapolating, shrink when stable.
+			// A stopped entity sends nothing new, so extrapolating past a zero-velocity snapshot is expected.
 			if (Params.bAdaptiveBufferDelay)
 			{
-				if (BufferedInterp.bIsExtrapolating)
+				if (BufferedInterp.bIsExtrapolating && !Newest.Velocity.IsNearlyZero())
 				{
 					BufferedInterp.AdaptiveDelay = FMath::Min(
 						BufferedInterp.AdaptiveDelay + Params.AdaptiveGrowRate * DeltaTime,
@@ -502,12 +530,12 @@ void UMassCharacterBufferedInterpTransformProcessor::Execute(FMassEntityManager&
 				}
 			}
 
-			// 6. Derive velocity and write back to the velocity fragment
+			// 6. Publish the sampled velocity
 			if (!FMath::IsNearlyZero(DeltaTime))
 			{
 				BufferedInterp.LocalVelocity = (NewLocation - OldLocation) / DeltaTime;
-				VelocityFragment.Value = BufferedInterp.LocalVelocity;
 			}
+			VelocityFragment.Value = SampledVelocity;
 
 			// 7. Rotation
 			FQuat TargetRotation;

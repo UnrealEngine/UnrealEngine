@@ -94,7 +94,7 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	static constexpr int32 MaxSnapshots = 4;
+	static constexpr int32 MaxSnapshots = 8;
 	FReplicatedTransformSnapshot Snapshots[MaxSnapshots];
 
 	// All members are client-side interpolation working state, reconstructed locally each frame.
@@ -111,6 +111,9 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 
 	UPROPERTY(Transient, NotReplicated)
 	float LastProcessedReplicatedYaw = 0.f;
+
+	UPROPERTY(Transient, NotReplicated)
+	FVector LastProcessedReplicatedVelocity = FVector::ZeroVector;
 
 	UPROPERTY(Transient, NotReplicated)
 	FVector LocalVelocity = FVector::ZeroVector;
@@ -141,6 +144,20 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 		SnapshotCount = FMath::Min(SnapshotCount + 1, MaxSnapshots);
 	}
 
+	/**
+	 * Pushes a new snapshot while keeping RenderTime inside the buffer. When the oldest snapshot is still needed
+	 * to bracket RenderTime, a full buffer replaces its newest snapshot.
+	 */
+	void PushSnapshot(const FReplicatedTransformSnapshot& Snapshot, const double RenderTime)
+	{
+		if (SnapshotCount == MaxSnapshots && GetSnapshot(1).ReceiveTime > RenderTime)
+		{
+			Snapshots[(WriteIndex + MaxSnapshots - 1) % MaxSnapshots] = Snapshot;
+			return;
+		}
+		PushSnapshot(Snapshot);
+	}
+
 	/** Flushes all snapshots and resets buffer state. */
 	void FlushBuffer()
 	{
@@ -156,9 +173,8 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 		return Snapshots[(Base + Idx) % MaxSnapshots];
 	}
 
-	/** Sample the buffer at a given render time. Returns interpolated location and yaw.
-	 *  Iterates newest-first for the common case. Returns false if the buffer is empty. */
-	bool SampleAtTime(double RenderTime, FVector& OutLocation, float& OutYaw) const
+	/** Samples the buffer at RenderTime. Iterates newest-first for the common case. Returns false if the buffer is empty. */
+	bool SampleAtTime(double RenderTime, FVector& OutLocation, float& OutYaw, FVector& OutVelocity) const
 	{
 		if (SnapshotCount == 0)
 		{
@@ -170,8 +186,10 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 
 		if (RenderTime <= Oldest.ReceiveTime)
 		{
+			// The position holds at the oldest snapshot until render time reaches it.
 			OutLocation = Oldest.Location;
 			OutYaw = Oldest.Yaw;
+			OutVelocity = FVector::ZeroVector;
 			return true;
 		}
 
@@ -191,6 +209,7 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 				OutLocation = FMath::Lerp(Prev.Location, Next.Location, Alpha);
 				const float DeltaYaw = FMath::FindDeltaAngleDegrees(Prev.Yaw, Next.Yaw);
 				OutYaw = Prev.Yaw + DeltaYaw * Alpha;
+				OutVelocity = FMath::Lerp(Prev.Velocity, Next.Velocity, Alpha);
 				return true;
 			}
 		}
@@ -198,6 +217,7 @@ struct FMassCharacterBufferedInterpTransformFragment : public FMassFragment
 		// Past the newest snapshot (handled as extrapolation by the processor)
 		OutLocation = Newest.Location;
 		OutYaw = Newest.Yaw;
+		OutVelocity = Newest.Velocity;
 		return true;
 	}
 };
