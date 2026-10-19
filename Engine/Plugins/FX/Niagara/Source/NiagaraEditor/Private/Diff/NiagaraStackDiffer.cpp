@@ -497,7 +497,7 @@ namespace UE::Niagara::Diff
 		Owner.System = &InSystem;
 
 		UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(InSystem.GetSystemSpawnScript()->GetLatestSource());
-		UNiagaraGraph* Graph = Source ? Source->NodeGraph : nullptr;
+		UNiagaraGraph* Graph = Source ? Source->NodeGraph.Get() : nullptr;
 		AddStackSource(Owner, Graph, ENiagaraScriptUsage::SystemSpawnScript, FGuid(), InSystem.GetSystemSpawnScript());
 		AddStackSource(Owner, Graph, ENiagaraScriptUsage::SystemUpdateScript, FGuid(), InSystem.GetSystemUpdateScript());
 		return Owner;
@@ -519,7 +519,7 @@ namespace UE::Niagara::Diff
 		Owner.UniqueEmitterName = InEmitter.Emitter->GetUniqueEmitterName();
 
 		UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(EmitterData->GraphSource);
-		UNiagaraGraph* Graph = Source ? Source->NodeGraph : nullptr;
+		UNiagaraGraph* Graph = Source ? Source->NodeGraph.Get() : nullptr;
 		AddStackSource(Owner, Graph, ENiagaraScriptUsage::EmitterSpawnScript, FGuid(), EmitterData->EmitterSpawnScriptProps.Script);
 		AddStackSource(Owner, Graph, ENiagaraScriptUsage::EmitterUpdateScript, FGuid(), EmitterData->EmitterUpdateScriptProps.Script);
 		AddStackSource(Owner, Graph, ENiagaraScriptUsage::ParticleSpawnScript, FGuid(), EmitterData->SpawnScriptProps.Script);
