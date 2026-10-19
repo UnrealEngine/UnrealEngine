@@ -10,6 +10,33 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsHandleComponent)
 
+namespace UE::PhysicsHandle::Private
+{
+	// Returns the body instance the handle should constrain for the given component/bone (the weld parent if the body is welded).
+	// UPrimitiveComponent::GetBodyInstance already resolves the weld parent, but some overrides (e.g. USkeletalMeshComponent) ignore bGetWelded.
+	static FBodyInstance* GetGrabbableBodyInstance(const UPrimitiveComponent* InComponent, FName InBoneName)
+	{
+		FBodyInstance* BodyInstance = InComponent ? InComponent->GetBodyInstance(InBoneName) : nullptr;
+		if (BodyInstance && BodyInstance->WeldParent != nullptr)
+		{
+			BodyInstance = BodyInstance->WeldParent;
+		}
+		return BodyInstance;
+	}
+
+	// Returns true if InHandle is still the physics actor of the given component/bone. It becomes stale when the component's
+	// physics state is destroyed or recreated (the proxy is freed, and any joint to it is disabled by the solver).
+	static bool IsCurrentPhysicsActor(const UPrimitiveComponent* InComponent, FName InBoneName, const FPhysicsActorHandle& InHandle)
+	{
+		if (!IsValid(InComponent) || !InComponent->IsPhysicsStateCreated())
+		{
+			return false;
+		}
+		const FBodyInstance* BodyInstance = GetGrabbableBodyInstance(InComponent, InBoneName);
+		return BodyInstance && BodyInstance->GetPhysicsActor() == InHandle;
+	}
+}
+
 UPhysicsHandleComponent::UPhysicsHandleComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bPendingConstraint(false)
@@ -94,17 +121,11 @@ void UPhysicsHandleComponent::GrabComponentImp(UPrimitiveComponent* InComponent,
 		return;
 	}
 
-	// Get the PxRigidDynamic that we want to grab.
-	FBodyInstance* BodyInstance = InComponent->GetBodyInstance(InBoneName);
+	// Get the body that we want to grab. If the grabbed body is welded to another, grab that instead
+	FBodyInstance* BodyInstance = UE::PhysicsHandle::Private::GetGrabbableBodyInstance(InComponent, InBoneName);
 	if (!BodyInstance)
 	{
 		return;
-	}
-
-	// If the grabbed body is welded to another, grab that instead
-	if (BodyInstance->WeldParent != nullptr)
-	{
-		BodyInstance = BodyInstance->WeldParent;
 	}
 
 	// simulatable bodies should have handles.
@@ -206,8 +227,9 @@ void UPhysicsHandleComponent::ReleaseComponent()
 
 		GrabbedComponent = NULL;
 		GrabbedBoneName = NAME_None;
-		GrabbedHandle = nullptr;
 	}
+
+	GrabbedHandle = nullptr;
 
 	if (KinematicHandle)
 	{
@@ -254,6 +276,17 @@ void UPhysicsHandleComponent::UpdateHandleTransform(const FTransform& NewTransfo
 void UPhysicsHandleComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	// GrabbedHandle was cached when grabbing. If the grabbed component's physics state has been destroyed or recreated since then,
+	// it is stale: either it was freed before the constraint was created, or the constraint to it has been disabled by the solver
+	// and the component is no longer held. In both cases release it.
+	if (GrabbedHandle && !UE::PhysicsHandle::Private::IsCurrentPhysicsActor(GrabbedComponent, GrabbedBoneName, GrabbedHandle))
+	{
+		UE_LOGF(LogPhysics, Verbose, "PhysicsHandle %ls: physics state of grabbed component %ls changed, releasing it.",
+			*GetPathName(), *GetPathNameSafe(GrabbedComponent));
+		ReleaseComponent();
+		return;
+	}
 
 	if (bPendingConstraint)
 	{
