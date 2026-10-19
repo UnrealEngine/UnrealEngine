@@ -126,7 +126,7 @@ public class MongoCommandTracer
 
 			string name = command.Name;
 			string? collectionName = GetString(command.CollectionFieldName ?? command.Name);
-			string? statement = command.StatementFieldName != null ? GetString(command.StatementFieldName) : null;
+			string? statement = command.StatementFieldName != null && ev.Command.TryGetValue(command.StatementFieldName, out BsonValue statementValue) ? RedactStatement(statementValue) : null;
 			
 			if (collectionName != null)
 			{
@@ -176,6 +176,49 @@ public class MongoCommandTracer
 		}
 	}
 	
+	/// <summary>
+	/// Field names whose values must never be exported as part of a span statement
+	/// </summary>
+	private static readonly HashSet<string> s_sensitiveFields = new(StringComparer.OrdinalIgnoreCase)
+	{
+		"SecretToken",
+		"PasswordHash",
+		"PasswordSalt",
+		"SessionKey",
+		"EnrollmentKey",
+		"JwtSigningKey",
+		"RsaParameters",
+	};
+
+	/// <summary>
+	/// Renders a command statement for use as a span attribute, replacing the values of sensitive fields (such as
+	/// service account tokens) with a placeholder so they never reach the tracing backend. Everything else is kept.
+	/// </summary>
+	/// <param name="value">The statement value from the command document</param>
+	/// <returns>The statement with sensitive values redacted</returns>
+	internal static string RedactStatement(BsonValue value)
+	{
+		return RedactValue(value).ToString()!;
+	}
+
+	private static BsonValue RedactValue(BsonValue value)
+	{
+		switch (value)
+		{
+			case BsonDocument document:
+				BsonDocument result = new();
+				foreach (BsonElement element in document)
+				{
+					result.Add(element.Name, s_sensitiveFields.Contains(element.Name) ? "<redacted>" : RedactValue(element.Value));
+				}
+				return result;
+			case BsonArray array:
+				return new BsonArray(array.Select(RedactValue));
+			default:
+				return value;
+		}
+	}
+
 	internal void OnEvent(CommandSucceededEvent ev)
 	{
 		MongoCommand? command = ResolveCommand(ev.CommandName);

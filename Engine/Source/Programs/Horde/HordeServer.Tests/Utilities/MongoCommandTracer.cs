@@ -35,6 +35,43 @@ public class MongoCommandTracerTests
 	}
 	
 	[TestMethod]
+	public void RedactStatementRemovesSensitiveValuesOnly()
+	{
+		BsonDocument filter = new()
+		{
+			{ "secretToken", "super-secret-value" },
+			{ "name", "alice" },
+			{ "$or", new BsonArray { new BsonDocument("SecretToken", "other-secret"), new BsonDocument("id", "keep-me") } },
+		};
+
+		string statement = MongoCommandTracer.RedactStatement(filter);
+
+		Assert.IsFalse(statement.Contains("super-secret-value", StringComparison.Ordinal));
+		Assert.IsFalse(statement.Contains("other-secret", StringComparison.Ordinal));
+		Assert.IsTrue(statement.Contains("alice", StringComparison.Ordinal));
+		Assert.IsTrue(statement.Contains("keep-me", StringComparison.Ordinal));
+	}
+
+	[TestMethod]
+	public void RedactStatementRemovesSigningKeysFromReplacement()
+	{
+		BsonDocument replacement = new()
+		{
+			{ "_id", "doc" },
+			{ "ConfigRevision", "rev-1" },
+			{ "JwtSigningKey", new BsonBinaryData(new byte[] { 1, 2, 3, 4 }) },
+			{ "RsaParameters", new BsonDocument { { "D", new BsonBinaryData(new byte[] { 5, 6, 7, 8 }) }, { "P", new BsonBinaryData(new byte[] { 9, 10, 11, 12 }) } } },
+		};
+		BsonArray updates = new() { new BsonDocument { { "q", new BsonDocument("_id", "doc") }, { "u", replacement }, { "upsert", true } } };
+
+		string statement = MongoCommandTracer.RedactStatement(updates);
+
+		Assert.IsFalse(statement.Contains(Convert.ToBase64String(new byte[] { 1, 2, 3, 4 }), StringComparison.Ordinal));
+		Assert.IsFalse(statement.Contains(Convert.ToBase64String(new byte[] { 5, 6, 7, 8 }), StringComparison.Ordinal));
+		Assert.IsTrue(statement.Contains("rev-1", StringComparison.Ordinal));
+	}
+
+	[TestMethod]
 	public void TestFindWithMultipleBatches()
 	{
 		DatabaseNamespace ns = new ("Horde");

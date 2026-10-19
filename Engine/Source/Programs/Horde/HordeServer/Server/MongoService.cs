@@ -473,7 +473,7 @@ namespace HordeServer.Server
 		}
 
 		/// <summary>
-		/// Logs a mongodb command, removing any fields we don't care about
+		/// Logs a mongodb command, removing any fields we don't care about and redacting sensitive values
 		/// </summary>
 		/// <param name="command">The command document</param>
 		void TraceMongoCommand(BsonDocument command)
@@ -486,7 +486,7 @@ namespace HordeServer.Server
 				if (element.Value != null && !element.Name.Equals("$db", StringComparison.Ordinal) && !element.Name.Equals("lsid", StringComparison.Ordinal))
 				{
 					names.Add($"{element.Name}: {{{values.Count}}}");
-					values.Add(element.Value.ToString()!);
+					values.Add(MongoCommandTracer.RedactStatement(element.Value));
 				}
 			}
 
