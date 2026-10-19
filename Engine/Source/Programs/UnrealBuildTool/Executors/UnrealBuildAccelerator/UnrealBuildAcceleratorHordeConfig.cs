@@ -10,7 +10,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Configuration for Unreal Build Accelerator Horde session
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "UnrealBuildTool naming style")]
 	class UnrealBuildAcceleratorHordeConfig
 	{
 		/// <summary>
@@ -44,25 +43,25 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				string? Pool = DefaultHordePool;
+				string? pool = DefaultHordePool;
 				if (OverrideHordePool != null)
 				{
-					Pool = OverrideHordePool;
+					pool = OverrideHordePool;
 				}
 				else if (OperatingSystem.IsWindows() && WindowsHordePool != null)
 				{
-					Pool = WindowsHordePool;
+					pool = WindowsHordePool;
 				}
 				else if (OperatingSystem.IsMacOS() && MacHordePool != null)
 				{
-					Pool = MacHordePool;
+					pool = MacHordePool;
 				}
 				else if (OperatingSystem.IsLinux() && LinuxHordePool != null)
 				{
-					Pool = LinuxHordePool;
+					pool = LinuxHordePool;
 				}
 
-				return Pool;
+				return pool;
 			}
 		}
 
@@ -173,7 +172,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAllowWine")]
 		[XmlConfigFile(Category = "Horde", Name = "AllowWine")]
 		[CommandLine("-UBAHordeAllowWine", Value = "true")]
-		public bool bHordeAllowWine { get; set; } = true;
+		public bool HordeAllowWine { get; set; } = true;
 
 		/// <summary>
 		/// Connection mode for agent/compute communication
@@ -204,9 +203,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Disable horde all together
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDisableHorde")]
 		[CommandLine("-UBADisableHorde")]
-		public bool bDisableHorde { get; set; } = false;
+		public bool DisableHorde { get; set; } = false;
 
 		/// <summary>
 		/// Enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
@@ -218,14 +217,14 @@ namespace UnrealBuildTool
 		/// Agents enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentsEnabled")]
-		public bool bAgentsEnabled { get; set; } = true;
+		public bool AgentsEnabled { get; set; } = true;
 
 		/// <summary>
 		/// Enabled parameter for use by INI config, expects one of [True, False, BuildMachineOnly]
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaCacheEnabled")]
 		[CommandLine("-UBAHordeCacheEnabled")]
-		public bool bCacheEnabled { get; set; } = false;
+		public bool CacheEnabled { get; set; } = false;
 
 		/// <summary>
 		/// Number of desired connections when connecting to cache

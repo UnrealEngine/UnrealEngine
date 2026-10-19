@@ -43,7 +43,7 @@ namespace UnrealBuildTool
 
 			if (config.HordeEnabled?.Equals("False", StringComparison.OrdinalIgnoreCase) == true || (config.HordeEnabled?.Equals("BuildMachineOnly", StringComparison.OrdinalIgnoreCase) == true && !Unreal.IsBuildMachine()))
 			{
-				config.bDisableHorde = true;
+				config.DisableHorde = true;
 			}
 
 			additionalArguments?.ApplyTo(config);
@@ -79,7 +79,7 @@ namespace UnrealBuildTool
 
 			List<IGrouping<string, UnrealBuildAcceleratorHordeConfig>> configGroups = [.. providers
 				.SelectMany(provider => targetDescriptors.Select(targetDescriptor => CreateHordeConfig(provider, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory)))
-				.Where(x => !x.bDisableHorde && !String.IsNullOrWhiteSpace(x.HordeServer))
+				.Where(x => !x.DisableHorde && !String.IsNullOrWhiteSpace(x.HordeServer))
 				.DistinctBy(x => HashCode.Combine(x.HordeServer, x.HordeCondition, x.HordeCluster, x.HordePool, x.HordeConnectionMode, x.AgentPlatform, x.AgentArchitecture))
 				.GroupBy(x => String.Join(";", x.HordeServer, x.HordeToken))];
 
@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				if (_ubaConfig.bDisableRemote)
+				if (_ubaConfig.DisableRemote)
 				{
 					return;
 				}
@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 					_updateStatus(i, 1, _title, EpicGames.UBA.LogEntryType.Info, link);
 					_updateStatus!(i, 6, "Connecting", EpicGames.UBA.LogEntryType.Info, null);
 
-					sessionTasks.Add(UBAHordeSession.TryCreateHordeSessionAsync(_ubaConfig, hordeConfig, computeClient, executor.Crypto, _ubaConfig.bStrict, _logger, cancellationToken));
+					sessionTasks.Add(UBAHordeSession.TryCreateHordeSessionAsync(_ubaConfig, hordeConfig, computeClient, executor.Crypto, _ubaConfig.Strict, _logger, cancellationToken));
 				}
 				_hordeSessionTasks = [.. sessionTasks];
 
@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 			for (uint i = 0; i != _hordeConfigs.Length; ++i)
 			{
 				UnrealBuildAcceleratorHordeConfig hordeConfig = _hordeConfigs[i];
-				if (!hordeConfig.bCacheEnabled)
+				if (!hordeConfig.CacheEnabled)
 				{
 					continue;
 				}
@@ -259,7 +259,7 @@ namespace UnrealBuildTool
 				uint i = i2;
 				UnrealBuildAcceleratorHordeConfig hordeConfig = _hordeConfigs[i];
 
-				if (!hordeConfig.bAgentsEnabled)
+				if (!hordeConfig.AgentsEnabled)
 				{
 					continue;
 				}
@@ -306,8 +306,8 @@ namespace UnrealBuildTool
 					}
 
 					// We are assuming all active logical cores are already being used.. so queueWeight is essentially work that could be executed but can't because of bandwidth
-					double queueThreshold = _ubaConfig.bForceBuildAllRemote ? 0 : 5;
-					LogLevel logLevel = _ubaConfig.bStrict ? LogLevel.Warning : LogLevel.Information;
+					double queueThreshold = _ubaConfig.ForceBuildAllRemote ? 0 : 5;
+					LogLevel logLevel = _ubaConfig.Strict ? LogLevel.Warning : LogLevel.Information;
 
 					try
 					{

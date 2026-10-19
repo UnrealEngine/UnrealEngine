@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 
 		internal const string ExecutorName = "UBA";
 
-		public override string Name => !UBAConfig.bDisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
+		public override string Name => !UBAConfig.DisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
 
 		public int NumParallelProcesses { get; }
 
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 
 			List<UnrealBuildAcceleratorCacheConfig> cacheConfigs = [];
 
-			if (!UBAConfig.bForceNoCache)
+			if (!UBAConfig.ForceNoCache)
 			{
 				// These are non-coordinator cache servers. Coordinators can also provide cache servers
 				const string ProviderPrefix = "Uba.CacheProvider";
@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 				cacheConfigs = [.. cacheConfigs.DistinctBy(x => x.CacheServer).Where(x => !String.IsNullOrEmpty(x.CacheServer))];
 			}
 
-			if (UBAConfig.bUseCrypto)
+			if (UBAConfig.UseCrypto)
 			{
 				Crypto = CreateCrypto();
 			}
@@ -294,7 +294,7 @@ namespace UnrealBuildTool
 			}
 
 			List<Task> coordinatorInitTasks = [];
-			if (!UBAConfig.bDisableRemote)
+			if (!UBAConfig.DisableRemote)
 			{
 				uint statusUpdateCounter = 10;
 				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 					statusUpdateCounter += 10;
 				}
 
-				if (!UBAConfig.bForceNoCache)
+				if (!UBAConfig.ForceNoCache)
 				{
 					foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 					{
@@ -339,12 +339,12 @@ namespace UnrealBuildTool
 				_config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
 			}
 
-			if (!UBAConfig.bCleanupOnDispose)
+			if (!UBAConfig.CleanupOnDispose)
 			{
 				_config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
 			}
 
-			if (UBAConfig.bWritePlaceholders)
+			if (UBAConfig.WritePlaceholders)
 			{
 				_config.AddValue("Session", "WritePlaceholders", "true");
 			}
@@ -354,7 +354,7 @@ namespace UnrealBuildTool
 				_config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
 			}
 
-			if (!UBAConfig.bAllowDetour)
+			if (!UBAConfig.AllowDetour)
 			{
 				_config.AddValue("Session", "AllowMemoryMaps", "false");
 			}
@@ -381,15 +381,15 @@ namespace UnrealBuildTool
 				_config.AddValue("Scheduler", "MaxRacingPercent", UBAConfig.MaxRacingPercent.ToString());
 			}
 
-			if (UBAConfig.bDisableWaitOnMem)
+			if (UBAConfig.DisableWaitOnMem)
 			{
 				_config.AddValue("Scheduler", "MemWatchdog", "false");
 			}
 
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
-			_server = IServer.CreateServer(UBAConfig.MaxLocalWorkerThreads, UBAConfig.SendSize, ubaLogger, UBAConfig.bUseQuic);
-			_storageServer = IStorageServer.CreateStorageServer(_server, ubaLogger, new StorageServerCreateInfo(_rootDirRef.FullName, ((ulong)UBAConfig.StoreCapacityGb) * 1024 * 1024 * 1024, !UBAConfig.bStoreRaw, UBAConfig.Zone));
-			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.bDisableCustomAlloc, false, UBAConfig.bResetCas, UBAConfig.bWriteToDisk, UBAConfig.bDetailedTrace, !UBAConfig.bDisableWaitOnMem, UBAConfig.bAllowKillOnMem, UBAConfig.bStoreObjFilesCompressed));
+			_server = IServer.CreateServer(UBAConfig.MaxLocalWorkerThreads, UBAConfig.SendSize, ubaLogger, UBAConfig.UseQuic);
+			_storageServer = IStorageServer.CreateStorageServer(_server, ubaLogger, new StorageServerCreateInfo(_rootDirRef.FullName, ((ulong)UBAConfig.StoreCapacityGb) * 1024 * 1024 * 1024, !UBAConfig.StoreRaw, UBAConfig.Zone));
+			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.DisableCustomAlloc, false, UBAConfig.ResetCas, UBAConfig.WriteToDisk, UBAConfig.DetailedTrace, !UBAConfig.DisableWaitOnMem, UBAConfig.AllowKillOnMem, UBAConfig.StoreObjFilesCompressed));
 			_session = ISessionServer.CreateSessionServer(serverCreateInfo);
 			_trace = _session.GetTrace();
 
@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 
 			Task? preloadTask = null;
 
-			if (!UBAConfig.bDisableRemote)
+			if (!UBAConfig.DisableRemote)
 			{
 				preloadTask = Task.Run(() =>
 				{
@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 				using TraceTaskScope s = new(_trace, "CacheConnect", "");
 				foreach (UnrealBuildAcceleratorCacheConfig cacheConfig in cacheConfigs)
 				{
-					ICacheClient cacheClient = ICacheClient.CreateCacheClient(_session, UBAConfig.bReportCacheMissReason, cacheConfig.Crypto, _sessionHyperlink ?? Environment.MachineName);
+					ICacheClient cacheClient = ICacheClient.CreateCacheClient(_session, UBAConfig.ReportCacheMissReason, cacheConfig.Crypto, _sessionHyperlink ?? Environment.MachineName);
 					string[] nameAndPort = cacheConfig.CacheServer.Split(':');
 					int port = 1347;
 					if (nameAndPort.Length > 1)
@@ -436,7 +436,7 @@ namespace UnrealBuildTool
 					long totalMs = stopwatch.ElapsedMilliseconds;
 					string successText = cacheSuccess ? "Connected to" : "Failed to connect to";
 					logger.LogInformation("UbaCache - {SuccessText} {Name}:{Port}, CanWrite: {CanWrite}, RequireVFS: {Vfs}, Encrypted: {Encrypted} ({Seconds}.{Milliseconds}s)",
-						successText, nameAndPort[0], port, cacheConfig.CanWrite, cacheConfig.bRequireVfs, !String.IsNullOrEmpty(cacheConfig.Crypto), totalMs / 1000, totalMs % 1000);
+						successText, nameAndPort[0], port, cacheConfig.CanWrite, cacheConfig.RequireVfs, !String.IsNullOrEmpty(cacheConfig.Crypto), totalMs / 1000, totalMs % 1000);
 					if (cacheSuccess)
 					{
 						_cacheClients.Add(cacheConfig, cacheClient);
@@ -451,7 +451,7 @@ namespace UnrealBuildTool
 
 			preloadTask?.Wait();
 
-			if (!UBAConfig.bDisableRemote)
+			if (!UBAConfig.DisableRemote)
 			{
 				using IConfig agentConfig = IConfig.LoadConfig(FileReference.Combine(ubaBinariesDir, "UbaAgent.toml").FullName);
 				if (!UBAConfig.UseAgentStore)
@@ -494,7 +494,7 @@ namespace UnrealBuildTool
 			logger.LogInformation("  CPU {Physical} physical cores, {Logical} logical cores", SystemUtils.GetPhysicalProcessorCount(), SystemUtils.GetLogicalProcessorCount());
 			logger.LogInformation("  Memory {PhysicalTotal} physical, {CommittedCurrent}/{CommittedTotal} committed", StringUtils.FormatBytesString(totalPhysicalBytes), StringUtils.FormatBytesString(currentCommittedMemory), StringUtils.FormatBytesString(totalCommittedMemory));
 			logger.LogInformation("  UBA Storage capacity {StoreCapacity}", StringUtils.FormatBytesString((ulong)UBAConfig.StoreCapacityGb * 1024 * 1024 * 1024));
-			if (UBAConfig.bStoreObjFilesCompressed)
+			if (UBAConfig.StoreObjFilesCompressed)
 			{
 				logger.LogInformation("  UBA Object Compression Allowed");
 			}
@@ -504,7 +504,7 @@ namespace UnrealBuildTool
 			object recommendationLoggerLock = new();
 			if (_cacheableActionsLeft > 0 && !inputActions.Any(x => x.RootPaths.UseVfs))
 			{
-				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.bRequireVfs))
+				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.RequireVfs))
 				{
 					recommendationLogger.LogInformation("    Cache '{Server}' requires VFS but no actions found with VFS enabled. Please ensure TargetRules.bUseVFS is enabled.", pair.Key.CacheServer);
 				}
@@ -700,7 +700,7 @@ namespace UnrealBuildTool
 			// Note we can't do this earlier because HotReloadMode is not set until actions are created
 			foreach (TargetDescriptor targetDescriptor in _targetDescriptors)
 			{
-				UBAConfig.bForceNoCache |= targetDescriptor.HotReloadMode != HotReloadMode.Disabled;
+				UBAConfig.ForceNoCache |= targetDescriptor.HotReloadMode != HotReloadMode.Disabled;
 			}
 
 			if (!inputActions.Any())
@@ -717,7 +717,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			if (UBAConfig.bForceNoCache)
+			if (UBAConfig.ForceNoCache)
 			{
 				DisposeCacheClients();
 
@@ -738,7 +738,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				if (UBAConfig.bLaunchVisualizer)
+				if (UBAConfig.LaunchVisualizer)
 				{
 					_ = Task.Run(LaunchVisualizer);
 				}
@@ -747,12 +747,12 @@ namespace UnrealBuildTool
 
 				bool success = await ExecuteActionsInternalAsync(logger, inputActions, _server!, _storageServer!, _session!, _cacheClients.Values);
 
-				if (!UBAConfig.bDisableRemote)
+				if (!UBAConfig.DisableRemote)
 				{
 					_server!.StopServer();
 				}
 
-				if (UBAConfig.bPrintSummary)
+				if (UBAConfig.PrintSummary)
 				{
 					_session!.PrintSummary();
 				}
@@ -882,11 +882,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override bool VerifyOutputs => UBAConfig.bWriteToDisk;
+		public override bool VerifyOutputs => UBAConfig.WriteToDisk;
 
 		(byte[]?, uint) BuildKnownInputs(LinkedAction action)
 		{
-			if (!UBAConfig.bUseKnownInputs)
+			if (!UBAConfig.UseKnownInputs)
 			{
 				return (null, 0);
 			}
@@ -1010,15 +1010,15 @@ namespace UnrealBuildTool
 
 			using ActionLogger actionLogger = new(inputActions.Count(), "Compiling C++ source code...", (line, isError) => WriteToolOutput(line, isError), () => FlushToolOutput(), logger)
 			{
-				ShowCompilationTimes = UBAConfig.bShowCompilationTimes,
-				ShowCPUUtilization = UBAConfig.bShowCPUUtilization,
-				PrintActionTargetNames = UBAConfig.bPrintActionTargetNames,
-				LogActionCommandLines = UBAConfig.bLogActionCommandLines,
-				ShowPerActionCompilationTimes = UBAConfig.bShowPerActionCompilationTimes,
+				ShowCompilationTimes = UBAConfig.ShowCompilationTimes,
+				ShowCPUUtilization = UBAConfig.ShowCPUUtilization,
+				PrintActionTargetNames = UBAConfig.PrintActionTargetNames,
+				LogActionCommandLines = UBAConfig.LogActionCommandLines,
+				ShowPerActionCompilationTimes = UBAConfig.ShowPerActionCompilationTimes,
 				CompactOutput = _compactOutput,
 			};
 
-			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, _config!, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
+			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, _config!, NumParallelProcesses, UBAConfig.ForceBuildAllRemote);
 
 			// This must not outlive the cancellation token source being cancelled in order for it to correctly save results.
 			await using IActionResultStore resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider(), logger);
@@ -1119,7 +1119,7 @@ namespace UnrealBuildTool
 							{
 								return Rerun("UBA error");
 							}
-							else if (exitCode != 0 && UBAConfig.bForcedRetryRemote)
+							else if (exitCode != 0 && UBAConfig.ForcedRetryRemote)
 							{
 								return Rerun("Force local retry");
 							}
@@ -1130,11 +1130,11 @@ namespace UnrealBuildTool
 
 					case ProcessExecutionType.Local:
 						{
-							if (UBAConfig.bAllowRetry && (exitCode != 0 && UBAConfig.bForcedRetry || (exitCode >= 9000 && exitCode < 10000)))
+							if (UBAConfig.AllowRetry && (exitCode != 0 && UBAConfig.ForcedRetry || (exitCode >= 9000 && exitCode < 10000)))
 							{
 								// If files are compressed (pch, obj etc), then native will not work so must retry detoured
 								// If vfs paths are used, then native will not work
-								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.UseVfs;
+								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.StoreObjFilesCompressed || action.RootPaths.UseVfs;
 
 								++userData.RetryCount;
 
@@ -1230,7 +1230,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (UBAConfig.bStopCompilationAfterErrors || UBAConfig.StopCompilationAfterNumErrors <= 0)
+					if (UBAConfig.StopCompilationAfterErrors || UBAConfig.StopCompilationAfterNumErrors <= 0)
 					{
 						cancelReason = "stop compilation after any errors";
 						shouldCancel = true;
@@ -1315,7 +1315,7 @@ namespace UnrealBuildTool
 				cacheTotalActions += bucket != 0 ? 0 : 1;
 			}
 
-			if (!UBAConfig.bForceBuildAllRemote)
+			if (!UBAConfig.ForceBuildAllRemote)
 			{
 				scheduler.SetAllowDisableRemoteExecution();
 			}
@@ -1372,9 +1372,9 @@ namespace UnrealBuildTool
 					_telemetryEvent = new TelemetryExecutorUBAEvent(Name, _ubaStartTimeUtc, success, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions,
 						localProcessedActions, remoteProcessedActions,
 						localRetryActions, forcedRetryActions,
-						!UBAConfig.bDisableRemote ? _agentCoordinators.Count : 0, !UBAConfig.bDisableRemote ? _successfulCoordinatorConnections : 0, !UBAConfig.bDisableRemote ? _failedCoordinatorConnections : 0,
-						!UBAConfig.bDisableRemote ? _ubaDurationWaitingForRemote : TimeSpan.Zero,
-						!UBAConfig.bDisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
+						!UBAConfig.DisableRemote ? _agentCoordinators.Count : 0, !UBAConfig.DisableRemote ? _successfulCoordinatorConnections : 0, !UBAConfig.DisableRemote ? _failedCoordinatorConnections : 0,
+						!UBAConfig.DisableRemote ? _ubaDurationWaitingForRemote : TimeSpan.Zero,
+						!UBAConfig.DisableRemote || _agentCoordinators.Count == 0 ? "Local" : _remoteConnectionMode,
 						DateTime.UtcNow,
 						peakProcessMemory, peakTotalMemory);
 				}
@@ -1416,7 +1416,7 @@ namespace UnrealBuildTool
 		/// <returns>If this action must be local, non-detoured</returns>
 		bool ForceLocalNoDetour(LinkedAction action)
 		{
-			if (!UBAConfig.bAllowDetour)
+			if (!UBAConfig.AllowDetour)
 			{
 				return true;
 			}
@@ -1441,7 +1441,7 @@ namespace UnrealBuildTool
 		bool CanRunRemotely(LinkedAction action) =>
 			action.bCanExecuteInUBA &&
 			action.bCanExecuteRemotely &&
-			(UBAConfig.bLinkRemote || action.ActionType != ActionType.Link) &&
+			(UBAConfig.LinkRemote || action.ActionType != ActionType.Link) &&
 			!ForceLocalNoDetour(action);
 
 		ProcessStartInfo GetActionStartInfo(LinkedAction action)
@@ -1468,7 +1468,7 @@ namespace UnrealBuildTool
 				UserData = action,
 				Description = description,
 				Configuration = action.bIsClangCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
-				LogFile = UBAConfig.bLogEnabled ? (action.Inner.ProducedItems.First().Location.GetFileName() + ".log") : null,
+				LogFile = UBAConfig.LogEnabled ? (action.Inner.ProducedItems.First().Location.GetFileName() + ".log") : null,
 			};
 
 			return startInfo;
@@ -1526,7 +1526,7 @@ namespace UnrealBuildTool
 
 		static bool IsCacheable(UnrealBuildAcceleratorConfig config, LinkedAction action)
 		{
-			return action.ArtifactMode.HasFlag(ArtifactMode.Enabled) && (config.bCacheLinkActions || action.ActionType != ActionType.Link);
+			return action.ArtifactMode.HasFlag(ArtifactMode.Enabled) && (config.CacheLinkActions || action.ActionType != ActionType.Link);
 		}
 
 		static uint GetCacheBucket(UnrealBuildAcceleratorConfig config, LinkedAction action, out string? cacheString)
@@ -1759,7 +1759,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			if (!UBAConfig.bCacheLinkActions && action.ActionType == ActionType.Link)
+			if (!UBAConfig.CacheLinkActions && action.ActionType == ActionType.Link)
 			{
 				return true;
 			}
@@ -1816,7 +1816,7 @@ namespace UnrealBuildTool
 			bool success = true;
 			foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients.Where(x => x.Key.CanWrite))
 			{
-				if (item.Key.bRequireVfs && !action.RootPaths.UseVfs)
+				if (item.Key.RequireVfs && !action.RootPaths.UseVfs)
 				{
 					continue;
 				}

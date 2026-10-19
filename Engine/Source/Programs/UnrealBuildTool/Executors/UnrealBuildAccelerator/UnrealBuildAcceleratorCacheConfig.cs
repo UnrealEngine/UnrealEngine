@@ -9,7 +9,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Configuration for Unreal Build Accelerator
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "UnrealBuildTool naming style")]
 	class UnrealBuildAcceleratorCacheConfig
 	{
 		/// <summary>
@@ -33,7 +32,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "RequireVFS")]
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.CacheProvider", "RequireVFS")]
-		public bool bRequireVfs { get; set; } = false;
+		public bool RequireVfs { get; set; } = false;
 
 		/// <summary>
 		/// If the cache can be written to

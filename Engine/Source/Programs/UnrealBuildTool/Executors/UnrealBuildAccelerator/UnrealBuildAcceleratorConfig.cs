@@ -9,7 +9,6 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Configuration for Unreal Build Accelerator
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "UnrealBuildTool naming style")]
 	class UnrealBuildAcceleratorConfig
 	{
 		/// <summary>
@@ -70,68 +69,68 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When set to true, UBA will not use any remote help
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDisableRemote")]
 		[CommandLine("-UBADisableRemote")]
-		public bool bDisableRemote
+		public bool DisableRemote
 		{
 			// Remote must be disabled if we don't allow detouring.
-			get => !bAllowDetour || _disableRemote;
+			get => !AllowDetour || _disableRemote;
 			set => _disableRemote = value;
 		}
 
 		/// <summary>
 		/// When set to true, UBA will force all actions that can be built remotely to be built remotely. This will hang if there are no remote agents available
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bForceBuildAllRemote")]
 		[CommandLine("-UBAForceRemote")]
-		public bool bForceBuildAllRemote { get; set; } = false;
+		public bool ForceBuildAllRemote { get; set; } = false;
 
 		private bool _allowRetry = true;
 		/// <summary>
 		/// When set to true, actions that fail locally with certain error codes will retry without uba.
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bAllowRetry")]
 		[CommandLine("-UBANoRetry", Value = "false")]
-		public bool bAllowRetry
+		public bool AllowRetry
 		{
-			get => bForcedRetry || _allowRetry;
+			get => ForcedRetry || _allowRetry;
 			set => _allowRetry = value;
 		}
 
 		/// <summary>
 		/// When set to true, all actions that fail locally with UBA will be retried without UBA.
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bForcedRetry")]
 		[CommandLine("-UBAForcedRetry")]
-		public bool bForcedRetry { get; set; } = false;
+		public bool ForcedRetry { get; set; } = false;
 
 		/// <summary>
 		/// When set to true, actions that fail remotely with UBA will be retried locally with UBA.
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bForcedRetryRemote")]
 		[CommandLine("-UBAForcedRetryRemote")]
-		public bool bForcedRetryRemote { get; set; } = false;
+		public bool ForcedRetryRemote { get; set; } = false;
 
 		/// <summary>
 		/// When set to true, all errors and warnings from UBA will be output at the appropriate severity level to the log (rather than being output as 'information' and attempting to continue regardless).
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bStrict")]
 		[CommandLine("-UBAStrict")]
-		public bool bStrict { get; set; } = false;
+		public bool Strict { get; set; } = false;
 
 		/// <summary>
 		/// If UBA should store cas compressed or raw
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bStoreRaw")]
 		[CommandLine("-UBAStoreRaw")]
-		public bool bStoreRaw { get; set; } = false;
+		public bool StoreRaw { get; set; } = false;
 
 		/// <summary>
 		/// If UBA should distribute linking to remote workers. This needs bandwidth but can be an optimization
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bLinkRemote")]
 		[CommandLine("-UBALinkRemote")]
-		public bool bLinkRemote { get; set; } = false;
+		public bool LinkRemote { get; set; } = false;
 
 		/// <summary>
 		/// The amount of gigabytes UBA is allowed to use to store workset and cached data. It is a good idea to have this >10gb
@@ -188,38 +187,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Use Quic protocol instead of Tcp (experimental)
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bUseQuic")]
 		[CommandLine("-UBAQuic", Value = "true")]
-		public bool bUseQuic { get; set; } = false;
+		public bool UseQuic { get; set; } = false;
 
 		/// <summary>
 		/// Enable logging of UBA processes
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bLogEnabled")]
 		[CommandLine("-UBALog", Value = "true")]
-		public bool bLogEnabled { get; set; } = false;
+		public bool LogEnabled { get; set; } = false;
 
 		/// <summary>
 		/// Prints summary of UBA stats at end of build
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bPrintSummary")]
 		[CommandLine("-UBAPrintSummary", Value = "true")]
-		public bool bPrintSummary { get; set; } = false;
+		public bool PrintSummary { get; set; } = false;
 
 		/// <summary>
 		/// Launch visualizer application which shows build progress
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bLaunchVisualizer")]
 		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "bLaunchVisualizer")]
 		[CommandLine("-UBAVisualizer", Value = "true")]
-		public bool bLaunchVisualizer { get; set; } = false;
+		public bool LaunchVisualizer { get; set; } = false;
 
 		/// <summary>
 		/// Resets the cas cache
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bResetCas")]
 		[CommandLine("-UBAResetCas", Value = "true")]
-		public bool bResetCas { get; set; } = false;
+		public bool ResetCas { get; set; } = false;
 
 		/// <summary>
 		/// Provide custom path for trace output file
@@ -231,47 +230,47 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add verbose details to the UBA trace
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDetailedTrace")]
 		[CommandLine("-UBADetailedTrace", Value = "true")]
-		public bool bDetailedTrace { get; set; }
+		public bool DetailedTrace { get; set; }
 
 		/// <summary>
 		/// Disable UBA waiting on available memory before spawning new processes
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDisableWaitOnMem")]
 		[CommandLine("-UBADisableWaitOnMem", Value = "true")]
-		public bool bDisableWaitOnMem { get; set; }
+		public bool DisableWaitOnMem { get; set; }
 
 		/// <summary>
 		/// Let UBA kill running processes when close to out of memory
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bAllowKillOnMem")]
 		[CommandLine("-UBAAllowKillOnMem", Value = "true")]
-		public bool bAllowKillOnMem { get; set; }
+		public bool AllowKillOnMem { get; set; }
 
 		/// <summary>
 		/// Store object (.obj) compressed on disk. Requires uba to do link step where it will decompress obj files again
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bStoreObjFilesCompressed")]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bStoreObjFilesCompressed")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true")]
 		[CommandLine("-UBADisableStoreObjFilesCompressed", Value = "false")]
 		[CommandLine("-nocompress", Value = "false")]
-		public bool bStoreObjFilesCompressed { get; set; }
+		public bool StoreObjFilesCompressed { get; set; }
 
 		/// <summary>
 		/// Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bWriteToDisk")]
 		[CommandLine("-UBANoWrite", Value = "false")]
-		public bool bWriteToDisk { get; set; } = true;
+		public bool WriteToDisk { get; set; } = true;
 
 		/// <summary>
 		/// Set to true to disable mimalloc and detouring of memory allocations.
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDisableCustomAlloc")]
 		[CommandLine("-UBANoCustomMalloc", Value = "true")]
-		public bool bDisableCustomAlloc { get; set; } = false;
+		public bool DisableCustomAlloc { get; set; } = false;
 
 		private string _zone = String.Empty;
 		/// <summary>
@@ -281,23 +280,23 @@ namespace UnrealBuildTool
 		[CommandLine("-UBAZone=")]
 		public string Zone
 		{
-			get => bDisableRemote ? "local" : _zone;
+			get => DisableRemote ? "local" : _zone;
 			set => _zone = value;
 		}
 
 		/// <summary>
 		/// Set to true to enable encryption when transferring files over the network.
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bUseCrypto")]
 		[CommandLine("-UBACrypto", Value = "true")]
-		public bool bUseCrypto { get; set; } = false;
+		public bool UseCrypto { get; set; } = false;
 
 		/// <summary>
 		/// Set to true to provide known inputs to processes that are run remote. This is an experimental feature to speed up build times when ping is higher
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bUseKnownInputs")]
 		[CommandLine("-UBAUseKnownInputs", Value = "true")]
-		public bool bUseKnownInputs { get; set; } = true;
+		public bool UseKnownInputs { get; set; } = true;
 
 		/// <summary>
 		/// Write yaml file with all actions that are queued for build. This can be used to replay using "UbaCli.exe local file.yaml"
@@ -309,23 +308,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set to true to see more info about what is happening inside uba and also log output from agents
 		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "bDetailedLog")]
 		[CommandLine("-UBADetailedLog", Value = "true")]
-		public bool bDetailedLog { get; set; } = false;
+		public bool DetailedLog { get; set; } = false;
 
 		/// <summary>
 		/// Disable all detouring making all actions run outside uba
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "AllowDetour")]
 		[CommandLine("-UBANoDetour", Value = "false")]
-		public bool bAllowDetour { get; set; } = true;
+		public bool AllowDetour { get; set; } = true;
 
 		/// <summary>
 		/// Write zero-byte placeholder files for exe/dll/pdb instead of the full files. This can be useful for validation builds or builds just populating cache
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "WritePlaceholders")]
 		[CommandLine("-UBAWritePlaceholders", Value = "true")]
-		public bool bWritePlaceholders { get; set; } = false;
+		public bool WritePlaceholders { get; set; } = false;
 
 		/// <summary>
 		/// Makes the shared memory used in UBA to be backed by a Temp+DeleteOnClose file. This trades committed memory charge for the risk of more I/O under RAM pressure
@@ -356,27 +355,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheShuffle")]
 		[CommandLine("-UBAShuffleCache")]
-		public bool bCacheShuffle { get; set; } = false;
+		public bool CacheShuffle { get; set; } = false;
 
 		/// <summary>
 		/// Shuffle the list of cache servers before each read attempt
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ForceNoCache")]
 		[CommandLine("-nocache")]
-		public bool bForceNoCache { get; set; } = false;
+		public bool ForceNoCache { get; set; } = false;
 
 		/// <summary>
 		/// Report reason a cache miss happened. Useful when searching for determinism/portability issues
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ReportCacheMissReason")]
 		[CommandLine("-UBAReportCacheMissReason")]
-		public bool bReportCacheMissReason { get; set; }
+		public bool ReportCacheMissReason { get; set; }
 
 		/// <summary>
 		/// Control if link actions should be downloaded from cache or not
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheLinkActions")]
-		public bool bCacheLinkActions { get; set; } = true;
+		public bool CacheLinkActions { get; set; } = true;
 
 		/// <summary>
 		/// Compression level. Options are None, SuperFast, VeryFast, Fast, Normal, Optimal1 to Optimal5
@@ -412,9 +411,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When enabled, will stop compiling targets after a compile error occurs.
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bStopCompilationAfterErrors")]
 		[CommandLine("-StopCompilationAfterErrors")]
-		public bool bStopCompilationAfterErrors { get; set; } = false;
+		public bool StopCompilationAfterErrors { get; set; } = false;
 
 		/// <summary>
 		/// When set, will stop compiling targets after a set number of errors occurs.
@@ -425,32 +424,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to show compilation times along with worst offenders or not.
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
-		public bool bShowCompilationTimes { get; set; } = Unreal.IsBuildMachine();
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bShowCompilationTimes")]
+		public bool ShowCompilationTimes { get; set; } = Unreal.IsBuildMachine();
 
 		/// <summary>
 		/// Whether to show compilation times for each executed action
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
-		public bool bShowPerActionCompilationTimes { get; set; } = Unreal.IsBuildMachine();
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bShowPerActionCompilationTimes")]
+		public bool ShowPerActionCompilationTimes { get; set; } = Unreal.IsBuildMachine();
 
 		/// <summary>
 		/// Whether to log command lines for actions being executed
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
-		public bool bLogActionCommandLines { get; set; } = false;
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bLogActionCommandLines")]
+		public bool LogActionCommandLines { get; set; } = false;
 
 		/// <summary>
 		/// Add target names for each action executed
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
-		public bool bPrintActionTargetNames { get; set; } = false;
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bPrintActionTargetNames")]
+		public bool PrintActionTargetNames { get; set; } = false;
 
 		/// <summary>
 		/// Whether to show CPU utilization after the work is complete.
 		/// </summary>
-		[XmlConfigFile(Category = "ParallelExecutor")]
-		public bool bShowCPUUtilization { get; set; } = Unreal.IsBuildMachine();
+		[XmlConfigFile(Category = "ParallelExecutor", Name = "bShowCPUUtilization")]
+		public bool ShowCPUUtilization { get; set; } = Unreal.IsBuildMachine();
 
 		/// <summary>
 		/// Whether to cleanup the UBA executor's resources on dispose. This will result in resources being freed sooner,
@@ -458,7 +457,7 @@ namespace UnrealBuildTool
 		/// Unless you know your UBT process will significantly outlive the UBA executor and need to free up resources now,
 		/// it's suggested you leave this as false.
 		/// </summary>
-		public bool bCleanupOnDispose { get; set; } = false;
+		public bool CleanupOnDispose { get; set; } = false;
 
 		/// <summary>
 		/// Whether UBA can retry actions natively if they fail when detoured locally

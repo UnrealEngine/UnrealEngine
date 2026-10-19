@@ -164,12 +164,12 @@ namespace UnrealBuildTool
 			UnrealBuildAcceleratorConfig config = UBAExecutor.GetAppliedConfig(targetDescriptors);
 
 			// Disable remote, as this is intended as a local executor.
-			config.bDisableRemote = true;
+			config.DisableRemote = true;
 
 			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
 			if (!buildConfiguration.AllowUBA)
 			{
-				config.bAllowDetour = false;
+				config.AllowDetour = false;
 			}
 			_localExecutor = new UBAExecutor(
 				config,

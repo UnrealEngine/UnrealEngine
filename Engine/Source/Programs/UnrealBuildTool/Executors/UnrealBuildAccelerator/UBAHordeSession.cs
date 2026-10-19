@@ -186,7 +186,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 			bool writeAccess = ubaConfig.WriteAccess;
-			return new UnrealBuildAcceleratorCacheConfig() { CacheServer = ubaConfig.CacheEndpoint, bRequireVfs = true, WriteCache = writeAccess.ToString(), Crypto = ubaConfig.CacheSessionKey, DesiredConnectionCount = desiredConnectionCount };
+			return new UnrealBuildAcceleratorCacheConfig() { CacheServer = ubaConfig.CacheEndpoint, RequireVfs = true, WriteCache = writeAccess.ToString(), Crypto = ubaConfig.CacheSessionKey, DesiredConnectionCount = desiredConnectionCount };
 		}
 
 		async Task<BlobLocator> CreateToolAsync(DirectoryReference baseDir, IEnumerable<FileReference> files, CancellationToken cancellationToken)
@@ -616,7 +616,7 @@ namespace UnrealBuildTool
 		{
 			using TelemetrySpan hordeCreateTimlineEvent = UbtTracer.StartActiveSpan("HordeCreate");
 
-			if (hordeConfig.bDisableHorde)
+			if (hordeConfig.DisableHorde)
 			{
 				logger.LogInformation("Horde disabled via command line option.");
 				return (null, "Disabled via command line");
@@ -741,7 +741,7 @@ namespace UnrealBuildTool
 							arguments.Add($"-Sentry=\"{_hordeConfig.UBASentryUrl}\"");
 						}
 						arguments.Add("-ProxyPort=" + self.ProxyPort!.AgentPort);
-						if (_config.bUseQuic)
+						if (_config.UseQuic)
 						{
 							arguments.Add("-quic");
 						}
@@ -772,17 +772,17 @@ namespace UnrealBuildTool
 							arguments.Add($"-Description=\"{desc}\"");
 						}
 
-						if (_config.bLogEnabled)
+						if (_config.LogEnabled)
 						{
 							arguments.Add("-Log");
 						}
 
-						LogLevel logLevel = _config.bDetailedLog ? LogLevel.Information : LogLevel.Debug;
+						LogLevel logLevel = _config.DetailedLog ? LogLevel.Information : LogLevel.Debug;
 
 						string executable = _targetWorkerPlatform == OSPlatform.Windows ? "UbaAgent.exe" : "UbaAgent";
 						logger.Log(logLevel, "Executing child process: {Executable} {Arguments}", executable, CommandLineArguments.Join(arguments));
 
-						bool allowWine = _hordeConfig.bHordeAllowWine && _targetWorkerPlatform == OSPlatform.Windows;
+						bool allowWine = _hordeConfig.HordeAllowWine && _targetWorkerPlatform == OSPlatform.Windows;
 						ExecuteProcessFlags execFlags = allowWine ? ExecuteProcessFlags.UseWine : ExecuteProcessFlags.None;
 						await using AgentManagedProcess process = await channel.ExecuteAsync(executable, arguments, null, null, execFlags, cancellationToken);
 						bool shouldConnect = !useListen;

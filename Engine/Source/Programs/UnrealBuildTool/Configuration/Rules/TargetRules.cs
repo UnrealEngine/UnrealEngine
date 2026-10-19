@@ -3543,7 +3543,7 @@ namespace UnrealBuildTool
 			{
 				UnrealBuildAcceleratorConfig ubaConfig = new();
 				XmlConfig.ApplyTo(ubaConfig);
-				bAllowUbaCompression = ubaConfig.bStoreObjFilesCompressed;
+				bAllowUbaCompression = ubaConfig.StoreObjFilesCompressed;
 			}
 
 			// Read settings from config files

@@ -46,7 +46,7 @@ internal class ExecutorFactory : IExecutorFactory
 		// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
 		if (!buildConfiguration.AllowUBA)
 		{
-			config.bAllowDetour = false;
+			config.AllowDetour = false;
 		}
 
 		return new UBAExecutor(
