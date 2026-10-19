@@ -677,7 +677,7 @@ bool FAvfMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/)
 #if !WITH_EDITOR
 		// Check if this file is in a pak file - if it is, AV Player can't load this we need to handle the data load requests manually
 		FPakPlatformFile* PakFileMgr = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-		if (PakFileMgr != nullptr && PakFileMgr->FindFileInPakFiles(*Path, nullptr, nullptr))
+		if (PakFileMgr != nullptr && PakFileMgr->FindFileInPakFiles(*Path))
 		{
 			// Force the AV player to not be able to decode the scheme - this makes it use our ResourceLoader
 			NSString* formatString = [NSString stringWithFormat:@"UE-Media://%@", [Path.GetNSString() stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]]];

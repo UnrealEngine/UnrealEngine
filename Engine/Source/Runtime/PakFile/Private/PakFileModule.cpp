@@ -19,7 +19,7 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Singleton = MakeUnique<FPakPlatformFile>();
+		Singleton = MakeUnique<FDefaultPakPlatformFile>();
 		FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("RSA"));
 	}
 

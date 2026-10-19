@@ -37,21 +37,17 @@ public:
 	{
 		using namespace UE::IoDispatcherDebug;
 
-		{
-			UE::TScopeLock ScopedLock(PakPlatformFile.PakListCritical);
-
-			for (const FPakPlatformFile::FPakListEntry& Entry : PakPlatformFile.PakFiles)
+		PakPlatformFile.ForEachMountedPak([&Builder](const FPakFileBase& PakFile, uint32 ReadOrder)
 			{
 				FMountFileRecord Record;
-				Record.Path = Entry.PakFile->GetFilename();
+				Record.Path = PakFile.PakGetPakFilename();
 				Record.Type = EMountFileType::Pak;
 				Record.State = EMountState::Mounted;
-				Record.Order = static_cast<int32>(Entry.ReadOrder);
-				Record.Details.Emplace(TEXT("MountPoint"), Entry.PakFile->GetMountPoint());
-				Record.Details.Emplace(TEXT("PakchunkIndex"), LexToString(Entry.PakFile->PakGetPakchunkIndex()));
+				Record.Order = static_cast<int32>(ReadOrder);
+				Record.Details.Emplace(TEXT("MountPoint"), PakFile.PakGetMountPoint());
+				Record.Details.Emplace(TEXT("PakchunkIndex"), LexToString(PakFile.PakGetPakchunkIndex()));
 				Builder.AddFile(MoveTemp(Record));
-			}
-		}
+			});
 
 		/**
 		 * Paks waiting for an encryption key are not reported. PendingEncryptedPakFiles is added to and removed from

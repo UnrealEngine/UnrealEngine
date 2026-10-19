@@ -81,7 +81,6 @@ namespace UE::PakFile::Private
 	template<bool bInAllowDuplicateKeys = false>
 	struct FPakEntryFilenameSetKeyFuncs;
 }
-namespace UE::PakFile { class FPakDebugInfoProvider; }
 namespace UE::IoStore { class IFileIoDispatcherBackend; }
 struct FIoContainerHeader;
 
@@ -144,8 +143,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FPakPrincipalSignatureTableCheckFailureHandl
 /** Delegate which allows a project to configure Index Pruning.  This is a delegate instead of a config file because config files are loaded after the first PakFiles */
 DECLARE_DELEGATE_ThreeParams(FPakSetIndexSettings, bool& /* bKeepFullDirectory*/, bool& /* bValidatePruning */, bool& /* bDelayPruning */);
 
-UE_DEPRECATED("5.1", "Use FPakPrincipalSignatureTableCheckFailureHandler instead")
-typedef FPakPrincipalSignatureTableCheckFailureHandler FPakMasterSignatureTableCheckFailureHandler;
 /**
  * Struct which holds pak file info (version, index offset, hash value).
  */
@@ -885,12 +882,46 @@ struct FPakEntryPair
 	FPakEntry Info;
 };
 
+/** Abstract base class for PAK/container file(s). */
+class FPakFileBase
+	: public IPakFile
+	, public IRefCountedObject
+{
+public:
+	virtual ~FPakFileBase() = default;
+};
+
+using FPakFileRef = TRefCountPtr<FPakFileBase>;
+
 /**
  * Pak file.
  */
-class FPakFile : FNoncopyable, public FRefCountedObject, public IPakFile
+class FPakFile
+	: FNoncopyable
+	, public FPakFileBase
 {
 public:
+	virtual void AddRef() const override
+	{
+		RefCount.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	virtual FReturnedRefCountValue Release() const override
+	{
+		const int32 PreviousRefCount = RefCount.fetch_sub(1, std::memory_order_acq_rel);
+		if (PreviousRefCount == 1)
+		{
+			delete this;
+		}
+
+		return FReturnedRefCountValue{ static_cast<uint32>(PreviousRefCount - 1) };
+	}
+
+	virtual FReturnedRefCountValue GetRefCount() const override
+	{
+		return FReturnedRefCountValue{ static_cast<uint32>(RefCount.load(std::memory_order_relaxed)) };
+	}
+
 	/** Index data that provides a map from the hash of a Filename to an FPakEntryLocation */
 	typedef TMap<uint64, FPakEntryLocation> FPathHashIndex;
 	/** Index data that keeps an in-memory directoryname/filename tree to map a Filename to an FPakEntryLocation */
@@ -942,9 +973,9 @@ public:
 	};
 
 private:
-	friend class FPakPlatformFile;
+	friend class FDefaultPakPlatformFile;
 	template<typename OpenOptionsType>
-	friend FOpenMappedResult TOpenMappedExImpl(class FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+	friend FOpenMappedResult TOpenMappedExImpl(class FDefaultPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
 		FOpenMappedResult(IPlatformFile::* LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
 
 	/** Pak filename. */
@@ -1133,7 +1164,8 @@ public:
 private:
 	/** Private destructor, use AddRef/Release instead */
 	PAKFILE_API virtual ~FPakFile();
-	friend class FRefCountedObject;
+
+	mutable std::atomic<int32> RefCount{ 0 };
 
 public:
 
@@ -1234,19 +1266,6 @@ public:
 	const FString& GetMountPoint() const
 	{
 		return MountPoint;
-	}
-
-	template <class ContainerType>
-	UE_DEPRECATED(5.4, "Use version that takes a TArray<FString>& instead.")
-	void FindPrunedFilesAtPath(ContainerType& OutFiles, const TCHAR* InPath,
-		bool bIncludeFiles = true, bool bIncludeDirectories = false, bool bRecursive = false) const
-	{
-		TArray<FString> LocalFiles;
-		FindPrunedFilesAtPath(InPath, LocalFiles, bIncludeFiles, bIncludeDirectories, bRecursive);
-		for (FString& File : LocalFiles)
-		{
-			OutFiles.Add(File);
-		}
 	}
 
 	/**
@@ -2095,10 +2114,204 @@ struct FPakMountArgs
 	bool bLoadIndex = true;
 };
 
+/** Provides information about the physical location of file/chunk on disk. */
+struct FPakPhysicalFileLocation
+{
+	/** Path of the pak file or container partition holding the file */
+	FString Filename;
+	/** Offset of the file's first byte in Filename */
+	int64 Offset = INDEX_NONE;
+	/** Size of the file's bytes on disk */
+	int64 Size = INDEX_NONE;
+	/** Compression method of the file's bytes, NAME_None if uncompressed */
+	FName CompressionMethod;
+	/** True if the file's bytes are encrypted */
+	bool bEncrypted = false;
+
+	bool IsValid() const { return Offset >= 0; }
+};
+
+/** Abstract base class for containerized file system(s). */
+class FPakPlatformFile
+	: public IPlatformFile
+{
+public:
+
+	static PAKFILE_API bool bMountFailOnMissingUtoc;
+
+	/** Get the unique name for the pak platform file layer */
+	static const TCHAR* GetTypeName();
+
+	/** Get the wild card pattern used to identify paks to load on startup */
+	PAKFILE_API static const TCHAR* GetMountStartupPaksWildCard();
+
+	/** Overrides the wildcard used for searching paks. Call before initialization */
+	PAKFILE_API static void SetMountStartupPaksWildCard(const FString& WildCard);
+
+	/** Gets all pak file locations. */
+	PAKFILE_API static void GetPakFolders(const TCHAR* CmdLine, TArray<FString>& OutPakFolders);
+
+	/** Helper function for accessing pak encryption key */
+	PAKFILE_API static void GetPakEncryptionKey(FAES::FAESKey& OutKey, const FGuid& InEncryptionKeyGuid);
+
+	/**
+	* Load a pak signature file. Validates the contents by comparing a SHA hash of the chunk table against and encrypted version that
+	* is stored within the file. Returns nullptr if the data is missing or fails the signature check. This function also calls
+	* the generic pak signature failure delegates if anything is wrong.
+	*/
+	PAKFILE_API static TSharedPtr<const struct FPakSignatureFile, ESPMode::ThreadSafe> GetPakSignatureFile(const TCHAR* InFilename);
+
+	/** Remove the intenrally cached pointer to the signature file for the specified pak */
+	PAKFILE_API static void RemoveCachedPakSignaturesFile(const TCHAR* InFilename);
+
+	// Access static delegate for loose file security
+	PAKFILE_API static FFilenameSecurityDelegate& GetFilenameSecurityDelegate();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Access static delegate for custom encryption
+	PAKFILE_API static FPakCustomEncryptionDelegate& GetPakCustomEncryptionDelegate();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	struct FPakSigningFailureHandlerData
+	{
+		FCriticalSection& GetLock() { return Lock; }
+		FPakChunkSignatureCheckFailedHandler& GetPakChunkSignatureCheckFailedDelegate() { return ChunkSignatureCheckFailedDelegate; }
+		FPakPrincipalSignatureTableCheckFailureHandler& GetPrincipalSignatureTableCheckFailedDelegate() { return MasterSignatureTableCheckFailedDelegate; }
+
+	private:
+		FCriticalSection Lock;
+		FPakChunkSignatureCheckFailedHandler ChunkSignatureCheckFailedDelegate;
+		FPakPrincipalSignatureTableCheckFailureHandler MasterSignatureTableCheckFailedDelegate;
+	};
+
+	// Access static delegate for handling a Pak signature check failure
+	PAKFILE_API static FPakSigningFailureHandlerData& GetPakSigningFailureHandlerData();
+	
+	// Broadcast a signature check failure through any registered delegates in a thread safe way
+	PAKFILE_API static void BroadcastPakChunkSignatureCheckFailure(const FPakChunkSignatureCheckFailedData& InData);
+
+	// Broadcast a principal signature table failure through any registered delegates in a thread safe way
+	PAKFILE_API static void BroadcastPakPrincipalSignatureTableCheckFailure(const FString& InFilename);
+
+	// Access static delegate for setting PakIndex settings.
+	PAKFILE_API static FPakSetIndexSettings& GetPakSetIndexSettingsDelegate();
+
+	/** Returns the RelativePathFromMount Filename for every file found in the given Iostore Container */
+	PAKFILE_API static void GetFilenamesFromIostoreContainer(const FString& InContainerName, TArray<FString>& OutFileList);
+
+	/** Returns the RelativePathFromMount Filename for every Filename found in the Iostore Container that relates to the provided block indexes */
+	PAKFILE_API static void GetFilenamesFromIostoreByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList);
+
+	/** Iterates Iostore Container while Predicate returns true */
+	PAKFILE_API static void ForeachPackageInIostoreWhile(TFunctionRef<bool(FName)> Predicate);
+
+#if PAK_TRACKER
+	PAKFILE_API static TMap<FString, int32> GPakSizeMap;
+	PAKFILE_API static void TrackPak(const TCHAR* Filename, const FPakEntry* PakEntry);
+	static TMap<FString, int32>& GetPakMap() { return GPakSizeMap; }
+#endif
+
+	// Internal cache of pak signature files
+	PAKFILE_API static TMap<FName, TSharedPtr<const struct FPakSignatureFile, ESPMode::ThreadSafe>> PakSignatureFileCache;
+	PAKFILE_API static FCriticalSection PakSignatureFileCacheLock;
+
+	FPakPlatformFile() = default;
+	virtual ~FPakPlatformFile() = default;
+
+	virtual const TCHAR*				GetName() const override;
+
+	/**
+	 * Mounts a pak file at the specified path.
+	 *
+	 * In most cases, this should not be called directly. Instead use the mounting delegates in FCoreDelegates
+	 * 
+	 * @param InPakFilename Pak filename.
+	 * @param InPath Path to mount the pak at.
+	 */
+	virtual bool Mount(const TCHAR* InPakFilename, uint32 PakOrder, const TCHAR* InPath = nullptr, bool bLoadIndex = true) = 0;
+	virtual bool Unmount(const TCHAR* InPakFilename) = 0;
+	virtual int32 MountAllPakFiles(const TArray<FString>& PakFolders) = 0;
+	virtual int32 MountAllPakFiles(const TArray<FString>& PakFolders, const FString& WildCard) = 0;
+
+	/** Re-creates all the pak readers */
+	virtual bool ReloadPakReaders() = 0;
+
+	/** Make unique in memory pak files from a list of named files */
+	virtual void MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles) = 0;
+
+	/**
+	 * Finds a file in all available pak files.
+	 *
+	 * @param Filename File to find in pak files.
+	 * @param OutPakFile Pak file where the filename was found, for the overloads that take one.
+	 * @param OutLocation Physical location of the file's bytes, for the overloads that take one.
+	 * @return true if the file was found, false otherwise.
+	 */
+	virtual bool FindFileInPakFiles(const TCHAR* Filename) = 0;
+	virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile) = 0;
+	virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakPhysicalFileLocation& OutLocation) = 0;
+	virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile, FPakPhysicalFileLocation& OutLocation) = 0;
+
+	UE_DEPRECATED(6.0, "Use the overloads taking FPakPhysicalFileLocation&.")
+	PAKFILE_API bool FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile, FPakEntry* OutEntry = nullptr);
+
+	/** Determine location information for a given pakchunk index. Will be DoesNotExist if the pak file wasn't detected, NotAvailable if it exists but hasn't been mounted due to a missing encryption key, or LocalFast if it exists and has been mounted */
+	virtual EChunkLocation::Type GetPakChunkLocation(int32 InPakchunkIndex) const = 0;
+
+	/** Returns true if any of the mounted or pending pak files are chunks (filenames starting pakchunkN) */
+	virtual bool AnyChunksAvailable() const = 0;
+
+	/** Get a list of all pak files which have been successfully mounted */
+	virtual void GetMountedPakFilenames(TArray<FString>& PakFilenames) = 0;
+	virtual void GetMountedPakFilenames(TSet<FString>& PakFilenames) = 0;
+
+	/** Gets a set of the mounted chunk Ids. */
+	virtual void GetMountedChunkIds(TSet<int32>& OutChunkIds) = 0;
+	virtual void OptimizeMemoryUsageForMountedPaks() = 0;
+
+	/**
+	 * Re-evaluates the PakchunkIndex of any known pak that doesn't already have one from its serialized trailer.
+	 * Lets the AssetManager resolve named pak chunks (via the name override) for paks written before the index
+	 * was serialized; paks that carry a trailer index are left untouched.
+	 */
+	virtual void RefreshPakChunkIndicies() = 0;
+
+	/* Get a list of RelativePathFromMount for every file in the given Pak that lives in any of the given chunks.  Only searches the Pruned DirectoryIndex */
+	virtual void GetPrunedFilenamesInChunk(const FString& InPakFilename, const TArray<int32>& InChunkIDs, TArray<FString>& OutFileList) = 0;
+
+	/** Gets a list of FullPaths (includes Mount directory) for every File in the given Pak's Pruned DirectoryIndex */
+	virtual void GetPrunedFilenamesInPakFile(const FString& InPakFilename, TArray<FString>& OutFileList) = 0;
+	virtual void ReleaseOldReaders() = 0;
+	virtual void ForEachMountedPak(TFunctionRef<void(const FPakFileBase& PakFile, uint32 ReadOrder)> Callback) const = 0;
+
+	/** Returns the RelativePathFromMount Filename for every file found in the given Iostore Container */
+	virtual void GetIostoreContainerFilenames(const FString& InContainerName, TArray<FString>& OutFileList) = 0;
+
+	/** Returns the RelativePathFromMount Filename for every Filename found in the Iostore Container that relates to the provided block indexes */
+	virtual void GetIostoreFilenamesByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList) = 0;
+
+	/** Iterates Iostore Container while Predicate returns true */
+	virtual void ForeachPackageInIostore(TFunctionRef<bool(FName)> Predicate) = 0;
+
+protected:
+	PAKFILE_API virtual bool IsPakFileInstalled(const FString& InFilename) const;
+};
+
+inline const TCHAR* FPakPlatformFile::GetTypeName()
+{
+	return TEXT("PakFile");
+}
+
+inline const TCHAR* FPakPlatformFile::GetName() const
+{
+	return GetTypeName();
+}
+
 /**
  * Platform file wrapper to be able to use pak files.
  **/
-class FPakPlatformFile : public IPlatformFile
+class FDefaultPakPlatformFile
+	: public FPakPlatformFile
 {
 	struct FPakListEntry
 	{
@@ -2118,7 +2331,6 @@ class FPakPlatformFile : public IPlatformFile
 
 	template<bool bInAllowDuplicateKeys>
 	friend struct UE::PakFile::Private::FPakEntryFilenameSetKeyFuncs;
-	friend class UE::PakFile::FPakDebugInfoProvider;
 
 	struct FPakListDeferredEntry
 	{
@@ -2190,6 +2402,12 @@ class FPakPlatformFile : public IPlatformFile
 	 */
 	PAKFILE_API bool BufferedCopyFile(IFileHandle& Dest, IFileHandle& Source, const int64 FileSize, uint8* Buffer, const int64 BufferSize) const;
 
+	PAKFILE_API static bool FindFileInPakFilesInternal(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
+		TRefCountPtr<FPakFile>& OutPakFile, FPakEntry* OutEntry = nullptr);
+
+	PAKFILE_API bool FindFileInPakFilesInternal(const TCHAR* Filename, TRefCountPtr<FPakFile>& OutPakFile,
+		FPakEntry* OutEntry = nullptr);
+
 	/**
 	 * Creates file handle to read from Pak file.
 	 *
@@ -2227,14 +2445,19 @@ class FPakPlatformFile : public IPlatformFile
 	 * @param Directory Directory to (recursively) look for pak files in
 	 * @param OutPakFiles List of pak files
 	 */
-	PAKFILE_API static void FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles);
+	PAKFILE_API void FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles) const;
 
 	/**
 	 * Finds all pak files in the known pak folders
 	 *
 	 * @param OutPakFiles List of all found pak files
 	 */
-	PAKFILE_API static void FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles);
+	PAKFILE_API void FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles) const;
+
+	/**
+	 * Checks if pak files exist in any of the known pak file locations.
+	 */
+	PAKFILE_API bool CheckIfPakFilesExist(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders) const;
 
 	/**
 	 * When security is enabled, determine if this filename can be looked for in the lower level file system
@@ -2253,14 +2476,6 @@ class FPakPlatformFile : public IPlatformFile
 	PAKFILE_API void RegisterEncryptionKey(const FGuid& InEncryptionKeyGuid, const FAES::FAESKey& InKey);
 
 	/**
-	 * Checks with any current chunk installation system if the given pak file is installed
-	 * 
-	 * @param InFilename  the pak filename to check
-	 * @return whether the pak file is installed
-	 */
-	PAKFILE_API static bool IsPakFileInstalled(const FString& InFilename);
-
-	/**
 	 * Mounts an I/O store container TOC patch (_P.utoc) on its own, without a .pak file.
 	 *
 	 * @param MountArgs			mount arguments, where PakFilename is the path to the container TOC patch
@@ -2272,8 +2487,6 @@ class FPakPlatformFile : public IPlatformFile
 
 public:
 
-	static PAKFILE_API bool bMountFailOnMissingUtoc;
-
 	//~ For visibility of overloads we don't override
 	using IPlatformFile::IterateDirectory;
 	using IPlatformFile::IterateDirectoryRecursively;
@@ -2281,37 +2494,19 @@ public:
 	using IPlatformFile::IterateDirectoryStatRecursively;
 
 	/**
-	 * Get the unique name for the pak platform file layer
-	 */
-	static const TCHAR* GetTypeName()
-	{
-		return TEXT("PakFile");
-	}
-
-	/**
-	 * Get the wild card pattern used to identify paks to load on startup
-	 */
-	PAKFILE_API static const TCHAR* GetMountStartupPaksWildCard();
-
-	/**
-	 * Overrides the wildcard used for searching paks. Call before initialization
-	 */
-	PAKFILE_API static void SetMountStartupPaksWildCard(const FString& WildCard);
-
-	/**
 	* Determine location information for a given pakchunk index. Will be DoesNotExist if the pak file wasn't detected, NotAvailable if it exists but hasn't been mounted due to a missing encryption key, or LocalFast if it exists and has been mounted
 	*/
-	PAKFILE_API EChunkLocation::Type GetPakChunkLocation(int32 InPakchunkIndex) const;
+	PAKFILE_API virtual EChunkLocation::Type GetPakChunkLocation(int32 InPakchunkIndex) const override;
 
 	/**
 	* Returns true if any of the mounted or pending pak files are chunks (filenames starting pakchunkN)
 	*/
-	PAKFILE_API bool AnyChunksAvailable() const;
+	PAKFILE_API virtual bool AnyChunksAvailable() const override;
 
 	/**
 	* Get a list of all pak files which have been successfully mounted
 	*/
-	inline void GetMountedPakFilenames(TArray<FString>& PakFilenames)
+	virtual void GetMountedPakFilenames(TArray<FString>& PakFilenames) override
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
@@ -2324,7 +2519,7 @@ public:
 	/**
 	* Get a list of all pak files which have been successfully mounted
 	*/
-	inline void GetMountedPakFilenames(TSet<FString>& PakFilenames)
+	virtual void GetMountedPakFilenames(TSet<FString>& PakFilenames) override
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
@@ -2337,7 +2532,7 @@ public:
 	/**
 	* Gets a set of the mounted chunk Ids.
 	*/
-	inline void GetMountedChunkIds(TSet<int32>& OutChunkIds)
+	virtual void GetMountedChunkIds(TSet<int32>& OutChunkIds) override
 	{
 		UE::TScopeLock ScopedLock(PakListCritical);
 		OutChunkIds.Empty(PakFiles.Num());
@@ -2348,49 +2543,22 @@ public:
 	}
 
 	/**
-	 * Checks if pak files exist in any of the known pak file locations.
-	 */
-	PAKFILE_API static bool CheckIfPakFilesExist(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders);
-
-	/**
-	 * Gets all pak file locations.
-	 */
-	PAKFILE_API static void GetPakFolders(const TCHAR* CmdLine, TArray<FString>& OutPakFolders);
-
-	/**
-	* Helper function for accessing pak encryption key
-	*/
-	PAKFILE_API static void GetPakEncryptionKey(FAES::FAESKey& OutKey, const FGuid& InEncryptionKeyGuid);
-
-	/**
-	* Load a pak signature file. Validates the contents by comparing a SHA hash of the chunk table against and encrypted version that
-	* is stored within the file. Returns nullptr if the data is missing or fails the signature check. This function also calls
-	* the generic pak signature failure delegates if anything is wrong.
-	*/
-	PAKFILE_API static TSharedPtr<const struct FPakSignatureFile, ESPMode::ThreadSafe> GetPakSignatureFile(const TCHAR* InFilename);
-
-	/**
-	 * Remove the intenrally cached pointer to the signature file for the specified pak
-	 */
-	PAKFILE_API static void RemoveCachedPakSignaturesFile(const TCHAR* InFilename);
-
-	/**
 	 * Constructor.
 	 * 
 	 * @param InLowerLevel Wrapper platform file.
 	 */
-	PAKFILE_API FPakPlatformFile();
+	PAKFILE_API FDefaultPakPlatformFile();
 
 	/**
 	 * Destructor.
 	 */
-	PAKFILE_API virtual ~FPakPlatformFile();
+	PAKFILE_API virtual ~FDefaultPakPlatformFile() override;
 
 	PAKFILE_API virtual bool ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const override;
 	PAKFILE_API virtual bool Initialize(IPlatformFile* Inner, const TCHAR* CommandLineParam) override;
 	PAKFILE_API virtual void InitializeNewAsyncIO() override;
 
-	PAKFILE_API void OptimizeMemoryUsageForMountedPaks();
+	PAKFILE_API virtual void OptimizeMemoryUsageForMountedPaks() override;
 
 	virtual IPlatformFile* GetLowerLevel() override
 	{
@@ -2399,11 +2567,6 @@ public:
 	virtual void SetLowerLevel(IPlatformFile* NewLowerLevel) override
 	{
 		LowerLevel = NewLowerLevel;
-	}
-
-	virtual const TCHAR* GetName() const override
-	{
-		return FPakPlatformFile::GetTypeName();
 	}
 
 	PAKFILE_API void Tick() override;
@@ -2415,10 +2578,9 @@ public:
 	 * 
 	 * @param InPakFilename Pak filename.
 	 * @param InPath Path to mount the pak at.
-	 * @param OutPakListEntry for internal use
 	 * @param OutIoMountStatus Status of the pak or associated iostore mount
 	 */
-	PAKFILE_API bool Mount(const TCHAR* InPakFilename, uint32 PakOrder, const TCHAR* InPath = nullptr, bool bLoadIndex = true, FPakListEntry* OutPakListEntry = nullptr);
+	PAKFILE_API virtual bool Mount(const TCHAR* InPakFilename, uint32 PakOrder, const TCHAR* InPath = nullptr, bool bLoadIndex = true) override;
 
 	/**
 	 * Mounts a pak file at the specified path.
@@ -2431,41 +2593,50 @@ public:
 	 */
 	PAKFILE_API bool Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMountStatus = nullptr, FPakListEntry* OutPakListEntry = nullptr);
 
-	PAKFILE_API bool Unmount(const TCHAR* InPakFilename);
+	PAKFILE_API virtual bool Unmount(const TCHAR* InPakFilename) override;
 
-	PAKFILE_API int32 MountAllPakFiles(const TArray<FString>& PakFolders);
-	PAKFILE_API int32 MountAllPakFiles(const TArray<FString>& PakFolders, const FString& WildCard);
+	PAKFILE_API virtual int32 MountAllPakFiles(const TArray<FString>& PakFolders) override;
+	PAKFILE_API virtual int32 MountAllPakFiles(const TArray<FString>& PakFolders, const FString& WildCard) override;
 
 	/**
 	 * Re-creates all the pak readers
 	 */
-	PAKFILE_API bool ReloadPakReaders();
+	PAKFILE_API virtual bool ReloadPakReaders() override;
 
 	/**
 	 * Make unique in memory pak files from a list of named files
 	 */
-	PAKFILE_API virtual void MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles);
+	PAKFILE_API virtual void MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles) override;
 
 	/**
 	 * Finds a file in the specified pak files.
 	 *
 	 * @param Paks Pak files to find the file in.
 	 * @param Filename File to find in pak files.
-	 * @param OutPakFile Optional pointer to a pak file where the filename was found.
+	 * @param OutPakFile Pak file where the filename was found.
+	 * @param OutEntry Pak entry of the file.
 	 * @return true if the file was found, false otherwise.
 	 */
 	PAKFILE_API static bool FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
-		TRefCountPtr<FPakFile>* OutPakFile, FPakEntry* OutEntry = nullptr);
+		FPakFileRef& OutPakFile, FPakEntry& OutEntry);
 
 	/**
 	 * Finds a file in all available pak files.
 	 *
 	 * @param Filename File to find in pak files.
-	 * @param OutPakFile Optional pointer to a pak file where the filename was found.
+	 * @param OutPakFile Pak file where the filename was found, for the overloads that take one.
+	 * @param OutLocation Physical location of the file's bytes, for the overloads that take one.
 	 * @return true if the file was found, false otherwise.
 	 */
-	PAKFILE_API bool FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile = nullptr,
-		FPakEntry* OutEntry = nullptr);
+	PAKFILE_API virtual bool FindFileInPakFiles(const TCHAR* Filename) override;
+
+	PAKFILE_API virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile) override;
+
+	PAKFILE_API virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakPhysicalFileLocation& OutLocation) override;
+
+	PAKFILE_API virtual bool FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile, FPakPhysicalFileLocation& OutLocation) override;
+
+	PAKFILE_API bool FindFileInPakFiles(const TCHAR* Filename, FPakEntry& OutEntry);
 
 	//~ Begin IPlatformFile Interface
 	virtual bool FileExists(const TCHAR* Filename) override
@@ -2488,7 +2659,7 @@ public:
 	{
 		// Check pak files first
 		FPakEntry FileEntry;
-		if (FindFileInPakFiles(Filename, nullptr, &FileEntry))
+		if (FindFileInPakFiles(Filename, FileEntry))
 		{
 			return FileEntry.CompressionMethodIndex != 0 ? FileEntry.UncompressedSize : FileEntry.Size;
 		}
@@ -2570,7 +2741,7 @@ public:
 	{
 		// Check pak files first.
 		TRefCountPtr<FPakFile> PakFile = NULL;
-		if (FindFileInPakFiles(Filename, &PakFile))
+		if (FindFileInPakFilesInternal(Filename, PakFile))
 		{
 			return PakFile->GetTimestamp();
 		}
@@ -2589,8 +2760,8 @@ public:
 	{
 		TRefCountPtr<FPakFile> PakFileA;
 		TRefCountPtr<FPakFile> PakFileB;
-		FindFileInPakFiles(FilenameA, &PakFileA);
-		FindFileInPakFiles(FilenameB, &PakFileB);
+		FindFileInPakFilesInternal(FilenameA, PakFileA);
+		FindFileInPakFilesInternal(FilenameB, PakFileB);
 
 		// If either file exists, we'll assume both should exist here and therefore we can skip the
 		// request to the lower level platform file.
@@ -2630,7 +2801,7 @@ public:
 	{
 		// AccessTimestamp not yet supported in pak files (although it is possible).
 		TRefCountPtr<FPakFile> PakFile;
-		if (FindFileInPakFiles(Filename, &PakFile))
+		if (FindFileInPakFilesInternal(Filename, PakFile))
 		{
 			return PakFile->GetTimestamp();
 		}
@@ -2647,7 +2818,7 @@ public:
 	{
 		FPakEntry FileEntry;
 		TRefCountPtr<FPakFile> PakFile;
-		if (FindFileInPakFiles(Filename, &PakFile, &FileEntry))
+		if (FindFileInPakFilesInternal(Filename, PakFile, &FileEntry))
 		{
 			const FString Path(FPaths::GetPath(Filename));
 			FPakFile::FScopedPakDirectoryIndexAccess ScopeAccess(*PakFile);
@@ -2730,7 +2901,7 @@ public:
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
 	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override;
 	template<typename OpenOptionsType>
-	friend FOpenMappedResult TOpenMappedExImpl(FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+	friend FOpenMappedResult TOpenMappedExImpl(FDefaultPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
 		FOpenMappedResult(IPlatformFile::*LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
 
 	/**
@@ -2740,17 +2911,17 @@ public:
 	 * @param Pak Pak to convert the filename realative to.
 	 * @param Relative filename.
 	 */
-	FString ConvertToPakRelativePath(const TCHAR* Filename, const FPakFile* Pak)
+	FString ConvertToPakRelativePath(const TCHAR* Filename, const FPakFileBase* Pak)
 	{
 		FString RelativeFilename(Filename);
-		return RelativeFilename.Mid(Pak->GetMountPoint().Len());
+		return RelativeFilename.Mid(Pak->PakGetMountPoint().Len());
 	}
 
 	FString ConvertToAbsolutePathForExternalAppForRead(const TCHAR* Filename) override
 	{
 		// Check in Pak file first
 		TRefCountPtr<FPakFile> Pak;
-		if (FindFileInPakFiles(Filename, &Pak))
+		if (FindFileInPakFilesInternal(Filename, Pak))
 		{
 			return FString::Printf(TEXT("Pak: %s/%s"), *Pak->GetFilename(), *ConvertToPakRelativePath(Filename, Pak));
 		}
@@ -2764,7 +2935,7 @@ public:
 	{
 		// Check in Pak file first
 		TRefCountPtr<FPakFile> Pak;
-		if (FindFileInPakFiles(Filename, &Pak))
+		if (FindFileInPakFilesInternal(Filename, Pak))
 		{
 			return FString::Printf(TEXT("Pak: %s/%s"), *Pak->GetFilename(), *ConvertToPakRelativePath(Filename, Pak));
 		}
@@ -2780,65 +2951,21 @@ public:
 	 * Lets the AssetManager resolve named pak chunks (via the name override) for paks written before the index
 	 * was serialized; paks that carry a trailer index are left untouched.
 	 */
-	PAKFILE_API void RefreshPakChunkIndicies();
-
-	// Access static delegate for loose file security
-	PAKFILE_API static FFilenameSecurityDelegate& GetFilenameSecurityDelegate();
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Access static delegate for custom encryption
-	PAKFILE_API static FPakCustomEncryptionDelegate& GetPakCustomEncryptionDelegate();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	struct FPakSigningFailureHandlerData
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FCriticalSection& GetLock() { return Lock; }
-		FPakChunkSignatureCheckFailedHandler& GetPakChunkSignatureCheckFailedDelegate() { return ChunkSignatureCheckFailedDelegate; }
-		FPakPrincipalSignatureTableCheckFailureHandler& GetPrincipalSignatureTableCheckFailedDelegate() { return MasterSignatureTableCheckFailedDelegate; }
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		UE_DEPRECATED("5.1", "Use GetLock instead")
-		FCriticalSection Lock;
-
-		UE_DEPRECATED("5.1", "Use GetPakChunkSignatureCheckFailedDelegate instead")
-		FPakChunkSignatureCheckFailedHandler ChunkSignatureCheckFailedDelegate;
-
-		UE_DEPRECATED("5.1", "Use GetPrincipalSignatureTableCheckFailureDelegate instead")
-		FPakPrincipalSignatureTableCheckFailureHandler MasterSignatureTableCheckFailedDelegate;
-	};
-
-	// Access static delegate for handling a Pak signature check failure
-	PAKFILE_API static FPakSigningFailureHandlerData& GetPakSigningFailureHandlerData();
-	
-	// Broadcast a signature check failure through any registered delegates in a thread safe way
-	PAKFILE_API static void BroadcastPakChunkSignatureCheckFailure(const FPakChunkSignatureCheckFailedData& InData);
-
-	// Broadcast a principal signature table failure through any registered delegates in a thread safe way
-	PAKFILE_API static void BroadcastPakPrincipalSignatureTableCheckFailure(const FString& InFilename);
-
-	UE_DEPRECATED("5.1", "Use BroadcastPakPrincipalSignatureTableCheckFailure instead")
-	PAKFILE_API static void BroadcastPakMasterSignatureTableCheckFailure(const FString& InFilename);
-
-	// Access static delegate for setting PakIndex settings.
-	PAKFILE_API static FPakSetIndexSettings& GetPakSetIndexSettingsDelegate();
+	PAKFILE_API virtual void RefreshPakChunkIndicies() override;
 
 	/* Get a list of RelativePathFromMount for every file in the given Pak that lives in any of the given chunks.  Only searches the Pruned DirectoryIndex */
-	PAKFILE_API void GetPrunedFilenamesInChunk(const FString& InPakFilename, const TArray<int32>& InChunkIDs, TArray<FString>& OutFileList);
+	PAKFILE_API virtual void GetPrunedFilenamesInChunk(const FString& InPakFilename, const TArray<int32>& InChunkIDs, TArray<FString>& OutFileList) override;
 
 	/** Gets a list of FullPaths (includes Mount directory) for every File in the given Pak's Pruned DirectoryIndex */
-	PAKFILE_API void GetPrunedFilenamesInPakFile(const FString& InPakFilename, TArray<FString>& OutFileList);
+	PAKFILE_API virtual void GetPrunedFilenamesInPakFile(const FString& InPakFilename, TArray<FString>& OutFileList) override;
 
-	/** Returns the RelativePathFromMount Filename for every file found in the given Iostore Container */
-	PAKFILE_API static void GetFilenamesFromIostoreContainer(const FString& InContainerName, TArray<FString>& OutFileList);
+	PAKFILE_API virtual void ReleaseOldReaders() override;
 
-	/** Returns the RelativePathFromMount Filename for every Filename found in the Iostore Container that relates to the provided block indexes */
-	PAKFILE_API static void GetFilenamesFromIostoreByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList);
+	PAKFILE_API virtual void ForEachMountedPak(TFunctionRef<void(const FPakFileBase& PakFile, uint32 ReadOrder)> Callback) const override;
 
-	/** Iterates Iostore Container while Predicate returns true */
-	PAKFILE_API static void ForeachPackageInIostoreWhile(TFunctionRef<bool(FName)> Predicate);
-
-	PAKFILE_API void ReleaseOldReaders();
+	PAKFILE_API virtual void GetIostoreContainerFilenames(const FString& InContainerName, TArray<FString>& OutFileList) override;
+	PAKFILE_API virtual void GetIostoreFilenamesByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList) override;
+	PAKFILE_API virtual void ForeachPackageInIostore(TFunctionRef<bool(FName)> Predicate) override;
 
 	// BEGIN Console commands
 #if !UE_BUILD_SHIPPING
@@ -2850,16 +2977,6 @@ public:
 #endif
 	// END Console commands
 	
-#if PAK_TRACKER
-	PAKFILE_API static TMap<FString, int32> GPakSizeMap;
-	PAKFILE_API static void TrackPak(const TCHAR* Filename, const FPakEntry* PakEntry);
-	static TMap<FString, int32>& GetPakMap() { return GPakSizeMap; }
-#endif
-
-	// Internal cache of pak signature files
-	PAKFILE_API static TMap<FName, TSharedPtr<const struct FPakSignatureFile, ESPMode::ThreadSafe>> PakSignatureFileCache;
-	PAKFILE_API static FCriticalSection PakSignatureFileCacheLock;
-
 private:
 	bool IterateDirectoryInternal(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor, bool bRecursive);
 	bool IterateDirectoryInPakFiles(const TCHAR* Directory,
@@ -2984,11 +3101,5 @@ struct FPakSignatureFile
 		FSHAHash CurrentHash;
 		FSHA1::HashBuffer(ChunkHashes.GetData(), ChunkHashes.Num() * sizeof(TPakChunkHash), CurrentHash.Hash);
 		return CurrentHash;
-	}
-
-	UE_DEPRECATED("5.1", "Use ComputeCurrentPrincipalHash instead")
-	FSHAHash ComputeCurrentMasterHash() const
-	{
-		return ComputeCurrentPrincipalHash();
 	}
 };

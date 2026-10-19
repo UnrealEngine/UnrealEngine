@@ -426,7 +426,7 @@ bool FFeaturePackContentSource::GetAdditionalFilesForPack(TArray<FString>& FileL
 		else if( bContentsInPakFile == true)
 		{
 			// Create a pak platform file and mount the feature pack file.
-			FPakPlatformFile PakPlatformFile;
+			FDefaultPakPlatformFile PakPlatformFile;
 			PakPlatformFile.Initialize(&FPlatformFileManager::Get().GetPlatformFile(), TEXT(""));			
 			PakPlatformFile.Mount(*FeaturePackPath, 0, *MountPoint);
 

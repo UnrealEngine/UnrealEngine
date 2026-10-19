@@ -385,7 +385,7 @@ public:
 class FPakFileDirectoryStatVisitor : public FPakFileDirectoryVisitorBase
 {
 public:
-	FPakFileDirectoryStatVisitor(FPakPlatformFile& InPlatformFile, IPlatformFile::FDirectoryStatVisitor& InInner)
+	FPakFileDirectoryStatVisitor(FDefaultPakPlatformFile& InPlatformFile, IPlatformFile::FDirectoryStatVisitor& InInner)
 		: PlatformFile(InPlatformFile)
 		, Inner(InInner)
 	{
@@ -401,7 +401,7 @@ public:
 		if (!bIsDir)
 		{
 			FPakEntry FileEntry;
-			if (PlatformFile.FindFileInPakFiles(*Filename, nullptr, &FileEntry))
+			if (PlatformFile.FindFileInPakFiles(*Filename, FileEntry))
 			{
 				FileSize = (FileEntry.CompressionMethodIndex != 0) ? FileEntry.UncompressedSize : FileEntry.Size;
 			}
@@ -420,7 +420,7 @@ public:
 		return bKeepIterating;
 	}
 
-	FPakPlatformFile& PlatformFile;
+	FDefaultPakPlatformFile& PlatformFile;
 	IPlatformFile::FDirectoryStatVisitor& Inner;
 };
 
@@ -3380,7 +3380,7 @@ public:
 			Blocks.AddDefaulted(FileEntry.CompressionBlocks.Num());
 			CompressedChunkOffset = InPakFile->GetInfo().HasRelativeCompressedChunkOffsets() ? FileEntry.Offset : 0;
 		}
-		UE_LOGF(LogPakFile, VeryVerbose, "FPakPlatformFile::OpenAsyncRead[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
+		UE_LOGF(LogPakFile, VeryVerbose, "FDefaultPakPlatformFile::OpenAsyncRead[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
 		check(PakFileSize > 0 && OffsetInPak + CompressedFileSize <= PakFileSize && OffsetInPak >= 0);
 
 		ReadCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
@@ -3951,7 +3951,7 @@ public:
 		UncompressedFileSize = FileEntry.UncompressedSize;
 		int64 CompressedFileSize = FileEntry.UncompressedSize;
 		check(FileEntry.CompressionMethodIndex == 0);
-		UE_LOGF(LogPakFile, VeryVerbose, "FPakPlatformFile::OpenAsyncRead (FBypassPakAsyncReadFileHandle)[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
+		UE_LOGF(LogPakFile, VeryVerbose, "FDefaultPakPlatformFile::OpenAsyncRead (FBypassPakAsyncReadFileHandle)[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
 		check(PakFileSize > 0 && OffsetInPak + CompressedFileSize <= PakFileSize && OffsetInPak >= 0);
 
 		LowerHandle = FPlatformFileManager::Get().GetPlatformPhysical().OpenAsyncRead(*InPakFile->GetFilename());
@@ -4495,11 +4495,11 @@ FSharedPakReader& FSharedPakReader::operator=(FSharedPakReader&& Other)
 #if !UE_BUILD_SHIPPING
 class FPakExec : private FSelfRegisteringExec
 {
-	FPakPlatformFile& PlatformFile;
+	FDefaultPakPlatformFile& PlatformFile;
 
 public:
 
-	FPakExec(FPakPlatformFile& InPlatformFile)
+	FPakExec(FDefaultPakPlatformFile& InPlatformFile)
 		: PlatformFile(InPlatformFile)
 	{}
 
@@ -4537,7 +4537,7 @@ protected:
 };
 static TUniquePtr<FPakExec> GPakExec;
 
-void FPakPlatformFile::HandleMountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
+void FDefaultPakPlatformFile::HandleMountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	const FString PakFilename = FParse::Token(Cmd, false);
 	if (!PakFilename.IsEmpty())
@@ -4547,7 +4547,7 @@ void FPakPlatformFile::HandleMountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 }
 
-void FPakPlatformFile::HandleUnmountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
+void FDefaultPakPlatformFile::HandleUnmountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	const FString PakFilename = FParse::Token(Cmd, false);
 	if (!PakFilename.IsEmpty())
@@ -4556,7 +4556,7 @@ void FPakPlatformFile::HandleUnmountCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 }
 
-void FPakPlatformFile::HandlePakListCommand(const TCHAR* Cmd, FOutputDevice& Ar)
+void FDefaultPakPlatformFile::HandlePakListCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
@@ -4566,14 +4566,14 @@ void FPakPlatformFile::HandlePakListCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 }
 
-void FPakPlatformFile::HandlePakCorruptCommand(const TCHAR* Cmd, FOutputDevice& Ar)
+void FDefaultPakPlatformFile::HandlePakCorruptCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 #if USE_PAK_PRECACHE
 	FPakPrecacher::Get().SimulatePakFileCorruption();
 #endif
 }
 
-void FPakPlatformFile::HandleReloadPakReadersCommand(const TCHAR* Cmd, FOutputDevice& Ar)
+void FDefaultPakPlatformFile::HandleReloadPakReadersCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
@@ -4591,18 +4591,18 @@ namespace UE::PakFile::Private
 	 */
 	struct FHandleMountPaksExDelegate
 	{
-		static bool HandleDelegate(FPakPlatformFile* Self, TArrayView<UE::FMountPaksExArgs> MountArgs);
+		static bool HandleDelegate(FDefaultPakPlatformFile* Self, TArrayView<UE::FMountPaksExArgs> MountArgs);
 	};
 }
 
-FPakPlatformFile::FPakPlatformFile()
+FDefaultPakPlatformFile::FDefaultPakPlatformFile()
 	: LowerLevel(NULL)
 	, bSigned(false)
 {
-	UE::FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FPakPlatformFile::RegisterEncryptionKey);
+	UE::FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FDefaultPakPlatformFile::RegisterEncryptionKey);
 }
 
-FPakPlatformFile::~FPakPlatformFile()
+FDefaultPakPlatformFile::~FDefaultPakPlatformFile()
 {
 	UE_LOGF(LogPakFile, Log, "Destroying PakPlatformFile");
 
@@ -4633,7 +4633,7 @@ FPakPlatformFile::~FPakPlatformFile()
 	}
 }
 
-bool FPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
+bool FDefaultPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 {
 	bool bAllowed = true;
 
@@ -4704,7 +4704,7 @@ bool FPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 }
 
 #if !HAS_PLATFORM_PAK_INSTALL_CHECK
-bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
+bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename) const
 {
 #if ENABLE_PLATFORM_CHUNK_INSTALL
 	IPlatformChunkInstall* ChunkInstall = FPlatformMisc::GetPlatformChunkInstall();
@@ -4727,7 +4727,7 @@ bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
 #endif //HAS_PLATFORM_PAK_INSTALL_CHECK
 
 template<typename OpenOptionsType>
-FOpenMappedResult TOpenMappedExImpl(FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+FOpenMappedResult TOpenMappedExImpl(FDefaultPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
 	FOpenMappedResult(IPlatformFile::*LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64))
 {
 	// MSVC's static analysis doesn't see that Result is initialized
@@ -4753,7 +4753,7 @@ MSVC_PRAGMA(warning(disable : 6001))
 	// Check pak files first
 	FPakEntry FileEntry;
 	TRefCountPtr<FPakFile> PakEntry;
-	if (pThis->FindFileInPakFiles(Filename, &PakEntry, &FileEntry) && PakEntry.IsValid())
+	if (pThis->FindFileInPakFilesInternal(Filename, PakEntry, &FileEntry) && PakEntry.IsValid())
 	{
 		if (FileEntry.CompressionMethodIndex != 0 || (FileEntry.Flags & FPakEntry::Flag_Encrypted) != 0)
 		{
@@ -4783,17 +4783,17 @@ MSVC_PRAGMA(warning(disable : 6001))
 MSVC_PRAGMA(warning(pop))
 }
 
-FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
+FOpenMappedResult FDefaultPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	return TOpenMappedExImpl(this, Filename, OpenOptions, MaximumSize, &IPlatformFile::OpenMappedEx);
 }
 
-FOpenMappedResult FPakPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+FOpenMappedResult FDefaultPakPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
 {
 	return TOpenMappedExImpl(this, Filename, OpenOptions, MaximumSize, &IPlatformFile::OpenMappedEx2);
 }
 
-IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
+IAsyncReadFileHandle* FDefaultPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
 {
 	CSV_SCOPED_TIMING_STAT(FileIOVerbose, PakOpenAsyncRead);
 #if USE_PAK_PRECACHE
@@ -4801,7 +4801,7 @@ IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, boo
 	{
 		FPakEntry FileEntry;
 		TRefCountPtr<FPakFile> PakFile;
-		bool bFoundEntry = FindFileInPakFiles(Filename, &PakFile, &FileEntry);
+		bool bFoundEntry = FindFileInPakFilesInternal(Filename, PakFile, &FileEntry);
 		if (bFoundEntry && PakFile && PakFile->GetFilenameName() != NAME_None)
 		{
 #if PAK_TRACKER
@@ -4815,7 +4815,7 @@ IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, boo
 	{
 		FPakEntry FileEntry;
 		TRefCountPtr<FPakFile> PakFile;
-		bool bFoundEntry = FindFileInPakFiles(Filename, &PakFile, &FileEntry);
+		bool bFoundEntry = FindFileInPakFilesInternal(Filename, PakFile, &FileEntry);
 		if (bFoundEntry && PakFile && PakFile->GetFilenameName() != NAME_None && FileEntry.CompressionMethodIndex == 0 && !FileEntry.IsEncrypted())
 		{
 #if PAK_TRACKER
@@ -4829,7 +4829,7 @@ IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, boo
 	return IPlatformFile::OpenAsyncRead(Filename, bAllowWrite);
 }
 
-void FPakPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority)
+void FDefaultPakPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority)
 {
 #if USE_PAK_PRECACHE
 	if (FPlatformProcess::SupportsMultithreading() && GPakCache_Enable > 0)
@@ -4841,7 +4841,7 @@ void FPakPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority
 #endif
 }
 
-void FPakPlatformFile::Tick()
+void FDefaultPakPlatformFile::Tick()
 {
 #if USE_PAK_PRECACHE && CSV_PROFILER_STATS
 	if (PakPrecacherSingleton != nullptr)
@@ -4991,12 +4991,12 @@ void FPakPlatformFile::GetPakEncryptionKey(FAES::FAESKey& OutKey, const FGuid& I
 	}
 }
 
-bool FPakPlatformFile::IterateDirectoryStat(const TCHAR* Directory, IPlatformFile::FDirectoryStatVisitor& Visitor)
+bool FDefaultPakPlatformFile::IterateDirectoryStat(const TCHAR* Directory, IPlatformFile::FDirectoryStatVisitor& Visitor)
 {
 	return IterateDirectoryStatInternal(Directory, Visitor, false /* bRecursive */);
 }
 
-bool FPakPlatformFile::IterateDirectoryStatInternal(const TCHAR* Directory,
+bool FDefaultPakPlatformFile::IterateDirectoryStatInternal(const TCHAR* Directory,
 	IPlatformFile::FDirectoryStatVisitor& Visitor, bool bRecursive)
 {
 	using namespace UE::PakFile::Private;
@@ -5034,13 +5034,13 @@ bool FPakPlatformFile::IterateDirectoryStatInternal(const TCHAR* Directory,
 	return Result;
 }
 
-bool FPakPlatformFile::IterateDirectoryStatRecursively(const TCHAR* Directory,
+bool FDefaultPakPlatformFile::IterateDirectoryStatRecursively(const TCHAR* Directory,
 	IPlatformFile::FDirectoryStatVisitor& Visitor)
 {
 	return IterateDirectoryStatInternal(Directory, Visitor, true/* bRecursive */);
 }
 
-void FPakPlatformFile::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
+void FDefaultPakPlatformFile::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension)
 {
 	if (LowerLevel->DirectoryExists(Directory))
 	{
@@ -5051,7 +5051,7 @@ void FPakPlatformFile::FindFiles(TArray<FString>& FoundFiles, const TCHAR* Direc
 	FindFilesInternal(FoundFiles, Directory, FileExtension, bRecursive);
 }
 
-void FPakPlatformFile::FindFilesRecursively(TArray<FString>& FoundFiles,
+void FDefaultPakPlatformFile::FindFilesRecursively(TArray<FString>& FoundFiles,
 	const TCHAR* Directory, const TCHAR* FileExtension)
 {
 	if (LowerLevel->DirectoryExists(Directory))
@@ -5063,7 +5063,7 @@ void FPakPlatformFile::FindFilesRecursively(TArray<FString>& FoundFiles,
 	FindFilesInternal(FoundFiles, Directory, FileExtension, bRecursive);
 }
 
-void FPakPlatformFile::FindFilesInternal(TArray<FString>& FoundFiles,
+void FDefaultPakPlatformFile::FindFilesInternal(TArray<FString>& FoundFiles,
 	const TCHAR* Directory, const TCHAR* FileExtension, bool bRecursive)
 {
 	TArray<FPakListEntry> Paks;
@@ -5106,7 +5106,7 @@ void FPakPlatformFile::FindFilesInternal(TArray<FString>& FoundFiles,
 	}
 }
 
-bool FPakPlatformFile::DeleteDirectoryRecursively(const TCHAR* Directory)
+bool FDefaultPakPlatformFile::DeleteDirectoryRecursively(const TCHAR* Directory)
 {
 	// Can't delete directories existing in pak files. See DeleteDirectory(..) for more info.
 	if (DirectoryExistsInPrunedPakFiles(Directory))
@@ -5117,13 +5117,13 @@ bool FPakPlatformFile::DeleteDirectoryRecursively(const TCHAR* Directory)
 	return LowerLevel->DeleteDirectoryRecursively(Directory);
 }
 
-bool FPakPlatformFile::CreateDirectoryTree(const TCHAR* Directory)
+bool FDefaultPakPlatformFile::CreateDirectoryTree(const TCHAR* Directory)
 {
 	// Directories can only be created only under the normal path
 	return LowerLevel->CreateDirectoryTree(Directory);
 }
 
-void FPakPlatformFile::GetPrunedFilenamesInPakFile(const FString& InPakFilename, TArray<FString>& OutFileList)
+void FDefaultPakPlatformFile::GetPrunedFilenamesInPakFile(const FString& InPakFilename, TArray<FString>& OutFileList)
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
@@ -5138,18 +5138,31 @@ void FPakPlatformFile::GetPrunedFilenamesInPakFile(const FString& InPakFilename,
 	}
 }
 
+bool FPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile, FPakEntry* OutEntry)
+{
+	UE_LOGF(LogPakFile, Error, "FPakPlatformFile::FindFileInPakFiles taking TRefCountPtr<FPakFile>* is deprecated. Use the overloads taking FPakFileRef&.");
+	return false;
+}
+
 void FPakPlatformFile::GetFilenamesFromIostoreContainer(const FString& InContainerName, TArray<FString>& OutFileList)
 {
-	FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-	if (!PakPlatformFile || !PakPlatformFile->IoDispatcherFileBackend.IsValid())
+	if (FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName())))
+	{
+		PakPlatformFile->GetIostoreContainerFilenames(InContainerName, OutFileList);
+	}
+}
+
+void FDefaultPakPlatformFile::GetIostoreContainerFilenames(const FString& InContainerName, TArray<FString>& OutFileList)
+{
+	if (!IoDispatcherFileBackend.IsValid())
 	{
 		return;
 	}
 
 	const TMap<FGuid, FAES::FAESKey> Keys = UE::FEncryptionKeyManager::Get().GetAllKeys();
 
-	UE::TScopeLock ScopedLock(PakPlatformFile->PakListCritical);
-	for (const FPakListEntry& PakListEntry : PakPlatformFile->PakFiles)
+	UE::TScopeLock ScopedLock(PakListCritical);
+	for (const FPakListEntry& PakListEntry : PakFiles)
 	{
 		if (FPaths::GetBaseFilename(PakListEntry.PakFile->PakFilename) == InContainerName)
 		{
@@ -5166,16 +5179,23 @@ void FPakPlatformFile::GetFilenamesFromIostoreContainer(const FString& InContain
 
 void FPakPlatformFile::ForeachPackageInIostoreWhile(TFunctionRef<bool(FName)> Predicate)
 {
-	FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-	if (!PakPlatformFile || !PakPlatformFile->IoDispatcherFileBackend.IsValid())
+	if (FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName())))
+	{
+		PakPlatformFile->ForeachPackageInIostore(Predicate);
+	}
+}
+
+void FDefaultPakPlatformFile::ForeachPackageInIostore(TFunctionRef<bool(FName)> Predicate)
+{
+	if (!IoDispatcherFileBackend.IsValid())
 	{
 		return;
 	}
 
 	const TMap<FGuid, FAES::FAESKey> Keys = UE::FEncryptionKeyManager::Get().GetAllKeys();
 
-	UE::TScopeLock ScopedLock(PakPlatformFile->PakListCritical);
-	for (const FPakListEntry& PakListEntry : PakPlatformFile->PakFiles)
+	UE::TScopeLock ScopedLock(PakListCritical);
+	for (const FPakListEntry& PakListEntry : PakFiles)
 	{
 		TUniquePtr<FIoStoreReader> IoStoreReader(new FIoStoreReader());
 		FIoStatus Status = IoStoreReader->Initialize(*FPaths::ChangeExtension(PakListEntry.PakFile->PakFilename, TEXT("")), Keys);
@@ -5210,12 +5230,12 @@ void FPakPlatformFile::ForeachPackageInIostoreWhile(TFunctionRef<bool(FName)> Pr
 	}
 }
 
-bool FPakPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
+bool FDefaultPakPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 	return IterateDirectoryInternal(Directory, Visitor, false /* bRecursive */);
 }
 
-bool FPakPlatformFile::IterateDirectoryInternal(const TCHAR* Directory,
+bool FDefaultPakPlatformFile::IterateDirectoryInternal(const TCHAR* Directory,
 	IPlatformFile::FDirectoryVisitor& Visitor, bool bRecursive)
 {
 	using namespace UE::PakFile::Private;
@@ -5255,7 +5275,7 @@ bool FPakPlatformFile::IterateDirectoryInternal(const TCHAR* Directory,
 	return Result;
 }
 
-bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
+bool FDefaultPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 	UE::PakFile::Private::FPakFileDirectoryVisitorBase& Visitor, bool bRecursive, TSet<FString>& FilesVisitedInPak)
 {
 	TArray<FPakListEntry> Paks;
@@ -5334,12 +5354,12 @@ bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 	return bPathExistsInPak;
 }
 
-bool FPakPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
+bool FDefaultPakPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
 	return IterateDirectoryInternal(Directory, Visitor, true /* bRecursive */);
 }
 
-void FPakPlatformFile::RefreshPakChunkIndicies()
+void FDefaultPakPlatformFile::RefreshPakChunkIndicies()
 {
 	UE::TScopeLock ScopedLock(PakListCritical);
 	for (FPakListEntry& PakEntry : PakFiles)
@@ -5395,13 +5415,6 @@ void FPakPlatformFile::BroadcastPakPrincipalSignatureTableCheckFailure(const FSt
 	HandlerData.GetPrincipalSignatureTableCheckFailedDelegate().Broadcast(InFilename);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FPakPlatformFile::BroadcastPakMasterSignatureTableCheckFailure(const FString& InFilename)
-{
-	return BroadcastPakPrincipalSignatureTableCheckFailure(InFilename);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 
 FPakSetIndexSettings& FPakPlatformFile::GetPakSetIndexSettingsDelegate()
 {
@@ -5409,7 +5422,7 @@ FPakSetIndexSettings& FPakPlatformFile::GetPakSetIndexSettingsDelegate()
 	return Delegate;
 }
 
-void FPakPlatformFile::GetPrunedFilenamesInChunk(const FString& InPakFilename, const TArray<int32>& InChunkIDs, TArray<FString>& OutFileList)
+void FDefaultPakPlatformFile::GetPrunedFilenamesInChunk(const FString& InPakFilename, const TArray<int32>& InChunkIDs, TArray<FString>& OutFileList)
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
@@ -5426,16 +5439,23 @@ void FPakPlatformFile::GetPrunedFilenamesInChunk(const FString& InPakFilename, c
 
 void FPakPlatformFile::GetFilenamesFromIostoreByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList)
 {
-	FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-	if (!PakPlatformFile || !PakPlatformFile->IoDispatcherFileBackend.IsValid())
+	if (FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName())))
+	{
+		PakPlatformFile->GetIostoreFilenamesByBlockIndex(InContainerName, InBlockIndex, OutFileList);
+	}
+}
+
+void FDefaultPakPlatformFile::GetIostoreFilenamesByBlockIndex(const FString& InContainerName, const TArray<int32>& InBlockIndex, TArray<FString>& OutFileList)
+{
+	if (!IoDispatcherFileBackend.IsValid())
 	{
 		return;
 	}
 
 	const TMap<FGuid, FAES::FAESKey> Keys = UE::FEncryptionKeyManager::Get().GetAllKeys();
 
-	UE::TScopeLock ScopedLock(PakPlatformFile->PakListCritical);
-	for (const FPakListEntry& PakListEntry : PakPlatformFile->PakFiles)
+	UE::TScopeLock ScopedLock(PakListCritical);
+	for (const FPakListEntry& PakListEntry : PakFiles)
 	{
 		if (FPaths::GetBaseFilename(PakListEntry.PakFile->PakFilename) == InContainerName)
 		{
@@ -5451,7 +5471,7 @@ void FPakPlatformFile::GetFilenamesFromIostoreByBlockIndex(const FString& InCont
 	}
 }
 
-bool FPakPlatformFile::DirectoryExistsInPrunedPakFiles(const TCHAR* Directory)
+bool FDefaultPakPlatformFile::DirectoryExistsInPrunedPakFiles(const TCHAR* Directory)
 {
 	FString StandardPath = Directory;
 	FPaths::MakeStandardFilename(StandardPath);
@@ -5470,8 +5490,8 @@ bool FPakPlatformFile::DirectoryExistsInPrunedPakFiles(const TCHAR* Directory)
 	return false;
 }
 
-bool FPakPlatformFile::FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
-	TRefCountPtr<FPakFile>* OutPakFile, FPakEntry* OutEntry)
+bool FDefaultPakPlatformFile::FindFileInPakFilesInternal(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
+	TRefCountPtr<FPakFile>& OutPakFile, FPakEntry* OutEntry)
 {
 	FString StandardFilename(Filename);
 	FPaths::MakeStandardFilename(StandardFilename);
@@ -5506,10 +5526,7 @@ bool FPakPlatformFile::FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCH
 		FPakFile::EFindResult FindResult = PakFile->Find(StandardFilename, OutEntry);
 		if (FindResult == FPakFile::EFindResult::Found)
 		{
-			if (OutPakFile != NULL)
-			{
-				*OutPakFile = PakFile;
-			}
+			OutPakFile = PakFile;
 			UE_CLOGF(!PaksWithDeleteRecord.IsEmpty(), LogPakFile, Verbose,
 				"Delete Record: Ignored delete record for %ls - found it in %ls instead (asset was moved or duplicated between chunks)",
 				Filename, *PakFile->GetFilename());
@@ -5533,16 +5550,91 @@ bool FPakPlatformFile::FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCH
 	return false;
 }
 
-bool FPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, TRefCountPtr<FPakFile>* OutPakFile,
+bool FDefaultPakPlatformFile::FindFileInPakFilesInternal(const TCHAR* Filename, TRefCountPtr<FPakFile>& OutPakFile,
 	FPakEntry* OutEntry)
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
 
-	return FindFileInPakFiles(Paks, Filename, OutPakFile, OutEntry);
+	return FindFileInPakFilesInternal(Paks, Filename, OutPakFile, OutEntry);
 }
 
-bool FPakPlatformFile::DirectoryExists(const TCHAR* Directory)
+static FPakPhysicalFileLocation MakePakPhysicalFileLocation(const FPakFile& PakFile, const FPakEntry& Entry)
+{
+	const TArray<FName>& CompressionMethods = PakFile.GetInfo().CompressionMethods;
+
+	FPakPhysicalFileLocation Location;
+	Location.Filename = PakFile.GetFilename();
+	Location.Offset = Entry.Offset + Entry.GetSerializedSize(PakFile.GetInfo().Version);
+	Location.Size = Entry.Size;
+	Location.CompressionMethod = CompressionMethods.IsValidIndex(Entry.CompressionMethodIndex) ? CompressionMethods[Entry.CompressionMethodIndex] : NAME_None;
+	Location.bEncrypted = Entry.IsEncrypted();
+	return Location;
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCHAR* Filename,
+	FPakFileRef& OutPakFile, FPakEntry& OutEntry)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	const bool bFound = FindFileInPakFilesInternal(Paks, Filename, PakFile, &OutEntry);
+	if (bFound)
+	{
+		OutPakFile = PakFile.GetReference();
+	}
+	return bFound;
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	return FindFileInPakFilesInternal(Filename, PakFile, nullptr);
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	const bool bFound = FindFileInPakFilesInternal(Filename, PakFile, nullptr);
+	if (bFound)
+	{
+		OutPakFile = PakFile.GetReference();
+	}
+	return bFound;
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, FPakPhysicalFileLocation& OutLocation)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	FPakEntry Entry;
+	if (!FindFileInPakFilesInternal(Filename, PakFile, &Entry))
+	{
+		return false;
+	}
+
+	OutLocation = MakePakPhysicalFileLocation(*PakFile, Entry);
+	return true;
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, FPakFileRef& OutPakFile, FPakPhysicalFileLocation& OutLocation)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	FPakEntry Entry;
+	if (!FindFileInPakFilesInternal(Filename, PakFile, &Entry))
+	{
+		return false;
+	}
+
+	OutPakFile = PakFile.GetReference();
+	OutLocation = MakePakPhysicalFileLocation(*PakFile, Entry);
+	return true;
+}
+
+bool FDefaultPakPlatformFile::FindFileInPakFiles(const TCHAR* Filename, FPakEntry& OutEntry)
+{
+	TRefCountPtr<FPakFile> PakFile;
+	return FindFileInPakFilesInternal(Filename, PakFile, &OutEntry);
+}
+
+bool FDefaultPakPlatformFile::DirectoryExists(const TCHAR* Directory)
 {
 	// Check pak files first.
 	if (DirectoryExistsInPrunedPakFiles(Directory))
@@ -5554,13 +5646,13 @@ bool FPakPlatformFile::DirectoryExists(const TCHAR* Directory)
 	return Result;
 }
 
-bool FPakPlatformFile::CreateDirectory(const TCHAR* Directory)
+bool FDefaultPakPlatformFile::CreateDirectory(const TCHAR* Directory)
 {
 	// Directories can be created only under the normal path
 	return LowerLevel->CreateDirectory(Directory);
 }
 
-bool FPakPlatformFile::DeleteDirectory(const TCHAR* Directory)
+bool FDefaultPakPlatformFile::DeleteDirectory(const TCHAR* Directory)
 {
 	// Even if the same directory exists outside of pak files it will never
 	// get truly deleted from pak and will still be reported by Iterate functions.
@@ -5573,12 +5665,12 @@ bool FPakPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	return LowerLevel->DeleteDirectory(Directory);
 }
 
-FFileStatData FPakPlatformFile::GetStatData(const TCHAR* FilenameOrDirectory)
+FFileStatData FDefaultPakPlatformFile::GetStatData(const TCHAR* FilenameOrDirectory)
 {
 	// Check pak files first.
 	FPakEntry FileEntry;
 	TRefCountPtr<FPakFile> PakFile;
-	if (FindFileInPakFiles(FilenameOrDirectory, &PakFile, &FileEntry))
+	if (FindFileInPakFilesInternal(FilenameOrDirectory, PakFile, &FileEntry))
 	{
 		return FFileStatData(
 			PakFile->GetTimestamp(),
@@ -5614,11 +5706,12 @@ FFileStatData FPakPlatformFile::GetStatData(const TCHAR* FilenameOrDirectory)
 	return FileStatData;
 }
 
-void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles)
+void FDefaultPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles) const
 {
 	// Helper class to find all pak files.
 	class FPakSearchVisitor : public IPlatformFile::FDirectoryVisitor
 	{
+		const FDefaultPakPlatformFile& PlatformFile;
 		TArray<FString>& FoundPakFiles;
 		const FString& WildCard;
 
@@ -5627,8 +5720,9 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 		bool bSkipOnDemandPakFiles;
 
 	public:
-		FPakSearchVisitor(TArray<FString>& InFoundPakFiles, const FString& InWildCard)
-			: FoundPakFiles(InFoundPakFiles)
+		FPakSearchVisitor(const FDefaultPakPlatformFile& InPlatformFile, TArray<FString>& InFoundPakFiles, const FString& InWildCard)
+			: PlatformFile(InPlatformFile)
+			, FoundPakFiles(InFoundPakFiles)
 			, WildCard(InWildCard)
 		{
 			bSkipOptionalPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOptionalPakFiles"));
@@ -5644,7 +5738,7 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 				FString Filename(FilenameOrDirectory);
 				if (Filename.MatchesWildcard(WildCard))
 				{
-					if (!FPakPlatformFile::IsPakFileInstalled(Filename))
+					if (!PlatformFile.IsPakFileInstalled(Filename))
 					{
 						return true;
 					}
@@ -5676,11 +5770,11 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 	
 
 	// Find all pak files.
-	FPakSearchVisitor Visitor(OutPakFiles, WildCard);
+	FPakSearchVisitor Visitor(*this, OutPakFiles, WildCard);
 	LowLevelFile->IterateDirectoryRecursively(Directory, Visitor);
 }
 
-void FPakPlatformFile::FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles)
+void FDefaultPakPlatformFile::FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles) const
 {
 	// Find pak files from the specified directories.	
 	for (int32 FolderIndex = 0; FolderIndex < PakFolders.Num(); ++FolderIndex)
@@ -5715,14 +5809,14 @@ void FPakPlatformFile::GetPakFolders(const TCHAR* CmdLine, TArray<FString>& OutP
 	OutPakFolders.Add(FString::Printf(TEXT("%sPaks/"), *FPaths::EngineContentDir()));
 }
 
-bool FPakPlatformFile::CheckIfPakFilesExist(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders)
+bool FDefaultPakPlatformFile::CheckIfPakFilesExist(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders) const
 {
 	TArray<FString> FoundPakFiles;
 	FindAllPakFiles(LowLevelFile, PakFolders, TEXT(ALL_PAKS_WILDCARD), FoundPakFiles);
 	return FoundPakFiles.Num() > 0;
 }
 
-bool FPakPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const
+bool FDefaultPakPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const
 {
 #if WITH_EDITOR
 	if (FParse::Param(CmdLine, TEXT("UsePaks")))
@@ -5765,12 +5859,12 @@ static bool PakPlatformFile_IsForceUseIoStore(const TCHAR* CmdLine)
 #endif
 }
 
-bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
+bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
 	UE_LOGF(LogPakFile, Log, "Initializing PakPlatformFile");
 
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
-	SCOPED_BOOT_TIMING("FPakPlatformFile::Initialize");
+	SCOPED_BOOT_TIMING("FDefaultPakPlatformFile::Initialize");
 	// Inner is required.
 	check(Inner != NULL);
 	LowerLevel = Inner;
@@ -5877,14 +5971,14 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	GPakExec = MakeUnique<FPakExec>(*this);
 #endif // !UE_BUILD_SHIPPING
 
-	FCoreDelegates::OnMountAllPakFiles.BindRaw(this, &FPakPlatformFile::MountAllPakFiles);
-	FCoreDelegates::MountPak.BindRaw(this, &FPakPlatformFile::HandleMountPakDelegate);
+	FCoreDelegates::OnMountAllPakFiles.BindRaw(this, &FDefaultPakPlatformFile::MountAllPakFiles);
+	FCoreDelegates::MountPak.BindRaw(this, &FDefaultPakPlatformFile::HandleMountPakDelegate);
 	FCoreDelegates::MountPaksEx.BindLambda([this](TArrayView<UE::FMountPaksExArgs> MountArgs)
 	{ 
 		return UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(this, MountArgs);
 	});
-	FCoreDelegates::OnUnmountPak.BindRaw(this, &FPakPlatformFile::HandleUnmountPakDelegate);
-	FCoreDelegates::OnOptimizeMemoryUsageForMountedPaks.BindRaw(this, &FPakPlatformFile::OptimizeMemoryUsageForMountedPaks);
+	FCoreDelegates::OnUnmountPak.BindRaw(this, &FDefaultPakPlatformFile::HandleUnmountPakDelegate);
+	FCoreDelegates::OnOptimizeMemoryUsageForMountedPaks.BindRaw(this, &FDefaultPakPlatformFile::OptimizeMemoryUsageForMountedPaks);
 	FCoreInternalDelegates::GetCurrentlyMountedPaksDelegate().BindLambda([this]()
 		{
 			TArray<FPakListEntry> Paks;
@@ -5901,12 +5995,12 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 			return PakInfo;
 		});
 
-	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FPakPlatformFile::OptimizeMemoryUsageForMountedPaks);
+	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FDefaultPakPlatformFile::OptimizeMemoryUsageForMountedPaks);
 
 	return !!LowerLevel;
 }
 
-void FPakPlatformFile::InitializeNewAsyncIO()
+void FDefaultPakPlatformFile::InitializeNewAsyncIO()
 {
 #if USE_PAK_PRECACHE
 #if !WITH_EDITOR
@@ -5963,7 +6057,21 @@ static FAutoConsoleVariableRef CVarPakReaderReleaseDelay(
 	TEXT("If > 0, then synchronous pak readers older than this will be deleted.")
 );
 
-void FPakPlatformFile::ReleaseOldReaders()
+void FDefaultPakPlatformFile::ForEachMountedPak(TFunctionRef<void(const FPakFileBase& PakFile, uint32 ReadOrder)> Callback) const
+{
+	TArray<FPakListEntry> Paks;
+	{
+		UE::TScopeLock ScopedLock(PakListCritical);
+		Paks = PakFiles;
+	}
+
+	for (const FPakListEntry& Entry : Paks)
+	{
+		Callback(*Entry.PakFile, Entry.ReadOrder);
+	}
+}
+
+void FDefaultPakPlatformFile::ReleaseOldReaders()
 {
 	if (GPakReaderReleaseDelay == 0.0f) {
 		return;
@@ -5977,7 +6085,7 @@ void FPakPlatformFile::ReleaseOldReaders()
 	}
 }
 
-void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
+void FDefaultPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 {
 #if !UE_BUILD_SHIPPING
 	// UE_DEPRECATED(4.26, "UnloadPakEntryFilenamesIfPossible is deprecated.")
@@ -6074,12 +6182,11 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 }
 
 
-bool FPakPlatformFile::Mount(
+bool FDefaultPakPlatformFile::Mount(
 	const TCHAR* InPakFilename, 
 	uint32 PakOrder, 
 	const TCHAR* InPath /*= nullptr*/, 
-	bool bLoadIndex /*= true*/, 
-	FPakListEntry* OutPakListEntry /*= nullptr*/)
+	bool bLoadIndex /*= true*/)
 {
 	FPakMountArgs MountArgs
 	{
@@ -6089,10 +6196,10 @@ bool FPakPlatformFile::Mount(
 		.bLoadIndex = bLoadIndex
 	};
 
-	return Mount(MountArgs, nullptr, OutPakListEntry);
+	return Mount(MountArgs, nullptr, nullptr);
 }
 
-bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMountStatus /*= nullptr*/, FPakListEntry* OutPakListEntry /*= nullptr*/)
+bool FDefaultPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMountStatus /*= nullptr*/, FPakListEntry* OutPakListEntry /*= nullptr*/)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
@@ -6374,7 +6481,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 	return bPakSuccess && IoStoreSuccess.IsOk();
 }
 
-bool FPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs, FIoStatus& OutStatus, FPakListEntry* OutPakListEntry)
+bool FDefaultPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs, FIoStatus& OutStatus, FPakListEntry* OutPakListEntry)
 {
 	const TCHAR* FilePath = MountArgs.PakFilename;
 	if (!IoDispatcherFileBackend.IsValid() || !FStringView(FilePath).EndsWith(TEXTVIEW("_P.utoc"), ESearchCase::IgnoreCase))
@@ -6512,7 +6619,7 @@ bool FPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs, FIoSt
 	return true;
 }
 
-bool FPakPlatformFile::Unmount(const TCHAR* InPakFilename)
+bool FDefaultPakPlatformFile::Unmount(const TCHAR* InPakFilename)
 {
 	TRefCountPtr<FPakFile> UnmountedPak;
 	bool bRemovedContainerFile = false;
@@ -6582,7 +6689,7 @@ bool FPakPlatformFile::Unmount(const TCHAR* InPakFilename)
 	return UnmountedPak.IsValid() || bRemovedContainerFile;
 }
 
-bool FPakPlatformFile::ReloadPakReaders()
+bool FDefaultPakPlatformFile::ReloadPakReaders()
 {
 	TArray<FPakListEntry> Paks;
 	GetMountedPaks(Paks);
@@ -6602,7 +6709,7 @@ bool FPakPlatformFile::ReloadPakReaders()
 	return true;
 }
 
-IFileHandle* FPakPlatformFile::CreatePakFileHandle(const TCHAR* Filename, const TRefCountPtr<FPakFile>& PakFile, const FPakEntry* FileEntry)
+IFileHandle* FDefaultPakPlatformFile::CreatePakFileHandle(const TCHAR* Filename, const TRefCountPtr<FPakFile>& PakFile, const FPakEntry* FileEntry)
 {
 	IFileHandle* Result = nullptr;
 	TAcquirePakReaderFunction AcquirePakReader = [StoredPakFile=TRefCountPtr<FPakFile>(PakFile), LowerLevelPlatformFile = LowerLevel]() -> FSharedPakReader
@@ -6635,12 +6742,12 @@ IFileHandle* FPakPlatformFile::CreatePakFileHandle(const TCHAR* Filename, const 
 	return Result;
 }
 
-int32 FPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders)
+int32 FDefaultPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders)
 {
 	return MountAllPakFiles(PakFolders, TEXT(ALL_PAKS_WILDCARD));
 }
 
-int32 FPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders, const FString& WildCard)
+int32 FDefaultPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders, const FString& WildCard)
 {
 	int32 NumPakFilesMounted = 0;
 
@@ -6711,7 +6818,7 @@ int32 FPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders, cons
 	return NumPakFilesMounted;
 }
 
-int32 FPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath)
+int32 FDefaultPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath)
 {
 	if (PakFilePath.StartsWith(FString::Printf(TEXT("%sPaks/%s-"), *FPaths::ProjectContentDir(), FApp::GetProjectName())))
 	{
@@ -6733,7 +6840,7 @@ int32 FPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath
 	return 0;
 }
 
-IPakFile* FPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder)
+IPakFile* FDefaultPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder)
 {
 	UE_LOGF(LogPakFile, Verbose, "Mounting pak file: %ls", *PakFilePath);
 
@@ -6743,7 +6850,12 @@ IPakFile* FPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, i
 	}
 	
 	FPakListEntry Pak;
-	if (Mount(*PakFilePath, PakOrder, nullptr, true, &Pak))
+	const FPakMountArgs MountArgs
+	{
+		.PakFilename = *PakFilePath,
+		.PakOrder = static_cast<uint32>(PakOrder)
+	};
+	if (Mount(MountArgs, nullptr, &Pak))
 	{
 		return Pak.PakFile;
 	}
@@ -6753,10 +6865,10 @@ IPakFile* FPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, i
 namespace UE::PakFile::Private
 {
 	template<bool bInAllowDuplicateKeys /*= false*/>
-	struct FPakEntryFilenameSetKeyFuncs : public DefaultKeyFuncs<FPakPlatformFile::FPakListEntry, bInAllowDuplicateKeys>
+	struct FPakEntryFilenameSetKeyFuncs : public DefaultKeyFuncs<FDefaultPakPlatformFile::FPakListEntry, bInAllowDuplicateKeys>
 	{
 		typedef typename TCallTraits<FStringView>::ValueType KeyInitType;
-		typedef typename DefaultKeyFuncs<FPakPlatformFile::FPakListEntry, bInAllowDuplicateKeys>::ElementInitType ElementInitType;
+		typedef typename DefaultKeyFuncs<FDefaultPakPlatformFile::FPakListEntry, bInAllowDuplicateKeys>::ElementInitType ElementInitType;
 
 		[[nodiscard]] static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 		{
@@ -6776,18 +6888,18 @@ namespace UE::PakFile::Private
 }
 
 bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
-	FPakPlatformFile* Self, 
+	FDefaultPakPlatformFile* Self, 
 	TArrayView<UE::FMountPaksExArgs> MountArgs)
 {
 	bool bMountedAnything = false;
 
 	// Find already mounted paks
-	TSet<FPakPlatformFile::FPakListEntry, UE::PakFile::Private::FPakEntryFilenameSetKeyFuncs<>> MountedPaks;
+	TSet<FDefaultPakPlatformFile::FPakListEntry, UE::PakFile::Private::FPakEntryFilenameSetKeyFuncs<>> MountedPaks;
 	if (MountArgs.Num() > 0)
 	{
 		UE::TScopeLock ScopedLock(Self->PakListCritical);
 		MountedPaks.Empty(Self->PakFiles.Num());
-		for (FPakPlatformFile::FPakListEntry& Entry : Self->PakFiles)
+		for (FDefaultPakPlatformFile::FPakListEntry& Entry : Self->PakFiles)
 		{
 			MountedPaks.Add(Entry);
 		}
@@ -6797,7 +6909,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 	{
 		const FStringView PakFilePathView(Args.PakFilePath);
 
-		if (const FPakPlatformFile::FPakListEntry* MountedPak = MountedPaks.FindByHash(GetTypeHash(PakFilePathView), Args.PakFilePath))
+		if (const FDefaultPakPlatformFile::FPakListEntry* MountedPak = MountedPaks.FindByHash(GetTypeHash(PakFilePathView), Args.PakFilePath))
 		{
 			UE_LOGF(LogPakFile, Warning, "Pak file %ls already exists, skipping mount.", Args.PakFilePath);
 			Args.Result = MakeValue(UE::FMountPaksExArgs::FMountResult{ MountedPak->PakFile.GetReference() });
@@ -6820,7 +6932,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 		};
 
 		FIoStatus IoMountStatus;
-		FPakPlatformFile::FPakListEntry Pak;
+		FDefaultPakPlatformFile::FPakListEntry Pak;
 		const bool bMountSuccess = Self->Mount(PakMountArgs, &IoMountStatus, &Pak);
 
 		bMountedAnything = bMountedAnything || bMountSuccess;
@@ -6846,14 +6958,14 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 	return bMountedAnything;
 }
 
-bool FPakPlatformFile::HandleUnmountPakDelegate(const FString& PakFilePath)
+bool FDefaultPakPlatformFile::HandleUnmountPakDelegate(const FString& PakFilePath)
 {
 	UE_LOGF(LogPakFile, Verbose, "Unmounting pak file: %ls", *PakFilePath);
 
 	return Unmount(*PakFilePath);
 }
 
-void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FAESKey& InKey)
+void FDefaultPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FAESKey& InKey)
 {
 	int32 NumMounted = 0;
 	TSet<int32> ChunksToNotify;
@@ -6916,7 +7028,7 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 	}
 }
 
-IFileHandle* FPakPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
+IFileHandle* FDefaultPakPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 {
 	IFileHandle* Result = NULL;
 
@@ -6934,7 +7046,7 @@ IFileHandle* FPakPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 
 	TRefCountPtr<FPakFile> PakFile;
 	FPakEntry FileEntry;
-	if (FindFileInPakFiles(Filename, &PakFile, &FileEntry))
+	if (FindFileInPakFilesInternal(Filename, PakFile, &FileEntry))
 	{
 #if PAK_TRACKER
 		TrackPak(Filename, &FileEntry);
@@ -6958,7 +7070,7 @@ IFileHandle* FPakPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 	return Result;
 }
 
-IFileHandle* FPakPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
+IFileHandle* FDefaultPakPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bool bAllowRead)
 {
 	// No modifications allowed on pak files.
 	if (FindFileInPakFiles(Filename))
@@ -6980,7 +7092,7 @@ void FPakPlatformFile::SetMountStartupPaksWildCard(const FString& WildCard)
 }
 
 
-EChunkLocation::Type FPakPlatformFile::GetPakChunkLocation(int32 InPakchunkIndex) const
+EChunkLocation::Type FDefaultPakPlatformFile::GetPakChunkLocation(int32 InPakchunkIndex) const
 {
 	UE::TScopeLock ScopedLock(PakListCritical);
 
@@ -7003,7 +7115,7 @@ EChunkLocation::Type FPakPlatformFile::GetPakChunkLocation(int32 InPakchunkIndex
 	return EChunkLocation::DoesNotExist;
 }
 
-bool FPakPlatformFile::AnyChunksAvailable() const
+bool FDefaultPakPlatformFile::AnyChunksAvailable() const
 {
 	UE::TScopeLock ScopedLock(PakListCritical);
 
@@ -7026,7 +7138,7 @@ bool FPakPlatformFile::AnyChunksAvailable() const
 	return false;
 }
 
-bool FPakPlatformFile::BufferedCopyFile(IFileHandle& Dest, IFileHandle& Source, const int64 FileSize, uint8* Buffer, const int64 BufferSize) const
+bool FDefaultPakPlatformFile::BufferedCopyFile(IFileHandle& Dest, IFileHandle& Source, const int64 FileSize, uint8* Buffer, const int64 BufferSize) const
 {
 	int64 RemainingSizeToCopy = FileSize;
 	// Continue copying chunks using the buffer
@@ -7046,7 +7158,7 @@ bool FPakPlatformFile::BufferedCopyFile(IFileHandle& Dest, IFileHandle& Source, 
 	return true;
 }
 
-bool FPakPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFileRead ReadFlags, EPlatformFileWrite WriteFlags)
+bool FDefaultPakPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFileRead ReadFlags, EPlatformFileWrite WriteFlags)
 {
 #if !UE_BUILD_SHIPPING
 	if (bLookLooseFirst && LowerLevel->FileExists(From))
@@ -7059,7 +7171,7 @@ bool FPakPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFil
 	bool Result = false;
 	FPakEntry FileEntry;
 	TRefCountPtr<FPakFile> PakFile;
-	if (FindFileInPakFiles(From, &PakFile, &FileEntry))
+	if (FindFileInPakFilesInternal(From, PakFile, &FileEntry))
 	{
 		// Copy from pak to LowerLevel->
 		// Create handles both files.
@@ -7081,7 +7193,7 @@ bool FPakPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFil
 	return Result;
 }
 
-void FPakPlatformFile::MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles)
+void FDefaultPakPlatformFile::MakeUniquePakFilesForTheseFiles(const TArray<TArray<FString>>& InFiles)
 {
 	for (int k = 0; k < InFiles.Num(); k++)
 	{
@@ -7090,7 +7202,7 @@ void FPakPlatformFile::MakeUniquePakFilesForTheseFiles(const TArray<TArray<FStri
 		{
 			FPakEntry FileEntry;
 			TRefCountPtr<FPakFile> ExistingRealPakFile;
-			bool bFoundEntry = FindFileInPakFiles(*InFiles[k][i], &ExistingRealPakFile, &FileEntry);
+			bool bFoundEntry = FindFileInPakFilesInternal(*InFiles[k][i], ExistingRealPakFile, &FileEntry);
 			if (bFoundEntry && ExistingRealPakFile && ExistingRealPakFile->GetFilenameName() != NAME_None)
 			{
 				if (NewPakFile == nullptr)

@@ -203,20 +203,18 @@ bool FAndroidMediaPlayerStreamer::StartNextMovie()
 		// possible it is in a PAK file
 		FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
 
-		TRefCountPtr<FPakFile> PakFile;
-		FPakEntry FileEntry;
-		if (PakPlatformFile == nullptr || !PakPlatformFile->FindFileInPakFiles(*MoviePath, &PakFile, &FileEntry))
+		FPakPhysicalFileLocation Location;
+		if (PakPlatformFile == nullptr || !PakPlatformFile->FindFileInPakFiles(*MoviePath, Location))
 		{
 			return false;
 		}
 
 		// is it a simple case (can just use file datasource)?
-		if (FileEntry.CompressionMethodIndex == 0 && !FileEntry.IsEncrypted())
+		if (Location.CompressionMethod == NAME_None && !Location.bEncrypted)
 		{
-			FString PakFilename = PakFile->GetFilename();
-			int64 PakHeaderSize = FileEntry.GetSerializedSize(PakFile->GetInfo().Version);
-			int64 OffsetInPak = FileEntry.Offset + PakHeaderSize;
-			int64 FileSize = FileEntry.Size;
+			const FString& PakFilename = Location.Filename;
+			int64 OffsetInPak = Location.Offset;
+			int64 FileSize = Location.Size;
 
 			int64 FileOffset = PlatformFile.FileStartOffset(*PakFilename) + OffsetInPak;
 			FString FileRootPath = PlatformFile.FileRootPath(*PakFilename);

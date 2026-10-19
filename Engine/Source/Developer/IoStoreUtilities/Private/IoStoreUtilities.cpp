@@ -9163,7 +9163,7 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	}
 
 	UE_LOGF(LogIoStore, Display, "Extracting files from paks...");
-	FPakPlatformFile PakPlatformFile;
+	FDefaultPakPlatformFile PakPlatformFile;
 	for (const auto& KV : KeyChain.GetEncryptionKeys())
 	{
 		FCoreDelegates::GetRegisterEncryptionKeyMulticastDelegate().Broadcast(KV.Key, KV.Value.Key);
