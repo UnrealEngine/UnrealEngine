@@ -18,12 +18,16 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 
 // Slate includes
+#include "Styling/AppStyle.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SComboButton.h"
@@ -157,21 +161,41 @@ struct FTakeRecorderSourceTreeItem : ITakeRecorderSourceTreeItem
 			]
 
 			+ SHorizontalBox::Slot()
-			.FillWidth(1)
+			.AutoWidth()
+			.VAlign(VAlign_Center)
 			[
 				SNew(SBox)
+				.WidthOverride(16)
+				.HeightOverride(16)
+				.Visibility(this, &FTakeRecorderSourceTreeItem::GetWarningVisibility)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
+					.ToolTipText(this, &FTakeRecorderSourceTreeItem::GetWarning)
+				]
 			]
 
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillWidth(1)
 			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
 			.Padding(8, 0, 24, 0)
 			[
-				SNew(STextBlock)
-				.Text(this, &FTakeRecorderSourceTreeItem::GetDescription)
-				.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.Source.Label")
-				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-				.ColorAndOpacity(this, &FTakeRecorderSourceTreeItem::GetColorAndOpacity)
+				SNew(SHorizontalBox)
+
+				// Content-sized, but shrinks (never grows) so a wide description is trimmed instead of clipped
+				+ SHorizontalBox::Slot()
+				.FillContentWidth(0.f, 1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &FTakeRecorderSourceTreeItem::GetDescription)
+					.ToolTipText(this, &FTakeRecorderSourceTreeItem::GetDescription)
+					.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.Source.Label")
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+					.ColorAndOpacity(this, &FTakeRecorderSourceTreeItem::GetColorAndOpacity)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
 			]
 		]
 
@@ -218,6 +242,17 @@ private:
 	{
 		UTakeRecorderSource* Source = WeakSource.Get();
 		return Source ? Source->GetDescriptionText() : FText();
+	}
+
+	EVisibility GetWarningVisibility() const
+	{
+		return GetWarning().IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
+	}
+
+	FText GetWarning() const
+	{
+		UTakeRecorderSource* Source = WeakSource.Get();
+		return Source ? Source->GetWarningText() : FText();
 	}
 
 	ECheckBoxState GetCheckState() const

@@ -272,6 +272,14 @@ public:
 	}
 
 	/**
+	 * Any warning message this source wishes to report. Empty text when no warnings generated.
+	 */
+	FText GetWarningText() const
+	{
+		return GetWarningTextImpl();
+	}
+
+	/**
 	 * Whether or the source can be referenced via take number
 	 */
 	virtual bool SupportsTakeNumber() const { return true; }
@@ -310,6 +318,7 @@ private:
 	virtual FText GetCategoryTextImpl() const { return FText(); }
 	virtual FText GetDisplayTextImpl() const { return FText(); }
 	virtual FText GetDescriptionTextImpl() const { return FText(); }
+	virtual FText GetWarningTextImpl() const { return FText(); }
 	virtual FText GetAddSourceDisplayTextImpl() const { return FText(); };
 };
 
