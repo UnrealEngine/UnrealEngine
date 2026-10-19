@@ -62,18 +62,39 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+	const FFrameNumber CurrentFrame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
+	RecordAttachmentAtFrame(CurrentFrame, /* bInIsResume */ false);
+}
+
+void UMovieScene3DAttachTrackRecorder::EndCurrentSectionAtFrame(const FFrameNumber& InFrame)
+{
+	if (!MovieSceneSection.IsValid())
+	{
+		return;
+	}
+
+	// Never move the end backwards, so ending on the frame of the last sample keeps that sample inside the section.
+	const FFrameNumber CurrentEndFrame = MovieSceneSection->HasEndFrame()
+		? MovieSceneSection->GetExclusiveEndFrame()
+		: MovieSceneSection->GetInclusiveStartFrame() + 1;
+	const FFrameNumber EndFrame = FMath::Max(InFrame, CurrentEndFrame);
+	MovieSceneSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(EndFrame));
+}
+
+void UMovieScene3DAttachTrackRecorder::RecordAttachmentAtFrame(const FFrameNumber& InFrame, bool bInIsResume)
+{
 	USceneComponent* SceneComp = GetRecordRootComponent();
+
+	if (!SceneComp && bInIsResume)
+	{
+		// The object did not come back, so end the held section where the transform track ends its own.
+		EndCurrentSectionAtFrame(InFrame);
+		MovieSceneSection = nullptr;
+		ActorAttachedTo = nullptr;
+	}
 
 	if (SceneComp)
 	{
-		FFrameRate TickResolution = MovieScene->GetTickResolution();
-		FFrameNumber CurrentFrame = CurrentTime.ConvertTo(TickResolution).FloorToFrame();
-
-		if (MovieSceneSection.IsValid())
-		{
-			MovieSceneSection->SetEndFrame(CurrentFrame);
-		}
-
 		// get attachment and check if the actor we are attached to is being recorded
 		FName SocketName;
 		FName ComponentName;
@@ -105,6 +126,21 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			}
 		}
 
+		// The transform track records the new space from InFrame onwards, so a changed attachment ends the current section exclusively at
+		// InFrame, and any new section below opens there. Extending it first would leave it applied over a key already recorded in the new
+		// space. An unchanged attachment extends the section, including one held across a pause.
+		if (MovieSceneSection.IsValid())
+		{
+			if (bTargetActorChanged)
+			{
+				EndCurrentSectionAtFrame(InFrame);
+			}
+			else
+			{
+				MovieSceneSection->SetEndFrame(InFrame);
+			}
+		}
+
 		if (Guid.IsValid())
 		{
 			// create the Section if we haven't already without reusing any existing tracks.
@@ -118,20 +154,17 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			{
 				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
 				AttachTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
+				RecordedSections.Add(MovieSceneSection);
+
+				MovieSceneSection->SetIsActive(false);
 
 				MovieSceneSection->AttachSocketName = SocketName;
 				MovieSceneSection->AttachComponentName = ComponentName;
 
 				MovieSceneSection->TimecodeSource = MovieScene->GetEarliestTimecodeSource();
-				MovieSceneSection->SetRange(TRange<FFrameNumber>(CurrentFrame, CurrentFrame));
+				MovieSceneSection->SetRange(TRange<FFrameNumber>(InFrame, InFrame));
 
-				FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
-					? *CachedTargetSequenceID
-					: OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
-				FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
-
-				FMovieSceneObjectBindingID NewBinding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, Guid, OwningTakeRecorderSource->GetRootLevelSequence());
-				MovieSceneSection->SetConstraintBindingID(NewBinding);
+				SetCurrentSectionBinding(AttachedToActor);
 			}
 
 			ActorAttachedTo = AttachedToActor;
@@ -147,6 +180,82 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 }
 
 void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
+{
+	FinalizeActiveSection();
+
+	for (const TWeakObjectPtr<UMovieScene3DAttachSection>& WeakSection : RecordedSections)
+	{
+		if (UMovieScene3DAttachSection* Section = WeakSection.Get())
+		{
+			Section->SetIsActive(true);
+		}
+	}
+}
+
+void UMovieScene3DAttachTrackRecorder::CancelTrackImpl()
+{
+	// The base track recorder has no section of this recorder to remove, as GetMovieSceneSection is not implemented here.
+	UMovieScene3DAttachTrack* Track = AttachTrack.Get();
+	if (Track)
+	{
+		for (const TWeakObjectPtr<UMovieScene3DAttachSection>& WeakSection : RecordedSections)
+		{
+			UMovieScene3DAttachSection* Section = WeakSection.Get();
+			if (Section && Track->HasSection(*Section))
+			{
+				Track->RemoveSection(*Section);
+			}
+		}
+	}
+
+	RecordedSections.Reset();
+	MovieSceneSection = nullptr;
+}
+
+void UMovieScene3DAttachTrackRecorder::ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame)
+{
+	RecordAttachmentAtFrame(InResumeFrame, /* bInIsResume */ true);
+}
+
+bool UMovieScene3DAttachTrackRecorder::HandleTargetReplacedOnResume(UObject* InNewObject)
+{
+	return ::IsValid(InNewObject) && (InNewObject->IsA<AActor>() || InNewObject->IsA<USceneComponent>());
+}
+
+USceneComponent* UMovieScene3DAttachTrackRecorder::GetRecordRootComponent() const
+{
+	USceneComponent* SceneComp = nullptr;
+	if (AActor* Actor = Cast<AActor>(ObjectToRecord.Get()))
+	{
+		SceneComp = Actor->GetRootComponent();
+	}
+	else
+	{
+		SceneComp = Cast<USceneComponent>(ObjectToRecord.Get());
+	}
+
+	return SceneComp;
+}
+
+void UMovieScene3DAttachTrackRecorder::SetCurrentSectionBinding(AActor* InAttachedToActor)
+{
+	check(Guid.IsValid());
+
+	if (!MovieSceneSection.IsValid())
+	{
+		return;
+	}
+
+	FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
+		? *CachedTargetSequenceID
+		: OwningTakeRecorderSource->GetLevelSequenceID(InAttachedToActor);
+	FMovieSceneSequenceID ThisSequenceID = OwningTakeRecorderSource->GetSequenceID();
+
+	FMovieSceneObjectBindingID NewBinding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, Guid, OwningTakeRecorderSource->GetRootLevelSequence());
+	MovieSceneSection->SetConstraintBindingID(NewBinding);
+}
+
+void UMovieScene3DAttachTrackRecorder::FinalizeActiveSection()
 {
 	USceneComponent* SceneComp = GetRecordRootComponent();
 	if (SceneComp)
@@ -171,29 +280,13 @@ void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 
 				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ObjectId, *ParentId, *ParentId);
 			}
-
-			FMovieSceneSequenceID TargetSequenceID = CachedTargetSequenceID
-				? *CachedTargetSequenceID
-				: OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);
-			FMovieSceneSequenceID ThisSequenceID = OwningTakeRecorderSource->GetSequenceID();
-
-			FMovieSceneObjectBindingID NewBinding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, Guid, OwningTakeRecorderSource->GetRootLevelSequence());
-			MovieSceneSection->SetConstraintBindingID(NewBinding);
+			else
+			{
+				SetCurrentSectionBinding(AttachedToActor);
+			}
 		}
 	}
-}
 
-USceneComponent* UMovieScene3DAttachTrackRecorder::GetRecordRootComponent() const
-{
-	USceneComponent* SceneComp = nullptr;
-	if (AActor* Actor = Cast<AActor>(ObjectToRecord.Get()))
-	{
-		SceneComp = Actor->GetRootComponent();
-	}
-	else
-	{
-		SceneComp = Cast<USceneComponent>(ObjectToRecord.Get());
-	}
-
-	return SceneComp;
+	// Null the section so any subsequent resumptions or calls to record will open a new section.
+	MovieSceneSection = nullptr;
 }

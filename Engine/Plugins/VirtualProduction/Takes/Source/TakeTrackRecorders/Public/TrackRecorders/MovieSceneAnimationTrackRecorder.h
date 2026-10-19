@@ -22,6 +22,7 @@ class UMovieScene3DTransformTrack;
 class UMovieSceneSkeletalAnimationTrack;
 class USkeletalMesh;
 class USkeleton;
+class USkinnedAsset;
 class UTakeRecorderActorSource;
 struct FActorRecordingSettings;
 
@@ -44,6 +45,19 @@ struct FSkeletalAnimationSectionRecording
 	/** The SkeletalMesh the component had when its recorder started. */
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
+	/**
+	 * The skinned asset this section's bone tracks are laid out against: the leader pose component's asset where the
+	 * component follows one, otherwise its own mesh. Captured with the section because the component can be replaced
+	 * between sections.
+	 */
+	TWeakObjectPtr<USkinnedAsset> SkinnedAsset;
+
+	/**
+	 * Transform of the recorded component relative to its owning actor, captured from the component this section was
+	 * recorded from. Kept per section because the component can be replaced between sections.
+	 */
+	FTransform ComponentTransform = FTransform::Identity;
+
 	/** The Recorder instance for this section recording */
 	TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> Recorder;
 
@@ -55,6 +69,13 @@ struct FSkeletalAnimationSectionRecording
 	 * An unset value indicates that the section is still open (if bIsRecording is true) or failed to initialize (if bIsRecording is false).
 	 */
 	TOptional<FFrameNumber> ExclusiveEndFrame;
+
+	/**
+	 * True if this section's Recorder removed the root motion from its bones, leaving it to be moved onto the transform track.
+	 * Kept per section because whether the root is removed depends on the attachment when the section starts, which can
+	 * differ between sections.
+	 */
+	bool bRootWasRemoved = false;
 
 	/** True while this section is actively being recorded */
 	bool bIsRecording = false;
@@ -89,16 +110,26 @@ protected:
 	UE_API virtual void CancelTrackImpl() override;
 	UE_API virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
 	UE_API virtual void StopRecordingImpl() override;
+	UE_API virtual EMovieSceneTrackRecorderPauseResult PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame) override;
+	UE_API virtual void ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame) override;
+	virtual bool CanBePaused() const override { return true; }
+	UE_API virtual bool HandleTargetReplacedOnResume(UObject* InNewObject) override;
 	virtual void SetSavedRecordingDirectory(const FString& InDirectory) override
 	{
 		AnimationSerializer.SetLocalCaptureDir(InDirectory);
 	}
+	/**
+	 * Loads the serialized animation stream and rebuilds a single section from it. Only the first section recording is serialized,
+	 * so a take that was paused, changed skeleton or had its recorder stop itself only recovers the animation recorded before that point.
+	 * @todo: Known limitation, to be corrected by serializing every section recording.
+	 */
 	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
 	UE_API virtual UMovieSceneSection* GetMovieSceneSection() const override;
 	// UMovieSceneTrackRecorder Interface
 
 public:
-	bool RootWasRemoved() const { return bRootWasRemoved; }
+	/** Returns true if any section recording removed the root motion from its bones. */
+	UE_API bool RootWasRemoved() const;
 	UE_API void RemoveRootMotion();
 	UE_DEPRECATED(5.5, "Use the ProcessRecordedTimes method that takes a FProcessRecordedTimeParams struct.")
 	UE_API void ProcessRecordedTimes(const FString& HoursName, const FString& MinutesName, const FString& SecondsName, const FString& FramesName, const FString& SubFramesName, const FString& SlateName, const FString& Slate);
@@ -113,6 +144,10 @@ public:
 	UE_API USkeletalMesh* GetSkeletalMesh() const;
 
 	USkeletalMeshComponent* GetSkeletalMeshComponent() const { return SkeletalMeshComponent.Get(); }
+	/**
+	 * Returns the transform of the component relative to its actor when the track was created. The recorded component
+	 * can be replaced on resume, so anything working per section should use FSkeletalAnimationSectionRecording::ComponentTransform.
+	 */
 	const FTransform& GetComponentTransform() const { return ComponentTransform; }
 
 	/** Returns the initial root transform of the first section recording, captured when the section closes */
@@ -172,6 +207,14 @@ private:
 	/** Returns the skeleton of the recorded component's current skeletal mesh, or null if either of those is unset. */
 	const USkeleton* GetRecordedComponentSkeleton() const;
 
+	/**
+	 * Returns true if the given skeletal mesh and skeleton are the ones the most recent section recording was created
+	 * for, meaning that recording from them is a continuation rather than a skeleton change. Returns true when there
+	 * is no section recording to compare against. The reference comes from the section recordings, so it stays valid
+	 * when the recorded component is replaced.
+	 */
+	bool MatchesLastSectionRecording(const USkeletalMesh* InSkeletalMesh, const USkeleton* InSkeleton) const;
+
 	/** Returns true if the recorded component is in a state that a new section recording can be started for. */
 	bool CanStartSectionRecording() const;
 
@@ -198,7 +241,17 @@ private:
 	/** Local transform of the component we are recording */
 	FTransform ComponentTransform;
 
+	/** The component ComponentTransform was captured from in CreateTrackImpl. */
+	TWeakObjectPtr<USkeletalMeshComponent> ComponentTransformSource;
+
 	bool bAnimationRecorderCreated = false;
+
+	/**
+	 * True from a resume until a section has started recording again. While set, a mesh and skeleton that match the last
+	 * section recording count as a continuation across the pause, so opening a section for them is not gated by
+	 * bHandleSkeletonChanges.
+	 */
+	bool bOpenSectionOnResume = false;
 
 	/** True if RecordSampleImpl tried to initialize the AnimationRecorder on the first sample
 	    but ObjectToRecord's weak pointer was already null (typically because the source
@@ -212,9 +265,6 @@ private:
 
 	/** Serializer */
 	FAnimationSerializer AnimationSerializer;
-
-	/** Root Was Removed*/
-	bool bRootWasRemoved = true;
 };
 
 #undef UE_API

@@ -50,13 +50,38 @@ protected:
 	}
 	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override { return Cast<UMovieSceneSection>(MovieSceneSection.Get()); }
+	UE_API virtual EMovieSceneTrackRecorderPauseResult PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame) override;
+	UE_API virtual void ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame) override;
+	virtual bool CanBePaused() const override { return true; }
+	UE_API virtual bool HandleTargetReplacedOnResume(UObject* InNewObject) override;
 	// UMovieSceneTrackRecorder Interface
 
 private:
+	/** Resolves if the recorder should despawn on pause. This will take a cvar override into account on top of recorder settings. */
+	bool ShouldDespawnOnPause() const;
+
+	/** Add a key for a spawn value. If no key was previously set, will set a key retrospectively to ensure correct evaluation. */
+	void AddSpawnKey(const FFrameNumber& InFrame, bool bInSpawnValue);
+
+	/**
+	 * Record a spawn state change for the channel. Before the first pause the change is only buffered in UnkeyedSpawnChanges, so a
+	 * take that is never paused keeps an unkeyed channel. Once paused, the change is keyed straight into the channel.
+	 */
+	void AddChannelKey(const FFrameNumber& InFrame, bool bInSpawnValue);
+
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieSceneBoolSection> MovieSceneSection;
 
 	bool bWasSpawned;
+
+	/** Spawn state changes sampled before the first pause. Keyed into the channel by the first pause, otherwise unused. */
+	TArray<FSpawnProperty> UnkeyedSpawnChanges;
+
+	/** The spawn state last recorded for the channel, whether keyed or buffered. Unset until the first sample or pause. */
+	TOptional<bool> LastChannelSpawnState;
+
+	/** True once the recording contains a spawn key, such as when it has been paused, from which point spawn state changes are keyed into the channel as they happen. */
+	bool bHasSpawnKey = false;
 
 	/**Serializer */
 	FSpawnSerializer SpawnSerializer;

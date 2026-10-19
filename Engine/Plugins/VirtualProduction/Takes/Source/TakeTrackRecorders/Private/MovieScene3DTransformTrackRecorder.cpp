@@ -11,6 +11,7 @@
 #include "KeyParams.h"
 #include "Algo/Transform.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
@@ -20,6 +21,10 @@
 #include "TakeTrackRecordersUtils.h"
 #include "ActorSequenceInformation.h"
 #include "TakesUtils.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkinnedAsset.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -40,6 +45,75 @@ static const UE::RecordFeatures::IRecorderFeature* TryGetRecorderFeature()
 	return UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature();
 #endif // WITH_EDITOR
 }
+
+/** Create a new section on InTrack to record into, disabled so that Sequencer can't evaluate it while recording. */
+static UMovieScene3DTransformSection* CreateNewSection(UMovieScene3DTransformTrack& InTrack)
+{
+	UMovieScene3DTransformSection* NewSection = Cast<UMovieScene3DTransformSection>(InTrack.CreateNewSection());
+	NewSection->SetIsActive(false);
+
+	InTrack.UMovieSceneTrack::AddSection(*NewSection);
+
+	return NewSection;
+}
+
+/** Set the defaults of a transform section's nine channels from InTransform. */
+static void SetChannelDefaults(TArrayView<FMovieSceneDoubleChannel*> InChannels, const FTransform& InTransform)
+{
+	const FVector Translation = InTransform.GetTranslation();
+	const FVector EulerRotation = InTransform.GetRotation().Euler();
+	const FVector Scale = InTransform.GetScale3D();
+
+	InChannels[0]->SetDefault(Translation.X);
+	InChannels[1]->SetDefault(Translation.Y);
+	InChannels[2]->SetDefault(Translation.Z);
+	InChannels[3]->SetDefault(EulerRotation.X);
+	InChannels[4]->SetDefault(EulerRotation.Y);
+	InChannels[5]->SetDefault(EulerRotation.Z);
+	InChannels[6]->SetDefault(Scale.X);
+	InChannels[7]->SetDefault(Scale.Y);
+	InChannels[8]->SetDefault(Scale.Z);
+}
+
+#if WITH_EDITOR
+
+/** Returns the name of the sequence's root bone, being the one the skinned asset gives no parent, or NAME_None. */
+static FName FindRootBoneName(const UAnimSequence& InAnimSequence, const USkinnedAsset& InSkinnedAsset)
+{
+	USkeleton* const AnimSkeleton = InAnimSequence.GetSkeleton();
+
+	TArray<FName> TrackNames;
+	// Need to revisit this when implementing the runtime implementation.
+	InAnimSequence.GetDataModelInterface()->GetBoneTrackNames(TrackNames);
+
+	for (const FName& TrackName : TrackNames)
+	{
+		// Verify if this bone exists in skeleton
+		const int32 BoneTreeIndex = AnimSkeleton->GetReferenceSkeleton().FindBoneIndex(TrackName);
+		if (BoneTreeIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// A bone the skinned asset has no linkup for resolves to INDEX_NONE, and GetParentIndex reports INDEX_NONE for
+		// that too, so without this the first unmatched bone would be mistaken for the root.
+		const int32 BoneIndex = AnimSkeleton->GetMeshBoneIndexFromSkeletonBoneIndex(&InSkinnedAsset, BoneTreeIndex);
+		if (BoneIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		if (InSkinnedAsset.GetRefSkeleton().GetParentIndex(BoneIndex) == INDEX_NONE)
+		{
+			// We've found the root (root bones do not have a valid parent)
+			return TrackName;
+		}
+	}
+
+	return NAME_None;
+}
+
+#endif // WITH_EDITOR
 
 } // namespace UE::MovieScene3DTransformTrackRecorder::Private
 
@@ -118,17 +192,12 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 
 	if (MovieSceneTrack.IsValid())
 	{
-		MovieSceneSection = Cast<UMovieScene3DTransformSection>(MovieSceneTrack->CreateNewSection());
-		
-		// Disable the section after creation so that the track can't be evaluated by Sequencer while recording.
-		MovieSceneSection->SetIsActive(false);
-
-		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
+		MovieSceneSection = UE::MovieScene3DTransformTrackRecorder::Private::CreateNewSection(*MovieSceneTrack);
 
 		FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 
 		FText Error;
-		FString Name = ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
+		const FString Name = ResolveTargetObjectName();
 		FName SerializedType("Transform");
 		FString FileName = FString::Printf(TEXT("%s_%s"), *(SerializedType.ToString()), *Name);
 
@@ -150,16 +219,45 @@ bool UMovieScene3DTransformTrackRecorder::ShouldAddNewKey(const FTransform& Tran
 void UMovieScene3DTransformTrackRecorder::StopRecordingImpl()
 {
 	TransformSerializer.Close();
+
+	// Close the final section here rather than at finalize so that PostProcessAnimationData sees every section's keys
+	// in SectionRecordings. The actor source stops every recorder before it post processes them.
+	CloseActiveSection();
 }
 
 void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 {
- 	if (!MovieSceneSection.IsValid())
- 	{
- 		return;
- 	}
- 
- 	FScopedSlowTask SlowTask(5.0f, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
+	// Normally a no-op, as StopRecordingImpl closes the final section. Covers any path that finalizes without stopping.
+	CloseActiveSection();
+
+	if (SectionRecordings.IsEmpty())
+	{
+		return;
+	}
+
+	// A section that never took a sample either side of a pause has no keys or default, so it would finalize as an active section at the
+	// identity transform. One section is always kept, so that a take that was never paused finalizes as it always has.
+	for (int32 SectionIndex = SectionRecordings.Num() - 1; SectionIndex >= 0 && SectionRecordings.Num() > 1; --SectionIndex)
+	{
+		const FTransformSectionRecording& SectionRecording = SectionRecordings[SectionIndex];
+		if (SectionRecording.Keys.Num() > 0 || SectionRecording.DefaultTransform.IsSet())
+		{
+			continue;
+		}
+
+		if (UMovieScene3DTransformSection* const Section = SectionRecording.Section.Get();
+			Section && MovieSceneTrack.IsValid() && MovieSceneTrack->HasSection(*Section))
+		{
+			MovieSceneTrack->UMovieSceneTrack::RemoveSection(*Section);
+		}
+
+		SectionRecordings.RemoveAt(SectionIndex);
+	}
+
+	const float TotalBaseWork = 2.0f;
+	const float TotalWork = TotalBaseWork + SectionRecordings.Num();
+
+	FScopedSlowTask SlowTask(TotalWork, NSLOCTEXT("TakeRecorder", "ProcessingTransforms", "Processing Transforms"));
 
 	// Remove any sections we want to remove on finalize
 	for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : SectionsToRemoveOnFinalize)
@@ -172,206 +270,21 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	SectionsToRemoveOnFinalize.Reset();
 
 	SlowTask.EnterProgressFrame();
- 
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationX.Num());	
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationY.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.LocationZ.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.RotationX.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.RotationY.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.RotationZ.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.ScaleX.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.ScaleY.Num());
- 	check (	BufferedTransforms.Times.Num() == BufferedTransforms.ScaleZ.Num());
- 
- 	SlowTask.EnterProgressFrame();
- 
-	FTransform InvParentAnimationRootTransform = FTransform::Identity;
-	FName SocketName;
-	FName ComponentName;
-	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
-	if (ActorToRecord)
+
+	const FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
+
+	for (FTransformSectionRecording& SectionRecording : SectionRecordings)
 	{
-		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
-		//If attached to an actor that has an initial root transform(skeletal mesh) that we negated out when moving over the anim keys to the transform
-		//track we need to reapply that inverse here. But if it's attached to a socket we don't since we are in not in actor space but sill in component space.
-		if (AttachedToActor  && SocketName == NAME_None)
-		{
-			InvParentAnimationRootTransform = OwningTakeRecorderSource->GetRecordedActorAnimationInitialRootTransform(AttachedToActor).Inverse();
-			if (!InvParentAnimationRootTransform.Equals(FTransform::Identity))
-			{
-				if (DefaultTransform.IsSet())
-				{
-					FTransform DT = DefaultTransform.GetValue();
-					DT = DT * InvParentAnimationRootTransform;
-					DefaultTransform = DT;
-					FVector Translation = DT.GetTranslation();
-					FVector EulerRotation = DT.GetRotation().Rotator().Euler();
-					FVector Scale = DT.GetScale3D();
-					TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-					DoubleChannels[0]->SetDefault(Translation.X);
-					DoubleChannels[1]->SetDefault(Translation.Y);
-					DoubleChannels[2]->SetDefault(Translation.Z);
-					DoubleChannels[3]->SetDefault(EulerRotation.X);
-					DoubleChannels[4]->SetDefault(EulerRotation.Y);
-					DoubleChannels[5]->SetDefault(EulerRotation.Z);
-					DoubleChannels[6]->SetDefault(Scale.X);
-					DoubleChannels[7]->SetDefault(Scale.Y);
-					DoubleChannels[8]->SetDefault(Scale.Z);
-				}
-				if (BufferedTransforms.Times.Num() > 0)
-				{
-					BufferedTransforms.PostMultTransform(InvParentAnimationRootTransform);
-				}
-			}
-		}
-		else if (BufferedTransforms.Times.Num() > 0)
-		{
-			BufferedTransforms.PostMultTransform(OwningTakeRecorderSource->GetTrackRecorderSettings().TransformOrigin.Inverse());
-		}
+		SlowTask.EnterProgressFrame();
+		FinalizeSection(SectionRecording, TrackRecorderSettings);
 	}
 
- 	// Try to 're-wind' rotations that look like axis flips
- 	// We need to do this as a post-process because the recorder cant reliably access 'wound' rotations:
- 	// - Net quantize may use quaternions.
- 	// - Scene components cache transforms as quaternions.
- 	// - Gameplay is free to clamp/fmod rotations as it sees fit.
- 	int32 TransformCount = BufferedTransforms.Times.Num();
- 	for(int32 TransformIndex = 0; TransformIndex < TransformCount - 1; TransformIndex++)
- 	{
- 		FMath::WindRelativeAnglesDegrees(BufferedTransforms.RotationZ[TransformIndex], BufferedTransforms.RotationZ[TransformIndex+1]);
- 		FMath::WindRelativeAnglesDegrees(BufferedTransforms.RotationY[TransformIndex], BufferedTransforms.RotationY[TransformIndex+1]);
- 		FMath::WindRelativeAnglesDegrees(BufferedTransforms.RotationX[TransformIndex], BufferedTransforms.RotationX[TransformIndex+1]);
- 	}
- 
  	SlowTask.EnterProgressFrame();
-  
- 	// add buffered transforms
- 	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
- 
-	ERichCurveInterpMode LocalInterpMode = InterpolationMode;
- 	auto Transformation = [LocalInterpMode](double In)
- 	{
- 		FMovieSceneDoubleValue NewValue(In);
- 		NewValue.InterpMode = LocalInterpMode;
- 		return NewValue;
- 	};
- 	TArray<FMovieSceneDoubleValue> DoubleValues;
- 
- 	DoubleValues.Reset(BufferedTransforms.LocationX.Num());
- 	Algo::Transform(BufferedTransforms.LocationX, DoubleValues, Transformation);
- 	DoubleChannels[0]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.LocationY.Num());
- 	Algo::Transform(BufferedTransforms.LocationY, DoubleValues, Transformation);
- 	DoubleChannels[1]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.LocationZ.Num());
- 	Algo::Transform(BufferedTransforms.LocationZ, DoubleValues, Transformation);
- 	DoubleChannels[2]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.RotationX.Num());
- 	Algo::Transform(BufferedTransforms.RotationX, DoubleValues, Transformation);
- 	DoubleChannels[3]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.RotationY.Num());
- 	Algo::Transform(BufferedTransforms.RotationY, DoubleValues, Transformation);
- 	DoubleChannels[4]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.RotationZ.Num());
- 	Algo::Transform(BufferedTransforms.RotationZ, DoubleValues, Transformation);
- 	DoubleChannels[5]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.ScaleX.Num());
- 	Algo::Transform(BufferedTransforms.ScaleX, DoubleValues, Transformation);
- 	DoubleChannels[6]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.ScaleY.Num());
- 	Algo::Transform(BufferedTransforms.ScaleY, DoubleValues, Transformation);
- 	DoubleChannels[7]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	DoubleValues.Reset(BufferedTransforms.ScaleZ.Num());
- 	Algo::Transform(BufferedTransforms.ScaleZ, DoubleValues, Transformation);
- 	DoubleChannels[8]->Set(BufferedTransforms.Times, MoveTemp(DoubleValues));
- 
- 	FTransform FirstTransform = FTransform::Identity;
-	if (DefaultTransform.IsSet())
-	{
-		FirstTransform = DefaultTransform.GetValue();
-	}
-	else if (BufferedTransforms.Times.Num())
- 	{
- 		FirstTransform.SetTranslation(FVector(BufferedTransforms.LocationX[0], BufferedTransforms.LocationY[0], BufferedTransforms.LocationZ[0]));
- 		FirstTransform.SetRotation(FQuat(FRotator(BufferedTransforms.RotationY[0], BufferedTransforms.RotationZ[0], BufferedTransforms.RotationX[0])));
- 		FirstTransform.SetScale3D(FVector(BufferedTransforms.ScaleX[0], BufferedTransforms.ScaleY[0], BufferedTransforms.ScaleZ[0]));
- 	}
- 
- 	BufferedTransforms = UE::TrackRecorders::FBufferedTransformKeys();
- 
- 	SlowTask.EnterProgressFrame();
- 
-	FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
 
-	if (TrackRecorderSettings.bReduceKeys)
-	{
-		FKeyDataOptimizationParams Params;
-		Params.bAutoSetInterpolation = true;
-		Params.Tolerance = TrackRecorderSettings.ReduceKeysTolerance;
-		for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
-		{
-			Channel->Optimize(Params);
-		}
-	}
-	else
-	{
-		for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
-		{
-			Channel->AutoSetTangents();
-		}
-	}
-
-	if (TrackRecorderSettings.bRemoveRedundantTracks)
-	{
- 		// we cant remove redundant tracks if we were attached as the playback relies on update order of
- 		// transform tracks. Without this track, relative transforms would accumulate.
- 		if(!bWasAttached)
- 		{
- 			bool bCanReset = true;
-			for (FMovieSceneDoubleChannel* Channel : MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>())
-			{
-				if (Channel->GetNumKeys() > 1)
-				{
-					bCanReset = false;
-					break;
-				}
-			}
-
-			if (bCanReset)
-			{
-				for (FMovieSceneDoubleChannel* Channel : MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>())
-				{
-					Channel->Reset();
-				}
-
-				DoubleChannels[0]->SetDefault(FirstTransform.GetTranslation()[0]);
-				DoubleChannels[1]->SetDefault(FirstTransform.GetTranslation()[1]);
-				DoubleChannels[2]->SetDefault(FirstTransform.GetTranslation()[2]);
-				DoubleChannels[3]->SetDefault(FirstTransform.GetRotation().Euler().X);
-				DoubleChannels[4]->SetDefault(FirstTransform.GetRotation().Euler().Y);
-				DoubleChannels[5]->SetDefault(FirstTransform.GetRotation().Euler().Z);
-				DoubleChannels[6]->SetDefault(FirstTransform.GetScale3D()[0]);
-				DoubleChannels[7]->SetDefault(FirstTransform.GetScale3D()[1]);
-				DoubleChannels[8]->SetDefault(FirstTransform.GetScale3D()[2]);
-
-				//no longer remove spawnable transform tracks since they may not match the template
-			}
- 		}
- 	}
- 
- 	SlowTask.EnterProgressFrame();
- 
 	// If recording a spawnable, update the spawnable object template to the first keyframe
 	if (MovieScene.IsValid() && ObjectGuid.IsValid())
 	{
+		const FTransform& FirstTransform = SectionRecordings[0].FirstTransform;
 		UMovieSceneSequence* ThisSequence = MovieScene->GetTypedOuter<UMovieSceneSequence>();
 		UObject* WorldContext = ObjectToRecord.Get() ? ObjectToRecord.Get() : GWorld.GetReference();
 		if (WorldContext)
@@ -389,28 +302,209 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	}
 }
 
+void UMovieScene3DTransformTrackRecorder::FinalizeSection(FTransformSectionRecording& InOutSectionRecording, const FTrackRecorderSettings& InTrackRecorderSettings)
+{
+	TStrongObjectPtr<UMovieScene3DTransformSection> StrongSection = InOutSectionRecording.Section.Pin();
+	if (!StrongSection.IsValid())
+	{
+		return;
+	}
+
+	UE::TrackRecorders::FBufferedTransformKeys& SectionKeys = InOutSectionRecording.Keys;
+	TOptional<FTransform>& SectionDefaultTransform = InOutSectionRecording.DefaultTransform;
+
+	check(SectionKeys.Times.Num() == SectionKeys.LocationX.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.LocationY.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.LocationZ.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.RotationX.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.RotationY.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.RotationZ.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.ScaleX.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.ScaleY.Num());
+	check(SectionKeys.Times.Num() == SectionKeys.ScaleZ.Num());
+
+	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = StrongSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+
+	FTransform InvParentAnimationRootTransform = FTransform::Identity;
+	FName SocketName;
+	FName ComponentName;
+	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
+	if (ActorToRecord)
+	{
+		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		//If attached to an actor that has an initial root transform(skeletal mesh) that we negated out when moving over the anim keys to the transform
+		//track we need to reapply that inverse here. But if it's attached to a socket we don't since we are in not in actor space but sill in component space.
+		if (AttachedToActor && SocketName == NAME_None)
+		{
+			InvParentAnimationRootTransform = OwningTakeRecorderSource->GetRecordedActorAnimationInitialRootTransform(AttachedToActor).Inverse();
+			if (!InvParentAnimationRootTransform.Equals(FTransform::Identity))
+			{
+				if (SectionDefaultTransform.IsSet())
+				{
+					FTransform DT = SectionDefaultTransform.GetValue();
+					DT = DT * InvParentAnimationRootTransform;
+					SectionDefaultTransform = DT;
+					UE::MovieScene3DTransformTrackRecorder::Private::SetChannelDefaults(DoubleChannels, DT);
+				}
+				if (SectionKeys.Times.Num() > 0)
+				{
+					SectionKeys.PostMultTransform(InvParentAnimationRootTransform);
+				}
+			}
+		}
+		else if (SectionKeys.Times.Num() > 0)
+		{
+			SectionKeys.PostMultTransform(OwningTakeRecorderSource->GetTrackRecorderSettings().TransformOrigin.Inverse());
+		}
+	}
+
+	// Try to 're-wind' rotations that look like axis flips
+	// We need to do this as a post-process because the recorder cant reliably access 'wound' rotations:
+	// - Net quantize may use quaternions.
+	// - Scene components cache transforms as quaternions.
+	// - Gameplay is free to clamp/fmod rotations as it sees fit.
+	int32 TransformCount = SectionKeys.Times.Num();
+	for (int32 TransformIndex = 0; TransformIndex < TransformCount - 1; TransformIndex++)
+	{
+		FMath::WindRelativeAnglesDegrees(SectionKeys.RotationZ[TransformIndex], SectionKeys.RotationZ[TransformIndex + 1]);
+		FMath::WindRelativeAnglesDegrees(SectionKeys.RotationY[TransformIndex], SectionKeys.RotationY[TransformIndex + 1]);
+		FMath::WindRelativeAnglesDegrees(SectionKeys.RotationX[TransformIndex], SectionKeys.RotationX[TransformIndex + 1]);
+	}
+
+	// add buffered transforms
+	ERichCurveInterpMode LocalInterpMode = InterpolationMode;
+	auto Transformation = [LocalInterpMode](double In)
+		{
+			FMovieSceneDoubleValue NewValue(In);
+			NewValue.InterpMode = LocalInterpMode;
+			return NewValue;
+		};
+	TArray<FMovieSceneDoubleValue> DoubleValues;
+
+	DoubleValues.Reset(SectionKeys.LocationX.Num());
+	Algo::Transform(SectionKeys.LocationX, DoubleValues, Transformation);
+	DoubleChannels[0]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.LocationY.Num());
+	Algo::Transform(SectionKeys.LocationY, DoubleValues, Transformation);
+	DoubleChannels[1]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.LocationZ.Num());
+	Algo::Transform(SectionKeys.LocationZ, DoubleValues, Transformation);
+	DoubleChannels[2]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.RotationX.Num());
+	Algo::Transform(SectionKeys.RotationX, DoubleValues, Transformation);
+	DoubleChannels[3]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.RotationY.Num());
+	Algo::Transform(SectionKeys.RotationY, DoubleValues, Transformation);
+	DoubleChannels[4]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.RotationZ.Num());
+	Algo::Transform(SectionKeys.RotationZ, DoubleValues, Transformation);
+	DoubleChannels[5]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.ScaleX.Num());
+	Algo::Transform(SectionKeys.ScaleX, DoubleValues, Transformation);
+	DoubleChannels[6]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.ScaleY.Num());
+	Algo::Transform(SectionKeys.ScaleY, DoubleValues, Transformation);
+	DoubleChannels[7]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	DoubleValues.Reset(SectionKeys.ScaleZ.Num());
+	Algo::Transform(SectionKeys.ScaleZ, DoubleValues, Transformation);
+	DoubleChannels[8]->Set(SectionKeys.Times, MoveTemp(DoubleValues));
+
+	FTransform FirstTransform = FTransform::Identity;
+	if (SectionDefaultTransform.IsSet())
+	{
+		FirstTransform = SectionDefaultTransform.GetValue();
+	}
+	else if (SectionKeys.Times.Num())
+	{
+		FirstTransform.SetTranslation(FVector(SectionKeys.LocationX[0], SectionKeys.LocationY[0], SectionKeys.LocationZ[0]));
+		FirstTransform.SetRotation(FQuat(FRotator(SectionKeys.RotationY[0], SectionKeys.RotationZ[0], SectionKeys.RotationX[0])));
+		FirstTransform.SetScale3D(FVector(SectionKeys.ScaleX[0], SectionKeys.ScaleY[0], SectionKeys.ScaleZ[0]));
+	}
+
+	InOutSectionRecording.FirstTransform = FirstTransform;
+
+	StrongSection->SetIsActive(true);
+
+	if (InTrackRecorderSettings.bReduceKeys)
+	{
+		FKeyDataOptimizationParams Params;
+		Params.bAutoSetInterpolation = true;
+		Params.Tolerance = InTrackRecorderSettings.ReduceKeysTolerance;
+		for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
+		{
+			Channel->Optimize(Params);
+		}
+	}
+	else
+	{
+		for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
+		{
+			Channel->AutoSetTangents();
+		}
+	}
+
+	if (InTrackRecorderSettings.bRemoveRedundantTracks)
+	{
+		// we cant remove redundant tracks if we were attached as the playback relies on update order of
+		// transform tracks. Without this track, relative transforms would accumulate.
+		if (!bWasAttached)
+		{
+			bool bCanReset = true;
+			for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
+			{
+				if (Channel->GetNumKeys() > 1)
+				{
+					bCanReset = false;
+					break;
+				}
+			}
+
+			if (bCanReset)
+			{
+				for (FMovieSceneDoubleChannel* Channel : DoubleChannels)
+				{
+					Channel->Reset();
+				}
+
+				UE::MovieScene3DTransformTrackRecorder::Private::SetChannelDefaults(DoubleChannels, FirstTransform);
+
+				//no longer remove spawnable transform tracks since they may not match the template
+			}
+		}
+	}
+}
+
 void UMovieScene3DTransformTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
- 	if (!MovieSceneTrack.IsValid())
- 	{
- 		return;
- 	}
- 
- 	if(ObjectToRecord.IsValid() && MovieSceneSection.IsValid())
- 	{
- 		FFrameRate   TickResolution  = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
- 		FFrameNumber CurrentFrame    = CurrentTime.ConvertTo(TickResolution).FloorToFrame();
+	// IsPaused guards against a direct call, as RecordSample already skips a paused recorder.
+	if (IsPaused() || !MovieSceneTrack.IsValid())
+	{
+		return;
+	}
+
+	if(ObjectToRecord.IsValid() && MovieSceneSection.IsValid())
+	{
+		FFrameRate   TickResolution  = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		FFrameNumber CurrentFrame    = CurrentTime.ConvertTo(TickResolution).FloorToFrame();
 		
 		MovieSceneSection->ExpandToFrame(CurrentFrame);
 
- 		if(USceneComponent* SceneComponent = Cast<USceneComponent>(ObjectToRecord.Get()))
- 		{
- 			// dont record non-registered scene components
- 			if(!SceneComponent->IsRegistered())
- 			{
- 				return;
- 			}
- 		}
+		if(USceneComponent* SceneComponent = Cast<USceneComponent>(ObjectToRecord.Get()))
+		{
+			// dont record non-registered scene components
+			if(!SceneComponent->IsRegistered())
+			{
+				return;
+			}
+		}
 		if (!DefaultTransform.IsSet())
 		{
 			SetUpDefaultTransform();
@@ -423,13 +517,9 @@ void UMovieScene3DTransformTrackRecorder::RecordSampleImpl(const FQualifiedFrame
 			{
 				if (PreviousFrame.IsSet())
 				{
-					BufferedTransforms.Add(PreviousValue, PreviousFrame.GetValue());
-					FSerializedTransform SerializedTransform(PreviousValue, PreviousFrame.GetValue());
-					TransformSerializer.WriteFrameData(TransformSerializer.FramesWritten, SerializedTransform);
+					BufferTransform(PreviousValue, PreviousFrame.GetValue());
 				}
-				BufferedTransforms.Add(TransformThisFrame, CurrentFrame);
-				FSerializedTransform SerializedTransform(TransformThisFrame, CurrentFrame);
-				TransformSerializer.WriteFrameData(TransformSerializer.FramesWritten, SerializedTransform);
+				BufferTransform(TransformThisFrame, CurrentFrame);
 
 				PreviousValue = TransformThisFrame;
 				PreviousFrame.Reset();
@@ -454,22 +544,21 @@ void UMovieScene3DTransformTrackRecorder::SetUpDefaultTransform()
 	FTransform DT = FTransform::Identity;
 	ResolveTransformToRecord(DT);
 
-	FVector Translation = DT.GetTranslation();
-	FVector EulerRotation = DT.GetRotation().Rotator().Euler();
-	FVector Scale = DT.GetScale3D();
-	
 	DefaultTransform = DT;
 	PreviousValue = DT;
-	TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-	DoubleChannels[0]->SetDefault(Translation.X);
-	DoubleChannels[1]->SetDefault(Translation.Y);
-	DoubleChannels[2]->SetDefault(Translation.Z);
-	DoubleChannels[3]->SetDefault(EulerRotation.X);
-	DoubleChannels[4]->SetDefault(EulerRotation.Y);
-	DoubleChannels[5]->SetDefault(EulerRotation.Z);
-	DoubleChannels[6]->SetDefault(Scale.X);
-	DoubleChannels[7]->SetDefault(Scale.Y);
-	DoubleChannels[8]->SetDefault(Scale.Z);
+	UE::MovieScene3DTransformTrackRecorder::Private::SetChannelDefaults(MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>(), DT);
+}
+
+void UMovieScene3DTransformTrackRecorder::BufferTransform(const FTransform& InTransform, const FFrameNumber& InFrame)
+{
+	BufferedTransforms.Add(InTransform, InFrame);
+	FSerializedTransform SerializedTransform(InTransform, InFrame);
+	TransformSerializer.WriteFrameData(TransformSerializer.FramesWritten, SerializedTransform);
+}
+
+FString UMovieScene3DTransformTrackRecorder::ResolveTargetObjectName() const
+{
+	return ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
 }
 
 bool UMovieScene3DTransformTrackRecorder::ResolveTransformToRecord(FTransform& OutTransform)
@@ -575,107 +664,262 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 #if WITH_EDITOR
 	ensure(AnimTrackRecorder);
 
-	if (!MovieSceneSection.IsValid() || !AnimTrackRecorder)
+	if (!AnimTrackRecorder || !AnimTrackRecorder->RootWasRemoved())
 	{
 		return;
 	}
-	if (AnimTrackRecorder->RootWasRemoved())
+
+	const TArray<FRootMotionKey> RootMotionKeys = BuildAnimationRootMotionKeys(*AnimTrackRecorder);
+	if (RootMotionKeys.IsEmpty())
 	{
-		//Get All Animation Keys
-		UE::TrackRecorders::FBufferedTransformKeys  AnimationKeys;
+		return;
+	}
 
-		USkeletalMeshComponent* SkeletalMeshComponent = AnimTrackRecorder->GetSkeletalMeshComponent();
-		bool bLayerCurrentBuffered = false;
-		if (SkeletalMeshComponent)
+	TArray<FTransformSectionRecording*, TInlineAllocator<4>> ValidSectionRecordings;
+	for (FTransformSectionRecording& SectionRecording : SectionRecordings)
+	{
+		if (SectionRecording.Section.IsValid())
 		{
-			FTransform Relative = FTransform::Identity;
-			if (AActor* Actor = Cast<AActor>(ObjectToRecord.Get()))
-			{
-				if (bWasAttached && OwningTakeRecorderSource && DefaultTransform.IsSet())
-				{
-					if (BufferedTransforms.Num() == 0)
-					{
-						Relative = DefaultTransform.GetValue();
-					}
-					else
-					{
-						bLayerCurrentBuffered = true;
-					}
-				}
-
-			}
-			// Search for the Root Bone in the Skeleton
-			const USkinnedAsset* SkinnedAsset = SkeletalMeshComponent->LeaderPoseComponent != nullptr ?
-				SkeletalMeshComponent->LeaderPoseComponent->GetSkinnedAsset() : 
-				SkeletalMeshComponent->GetSkeletalMeshAsset();
-			const UAnimSequence* AnimSequence = AnimTrackRecorder->GetAnimSequence();
-			if (AnimSequence && SkinnedAsset && AnimSequence->GetSkeleton())
-			{
-				// Find the root bone
-				int32 RootIndex = INDEX_NONE;
-				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
-
-				TArray<FName> TrackNames;
-				// Need to revisit this when implementing the runtime implementation.
-				AnimSequence->GetDataModelInterface()->GetBoneTrackNames(TrackNames);
-
-				FName RootBoneName = NAME_None;
-				for (const FName& TrackName : TrackNames)
-				{
-					// Verify if this bone exists in skeleton
-					const int32 BoneTreeIndex = AnimSequence->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TrackName);
-					if (BoneTreeIndex != INDEX_NONE)
-					{
-						const int32 BoneIndex = AnimSkeleton->GetMeshBoneIndexFromSkeletonBoneIndex(SkinnedAsset, BoneTreeIndex);
-						const int32 ParentIndex = SkinnedAsset->GetRefSkeleton().GetParentIndex(BoneIndex);
-						if (ParentIndex == INDEX_NONE)
-						{
-							// We've found the root (root bones do not have a valid parent)
-							RootIndex = BoneIndex;
-							RootBoneName = TrackName;
-							break;
-						}
-					}
-				}
-
-				if (RootBoneName == NAME_None)
-				{
-					FString ObjectToRecordName = ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
-					UE_LOGF(LogTakesCore, Log, "No Root Found for (%ls)", *ObjectToRecordName);
-					return;
-				}
-
-				const FFrameRate TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
-				const FFrameNumber StartTime = MovieSceneSection->GetInclusiveStartFrame();
-
-				FTransform InvComponentTransform = AnimTrackRecorder->GetComponentTransform().Inverse();
-
-				// Need to revisit this when implementing the runtime implementation.
-				for (int32 KeyIndex = 0; KeyIndex < AnimSequence->GetDataModelInterface()->GetNumberOfKeys(); KeyIndex++)
-				{
-					const FTransform Transform = AnimSequence->GetDataModelInterface()->GetBoneTrackTransform(RootBoneName, FFrameNumber(KeyIndex));
-					FFrameNumber AnimationFrame = (AnimSequence->GetTimeAtFrame(KeyIndex) * TickResolution).FloorToFrame();
-					FTransform Total = InvComponentTransform * Transform * Relative;
-					AnimationKeys.Add(Total, StartTime + AnimationFrame);
-					if (KeyIndex == 0)
-					{
-						DefaultTransform = Total;
-					}
-				}
-			}
-		}
-
-		if (!bLayerCurrentBuffered)
-		{
-			BufferedTransforms = MoveTemp(AnimationKeys);
-		}
-		else
-		{
-			// The current BufferedTransforms need to layer on top of the animation keys
-			BufferedTransforms = AnimationKeys.Collapse(BufferedTransforms);
+			ValidSectionRecordings.Add(&SectionRecording);
 		}
 	}
+
+	// Distribute the assembled root motion across the sections it covers, so that a section recorded either side of a
+	// pause receives only its own portion rather than the whole take's motion. Each section takes the keys up to
+	// the start of the next one, and the first and last sections are open ended. Keys the animation places outside the
+	// recorded range, such as a final key resampled past the last sample, are therefore kept as they were before
+	// recordings could be paused.
+	for (int32 ValidIndex = 0; ValidIndex < ValidSectionRecordings.Num(); ++ValidIndex)
+	{
+		FTransformSectionRecording& SectionRecording = *ValidSectionRecordings[ValidIndex];
+
+		const TRangeBound<FFrameNumber> LowerBound = ValidIndex == 0
+			? TRangeBound<FFrameNumber>::Open()
+			: TRangeBound<FFrameNumber>::Inclusive(SectionRecording.Section->GetInclusiveStartFrame());
+
+		const TRangeBound<FFrameNumber> UpperBound = ValidIndex == ValidSectionRecordings.Num() - 1
+			? TRangeBound<FFrameNumber>::Open()
+			: TRangeBound<FFrameNumber>::Exclusive(ValidSectionRecordings[ValidIndex + 1]->Section->GetInclusiveStartFrame());
+
+		ApplyRootMotionToSection(SectionRecording, RootMotionKeys, TRange<FFrameNumber>(LowerBound, UpperBound));
+	}
 #endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+
+TArray<UMovieScene3DTransformTrackRecorder::FRootMotionKey> UMovieScene3DTransformTrackRecorder::BuildAnimationRootMotionKeys(const UMovieSceneAnimationTrackRecorder& InAnimTrackRecorder) const
+{
+	TArray<FRootMotionKey> RootMotionKeys;
+
+	if (!MovieScene.IsValid())
+	{
+		return RootMotionKeys;
+	}
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+
+	const TArray<FSkeletalAnimationSectionRecording>& AnimSectionRecordings = InAnimTrackRecorder.GetSectionRecordings();
+	for (int32 AnimSectionIndex = 0; AnimSectionIndex < AnimSectionRecordings.Num(); ++AnimSectionIndex)
+	{
+		const FSkeletalAnimationSectionRecording& AnimSectionRecording = AnimSectionRecordings[AnimSectionIndex];
+		const UAnimSequence* const AnimSequence = AnimSectionRecording.AnimSequence.Get();
+		const UMovieSceneSkeletalAnimationSection* const AnimSection = AnimSectionRecording.Section.Get();
+		if (!AnimSequence || !AnimSequence->GetSkeleton() || !AnimSection || !AnimSection->HasStartFrame())
+		{
+			continue;
+		}
+
+		// A section that kept its root bone already plays its root motion, so moving it onto the transform track would apply it twice.
+		if (!AnimSectionRecording.bRootWasRemoved)
+		{
+			continue;
+		}
+
+		// The recorded component can be replaced between sections, so the asset and the transform come from the
+		// component this section was recorded from rather than the current one.
+		const USkinnedAsset* const SkinnedAsset = AnimSectionRecording.SkinnedAsset.Get();
+		if (!SkinnedAsset)
+		{
+			continue;
+		}
+
+		const FTransform InvComponentTransform = AnimSectionRecording.ComponentTransform.Inverse();
+
+		const FName RootBoneName = UE::MovieScene3DTransformTrackRecorder::Private::FindRootBoneName(*AnimSequence, *SkinnedAsset);
+		if (RootBoneName == NAME_None)
+		{
+			UE_LOGF(LogTakesCore, Log, "No Root Found for (%ls)", *ResolveTargetObjectName());
+			continue;
+		}
+
+		// This section's AnimSequence starts at time zero, so its keys are offset by the frame the section begins at.
+		const FFrameNumber StartTime = AnimSection->GetInclusiveStartFrame();
+
+		// An AnimSequence shorter than one sample is padded to a whole frame, placing its last key past where the section stopped. Keys
+		// are therefore capped at the start of the next section so that they stay in timeline order. The last section is not capped.
+		TOptional<FFrameNumber> NextSectionStartFrame;
+		for (int32 NextAnimSectionIndex = AnimSectionIndex + 1; NextAnimSectionIndex < AnimSectionRecordings.Num(); ++NextAnimSectionIndex)
+		{
+			const UMovieSceneSkeletalAnimationSection* const NextAnimSection = AnimSectionRecordings[NextAnimSectionIndex].Section.Get();
+			if (NextAnimSection && NextAnimSection->HasStartFrame())
+			{
+				NextSectionStartFrame = NextAnimSection->GetInclusiveStartFrame();
+				break;
+			}
+		}
+
+		// Need to revisit this when implementing the runtime implementation.
+		const IAnimationDataModel* const DataModel = AnimSequence->GetDataModelInterface().GetInterface();
+		for (int32 KeyIndex = 0; KeyIndex < DataModel->GetNumberOfKeys(); KeyIndex++)
+		{
+			const FTransform Transform = DataModel->GetBoneTrackTransform(RootBoneName, FFrameNumber(KeyIndex));
+			const FFrameNumber AnimationFrame = (AnimSequence->GetTimeAtFrame(KeyIndex) * TickResolution).FloorToFrame();
+			const FFrameNumber KeyFrame = StartTime + AnimationFrame;
+
+			if (NextSectionStartFrame.IsSet() && KeyFrame >= NextSectionStartFrame.GetValue())
+			{
+				break;
+			}
+
+			RootMotionKeys.Add(FRootMotionKey{ KeyFrame, InvComponentTransform * Transform });
+		}
+	}
+
+	return RootMotionKeys;
+}
+
+void UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection(FTransformSectionRecording& InOutSectionRecording, const TArray<FRootMotionKey>& InRootMotionKeys, const TRange<FFrameNumber>& InKeyRange) const
+{
+	// @todo: Known limitation. The recorded keys are replaced, or layered on, across the whole of InKeyRange. An animation section that kept
+	// its root bone provides no root motion, so if root removal changes between animation sections within one transform section, the recorded
+	// keys over the span that kept its root are lost. Root motion should only be applied over the spans that removed it.
+
+	// An attachment means the recorded transform is relative to something the animation keys know nothing about, so
+	// they are layered under what was recorded rather than replacing it. With nothing recorded there is nothing to
+	// layer, and the transform the section started from is folded into the animation keys instead.
+	const bool bIsAttached = bWasAttached && OwningTakeRecorderSource && InOutSectionRecording.DefaultTransform.IsSet();
+	const bool bLayerRecordedKeys = bIsAttached && InOutSectionRecording.Keys.Num() > 0;
+	const FTransform Relative = bIsAttached && InOutSectionRecording.Keys.Num() == 0
+		? InOutSectionRecording.DefaultTransform.GetValue()
+		: FTransform::Identity;
+
+	UE::TrackRecorders::FBufferedTransformKeys SectionKeys;
+	TOptional<FTransform> FirstSectionTransform;
+	for (const FRootMotionKey& RootMotionKey : InRootMotionKeys)
+	{
+		if (!InKeyRange.Contains(RootMotionKey.Frame))
+		{
+			continue;
+		}
+
+		const FTransform Total = RootMotionKey.Transform * Relative;
+		if (!FirstSectionTransform.IsSet())
+		{
+			FirstSectionTransform = Total;
+		}
+
+		SectionKeys.Add(Total, RootMotionKey.Frame);
+	}
+
+	if (!FirstSectionTransform.IsSet())
+	{
+		return;
+	}
+
+	// The first key of this section's root motion becomes the transform its channels default to.
+	InOutSectionRecording.DefaultTransform = FirstSectionTransform.GetValue();
+
+	InOutSectionRecording.Keys = bLayerRecordedKeys ? SectionKeys.Collapse(InOutSectionRecording.Keys) : MoveTemp(SectionKeys);
+}
+
+#endif // WITH_EDITOR
+
+EMovieSceneTrackRecorderPauseResult UMovieScene3DTransformTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
+{
+	// Flush the key held back by the ShouldAddNewKey de-duplication to avoid dropping the last sample before pause.
+	if (MovieSceneSection.IsValid() && PreviousFrame.IsSet())
+	{
+		BufferTransform(PreviousValue, PreviousFrame.GetValue());
+	}
+
+	// Closed even without a section, as left by a resume that found no object to record, so that a later resume can still open one.
+	return EMovieSceneTrackRecorderPauseResult::ClosedSection;
+}
+
+void UMovieScene3DTransformTrackRecorder::ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame)
+{
+	if (!MovieSceneTrack.IsValid())
+	{
+		return;
+	}
+
+	if (TStrongObjectPtr<UMovieScene3DTransformSection> StrongSection = MovieSceneSection.Pin())
+	{
+		// Hold the closed section over the pause up to the resume frame, without moving its end earlier than the last recorded key.
+		const FFrameNumber CurrentEndFrame = StrongSection->HasEndFrame()
+			? StrongSection->GetExclusiveEndFrame()
+			: StrongSection->GetInclusiveStartFrame() + 1;
+		StrongSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(FMath::Max(InResumeFrame, CurrentEndFrame)));
+	}
+
+	// Hand the closed section its keys and clear the active section.
+	CloseActiveSection();
+
+	if (!ObjectToRecord.IsValid())
+	{
+		return;
+	}
+
+	// Open a new section for the resumed recording. The transform serializer is deliberately left open across the pause as its
+	// frame format has no concept of a section, and reopening it would truncate everything written before the pause.
+	MovieSceneSection = UE::MovieScene3DTransformTrackRecorder::Private::CreateNewSection(*MovieSceneTrack);
+
+	// Re-seed the per-section key state. This will then allow it to be set up again next sample.
+	DefaultTransform.Reset();
+	PreviousFrame.Reset();
+	bSetFirstKey = true;
+}
+
+bool UMovieScene3DTransformTrackRecorder::HandleTargetReplacedOnResume(UObject* InNewObject)
+{
+	return ::IsValid(InNewObject) && (InNewObject->IsA<AActor>() || InNewObject->IsA<USceneComponent>());
+}
+
+void UMovieScene3DTransformTrackRecorder::CancelTrackImpl()
+{
+	if (TStrongObjectPtr<UMovieScene3DTransformTrack> StrongTrack = MovieSceneTrack.Pin())
+	{
+		// Every recorded section has been closed by now, so CancelTrack() has no current section to remove. Sections that were on the track
+		// before recording started are tracked separately in SectionsToRemoveOnFinalize and must be left in place here.
+		for (const FTransformSectionRecording& SectionRecording : SectionRecordings)
+		{
+			TStrongObjectPtr<UMovieScene3DTransformSection> StrongSection = SectionRecording.Section.Pin();
+
+			if (StrongSection.IsValid() && StrongTrack->HasSection(*StrongSection.Get()))
+			{
+				StrongTrack->UMovieSceneTrack::RemoveSection(*StrongSection.Get());
+			}
+		}
+	}
+
+	SectionRecordings.Reset();
+}
+
+void UMovieScene3DTransformTrackRecorder::CloseActiveSection()
+{
+	if (MovieSceneSection.IsValid())
+	{
+		SectionRecordings.Add(FTransformSectionRecording
+			{
+				.Section = MovieSceneSection,
+				.Keys = MoveTemp(BufferedTransforms),
+				.DefaultTransform = DefaultTransform
+			});
+	}
+
+	MovieSceneSection.Reset();
+	BufferedTransforms = UE::TrackRecorders::FBufferedTransformKeys();
 }
 
 bool UMovieScene3DTransformTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)

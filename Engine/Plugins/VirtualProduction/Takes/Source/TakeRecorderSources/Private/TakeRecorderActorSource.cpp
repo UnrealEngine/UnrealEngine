@@ -9,7 +9,12 @@
 #include "MovieSceneTimeHelpers.h"
 #include "LevelSequence.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/App.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/FrameRate.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/Timecode.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSourcesUtils.h"
@@ -31,6 +36,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/MovementComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
@@ -1396,6 +1402,13 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 
 void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentSequenceTime)
 {
+	// Resumed before the component comparison below, which relies on the components cached for a replaced target.
+	if (bResumePending)
+	{
+		bResumePending = false;
+		ResumeTrackRecorders(CurrentSequenceTime);
+	}
+
 	// Each frame we want to compare against the list of components we were recording last frame. 
 	// This will allow us to detect newly added components and components that were removed at runtime,
 	// which allows us to properly update their resulting spawn track.
@@ -1712,6 +1725,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	}
 	CachedObjectTemplate = nullptr;
 	CachedComponentList.Empty();
+	ComponentPathsAtPause.Empty();
+	TargetAtPause.Reset();
+	bResumePending = false;
 	DuplicateComponentMap.Empty();
 
 	if (bIsTemporarySource)
@@ -2642,6 +2658,144 @@ void UTakeRecorderActorSource::PostProcessCreatedObjectTemplateImpl(AActor* Obje
 	}
 }
 
+bool UTakeRecorderActorSource::GetTimecodeAndFrame(const FQualifiedFrameTime& InTime, FTimecode& OutTimecode, FFrameNumber& OutFrame) const
+{
+	const UMovieScene* TargetMovieScene = TargetLevelSequence ? TargetLevelSequence->GetMovieScene() : nullptr;
+	if (!TargetMovieScene)
+	{
+		return false;
+	}
+
+	const UMovieScene* RootMovieScene = RootLevelSequence ? RootLevelSequence->GetMovieScene() : nullptr;
+	const FFrameRate DisplayRate = RootMovieScene ? RootMovieScene->GetDisplayRate() : TargetMovieScene->GetDisplayRate();
+
+	OutTimecode = FTimecode::FromFrameNumber(InTime.ConvertTo(DisplayRate).FloorToFrame(), DisplayRate);
+	OutFrame = InTime.ConvertTo(TargetMovieScene->GetTickResolution()).FloorToFrame();
+	return true;
+}
+
+bool UTakeRecorderActorSource::GetCachedTimecodeAndFrame(FTimecode& OutTimecode, FFrameNumber& OutFrame) const
+{
+	const UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>();
+	if (!::IsValid(Sources) || !Sources->IsRecording())
+	{
+		return false;
+	}
+
+	return GetTimecodeAndFrame(Sources->GetCachedFrameTime(), OutTimecode, OutFrame);
+}
+
+bool UTakeRecorderActorSource::PauseRecordingImpl()
+{
+	// Sources this one added are deliberately not paused with it. ParentSource does not denote a hierarchy, only which source created them.
+
+	// The track recorders are still paused from the earlier pause, so cancelling the pending resume is all that is needed.
+	if (bResumePending)
+	{
+		bResumePending = false;
+		return true;
+	}
+
+	// Fails until this source's PreRecording has set its target sequence, so a source added part way through a take cannot be paused before it starts.
+	FTimecode Timecode;
+	FFrameNumber PauseFrame;
+	if (!GetCachedTimecodeAndFrame(Timecode, PauseFrame))
+	{
+		return false;
+	}
+
+	TargetAtPause = Target.Get();
+
+	ComponentPathsAtPause.Reset();
+	for (const TWeakObjectPtr<UActorComponent>& Component : CachedComponentList)
+	{
+		if (const UActorComponent* const ComponentPtr = Component.Get())
+		{
+			ComponentPathsAtPause.Add(FSoftObjectPath(ComponentPtr));
+		}
+	}
+
+	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
+	{
+		if (!::IsValid(TrackRecorder))
+		{
+			UE_LOGF(LogTakesCore, Error, "Pause Recording: Actor Source %ls has an invalid recorder.", *Target.GetAssetName());
+			continue;
+		}
+
+		if (TrackRecorder->PauseRecording(Timecode, PauseFrame) == EMovieSceneTrackRecorderPauseResult::Finished)
+		{
+			UE_LOGF(
+				LogTakesCore, Warning,
+				"Pause Recording: Recorder %ls on actor source %ls finished recording rather than pausing. Its track data will contain no data after this point.",
+				*TrackRecorder->GetClass()->GetName(), *Target.GetAssetName());
+		}
+	}
+
+	return true;
+}
+
+bool UTakeRecorderActorSource::ResumeRecordingImpl()
+{
+	FTimecode Timecode;
+	FFrameNumber ResumeFrame;
+	if (!GetCachedTimecodeAndFrame(Timecode, ResumeFrame))
+	{
+		return false;
+	}
+
+	// The cached frame has already been sampled, so resuming there would open every section a frame before its first key.
+	// The track recorders are resumed by the next TickRecording instead, at the frame it samples.
+	bResumePending = true;
+
+	return true;
+}
+
+void UTakeRecorderActorSource::ResumeTrackRecorders(const FQualifiedFrameTime& InTime)
+{
+	FTimecode Timecode;
+	FFrameNumber ResumeFrame;
+	if (!GetTimecodeAndFrame(InTime, Timecode, ResumeFrame))
+	{
+		return;
+	}
+
+	for (UMovieSceneTrackRecorder* TrackRecorder : TrackRecorders)
+	{
+		if (!::IsValid(TrackRecorder))
+		{
+			UE_LOGF(LogTakesCore, Error, "Resume Recording: Actor Source %ls has an invalid recorder.", *Target.GetAssetName());
+			continue;
+		}
+
+		TrackRecorder->ResumeRecording(Timecode, ResumeFrame);
+	}
+
+	// A target replaced during the pause has new components that TickRecording would otherwise all detect as newly added, creating
+	// duplicate bindings for components that were already bound. A component matching one the original target had already has a
+	// binding, whether or not its track recorders accepted the replacement, so only those are cached. Every other component is left
+	// for TickRecording to record as newly added.
+	if (AActor* const CurrentTarget = Target.Get();
+		CurrentTarget && CurrentTarget != TargetAtPause.Get())
+	{
+		TSet<TWeakObjectPtr<UActorComponent>> ReplacementComponents;
+		GetAllComponents(ReplacementComponents, false);
+
+		CachedComponentList.Reset();
+		for (const TWeakObjectPtr<UActorComponent>& Component : ReplacementComponents)
+		{
+			if (const UActorComponent* const ComponentPtr = Component.Get();
+				ComponentPtr && ComponentPathsAtPause.Contains(FSoftObjectPath(ComponentPtr)))
+			{
+				CachedComponentList.Add(Component);
+			}
+		}
+	}
+
+	ComponentPathsAtPause.Reset();
+	TargetAtPause.Reset();
+}
+
 void GetChildBindings(UMovieScene* InMovieScene, const FGuid& InGuid, TArray<FGuid>& OutChildGuids)
 {
 	for (int32 PossessableIndex = 0; PossessableIndex < InMovieScene->GetPossessableCount(); ++PossessableIndex)
@@ -2943,6 +3097,7 @@ FTrackRecorderSettings UTakeRecorderActorSource::GetTrackRecorderSettings() cons
 	TrackRecorderSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
 	TrackRecorderSettings.bSaveRecordedAssets = bShouldSavedRecordedAssets;
 	TrackRecorderSettings.ReduceKeysTolerance = Parameters.User.ReduceKeysTolerance;
+	TrackRecorderSettings.bDespawnOnPause = Parameters.User.bDespawnOnPause;
 	TrackRecorderSettings.AttachRecordBehaviour = ResolveAttachRecordBehaviour();
 
 	TrackRecorderSettings.DefaultTracks = Parameters.Project.DefaultTracks;

@@ -18,6 +18,7 @@ FTakeRecorderUserParameters::FTakeRecorderUserParameters()
 	, bSaveRecordedAssets(false)
 	, bAutoLock(true)
 	, bAutoSerialize(false)
+	, bDespawnOnPause(true)
 {
 	// Defaults for all user parameter structures
 	// User defaults should be set in UTakeRecorderUserSettings

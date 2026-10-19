@@ -69,6 +69,10 @@ struct FTakeRecorderUserParameters
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings")
 	bool bAutoSerialize;
 
+	/** Whether actors should be recorded as despawned when an actor source is paused. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings")
+	bool bDespawnOnPause;
+
 	/** Console variable values applied for the duration of the recording, restored to their previous values when it ends. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "User Settings", DisplayName = "Set CVars")
 	FTakesCVarOverrides RecordScopedCVars;

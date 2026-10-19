@@ -17,8 +17,10 @@
 class FMovieScene3DTransformTrackRecorder;
 class UMovieScene3DTransformTrack;
 class UMovieScene3DTransformTrack;
+class UMovieSceneAnimationTrackRecorder;
 class UTakeRecorderActorSource;
 struct FActorRecordingSettings;
+struct FTrackRecorderSettings;
 
 DECLARE_LOG_CATEGORY_EXTERN(TransformSerialization, Verbose, All);
 
@@ -105,6 +107,7 @@ struct FBufferedTransformKeys
 	{
 		return Times.Num();
 	}
+
 	void CreateCachedQuats()
 	{
 		CachedQuats.SetNum(RotationX.Num());
@@ -308,18 +311,105 @@ public:
 	{
 		TransformSerializer.SetLocalCaptureDir(InDirectory);
 	}
+
+	/**
+	 * Loads the serialized transform stream and rebuilds a section from it.
+	 *
+	 * A recording that was paused produces multiple sections, but the serialized frame stream is a flat list of absolute frame times with no section boundaries in it,
+	 * so a reload necessarily collapses back to a single section spanning the whole take. Nothing in the file identifies where the pauses were.
+	 * The serializer is deliberately left open across a pause rather than being closed and reopened. OpenForWrite truncates and the load path
+	 * derives one filename per (type, object).
+	 */
 	UE_API virtual bool LoadRecordedFile(const FString& InFileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback) override;
-	UE_API void PostProcessAnimationData(class UMovieSceneAnimationTrackRecorder* AnimTrackRecorder);
+	UE_API void PostProcessAnimationData(UMovieSceneAnimationTrackRecorder* AnimTrackRecorder);
+
+protected:
+	// UMovieSceneTrackRecorder Interface
+	UE_API virtual EMovieSceneTrackRecorderPauseResult PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame) override;
+	UE_API virtual void ResumeRecordingImpl(const FTimecode& InResumeTimecode, const FFrameNumber& InResumeFrame) override;
+	virtual bool CanBePaused() const override { return true; }
+	UE_API virtual bool HandleTargetReplacedOnResume(UObject* InNewObject) override;
+	UE_API virtual void CancelTrackImpl() override;
+	// ~UMovieSceneTrackRecorder Interface
+
 private:
+	/** Per-section state retained for work that can only run once every section is closed. */
+	struct FTransformSectionRecording
+	{
+		/** The recorded section. */
+		TWeakObjectPtr<UMovieScene3DTransformSection> Section;
+
+		/** Keys recorded into this section. Baked into its channels in FinalizeTrackImpl. */
+		UE::TrackRecorders::FBufferedTransformKeys Keys;
+
+		/** The transform this section's channels default to. Set from its first sample, then adjusted for root motion and attachment before baking. */
+		TOptional<FTransform> DefaultTransform;
+
+		/** Transform at this section's first key, set when its keys are baked. Used to collapse a redundant section to a constant default. */
+		FTransform FirstTransform = FTransform::Identity;
+	};
+
+	/**
+	 * Hand the keys buffered so far to the section they were recorded into and clear the active section. Keys are
+	 * deliberately not baked here: PostProcessAnimationData layers root motion onto every section's keys, so none of
+	 * them can be written to channels until it has run. Does nothing without an active section, so it is safe to
+	 * call more than once.
+	 */
+	void CloseActiveSection();
+
+	/**
+	 * Bake a closed section's keys into its channels, applying attachment compensation and rotation rewinding first, then
+	 * activate the section and run the channel optimizations and redundant track reset.
+	 */
+	void FinalizeSection(FTransformSectionRecording& InOutSectionRecording, const FTrackRecorderSettings& InTrackRecorderSettings);
+
+#if WITH_EDITOR
+	/**
+	 * A root motion key, kept as a whole transform until it is added to a section so that it is only split into
+	 * channels once.
+	 */
+	struct FRootMotionKey
+	{
+		/** The frame on the sequence timeline. */
+		FFrameNumber Frame;
+
+		/** The root bone transform, relative to the recorded actor. */
+		FTransform Transform;
+	};
+
+	/**
+	 * Assemble the root motion of every recorded animation section into one set of keys laid out on the sequence
+	 * timeline. A paused recording produces several animation sections, each starting its own AnimSequence at time
+	 * zero, so each one's keys are offset by the frame its section begins at.
+	 */
+	TArray<FRootMotionKey> BuildAnimationRootMotionKeys(const UMovieSceneAnimationTrackRecorder& InAnimTrackRecorder) const;
+
+	/**
+	 * Replace or layer the portion of the assembled root motion that falls inside InKeyRange onto the section's keys. InKeyRange
+	 * is the span of the timeline the section owns, which may be wider than the section's own range.
+	 */
+	void ApplyRootMotionToSection(FTransformSectionRecording& InOutSectionRecording, const TArray<FRootMotionKey>& InRootMotionKeys, const TRange<FFrameNumber>& InKeyRange) const;
+#endif // WITH_EDITOR
+
 	UE_API bool ResolveTransformToRecord(FTransform& TransformToRecord);
 	UE_API bool ShouldAddNewKey(const FTransform& TransformToRecord);
 	UE_API void SetUpDefaultTransform();
+
+	/** Add the transform to the buffered transforms at the given frame. Also adds it to the TransformSerializer. */
+	void BufferTransform(const FTransform& InTransform, const FFrameNumber& InFrame);
+
+	/** Resolve the name of the target object, returning Unnamed_Actor if the target is not valid. */
+	FString ResolveTargetObjectName() const;
+
 private:
 	/** Track to record to */
 	TWeakObjectPtr<class UMovieScene3DTransformTrack> MovieSceneTrack;
 
 	/** Section to record to */
 	TWeakObjectPtr<UMovieScene3DTransformSection> MovieSceneSection;
+
+	/** Every section closed so far this take, in timeline order. Their keys are baked in FinalizeTrackImpl. */
+	TArray<FTransformSectionRecording> SectionRecordings;
 
 	/** Buffer of transform keys. Keys are inserted into tracks in FinalizeTrack() */
 	UE::TrackRecorders::FBufferedTransformKeys BufferedTransforms;

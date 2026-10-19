@@ -57,6 +57,8 @@ struct FTrackRecorderSettings
 	bool bRemoveRedundantTracks;
 	bool bReduceKeys;
 	bool bSaveRecordedAssets;
+	/** Whether a paused source records its actors as despawned until it resumes. */
+	bool bDespawnOnPause = true;
 	ETakeRecorderAttachRecordBehaviour AttachRecordBehaviour;
 
 	float ReduceKeysTolerance;

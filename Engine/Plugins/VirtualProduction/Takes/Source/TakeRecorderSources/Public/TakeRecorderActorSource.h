@@ -6,6 +6,7 @@
 #include "TakeRecorderSourceProperty.h"
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "Templates/Function.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
@@ -21,6 +22,8 @@ class UMovieSceneFolder;
 class UMovieScene;
 class UMovieSceneTrackRecorderSettings;
 class UMovieSceneAnimationTrackRecorderEditorSettings;
+struct FFrameNumber;
+struct FTimecode;
 class IMovieSceneTrackRecorderFactory;
 
 #define UE_API TAKERECORDERSOURCES_API
@@ -183,6 +186,7 @@ public:
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
 	UE_API virtual bool OverwriteExistingTrackData() const override;
 	UE_API virtual void PreRemove() override;
+	virtual bool CanBePaused() const override { return true; }
 	// ~UTakeRecorderSource Interface
 
 	/** Set the Target actor that we are going to record. Will reset the Recorded Property Map to defaults. */
@@ -340,6 +344,11 @@ protected:
 	virtual void CleanExistingDataFromSequenceImpl(const FGuid& ForGuid, ULevelSequence& InSequence) {}
 	virtual void PostProcessTrackRecordersImpl() {}
 
+	// UTakeRecorderSource Interface
+	UE_API virtual bool PauseRecordingImpl() override;
+	UE_API virtual bool ResumeRecordingImpl() override;
+	// ~UTakeRecorderSource Interface
+
 public:
 	// UObject Interface
 #if WITH_EDITOR
@@ -391,6 +400,22 @@ private:
 
 	/** Ticker callback: calls TryRecoverTarget while Target is invalid and CachedActorLabel is set. */
 	bool TickRecovery(float DeltaTime);
+
+	/**
+	 * Get the timecode and target sequence tick resolution frame for InTime. The timecode is derived at the root sequence display rate,
+	 * matching how UTakeRecorderSources stamps the timecode passed to StartRecording, falling back to the target sequence display rate
+	 * if there is no root movie scene. Returns false if there is no target sequence or target movie scene.
+	 */
+	bool GetTimecodeAndFrame(const FQualifiedFrameTime& InTime, FTimecode& OutTimecode, FFrameNumber& OutFrame) const;
+
+	/**
+	 * Get the timecode and frame, as GetTimecodeAndFrame, for the frame time last cached by the owning UTakeRecorderSources.
+	 * Returns false if there is no target sequence, target movie scene or owning UTakeRecorderSources, or it is not recording.
+	 */
+	bool GetCachedTimecodeAndFrame(FTimecode& OutTimecode, FFrameNumber& OutFrame) const;
+
+	/** Resume every track recorder at InTime and re-cache the components of a target replaced during the pause. */
+	void ResumeTrackRecorders(const FQualifiedFrameTime& InTime);
 
 	/** Ticker handle for the editor-only per-tick recovery check. Active while this source is alive. */
 	FTSTicker::FDelegateHandle RecoveryTickerHandle;
@@ -464,6 +489,15 @@ private:
 	* in progress (but may still be empty if no components)
 	*/
 	TSet<TWeakObjectPtr<UActorComponent>> CachedComponentList;
+
+	/** The actor Target resolved to when this source was paused. Null on resume if that instance was destroyed, even if Target now resolves to a replacement. */
+	TWeakObjectPtr<AActor> TargetAtPause;
+
+	/** Paths of the target's components at pause, used on resume to tell already-bound components from new ones. */
+	TSet<FSoftObjectPath> ComponentPathsAtPause;
+
+	/** True from a resume until the next TickRecording, which resumes the track recorders at the frame it samples. */
+	bool bResumePending = false;
 
 	/**
 	* ID of the TargetLevelSequence.
