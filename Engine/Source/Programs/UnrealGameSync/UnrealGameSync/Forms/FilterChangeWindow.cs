@@ -75,6 +75,9 @@ namespace UnrealGameSync
 			EstimateButton.Visible = estimateDownload != null;
 			EstimateLabel.Visible = estimateDownload != null;
 
+			// The estimate label is one line with an ellipsis, so its tooltip carries the full text.
+			EstimateLabel.TextChanged += (sender, args) => EstimateToolTip.SetToolTip(EstimateLabel, EstimateLabel.Text);
+
 			_commonLocationPrefix = FindCommonLocationPrefix(impact.Groups.Select(g => g.Name));
 			LocationHeader.Text = _commonLocationPrefix.Length > 0 ? $"Remove | Directories (under {_commonLocationPrefix}/)" : "Remove | Directories";
 

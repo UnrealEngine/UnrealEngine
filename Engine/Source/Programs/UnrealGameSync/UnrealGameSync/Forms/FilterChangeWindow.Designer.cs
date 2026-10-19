@@ -32,6 +32,7 @@ namespace UnrealGameSync
 		/// </summary>
 		private void InitializeComponent()
 		{
+			this.components = new System.ComponentModel.Container();
 			this.GroupList = new System.Windows.Forms.ListView();
 			this.LocationHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
 			this.FilesHeader = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
@@ -44,8 +45,11 @@ namespace UnrealGameSync
 			this.EstimateButton = new System.Windows.Forms.Button();
 			this.AlwaysRemoveCheckBox = new System.Windows.Forms.CheckBox();
 			this.EstimateLabel = new System.Windows.Forms.Label();
+			this.EstimateToolTip = new System.Windows.Forms.ToolTip(this.components);
 			this.SearchTextBox = new UnrealGameSync.TextBoxWithCueBanner();
 			this.ShownLabel = new System.Windows.Forms.Label();
+			this.ButtonPanel = new System.Windows.Forms.TableLayoutPanel();
+			this.ButtonPanel.SuspendLayout();
 			this.SuspendLayout();
 			//
 			// SearchTextBox
@@ -123,39 +127,100 @@ namespace UnrealGameSync
 			this.SummaryLabel.TabIndex = 0;
 			this.SummaryLabel.Text = "The sync filter has changed.";
 			//
+			// ButtonPanel
+			//
+			// Docked, with each button in its own auto-sized column and the estimate text in the only stretching column,
+			// so no button can overlap another or hide behind the estimate text at any DPI or window width.
+			this.ButtonPanel.AutoSize = true;
+			this.ButtonPanel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+			this.ButtonPanel.ColumnCount = 6;
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.Controls.Add(this.KeepAllButton, 0, 0);
+			this.ButtonPanel.Controls.Add(this.RemoveAllButton, 1, 0);
+			this.ButtonPanel.Controls.Add(this.EstimateButton, 2, 0);
+			this.ButtonPanel.Controls.Add(this.EstimateLabel, 3, 0);
+			this.ButtonPanel.Controls.Add(this.RemoveAndSyncButton, 4, 0);
+			this.ButtonPanel.Controls.Add(this.CancelBtn, 5, 0);
+			this.ButtonPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
+			this.ButtonPanel.Location = new System.Drawing.Point(9, 439);
+			this.ButtonPanel.Name = "ButtonPanel";
+			this.ButtonPanel.RowCount = 1;
+			this.ButtonPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+			this.ButtonPanel.Size = new System.Drawing.Size(902, 32);
+			this.ButtonPanel.TabIndex = 2;
+			//
 			// KeepAllButton
 			//
-			this.KeepAllButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.KeepAllButton.Location = new System.Drawing.Point(12, 442);
-			this.KeepAllButton.Name = "KeepAllButton";
+			this.KeepAllButton.AutoSize = true;
 			this.KeepAllButton.DialogResult = System.Windows.Forms.DialogResult.OK;
+			this.KeepAllButton.MinimumSize = new System.Drawing.Size(120, 26);
+			this.KeepAllButton.Name = "KeepAllButton";
 			this.KeepAllButton.Size = new System.Drawing.Size(120, 26);
-			this.KeepAllButton.TabIndex = 2;
+			this.KeepAllButton.TabIndex = 0;
 			this.KeepAllButton.Text = "Keep all and sync";
 			this.KeepAllButton.UseVisualStyleBackColor = true;
 			this.KeepAllButton.Click += new System.EventHandler(this.KeepAll_Click);
 			//
 			// RemoveAllButton
 			//
-			this.RemoveAllButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.RemoveAllButton.Location = new System.Drawing.Point(138, 442);
+			this.RemoveAllButton.AutoSize = true;
+			this.RemoveAllButton.MinimumSize = new System.Drawing.Size(104, 26);
 			this.RemoveAllButton.Name = "RemoveAllButton";
 			this.RemoveAllButton.Size = new System.Drawing.Size(104, 26);
-			this.RemoveAllButton.TabIndex = 3;
+			this.RemoveAllButton.TabIndex = 1;
 			this.RemoveAllButton.Text = "Select all";
 			this.RemoveAllButton.UseVisualStyleBackColor = true;
 			this.RemoveAllButton.Click += new System.EventHandler(this.SelectAll_Click);
 			//
 			// EstimateButton
 			//
-			this.EstimateButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-			this.EstimateButton.Location = new System.Drawing.Point(260, 442);
+			this.EstimateButton.AutoSize = true;
+			this.EstimateButton.Margin = new System.Windows.Forms.Padding(15, 3, 3, 3);
+			this.EstimateButton.MinimumSize = new System.Drawing.Size(130, 26);
 			this.EstimateButton.Name = "EstimateButton";
 			this.EstimateButton.Size = new System.Drawing.Size(130, 26);
-			this.EstimateButton.TabIndex = 6;
+			this.EstimateButton.TabIndex = 2;
 			this.EstimateButton.Text = "Estimate download...";
 			this.EstimateButton.UseVisualStyleBackColor = true;
 			this.EstimateButton.Click += new System.EventHandler(this.EstimateButton_Click);
+			//
+			// EstimateLabel
+			//
+			// One line tall and stretched across its column, so a long estimate ends in an ellipsis instead of wrapping.
+			this.EstimateLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right)));
+			this.EstimateLabel.AutoEllipsis = true;
+			this.EstimateLabel.Name = "EstimateLabel";
+			this.EstimateLabel.Size = new System.Drawing.Size(100, 16);
+			this.EstimateLabel.TabIndex = 3;
+			this.EstimateLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+			//
+			// RemoveAndSyncButton
+			//
+			this.RemoveAndSyncButton.AutoSize = true;
+			this.RemoveAndSyncButton.DialogResult = System.Windows.Forms.DialogResult.OK;
+			this.RemoveAndSyncButton.MinimumSize = new System.Drawing.Size(160, 26);
+			this.RemoveAndSyncButton.Name = "RemoveAndSyncButton";
+			this.RemoveAndSyncButton.Size = new System.Drawing.Size(160, 26);
+			this.RemoveAndSyncButton.TabIndex = 4;
+			this.RemoveAndSyncButton.Text = "Remove checked and sync";
+			this.RemoveAndSyncButton.UseVisualStyleBackColor = true;
+			this.RemoveAndSyncButton.Click += new System.EventHandler(this.RemoveAndSyncButton_Click);
+			//
+			// CancelBtn
+			//
+			this.CancelBtn.AutoSize = true;
+			this.CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
+			this.CancelBtn.MinimumSize = new System.Drawing.Size(87, 26);
+			this.CancelBtn.Name = "CancelBtn";
+			this.CancelBtn.Size = new System.Drawing.Size(87, 26);
+			this.CancelBtn.TabIndex = 5;
+			this.CancelBtn.Text = "Cancel";
+			this.CancelBtn.UseVisualStyleBackColor = true;
 			//
 			// AlwaysRemoveCheckBox
 			//
@@ -167,40 +232,6 @@ namespace UnrealGameSync
 			this.AlwaysRemoveCheckBox.Text = "Do not ask again: always remove the files the sync filter excludes (Options > Always Delete Files)";
 			this.AlwaysRemoveCheckBox.UseVisualStyleBackColor = true;
 			//
-			// EstimateLabel
-			//
-			this.EstimateLabel.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)
-						| System.Windows.Forms.AnchorStyles.Right)));
-			this.EstimateLabel.AutoEllipsis = true;
-			this.EstimateLabel.Location = new System.Drawing.Point(396, 442);
-			this.EstimateLabel.Name = "EstimateLabel";
-			this.EstimateLabel.Size = new System.Drawing.Size(251, 26);
-			this.EstimateLabel.TabIndex = 7;
-			this.EstimateLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-			//
-			// CancelBtn
-			//
-			this.CancelBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-			this.CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			this.CancelBtn.Location = new System.Drawing.Point(821, 442);
-			this.CancelBtn.Name = "CancelBtn";
-			this.CancelBtn.Size = new System.Drawing.Size(87, 26);
-			this.CancelBtn.TabIndex = 5;
-			this.CancelBtn.Text = "Cancel";
-			this.CancelBtn.UseVisualStyleBackColor = true;
-			//
-			// RemoveAndSyncButton
-			//
-			this.RemoveAndSyncButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-			this.RemoveAndSyncButton.DialogResult = System.Windows.Forms.DialogResult.OK;
-			this.RemoveAndSyncButton.Location = new System.Drawing.Point(655, 442);
-			this.RemoveAndSyncButton.Name = "RemoveAndSyncButton";
-			this.RemoveAndSyncButton.Size = new System.Drawing.Size(160, 26);
-			this.RemoveAndSyncButton.TabIndex = 4;
-			this.RemoveAndSyncButton.Text = "Remove checked and sync";
-			this.RemoveAndSyncButton.UseVisualStyleBackColor = true;
-			this.RemoveAndSyncButton.Click += new System.EventHandler(this.RemoveAndSyncButton_Click);
-			//
 			// FilterChangeWindow
 			//
 			this.AcceptButton = this.CancelBtn;
@@ -211,20 +242,20 @@ namespace UnrealGameSync
 			this.Controls.Add(this.ShownLabel);
 			this.Controls.Add(this.SearchTextBox);
 			this.Controls.Add(this.AlwaysRemoveCheckBox);
-			this.Controls.Add(this.EstimateLabel);
-			this.Controls.Add(this.EstimateButton);
-			this.Controls.Add(this.RemoveAndSyncButton);
-			this.Controls.Add(this.CancelBtn);
-			this.Controls.Add(this.RemoveAllButton);
-			this.Controls.Add(this.KeepAllButton);
+			this.Controls.Add(this.ButtonPanel);
 			this.Controls.Add(this.SummaryLabel);
 			this.Controls.Add(this.GroupList);
-			this.MinimumSize = new System.Drawing.Size(560, 320);
+			// Wide enough for the five buttons side by side with some room left for the estimate text.
+			this.MinimumSize = new System.Drawing.Size(800, 320);
 			this.Name = "FilterChangeWindow";
+			this.Padding = new System.Windows.Forms.Padding(9, 0, 9, 9);
 			this.ShowInTaskbar = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
 			this.Text = "Sync Filter Changed";
+			this.ButtonPanel.ResumeLayout(false);
+			this.ButtonPanel.PerformLayout();
 			this.ResumeLayout(false);
+			this.PerformLayout();
 
 		}
 
@@ -241,8 +272,10 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Button RemoveAndSyncButton;
 		private System.Windows.Forms.Button EstimateButton;
 		private System.Windows.Forms.Label EstimateLabel;
+		private System.Windows.Forms.ToolTip EstimateToolTip;
 		private System.Windows.Forms.CheckBox AlwaysRemoveCheckBox;
 		private UnrealGameSync.TextBoxWithCueBanner SearchTextBox;
 		private System.Windows.Forms.Label ShownLabel;
+		private System.Windows.Forms.TableLayoutPanel ButtonPanel;
 	}
 }
