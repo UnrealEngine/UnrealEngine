@@ -12,14 +12,30 @@ namespace UnrealBuildTool
 		private readonly string _iwyuMappingFile;
 		private readonly FileItem _iwyuMappingFileItem;
 		private readonly UnrealTargetPlatform _targetPlatform;
-		private static readonly DirectoryReference s_iwyuDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "IWYU");
 		private readonly ISPCToolChain _innerToolChain;
 
-		// WhyInclude runs in place of include-what-you-use and writes the .iwyu IWYUMode reads (and the .d). It lives in Engine/Binaries/<HostPlatform>/WhyInclude
-		// and is used by default on hosts that have it. Set UE_IWYU_USE_INCLUDE_WHAT_YOU_USE=1 to use include-what-you-use instead.
-		internal const string UseIncludeWhatYouUseEnvVar = "UE_IWYU_USE_INCLUDE_WHAT_YOU_USE";
+		// WhyInclude analyzes every action and writes the .wio IWYUMode reads (and the .d). It lives in Engine/Binaries/<HostPlatform>/WhyInclude;
+		// IWYUMode reads the .wio through Engine/Extras/WhyInclude/WhyInclude.Ubt.dll (see Modes/WhyIncludeLibrary.cs).
 		private static readonly FileReference s_whyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
-		internal static readonly bool s_useWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(s_whyIncludePath);
+		private static readonly FileReference s_whyIncludeLibraryPath = FileReference.Combine(Unreal.EngineDirectory, "Extras", "WhyInclude", WhyIncludeLibrary.FileName);
+
+		/// <summary>
+		/// Throws a BuildException unless WhyInclude and WhyInclude.Ubt.dll are both usable, loading the dll
+		/// </summary>
+		internal static void LoadWhyInclude()
+		{
+			if (!FileReference.Exists(s_whyIncludePath))
+			{
+				throw new BuildException($"Can't find WhyInclude at {s_whyIncludePath}");
+			}
+			if (!WhyIncludeLibrary.TryLoad(s_whyIncludeLibraryPath.FullName))
+			{
+				throw new BuildException($"Can't use {s_whyIncludeLibraryPath}: {WhyIncludeLibrary.LoadError}");
+			}
+		}
+
+		// The .wio format version WhyInclude is asked to write (also stated in the target's WhyInclude.json)
+		internal const int WioFormatVersion = 5;
 
 		public static void ValidateTarget(TargetRules target)
 		{
@@ -49,16 +65,9 @@ namespace UnrealBuildTool
 			_targetPlatform = target.Platform;
 			_innerToolChain = internalToolChain;
 
-			// set up the path to our toolchains
-			FileReference iwyuMappingFileLocation = FileReference.Combine(s_useWhyInclude ? s_whyIncludePath.Directory : s_iwyuDirectory, "ue_mapping.imp");
+			FileReference iwyuMappingFileLocation = FileReference.Combine(s_whyIncludePath.Directory, "ue_mapping.imp");
 			_iwyuMappingFileItem = FileItem.GetItemByFileReference(iwyuMappingFileLocation);
 			_iwyuMappingFile = iwyuMappingFileLocation.ToNormalizedPath();
-			if (_iwyuMappingFile == null)
-			{
-				throw new BuildException("It seems you don't have access to NotForLicensees folder.\n" +
-										 "IWYU is not yet released to the public." +
-										 "We are working on validating so we can release the modified iwyu exe");
-			}
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
@@ -69,7 +78,7 @@ namespace UnrealBuildTool
 				DirectoryReference? baseLinuxPath = platformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
 				if (baseLinuxPath == null)
 				{
-					// iwyu needs the toolchain's sysroot and clang resource headers, so the system compiler is not enough
+					// WhyInclude needs the toolchain's sysroot and clang resource headers, so the system compiler is not enough
 					throw new BuildException("IWYU for Linux targets needs the engine Linux toolchain. Set LINUX_MULTIARCH_ROOT or install the Linux SDK");
 				}
 
@@ -85,27 +94,11 @@ namespace UnrealBuildTool
 				_crossCompilingArguments.Add(GetSystemIncludePathArgument(systemPath, crossCompileEnvironment));
 			}
 
-			if (s_useWhyInclude)
+			if (!FileReference.Exists(s_whyIncludePath))
 			{
-				return new ClangToolChainInfo(s_whyIncludePath.Directory, s_whyIncludePath, s_whyIncludePath, Logger);
+				throw new BuildException($"Can't find WhyInclude at {s_whyIncludePath}");
 			}
-
-			FileReference iwyuPath = GetIWYUPath();
-			if (!FileReference.Exists(iwyuPath))
-			{
-				throw new BuildException($"Can't find include-what-you-use at {iwyuPath}. See Engine/Restricted/NotForLicensees/Source/ThirdParty/IWYU/Instructions.txt for how to build it");
-			}
-			return new ClangToolChainInfo(iwyuPath.Directory, iwyuPath, iwyuPath, Logger);
-		}
-
-		private static FileReference GetIWYUPath()
-		{
-			// The win64 binary predates the other hosts and lives directly in the IWYU directory, other hosts use a <HostPlatform> subdirectory
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
-			{
-				return FileReference.Combine(s_iwyuDirectory, "include-what-you-use.exe");
-			}
-			return FileReference.Combine(s_iwyuDirectory, BuildHostPlatform.Current.Platform.ToString(), $"include-what-you-use{BuildHostPlatform.Current.BinarySuffix}");
+			return new ClangToolChainInfo(s_whyIncludePath.Directory, s_whyIncludePath, s_whyIncludePath, Logger);
 		}
 
 		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
@@ -119,7 +112,8 @@ namespace UnrealBuildTool
 
 			if (Extension == ".o")
 			{
-				Extension = ".iwyu";
+				// WhyInclude writes a .wio record (read through Modes/WhyIncludeLibrary.cs)
+				Extension = ".wio";
 			}
 
 			return fileName + Extension;
@@ -142,7 +136,7 @@ namespace UnrealBuildTool
 		}
 
 		// Code below here is mostly copy-pasted from LinuxToolChain.
-		// We didn't inherit from LinuxToolChain on purpose in order to be able to add support for running iwyu against other clang platforms than linux
+		// We didn't inherit from LinuxToolChain on purpose in order to be able to add support for running WhyInclude against other clang platforms than linux
 
 		private static bool ShouldUseLibcxx()
 		{
@@ -167,20 +161,14 @@ namespace UnrealBuildTool
 
 			Arguments.Add("-Xiwyu --mapping_file=" + _iwyuMappingFile);
 			Arguments.Add("-Xiwyu --no_default_mappings");
-			//Arguments.Add("-Xiwyu --delayed_template_parsing");
 			Arguments.Add("-Xiwyu --prefix_header_includes=keep");
-			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
-			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
-			if (s_useWhyInclude)
-			{
-				// Only the selected set, in just the fields IWYUMode reads (no Reasons); no .wio next to it
-				Arguments.Add("-Xiwyu --iwyu_output_only");
-			}
-			else
-			{
-				Arguments.Add("-Xiwyu --expand_reasons");
-			}
+			Arguments.Add("-Xiwyu --expand_reasons");
+			// The .wio carries the service-level data WhyIncludeService reads besides what IWYUMode reads; its reasons are
+			// filtered to the ones the service shows. --project_options goes per action (GetCompileArguments_FileType).
+			Arguments.Add("-Xiwyu --service_data");
+			Arguments.Add("-Xiwyu --reason_filter=service");
+			Arguments.Add($"-Xiwyu --wio_format={WioFormatVersion}");
 
 			CompileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
 
@@ -189,7 +177,7 @@ namespace UnrealBuildTool
 
 			// clang's MSVC driver only suppresses its default -fdelayed-template-parsing when /std: is spelled exactly like an
 			// entry in its HaveCxx20 list, which has "c++23" but not the "c++23preview" that Cpp23 emits. Delayed parsing leaves
-			// the body of any template this translation unit never instantiates unparsed, so iwyu cannot see the uses inside it
+			// the body of any template this translation unit never instantiates unparsed, so WhyInclude cannot see the uses inside it
 			// and will not count them towards keeping an include.
 			// Drop this once the driver recognises the spelling (Clang 22+), or once Cpp23 stops emitting the preview form.
 			Arguments.Add("-fno-delayed-template-parsing");
@@ -208,10 +196,10 @@ namespace UnrealBuildTool
 				{
 					Arguments.Add("-DUSE_EVENT_LOGGING=0");
 
-					// The driver picks its mode from the executable name, which include-what-you-use doesn't map to one
+					// The driver picks its mode from the executable name, which WhyInclude doesn't map to one
 					Arguments.Add("--driver-mode=g++");
 
-					// iwyu stops after analysis, so -c and friends would warn on every action
+					// WhyInclude stops after analysis, so -c and friends would warn on every action
 					Arguments.Add("-Qunused-arguments");
 
 					if (CompileEnvironment.Architecture == UnrealArch.X64)
@@ -325,6 +313,8 @@ namespace UnrealBuildTool
 			CompileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
 
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
+			// Per action, not in the shared response file, so tools that rewrite an action's response file see it
+			Arguments.Add("-Xiwyu --project_options=whyinclude:unreal.json");
 			bool isHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
 			if (SourceFile.HasExtension(".cpp") && !isHeaderCpp)
 			{
@@ -361,7 +351,8 @@ namespace UnrealBuildTool
 					Arguments.Add($"-Xiwyu --include_for=\"{generatedCppFile.FullName.Replace('\\', '/')}\"");
 				}
 			}
-			return fileItem;
+			// The returned item only names the response file (<X>.iwyu.rsp); the output is <X>.wio
+			return FileItem.GetItemByFileReference(fileItem.Location.ChangeExtension(".iwyu"));
 		}
 
 		protected override string GetDepencenciesListFileArgument(FileItem DependencyListFile, CppCompileEnvironment CompileEnvironment)
