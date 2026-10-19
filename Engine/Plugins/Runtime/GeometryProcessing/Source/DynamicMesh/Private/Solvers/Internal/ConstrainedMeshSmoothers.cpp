@@ -38,7 +38,7 @@ bool FBiHarmonicMeshSmoother::ComputeSmoothedMeshPositions(TArray<FVector3d>& Up
 	UpdateWithPostFixConstraints(SolutionVector);
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	UpdatedPositions.Empty(MaxVtxId);
 	UpdatedPositions.AddUninitialized(MaxVtxId);
 
@@ -95,7 +95,7 @@ bool FCGBiHarmonicMeshSmoother::ComputeSmoothedMeshPositions(TArray<FVector3d>& 
 	UpdateWithPostFixConstraints(SolutionVector);
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	UpdatedPositions.Empty(MaxVtxId);
 	UpdatedPositions.AddUninitialized(MaxVtxId);
 

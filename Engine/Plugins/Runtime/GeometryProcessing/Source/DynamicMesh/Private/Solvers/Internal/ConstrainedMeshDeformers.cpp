@@ -62,7 +62,7 @@ bool FConstrainedMeshDeformer::Deform(TArray<FVector3d>& PositionBuffer)
 	UpdateWithPostFixConstraints(SolutionVector);
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	PositionBuffer.Empty(MaxVtxId);
 	PositionBuffer.AddUninitialized(MaxVtxId);
 
@@ -160,7 +160,7 @@ bool FSoftMeshDeformer::Deform(TArray<FVector3d>& PositionBuffer)
 	}
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	PositionBuffer.Empty(MaxVtxId);
 	PositionBuffer.AddUninitialized(MaxVtxId);
 
