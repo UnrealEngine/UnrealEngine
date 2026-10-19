@@ -35,6 +35,18 @@ struct SNonThrottledSpinBox : SSpinBox<T>
 		return SSpinBox<T>::OnFocusReceived(MyGeometry, InFocusEvent);
 	}
 
+	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override
+	{
+		SSpinBox<T>::OnFocusLost(InFocusEvent);
+
+		// Focus that leaves without a text commit never reaches OnValueCommitted, so the session ends here.
+		// Entering text mode hands focus to the inner text field, which still counts as focused, so that hop keeps it.
+		if (!this->HasKeyboardFocus())
+		{
+			KeyEditor->EndEditing();
+		}
+	}
+
 	void SetKeyEditor(TSharedPtr<ISequencerKeyEditor<T>> InKeyEditor)
 	{
 		KeyEditor = InKeyEditor;
