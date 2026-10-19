@@ -2266,13 +2266,23 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 
 			if (StartPipelineError == EStartPipelineErrorType::None)
 			{
-				ActiveNotifier->StartShowing();
+				if (Performance->IsProcessing())
+				{
+					ActiveNotifier->StartShowing();
 
-				DeleteSequencerKeysInProcessingRange();
+					DeleteSequencerKeysInProcessingRange();
 
-				SetControlsEnabled(false);
+					SetControlsEnabled(false);
 
-				bShowFramesAsTheyAreProcessed = Performance->bShowFramesAsTheyAreProcessed;
+					bShowFramesAsTheyAreProcessed = Performance->bShowFramesAsTheyAreProcessed;
+				}
+				else
+				{
+					// The pipeline failed to set up synchronously inside StartPipeline (eg the body tracker pre-process
+					// was cancelled). HandleProcessingFinished has already reported the error and re-enabled the controls,
+					// so there is nothing running to show progress for.
+					ActiveNotifier.Reset();
+				}
 			}
 			else if (StartPipelineError == EStartPipelineErrorType::NoFrames)
 			{

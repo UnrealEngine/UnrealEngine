@@ -71,6 +71,32 @@ public:
 	{
 	};
 
+	/** Outcome of the pre-process delegate. Anything other than Success aborts pipeline setup. */
+	enum class EPreProcessResult : uint8
+	{
+		Success,
+		Failed,
+		Cancelled
+	};
+
+	/**
+	 * Executed by ExtendPipeline on the calling thread (the game thread for MetaHuman Performance) immediately
+	 * before offline body tracking processing begins, ie when the first pipeline stage is being built. The
+	 * handler may block, eg to fetch resources the tracker needs, as processing starts as soon as ExtendPipeline
+	 * returns. If no handler is bound the delegate is skipped and processing continues as normal.
+	 */
+	DECLARE_DELEGATE_RetVal(EPreProcessResult, FOnPreProcess);
+
+	FOnPreProcess& GetOnPreProcess()
+	{
+		return OnPreProcess;
+	}
+
+	const FOnPreProcess& GetOnPreProcess() const
+	{
+		return OnPreProcess;
+	}
+
 	struct FBodyTrackerInputParams
 	{
 		EMetaHumanBodyTrackerMode BodyTrackerMode = EMetaHumanBodyTrackerMode::None;
@@ -120,6 +146,10 @@ public:
 #if WITH_EDITOR
 	virtual void CustomizePerformanceDetails(IDetailLayoutBuilder& InDetailBuilder) const = 0;
 #endif
+
+private:
+
+	FOnPreProcess OnPreProcess;
 };
 
 #undef UE_API
