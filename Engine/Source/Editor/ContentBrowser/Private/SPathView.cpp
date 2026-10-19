@@ -2254,6 +2254,12 @@ void SPathView::TreeSelectionChanged( TSharedPtr< FTreeItem > TreeItem, ESelectI
 			LastSelectedPaths.Add(Item->GetItem().GetInvariantPath());
 		}
 
+		// Selecting directly in the tree deselects the favorite so that it can be clicked again
+		if (FavoritesView.IsValid())
+		{
+			FavoritesView->ClearSelection();
+		}
+
 		if ( OnItemSelectionChanged.IsBound() )
 		{
 			if ( TreeItem.IsValid() )
@@ -2824,8 +2830,8 @@ TSharedRef<SWidget> SPathView::CreateFavoritesView()
 		]
 		.BodyContent()
 		[
-			SNew(SFavoritePathView)
-			.OnItemSelectionChanged(OnItemSelectionChanged)
+			SAssignNew(FavoritesView, SFavoritePathView)
+			.OnItemSelectionChanged(this, &SPathView::OnFavoriteItemSelectionChanged)
 			.OnGetItemContextMenu(OnGetItemContextMenu)
 			.FocusSearchBoxWhenOpened(false)
 			.ShowTreeTitle(false)
@@ -2837,6 +2843,16 @@ TSharedRef<SWidget> SPathView::CreateFavoritesView()
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserFavorites")))
 			.ExternalSearch(SearchPtr)
 		];
+}
+
+void SPathView::OnFavoriteItemSelectionChanged(const FContentBrowserItem& SelectedItem, ESelectInfo::Type SelectInfo)
+{
+	if (SelectedItem.IsValid())
+	{
+		SetSelectedPaths(TArray<FName>{ SelectedItem.GetVirtualPath() });
+	}
+
+	OnItemSelectionChanged.ExecuteIfBound(SelectedItem, SelectInfo);
 }
 
 void SPathView::RegisterGetViewButtonMenu()

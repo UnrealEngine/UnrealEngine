@@ -421,6 +421,9 @@ private:
 	/** Create a favorites view. */
 	TSharedRef<SWidget> CreateFavoritesView();
 
+	/** Handler for when a path is selected in the favorites view. Syncs the tree to it and forwards the selection. */
+	void OnFavoriteItemSelectionChanged(const FContentBrowserItem& SelectedItem, ESelectInfo::Type SelectInfo);
+
 	/** Register menu for when the view combo button is clicked */
 	static void RegisterGetViewButtonMenu();
 
@@ -597,6 +600,9 @@ private:
 
 	/** The favorites path view if one is set. */
 	TSharedPtr<SExpandableArea> FavoritesArea;
+
+	/** The favorites view inside FavoritesArea, if one is set. */
+	TSharedPtr<SPathView> FavoritesView;
 };
 
 template<>
