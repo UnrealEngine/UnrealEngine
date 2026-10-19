@@ -524,7 +524,11 @@ void FBSPOps::csgPrepMovingBrush( ABrush* Actor )
 //	UE_LOGF(LogBSPOps, Log,  "Preparing brush %ls", *Actor->GetName() );  // moved here so that we can easily debug when an actor has lost parts of its brush
 
 	check(Actor->GetBrushComponent());
-	check(Actor->Brush);
+	if (!ensureMsgf(Actor->Brush, TEXT("%s (%s) has no brush model (component model %s); skipping the brush preparation"),
+		*Actor->GetPathName(), *Actor->GetClass()->GetName(), *GetNameSafe(Actor->GetBrushComponent()->Brush)))
+	{
+		return;
+	}
 
 	if (!ensureMsgf(Actor->Brush->RootOutside, TEXT("Brush model %s of %s has RootOutside unset; forcing it to true before the rebuild"),
 		*Actor->Brush->GetPathName(), *Actor->GetPathName()))
