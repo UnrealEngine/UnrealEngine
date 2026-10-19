@@ -37,12 +37,12 @@ UPointLightComponent::UPointLightComponent(const FObjectInitializer& ObjectIniti
 
 static bool IsPointLightSupported(const UPointLightComponent* InLight)
 {
-	if (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 && InLight->IsMovable())
+	if (GetRuntimeSwitchedFeatureLevel() <= ERHIFeatureLevel::ES3_1 && InLight->IsMovable())
 	{
-		if (!IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform))
+		if (!IsMobileDeferredShadingEnabled(GetRuntimeMobileShaderPlatform()))
 		{
 			// if project does not support dynamic point lights on mobile do not add them to the renderer 
-			return MobileForwardEnableLocalLights(GMaxRHIShaderPlatform);
+			return MobileForwardEnableLocalLights(GetRuntimeMobileShaderPlatform());
 		}
 	}
 	return true;

@@ -233,7 +233,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 	}
 }
 
-void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& OutElements)
+void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& OutElements)
 {
 	OutElements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(float)*3u, false));
 	
@@ -286,7 +286,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(ERHIFeatureLevel::Type
 	int32 MotionBlurDataStreamIndex = -1;
 	GetVertexElements(FeatureLevel, InputStreamType, StreamComponentData, OutElements, VertexStreams, PositionStreamIndex, MotionBlurDataStreamIndex);
 
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		OutElements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}

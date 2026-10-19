@@ -17,6 +17,7 @@ the same VectorVM byte code / compute shader code
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraSimStageData.h"
 #include "RenderGraphUtils.h"
+#include "RHIDefinitions.h"
 #include "RHIResources.h"
 #include "RendererInterface.h"
 #include "RendererUtils.h"
@@ -309,7 +310,7 @@ private:
 	};
 	FCachedDistanceFieldData			CachedGDFData;
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	bool bRaisedWarningThisFrame = false;
 #endif
 

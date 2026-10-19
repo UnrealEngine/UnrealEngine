@@ -122,12 +122,12 @@ FBox USpotLightComponent::GetStreamingBounds() const
 
 static bool IsSpotLightSupported(const USpotLightComponent* InLight)
 {
-	if (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 && InLight->IsMovable())
+	if (GetRuntimeSwitchedFeatureLevel() <= ERHIFeatureLevel::ES3_1 && InLight->IsMovable())
 	{
-		if (!IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform))
+		if (!IsMobileDeferredShadingEnabled(GetRuntimeMobileShaderPlatform()))
 		{
 			// if project does not support dynamic point/spot lights on mobile do not add them to the renderer 
-			return MobileForwardEnableLocalLights(GMaxRHIShaderPlatform);
+			return MobileForwardEnableLocalLights(GetRuntimeMobileShaderPlatform());
 		}
 	}
 	return true;

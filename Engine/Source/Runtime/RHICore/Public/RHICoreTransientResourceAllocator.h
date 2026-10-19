@@ -670,6 +670,11 @@ private:
 	FCriticalSection CriticalSection;
 	TArray<FRHITransientHeap*> LiveList;
 	TArray<FRHITransientHeap*> FreeList;
+
+	// Retired heaps cannot be reused while waiting out the GC latency.
+	TArray<FRHITransientHeap*> PendingReleaseList;
+	uint32 HandledReleaseFreeHeapsRequest = 0;
+
 	uint64 GarbageCollectCycle = 0;
 
 	friend FRHITransientResourceHeapAllocator;

@@ -12,6 +12,7 @@
 #include "Misc/ScopeExit.h"
 #include "NiagaraGPUSortInfo.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RenderUtils.h"
 
 #include "NiagaraAsyncGpuTraceHelper.h"
 #include "NiagaraDataInterfaceRW.h"
@@ -837,8 +838,8 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 				}
 			}
 
-			// If shader is not ready don't do anything
-			if (!ComputeContext->GPUScript_RT->IsShaderMapComplete_RenderThread())
+			// Under RFLS, GPUScript_RT may not exist for all feature levels.
+			if (ComputeContext->GPUScript_RT == nullptr || !ComputeContext->GPUScript_RT->IsShaderMapComplete_RenderThread())
 			{
 				continue;
 			}
@@ -849,20 +850,26 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 				continue;
 			}
 
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 			//-TODO: Validate feature level in the editor as when using the preview mode we can be using the wrong shaders for the renderer type.
 			//       i.e. We may attempt to sample the gbuffer / depth using deferred scene textures rather than mobile which will crash.
-			if (ComputeContext->GPUScript_RT->GetFeatureLevel() != FeatureLevel)
+			// Skip tick processing for feature level mismatches for RFLS, which is typical during transitions.
+#if WITH_EDITOR
+			const bool bGuardFeatureLevelMismatch = true;
+#else
+			const bool bGuardFeatureLevelMismatch = AllowRuntimeFeatureLevelSwitch();
+#endif
+			if (bGuardFeatureLevelMismatch && ComputeContext->GPUScript_RT->GetFeatureLevel() != FeatureLevel)
 			{
 				if (ComputeProxy->GetComputeTickStage() == ENiagaraGpuComputeTickStage::PostOpaqueRender)
 				{
 					if (bRaisedWarningThisFrame == false)
 					{
 						bRaisedWarningThisFrame = true;
-						GEngine->AddOnScreenDebugMessage(uint64(this), 1.f, FColor::White, *FString::Printf(TEXT("GPU Simulation(%s) will not show in preview mode, as we may sample from wrong SceneTextures buffer."), ComputeContext->GetDebugSimName()));
+						GEngine->AddOnScreenDebugMessage(uint64(this), 1.f, FColor::White, *FString::Printf(TEXT("GPU Simulation(%s) will not show, as it would sample from the wrong SceneTextures buffer at this feature level."), ComputeContext->GetDebugSimName()));
 					}
-					continue;
 				}
+				continue;
 			}
 #endif
 
@@ -997,7 +1004,8 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 			for (FNiagaraComputeInstanceData& InstanceData : Tick.GetInstances())
 			{
 				FNiagaraComputeExecutionContext* ComputeContext = InstanceData.Context;
-				if (!ComputeContext->GPUScript_RT->IsShaderMapComplete_RenderThread())
+				// Under RFLS, GPUScript_RT may not exist for all feature levels.
+				if (ComputeContext->GPUScript_RT == nullptr || !ComputeContext->GPUScript_RT->IsShaderMapComplete_RenderThread())
 				{
 					continue;
 				}
@@ -1920,7 +1928,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 	bIsFirstViewFamily = CurrentFamily ? CurrentFamily == ViewFamilies[0] : true;
 	bIsLastViewFamily = CurrentFamily ? CurrentFamily == ViewFamilies.Last() : true;
 	bRequiresReadback = false;
-#if WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	bRaisedWarningThisFrame = false;
 #endif
 #if WITH_MGPU

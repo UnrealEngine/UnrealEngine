@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MobileBasePassRendering.h"
+#include "RenderUtils.h"
 #include "TranslucentRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
@@ -50,7 +51,7 @@ uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
 
 	// Bit 2 (DEFAULTLIT) marks any lit pixel, bit 1 (SHADINGMODELS) additionally marks a non-default shading model.
 	// If GBuffer CustomData is not supported, everything is treated as MSM_DefaultLit (lit bit only).
-	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit) || !MobileUsesGBufferCustomData(GMaxRHIShaderPlatform))
+	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit) || !MobileUsesGBufferCustomData(GetRuntimeMobileShaderPlatform()))
 	{
 		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 	}
@@ -1032,8 +1033,8 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 
 	// subpass info set during the submission of the draws in mobile deferred renderer.
 	uint8 SubpassIndex = 0;
-	ESubpassHint SubpassHint = GetSubpassHint(GMaxRHIShaderPlatform, bDeferredShading, RenderTargetsInfo.MultiViewCount > 1, RenderTargetsInfo.NumSamples);
-	if (bTranslucentBasePass && MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+	ESubpassHint SubpassHint = GetSubpassHint(GetRuntimeMobileShaderPlatform(), bDeferredShading, RenderTargetsInfo.MultiViewCount > 1, RenderTargetsInfo.NumSamples);
+	if (bTranslucentBasePass && MobileAllowFramebufferFetch(GetRuntimeMobileShaderPlatform()))
 	{
 		if (MeshPassType == EMeshPass::TranslucencyAfterDOF)
 		{

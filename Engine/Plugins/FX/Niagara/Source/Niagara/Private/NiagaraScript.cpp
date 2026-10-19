@@ -32,8 +32,10 @@
 #include "NiagaraStackSection.h"
 #include "NiagaraSystem.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "RenderUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "ShaderCompilerCore.h"
 #include "Stats/Stats.h"
 #include "String/ParseTokens.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -46,7 +48,6 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "VectorVM.h"
-#include "ShaderCompilerCore.h"
 
 #if WITH_EDITOR
 	#include "Cooker/CookDependency.h"
@@ -2762,13 +2763,24 @@ FName ResolveEmitterAlias(const FName& InName, const FString& InAlias)
 	return Var.GetName();
 }
 
+void UNiagaraScript::InvalidateScriptResource()
+{
+	ScriptResource->Invalidate();
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	if (ScriptResourceSecondaryFL.IsValid())
+	{
+		ScriptResourceSecondaryFL->Invalidate();
+	}
+#endif
+}
+
 void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& InCompileId, FNiagaraVMExecutableData& InScriptVM, const FString& EmitterUniqueName, const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap, bool bApplyRapidIterationParameters)
 {
 	CachedScriptVMId = InCompileId;
 	CachedScriptVM = InScriptVM;
 	CachedParameterCollectionReferences.Empty();
 	// Proactively clear out the script resource, because it might be stale now.
-	ScriptResource->Invalidate();
+	InvalidateScriptResource();
 
 	if (CachedScriptVM.LastCompileStatus == ENiagaraScriptCompileStatus::NCS_Error)
 	{
@@ -3324,10 +3336,19 @@ void UNiagaraScript::BeginDestroy()
 			// if there was nothing to release, then we don't need to wait for anything
 			ReleasedByRT = true;
 		}
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		if (!ScriptResourceSecondaryFL.IsValid() || !ScriptResourceSecondaryFL->QueueForRelease(SecondaryFLReleasedByRT))
+		{
+			SecondaryFLReleasedByRT = true;
+		}
+#endif
 	}
 	else
 	{
 		ReleasedByRT = true;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		SecondaryFLReleasedByRT = true;
+#endif
 	}
 }
 
@@ -3335,7 +3356,11 @@ bool UNiagaraScript::IsReadyForFinishDestroy()
 {
 	const bool bIsReady = Super::IsReadyForFinishDestroy();
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	return bIsReady && ReleasedByRT && SecondaryFLReleasedByRT;
+#else
 	return bIsReady && ReleasedByRT;
+#endif
 }
 
 bool UNiagaraScript::IsEditorOnly() const
@@ -3700,7 +3725,7 @@ void UNiagaraScript::CacheResourceShadersForRendering(bool bRegenerateId, bool b
 		}
 		else
 		{
-			ScriptResource->Invalidate();
+			InvalidateScriptResource();
 		}
 	}
 }
@@ -3917,7 +3942,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 	if (Id == Script->GetVMExecutableDataCompilationId())
 	{
 		CachedScriptVM.Reset();
-		ScriptResource->Invalidate();
+		InvalidateScriptResource();
 
 		CachedScriptVM = Script->CachedScriptVM;
 		CachedScriptVMId = Script->CachedScriptVMId;
@@ -3956,7 +3981,7 @@ void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 {
 	UE_LOGF(LogNiagara, Verbose, "InvalidateCompileResults Script:%ls Reason:%ls", *GetPathName(), *Reason);
 	CachedScriptVM.Reset();
-	ScriptResource->Invalidate();
+	InvalidateScriptResource();
 	CachedScriptVMId.Invalidate();
 	if (VersionData.Num() > 0)
 	{
@@ -4071,6 +4096,18 @@ NIAGARA_API bool UNiagaraScript::IsScriptCompilationPending(bool bGPUScript) con
 {
 	if (bGPUScript)
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// Match precedence rule for GetRenderThreadScript.
+		if (ScriptResourceSecondaryFL.IsValid() && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
+		{
+			if (ScriptResourceSecondaryFL->IsShaderMapComplete())
+			{
+				return false;
+			}
+
+			return !ScriptResourceSecondaryFL->IsCompilationFinished();
+		}
+#endif
 		if (ScriptResource.IsValid())
 		{
 			if (ScriptResource->IsShaderMapComplete())
@@ -4095,6 +4132,15 @@ NIAGARA_API bool UNiagaraScript::DidScriptCompilationSucceed(bool bGPUScript) co
 {
 	if (bGPUScript)
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// Match precedence rule for IsScriptCompilationPending.
+		if (ScriptResourceSecondaryFL.IsValid() && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
+		{
+			const bool bShaderMapComplete = ScriptResourceSecondaryFL->IsShaderMapComplete();
+			check(!bShaderMapComplete || ScriptResourceSecondaryFL->IsCompilationFinished());
+			return bShaderMapComplete;
+		}
+#endif
 		if (ScriptResource.IsValid())
 		{
 			if (ScriptResource->IsShaderMapComplete())
@@ -4112,7 +4158,9 @@ NIAGARA_API bool UNiagaraScript::DidScriptCompilationSucceed(bool bGPUScript) co
 		// If we are on a cooked platform and we have no shader we need to check if we disabled compute shader compilation
 		// in which case we lie and say the compilation was ok otherwise the rest of the system will be disabled.
 		//-TODO: Strip these emitters on cook instead
-		if (FPlatformProperties::RequiresCookedData() && !FNiagaraUtilities::AllowComputeShaders(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]))
+		if (FPlatformProperties::RequiresCookedData()
+			&& (!FNiagaraUtilities::AllowComputeShaders(GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()])
+				|| !FNiagaraUtilities::AllowComputeShaders(GMaxRHIShaderPlatform)))
 		{
 			return true;
 		}
@@ -4223,15 +4271,22 @@ void UNiagaraScript::SerializeNiagaraShaderMaps(FArchive& Ar, int32 NiagaraVer, 
 				FNiagaraShaderScript Resource;
 				Resource.SerializeShaderMap(Ar);
 
-				if (!ScriptResource)
+				if (FNiagaraShaderMap* ShaderMap = Resource.GetGameThreadShaderMap())
 				{
-					if (FNiagaraShaderMap* ShaderMap = Resource.GetGameThreadShaderMap())
+					const EShaderPlatform ResourcePlatform = ShaderMap->GetShaderPlatform();
+					if (!ScriptResource && GMaxRHIShaderPlatform == ResourcePlatform)
 					{
-						if (GMaxRHIShaderPlatform == ShaderMap->GetShaderPlatform())
-						{
-							ScriptResource = MakeShared<FNiagaraShaderScript>(Resource);
-						}
+						ScriptResource = MakeShared<FNiagaraShaderScript>(Resource);
 					}
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+					else if (AllowRuntimeFeatureLevelSwitch()
+						&& ResourcePlatform == GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]
+						&& !ScriptResourceSecondaryFL.IsValid())
+					{
+						ScriptResourceSecondaryFL = MakeShared<FNiagaraShaderScript>(Resource);
+						ScriptResourceSecondaryFL->SetFeatureLevelAtLoad(ERHIFeatureLevel::ES3_1);
+					}
+#endif
 				}
 			}
 		}
@@ -4272,6 +4327,12 @@ void UNiagaraScript::ProcessSerializedShaderMaps()
 	{
 		ScriptResource->BuildScriptParametersMetadata(CachedScriptVM.ShaderScriptParametersMetadata);
 	}
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	if (ScriptResourceSecondaryFL.IsValid())
+	{
+		ScriptResourceSecondaryFL->BuildScriptParametersMetadata(CachedScriptVM.ShaderScriptParametersMetadata);
+	}
+#endif
 }
 
 #if WITH_EDITORONLY_DATA

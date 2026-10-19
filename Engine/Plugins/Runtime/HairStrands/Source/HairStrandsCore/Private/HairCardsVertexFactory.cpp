@@ -315,15 +315,15 @@ void FHairCardsVertexFactory::ValidateCompiledResult(const FVertexFactoryType* T
 	#endif
 }
 
-void FHairCardsVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FHairCardsVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{ 
 		// Manual vertex fetch is available for this factory so only primitive ID stream is used
 		Elements.Add(InstanceCullingVertexElement(0, HAIR_CARDS_VF_PRIMITIVEID_STREAM_INDEX, 0));
 	}
 
-	const bool bManualFetch = RHISupportsManualVertexFetch(GMaxRHIShaderPlatform);
+	const bool bManualFetch = RHISupportsManualVertexFetch(ShaderPlatform);
 	if (!bManualFetch)
 	{
 		uint8 NumStreams = Elements.Num();
@@ -566,6 +566,7 @@ IMPLEMENT_VERTEX_FACTORY_PARAMETER_TYPE(FHairCardsVertexFactory, SF_RayHitGroup,
 
 void FHairCardsVertexFactory::ReleaseRHI()
 {
+	bIsInitialized = false;
 	FVertexFactory::ReleaseRHI();
 }
 

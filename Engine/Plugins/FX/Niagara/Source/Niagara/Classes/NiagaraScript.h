@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/ThreadSafeBool.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -15,7 +16,7 @@
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraValidationRule.h"
 #include "NiagaraVersionedObject.h"
-#include "HAL/CriticalSection.h"
+#include "RHIDefinitions.h"
 #include "VectorVM.h"
 
 #include "NiagaraParameterStore.h"
@@ -881,6 +882,10 @@ public:
 
 	/** Flag used to guarantee that the RT isn't accessing the FNiagaraScriptResource before cleanup. */
 	FThreadSafeBool ReleasedByRT;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/** Flag used to guarantee that the RT isn't accessing the secondary FNiagaraScriptResource before cleanup. */
+	FThreadSafeBool SecondaryFLReleasedByRT;
+#endif
 
 	/** Contains all of the top-level values that are iterated on in the UI. These are usually "Module" variables in the graph. They don't necessarily have to be in the order that they are expected in the uniform table.*/
 	UPROPERTY()
@@ -1142,6 +1147,25 @@ public:
 		return ScriptResource.Get();
 	}
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Coalesces to primary feature level script when secondary is missing.
+	const FNiagaraShaderScript* GetRenderThreadScript(ERHIFeatureLevel::Type InFeatureLevel) const
+	{
+		if (InFeatureLevel == ERHIFeatureLevel::ES3_1 && ScriptResourceSecondaryFL.IsValid())
+		{
+			return ScriptResourceSecondaryFL.Get();
+		}
+		return ScriptResource.Get();
+	}
+
+	FNiagaraShaderScript* GetRenderThreadScript(ERHIFeatureLevel::Type InFeatureLevel)
+	{
+		return const_cast<FNiagaraShaderScript*>(static_cast<const UNiagaraScript*>(this)->GetRenderThreadScript(InFeatureLevel));
+	}
+#endif
+
+	void InvalidateScriptResource();
+
 	NIAGARA_API void GenerateStatIDs();
 
 	NIAGARA_API bool IsScriptCompilationPending(bool bGPUScript) const;
@@ -1362,6 +1386,9 @@ public:
 #endif
 
 	TSharedPtr<FNiagaraShaderScript> ScriptResource;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	TSharedPtr<FNiagaraShaderScript> ScriptResourceSecondaryFL;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	TArray<FNiagaraShaderScript> LoadedScriptResources;

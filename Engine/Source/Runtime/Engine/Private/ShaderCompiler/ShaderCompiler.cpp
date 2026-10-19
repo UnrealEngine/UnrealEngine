@@ -4696,7 +4696,7 @@ static FAutoConsoleVariableRef CVarODSCMaterialUpdateFlags(
 	TEXT("4 (legacy): Recreates only the render state for *all* components, including the ones not changed by ODSC\n")
 );
 
-void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap)
+void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap, EShaderPlatform ShaderPlatform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessCookOnTheFlyShaders);
 	check(IsInGameThread());
@@ -4732,7 +4732,8 @@ void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& 
 		FNameAsStringProxyArchive Ar(MemoryReader);
 
 		TArray<UMaterialInterface*> LoadedMaterials;
-		FMaterialShaderMap::LoadForRemoteRecompile(Ar, GMaxRHIShaderPlatform, LoadedMaterials);
+		// The renderer may have switched since this request was sent.
+		FMaterialShaderMap::LoadForRemoteRecompile(Ar, ShaderPlatform, LoadedMaterials);
 
 		// Only update materials if we need to.
 		if (LoadedMaterials.Num())
@@ -4772,7 +4773,7 @@ void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& 
 		FMemoryReader MemoryReader(GlobalShaderMap, true);
 		FNameAsStringProxyArchive Ar(MemoryReader);
 
-		LoadGlobalShadersForRemoteRecompile(Ar, GMaxRHIShaderPlatform);
+		LoadGlobalShadersForRemoteRecompile(Ar, ShaderPlatform);
 	}
 }
 
@@ -4839,11 +4840,12 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 		FShaderCompilerFlags ExtraCompilerFlags;
 		ODSCRecompileCommand CommandType = ParseRecompileCommandString(Cmd, MaterialsToLoad, ShaderTypesToLoad, RequestedMaterialName, ExtraCompilerFlags);
 
-		ERHIFeatureLevel::Type TargetFeatureLevel = GetMaxSupportedFeatureLevel(GMaxRHIShaderPlatform);
+		const EShaderPlatform TargetShaderPlatform = GetRuntimeSwitchedShaderPlatform();
+		ERHIFeatureLevel::Type TargetFeatureLevel = GetMaxSupportedFeatureLevel(TargetShaderPlatform);
 		const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 		if (FODSCManager::IsODSCActive())
 		{
-			GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, GMaxRHIShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName, ExtraCompilerFlags);
+			GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, TargetShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName, ExtraCompilerFlags);
 		}
 		else
 		{

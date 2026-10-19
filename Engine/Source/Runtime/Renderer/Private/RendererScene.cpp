@@ -3892,7 +3892,12 @@ void FScene::Release()
 	// Verify that no components reference this scene being destroyed
 	static bool bTriggeredOnce = false;
 
-	if (!bTriggeredOnce)
+	// The assert loop is only valid on final teardown.
+	bool bSkipValidation = false;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	bSkipValidation = GRuntimeFeatureLevelSwitchInPlaceRecreate;
+#endif
+	if (!bTriggeredOnce && !bSkipValidation)
 	{
 		for (auto* ActorComponent : TObjectRange<UActorComponent>())
 		{

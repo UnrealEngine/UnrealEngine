@@ -173,7 +173,8 @@ protected:
 	// is resolved from it once the RHI exists, before the resource's RHI resources are created.
 	RENDERCORE_API void ResolveShaderPlatformOnInit(ERHIFeatureLevel::Type InFeatureLevel);
 
-#if WITH_EDITOR
+// FRenderResource objects have feature-level affinity in the editor and RFLS clients.
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	inline EShaderPlatform GetShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms ? ResourceShaderPlatform : GMaxRHIShaderPlatform; }
 	RENDERCORE_API const FStaticFeatureLevel GetFeatureLevel() const;
 #else

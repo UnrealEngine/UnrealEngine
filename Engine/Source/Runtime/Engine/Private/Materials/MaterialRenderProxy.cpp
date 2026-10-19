@@ -12,6 +12,7 @@
 #include "RenderCore.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
 #include "MaterialCache/IMaterialCacheFieldProvider.h"
@@ -566,22 +567,35 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 			}
 
 			/**
-				* The actual pointer may not match because there are cases(in the editor, during the shader compilation) when material's shader map gets updated without proxy's cache
-				* getting invalidated, but the layout contents must match.
-				*/
+			 * The actual pointer may not match because there are cases(in the editor, during the shader compilation) when material's shader map gets updated without proxy's cache
+			 * getting invalidated, but the layout contents must match.
+			 */
 #if WITH_EDITOR
 			/**
-				* If we are in the editor, this is likely occuring due to a mismatch of buffer invalidations and the type of shaders that need processing, so we can safely reset the
-				* Buffer layout to avoid any engine crashes. However we still want this check in project builds for safety when doing QA passes.
-				*/
+			 * If we are in the editor, this is likely occuring due to a mismatch of buffer invalidations and the type of shaders that need processing, so we can safely reset the
+			 * Buffer layout to avoid any engine crashes. However we still want this check in project builds for safety when doing QA passes.
+			 */
 			if (UniformBuffer->GetLayoutPtr() != UniformBufferLayout || *UniformBuffer->GetLayoutPtr() != *UniformBufferLayout)
 			{
 				ReleaseCachedUniformBuffer(UniformBuffer);
 			}
 #else
-			check(UniformBuffer->GetLayoutPtr() == UniformBufferLayout || *UniformBuffer->GetLayoutPtr() == *UniformBufferLayout);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// A stale or absent layout means the per-level cache lifecycle regressed; drop the buffer so it is rebuilt against the current layout.
+			if (AllowRuntimeFeatureLevelSwitch() &&
+				(UniformBufferLayout == nullptr || (UniformBuffer->GetLayoutPtr() != UniformBufferLayout && *UniformBuffer->GetLayoutPtr() != *UniformBufferLayout)))
+			{
+				UE_LOGF(LogMaterial, Error, "FLSwitch: stale uniform buffer layout (cached '%ls', current '%ls'); rebuilding",
+					*UniformBuffer->GetLayoutPtr()->GetDebugName(), UniformBufferLayout ? *UniformBufferLayout->GetDebugName() : TEXT("<none>"));
+				ReleaseCachedUniformBuffer(UniformBuffer);
+			}
+			else
 #endif
-		}	
+			{
+				check(UniformBuffer->GetLayoutPtr() == UniformBufferLayout || *UniformBuffer->GetLayoutPtr() == *UniformBufferLayout);
+			}
+#endif
+		}
 	};
 
 	ValidateLayout(OutUniformExpressionCache.UniformBuffer, UniformBufferLayout);
@@ -923,8 +937,13 @@ const FMaterial& FMaterialRenderProxy::GetMaterialWithFallback(ERHIFeatureLevel:
 		const FMaterialRenderProxy* FallbackMaterialProxy = this;
 		do
 		{
+			const FMaterialRenderProxy* PreviousProxy = FallbackMaterialProxy;
 			FallbackMaterialProxy = FallbackMaterialProxy->GetFallback(InFeatureLevel);
-			check(FallbackMaterialProxy);
+			if (FallbackMaterialProxy == nullptr)
+			{
+				UE_LOGF(LogMaterial, Fatal, "GetMaterialWithFallback: no complete fallback for material '%ls' (walk ended at '%ls') at feature level %d",
+					*GetMaterialName(), *PreviousProxy->GetMaterialName(), (int32)InFeatureLevel);
+			}
 			Material = FallbackMaterialProxy->GetMaterialNoFallback(InFeatureLevel);
 		} while (!Material || !Material->IsRenderingThreadShaderMapComplete());
 		OutFallbackMaterialRenderProxy = FallbackMaterialProxy;
@@ -947,26 +966,48 @@ const FMaterial& FMaterialRenderProxy::GetIncompleteMaterialWithFallback(ERHIFea
 		const FMaterialRenderProxy* FallbackMaterialProxy = this;
 		do
 		{
+			const FMaterialRenderProxy* PreviousProxy = FallbackMaterialProxy;
 			FallbackMaterialProxy = FallbackMaterialProxy->GetFallback(InFeatureLevel);
-			check(FallbackMaterialProxy);
+			if (FallbackMaterialProxy == nullptr)
+			{
+				UE_LOGF(LogMaterial, Fatal, "GetIncompleteMaterialWithFallback: no fallback with a shader map for material '%ls' (walk ended at '%ls') at feature level %d",
+					*GetMaterialName(), *PreviousProxy->GetMaterialName(), (int32)InFeatureLevel);
+			}
 			Material = FallbackMaterialProxy->GetMaterialNoFallback(InFeatureLevel);
 		} while (!Material);
 	}
 	return *Material;
 }
 
+/** Feature levels whose uniform expression caches a proxy keeps live: only the switched level under a runtime feature-level switch, otherwise every active level. */
+template <typename FunctionType>
+static void IterateOverUniformExpressionCacheFeatureLevels(FunctionType InHandler)
+{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	if (AllowRuntimeFeatureLevelSwitch())
+	{
+		InHandler(GetRuntimeSwitchedFeatureLevel());
+		return;
+	}
+#endif
+	UMaterialInterface::IterateOverActiveFeatureLevels(InHandler);
+}
+
 static void EvaluateUniformExpressionsForActiveFeatureLevels(FRHICommandListBase& RHICmdList, FMaterialRenderProxy& MaterialProxy, FUniformExpressionCacheAsyncUpdater* Updater, bool& bOutShaderMapPending)
 {
 	bOutShaderMapPending = false;
 
-	UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
+	IterateOverUniformExpressionCacheFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
 	{
 		// Don't bother caching if we'll be falling back to a different FMaterialRenderProxy for rendering anyway
 		const FMaterial* Material = MaterialProxy.GetMaterialNoFallback(InFeatureLevel);
 		if (!Material || !Material->GetRenderingThreadShaderMap())
 		{
-			// Retiring this request would strand the invalidated cache until an unrelated recache.
-			bOutShaderMapPending = true;
+			// Keep the request only while a shader map may still arrive; retiring it early would strand the invalidated cache until an unrelated recache.
+			if (MaterialProxy.IsAwaitingRenderingThreadShaderMap(InFeatureLevel))
+			{
+				bOutShaderMapPending = true;
+			}
 			return;
 		}
 
@@ -1069,10 +1110,10 @@ static bool IsWaitingForRenderingThreadShaderMap(const FMaterialRenderProxy& Mat
 {
 	bool bWaiting = false;
 
-	UMaterialInterface::IterateOverActiveFeatureLevels([&MaterialProxy, &bWaiting](ERHIFeatureLevel::Type InFeatureLevel)
+	IterateOverUniformExpressionCacheFeatureLevels([&MaterialProxy, &bWaiting](ERHIFeatureLevel::Type InFeatureLevel)
 	{
 		const FMaterial* Material = MaterialProxy.GetMaterialNoFallback(InFeatureLevel);
-		if (!Material || !Material->GetRenderingThreadShaderMap())
+		if ((!Material || !Material->GetRenderingThreadShaderMap()) && MaterialProxy.IsAwaitingRenderingThreadShaderMap(InFeatureLevel))
 		{
 			bWaiting = true;
 		}
@@ -1137,6 +1178,11 @@ FColoredMaterialRenderProxy::FColoredMaterialRenderProxy(const FMaterialRenderPr
 const FMaterial* FColoredMaterialRenderProxy::GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const
 {
 	return Parent->GetMaterialNoFallback(InFeatureLevel);
+}
+
+bool FColoredMaterialRenderProxy::IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
 }
 
 const FMaterialRenderProxy* FColoredMaterialRenderProxy::GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const
@@ -1204,6 +1250,11 @@ FOverrideSelectionColorMaterialRenderProxy::FOverrideSelectionColorMaterialRende
 const FMaterial* FOverrideSelectionColorMaterialRenderProxy::GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const
 {
 	return Parent->GetMaterialNoFallback(InFeatureLevel);
+}
+
+bool FOverrideSelectionColorMaterialRenderProxy::IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
 }
 
 const FMaterialRenderProxy* FOverrideSelectionColorMaterialRenderProxy::GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const

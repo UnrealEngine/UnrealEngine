@@ -117,7 +117,7 @@ public:
 	/**
 	 * Get vertex elements used when during PSO precaching materials using this vertex factory type
 	 */
-	static CASCADEVERTEXFACTORIES_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
+	static CASCADEVERTEXFACTORIES_API void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 	static CASCADEVERTEXFACTORIES_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, int32 InDynamicVertexStride, int32 InDynamicParameterVertexStride, FDataType& Data, FVertexDeclarationElementList& Elements);
 
 	/**

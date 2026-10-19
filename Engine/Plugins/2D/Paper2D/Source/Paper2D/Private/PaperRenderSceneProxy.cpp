@@ -104,6 +104,11 @@ public:
 		return Parent->GetMaterialNoFallback(InFeatureLevel);
 	}
 
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
+	}
+
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		return Parent->GetFallback(InFeatureLevel);

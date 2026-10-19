@@ -1535,7 +1535,7 @@ FSceneProxy::FFallbackLODInfo::FFallbackLODInfo(
 					ENQUEUE_RENDER_COMMAND(FLocalVertexFactoryCopyData)(
 						[UniformBufferPtr, LocalVF, LODIndex, VertexBuffer, ComponentPathName] (FRHICommandListBase&)
 						{
-							if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+							if (RHISupportsManualVertexFetch(LocalVF->GetShaderPlatform()))
 							{
 								checkf(LocalVF->GetTangentsSRV(), TEXT("LOD: %i of PathName: %s has a null tangents srv."), LODIndex, *ComponentPathName);
 								checkf(LocalVF->GetTextureCoordinatesSRV(), TEXT("LOD: %i of PathName: %s has a null texcoord srv."), LODIndex, *ComponentPathName);

@@ -207,7 +207,7 @@ bool UWorldPartitionHLODRuntimeSubsystem::IsWarmupEnabled()
 	}
 
 	// If warmup num of frames is invalid, no warmup needed
-	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
+	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()];
 	const bool bNaniteEnabled = UseNanite(ShaderPlatform);
 	const bool bVirtualTextureEnabled = UseVirtualTexturing(ShaderPlatform);
 	const bool bWarmupNanite = CVarHLODWarmupNanite.GetValueOnGameThread() != 0;

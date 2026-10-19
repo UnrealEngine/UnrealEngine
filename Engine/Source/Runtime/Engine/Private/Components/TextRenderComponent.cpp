@@ -7,6 +7,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "MaterialDomain.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "Engine/Font.h"
 #include "Materials/Material.h"
 #include "Components/BillboardComponent.h"
@@ -1629,7 +1630,7 @@ void UTextRenderComponent::PrecachePSOs()
 			const static FVertexDeclarationElementList Elements = InitDummyVertexDeclarationElementsForText();
 			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, Elements));
 		}
-				
+
 		TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
 		TextMaterial->PrecachePSOs(VertexFactoryDataList, PrecachePSOParams, EPSOPrecachePriority::Medium, MaterialPrecacheRequestIDs);
 	}

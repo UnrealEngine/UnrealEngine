@@ -605,14 +605,21 @@ void CollectPendingMeshMaterialRequests(TQueue<FODSCRequestPayload, EQueueMode::
 
 	if (PayloadsToAggregate.Num())
 	{
-		FODSCMessageHandler* RequestHandler = new FODSCMessageHandler(PayloadsToAggregate[0].ShaderPlatform, PayloadsToAggregate[0].FeatureLevel, PayloadsToAggregate[0].QualityLevel, ODSCRecompileCommand::Material);
+		const FODSCRequestPayload* HandlerPayload = &PayloadsToAggregate[0];
+		FODSCMessageHandler* RequestHandler = new FODSCMessageHandler(HandlerPayload->ShaderPlatform, HandlerPayload->FeatureLevel, HandlerPayload->QualityLevel, ODSCRecompileCommand::Material);
 		for (const FODSCRequestPayload& payload : PayloadsToAggregate)
 		{
-			if (RequestHandler->NumPayloads() >= MaxPayloadPerRequests)
+			// Each response is loaded against a single shader platform.
+			const bool bPlatformChanged = payload.ShaderPlatform != RequestHandler->GetShaderPlatform();
+			if (RequestHandler->NumPayloads() >= MaxPayloadPerRequests || bPlatformChanged)
 			{
 				PendingRequestsPipeline.Add(RequestHandler);
 				NumPendingMaterialsShaders += RequestHandler->NumPayloads();
-				RequestHandler = new FODSCMessageHandler(PayloadsToAggregate[0].ShaderPlatform, PayloadsToAggregate[0].FeatureLevel, PayloadsToAggregate[0].QualityLevel, ODSCRecompileCommand::Material);;
+				if (bPlatformChanged)
+				{
+					HandlerPayload = &payload;
+				}
+				RequestHandler = new FODSCMessageHandler(HandlerPayload->ShaderPlatform, HandlerPayload->FeatureLevel, HandlerPayload->QualityLevel, ODSCRecompileCommand::Material);
 			}
 
 			RequestHandler->AddPayload(payload);

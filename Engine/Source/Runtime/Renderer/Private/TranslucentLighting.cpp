@@ -2438,6 +2438,12 @@ static bool SetReprojectionParameters(
 	{
 		FTranslucencyLightingViewState& TranslucencyLightingViewState = View.ViewState->TranslucencyLighting;
 
+		// History may have been released. Make sure it is initialized.
+		if (!TranslucencyLightingViewState.HistoryAmbient[VolumeCascadeIndex].IsValid())
+		{
+			return false;
+		}
+
 		const FVector VolumeWorldMin = TranslucencyLightingViewState.HistoryVolumeMin[VolumeCascadeIndex];
 		const float VolumeVoxelSize = TranslucencyLightingViewState.HistoryVoxelSize[VolumeCascadeIndex];
 		const FVector3f HistoryVolumeSize = FVector3f(TranslucencyLightingViewState.HistoryVolumeSize[VolumeCascadeIndex]);

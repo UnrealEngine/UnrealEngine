@@ -393,8 +393,9 @@ void FReflectionCaptureMapBuildData::FinalizeLoad()
 	AllocatedSize = FullHDRCapturedData.GetAllocatedSize() + EncodedHDRCapturedData.GetAllocatedSize();
 	INC_DWORD_STAT_BY(STAT_ReflectionCaptureBuildData, AllocatedSize);
 
-	bool bMobileEnableClusteredReflections = MobileForwardEnableClusteredReflections(GMaxRHIShaderPlatform) || IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform);
-	bool bEncodedDataRequired = (GIsEditor || (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && !bMobileEnableClusteredReflections));
+	const EShaderPlatform MobileShaderPlatform = GetRuntimeMobileShaderPlatform();
+	bool bMobileEnableClusteredReflections = MobileForwardEnableClusteredReflections(MobileShaderPlatform) || IsMobileDeferredShadingEnabled(MobileShaderPlatform);
+	bool bEncodedDataRequired = (GIsEditor || (IsMobilePlatform(MobileShaderPlatform) && !bMobileEnableClusteredReflections));
 	// If the RG11B10 format is not really supported, decode it to RGBA16F 
 	if (GPixelFormats[PF_FloatR11G11B10].BlockBytes == 8 && bEncodedDataRequired && EncodedHDRCapturedData.Num() > 0)
 	{
@@ -632,9 +633,10 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 void UMapBuildDataRegistry::PostLoad()
 {
 	Super::PostLoad();
-	bool bMobileEnableClusteredReflections = MobileForwardEnableClusteredReflections(GMaxRHIShaderPlatform) || IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform);
+	const EShaderPlatform MobileShaderPlatform = GetRuntimeMobileShaderPlatform();
+	bool bMobileEnableClusteredReflections = MobileForwardEnableClusteredReflections(MobileShaderPlatform) || IsMobileDeferredShadingEnabled(MobileShaderPlatform);
 	bool bFullDataRequired = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 || bMobileEnableClusteredReflections;
-	bool bEncodedDataRequired = (GIsEditor || (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && !bMobileEnableClusteredReflections));
+	bool bEncodedDataRequired = (GIsEditor || (IsMobilePlatform(MobileShaderPlatform) && !bMobileEnableClusteredReflections));
 
 	HandleLegacyEncodedCubemapData();
 

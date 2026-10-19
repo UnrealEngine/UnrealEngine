@@ -171,6 +171,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 
 #include "HardwareInfo.h"
 #include "EngineModule.h"
+#include "RenderUtils.h"
 #include "UnrealExporter.h"
 #include "BufferVisualizationData.h"
 #include "NaniteVisualizationData.h"
@@ -16349,6 +16350,17 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	else
 	{
 		WorldContext.World()->AddToRoot();
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// Set the correct feature level before calling InitWorld() to make the scene correct from the start.
+		if (!GIsEditor && AllowRuntimeFeatureLevelSwitch()
+			&& GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num
+			&& GRuntimeFeatureLevelOverride != WorldContext.World()->GetFeatureLevel()
+			&& GShaderPlatformForFeatureLevel[GRuntimeFeatureLevelOverride] != SP_NumPlatforms)
+		{
+			WorldContext.World()->SetShaderPlatform(GShaderPlatformForFeatureLevel[GRuntimeFeatureLevelOverride]);
+		}
+#endif
 
 		// The world should not have been initialized before this
 		if (ensure(!WorldContext.World()->bIsWorldInitialized))

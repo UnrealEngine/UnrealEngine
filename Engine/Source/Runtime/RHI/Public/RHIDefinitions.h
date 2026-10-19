@@ -18,6 +18,13 @@
 #define USE_STATIC_SHADER_PLATFORM_ENUMS 0
 #endif
 
+// Make RFLS optional at the build level (as risk mitigation).
+// For class layout compatibility, only set from GlobalDefinitions, not ProjectDefinitions or per-module.
+// Read-only CVar r.AllowRuntimeFeatureLevelSwitch is also available for runtime control on top.
+#ifndef WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+#define WITH_RUNTIME_FEATURE_LEVEL_SWITCH 0
+#endif
+
 /** RHI Logging. */
 RHI_API DECLARE_LOG_CATEGORY_EXTERN(LogRHI, Log, VeryVerbose);
 

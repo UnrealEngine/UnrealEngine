@@ -1214,6 +1214,41 @@ ERHIAccess GRHIMultiSubresourceDiscardIntermediateAccess = ERHIAccess::SRVComput
 //
 
 EShaderPlatform GMaxRHIShaderPlatform = SP_PCD3D_SM5;
+ERHIFeatureLevel::Type GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+bool RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot()
+{
+	auto ReadAllowRuntimeSwitch = []()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("NoRFLS")) || FParse::Param(FCommandLine::Get(), TEXT("NoFLS"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("NoFeatureLevelSwitch")) || FParse::Param(FCommandLine::Get(), TEXT("NoRuntimeFeatureLevelSwitch")))
+		{
+			UE_LOGF(LogRHI, Log, "-NoRFLS: runtime feature-level switching disabled for this session (native boot)");
+			return false;
+		}
+		if (const IConsoleVariable* AllowRuntimeSwitchCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AllowRuntimeFeatureLevelSwitch")))
+		{
+			if ((AllowRuntimeSwitchCVar->GetFlags() & ECVF_SetByMask) != ECVF_SetByConstructor)
+			{
+				return AllowRuntimeSwitchCVar->GetInt() != 0;
+			}
+		}
+		bool bAllow = true;
+		GConfig->GetBool(TEXT("ConsoleVariables"), TEXT("r.AllowRuntimeFeatureLevelSwitch"), bAllow, GEngineIni);
+		return bAllow;
+	};
+
+	// Ensure the value is only read once to avoid shenanigans.
+	static const bool bAllowRuntimeSwitch = ReadAllowRuntimeSwitch();
+	if (ReadAllowRuntimeSwitch() != bAllowRuntimeSwitch)
+	{
+		UE_LOGF(LogRHI, Warning, "r.AllowRuntimeFeatureLevelSwitch changed to %d after RHI selection latched %d - ignored this boot; set it via ConfigRules or [ConsoleVariables] so it applies before RHI selection",
+			bAllowRuntimeSwitch ? 0 : 1, bAllowRuntimeSwitch ? 1 : 0);
+	}
+	return bAllowRuntimeSwitch;
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 /** The maximum feature level supported on this machine */
 ERHIFeatureLevel::Type GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
@@ -1323,6 +1358,13 @@ bool RHIGetPreviewFeatureLevel(ERHIFeatureLevel::Type& PreviewFeatureLevelOUT)
 
 	if (bForceFeatureLevelES3_1)
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// RFLS and preview feature levels are not compatible.
+		if (GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num)
+		{
+			return false;
+		}
+#endif
 		PreviewFeatureLevelOUT = ERHIFeatureLevel::ES3_1;
 	}
 	else if (!GIsEditor && GRHIMobilePreviewFeatureLevel != ERHIFeatureLevel::Num)

@@ -22,6 +22,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/ScriptMacros.h"
 #include "RenderCommandFence.h"
+#include "RHIDefinitions.h"
 #include "SceneTypes.h"
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
@@ -1400,6 +1401,28 @@ public:
 	*/
 	virtual void CacheShaders(EMaterialShaderPrecompileMode CompileMode = EMaterialShaderPrecompileMode::Default) {}
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/** Refreshes feature-level-dependent texture sampling data after a runtime feature-level switch. */
+	void RefreshRuntimeFeatureLevelSwitchTextureSamplingInfo()
+	{
+		CacheTexturesSamplingInfo();
+	}
+
+	/**
+	 * Release the preloaded (not yet RHI-created) shader code held by this material's resource.
+	 * Shader map objects stay resident and later creation falls back to library reads on demand.
+	 * Note: Caller must guarantee no in-flight shader creation targets InactivePlatform (by draining PSO precache).
+	 * This function is also called during engine exit when no shaders are being created.
+	 * @return estimated bytes released. 0 may mean that shader code exists but belongs to a group ref.
+	 */
+	virtual int64 ReleaseRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform InactivePlatform) { return 0; }
+
+	/**
+	 * Preload shader code for TargetPlatform to ensure draws have shaders to use even when they aren't required.
+	 */
+	virtual void PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform TargetPlatform, FGraphEventArray& OutCompletionEvents) {}
+#endif
+
 #if WITH_EDITOR
 	virtual void CacheGivenTypesForCooking(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes) {}
 	virtual void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const {}
@@ -1677,6 +1700,10 @@ extern void SerializeInlineShaderMaps(
 
 /** Helper function to process (register) serialized inline shader maps for the given material resources. */
 extern void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMaterialResource>& LoadedResources, TArray<FMaterialResource*>& OutMaterialResourcesLoaded);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+/** Finalizes resident inline shader maps after the owning material has initialized. */
+extern void FinalizeRuntimeFeatureLevelSwitchInlineShaderMaps(const TArray<FMaterialResource*>& MaterialResources);
+#endif
 
 UE_DEPRECATED(5.7, "Please use FindMaterialResource with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 extern FMaterialResource* FindMaterialResource(const TArray<FMaterialResource*>& MaterialResources, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality);

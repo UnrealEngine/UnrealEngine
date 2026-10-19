@@ -23,6 +23,8 @@
 #include "SkyAtmosphereRendering.h"
 #include "MobileBasePassRendering.h"
 #include "MobileReflectionEnvironmentCapture.h"
+#include "RenderUtils.h"
+#include "RHIDefinitions.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "SceneCore.h"
 #include "RenderTargetPool.h"
@@ -357,6 +359,15 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 	{
 		return;
 	}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Use the scene's feature level for RFLS and consolidate to one variable.
+	const bool bCaptureUsesMobileShadingPath = AllowRuntimeFeatureLevelSwitch()
+		? (GetFeatureLevelShadingPath(GetFeatureLevel()) == EShadingPath::Mobile)
+		: IsMobilePlatform(MainView.GetShaderPlatform());
+#else
+	const bool bCaptureUsesMobileShadingPath = IsMobilePlatform(MainView.GetShaderPlatform());
+#endif
 
 	FRealTimeSlicedReflectionCapture& Capture = RealTimeSlicedReflectionCapture;
 
@@ -752,7 +763,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				const bool bUseDepthBuffer = CVarRealTimeReflectionCaptureDepthBuffer.GetValueOnRenderThread() > 0;
 				FRDGTextureRef CubeDepthTexture = nullptr;
 
-				const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+				const bool bIsMobilePlatform = bCaptureUsesMobileShadingPath;
 				if (bExecuteSky)
 				{
 					if (bAlwaysClearColorBuffer)
@@ -1058,7 +1069,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 	auto RenderCubeFaces_GenCubeMips = [&](uint32 CubeMipStart, uint32 CubeMipEnd, TRefCountPtr<IPooledRenderTarget>& SkyRenderTarget)
 	{
 		// on mobile platforms use the pixel shader implementation as compute shaders might not be optimal
-		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		const bool bIsMobilePlatform = bCaptureUsesMobileShadingPath;
 		if (bIsMobilePlatform)
 		{
 			FRDGTextureRef SkyCubeTexture = GraphBuilder.RegisterExternalTexture(SkyRenderTarget, TEXT("SkyRenderTarget"));
@@ -1120,7 +1131,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FRDGTextureRef RDGDstRenderTarget = GraphBuilder.RegisterExternalTexture(DstRenderTarget);
 
 		// on mobile platforms use the pixel shader convolution as compute shaders might not be optimal
-		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		const bool bIsMobilePlatform = bCaptureUsesMobileShadingPath;
 		if (bIsMobilePlatform)
 		{
 			ConvolveCubeMap(GraphBuilder, GetGlobalShaderMap(GetShaderPlatform()), CubeMipStart, CubeMipEnd, FaceStart, FaceCount, RDGSrcRenderTarget, RDGDstRenderTarget);

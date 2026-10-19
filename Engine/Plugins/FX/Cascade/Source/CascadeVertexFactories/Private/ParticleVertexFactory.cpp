@@ -237,7 +237,7 @@ void FParticleSpriteVertexFactory::ModifyCompilationEnvironment(const FVertexFac
 /**
  * Get vertex elements used when during PSO precaching materials using this vertex factory type
  */
-void FParticleSpriteVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FParticleSpriteVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	GParticleSpriteVertexDeclarationInstanced.VertexDeclarationRHI->GetInitializer(Elements);
 }

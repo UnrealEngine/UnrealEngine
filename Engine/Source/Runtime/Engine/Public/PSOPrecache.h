@@ -102,6 +102,8 @@ struct FPSOPrecacheData
 	int32 PSOCollectorIndex : 31 = INDEX_NONE;
 	int32 bDefaultMaterial : 1 = 0;
 	const FVertexFactoryType* VertexFactoryType = nullptr;
+	// Tag with the feature level in case an RFLS switch occurs during precaching.
+	ERHIFeatureLevel::Type CollectionFeatureLevel = ERHIFeatureLevel::Num;
 #endif // PSO_PRECACHING_VALIDATE
 };
 

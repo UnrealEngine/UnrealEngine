@@ -8,6 +8,7 @@
 #include "PSOPrecacheValidationInternal.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "UnrealEngine.h"
 #include "Materials/Material.h"
 #include "PSOPrecache.h"
@@ -122,7 +123,7 @@ void ConditionalBreakOnPSOPrecacheMaterial(const FMaterial& Material, int32 PSOC
 {
 	if (!GPSOPrecachingBreakOnMaterialName.IsEmpty())
 	{
-		int PSOCollectorIndexToDebug = FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), *GPSOPrecachingBreakOnPassName);
+		int PSOCollectorIndexToDebug = FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(Material.GetFeatureLevel()), *GPSOPrecachingBreakOnPassName);
 		FString MaterialName = Material.GetAssetName();
 		if (MaterialName == GPSOPrecachingBreakOnMaterialName && PSOCollectorIndex == PSOCollectorIndexToDebug)
 		{
@@ -318,7 +319,7 @@ bool PSOCollectorStats::FPrecacheStatsCollector::IsStateTracked(EPSOPrecacheType
 	{
 		if (PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount)
 		{
-			const EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
+			const EShadingPath ShadingPath = GetFeatureLevelShadingPath(GetRuntimeSwitchedFeatureLevel());
 			bool bCollectPSOs = FPSOCollectorCreateManager::GetCreateFunction(ShadingPath, PSOCollectorIndex) != nullptr;
 			bTracked = bCollectPSOs && (VertexFactoryType == nullptr || VertexFactoryType->SupportsPSOPrecaching());
 		}
@@ -665,7 +666,7 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	int32 PSOCollectorIndex)
 {
-	const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
+	const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GetRuntimeSwitchedFeatureLevel()) : nullptr;
 	CheckFullPipelineStateInCache(Initializer, PSOPrecacheResult, Material, VFType, PrimitiveSceneProxy, PSOCollectorIndex);
 }
 
@@ -718,7 +719,7 @@ void PSOCollectorStats::CheckComputePipelineStateInCache(
 	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(EPSOPrecacheType::MeshPass, ComputeInitializer, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
 	if (IsFullPrecachingValidationEnabled() && bStatsUpdated && (PSOPrecacheResult == EPSOPrecacheResult::Missed || PSOPrecacheResult == EPSOPrecacheResult::TooLate))
 	{
-		const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
+		const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GetRuntimeSwitchedFeatureLevel()) : nullptr;
 		LogPSOMissInfo(*ComputeInitializer.ComputeShader, PSOPrecacheResult, Material, EPSOPrecacheType::MeshPass, PSOCollectorIndex);
 	}
 
@@ -924,7 +925,7 @@ void LogGeneralPSOMissInfo(
 #endif // MESH_DRAW_COMMAND_STATS
 	if (PSOPrecacheType == EPSOPrecacheType::MeshPass)
 	{
-		StringBuilder.Appendf(TEXT("\n\tMeshPassName:\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PSOCollectorIndex));
+		StringBuilder.Appendf(TEXT("\n\tMeshPassName:\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GetRuntimeSwitchedFeatureLevel()), PSOCollectorIndex));
 	}
 	else
 	{
@@ -1336,7 +1337,7 @@ void LogMinimalPSOStateMissInfo(
 	StringBuilder.Appendf(TEXT("\n\n\tShadersOnly precache information:"));
 	StringBuilder.Appendf(TEXT("\n\tMaterial:\t\t\t\t%s"), *PrecachedMaterialName);
 	StringBuilder.Appendf(TEXT("\n\tVertexFactoryType:\t\t%s"), PrecachedVertexFactoryType ? PrecachedVertexFactoryType->GetName() : TEXT("None"));
-	StringBuilder.Appendf(TEXT("\n\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PrecachedPSOCollectorIndex));
+	StringBuilder.Appendf(TEXT("\n\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GetRuntimeSwitchedFeatureLevel()), PrecachedPSOCollectorIndex));
 
 	StringBuilder.Appendf(TEXT("\n\n\tMissed Info:"));
 
@@ -1348,7 +1349,7 @@ void LogMinimalPSOStateMissInfo(
 		{
 			StringBuilder.Appendf(TEXT("\n\t\t- Found PSO With same shaders & different state:"));
 			StringBuilder.Appendf(TEXT("\n\t\t\tVertexFactoryType:\t\t%s"), PSOPrecacheData.VertexFactoryType ? PSOPrecacheData.VertexFactoryType->GetName() : TEXT("None"));
-			StringBuilder.Appendf(TEXT("\n\t\t\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PSOPrecacheData.PSOCollectorIndex));
+			StringBuilder.Appendf(TEXT("\n\t\t\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(PSOPrecacheData.CollectionFeatureLevel != ERHIFeatureLevel::Num ? PSOPrecacheData.CollectionFeatureLevel : GetRuntimeSwitchedFeatureLevel()), PSOPrecacheData.PSOCollectorIndex));
 			StringBuilder.Appendf(TEXT("\n\t\t  Differences:"));
 
 			CompareVertexDeclarationAndLogChanges(PSOPrecacheData.GraphicsPSOInitializer.BoundShaderState.VertexDeclarationRHI, Initializer.BoundShaderState.VertexDeclarationRHI, StringBuilder);
@@ -1523,7 +1524,7 @@ void LogPSOMissInfo(
 	if (PSOPrecacheType == EPSOPrecacheType::MeshPass)
 	{
 		StringBuilder.Appendf(TEXT("\n\tMaterial:\t\t\t\t%s"), Material ? *Material->GetAssetName() : TEXT("Unknown"));
-		StringBuilder.Appendf(TEXT("\n\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PSOCollectorIndex));
+		StringBuilder.Appendf(TEXT("\n\tPassName:\t\t\t\t%s"), FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GetRuntimeSwitchedFeatureLevel()), PSOCollectorIndex));
 	}
 	StringBuilder.Appendf(TEXT("\n\tCompute Shader Hash:\t%s"), *(ComputeShader.GetHash().ToString()));
 
@@ -1730,7 +1731,7 @@ void PSOCollectorStats::DumpPSOPrecacheValidationStats()
 	{	
 		TArray<FPerTypeStats> PerMeshPassStats;
 
-		EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
+		EShadingPath ShadingPath = GetFeatureLevelShadingPath(GetRuntimeSwitchedFeatureLevel());
 		for (int32 PSOCollectorIndex = 0; PSOCollectorIndex < FPSOCollectorCreateManager::GetPSOCollectorCount(ShadingPath); ++PSOCollectorIndex)
 		{
 			FPerTypeStats MeshPassStats;

@@ -12,6 +12,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RHIShaderLibrary.h"
+#include "RenderUtils.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderLibrary/ShaderCodeLibraryInternal.h"
@@ -327,6 +328,15 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 		}
 	}
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Don't preload for the feature level not currently targeted for rendering. Any reads there
+	// will be made on-demand.
+	if (AllowRuntimeFeatureLevelSwitch() && GetPlatform() != GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()])
+	{
+		return OutResource;
+	}
+#endif
+
 	{
 		FGraphEventArray PreloadCompletionEvents;
 
@@ -508,7 +518,14 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPacka
 		Resource = new FShaderMapResource_SharedCode(this, ShaderMapIndex);
 		if (UE::ShaderLibrary::Private::GPreloadShaderMaps)
 		{
-			Resource->PreloadShaderMapFromLibrary(AttachShaderReadRequestFunc);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Don't preload for the feature level not currently targeted for rendering. Any reads there
+			// will be made on-demand.
+			if (!AllowRuntimeFeatureLevelSwitch() || GetPlatform() == GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()])
+#endif
+			{
+				Resource->PreloadShaderMapFromLibrary(AttachShaderReadRequestFunc);
+			}
 		}
 		BeginInitResource(Resource);
 	}

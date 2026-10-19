@@ -741,7 +741,41 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 	return false;
 }
 
-static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI ChosenRHI, const FParsedWindowsDynamicRHIConfig& Config, bool& bOutForceD3D11)
+static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
+{
+	TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel{};
+
+	if (GetOverrideRHI() != nullptr)
+	{
+		ForcedFeatureLevel = GetOverrideRHI()->FeatureLevel;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("es31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES3_1")))
+	{
+		ForcedFeatureLevel = ERHIFeatureLevel::ES3_1;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("sm5")))
+	{
+		ForcedFeatureLevel = ERHIFeatureLevel::SM5;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("sm6")))
+	{
+		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
+	}
+
+#if WITH_EDITOR
+	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration(); ForcedConfig && ForcedConfig != ERHIBindlessConfiguration::Disabled)
+	{
+		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
+	}
+#endif
+
+	return ForcedFeatureLevel;
+}
+
+static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI ChosenRHI, const FParsedWindowsDynamicRHIConfig& Config, bool& bOutForceD3D11, bool bAbsorbedForcedES31)
 {
 	bOutForceD3D11 = false;
 
@@ -828,6 +862,34 @@ static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI Ch
 				GConfig->SetString(TEXT("D3DRHIPreference"), TEXT("PreferredRHI"), TEXT("dx11"), GGameUserSettingsIni);
 			}
 		}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// Determine if RFLS is in play.
+		const bool bWantsES31 = bAbsorbedForcedES31 || (PreferredFeatureLevel.IsSet() && PreferredFeatureLevel.GetValue() == ERHIFeatureLevel::ES3_1);
+		if (ChosenRHI == EWindowsRHI::D3D12 && !bOutForceD3D11
+			&& bWantsES31
+			&& (bAbsorbedForcedES31 || !GetForcedFeatureLevel().IsSet())
+			&& (!FPlatformProperties::RequiresCookedData()
+				|| (Config.IsFeatureLevelTargeted(EWindowsRHI::D3D12, ERHIFeatureLevel::SM6)
+					&& Config.IsFeatureLevelTargeted(EWindowsRHI::D3D12, ERHIFeatureLevel::ES3_1))))
+		{
+			// Set PreferredFeatureLevel to SM6 and GRuntimeFeatureLevelOverride to ES3.1 if RFLS is on.
+			if (RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot())
+			{
+				if (bAbsorbedForcedES31)
+				{
+					UE_LOGF(LogRHI, Log, "Forced ES3.1 selects the rendered level: booting SM6, runtime feature-level switching applies ES3.1 after startup. Add -NoRFLS for a native ES3.1 boot");
+				}
+				else
+				{
+					UE_LOGF(LogRHI, Log, "PreferredFeatureLevel es31 kept for the title, but booting at SM6: runtime feature-level switching is enabled and applies ES3.1 after startup");
+				}
+				PreferredFeatureLevel = ERHIFeatureLevel::SM6;
+
+				GRuntimeFeatureLevelOverride = ERHIFeatureLevel::ES3_1;
+			}
+		}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	}
 	return PreferredFeatureLevel;
 }
@@ -1121,41 +1183,7 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 	return ForcedRHI;
 }
 
-static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
-{
-	TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel{};
-
-	if (GetOverrideRHI() != nullptr)
-	{
-		ForcedFeatureLevel = GetOverrideRHI()->FeatureLevel;
-	}
-
-	if (FParse::Param(FCommandLine::Get(), TEXT("es31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES3_1")))
-	{
-		ForcedFeatureLevel = ERHIFeatureLevel::ES3_1;
-	}
-
-	if (FParse::Param(FCommandLine::Get(), TEXT("sm5")))
-	{
-		ForcedFeatureLevel = ERHIFeatureLevel::SM5;
-	}
-
-	if (FParse::Param(FCommandLine::Get(), TEXT("sm6")))
-	{
-		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
-	}
-
-#if WITH_EDITOR
-	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration(); ForcedConfig && ForcedConfig != ERHIBindlessConfiguration::Disabled)
-	{
-		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
-	}
-#endif
-
-	return ForcedFeatureLevel;
-}
-
-static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel, const FParsedWindowsDynamicRHIConfig& Config, bool& bOutForceD3D11)
+static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel, const FParsedWindowsDynamicRHIConfig& Config, bool& bOutForceD3D11, bool bAbsorbedForcedES31)
 {
 	bOutForceD3D11 = false;
 
@@ -1176,7 +1204,7 @@ static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TO
 		}
 	}
 
-	TOptional<ERHIFeatureLevel::Type> FeatureLevel = GetPreferredFeatureLevel(ChosenRHI, Config, bOutForceD3D11);
+	TOptional<ERHIFeatureLevel::Type> FeatureLevel = GetPreferredFeatureLevel(ChosenRHI, Config, bOutForceD3D11, bAbsorbedForcedES31);
 
 	if (!FeatureLevel || (FPlatformProperties::RequiresCookedData() && !Config.IsFeatureLevelTargeted(ChosenRHI, FeatureLevel.GetValue())))
 	{
@@ -1335,7 +1363,7 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 
 	EWindowsRHI DefaultRHI = ChooseDefaultRHI(Config);
 	const TOptional<EWindowsRHI> PreferredRHI = ChoosePreferredRHI(DefaultRHI);
-	const TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel = GetForcedFeatureLevel();
+	TOptional<ERHIFeatureLevel::Type> ForcedFeatureLevel = GetForcedFeatureLevel();
 	const TOptional<EWindowsRHI> ForcedRHI = ChooseForcedRHI(ForcedFeatureLevel, Config);
 
 	EWindowsRHI ChosenRHI = DefaultRHI;
@@ -1362,8 +1390,23 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 		UE_LOGF(LogRHI, Log, "Using Default RHI: %ls", GetLogName(ChosenRHI));
 	}
 
+	bool bAbsorbedForcedES31 = false;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	if (ForcedFeatureLevel.IsSet() && ForcedFeatureLevel.GetValue() == ERHIFeatureLevel::ES3_1
+		&& ChosenRHI == EWindowsRHI::D3D12
+		&& (!FPlatformProperties::RequiresCookedData()
+			|| (Config.IsFeatureLevelTargeted(EWindowsRHI::D3D12, ERHIFeatureLevel::SM6)
+				&& Config.IsFeatureLevelTargeted(EWindowsRHI::D3D12, ERHIFeatureLevel::ES3_1)))
+		&& RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot())
+	{
+		// Transferring ES31 forcing knowledge into a separate bool so device selection can still select SM6.
+		bAbsorbedForcedES31 = true;
+		ForcedFeatureLevel.Reset();
+	}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+
 	bool bOutForceD3D11 = false;
-	DesiredFeatureLevel = ChooseFeatureLevel(ChosenRHI, ForcedFeatureLevel, Config, bOutForceD3D11);
+	DesiredFeatureLevel = ChooseFeatureLevel(ChosenRHI, ForcedFeatureLevel, Config, bOutForceD3D11, bAbsorbedForcedES31);
 	if (bOutForceD3D11)
 	{
 		ChosenRHI = EWindowsRHI::D3D11;
@@ -1390,12 +1433,42 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 		{
 			UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is supported and will be used.", GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// If RFLS conditions are not met, then clear GRuntimeFeatureLevelOverride.
+			if (GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num
+				&& (ChosenRHI != EWindowsRHI::D3D12 || DesiredFeatureLevel != ERHIFeatureLevel::SM6))
+			{
+				UE_LOGF(LogRHI, Log, "Clearing pending runtime feature-level override: selected %ls %ls, not D3D12 SM6", GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
+				GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+			}
+#endif
+
 			LoadedRHIModuleName = ModuleName;
 			return DynamicRHIModule;
 		}
 
 		const EWindowsRHI PreviousRHI = ChosenRHI;
 		const ERHIFeatureLevel::Type PreviousFeatureLevel = DesiredFeatureLevel;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// If RFLS conditions are not met, then clear GRuntimeFeatureLevelOverride.
+		if (GRuntimeFeatureLevelOverride == ERHIFeatureLevel::ES3_1 && !ForcedFeatureLevel.IsSet()
+			&& ChosenRHI == EWindowsRHI::D3D12 && DesiredFeatureLevel == ERHIFeatureLevel::SM6)
+		{
+			GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+
+			// Try again with ES3.1 if SM6 was the feature level that failed.
+			if (!FPlatformProperties::RequiresCookedData() || Config.IsFeatureLevelTargeted(EWindowsRHI::D3D12, ERHIFeatureLevel::ES3_1))
+			{
+				// Emulate HandleUnsupportedFeatureLevel as if SM6 failed.
+				GDynamicRHIFailedToInitializeAdvancedPlatform = true;
+				DesiredFeatureLevel = ERHIFeatureLevel::ES3_1;
+				bTryWithNewConfig = true;
+				UE_LOGF(LogRHI, Log, "D3D12 SM6 unavailable (module load or hardware support failed); boot promotion voided, retrying at the saved ES3.1 preference");
+				continue;
+			}
+		}
+#endif
 
 		bTryWithNewConfig = HandleUnsupportedFeatureLevel(ChosenRHI, DesiredFeatureLevel, ForcedFeatureLevel, Config);
 

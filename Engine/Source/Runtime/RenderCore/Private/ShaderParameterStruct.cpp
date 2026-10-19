@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShaderParameterStruct.h"
+#include "RenderUtils.h"
 
 FRDGTextureAccess::FRDGTextureAccess(FRDGTexture* InTexture, ERHIAccess InAccess)
 	: FRDGTextureAccess(InTexture, InTexture ? InTexture->GetSubresourceRange() : FRDGTextureSubresourceRange(), InAccess)
@@ -671,7 +672,7 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 
 		// Allow null SRV's in uniform buffers for feature levels that don't support SRV's in shaders
 		// Mobile does not set some UAVs to not break RDG pass auto-merging
-		if (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 && bSRVorUAV)
+		if (GetRuntimeSwitchedFeatureLevel() <= ERHIFeatureLevel::ES3_1 && bSRVorUAV)
 		{
 			continue;
 		}

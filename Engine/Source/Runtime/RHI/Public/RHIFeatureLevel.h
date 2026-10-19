@@ -107,3 +107,11 @@ using FStaticFeatureLevel = FGenericStaticFeatureLevel;
 
 // The maximum feature level available on this system
 extern RHI_API ERHIFeatureLevel::Type GMaxRHIFeatureLevel;
+
+// The feature level target used by RFLS when not using GMaxRHIFeatureLevel.
+extern RHI_API ERHIFeatureLevel::Type GRuntimeFeatureLevelOverride;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+// Whether RFLS may promote the boot feature level; latched on first call because RHI selection runs before [ConsoleVariables] apply.
+extern RHI_API bool RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot();
+#endif

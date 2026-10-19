@@ -11,6 +11,7 @@
 #include "Misc/Guid.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
+#include "RHIDefinitions.h"
 
 #include "MaterialInstance.generated.h"
 
@@ -1399,6 +1400,10 @@ public:
 #endif // WITH_EDITOR
 
 	ENGINE_API virtual void CacheShaders(EMaterialShaderPrecompileMode CompileMode) override;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	ENGINE_API virtual int64 ReleaseRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform InactivePlatform) override;
+	ENGINE_API virtual void PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform TargetPlatform, FGraphEventArray& OutCompletionEvents) override;
+#endif
 #if WITH_EDITOR
 	ENGINE_API virtual void CacheGivenTypesForCooking(EShaderPlatform Platform, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes) override;
 #endif

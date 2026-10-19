@@ -3051,7 +3051,13 @@ void FReflectionEnvironmentSceneExtension::CaptureOrUploadReflectionCapture(URef
 				{
 					UploadReflectionCapture_RenderingThread(RHICmdList, &Scene, CaptureData, CaptureComponent);
 
-					CaptureData->OnDataUploadedToGPUFinal();
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+					// Skip CPU discard because we need the data for RFLS switches.
+					if (!AllowRuntimeFeatureLevelSwitch())
+#endif
+					{
+						CaptureData->OnDataUploadedToGPUFinal();
+					}
 				}
 				else
 				{

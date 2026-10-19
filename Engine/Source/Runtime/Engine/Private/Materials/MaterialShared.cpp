@@ -45,7 +45,12 @@
 #include "PSOPrecacheMaterial.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "MaterialShaderQualitySettings.h"
+#include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
+#include "Engine/World.h"
+#include "RenderUtils.h"
+#include "RHIStrings.h"
+#include "SceneInterface.h"
 #include "ShaderCodeLibrary.h"
 #include "HAL/FileManager.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -1470,6 +1475,7 @@ void FMaterial::SetGameThreadShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 	{
 		Material->RenderingThreadShaderMap = MoveTemp(ShaderMap);
 		Material->bRenderingThreadShaderMapIsComplete = bIsComplete;
+		Material->bRenderingThreadShaderMapAssigned = true;
 	});
 }
 
@@ -1490,7 +1496,11 @@ void FMaterial::UpdateInlineShaderMapIsComplete()
 	checkSlow(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
 	check(bContainsInlineShaders);
 	// We expect inline shader maps to be complete, so we want to log missing shaders here
-	const bool bSilent = false;
+	bool bSilent = false;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// The secondary platform legitimately loads partial maps (see the mitigation in CacheShaders), so its missing shaders are not worth a warning.
+	bSilent = AllowRuntimeFeatureLevelSwitch() && GetShaderPlatform() != GMaxRHIShaderPlatform;
+#endif
 
 	bool bAssumeShaderMapIsComplete = false;
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
@@ -1505,6 +1515,18 @@ void FMaterial::UpdateInlineShaderMapIsComplete()
 		Material->bRenderingThreadShaderMapIsComplete.store(bIsComplete, std::memory_order_relaxed);
 	});
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+bool FMaterial::TryUpdateInlineShaderMapIsComplete()
+{
+	if (!bContainsInlineShaders || !GameThreadShaderMap)
+	{
+		return false;
+	}
+	UpdateInlineShaderMapIsComplete();
+	return IsGameThreadShaderMapComplete();
+}
+#endif
 
 void FMaterial::SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 {
@@ -1527,6 +1549,7 @@ void FMaterial::SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 	{
 		Material->RenderingThreadShaderMap = MoveTemp(ShaderMap);
 		Material->bRenderingThreadShaderMapIsComplete = false;
+		Material->bRenderingThreadShaderMapAssigned = true;
 		Material->RenderingThreadShaderMapSubmittedPriority = -1;
 	});
 }
@@ -1600,6 +1623,7 @@ void FMaterial::SetRenderingThreadShaderMap(TRefCountPtr<FMaterialShaderMap>& In
 	check(IsInRenderingThread());
 	RenderingThreadShaderMap = MoveTemp(InMaterialShaderMap);
 	bRenderingThreadShaderMapIsComplete = RenderingThreadShaderMap ? RenderingThreadShaderMap->IsComplete(this, true) : false;
+	bRenderingThreadShaderMapAssigned = true;
 	// if SM isn't complete, it is perhaps a partial update incorporating results from the already submitted compile jobs.
 	// Only reset the priority if the SM is complete, as otherwise we risk resubmitting the same jobs over and over again 
 	// as FMaterialRenderProxy::GetMaterialWithFallback will queue job submissions any time it sees an incomplete SM.
@@ -1788,6 +1812,7 @@ void FMaterial::RegisterInlineShaderMap(bool bLoadingCooked)
 		{
 			RenderingThreadShaderMap = GameThreadShaderMap;
 			bRenderingThreadShaderMapIsComplete = GameThreadShaderMap->IsValidForRendering();
+			bRenderingThreadShaderMapAssigned = true;
 		}
 	}
 }
@@ -1968,6 +1993,7 @@ void FMaterial::ReleaseShaderMap()
 		{
 			Material->RenderingThreadShaderMap = nullptr;
 			Material->bRenderingThreadShaderMapIsComplete = false;
+			Material->bRenderingThreadShaderMapAssigned = true;
 		});
 	}
 }
@@ -3380,30 +3406,99 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 		// if we can't compile shaders, fall into the requires cooked path
 		if (bContainsInlineShaders || FPlatformProperties::RequiresCookedData() || !AllowShaderCompiling())
 		{
-			if (bRequiredComplete)
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// There are two mitigation cases here:
+			// - The secondary feature level does not have cooked shaders for this material. Bail from RFLS if we are still PreInit.
+			// - The quality level and feature level are out of sync, leaving the primary without a shader map to draw with. Try to "borrow" from another quality level.
+			FMaterialShaderMap* FLSwitchBorrowedMap = nullptr;
+			bool bFLSwitchHandledNonFatally = false;
+			if (bRequiredComplete && AllowRuntimeFeatureLevelSwitch()
+				&& GetShaderPlatform() == GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]
+				&& IsRuntimeFeatureLevelSwitchSecondaryPlatform(GetShaderPlatform()) && GetShaderPlatform() != GMaxRHIShaderPlatform)
 			{
-				UMaterialInterface* Interface = GetMaterialInterface();
-				FString Instance;
-				if (Interface)
+				// RFLS enabled and secondary platform confirmed.
+				UE_LOGF(LogMaterial, Warning, "FLSwitch: required-complete material %ls has no complete shader map for secondary platform %ls; it will not render at that feature level",
+					*GetFriendlyName(), *LexToString(GetShaderPlatform()));
+				bFLSwitchHandledNonFatally = true;
+				// If we are in PreInit, we are still able to cancel RFLS.
+				if (GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num && GEngine == nullptr)
 				{
-					Instance = Interface->GetPathName();
+					UE_LOGF(LogMaterial, Warning, "FLSwitch: clearing the pending boot feature-level override - the secondary platform is missing required-complete material shaders");
+					GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
 				}
+				else if (GRuntimeFeatureLevelOverride == ERHIFeatureLevel::ES3_1)
+				{
+					// Otherwise, print an error and expect draw-time failure.
+					UE_LOGF(LogMaterial, Error, "FLSwitch: required-complete material %ls is missing its secondary shader map while that level is pending or active", *GetFriendlyName());
+				}
+			}
+			else if (bRequiredComplete && AllowRuntimeFeatureLevelSwitch() && GetShaderPlatform() == GMaxRHIShaderPlatform
+				&& IsRuntimeFeatureLevelSwitchSecondaryPlatform(GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1])
+				&& GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] != GMaxRHIShaderPlatform)
+			{
+				// Look for a shader map to borrow from another quality level if we are in an inconsistent feature/quality level state during transition.
+				if (UMaterialInterface* OwnerMI = GetMaterialInterface())
+				{
+					// Don't borrow from the Num slot, let bAllowDefaultQuality manage that.
+					for (int32 QualityIndex = 0; QualityIndex < EMaterialQualityLevel::Num && FLSwitchBorrowedMap == nullptr; ++QualityIndex)
+					{
+						const FMaterialResource* OtherResource = OwnerMI->GetMaterialResource(GetShaderPlatform(), (EMaterialQualityLevel::Type)QualityIndex);
+						if (OtherResource && (const FMaterial*)OtherResource != this)
+						{
+							FMaterialShaderMap* CandidateMap = OtherResource->GetGameThreadShaderMap();
+							if (CandidateMap && CandidateMap->IsComplete(this, true))
+							{
+								FLSwitchBorrowedMap = CandidateMap;
+							}
+						}
+					}
+				}
+				if (FLSwitchBorrowedMap)
+				{
+					UE_LOGF(LogMaterial, Warning, "FLSwitch: required-complete material %ls has no cooked %ls shader map at the active quality; borrowing a complete map from another quality so the primary platform stays renderable",
+						*GetFriendlyName(), *LexToString(GetShaderPlatform()));
+					bFLSwitchHandledNonFatally = true;
+				}
+				// else: genuine cook failure.
+			}
+			if (!bFLSwitchHandledNonFatally)
+#endif
+			{
+				if (bRequiredComplete)
+				{
+					UMaterialInterface* Interface = GetMaterialInterface();
+					FString Instance;
+					if (Interface)
+					{
+						Instance = Interface->GetPathName();
+					}
 
-				//assert if the default material's shader map was not found, since it will cause problems later
-				UE_LOGF(LogMaterial, Fatal,"Failed to find shader map for default material %ls(%ls)! Please make sure cooking was successful (%ls inline shaders, %ls GTSM)",
-					*GetFriendlyName(),
-					*Instance,
-					bContainsInlineShaders ? TEXT("Contains") : TEXT("No"),
-					GameThreadShaderMap ? TEXT("has") : TEXT("null")
-				);
+					//assert if the default material's shader map was not found, since it will cause problems later
+					UE_LOGF(LogMaterial, Fatal,"Failed to find shader map for default material %ls(%ls)! Please make sure cooking was successful (%ls inline shaders, %ls GTSM)",
+						*GetFriendlyName(),
+						*Instance,
+						bContainsInlineShaders ? TEXT("Contains") : TEXT("No"),
+						GameThreadShaderMap ? TEXT("has") : TEXT("null")
+					);
+				}
+				else
+				{
+					UE_LOGF(LogMaterial, Log, "Can't compile %ls with cooked content, will use default material instead", *GetFriendlyName());
+				}
+			}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			if (FLSwitchBorrowedMap)
+			{
+				SetGameThreadShaderMap(FLSwitchBorrowedMap);
+				bShaderMapValid = true;
 			}
 			else
+#endif
 			{
-				UE_LOGF(LogMaterial, Log, "Can't compile %ls with cooked content, will use default material instead", *GetFriendlyName());
+				// Reset the shader map so the default material will be used.
+				SetGameThreadShaderMap(nullptr);
 			}
-
-			// Reset the shader map so the default material will be used.
-			SetGameThreadShaderMap(nullptr);
 		}
 		else
 		{

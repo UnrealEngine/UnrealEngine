@@ -1358,24 +1358,25 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 	{
 		return;
 	}
-	
+
 	static auto CVarMobileSupportInsetShadows = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.SupportInsetShadows"));
 	const bool bInsetShadows = (CVarMobileSupportInsetShadows != nullptr && CVarMobileSupportInsetShadows->GetInt() != 0);
-	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(GMaxRHIShaderPlatform) || bInsetShadows);
+	const EShaderPlatform ShaderPlatform = AllowRuntimeFeatureLevelSwitch() ? SceneTexturesConfig.ShaderPlatform : GMaxRHIShaderPlatform;
+	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows);
 
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs)
 		{
 			const uint32 CustomPassIndex = 1;
-			const int PassEnableShadingModelSupport = (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(GMaxRHIShaderPlatform)) ? (1 << CustomPassIndex) : 0;
+			const int PassEnableShadingModelSupport = (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(ShaderPlatform)) ? (1 << CustomPassIndex) : 0;
 			const bool bDynamicSkyLight = true;
 			const bool bShadingModelSupport = PassEnableShadingModelSupport & (1 << PassIndex);
-			const bool bUseClusteredLights = UseClusteredDeferredShading(GMaxRHIShaderPlatform);
+			const bool bUseClusteredLights = UseClusteredDeferredShading(ShaderPlatform);
 			const bool bClustredReflection = bInlineReflectionAndSky && bHasBoxSphere;
 			const bool bPlanarReflection = false;
 			const bool bEnableSkyLight = bInlineReflectionAndSky && bDynamicSkyLight;
 			const int32 LightingChannel = 0;
-			if (!bEnableSkyLight || !ProjectSupportsAmbientLightingVolumes(GMaxRHIShaderPlatform))
+			if (!bEnableSkyLight || !ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 			{
 				bEnableALVs = false;
 			}
@@ -1405,7 +1406,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 				return;
 			}
 
-			TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			TShaderMapRef<FPostProcessVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
 			if (!VertexShader.IsValid())
 			{
 				return;
@@ -1461,7 +1462,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 
 			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 			RenderTargetsInfo.NumSamples = 1;
-			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			if (MobileAllowFramebufferFetch(ShaderPlatform))
 			{
 				SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
 			}
@@ -1478,7 +1479,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 
 			GraphicsPSOInit.SubpassIndex = 0;
 			GraphicsPSOInit.SubpassHint = ESubpassHint::None;
-			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			if (MobileAllowFramebufferFetch(ShaderPlatform))
 			{
 				GraphicsPSOInit.SubpassIndex = 2;
 				GraphicsPSOInit.SubpassHint = ESubpassHint::DeferredShadingSubpass;
@@ -1506,7 +1507,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 	AddPSOInitializer(1, false, false,	0, false,	false);
 	AddPSOInitializer(0, true,	true,	0, false,	false);
 
-	if (ProjectSupportsAmbientLightingVolumes(GMaxRHIShaderPlatform))
+	if (ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		// Same as above but only when bInlineReflectionAndSky is true.
 		AddPSOInitializer(0, true,	false,	3, true,	true);
@@ -1531,6 +1532,8 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 	{
 		return;
 	}
+
+	const EShaderPlatform ShaderPlatform = AllowRuntimeFeatureLevelSwitch() ? SceneTexturesConfig.ShaderPlatform : GMaxRHIShaderPlatform;
 
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading)
@@ -1565,7 +1568,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 			FDeferredLightVS::FPermutationDomain PermutationVectorVS;
 			PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
-			TShaderMapRef<FDeferredLightVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorVS);
+			TShaderMapRef<FDeferredLightVS> VertexShader(GetGlobalShaderMap(ShaderPlatform), PermutationVectorVS);
 			if (!VertexShader.IsValid())
 			{
 				return;
@@ -1610,7 +1613,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 			RenderTargetsInfo.NumSamples = 1;
-			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			if (MobileAllowFramebufferFetch(ShaderPlatform))
 			{
 				SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
 			}
@@ -1627,7 +1630,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 			GraphicsPSOInit.SubpassIndex = 0;
 			GraphicsPSOInit.SubpassHint = ESubpassHint::None;
-			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			if (MobileAllowFramebufferFetch(ShaderPlatform))
 			{
 				GraphicsPSOInit.SubpassIndex = 2;
 				GraphicsPSOInit.SubpassHint = ESubpassHint::DeferredShadingSubpass;

@@ -9,12 +9,8 @@
 #include "Engine/EngineTypes.h"
 #include "HAL/ThreadSafeBool.h"
 #include "RenderCommandFence.h"
-#include "Materials/MaterialInterface.h"
-
-#if WITH_EDITOR
 #include "RHIDefinitions.h"
-#endif
-
+#include "Materials/MaterialInterface.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialFunctionInterface.h"
@@ -1655,6 +1651,10 @@ public:
 	bool SetMaterialUsage(bool& bNeedsRecompile, EMaterialUsage Usage, UMaterialInterface* MaterialInstance = nullptr) { return SetMaterialUsage(Usage); }
 
 	ENGINE_API virtual void CacheShaders(EMaterialShaderPrecompileMode CompileMode) override;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	ENGINE_API virtual int64 ReleaseRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform InactivePlatform) override;
+	ENGINE_API virtual void PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform TargetPlatform, FGraphEventArray& OutCompletionEvents) override;
+#endif
 #if WITH_EDITOR
 	ENGINE_API virtual void CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes) override;
 #endif

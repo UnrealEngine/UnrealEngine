@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraComponent.h"
+#include "RHIDefinitions.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Level.h"
 #include "Engine/TextureRenderTarget.h"
+#include "Engine/World.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "RenderUtils.h"
 #include "NiagaraCommon.h"
 #include "NiagaraComponentPool.h"
 #include "NiagaraComponentSettings.h"
@@ -348,7 +352,6 @@ UNiagaraComponent::UNiagaraComponent(const FObjectInitializer& ObjectInitializer
 	// NIAGARA_WIP - END
 }
 
-/********* UFXSystemComponent *********/
 void UNiagaraComponent::SetBoolParameter(FName Parametername, bool Param)
 {
 	SetVariableBool(Parametername, Param);
@@ -545,8 +548,6 @@ void UNiagaraComponent::ActivateSystem(bool bFlagAsJustAttached)
 		Activate();
 	}
 }
-
-/********* UFXSystemComponent *********/
 
 FName UNiagaraComponent::GetFNameForStatID() const
 {
@@ -5025,4 +5026,121 @@ void UNiagaraComponent::CancelAutoAttachment(bool bDetachFromParent)
 		}
 	}
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+// Refresh system instances to use GPU scripts matching the new feature level.
+// TODO: Roll this into FNiagaraSystemUpdateContext.
+static void HandleRuntimeFeatureLevelSwitchSceneRecreated(UWorld* World)
+{
+	// Editor does a full component registration cycle, so it doesn't need to fix up.
+	// Only let RFLS through if there's a World to handle.
+	if (GIsEditor || !AllowRuntimeFeatureLevelSwitch() || World == nullptr)
+	{
+		return;
+	}
+
+	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+	{
+		UNiagaraComponent* Component = *It;
+
+		// Skip components that don't have a matching World.
+		UWorld* ComponentWorld = Component->GetWorld();
+		if (ComponentWorld)
+		{
+			if (ComponentWorld != World)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			FNiagaraSystemInstanceControllerPtr NullWorldController = Component->GetSystemInstanceController();
+			FNiagaraSystemInstance* NullWorldInstance = NullWorldController.IsValid() ? NullWorldController->GetSystemInstance_Unsafe() : nullptr;
+			UWorld* InstanceWorld = NullWorldInstance ? NullWorldInstance->GetWorld() : nullptr;
+			if (InstanceWorld != nullptr && InstanceWorld != World)
+			{
+				continue;
+			}
+		}
+
+		// Component is pending kill.
+		if (!::IsValid(Component))
+		{
+			// Destroy the instance now before GC can destroy the dispatch interface.
+			if (Component->GetSystemInstanceController().IsValid())
+			{
+				Component->DestroyInstanceNotComponent();
+			}
+			continue;
+		}
+
+		// Skip if no system instance controller.
+		FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController();
+		if (!Controller.IsValid())
+		{
+			continue;
+		}
+
+		// CPU-only systems have no GPU scripts to refresh.
+		if (const UNiagaraSystem* System = Component->GetAsset())
+		{
+			if (!System->HasAnyGPUEmitters())
+			{
+				continue;
+			}
+		}
+
+		// Finalize and see if that marked the component for kill.
+		Controller->WaitForConcurrentTickAndFinalize();
+		if (!::IsValid(Component))
+		{
+			// Destroy the instance now before GC can destroy the dispatch interface.
+			Component->DestroyInstanceNotComponent();
+			continue;
+		}
+
+		// Match FNiagaraSystemUpdateContext behavior.
+		if (Component->IsActiveForUpdateContext())
+		{
+			// Persist pause state across ReinitializeSystem.
+			const bool bWasPaused = Component->IsPaused();
+			Component->ReinitializeSystem();
+			if (!::IsValid(Component))
+			{
+				// Unless the component was marked for kill in the process.
+				continue;
+			}
+			if (bWasPaused)
+			{
+				Component->SetPaused(true);
+			}
+		}
+		else
+		{
+			if (Component->IsActive())
+			{
+				// Deactivate now to completely finalize.
+				Component->DeactivateImmediate();
+
+				// bAutoDestroy needs no further reset.
+				if (!::IsValid(Component))
+				{
+					continue;
+				}
+			}
+
+			if (Component->GetSystemInstanceController().IsValid())
+			{
+				Component->DestroyInstanceNotComponent();
+			}
+		}
+	}
+}
+
+static FDelayedAutoRegisterHelper GRegisterFLSwitchSceneRecreatedHandler(EDelayedRegisterRunPhase::EndOfEngineInit, []
+{
+	// Register the function above to update GPU scripts for the new feature level.
+	FWorldDelegates::OnPostRecreateScene.AddStatic(&HandleRuntimeFeatureLevelSwitchSceneRecreated);
+});
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 

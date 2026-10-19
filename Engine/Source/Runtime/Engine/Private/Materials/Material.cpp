@@ -479,6 +479,13 @@ public:
 		return nullptr;
 	}
 
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		checkSlow(IsInParallelRenderingThread());
+		const FMaterial* MaterialResource = Material->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+		return MaterialResource && !MaterialResource->IsRenderingThreadShaderMapAssigned();
+	}
+
 	virtual UMaterialInterface* GetMaterialInterface() const override
 	{
 		return Material;
@@ -967,7 +974,14 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 		Resource.RegisterInlineShaderMap(bLoadingCooked);
 	}
 
-	const bool bDiscardUnusedQualityLevels = CVarDiscardUnusedQualityLevels.GetValueOnAnyThread() != 0;
+	bool bDiscardUnusedQualityLevels = CVarDiscardUnusedQualityLevels.GetValueOnAnyThread() != 0;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// RFLS needs shader maps for all quality levels ready to go for a feature level switch.
+	if (AllowRuntimeFeatureLevelSwitch())
+	{
+		bDiscardUnusedQualityLevels = false;
+	}
+#endif
 	const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
 
 	for (int32 ResourceIndex = 0; ResourceIndex < LoadedResources.Num(); ResourceIndex++)
@@ -1009,8 +1023,47 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 				CurrentResource->SetInlineShaderMap(LoadedShaderMap);
 			}
 		}
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		else if (AllowRuntimeFeatureLevelSwitch()
+			&& LoadedShaderMap
+			&& LoadedShaderMap->GetShaderPlatform() == GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1])
+		{
+			const EMaterialQualityLevel::Type LoadedQualityLevel = LoadedShaderMap->GetShaderMapId().QualityLevel;
+			FMaterialResource* QualityResource = FindOrCreateMaterialResource(OutMaterialResourcesLoaded, OwnerMaterial, OwnerMaterialInstance, LoadedShaderMap->GetShaderPlatform(), LoadedQualityLevel);
+			QualityResource->SetInlineShaderMap(LoadedShaderMap);
+
+			if (LoadedQualityLevel != EMaterialQualityLevel::Num)
+			{
+				FMaterialResource* FallbackResource = FindOrCreateMaterialResource(OutMaterialResourcesLoaded, OwnerMaterial, OwnerMaterialInstance, LoadedShaderMap->GetShaderPlatform(), EMaterialQualityLevel::Num);
+				if (FallbackResource->GetGameThreadShaderMap() == nullptr)
+				{
+					FallbackResource->SetInlineShaderMap(LoadedShaderMap);
+				}
+			}
+		}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	}
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+void FinalizeRuntimeFeatureLevelSwitchInlineShaderMaps(const TArray<FMaterialResource*>& MaterialResources)
+{
+	if (!AllowRuntimeFeatureLevelSwitch())
+	{
+		return;
+	}
+
+	for (FMaterialResource* Resource : MaterialResources)
+	{
+		if (Resource
+			&& Resource->GetGameThreadShaderMap()
+			&& !Resource->IsGameThreadShaderMapComplete())
+		{
+			Resource->TryUpdateInlineShaderMapIsComplete();
+		}
+	}
+}
+#endif
 
 // Deprecated in 5.7
 extern FMaterialResource* FindMaterialResource(const TArray<FMaterialResource*>& MaterialResources, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type QualityLevel, bool bAllowDefaultQuality)
@@ -2827,6 +2880,14 @@ void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMater
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Only cache for the matching feature level.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
+
 			// Only cache shaders for the quality level that will actually be used to render
 			// In cooked build, there is no shader compilation but this is still needed
 			// to register the loaded shadermap
@@ -2949,6 +3010,14 @@ namespace MaterialImpl
 		if (!bSuccess)
 		{
 			const bool bIsDefaultMaterial = This->IsDefaultMaterial();
+			bool bFatalIfIncomplete = bIsDefaultMaterial;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Default materials that don't have a shader map for the secondary shader platform but are unused shouldn't cause a fatal error.
+			if (bIsDefaultMaterial && AllowRuntimeFeatureLevelSwitch() && ShaderPlatform != GMaxRHIShaderPlatform)
+			{
+				bFatalIfIncomplete = false;
+			}
+#endif
 			FString ErrorString;
 			if (bIsDefaultMaterial)
 			{
@@ -2971,7 +3040,7 @@ namespace MaterialImpl
 			
 			if (bIsDefaultMaterial)
 			{
-				if (AreShaderErrorsFatal())
+				if (AreShaderErrorsFatal() && bFatalIfIncomplete)
 				{
 					UE_ASSET_LOG(LogMaterial, Fatal, This, TEXT("%s"), *ErrorString);
 				}
@@ -3034,6 +3103,65 @@ void UMaterial::CacheShaders(EMaterialShaderPrecompileMode CompileMode)
 	CacheResourceShadersForRendering(false, CompileMode);
 }
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+int64 UMaterial::ReleaseRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform InactivePlatform)
+{
+	if (!AllowRuntimeFeatureLevelSwitch())
+	{
+		return 0;
+	}
+	const EShaderPlatform SecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+	if (!IsRuntimeFeatureLevelSwitchSecondaryPlatform(SecondarySP) || SecondarySP == GMaxRHIShaderPlatform)
+	{
+		return 0;
+	}
+	if (InactivePlatform != SecondarySP && InactivePlatform != GMaxRHIShaderPlatform)
+	{
+		return 0;
+	}
+	int64 ReleasedBytes = 0;
+	for (FMaterialResource* Resource : MaterialResources)
+	{
+		if (Resource && Resource->GetShaderPlatform() == InactivePlatform)
+		{
+			if (FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap())
+			{
+				// Resources can share a map but the shader code can't be freed twice, so it's fine.
+				if (FShaderMapResource* MapResource = ShaderMap->GetResource())
+				{
+					ReleasedBytes += MapResource->ReleaseInactivePlatformShaderResources();
+				}
+			}
+		}
+	}
+	return ReleasedBytes;
+}
+
+void UMaterial::PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform TargetPlatform, FGraphEventArray& OutCompletionEvents)
+{
+	// Unlike ReleaseRuntimeFeatureLevelSwitchShaderCode, be careful to avoid redundant preload.
+	TSet<FShaderMapResource*, DefaultKeyFuncs<FShaderMapResource*>, TInlineSetAllocator<8>> PreloadedResources;
+	for (FMaterialResource* Resource : MaterialResources)
+	{
+		if (Resource && Resource->GetShaderPlatform() == TargetPlatform)
+		{
+			if (FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap())
+			{
+				if (FShaderMapResource* MapResource = ShaderMap->GetResource())
+				{
+					bool bAlreadyPreloaded = false;
+					PreloadedResources.Add(MapResource, &bAlreadyPreloaded);
+					if (!bAlreadyPreloaded)
+					{
+						MapResource->PreloadShaderMap(OutCompletionEvents);
+					}
+				}
+			}
+		}
+	}
+}
+#endif
+
 #if WITH_EDITOR
 void UMaterial::CacheGivenTypesForCooking(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes)
 {
@@ -3067,6 +3195,13 @@ bool UMaterial::IsComplete() const
 		while (FeatureLevelsToCompile != 0)
 		{
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// The inactive feature level doesn't matter.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, ShaderPlatform, ActiveQualityLevel, true);
@@ -3092,6 +3227,13 @@ bool UMaterial::IsCompiling() const
 		while (FeatureLevelsToCompile != 0)
 		{
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// The inactive feature level doesn't matter.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 			FMaterialResource* CurrentResource = FindMaterialResource(MaterialResources, ShaderPlatform, ActiveQualityLevel, true);
@@ -3116,9 +3258,23 @@ FGraphEventArray UMaterial::PrecachePSOs(const FPSOPrecacheVertexFactoryDataList
 		while (FeatureLevelsToCompile != 0)
 		{
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Precache time is precious and we shouldn't process the feature level we aren't rendering.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
 			FMaterialResource* MaterialResource = FindMaterialResource(MaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
 			if (MaterialResource)
 			{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				// RFLS can produce resources without a shader map if it wasn't cooked for that feature level.
+				if (MaterialResource->GetGameThreadShaderMap() == nullptr)
+				{
+					continue;
+				}
+#endif
 				GraphEvents.Append(MaterialResource->CollectPSOs(VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
 			}
 		}
@@ -5017,6 +5173,10 @@ void UMaterial::PostLoad()
 		}
 	}
 	INC_FLOAT_STAT_BY(STAT_ShaderCompiling_MaterialLoading,(float)MaterialLoadTime);
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FinalizeRuntimeFeatureLevelSwitchInlineShaderMaps(MaterialResources);
+#endif
 
 #if WITH_EDITOR
 	if( GIsEditor && !IsTemplate() )

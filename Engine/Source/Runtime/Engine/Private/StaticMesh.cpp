@@ -2586,7 +2586,7 @@ void FStaticMeshRayTracingProxy::Serialize(FArchive& Ar, UObject* Owner, FStatic
 				LODVertexFactories->Empty(LODs.Num());
 				for (int i = 0; i < LODs.Num(); i++)
 				{
-					new (*LODVertexFactories) FStaticMeshVertexFactories(GMaxRHIFeatureLevel);
+					new (*LODVertexFactories) FStaticMeshVertexFactories(GetRuntimeSwitchedFeatureLevel());
 				}
 			}
 		}
@@ -2815,7 +2815,11 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		{
 			Ar << MinMobileLODIdx;
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			if (Ar.IsLoading())
+#else
 			if (Ar.IsLoading() && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+#endif
 			{
 				LODBiasModifier = MinMobileLODIdx;
 			}
@@ -2853,7 +2857,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		LODVertexFactories.Empty(LODResources.Num());
 		for (int i = 0; i < LODResources.Num(); i++)
 		{
-			new (LODVertexFactories) FStaticMeshVertexFactories(GMaxRHIFeatureLevel);
+			new (LODVertexFactories) FStaticMeshVertexFactories(GetRuntimeSwitchedFeatureLevel());
 		}
 	}
 
@@ -3184,7 +3188,7 @@ void FStaticMeshRenderData::AllocateLODResources(int32 NumLODs)
 	while (LODResources.Num() < NumLODs)
 	{
 		LODResources.Add(new FStaticMeshLODResources);
-		new (LODVertexFactories) FStaticMeshVertexFactories(GMaxRHIFeatureLevel);
+		new (LODVertexFactories) FStaticMeshVertexFactories(GetRuntimeSwitchedFeatureLevel());
 	}
 }
 
@@ -11309,7 +11313,7 @@ ENGINE_API int32 UStaticMesh::GetMinLODIdx(bool bForceLowestLODIdx) const
 		int32 CurrentMinLodQualityLevel = GMinLodQualityLevel;
 #if PLATFORM_DESKTOP
 		extern ENGINE_API int32 GUseMobileLODBiasOnDesktopES31;
-		if (GUseMobileLODBiasOnDesktopES31 != 0 && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+		if (GUseMobileLODBiasOnDesktopES31 != 0 && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 		{
 			CurrentMinLodQualityLevel = (int32)EPerQualityLevels::Low;
 		}

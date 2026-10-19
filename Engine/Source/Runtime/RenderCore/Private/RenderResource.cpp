@@ -174,7 +174,8 @@ void FRenderResource::ChangeShaderPlatform(EShaderPlatform NewShaderPlatform)
 	});
 }
 
-#if WITH_EDITOR
+// FRenderResource objects have feature-level affinity in the editor and RFLS clients.
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 const FStaticFeatureLevel FRenderResource::GetFeatureLevel() const
 {
 	return ResourceShaderPlatform == SP_NumPlatforms ? FStaticFeatureLevel(GMaxRHIFeatureLevel) : GetMaxSupportedFeatureLevel(ResourceShaderPlatform);

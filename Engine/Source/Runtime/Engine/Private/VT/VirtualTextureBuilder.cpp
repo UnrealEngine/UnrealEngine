@@ -85,6 +85,14 @@ void UVirtualTextureBuilder::PostLoad()
 	// Discard one of the VTs on a cooked platform that support both rendering modes
 	if (FPlatformProperties::RequiresCookedData())
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// RFLS needs to dynamically select between both textures if bSeparateTextureForMobile is used,
+		// so don't discard either in that case.
+		if (AllowRuntimeFeatureLevelSwitch() && bSeparateTextureForMobile)
+		{
+			return;
+		}
+#endif
 		if (GetFeatureLevelShadingPath(GMaxRHIFeatureLevel) == EShadingPath::Mobile && bSeparateTextureForMobile)
 		{
 			Texture = nullptr;

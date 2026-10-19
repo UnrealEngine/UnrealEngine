@@ -309,7 +309,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		else
 		{
 			FVertexDeclarationElementList Elements;
-			VertexFactoryData.VertexFactoryType->GetShaderPSOPrecacheVertexFetchElements(InputStreamType, Elements);
+			VertexFactoryData.VertexFactoryType->GetShaderPSOPrecacheVertexFetchElements(MaterialResource.GetShaderPlatform(), InputStreamType, Elements);
 			VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 		}
 		check(VertexDeclaration);

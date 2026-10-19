@@ -135,7 +135,7 @@ void FNiagaraRibbonVertexFactory::ModifyCompilationEnvironment(const FVertexFact
 /**
 * Get vertex elements used when during PSO precaching materials using this vertex factory type
 */
-void FNiagaraRibbonVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FNiagaraRibbonVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	GNiagaraRibbonVertexDeclaration.VertexDeclarationRHI->GetInitializer(Elements);
 }

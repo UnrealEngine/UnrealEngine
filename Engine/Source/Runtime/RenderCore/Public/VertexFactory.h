@@ -335,7 +335,7 @@ public:
 		const struct FMeshBatchElement& BatchElement,
 		class FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams);
-	typedef void (*GetPSOPrecacheVertexFetchElementsType)(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
+	typedef void (*GetPSOPrecacheVertexFetchElementsType)(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 	typedef bool (*ShouldCacheType)(const FVertexFactoryShaderPermutationParameters&);
 
 #if WITH_EDITOR
@@ -397,7 +397,7 @@ public:
 		const struct FMeshBatchElement& BatchElement,
 		class FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams) const { (*GetParameterTypeElementShaderBindings)(ShaderFrequency, Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); }
-	void GetShaderPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements) const { return (*GetPSOPrecacheVertexFetchElements)(VertexInputStreamType, Elements); }
+	void GetShaderPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements) const { return (*GetPSOPrecacheVertexFetchElements)(ShaderPlatform, VertexInputStreamType, Elements); }
 
 	EVertexFactoryFlags GetFlags() const
 	{
@@ -440,6 +440,9 @@ public:
 	{
 		return HasFlags(EVertexFactoryFlags::SupportsGPUScene) || (InFeatureLevel > ERHIFeatureLevel::ES3_1 && HasFlags(EVertexFactoryFlags::SupportsGPUSceneNonMobile));
 	}
+
+	// GPU Scene vertex factories bind a PrimitiveId stream unless the platform reads primitive data through a uniform buffer view.
+	RENDERCORE_API bool UsesPrimitiveIdStream(FStaticShaderPlatform InShaderPlatform) const;
 
 	static RENDERCORE_API bool CheckManualVertexFetchSupport(ERHIFeatureLevel::Type InFeatureLevel);
 
@@ -658,6 +661,10 @@ public:
 
 	RENDERCORE_API virtual ~FVertexFactory();
 
+	// Expose these protected getters.
+	using FRenderResource::GetFeatureLevel;
+	using FRenderResource::GetShaderPlatform;
+
 	virtual FVertexFactoryType* GetType() const { return nullptr; }
 
 	RENDERCORE_API void GetStreams(ERHIFeatureLevel::Type InFeatureLevel, EVertexInputStreamType VertexStreamType, FVertexInputStreamArray& OutVertexStreams) const;
@@ -677,7 +684,7 @@ public:
 	/**
 	* Can be overridden by FVertexFactory subclasses which have EVertexFactoryFlags::SupportsPSOPrecaching set - this function will only be called when that flag is set
 	*/
-	static void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements) { checkNoEntry(); }
+	static void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements) { checkNoEntry(); }
 
 	// FRenderResource interface.
 	RENDERCORE_API virtual void ReleaseRHI();

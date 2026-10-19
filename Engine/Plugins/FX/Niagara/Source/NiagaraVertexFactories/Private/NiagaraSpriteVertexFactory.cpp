@@ -133,7 +133,7 @@ void FNiagaraSpriteVertexFactory::ModifyCompilationEnvironment(const FVertexFact
 /**
 * Get vertex elements used when during PSO precaching materials using this vertex factory type
 */
-void FNiagaraSpriteVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FNiagaraSpriteVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	GParticleSpriteVertexDeclaration.VertexDeclarationRHI->GetInitializer(Elements);
 }

@@ -897,7 +897,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::ModifyCompilationEnvironment(cons
  * TGPUSkinVertexFactory does not support manual vertex fetch yet so worst case element set is returned to make sure the PSO can be compiled
  */
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
-void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
 		
@@ -935,9 +935,8 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetPSOPrecacheVertexFetchElements
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_UByte4, 14, 0, false));
 		Elements.Add(FVertexElement(StreamIndex++, 4, VET_UByte4N, 15, 0, false));
 	}
-	
-	// Primitive ID stream
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{
 		// Attribute ID
 		Elements.Add(InstanceCullingVertexElement(StreamIndex++, 11, 0));
@@ -1015,7 +1014,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLeve
 	FVertexStreamList VertexStreams;
 	GetVertexElements(FeatureLevel, InputStreamType, GPUSkinData, OutElements, VertexStreams);
 
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		OutElements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 11, 0));
 	}
@@ -1506,7 +1505,7 @@ void FGPUSkinPassthroughVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 void FGPUSkinPassthroughVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, bool bSupportsManualVertexFetch, FLocalVertexFactory::FDataType& Data, FVertexDeclarationElementList& Elements)
 {
-	// This is used only for PSO pre-caching 
+	// This is used only for PSO pre-caching
 	// See the tangents setup in a FGPUSkinPassthroughVertexFactory::InitRHI
 	if (!bSupportsManualVertexFetch)
 	{

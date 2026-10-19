@@ -210,7 +210,7 @@ bool FODSCManager::Tick(float DeltaSeconds)
 		for (FODSCMessageHandler* CompletedRequest : CompletedThreadedRequests)
 		{
 			check(CompletedRequest);
-			ProcessCookOnTheFlyShaders(false, CompletedRequest->GetMeshMaterialMaps(), CompletedRequest->GetMaterialsToLoad(), CompletedRequest->GetGlobalShaderMap());
+			ProcessCookOnTheFlyShaders(false, CompletedRequest->GetMeshMaterialMaps(), CompletedRequest->GetMaterialsToLoad(), CompletedRequest->GetGlobalShaderMap(), CompletedRequest->GetShaderPlatform());
 			delete CompletedRequest;
 		}
 		// keep ticking
@@ -453,7 +453,7 @@ void FODSCManager::TryLoadGlobalShaders(EShaderPlatform ShaderPlatform)
 	for (FODSCMessageHandler* CompletedRequest : CompletedThreadedRequests)
 	{
 		check(CompletedRequest);
-		ProcessCookOnTheFlyShaders(false, CompletedRequest->GetMeshMaterialMaps(), CompletedRequest->GetMaterialsToLoad(), CompletedRequest->GetGlobalShaderMap());
+		ProcessCookOnTheFlyShaders(false, CompletedRequest->GetMeshMaterialMaps(), CompletedRequest->GetMaterialsToLoad(), CompletedRequest->GetGlobalShaderMap(), CompletedRequest->GetShaderPlatform());
 		delete CompletedRequest;
 	}
 }

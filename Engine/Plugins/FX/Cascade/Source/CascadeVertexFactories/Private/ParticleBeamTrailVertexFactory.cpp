@@ -121,7 +121,7 @@ void FParticleBeamTrailVertexFactory::ModifyCompilationEnvironment(const FVertex
 /**
  * Get vertex elements used when during PSO precaching materials using this vertex factory type
  */
-void FParticleBeamTrailVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FParticleBeamTrailVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	GParticleBeamTrailVertexDeclaration.VertexDeclarationRHI->GetInitializer(Elements);
 }

@@ -126,7 +126,7 @@ public:
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
-	static ENGINE_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& OutElements);
+	static ENGINE_API void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& OutElements);
 	static ENGINE_API void GetVertexElements(ERHIFeatureLevel::Type FeatureLevel, EVertexInputStreamType InputStreamType, FDataType& StreamComponentData, FVertexDeclarationElementList& OutElements);
 
 	friend FGeometryCacheVertexFactoryShaderParameters;

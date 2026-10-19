@@ -2837,12 +2837,16 @@ public:
 #endif // WITH_EDITOR
 
 	inline const FStaticFeatureLevel GetFeatureLevel() const { checkSlow(FeatureLevel != ERHIFeatureLevel::Num); return FeatureLevel; }
-	inline const EShaderPlatform GetShaderPlatform() const 
-	{ 
+	inline const EShaderPlatform GetShaderPlatform() const
+	{
 #if WITH_EDITOR
-		checkSlow(ShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ShaderPlatform; 
+		checkSlow(ShaderPlatform != EShaderPlatform::SP_NumPlatforms); return ShaderPlatform;
+#else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		return ShaderPlatform != EShaderPlatform::SP_NumPlatforms ? ShaderPlatform : GMaxRHIShaderPlatform;
 #else
 		return GMaxRHIShaderPlatform;
+#endif
 #endif
 	}
 	bool GetUsesDynamicParameter() const 
@@ -2948,6 +2952,13 @@ public:
 
 	ENGINE_API void SetInlineShaderMap(FMaterialShaderMap* InMaterialShaderMap);
 	ENGINE_API void UpdateInlineShaderMapIsComplete();
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/**
+	 * Recompute completeness for the current/next feature level during a feature level switch or cache failure.
+	 * @return false without recomputing when there is no inline map
+	 */
+	ENGINE_API bool TryUpdateInlineShaderMapIsComplete();
+#endif
 
 	ENGINE_API class FMaterialShaderMap* GetRenderingThreadShaderMap() const;
 
@@ -2969,6 +2980,13 @@ public:
 	{
 		checkSlow(IsInParallelRenderingThread());
 		return bRenderingThreadShaderMapIsComplete.load(std::memory_order_relaxed);
+	}
+
+	/** True once any assignment to RenderingThreadShaderMap has completed, a null one included. */
+	inline bool IsRenderingThreadShaderMapAssigned() const
+	{
+		checkSlow(IsInParallelRenderingThread());
+		return bRenderingThreadShaderMapAssigned.load(std::memory_order_relaxed);
 	}
 
 	ENGINE_API void SetRenderingThreadShaderMap(TRefCountPtr<FMaterialShaderMap>& InMaterialShaderMap);
@@ -3183,12 +3201,25 @@ protected:
 	void SetQualityLevelProperties(EShaderPlatform InShaderPlatform, EMaterialQualityLevel::Type InQualityLevel = EMaterialQualityLevel::Num)
 	{
 		QualityLevel = InQualityLevel;
-		
+
 #if WITH_EDITOR
 		FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform);
 		ShaderPlatform = InShaderPlatform;
 #else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		if (AllowRuntimeFeatureLevelSwitch())
+		{
+			FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform);
+			ShaderPlatform = InShaderPlatform;
+		}
+		else
+		{
+			FeatureLevel = GMaxRHIFeatureLevel;
+			ShaderPlatform = SP_NumPlatforms;
+		}
+#else
 		FeatureLevel = GMaxRHIFeatureLevel;
+#endif
 #endif
 	}
 
@@ -3308,6 +3339,11 @@ private:
 #if WITH_EDITOR
 	/** Shader Platform that this material is representing. */
 	EShaderPlatform ShaderPlatform;
+#else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/** Shader Platform that this material is representing. */
+	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
+#endif
 #endif
 
 	/** 
@@ -3327,6 +3363,8 @@ private:
 	// These are touched by different threads and need to be outside the bitfield above.
 	std::atomic<bool> bGameThreadShaderMapIsComplete{ false };
 	std::atomic<bool> bRenderingThreadShaderMapIsComplete{ false };
+	/** Set by every assignment to RenderingThreadShaderMap, a null one included. A uniform expression cache request may retire once this is set and the map is null, so any later shader map assignment must re-request the cache. */
+	std::atomic<bool> bRenderingThreadShaderMapAssigned{ false };
 
 	/** MaterialPSO request IDs currently active for this material */
 	TArray<FMaterialPSOPrecacheRequestID> PrecachedPSORequestIDs;

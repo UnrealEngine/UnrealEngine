@@ -87,7 +87,7 @@ void FGeometryCollectionVertexFactory::ValidateCompiledResult(const FVertexFacto
 	}
 }
 
-void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	uint8 StreamIndex = 0;
 	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
@@ -98,8 +98,7 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 		Elements.Add(FVertexElement(StreamIndex++, 4, VET_PackedNormal, 2, 0, false));
 	}
 
-	// Primitive ID stream
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
@@ -111,7 +110,8 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 		}
 	}
 
-	if (VertexInputStreamType == EVertexInputStreamType::Default && !RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	if (VertexInputStreamType == EVertexInputStreamType::Default
+		&& !RHISupportsManualVertexFetch(ShaderPlatform))
 	{
 		// Normals
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));

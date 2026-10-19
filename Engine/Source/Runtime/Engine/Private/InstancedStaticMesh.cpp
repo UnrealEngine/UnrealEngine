@@ -484,10 +484,10 @@ void FInstancedStaticMeshVertexFactory::ModifyCompilationEnvironment(const FVert
 /**
  * Get vertex elements used when during PSO precaching materials using this vertex factory type
  */
-void FInstancedStaticMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FInstancedStaticMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	// Fallback to local vertex factory because manual vertex fetch is supported
-	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
+	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(ShaderPlatform, VertexInputStreamType, Elements);
 }
 
 /**
@@ -536,7 +536,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 	FVertexStreamList VertexStreams;
 	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, Elements, VertexStreams);
 
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		Elements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}
@@ -593,7 +593,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 
 		// PreSkinPosition attribute is only used for GPUSkinPassthrough variation of local vertex factory.
 		// It is not used by ISM so fill with dummy buffer.
-		if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
+		if (IsGPUSkinPassThroughSupported(GShaderPlatformForFeatureLevel[FeatureLevel]))
 		{
 			FVertexStreamComponent NullComponent(&GNullVertexBuffer, 0, 0, VET_Float4);
 			Elements.Add(AccessStreamComponent(NullComponent, 14, Streams));

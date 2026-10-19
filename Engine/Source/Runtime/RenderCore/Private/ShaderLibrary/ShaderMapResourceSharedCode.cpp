@@ -256,6 +256,45 @@ void FShaderMapResource_SharedCode::RecordShaderMapPreload(bool bPreloaded)
 	bEntireShaderMapPreloaded.store(true, std::memory_order_release);
 }
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+int64 FShaderMapResource_SharedCode::ReleaseInactivePlatformShaderResources()
+{
+	if (LibraryInstance == nullptr || LibraryInstance->Library == nullptr)
+	{
+		return 0;
+	}
+
+	// Shader groups pin code at group granularity; those references are released in ReleaseRHIShadersFromLibrary().
+	const bool bReleasePreloads = !UE::ShaderLibrary::Private::GShaderMapResourceRef;
+
+	int64 ReleasedBytes = 0;
+	const int32 NumShaders = GetNumShaders();
+	for (int32 ShaderIndex = 0; ShaderIndex < NumShaders; ++ShaderIndex)
+	{
+		const int32 LibraryShaderIndex = GetLibraryShaderIndex(ShaderIndex);
+		if (HasShader(ShaderIndex))
+		{
+			// Notify the library before dropping our shader reference.
+			LibraryInstance->ReleaseShader(LibraryShaderIndex);
+		}
+		else if (bReleasePreloads && ClearPreloadRequested(ShaderIndex))
+		{
+			LibraryInstance->ReleasePreloadedShader(LibraryShaderIndex);
+			ReleasedBytes += LibraryInstance->Library->GetShaderSizeBytes(LibraryShaderIndex);
+		}
+	}
+
+	if (bReleasePreloads)
+	{
+		// Let later individual preload requests acquire references again.
+		bEntireShaderMapPreloaded.store(false, std::memory_order_release);
+	}
+
+	FShaderMapResource::ReleaseInactivePlatformShaderResources();
+	return ReleasedBytes;
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+
 void FShaderMapResource_SharedCode::ReleasePreloadedShaderCode(int32 ShaderIndex)
 {
 	SCOPED_LOADTIMER(FShaderMapResource_SharedCode_InitRHI);	// part of shader initialization in a way

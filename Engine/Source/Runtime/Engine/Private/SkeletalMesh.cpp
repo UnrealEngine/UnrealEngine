@@ -7300,7 +7300,7 @@ int32 USkeletalMesh::GetMinLodIdx(bool bForceLowestLODIdx) const
 		int32 CurrentMinLodQualityLevel = GSkeletalMeshMinLodQualityLevel;
 #if PLATFORM_DESKTOP
 		extern ENGINE_API int32 GUseMobileLODBiasOnDesktopES31;
-		if (GUseMobileLODBiasOnDesktopES31 != 0 && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+		if (GUseMobileLODBiasOnDesktopES31 != 0 && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 		{
 			// Per-quality meshes store no mobile LOD bias; use Low to match static meshes.
 			CurrentMinLodQualityLevel = static_cast<int32>(EPerQualityLevels::Low);

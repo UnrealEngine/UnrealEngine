@@ -6,6 +6,7 @@
 
 #include "SkyPassRendering.h"
 #include "BasePassRendering.h"
+#include "RenderUtils.h"
 #include "MobileBasePassRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
@@ -276,8 +277,8 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 	else
 	{
 		// subpass info set during the submission of the draws in mobile renderer
-		bool bDeferredShading = IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform);
-		ESubpassHint SubpassHint = GetSubpassHint(GMaxRHIShaderPlatform, bDeferredShading, RenderTargetsInfo.MultiViewCount > 1, RenderTargetsInfo.NumSamples);
+		bool bDeferredShading = IsMobileDeferredShadingEnabled(GetRuntimeMobileShaderPlatform());
+		ESubpassHint SubpassHint = GetSubpassHint(GetRuntimeMobileShaderPlatform(), bDeferredShading, RenderTargetsInfo.MultiViewCount > 1, RenderTargetsInfo.NumSamples);
 
 		AddGraphicsPipelineStateInitializer(
 			VertexFactoryData,

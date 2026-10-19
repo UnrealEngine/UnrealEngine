@@ -824,7 +824,11 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 		{
 			Ar << MinMobileLODIdx;
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			if (Ar.IsLoading())
+#else
 			if (Ar.IsLoading() && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+#endif
 			{
 				LODBiasModifier = MinMobileLODIdx;
 			}

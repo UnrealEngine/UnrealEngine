@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIDefinitions.h"
 #include "RHIFwd.h"
 #include "RHIShaderPlatform.h"
 #include "RHIFeatureLevel.h"
@@ -14,6 +15,65 @@ struct IPooledRenderTarget;
 enum class ERayTracingMode : uint8;
 
 extern RENDERCORE_API void RenderUtilsInit();
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+/**
+ * Whether RFLS is allowed at runtime. This gate is used throughout the engine to ensure identical behavior when disabled.
+ */
+extern RENDERCORE_API bool AllowRuntimeFeatureLevelSwitch();
+
+/**
+ * Load-time feature level under RFLS, GMaxRHIFeatureLevel otherwise.
+ * Prefer other context-specific feature level sources when available.
+ * The return value can always safely index GShaderPlatformForFeatureLevel.
+ */
+extern RENDERCORE_API ERHIFeatureLevel::Type GetRuntimeSwitchedFeatureLevel();
+
+/**
+ * The shader platform the mobile renderer uses, regardless of the current feature level.
+ */
+extern RENDERCORE_API EShaderPlatform GetRuntimeMobileShaderPlatform();
+
+/**
+ * Whether Platform is a mobile shader platform RFLS can keep resident beside a deferred primary.
+ */
+FORCEINLINE constexpr bool IsRuntimeFeatureLevelSwitchSecondaryPlatform(EShaderPlatform Platform)
+{
+	return Platform == SP_PCD3D_ES3_1 || Platform == SP_METAL_ES3_1;
+}
+
+/**
+ * Whether Primary can host a runtime switch to Secondary: a deferred platform and its mobile counterpart on the same RHI.
+ */
+FORCEINLINE constexpr bool CanRuntimeFeatureLevelSwitchBetween(EShaderPlatform Primary, EShaderPlatform Secondary)
+{
+	return (Primary == SP_PCD3D_SM6 && Secondary == SP_PCD3D_ES3_1)
+		|| (Primary == SP_METAL_SM6 && Secondary == SP_METAL_ES3_1);
+}
+
+/**
+ * Name of the first platform setting Secondary's shaders must share with Primary's for a runtime switch, or nullptr when all match.
+ */
+extern RENDERCORE_API const TCHAR* FindRuntimeFeatureLevelSwitchSettingMismatch(EShaderPlatform Primary, EShaderPlatform Secondary);
+
+/**
+ * Kill switch only usable during PreInit to force RFLS off when it won't work.
+ */
+extern RENDERCORE_API void DisableRuntimeFeatureLevelSwitch();
+
+/**
+ * True during UWorld::ShaderPlatformChanged to differentiate scene recreate from final teardown.
+ * Access only from the game thread.
+ */
+extern RENDERCORE_API bool GRuntimeFeatureLevelSwitchInPlaceRecreate;
+#else
+FORCEINLINE constexpr bool AllowRuntimeFeatureLevelSwitch() { return false; }
+FORCEINLINE ERHIFeatureLevel::Type GetRuntimeSwitchedFeatureLevel() { return GMaxRHIFeatureLevel; }
+FORCEINLINE EShaderPlatform GetRuntimeMobileShaderPlatform() { return GMaxRHIShaderPlatform; }
+#endif
+
+/** Shader platform selected for runtime rendering. Prefer the scene's platform when available. */
+extern RENDERCORE_API EShaderPlatform GetRuntimeSwitchedShaderPlatform();
 
 #define NUM_DEBUG_UTIL_COLORS (32)
 inline constexpr FColor DebugUtilColor[NUM_DEBUG_UTIL_COLORS] = 

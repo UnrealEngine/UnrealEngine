@@ -8,6 +8,7 @@
 #include "GlobalRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LocalVertexFactory.h"
+#include "RenderUtils.h"
 
 // Main control for GPU scene on all platforms
 #define NIAGARA_ENABLE_GPU_SCENE_MESHES 1
@@ -184,12 +185,13 @@ void FNiagaraMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 	}
 }
 
-void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	uint8 StreamIndex = 0;
 	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
 
-	if (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	const bool bPrecacheManualVertexFetch = RHISupportsManualVertexFetch(ShaderPlatform);
+	if (!bPrecacheManualVertexFetch)
 	{
 		// Normals
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
@@ -207,9 +209,7 @@ void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputSt
 	}
 	
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
-	// Primitive ID stream
-	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{
 		Elements.Add(InstanceCullingVertexElement(StreamIndex, 13, 0));
 	}
@@ -222,8 +222,7 @@ void FNiagaraMeshVertexFactory::GetVertexElements(ERHIFeatureLevel::Type Feature
 	GetVertexElements(FeatureLevel, bSupportsManualVertexFetch, Data, Elements, InOutStreams);
 
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
-	if (StaticType.SupportsGPUScene(FeatureLevel) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		Elements.Add(InstanceCullingVertexElement(InOutStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}

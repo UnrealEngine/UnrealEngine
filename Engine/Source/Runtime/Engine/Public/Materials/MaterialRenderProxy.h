@@ -6,6 +6,7 @@
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "RenderResource.h"
+#include "RHIDefinitions.h"
 #include "Async/Mutex.h"
 #include "Tasks/Task.h"
 #include "Engine/BlendableInterface.h"
@@ -75,14 +76,23 @@ struct FUniformExpressionCacheContainer
 #if WITH_EDITOR
 		return Elements[Index];
 #else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		return Elements[Index];
+#else
 		return Elements;
+#endif
 #endif
 	}
 private:
+	// The editor and RFLS clients support multiple feature levels and need separate caches.
 #if WITH_EDITOR
 	FUniformExpressionCache Elements[ERHIFeatureLevel::Num];
 #else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FUniformExpressionCache Elements[ERHIFeatureLevel::Num];
+#else
 	FUniformExpressionCache Elements;
+#endif
 #endif
 };
 
@@ -150,6 +160,8 @@ public:
 
 	/** Returns the FMaterial, without using a fallback if the FMaterial doesn't have a valid shader map. Can return NULL. */
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const = 0;
+	/** True while a rendering-thread shader map may still arrive for this feature level, so a pending uniform expression cache request keeps waiting. False once no FMaterial exists or its shader map assignment completed with no map. The default always waits. */
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const { return true; }
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const = 0;
 
 	// These functions should only be called by the rendering thread.
@@ -354,6 +366,7 @@ public:
 
 	// FMaterialRenderProxy interface.
 	ENGINE_API virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override;
+	ENGINE_API virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override;
 	ENGINE_API virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override;
 	ENGINE_API virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const override;
 };
@@ -389,6 +402,7 @@ public:
 
 	// FMaterialRenderProxy interface.
 	ENGINE_API virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override;
+	ENGINE_API virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override;
 	ENGINE_API virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override;
 	ENGINE_API virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const override;
 };

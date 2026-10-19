@@ -41,6 +41,7 @@ public class Launch : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"InputCore",
+				"MaterialShaderQualitySettings",
 				"MoviePlayer",
 				"MoviePlayerProxy",
 				"Networking",

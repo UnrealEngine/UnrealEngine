@@ -21,6 +21,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "MeshUVChannelInfo.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
@@ -37,6 +38,8 @@
 #include "Particles/ParticleSystemManager.h"
 #include "Particles/ParticleSystemReplay.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "RenderUtils.h"
+#include "RHIDefinitions.h"
 #include "SceneInterface.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UObjectIterator.h"
@@ -5737,6 +5740,91 @@ void UParticleSystemComponent::SetAutoAttachmentParameters(USceneComponent* Pare
 	AutoAttachRotationRule = RotationRule;
 	AutoAttachScaleRule = ScaleRule;
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+// Respond to FXSystem in the world being replaced.
+static void HandleRuntimeFeatureLevelSwitchSceneRecreated(UWorld* World)
+{
+	// Editor does a full component registration cycle, so it doesn't need to fix up.
+	// Only let RFLS through if there's a World to handle.
+	if (GIsEditor || !AllowRuntimeFeatureLevelSwitch() || World == nullptr)
+	{
+		return;
+	}
+
+	FFXSystem* FXSystem = nullptr;
+	if (World->Scene)
+	{
+		if (FFXSystemInterface* FXSystemInterface = World->Scene->GetFXSystem())
+		{
+			FXSystem = static_cast<FFXSystem*>(FXSystemInterface->GetInterface(FFXSystem::Name));
+		}
+	}
+
+	for (TObjectIterator<UParticleSystemComponent> It; It; ++It)
+	{
+		UParticleSystemComponent* Component = *It;
+
+		// Skip templates.
+		if (Component->IsTemplate())
+		{
+			continue;
+		}
+
+		// Skip components that don't have a matching World.
+		UWorld* ComponentWorld = Component->GetWorld();
+		if (ComponentWorld != World && ComponentWorld != nullptr)
+		{
+			continue;
+		}
+
+		// Update the FXSystem reference to be valid.
+		Component->FXSystem = FXSystem;
+
+		// Skip components that are pending kill, must occur AFTER the FXSystem update.
+		if (!::IsValid(Component))
+		{
+			continue;
+		}
+
+		if (!Component->IsRegistered())
+		{
+			// Empty references to the stale FXSystem.
+			Component->ResetParticles(/*bEmptyInstances*/ true);
+			Component->FXSystem = nullptr;
+			continue;
+		}
+
+		// Remember whether the system needs to be reactivated.
+		const bool bWasActive = Component->IsActive() && !Component->bWasDeactivated;
+
+		if (Component->IsActive() && Component->bWasDeactivated)
+		{
+			// Deactivate now to completely finalize.
+			Component->DeactivateImmediate();
+
+			// bAutoDestroy needs no further reset.
+			if (!::IsValid(Component))
+			{
+				continue;
+			}
+		}
+
+		Component->ResetParticles(/*bEmptyInstances*/ true);
+
+		if (bWasActive)
+		{
+			Component->ActivateSystem();
+		}
+	}
+}
+
+static FDelayedAutoRegisterHelper GRegisterFLSwitchSceneRecreatedHandler(EDelayedRegisterRunPhase::EndOfEngineInit, []
+{
+	// Register the function above to deal with FXSystem changes.
+	FWorldDelegates::OnPostRecreateScene.AddStatic(&HandleRuntimeFeatureLevelSwitchSceneRecreated);
+});
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 #undef LOCTEXT_NAMESPACE
 

@@ -36,6 +36,9 @@ public:
 	virtual FShaderHash GetShaderHash(int32 ShaderIndex) override;
 	virtual FRHIShader* CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired) override;
 	virtual void ReleasePreloadedShaderCode(int32 ShaderIndex) override;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	virtual int64 ReleaseInactivePlatformShaderResources() override;
+#endif
 	virtual void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
 	virtual void PreloadShaderMap(FGraphEventArray& OutCompletionEvents) override;
 	virtual bool TryRelease() override;

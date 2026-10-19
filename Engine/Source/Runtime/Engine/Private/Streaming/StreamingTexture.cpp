@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "RenderUtils.h"
 #include "StaticMeshResources.h"
 
 #if PLATFORM_DESKTOP
@@ -17,7 +18,7 @@ static FAutoConsoleVariableRef CVarUseMobileLODBiasOnDesktopES31(
 	TEXT("If set apply mobile Min LOD bias on desktop platforms when running in ES31 mode"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		if (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+		if (GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 		{
 			USkeletalMesh::OnLodStrippingQualityLevelChanged(Variable);
 		}
@@ -219,7 +220,7 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 			}
 
 #if PLATFORM_DESKTOP
-			if (GUseMobileLODBiasOnDesktopES31 != 0 && GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+			if (GUseMobileLODBiasOnDesktopES31 != 0 && GetRuntimeSwitchedFeatureLevel() == ERHIFeatureLevel::ES3_1)
 			{
 				LODBias += ResourceState.LODBiasModifier;
 			}

@@ -253,6 +253,17 @@ struct FShaderCodeLibrary
 	 */
 	static RENDERCORE_API bool OpenLibrary(FString const& Name, FString const& Directory, bool bMonolithicOnly = false);
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/**
+	 * Open a named library's archives for a secondary shader platform so its bytecode is resident alongside
+	 * the primary platform's. The entry is tracked under a suffixed key and closed alongside the primary by
+	 * CloseLibrary(). No-op if AllowRuntimeFeatureLevelSwitch() is false.
+	 * @return true when the secondary platform's library is resident after the call (newly opened, or
+	 *         already open from an earlier call); false otherwise.
+	 */
+	static RENDERCORE_API bool OpenLibraryForPlatform(FString const& Name, FString const& Directory, EShaderPlatform InShaderPlatform);
+#endif
+
 	/**
 	 * Close a named library.
 	 *

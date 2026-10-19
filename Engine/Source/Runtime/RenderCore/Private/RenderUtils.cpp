@@ -60,6 +60,120 @@ static FAutoConsoleVariableRef CVarRayTracingOpacityMicromapsProjectEnabled(
 	TEXT("Whether opacity micromaps should be built and used on a per-project basis."),
 	ECVF_ReadOnly);
 
+using ShaderPlatformMaskType = TStaticBitArray<EShaderPlatform::SP_NumPlatforms>;
+
+RENDERCORE_API ShaderPlatformMaskType GForwardShadingPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GDBufferPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GVelocityEncodeDepthPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GSelectiveBasePassOutputsPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GNaniteFallbackMeshesPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GDistanceFieldsPlatformMask;
+RENDERCORE_API ShaderPlatformMaskType GSimpleSkyDiffusePlatformMask;
+
+// Specifies whether ray tracing *can* be enabled on a particular platform.
+// This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
+// Safe to use to make cook-time decisions, such as whether to compile ray tracing shaders.
+// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
+RENDERCORE_API ShaderPlatformMaskType GRayTracingPlatformMask;
+
+// Specifies whether ray tracing shaders *can* be used on a particular platform.
+// This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
+// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
+RENDERCORE_API ShaderPlatformMaskType GRayTracingShadersPlatformMask;
+
+// Specifies whether ray tracing *is* enabled on the current running system (in current game or editor process).
+// This takes into account additional factors, such as concrete current GPU/OS/Driver capability, user-set game graphics options, etc.
+// Only safe to make run-time decisions, such as whether to build acceleration structures and render ray tracing effects.
+// Value may be queried using IsRayTracingEnabled().
+RENDERCORE_API ERayTracingMode GRayTracingMode = ERayTracingMode::Disabled;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+static int32 GAllowRuntimeFeatureLevelSwitch = 1;
+static FAutoConsoleVariableRef CVarAllowRuntimeFeatureLevelSwitch(
+	TEXT("r.AllowRuntimeFeatureLevelSwitch"),
+	GAllowRuntimeFeatureLevelSwitch,
+	TEXT("Keep the mobile (ES3.1) shader platform resident alongside the primary platform in a cooked ")
+	TEXT("client so scenes can switch feature levels at runtime (r.FeatureLevel.Switch). Applied at boot.\n")
+	TEXT(" 0: off\n")
+	TEXT(" 1: on (default)"),
+	ECVF_ReadOnly);
+
+bool GRuntimeFeatureLevelSwitchInPlaceRecreate = false;
+
+// Store values during RenderUtilsInit() to restore in case DisableRuntimeFeatureLevelSwitch() is called.
+static EShaderPlatform GFLSwitchMaskCorrectedPlatform = SP_NumPlatforms;
+static bool GFLSwitchStockDBufferMask = false;
+static bool GFLSwitchStockRayTracingMask = false;
+static bool GFLSwitchStockRayTracingShadersMask = false;
+
+bool AllowRuntimeFeatureLevelSwitch()
+{
+	static const bool bDisabledOnCommandLine = FCommandLine::IsInitialized()
+		&& (FParse::Param(FCommandLine::Get(), TEXT("NoRFLS")) || FParse::Param(FCommandLine::Get(), TEXT("NoFLS"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("NoFeatureLevelSwitch")) || FParse::Param(FCommandLine::Get(), TEXT("NoRuntimeFeatureLevelSwitch")));
+	return GAllowRuntimeFeatureLevelSwitch != 0 && !bDisabledOnCommandLine && !IsRunningDedicatedServer();
+}
+
+void DisableRuntimeFeatureLevelSwitch()
+{
+	// Smash the CVar value to undo the boot decision.
+	GAllowRuntimeFeatureLevelSwitch = 0;
+
+	// Undo RenderUtilsInit initialization.
+	if (GFLSwitchMaskCorrectedPlatform != SP_NumPlatforms)
+	{
+		const int32 SecondaryIdx = (int32)GFLSwitchMaskCorrectedPlatform;
+		GDBufferPlatformMask[SecondaryIdx] = GFLSwitchStockDBufferMask;
+		GRayTracingPlatformMask[SecondaryIdx] = GFLSwitchStockRayTracingMask;
+		GRayTracingShadersPlatformMask[SecondaryIdx] = GFLSwitchStockRayTracingShadersMask;
+		GFLSwitchMaskCorrectedPlatform = SP_NumPlatforms;
+	}
+}
+
+const TCHAR* FindRuntimeFeatureLevelSwitchSettingMismatch(EShaderPlatform Primary, EShaderPlatform Secondary)
+{
+	// Instance scene data is encoded per the pinned platform.
+	if (FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(Primary) != FDataDrivenShaderPlatformInfo::GetSupportSceneDataCompressedTransforms(Secondary))
+	{
+		return TEXT("bSupportsSceneDataCompressedTransforms");
+	}
+
+	// Metal binds every draw with the pinned platform's bindless mode.
+	auto IsBindlessCompiled = [](EShaderPlatform Platform)
+	{
+		return FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform) && !IsBindlessDisabled(FShaderPlatformConfig::GetBindlessConfiguration(Platform));
+	};
+	if (IsMetalPlatform(Primary) && IsBindlessCompiled(Primary) != IsBindlessCompiled(Secondary))
+	{
+		return TEXT("BindlessConfiguration");
+	}
+
+	return nullptr;
+}
+
+ERHIFeatureLevel::Type GetRuntimeSwitchedFeatureLevel()
+{
+	// The return value is always valid to index GShaderPlatformForFeatureLevel.
+	return (AllowRuntimeFeatureLevelSwitch() && GRuntimeFeatureLevelOverride != ERHIFeatureLevel::Num
+			&& GShaderPlatformForFeatureLevel[GRuntimeFeatureLevelOverride] != SP_NumPlatforms)
+		? GRuntimeFeatureLevelOverride
+		: GMaxRHIFeatureLevel;
+}
+
+EShaderPlatform GetRuntimeMobileShaderPlatform()
+{
+	const EShaderPlatform SecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+	return (AllowRuntimeFeatureLevelSwitch() && IsRuntimeFeatureLevelSwitchSecondaryPlatform(SecondarySP))
+		? SecondarySP
+		: GMaxRHIShaderPlatform;
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+
+EShaderPlatform GetRuntimeSwitchedShaderPlatform()
+{
+	return GetFeatureLevelShaderPlatform(GetRuntimeSwitchedFeatureLevel());
+}
+
 // This is a per-project main switch for Virtual Shadow Maps support
 // Disabling this can remove some shader permutations if virtual shadow maps are not needed
 int32 GVirtualShadowMapsProjectEnabled = 1;
@@ -594,8 +708,6 @@ RENDERCORE_API uint32 GetPlatformShadingModelsMask(const FStaticShaderPlatform P
 	return 0xFFFFFFFF;
 }
 
-using ShaderPlatformMaskType = TStaticBitArray<EShaderPlatform::SP_NumPlatforms>;
-
 // Only for a mobile ForwardShading
 RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform)
 {
@@ -798,31 +910,6 @@ static TAutoConsoleVariable<int32> CVarDistanceFields(
 	); 
 
 
-RENDERCORE_API ShaderPlatformMaskType GForwardShadingPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GDBufferPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GVelocityEncodeDepthPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GSelectiveBasePassOutputsPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GNaniteFallbackMeshesPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GDistanceFieldsPlatformMask;
-RENDERCORE_API ShaderPlatformMaskType GSimpleSkyDiffusePlatformMask;
-
-// Specifies whether ray tracing *can* be enabled on a particular platform.
-// This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
-// Safe to use to make cook-time decisions, such as whether to compile ray tracing shaders.
-// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
-RENDERCORE_API ShaderPlatformMaskType GRayTracingPlatformMask;
-
-// Specifies whether ray tracing shaders *can* be used on a particular platform.
-// This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
-// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
-RENDERCORE_API ShaderPlatformMaskType GRayTracingShadersPlatformMask;
-
-// Specifies whether ray tracing *is* enabled on the current running system (in current game or editor process).
-// This takes into account additional factors, such as concrete current GPU/OS/Driver capability, user-set game graphics options, etc.
-// Only safe to make run-time decisions, such as whether to build acceleration structures and render ray tracing effects.
-// Value may be queried using IsRayTracingEnabled().
-RENDERCORE_API ERayTracingMode GRayTracingMode = ERayTracingMode::Disabled;
-
 #if WITH_EDITOR
 void GetAllPossiblePreviewPlatformsForMainShaderFormat(TArray<EShaderPlatform>& OutPreviewPlatforms, FName MainShaderFormat)
 {
@@ -1020,6 +1107,24 @@ RENDERCORE_API void RenderUtilsInit()
 			}
 		}
 	}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Set up RFLS globals for the secondary feature levels.
+	// DBuffer and ray tracing are known to diverge from native ES3.1.
+	if (AllowRuntimeFeatureLevelSwitch()
+		&& CanRuntimeFeatureLevelSwitchBetween(GMaxRHIShaderPlatform, GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]))
+	{
+		const int32 SecondaryIdx = (int32)GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+		static IConsoleVariable* MobileDBufferCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DBuffer"));
+		GFLSwitchMaskCorrectedPlatform = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+		GFLSwitchStockDBufferMask = GDBufferPlatformMask[SecondaryIdx];
+		GFLSwitchStockRayTracingMask = GRayTracingPlatformMask[SecondaryIdx];
+		GFLSwitchStockRayTracingShadersMask = GRayTracingShadersPlatformMask[SecondaryIdx];
+		GDBufferPlatformMask[SecondaryIdx] = (MobileDBufferCVar && MobileDBufferCVar->GetInt());
+		GRayTracingPlatformMask[SecondaryIdx] = false;
+		GRayTracingShadersPlatformMask[SecondaryIdx] = false;
+	}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 #endif // WITH_EDITOR
 
 	// Run-time ray tracing support depends on the following factors:

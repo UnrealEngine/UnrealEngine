@@ -903,6 +903,13 @@ public:
 
 	FNiagaraCompileHash GetBaseCompileHash()const { return BaseCompileHash; }
 
+	// Every new resource starts at GMaxRHIFeatureLevel.
+	void SetFeatureLevelAtLoad(ERHIFeatureLevel::Type InFeatureLevel)
+	{
+		SetFeatureLevel(InFeatureLevel);
+		ShaderPlatform = GShaderPlatformForFeatureLevel[InFeatureLevel];
+	}
+
 protected:
 #if WITH_EDITOR
 	/**

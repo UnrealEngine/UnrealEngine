@@ -29,6 +29,7 @@
 #include "Subsystems/SubsystemCollection.h"
 #include "RHIShaderPlatform.h"
 #include "CollisionProfile.h"
+#include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
 #include "Engine/WorldInitializationValues.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -1624,10 +1625,24 @@ public:
 
 	UE_API void ShaderPlatformChanged(EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, bool bShowSlowProgressDialog = true);
 
+	/** bBroadcastChange guards FRenderResource::ChangeFeatureLevel propagation.
+	    The Pre/PostRecreateScene delegates always fire. */
 	UE_API void RecreateScene(bool bBroadcastChange = true);
 
 	UE_DEPRECATED(6.0, "Feature level is now derived from the world's shader platform; use RecreateScene(bBroadcastChange).")
 	UE_API void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
+#else
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+
+	UE_API void ShaderPlatformChanged(EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, bool bShowSlowProgressDialog = true);
+
+	/** bBroadcastChange guards FRenderResource::ChangeFeatureLevel propagation.
+	    The Pre/PostRecreateScene delegates always fire. */
+	UE_API void RecreateScene(bool bBroadcastChange = true);
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 
 	/** Recreate the editor world's FScene with a null scene interface to drop extra GPU memory during PIE */
 	UE_API void PurgeScene();
@@ -4623,10 +4638,14 @@ public:
 	// Callback to add references when Serialize is called during SavePackage
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FWorldCollectSaveReferencesEvent, UWorld*, FArchive&);
 	static UE_API FWorldCollectSaveReferencesEvent OnCollectSaveReferences;
+#endif // WITH_EDITOR
 
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Events that are broadcast around before and after UWorld::RecreateScene.
+	// Under RFLS, systems (e.g. Niagara) use these events to drop scene data during feature level switches.
 	static UE_API FWorldEvent OnPreRecreateScene;
 	static UE_API FWorldEvent OnPostRecreateScene;
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 	// Post duplication event.
 	static UE_API FWorldPostDuplicateEvent OnPostDuplicate;

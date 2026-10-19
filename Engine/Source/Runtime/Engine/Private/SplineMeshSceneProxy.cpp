@@ -48,9 +48,9 @@ void FSplineMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactory
 /**
  * FSplineMeshVertexFactory does not support manual vertex fetch yet so worst case element set is returned to make sure the PSO can be compiled
  */
-void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
-	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
+	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(ShaderPlatform, VertexInputStreamType, Elements);
 }
 
 bool FSplineMeshSceneProxyCommon::OnMeshCardsTransformChanged(const FVector& LocalToWorldScale)

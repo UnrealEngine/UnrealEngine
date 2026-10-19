@@ -284,7 +284,7 @@ bool FMeshParticleVertexFactory::ShouldCompilePermutation(const FVertexFactorySh
 /**
  * FMeshParticleVertexFactory does not support manual vertex fetch yet so worst case element set is returned to make sure the PSO can be compiled
  */
-void FMeshParticleVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FMeshParticleVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
 

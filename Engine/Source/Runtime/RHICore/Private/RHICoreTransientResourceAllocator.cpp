@@ -2,6 +2,7 @@
 
 #include "RHICoreTransientResourceAllocator.h"
 #include "HAL/IConsoleManager.h"
+#include <atomic>
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -44,6 +45,16 @@ static FAutoConsoleVariableRef CVarRHITransientAllocatorGarbageCollectLatency(
 	GRHITransientAllocatorGarbageCollectLatency,
 	TEXT("Amount of update cycles before memory is reclaimed."),
 	ECVF_ReadOnly);
+
+// Incremented by each release request; every heap cache handles a new value at its next GarbageCollect.
+static std::atomic<uint32> GRHITransientAllocatorReleaseFreeHeapsRequest{ 0 };
+static FAutoConsoleCommand CmdRHITransientAllocatorReleaseFreeHeaps(
+	TEXT("RHI.TransientAllocator.ReleaseFreeHeaps"),
+	TEXT("At the next garbage collection, stops reusing every free transient heap and destroys them after the GC latency, so later frames create heaps sized for the current workload."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		GRHITransientAllocatorReleaseFreeHeapsRequest.fetch_add(1, std::memory_order_relaxed);
+	}));
 
 TRACE_DECLARE_INT_COUNTER(TransientResourceCreateCount, TEXT("TransientAllocator/ResourceCreateCount"));
 
@@ -537,6 +548,7 @@ FRHITransientHeapCache::~FRHITransientHeapCache()
 	}
 	LiveList.Empty();
 	FreeList.Empty();
+	PendingReleaseList.Empty();
 }
 
 FRHITransientHeap* FRHITransientHeapCache::Acquire(uint64 FirstAllocationSize, ERHITransientHeapFlags FirstAllocationHeapFlags)
@@ -577,6 +589,8 @@ FRHITransientHeap* FRHITransientHeapCache::Acquire(uint64 FirstAllocationSize, E
 	check(Heap);
 
 	LiveList.Emplace(Heap);
+	UE_LOGF(LogRHICore, Verbose, "Transient heaps: created a %.1f MB heap for a %.1f MB first allocation (%d live)",
+		HeapInitializer.Size / (1024.0 * 1024.0), FirstAllocationSize / (1024.0 * 1024.0), LiveList.Num());
 	return Heap;
 }
 
@@ -599,6 +613,44 @@ void FRHITransientHeapCache::GarbageCollect()
 	FScopeLock Lock(&CriticalSection);
 
 	uint64 TotalCommitSize = 0;
+
+	const uint32 ReleaseFreeHeapsRequest = GRHITransientAllocatorReleaseFreeHeapsRequest.load(std::memory_order_relaxed);
+	if (ReleaseFreeHeapsRequest != HandledReleaseFreeHeapsRequest)
+	{
+		HandledReleaseFreeHeapsRequest = ReleaseFreeHeapsRequest;
+
+		uint64 FreeBytes = 0;
+		for (const FRHITransientHeap* Heap : FreeList)
+		{
+			FreeBytes += Heap->GetCapacity();
+		}
+		uint64 LiveBytes = 0;
+		for (const FRHITransientHeap* Heap : LiveList)
+		{
+			LiveBytes += Heap->GetCapacity();
+		}
+		UE_LOGF(LogRHICore, Log, "Transient heaps: releasing %d free heap(s) (%.1f MB) on request; %d heap(s) (%.1f MB) live in total",
+			FreeList.Num(), FreeBytes / (1024.0 * 1024.0), LiveList.Num(), LiveBytes / (1024.0 * 1024.0));
+
+		PendingReleaseList.Append(FreeList);
+		FreeList.Reset();
+	}
+
+	for (int32 HeapIndex = 0; HeapIndex < PendingReleaseList.Num(); ++HeapIndex)
+	{
+		FRHITransientHeap* Heap = PendingReleaseList[HeapIndex];
+
+		if (Heap->GetLastUsedGarbageCollectCycle() + Initializer.GarbageCollectLatency <= GarbageCollectCycle)
+		{
+			UE_LOGF(LogRHICore, Verbose, "Transient heaps: destroyed a released %.1f MB heap", Heap->GetCapacity() / (1024.0 * 1024.0));
+
+			PendingReleaseList.RemoveAt(HeapIndex);
+			LiveList.Remove(Heap);
+			HeapIndex--;
+
+			delete Heap;
+		}
+	}
 
 	for (int32 HeapIndex = 0; HeapIndex < FreeList.Num(); ++HeapIndex)
 	{

@@ -18,6 +18,20 @@
 #include "ODSC/ODSCManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MetadataTrace.h"
+#include <atomic>
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+// Collection tasks hold raw RHI shader pointers between GetShader and creating the compile tasks that reference them.
+static std::atomic<int32> GNumPendingMaterialPSOCollectionTasks{ 0 };
+
+struct FPendingMaterialPSOCollectionTaskScope
+{
+	~FPendingMaterialPSOCollectionTaskScope()
+	{
+		GNumPendingMaterialPSOCollectionTasks.fetch_sub(1);
+	}
+};
+#endif
 
 int32 GPSOUseBackgroundThreadForCollection = 1;
 static FAutoConsoleVariableRef CVarPSOUseBackgroundThreadForCollection(
@@ -311,6 +325,9 @@ public:
 				TStrongObjectPtr<UMaterialInterface>* MaterialInterface = new TStrongObjectPtr<UMaterialInterface>(Params.Material->GetMaterialInterface());
 
 				// Create and kick off the shader preload collection task.
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				GNumPendingMaterialPSOCollectionTasks.fetch_add(1);
+#endif
 				TGraphTask<FShaderPreloadCollectionTask>::CreateTask().ConstructAndDispatchWhenReady(MaterialInterface, Params, CollectionGraphEvent, RequestLifecycleID);
 
 				FGraphEventArray Prereqs = { CollectionGraphEvent };
@@ -322,6 +339,9 @@ public:
 
 				FGraphEventArray Prereqs;
 				// Create and kick off the PSO collection task.
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				GNumPendingMaterialPSOCollectionTasks.fetch_add(1);
+#endif
 				TGraphTask<FMaterialPSOPrecacheCollectionTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface, Params, CollectionGraphEvent, RequestLifecycleID);
 			}
 
@@ -368,6 +388,9 @@ public:
 		FMaterialShaderMap* MaterialShaderMap = Material->GetGameThreadShaderMap();
 
 		FGraphEventRef ShadersPreloadedEvent = FGraphEvent::CreateGraphEvent();
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		GNumPendingMaterialPSOCollectionTasks.fetch_add(1);
+#endif
 		TGraphTask<FShaderMapPreloadTask>::CreateTask().ConstructAndDispatchWhenReady(MaterialInterface, MaterialShaderMap, ShadersPreloadedEvent);
 		FGraphEventArray Prereqs = { ShadersPreloadedEvent };
 		TGraphTask<FMaterialInterfaceReleaseTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(MaterialInterface);
@@ -948,6 +971,9 @@ FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecac
 	{
 		// Also exclude default material from in memory?
 		PrecacheData.InMemoryMode = GPSOPrecacheKeepInMemoryForActiveMaterials ? PrecacheData.InMemoryMode : EPSOPrecacheInMemoryMode::Uncached;
+#if PSO_PRECACHING_VALIDATE
+		PrecacheData.CollectionFeatureLevel = PrecacheParams.FeatureLevel;
+#endif
 	}
 
 	// Start the async compiles
@@ -990,6 +1016,9 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialPSOPrecacheCollectionTask);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FPendingMaterialPSOCollectionTaskScope PendingCollectionTaskScope;
+#endif
 
 #if WITH_ODSC
 	FODSCSuspendForceRecompileScope ODSCSuspendForceRecompileScope;
@@ -1030,6 +1059,9 @@ void FShaderMapPreloadTask::DoTask(ENamedThreads::Type CurrentThread, const FGra
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapPreloadTask);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FPendingMaterialPSOCollectionTaskScope PendingCollectionTaskScope;
+#endif
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
@@ -1050,6 +1082,9 @@ void FShaderPreloadCollectionTask::DoTask(ENamedThreads::Type CurrentThread, con
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_CLEAR_SCOPE();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPreloadCollectionTask);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FPendingMaterialPSOCollectionTaskScope PendingCollectionTaskScope;
+#endif
 
 	// Skip stale requests (e.g. after a mode change) before paying for shader-map decompression and preload IO.
 	if (RequestLifecycleID != GMaterialPSORequestManager.GetLifecycleID())
@@ -1170,6 +1205,18 @@ void ClearMaterialPSORequests()
 
 	return GMaterialPSORequestManager.ClearMaterialPSORequests();
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+void WaitForPendingMaterialPSOCollectionTasks()
+{
+	check(IsInGameThread());
+
+	while (GNumPendingMaterialPSOCollectionTasks.load() > 0)
+	{
+		FPlatformProcess::Sleep(0.0005f);
+	}
+}
+#endif
 
 bool KeepPrecachedPSOsInMemoryForActiveMaterials()
 {

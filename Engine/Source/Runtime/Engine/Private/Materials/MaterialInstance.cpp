@@ -502,6 +502,25 @@ const FMaterial* FMaterialInstanceRenderProxy::GetMaterialNoFallback(ERHIFeature
 	return nullptr;
 }
 
+bool FMaterialInstanceRenderProxy::IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	checkSlow(IsInParallelRenderingThread());
+
+	if (Parent)
+	{
+		if (Owner->bHasStaticPermutationResource)
+		{
+			EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+			const FMaterialResource* StaticPermutationResource = FindMaterialResource(Owner->StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(InFeatureLevel), ActiveQualityLevel, true);
+			return StaticPermutationResource && !StaticPermutationResource->IsRenderingThreadShaderMapAssigned();
+		}
+
+		const FMaterialRenderProxy* ParentProxy = Parent->GetRenderProxy();
+		return ParentProxy && ParentProxy->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
+	}
+	return false;
+}
+
 UMaterialInterface* FMaterialInstanceRenderProxy::GetMaterialInterface() const
 {
 	return Owner;
@@ -3749,6 +3768,14 @@ void UMaterialInstance::BeginCacheResourceShadersForRendering(EMaterialShaderPre
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Skip untargeted feature levels.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
+
 			// Only cache shaders for the quality level that will actually be used to render
 			// In cooked build, there is no shader compilation but this is still needed to
 			// register the loaded shadermap
@@ -3969,6 +3996,72 @@ void UMaterialInstance::CacheShaders(EMaterialShaderPrecompileMode CompileMode)
 	InitStaticPermutation(CompileMode);
 }
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+int64 UMaterialInstance::ReleaseRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform InactivePlatform)
+{
+	// Don't test bHasStaticPermutationResource because it could have been previously true even if it's false now.
+	if (!AllowRuntimeFeatureLevelSwitch())
+	{
+		return 0;
+	}
+	const EShaderPlatform SecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+	if (!IsRuntimeFeatureLevelSwitchSecondaryPlatform(SecondarySP) || SecondarySP == GMaxRHIShaderPlatform)
+	{
+		return 0;
+	}
+	if (InactivePlatform != SecondarySP && InactivePlatform != GMaxRHIShaderPlatform)
+	{
+		return 0;
+	}
+	int64 ReleasedBytes = 0;
+	for (FMaterialResource* PermutationResource : StaticPermutationMaterialResources)
+	{
+		if (PermutationResource && PermutationResource->GetShaderPlatform() == InactivePlatform)
+		{
+			if (FMaterialShaderMap* ShaderMap = PermutationResource->GetGameThreadShaderMap())
+			{
+				// Resources can share a map but the shader code can't be freed twice, so it's fine.
+				if (FShaderMapResource* MapResource = ShaderMap->GetResource())
+				{
+					ReleasedBytes += MapResource->ReleaseInactivePlatformShaderResources();
+				}
+			}
+		}
+	}
+	return ReleasedBytes;
+}
+
+void UMaterialInstance::PreloadRuntimeFeatureLevelSwitchShaderCode(EShaderPlatform TargetPlatform, FGraphEventArray& OutCompletionEvents)
+{
+	// Shaders are only owned if bHasStaticPermutationResource is true.
+	if (!AllowRuntimeFeatureLevelSwitch() || !bHasStaticPermutationResource)
+	{
+		return;
+	}
+
+	// Unlike ReleaseRuntimeFeatureLevelSwitchShaderCode, be careful to avoid redundant preload.
+	TSet<FShaderMapResource*, DefaultKeyFuncs<FShaderMapResource*>, TInlineSetAllocator<8>> PreloadedResources;
+	for (FMaterialResource* PermutationResource : StaticPermutationMaterialResources)
+	{
+		if (PermutationResource && PermutationResource->GetShaderPlatform() == TargetPlatform)
+		{
+			if (FMaterialShaderMap* ShaderMap = PermutationResource->GetGameThreadShaderMap())
+			{
+				if (FShaderMapResource* MapResource = ShaderMap->GetResource())
+				{
+					bool bAlreadyPreloaded = false;
+					PreloadedResources.Add(MapResource, &bAlreadyPreloaded);
+					if (!bAlreadyPreloaded)
+					{
+						MapResource->PreloadShaderMap(OutCompletionEvents);
+					}
+				}
+			}
+		}
+	}
+}
+#endif
+
 FGraphEventArray UMaterialInstance::PrecachePSOs(const FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList, const FPSOPrecacheParams& InPreCacheParams, EPSOPrecachePriority Priority, TArray<FMaterialPSOPrecacheRequestID>& OutMaterialPSORequestIDs)
 {
 	FGraphEventArray GraphEvents;
@@ -3984,9 +4077,23 @@ FGraphEventArray UMaterialInstance::PrecachePSOs(const FPSOPrecacheVertexFactory
 			while (FeatureLevelsToCompile != 0)
 			{
 				const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				// Precache time is precious and we shouldn't process the feature level we aren't rendering.
+				if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+				{
+					continue;
+				}
+#endif
 				FMaterialResource* StaticPermutationResource = FindMaterialResource(StaticPermutationMaterialResources, GetFeatureLevelShaderPlatform_Checked(FeatureLevel), ActiveQualityLevel, true/*bAllowDefaultMaterial*/);
 				if (StaticPermutationResource)
 				{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+					// RFLS can produce resources without a shader map if it wasn't cooked for that feature level.
+					if (StaticPermutationResource->GetGameThreadShaderMap() == nullptr)
+					{
+						continue;
+					}
+#endif
 					GraphEvents.Append(StaticPermutationResource->CollectPSOs(VertexFactoryDataList, InPreCacheParams, Priority, OutMaterialPSORequestIDs));
 				}
 			}
@@ -4081,6 +4188,14 @@ bool UMaterialInstance::IsComplete() const
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// The inactive feature level doesn't matter.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
+
 			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsGameThreadShaderMapComplete())
 			{
@@ -4105,6 +4220,14 @@ bool UMaterialInstance::IsCompiling() const
 		{
 			const ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)FBitSet::GetAndClearNextBit(FeatureLevelsToCompile);
 			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// The inactive feature level doesn't matter.
+			if (AllowRuntimeFeatureLevelSwitch() && FeatureLevel != GetRuntimeSwitchedFeatureLevel())
+			{
+				continue;
+			}
+#endif
 
 			FMaterialResource* CurrentResource = FindMaterialResource(StaticPermutationMaterialResources, ShaderPlatform, ActiveQualityLevel, true);
 			if (CurrentResource && !CurrentResource->IsCompilationFinished())
@@ -4839,6 +4962,10 @@ void UMaterialInstance::PostLoad()
 	}
 
 	INC_FLOAT_STAT_BY(STAT_ShaderCompiling_MaterialLoading,(float)MaterialLoadTime);
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FinalizeRuntimeFeatureLevelSwitchInlineShaderMaps(StaticPermutationMaterialResources);
+#endif
 
 	if (GIsEditor && GEngine != NULL && !IsTemplate() && Parent)
 	{

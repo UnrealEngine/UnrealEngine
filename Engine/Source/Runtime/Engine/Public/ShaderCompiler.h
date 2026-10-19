@@ -1784,5 +1784,6 @@ extern ENGINE_API void DumpShaderDDCKeyToFile(const EShaderPlatform InPlatform, 
 * @param MeshMaterialMaps				Byte array that contains the serialized material shadermap from across the network.
 * @param MaterialsToLoad				The materials contained in the MeshMaterialMaps
 * @param GlobalShaderMap				Byte array that contains the serialized global shadermap from across the network.
+* @param ShaderPlatform				The shader platform the shadermaps were requested for.
 **/
-extern ENGINE_API void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap);
+extern ENGINE_API void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap, EShaderPlatform ShaderPlatform);

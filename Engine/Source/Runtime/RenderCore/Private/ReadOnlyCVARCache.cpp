@@ -3,6 +3,7 @@
 #include "ReadOnlyCVARCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "RenderUtils.h"
 #include "ShaderPlatformCachedIniValue.h"
 
 #if WITH_EDITOR
@@ -125,14 +126,14 @@ void FReadOnlyCVARCache::Initialize()
 	bMobileAllowDistanceFieldShadows = CVarMobileAllowDistanceFieldShadows->GetValueOnAnyThread() != 0;
 	bMobileEnableStaticAndCSMShadowReceivers = CVarMobileEnableStaticAndCSMShadowReceivers->GetValueOnAnyThread() != 0;
 	bMobileEnableMovableLightCSMShaderCulling = CVarMobileEnableMovableLightCSMShaderCulling->GetValueOnAnyThread() != 0;
-	MobileEarlyZPassValue = MobileEarlyZPassIniValue(GMaxRHIShaderPlatform);
-	MobileForwardLocalLightsValue = MobileForwardLocalLightsIniValue(GMaxRHIShaderPlatform);
-	bMobileDeferredShadingValue = MobileDeferredShadingIniValue(GMaxRHIShaderPlatform);
-	bMobileEnableMovableSpotlightsShadowValue = MobileEnableMovableSpotlightsShadowIniValue(GMaxRHIShaderPlatform);
-	bMobileForwardParticleLights = MobileForwardParticleLightsIniValue(GMaxRHIShaderPlatform);
+	MobileEarlyZPassValue = MobileEarlyZPassIniValue(GetRuntimeMobileShaderPlatform());
+	MobileForwardLocalLightsValue = MobileForwardLocalLightsIniValue(GetRuntimeMobileShaderPlatform());
+	bMobileDeferredShadingValue = MobileDeferredShadingIniValue(GetRuntimeMobileShaderPlatform());
+	bMobileEnableMovableSpotlightsShadowValue = MobileEnableMovableSpotlightsShadowIniValue(GetRuntimeMobileShaderPlatform());
+	bMobileForwardParticleLights = MobileForwardParticleLightsIniValue(GetRuntimeMobileShaderPlatform());
 	MobileForwardDecalLightingValue = CVarMobileForwardDecalLightingValue->GetValueOnAnyThread();
-	bMobileAllowDitheredLODTransitionValue = MobileAllowDitheredLODTransitionValueIniValue(GMaxRHIShaderPlatform);
-	bMobileAllowFramebufferFetchValue = MobileAllowFramebufferFetchIniValue(GMaxRHIShaderPlatform);
+	bMobileAllowDitheredLODTransitionValue = MobileAllowDitheredLODTransitionValueIniValue(GetRuntimeMobileShaderPlatform());
+	bMobileAllowFramebufferFetchValue = MobileAllowFramebufferFetchIniValue(GetRuntimeMobileShaderPlatform());
 
 #ifdef PROJECT_CVAR_ALLOW_STATIC_LIGHTING
 	check(!!PROJECT_CVAR_ALLOW_STATIC_LIGHTING == bAllowStaticLighting);

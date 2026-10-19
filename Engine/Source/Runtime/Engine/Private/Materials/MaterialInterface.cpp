@@ -2808,7 +2808,8 @@ FInt32Range UMaterialInterface::BuildShaderPlatformRange(TOptional<EShaderPlatfo
 		ShaderPlatformRange = FInt32Range(ShaderPlatform, ShaderPlatform);
 	}
 #else
-	FInt32Range ShaderPlatformRange(GMaxRHIShaderPlatform, GMaxRHIShaderPlatform);
+	const EShaderPlatform RuntimeShaderPlatform = GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()];
+	FInt32Range ShaderPlatformRange(RuntimeShaderPlatform, RuntimeShaderPlatform);
 #endif
 
 	return ShaderPlatformRange;
@@ -2873,7 +2874,7 @@ TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCache
 
 	TSharedPtr<FMaterialCachedTexturesSamplingInfo> Cache = MakeShared<FMaterialCachedTexturesSamplingInfo>();
 
-	const EShaderPlatform ShaderPlatform = GetMaxShaderPlatformChecked();
+	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()];
 	FMaterialCachedTexturesSamplingInfo::FShaderPlatformMapping& ShaderPlatformMapping = Cache->ShaderPlatformMapping;
 
 	// TextureToInfoIndex dedups FTextureSamplingInfo entries across quality levels. CalculateTexturesSamplingInfo

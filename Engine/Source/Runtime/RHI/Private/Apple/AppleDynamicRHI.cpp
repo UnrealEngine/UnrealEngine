@@ -2,6 +2,7 @@
 
 
 #include "RHI.h"
+#include "RHIFeatureLevel.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -82,6 +83,44 @@ static inline bool ShouldUseShaderModelPreference(const FAppleDynamicRHIOptions&
 	return (0 != (Options.ForceSM5 | Options.ForceSM6 | Options.PreferES31));
 }
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
+/** Whether a saved ES3.1 preference can boot SM6 and let RFLS apply ES3.1 after startup, keeping SM6 reachable without a restart. */
+static bool CanBootSM6ForPreferredES31()
+{
+	if (!RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot())
+	{
+		return false;
+	}
+
+	bool bSupportsSM6 = false;
+	if (@available(macOS 15.0, *))
+	{
+		bSupportsSM6 = true;
+	}
+	if (!bSupportsSM6)
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	return true;
+#else
+	TArray<FString> TargetedShaderFormats;
+	FPlatformDynamicRHI::AddTargetedShaderFormats(TargetedShaderFormats);
+
+	bool bSM6Targeted = false;
+	bool bES31Targeted = false;
+	for (const FString& Format : TargetedShaderFormats)
+	{
+		const EShaderPlatform TargetedPlatform = ShaderFormatToLegacyShaderPlatform(FName(*Format));
+		bSM6Targeted |= (TargetedPlatform == SP_METAL_SM6);
+		bES31Targeted |= (TargetedPlatform == SP_METAL_ES3_1);
+	}
+	return bSM6Targeted && bES31Targeted;
+#endif
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
+
 static void ComputeRequestedFeatureLevel(const FAppleDynamicRHIOptions& Options, ERHIFeatureLevel::Type& RequestedFeatureLevel)
 {
 	if (!ShouldUseShaderModelPreference(Options))
@@ -125,6 +164,15 @@ static void ComputeRequestedFeatureLevel(const FAppleDynamicRHIOptions& Options,
 		{
 			check(Options.PreferES31 != 0);
 			RequestedFeatureLevel = ERHIFeatureLevel::ES3_1;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
+			if (CanBootSM6ForPreferredES31())
+			{
+				UE_LOGF(LogRHI, Log, "PreferredFeatureLevel es31 kept for the title, but booting at SM6: runtime feature-level switching is enabled and applies ES3.1 after startup");
+				RequestedFeatureLevel = ERHIFeatureLevel::SM6;
+				GRuntimeFeatureLevelOverride = ERHIFeatureLevel::ES3_1;
+			}
+#endif
 		}
 	}
 

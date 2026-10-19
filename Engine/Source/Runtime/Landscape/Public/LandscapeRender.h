@@ -242,7 +242,7 @@ public:
 	/**
 	* Get vertex elements used when during PSO precaching materials using this vertex factory type
 	*/
-	static LANDSCAPE_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
+	static LANDSCAPE_API void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 
 	/**
 	* Copy the data from another vertex factory
@@ -972,6 +972,10 @@ public:
 	{
 		return Parent->GetMaterialNoFallback(InFeatureLevel);
 	}
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
+	}
 
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
@@ -1041,6 +1045,10 @@ public:
 	{
 		return Parent->GetMaterialNoFallback(InFeatureLevel);
 	}
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
+	}
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		return Parent->GetFallback(InFeatureLevel);
@@ -1090,6 +1098,10 @@ public:
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		return Parent->GetMaterialNoFallback(InFeatureLevel);
+	}
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
 	}
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
@@ -1141,6 +1153,10 @@ public:
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{
 		return Parent->GetMaterialNoFallback(InFeatureLevel);
+	}
+	virtual bool IsAwaitingRenderingThreadShaderMap(ERHIFeatureLevel::Type InFeatureLevel) const override
+	{
+		return Parent->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
 	}
 	virtual const FMaterialRenderProxy* GetFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
 	{

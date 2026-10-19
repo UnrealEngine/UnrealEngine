@@ -6,7 +6,9 @@
 #include "RenderGraphBuilder.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/CommandLine.h"
+#include "RenderUtils.h"
 #include "RHICommandList.h"
+#include "RHIDefinitions.h"
 #include "DumpGPU.h"
 
 #if RDG_ENABLE_DEBUG
@@ -628,7 +630,11 @@ bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform)
 		&& !IsImmediateMode()
 		&& !GRDGDebugFlushGPU
 		&& !GRDGTransitionLog
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		&& ((!IsMobilePlatform(ShaderPlatform) && (GetRuntimeSwitchedFeatureLevel() != ERHIFeatureLevel::ES3_1)) || IsParallelMobileEnabled())
+#else
 		&& (!IsMobilePlatform(ShaderPlatform) || IsParallelMobileEnabled())
+#endif
 		&& !IsOpenGLPlatform(ShaderPlatform)
 		&& !IsVulkanMobileSM5Platform(ShaderPlatform)
 		&& GRHISupportsMultithreadedShaderCreation
@@ -646,7 +652,11 @@ bool IsParallelSetupEnabled(EShaderPlatform ShaderPlatform)
 		&& !GRHICommandList.Bypass()
 		&& !IsImmediateMode()
 		&& !GRDGTransitionLog
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		&& ((!IsMobilePlatform(ShaderPlatform) && (GetRuntimeSwitchedFeatureLevel() != ERHIFeatureLevel::ES3_1)) || IsParallelMobileEnabled())
+#else
 		&& (!IsMobilePlatform(ShaderPlatform) || IsParallelMobileEnabled())
+#endif
 		&& !IsOpenGLPlatform(ShaderPlatform)
 		&& !IsVulkanMobileSM5Platform(ShaderPlatform)
 		&& GRHISupportsMultithreadedShaderCreation

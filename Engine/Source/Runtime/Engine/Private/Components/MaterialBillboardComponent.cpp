@@ -4,6 +4,7 @@
 #include "PrimitiveViewRelevance.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "Engine/CollisionProfile.h"
 #include "Curves/CurveFloat.h"
 #include "SceneInterface.h"

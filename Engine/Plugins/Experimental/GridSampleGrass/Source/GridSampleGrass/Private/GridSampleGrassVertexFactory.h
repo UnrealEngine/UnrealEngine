@@ -54,7 +54,7 @@ public:
 	static bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 	static bool UsesManualVertexFetch(EShaderPlatform Platform);
-	static void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
+	static void GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 
 	void SetData(FRHICommandListBase& RHICmdList, const FDataType& InData);
 	void SetUniformBuffer(const FGridSampleGrassVFUniformBufferRef& InUniformBuffer) { UniformBuffer = InUniformBuffer; }

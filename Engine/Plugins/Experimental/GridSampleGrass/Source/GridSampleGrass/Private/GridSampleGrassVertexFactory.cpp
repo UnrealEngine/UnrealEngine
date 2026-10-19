@@ -62,10 +62,10 @@ bool FGridSampleGrassImpostorVertexFactory::ShouldCompilePermutation(const FVert
 	return Parameters.MaterialParameters.bIsSpecialEngineMaterial || (FGridSampleGrassVertexFactory::ShouldCompilePermutation(Parameters) && Parameters.MaterialParameters.bIsMasked);
 }
 
-void FGridSampleGrassVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FGridSampleGrassVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	check(VertexInputStreamType == EVertexInputStreamType::Default);
-	if (UsesManualVertexFetch(GMaxRHIShaderPlatform))
+	if (UsesManualVertexFetch(ShaderPlatform))
 	{
 		return;
 	}

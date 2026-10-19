@@ -574,6 +574,16 @@ protected:
 		return RHIShadersCreationGuard;
 	}
 
+public:
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	/**
+	 * Releases this map's RHI shaders and preloaded code. Requires rendering and shader acquisition for this platform to be idle.
+	 * Shaders are recreated on demand. Returns estimated preloaded code bytes released (0 when shader groups pin code).
+	 */
+	RENDERCORE_API virtual int64 ReleaseInactivePlatformShaderResources();
+#endif
+protected:
+
 	virtual bool TryRelease() { return true; }
 
 	/** Releases all RHI shaders. This retains the internal array so that new RHI shaders can be created again, for example when a shadermap resource is being transferred to a new shader library instance. */
@@ -592,6 +602,10 @@ private:
 
 	/** Creates an entry in RHIShaders array and registers it among the raytracing libs if needed. Created shader is returned. */
 	RENDERCORE_API FRHIShader* CreateShaderOrCrash(int32 ShaderIndex, bool bRequired);
+
+#if RHI_RAYTRACING
+	void RemoveFromRayTracingLibraries();
+#endif // RHI_RAYTRACING
 
 	/** This lock is to prevent two threads creating the same RHIShaders element. It is only taken if the element is to be created. */
 	FCriticalSection RHIShadersCreationGuard;

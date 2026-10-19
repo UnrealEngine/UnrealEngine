@@ -399,7 +399,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
 
 #else // PLATFORM_IOS
-                	
+
 	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
 	check(GPUs.Num());
 	FMacPlatformMisc::FGPUDescriptor const& GPUDesc = GPUs[0];
@@ -416,12 +416,12 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GSupportsTimestampRenderQueries = Device->SupportsFeature(EMetalFeaturesStageCounterSampling);
 	GSupportsParallelOcclusionQueries = true;
 
-    bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||
-                               (!bRequestedFeatureLevel && (FParse::Param(FCommandLine::Get(),TEXT("metalsm6"))));
-        
+	bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||
+	                           (!bRequestedFeatureLevel && (FParse::Param(FCommandLine::Get(),TEXT("metalsm6"))));
+
 	bool const bRequestedSM5 = RequestedFeatureLevel == ERHIFeatureLevel::SM5 ||
-                               (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(),TEXT("metalsm5")));
-                                
+	                           (!bRequestedFeatureLevel && FParse::Param(FCommandLine::Get(),TEXT("metalsm5")));
+
 	if(bRequestedSM6 && !bSupportsSM6)
 	{
 		if (@available(macOS 15.0, *))
@@ -433,19 +433,24 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 			UE_LOGF(LogMetal, Warning, "SM6 requires macOS 15 or later, falling back to SM5");
 		}
 	}
-	
+
 	TArray<FString> TargetedShaderFormats;
 	GConfig->GetArray(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
-	
+
+	bool bSM6TargetAvailable = false;
 	bool bSM5TargetAvailable = false;
 	bool bES31TargetAvailable = false;
-	
+
 #if !WITH_EDITOR
 	for (const FString& ShaderFormat : TargetedShaderFormats)
 	{
 		FName ShaderFormatName(*ShaderFormat);
 		EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
-		if (Platform == SP_METAL_SM5)
+		if (Platform == SP_METAL_SM6)
+		{
+			bSM6TargetAvailable = true;
+		}
+		else if (Platform == SP_METAL_SM5)
 		{
 			bSM5TargetAvailable = true;
 		}
@@ -455,18 +460,30 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 #else
+	bSM6TargetAvailable = true;
 	bSM5TargetAvailable = true;
 	bES31TargetAvailable = true;
 #endif
-	
-    if (bSupportsSM6 && bRequestedSM6 && !bForceES3_1)
-    {
-        GMaxRHIFeatureLevel = ERHIFeatureLevel::SM6;
-        GMaxRHIShaderPlatform = SP_METAL_SM6;
-		
+
+	bool bNativeES31 = bForceES3_1;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// A forced ES3.1 boot selects the rendered level: boot the deferred platform and let RFLS apply ES3.1 after startup.
+	if (bForceES3_1 && bES31TargetAvailable && bSM6TargetAvailable && bSupportsSM6 && bRequestedSM6 && RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot())
+	{
+		UE_LOGF(LogMetal, Log, "Forced ES3.1 selects the rendered level: booting SM6, runtime feature-level switching applies ES3.1 after startup. Add -NoRFLS for a native ES3.1 boot");
+		GRuntimeFeatureLevelOverride = ERHIFeatureLevel::ES3_1;
+		bNativeES31 = false;
+	}
+#endif
+
+	if (bSupportsSM6 && bRequestedSM6 && !bNativeES31)
+	{
+		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM6;
+		GMaxRHIShaderPlatform = SP_METAL_SM6;
+
 		GRHIGlobals.SupportsNative16BitOps = true;
-    }
-	else if(!bForceES3_1 && (bSM5TargetAvailable || bRequestedSM5))
+	}
+	else if(!bNativeES31 && (bSM5TargetAvailable || bRequestedSM5))
 	{
 		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
 		GMaxRHIShaderPlatform = SP_METAL_SM5;
@@ -482,7 +499,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		FPlatformMisc::RequestExit(true);
 		return;
 	}
-	
+
 	// Metal always uses AIR. This is used to differentiate standard and preview shaders in the DDC.
 	GRHIGlobals.PreferredPreviewShaderCodeFormat = TEXT("AIR");
 

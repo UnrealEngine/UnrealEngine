@@ -52,6 +52,8 @@
 #include "Materials/MaterialInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "ComponentReregisterContext.h"
+#include "ComponentRecreateRenderStateContext.h"
+#include "RenderUtils.h"
 #include "UnrealEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/LevelScriptActor.h"
@@ -864,9 +866,11 @@ FWorldDelegates::FWorldPreRenameEvent FWorldDelegates::OnPreWorldRename;
 FWorldDelegates::FWorldPostRenameEvent FWorldDelegates::OnPostWorldRename;
 FWorldDelegates::FWorldCurrentLevelChangedEvent FWorldDelegates::OnCurrentLevelChanged;
 FWorldDelegates::FWorldCollectSaveReferencesEvent FWorldDelegates::OnCollectSaveReferences;
+#endif // WITH_EDITOR
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 FWorldDelegates::FWorldEvent FWorldDelegates::OnPreRecreateScene;
 FWorldDelegates::FWorldEvent FWorldDelegates::OnPostRecreateScene;
-#endif // WITH_EDITOR
+#endif // WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 FWorldDelegates::FWorldPostDuplicateEvent FWorldDelegates::OnPostDuplicate;
 FWorldDelegates::FWorldCleanupEvent FWorldDelegates::OnWorldCleanup;
 FWorldDelegates::FWorldCleanupEvent FWorldDelegates::OnPostWorldCleanup;
@@ -10187,7 +10191,9 @@ void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bSho
 	ShaderPlatformChanged(GShaderPlatformForFeatureLevel[InFeatureLevel], bShowSlowProgressDialog);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 
+#if WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowSlowProgressDialog)
 {
 	if (InShaderPlatform == EShaderPlatform::SP_NumPlatforms)
@@ -10199,13 +10205,19 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 	if (Scene && Scene->GetShaderPlatform() != InShaderPlatform)
 	{
 		ERHIFeatureLevel::Type InFeatureLevel = GetMaxSupportedFeatureLevel(InShaderPlatform);
+#if WITH_EDITOR
 		FText FriendlyNamePreviewFrom = FDataDrivenShaderPlatformInfo::GetFriendlyName(Scene->GetShaderPlatform());
 		FText FriendlyNamePreviewTo = FDataDrivenShaderPlatformInfo::GetFriendlyName(InShaderPlatform);
 		UE_LOGF(LogWorld, Log, "Changing Preview Shader Platform from %ls to %ls", *FriendlyNamePreviewFrom.ToString(), *FriendlyNamePreviewTo.ToString());
+#else
+		// Less logging because FDataDrivenShaderPlatformInfo::GetFriendlyName is unavailable.
+		UE_LOGF(LogWorld, Log, "Changing Shader Platform from %ls to %ls", *LexToString(Scene->GetShaderPlatform()), *LexToString(InShaderPlatform));
+#endif
 		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewRenderingLevelMessage", "Changing Preview Shader Platform"), bShowSlowProgressDialog);
 		SlowTask.MakeDialog();
 		{
 			SlowTask.EnterProgressFrame(10.0f);
+#if WITH_EDITOR
 			// Give all scene components the opportunity to prepare for pending feature level change.
 			for (TObjectIterator<USceneComponent> It; It; ++It)
 			{
@@ -10215,9 +10227,28 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 					SceneComponent->PreFeatureLevelChange(InFeatureLevel);
 				}
 			}
+#endif // WITH_EDITOR
 
 			SlowTask.EnterProgressFrame(10.0f);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// RFLS avoids full component reregistration, e.g. unregistering AbilitySystemComponent can destroy player pawns.
+			// Only render state depends on the feature level, so just recreate that.
+			TOptional<TGuardValue<bool>> InPlaceRecreateGuard;
+			TOptional<FGlobalComponentReregisterContext> FullReregister;
+			TOptional<FGlobalComponentRecreateRenderStateContext> RenderStateOnly;
+			if (!GIsEditor && AllowRuntimeFeatureLevelSwitch())
+			{
+				// Setting this global makes FScene::Release in RecreateScene skip teardown validation.
+				InPlaceRecreateGuard.Emplace(GRuntimeFeatureLevelSwitchInPlaceRecreate, true);
+				RenderStateOnly.Emplace();
+			}
+			else
+			{
+				FullReregister.Emplace();
+			}
+#else
 			FGlobalComponentReregisterContext RecreateComponents;
+#endif
 			// Finish any deferred / async render cleanup work.
 			GetRendererModule().PerFrameCleanupIfSkipRenderer();
 			FlushRenderingCommands();
@@ -10229,7 +10260,9 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 
 			InvalidateAllSkyCaptures();
 
+#if WITH_EDITOR
 			OnFeatureLevelChanged.Broadcast(GetFeatureLevel());
+#endif
 
 			SlowTask.EnterProgressFrame(10.0f);
 			TriggerStreamingDataRebuild();
@@ -10268,6 +10301,9 @@ void UWorld::RecreateScene(bool bBroadcastChange)
 		IRendererModule& RendererModule = GetRendererModule();
 		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem);
 
+		// Need to prepare the MPCs before InitializeRenderingResources().
+		UpdateParameterCollectionInstances(true, true);
+
 		for (ULevel* Level : Levels)
 		{
 			Level->InitializeRenderingResources();
@@ -10278,7 +10314,9 @@ void UWorld::RecreateScene(bool bBroadcastChange)
 		FWorldDelegates::OnPostRecreateScene.Broadcast(this);
 	}
 }
+#endif // WITH_EDITOR || WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
+#if WITH_EDITOR
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWorld::RecreateScene(ERHIFeatureLevel::Type /*InFeatureLevel*/, bool bBroadcastChange)
 {

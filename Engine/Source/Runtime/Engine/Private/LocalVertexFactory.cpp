@@ -93,7 +93,7 @@ void GetLocalVFUniformShaderParameters(
 	UniformParameters.LODLightmapDataIndex = LODLightmapDataIndex;
 	int32 ColorIndexMask = 0;
 
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	if (RHISupportsManualVertexFetch(LocalVertexFactory->GetShaderPlatform()))
 	{
 		UniformParameters.VertexFetch_PositionBuffer = LocalVertexFactory->GetPositionsSRV();
 		UniformParameters.VertexFetch_PreSkinPositionBuffer = LocalVertexFactory->GetPreSkinPositionSRV();
@@ -127,8 +127,8 @@ void GetLocalVFUniformShaderParameters(
 
 	const int32 NumTexCoords = LocalVertexFactory->GetNumTexcoords();
 	const int32 LightMapCoordinateIndex = LocalVertexFactory->GetLightMapCoordinateIndex();
-	const int32 EffectiveBaseVertexIndex = RHISupportsAbsoluteVertexID(GMaxRHIShaderPlatform) ? 0 : BaseVertexIndex;
-	const int32 EffectivePreSkinBaseVertexIndex = RHISupportsAbsoluteVertexID(GMaxRHIShaderPlatform) ? 0 : PreSkinBaseVertexIndex;
+	const int32 EffectiveBaseVertexIndex = RHISupportsAbsoluteVertexID(LocalVertexFactory->GetShaderPlatform()) ? 0 : BaseVertexIndex;
+	const int32 EffectivePreSkinBaseVertexIndex = RHISupportsAbsoluteVertexID(LocalVertexFactory->GetShaderPlatform()) ? 0 : PreSkinBaseVertexIndex;
 
 	UniformParameters.VertexFetch_Parameters = {ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, EffectiveBaseVertexIndex};
 	UniformParameters.PreSkinBaseVertexIndex = EffectivePreSkinBaseVertexIndex;
@@ -391,7 +391,7 @@ void FLocalVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type,
 /**
 * Return the vertex elements when no vertex declaration is provided during PSO precaching
 */
-void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 	uint8 StreamIndex = 0;
 	Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 0, 0, false));
@@ -400,7 +400,7 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamTy
 	{
 		case EVertexInputStreamType::Default:
 		{
-			if (!RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+			if (!RHISupportsManualVertexFetch(ShaderPlatform))
 			{
 				// Normals
 				Elements.Add(FVertexElement(StreamIndex, 0, VET_PackedNormal, 1, 0, false));
@@ -417,7 +417,7 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamTy
 				Elements.Add(FVertexElement(StreamIndex++, 24, VET_Half4, 7, 0, false));
 
 				// Pre skin data
-				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
+				if (IsGPUSkinPassThroughSupported(ShaderPlatform))
 				{
 					Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float3, 14, 0, false));
 				}
@@ -444,8 +444,7 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamTy
 			checkNoEntry();
 	}
 	
-	// Primitive ID stream
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
@@ -464,7 +463,7 @@ void FLocalVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel,
 	int32 ColorStreamIndex;
 	GetVertexElements(FeatureLevel, InputStreamType, bSupportsManualVertexFetch, Data, Elements, VertexStreams, ColorStreamIndex);
 
-	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		if (InputStreamType == EVertexInputStreamType::Default)
 		{
@@ -646,7 +645,7 @@ void FLocalVertexFactory::GetVertexElements(
 		}
 
 		// TODO: should also check if VFType supports 'SupportsGPUSkinPassThrough'
-		if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
+		if (IsGPUSkinPassThroughSupported(GShaderPlatformForFeatureLevel[FeatureLevel]))
 		{
 			// Fill PreSkinPosition slot for GPUSkinPassThrough vertex factory, or else use a dummy buffer.
 			FVertexStreamComponent NullComponent(&GNullColorVertexBuffer, 0, 0, VET_Float3);

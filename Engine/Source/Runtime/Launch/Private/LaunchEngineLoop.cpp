@@ -183,6 +183,7 @@
 	#include "DerivedDataCache.h"
 #endif // WITH_EDITORONLY_DATA
 	#include "DerivedDataCacheInterface.h"
+	#include "MaterialShaderQualitySettings.h"
 	#include "Serialization/DerivedData.h"
 	#include "ShaderCompiler.h"
 	#include "DistanceFieldAtlas.h"
@@ -3214,8 +3215,25 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		RenderUtilsInit();
 	}
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	const EShaderPlatform FLSwitchSecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+	bool bFLSwitchSecondaryGlobalLibraryOpen = false;
+	bool bFLSwitchMaterialSetupPerformed = false;
+#endif
+
 	{
 		bool bUseCodeLibrary = FPlatformProperties::RequiresCookedData() || GAllowCookedDataInEditorBuilds;
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// RFLS requires shader libraries, which requires cooked data.
+		if (AllowRuntimeFeatureLevelSwitch() && !FPlatformProperties::RequiresCookedData())
+		{
+			// Give up on RFLS.
+			GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+			DisableRuntimeFeatureLevelSwitch();
+		}
+#endif
+
 		if (bUseCodeLibrary)
 		{
 			{
@@ -3224,6 +3242,58 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				// This only opens the Global shader library, which is always in the content dir.
 				FShaderCodeLibrary::InitForRuntime(GMaxRHIShaderPlatform);
 			}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			if (AllowRuntimeFeatureLevelSwitch() && FPlatformProperties::RequiresCookedData())
+			{
+				const bool bFLSwitchPlatformPair = CanRuntimeFeatureLevelSwitchBetween(GMaxRHIShaderPlatform, FLSwitchSecondarySP);
+				const TCHAR* FLSwitchSettingMismatch = bFLSwitchPlatformPair ? FindRuntimeFeatureLevelSwitchSettingMismatch(GMaxRHIShaderPlatform, FLSwitchSecondarySP) : nullptr;
+				if (FLSwitchSettingMismatch != nullptr)
+				{
+					// Give up on RFLS.
+					UE_LOGF(LogInit, Warning, "FLSwitch: %ls differs between %ls and %ls; runtime feature level switching disabled", FLSwitchSettingMismatch, *LexToString(GMaxRHIShaderPlatform), *LexToString(FLSwitchSecondarySP));
+					GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+					DisableRuntimeFeatureLevelSwitch();
+				}
+				else if (bFLSwitchPlatformPair)
+				{
+					SCOPED_BOOT_TIMING("FLSwitch::OpenSecondaryGlobalLibrary");
+					UE_LOGF(LogInit, Display, "FLSwitch: runtime feature level switch enabled, making %ls resident as secondary shader platform", *LexToString(FLSwitchSecondarySP));
+					if (FShaderCodeLibrary::OpenLibraryForPlatform(TEXT("Global"), FPaths::ProjectContentDir(), FLSwitchSecondarySP))
+					{
+						// RFLS is a go!
+						bFLSwitchSecondaryGlobalLibraryOpen = true;
+						bFLSwitchMaterialSetupPerformed = true;
+
+						// Update the required feature levels before any materials are created.
+						UMaterialInterface::SetGlobalRequiredFeatureLevel(ERHIFeatureLevel::ES3_1, true);
+
+						// Possible DLSS support needs to be decided now because we can't re-enable after module startup.
+						if (IConsoleVariable* NGXEnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.NGX.Enable")))
+						{
+							NGXEnableCVar->Set(1, ECVF_SetByGameOverride);
+						}
+					}
+					else
+					{
+						// Give up on RFLS.
+						UE_LOGF(LogInit, Warning, "FLSwitch: failed to open the secondary Global shader library for %ls (shader format not cooked?); runtime feature level switching disabled", *LexToString(FLSwitchSecondarySP));
+						GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+						DisableRuntimeFeatureLevelSwitch();
+					}
+				}
+				else
+				{
+					// Give up on RFLS.
+					const bool bSecondaryKnown = IsRuntimeFeatureLevelSwitchSecondaryPlatform(FLSwitchSecondarySP);
+					UE_CLOGF(!bSecondaryKnown, LogInit, Warning, "FLSwitch: r.AllowRuntimeFeatureLevelSwitch is set but the active RHI does not map ES3_1 to a switchable mobile platform (got %ls); runtime feature level switching disabled", *LexToString(FLSwitchSecondarySP));
+					UE_CLOGF(bSecondaryKnown && GMaxRHIShaderPlatform == FLSwitchSecondarySP, LogInit, Display, "FLSwitch: already rendering %ls natively; no secondary residency needed, runtime feature level switching disabled", *LexToString(FLSwitchSecondarySP));
+					UE_CLOGF(bSecondaryKnown && GMaxRHIShaderPlatform != FLSwitchSecondarySP, LogInit, Display, "FLSwitch: pinned platform %ls cannot host the switch to %ls; runtime feature level switching disabled", *LexToString(GMaxRHIShaderPlatform), *LexToString(FLSwitchSecondarySP));
+					GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+					DisableRuntimeFeatureLevelSwitch();
+				}
+			}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 	#if !UE_EDITOR
 			// Cooked data only - but also requires the code library - game only
@@ -3342,7 +3412,53 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				// This means we can't continue without the global shader map.
 				return 1;
 			}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			if (bFLSwitchSecondaryGlobalLibraryOpen)
+			{
+				// Match logic above to give secondary global shaders the same treatment.
+				SCOPED_BOOT_TIMING("FLSwitch::CompileGlobalShaderMapES31");
+				CompileGlobalShaderMap(FLSwitchSecondarySP, nullptr, false);
+				if (IsEngineExitRequested())
+				{
+					return 1;
+				}
+
+				UE_CLOGF(GGlobalShaderMap[FLSwitchSecondarySP] != nullptr, LogInit, Display, "FLSwitch: secondary global shader map loaded for %ls", *LexToString(FLSwitchSecondarySP));
+				if (GGlobalShaderMap[FLSwitchSecondarySP] == nullptr)
+				{
+					// Give up on RFLS.
+					UE_LOGF(LogInit, Warning, "FLSwitch: failed to load secondary global shader map for %ls; runtime feature level switching disabled", *LexToString(FLSwitchSecondarySP));
+					GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+					UMaterialInterface::SetGlobalRequiredFeatureLevel(ERHIFeatureLevel::ES3_1, false);
+					DisableRuntimeFeatureLevelSwitch();
+					bFLSwitchSecondaryGlobalLibraryOpen = false;
+				}
+
+			}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 		}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		if (bFLSwitchSecondaryGlobalLibraryOpen && GGlobalShaderMap[FLSwitchSecondarySP] == nullptr)
+		{
+			// Give up on RFLS.
+			UE_LOGF(LogInit, Warning, "FLSwitch: secondary global shader map not loaded (global shader load skipped this boot); runtime feature level switching disabled");
+			GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+			UMaterialInterface::SetGlobalRequiredFeatureLevel(ERHIFeatureLevel::ES3_1, false);
+			DisableRuntimeFeatureLevelSwitch();
+			bFLSwitchSecondaryGlobalLibraryOpen = false;
+		}
+
+		// Calling SetGlobalRequiredFeatureLevel means we need to pull these into the GC disregard set.
+		// This is true even if we gave up on RFLS, which is why there were multiple local status bools.
+		if (bFLSwitchMaterialSetupPerformed)
+		{
+			UMaterialShaderQualitySettings* QualitySettings = UMaterialShaderQualitySettings::Get();
+			QualitySettings->GetShaderPlatformQualitySettings(GMaxRHIShaderPlatform);
+			QualitySettings->GetShaderPlatformQualitySettings(FLSwitchSecondarySP);
+		}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 		SlowTask.EnterProgressFrame(5);
 
@@ -3760,6 +3876,7 @@ void FEngineLoop::MountPaksAfterEarlyStartup()
 			{
 				FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::Combine(RootDir, FApp::GetProjectName(), TEXT("Content")));
 			}
+			// FShaderLibrariesCollection::OpenLibrary handles secondary libraries for RFLS.
 
 			// Now our shader code main library is opened, kick off the precompile, if already initialized
 			FShaderPipelineCache::OpenPipelineFileCache(GMaxRHIShaderPlatform);
@@ -4519,7 +4636,11 @@ int32 FEngineLoop::FinalizePreInit()
 	// precache compute PSOs for global shaders - enough time should have passed since loading global SM to avoid a blocking load
 	if (AllowGlobalShaderLoad())
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		PrecacheComputePipelineStatesForGlobalShaders(GetRuntimeSwitchedFeatureLevel(), nullptr);
+#else
 		PrecacheComputePipelineStatesForGlobalShaders(GMaxRHIFeatureLevel, nullptr);
+#endif
 	}
 
 	UE::RenderCommandPipe::Initialize();
@@ -5131,6 +5252,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FThreadHeartBeat::Get().InitSettings();
 	FGameThreadHitchHeartBeat::Get().InitSettings();
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	extern ENGINE_API void StampRuntimeFeatureLevelSwitchBootTelemetry();
+	StampRuntimeFeatureLevelSwitchBootTelemetry();
+#endif
+
 	// Emit logging. Don't edit! Automation looks for this to detect failures during initialization.
 	UE_LOGF(LogInit, Display, "Engine is initialized. Leaving FEngineLoop::Init()");
 	return 0;
@@ -5212,6 +5338,14 @@ void FEngineLoop::Exit()
 	// systems are shut down during PreExit and it can cause issues and crashes if loading continues
 	// beyond this point.
 	FlushAsyncLoading();
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Release material shader code for RFLS.
+	{
+		extern ENGINE_API void TrimRuntimeFeatureLevelSwitchMaterialResidencyForExit();
+		TrimRuntimeFeatureLevelSwitchMaterialResidencyForExit();
+	}
+#endif
 
 	if ( GEngine != nullptr )
 	{
@@ -5304,6 +5438,14 @@ void FEngineLoop::Exit()
 
 	// Disable the PSO cache
 	FShaderPipelineCache::Shutdown();
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Release global shader code for RFLS.
+	{
+		extern ENGINE_API void ReleaseRuntimeFeatureLevelSwitchGlobalMapForExit();
+		ReleaseRuntimeFeatureLevelSwitchGlobalMapForExit();
+	}
+#endif
 
 	// Free the global shader map, needs to happen before FShaderCodeLibrary::Shutdown to avoid warnings
 	// about leaking RHI references.

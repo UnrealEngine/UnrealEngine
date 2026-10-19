@@ -368,13 +368,18 @@ void FVertexFactory::ReleaseRHI()
 	PositionAndNormalStream.Empty();
 }
 
+bool FVertexFactoryType::UsesPrimitiveIdStream(FStaticShaderPlatform InShaderPlatform) const
+{
+	return SupportsGPUScene(GetMaxSupportedFeatureLevel(InShaderPlatform)) && !PlatformGPUSceneUsesUniformBufferView(InShaderPlatform);
+}
+
 bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStreamType, FVertexDeclarationElementList& Elements, uint8 AttributeIndex)
 {
-	if (GetType()->SupportsGPUScene(GMaxRHIFeatureLevel))
+	if (GetType()->SupportsGPUScene(GetFeatureLevel()))
 	{
 		// UniformView path does not use PrimitiveId stream, we still need to set it to a non-negative index
 		int32 AddedStreamIndex = TNumericLimits<int8>::Max();
-		if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+		if (!PlatformGPUSceneUsesUniformBufferView(GShaderPlatformForFeatureLevel[GetFeatureLevel()]))
 		{
 			// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
 			Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt2, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));

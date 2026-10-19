@@ -38,6 +38,9 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "RenderingThread.h"
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+#include "RenderUtils.h"
+#endif
 #include "Shader.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderCompilerCore.h"
@@ -1086,11 +1089,21 @@ public:
 		TArray<FString> LibraryNames;
 		{
 			FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
-			LibraryNames.Reserve(NamedLibrariesStack.Num());
+			TSet<FString> UniqueNames;
+			UniqueNames.Reserve(NamedLibrariesStack.Num());
 			for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 			{
-				LibraryNames.Add(NamedLibraryPair.Key);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				// Secondary entries live under suffixed keys ("<Name>__FLSwitch_<Format>"), but they're always closed
+				// through their primary name. Some secondary entries won't have a primary key associated if only the secondary
+				// library was opened, so we strip their suffix and add to the names to be cleaned up.
+				const int32 SuffixIdx = NamedLibraryPair.Key.Find(TEXT("__FLSwitch_"), ESearchCase::CaseSensitive);
+				UniqueNames.Add(SuffixIdx != INDEX_NONE ? NamedLibraryPair.Key.Left(SuffixIdx) : NamedLibraryPair.Key);
+#else
+				UniqueNames.Add(NamedLibraryPair.Key);
+#endif
 			}
+			LibraryNames = UniqueNames.Array();
 		}
 
 		for (const FString& LibraryName : LibraryNames)
@@ -1333,9 +1346,187 @@ public:
 			}
 		}
 #endif
-		
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// To support runtime feature level switching, we must keep the secondary library resident.
+		// Note that while the secondary library is tracked under the primary, it does not require
+		// the primary to have successfully been created. This is the case, for example, for on-demand containers
+		// that explicitly contain a single feature level (which might be the primary or secondary).
+		// OpenLibrary runs for every pak chunk mount to keep the secondary library consistent.
+		const EShaderPlatform SecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
+		if (AllowRuntimeFeatureLevelSwitch() && CanRuntimeFeatureLevelSwitchBetween(GMaxRHIShaderPlatform, SecondarySP))
+		{
+			// We can't just use bResult here to know if a primary is resident because bResult will only be true
+			// when something new is opened (and not if it was already open).
+			bool bPrimaryResident = bResult;
+			if (!bPrimaryResident)
+			{
+				FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+				bPrimaryResident = NamedLibrariesStack.Contains(Name);
+			}
+			OpenLibraryForPlatform(Name, Directory, SecondarySP, bMonolithicOnly, /*bPrimaryResident*/ bPrimaryResident);
+		}
+#endif
+
 		return bResult;
 	}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	// Opens a named library's archives for a platform other than the collection's runtime platform. This
+	// secondary entry lives under a suffixed key, while its LogicalName stays the same as the primary's because
+	// that's used for archive file matching. The name is not used for shader lookups, which use hashes.
+	bool OpenLibraryForPlatform(FString const& Name, FString const& Directory, EShaderPlatform InShaderPlatform, bool bMonolithicOnly = false, bool bPrimaryResident = true)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(OpenShaderLibraryForPlatform);
+
+		using namespace UE::ShaderLibrary::Private;
+
+		if (!IsLibraryInitializedForRuntime() || InShaderPlatform == ShaderPlatform)
+		{
+			return false;
+		}
+
+		LLM_SCOPE(ELLMTag::Shaders);
+
+		const FString StackKey = FString::Printf(TEXT("%s__FLSwitch_%s"), *Name, *LegacyShaderPlatformToShaderFormat(InShaderPlatform).ToString());
+
+		bool bAddNewNamedLibrary = false;
+		FNamedShaderLibraryPtr Library;
+		{
+			FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+			FNamedShaderLibraryPtr* LibraryPtr = NamedLibrariesStack.Find(StackKey);
+			if (LibraryPtr)
+			{
+				Library = *LibraryPtr;
+			}
+			else
+			{
+				bAddNewNamedLibrary = true;
+				Library = MakeShared<FNamedShaderLibrary>(Name, InShaderPlatform, Directory);
+			}
+		}
+
+		bool bResult = false;
+		TSet<int32> NewComponentIDs;
+
+		// Try monolithic first, otherwise go through already-mounted pak files to look for chunked components.
+		// Later pak mounts arrive via OnPakFileMounted.
+		if (Library->OpenShaderCode(Directory, Name, INDEX_NONE))
+		{
+			bResult = true;
+		}
+		else if (!bMonolithicOnly)
+		{
+			TSet<int32> PrevComponentSet = Library->GetPresentChunks();
+
+			TSet<FMountedPakFileInfo> KnownPakFilesCopy;
+			{
+				FScopeLock KnownPakFilesLocker(&FMountedPakFileInfo::KnownPakFilesAccessLock);
+				KnownPakFilesCopy = FMountedPakFileInfo::KnownPakFiles;
+			}
+			for (TSet<FMountedPakFileInfo>::TConstIterator Iter(KnownPakFilesCopy); Iter; ++Iter)
+			{
+				Library->OnPakFileMounted(*Iter, Directory);
+			}
+
+			NewComponentIDs = Library->GetPresentChunks().Difference(PrevComponentSet);
+			bResult = !NewComponentIDs.IsEmpty();
+
+#if UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
+			// Similar logic as in OpenLibrary to deal with loose files.
+			if (!bResult && !IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
+			{
+				TArray<FString> UshaderbytecodeFiles;
+				FString SearchMask = Directory / FString::Printf(TEXT("ShaderArchive-*%s*.ushaderbytecode"), *Name);
+				ShaderFindFiles(UshaderbytecodeFiles, *SearchMask, true, false);
+				for (const FString& Filename : UshaderbytecodeFiles)
+				{
+					const TCHAR* ChunkSubstring = TEXT("_Chunk");
+					const int kChunkSubstringSize = 6; // strlen(ChunkSubstring)
+					int32 ChunkSuffix = Filename.Find(ChunkSubstring, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+					if (ChunkSuffix != INDEX_NONE && ChunkSuffix + kChunkSubstringSize < Filename.Len())
+					{
+						const TCHAR* ChunkIDString = &Filename[ChunkSuffix + kChunkSubstringSize];
+						int32 ChunkID = FCString::Atoi(ChunkIDString);
+						if (ChunkID >= 0)
+						{
+							FMountedPakFileInfo PakFileInfo(Directory, ChunkID);
+							Library->OnPakFileMounted(PakFileInfo, Directory);
+						}
+					}
+				}
+
+				NewComponentIDs = Library->GetPresentChunks().Difference(PrevComponentSet);
+				bResult = !NewComponentIDs.IsEmpty();
+			}
+#endif // UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
+		}
+
+		// Unlike OpenLibrary, the return value means "resident", not "opened something new".
+		if (!bResult && !bAddNewNamedLibrary && Library->GetNumComponents() > 0)
+		{
+			return true;
+		}
+
+		if (bResult)
+		{
+			if (bAddNewNamedLibrary)
+			{
+				bool bLostCreationRace = false;
+				{
+					FRWScopeLock WriteLock(NamedLibrariesMutex, SLT_Write);
+					FNamedShaderLibraryPtr* LibraryPtr = NamedLibrariesStack.Find(StackKey);
+					if (LibraryPtr == nullptr)
+					{
+						UE_LOGF(LogShaderLibrary, Display, "FLSwitch: opened secondary shader library '%ls' for platform %ls, components %d",
+							*Name, *LexToString(InShaderPlatform), Library->GetNumComponents());
+						NamedLibrariesStack.Emplace(StackKey, Library);
+					}
+					else
+					{
+						bLostCreationRace = true;
+					}
+				}
+				if (bLostCreationRace)
+				{
+					// Release outside the write lock: dropping the last reference runs ~FNamedShaderLibrary, which must not run under NamedLibrariesMutex.
+					Library = nullptr;
+				}
+			}
+
+			if (Library != nullptr)
+			{
+				FShaderPipelineCache::ShaderLibraryStateChanged(FShaderPipelineCache::Opened, InShaderPlatform, Name, INDEX_NONE);
+				for (int32 ComponentID : NewComponentIDs)
+				{
+					FShaderPipelineCache::ShaderLibraryStateChanged(FShaderPipelineCache::OpenedComponent, InShaderPlatform, Name, ComponentID);
+				}
+			}
+		}
+		else if (bAddNewNamedLibrary)
+		{
+			// We didn't find any content, so release the library we created speculatively.
+			if (bPrimaryResident)
+			{
+				UE_LOGF(LogShaderLibrary, Warning, "FLSwitch: could not open secondary shader library '%ls' for platform %ls (no monolithic file or chunked components found in '%ls')",
+					*Name, *LexToString(InShaderPlatform), *Directory);
+			}
+			else
+			{
+				UE_LOGF(LogShaderLibrary, Verbose, "FLSwitch: no secondary shader library '%ls' for platform %ls in '%ls'",
+					*Name, *LexToString(InShaderPlatform), *Directory);
+			}
+			Library = nullptr;
+		}
+		else
+		{
+			UE_LOGF(LogShaderLibrary, Display, "FLSwitch: still no components for secondary shader library '%ls' after probing '%ls'",
+				*Name, *Directory);
+		}
+
+		return bResult;
+	}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 	void CloseLibrary(FString const& Name)
 	{
@@ -1353,6 +1544,34 @@ public:
 				UE_LOGF(LogShaderLibrary, Display, "Closing logical shader library '%ls' with %d components", *Name, RemovedLibrary->GetNumComponents());
 				RemovedLibrary = nullptr;
 			}
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			// Close any secondary entries that live under a suffixed name of the primary's.
+			// Entries can be created before DisableRuntimeFeatureLevelSwitch() was called.
+			{
+				const FString SecondaryKeyPrefix = FString::Printf(TEXT("%s__FLSwitch_"), *Name);
+				TArray<TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>, TInlineAllocator<1>> RemovedSecondaries;
+				{
+					FRWScopeLock WriteLock(NamedLibrariesMutex, SLT_Write);
+					for (TMap<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>::TIterator Iter(NamedLibrariesStack); Iter; ++Iter)
+					{
+						if (Iter.Key().StartsWith(SecondaryKeyPrefix, ESearchCase::CaseSensitive))
+						{
+							RemovedSecondaries.Emplace(Iter.Key(), MoveTemp(Iter.Value()));
+							Iter.RemoveCurrent();
+						}
+					}
+				}
+				// Release and notify outside the write lock (dropping the last reference runs ~FNamedShaderLibrary).
+				for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& RemovedSecondary : RemovedSecondaries)
+				{
+					const EShaderPlatform SecondaryPlatform = RemovedSecondary.Value->ShaderPlatform;
+					UE_LOGF(LogShaderLibrary, Display, "Closing logical shader library '%ls' with %d components", *RemovedSecondary.Key, RemovedSecondary.Value->GetNumComponents());
+					RemovedSecondary.Value = nullptr;
+					FShaderPipelineCache::ShaderLibraryStateChanged(FShaderPipelineCache::Closed, SecondaryPlatform, Name, -1);
+				}
+			}
+#endif
 		}
 
 		// Inform the pipeline cache that the state of loaded libraries has changed
@@ -1559,7 +1778,14 @@ public:
 			{
 				SCOPED_LOADTIMER(LoadShaderResource_PreloadExistingResource);
 				FGraphEventArray PreloadCompletionEvents;
-				Resource->PreloadShaderMap(PreloadCompletionEvents);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+				// Don't preload for the feature level not currently targeted for rendering. Any reads there
+				// will be made on-demand.
+				if (!AllowRuntimeFeatureLevelSwitch() || LibraryInstance->GetPlatform() == GShaderPlatformForFeatureLevel[GetRuntimeSwitchedFeatureLevel()])
+#endif
+				{
+					Resource->PreloadShaderMap(PreloadCompletionEvents);
+				}
 
 				if (Ar && PreloadCompletionEvents.Num() > 0)
 				{
@@ -2692,6 +2918,19 @@ bool FShaderCodeLibrary::OpenLibrary(FString const& Name, FString const& Directo
 	}
 	return bResult;
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+bool FShaderCodeLibrary::OpenLibraryForPlatform(FString const& Name, FString const& Directory, EShaderPlatform InShaderPlatform)
+{
+	// With the switch disabled, no secondary entry may be created.
+	bool bResult = false;
+	if (FShaderLibrariesCollection::Impl && AllowRuntimeFeatureLevelSwitch())
+	{
+		bResult = FShaderLibrariesCollection::Impl->OpenLibraryForPlatform(Name, Directory, InShaderPlatform);
+	}
+	return bResult;
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 void FShaderCodeLibrary::CloseLibrary(FString const& Name)
 {

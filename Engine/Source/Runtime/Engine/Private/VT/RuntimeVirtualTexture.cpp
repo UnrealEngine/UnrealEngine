@@ -7,6 +7,7 @@
 #include "EngineModule.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "Shader/ShaderTypes.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -792,7 +793,7 @@ namespace RuntimeVirtualTexture
 
 	bool IsMaterialTypeSupported(ERuntimeVirtualTextureMaterialType MaterialType)
 	{
-		return IsMaterialTypeSupported(MaterialType, GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel));
+		return IsMaterialTypeSupported(MaterialType, GetRuntimeSwitchedShaderPlatform());
 	}
 }
 

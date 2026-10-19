@@ -58,6 +58,7 @@ public:
 	const TArray<uint8>& GetMeshMaterialMaps() const;
 	const TArray<uint8>& GetGlobalShaderMap() const;
 	bool ReloadGlobalShaders() const;
+	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 	ODSCRecompileCommand GetRecompileCommandType() const { return RecompileCommandType; };
 	int32 NumPayloads() const { return RequestBatch.Num(); }
 

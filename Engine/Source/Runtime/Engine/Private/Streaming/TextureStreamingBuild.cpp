@@ -13,6 +13,7 @@ TextureStreamingBuild.cpp : Contains definitions to build texture streaming data
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FeedbackContext.h"
+#include "RenderUtils.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "Streaming/ActorTextureStreamingBuildDataComponent.h"
 #include "UObject/Package.h"
@@ -207,7 +208,7 @@ static bool GetUnpackedTextureStreamingQualityLevelFeatureLevel(uint32 InPackedV
 		}
 		if (OutFeatureLevel == ERHIFeatureLevel::Num)
 		{
-			OutFeatureLevel = GMaxRHIFeatureLevel;
+			OutFeatureLevel = GetRuntimeSwitchedFeatureLevel();
 		}
 		return true;
 	}
@@ -456,7 +457,7 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 	, bForceNoUseBuiltData(false)
 {
 	ULevel* Level = Primitive && Primitive->GetOwner() ? Primitive->GetOwner()->GetLevel() : nullptr;
-	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
+	UpdateQualityAndFeatureLevel(InQualityLevel, GetRuntimeSwitchedFeatureLevel(), Level);
 }
 
 FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, const IPrimitiveComponent* Primitive)
@@ -474,7 +475,7 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 			Level = OwnerActor->GetLevel();
 		}
 	}
-	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
+	UpdateQualityAndFeatureLevel(InQualityLevel, GetRuntimeSwitchedFeatureLevel(), Level);
 }
 
 FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLevel::Type InQualityLevel, ERHIFeatureLevel::Type InFeatureLevel, bool InUseRelativeBoxes)
@@ -514,7 +515,7 @@ void FStreamingTextureLevelContext::UpdateContext(EMaterialQualityLevel::Type In
 	}
 	BoundStates.Reset();
 
-	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, InLevel);
+	UpdateQualityAndFeatureLevel(InQualityLevel, GetRuntimeSwitchedFeatureLevel(), InLevel);
 
 	if (InLevel)
 	{
@@ -561,7 +562,7 @@ void FStreamingTextureLevelContext::UpdateQualityAndFeatureLevel(EMaterialQualit
 		if (GetUnpackedTextureStreamingQualityLevelFeatureLevel(InLevel->PackedTextureStreamingQualityLevelFeatureLevel, BuiltDataQualityLevel, BuiltDataFeatureLevel))
 		{
 			EMaterialQualityLevel::Type ContextQualityLevel = (QualityLevel == EMaterialQualityLevel::Num) ? GetCachedScalabilityCVars().MaterialQualityLevel : QualityLevel;
-			ERHIFeatureLevel::Type ContextFeatureLevel = (FeatureLevel == ERHIFeatureLevel::Num) ? GMaxRHIFeatureLevel : FeatureLevel;
+			ERHIFeatureLevel::Type ContextFeatureLevel = (FeatureLevel == ERHIFeatureLevel::Num) ? GetRuntimeSwitchedFeatureLevel() : FeatureLevel;
 
 			bIsBuiltDataValid = (ContextQualityLevel == BuiltDataQualityLevel) && (ContextFeatureLevel == BuiltDataFeatureLevel);
 		}

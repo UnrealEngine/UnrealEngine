@@ -10,6 +10,7 @@
 #include "Containers/Ticker.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Optional.h"
+#include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -366,7 +367,10 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 		PSORequestParams.ResourceName = PrecacheData.ResourceName;
 		if (PrecacheData.PSOCollectorIndex != INDEX_NONE)
 		{
-			PSORequestParams.CollectorName = PSOPrecacheType == EPSOPrecacheType::Global ? FGlobalPSOCollectorManager::GetName(PrecacheData.PSOCollectorIndex) : FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), PrecacheData.PSOCollectorIndex);
+			const ERHIFeatureLevel::Type CollectorNameFeatureLevel = PrecacheData.CollectionFeatureLevel != ERHIFeatureLevel::Num
+				? PrecacheData.CollectionFeatureLevel
+				: GetRuntimeSwitchedFeatureLevel();
+			PSORequestParams.CollectorName = PSOPrecacheType == EPSOPrecacheType::Global ? FGlobalPSOCollectorManager::GetName(PrecacheData.PSOCollectorIndex) : FPSOCollectorCreateManager::GetName(GetFeatureLevelShadingPath(CollectorNameFeatureLevel), PrecacheData.PSOCollectorIndex);
 		}
 		else
 		{

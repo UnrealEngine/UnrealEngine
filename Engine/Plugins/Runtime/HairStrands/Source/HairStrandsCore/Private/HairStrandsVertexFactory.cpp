@@ -332,6 +332,7 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::InitRHI(FRHICommandL
 template<bool bSupportLinearSweptSpheres>
 void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ReleaseRHI()
 {
+	bIsInitialized = false;
 	FVertexFactory::ReleaseRHI();
 }
 
@@ -340,11 +341,10 @@ template class THairStrandsVertexFactory<true>;
 template class THairStrandsVertexFactory<false>;
 
 template<bool bSupportLinearSweptSpheres>
-void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertexFetchElements(EShaderPlatform ShaderPlatform, EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
 {
 #if VF_STRANDS_SUPPORT_GPU_SCENE
-	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel)
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (StaticType.UsesPrimitiveIdStream(ShaderPlatform))
 	{
 		Elements.Add(InstanceCullingVertexElement(0, 13, InstanceCullingVertexElementStride));
 	}

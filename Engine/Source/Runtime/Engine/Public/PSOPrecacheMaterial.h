@@ -147,6 +147,13 @@ extern ENGINE_API void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheR
  */
 extern ENGINE_API void ClearMaterialPSORequests();
 
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+/**
+ * Waits for material shader collection and preload dispatch to finish, not their asynchronous work. Game thread only.
+ */
+extern ENGINE_API void WaitForPendingMaterialPSOCollectionTasks();
+#endif
+
 /**
  * Check if all precached PSOs for active materials need to be kept in memory
  */

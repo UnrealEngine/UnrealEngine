@@ -704,9 +704,9 @@ void FShaderMapResource::ReleaseShaders()
 }
 
 
-void FShaderMapResource::ReleaseRHI()
-{
 #if RHI_RAYTRACING
+void FShaderMapResource::RemoveFromRayTracingLibraries()
+{
 	if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
 	{
 		check(NumRHIShaders == static_cast<uint32>(RayTracingLibraryIndices.Num()));
@@ -733,11 +733,31 @@ void FShaderMapResource::ReleaseRHI()
 			}
 		}
 	}
+}
+#endif // RHI_RAYTRACING
+
+void FShaderMapResource::ReleaseRHI()
+{
+#if RHI_RAYTRACING
+	RemoveFromRayTracingLibraries();
 	RayTracingLibraryIndices.Empty();
 #endif // RHI_RAYTRACING
 
 	ReleaseShaders();
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+int64 FShaderMapResource::ReleaseInactivePlatformShaderResources()
+{
+#if RHI_RAYTRACING
+	// Keep the index storage; re-created shaders register into it again.
+	RemoveFromRayTracingLibraries();
+#endif // RHI_RAYTRACING
+
+	ReleaseShaders();
+	return 0;
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 void FShaderMapResource::BeginCreateAllShaders()
 {

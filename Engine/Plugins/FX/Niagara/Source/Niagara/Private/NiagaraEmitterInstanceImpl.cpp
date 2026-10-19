@@ -16,6 +16,8 @@
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraComponentSettings.h"
 #include "NiagaraSystemSimulation.h"
+#include "RenderUtils.h"
+#include "RHIDefinitions.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Custom Events"), STAT_NiagaraNumCustomEvents, STATGROUP_Niagara);
 
@@ -377,7 +379,14 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 			GPUExecContext->ProfilingComponentPtr = ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
 			GPUExecContext->ProfilingEmitterPtr = VersionedEmitter.ToWeakPtr();
 			GPUExecContext->MainDataSet = ParticleDataSet;
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+			const ERHIFeatureLevel::Type FeatureLevel = ParentSystemInstance
+				? ParentSystemInstance->GetFeatureLevel()
+				: GetRuntimeSwitchedFeatureLevel();
+			GPUExecContext->GPUScript_RT = EmitterData->GetGPUComputeScript()->GetRenderThreadScript(FeatureLevel);
+#else
 			GPUExecContext->GPUScript_RT = EmitterData->GetGPUComputeScript()->GetRenderThreadScript();
+#endif
 		#if STATS
 			GPUExecContext->SystemStatID = GetSystemStatID(false, false);
 			GPUExecContext->EmitterStatID = GetEmitterStatID(false, false);
@@ -1410,7 +1419,13 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	 */
 	if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && GPUExecContext != nullptr)
 	{
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		// Allow either because a switch can occur between Init and Tick.
+		check(GPUExecContext->GPUScript_RT == EmitterData->GetGPUComputeScript()->GetRenderThreadScript(ERHIFeatureLevel::ES3_1)
+			|| GPUExecContext->GPUScript_RT == EmitterData->GetGPUComputeScript()->GetRenderThreadScript());
+#else
 		check(GPUExecContext->GPUScript_RT == EmitterData->GetGPUComputeScript()->GetRenderThreadScript());
+#endif
 
 #if NIAGARA_SYSTEM_CAPTURE
 		if (ParentSystemInstance->ShouldCaptureThisFrame())
