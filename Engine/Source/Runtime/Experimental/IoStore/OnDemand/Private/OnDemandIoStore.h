@@ -478,7 +478,7 @@ static_assert(sizeof(FOnDemandChunkInfoIndex) == sizeof(uint32));
 template<typename Allocator /*= FDefaultAllocator*/>
 struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 {
-	using FStorage = TSortedSet<FOnDemandChunkInfoIndex>;
+	using FStorage = TSortedSet<FOnDemandChunkInfoIndex, Allocator>;
 
 	TOnDemandChunkInfoList() = default;
 
