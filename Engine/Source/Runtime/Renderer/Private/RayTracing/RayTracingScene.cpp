@@ -1089,6 +1089,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 		InstanceDebugData.Flags = bDynamic ? 1 : 0;
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
 		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
+		InstanceDebugData.RayTracingGroupId = Proxy ? uint32(Proxy->GetRayTracingGroupId()) : UINT32_MAX;
 
 		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
 	}
@@ -1188,6 +1189,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTra
 		InstanceDebugData.Flags = bDynamic ? 1 : 0;
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
 		InstanceDebugData.ProxyHash = Proxy ? Proxy->GetTypeHash() : 0;
+		InstanceDebugData.RayTracingGroupId = Proxy ? uint32(Proxy->GetRayTracingGroupId()) : UINT32_MAX;
 
 		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
 	}

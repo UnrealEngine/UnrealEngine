@@ -59,6 +59,7 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 		}
 		AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
 		AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
+		AddVisualizationMode(TEXT("RayTracingGroup"), LOCTEXT("RayTracingGroup", "Ray Tracing Group"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP, false);
 		AddVisualizationMode(TEXT("Picker"), LOCTEXT("Picker", "Picker"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PICKER, false);
 		AddVisualizationMode(TEXT("LightGridOccupancy"), LOCTEXT("LightGridOccupancy", "Light Grid Occupancy"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT, false);
 

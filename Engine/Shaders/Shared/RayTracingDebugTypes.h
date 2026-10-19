@@ -20,12 +20,17 @@ struct FRayTracingInstanceDebugData
 	UINT32_TYPE Flags;
 	UINT32_TYPE ProxyHash;
 	UINT64_TYPE GeometryAddress;
+	UINT32_TYPE RayTracingGroupId;
+	// Keeps the stride a multiple of 8 so the C++ and HLSL layouts match.
+	UINT32_TYPE Padding;
 
 #ifdef __cplusplus
 	FRayTracingInstanceDebugData()
 		: Flags(0)
 		, ProxyHash(0)
 		, GeometryAddress(0)
+		, RayTracingGroupId(UINT32_MAX)
+		, Padding(0)
 	{}
 #endif
 };

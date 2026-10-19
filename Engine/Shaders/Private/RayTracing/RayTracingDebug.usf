@@ -387,6 +387,10 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		case RAY_TRACING_DEBUG_VIZ_PROXY_TYPE:
 			Result.rgb = IntToColor(InstanceDebugData.ProxyHash);
 			break;
+		case RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP:
+			// Primitives without a ray tracing group are drawn in gray.
+			Result.rgb = InstanceDebugData.RayTracingGroupId != 0xFFFFFFFFu ? IntToColor(InstanceDebugData.RayTracingGroupId) : float3(0.1f, 0.1f, 0.1f);
+			break;
 		case RAY_TRACING_DEBUG_VIZ_HITKIND:
 			Result.rgb = Payload.IsFrontFace() ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 			break;
