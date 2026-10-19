@@ -531,6 +531,9 @@ public:
 	 */
 	CORE_API TSharedFuture<FString> EndCapture(FGraphEventRef EventToSignal = {});
 
+	/** End Capture without writing the file. Anything already written to disk is deleted, and exit on completion is skipped. Has no effect once the capture has ended. */
+	CORE_API void DiscardCapture();
+
 	/**
 	 * End Capture and write the file out immediately without waiting a frame for the render thread to catch up.
 	 * Does not handle Exit on completion (e.g via -ExitAfterCsvProfiling) or repeats
@@ -636,6 +639,7 @@ private:
 
 	bool bInsertEndFrameAtFrameStart;
 	bool bNamedEventsWasEnabled;
+	bool bDiscardCapture;
 
 	uint64 LastEndFrameTimestamp;
 	uint32 CaptureEndFrameCount;

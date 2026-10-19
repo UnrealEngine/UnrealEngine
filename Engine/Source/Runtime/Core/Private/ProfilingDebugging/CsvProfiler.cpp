@@ -1128,6 +1128,10 @@ static void HandleCSVProfileCommand(const TArray<FString>& Args)
 	{
 		FCsvProfiler::Get()->EndCapture();
 	}
+	else if (Param == TEXT("DISCARD"))
+	{
+		FCsvProfiler::Get()->DiscardCapture();
+	}
 	else if (FParse::Value(*Param, TEXT("STARTFILE="), GCsvFileName))
 	{
 	}
@@ -3845,6 +3849,7 @@ FCsvProfiler::FCsvProfiler()
 	, CsvGUID(FGuid(0, 0, 0, 0))
 	, bInsertEndFrameAtFrameStart(false)
 	, bNamedEventsWasEnabled(false)
+	, bDiscardCapture(false)
 	, LastEndFrameTimestamp(0)
 	, CaptureEndFrameCount(0)
 	, CaptureStartTime(0.0)
@@ -4080,6 +4085,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	GCsvRepeatFrameCount = NumFramesToCapture;
 	CaptureFrameNumber = 0;
 	CaptureFrameNumberRT = 0;
+	bDiscardCapture = false;
 
 	if (EnumHasAnyFlags(CurrentCommand.Flags, ECsvProfilerFlags::BootCapture))
 	{
@@ -4421,7 +4427,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 	// Signal the async completion callback, if one was provided when the capture was stopped.
 	if (CurrentCommand.Completion)
 	{
-		CurrentCommand.Completion->SetValue(OutputFilename);
+		CurrentCommand.Completion->SetValue(bDiscardCapture ? FString() : OutputFilename);
 		delete CurrentCommand.Completion;
 	}
 
@@ -4455,7 +4461,8 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 	}
 
 	// Request exit if requested. Note: we don't do this on a bForceEndCapture. As per the header doc, it explicitly doesn't handle Exit on completion.
-	if (bCaptureEnded && !bForceEndCapture && !IsEngineExitRequested() && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
+	// A discarded capture didn't produce a CSV, so it doesn't count as completing
+	if (bCaptureEnded && !bForceEndCapture && !bDiscardCapture && !IsEngineExitRequested() && (GCsvExitOnCompletion || FParse::Param(FCommandLine::Get(), TEXT("ExitAfterCsvProfiling"))))
 	{
 		bool bForceExit = !!CVarCsvForceExit.GetValueOnGameThread();
 		FPlatformMisc::RequestExit(bForceExit, TEXT("CsvProfiler.ExitAfterCsvProfiling"));
@@ -4701,6 +4708,18 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 	return Future;
 }
 
+void FCsvProfiler::DiscardCapture()
+{
+	check(IsInGameThread());
+
+	// Once the capture has stopped, the file may already be being finalized
+	if (IsCapturing())
+	{
+		bDiscardCapture = true;
+	}
+	EndCapture();
+}
+
 void FCsvProfiler::FinalizeCsvFile()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCsvProfiler_FinalizeCsvFile);
@@ -4721,19 +4740,34 @@ void FCsvProfiler::FinalizeCsvFile()
 
 	CurrentMetadata.Add(TEXT("CsvCaptureEndedByEngineExit"), GCsvCaptureEndedByEngineExit ? TEXT("1") : TEXT("0"));
 
-	CsvWriter->Finalize(CurrentMetadata);
+	if (!bDiscardCapture)
+	{
+		CsvWriter->Finalize(CurrentMetadata);
+	}
 
+	// Also closes the file, which must happen before a discarded file can be deleted
 	delete CsvWriter;
 	CsvWriter = nullptr;
 
 	// TODO - Probably need to clear the frame boundaries after each completed CSV row
 	GFrameBoundaries.Clear();
 
-	UE_LOGF(LogCsvProfiler, Display, "Capture Ended. Writing CSV to file : %ls", *OutputFilename);
+	if (bDiscardCapture)
+	{
+		IFileManager::Get().Delete(*OutputFilename);
+		UE_LOGF(LogCsvProfiler, Display, "Capture Ended. Discarded CSV file : %ls", *OutputFilename);
+	}
+	else
+	{
+		UE_LOGF(LogCsvProfiler, Display, "Capture Ended. Writing CSV to file : %ls", *OutputFilename);
+	}
 	UE_LOGF(LogCsvProfiler, Display, "  Frames : %d", CaptureEndFrameCount);
 	UE_LOGF(LogCsvProfiler, Display, "  Peak memory usage  : %.2fMB", float(MemoryBytesAtEndOfCapture) / (1024.0f * 1024.0f));
 
-	OnCSVProfileFinished().Broadcast(OutputFilename);
+	if (!bDiscardCapture)
+	{
+		OnCSVProfileFinished().Broadcast(OutputFilename);
+	}
 
 	float FinalizeDuration = float(FPlatformTime::Seconds() - FinalizeStartTime);
 	UE_LOGF(LogCsvProfiler, Display, "  CSV finalize time : %.3f seconds", FinalizeDuration);
