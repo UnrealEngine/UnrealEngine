@@ -1366,7 +1366,7 @@ namespace UnrealBuildTool
 			// Modules can have different dependencies per target due to conditionals in the Build.cs.
 			// As such, we have to key by the actual included public modules.
 			Span<char> buffer = stackalloc char[8192];
-			StackStringBuilder sb = new(buffer);
+			using StackStringBuilder sb = new(buffer);
 			sb.Append(pchHeaderFile.FullName);
 			sb.Append(compileEnvironment.Platform.ToString());
 			foreach (string moduleName in moduleToIncludePathsOnlyFlag.Keys.Select(x => x.Name).OrderBy(x => x))

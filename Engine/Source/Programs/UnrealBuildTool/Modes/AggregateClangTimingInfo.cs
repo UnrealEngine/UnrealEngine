@@ -261,7 +261,8 @@ namespace UnrealBuildTool
 			{
 				logger.LogDebug("Parsing {SourceFile}", sourceFile.FullName);
 				FileReference jsonFile = new($"{sourceFile.FullName}.json");
-				ClangTrace? trace = await JsonSerializer.DeserializeAsync<ClangTrace>(File.OpenRead(jsonFile.FullName));
+				await using FileStream jsonStream = File.OpenRead(jsonFile.FullName);
+				ClangTrace? trace = await JsonSerializer.DeserializeAsync<ClangTrace>(jsonStream);
 				if (trace == null)
 				{
 					throw new NullReferenceException($"Unable to deserialize {jsonFile}");

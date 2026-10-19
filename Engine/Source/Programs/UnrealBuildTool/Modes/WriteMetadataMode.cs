@@ -144,7 +144,9 @@ namespace UnrealBuildTool
 					{
 						// Otherwise write it to a buffer first
 						string outputText;
+#pragma warning disable CA2000 // False positive, the using statement disposes it
 						using (StringWriter writer = new())
+#pragma warning restore CA2000
 						{
 							manifest.Write(writer);
 							outputText = writer.ToString();

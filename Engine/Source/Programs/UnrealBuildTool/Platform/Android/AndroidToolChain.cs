@@ -1576,7 +1576,6 @@ namespace UnrealBuildTool
 
 		public void SignApk(FileReference sourceApk, FileReference targetApk, string keyStore, string keyStorePassword, string keyAlias, string keyPassword, bool bZipAlign = false)
 		{
-			Process proc;
 			ProcessStartInfo startInfo;
 			string buildTools = GetBuildToolsPath();
 
@@ -1590,10 +1589,10 @@ namespace UnrealBuildTool
 
 				startInfo.Arguments = $"-P 16 -f -v 4 {sourceApk.FullName} {targetApk.FullName}";
 
-				proc = new Process();
-				proc.StartInfo = startInfo;
-				proc.Start();
-				proc.WaitForExit();
+				using Process zipAlignProc = new();
+				zipAlignProc.StartInfo = startInfo;
+				zipAlignProc.Start();
+				zipAlignProc.WaitForExit();
 			}
 
 			string apkSigner = Path.Combine(buildTools, "apksigner" + (OperatingSystem.IsWindows() ? ".bat" : ""));
@@ -1634,7 +1633,7 @@ namespace UnrealBuildTool
 				startInfo.ArgumentList.Add("\"" + apkSigner + "\" sign --ks \"" + keyStore + "\" --ks-pass pass:" + keyStorePassword + " --ks-key-alias " + keyAlias + " --key-pass pass:" + keyPassword + " --out \"" + targetApk.FullName + "2\" \"" + sourceApk.FullName + "\"");
 			}
 
-			proc = new Process();
+			using Process proc = new();
 			proc.StartInfo = startInfo;
 			proc.Start();
 			proc.WaitForExit();

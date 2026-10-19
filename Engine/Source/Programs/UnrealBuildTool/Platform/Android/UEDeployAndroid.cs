@@ -2246,7 +2246,7 @@ LD_HWASAN=1 exec $cmd";
 
 			GradleFailureCapture capture = new();
 
-			Process proc = new();
+			using Process proc = new();
 			proc.StartInfo = startInfo;
 			proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
 			proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, logger, capture);
@@ -6390,7 +6390,7 @@ popd
 			}
 
 #pragma warning disable CA5351 // Not used for cryptography, would be disruptive to users to change hash algo
-			MD5 md5 = MD5.Create();
+			using MD5 md5 = MD5.Create();
 #pragma warning restore CA5351
 			byte[]? totalHashBytes = null;
 

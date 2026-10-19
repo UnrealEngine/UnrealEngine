@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 				symbolsFile = FileItem.GetItemByPath(Path.Combine(LinkEnvironment.OutputDirectory.FullName, OutputFile.Location.GetFileNameWithoutExtension() + ".psym"));
 			}
 
-			StringWriter Out = new()
+			using StringWriter Out = new()
 			{
 				NewLine = bUseCmdExe ? "\r\n" : "\n"
 			};
@@ -1424,7 +1424,7 @@ namespace UnrealBuildTool
 				FileItem linkResponseFileItem = Graph.CreateIntermediateTextFile(linkResponseFileName, linkAction.ResponseFileContents);
 				linkAction.PrerequisiteItems.Add(linkResponseFileItem);
 
-				StringWriter linkWriter = new();
+				using StringWriter linkWriter = new();
 				if (bUseCmdExe)
 				{
 					linkWriter.NewLine = "\r\n";

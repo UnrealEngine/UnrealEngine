@@ -643,12 +643,16 @@ namespace UnrealBuildTool
 			logger.LogInformation("Horde URL: {Server}, Pool: {Pool}, Cluster: {Cluster}, Condition: {Condition}, Connection: {Connection}, Encryption: {Encryption}, MaxCores: {MaxCores}, MaxWorkers: {MaxWorkers}, MaxIdle: {MaxIdle}s",
 				server, hordeConfig.HordePool ?? "(none)", hordeConfig.HordeCluster ?? "(none)", hordeConfig.HordeCondition ?? "(none)", connectionMode?.ToString() ?? "(none)", encryption?.ToString() ?? "(none)",
 				hordeConfig.HordeMaxCores, hordeConfig.HordeMaxWorkers, hordeConfig.HordeMaxIdle);
+			UBAHordeSession? session = null;
 			try
 			{
-				UBAHordeSession session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger);
+				session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger);
 				hordeCreateTimlineEvent.Dispose();
 				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
-				return (session, "Ready");
+				// The caller owns the session from here, so the finally block mustn't dispose it
+				UBAHordeSession readySession = session;
+				session = null;
+				return (readySession, "Ready");
 			}
 			catch (TaskCanceledException)
 			{
@@ -663,6 +667,13 @@ namespace UnrealBuildTool
 			{
 				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Information, ex, "Unable to create Horde session: {Message}", ex.Message);
 				return (null, ex.Message);
+			}
+			finally
+			{
+				if (session != null)
+				{
+					await session.DisposeAsync();
+				}
 			}
 		}
 

@@ -1131,7 +1131,9 @@ namespace UnrealBuildTool
 
 					Console.WriteLine("params: {0}", String.Join(" ", arguments));
 
+#pragma warning disable CA2000 // Utils.RunLocalProcess takes ownership and disposes it
 					Process localProcess = new();
+#pragma warning restore CA2000
 					localProcess.StartInfo = new ProcessStartInfo("/usr/bin/env", String.Join(" ", arguments));
 					localProcess.OutputDataReceived += (sender, args) => { LocalProcessOutput(args, false, logger); };
 					localProcess.ErrorDataReceived += (sender, args) =>

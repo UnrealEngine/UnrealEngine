@@ -417,7 +417,10 @@ namespace UnrealBuildTool
 			_ignoredDirectories = ignoreFileLines.Select(x => x.Trim()).Where(x => x.Length > 0).Select(x => new DirectoryReference(x));
 
 			// Read the root paths file
-			_rootPaths = new(new BinaryArchiveReader(_rootPathsFile));
+			using (BinaryArchiveReader rootPathsReader = new(_rootPathsFile))
+			{
+				_rootPaths = new(rootPathsReader);
+			}
 
 			// Remove analyzedSourceFiles array from each line so all the lines can be more efficiently deduped.
 			Regex removeRegex = new("\"analyzedSourceFiles\":\\[.*?\\],", RegexOptions.Compiled);

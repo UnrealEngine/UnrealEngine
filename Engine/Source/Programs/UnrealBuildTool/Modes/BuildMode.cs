@@ -1731,7 +1731,9 @@ namespace UnrealBuildTool
 
 				if (bTestDumpDetection)
 				{
+#pragma warning disable CA2000 // Left open on purpose, so that copying it fails
 					System.IO.File.Create(System.IO.Path.Combine(tmpDir.FullName, Guid.NewGuid().ToString() + ".dmp")); //.Close(); Intentionally not closed, to trigger catch() block below
+#pragma warning restore CA2000
 				}
 
 				List<DirectoryReference> accessibleTmpDirectories = [tmpDir];

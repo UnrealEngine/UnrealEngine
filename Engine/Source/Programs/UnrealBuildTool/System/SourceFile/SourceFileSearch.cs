@@ -53,40 +53,6 @@ namespace UnrealBuildTool
 		{
 			return FindFiles(DirectoryItem.GetItemByDirectoryReference(directoryToSearch), subdirectoryNamesToExclude, searchSubdirectories, searchedDirectories);
 		}
-		public static List<FileReference> FindFiles2(IEnumerable<DirectoryReference> directoriesToSearch, List<string>? subdirectoryNamesToExclude = null, bool searchSubdirectories = true, HashSet<DirectoryReference>? searchedDirectories = null)
-		{
-			// Build a list of directory names that we don't want to search under. We always ignore intermediate directories.
-			string[] excludedDirectorySuffixes;
-			if (subdirectoryNamesToExclude == null)
-			{
-				excludedDirectorySuffixes = s_defaultExcludedDirectorySuffixes;
-			}
-			else
-			{
-				excludedDirectorySuffixes = [.. subdirectoryNamesToExclude.Select(x => $"{Path.DirectorySeparatorChar}{x}").Union(s_defaultExcludedDirectorySuffixes)];
-			}
-
-			// Find all the files
-			List<FileReference> foundFiles = [];
-
-			ParallelQueue queue = new();
-			foreach (DirectoryReference dir in directoriesToSearch)
-			{
-				queue.Enqueue(() =>
-				{
-					DirectoryItem dirItem = DirectoryItem.GetItemByDirectoryReference(dir);
-					if (searchSubdirectories)
-					{
-						FindFilesInternalRecursive(dirItem, excludedDirectorySuffixes, foundFiles, searchedDirectories, queue);
-					}
-					else
-					{
-						FindFilesInternal(dirItem, foundFiles, searchedDirectories, queue);
-					}
-				});
-			}
-			return foundFiles;
-		}
 
 		public static List<FileReference> FindFiles(DirectoryItem directoryToSearch, List<string>? subdirectoryNamesToExclude = null, bool searchSubdirectories = true, HashSet<DirectoryReference>? searchedDirectories = null)
 		{
@@ -105,34 +71,18 @@ namespace UnrealBuildTool
 			List<FileReference> foundFiles = [];
 			if (searchSubdirectories)
 			{
-				FindFilesInternalRecursive(directoryToSearch, excludedDirectorySuffixes, foundFiles, searchedDirectories, null);
+				FindFilesInternalRecursive(directoryToSearch, excludedDirectorySuffixes, foundFiles, searchedDirectories);
 			}
 			else
 			{
-				FindFilesInternal(directoryToSearch, foundFiles, searchedDirectories, null);
+				FindFilesInternal(directoryToSearch, foundFiles, searchedDirectories);
 			}
 			return foundFiles;
 		}
 
-		static bool FindFilesInternal(DirectoryItem directory, List<FileReference> foundFiles, HashSet<DirectoryReference>? searchedDirectories, ParallelQueue? queue)
+		static bool FindFilesInternal(DirectoryItem directory, List<FileReference> foundFiles, HashSet<DirectoryReference>? searchedDirectories)
 		{
-			if (queue != null && searchedDirectories != null)
-			{
-				lock (searchedDirectories)
-				{
-					searchedDirectories.Add(directory.Location);
-				}
-			}
-			else
-			{
-				searchedDirectories?.Add(directory.Location);
-			}
-
-			List<FileReference> originalFoundFiles = foundFiles;
-			if (queue != null)
-			{
-				foundFiles = [];
-			}
+			searchedDirectories?.Add(directory.Location);
 
 			foreach (FileItem file in directory.EnumerateFiles())
 			{
@@ -155,20 +105,12 @@ namespace UnrealBuildTool
 				foundFiles.Add(file.Location);
 			}
 
-			if (queue != null)
-			{
-				lock (originalFoundFiles)
-				{
-					originalFoundFiles.AddRange(foundFiles);
-				}
-			}
-
 			return true;
 		}
 
-		static void FindFilesInternalRecursive(DirectoryItem directory, string[] excludedDirectorySuffixes, List<FileReference> foundFiles, HashSet<DirectoryReference>? searchedDirectories, ParallelQueue? queue)
+		static void FindFilesInternalRecursive(DirectoryItem directory, string[] excludedDirectorySuffixes, List<FileReference> foundFiles, HashSet<DirectoryReference>? searchedDirectories)
 		{
-			if (!FindFilesInternal(directory, foundFiles, searchedDirectories, queue))
+			if (!FindFilesInternal(directory, foundFiles, searchedDirectories))
 			{
 				return;
 			}
@@ -185,14 +127,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (queue != null)
-				{
-					queue.Enqueue(() => FindFilesInternalRecursive(subDirectory, excludedDirectorySuffixes, foundFiles, searchedDirectories, queue));
-				}
-				else
-				{
-					FindFilesInternalRecursive(subDirectory, excludedDirectorySuffixes, foundFiles, searchedDirectories, queue);
-				}
+				FindFilesInternalRecursive(subDirectory, excludedDirectorySuffixes, foundFiles, searchedDirectories);
 			}
 		}
 

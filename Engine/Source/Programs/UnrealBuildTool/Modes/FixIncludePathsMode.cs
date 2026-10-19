@@ -322,8 +322,7 @@ namespace UnrealBuildTool
 										{
 											if (bCheckoutWithP4)
 											{
-												System.Diagnostics.Process process = new();
-												System.Diagnostics.ProcessStartInfo startInfo = new();
+												using System.Diagnostics.Process process = new();
 												process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
 												process.StartInfo.FileName = "p4.exe";
 												process.StartInfo.Arguments = $"edit {inputFile.FullName}";

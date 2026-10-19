@@ -310,7 +310,7 @@ namespace UnrealBuildTool
 			{
 				// Generate vproject JSON
 				StringWriter writer = new();
-				EpicGames.Core.JsonWriter outJSON = new(writer);
+				using EpicGames.Core.JsonWriter outJSON = new(writer);
 				outJSON.WriteObjectStart();
 				{
 					outJSON.WriteArrayStart("packages");
@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 			{
 				// Generate JSON
 				StringWriter writer = new();
-				EpicGames.Core.JsonWriter outJSON = new(writer);
+				using EpicGames.Core.JsonWriter outJSON = new(writer);
 				outJSON.WriteObjectStart();
 				{
 					// Folders

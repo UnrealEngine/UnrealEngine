@@ -303,7 +303,7 @@ namespace UnrealBuildTool
 			// Generate JSON
 			using (StreamWriter writer = new(filePath.FullName))
 			{
-				EpicGames.Core.JsonWriter outJSON = new(writer);
+				using EpicGames.Core.JsonWriter outJSON = new(writer);
 				outJSON.WriteObjectStart();
 				{
 					outJSON.WriteArrayStart("packages");

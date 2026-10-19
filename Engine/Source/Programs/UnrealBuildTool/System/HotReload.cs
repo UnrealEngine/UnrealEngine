@@ -631,7 +631,8 @@ namespace UnrealBuildTool
 					HashSet<string>? disallowedOutputFileNames = null;
 					if (targetDescriptor.LiveCodingModules.GetExtension() == ".json")
 					{
-						LiveCodingModules? modules = JsonSerializer.Deserialize<LiveCodingModules>(File.OpenRead(targetDescriptor.LiveCodingModules.FullName));
+						using FileStream modulesStream = File.OpenRead(targetDescriptor.LiveCodingModules.FullName);
+						LiveCodingModules? modules = JsonSerializer.Deserialize<LiveCodingModules>(modulesStream);
 						if (modules == null)
 						{
 							throw new BuildException("Unable to load live coding modules file '{0}'", targetDescriptor.LiveCodingModules.FullName);

@@ -591,7 +591,7 @@ namespace UnrealBuildTool
 			UHTModuleInfo[] moduleInfoArray = new UHTModuleInfo[modulesSortedByType.Count];
 
 			{
-				ParallelQueue queue = new();
+				using ParallelQueue queue = new();
 				IReadOnlySet<string> excludedFolders = UEBuildPlatform.GetBuildPlatform(platform).GetExcludedFolderNames();
 				for (int idx = 0; idx < modulesSortedByType.Count; idx++)
 				{

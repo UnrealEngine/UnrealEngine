@@ -228,9 +228,11 @@ namespace UnrealBuildTool
 			}
 
 			using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(logger, true);
+#pragma warning disable CA2000 // Owned by the tracer provider's processors, which dispose them when the provider is disposed in the finally block below
 			EpicGames.UBA.ITrace ubaTrace = EpicGames.UBA.ITrace.Create(traceName, traceFile, true, traceChannel);
 
 			LoggerSummaryExporter loggerSummaryExporter = new(logger, 4);
+#pragma warning restore CA2000
 			OpenTelemetrySupportInternal.UbtTracerProvider = Sdk.CreateTracerProviderBuilder()
 				.AddSource("UnrealBuildTool")
 				.ConfigureResource(resource =>

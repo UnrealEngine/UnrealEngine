@@ -320,7 +320,7 @@ namespace UnrealBuildTool
 				try
 				{
 					// will throw if the service doesn't exist, which it should if IB is present but just incase...
-					System.ServiceProcess.ServiceController sc = new("Incredibuild Agent");
+					using System.ServiceProcess.ServiceController sc = new("Incredibuild Agent");
 					if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running)
 					{
 						return false;
@@ -671,7 +671,7 @@ namespace UnrealBuildTool
 			try
 			{
 				// Start the process, redirecting stdout/stderr if requested.
-				Process xgeProcess = new();
+				using Process xgeProcess = new();
 				xgeProcess.StartInfo = xgeStartInfo;
 				bool bShouldRedirectOuput = outputEventHandler != null;
 				if (bShouldRedirectOuput)

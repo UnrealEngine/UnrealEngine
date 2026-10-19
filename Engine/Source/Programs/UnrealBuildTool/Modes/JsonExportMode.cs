@@ -51,7 +51,9 @@ namespace UnrealBuildTool
 				// Execute code generation actions
 				if (bExecCodeGenActions)
 				{
+#pragma warning disable CA2000 // False positive, the using statement disposes it
 					using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
+#pragma warning restore CA2000
 					{
 						// Create the makefile
 						TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, Logger);

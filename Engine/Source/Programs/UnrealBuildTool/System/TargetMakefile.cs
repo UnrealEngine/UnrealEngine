@@ -1088,7 +1088,7 @@ namespace UnrealBuildTool
 				// Find the set of files that contain reflection markup
 				ConcurrentBag<FileItem> newFilesWithMarkupBag = [];
 				ConcurrentBag<FileItem> newVerseSourceFilesBag = [];
-				ParallelQueue queue = new();
+				using (ParallelQueue queue = new())
 				{
 					foreach (DirectoryItem sourceDirectory in makefile.SourceDirectories)
 					{

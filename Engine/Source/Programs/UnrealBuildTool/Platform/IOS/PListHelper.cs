@@ -531,9 +531,10 @@ namespace UnrealBuildTool
 					String.IsNullOrEmpty(Doc.DocumentType!.InternalSubset) ? null : Doc.DocumentType!.InternalSubset),
 				Doc.DocumentType!);
 
-			XmlWriter writer = XmlWriter.Create(textOut, settings);
-
-			Doc.Save(writer);
+			using (XmlWriter writer = XmlWriter.Create(textOut, settings))
+			{
+				Doc.Save(writer);
+			}
 
 			// Remove the space from any standalone XML elements because the iOS parser does not handle them
 			return Regex.Replace(textOut.ToString(), @"<(?<tag>\S+) />", "<${tag}/>");

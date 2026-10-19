@@ -103,6 +103,7 @@ namespace UnrealBuildTool
 				{
 					return new HordePreflightSourceFileWorkingSet();
 				}
+#pragma warning disable CA2000 // False positive, the TryCreate methods only return false with a null working set
 				else if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
 				{
 					return workingSet;
@@ -115,6 +116,7 @@ namespace UnrealBuildTool
 				{
 					return workingSet;
 				}
+#pragma warning restore CA2000
 			}
 			return new EmptySourceFileWorkingSet();
 		}

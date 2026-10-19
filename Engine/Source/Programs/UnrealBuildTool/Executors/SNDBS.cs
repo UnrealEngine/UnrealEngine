@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 				{
 					// Start the process, redirecting stdout/stderr if requested.
 					DateTime startTimeUTC = DateTime.UtcNow;
-					Process localProcess = new();
+					using Process localProcess = new();
 					localProcess.StartInfo = snDbsStartInfo;
 					snDbsStartInfo.RedirectStandardError = true;
 					snDbsStartInfo.RedirectStandardOutput = true;

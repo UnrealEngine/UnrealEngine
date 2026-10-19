@@ -239,7 +239,7 @@ namespace UnrealBuildTool
 			startInfo.UseShellExecute = false;
 			startInfo.RedirectStandardOutput = true;
 
-			Process process = new();
+			using Process process = new();
 			process.StartInfo = startInfo;
 			try
 			{

@@ -1370,7 +1370,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				Process fbProcess = new();
+				using Process fbProcess = new();
 				fbProcess.StartInfo = fbStartInfo;
 				fbProcess.EnableRaisingEvents = true;
 

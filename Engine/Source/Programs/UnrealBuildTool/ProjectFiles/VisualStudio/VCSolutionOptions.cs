@@ -353,7 +353,7 @@ namespace UnrealBuildTool
 
 		public void Read(Stream inputStream, VCProjectFileFormat format)
 		{
-			BinaryReader reader = new(inputStream, Encoding.Unicode);
+			using BinaryReader reader = new(inputStream, Encoding.Unicode, leaveOpen: true);
 			ReadOpenProjects(reader, format);
 			ReadSelectedProjects(reader);
 			ReadEpilogue(reader);
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 
 		public void Write(Stream outputStream, VCProjectFileFormat format)
 		{
-			BinaryWriter writer = new(outputStream, Encoding.Unicode);
+			using BinaryWriter writer = new(outputStream, Encoding.Unicode, leaveOpen: true);
 			WriteOpenProjects(writer, format);
 			WriteSelectedProjects(writer);
 			WriteEpilogue(writer);
@@ -552,7 +552,7 @@ namespace UnrealBuildTool
 			{
 				using (MemoryStream inputStream = new(data, false))
 				{
-					BinaryReader reader = new(inputStream, Encoding.Unicode);
+					using BinaryReader reader = new(inputStream, Encoding.Unicode, leaveOpen: true);
 					while (inputStream.Position < inputStream.Length)
 					{
 						yield return VCBinarySetting.Read(reader);
@@ -565,7 +565,7 @@ namespace UnrealBuildTool
 		{
 			using (MemoryStream outputStream = new())
 			{
-				BinaryWriter writer = new(outputStream, Encoding.Unicode);
+				using BinaryWriter writer = new(outputStream, Encoding.Unicode, leaveOpen: true);
 				foreach (VCBinarySetting setting in settings)
 				{
 					setting.Write(writer);
