@@ -203,7 +203,12 @@ bool FPackageOffsetTable::Read(FArchive& Archive)
 {
 	Reset();
 
-	Archive.Seek(Align(Archive.Tell(), alignof(FHeader)));
+	const int64 AlignedStart = Align(Archive.Tell(), alignof(FHeader));
+	if (AlignedStart > Archive.TotalSize())
+	{
+		return false;
+	}
+	Archive.Seek(AlignedStart);
 
 	auto Return = [this, &Archive, StartPos=Archive.Tell()] (bool bValue)
 	{
@@ -299,6 +304,23 @@ int64 FPackageOffsetTable::GetOverflowOffset() const
 {
 	return OverflowOffset;
 }
+
+#if WITH_TESTS
+
+////////////////////////////////////////////////////////////////////////////////
+TEST_CASE_NAMED(FPackageOffsetTableReadPastEndTest, "CoreUObject::FPackageOffsetTableReadPastEnd", "[Core][UObject][PackageOffsetTable]")
+{
+	// Positioned in the last bytes, where aligning lands past the end: file archives treat that seek as fatal
+	TArray<uint8> Bytes;
+	Bytes.SetNumZeroed(5);
+	FMemoryReader Reader(Bytes);
+	Reader.Seek(Bytes.Num());
+	FPackageOffsetTable Table;
+	CHECK_FALSE(Table.Read(Reader));
+	CHECK(Reader.Tell() <= Reader.TotalSize());
+}
+
+#endif // WITH_TESTS
 
 
 
