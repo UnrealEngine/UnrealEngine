@@ -2714,27 +2714,28 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 			Track->Modify();
 
-			// On a blendable track a pasted section would otherwise sit on top of the sections it overlaps on its row and blend
-			// with them, with nothing visible to show it, so it replaces them instead
+			// On a blendable track a pasted section would otherwise sit on top of the sections it covers on its row and blend
+			// with them, with nothing visible to show it, so it replaces them instead. Partially overlapped sections are kept
+			// because they still hold keys outside the pasted range.
 			if (Track->GetSupportedBlendTypes().Num() > 0 && Track->SupportsMultipleRows())
 			{
 				const FFrameNumber PasteOffset = Section->HasStartFrame() && FirstFrame.IsSet() ? PasteSectionsParams.Time.FrameNumber - FirstFrame.GetValue() : FFrameNumber(0);
 				const TRange<FFrameNumber> PastedRange = UE::MovieScene::TranslateRange(Section->GetRange(), PasteOffset);
 
-				TArray<UMovieSceneSection*> OverlappedSections;
+				TArray<UMovieSceneSection*> CoveredSections;
 				for (UMovieSceneSection* ExistingSection : Track->GetAllSections())
 				{
 					if (!OutSections.Contains(ExistingSection)
 						&& ExistingSection->GetRowIndex() == RowIndex
-						&& ExistingSection->GetRange().Overlaps(PastedRange))
+						&& PastedRange.Contains(ExistingSection->GetRange()))
 					{
-						OverlappedSections.Add(ExistingSection);
+						CoveredSections.Add(ExistingSection);
 					}
 				}
 
-				for (UMovieSceneSection* OverlappedSection : OverlappedSections)
+				for (UMovieSceneSection* CoveredSection : CoveredSections)
 				{
-					Track->RemoveSection(*OverlappedSection);
+					Track->RemoveSection(*CoveredSection);
 				}
 			}
 
