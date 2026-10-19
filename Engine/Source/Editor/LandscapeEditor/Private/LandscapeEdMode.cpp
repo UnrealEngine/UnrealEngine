@@ -2265,23 +2265,27 @@ void FEdModeLandscape::SetCurrentTool(const FName InToolName, const FName InTarg
 	// Several tools have identically named versions for sculpting and painting, find the tool compatible with the current edit mode
 	FLandscapeTool* BestTool = nullptr;
 	FLandscapeTool* BackupTool = nullptr;
+	const bool bIsToolInCurrentToolMode = CurrentToolMode->ValidTools.Contains(InToolName);
 	for (TUniquePtr<FLandscapeTool>& CandidateTool : LandscapeTools)
 	{
 		if (CandidateTool->GetToolName() == InToolName)
 		{
-			ELandscapeToolTargetTypeFlags CandidateToolTargetTypes = UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CandidateTool->GetSupportedTargetType());
-			if (CurrentToolMode->SupportedTargetTypes == ELandscapeToolTargetTypeFlags::None)
+			if (bIsToolInCurrentToolMode)
 			{
-				if (CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None)
+				ELandscapeToolTargetTypeFlags CandidateToolTargetTypes = UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CandidateTool->GetSupportedTargetType());
+				if (CurrentToolMode->SupportedTargetTypes == ELandscapeToolTargetTypeFlags::None)
+				{
+					if (CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None)
+					{
+						BestTool = CandidateTool.Get();
+						break;
+					}
+				}
+				else if ((CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None) || EnumHasAnyFlags(CandidateToolTargetTypes, CurrentToolMode->SupportedTargetTypes))
 				{
 					BestTool = CandidateTool.Get();
 					break;
 				}
-			}  
-			else if ((CandidateToolTargetTypes == ELandscapeToolTargetTypeFlags::None) || EnumHasAnyFlags(CandidateToolTargetTypes, CurrentToolMode->SupportedTargetTypes))
-			{
-				BestTool = CandidateTool.Get();
-				break;
 			}
 			// We've found a tool with the right name but not with the right tool mode : it may not the best tool, but it'll serve as a backup if we don't find anything better
 			if (BackupTool == nullptr)
