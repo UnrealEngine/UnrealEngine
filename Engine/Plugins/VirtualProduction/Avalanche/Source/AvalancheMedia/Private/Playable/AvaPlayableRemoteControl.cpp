@@ -10,11 +10,22 @@
 #include "Backends/JsonStructSerializerBackend.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
 #include "Behaviour/RCBehaviour.h"
+#include "Components/StaticMeshComponent.h"
 #include "Controller/RCController.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Engine/Level.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "IRemoteControlModule.h"
 #include "RCVirtualProperty.h"
 #include "RemoteControlPropertyIdRegistry.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Templates/CopyQualifiersFromTo.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 DEFINE_LOG_CATEGORY(LogAvaPlayableRemoteControl);
 
@@ -136,6 +147,73 @@ namespace UE::AvaPlayableRemoteControl::Private
 		OutErrorText = TEXT("Invalid bound object");
 		return false;
 	}
+
+	/**
+	 * Reads the mesh path requested by a serialized value (e.g. {"StaticMesh": "/Game/Path.Asset"}). An empty path or null clears the mesh.
+	 * @return false if the value isn't a valid mesh value.
+	 */
+	bool GetRequestedStaticMeshPath(const TArrayView<const uint8>& InValue, FSoftObjectPath& OutMeshPath)
+	{
+		const FString ValueAsString = FString::ConstructFromPtrSize(reinterpret_cast<const TCHAR*>(InValue.GetData()), InValue.Num() / sizeof(TCHAR));
+		TSharedPtr<FJsonObject> ValueObject;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ValueAsString), ValueObject) || !ValueObject.IsValid())
+		{
+			return false;
+		}
+
+		const TSharedPtr<FJsonValue> MeshValue = ValueObject->TryGetField(UStaticMeshComponent::GetMemberNameChecked_StaticMesh().ToString());
+		if (!MeshValue.IsValid() || (MeshValue->Type != EJson::String && MeshValue->Type != EJson::Null))
+		{
+			return false;
+		}
+
+		OutMeshPath = MeshValue->Type == EJson::String ? FSoftObjectPath(MeshValue->AsString()) : FSoftObjectPath();
+		return true;
+	}
+
+	/**
+	 * UStaticMeshComponent::SetStaticMesh refuses changes on components with Static mobility once the world has begun play
+	 * (e.g. Motion Design playables), and only reports it in the PIE message log with the transient level instance path.
+	 * Warn with the source level and the fix instead.
+	 */
+	void WarnIfStaticMeshChangeIsRefused(const FRemoteControlProperty& InField, const FRCObjectReference& InObjectRef, const TArrayView<const uint8>& InValue)
+	{
+		const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(InObjectRef.Object.Get());
+		const FProperty* Property = InObjectRef.Property.Get();
+		if (!IsValid(Component) || !Property || Property->GetFName() != UStaticMeshComponent::GetMemberNameChecked_StaticMesh())
+		{
+			return;
+		}
+
+		// Same condition as UStaticMeshComponent::SetStaticMesh (AreDynamicDataChangesAllowed is protected: not in the
+		// owner's construction script, registered and Static).
+		const UWorld* World = Component->GetWorld();
+		const AActor* Owner = Component->GetOwner();
+		if (!World || !World->HasBegunPlay() || !Owner || Component->IsOwnerRunningUserConstructionScript()
+			|| !Component->IsRegistered() || Component->Mobility != EComponentMobility::Static)
+		{
+			return;
+		}
+
+		// Compare paths: the requested mesh may not be loaded yet.
+		FSoftObjectPath RequestedMeshPath;
+		if (!GetRequestedStaticMeshPath(InValue, RequestedMeshPath) || RequestedMeshPath == FSoftObjectPath(Component->GetStaticMesh()))
+		{
+			return;
+		}
+
+		// Playables load an instance of the level: report the level it was loaded from (the level's package, not an external actor package).
+		const ULevel* Level = Owner->GetLevel();
+		const UPackage* Package = Level ? Level->GetPackage() : Component->GetPackage();
+		FString LevelName = Package->GetLoadedPath().GetPackageName();
+		if (LevelName.IsEmpty())
+		{
+			LevelName = Package->GetName();
+		}
+
+		UE_LOGF(LogAvaPlayableRemoteControl, Warning, "Remote Control value of \"%ls\" can't change the mesh of \"%ls\" (%ls) in level \"%ls\" at runtime: the component's Mobility is Static. Set its Mobility to Movable in the level.",
+			*InField.GetLabel().ToString(), *Owner->GetActorNameOrLabel(), *Component->GetName(), *LevelName);
+	}
 }
 
 bool UE::AvaPlayableRemoteControl::HasReadAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutErrorText)
@@ -210,6 +288,8 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfEntity(c
 	{
 		return EAvaPlayableRemoteControlResult::WriteAccessDenied;
 	}
+
+	WarnIfStaticMeshChangeIsRefused(*Field, ObjectRefWrite, InValue);
 
 	FMemoryReaderView Reader(InValue);
 	FJsonStructDeserializerBackend ReaderBackend = FJsonStructDeserializerBackend(Reader);
