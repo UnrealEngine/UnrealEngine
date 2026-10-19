@@ -330,8 +330,13 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 			}
 #else 
 			// In-game, it's beneficial to queue an async task even if we are on the game thread,
-			// because then we can return early and not block other game-thread work.
-			AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
+			// because then we can return early and not block other game-thread work. Queueing a task
+			// is not permitted inside an AutoRTFM transaction, so we queue it when the transaction
+			// commits. Outside of a transaction, this runs immediately.
+			UE_AUTORTFM_ONCOMMIT(TaskBody = MoveTemp(TaskBody))
+			{
+				AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
+			};
 #endif
 	}
 }
