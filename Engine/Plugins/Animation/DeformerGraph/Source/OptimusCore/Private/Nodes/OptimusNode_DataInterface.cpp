@@ -125,7 +125,16 @@ void UOptimusNode_DataInterface::PostLoadNodeSpecificData()
 	// Add in the property pins if there are any.
 	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::PropertyPinSupport)
 	{
-		CreatePropertyPinsFromDataInterface(DataInterfaceData, false);
+		constexpr bool bSupportUndo = false;
+		CreatePropertyPinsFromDataInterface(DataInterfaceData, bSupportUndo);
+	}
+
+	// Add the pins the data interface gained since the node was saved. Existing ones are left as is, changing them could break links
+	if (DataInterfaceData)
+	{
+		constexpr bool bOnlyMissing = true, bSupportUndo = false;
+		CreatePropertyPinsFromDataInterface(DataInterfaceData, bSupportUndo, bOnlyMissing);
+		CreateShaderPinsFromDataInterface(DataInterfaceData, bSupportUndo, bOnlyMissing);
 	}
 }
 
@@ -443,7 +452,10 @@ void UOptimusNode_DataInterface::PostDuplicate(EDuplicateMode::Type DuplicateMod
 }
 
 
-void UOptimusNode_DataInterface::CreateShaderPinsFromDataInterface(const UOptimusComputeDataInterface* InDataInterface, bool bSupportUndo)
+void UOptimusNode_DataInterface::CreateShaderPinsFromDataInterface(
+	const UOptimusComputeDataInterface* InDataInterface,
+	bool bSupportUndo,
+	bool bOnlyMissing)
 {
 	// A data interface provides read and write functions. A data interface node exposes
 	// the read functions as output pins to be fed into kernel nodes (or into other interface
@@ -469,16 +481,32 @@ void UOptimusNode_DataInterface::CreateShaderPinsFromDataInterface(const UOptimu
 		WriteFunctionMap.Add(Def.Name, &Def);
 	}
 
-	for (const FOptimusCDIPinDefinition& Def: PinDefinitions)
+	const int32 NumPins = PinDefinitions.Num();
+	for (int32 Index = 0; Index < NumPins; ++Index)
 	{
-		if (ensure(!Def.PinName.IsNone()))
+		const FOptimusCDIPinDefinition& Def = PinDefinitions[Index];
+		if (!ensure(!Def.PinName.IsNone()) || (bOnlyMissing && GetPinByName(Def.PinName)))
 		{
-			CreatePinFromDefinition(Def, ReadFunctionMap, WriteFunctionMap, bSupportUndo);
+			continue;
 		}
+		
+		// A missing pin goes before the pin of the next definition the node has
+		UOptimusNodePin* BeforePin = nullptr;
+		for (int32 NextIndex = Index + 1; bOnlyMissing && !BeforePin && NextIndex < NumPins; ++NextIndex)
+		{
+			BeforePin = GetPinByName(PinDefinitions[NextIndex].PinName);
+		}
+		
+		CreatePinFromDefinition(Def, ReadFunctionMap, WriteFunctionMap, bSupportUndo, BeforePin);
 	}
 }
 
-void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDefinition& InDefinition, const TMap<FString, const FShaderFunctionDefinition*>& InReadFunctionMap, const TMap<FString, const FShaderFunctionDefinition*>& InWriteFunctionMap, bool bSupportUndo)
+void UOptimusNode_DataInterface::CreatePinFromDefinition(
+	const FOptimusCDIPinDefinition& InDefinition,
+	const TMap<FString, const FShaderFunctionDefinition*>& InReadFunctionMap,
+	const TMap<FString, const FShaderFunctionDefinition*>& InWriteFunctionMap,
+	bool bSupportUndo,
+	UOptimusNodePin* InBeforePin)
 {
 	const FOptimusDataTypeRegistry& TypeRegistry = FOptimusDataTypeRegistry::Get();
 
@@ -514,11 +542,11 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		
 		if (bSupportUndo)
 		{
-			AddPin(InDefinition.PinName, EOptimusNodePinDirection::Output, {}, PinDataType);
+			AddPin(InDefinition.PinName, EOptimusNodePinDirection::Output, {}, PinDataType, InBeforePin);
 		}
 		else
 		{
-			AddPinDirect(InDefinition.PinName, EOptimusNodePinDirection::Output, {}, PinDataType);
+			AddPinDirect(InDefinition.PinName, EOptimusNodePinDirection::Output, {}, PinDataType, InBeforePin);
 		}
 	}
 	else if (!InDefinition.DataFunctionName.IsEmpty())
@@ -595,11 +623,11 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		const FOptimusDataDomain DataDomain{ContextNames, InDefinition.DomainMultiplier};
 		if (bSupportUndo)
 		{
-			AddPin(InDefinition.PinName, PinDirection, DataDomain, PinDataType);	
+			AddPin(InDefinition.PinName, PinDirection, DataDomain, PinDataType, InBeforePin);
 		}
 		else
 		{
-			AddPinDirect(InDefinition.PinName, PinDirection, DataDomain, PinDataType);
+			AddPinDirect(InDefinition.PinName, PinDirection, DataDomain, PinDataType, InBeforePin);
 		}
 	}
 	else
@@ -609,7 +637,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 	}
 }
 
-void UOptimusNode_DataInterface::CreatePropertyPinsFromDataInterface(const UOptimusComputeDataInterface* InDataInterface, bool bSupportUndo)
+void UOptimusNode_DataInterface::CreatePropertyPinsFromDataInterface(const UOptimusComputeDataInterface* InDataInterface, bool bSupportUndo, bool bOnlyMissing)
 {
 	if (!InDataInterface)
 	{
@@ -625,8 +653,31 @@ void UOptimusNode_DataInterface::CreatePropertyPinsFromDataInterface(const UOpti
 		BeforePin = GetPins()[1];
 	}
 	
+	if (bOnlyMissing)
+	{
+		// After the property pins the node has, before its first shader pin
+		BeforePin = nullptr;
+		for (UOptimusNodePin* Pin : GetPins())
+		{
+			const bool bIsPropertyPin = PropertyPinDefinitions.ContainsByPredicate([Pin](const FOptimusCDIPropertyPinDefinition& Definition)
+			{
+				return Definition.PinName == Pin->GetFName();
+			});
+			if (Pin != GetComponentPin() && !bIsPropertyPin)
+			{
+				BeforePin = Pin;
+				break;
+			}
+		}
+	}
+
 	for (const FOptimusCDIPropertyPinDefinition& Definition : PropertyPinDefinitions)
 	{
+		if (bOnlyMissing && GetPinByName(Definition.PinName))
+		{
+			continue;
+		}
+		
 		if (bSupportUndo)
 		{
 			AddPin(Definition.PinName, EOptimusNodePinDirection::Input, FOptimusDataDomain(), Definition.DataType, BeforePin);
