@@ -79,8 +79,8 @@ namespace Jupiter.Implementation
 			_logger.LogInformation("Attempting to run Refs Cleanup. ");
 			try
 			{
-				int countOfRemovedRecords = await state.RefCleanup.Cleanup(cancellationToken);
-				_logger.LogInformation("Ran Refs Cleanup. Deleted {CountRefRecords}", countOfRemovedRecords);
+				int countOfCompletedCleanups = await state.RefCleanup.Cleanup(cancellationToken);
+				_logger.LogInformation("Ran Refs Cleanup. Completed {CountRefCleanups}", countOfCompletedCleanups);
 			}
 			catch (Exception e)
 			{

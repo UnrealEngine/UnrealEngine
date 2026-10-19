@@ -19,6 +19,7 @@ using EpicGames.Serialization;
 using JetBrains.Annotations;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
+using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Jupiter.Utils;
@@ -140,8 +141,11 @@ namespace Jupiter.Controllers
 			{
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
-
-				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, key, Array.Empty<string>(), consistentRead: forceConsistentRead);
+				if (await _refService.TryGetAsync(ns, bucket, key, Array.Empty<string>(), consistentRead: forceConsistentRead) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} did not exist" });
+				}
+				(RefRecord objectRecord, BlobContents? maybeBlob) = lookup;
 
 				if (maybeBlob == null)
 				{
@@ -487,7 +491,12 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				(RefRecord objectRecord, BlobContents? _) = await _refService.GetAsync(ns, bucket, key, fields);
+				if (await _refService.TryGetAsync(ns, bucket, key, fields) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} did not exist" });
+				}
+				(RefRecord objectRecord, BlobContents? blob) = lookup;
+				await using BlobContents? ownedBlob = blob;
 
 				return Ok(new RefMetadataResponse(objectRecord));
 			}
@@ -529,7 +538,11 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				List<BlobId> blobs = await _refService.GetReferencedBlobsAsync(ns, bucket, key, ignoreMissingBlobs: true);
+				List<BlobId>? blobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, key, ignoreMissingBlobs: true);
+				if (blobs == null)
+				{
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} did not exist" });
+				}
 				Dictionary<string, Dictionary<string, bool>> blobStatePerRegion = new Dictionary<string, Dictionary<string, bool>>();
 
 				await Parallel.ForEachAsync(blobs, async (blobId, cancellationToken) =>
@@ -590,7 +603,11 @@ namespace Jupiter.Controllers
 			BlobContents? blob;
 			try
 			{
-				(refRecord, blob) = await _refService.GetAsync(ns, bucket, key, fields: Array.Empty<string>(), doLastAccessTracking: false, cancellationToken: HttpContext.RequestAborted);
+				if (await _refService.TryGetAsync(ns, bucket, key, fields: Array.Empty<string>(), doLastAccessTracking: false, cancellationToken: HttpContext.RequestAborted) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} did not exist" });
+				}
+				(refRecord, blob) = lookup;
 			}
 			catch (BlobNotFoundException e)
 			{
@@ -614,6 +631,7 @@ namespace Jupiter.Controllers
 				throw new Exception("Failed to find blob contents for ref");
 			}
 
+			await using BlobContents ownedBlob = blob;
 			byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 			if (blobContents.Length == 0)
 			{
@@ -679,7 +697,11 @@ namespace Jupiter.Controllers
 			BlobContents? blob = null;
 			try
 			{
-				(RefRecord record, blob) = await _refService.GetAsync(ns, bucket, key);
+				if (await _refService.TryGetAsync(ns, bucket, key) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} did not exist" });
+				}
+				(RefRecord record, blob) = lookup;
 
 				blob ??= await _blobStore.GetObjectAsync(ns, record.BlobIdentifier, bucketHint: bucket);
 
@@ -787,7 +809,12 @@ namespace Jupiter.Controllers
 				BlobContents? blob = null;
 				try
 				{
-					(RefRecord record, blob) = await _refService.GetAsync(ns, bucket, key);
+					if (await _refService.TryGetAsync(ns, bucket, key) is not { } lookup)
+					{
+						missingObject.Add((bucket, key));
+						return;
+					}
+					(RefRecord record, blob) = lookup;
 
 					blob ??= await _blobStore.GetObjectAsync(ns, record.BlobIdentifier, bucketHint: bucket);
 
@@ -1305,7 +1332,12 @@ namespace Jupiter.Controllers
 			{
 				try
 				{
-					(RefRecord objectRecord, BlobContents? blob) = await _refService.GetAsync(ns, op.Bucket, op.Key, Array.Empty<string>());
+					if (await _refService.TryGetAsync(ns, op.Bucket, op.Key, Array.Empty<string>()) is not { } lookup)
+					{
+						return ToErrorResult($"Object not found {op.Key} in bucket {op.Bucket} namespace {ns}", HttpStatusCode.NotFound);
+					}
+					(RefRecord objectRecord, BlobContents? blob) = lookup;
+					await using BlobContents? ownedBlob = blob;
 
 					if (!objectRecord.IsFinalized)
 					{
@@ -1349,7 +1381,11 @@ namespace Jupiter.Controllers
 				BlobContents? blob = null;
 				try
 				{
-					(RefRecord record, blob) = await _refService.GetAsync(ns, op.Bucket, op.Key);
+					if (await _refService.TryGetAsync(ns, op.Bucket, op.Key) is not { } lookup)
+					{
+						return (CbObject.Build(writer => writer.WriteBool("exists", false)), HttpStatusCode.NotFound);
+					}
+					(RefRecord record, blob) = lookup;
 
 					if (!record.IsFinalized)
 					{
@@ -1599,6 +1635,10 @@ namespace Jupiter.Controllers
 			catch (RefNotFoundException)
 			{
 				return Ok(new RefDeletedResponse(0));
+			}
+			catch (PartitionStateIncompleteException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 			catch (RemoteServiceException e)
 			{

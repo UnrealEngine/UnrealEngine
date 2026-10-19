@@ -9,9 +9,11 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Compression;
@@ -745,7 +747,8 @@ namespace Jupiter.FunctionalTests.References
 			{
 				BucketId bucket = new BucketId("bucket");
 
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -831,7 +834,8 @@ namespace Jupiter.FunctionalTests.References
 			{
 				BucketId bucket = new BucketId("bucket");
 
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -975,7 +979,8 @@ namespace Jupiter.FunctionalTests.References
 			{
 				BucketId bucket = new BucketId("bucket");
 
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -1159,7 +1164,8 @@ namespace Jupiter.FunctionalTests.References
 			{
 				BucketId bucket = new BucketId("bucket");
 
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -1525,7 +1531,8 @@ namespace Jupiter.FunctionalTests.References
 
 			// check that actual internal representation
 			{
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsFalse(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -1561,7 +1568,8 @@ namespace Jupiter.FunctionalTests.References
 
 			// check that actual internal representation has updated its state
 			{
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -1659,7 +1667,8 @@ namespace Jupiter.FunctionalTests.References
 
 			// check that actual internal representation has updated its state
 			{
-				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespaceNoOverwrite, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				RefRecord? objectRecord = await ReferencesStore.TryGetAsync(TestNamespaceNoOverwrite, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+				Assert.IsNotNull(objectRecord);
 
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
@@ -2207,6 +2216,55 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v1/refs/{TestNamespace}", UriKind.Relative), requestContent);
 
 				Assert.AreEqual(HttpStatusCode.UnsupportedMediaType, result.StatusCode);
+			}
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task MissingRefEndpointsDoNotThrowAsync()
+		{
+			BucketId bucket = new BucketId("bucket");
+			RefId key = RefId.FromName(nameof(MissingRefEndpointsDoNotThrowAsync));
+			await CheckResponsesAsync();
+			int throws = 0;
+			void OnException(object? sender, FirstChanceExceptionEventArgs args)
+			{
+				if (args.Exception is RefNotFoundException)
+				{
+					Interlocked.Increment(ref throws);
+				}
+			}
+			AppDomain.CurrentDomain.FirstChanceException += OnException;
+			try
+			{
+				await CheckResponsesAsync();
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= OnException;
+			}
+			Assert.AreEqual(0, throws);
+
+			async Task CheckResponsesAsync()
+			{
+				foreach (string suffix in new[] { ".raw", "/metadata" })
+				{
+					using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}{suffix}", UriKind.Relative));
+					request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+					using HttpResponseMessage response = await _httpClient!.SendAsync(request);
+					Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+					ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+					Assert.IsNotNull(problem);
+					Assert.AreEqual($"Object {bucket} {key} did not exist", problem.Title);
+				}
+				using HttpRequestMessage head = new HttpRequestMessage(HttpMethod.Head, new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}", UriKind.Relative));
+				using HttpResponseMessage headResponse = await _httpClient!.SendAsync(head);
+				Assert.AreEqual(HttpStatusCode.NotFound, headResponse.StatusCode);
+				using HttpResponseMessage delete = await _httpClient.DeleteAsync(new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.OK, delete.StatusCode);
+				RefDeletedResponse? deleted = await delete.Content.ReadFromJsonAsync<RefDeletedResponse>();
+				Assert.IsNotNull(deleted);
+				Assert.AreEqual(0, deleted.DeletedCount);
 			}
 		}
 

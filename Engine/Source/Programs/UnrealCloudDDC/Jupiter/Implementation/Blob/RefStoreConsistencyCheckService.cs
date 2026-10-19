@@ -60,7 +60,7 @@ namespace Jupiter.Implementation
 			}
 			catch (RemoteServiceException e)
 			{
-				_logger.LogWarning(e, "Scylla communication issue occured while running consistency check");
+				_logger.LogWarning(e, "Scylla communication issue occurred while running consistency check");
 			}
 
 			return true;
@@ -119,11 +119,7 @@ namespace Jupiter.Implementation
 					if (_settings.CurrentValue.CheckRefStorePartialObjects)
 					{
 						// check if any ref can be found by listing but not when explicitly looked up, indicates it doesn't contain all the expected fields and thus is a partial record that should be removed to fix bugs with how TTL was set when is_finalized was updated
-						try
-						{
-							await _referencesStore.GetAsync(ns, bucket, refId, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, token);
-						}
-						catch (RefNotFoundException)
+						if (await _referencesStore.TryGetAsync(ns, bucket, refId, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, token) == null)
 						{
 							_logger.LogWarning("Partial record {Namespace} {Bucket} {Name} found. Deleting.", ns, bucket, refId);
 							await _referencesStore.DeleteAsync(ns, bucket, refId, token);
@@ -146,7 +142,12 @@ namespace Jupiter.Implementation
 		private async Task<bool> VerifyRegionalConsistencyAsync(NamespaceId ns, BucketId bucket, RefId refId)
 		{
 			string[] fields = new string[] { "namespace", "bucket", "ref", "last_access" };
-			(RefRecord refRecord, BlobContents? _) = await _refService.GetAsync(ns, bucket, refId, fields: fields, doLastAccessTracking: false);
+			if (await _refService.TryGetAsync(ns, bucket, refId, fields: fields, doLastAccessTracking: false) is not { } lookup)
+			{
+				return false;
+			}
+			(RefRecord refRecord, BlobContents? contents) = lookup;
+			await using BlobContents? ownedContents = contents;
 			// last access in this case is going to be the creation date
 			// TODO: Not sure if we really need to exclude new refs like this. Attempting without this for now.
 			/*if (refRecord.LastAccess > DateTime.Now.AddHours(-2))
@@ -155,7 +156,11 @@ namespace Jupiter.Implementation
 				return false;
 			}*/
 
-			List<BlobId> blobs = await _refService.GetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true);
+			List<BlobId>? blobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true);
+			if (blobs == null)
+			{
+				return false;
+			}
 			Dictionary<string, Dictionary<string, bool>> blobStatePerRegion = new Dictionary<string, Dictionary<string, bool>>();
 
 			bool blobMissing = false;

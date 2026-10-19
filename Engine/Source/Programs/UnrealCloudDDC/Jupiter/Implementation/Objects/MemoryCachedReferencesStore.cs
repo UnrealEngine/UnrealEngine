@@ -47,11 +47,11 @@ namespace Jupiter.Implementation.Objects
 			return _referenceCaches.GetOrAdd(ns, id => new MemoryCache(_options.CurrentValue));
 		}
 
-		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
+		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
 			if (opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache))
 			{
-				return await _actualStore.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, opFlags, cancellationToken);
+				return await _actualStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, opFlags, cancellationToken);
 			}
 
 			using TelemetrySpan scope = _tracer.StartActiveSpan("Ref.get")
@@ -73,8 +73,11 @@ namespace Jupiter.Implementation.Objects
 			}
 
 			scope.SetAttribute("Found", false);
-			RefRecord objectRecord = await _actualStore.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, opFlags, cancellationToken);
-			AddCacheEntry(ns, bucket, key, objectRecord);
+			RefRecord? objectRecord = await _actualStore.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, opFlags, cancellationToken);
+			if (objectRecord != null)
+			{
+				AddCacheEntry(ns, bucket, key, objectRecord);
+			}
 
 			return objectRecord;
 		}

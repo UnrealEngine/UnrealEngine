@@ -40,9 +40,9 @@ public class GalileoMigrationTests
 		byte[] payload = [1, 2, 3];
 		byte[]? repairPayload = null;
 		RefRecord record = new RefRecord(s_namespace, s_bucket, s_ref, DateTime.UtcNow, payload, s_blob, true);
-		TaskCompletionSource<RefRecord> comparison = new TaskCompletionSource<RefRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
-		scylla.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
-		datastore.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).Returns(comparison.Task);
+		TaskCompletionSource<RefRecord?> comparison = new TaskCompletionSource<RefRecord?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+		datastore.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).Returns(comparison.Task);
 		datastore.Setup(s => s.PutAsync(s_namespace, s_bucket, s_ref, s_blob, It.IsAny<byte[]>(), true, true, It.IsAny<CancellationToken>()))
 			.Returns((NamespaceId ns, BucketId bucket, RefId key, BlobId blob, byte[] bytes, bool finalized, bool overwrite, CancellationToken token) =>
 			{
@@ -52,7 +52,7 @@ public class GalileoMigrationTests
 		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), logger);
 		using CancellationTokenSource request = new CancellationTokenSource();
 
-		Task<RefRecord> read = store.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, request.Token);
+		Task<RefRecord?> read = store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, request.Token);
 		Assert.IsFalse(read.IsCompleted, "The comparison read must still be awaited.");
 		if (mismatch)
 		{
@@ -60,7 +60,7 @@ public class GalileoMigrationTests
 		}
 		else
 		{
-			comparison.SetException(new RefNotFoundException(s_namespace, s_bucket, s_ref));
+			comparison.SetResult(null);
 		}
 
 		try
@@ -175,13 +175,13 @@ public class GalileoMigrationTests
 		Mock<IReferencesStore> scylla = new Mock<IReferencesStore>();
 		Mock<IReferencesStore> datastore = new Mock<IReferencesStore>(MockBehavior.Strict);
 		RefRecord record = new RefRecord(s_namespace, s_bucket, s_ref, DateTime.UtcNow, null, s_blob, true);
-		scylla.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
-		datastore.Setup(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()))
+		scylla.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>())).ReturnsAsync(record);
+		datastore.Setup(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()))
 			.ThrowsAsync(new Jupiter.DataStore.PartitionStateIncompleteException(Jupiter.DataStore.TableType.Ref, new Jupiter.DataStore.KeyspaceId("test"), "prefix"));
 		GalileoReferencesStore store = new GalileoReferencesStore(scylla.Object, datastore.Object, Settings(), new RepairLogger<GalileoReferencesStore>());
 
-		Assert.AreSame(record, await store.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
-		datastore.Verify(s => s.GetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()), Times.Once);
+		Assert.AreSame(record, await store.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
+		datastore.Verify(s => s.TryGetAsync(s_namespace, s_bucket, s_ref, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None, It.IsAny<CancellationToken>()), Times.Once);
 		datastore.VerifyNoOtherCalls();
 	}
 

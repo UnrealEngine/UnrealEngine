@@ -22,14 +22,14 @@ namespace Jupiter.Implementation
 			_namespacePolicyResolver = namespacePolicyResolver;
 		}
 
-		public Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
+		public Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
 			if (_objects.TryGetValue(BuildKey(ns, bucket, key), out MemoryStoreObject? o))
 			{
-				return Task.FromResult(o.ToRefRecord(fieldFlags));
+				return Task.FromResult<RefRecord?>(o.ToRefRecord(fieldFlags));
 			}
 
-			throw new RefNotFoundException(ns, bucket, key);
+			return Task.FromResult<RefRecord?>(null);
 		}
 
 		public Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
@@ -138,12 +138,7 @@ namespace Jupiter.Implementation
 
 		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			if (!_objects.TryRemove(BuildKey(ns, bucket, key), out MemoryStoreObject? _))
-			{
-				throw new RefNotFoundException(ns, bucket, key);
-			}
-
-			return Task.FromResult(true);
+			return Task.FromResult(_objects.TryRemove(BuildKey(ns, bucket, key), out _));
 		}
 
 		public Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken)

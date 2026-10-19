@@ -8,6 +8,8 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Compression;
@@ -79,6 +81,39 @@ namespace Jupiter.FunctionalTests.Symbols
 		public async Task MyTeardownAsync()
 		{
 			await Teardown(_server!.Services);
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task MissingSymbolReturnsNotFoundWithoutThrowingAsync()
+		{
+			_httpClient!.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinary));
+			await CheckResponseAsync();
+			int throws = 0;
+			void OnException(object? sender, FirstChanceExceptionEventArgs args)
+			{
+				if (args.Exception is RefNotFoundException)
+				{
+					Interlocked.Increment(ref throws);
+				}
+			}
+			AppDomain.CurrentDomain.FirstChanceException += OnException;
+			try
+			{
+				await CheckResponseAsync();
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= OnException;
+			}
+			Assert.AreEqual(0, throws);
+
+			async Task CheckResponseAsync()
+			{
+				using HttpResponseMessage response = await _httpClient!.GetAsync(new Uri($"api/v1/symbols/{_testNamespaceName}/missing.pdb/missing/missing.pdb", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+				Assert.AreEqual("Symbol not found", new CbField(await response.Content.ReadAsByteArrayAsync()).AsString());
+			}
 		}
 
 		[TestMethod]

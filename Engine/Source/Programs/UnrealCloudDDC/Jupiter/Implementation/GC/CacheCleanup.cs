@@ -15,6 +15,7 @@ namespace Jupiter.Implementation
 {
 	public interface IRefCleanup
 	{
+		/// <summary>Returns the number of completed ref cleanup operations, including refs that were already missing.</summary>
 		Task<int> Cleanup(CancellationToken cancellationToken);
 	}
 
@@ -30,6 +31,7 @@ namespace Jupiter.Implementation
 		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 		private readonly Gauge<long> _cleanupRefsConsidered;
+		private readonly Counter<long> _cleanupOutcomes;
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
 		public RefLastAccessCleanup(IOptionsMonitor<GCSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings,
@@ -48,6 +50,7 @@ namespace Jupiter.Implementation
 			_logger = logger;
 
 			_cleanupRefsConsidered = meter.CreateGauge<long>("refs.considered");
+			_cleanupOutcomes = meter.CreateCounter<long>("refs.cleanup");
 		}
 
 		private bool ShouldGCNamespace(NamespaceId ns)
@@ -91,14 +94,15 @@ namespace Jupiter.Implementation
 
 		public async Task<int> Cleanup(CancellationToken cancellationToken)
 		{
-			int countOfDeletedRecords = 0;
+			int countOfCompletedCleanups = 0;
+			int countOfFailedCleanups = 0;
 			DateTime cutoffTime = DateTime.Now.AddSeconds(-1 * _settings.CurrentValue.LastAccessCutoff.TotalSeconds);
 			long consideredCount = 0;
 			DateTime cleanupStart = DateTime.Now;
 
 			Task cleanupTrackedStateTask = _referencesStore.CleanupTrackedStateAsync();
 
-			await Parallel.ForEachAsync(_referencesStore.GetRecordsAsync(cancellationToken),
+			Task cleanupRefsTask = Parallel.ForEachAsync(_referencesStore.GetRecordsAsync(cancellationToken),
 				new ParallelOptions
 				{
 					MaxDegreeOfParallelism = _settings.CurrentValue.OrphanRefMaxParallelOperations,
@@ -124,45 +128,76 @@ namespace Jupiter.Implementation
 						_logger.LogInformation(
 							"Attempting to delete object {Namespace} {Bucket} {Name} as it was last updated {LastAccessTime} which is older then {CutoffTime}",
 							ns, bucket, name, lastAccessTime, cutoffTime);
-
-						await DeleteRefAsync(ns, bucket, name, cancellationToken);
-
-						Interlocked.Increment(ref countOfDeletedRecords);
-
+					}
+					// Allow recently accessed unfinalized refs to finish being written.
+					else if (lastAccessTime < DateTime.Now.AddHours(-2))
+					{
+						RefRecord? refRecord;
+						try
+						{
+							refRecord = await _referencesStore.TryGetAsync(ns, bucket, name, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache | IReferencesStore.OperationFlags.ThrowOnIncompleteState, token);
+						}
+						catch (OperationCanceledException) when (token.IsCancellationRequested)
+						{
+							throw;
+						}
+						catch (Exception e)
+						{
+							Interlocked.Increment(ref countOfFailedCleanups);
+							RecordOutcome("lookup", "failure");
+							_logger.LogWarning(e, "Exception when checking finalization of record {Bucket} {Name} in {Namespace}", bucket, name, ns);
+							return;
+						}
+						if (refRecord == null || refRecord.IsFinalized)
+						{
+							return;
+						}
+						_logger.LogInformation("Deleting object {Namespace} {Bucket} {Name} as it is not finalized. Was last accessed at {LastAccessTime}", ns, bucket, name, lastAccessTime);
+					}
+					else
+					{
 						return;
 					}
 
-					// if a object was accessed within the last two hours we will let it live even if its un-finalized as it might be written to right now
-					if (lastAccessTime < DateTime.Now.AddHours(-2))
+					if (await CleanupRefAsync(ns, bucket, name, token))
 					{
-						try
-						{
-							RefRecord refRecord = await _referencesStore.GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken);
-							if (!refRecord.IsFinalized)
-							{
-								_logger.LogInformation("Deleting object {Namespace} {Bucket} {Name} as it is not finalized. Was last accessed at {LastAccessTime}", ns, bucket, name, lastAccessTime);
-
-								await DeleteRefAsync(ns, bucket, name, cancellationToken);
-								return;
-							}
-						}
-						catch (RefNotFoundException)
-						{
-							// ignore refs that can not be found, will be cleaned up later
-						}
+						Interlocked.Increment(ref countOfCompletedCleanups);
+						RecordOutcome("delete", "completed");
+					}
+					else
+					{
+						Interlocked.Increment(ref countOfFailedCleanups);
+						RecordOutcome("delete", "failure");
 					}
 				});
 
-			await cleanupTrackedStateTask;
+			Task cleanupTask = Task.WhenAll(cleanupRefsTask, cleanupTrackedStateTask);
+			try
+			{
+				await cleanupTask;
+			}
+			catch
+			{
+				if (cleanupTask.Exception is { InnerExceptions.Count: > 1 } failures)
+				{
+					_logger.LogWarning(failures, "Multiple failures during refs cleanup");
+				}
+				throw;
+			}
 
 			TimeSpan cleanupDuration = DateTime.Now - cleanupStart;
 			_logger.LogInformation(
-				"Finished cleaning refs. Refs considered: {ConsideredCount} Refs Deleted: {DeletedCount}. Cleanup took: {CleanupDuration}", consideredCount, countOfDeletedRecords, cleanupDuration);
+				"Finished cleaning refs. Refs considered: {ConsideredCount} Cleanups completed: {CompletedCount} Failed: {FailedCount}. Cleanup took: {CleanupDuration}", consideredCount, countOfCompletedCleanups, countOfFailedCleanups, cleanupDuration);
 
-			return countOfDeletedRecords;
+			return countOfCompletedCleanups;
 		}
 
-		private async Task<bool> DeleteRefAsync(NamespaceId ns, BucketId bucket, RefId name, CancellationToken cancellationToken)
+		private void RecordOutcome(string operation, string outcome)
+		{
+			_cleanupOutcomes.Add(1, new KeyValuePair<string, object?>("operation", operation), new KeyValuePair<string, object?>("store", _referencesStore.GetType().Name), new KeyValuePair<string, object?>("outcome", outcome));
+		}
+
+		private async Task<bool> CleanupRefAsync(NamespaceId ns, BucketId bucket, RefId name, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.ref")
 				.SetAttribute("operation.name", "gc.ref")
@@ -170,30 +205,30 @@ namespace Jupiter.Implementation
 				.SetAttribute("namespace", ns.ToString());
 			// delete the old record from the ref refs
 
-			bool storeDelete = false;
 			try
 			{
 				if (_cloudDDCSettings.CurrentValue.EnableBucketStatsTracking)
 				{
-					List<BlobId> blobs = new List<BlobId>();
-					try
+					List<BlobId>? blobs = await _objectService.TryGetReferencedBlobsAsync(ns, bucket, name, ignoreMissingBlobs: true, cancellationToken: cancellationToken);
+					if (blobs == null)
 					{
-						blobs = await _objectService.GetReferencedBlobsAsync(ns, bucket, name, ignoreMissingBlobs: true, cancellationToken: cancellationToken);
+						// Without the payload we cannot reconstruct the blob list. Report this limitation without per-ref warnings.
+						RecordOutcome("bucket_stats", "unavailable");
 					}
-					catch (RefNotFoundException)
-					{
-						// if the ref is already deleted its not possible for us to cleanup the bucket list
-						_logger.LogWarning("Ref {Name} {Bucket} {Namespace} not found when cleaning up stats tracking, unable to remove blob tracking thus stats will be incorrect.", name, bucket, ns);
-					}
-					await _blobIndex.RemoveBlobFromBucketListAsync(ns, bucket, name, blobs, cancellationToken);
+					await _blobIndex.RemoveBlobFromBucketListAsync(ns, bucket, name, blobs ?? new List<BlobId>(), cancellationToken);
 				}
 
-				storeDelete = await _refService.DeleteAsync(ns, bucket, name, cancellationToken);
-				if (storeDelete && _settings.CurrentValue.WriteDeleteToReplicationLog)
+				bool deleted = await _refService.DeleteAsync(ns, bucket, name, cancellationToken);
+				if (deleted && _settings.CurrentValue.WriteDeleteToReplicationLog)
 				{
 					// insert a delete event into the transaction log
 					await _replicationLog.InsertDeleteEventAsync(ns, bucket, name, null);
 				}
+				return true;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
 			}
 			catch (Exception e)
 			{
@@ -201,7 +236,7 @@ namespace Jupiter.Implementation
 					bucket, name, ns);
 			}
 
-			return storeDelete;
+			return false;
 		}
 	}
 }

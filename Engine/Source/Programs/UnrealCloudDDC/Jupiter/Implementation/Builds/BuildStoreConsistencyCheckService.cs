@@ -4,8 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Jupiter.Common;
 using EpicGames.Serialization;
+using Jupiter.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
@@ -128,7 +128,13 @@ namespace Jupiter.Implementation
 							
 							try
 							{
-								List<BlobId> referencedBlobs = await _refService.GetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true, cancellationToken: token);
+								List<BlobId>? referencedBlobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true, cancellationToken: token);
+								if (referencedBlobs == null)
+								{
+									_logger.LogWarning("Could not retrieve referenced blobs for {RefId} in {Namespace}.{Bucket}", refId, ns, bucket);
+									Interlocked.Increment(ref countOfRefErrors);
+									continue;
+								}
 
 								await Parallel.ForEachAsync(referencedBlobs, new ParallelOptions
 								{
@@ -176,11 +182,6 @@ namespace Jupiter.Implementation
 								_logger.LogWarning(e, "Could not retrieve referenced blobs for {RefId} in {Namespace}.{Bucket}", refId, ns, bucket);
 								Interlocked.Increment(ref countOfBlobErrors);
 							}
-							catch (RefNotFoundException e)
-							{
-								_logger.LogWarning(e, "Could not retrieve referenced blobs for {RefId} in {Namespace}.{Bucket}", refId, ns, bucket);
-								Interlocked.Increment(ref countOfRefErrors);
-							}
 						}
 					}
 				}
@@ -193,7 +194,7 @@ namespace Jupiter.Implementation
 			
 			if (_settings.CurrentValue.CheckBuildStoreMissingBlobs)
 			{
-				_logger.LogInformation("Build Store Consistency check finished. Found {CountOfUnresolvableBlobs} unresolvable blobs. Found {CountOfMissingBlobsFound} missing blobs ({CountOfBlobsChecked} total). Found {CountOfMissingBlocksFound} missing blocks ({CountOfBlocksChecked} total). Encountered {CountOfBlobErrors} BlobNotFoundExceptions. Encountered {CountOfRefErrors} RefNotFoundExceptions. Processed {CountOfBuilds} builds ({CountOfUnfinalizedBuilds} not finalized).", countOfUnresolvableBlobs, countOfMissingBlobsFound, countOfBlobsChecked, countOfMissingBlocksFound, countOfBlocksChecked, countOfBlobErrors, countOfRefErrors, countOfBuildsChecked, countOfUnfinalizedBuilds);
+				_logger.LogInformation("Build Store Consistency check finished. Found {CountOfUnresolvableBlobs} unresolvable blobs. Found {CountOfMissingBlobsFound} missing blobs ({CountOfBlobsChecked} total). Found {CountOfMissingBlocksFound} missing blocks ({CountOfBlocksChecked} total). Encountered {CountOfBlobErrors} BlobNotFoundExceptions. Encountered {CountOfRefErrors} missing refs. Processed {CountOfBuilds} builds ({CountOfUnfinalizedBuilds} not finalized).", countOfUnresolvableBlobs, countOfMissingBlobsFound, countOfBlobsChecked, countOfMissingBlocksFound, countOfBlocksChecked, countOfBlobErrors, countOfRefErrors, countOfBuildsChecked, countOfUnfinalizedBuilds);
 			}
 		}
 

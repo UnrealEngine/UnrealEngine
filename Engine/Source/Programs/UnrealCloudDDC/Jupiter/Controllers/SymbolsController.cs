@@ -93,7 +93,11 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				(RefRecord symbolRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, RefId.FromName($"{moduleName}.{identifier}.{fileName}"), Array.Empty<string>());
+				if (await _refService.TryGetAsync(ns, bucket, RefId.FromName($"{moduleName}.{identifier}.{fileName}"), Array.Empty<string>()) is not { } lookup)
+				{
+					return NotFound("Symbol not found");
+				}
+				(RefRecord symbolRecord, BlobContents? maybeBlob) = lookup;
 				
 				if (maybeBlob == null)
 				{
@@ -182,10 +186,6 @@ namespace Jupiter.Controllers
 					default:
 						throw new NotImplementedException($"Unknown expected response type {responseType}");
 				}
-			}
-			catch (RefNotFoundException)
-			{
-				return NotFound("Symbol not found");
 			}
 			catch (OperationCanceledException)
 			{

@@ -24,6 +24,7 @@ using EpicGames.Serialization;
 using EpicGames.Serialization.Converters;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
+using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.Builds;
@@ -236,17 +237,14 @@ namespace Jupiter.Controllers
 					}
 
 					RefId refId = RefId.FromName($"{buildId}/{partId}");
-					try
-					{
-						(RefRecord refRecord, BlobContents? _)  = await _refService.GetAsync(ns, bucket, refId);
-						if (!refRecord.IsFinalized)
-						{
-							return BadRequest($"Build part {partId} ({refId}) for build {buildId} in bucket {bucket} was not finalized. Build can not be finalized.");
-						}
-					}
-					catch (RefNotFoundException)
+					if (await _refService.TryGetAsync(ns, bucket, refId) is not { } lookup)
 					{
 						return BadRequest($"Build part {partId} ({refId}) for build {buildId} in bucket {bucket} did not exist. Build can not be finalized.");
+					}
+					await using BlobContents? contents = lookup.Blob;
+					if (!lookup.Record.IsFinalized)
+					{
+						return BadRequest($"Build part {partId} ({refId}) for build {buildId} in bucket {bucket} was not finalized. Build can not be finalized.");
 					}
 				}
 				
@@ -356,6 +354,10 @@ namespace Jupiter.Controllers
 				}
 
 				await _buildStore.DeleteBuild(ns, bucket, buildId);
+			}
+			catch (PartitionStateIncompleteException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 			catch (RemoteServiceException e)
 			{
@@ -825,7 +827,8 @@ namespace Jupiter.Controllers
 				{
 					// we do not explicitly access control the creation of the build part, this part already existed so we should create a full copy of it
 
-					(RefRecord refRecord, BlobContents? contents) = await _refService.GetAsync(ns, bucket, oldRefId);
+					(RefRecord refRecord, BlobContents? contents) = await _refService.TryGetAsync(ns, bucket, oldRefId)
+						?? throw new RefNotFoundException(ns, bucket, oldRefId);
 					if (contents == null)
 					{
 						// large blob that is not inlined, needs to be copied
@@ -833,6 +836,7 @@ namespace Jupiter.Controllers
 						contents = await _blobStore.GetObjectAsync(targetNamespace, refRecord.BlobIdentifier);
 					}
 
+					await using BlobContents ownedContents = contents;
 					CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
 					BlobId payloadHash = refRecord.BlobIdentifier;
 
@@ -985,7 +989,11 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
 				RefId refId = RefId.FromName($"{buildId}/{partId}");
-				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
+				if (await _refService.TryGetAsync(ns, bucket, refId, Array.Empty<string>()) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Build part '{partId}' in build {buildId} and bucket {bucket} did not exist" });
+				}
+				(RefRecord objectRecord, BlobContents? maybeBlob) = lookup;
 
 				if (maybeBlob == null)
 				{
@@ -1065,10 +1073,6 @@ namespace Jupiter.Controllers
 			catch (NamespaceNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
-			}
-			catch (RefNotFoundException)
-			{
-				return NotFound(new ProblemDetails { Title = $"Build part \'{partId}\' in build {buildId} and bucket {bucket} did not exist" });
 			}
 			catch (BlobNotFoundException e)
 			{
@@ -1378,7 +1382,11 @@ namespace Jupiter.Controllers
 
 				
 				RefId refId = RefId.FromName($"{buildId}/appendix/{appendixFileName}");
-				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
+				if (await _refService.TryGetAsync(ns, bucket, refId, Array.Empty<string>()) is not { } lookup)
+				{
+					return NotFound(new ProblemDetails { Title = $"Appendix '{appendixFileName}' in build {buildId} and bucket {bucket} did not exist" });
+				}
+				(RefRecord objectRecord, BlobContents? maybeBlob) = lookup;
 
 				if (maybeBlob == null)
 				{
@@ -1491,10 +1499,6 @@ namespace Jupiter.Controllers
 			catch (NamespaceNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
-			}
-			catch (RefNotFoundException)
-			{
-				return NotFound(new ProblemDetails { Title = $"Appendix \'{appendixFileName}\' in build {buildId} and bucket {bucket} did not exist" });
 			}
 			catch (BlobNotFoundException e)
 			{
@@ -1682,6 +1686,10 @@ namespace Jupiter.Controllers
 
 				await _buildStore.DeleteBuildAppendixAsync(ns, bucket, buildId, appendixFileName);
 			}
+			catch (PartitionStateIncompleteException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 			catch (RemoteServiceException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
@@ -1752,7 +1760,12 @@ namespace Jupiter.Controllers
 						return accessResultPart;
 					}
 
-					(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
+					RefId refId = RefId.FromName($"{buildId}/{partId}");
+					if (await _refService.TryGetAsync(ns, bucket, refId) is not { } lookup)
+					{
+						return NotFound($"Object not found {refId} in bucket {bucket} namespace {ns}");
+					}
+					(RefRecord refRecord, BlobContents? contents) = lookup;
 					if (contents == null)
 					{
 						// large blob that was not inlined, fetch its content
@@ -1782,10 +1795,6 @@ namespace Jupiter.Controllers
 
 					return Ok(fileList);
 				}
-			}
-			catch (RefNotFoundException e)
-			{
-				return NotFound(e.Message);
 			}
 			catch (BlobNotFoundException e)
 			{

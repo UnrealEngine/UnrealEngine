@@ -39,12 +39,14 @@ public class DataStorePagedRebuildTests : DataStoreRebuildTests
 		storage.BeforeRead = () => Interlocked.Increment(ref reads);
 		try
 		{
-			RefRecord metadata = await refs.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+			RefRecord? metadata = await refs.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+			Assert.IsNotNull(metadata);
 			Assert.IsNull(metadata.InlinePayload);
 			Assert.IsTrue(metadata.IsFinalized);
 			Assert.AreEqual(0, reads);
 			Assert.AreEqual(0L, storage.Statistics.ResidentBytes);
-			RefRecord full = await refs.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None);
+			RefRecord? full = await refs.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None);
+			Assert.IsNotNull(full);
 			Assert.AreEqual(metadata.BlobIdentifier, full.BlobIdentifier);
 			Assert.IsNotNull(full.InlinePayload);
 			Assert.IsTrue(reads > 0);
@@ -74,9 +76,10 @@ public class DataStorePagedRebuildTests : DataStoreRebuildTests
 		IReferencesStore refs = Server.Services.GetRequiredService<IReferencesStore>();
 		NamespaceId ns = new("test-namespace-datastore-rebuild");
 		BucketId bucket = new("bucket");
-		RefRecord metadata = await refs.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+		RefRecord? metadata = await refs.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+		Assert.IsNotNull(metadata);
 		Assert.IsTrue(metadata.IsFinalized);
-		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => refs.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => refs.TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None));
 	}
 
 	private async Task RehydrateAsync()

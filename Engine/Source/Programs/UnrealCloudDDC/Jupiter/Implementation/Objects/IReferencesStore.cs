@@ -10,7 +10,8 @@ namespace Jupiter.Implementation
 {
 	public interface IReferencesStore
 	{
-		Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, FieldFlags fieldFlags, OperationFlags opFlags, CancellationToken cancellationToken = default);
+		/// <summary>Returns null for an ordinary miss; storage failures and requested incomplete-state errors still propagate.</summary>
+		Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, FieldFlags fieldFlags, OperationFlags opFlags, CancellationToken cancellationToken = default);
 
 		[Flags]
 		public enum FieldFlags

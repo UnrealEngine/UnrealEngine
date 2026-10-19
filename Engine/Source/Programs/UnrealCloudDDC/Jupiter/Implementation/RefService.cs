@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,8 @@ namespace Jupiter.Implementation
 {
 	public class ObjectService : IRefService
 	{
+		private readonly Counter<long> _refOutcomes;
+		private readonly string _storeName;
 		private readonly RequestTiming _requestTiming;
 		private readonly IReferencesStore _referencesStore;
 		private readonly IBlobService _blobService;
@@ -29,8 +32,10 @@ namespace Jupiter.Implementation
 		private readonly ILogger _logger;
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
-		public ObjectService(RequestTiming requestTiming, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, ILogger<ObjectService> logger, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings)
+		public ObjectService(RequestTiming requestTiming, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, ILogger<ObjectService> logger, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings, Meter meter)
 		{
+			_refOutcomes = meter.CreateCounter<long>("refs.outcomes");
+			_storeName = referencesStore.GetType().Name;
 			_requestTiming = requestTiming;
 			_referencesStore = referencesStore;
 			_blobService = blobService;
@@ -44,16 +49,32 @@ namespace Jupiter.Implementation
 			_cloudDDCSettings = cloudDDCSettings;
 		}
 
-		public Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
+		public Task<(RefRecord Record, BlobContents? Blob)?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
 		{
 			return GetInternalAsync(ns, bucket, key, fields, consistentRead, doLastAccessTracking, throwOnIncompleteState: false, cancellationToken);
 		}
 
-		/// <summary>
-		/// Backs both GetAsync and ExistsAsync. throwOnIncompleteState is kept off the public interface because only
-		/// ExistsAsync - and through it only the blob GC - has any business asking for it.
-		/// </summary>
-		private async Task<(RefRecord, BlobContents?)> GetInternalAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields, bool consistentRead, bool doLastAccessTracking, bool throwOnIncompleteState, CancellationToken cancellationToken)
+		private async Task<RefRecord?> LookupAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fields, IReferencesStore.OperationFlags flags, CancellationToken cancellationToken)
+		{
+			string outcome = "failure";
+			try
+			{
+				RefRecord? record = await _referencesStore.TryGetAsync(ns, bucket, key, fields, flags, cancellationToken);
+				outcome = record == null ? "missing" : "found";
+				return record;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				outcome = "cancelled";
+				throw;
+			}
+			finally
+			{
+				_refOutcomes.Add(1, new KeyValuePair<string, object?>("operation", "lookup"), new KeyValuePair<string, object?>("store", _storeName), new KeyValuePair<string, object?>("outcome", outcome));
+			}
+		}
+
+		private async Task<(RefRecord Record, BlobContents? Blob)?> GetInternalAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields, bool consistentRead, bool doLastAccessTracking, bool throwOnIncompleteState, CancellationToken cancellationToken)
 		{
 			// if no field filtering is being used we assume everything is needed
 			IReferencesStore.FieldFlags flags = IReferencesStore.FieldFlags.All;
@@ -83,11 +104,16 @@ namespace Jupiter.Implementation
 				opFlags |= IReferencesStore.OperationFlags.ThrowOnIncompleteState;
 			}
 
-			RefRecord o;
+			RefRecord? o;
 			{
 				using IDisposable? serverTimingScope = _requestTiming.CreateScope("ref.get", "Fetching Ref from DB");
 
-				o = await _referencesStore.GetAsync(ns, bucket, key, flags, opFlags, cancellationToken);
+				o = await LookupAsync(ns, bucket, key, flags, opFlags, cancellationToken);
+			}
+
+			if (o == null)
+			{
+				return null;
 			}
 
 			if (doLastAccessTracking)
@@ -197,12 +223,14 @@ namespace Jupiter.Implementation
 		public async Task<(ContentId[], BlobId[])> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, Action<BlobId>? onBlobFound = null, CancellationToken cancellationToken = default)
 		{
 			// finalize is intended to verify the state of the object in the db, so we bypass any caches to make sure the object we are working on is not stale
-			(RefRecord o, BlobContents? blob) = await GetAsync(ns, bucket, key, consistentRead: true, cancellationToken: cancellationToken);
+			(RefRecord o, BlobContents? blob) = await TryGetAsync(ns, bucket, key, consistentRead: true, cancellationToken: cancellationToken)
+				?? throw new RefNotFoundException(ns, bucket, key);
 			if (blob == null)
 			{
 				throw new InvalidOperationException("No blob when attempting to finalize");
 			}
 
+			await using BlobContents ownedBlob = blob;
 			byte[] blobContents = await blob.Stream.ToByteArrayAsync(cancellationToken);
 			CbObject payload = new CbObject(blobContents);
 
@@ -287,9 +315,15 @@ namespace Jupiter.Implementation
 
 		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			RefRecord refRecord = await _referencesStore.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken);
-			await _blobIndex.RemoveReferencesAsync(ns, refRecord.BlobIdentifier, new List<BaseBlobReference> { new RefBlobReference(refRecord.BlobIdentifier, bucket, key) }, cancellationToken);
-			return await _referencesStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			RefRecord? refRecord = await LookupAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache | IReferencesStore.OperationFlags.ThrowOnIncompleteState, cancellationToken);
+			if (refRecord != null)
+			{
+				await _blobIndex.RemoveReferencesAsync(ns, refRecord.BlobIdentifier, new List<BaseBlobReference> { new RefBlobReference(refRecord.BlobIdentifier, bucket, key) }, cancellationToken);
+			}
+			// Delete even when the ref is absent so the store also removes any stale access tracking.
+			bool deleted = await _referencesStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			// Preserve the reported count for an absent lookup, even when the store acknowledges every delete.
+			return refRecord != null && deleted;
 		}
 
 		public Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken)
@@ -308,17 +342,13 @@ namespace Jupiter.Implementation
 			{
 				// the incomplete state exception is deliberately not caught below - the whole point is that the caller sees
 				// it rather than a false "does not exist"
-				(RefRecord, BlobContents?) _ = await GetInternalAsync(ns, bucket, key, new string[] { "name" }, consistentRead: true, doLastAccessTracking: false, throwOnIncompleteState: throwOnIncompleteState, cancellationToken: cancellationToken);
+				return await GetInternalAsync(ns, bucket, key, new string[] { "name" }, consistentRead: true, doLastAccessTracking: false, throwOnIncompleteState: throwOnIncompleteState, cancellationToken: cancellationToken) != null;
 			}
 			catch (NamespaceNotFoundException)
 			{
 				return false;
 			}
 			catch (BlobNotFoundException)
-			{
-				return false;
-			}
-			catch (RefNotFoundException)
 			{
 				return false;
 			}
@@ -330,21 +360,23 @@ namespace Jupiter.Implementation
 			{
 				return false;
 			}
-
-			return true;
 		}
 
-		public async Task<List<BlobId>> GetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId name, bool ignoreMissingBlobs = false, CancellationToken cancellationToken = default)
+		public async Task<List<BlobId>?> TryGetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId name, bool ignoreMissingBlobs = false, CancellationToken cancellationToken = default)
 		{
 			byte[] blob;
-			RefRecord o = await _referencesStore.GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None, cancellationToken);
+			RefRecord? o = await LookupAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None, cancellationToken);
+			if (o == null)
+			{
+				return null;
+			}
 			if (o.InlinePayload != null && o.InlinePayload.Length != 0)
 			{
 				blob = o.InlinePayload;
 			}
 			else
 			{
-				BlobContents blobContents = await _blobService.GetObjectAsync(ns, o.BlobIdentifier, cancellationToken: cancellationToken);
+				await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, o.BlobIdentifier, cancellationToken: cancellationToken);
 				blob = await blobContents.Stream.ToByteArrayAsync(cancellationToken);
 			}
 

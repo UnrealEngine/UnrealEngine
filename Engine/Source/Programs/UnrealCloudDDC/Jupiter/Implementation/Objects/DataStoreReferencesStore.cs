@@ -28,15 +28,15 @@ public class DataStoreReferencesStore : IReferencesStore
 		_refTable = tableService.GetTableByType<DataStoreRefRecord>();
 	}
 
-	public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
+	public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_get");
 		//bool consistentRead = opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache);
 		// we always do consistent reads due make sure a ddc client can find its values in a different pod immediate
 		// if we used something like sticky sessions instead we could avoid this and just make sure the same client hit the same pod
 		bool consistentRead = true;
-		// the caller can not afford a false miss, so let the partition raise instead of us turning that into a
-		// RefNotFoundException below
+		// the caller can not afford a false miss, so let the partition raise instead of us turning that into
+		// an ordinary miss below
 		bool throwOnIncompleteState = opFlags.HasFlag(IReferencesStore.OperationFlags.ThrowOnIncompleteState);
 		PartitionReadResult result = await _refTable.FindRecordAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key),
 			consistentRead, throwOnIncompleteState, fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload), cancellationToken);
@@ -49,7 +49,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 		if (value == null)
 		{
-			throw new RefNotFoundException(ns, bucket, key);
+			return null;
 		}
 		value.Value.AsObject(out DataStoreRefRecord record);
 		return record.ToRefRecord(ns, bucket, key, value.Value.IsFinalized, fieldFlags);

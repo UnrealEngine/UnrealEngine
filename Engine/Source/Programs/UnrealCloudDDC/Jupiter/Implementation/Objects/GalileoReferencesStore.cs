@@ -21,70 +21,74 @@ namespace Jupiter.Implementation
 		private readonly ILogger<GalileoReferencesStore> _logger;
 		private readonly IReferencesStore _scyllaReferenceStore;
 		private readonly IReferencesStore _datastoreReferenceStore;
+		private readonly Func<string, Func<Task>, Task> _runBackgroundTask;
 
 		public GalileoReferencesStore(IServiceProvider provider, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
 			: this(ActivatorUtilities.CreateInstance<ScyllaReferencesStore>(provider), ActivatorUtilities.CreateInstance<DataStoreReferencesStore>(provider), settings, logger)
 		{
 		}
 
-		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger)
+		internal GalileoReferencesStore(IReferencesStore scyllaReferenceStore, IReferencesStore datastoreReferenceStore, IOptionsMonitor<GalileoSettings> settings, ILogger<GalileoReferencesStore> logger, Func<string, Func<Task>, Task>? runBackgroundTask = null)
 		{
 			_settings = settings;
 			_logger = logger;
 			_scyllaReferenceStore = scyllaReferenceStore;
 			_datastoreReferenceStore = datastoreReferenceStore;
+			_runBackgroundTask = runBackgroundTask ?? BackgroundTask.Run;
 		}
 
-		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
+		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 		{
-			// fetch the datastore record but ignore it, just making sure its present
-			Task<RefRecord> datastoreGet = Task.FromResult<RefRecord>(null!);
-			if (!_settings.CurrentValue.WriteOnly)
-			{
-				datastoreGet = _datastoreReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
-			}
-
-			RefRecord refRecord = await _scyllaReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
-
+			Task<RefRecord?>? datastoreGet = _settings.CurrentValue.WriteOnly ? null : _datastoreReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			RefRecord? refRecord = null;
 			try
 			{
-				if (!_settings.CurrentValue.WriteOnly)
+				refRecord = await _scyllaReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			}
+			finally
+			{
+				// Observe every started comparison, including when Scylla is missing or unavailable.
+				if (datastoreGet != null)
 				{
-					RefRecord datastoreRecord = await datastoreGet;
-					if (!refRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
-					{
-						_logger.LogWarning("Mismatching blob record between datastore ({DataStoreBlobIdentifier}) and scylla ({ScyllaBlobIdentifier})", datastoreRecord.BlobIdentifier, refRecord.BlobIdentifier);
+					await CompareAsync(datastoreGet, refRecord);
+				}
+			}
+			return refRecord;
 
+			async Task CompareAsync(Task<RefRecord?> read, RefRecord? authoritativeRecord)
+			{
+				try
+				{
+					RefRecord? datastoreRecord = await read;
+					if (authoritativeRecord == null)
+					{
+						return;
+					}
+					if (datastoreRecord == null || !authoritativeRecord.BlobIdentifier.Equals(datastoreRecord.BlobIdentifier))
+					{
+						if (datastoreRecord != null)
+						{
+							_logger.LogWarning("Mismatching blob record between datastore ({DataStoreBlobIdentifier}) and scylla ({ScyllaBlobIdentifier})", datastoreRecord.BlobIdentifier, authoritativeRecord.BlobIdentifier);
+						}
 						if (_settings.CurrentValue.Repair)
 						{
-							RepairInBackground(ns, bucket, key, refRecord);
+							RepairInBackground(ns, bucket, key, authoritativeRecord);
 						}
 					}
 				}
-			}
-			catch (PartitionStateIncompleteException e)
-			{
-				// the datastore can not say whether this ref is there, which is not the same as it missing - do not repair
-				_logger.LogWarning(e, "Datastore state was incomplete when reading {Ref} in {Namespace} and {Bucket}, skipping the comparison against scylla", key, ns, bucket);
-			}
-			catch (RefNotFoundException)
-			{
-				// ref did not exist in data store but did in scylla - we need to migrate it if configured to do so
-				if (_settings.CurrentValue.Repair)
+				catch (PartitionStateIncompleteException e)
 				{
-					RepairInBackground(ns, bucket, key, refRecord);
+					_logger.LogWarning(e, "Datastore state was incomplete when reading {Ref} in {Namespace} and {Bucket}, skipping the comparison against scylla", key, ns, bucket);
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					// Cancellation is expected and can be ignored for the datastore comparison.
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
 				}
 			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				// Cancellation is expected and can be ignored for the datastore operation.
-			}
-			catch (Exception e)
-			{
-				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
-			}
-
-			return refRecord;
 		}
 
 		private void RepairInBackground(NamespaceId ns, BucketId bucket, RefId key, RefRecord refRecord)
@@ -94,7 +98,7 @@ namespace Jupiter.Implementation
 			byte[] payload = refRecord.InlinePayload is byte[] inlinePayload ? inlinePayload.AsSpan().ToArray() : Array.Empty<byte>();
 			BlobId blobIdentifier = refRecord.BlobIdentifier;
 			bool isFinalized = refRecord.IsFinalized;
-			_ = BackgroundTask.Run("galileo.repair.ref", async () =>
+			_ = _runBackgroundTask("galileo.repair.ref", async () =>
 			{
 				try
 				{

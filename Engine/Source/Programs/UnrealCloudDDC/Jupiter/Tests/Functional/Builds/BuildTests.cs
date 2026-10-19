@@ -9,8 +9,10 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Compression;
@@ -365,6 +367,61 @@ namespace Jupiter.FunctionalTests.Builds
 		public async Task MyTeardownAsync()
 		{
 			await Teardown(_server!.Services);
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task MissingBuildRefsReturnExistingErrorsWithoutThrowingAsync()
+		{
+			CbObjectId buildId = CbObjectId.NewObjectId();
+			CbObjectId partId = CbObjectId.NewObjectId();
+			RefId refId = RefId.FromName($"{buildId}/{partId}");
+			IBuildStore buildStore = _server!.Services.GetRequiredService<IBuildStore>();
+			await buildStore.PutBuildAsync(TestNamespace, BucketId, buildId, CbObject.Empty, 5000);
+			await buildStore.PutBuildPartAsync(TestNamespace, BucketId, buildId, partId, "missing-part", 5000);
+			_httpClient!.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+			await CheckResponsesAsync();
+			int throws = 0;
+			void OnException(object? sender, FirstChanceExceptionEventArgs args)
+			{
+				if (args.Exception is RefNotFoundException)
+				{
+					Interlocked.Increment(ref throws);
+				}
+			}
+			AppDomain.CurrentDomain.FirstChanceException += OnException;
+			try
+			{
+				await CheckResponsesAsync();
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= OnException;
+			}
+			Assert.AreEqual(0, throws);
+
+			async Task CheckResponsesAsync()
+			{
+				string prefix = $"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}";
+				foreach ((string path, string title) in new[]
+				{
+					($"parts/{partId}.json", $"Build part '{partId}' in build {buildId} and bucket {BucketId} did not exist"),
+					("appendix/missing-file", $"Appendix 'missing-file' in build {buildId} and bucket {BucketId} did not exist")
+				})
+				{
+					using HttpResponseMessage response = await _httpClient!.GetAsync(new Uri($"{prefix}/{path}", UriKind.Relative));
+					Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+					ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+					Assert.IsNotNull(problem);
+					Assert.AreEqual(title, problem.Title);
+				}
+				using HttpResponseMessage fileList = await _httpClient!.GetAsync(new Uri($"{prefix}/parts/{partId}/fileList", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, fileList.StatusCode);
+				Assert.AreEqual($"Object not found {refId} in bucket {BucketId} namespace {TestNamespace}", await fileList.Content.ReadFromJsonAsync<string>());
+				using HttpResponseMessage finalize = await _httpClient.PostAsync(new Uri($"{prefix}/finalize", UriKind.Relative), null);
+				Assert.AreEqual(HttpStatusCode.BadRequest, finalize.StatusCode);
+				Assert.AreEqual($"Build part {partId} ({refId}) for build {buildId} in bucket {BucketId} did not exist. Build can not be finalized.", await finalize.Content.ReadFromJsonAsync<string>());
+			}
 		}
 
 		/// <summary>

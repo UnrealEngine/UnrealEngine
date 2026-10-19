@@ -32,21 +32,20 @@ namespace Jupiter.Implementation
 			_upstreamReferenceStore = ActivatorUtilities.CreateInstance<UpstreamReferenceStore>(provider);
 		}
 
-		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
+		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
-			try
+			RefRecord? cachedRecord = await _mongoReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			if (cachedRecord != null)
 			{
-				RefRecord cachedRecord = await _mongoReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
 				return cachedRecord;
 			}
-			catch (RefNotFoundException)
-			{
-				// not cached, we check the upstream for it
-			}
 
-			RefRecord record = await _upstreamReferenceStore.GetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
-			// always overwriting local value with the upstream value so that the upstream is authoritative
-			await _mongoReferenceStore.PutAsync(record.Namespace, record.Bucket, record.Name, record.BlobIdentifier, record.InlinePayload, record.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
+			RefRecord? record = await _upstreamReferenceStore.TryGetAsync(ns, bucket, key, fieldFlags, opFlags, cancellationToken);
+			if (record != null)
+			{
+				// The upstream remains authoritative; do not cache misses.
+				await _mongoReferenceStore.PutAsync(record.Namespace, record.Bucket, record.Name, record.BlobIdentifier, record.InlinePayload, record.IsFinalized, allowOverwrite: true, cancellationToken: cancellationToken);
+			}
 			return record;
 		}
 
@@ -120,8 +119,12 @@ namespace Jupiter.Implementation
 			throw new NotImplementedException("GetBuckets not supported on a cached reference store");
 		}
 
-		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
+		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
+			if (await TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken) == null)
+			{
+				return false;
+			}
 			throw new NotImplementedException("Deletes are not supported on a cached reference store");
 		}
 
@@ -148,14 +151,14 @@ namespace Jupiter.Implementation
 		{
 		}
 
-		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
+		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
 			using HttpRequestMessage getObjectRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/metadata", UriKind.Relative));
 			getObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Json);
-			HttpResponseMessage response = await HttpClient.SendAsync(getObjectRequest, cancellationToken);
+			using HttpResponseMessage response = await HttpClient.SendAsync(getObjectRequest, cancellationToken);
 			if (response.StatusCode == HttpStatusCode.NotFound)
 			{
-				throw new RefNotFoundException(ns, bucket, key);
+				return null;
 			}
 
 			response.EnsureSuccessStatusCode();
@@ -225,21 +228,14 @@ namespace Jupiter.Implementation
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			try
-			{
-				RefRecord foo = await GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
-				return foo.LastAccess;
-			}
-			catch (RefNotFoundException)
-			{
-				return null;
-			}
+			RefRecord? record = await TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
+			return record?.LastAccess;
 		}
 
 		public async Task UpdateLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, DateTime newLastAccessTime, CancellationToken cancellationToken)
 		{
 			// there is no endpoint to update last access time externally, but fetching a object will in turn update its last access time, though to a different time then newLastAccessTime
-			await GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
+			await TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
 		}
 
 		public Task CleanupTrackedStateAsync()
@@ -268,8 +264,12 @@ namespace Jupiter.Implementation
 			throw new NotImplementedException("GetBuckets is not supported on a upstream reference store");
 		}
 
-		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
+		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
+			if (await TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken) == null)
+			{
+				return false;
+			}
 			throw new NotImplementedException("Delete is not supported on a upstream reference store");
 		}
 

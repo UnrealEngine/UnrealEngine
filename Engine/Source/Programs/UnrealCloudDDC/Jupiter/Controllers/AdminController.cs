@@ -45,8 +45,8 @@ namespace Jupiter.Controllers
 				return result;
 			}
 
-			int countOfDeletedRecords = await _refCleanup.Cleanup(CancellationToken.None);
-			return Ok(new RemovedRefRecordsResponse(countOfDeletedRecords));
+			int countOfCompletedCleanups = await _refCleanup.Cleanup(CancellationToken.None);
+			return Ok(new RemovedRefRecordsResponse(countOfCompletedCleanups));
 		}
 
 		/// <summary>
@@ -121,6 +121,7 @@ namespace Jupiter.Controllers
 			CountOfRemovedRecords = countOfRemovedRecords;
 		}
 
+		/// <summary>Completed ref cleanup operations, including cleanup of tracking for already-missing refs.</summary>
 		public int CountOfRemovedRecords { get; }
 	}
 

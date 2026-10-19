@@ -98,7 +98,7 @@ namespace Jupiter.Implementation
 			_getObjectsLastAccessForPartitionRangeStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM object_last_access_v2 WHERE token(namespace, bucket, name) >= ? AND token(namespace, bucket, name) <= ? {cqlOptions}");
 		}
 
-		public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId name, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
+		public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId name, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get").SetAttribute("resource.name", $"{ns}.{bucket}.{name}");
 			scope.SetAttribute("BypassCache", false);
@@ -130,14 +130,14 @@ namespace Jupiter.Implementation
 
 				if (o == null)
 				{
-					throw new RefNotFoundException(ns, bucket, name);
+					return null;
 				}
 
 				if (o.IsRequiredFieldIsMissing())
 				{
 					_logger.LogWarning("Partial object found {Namespace} {Bucket} {Name} cleaning up stale data. Will be ignored.", ns, bucket, name);
 					await DeleteAsync(ns, bucket, name, cancellationToken);
-					throw new RefNotFoundException(ns, bucket, name);
+					return null;
 				}
 
 				return new RefRecord(new NamespaceId(o.Namespace!), new BucketId(o.Bucket!), new RefId(o.Name!), o.LastAccessTime, o.InlinePayload,
@@ -173,26 +173,15 @@ namespace Jupiter.Implementation
 				bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
 				if (!allowOverwrites)
 				{
-					bool insertRef = false;
-					try
+					RefRecord? oldRecord = await TryGetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload,
+						IReferencesStore.OperationFlags.None, cancellationToken);
+					if (oldRecord != null && !oldRecord.BlobIdentifier.Equals(blobHash))
 					{
-						RefRecord oldRecord = await GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload,
-							IReferencesStore.OperationFlags.None, cancellationToken);
-
-						if (!oldRecord.BlobIdentifier.Equals(blobHash))
-						{
-							// blob was not the same, e.g. we attempted to change the value, this is not allowed
-							throw new RefAlreadyExistsException(ns, bucket, name, oldRecord);
-						}
-
-						// new record is the same as the old, this is fine there is no need to write anything
-					}
-					catch (RefNotFoundException)
-					{
-						insertRef = true;
+						throw new RefAlreadyExistsException(ns, bucket, name, oldRecord);
 					}
 
-					if (insertRef)
+					// Identical writes are idempotent; only a missing ref needs insertion.
+					if (oldRecord == null)
 					{
 						await _mapper.InsertAsync<ScyllaObject>(new ScyllaObject(ns, bucket, name, blob, blobHash, isFinalized), ttl: ttl,
 							insertNulls: false);
