@@ -4154,9 +4154,10 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 	if (OverrideOutput.IsValid())
 	{
 		Output = OverrideOutput;
-		const FIntPoint MaxSize = Output.Texture->Desc.Extent - OverrideOutput.ViewRect.Min;
-		const FIntPoint Size{ FMath::Min(ScreenPassSceneColor.ViewRect.Size().X, MaxSize.X), FMath::Min(ScreenPassSceneColor.ViewRect.Size().Y, MaxSize.Y) };
-		AddCopyTexturePass(GraphBuilder, ScreenPassSceneColor.Texture, Output.Texture, ScreenPassSceneColor.ViewRect.Min, OverrideOutput.ViewRect.Min, Size);
+		// Uses a hardware copy when formats and sizes match, otherwise a shader blit (e.g. into a high-res screenshot target, whose format differs from scene color).
+		AddDrawTexturePass(GraphBuilder, View, ScreenPassSceneColor.Texture, Output.Texture,
+			ScreenPassSceneColor.ViewRect.Min, ScreenPassSceneColor.ViewRect.Size(),
+			OverrideOutput.ViewRect.Min, OverrideOutput.ViewRect.Size());
 	}
 	else
 	{
