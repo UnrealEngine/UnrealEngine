@@ -419,7 +419,14 @@ void UModel::CalculateUniqueVertCount()
 void UModel::PostLoad()
 {
 	Super::PostLoad();
-	
+
+	// Repair models saved with RootOutside unset.
+	if (!RootOutside)
+	{
+		UE_LOGF(LogModel, Log, "%ls was saved with RootOutside unset; forcing it to true. Resave the package to clear this message.", *GetPathName());
+		RootOutside = true;
+	}
+
 	if( FApp::CanEverRender() && !HasAnyFlags(RF_ClassDefaultObject) )
 	{
 		UpdateVertices();
@@ -761,6 +768,9 @@ UModel::UModel(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	, bCachedOwnerTransformValid(false)
 #endif
+	, RootOutside(true)
+	, Linked(false)
+	, NumSharedSides(4)
 {
 
 }
@@ -778,6 +788,9 @@ UModel::UModel(FVTableHelper& Helper)
 #if WITH_EDITOR
 	, bCachedOwnerTransformValid(false)
 #endif
+	, RootOutside(true)
+	, Linked(false)
+	, NumSharedSides(4)
 {
 
 }

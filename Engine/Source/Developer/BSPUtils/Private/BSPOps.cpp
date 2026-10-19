@@ -525,7 +525,12 @@ void FBSPOps::csgPrepMovingBrush( ABrush* Actor )
 
 	check(Actor->GetBrushComponent());
 	check(Actor->Brush);
-	check(Actor->Brush->RootOutside);
+
+	if (!ensureMsgf(Actor->Brush->RootOutside, TEXT("Brush model %s of %s has RootOutside unset; forcing it to true before the rebuild"),
+		*Actor->Brush->GetPathName(), *Actor->GetPathName()))
+	{
+		Actor->Brush->RootOutside = true;
+	}
 
 	RebuildBrush(Actor->Brush);
 
