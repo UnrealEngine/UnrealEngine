@@ -125,6 +125,19 @@ namespace IoStoreZenQuery
 	);
 
 	/**
+	 * The zen --wildcard for a build download.
+	 *
+	 * One place, because there were three copies of the download command with four different
+	 * wildcards between them: two hardcoded the full set (so -partial was silently ignored on
+	 * those paths) and one omitted .uondemandtoc and .umeta entirely, which made on-demand
+	 * containers invisible to it.
+	 *
+	 * @param bPartialDownload true for metadata only -- every TOC and .umeta, no .ucas payload.
+	 *        That is enough to read container headers and dependencies, which is what the
+	 *        dependency and container graphs are built from.
+	 */
+	const TCHAR* GetDownloadWildcard(bool bPartialDownload);
+	/**
 	 * Download a build from cloud storage to a local directory.
 	 * Runs: zen.exe builds download ... --wildcard=<IoStore files> --clean --enable-scavenge
 	 *

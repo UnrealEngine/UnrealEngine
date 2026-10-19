@@ -13,11 +13,11 @@ bool TestOnDemandTocLoading(const FString& DirectoryPath);
 
 // Test function for verifying cloud download
 /** @return false if any step failed: tooling missing, query/download failed, or nothing downloaded. */
-bool TestCloudDownload(const FString& DownloadPath);
+bool TestCloudDownload(const FString& DownloadPath, bool bPartial = false);
 
 // Test function for downloading specific build from cloud
 /** @return false if any step failed: tooling missing, download failed, or the result had no containers. */
-bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath);
+bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath, bool bPartial = false);
 
 // Test function for exporting TOC assets to CSV
 /** @return false if a required argument is missing, the download produced no TOCs, or the CSV could not be written. */

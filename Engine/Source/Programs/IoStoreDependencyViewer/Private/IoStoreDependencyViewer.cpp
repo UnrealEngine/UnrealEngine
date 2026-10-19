@@ -183,7 +183,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "                         so a consumer can still tell which it got.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - Download Build (no export):");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -DownloadBuild -namespace=<ns> -bucket=<name> -BuildId=<id> [-DownloadPath=<dir>]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -DownloadBuild -namespace=<ns> -bucket=<name> -BuildId=<id> [-DownloadPath=<dir>] [-partial]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -partial downloads metadata only (TOCs + .umeta, no .ucas): enough for dependency");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    and container graphs, and a tiny fraction of the size.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Downloads a cloud build to disk and exits. -DownloadPath overrides the");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    download location. REQUIRED -- there is no default.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
@@ -296,7 +298,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			DownloadPath = FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload"));
 		}
 
-		ExitCode = (bDownloadPathValid && TestCloudDownload(DownloadPath)) ? 0 : 1;
+		const bool bPartialCloud = FParse::Param(FCommandLine::Get(), TEXT("partial"));
+		ExitCode = (bDownloadPathValid && TestCloudDownload(DownloadPath, bPartialCloud)) ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Check for full cloud download test mode with specific parameters
@@ -328,8 +331,12 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			// -DownloadPath names the PARENT. TestCloudDownloadSpecific runs the download with
 			// --clean, so handing it the caller's directory would erase it -- the example above
 			// says Z:/Builds, and that would take all of Z:/Builds with it.
+			// -partial was parsed nowhere on this path before, so it was silently ignored and
+			// every -DownloadBuild pulled the whole payload.
+			const bool bPartial = FParse::Param(FCommandLine::Get(), TEXT("partial"));
 			const bool bDownloaded = TestCloudDownloadSpecific(Namespace, Bucket, BuildId,
-				FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload")));
+				FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload")),
+				bPartial);
 			ExitCode = bDownloaded ? 0 : 1;
 		}
 		bRunGuiMode = false;

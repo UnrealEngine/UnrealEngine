@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreDependencyViewer.h"
+#include "IoStoreZenQuery.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -175,7 +176,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 	return ReturnCode;
 }
 
-bool TestCloudDownload(const FString& DownloadPath)
+bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *DownloadPath);
@@ -461,16 +462,16 @@ bool TestCloudDownload(const FString& DownloadPath)
 		}
 	}
 
-	// Build download command - download .utoc, .ucas, .uondemandtoc, and .umeta files
-	// .ucas files contain the actual chunk data that .utoc files reference
+	// Wildcard from the one chooser, so -partial reaches this path too.
 	Command = FString::Printf(
-		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --verbose"),
+		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"%s\" --clean --verbose"),
 		*IoStoreConfig::EscapeCommandLineArgument(Namespace),
 		*IoStoreConfig::EscapeCommandLineArgument(LatestBucketId),
 		*IoStoreConfig::EscapeCommandLineArgument(LatestBuildId),
 		*IoStoreConfig::EscapeCommandLineArgument(DownloadPath),
 		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
-		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath)
+		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
+		IoStoreZenQuery::GetDownloadWildcard(bPartial)
 	);
 
 	Result.Empty();
@@ -592,7 +593,7 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 	return TotalChunks > 0;
 }
 
-bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath)
+bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath, bool bPartial)
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download with Specific Build ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Namespace: %ls", *Namespace);
@@ -690,13 +691,14 @@ bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	FString EscapedOidcExePath = IoStoreConfig::EscapeCommandLineArgument(OidcExePath);
 
 	FString Command = FString::Printf(
-		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --enable-scavenge --verbose"),
+		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"%s\" --clean --enable-scavenge --verbose"),
 		*EscapedNamespace,
 		*EscapedBucket,
 		*EscapedBuildId,
 		*EscapedDownloadPath,
 		*EscapedProxyUrl,
-		*EscapedOidcExePath
+		*EscapedOidcExePath,
+		IoStoreZenQuery::GetDownloadWildcard(bPartial)
 	);
 
 	FString Result;
@@ -735,6 +737,21 @@ bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	// Get the directory of the first TOC file found
 	FString ActualDir = FPaths::GetPath(TocFiles[0]);
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d TOC files in: %ls", TocFiles.Num(), *ActualDir);
+
+	// A partial download is validated by what it actually produced: the TOCs counted above.
+	// It cannot be validated by loading the directory, because loading needs the .ucas payload
+	// that -partial deliberately skips -- TestLoadFromDirectory rejects a partial download by
+	// design, which would make a correct metadata-only download report failure and exit 1.
+	// A partial build is loaded through the cloud path instead, which streams chunks on demand.
+	if (bPartial)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display,
+			"Partial download: %d TOC file(s) present. Skipping the directory load, which requires "
+			"the .ucas payload this mode does not fetch; load it via the cloud path to read chunks.",
+			TocFiles.Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Test Completed Successfully ===");
+		return true;
+	}
 
 	// Now load the directory using the SAME code path as the GUI
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading downloaded containers...");

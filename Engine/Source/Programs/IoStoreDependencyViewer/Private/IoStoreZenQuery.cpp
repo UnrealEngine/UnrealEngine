@@ -471,6 +471,16 @@ bool QueryBuilds(const FString& ZenExePath, const FString& OidcExePath, const FS
 	return OutBuilds.Num() > 0;
 }
 
+const TCHAR* GetDownloadWildcard(bool bPartialDownload)
+{
+	// Metadata only: every TOC plus .umeta, no .ucas. The TOC carries each chunk's size and the
+	// container header carries its dependencies, so a metadata-only copy is enough to build the
+	// dependency and container graphs -- it is the payload that is not needed, not the sizes.
+	return bPartialDownload
+		? TEXT("*.utoc;*.uondemandtoc;*.umeta")
+		: TEXT("*.utoc;*.ucas;*.uondemandtoc;*.umeta");
+}
+
 bool DownloadBuild(const FString& ZenExePath, const FString& OidcExePath, const FString& ProxyUrl,
 	const FCloudBuild& Build, const FString& LocalPath, bool bPartialDownload, FString& OutError,
 	FOutputCallback OnOutput, FCancellationCheck IsCancelled)
@@ -486,18 +496,10 @@ bool DownloadBuild(const FString& ZenExePath, const FString& OidcExePath, const 
 		}
 	}
 
-	// Determine wildcard based on partial download setting
-	FString Wildcard;
+	const FString Wildcard = GetDownloadWildcard(bPartialDownload);
 	if (bPartialDownload)
 	{
-		// For partial downloads: download only metadata files
-		Wildcard = TEXT("*.utoc;*.uondemandtoc;*.umeta");
 		UE_LOGF(LogTemp, Log, "Using partial downloads - downloading metadata only");
-	}
-	else
-	{
-		// For full downloads: download all IoStore files
-		Wildcard = TEXT("*.utoc;*.ucas;*.uondemandtoc;*.umeta");
 	}
 
 	// Build download command
