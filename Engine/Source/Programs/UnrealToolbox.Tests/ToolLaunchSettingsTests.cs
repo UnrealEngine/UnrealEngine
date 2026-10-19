@@ -70,6 +70,49 @@ namespace UnrealToolbox.Tests
 			};
 		}
 
+		static ToolLaunchProfile CreateExternalProfile(ToolCommand command, string revision = "first", int index = 0, ToolSourceInfo? source = null)
+		{
+			ToolOwnedToolDescriptor descriptor = ToolOwnedDescriptorFixture.Create(revision: revision);
+			descriptor.RunCommand = command;
+			ToolOwnedIntegration integration = new ToolOwnedIntegration(descriptor, source ?? ToolboxToolMarketplace.BuiltInSource);
+			return new ToolLaunchProfile
+			{
+				Id = new ToolLaunchProfileId { ExternalIdentity = integration.ProfileIdentity, ToolDefinedIndex = index, CommandKey = ToolLaunchProfileSelection.GetCommandKey(command) },
+				Name = "External profile",
+				Command = command,
+			};
+		}
+
+		[Fact]
+		public void ExternalSelectionRoundTripsAndRetainsUniqueUnchangedCommandAcrossMetadataRefresh()
+		{
+			ToolId id = new ToolId("external-selection");
+			ToolCommand command = new ToolCommand { FileName = @"%LOCALAPPDATA%\Owner\Owner.exe", Arguments = new List<string> { "chosen" } };
+			ToolLaunchProfile original = CreateExternalProfile(command);
+			ToolLaunchSettingsService settings = new ToolLaunchSettingsService(_settingsFile);
+			settings.SetSelectedProfile(id, ToolLaunchProfileSelection.FromProfile(original));
+			ToolLaunchProfile refreshed = CreateExternalProfile(command, "refreshed");
+			ToolLaunchProfileSelection saved = new ToolLaunchSettingsService(_settingsFile).GetSelectedProfile(id)!;
+			Assert.Equal(refreshed, saved.Resolve(new[] { refreshed }));
+			ToolLaunchProfile changed = CreateExternalProfile(new ToolCommand { FileName = command.FileName, Arguments = new List<string> { "changed" } }, "changed");
+			Assert.Null(saved.Resolve(new[] { changed }));
+			ToolLaunchProfile conflictingSource = CreateExternalProfile(command, source: new ToolSourceInfo(ToolSourceKind.External, "Another owner"));
+			Assert.Null(saved.Resolve(new[] { conflictingSource }));
+		}
+
+		[Fact]
+		public void AmbiguousExternalSelectionUsesIndexOnlyWithinTheSelectedValidationSnapshot()
+		{
+			ToolCommand command = new ToolCommand { FileName = @"%LOCALAPPDATA%\Owner\Owner.exe" };
+			ToolLaunchProfile first = CreateExternalProfile(command, index: 0);
+			ToolLaunchProfile chosen = CreateExternalProfile(command, index: 1);
+			ToolLaunchProfileSelection selection = ToolLaunchProfileSelection.FromProfile(chosen);
+			Assert.Equal(chosen, selection.Resolve(new[] { first, chosen }));
+			ToolLaunchProfile refreshedFirst = CreateExternalProfile(command, "refreshed", index: 0);
+			ToolLaunchProfile refreshedSecond = CreateExternalProfile(command, "refreshed", index: 1);
+			Assert.Null(selection.Resolve(new[] { refreshedFirst, refreshedSecond }));
+		}
+
 		static ToolLaunchProfile CreateWorkspaceProfile(string workspace = "first-workspace", string deployment = "000000000000000000000001")
 		{
 			return new ToolLaunchProfile

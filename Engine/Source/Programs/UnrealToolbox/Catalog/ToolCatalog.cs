@@ -62,7 +62,7 @@ namespace UnrealToolbox
 		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceInfo? Source, ToolSourceKind? SourceKind, bool IsAuthoritative, ToolCatalogRefreshResult RefreshResult);
 		sealed record class WorkspaceProfileSnapshotResult(
 			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> Profiles,
-			IReadOnlyDictionary<ToolId, ToolDeploymentId> DeploymentIds,
+			IReadOnlyDictionary<ToolId, ToolLaunchProfileId> Identities,
 			bool RequiresAuthoritativeRefresh);
 		readonly List<IToolMarketplace> _marketplaces;
 		readonly ILogger _logger;
@@ -111,7 +111,7 @@ namespace UnrealToolbox
 		ProjectContextSnapshot _projectContextSnapshot = ProjectContextSnapshot.Empty;
 		ProjectContextSnapshot _mainThreadProjectContextSnapshot = ProjectContextSnapshot.Empty;
 		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _workspaceProfiles = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
-		IReadOnlyDictionary<ToolId, ToolDeploymentId> _workspaceProfileDeploymentIds = new Dictionary<ToolId, ToolDeploymentId>();
+		IReadOnlyDictionary<ToolId, ToolLaunchProfileId> _workspaceProfileIdentities = new Dictionary<ToolId, ToolLaunchProfileId>();
 		IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadWorkspaceProfiles;
 		readonly Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> _mainThreadProfileCache = new Dictionary<ToolId, IReadOnlyList<ToolLaunchProfile>>();
 
@@ -432,7 +432,7 @@ namespace UnrealToolbox
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._mainThreadState.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null && !updatedItems.Contains(item))
+						if (GetToolLaunchContext(item.Id, item._mainThreadState)?.Config.RunCommand?.GetWorkspaceTemplate() != null && !updatedItems.Contains(item))
 						{
 							updatedItems.Add(item);
 						}
@@ -540,6 +540,7 @@ namespace UnrealToolbox
 					lock (_workerThreadLockObject)
 					{
 						_projectContextRefreshStopping = true;
+						_externalOperationsStopping = true;
 					}
 					foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in _refreshRequests)
 					{
@@ -555,6 +556,7 @@ namespace UnrealToolbox
 
 		async Task StopCoreAsync()
 		{
+			await StopExternalOperationsAsync();
 			NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
 
 			foreach (IToolMarketplace marketplace in _marketplaces)
@@ -698,6 +700,7 @@ namespace UnrealToolbox
 				{
 					_msiSemaphore.Dispose();
 					_projectContextRefreshCancellationSource.Dispose();
+					_externalOperationsShutdown.Dispose();
 				}
 			}
 		}
@@ -722,14 +725,14 @@ namespace UnrealToolbox
 
 		void OpenToolDirectory(Item item)
 		{
-			if (!TryGetOperationDeployment(item, out CurrentToolDeploymentInfo? current) || current is not { Dir: not null })
+			if (!TryGetToolLaunchContext(item, out ToolLaunchContext? context, out _) || context == null)
 			{
 				return;
 			}
 
 			try
 			{
-				_processRunner.Start(new ShellOpenLaunch(current.Dir.FullName));
+				_processRunner.Start(new ShellOpenLaunch(context.ApplicationDirectory.FullName));
 			}
 			catch (Exception ex)
 			{

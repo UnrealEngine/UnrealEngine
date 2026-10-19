@@ -289,6 +289,52 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task CapturedLaunchCanceledWaitAndDisposalLeaveOwnerProcessAlive()
+		{
+			string directory = Path.Combine(Path.GetTempPath(), "ToolboxOwnerProcess-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(directory);
+			string started = Path.Combine(directory, "started.txt");
+			string release = Path.Combine(directory, "continue.txt");
+			string completion = Path.Combine(directory, "completed.txt");
+			string script = OperatingSystem.IsWindows() ? "owner.cmd" : "owner.sh";
+			File.WriteAllText(Path.Combine(directory, script), OperatingSystem.IsWindows()
+				? "@echo off\r\necho started>started.txt\r\nfor /l %%i in (1,1,20) do (\r\nif exist continue.txt goto complete\r\nping 127.0.0.1 -n 2 >nul\r\n)\r\nexit /b 2\r\n:complete\r\necho survived>completed.tmp\r\nmove /y completed.tmp completed.txt >nul\r\n"
+				: "printf started > started.txt\ni=0\nwhile [ ! -f continue.txt ] && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done\nprintf survived > completed.tmp\nmv completed.tmp completed.txt\n");
+			(string executable, string[] arguments) = ShellCommand(OperatingSystem.IsWindows() ? Path.Combine(directory, script) : "sh " + script);
+			static async Task WaitForMarkerAsync(string path)
+			{
+				Stopwatch elapsed = Stopwatch.StartNew();
+				while (!File.Exists(path) && elapsed.Elapsed < TimeSpan.FromSeconds(10))
+				{
+					await Task.Delay(25);
+				}
+			}
+			try
+			{
+				IProcessRunner runner = new ProcessRunner();
+				await using IAwaitableProcessHandle handle = runner.Start(new CapturedLaunch(executable, arguments, new DirectoryReference(directory)));
+				using CancellationTokenSource cancellation = new CancellationTokenSource();
+				Task<int> wait = handle.WaitForExitAsync(cancellation.Token);
+				await WaitForMarkerAsync(started);
+				Assert.True(File.Exists(started), "The owner process must start before its wait is canceled.");
+				Assert.False(wait.IsCompleted);
+				cancellation.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+				await handle.DisposeAsync();
+				File.WriteAllText(release, "continue");
+				await WaitForMarkerAsync(completion);
+				Assert.True(File.Exists(completion), "The owner process must finish after its wait and handle are released.");
+				Assert.Equal("survived", File.ReadAllText(completion).Trim());
+			}
+			finally
+			{
+				File.WriteAllText(release, "continue");
+				await WaitForMarkerAsync(completion);
+				Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
 		public async Task ContainedLaunch_capturesOutput_andZeroExit()
 		{
 			List<string> lines = CollectingList(out MergedOutputBlock pipe);

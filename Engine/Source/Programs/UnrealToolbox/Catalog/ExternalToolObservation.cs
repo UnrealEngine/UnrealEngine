@@ -29,5 +29,16 @@ namespace UnrealToolbox
 		string Revision,
 		ExternalToolObservation Observation,
 		bool SourceAvailable,
-		string? ManagementUrl);
+		string? ManagementUrl,
+		ExternalToolOperation? Operation = null,
+		bool IsProcessRunning = false,
+		bool CanInstall = false,
+		bool CanRemove = false,
+		string? SnapshotKey = null,
+		bool CanLaunch = false)
+	{
+		/// <summary>A known owner mutation, including a process whose visible wait was canceled.</summary>
+		public bool IsBusy => IsProcessRunning || Operation?.Status is ExternalToolOperationStatus.Preparing
+			or ExternalToolOperationStatus.Running or ExternalToolOperationStatus.AwaitingObservation;
+	}
 }

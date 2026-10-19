@@ -16,14 +16,6 @@ namespace UnrealToolbox
 		readonly WindowsInstalledVersion.PeFileVersionReader _peProductVersionReader;
 		readonly TimeSpan _externalObservationTimeout;
 
-		static ToolOwnedToolInfo CreateToolOwnedInfo(ItemState state, ToolOwnedIntegration integration)
-		{
-			ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
-			return new ToolOwnedToolInfo(descriptor.ExternalInstallation!.OwnerName, integration.Revision,
-				state.ExternalObservation ?? new ExternalToolObservation(), state.ToolOwnedSourceAvailable,
-				descriptor.ExternalInstallation.ManagementUrl);
-		}
-
 		async Task RefreshExternalInstallationsAsync(CancellationToken cancellationToken)
 		{
 			Item[] items;
@@ -117,9 +109,20 @@ namespace UnrealToolbox
 						IsStale = previous?.LastSuccessfulObservation != null,
 					};
 				}
-				item._state = item._state with { ExternalObservation = observation };
+				ExternalToolOperation? operation = item._state.ExternalOperation;
+				if (!item._state.ExternalProcessRunning && NeedsExternalRetryConfirmation(operation)
+					&& Enum.IsDefined(operation!.Kind) && ExternalOutcomeObserved(operation.Kind, observation.Presence))
+				{
+					operation = operation with { Status = ExternalToolOperationStatus.Completed, Message = operation.Kind == ExternalToolOperationKind.Install
+						? "Application installation observed. The application owns any remaining setup." : "Application removal observed." };
+				}
+				item._state = item._state with { ExternalObservation = observation, ExternalOperation = operation };
 			}
 			_logger.LogInformation("External installation observation for {ToolId} source {Source} revision {Revision}: {Presence}", item.Id, integration.Source, integration.Revision, observation.Presence);
+			if (observation.Presence == ExternalToolPresence.Present && integration.ReadDescriptor().RunCommand?.GetWorkspaceTemplate() != null)
+			{
+				StartProjectContextPreparation(startRefresh: false);
+			}
 			PostMainThreadUpdate();
 		}
 
@@ -202,9 +205,16 @@ namespace UnrealToolbox
 				}
 				ExternalToolObservation previous = saved.Observation ?? new ExternalToolObservation();
 				ExternalToolObservation observation = previous with { Presence = ExternalToolPresence.Unknown, IsStale = previous.LastSuccessfulObservation != null, Error = "Refresh status to check this installation after restart." };
+				ExternalToolOperation? operation = saved.Operation;
+				if (operation != null && operation.Status is not (ExternalToolOperationStatus.Completed or ExternalToolOperationStatus.Failed))
+				{
+					operation = operation with { Status = ExternalToolOperationStatus.Unknown, Message = "Owner handoff was interrupted by restart. It may still be running. Refresh status before a deliberate retry." };
+					_logger.LogInformation("Restored uncertain owner handoff for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId}",
+						integration.ToolId, source, operation.Revision, operation.Kind, operation.Id);
+				}
 				return new ItemState(integration.Name, integration.Description, null, null, null, MarketplaceSource: source,
 					IsPinned: jsonItem.IsPinned, PinOrder: jsonItem.PinOrder, ToolOwnedIntegration: integration, ExternalObservation: observation,
-					LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked);
+					LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked) { ExternalOperation = operation };
 			}
 			catch (Exception exception) when (exception is JsonException or InvalidDataException or ArgumentException)
 			{

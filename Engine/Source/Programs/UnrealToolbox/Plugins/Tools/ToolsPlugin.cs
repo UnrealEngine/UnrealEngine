@@ -130,15 +130,16 @@ namespace UnrealToolbox.Plugins.Tools
 
 			foreach (IToolCatalogItem item in _toolCatalog.Items)
 			{
-				CurrentToolDeploymentInfo? current = item.Current;
-				if (current?.Dir == null)
+				ToolLaunchContext? context = item is IToolProfileCatalogItem contextItem ? contextItem.GetLaunchContext()
+					: item.Current is { Dir: not null } current ? ToolLaunchContext.FromDeployment(item.Id, current) : null;
+				if (context == null)
 				{
 					continue;
 				}
-				ToolMenuItem? popupMenu = current.Config.PopupMenu;
+				ToolMenuItem? popupMenu = context.Config.PopupMenu;
 				if (popupMenu != null)
 				{
-					AddMenuItem(contextMenu, popupMenu, item);
+					AddMenuItem(contextMenu, popupMenu, item, context);
 				}
 				if (item is IToolProfileCatalogItem profileItem && item.Source?.Kind != ToolSourceKind.UnrealGameSync)
 				{
@@ -198,7 +199,7 @@ namespace UnrealToolbox.Plugins.Tools
 			return new NativeMenuItem(label)
 			{
 				Command = new RelayCommand(() => LaunchProfile(tool, profileId)),
-				IsEnabled = tool.Pending is not { Failed: false },
+				IsEnabled = tool.Pending is not { Failed: false } && tool.ToolOwned is not { CanLaunch: false },
 			};
 		}
 
@@ -239,7 +240,7 @@ namespace UnrealToolbox.Plugins.Tools
 			}
 		}
 
-		void AddMenuItem(NativeMenu menu, ToolMenuItem menuItem, IToolCatalogItem tool)
+		void AddMenuItem(NativeMenu menu, ToolMenuItem menuItem, IToolCatalogItem tool, ToolLaunchContext context)
 		{
 			if (IsSeparator(menuItem.Label))
 			{
@@ -258,23 +259,38 @@ namespace UnrealToolbox.Plugins.Tools
 				NativeMenu childMenu = new NativeMenu();
 				foreach (ToolMenuItem child in menuItem.Children)
 				{
-					AddMenuItem(childMenu, child, tool);
+					AddMenuItem(childMenu, child, tool, context);
 				}
 				nativeItem.Menu = childMenu;
 			}
 			else if (menuItem.Command != null)
 			{
 				ToolCommand command = menuItem.Command;
-				nativeItem.Command = new AsyncRelayCommand(() => LaunchMenuCommandAsync(tool, menuItem.Label!, command));
+				nativeItem.Command = new AsyncRelayCommand(() => LaunchMenuCommandAsync(tool, menuItem.Label!, command, context));
+				nativeItem.IsEnabled = tool.ToolOwned is not { CanLaunch: false };
 			}
 
 			menu.Items.Add(nativeItem);
 		}
 
-		async Task LaunchMenuCommandAsync(IToolCatalogItem tool, string label, ToolCommand command)
+		async Task LaunchMenuCommandAsync(IToolCatalogItem tool, string label, ToolCommand command, ToolLaunchContext expectedContext)
 		{
 			try
 			{
+				if (expectedContext.ExternalExecutablePath != null && tool is IToolProfileCatalogItem profileItem)
+				{
+					(bool accepted, string? error) = await Task.Run(() =>
+					{
+						bool started = profileItem.RunPopupCommand(expectedContext, command, out string? reason);
+						return (started, reason);
+					});
+					if (!accepted)
+					{
+						_logger.LogWarning("Rejected popup action for tool {ToolId} because its launch context changed or is unavailable", tool.Id);
+						_host.ShowWindow(new TextBlock { Text = error ?? "This action is unavailable. Reopen the tray menu or open Tools for guidance.", TextWrapping = TextWrapping.Wrap, MaxWidth = 480 }, $"Unable to launch {tool.Name}");
+					}
+					return;
+				}
 				CurrentToolDeploymentInfo? deployment = await Task.Run(() =>
 				{
 					return tool.TryGetOperationDeployment(out CurrentToolDeploymentInfo? current) ? current : null;
@@ -288,7 +304,7 @@ namespace UnrealToolbox.Plugins.Tools
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Failed to launch popup menu item {Label} for tool {ToolId}: {Message}", label, tool.Id, ex.Message);
+				_logger.LogWarning(ex, "Failed to launch popup menu item {Label} for tool {ToolId}", label, tool.Id);
 			}
 		}
 

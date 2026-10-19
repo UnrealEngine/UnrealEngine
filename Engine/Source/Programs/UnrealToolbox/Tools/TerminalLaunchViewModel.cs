@@ -20,7 +20,8 @@ namespace UnrealToolbox
 		string _workingDirectory = String.Empty;
 		string? _error;
 		string? _selectedCommandKey;
-		string? _deploymentDirectory;
+		ToolLaunchContext? _launchContext;
+		string? _resolvedTarget;
 		CancellationTokenSource? _validationCancellation;
 		int _validationGeneration;
 		bool _canLaunch;
@@ -113,16 +114,17 @@ namespace UnrealToolbox
 			CanLaunch = false;
 			// This is a transient launch snapshot, not the persisted workspace selection.
 			_selectedCommandKey = SelectedProfile == null ? null : ToolLaunchProfileSelection.GetCommandKey(SelectedProfile.Command);
-			_deploymentDirectory = _item.Current?.Dir?.FullName;
 			try
 			{
+				_launchContext = _item.GetLaunchContext();
 				if (SelectedProfile == null)
 				{
 					_workingDirectory = String.Empty;
 				}
 				else if (IsDirectoryFixed)
 				{
-					_workingDirectory = ToolCommand.ResolveWorkingDirectory(_item.Current?.Dir?.FullName ?? String.Empty, SelectedProfile.Command.WorkingDirectory);
+					ToolCommand command = _launchContext?.ExternalExecutablePath == null ? SelectedProfile.Command : ToolCatalog.ExpandExternalCommand(SelectedProfile.Command);
+					_workingDirectory = ToolCommand.ResolveWorkingDirectory(_launchContext?.ApplicationDirectory.FullName ?? String.Empty, command.WorkingDirectory);
 				}
 				else if (_chosenDirectories.TryGetValue(SelectedProfile.Id, out string? chosenDirectory))
 				{
@@ -164,7 +166,9 @@ namespace UnrealToolbox
 				Error = "Run in terminal is currently available only on Windows.";
 				return false;
 			}
-			if (_item.Current?.Dir == null || !String.IsNullOrWhiteSpace(_item.LifecycleError) || (_item.Pending != null && !_item.Pending.Failed))
+			ToolLaunchContext? context = _item.GetLaunchContext();
+			if (context == null || (_item.ToolOwned == null && !String.IsNullOrWhiteSpace(_item.LifecycleError))
+				|| _item.ToolOwned is { CanLaunch: false } || _item.Pending is { Failed: false })
 			{
 				Error = "The tool is unavailable or an install/uninstall is in progress.";
 				return false;
@@ -179,9 +183,9 @@ namespace UnrealToolbox
 				Error = "Choose a current native launch profile. A missing saved selection is not replaced automatically.";
 				return false;
 			}
-			ToolLaunchProfile? current = _item.GetProfiles().FirstOrDefault(profile => profile.Id == SelectedProfile.Id);
+			ToolLaunchProfile? current = ResolveSelectedProfile();
 			if (current == null || ToolLaunchProfileSelection.GetCommandKey(current.Command) != _selectedCommandKey
-				|| !String.Equals(_item.Current.Dir.FullName, _deploymentDirectory, StringComparison.OrdinalIgnoreCase))
+				|| _launchContext == null || !context.MatchesApplication(_launchContext))
 			{
 				Error = "The launch profile changed while this dialog was open. Close it and choose the current profile.";
 				return false;
@@ -189,11 +193,23 @@ namespace UnrealToolbox
 			return true;
 		}
 
+		ToolLaunchProfile? ResolveSelectedProfile()
+		{
+			if (SelectedProfile == null)
+			{
+				return null;
+			}
+			IReadOnlyList<ToolLaunchProfile> profiles = _item.GetProfiles();
+			return SelectedProfile.Id.ExternalIdentity == null
+				? profiles.FirstOrDefault(profile => profile.Id == SelectedProfile.Id)
+				: ToolLaunchProfileSelection.FromProfile(SelectedProfile).Resolve(profiles);
+		}
+
 		void StartValidation()
 		{
 			CancelValidation();
 			ValidationTask = Task.CompletedTask;
-			if (!ValidateLaunchState())
+			if (!ValidateLaunchState() || SelectedProfile == null || _launchContext == null)
 			{
 				return;
 			}
@@ -206,17 +222,23 @@ namespace UnrealToolbox
 			Error = null;
 			IsValidating = true;
 			_validationCancellation = new CancellationTokenSource();
-			ValidationTask = ValidateDirectoryAsync(directory, _validationGeneration, _validationCancellation.Token);
+			ToolCommand command = _launchContext.ExternalExecutablePath == null ? SelectedProfile.Command : ToolCatalog.ExpandExternalCommand(SelectedProfile.Command);
+			ValidationTask = ValidateDirectoryAsync(directory, _launchContext.ApplicationDirectory.FullName, command.FileName, _validationGeneration, _validationCancellation.Token);
 		}
 
-		async Task ValidateDirectoryAsync(string directory, int generation, CancellationToken cancellationToken)
+		async Task ValidateDirectoryAsync(string directory, string applicationDirectory, string fileName, int generation, CancellationToken cancellationToken)
 		{
 			bool exists;
+			string? resolvedTarget = null;
 			try
 			{
 				// Coalesce typing before starting a potentially slow network filesystem probe.
 				await Task.Delay(150, cancellationToken).ConfigureAwait(false);
 				exists = await Task.Run(() => _directoryExists(directory), cancellationToken).ConfigureAwait(false);
+				if (exists)
+				{
+					resolvedTarget = await Task.Run(() => ToolCommand.ResolveExecutablePath(applicationDirectory, directory, fileName), cancellationToken).ConfigureAwait(false);
+				}
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -243,6 +265,7 @@ namespace UnrealToolbox
 					return;
 				}
 				Error = exists ? null : "The working directory must be an existing, fully qualified folder.";
+				_resolvedTarget = resolvedTarget;
 				CanLaunch = exists;
 			});
 		}
@@ -268,8 +291,32 @@ namespace UnrealToolbox
 			{
 				return false;
 			}
-			// The catalog retains authoritative launch-time checks. Do not repeat preview I/O here.
-			TerminalLaunchResult result = _item.RunProfileInTerminal(SelectedProfile.Id, WorkingDirectory);
+			ToolLaunchProfile? current = ResolveSelectedProfile();
+			ToolLaunchContext? context = _item.GetLaunchContext();
+			if (current == null || context == null)
+			{
+				return false;
+			}
+			try
+			{
+				ToolCommand command = context.ExternalExecutablePath == null ? current.Command : ToolCatalog.ExpandExternalCommand(current.Command);
+				string target = ToolCommand.ResolveExecutablePath(context.ApplicationDirectory.FullName, WorkingDirectory, command.FileName);
+				if (!String.Equals(target, _resolvedTarget, StringComparison.OrdinalIgnoreCase)
+					|| (IsDirectoryFixed && !String.Equals(ToolCommand.ResolveWorkingDirectory(context.ApplicationDirectory.FullName, command.WorkingDirectory), WorkingDirectory, StringComparison.OrdinalIgnoreCase)))
+				{
+					CanLaunch = false;
+					Error = "The launch target changed while this dialog was open. Close it and choose the current profile.";
+					return false;
+				}
+			}
+			catch (Exception exception) when (exception is not OperationCanceledException)
+			{
+				CanLaunch = false;
+				_logger?.LogWarning(exception, "Unable to revalidate the terminal target for tool {ToolId}", _item.Id);
+				Error = "The launch target could not be checked. Close this dialog and try again.";
+				return false;
+			}
+			TerminalLaunchResult result = _item.RunProfileInTerminal(current.Id, WorkingDirectory);
 			Error = result.Accepted ? null : result.Error ?? "The terminal handoff was not accepted.";
 			if (result.Accepted)
 			{

@@ -1,0 +1,237 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+
+namespace UnrealToolbox
+{
+	partial class ToolCatalog
+	{
+		readonly CancellationTokenSource _externalOperationsShutdown = new CancellationTokenSource();
+		bool _externalOperationsStopping;
+
+		static bool HasExternalMutation(ItemState state)
+			=> state.ExternalProcessRunning || state.ExternalOperation?.Status is ExternalToolOperationStatus.Preparing or ExternalToolOperationStatus.Running or ExternalToolOperationStatus.AwaitingObservation;
+
+		static bool NeedsExternalRetryConfirmation(ExternalToolOperation? operation)
+			=> operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened;
+
+		static ToolOwnedToolInfo CreateToolOwnedInfo(ItemState state, ToolOwnedIntegration integration)
+		{
+			ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+			bool canMutate = !state.LifecycleTransitionBlocked && !HasExternalMutation(state);
+			return new ToolOwnedToolInfo(descriptor.ExternalInstallation!.OwnerName, integration.Revision,
+				state.ExternalObservation ?? new ExternalToolObservation(), state.ToolOwnedSourceAvailable,
+				descriptor.ExternalInstallation.ManagementUrl, state.ExternalOperation, state.ExternalProcessRunning,
+				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Absent
+					&& (descriptor.InstallCommand != null || descriptor.ExternalInstallation.SetupUrl != null),
+				canMutate && state.ExternalObservation?.Presence == ExternalToolPresence.Present && descriptor.UninstallCommand != null, integration.ProfileIdentity.SnapshotKey,
+				!HasExternalMutation(state) && state.ExternalObservation?.LastConfirmedPresence == ExternalToolPresence.Present);
+		}
+
+		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null)
+		{
+			Task<bool> task;
+			lock (_workerThreadLockObject)
+			{
+				ItemState state = item._state;
+				if (_externalOperationsStopping || !_isWindows() || state.ToolOwnedIntegration is not ToolOwnedIntegration integration
+					|| state.LifecycleTransitionBlocked || integration.Revision != expectedRevision
+					|| (expectedSnapshotKey != null && integration.ProfileIdentity.SnapshotKey != expectedSnapshotKey)
+					|| item._externalOperationTask is { IsCompleted: false } || HasExternalMutation(state)
+					|| (kind == ExternalToolOperationKind.Remove && (!confirmedRemoval || expectedSnapshotKey == null))
+					|| (kind == ExternalToolOperationKind.Remove && GetCurrentDependentNames(item.Id).Count != 0)
+					|| (NeedsExternalRetryConfirmation(state.ExternalOperation) && confirmedPreviousOperation != state.ExternalOperation!.Id)
+					|| !Enum.IsDefined(kind))
+				{
+					_logger.LogInformation("Rejected owner operation {Intent} for {ToolId}: state changed, confirmation missing, or an owner process is still running", kind, item.Id);
+					return Task.FromResult(false);
+				}
+				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+				if (kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand == null && descriptor.ExternalInstallation!.SetupUrl == null : descriptor.UninstallCommand == null)
+				{
+					return Task.FromResult(false);
+				}
+				ExternalToolOperation operation = new ExternalToolOperation(Guid.NewGuid(), kind, integration.Revision,
+					DateTimeOffset.UtcNow, ExternalToolOperationStatus.Preparing, "Checking installation before owner handoff.");
+				CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_externalOperationsShutdown.Token);
+				item._externalOperationCancellation = cancellation;
+				item._state = state with { ExternalOperation = operation };
+				task = Task.Run(() => RunExternalOperationAsync(item, integration, operation, cancellation));
+				item._externalOperationTask = task;
+			}
+			PostMainThreadUpdate();
+			return task;
+		}
+
+		async Task<bool> RunExternalOperationAsync(Item item, ToolOwnedIntegration integration, ExternalToolOperation operation, CancellationTokenSource cancellation)
+		{
+			bool started = false;
+			try
+			{
+				// Persist intent before any browser or process can perform owner-controlled work.
+				await SaveStateAsync(cancellation.Token);
+				await RefreshExternalInstallationAsync(item, cancellation.Token);
+				ItemState state = GetItemStateSnapshot(item);
+				if (!ReferenceEquals(state.ToolOwnedIntegration, integration) || state.LifecycleTransitionBlocked)
+				{
+					throw new InvalidOperationException("Integration metadata changed before handoff. Review the current action and try again.");
+				}
+				ExternalToolPresence presence = state.ExternalObservation?.Presence ?? ExternalToolPresence.Unknown;
+				if (presence == ExternalToolPresence.Unknown)
+				{
+					throw new InvalidOperationException("The installation could not be checked. Refresh status before requesting owner setup or removal.");
+				}
+				if (ExternalOutcomeObserved(operation.Kind, presence))
+				{
+					SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Completed,
+						operation.Kind == ExternalToolOperationKind.Install ? "An existing installation was found. Use Run." : "The application is already absent.");
+					await SaveStateAsync(CancellationToken.None);
+					return true;
+				}
+
+				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
+				ToolCommand? command = operation.Kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand : descriptor.UninstallCommand;
+				cancellation.Token.ThrowIfCancellationRequested();
+				if (command == null)
+				{
+					_processRunner.Start(new ShellOpenLaunch(descriptor.ExternalInstallation!.SetupUrl!));
+					started = true;
+					SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.HandoffOpened,
+						"Owner setup opened. Complete setup there, then Refresh status. Opening the page does not confirm installation.");
+					LogExternalOperation(integration, operation, "browser handoff opened");
+					await SaveStateAsync(CancellationToken.None);
+					return false;
+				}
+
+				string applicationDirectory = Path.GetDirectoryName(Environment.ExpandEnvironmentVariables(descriptor.ExternalInstallation!.ExecutablePath))!;
+				string commandDirectory = operation.Kind == ExternalToolOperationKind.Install ? AppContext.BaseDirectory : applicationDirectory;
+				ToolCommand expanded = ExpandExternalCommand(command);
+				string workingDirectory = ToolCommand.ResolveWorkingDirectory(commandDirectory, expanded.WorkingDirectory);
+				string executable = ToolCommand.ResolveExecutablePath(commandDirectory, workingDirectory, expanded.FileName);
+				CapturedLaunch launch = new CapturedLaunch(executable, expanded.Arguments?.ToArray() ?? Array.Empty<string>(), new DirectoryReference(workingDirectory))
+				{
+					CreateNoWindow = false,
+					WindowStyle = ProcessWindowStyle.Normal,
+				};
+				cancellation.Token.ThrowIfCancellationRequested();
+				await using (IAwaitableProcessHandle handle = _processRunner.Start(launch))
+				{
+					started = true;
+					SetExternalOperation(item, operation.Id,
+						cancellation.IsCancellationRequested ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Running,
+						cancellation.IsCancellationRequested ? "Stopped waiting. The owner process is still running." : "The owner process is running. Follow its visible setup or removal guidance.", true);
+					LogExternalOperation(integration, operation, "owner process started, interactive output remains in its window");
+					await SaveStateInBackgroundAsync();
+					// A user detaches the UI wait, while this monitor still prevents duplicate processes.
+					int exitCode = await handle.WaitForExitAsync(_externalOperationsShutdown.Token);
+					_logger.LogInformation("Owner process exited for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId} with code {ExitCode}",
+						item.Id, integration.Source, operation.Revision, operation.Kind, operation.Id, exitCode);
+					SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.AwaitingObservation, "Owner process exited. Checking installation evidence.");
+					await RefreshExternalInstallationAsync(item, _externalOperationsShutdown.Token);
+					if (exitCode != 0)
+					{
+						SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Failed,
+							$"The owner process exited with code {exitCode}. Installation evidence is shown separately. Use the owner's guidance or Show Log.");
+					}
+					else if (ExternalOutcomeObserved(operation.Kind, GetItemStateSnapshot(item).ExternalObservation?.Presence ?? ExternalToolPresence.Unknown))
+					{
+						SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Completed,
+							operation.Kind == ExternalToolOperationKind.Install ? "Application installation observed. The application owns any remaining setup." : "Application removal observed.");
+					}
+					else
+					{
+						SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Unknown,
+							"The owner process exited, but completion is unconfirmed. Refresh status or use the owner's guidance before retrying.");
+					}
+				}
+				await SaveStateAsync(CancellationToken.None);
+				return GetItemStateSnapshot(item).ExternalOperation?.Status == ExternalToolOperationStatus.Completed;
+			}
+			catch (OperationCanceledException)
+			{
+				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Failed,
+					started ? "Stopped waiting. Owner setup or removal may continue. Refresh status before a deliberate retry." : "The request was canceled or declined before owner handoff.");
+				LogExternalOperation(integration, operation, started ? "wait detached, completion uncertain" : "canceled or declined before handoff");
+				await SaveStateInBackgroundAsync();
+				return false;
+			}
+			catch (Exception exception)
+			{
+				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Failed,
+					started ? "The handoff outcome could not be confirmed. Refresh status and use Show Log or the owner's guidance." : "Owner handoff could not start. Refresh status and use Show Log or the owner's guidance.");
+				_logger.LogWarning(exception, "Owner handoff failed for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId}, started {Started}",
+					item.Id, integration.Source, operation.Revision, operation.Kind, operation.Id, started);
+				await SaveStateInBackgroundAsync();
+				return false;
+			}
+			finally
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (ReferenceEquals(item._externalOperationCancellation, cancellation))
+					{
+						item._externalOperationCancellation = null;
+					}
+				}
+				cancellation.Dispose();
+			}
+		}
+
+		static bool ExternalOutcomeObserved(ExternalToolOperationKind kind, ExternalToolPresence presence)
+			=> kind == ExternalToolOperationKind.Install ? presence == ExternalToolPresence.Present : presence == ExternalToolPresence.Absent;
+
+		void SetExternalOperation(Item item, Guid id, ExternalToolOperationStatus status, string message, bool processRunning = false)
+		{
+			UpdateStateAndNotify(item, state => state.ExternalOperation?.Id == id
+				? state with { ExternalOperation = state.ExternalOperation with { Status = status, Message = message }, ExternalProcessRunning = processRunning }
+				: state);
+		}
+
+		void DetachExternalOperation(Item item)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (item._externalOperationTask is not { IsCompleted: false } || item._state.ExternalOperation is not ExternalToolOperation operation)
+				{
+					return;
+				}
+				item._externalOperationCancellation?.Cancel();
+				if (item._state.ExternalProcessRunning)
+				{
+					item._state = item._state with { ExternalOperation = operation with { Status = ExternalToolOperationStatus.Unknown, Message = "Stopped waiting. The owner process is still running. Refresh status or follow its visible guidance." } };
+				}
+				_logger.LogInformation("Stopped waiting for owner operation {OperationId} for {ToolId}, process running {ProcessRunning}", operation.Id, item.Id, item._state.ExternalProcessRunning);
+			}
+			PostMainThreadUpdate();
+			_ = SaveStateInBackgroundAsync();
+		}
+
+		void LogExternalOperation(ToolOwnedIntegration integration, ExternalToolOperation operation, string outcome)
+			=> _logger.LogInformation("Owner handoff for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId}: {Outcome}",
+				integration.ToolId, integration.Source, operation.Revision, operation.Kind, operation.Id, outcome);
+
+		async Task StopExternalOperationsAsync()
+		{
+			Task[] tasks;
+			lock (_workerThreadLockObject)
+			{
+				_externalOperationsStopping = true;
+				tasks = _items.Values.Select(item => item._externalOperationTask).OfType<Task>().ToArray();
+			}
+			await _externalOperationsShutdown.CancelAsync();
+			await Task.WhenAll(tasks);
+		}
+
+		internal static ToolCommand ExpandExternalCommand(ToolCommand command)
+			=> new ToolCommand
+			{
+				Name = command.Name,
+				FileName = Environment.ExpandEnvironmentVariables(command.FileName),
+				Arguments = command.Arguments?.ToList(),
+				WorkingDirectory = command.WorkingDirectory == null ? null : Environment.ExpandEnvironmentVariables(command.WorkingDirectory),
+				LaunchHelper = command.LaunchHelper,
+			};
+	}
+}

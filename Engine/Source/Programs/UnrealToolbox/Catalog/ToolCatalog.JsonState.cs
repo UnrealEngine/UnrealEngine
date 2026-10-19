@@ -151,6 +151,7 @@ namespace UnrealToolbox
 			public ToolSourceInfo? Source { get; set; }
 			public JsonElement Descriptor { get; set; }
 			public ExternalToolObservation? Observation { get; set; }
+			public ExternalToolOperation? Operation { get; set; }
 		}
 
 		class JsonItemState
@@ -212,6 +213,7 @@ namespace UnrealToolbox
 						Source = integration.Source,
 						Descriptor = JsonSerializer.SerializeToElement(integration.ReadDescriptor(), ToolManifestJson.SerializerOptions),
 						Observation = state.ExternalObservation,
+						Operation = state.ExternalOperation,
 					}, s_jsonSerializerOptions)
 					: state.InvalidToolOwnedState;
 				MsiProductId = state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync ? null : state.MsiProductId;

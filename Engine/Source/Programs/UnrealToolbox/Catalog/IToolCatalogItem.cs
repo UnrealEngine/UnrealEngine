@@ -95,6 +95,10 @@ namespace UnrealToolbox
 		/// <summary>Refreshes external installation evidence without running the application or an installer.</summary>
 		Task RefreshStatusAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+		/// <summary>Requests owner setup or confirmed removal. Removal requires the snapshot key the user confirmed. An uncertain earlier handoff requires its current operation ID as explicit retry confirmation.</summary>
+		Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
+			=> Task.FromResult(false);
+
 		/// <summary>
 		/// Pending tool deployment, if an install or uninstall operation 
 		/// </summary>
@@ -204,7 +208,9 @@ namespace UnrealToolbox
 
 	record class ToolLaunchProfileId
 	{
-		public required ToolDeploymentId DeploymentId { get; init; }
+		public ToolDeploymentId? DeploymentId { get; init; }
+		public ExternalToolProfileIdentity? ExternalIdentity { get; init; }
+		public string? CommandKey { get; init; }
 		public int? ToolDefinedIndex { get; init; }
 		public ProjectContextId? ProjectContextId { get; init; }
 	}
@@ -218,6 +224,26 @@ namespace UnrealToolbox
 
 	interface IToolProfileCatalogItem : IToolCatalogItem
 	{
+		/// <summary>Current application metadata for profiles and dialog snapshots. Execution revalidates it.</summary>
+		ToolLaunchContext? GetLaunchContext()
+			=> Current is { Dir: not null } current ? ToolLaunchContext.FromDeployment(Id, current) : null;
+
+		/// <summary>Revalidates the application context without fabricating a managed deployment.</summary>
+		bool TryGetLaunchContext(out ToolLaunchContext? context, out string? error)
+		{
+			context = TryGetOperationDeployment(out CurrentToolDeploymentInfo? current) && current is { Dir: not null }
+				? ToolLaunchContext.FromDeployment(Id, current) : null;
+			error = context == null ? "The application is unavailable or an operation is in progress." : null;
+			return context != null;
+		}
+
+		/// <summary>Revalidates and runs a declared popup action against the captured application context.</summary>
+		bool RunPopupCommand(ToolLaunchContext expectedContext, ToolCommand command, out string? error)
+		{
+			error = "This tool source does not support popup launch.";
+			return false;
+		}
+
 		/// <summary>
 		/// Whether a saved profile selection resolves, or this tool has one profile and no saved selection.
 		/// This describes profile availability only and does not indicate whether launching is currently permitted during an install or uninstall operation.

@@ -1630,7 +1630,7 @@ namespace UnrealToolbox.Tests
 					item.SelectProfile(profile.Id);
 				}
 				item.Current = new CurrentToolDeploymentInfo(
-					profile.Id.DeploymentId, "1.0", new DirectoryReference(Path.GetTempPath()),
+					profile.Id.DeploymentId!.Value, "1.0", new DirectoryReference(Path.GetTempPath()),
 					new ToolConfig { RunCommand = profile.Command });
 				LayoutToolCatalog catalog = new LayoutToolCatalog { Items = new[] { item } };
 				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog) { IsGridView = gridView };

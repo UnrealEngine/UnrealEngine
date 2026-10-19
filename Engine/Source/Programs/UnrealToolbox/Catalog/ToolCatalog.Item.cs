@@ -10,7 +10,11 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false, bool CurrentMsiRequiresToolbox = false, ToolOwnedIntegration? ToolOwnedIntegration = null, bool LifecycleTransitionBlocked = false, ExternalToolObservation? ExternalObservation = null, bool ToolOwnedSourceAvailable = false, System.Text.Json.JsonElement? InvalidToolOwnedState = null, bool SourceIdentityUnverified = false);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false, PendingStateSave? SaveRecovery = null, bool IsSaving = false, bool CurrentMsiRequiresToolbox = false, ToolOwnedIntegration? ToolOwnedIntegration = null, bool LifecycleTransitionBlocked = false, ExternalToolObservation? ExternalObservation = null, bool ToolOwnedSourceAvailable = false, System.Text.Json.JsonElement? InvalidToolOwnedState = null, bool SourceIdentityUnverified = false)
+		{
+			public ExternalToolOperation? ExternalOperation { get; init; }
+			public bool ExternalProcessRunning { get; init; }
+		}
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -23,6 +27,8 @@ namespace UnrealToolbox
 			public Task<ExternalToolObservation>? _externalObservationReadTask;
 			public ToolOwnedIntegration? _externalObservationReadIntegration;
 			public long _externalObservationGeneration;
+			public Task<bool>? _externalOperationTask;
+			public CancellationTokenSource? _externalOperationCancellation;
 
 			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
 			public ItemState _mainThreadState;
@@ -39,7 +45,8 @@ namespace UnrealToolbox
 			string IToolCatalogItem.Description => _mainThreadState.Description;
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
 			bool IToolCatalogItem.IsInstallReady => !_mainThreadState.LifecycleTransitionBlocked
-				&& (CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
+				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
+					: CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
 			bool IsInstallHandoffPending => CanResumeInstallHandoff(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId);
 			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
 			bool IToolCatalogItem.IsOwnedMsiRetryPending => false;
@@ -60,6 +67,9 @@ namespace UnrealToolbox
 
 			public Task RefreshStatusAsync(CancellationToken cancellationToken)
 				=> _catalog.RefreshExternalStatusAsync(this, cancellationToken);
+
+			public Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
+				=> _catalog.RequestExternalOperationAsync(this, kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey).WaitAsync(cancellationToken);
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
 			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;
@@ -187,10 +197,24 @@ namespace UnrealToolbox
 			}
 
 			public void Cancel()
-				=> _catalog.CancelDeployment(this, _mainThreadState.Pending?.Deployment);
+			{
+				if (_mainThreadState.ToolOwnedIntegration != null)
+				{
+					_catalog.DetachExternalOperation(this);
+					return;
+				}
+				_catalog.CancelDeployment(this, _mainThreadState.Pending?.Deployment);
+			}
 
 			public void Install()
-				=> _catalog.QueueMarketplaceDeployment(this, null);
+			{
+				if (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration)
+				{
+					_ = _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, integration.Revision, null, false, integration.ProfileIdentity.SnapshotKey);
+					return;
+				}
+				_catalog.QueueMarketplaceDeployment(this, null);
+			}
 
 			Task IToolCatalogItem.InstallAsync(ManagedToolInstallRequest request)
 			{
@@ -247,6 +271,15 @@ namespace UnrealToolbox
 
 			public IReadOnlyList<ToolLaunchProfile> GetProfiles()
 				=> _catalog.GetToolProfiles(this);
+
+			public ToolLaunchContext? GetLaunchContext()
+				=> GetToolLaunchContext(Id, _mainThreadState);
+
+			public bool TryGetLaunchContext(out ToolLaunchContext? context, out string? error)
+				=> _catalog.TryGetToolLaunchContext(this, out context, out error);
+
+			public bool RunPopupCommand(ToolLaunchContext expectedContext, ToolCommand command, out string? error)
+				=> _catalog.RunToolPopupCommand(this, expectedContext, command, out error);
 
 			public bool CanRun => _catalog.GetDirectRunProfile(this) != null;
 

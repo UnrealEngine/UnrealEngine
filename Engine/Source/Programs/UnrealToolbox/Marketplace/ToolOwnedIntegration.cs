@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using EpicGames.Horde.Tools;
 
@@ -15,6 +16,7 @@ namespace UnrealToolbox
 		public string Revision { get; }
 		public string Name { get; }
 		public string Description { get; }
+		public ExternalToolProfileIdentity ProfileIdentity { get; }
 
 		public ToolOwnedIntegration(ToolOwnedToolDescriptor descriptor, ToolSourceInfo source)
 		{
@@ -30,6 +32,8 @@ namespace UnrealToolbox
 			Name = descriptor.Name;
 			Description = descriptor.Description;
 			_descriptor = JsonSerializer.SerializeToElement(descriptor, ToolManifestJson.SerializerOptions);
+			ProfileIdentity = new ExternalToolProfileIdentity(ToolId, Source, Revision,
+				Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(_descriptor))));
 		}
 
 		public ToolOwnedToolDescriptor ReadDescriptor()
