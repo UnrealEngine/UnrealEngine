@@ -84,6 +84,49 @@ assert_digest_generated
                 FieldC<epic_internal>():void = external{}
 }
 
+# An attribute argument naming an epic_internal attribute field is dropped from the public digest, which strips
+# that field from the attribute class; naming it there would make the digest fail to compile.
+assert_digest_generated
+{
+    vpackage(P0, /Verse.org/A, ?Scope := PublicAPI):
+        snippet:
+            Module<public> := module:
+                @attribscope_data
+                attr<public> := class<computes>(attribute):
+                    Shown<public>:logic = false
+                    Hidden<epic_internal>:logic = false
+
+                Class<public> := class:
+                    @attr{Shown := true, Hidden := true}
+                    Field<protected>:int = 0
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Verse.org/A
+        # Module import path: /Verse.org/A/Module
+        Module<public> := module:
+            @attribscope_data
+            attr<public> := class<computes>(attribute):
+                Shown<public>:logic = external {}
+
+            Class<public> := class:
+                @attr {Shown := true}
+                Field<protected>:int = external {}
+
+    expected_digest(Package := P0, ?Variant := PublicAndEpicInternal):
+        # Verse path: /Verse.org/A
+        # Module import path: /Verse.org/A/Module
+        Module<public> := module:
+            @attribscope_data
+            attr<public> := class<computes>(attribute):
+                Shown<public>:logic = external {}
+
+                Hidden<epic_internal>:logic = external {}
+
+            Class<public> := class:
+                @attr {Shown := true; Hidden := true}
+                Field<protected>:int = external {}
+}
+
 # TODO: A non-visible interface field should not generate an overridden field definition in the digest,
 # but today, we make them show up anyway because the asset manifest today relies on this implementation detail for
 # generating `scoped` definitions regardless that are preserved to the final asset digest.

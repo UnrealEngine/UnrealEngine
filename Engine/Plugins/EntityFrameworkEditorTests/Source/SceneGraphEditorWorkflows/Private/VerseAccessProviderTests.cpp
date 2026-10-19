@@ -2463,6 +2463,75 @@ namespace FVerseAccessProviderTests
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
 		});
 
+		It("EditorIgnoreAccessSpecifiersVprMemberIsReadableFromEveryScope", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle EditorIgnoreAccessSpecifiersRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
+			const RowHandle PrivateRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/PrivateMember"), ValueType.VerseRow);
+			SetPathReadAccess(EditorIgnoreAccessSpecifiersRow, EVerseAccessLevel::Private);
+			SetPathReadAccess(PrivateRow, EVerseAccessLevel::Private);
+			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(EditorIgnoreAccessSpecifiersRow);
+
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from its declaring module"), Base.VerseRow, EditorIgnoreAccessSpecifiersRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from a sibling module"), Derived.VerseRow, EditorIgnoreAccessSpecifiersRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from a sibling module"), Derived.VerseRow, PrivateRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from its declaring module"), Base.VerseRow, PrivateRow, EAccessResult::Hidden);
+		});
+
+		It("EditorIgnoreAccessSpecifiersVprMemberStillRequiresReadableEnclosingDefinitions", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			const RowHandle HiddenModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/hidden")), ModuleARow);
+			SetPathReadAccess(HiddenModuleRow, EVerseAccessLevel::Internal);
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass")), HiddenModuleRow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, MakeSyntheticPath(TEXT("module_a/hidden/HiddenClass/EditorIgnoreAccessSpecifiersMember")), ClassRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::Private);
+			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
+
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is hidden from outside it"), ModuleBRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EAccessResult::Full);
+		});
+
+		It("EditorIgnoreAccessSpecifiersVprMemberKeepsEpicInternalBoundary", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalEditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
+			SetPathReadAccess(MemberRow, EVerseAccessLevel::EpicInternal);
+			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
+
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member stays hidden outside Epic domains"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EAccessResult::Full);
+		});
+
 		It("ScopedVprClassConstructionAllowsDeclaringModule", [this]()
 		{
 			if (!RequireReady())

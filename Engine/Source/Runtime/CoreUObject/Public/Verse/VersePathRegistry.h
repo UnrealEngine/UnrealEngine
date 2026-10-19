@@ -56,8 +56,12 @@ enum class UE_INTERNAL EFlags : uint8
 	Final		= 1 << 2,
 	// Set on paths at or under a root declared with DeclareEpicInternalCapableRoot
 	EpicInternalScope = 1 << 3,
+	// Set on data paths declared with @editable{EditorIgnoreAccessSpecifiers := true}. Registry access queries, the compiler
+	// and the VM always use the declared access; editor access providers and data validation read this flag and decide
+	// whether to waive the field's own specifier (never epic_internal). Kept in cooked payloads, which cooked editors load.
+	EditorIgnoreAccessSpecifiers = 1 << 4,
 
-	Count = 5
+	Count = 6
 };
 ENUM_CLASS_FLAGS(EFlags);
 COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
@@ -114,6 +118,7 @@ struct UE_INTERNAL FPathData
 	[[nodiscard]] bool IsAbstract() const;
 	[[nodiscard]] bool IsFinal() const;
 	[[nodiscard]] bool IsEpicInternalScope() const;
+	[[nodiscard]] bool IsEditorIgnoreAccessSpecifiers() const;
 private:
 	friend class FVersePathRegistry;
 	uint32 Generation = 0;
@@ -640,6 +645,11 @@ inline bool FPathData::IsFinal() const
 inline bool FPathData::IsEpicInternalScope() const
 {
 	return EnumHasAnyFlags(Flags, EFlags::EpicInternalScope);
+}
+
+inline bool FPathData::IsEditorIgnoreAccessSpecifiers() const
+{
+	return EnumHasAnyFlags(Flags, EFlags::EditorIgnoreAccessSpecifiers);
 }
 
 inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()

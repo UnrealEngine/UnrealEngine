@@ -34,6 +34,7 @@ public:
 	void RunSharedModuleReferenceCountingTests();
 	void RunPathKindChangeOnReRegistrationTests();
 	void RunRegisterUnregisterTests();
+	void RunEditorIgnoreAccessSpecifiersTests();
 };
 
 void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
@@ -1797,6 +1798,72 @@ void FVersePathRegistryTestsBase::RunRegisterUnregisterTests()
 	}
 }
 
+void FVersePathRegistryTestsBase::RunEditorIgnoreAccessSpecifiersTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath OwnerModulePath("/example.com/Owner");
+	const FStrongVersePath OwnerClassPath("/example.com/Owner/OwnerClass");
+	const FStrongVersePath EditorIgnoreAccessSpecifiersFieldPath("/example.com/Owner/OwnerClass/EditorIgnoreAccessSpecifiersField");
+	const FStrongVersePath PrivateFieldPath("/example.com/Owner/OwnerClass/PrivateField");
+	const FStrongVersePath ForeignModulePath("/example.com/Foreign");
+
+	FRegistryBuilder Builder(TEXT("Owner"));
+	Builder.RegisterPath({ .Path = OwnerModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path = OwnerClassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path = EditorIgnoreAccessSpecifiersFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private, .Flags = EFlags::EditorIgnoreAccessSpecifiers });
+	Builder.RegisterPath({ .Path = PrivateFieldPath, .Parent = OwnerClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Private });
+	Builder.RegisterPath({ .Path = ForeignModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+	auto HasEditorIgnoreAccessSpecifiersFlag = [](const FVersePathRegistry& Registry, const FWeakVersePath Path)
+		{
+			FPathData PathData;
+			return Registry.TryGetPathData(Path, PathData) && PathData.IsEditorIgnoreAccessSpecifiers();
+		};
+
+	{
+		FVersePathRegistry Registry;
+		Registry.RegisterPackagePaths(Builder);
+
+		TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag survives registration"), HasEditorIgnoreAccessSpecifiersFlag(Registry, EditorIgnoreAccessSpecifiersFieldPath));
+		TestFalse(TEXT("Untagged sibling has no EditorIgnoreAccessSpecifiers flag"), HasEditorIgnoreAccessSpecifiersFlag(Registry, PrivateFieldPath));
+
+		TestTrue(TEXT("EditorIgnoreAccessSpecifiers private field readable from its own class"), Registry.CanRead(OwnerClassPath, EditorIgnoreAccessSpecifiersFieldPath));
+		TestFalse(TEXT("Untagged private field unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, PrivateFieldPath));
+		// The flag is for editor access providers and data validation to act on; registry access keeps the declared specifier
+		TestFalse(TEXT("EditorIgnoreAccessSpecifiers private field still unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, EditorIgnoreAccessSpecifiersFieldPath));
+	}
+
+	auto RoundTrip = [&Builder](bool bFilterEditorOnly)
+		{
+			TArray<uint8> Buffer;
+			FCustomVersionContainer WrittenVersions;
+			{
+				FMemoryWriter MemWriter(Buffer);
+				MemWriter.SetFilterEditorOnly(bFilterEditorOnly);
+				MemWriter << Builder;
+				WrittenVersions = MemWriter.GetCustomVersions();
+			}
+
+			FRegistryBuilder Loaded;
+			FMemoryReader MemReader(Buffer);
+			MemReader.SetCustomVersions(WrittenVersions);
+			MemReader << Loaded;
+			return Loaded;
+		};
+
+	auto LoadedHasEditorIgnoreAccessSpecifiersFlag = [&EditorIgnoreAccessSpecifiersFieldPath](const FRegistryBuilder& Loaded)
+		{
+			FRegistryBuilder::FPathDesc PathDesc;
+			return Loaded.Find(EditorIgnoreAccessSpecifiersFieldPath, PathDesc) && EnumHasAnyFlags(PathDesc.Flags, EFlags::EditorIgnoreAccessSpecifiers);
+		};
+
+	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is kept"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(false)));
+	// Cooked editors load payloads saved with editor-only data filtered
+	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is filtered"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(true)));
+}
+
 TEST_CASE("VersePathRegistry::Builder", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -1843,4 +1910,10 @@ TEST_CASE("VersePathRegistry::RegisterUnregister", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunRegisterUnregisterTests();
+}
+
+TEST_CASE("VersePathRegistry::EditorIgnoreAccessSpecifiers", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEditorIgnoreAccessSpecifiersTests();
 }

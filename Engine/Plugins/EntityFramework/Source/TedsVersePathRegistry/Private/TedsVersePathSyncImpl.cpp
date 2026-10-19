@@ -40,7 +40,7 @@ namespace
 		return UE::Editor::DataStorage::NormalizeVersePathForLookup(Path);
 	}
 
-	// Applies the var/abstract/final/EpicInternal flag tags and the kind tag identifying the row
+	// Applies the var/abstract/final/EpicInternal/EditorIgnoreAccessSpecifiers flag tags and the kind tag identifying the row
 	void ApplyKindAndFlagTags(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle Row,
@@ -79,6 +79,7 @@ namespace
 		(PathData.IsAbstract() ? ToAdd : ToRemove).Add(FVersePathIsAbstractTag::StaticStruct());
 		(PathData.IsFinal() ? ToAdd : ToRemove).Add(FVersePathIsFinalTag::StaticStruct());
 		(PathData.IsEpicInternalScope() ? ToAdd : ToRemove).Add(FVersePathEpicInternalTag::StaticStruct());
+		(PathData.IsEditorIgnoreAccessSpecifiers() ? ToAdd : ToRemove).Add(FVersePathEditorIgnoreAccessSpecifiersTag::StaticStruct());
 
 		Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
 	}
@@ -395,6 +396,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 	TArray<RowHandle> IsAbstractRows;
 	TArray<RowHandle> IsFinalRows;
 	TArray<RowHandle> IsEpicInternalRows;
+	TArray<RowHandle> IsEditorIgnoreAccessSpecifiersRows;
 
 	TArray<TPair<RowHandle, FPathData>> InitialRows;
 
@@ -454,6 +456,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 			{
 				IsEpicInternalRows.Add(Row);
 			}
+			if (PathData.IsEditorIgnoreAccessSpecifiers())
+			{
+				IsEditorIgnoreAccessSpecifiersRows.Add(Row);
+			}
 
 			InitialRows.Emplace(Row, PathData);
 		});
@@ -470,6 +476,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 	BatchAdd(IsAbstractRows, FVersePathIsAbstractTag::StaticStruct());
 	BatchAdd(IsFinalRows, FVersePathIsFinalTag::StaticStruct());
 	BatchAdd(IsEpicInternalRows, FVersePathEpicInternalTag::StaticStruct());
+	BatchAdd(IsEditorIgnoreAccessSpecifiersRows, FVersePathEditorIgnoreAccessSpecifiersTag::StaticStruct());
 
 	for (TPair<RowHandle, FPathData>& Pair : InitialRows)
 	{

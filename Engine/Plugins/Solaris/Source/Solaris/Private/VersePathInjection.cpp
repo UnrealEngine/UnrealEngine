@@ -9,7 +9,9 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMPackageTypes.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticFunction.h"
+#include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "ULangUEUtils.h"
 
@@ -65,6 +67,67 @@ AUTORTFM_DISABLE static bool IsDefinitionFromPackage(const uLang::CAstPackage& P
 		}
 		return true;
 	}
+}
+
+// True when one of the field's editable-derived attributes sets EditorIgnoreAccessSpecifiers := true. Reads the AST rather than
+// building the full attribute payload, since this pass runs for every field. Only a literal true counts.
+AUTORTFM_DISABLE static bool IsEditorIgnoreAccessSpecifiers(const uLang::CSemanticProgram& SemanticProgram, const uLang::CDataDefinition& DataDefinition)
+{
+	using namespace uLang;
+
+	const CClass* EditableClass = SemanticProgram._editable.Get();
+	if (!EditableClass)
+	{
+		return false;
+	}
+
+	// Absent when the editable in scope predates the field
+	const CDataDefinition* IgnoreAccessSpecifiersField = EditableClass->FindFirstDefinitionOfKind<CDataDefinition>(
+		SemanticProgram.GetSymbols()->AddChecked("EditorIgnoreAccessSpecifiers"), EMemberOrigin::Original);
+	if (!IgnoreAccessSpecifiersField)
+	{
+		return false;
+	}
+
+	for (const CExpressionBase* EditableAttribute : DataDefinition.GetPrototypeDefinition()->GetAttributes().FindAttributeSubclassExprs(EditableClass, SemanticProgram))
+	{
+		if (!EditableAttribute || EditableAttribute->GetNodeType() != EAstNodeType::Invoke_ArchetypeInstantiation)
+		{
+			continue;
+		}
+
+		for (const TSRef<CExpressionBase>& Argument : static_cast<const CExprArchetypeInstantiation*>(EditableAttribute)->Arguments())
+		{
+			if (Argument->GetNodeType() != EAstNodeType::Definition)
+			{
+				continue;
+			}
+			const CExprDefinition& ArgumentDefinition = static_cast<const CExprDefinition&>(*Argument);
+			const CExpressionBase* Element = ArgumentDefinition.Element().Get();
+			if (!Element || Element->GetNodeType() != EAstNodeType::Identifier_Data)
+			{
+				continue;
+			}
+			// Match the epic_internal field declared on editable itself, not a same-named field on a subclass
+			if (&static_cast<const CExprIdentifierData*>(Element)->_DataDefinition != IgnoreAccessSpecifiersField)
+			{
+				continue;
+			}
+
+			const CExpressionBase* Value = ArgumentDefinition.Value().Get();
+			if (Value && Value->GetNodeType() == EAstNodeType::Invoke_Type)
+			{
+				Value = static_cast<const CExprInvokeType*>(Value)->_Argument.Get();
+			}
+			if (Value
+				&& Value->GetNodeType() == EAstNodeType::Literal_Logic
+				&& static_cast<const CExprLogic*>(Value)->_Value)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 FVersePathVisitor::FVersePathVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram,
@@ -369,6 +432,10 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefi
 	{
 		PathDesc.Flags |= EFlags::Var;
 		SetAccessLevel(DataDefinition->DerivedVarAccessLevel(), PathDesc.WriteAccess, PathDesc.WriteScopeAccessPaths);
+	}
+	if (IsEditorIgnoreAccessSpecifiers(*SemanticProgram, *DataDefinition))
+	{
+		PathDesc.Flags |= EFlags::EditorIgnoreAccessSpecifiers;
 	}
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(DataDefinition));
 	check(PathDesc.Parent.IsValidHandle());

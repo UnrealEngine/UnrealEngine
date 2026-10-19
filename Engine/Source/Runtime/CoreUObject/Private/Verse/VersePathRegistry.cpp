@@ -176,7 +176,7 @@ const TCHAR* LexToString(EPathKind Kind)
 
 const TCHAR* LexToString(EFlags Flags)
 {
-	static_assert((int32)EFlags::Count == 5, "Missing handling of an EFlags value");
+	static_assert((int32)EFlags::Count == 6, "Missing handling of an EFlags value");
 	switch (Flags)
 	{
 		case EFlags::None: return TEXT("None");
@@ -184,6 +184,7 @@ const TCHAR* LexToString(EFlags Flags)
 		case EFlags::Abstract: return TEXT("Abstract");
 		case EFlags::Final: return TEXT("Final");
 		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
+		case EFlags::EditorIgnoreAccessSpecifiers: return TEXT("EditorIgnoreAccessSpecifiers");
 	}
 	return TEXT("<Invalid>");
 }

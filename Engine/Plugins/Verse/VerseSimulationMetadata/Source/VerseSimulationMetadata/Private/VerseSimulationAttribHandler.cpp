@@ -91,6 +91,7 @@ static const FName MetaData_DisplayThumbnail(TEXT("DisplayThumbnail"));
 static const FName Editable_EditInline(TEXT("EditInline"));
 static const FName MetaData_EditInline(TEXT("EditInline"));
 static const FName Editable_EpicOnly(TEXT("EpicOnly"));
+static const FName Editable_EditorIgnoreAccessSpecifiers(TEXT("EditorIgnoreAccessSpecifiers"));
 
 static const FName Field_MinValue(TEXT("MinValue"));
 static const FName MetaData_MinValue(TEXT("MinValue"));
@@ -609,6 +610,11 @@ namespace
 		else if (FieldName == Editable_ShowThumbnail)
 		{
 			// TODO: Verify that this property can have a thumbnail at all
+			return EProcessFieldResult::Success;
+		}
+		else if (FieldName == Editable_EditorIgnoreAccessSpecifiers)
+		{
+			// Consumed by the Verse path registry, which the editor access provider reads, not by property metadata
 			return EProcessFieldResult::Success;
 		}
 

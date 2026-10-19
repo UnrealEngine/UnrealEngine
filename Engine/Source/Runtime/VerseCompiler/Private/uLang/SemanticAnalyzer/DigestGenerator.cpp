@@ -1674,6 +1674,13 @@ private:
                             // find a need to include those, we can write that logic.
                             continue;
                         }
+                        if (!_bIncludeEpicInternalDefinitions
+                            && AttribArgIdentData->_DataDefinition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal
+                            && !IsEpicInternalSpecialException(AttribArgIdentData->_DataDefinition))
+                        {
+                            // The field is stripped from this digest, so naming it would make the digest fail to compile
+                            continue;
+                        }
                         ArgIdent = TNodePtr<Identifier>::New(AttribArgIdentData->GetName().AsStringView(), NullWhence());
                     }
 
