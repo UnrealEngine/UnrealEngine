@@ -14,29 +14,42 @@ namespace UnrealToolbox
 		/// Writes the schema to a file.
 		/// </summary>
 		public static void Write(FileReference file)
+			=> Write(file, toolOwned: false);
+
+		/// <summary>Writes the selected managed-manifest or tool-owned-descriptor schema to a file.</summary>
+		public static void Write(FileReference file, bool toolOwned)
 		{
 			if (file.Directory != null)
 			{
 				DirectoryReference.CreateDirectory(file.Directory);
 			}
 			using FileStream stream = FileReference.Open(file, FileMode.Create);
-			Write(stream);
+			Write(stream, toolOwned);
 		}
 
 		/// <summary>
 		/// Writes the schema to a stream.
 		/// </summary>
 		public static void Write(Stream stream)
+			=> Write(stream, toolOwned: false);
+
+		/// <summary>Writes the selected managed-manifest or tool-owned-descriptor schema to a stream.</summary>
+		public static void Write(Stream stream, bool toolOwned)
 		{
 			using Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
 			writer.WriteStartObject();
 			writer.WriteString("$schema", "https://json-schema.org/draft/2020-12/schema");
-			writer.WriteString("$id", "https://epicgames.com/unreal-toolbox/Toolbox.schema.json");
-			writer.WriteString("title", "UnrealToolbox tool manifest");
+			writer.WriteString("$id", toolOwned ? "https://epicgames.com/unreal-toolbox/ToolOwnedTool.schema.json" : "https://epicgames.com/unreal-toolbox/Toolbox.schema.json");
+			writer.WriteString("title", toolOwned ? "UnrealToolbox tool-owned descriptor" : "UnrealToolbox tool manifest");
 			writer.WriteString("type", "object");
 			writer.WriteBoolean("additionalProperties", false);
 
 			writer.WriteStartObject("properties");
+			WriteEnumProperty(writer, "lifecycleOwner", "Application lifecycle authority. Omission retains managed behavior.", new[] { toolOwned ? "tool" : "managed" });
+			if (toolOwned)
+			{
+				WriteToolOwnedProperties(writer);
+			}
 			WriteMenuItemProperty(writer, "popupMenu", "Popup menu item for the tool.");
 			WriteBooleanProperty(writer, "manualInstall", "Whether the install or uninstall for this tool needs to be triggered manually.");
 			WriteBooleanProperty(writer, "requiresElevation", "Whether the install or uninstall for this tool needs administrator or root privileges.");
@@ -50,6 +63,10 @@ namespace UnrealToolbox
 			WriteRunCommandProperty(writer);
 			WriteToolExtensionsProperty(writer);
 			writer.WriteEndObject();
+			if (toolOwned)
+			{
+				WriteToolOwnedRequirements(writer);
+			}
 			WriteInstallerDependencies(writer);
 
 			writer.WriteStartObject("if");
@@ -98,6 +115,99 @@ namespace UnrealToolbox
 			WriteToolExtensionDefinition(writer);
 			writer.WriteEndObject();
 
+			writer.WriteEndObject();
+		}
+
+		static void WriteToolOwnedProperties(Utf8JsonWriter writer)
+		{
+			const string RequiredTextPattern = @"^\S(?:[\s\S]*\S)?(?![\s\S])";
+			writer.WriteStartObject("contractVersion");
+			writer.WriteNumber("const", ToolOwnedToolDescriptor.CurrentContractVersion);
+			writer.WriteEndObject();
+			foreach (string field in new[] { "id", "revision", "name", "description" })
+			{
+				writer.WriteStartObject(field);
+				writer.WriteString("type", "string");
+				if (field != "description")
+				{
+					writer.WriteNumber("minLength", 1);
+				}
+				if (field == "id")
+				{
+					writer.WriteNumber("maxLength", 64);
+					writer.WriteString("pattern", @"^[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?(?![\s\S])");
+				}
+				else if (field != "description")
+				{
+					writer.WriteString("pattern", RequiredTextPattern);
+				}
+				if (field == "revision")
+				{
+					writer.WriteString("description", "Opaque integration revision. This is not an application version.");
+				}
+				writer.WriteEndObject();
+			}
+			WriteEnumProperty(writer, "platform", "Qualified application platform.", new[] { "windows" });
+			writer.WriteStartObject("externalInstallation");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("ownerName");
+			writer.WriteStringValue("executablePath");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("ownerName");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("minLength", 1);
+			writer.WriteString("pattern", RequiredTextPattern);
+			writer.WriteEndObject();
+			writer.WriteStartObject("executablePath");
+			writer.WriteString("type", "string");
+			writer.WriteString("pattern", ToolExternalInstallationConfig.ExecutablePathPattern);
+			writer.WriteEndObject();
+			foreach (string field in new[] { "setupUrl", "managementUrl" })
+			{
+				writer.WriteStartObject(field);
+				writer.WriteString("type", "string");
+				writer.WriteString("format", "uri");
+				writer.WriteString("pattern", @"^[hH][tT][tT][pP][sS]://[^/?#@\s]+(?:[/?#]\S*)?(?![\s\S])");
+				writer.WriteEndObject();
+			}
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+		}
+
+		static void WriteToolOwnedRequirements(Utf8JsonWriter writer)
+		{
+			writer.WriteStartArray("required");
+			foreach (string field in new[] { "contractVersion", "id", "revision", "name", "platform", "lifecycleOwner", "externalInstallation", "runCommand" })
+			{
+				writer.WriteStringValue(field);
+			}
+			writer.WriteEndArray();
+			writer.WriteStartObject("not");
+			writer.WriteStartArray("anyOf");
+			foreach (string field in new[] { "installer", "updateCommand" })
+			{
+				writer.WriteStartObject();
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(field);
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("installCommand");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("externalInstallation");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("setupUrl");
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndArray();
 			writer.WriteEndObject();
 		}
 
@@ -293,6 +403,8 @@ namespace UnrealToolbox
 			writer.WriteStartObject("fileName");
 			writer.WriteString("type", "string");
 			writer.WriteNumber("minLength", 1);
+			// Match .NET whitespace explicitly because schema regex engines can treat \s as ASCII-only.
+			writer.WriteString("pattern", @"[^\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]");
 			writer.WriteString("description", "Executable to run. Project-context properties are not supported in this field.");
 			writer.WriteEndObject();
 			writer.WriteStartObject("arguments");

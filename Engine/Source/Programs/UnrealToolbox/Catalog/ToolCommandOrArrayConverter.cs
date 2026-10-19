@@ -186,7 +186,7 @@ namespace UnrealToolbox
 						throw new JsonException("fileName must be a string.");
 					}
 					string fileName = reader.GetString()!;
-					if (fileName.Length == 0)
+					if (String.IsNullOrWhiteSpace(fileName))
 					{
 						throw new JsonException("fileName must be non-empty.");
 					}
@@ -266,7 +266,7 @@ namespace UnrealToolbox
 			{
 				throw new JsonException("Launch profile properties are only supported on runCommand.");
 			}
-			if (String.IsNullOrEmpty(command.FileName))
+			if (String.IsNullOrWhiteSpace(command.FileName))
 			{
 				throw new JsonException("fileName must be non-empty.");
 			}

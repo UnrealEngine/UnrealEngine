@@ -439,10 +439,10 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null)
+		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null, bool isUpdate = false)
 		{
 			ItemState state = GetItemStateSnapshot(item);
-			MsiLifecycleOperation operation = state.Current == null ? MsiLifecycleOperation.Install : MsiLifecycleOperation.Update;
+			MsiLifecycleOperation operation = isUpdate || state.Current != null ? MsiLifecycleOperation.Update : MsiLifecycleOperation.Install;
 			string? previousProductCode = operation == MsiLifecycleOperation.Update
 				? state.CurrentMsiProductCode ?? state.MsiProductId
 				: null;
@@ -996,7 +996,16 @@ namespace UnrealToolbox
 			{
 				try
 				{
-					result = await _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+					Task<MsiProcessResult> processTask;
+					lock (_workerThreadLockObject)
+					{
+						// Check after the semaphore and preparation waits, atomically with process admission.
+						// Do not cancel an installer that has started. Its terminal result must be persisted.
+						processTask = item._state.LifecycleTransitionBlocked
+							? Task.FromResult(new MsiProcessResult(false, false, true, null, null))
+							: _msiCommandRunner(item.Id.ToString(), startInfo, cancellationToken);
+					}
+					result = await processTask;
 					bool success = result.ProcessStarted && result.TerminalExitObserved && result.Failure == null && result.ExitCode == 0;
 					operation?.SetOutcome(success ? "success" : result.Cancelled ? "cancelled" : "failed",
 						success ? Sentry.SpanStatus.Ok : result.Cancelled ? Sentry.SpanStatus.Cancelled : Sentry.SpanStatus.InternalError);

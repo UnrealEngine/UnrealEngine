@@ -10,6 +10,15 @@ namespace UnrealToolbox
 	public static class ToolManifestAuthoring
 	{
 		/// <summary>
+		/// Validates and atomically writes tool-owned integration metadata without installing the application.
+		/// </summary>
+		public static void WriteToolOwnedDescriptor(FileReference file, ToolOwnedToolDescriptor descriptor)
+		{
+			ThrowIfInvalid(ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor));
+			ToolManifestJson.SaveToolOwnedDescriptor(file, descriptor);
+		}
+
+		/// <summary>
 		/// Creates a manifest package when one does not exist, recovering a pending manifest transaction first.
 		/// </summary>
 		public static FileReference InitPackage(DirectoryReference packageDir)
@@ -194,8 +203,10 @@ namespace UnrealToolbox
 		}
 
 		static void ThrowIfInvalid(ToolConfig config, DirectoryReference packageDir)
+			=> ThrowIfInvalid(ToolManifestValidator.Validate(config, packageDir));
+
+		static void ThrowIfInvalid(ToolManifestValidationResult result)
 		{
-			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir);
 			if (result.IsValid)
 			{
 				return;

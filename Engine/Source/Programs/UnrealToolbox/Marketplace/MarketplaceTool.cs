@@ -18,7 +18,15 @@ namespace UnrealToolbox
 	/// <param name="CurrentDeployment">If the tool is already installed externally, its current deployment info</param>
 	/// <param name="DependencyIds">Tool IDs that this tool depends on</param>
 	/// <param name="IconData">Optional icon data supplied by the marketplace for display before installation</param>
-	record class MarketplaceTool(ToolId Id, string Name, string Description, string? MsiProductId, MarketplaceToolDeployment? LatestDeployment, ToolSourceInfo? Source = null, CurrentToolDeploymentInfo? CurrentDeployment = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? IconData = null);
+	/// <param name="ToolOwnedIntegration">Validated source-bound metadata, separate from application deployments</param>
+	record class MarketplaceTool(ToolId Id, string Name, string Description, string? MsiProductId, MarketplaceToolDeployment? LatestDeployment, ToolSourceInfo? Source = null, CurrentToolDeploymentInfo? CurrentDeployment = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? IconData = null, ToolOwnedIntegration? ToolOwnedIntegration = null)
+	{
+		public bool HasValidLifecycleContract => ToolOwnedIntegration == null
+			? CurrentDeployment == null || ((CurrentDeployment.Config.LifecycleOwner == null || CurrentDeployment.Config.LifecycleOwner == "managed")
+				&& CurrentDeployment.Config.ExternalInstallation == null)
+			: ToolOwnedIntegration.ToolId == Id && Equals(ToolOwnedIntegration.Source, Source)
+				&& MsiProductId == null && LatestDeployment == null && CurrentDeployment == null;
+	}
 
 	/// <summary>
 	/// Source-agnostic representation of a tool deployment from a marketplace.

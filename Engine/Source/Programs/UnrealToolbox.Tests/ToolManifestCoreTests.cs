@@ -10,7 +10,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
-	public class ToolManifestCoreTests
+	public partial class ToolManifestCoreTests
 	{
 		[Fact]
 		public void SchemaDescribesWindowsFileVersionProbe()

@@ -39,6 +39,7 @@ namespace UnrealToolbox
 				ItemState state = item._state;
 				bool busy = item._deploymentTask is { IsCompleted: false } || state.Pending is { Failed: false };
 				bool available = state.Current != null && state.LatestMarketplace is { IsCached: false }
+					&& !state.LifecycleTransitionBlocked
 					&& state.LatestMarketplace.Id != state.Current.Id && !HasObservedLatestVersion(state)
 					&& String.IsNullOrWhiteSpace(state.LifecycleError) && !busy;
 				string? installBlockReason = GetFirstInstallBlockReason(item, busy);
@@ -156,6 +157,10 @@ namespace UnrealToolbox
 		string? GetFirstInstallBlockReason(Item item, bool busy)
 		{
 			ItemState state = item._state;
+			if (state.LifecycleTransitionBlocked)
+			{
+				return "The lifecycle owner changed. Confirm an explicit transition before changing the installation.";
+			}
 			if (busy || state.IsSaving)
 			{
 				return "Wait for the current Toolbox operation to finish.";

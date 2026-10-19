@@ -374,34 +374,44 @@ namespace UnrealToolbox
 			{
 				List<MarketplaceTool> selectedTools = new List<MarketplaceTool>();
 				HashSet<ToolId> ambiguousToolIds = new HashSet<ToolId>();
+				HashSet<ToolId> rejectedToolIds = new HashSet<ToolId>();
 				foreach (IGrouping<ToolId, MarketplaceTool> group in marketplaceTools.GroupBy(tool => tool.Id))
 				{
+					MarketplaceTool selectedTool;
 					if (group.Count() == 1)
 					{
-						selectedTools.Add(group.First());
+						selectedTool = group.First();
+					}
+					else
+					{
+						List<MarketplaceTool> ownerCandidates;
+						if (_items.TryGetValue(group.Key, out Item? existingItem)
+							&& (existingItem._state.Current != null || existingItem._state.ToolOwnedIntegration != null)
+							&& existingItem._state.MarketplaceSource != null)
+						{
+							ownerCandidates = group.Where(tool => Equals(tool.Source, existingItem._state.MarketplaceSource)).ToList();
+						}
+						else
+						{
+							ownerCandidates = group.Where(tool => tool.CurrentDeployment != null && tool.CurrentDeployment.Config.Installer == null).ToList();
+						}
+
+						if (ownerCandidates.Count != 1)
+						{
+							ambiguousToolIds.Add(group.Key);
+							continue;
+						}
+						selectedTool = ownerCandidates[0];
+					}
+
+					// Validate the selected owner so another source cannot suppress its refresh.
+					if (!selectedTool.HasValidLifecycleContract)
+					{
+						_logger.LogWarning("Ignoring marketplace tool {ToolId} because its lifecycle or descriptor source does not match the catalog entry", group.Key);
+						rejectedToolIds.Add(group.Key);
 						continue;
 					}
-
-					List<MarketplaceTool> ownerCandidates;
-					if (_items.TryGetValue(group.Key, out Item? existingItem)
-						&& existingItem._state.Current != null
-						&& existingItem._state.MarketplaceSource != null)
-					{
-						ownerCandidates = group.Where(tool => Equals(tool.Source, existingItem._state.MarketplaceSource)).ToList();
-					}
-					else
-					{
-						ownerCandidates = group.Where(tool => tool.CurrentDeployment != null && tool.CurrentDeployment.Config.Installer == null).ToList();
-					}
-
-					if (ownerCandidates.Count == 1)
-					{
-						selectedTools.Add(ownerCandidates[0]);
-					}
-					else
-					{
-						ambiguousToolIds.Add(group.Key);
-					}
+					selectedTools.Add(selectedTool);
 				}
 
 				Dictionary<ToolId, string> toolIdToName = selectedTools.ToDictionary(tool => tool.Id, tool => tool.Name);
@@ -419,6 +429,7 @@ namespace UnrealToolbox
 				HashSet<ToolId> marketplaceToolIds = selectedTools.Select(tool => tool.Id).ToHashSet();
 				// Ambiguous installed tools are unavailable, but not absent from discovery.
 				marketplaceToolIds.UnionWith(ambiguousToolIds);
+				marketplaceToolIds.UnionWith(rejectedToolIds);
 				foreach (MarketplaceTool tool in selectedTools)
 				{
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
@@ -440,6 +451,21 @@ namespace UnrealToolbox
 
 					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
+						bool hasManagedState = item._state.Current != null || item._state.Pending != null
+							|| item._state.LatestMarketplace != null || item._state.MsiLifecycleIntent != null;
+						if ((item._state.ToolOwnedIntegration != null && (tool.ToolOwnedIntegration == null || !Equals(item._state.MarketplaceSource, tool.Source)))
+							|| (tool.ToolOwnedIntegration != null && (hasManagedState
+								|| (item._state.MarketplaceSource != null && !Equals(item._state.MarketplaceSource, tool.Source)))))
+						{
+							_logger.LogWarning("Ignoring marketplace tool {ToolId} because changing its lifecycle owner or trusted source requires an explicit transition", tool.Id);
+							if (item._state.MarketplaceSource != null && Equals(item._state.MarketplaceSource, tool.Source)
+								&& (item._state.ToolOwnedIntegration != null) != (tool.ToolOwnedIntegration != null))
+							{
+								// Keep launch state separate from mutation authority. Another source cannot revoke the owner's authority.
+								item._state = item._state with { LifecycleTransitionBlocked = true };
+							}
+							continue;
+						}
 						// Old installed IDs also name their directories. Preserve them only
 						// when the same live source proves this is the identical artifact.
 						if (latestDeployment is { IsCached: false, MatchesLegacyId: not null }
@@ -478,6 +504,7 @@ namespace UnrealToolbox
 							DependencyNames = depNames,
 							DependencyIds = depIds,
 							MarketplaceIcon = tool.IconData,
+							ToolOwnedIntegration = tool.ToolOwnedIntegration,
 							ManagedToolsRoot = managedToolsRoot,
 							CurrentMsiProductCode = isUnrealGameSync ? null : item._state.CurrentMsiProductCode,
 							CurrentMsiUpgradeCode = isUnrealGameSync ? null : item._state.CurrentMsiUpgradeCode,
@@ -494,7 +521,7 @@ namespace UnrealToolbox
 					}
 					else
 					{
-						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData));
+						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData, ToolOwnedIntegration: tool.ToolOwnedIntegration));
 						newItems[item.Id] = item;
 					}
 
@@ -537,7 +564,8 @@ namespace UnrealToolbox
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._state.Current != null && String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
+						if (item._state.Current != null && !item._state.LifecycleTransitionBlocked
+							&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
 						{
 							bool canAutomaticallyUpdate = item._state.IsManifestMsi
 								? _isWindows() && !item._state.CurrentMsiManualInstall

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text.Json;
+
 namespace UnrealToolbox
 {
 	class HordeMarketplaceDeploySettings
@@ -148,6 +150,9 @@ namespace UnrealToolbox
 
 	partial class DeploySettings
 	{
+		// Parse descriptors individually so one invalid entry cannot reject the deployment settings.
+		public JsonElement? ToolOwnedTools { get; set; }
+
 		public HordeAgentDeploySettings HordeAgent { get; set; } = new HordeAgentDeploySettings();
 		public HordeProxyDeploySettings HordeProxy { get; set; } = new HordeProxyDeploySettings();
 		public HordeMarketplaceDeploySettings HordeMarketplace { get; set; } = new HordeMarketplaceDeploySettings();

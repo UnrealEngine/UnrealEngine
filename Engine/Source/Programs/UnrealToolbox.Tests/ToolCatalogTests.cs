@@ -10475,9 +10475,11 @@ namespace UnrealToolbox.Tests
 				WorkingDirectory = "Sub"
 			};
 			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(new ToolId("install-test"), "Command test", latest: MakeMarketplaceDeployment()));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { "install-test", command, packageDir, false, true, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, CancellationToken.None })!;
 			int exitCode = await runTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.Equal(0, exitCode);
@@ -10494,9 +10496,11 @@ namespace UnrealToolbox.Tests
 			ToolCommand command = new ToolCommand { FileName = "tool.exe" };
 			RecordingProcessRunner processRunner = new RecordingProcessRunner();
 			await using ToolCatalog catalog = CreateCatalog(processRunner);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("hidden-test"), "Command test", latest: MakeMarketplaceDeployment()));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { "hidden-test", command, _tempRoot.FullName, false, hidden, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, _tempRoot.FullName, false, hidden, CancellationToken.None })!;
 
 			Assert.Equal(0, await runTask);
 			CapturedLaunch launch = Assert.IsType<CapturedLaunch>(processRunner.AwaitableLaunch);
@@ -11241,9 +11245,11 @@ namespace UnrealToolbox.Tests
 				WorkingDirectory = "Sub"
 			};
 			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(new ToolId("install-test"), "Command test", latest: MakeMarketplaceDeployment()));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { "install-test", command, packageDir, false, true, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, CancellationToken.None })!;
 			int exitCode = await runTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.Equal(0, exitCode);
@@ -11263,11 +11269,13 @@ namespace UnrealToolbox.Tests
 				WorkingDirectory = @"\Config"
 			};
 			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(new ToolId("invalid-working-directory-test"), "Command test", latest: MakeMarketplaceDeployment()));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
 			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[]
 			{
-				"invalid-working-directory-test",
+				item,
 				command,
 				_tempRoot.FullName,
 				false,

@@ -163,20 +163,26 @@ namespace UnrealToolbox.Cli
 
 		static int RunSchema(string[] args)
 		{
-			if (!TryValidateArguments(args, new[] { "--out" }, maximumPositionals: 0, out string? error))
+			if (!TryValidateArguments(args, new[] { "--out", "--kind" }, maximumPositionals: 0, out string? error))
 			{
 				return UsageError(error!);
 			}
 
+			string? kind = GetOptionValue(args, "--kind");
+			if (kind != null && kind != "managed" && kind != "tool-owned")
+			{
+				return UsageError("manifest schema --kind must be managed or tool-owned.");
+			}
+			bool toolOwned = kind == "tool-owned";
 			string? outputFile = GetOptionValue(args, "--out");
 			if (String.IsNullOrWhiteSpace(outputFile))
 			{
-				ToolManifestSchema.Write(Console.OpenStandardOutput());
+				ToolManifestSchema.Write(Console.OpenStandardOutput(), toolOwned);
 				Console.WriteLine();
 			}
 			else
 			{
-				ToolManifestSchema.Write(new FileReference(outputFile));
+				ToolManifestSchema.Write(new FileReference(outputFile), toolOwned);
 				Console.WriteLine($"Wrote schema: {Path.GetFullPath(outputFile)}");
 			}
 			return 0;
@@ -224,12 +230,17 @@ namespace UnrealToolbox.Cli
 
 		static int RunValidate(string[] args)
 		{
-			if (!TryValidateArguments(args, Array.Empty<string>(), maximumPositionals: 1, out string? error))
+			if (!TryValidateArguments(args, new[] { "--kind" }, maximumPositionals: 1, out string? error))
 			{
 				return UsageError(error!);
 			}
 
-			string? input = GetFirstValue(args);
+			string? kind = GetOptionValue(args, "--kind");
+			if (kind != null && kind != "managed" && kind != "tool-owned")
+			{
+				return UsageError("manifest validate --kind must be managed or tool-owned.");
+			}
+			string? input = GetFirstPositional(args, new[] { "--kind" });
 			if (String.IsNullOrWhiteSpace(input))
 			{
 				return UsageError("manifest validate requires a Toolbox.json file or package directory.");
@@ -237,8 +248,9 @@ namespace UnrealToolbox.Cli
 
 			FileReference manifestFile = ResolveManifestFile(input);
 			DirectoryReference packageDir = manifestFile.Directory ?? throw new InvalidDataException($"Tool manifest file has no package directory: {manifestFile.FullName}");
-			ToolConfig config = ToolManifestJson.Load(manifestFile);
-			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir);
+			ToolManifestValidationResult result = kind == "tool-owned"
+				? ToolManifestValidator.ValidateToolOwnedDescriptor(ToolManifestJson.LoadToolOwnedDescriptor(manifestFile))
+				: ToolManifestValidator.Validate(ToolManifestJson.Load(manifestFile), packageDir);
 
 			foreach (ToolManifestValidationIssue issue in result.Issues)
 			{
@@ -638,9 +650,9 @@ namespace UnrealToolbox.Cli
 			Console.WriteLine("  UnrealToolbox.Cli tool status <tool-id>");
 			Console.WriteLine("  UnrealToolbox.Cli tool update <tool-id> --deployment <id> --wait-pid <pid> [--wait-pid <pid> ...]");
 			Console.WriteLine("    Windows only. Toolbox must be running. JSON output. Queued does not mean installed.");
-			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--out <file>]");
+			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--kind managed|tool-owned] [--out <file>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
-			Console.WriteLine("  UnrealToolbox.Cli manifest validate <Toolbox.json|package-dir>");
+			Console.WriteLine("  UnrealToolbox.Cli manifest validate <manifest-file|package-dir> [--kind managed|tool-owned]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-vsix <file.vsix> --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-extension --out <package-dir> --host <host> --kind <kind> --id <id>");
 			Console.WriteLine("    [--display-name <name>] [--description <text>] [--icon <relative-path>] [--policy <policy>] [--management <management>]");
@@ -657,9 +669,9 @@ namespace UnrealToolbox.Cli
 		static void PrintManifestUsage()
 		{
 			Console.WriteLine("Usage:");
-			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--out <file>]");
+			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--kind managed|tool-owned] [--out <file>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
-			Console.WriteLine("  UnrealToolbox.Cli manifest validate <Toolbox.json|package-dir>");
+			Console.WriteLine("  UnrealToolbox.Cli manifest validate <manifest-file|package-dir> [--kind managed|tool-owned]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-vsix <file.vsix> --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-extension --out <package-dir> --host <host> --kind <kind> --id <id>");
 			Console.WriteLine("    [--display-name <name>] [--description <text>] [--icon <relative-path>] [--policy <policy>] [--management <management>]");

@@ -11,6 +11,14 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
+		static void ThrowIfLifecycleTransitionBlocked(ItemState state)
+		{
+			if (state.LifecycleTransitionBlocked)
+			{
+				throw new OperationCanceledException("The lifecycle owner changed. Confirm the transition before making changes.");
+			}
+		}
+
 		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)
 		{
 			if (deployment != null)
@@ -107,7 +115,8 @@ namespace UnrealToolbox
 
 		void QueueUninstall(Item item)
 		{
-			if (GetItemStateSnapshot(item).SaveRecovery != null || !TryBeginMsiLifecycleOperation(item))
+			ItemState state = GetItemStateSnapshot(item);
+			if (state.LifecycleTransitionBlocked || state.SaveRecovery != null || !TryBeginMsiLifecycleOperation(item))
 			{
 				return;
 			}
@@ -124,7 +133,7 @@ namespace UnrealToolbox
 
 			lock (_workerThreadLockObject)
 			{
-				if (item._state.SaveRecovery != null)
+				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null)
 				{
 					return;
 				}
@@ -159,7 +168,7 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
-				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || ((isAutomaticUpdate || !CanResumeRetainedMsi(item._state, deployment.Id)) && !TryBeginMsiLifecycleOperation(item)))
+				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || ((isAutomaticUpdate || !CanResumeRetainedMsi(item._state, deployment.Id)) && !TryBeginMsiLifecycleOperation(item)))
 				{
 					return;
 				}
@@ -185,7 +194,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
-				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
+				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
 				{
 					return;
 				}
@@ -212,7 +221,7 @@ namespace UnrealToolbox
 		{
 			DeploymentTask? task = item._deploymentTask;
 			// A terminal failure is retryable even while its task finishes persisting the result.
-			return item._state.SaveRecovery != null || (task != null && !task.IsCompleted && item._state.Pending?.Failed != true);
+			return item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (task != null && !task.IsCompleted && item._state.Pending?.Failed != true);
 		}
 
 		void QueueMarketplaceDeployment(Item item, ManagedToolInstallRequest? request, TaskCompletionSource? queueCompletion = null)
@@ -454,7 +463,7 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				DeploymentTask? lastDeploymentTask = item._deploymentTask;
-				if (item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
+				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)))
 				{
 					return;
 				}
@@ -614,6 +623,7 @@ namespace UnrealToolbox
 				&& previousState.IsManifestMsi;
 			try
 			{
+				ThrowIfLifecycleTransitionBlocked(GetItemStateSnapshot(item));
 				if (managedToolsRoot != null && !ManagedToolStorage.TryClaimToolDirectory(managedToolsRoot, item.Id, out string? ownershipError))
 				{
 					string error = ownershipError ?? "The managed tool folder cannot be claimed.";
@@ -672,15 +682,21 @@ namespace UnrealToolbox
 						{
 							try
 							{
-								if (DirectoryReference.Exists(toolDir))
+								bool retiredDeploymentDirectory = false;
+								lock (_workerThreadLockObject)
 								{
-									DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
-									string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
-									if (!TryRenameDir(existingDirectory, deadDirectory))
+									ThrowIfLifecycleTransitionBlocked(item._state);
+									if (DirectoryReference.Exists(toolDir))
 									{
-										throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
+										DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
+										string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
+										if (!TryRenameDir(existingDirectory, deadDirectory))
+										{
+											throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
+										}
+										retiredDeploymentDirectory = true;
+										_requestCleanup();
 									}
-									_requestCleanup();
 								}
 								promotionDirectory = toolRootDir;
 								for (int retry = 0; ; retry++)
@@ -688,7 +704,16 @@ namespace UnrealToolbox
 									cancellationToken.ThrowIfCancellationRequested();
 									try
 									{
-										Directory.Move(stagingDir.FullName, toolDir.FullName);
+										lock (_workerThreadLockObject)
+										{
+											// Retirement and replacement are one admitted action. Finish it even after an ownership change.
+											// Without retirement, a transition can still stop promotion. InstallAsync checks authority separately.
+											if (!retiredDeploymentDirectory)
+											{
+												ThrowIfLifecycleTransitionBlocked(item._state);
+											}
+											Directory.Move(stagingDir.FullName, toolDir.FullName);
+										}
 										break;
 									}
 									catch (Exception ex) when (OperatingSystem.IsWindows()

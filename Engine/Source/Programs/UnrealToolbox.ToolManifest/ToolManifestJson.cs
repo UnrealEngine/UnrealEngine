@@ -70,9 +70,63 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
+		/// Loads a versioned tool-owned descriptor, recovering a validated pending transaction if the file is absent.
+		/// </summary>
+		public static ToolOwnedToolDescriptor LoadToolOwnedDescriptor(FileReference file)
+		{
+			if (FileReference.Exists(file))
+			{
+				return JsonSerializer.Deserialize<ToolOwnedToolDescriptor>(FileReference.ReadAllBytes(file), DeserializerOptions)
+					?? throw new InvalidDataException("A tool-owned descriptor must contain a JSON object.");
+			}
+
+			FileReference incomingFile = GetIncomingFile(file);
+			if (!FileReference.Exists(incomingFile))
+			{
+				throw new FileNotFoundException($"Tool-owned descriptor does not exist: {file.FullName}", file.FullName);
+			}
+
+			ToolOwnedToolDescriptor descriptor;
+			try
+			{
+				descriptor = JsonSerializer.Deserialize<ToolOwnedToolDescriptor>(FileReference.ReadAllBytes(incomingFile), DeserializerOptions)
+					?? throw new InvalidDataException("A tool-owned descriptor must contain a JSON object.");
+				ToolManifestValidationIssue? error = ToolManifestValidator.ValidateToolOwnedDescriptor(descriptor).Issues
+					.FirstOrDefault(issue => issue.Severity == ToolManifestValidationSeverity.Error);
+				if (error != null)
+				{
+					throw new InvalidDataException($"Tool-owned descriptor is invalid: {error.Path}: {error.Message}");
+				}
+			}
+			catch (Exception exception) when (exception is JsonException || exception is InvalidDataException)
+			{
+				throw new IOException($"Unable to recover pending tool-owned descriptor transaction: {incomingFile.FullName}", exception);
+			}
+
+			try
+			{
+				FileReference.Move(incomingFile, file, false);
+			}
+			catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+			{
+				throw new IOException($"Unable to recover pending tool-owned descriptor transaction: {incomingFile.FullName}", exception);
+			}
+			return descriptor;
+		}
+
+		/// <summary>
+		/// Saves a versioned tool-owned descriptor with atomic file replacement.
+		/// </summary>
+		public static void SaveToolOwnedDescriptor(FileReference file, ToolOwnedToolDescriptor descriptor)
+			=> SaveObject(file, descriptor);
+
+		/// <summary>
 		/// Saves a Toolbox.json file.
 		/// </summary>
 		public static void Save(FileReference file, ToolConfig config)
+			=> SaveObject(file, config);
+
+		static void SaveObject<T>(FileReference file, T config)
 		{
 			if (file.Directory != null)
 			{

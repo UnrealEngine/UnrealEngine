@@ -177,6 +177,8 @@ namespace UnrealToolbox
 			public JsonDeploymentState? LatestMarketplace { get; set; }
 			public ToolSourceKind? SourceKind { get; set; }
 			public string? SourceDetail { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+			public bool LifecycleTransitionBlocked { get; set; }
 			public bool IsPinned { get; set; }
 			public int PinOrder { get; set; }
 			public List<string>? DependencyNames { get; set; }
@@ -214,6 +216,7 @@ namespace UnrealToolbox
 				LatestMarketplace = (state.LatestMarketplace == null) ? null : new JsonDeploymentState(state.LatestMarketplace);
 				SourceKind = state.MarketplaceSource?.Kind;
 				SourceDetail = state.MarketplaceSource?.Detail;
+				LifecycleTransitionBlocked = state.LifecycleTransitionBlocked;
 				if (!id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase)
 					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync)
 				{

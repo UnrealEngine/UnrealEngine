@@ -18,6 +18,16 @@ namespace UnrealToolbox
 	public class ToolConfig
 	{
 		/// <summary>
+		/// Lifecycle authority. Omission retains Toolbox-managed installation.
+		/// </summary>
+		public string? LifecycleOwner { get; set; }
+
+		/// <summary>
+		/// External application identity and owner handoff destinations for a tool-owned descriptor.
+		/// </summary>
+		public ToolExternalInstallationConfig? ExternalInstallation { get; set; }
+
+		/// <summary>
 		/// Popup menu item for the tool
 		/// </summary>
 		public ToolMenuItem? PopupMenu { get; set; }

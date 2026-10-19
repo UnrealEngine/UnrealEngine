@@ -14,8 +14,45 @@ namespace UnrealToolbox
 		/// Validates a manifest.
 		/// </summary>
 		public static ToolManifestValidationResult Validate(ToolConfig config, DirectoryReference? packageDir, string? marketplaceVersion = null)
+			=> ValidateCore(config, packageDir, marketplaceVersion, allowToolOwned: false);
+
+		/// <summary>
+		/// Validates a versioned tool-owned integration without adopting installation ownership.
+		/// </summary>
+		public static ToolManifestValidationResult ValidateToolOwnedDescriptor(ToolOwnedToolDescriptor descriptor)
+		{
+			ToolManifestValidationResult result = ValidateCore(descriptor, null, null, allowToolOwned: true);
+			if (descriptor.ContractVersion != ToolOwnedToolDescriptor.CurrentContractVersion)
+			{
+				result.AddError("contractVersion", "Unsupported tool-owned descriptor contract version. Expected 1.");
+			}
+			ValidateRequired(descriptor.Id, "id", result);
+			if (!String.IsNullOrEmpty(descriptor.Id) && (descriptor.Id.Length > 64 || descriptor.Id[0] == '.' || descriptor.Id[^1] == '.'
+				|| descriptor.Id.Any(character => !Char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_' or '.'))))
+			{
+				result.AddError("id", "Use a ToolId of at most 64 ASCII letters, digits, hyphens, underscores, or periods. A period cannot start or end the ID.");
+			}
+			ValidateRequired(descriptor.Revision, "revision", result);
+			ValidateRequired(descriptor.Name, "name", result);
+			if (descriptor.Description == null)
+			{
+				result.AddError("description", "Description must be a string.");
+			}
+			if (descriptor.Platform != "windows")
+			{
+				result.AddError("platform", "Tool-owned descriptor contract version 1 requires platform 'windows'.");
+			}
+			if (descriptor.LifecycleOwner != "tool")
+			{
+				result.AddError("lifecycleOwner", "A tool-owned descriptor requires lifecycleOwner 'tool'.");
+			}
+			return result;
+		}
+
+		static ToolManifestValidationResult ValidateCore(ToolConfig config, DirectoryReference? packageDir, string? marketplaceVersion, bool allowToolOwned)
 		{
 			ToolManifestValidationResult result = new ToolManifestValidationResult();
+			ValidateLifecycle(config, allowToolOwned, result);
 			ValidateRelativeFile(config.Icon, "icon", packageDir, required: false, result);
 			ValidateInstalledVersion(config, marketplaceVersion, result);
 			ValidateRunCommand(config.RunCommand, "runCommand", result);
@@ -26,6 +63,80 @@ namespace UnrealToolbox
 			ValidateMenuLaunchHelpers(config.PopupMenu, "popupMenu", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
+		}
+
+		static void ValidateLifecycle(ToolConfig config, bool allowToolOwned, ToolManifestValidationResult result)
+		{
+			if (config.LifecycleOwner == null || config.LifecycleOwner == "managed")
+			{
+				if (config.ExternalInstallation != null)
+				{
+					result.AddError("externalInstallation", "External installation metadata requires lifecycleOwner 'tool'.");
+				}
+				return;
+			}
+			if (config.LifecycleOwner != "tool")
+			{
+				result.AddError("lifecycleOwner", "Expected lifecycleOwner 'managed' or 'tool'. Unknown owners cannot use managed installation.");
+				return;
+			}
+			if (!allowToolOwned)
+			{
+				result.AddError("lifecycleOwner", "Tool-owned integration requires a versioned descriptor. A managed application package cannot declare tool ownership.");
+			}
+			if (config.Installer != null)
+			{
+				result.AddError("installer", "A tool-owned descriptor cannot declare a Toolbox-managed installer.");
+			}
+			if (config.UpdateCommand != null)
+			{
+				result.AddError("updateCommand", "The application owner maintains updates. Remove the Toolbox update command.");
+			}
+			if (config.RunCommand == null)
+			{
+				result.AddError("runCommand", "A tool-owned descriptor requires an explicit application launch command.");
+			}
+			ToolExternalInstallationConfig? installation = config.ExternalInstallation;
+			if (installation == null)
+			{
+				result.AddError("externalInstallation", "A tool-owned descriptor requires external installation identity.");
+				return;
+			}
+			ValidateRequired(installation.OwnerName, "externalInstallation.ownerName", result);
+			ValidateExternalExecutablePath(installation.ExecutablePath, "externalInstallation.executablePath", result);
+			ValidateOwnerUrl(installation.SetupUrl, "externalInstallation.setupUrl", result);
+			ValidateOwnerUrl(installation.ManagementUrl, "externalInstallation.managementUrl", result);
+			if (config.InstallCommand != null && installation.SetupUrl != null)
+			{
+				result.AddError("installCommand", "Declare one setup entry point: installCommand or externalInstallation.setupUrl.");
+			}
+		}
+
+		static void ValidateExternalExecutablePath(string? path, string propertyPath, ToolManifestValidationResult result)
+		{
+			ValidateRequired(path, propertyPath, result);
+			if (String.IsNullOrWhiteSpace(path))
+			{
+				return;
+			}
+			if (!Regex.IsMatch(path, ToolExternalInstallationConfig.ExecutablePathPattern, RegexOptions.CultureInvariant))
+			{
+				result.AddError(propertyPath, "Declare a fully qualified Windows .exe path, optionally starting with an environment reference. Relative paths and PATH lookup are not supported.");
+			}
+		}
+
+		static void ValidateOwnerUrl(string? value, string propertyPath, ToolManifestValidationResult result)
+		{
+			if (value == null)
+			{
+				return;
+			}
+			if (value != value.Trim() || !Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+				|| !uri.IsWellFormedOriginalString() || uri.Scheme != Uri.UriSchemeHttps
+				|| String.IsNullOrEmpty(uri.Host) || !String.IsNullOrEmpty(uri.UserInfo))
+			{
+				result.AddError(propertyPath, "Use an absolute HTTPS owner destination without embedded credentials.");
+			}
 		}
 
 		static void ValidateLaunchHelpers(ToolCommand? command, string path, bool allowHelper, ToolManifestValidationResult result)
@@ -165,6 +276,10 @@ namespace UnrealToolbox
 		{
 			if (command?.Children != null)
 			{
+				if (command.Children.Count == 0)
+				{
+					result.AddError(basePath, "A runCommand profile array must contain at least one command.");
+				}
 				if (command.WorkspaceTool || command.RequiredProjectPaths != null)
 				{
 					result.AddError(basePath, "A runCommand profile array cannot itself set workspaceTool or requiredProjectPaths. Set them on one entry.");
@@ -178,6 +293,11 @@ namespace UnrealToolbox
 					ValidateRunCommand(command.Children[index], $"{basePath}[{index}]", result);
 				}
 				return;
+			}
+
+			if (command != null && String.IsNullOrWhiteSpace(command.FileName))
+			{
+				result.AddError($"{basePath}.fileName", "fileName must be non-empty.");
 			}
 
 			if (command?.RequiredProjectPaths == null)

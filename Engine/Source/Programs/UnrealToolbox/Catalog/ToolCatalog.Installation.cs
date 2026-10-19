@@ -62,6 +62,7 @@ namespace UnrealToolbox
 		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
+			ThrowIfLifecycleTransitionBlocked(stateBeforeInstall);
 			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
 			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
 			if (stateBeforeInstall.MsiLifecycleIntent?.InstallHandoff != null && manifestInstaller == null)
@@ -127,7 +128,7 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
 				cancellationToken.ThrowIfCancellationRequested();
-				exitCode = await RunCommandAsync(item.Id.ToString(), updateCommand, toolDir.FullName,
+				exitCode = await RunCommandAsync(item, updateCommand, toolDir.FullName,
 					toolConfig.RequiresElevation, toolConfig.Hidden, CancellationToken.None);
 				operationContext.ExitCode = exitCode;
 				installerProcessStarted = true;
@@ -157,7 +158,7 @@ namespace UnrealToolbox
 				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "Running install actions...", deploymentInfo);
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
-				exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, 
+				exitCode = await RunCommandAsync(item, toolConfig.InstallCommand, toolDir.FullName,
 					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
 				operationContext.ExitCode = exitCode;
 				if (exitCode != 0)
@@ -171,7 +172,7 @@ namespace UnrealToolbox
 			{
 				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				FileReference msiFile = legacyMsiFile ?? throw new InvalidOperationException("Legacy MSI package validation did not run before installation.");
-				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null);
+				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null, isUpdate: stateBeforeInstall.Current != null);
 
 				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 				PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
@@ -221,22 +222,30 @@ namespace UnrealToolbox
 
 			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
 			MsiLifecycleIntent? durableMsiLifecycleIntent = item._state.MsiLifecycleIntent;
-			UpdateStateAndNotify(item, state => state with
+			UpdateStateAndNotify(item, state =>
 			{
-				Pending = null,
-				Current = current,
-				CurrentMsiProductCode = installedLegacyInstance?.ProductCode,
-				CurrentMsiUpgradeCode = null,
-				CurrentMsiInstallContext = installedLegacyInstance?.Context,
-				CurrentMsiUserSid = installedLegacyInstance?.UserSid,
-				CurrentMsiManualInstall = false,
-				CurrentMsiRequiresElevation = false,
-				CurrentMsiRequiresToolbox = false,
-				ObservedVersion = null,
-				MsiLifecycleIntent = null,
-				MsiLifecycleBlocked = false,
-				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
-				IsManifestMsi = false,
+				// An archive-only install changes Current here. A completed installer must still be recorded.
+				if (!isInPlaceUpdate && toolConfig.InstallCommand == null && !isLegacyMsi)
+				{
+					ThrowIfLifecycleTransitionBlocked(state);
+				}
+				return state with
+				{
+					Pending = null,
+					Current = current,
+					CurrentMsiProductCode = installedLegacyInstance?.ProductCode,
+					CurrentMsiUpgradeCode = null,
+					CurrentMsiInstallContext = installedLegacyInstance?.Context,
+					CurrentMsiUserSid = installedLegacyInstance?.UserSid,
+					CurrentMsiManualInstall = false,
+					CurrentMsiRequiresElevation = false,
+					CurrentMsiRequiresToolbox = false,
+					ObservedVersion = null,
+					MsiLifecycleIntent = null,
+					MsiLifecycleBlocked = false,
+					LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+					IsManifestMsi = false,
+				};
 			});
 			return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, exitCode, installKind, toolConfig.RequiresElevation, InstallerProcessStarted: installerProcessStarted, DurableMsiLifecycleIntent: durableMsiLifecycleIntent);
 		}
@@ -295,29 +304,37 @@ namespace UnrealToolbox
 			}
 
 			MsiLifecycleIntent? durableMsiLifecycleIntent = item._state.MsiLifecycleIntent ?? result.DurableMsiLifecycleIntent;
-			UpdateStateAndNotify(item, state => state with
+			UpdateStateAndNotify(item, state =>
 			{
-				Pending = null,
-				Current = null,
-				CurrentMsiProductCode = null,
-				CurrentMsiUpgradeCode = null,
-				CurrentMsiInstallContext = null,
-				CurrentMsiUserSid = null,
-				CurrentMsiManualInstall = false,
-				CurrentMsiRequiresElevation = false,
-				CurrentMsiRequiresToolbox = false,
-				ObservedVersion = null,
-				MsiLifecycleIntent = null,
-				MsiLifecycleBlocked = false,
-				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
-				IsManifestMsi = false,
-				HasValidManifestMsiPolicy = false,
+				if (result.ExitCode == null && !result.MsiProcessStarted)
+				{
+					ThrowIfLifecycleTransitionBlocked(state);
+				}
+				return state with
+				{
+					Pending = null,
+					Current = null,
+					CurrentMsiProductCode = null,
+					CurrentMsiUpgradeCode = null,
+					CurrentMsiInstallContext = null,
+					CurrentMsiUserSid = null,
+					CurrentMsiManualInstall = false,
+					CurrentMsiRequiresElevation = false,
+					CurrentMsiRequiresToolbox = false,
+					ObservedVersion = null,
+					MsiLifecycleIntent = null,
+					MsiLifecycleBlocked = false,
+					LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+					IsManifestMsi = false,
+					HasValidManifestMsiPolicy = false,
+				};
 			});
 			return result with { DurableMsiLifecycleIntent = durableMsiLifecycleIntent };
 		}
 
 		async Task<ToolUninstallResult> UninstallInternalAsync(Item item, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
+			ThrowIfLifecycleTransitionBlocked(GetItemStateSnapshot(item));
 			CurrentToolDeploymentInfo? current = item._state.Current;
 			bool isUgs = item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync;
 			bool msiProcessStarted = false;
@@ -355,7 +372,7 @@ namespace UnrealToolbox
 							Interlocked.CompareExchange(ref ugsFailure, failure, null);
 						}
 					} : null;
-					exitCode = await RunCommandWithOutputAsync(item.Id.ToString(), current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
+					exitCode = await RunCommandWithOutputAsync(item, current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
 						current.Config.RequiresElevation, current.Config.Hidden, observeOutput, cancellationToken);
 					operationContext.ExitCode = exitCode;
 					if (exitCode != 0)
@@ -450,6 +467,8 @@ namespace UnrealToolbox
 						UpdateStateAndNotify(item, state => state with { Pending = pending });
 						return new ToolUninstallResult(false, MsiProcessStarted: msiProcessStarted, ErrorKind: GetMsiFailureKind(result.ExitCode), ExitCode: exitCode);
 					}
+					// Removal is confirmed even if a later install is blocked. Retain MSI identity for its update intent.
+					UpdateStateAndNotify(item, state => state with { Current = null, ObservedVersion = null });
 				}
 			}
 			return new ToolUninstallResult(true, MsiProcessStarted: msiProcessStarted, ErrorKind: ToolboxTelemetryErrorKind.None, ExitCode: exitCode);
@@ -465,11 +484,12 @@ namespace UnrealToolbox
 			await marketplace.Interop.VerifyToolUninstalledAsync(toolGuid, cancellationToken);
 		}
 
-		Task<int> RunCommandAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
-			=> RunCommandWithOutputAsync(toolName, command, workingDir, elevateProcess, hidden, null, cancellationToken);
+		Task<int> RunCommandAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
+			=> RunCommandWithOutputAsync(item, command, workingDir, elevateProcess, hidden, null, cancellationToken);
 
-		async Task<int> RunCommandWithOutputAsync(string toolName, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, CancellationToken cancellationToken)
+		async Task<int> RunCommandWithOutputAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, CancellationToken cancellationToken)
 		{
+			string toolName = item.Id.ToString();
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			properties.Add("ToolDir", workingDir);
 
@@ -509,11 +529,18 @@ namespace UnrealToolbox
 				};
 			}
 
-			await using IAwaitableProcessHandle handle = _processRunner.Start(launch);
-			int exitCode = await handle.WaitForExitAsync(cancellationToken);
-			_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, exitCode);
-
-			return exitCode;
+			IAwaitableProcessHandle handle;
+			lock (_workerThreadLockObject)
+			{
+				ThrowIfLifecycleTransitionBlocked(item._state);
+				handle = _processRunner.Start(launch);
+			}
+			await using (handle)
+			{
+				int exitCode = await handle.WaitForExitAsync(cancellationToken);
+				_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, exitCode);
+				return exitCode;
+			}
 		}
 
 		internal static string GetDeploymentFailureMessage(string toolName, Exception exception)

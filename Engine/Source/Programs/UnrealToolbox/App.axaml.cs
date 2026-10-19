@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -109,6 +110,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<IToolExtensionCatalog>(sp => sp.GetRequiredService<ToolExtensionCatalog>());
 			serviceCollection.AddSingleton<IProcessRunner, ProcessRunner>();
 			serviceCollection.AddSingleton(typeof(IAppDirectories<>), typeof(AppDirectories<>));
+			RegisterToolboxToolMarketplace(serviceCollection, deployConfig.Current);
 			if (deployConfig.Current.HordeMarketplace.Enabled)
 			{
 				serviceCollection.AddSingleton<IToolMarketplace, HordeToolMarketplace>();
@@ -204,6 +206,14 @@ namespace UnrealToolbox
 
 			_logger.LogInformation("Telemetry session id: {TelemetrySessionId}", telemetry.SessionId);
 			RecordAppProcessStarted();
+		}
+
+		internal static void RegisterToolboxToolMarketplace(IServiceCollection services, DeploySettings settings)
+		{
+			if (settings.ToolOwnedTools.HasValue && settings.ToolOwnedTools.Value.ValueKind != JsonValueKind.Null)
+			{
+				services.AddSingleton<IToolMarketplace>(provider => new ToolboxToolMarketplace(settings, provider.GetRequiredService<ILogger<ToolboxToolMarketplace>>()));
+			}
 		}
 
 		internal static RuntimeFeatures GetRuntimeFeatures(DeploySettings settings, bool isWindows)
