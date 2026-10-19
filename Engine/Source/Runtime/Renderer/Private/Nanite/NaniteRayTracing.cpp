@@ -4055,6 +4055,7 @@ namespace Nanite
 		FRDGBufferRef BLASCacheRequestBuffer;
 		FRDGBufferSRV* BLASCacheAllocationTableSRV;
 		FRDGBufferRef BLASCacheMetadataBufferRDG;
+		FRDGBufferSRV* BLASCacheMetadataSRV;
 		FRDGBufferRef BLASCacheBufferRDG;
 		if (bCacheEnabled)
 		{
@@ -4063,6 +4064,7 @@ namespace Nanite
 			BLASCacheRequestBuffer = BLASCache->CreateRequestBuffer(GraphBuilder);
 			BLASCacheAllocationTableSRV = BLASCache->UploadAllocationTable(GraphBuilder);
 			BLASCacheMetadataBufferRDG = BLASCache->GetMetadataBuffer(GraphBuilder);
+			BLASCacheMetadataSRV = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
 			BLASCacheBufferRDG = GraphBuilder.RegisterExternalBuffer(BLASCache->GetBuffer());
 		}
 		else
@@ -4070,6 +4072,8 @@ namespace Nanite
 			BLASCacheRequestBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(FNaniteRayTracingASCacheRequest)), TEXT("NaniteRayTracing.BLAS.CacheRequest.Dummy"));
 			BLASCacheAllocationTableSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FNaniteRayTracingASCacheEntry)));
 			BLASCacheMetadataBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteRayTracingASCacheMetadata), 1), TEXT("NaniteRayTracing.BLASCache.Metadata.Dummy"));
+			// Create SRV from default structured buffer to avoid RDG read-before-write warnings due to the dummy buffer being bound as SRV before any pass binds it as UAV.
+			BLASCacheMetadataSRV = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, BLASCacheMetadataBufferRDG->Desc.BytesPerElement));
 			// Use CLASBufferRDG as a dummy; it will not be referenced in the cache disabled path
 			BLASCacheBufferRDG = CLASBufferRDG;
 		}
@@ -4134,7 +4138,7 @@ namespace Nanite
 			PassParameters->NumCutRequests = NumRequests;
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
-			PassParameters->BLASCacheMetadata = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
+			PassParameters->BLASCacheMetadata = BLASCacheMetadataSRV;
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 			PassParameters->CacheRelativeErrorTolerance = GNaniteRayTracingBLASCacheRelativeErrorTolerance;
