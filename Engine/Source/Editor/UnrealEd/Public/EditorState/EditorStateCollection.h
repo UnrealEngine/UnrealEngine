@@ -49,12 +49,18 @@ struct FEditorStateCollection
 
 	bool HasStates() const
 	{
-		return !States.IsEmpty();
+		return States.ContainsByPredicate([](const TObjectPtr<UEditorState>& State)
+		{
+			return State != nullptr;
+		});
 	}
 
 	TArray<UEditorState*> GetStates() const
 	{
-		return States;
+		return States.FilterByPredicate([](const TObjectPtr<UEditorState>& State)
+		{
+			return State != nullptr;
+		});
 	}
 
 	void PostSerialize(const FArchive& Ar)
@@ -113,6 +119,11 @@ private:
 
 		for (const TObjectPtr<UEditorState>& State : Self->States)
 		{
+			if (!State)
+			{
+				continue;
+			}
+
 			if (!InEditorStateTypeFilter.IsEmpty() && !InEditorStateTypeFilter.Contains(State->GetClass()))
 			{
 				continue;
