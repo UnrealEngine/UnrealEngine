@@ -1547,7 +1547,8 @@ const UDataStream* UReplicationSystem::GetDataStream(uint32 ConnectionId, FName 
 	return nullptr;
 }
 
-bool UReplicationSystem::IsRelevantForConnection(FNetRefHandle Handle, uint32 ConnectionId) const
+bool UReplicationSystem::IsRelevantForConnection(
+	FNetRefHandle Handle, uint32 ConnectionId, UE::Net::ERelevancyQueryFlags QueryFlags) const
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -1567,10 +1568,18 @@ bool UReplicationSystem::IsRelevantForConnection(FNetRefHandle Handle, uint32 Co
 
 	const FReplicationFiltering& Filtering = Impl->ReplicationSystemInternal.GetFiltering();
 	const FNetBitArrayView ObjectsInScope = Filtering.GetRelevantObjectsInScope(ConnectionId);
+	if (ObjectsInScope.GetNumBits() <= ObjectInternalIndex || !ObjectsInScope.IsBitSet(ObjectInternalIndex))
+	{
+		return false;
+	}
 
-	const FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+	if (EnumHasAnyFlags(QueryFlags, ERelevancyQueryFlags::ReplicatingState))
+	{
+		const FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+		return Connection->ReplicationWriter->IsInReplicatingState(ObjectInternalIndex);
+	}
 
-	return ObjectsInScope.GetNumBits() > ObjectInternalIndex ? (ObjectsInScope.IsBitSet(ObjectInternalIndex) && Connection->ReplicationWriter->IsInReplicatingState(ObjectInternalIndex)) : false;
+	return true;
 }
 
 void UReplicationSystem::CloseDataStream(uint32 ConnectionId, FName Name)

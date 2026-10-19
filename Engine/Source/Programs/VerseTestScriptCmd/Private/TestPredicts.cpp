@@ -15,8 +15,10 @@
 
 namespace verse {
 
-static TMap<FVersePredictsNode, managed_with_net_relevancy*> SomeManagedObjectWithNetRelevancy_Client;
+static TMap<FVersePredictsNode, TWeakObjectPtr<managed_with_net_relevancy>> SomeManagedObjectWithNetRelevancy_Client;
 static managed_with_net_relevancy* SomeManagedObjectWithNetRelevancy_Server;
+static int32 NextRelevancyFollowerIndex{0};
+static TMap<FVersePredictsNode, TMap<int32, TWeakObjectPtr<managed_with_net_relevancy>>> RelevancyFollowers_Client;
 
 void managed_with_net_relevancy::Crash()
 {
@@ -24,6 +26,12 @@ void managed_with_net_relevancy::Crash()
 }
 
 void managed_with_net_relevancy::SetNetRelevantForClient(bool bRelevant, int64 ClientID)
+{
+    SetIrisScopeForClient(bRelevant, ClientID);
+    NotifyIrisScopeChangedForClient(ClientID);
+}
+
+void managed_with_net_relevancy::SetIrisScopeForClient(bool bRelevant, int64 ClientID)
 {
     FVersePredictsNode Node{int32(ClientID)};
 
@@ -36,23 +44,39 @@ void managed_with_net_relevancy::SetNetRelevantForClient(bool bRelevant, int64 C
         RelevantForNode.Remove(Node);
     }
 
-    VersePredicts().DebugSetObjectRelevancy(this, Node, bRelevant);
-
-    if (bRelevant && !SomeManagedObjectWithNetRelevancy_Client.Contains(Node))
+    if (FollowerIndex != INDEX_NONE)
     {
-        TGuardValue NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
-        managed_with_net_relevancy*& Added =
-            SomeManagedObjectWithNetRelevancy_Client.Add(Node, NewObject<managed_with_net_relevancy>());
-        Added->RelevantForNode.Add(Node);
+        return;
     }
-    else if (!bRelevant && SomeManagedObjectWithNetRelevancy_Client.Contains(Node))
+
+    if (bRelevant)
+    {
+        TWeakObjectPtr<managed_with_net_relevancy>& Entry = SomeManagedObjectWithNetRelevancy_Client.FindOrAdd(Node);
+        if (!Entry.IsValid())
+        {
+            TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Node.Value};
+            managed_with_net_relevancy* Added = NewObject<managed_with_net_relevancy>();
+            Added->RelevantForNode.Add(Node);
+            Entry = Added;
+        }
+    }
+    else
     {
         // when a managed object becomes irrelevant to some client, the client will deallocate
         // the object altogether; this can happen in any order and isn't necessarily in sync
-        // with <predicts>.
-        SomeManagedObjectWithNetRelevancy_Client.FindChecked(Node)->MarkAsGarbage();
-        SomeManagedObjectWithNetRelevancy_Client.Remove(Node);
+        // with `<predicts>`.
+        TWeakObjectPtr<managed_with_net_relevancy> Removed;
+        if (SomeManagedObjectWithNetRelevancy_Client.RemoveAndCopyValue(Node, Removed) && Removed.IsValid())
+        {
+            Removed->MarkAsGarbage();
+        }
     }
+}
+
+void managed_with_net_relevancy::NotifyIrisScopeChangedForClient(int64 ClientID)
+{
+    FVersePredictsNode Node{int32(ClientID)};
+    VersePredicts().DebugNotifyIrisScopeChanged(this, Node, RelevantForNode.Contains(Node));
 }
 
 TOptional<FVerseValue> func_listener_test_class::FireSelfAt(int64 Index) const
@@ -106,10 +130,16 @@ void Setup()
     SomeManagedObject = nullptr;
     SomeManagedObjectWithNetRelevancy_Client = {};
     SomeManagedObjectWithNetRelevancy_Server = nullptr;
+    NextRelevancyFollowerIndex = 0;
+    RelevancyFollowers_Client.Reset();
     FuncListenerTestObjects_Server = {};
     FuncListenerTestObjects_Client = {};
 
     IVersePredictsModule& Predicts = VersePredicts();
+    Predicts.DebugIsObjectRelevantForClient = [](UObject* Source, FVersePredictsNode ClientNode) {
+        const managed_with_net_relevancy* Managed = Cast<managed_with_net_relevancy>(Source);
+        return Managed && Managed->RelevantForNode.Contains(ClientNode);
+    };
 
     static const TCHAR* SomeManagedObjectID_1 = TEXT("some_managed_obj_1");
     Predicts.WithManagedObjectHandler(
@@ -181,10 +211,23 @@ void Setup()
 
             Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info) {
                 FString ObjectID{SomeManagedObjectID_3};
-                Info.ManagedID << ObjectID;
+                int32 FollowerIndex{CastChecked<managed_with_net_relevancy>(Obj)->FollowerIndex};
+                Info.ManagedID << ObjectID << FollowerIndex;
             };
 
-            Handler.ServerGetIrisRelevancyInfo = [](UObject*) -> FIrisRelevancyInfo {
+            Handler.ServerGetIrisRelevancyInfo = [](UObject* Obj) -> FIrisRelevancyInfo {
+                const managed_with_net_relevancy* Managed{CastChecked<managed_with_net_relevancy>(Obj)};
+                managed_with_net_relevancy* Source{Managed->RelevancySource.Get()};
+                const managed_with_net_relevancy* RelevancyObject{Source ? Source : Managed};
+                if (RelevancyObject->bIrisRelevancyPending)
+                {
+                    return {FIrisRelevancyInfo::EStatus::Pending, Source};
+                }
+
+                if (Managed->FollowerIndex != INDEX_NONE)
+                {
+                    return {FIrisRelevancyInfo::EStatus::Tracked, Source};
+                }
                 return {FIrisRelevancyInfo::EStatus::Tracked};
             };
 
@@ -198,8 +241,24 @@ void Setup()
                 Info.ManagedID << ManagedID;
                 if (ManagedID == SomeManagedObjectID_3)
                 {
-                    auto** Result = SomeManagedObjectWithNetRelevancy_Client.Find(Info.Node);
-                    return Result ? *Result : nullptr;
+                    int32 FollowerIndex{INDEX_NONE};
+                    Info.ManagedID << FollowerIndex;
+                    if (FollowerIndex != INDEX_NONE)
+                    {
+                        TWeakObjectPtr<managed_with_net_relevancy>& Entry =
+                            RelevancyFollowers_Client.FindOrAdd(Info.Node).FindOrAdd(FollowerIndex);
+                        if (!Entry.IsValid())
+                        {
+                            TGuardValue<int32> NodeIDGuard{Verse::Predicts::Testing::NodeID, Info.Node.Value};
+                            managed_with_net_relevancy* Follower = NewObject<managed_with_net_relevancy>();
+                            Follower->FollowerIndex = FollowerIndex;
+                            Entry = Follower;
+                        }
+                        return Entry.Get();
+                    }
+                    const TWeakObjectPtr<managed_with_net_relevancy>* Result =
+                        SomeManagedObjectWithNetRelevancy_Client.Find(Info.Node);
+                    return Result ? Result->Get() : nullptr;
                 }
 
                 return nullptr;
@@ -207,6 +266,10 @@ void Setup()
 
             Handler.ClientIsObjectValid = [&](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool {
                 auto* Managed = CastChecked<managed_with_net_relevancy>(Obj);
+                if (Managed->FollowerIndex != INDEX_NONE)
+                {
+                    return VersePredicts().DebugClientIsObjectRelevant(Obj);
+                }
                 return Managed->RelevantForNode.Contains(Info.Node);
             };
         });
@@ -248,6 +311,16 @@ TNonNullPtr<managed_with_net_relevancy> ServerMakeManagedObjectWithNetRelevancy(
     SomeManagedObjectWithNetRelevancy_Server = NewObject<managed_with_net_relevancy>();
     return SomeManagedObjectWithNetRelevancy_Server;
 }
+
+TNonNullPtr<managed_with_net_relevancy> ServerMakeRelevancyFollower(TNonNullPtr<managed_with_net_relevancy> Source)
+{
+    managed_with_net_relevancy* Follower = NewObject<managed_with_net_relevancy>();
+    Follower->RelevancySource = Source.Get();
+    Follower->FollowerIndex = NextRelevancyFollowerIndex++;
+    return Follower;
+}
+
+int64 RelevancySourceCount() { return VersePredicts().DebugNumRelevancySources(); }
 
 TNonNullPtr<some_managed_class> ServerMakeManagedObject()
 {

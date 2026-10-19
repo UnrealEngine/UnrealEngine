@@ -836,7 +836,6 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 		if (FuncVal.Context.IsValid())
 		{
-			RepContext.ClientNodeFromFuncContext->Add(FuncVal.Context, NodeID());
 			RepContext.ClientFuncIDsByContext->FindOrAdd(FuncVal.Context).Add(FuncID);
 		}
 	}

@@ -67,6 +67,14 @@ namespace UE::Net
 	enum class ENetRefHandleError : uint32;
 	enum class EReplicationCondition : uint32;
 
+	enum class ERelevancyQueryFlags : uint8
+	{
+		Scope = 0,
+		ReplicatingState = 1 << 0,
+		Default = Scope | ReplicatingState,
+	};
+	ENUM_CLASS_FLAGS(ERelevancyQueryFlags);
+
 	namespace Private
 	{
 		class FReplicationSystemImpl;
@@ -893,7 +901,10 @@ public:
 
 	/** Function to query if a particular replicated object is relevant to a connection or not. */
 	UE_EXPERIMENTAL(5.7, "IsRelevantForConnection() is experimental and should not be used.")
-	IRISCORE_API bool IsRelevantForConnection(FNetRefHandle NetRefHandle, uint32 ConnectionId) const;
+	IRISCORE_API bool IsRelevantForConnection(
+		FNetRefHandle NetRefHandle,
+		uint32 ConnectionId,
+		UE::Net::ERelevancyQueryFlags QueryFlags = UE::Net::ERelevancyQueryFlags::Default) const;
 
 public:
 	// For internal use and not exported.

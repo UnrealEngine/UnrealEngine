@@ -4,6 +4,7 @@
 
 #include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Containers/SparseArray.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
 #include "Misc/PackageName.h"
@@ -231,7 +232,6 @@ struct FNodeState
 				if (CtxFuncs->IsEmpty())
 				{
 					FuncIDsByContext.Remove(Context);
-					Module._ClientNodeFromFuncContext.Remove(Context);
 				}
 			}
 			break;
@@ -418,6 +418,18 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	TSet<FVersePredictsID> DeadCells;
 	VersePredictsNet::FNetRelevancyState NetRelevancy;
 
+	struct FRelevancySource
+	{
+		TWeakObjectPtr<UObject> Object;
+		int32 FollowerIndex{INDEX_NONE};
+	};
+
+	using FRelevancyFollowerIDs = TArray<FVersePredictsID, TInlineAllocator<8>>;
+
+	TWeakObjMap<UObject, int32> RelevancyFollowersFromSource;
+	TSparseArray<FRelevancyFollowerIDs> RelevancyFollowers;
+	TMap<FVersePredictsID, FRelevancySource> RelevancySources;
+
 	TMap<FVersePredictsID, TSet<FVersePredictsID>> EventTriggerRoots;
 	FPredictsReachabilityCollector ReachabilityCollector{*this};
 	UE::Net::FNetBitArray SendableHeaders[VersePredictsNet::Config::MaxClients];
@@ -485,7 +497,18 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return FNodeSet{};
 		}
 
+		const FRelevancySource* ExistingSource{RelevancySources.Find(ObjectCellID)};
+		if (ExistingSource && !ExistingSource->Object.IsValid())
+		{
+			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
+			return NetRelevancy.GetRelevantClients(Slot, AllClients);
+		}
+
 		FIrisRelevancyInfo Info = Handler.ServerGetIrisRelevancyInfo(Obj);
+		UObject* Source{Info.RelevancySource ? Info.RelevancySource : Obj};
+		// TODO(SOL-10198): An existing live source can temporarily return Pending.
+		// See the disabled repro in PredictsNetRelevancy.versetest.
+		check(!ExistingSource || (Info.Status == FIrisRelevancyInfo::EStatus::Tracked && ExistingSource->Object == Source));
 
 		static const TCHAR* StatusNames[] = {
 			TEXT("AlwaysRelevant"), TEXT("NeverRelevant"), TEXT("Pending"), TEXT("Tracked")
@@ -510,20 +533,37 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		case FIrisRelevancyInfo::EStatus::Tracked:
 		{
+			if (Source != Obj)
+			{
+				AddRelevancyFollower(ObjectCellID, Source);
+			}
+
 			FNodeSet Relevant;
 #if WITH_ENGINE
 			UReplicationSystem* RepSystem = IrisRepSystem.Get();
 			check(RepSystem);
 			UObjectReplicationBridge* Bridge = RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 			check(Bridge);
-			UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Obj);
+			UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Source);
 			check(RefHandle.IsValid());
 			for (auto& [ConnectionId, ClientNode] : Rep()->GetNodesByConnectionID())
 			{
-				if (Uninitialized.Contains(ClientNode) && RepSystem->IsRelevantForConnection(RefHandle, ConnectionId))
+				if (Uninitialized.Contains(ClientNode) && RepSystem->IsRelevantForConnection(
+					RefHandle, ConnectionId, UE::Net::ERelevancyQueryFlags::Scope))
 				{
 					Relevant.Add(ClientNode);
 				}
+			}
+#else
+			if (Node.Module.DebugIsObjectRelevantForClient)
+			{
+				Uninitialized.ForEach([&](FVersePredictsNode ClientNode)
+				{
+					if (Node.Module.DebugIsObjectRelevantForClient(Source, ClientNode))
+					{
+						Relevant.Add(ClientNode);
+					}
+				});
 			}
 #endif
 			NetRelevancy.MarkInitializedForClients(Slot, Uninitialized);
@@ -761,14 +801,109 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		ScheduleReplicationToClients();
 	}
 
-	void ServerSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant)
+	void AddRelevancyFollower(FVersePredictsID FollowerID, UObject* Source)
 	{
-		FVersePredictsID* MaybeCellID = Node.IDFromObject.Find(Obj);
-		if (!MaybeCellID)
+		check(IsValid(Source));
+		if (const FRelevancySource* Existing{RelevancySources.Find(FollowerID)})
+		{
+			check(Existing->Object == Source);
+			return;
+		}
+
+		int32& ListIndex{RelevancyFollowersFromSource.FindOrAdd(Source, INDEX_NONE)};
+		if (ListIndex == INDEX_NONE)
+		{
+			ListIndex = RelevancyFollowers.Add(FRelevancyFollowerIDs{});
+		}
+
+		const int32 FollowerIndex{RelevancyFollowers[ListIndex].Add(FollowerID)};
+		RelevancySources.Add(FollowerID, FRelevancySource{Source, FollowerIndex});
+	}
+
+	void RemoveRelevancyFollower(FVersePredictsID FollowerID)
+	{
+		FRelevancySource Source;
+		if (!RelevancySources.RemoveAndCopyValue(FollowerID, Source))
 		{
 			return;
 		}
-		ServerSetObjectRelevancy(*MaybeCellID, ClientNode, bRelevant);
+
+		const int32* ListIndex{RelevancyFollowersFromSource.Find(Source.Object)};
+		if (!ListIndex)
+		{
+			return;
+		}
+
+		FRelevancyFollowerIDs& Followers{RelevancyFollowers[*ListIndex]};
+		check(Followers[Source.FollowerIndex] == FollowerID);
+		Followers.RemoveAtSwap(Source.FollowerIndex);
+		if (Source.FollowerIndex < Followers.Num())
+		{
+			RelevancySources.FindChecked(Followers[Source.FollowerIndex]).FollowerIndex = Source.FollowerIndex;
+		}
+		if (Followers.IsEmpty())
+		{
+			RelevancyFollowers.RemoveAt(*ListIndex);
+			RelevancyFollowersFromSource.Remove(Source.Object);
+		}
+	}
+
+	void OnRelevancyScopeChanged(UObject* Object, FVersePredictsNode ClientNode, bool bRelevant)
+	{
+		const FVersePredictsID* ObjectID{Node.IDFromObject.Find(Object)};
+		if (ObjectID
+			&& NetRelevancy.IsInitialized(ClientNode.Value, ObjectID->Seq())
+			&& !RelevancySources.Contains(*ObjectID))
+		{
+			ServerSetObjectRelevancy(*ObjectID, ClientNode, bRelevant);
+		}
+
+		const int32* ListIndex{RelevancyFollowersFromSource.Find(Object)};
+		if (!ListIndex)
+		{
+			return;
+		}
+
+		for (FVersePredictsID FollowerID : RelevancyFollowers[*ListIndex])
+		{
+			if (Node.FindObjectWithID(FollowerID))
+			{
+				ServerSetObjectRelevancy(FollowerID, ClientNode, bRelevant);
+			}
+		}
+	}
+
+	void RemoveDeadRelevancySources()
+	{
+		for (TWeakObjMap<UObject, int32>::TIterator It{RelevancyFollowersFromSource.CreateIterator()}; It; ++It)
+		{
+			if (It.Key().IsValid())
+			{
+				continue;
+			}
+
+			for (FVersePredictsID FollowerID : RelevancyFollowers[It.Value()])
+			{
+				for (int32 ClientIndex{0}; ClientIndex < VersePredictsNet::Config::MaxClients; ++ClientIndex)
+				{
+					if (NetRelevancy.IsInitialized(ClientIndex, FollowerID.Seq()))
+					{
+						ServerSetObjectRelevancy(FollowerID, FVersePredictsNode{ClientIndex}, false);
+					}
+				}
+			}
+			RelevancyFollowers.RemoveAt(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+
+	void ServerSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant)
+	{
+		const FVersePredictsID* CellID{Node.IDFromObject.Find(Obj)};
+		if (CellID)
+		{
+			ServerSetObjectRelevancy(*CellID, ClientNode, bRelevant);
+		}
 	}
 
 	void UnlinkAndGatherDeadObjects()
@@ -789,6 +924,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			check(ObjectCell);
 			FVersePredictsID HeaderCellID = HeaderCellIDFrom(ObjectCellID);
 
+			RemoveRelevancyFollower(ObjectCellID);
 			Node.IDFromObject.Remove(ObjectCell->Object.Obj);
 			Node.Module._NodeFromObject.Remove(ObjectCell->Object.Obj);
 
@@ -804,6 +940,8 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 			Node.RemoveCell(ObjectCellID);
 		}
+
+		RemoveDeadRelevancySources();
 	}
 
 	void UnlinkDeadClients(VersePredictsNet::FNodeSet DeadNodes)
@@ -985,7 +1123,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			{
 				if (UObject* Obj = ResolveObject(Index))
 				{
-					ServerSetObjectRelevancy(Obj, ClientNode, bRelevant);
+					OnRelevancyScopeChanged(Obj, ClientNode, bRelevant);
 				}
 			});
 		};
@@ -1606,13 +1744,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				It.RemoveCurrent();
 			}
 		}
-		for (auto It = Node.Module._ClientNodeFromFuncContext.CreateIterator(); It; ++It)
-		{
-			if (It->Value == Node.NodeID)
-			{
-				It.RemoveCurrent();
-			}
-		}
 	}
 
 	FNodeState Node;
@@ -2149,7 +2280,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 		RepContext.Cells = &Node.Cells;
 		RepContext.ClientObjectRelevancy = &ObjectRelevancy;
-		RepContext.ClientNodeFromFuncContext = &Node.Module._ClientNodeFromFuncContext;
 		RepContext.ClientFuncIDsByContext = &Node.FuncIDsByContext;
 
 		RepContext.ClientDeferSetManagedObjectID = [this, &RepContext](FVersePredictsID ObjectCellID, UObject* Obj)
@@ -2311,6 +2441,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 #if !WITH_ENGINE
 	TestEnv::NodeID = FVersePredictsNode::Server();
 	TestEnv::bUseReachabilityBasedReplication = false;
+	DebugIsObjectRelevantForClient = {};
 	TestEnv::bClientAborted = false;
 #endif
 }
@@ -2506,21 +2637,27 @@ TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNe
 }
 
 void IVersePredictsModule::ClientForEachPredictsFuncInContext(
-	FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
+	FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
 {
 	RETURN_UNLESS(IsRunnable());
-	if (FVersePredictsNode* Node = _ClientNodeFromFuncContext.Find(Context))
+	if (Node.IsClient() && Context.IsValid())
 	{
-		Client(*Node)->ForEachPredictsFuncInContext(Context, LoopBody);
+		if (FClientState** ClientSlot{_Clients.Nodes.Find(Node.Value)}; ClientSlot && *ClientSlot)
+		{
+			(*ClientSlot)->ForEachPredictsFuncInContext(Context, LoopBody);
+		}
 	}
 }
 
-int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsID Context)
+int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsNode Node, FVersePredictsID Context)
 {
 	RETURN_UNLESS(IsRunnable(), 0);
-	if (FVersePredictsNode* Node = _ClientNodeFromFuncContext.Find(Context))
+	if (Node.IsClient() && Context.IsValid())
 	{
-		return Client(*Node)->NumPredictsFuncsInContext(Context);
+		if (FClientState** ClientSlot{_Clients.Nodes.Find(Node.Value)}; ClientSlot && *ClientSlot)
+		{
+			return (*ClientSlot)->NumPredictsFuncsInContext(Context);
+		}
 	}
 	return 0;
 }
@@ -2636,11 +2773,40 @@ void IVersePredictsModule::DebugRemoveClientWithID(int32 NodeID)
 	Server()->Rep()->GetClientPlayer(FVersePredictsNode{NodeID})->MarkAsGarbage();
 }
 
-FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj)
+FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj, FVersePredictsNode* OutNode)
 {
+	if (OutNode)
+	{
+		*OutNode = FVersePredictsNode{};
+	}
+
 	RETURN_UNLESS(IsRunnable(Obj), {});
-	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
-	return Node ? NodeState(*Node).ObjectIdOf(Obj) : FVersePredictsID{};
+	const FVersePredictsNode* Node{_NodeFromObject.Find(Obj)};
+	if (!Node)
+	{
+		return {};
+	}
+
+	if (OutNode)
+	{
+		*OutNode = *Node;
+	}
+	const FNodeState* State{};
+	if (Node->IsServer())
+	{
+		State = _Server ? &_Server->Node : nullptr;
+	}
+	else if (FClientState* const* ClientSlot{_Clients.Nodes.Find(Node->Value)}; ClientSlot && *ClientSlot)
+	{
+		State = &(*ClientSlot)->Node;
+	}
+	if (!State)
+	{
+		return {};
+	}
+
+	const FVersePredictsID* ObjectID{State->IDFromObject.Find(Obj)};
+	return ObjectID ? *ObjectID : FVersePredictsID{};
 }
 
 void IVersePredictsModule::ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events)
@@ -2657,6 +2823,40 @@ void IVersePredictsModule::ServerMarkObjectFieldDirty(UObject* Obj, const verse:
 
 	Server()->MarkObjectFieldDirty(Obj, FieldName);
 }
+
+#if !WITH_ENGINE
+bool IVersePredictsModule::DebugClientIsObjectRelevant(const UObject* Object)
+{
+	const FVersePredictsNode* Node = _NodeFromObject.Find(Object);
+	if (!Node || !Node->IsClient())
+	{
+		return false;
+	}
+	FClientState* State = Client(*Node);
+	const FVersePredictsID* ObjectID = State->Node.IDFromObject.Find(Object);
+	const bool* Relevant = ObjectID ? State->ObjectRelevancy.Find(*ObjectID) : nullptr;
+	return !Relevant || *Relevant;
+}
+
+int32 IVersePredictsModule::DebugNumRelevancyFollowers(UObject* Source)
+{
+	const int32* ListIndex{_Server ? _Server->RelevancyFollowersFromSource.Find(Source) : nullptr};
+	return ListIndex ? _Server->RelevancyFollowers[*ListIndex].Num() : 0;
+}
+
+int32 IVersePredictsModule::DebugNumRelevancySources()
+{
+	return _Server ? _Server->RelevancyFollowers.Num() : 0;
+}
+
+void IVersePredictsModule::DebugNotifyIrisScopeChanged(UObject* Source, FVersePredictsNode ClientNode, bool bRelevant)
+{
+	if (_Server)
+	{
+		_Server->OnRelevancyScopeChanged(Source, ClientNode, bRelevant);
+	}
+}
+#endif
 
 void IVersePredictsModule::DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant)
 {

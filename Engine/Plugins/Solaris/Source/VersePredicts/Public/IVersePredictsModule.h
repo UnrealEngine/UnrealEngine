@@ -30,8 +30,8 @@ public:
 	UE_API void ServerUnregisterPredictsFunc(FVersePredictsID FuncID);
 
 	UE_API void ClientForEachPredictsFuncInContext(
-		FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody);
-	UE_API int32 ClientNumPredictsFuncsInContext(FVersePredictsID Context);
+		FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody);
+	UE_API int32 ClientNumPredictsFuncsInContext(FVersePredictsNode Node, FVersePredictsID Context);
 
 	/// Fires after a new `<predicts>` function cell is installed on this client with `Context ==
 	/// ContextObject`. `ContextObject` must be registered on a client - call after (or from within)
@@ -47,9 +47,8 @@ public:
 	// client: `true` if Obj is known to this client's <predicts> runtime
 	UE_API bool IsClientObject(const UObject* Obj);
 
-	// server: `check` if `Obj` isn't known to <predicts>
-	// client: silently return `FVersePredictsID{}` if called before initial sync
-	UE_API FVersePredictsID ObjectIdOf(const UObject* Obj);
+	// Returns an ID whose IsValid() is false if Obj is not registered with <predicts>.
+	UE_API FVersePredictsID ObjectIdOf(const UObject* Obj, FVersePredictsNode* OutNode = nullptr);
 
 	UE_API void ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events);
 
@@ -77,6 +76,13 @@ public:
 	UE_API virtual void ShutdownModule() override;
 
 	/// test interface
+#if !WITH_ENGINE
+	TFunction<bool(UObject*, FVersePredictsNode)> DebugIsObjectRelevantForClient;
+	int32 DebugNumRelevancyFollowers(UObject* Source);
+	int32 DebugNumRelevancySources();
+	bool DebugClientIsObjectRelevant(const UObject* Object);
+	void DebugNotifyIrisScopeChanged(UObject* Source, FVersePredictsNode ClientNode, bool bRelevant);
+#endif
 	void DebugSetObjectRelevancy(UObject* Obj, FVersePredictsNode ClientNode, bool bRelevant);
 	void DebugNetModeOverrideServer();
 	void DebugNetModeOverrideClient(int32 NodeID);
@@ -134,7 +140,6 @@ public:
 		 FVersePredictsNode,
 		 FDefaultSetAllocator,
 		 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UObject>, FVersePredictsNode>> _NodeFromObject;
-	TMap<FVersePredictsID, FVersePredictsNode> _ClientNodeFromFuncContext;
 	FDelegateHandle _PostGCDelegateHandle;
 	FDelegateHandle _PreGCDelegateHandle;
 	FDelegateHandle _ContentPathMountedHandle;

@@ -19,6 +19,12 @@ TestPredictsManagedObjects<public> := module:
 
     managed_with_net_relevancy<public><native> := class:
         SetNetRelevantForClient<public><native>(:logic, :int)<transacts>:void
+        SetIrisScopeForClient<public><native>(:logic, :int)<transacts>:void
+        NotifyIrisScopeChangedForClient<public><native>(:int)<transacts>:void
+        SetIrisRelevancyPending<public><native>(:logic)<transacts>:void
+        RegisterWithPredicts<public><native>()<transacts>:void
+        IsPredictsRegistered<public><native>()<transacts>:logic
+        RelevancyFollowerCount<public><native>()<transacts>:int
         Crash<public><native>()<predicts>:void
         SetYTo3<public><native>()<predicts>:void
         var Y<public><predicts><native>:int = 45
@@ -35,6 +41,8 @@ TestPredictsManagedObjects<public> := module:
     ServerMakeManagedObject<public><native>()<transacts>:some_managed_class
     ServerMakeManagedObjectWithNetRelevancy<public><native>()<transacts>:managed_with_net_relevancy
     ServerMakeFuncListenerTestObject<public><native>()<transacts>:func_listener_test_class
+    ServerMakeRelevancyFollower<public><native>(Source:managed_with_net_relevancy)<transacts>:managed_with_net_relevancy
+    RelevancySourceCount<public><native>()<transacts>:int
 
     ClientPretendManagedObjectsHaventReplicatedYet<public><native>(Pretend:logic)<transacts>:void
     ClientCallPredictsReplicationRetryFunc<public><native>()<transacts>:void

@@ -565,7 +565,6 @@ namespace VersePredictsNet
 		TArray<TFunction<void()>>* ClientPostReplicationThunks = {};
 		TMap<FVersePredictsID, bool>* ClientObjectRelevancy = {};
 		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>* ClientPendingFuncCells = {};
-		TMap<FVersePredictsID, FVersePredictsNode>* ClientNodeFromFuncContext = {};
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
 
 		// client-only callbacks

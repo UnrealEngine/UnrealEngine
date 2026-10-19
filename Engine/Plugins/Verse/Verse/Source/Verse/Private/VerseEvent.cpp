@@ -230,13 +230,16 @@ void event::UnsubscribeInternal(TNonNullPtr<event_subscription> Subscription)
 void event::Signal(FVerseValue const& Arguments)
 {
 	{
-		auto& Predicts = VersePredicts();
-		if (Predicts.IsClientObject(this))
+		IVersePredictsModule& Predicts{VersePredicts()};
+		FVersePredictsNode Node;
+		const FVersePredictsID Context{Predicts.ObjectIdOf(this, &Node)};
+
+		if (Node.IsClient() && Context.IsValid())
 		{
 			// TODO: the rest of this function would have to learn about <predicts> if Await() ever
 			// acquires the <predicts> effect
 			Predicts.ClientForEachPredictsFuncInContext(
-				GetPredictsContextID(), [&Arguments](FVersePredictsFunction& Func) { Func.Invoke(Arguments); });
+				Node, Context, [&Arguments](FVersePredictsFunction& Func) { Func.Invoke(Arguments); });
 			return;
 		}
 	}
@@ -288,10 +291,13 @@ int32 event::GetAwaitCount() const
 
 int32 event::GetSubscriptionCount() const
 {
-	IVersePredictsModule& Predicts = VersePredicts();
-	if (Predicts.IsClientObject(this))
+	IVersePredictsModule& Predicts{VersePredicts()};
+	FVersePredictsNode Node;
+	const FVersePredictsID Context{Predicts.ObjectIdOf(this, &Node)};
+
+	if (Node.IsClient() && Context.IsValid())
 	{
-		return Predicts.ClientNumPredictsFuncsInContext(GetPredictsContextID());
+		return Predicts.ClientNumPredictsFuncsInContext(Node, Context);
 	}
 
 	return SubscribedCallbacks.Num();

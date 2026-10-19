@@ -63,12 +63,21 @@ class managed_with_net_relevancy : public UObject
 
 public:
     void SetNetRelevantForClient(bool bRelevant, int64 ClientID);
+    void SetIrisScopeForClient(bool bRelevant, int64 ClientID);
+    void NotifyIrisScopeChangedForClient(int64 ClientID);
+    void SetIrisRelevancyPending(bool bPending) { bIrisRelevancyPending = bPending; }
+    void RegisterWithPredicts() { VersePredicts().ServerRegisterObject(this); }
+    bool IsPredictsRegistered() const { return VersePredicts().IsObjectRegistered(this); }
+    int64 RelevancyFollowerCount() { return VersePredicts().DebugNumRelevancyFollowers(this); }
 
     void Crash();
 
     void SetYTo3() { Y.Set(3, this); }
 
     TSet<FVersePredictsNode> RelevantForNode;
+    TWeakObjectPtr<managed_with_net_relevancy> RelevancySource;
+    int32 FollowerIndex{INDEX_NONE};
+    bool bIrisRelevancyPending{false};
     verse::TPtr<int64> Y;
 };
 

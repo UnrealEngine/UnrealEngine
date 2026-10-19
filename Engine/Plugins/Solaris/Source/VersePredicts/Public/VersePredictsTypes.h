@@ -188,12 +188,17 @@ struct FIrisRelevancyInfo
 {
 	enum class EStatus : uint8
 	{
-		AlwaysRelevant,   // relevant for all clients, no tracking
-		NeverRelevant,    // never relevant for any client
-		Pending,          // unknown yet, re-query next pass
+		AlwaysRelevant,   // Relevant for all clients, no tracking
+		NeverRelevant,    // Never relevant for any client
+		Pending,          // Unknown for now, re-query next pass
 		Tracked,          // Iris-backed, participates in relevancy tracking
 	};
 	EStatus Status;
+
+	// Optional Iris relevancy source for the managed object. Once associated with a source, subsequent
+	// queries must return Tracked with the same source.
+	// TODO(SOL-10198): Support followers whose live source loses and regains its Iris network identifier.
+	UObject* RelevancySource{nullptr};
 };
 
 struct FVersePredictsManagedObjectHandler
