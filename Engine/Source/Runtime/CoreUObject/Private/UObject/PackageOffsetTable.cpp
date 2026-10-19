@@ -658,7 +658,7 @@ static void SpotTest(uint32 FixedNum)
 	}
 }
 
-TEST_CASE_NAMED(FPackageOffsetTableTest, "CoreUObject::FPackageOffsetTable", "[Core][UObject][PackageOffsetTable]")
+TEST_CASE_NAMED(FPackageOffsetTableTestBasic, "CoreUObject::FPackageOffsetTable", "[Core][UObject][PackageOffsetTable]")
 {
 	SpotTest(1);
 	SpotTest(8);
