@@ -112,6 +112,7 @@ public class BuildUgsTests
 			configuration,
 			"-r",
 			runtime,
+			"/p:Optimize=true",
 			versionArguments[0],
 			versionArguments[1],
 		}, arguments);

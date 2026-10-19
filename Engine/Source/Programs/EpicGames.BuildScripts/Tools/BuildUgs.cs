@@ -605,6 +605,9 @@ public class BuildUgs : BgGraphBuilder
 			configuration,
 			"-r",
 			runtime,
+			// The SDK only optimizes a configuration named Release, and the property also reaches every referenced project, so the
+			// ReleaseAutoUpdate client and the libraries it shares with the command-line tool are optimized too.
+			"/p:Optimize=true",
 			.. versionArguments,
 		];
 	}
