@@ -47,7 +47,10 @@ EOF
 
 args=("test")
 if [ "$code_coverage" = "true" ]; then
-	args=(dotcover cover-dotnet --output=/tmp/HordeServer.Tests.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- test)
+	# Launch 'dotnet test' through bash rather than with cover-dotnet.
+	# Introduced as a workaround for a possible hang due to dotcover's injected data collector.
+	# Build servers are shut down afterwards because dotCover waits for every process it launched.
+	args=(dotcover cover --TargetExecutable=/bin/bash --TargetWorkingDir="$PWD" --output=/tmp/HordeServer.Tests.dcvr --filters="+:EpicGames*;+:Horde*;-:*.Tests" -- -c 'dotnet test "$@"; result=$?; dotnet build-server shutdown > /dev/null; exit $result' bash)
 fi
 dotnet "${args[@]}" "$testSolution" "$@" -maxCpuCount --blame-hang-timeout 5m --blame-hang-dump-type mini --logger 'console;verbosity=normal' || exit 1
 
@@ -56,5 +59,8 @@ touch /tmp/empty
 if [ "$code_coverage" = "true" ]; then
 	dotnet dotcover merge --source=/tmp/*.dcvr --output=/tmp/dotcover-merged.dcvr
 	dotnet dotcover report --source=/tmp/dotcover-merged.dcvr --output=/tmp/dotcover-report/report.html:/tmp/dotcover-report/report.json --reportType=HTML,JSON
+	if [ -z "$(ls -A /tmp/dotcover-report)" ]; then
+		echo "Warning: dotCover generated no coverage report; dotcover-report.zip will be empty."
+	fi
 	zip -r /tmp/dotcover-report/dotcover-report.zip /tmp/dotcover-report
 fi

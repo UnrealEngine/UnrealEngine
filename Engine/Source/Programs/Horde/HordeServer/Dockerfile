@@ -11,10 +11,11 @@ FROM redis:7.2 AS redis
 # Build image
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build-env
 WORKDIR /app
+# dotCover is pinned to the last release with the CLI that Scripts/test.sh uses (cover-dotnet, merge, report).
 RUN DEBIAN_FRONTEND=noninteractive \
 	apt-get -qq update && \
 	apt-get -qq install curl zip && \
-	dotnet tool install --global JetBrains.dotCover.CommandLineTools && \
+	dotnet tool install --global JetBrains.dotCover.CommandLineTools --version 2025.1.9 && \
 	ln -s /root/.dotnet/tools/dotCover /usr/local/bin/dotnet-dotcover
 
 COPY --from=redis /usr/local/bin/redis-server /usr/local/bin/redis-server
