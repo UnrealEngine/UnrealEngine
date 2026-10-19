@@ -288,6 +288,7 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bIsSky = MaterialResource.IsSky();
 	MeshCommand.bTwoSided = MaterialResource.IsTwoSided() || MeshBatch.bForceTwoSidedInRayTracing;
 	MeshCommand.bIsTranslucent = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Translucent;
+	MeshCommand.bNaniteRayTracing = VertexFactory->GetType()->SupportsNaniteRendering();
 
 	// MeshBatch.ReverseCulling is generally not what we want as the value could be set including the transform's orientation.
 	// This is because cached mesh commands are shared with rasterization.
@@ -299,8 +300,6 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	{
 		return;
 	}
-
-	MeshCommand.bNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && PrimitiveSceneProxy->IsNaniteMesh();
 
 	FSceneProxyRayTracingMaskInfo MaskInfo = GetSceneProxyRayTracingMaskInfo(*PrimitiveSceneProxy);
     MaskInfo.RayTracingType = RayTracingType;
