@@ -27,6 +27,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <limits>
 
 namespace UE::UAF::OverrideAssetSlotTests
 {
@@ -35,6 +36,7 @@ namespace UE::UAF::OverrideAssetSlotTests
 	struct FTestAssetParams
 	{
 		float Duration = 1.0f;
+		float InitialTime = 0.0f;
 		bool bLoops = false;
 		// Set this flag to give a Duration of zero. It represents a node that does not know its own length.
 		bool bReportZeroDuration = false;
@@ -50,6 +52,8 @@ namespace UE::UAF::OverrideAssetSlotTests
 		TMap<UObject*, FTestAssetParams> AssetParams;
 		int32 LeafConstructionCount = 0;
 		int32 TimelineConstructionCount = 0;
+		int32 TimelineInitCount = 0;
+		float LastTimelineTime = 0.0f;
 		// The destruction of the slot and override nodes, in the order that it occurs
 		TArray<FString> DestructionLog;
 	};
@@ -85,6 +89,7 @@ namespace UE::UAF::OverrideAssetSlotTests
 			: FUAFAnimNode(Context)
 			, Params(InParams)
 			, Env(InEnv)
+			, CurrentTime(InParams.InitialTime)
 		{
 			InitializeAs<FTestTimelineNode>(Context);
 
@@ -115,6 +120,16 @@ namespace UE::UAF::OverrideAssetSlotTests
 			OutTimelineState.bHasFinished = !Params.bLoops && CurrentTime >= FinishTime;
 		}
 
+		virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override
+		{
+			REQUIRE(InitParams.Type == EUAFAnimNodeTimelineInitType::Time);
+			CurrentTime = InitParams.Offset;
+			if (Env != nullptr)
+			{
+				++Env->TimelineInitCount;
+			}
+		}
+
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override
 		{
 			if (Id == IUAFAnimNodeTimeline::InterfaceId)
@@ -130,6 +145,10 @@ namespace UE::UAF::OverrideAssetSlotTests
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
 			CurrentTime += Context.GetDeltaTime();
+			if (Env != nullptr)
+			{
+				Env->LastTimelineTime = CurrentTime;
+			}
 		}
 
 	private:
@@ -442,9 +461,125 @@ TEST_CASE("FUAFOverrideAssetRequest.NewRequestPlaysNothing", "[UAF][UAFAnimNode]
 	const FUAFOverrideAssetRequest Request;
 	CHECK_EQUAL(Request.Asset, static_cast<UObject*>(nullptr));
 	CHECK_EQUAL(Request.RequestId, 0);
+	CHECK_EQUAL(Request.StartTime, 0.0f);
+	CHECK_EQUAL(Request.PlayRate, 1.0f);
 	CHECK(Request.bAutoBlendOut);
 	CHECK_FALSE(Request.BlendInOverride.IsValid());
 	CHECK_FALSE(Request.BlendOutOverride.IsValid());
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.InitialTimingUsesAssetSeconds", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	const float StartTime = GENERATE(0.0f, 0.75f);
+	const float PlayRate = GENERATE(0.0f, 0.5f, 1.0f, 2.0f, -1.0f);
+	constexpr float DeltaTime = FSlotHarness::DefaultDeltaTime;
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FTestAssetParams Params;
+	Params.Duration = 4.0f;
+	Params.InitialTime = 0.25f;
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, Params);
+	Request.StartTime = StartTime;
+	Request.PlayRate = PlayRate;
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.bAutoBlendOut = false;
+	Harness.SetRequest(Request);
+
+	const float InitialTime = StartTime == 0.0f ? Params.InitialTime : StartTime;
+	for (int32 TickIndex = 1; TickIndex <= 3; ++TickIndex)
+	{
+		Harness.Tick(DeltaTime);
+		CHECK(FMath::IsNearlyEqual(Harness.Env.LastTimelineTime, InitialTime + TickIndex * DeltaTime * PlayRate, UE_KINDA_SMALL_NUMBER));
+	}
+
+	CHECK_EQUAL(Harness.Env.TimelineConstructionCount, 1);
+	const int32 ExpectedInitCount = StartTime == 0.0f ? 0 : 1;
+	CHECK_EQUAL(Harness.Env.TimelineInitCount, ExpectedInitCount);
+	// The default rate needs no wrapper. Nondefault rates use the existing modifier's single child.
+	const int32 ExpectedNumChildren = PlayRate == 1.0f ? 0 : 1;
+	CHECK_EQUAL(Harness.GetChild()->GetNumChildren(), ExpectedNumChildren);
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.TimingChangesApplyOnlyToANewRequest", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	constexpr float DeltaTime = FSlotHarness::DefaultDeltaTime;
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FTestAssetParams Params;
+	Params.Duration = 4.0f;
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, Params);
+	Request.StartTime = 0.25f;
+	Request.PlayRate = 2.0f;
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.bAutoBlendOut = false;
+	Harness.SetRequest(Request);
+	Harness.Tick(DeltaTime);
+
+	Request.StartTime = 0.75f;
+	Request.PlayRate = 0.5f;
+	Harness.SetRequest(Request);
+	Harness.Tick(DeltaTime);
+	CHECK_EQUAL(Harness.Env.TimelineConstructionCount, 1);
+	CHECK_EQUAL(Harness.Env.TimelineInitCount, 1);
+	CHECK(FMath::IsNearlyEqual(Harness.Env.LastTimelineTime, 0.25f + 2.0f * DeltaTime * 2.0f, UE_KINDA_SMALL_NUMBER));
+
+	++Request.RequestId;
+	Harness.SetRequest(Request);
+	Harness.Tick(DeltaTime);
+	CHECK_EQUAL(Harness.Env.TimelineConstructionCount, 2);
+	CHECK_EQUAL(Harness.Env.TimelineInitCount, 2);
+	CHECK(FMath::IsNearlyEqual(Harness.Env.LastTimelineTime, 0.75f + DeltaTime * 0.5f, UE_KINDA_SMALL_NUMBER));
+}
+
+TEST_CASE("FUAFOverrideAssetSlotNode.NonFiniteTimingIsUnplayable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	const float InvalidValue = GENERATE(std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN());
+	const bool bInvalidStartTime = GENERATE(false, true);
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, FTestAssetParams());
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(0.0f);
+	Harness.SetRequest(Request);
+	Harness.Tick(FSlotHarness::DefaultDeltaTime);
+	const int32 FallbackCount = Harness.Env.LeafConstructionCount;
+
+	++Request.RequestId;
+	if (bInvalidStartTime)
+	{
+		Request.StartTime = InvalidValue;
+	}
+	else
+	{
+		Request.PlayRate = InvalidValue;
+	}
+	Harness.SetRequest(Request);
+	Harness.Tick(FSlotHarness::DefaultDeltaTime);
+	Harness.Tick(FSlotHarness::DefaultDeltaTime);
+	CHECK_EQUAL(Harness.Env.TimelineConstructionCount, 1);
+	CHECK_EQUAL(Harness.Env.LeafConstructionCount, FallbackCount + 1);
+	CHECK_FALSE(Harness.IsChildTransition());
 }
 
 TEST_CASE("FUAFOverrideAssetSlotNode.ChangedAssetStartsAnOverrideWithoutASerialNumber", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -964,6 +1099,40 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AutoBlendOutCompletesAtAssetEnd", "[UAF][UA
 	CHECK(FMath::Abs(BlendOutEndTime - AssetDuration) <= 2.0f * DeltaTime);
 }
 
+TEST_CASE("FUAFOverrideAssetSlotNode.InitialTimingPreservesBlendOutClock", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	const float PlayRate = GENERATE(0.5f, 1.0f, 2.0f, -0.5f, -2.0f);
+	const float DeltaTime = GENERATE(1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 120.0f);
+	constexpr float BlendOutDuration = 0.125f;
+	FSlotHarness Harness;
+	Harness.UseTestFallback();
+	FScopedTestAssetRegistration Registration(Harness.Env);
+	Harness.Build();
+
+	FUAFOverrideAssetRequest Request;
+	Request.Asset = MakeTestAsset(Harness.Env, FTestAssetParams());
+	Request.StartTime = PlayRate > 0.0f ? 0.25f : 0.75f;
+	Request.PlayRate = PlayRate;
+	Request.BlendInOverride = MakeSimpleTransition(0.0f);
+	Request.BlendOutOverride = MakeSimpleTransition(BlendOutDuration);
+	Harness.SetRequest(Request);
+	Harness.Tick(DeltaTime);
+	REQUIRE_FALSE(Harness.IsChildTransition());
+
+	float BlendOutStartTime;
+	float BlendOutEndTime;
+	MeasureBlendOut(Harness, DeltaTime, Harness.ElapsedTime, BlendOutStartTime, BlendOutEndTime);
+
+	const float RemainingDuration = 0.75f / FMath::Abs(PlayRate);
+	REQUIRE(BlendOutStartTime >= 0.0f);
+	REQUIRE(BlendOutEndTime >= 0.0f);
+	CHECK(FMath::Abs(BlendOutStartTime - (RemainingDuration - BlendOutDuration)) <= 2.0f * DeltaTime);
+	CHECK(FMath::Abs(BlendOutEndTime - RemainingDuration) <= 2.0f * DeltaTime);
+}
+
 TEST_CASE("FUAFOverrideAssetSlotNode.DefaultBlendOutCompletesAtAssetEnd", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
@@ -1090,6 +1259,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.ActiveOverrideIsDestroyedBeforeTheSlot", "[
 	}
 
 	FUAFOverrideAssetRequest Request;
+	Request.StartTime = 0.25f;
+	Request.PlayRate = GENERATE(1.0f, 2.0f);
 	Request.Asset = MakeTestAsset(Harness.Env, FTestAssetParams());
 	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Request.bAutoBlendOut = false;
@@ -1172,6 +1343,8 @@ TEST_CASE("FUAFOverrideAssetSlotNode.NoTimelineOverrideIsPersistent", "[UAF][UAF
 	Params.bHasTimeline = false;
 
 	FUAFOverrideAssetRequest Request;
+	Request.StartTime = 0.25f;
+	Request.PlayRate = GENERATE(1.0f, 2.0f);
 	Request.Asset = MakeTestAsset(Harness.Env, Params);
 	Request.BlendInOverride = MakeSimpleTransition(0.0f);
 	Request.BlendOutOverride = MakeSimpleTransition(0.25f);

@@ -47,9 +47,22 @@ namespace UE::UAF
 		//
 		// You do not need this number for most requests, because a change of asset already starts a new
 		// override. Use it only when the asset is the same as the asset that plays now, and you want the
-		// node to start it from its first frame again.
+		// node to start it again using the timing settings below.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
 		int32 RequestId = 0;
+
+		// Initial position in seconds, applied through the asset node's timeline interface.
+		// Zero preserves the factory-created node's initial position (zero for sequence/composite assets).
+		// Nodes without timeline initialization support ignore this value.
+		// Timing settings are read only when Asset or RequestId changes, not on every update.
+		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request, meta = (Units = "s"))
+		float StartTime = 0.0f;
+
+		// Scales playback using the existing Scale Play Rate node. One preserves the asset's playback rate.
+		// Zero pauses time advancement; negative values play backwards from the initial position.
+		// StartTime and PlayRate must be finite; otherwise the node treats this as an unplayable request.
+		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
+		float PlayRate = 1.0f;
 
 		// The blend that starts this override. If you leave it empty, the node uses its DefaultBlendIn.
 		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Request)
