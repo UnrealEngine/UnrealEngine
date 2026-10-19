@@ -80,12 +80,22 @@ namespace EAnimationPlaybackSpeeds
 
 namespace UE::Private
 {
+	bool IsPreviewMeshCompiling(const UDebugSkelMeshComponent* PreviewMeshComponent)
+	{
+		return PreviewMeshComponent && PreviewMeshComponent->GetSkinnedAsset() && PreviewMeshComponent->GetSkinnedAsset()->IsCompiling();
+	}
+
+	bool HasUsablePreviewMesh(const UDebugSkelMeshComponent* PreviewMeshComponent)
+	{
+		return PreviewMeshComponent && PreviewMeshComponent->GetSkeletalMeshAsset() && !IsPreviewMeshCompiling(PreviewMeshComponent);
+	}
+
 	bool CanDrawPreviewComponents(TArray<UDebugSkelMeshComponent*> PreviewComponents)
 	{
 		//Avoid drawing if any of the component reference a compiling asset
 		for (UDebugSkelMeshComponent* PreviewMeshComponent : PreviewComponents)
 		{
-			if (PreviewMeshComponent && PreviewMeshComponent->GetSkinnedAsset() && PreviewMeshComponent->GetSkinnedAsset()->IsCompiling())
+			if (IsPreviewMeshCompiling(PreviewMeshComponent))
 			{
 				return false;
 			}
@@ -852,7 +862,7 @@ void FAnimationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterf
 		const bool bValidComponent = PreviewMeshComponent != nullptr;
 		const bool bValidSkeletalMesh = bValidComponent && PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr;
 
-		if (bValidComponent && bValidSkeletalMesh && !PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+		if (UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 		{
 			// Can't have both bones of interest and sockets of interest set
 			check( !(GetAnimPreviewScene()->GetSelectedBoneIndex() != INDEX_NONE && GetAnimPreviewScene()->GetSelectedSocket().IsValid() ) )
@@ -1001,7 +1011,7 @@ void FAnimationViewportClient::DrawCanvas( FViewport& InViewport, FSceneView& Vi
 
 void FAnimationViewportClient::DrawUVsForMesh(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, UDebugSkelMeshComponent* PreviewMeshComponent)
 {
-	if (!PreviewMeshComponent || !PreviewMeshComponent->GetSkeletalMeshAsset() || PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+	if (!UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 	{
 		return;
 	}
@@ -1017,9 +1027,7 @@ void FAnimationViewportClient::DrawUVsForMesh(FViewport* InViewport, FCanvas* In
 void FAnimationViewportClient::Tick(float DeltaSeconds) 
 {
 	//Avoid ticking the animation viewport if the skeletalmesh is compiling
-	if (GetAnimPreviewScene()->GetPreviewMeshComponent()
-		&& GetAnimPreviewScene()->GetPreviewMeshComponent()->GetSkeletalMeshAsset()
-		&& GetAnimPreviewScene()->GetPreviewMeshComponent()->GetSkeletalMeshAsset()->IsCompiling())
+	if (UE::Private::IsPreviewMeshCompiling(GetAnimPreviewScene()->GetPreviewMeshComponent()))
 	{
 		return;
 	}
@@ -1055,6 +1063,11 @@ void FAnimationViewportClient::HandlePreviewScenePostTick()
 {
 	if (UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent())
 	{
+		if (UE::Private::IsPreviewMeshCompiling(PreviewMeshComponent))
+		{
+			return;
+		}
+
 		const bool bInBoneOrbitMode = CameraFollowMode != EAnimationViewportCameraFollowMode::None;
 		if (IsTracking())
 		{
@@ -1332,7 +1345,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 
 	// if not valid skeletalmesh
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetPreviewScene()->GetPreviewMeshComponent();
-	if (PreviewMeshComponent == nullptr || PreviewMeshComponent->GetSkeletalMeshAsset() == nullptr || PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+	if (!UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 	{
 		return FText();
 	}
