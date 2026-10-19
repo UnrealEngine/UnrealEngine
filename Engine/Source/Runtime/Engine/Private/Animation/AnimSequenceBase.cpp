@@ -55,7 +55,8 @@ UAnimSequenceBase::UAnimSequenceBase(const FObjectInitializer& ObjectInitializer
 #endif // WITH_EDITORONLY_DATA
 {
 #if WITH_EDITOR
-	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject| EObjectFlags::RF_NeedLoad))
+	// Cooked packages never carry a source model, so construction matches the load path and creates none.
+	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_NeedLoad) && ShouldDataModelBeValid())
 	{
 		CreateModel();
 		GetController();
@@ -297,8 +298,24 @@ void UAnimSequenceBase::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 	Super::PostDuplicate(DuplicateMode);
 
 #if WITH_EDITOR
-	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+	if (ShouldDataModelBeValid())
 	{
+		// A cooked source has no model to copy over the one the constructor made, so the duplicate keeps that empty model; its runtime data still plays.
+		if (DataModelInterface == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "%ls was duplicated from a cooked animation asset, its source animation data is not available", *GetPathName());
+			const UClass* ModelClass = UE::Anim::DataModel::IAnimationDataModels::FindClassForAnimationAsset(this);
+			DataModelInterface = StaticFindObjectFast(UObject::StaticClass(), this, ModelClass->GetFName());
+			if (DataModelInterface == nullptr)
+			{
+				CreateModel();
+			}
+
+			// A model only becomes usable once a controller initialises it, as every creation path does.
+			Controller = nullptr;
+			GetController().InitializeModel();
+		}
+
 		checkf(DataModelInterface.GetObject()->GetOuter() == this, TEXT("Animation Data Model interface has incorrect outer, expected %s - found %s"), *this->GetName(), *DataModelInterface.GetObject()->GetOuter()->GetName());
 		BindToModelModificationEvent();
 	}
@@ -1488,12 +1505,7 @@ void UAnimSequenceBase::ValidateModel() const
 
 bool UAnimSequenceBase::ShouldDataModelBeValid() const
 {
-	return
-#if WITH_EDITOR
-		!GetOutermost()->HasAnyPackageFlags(PKG_Cooked);
-#else
-		false;
-#endif
+	return !FAnimationUtils::IsCookedAsset(this);
 }
 #endif // WITH_EDITOR
 

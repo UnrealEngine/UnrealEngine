@@ -407,10 +407,12 @@ UAnimSequence::UAnimSequence(const FObjectInitializer& ObjectInitializer)
 	bAllowFrameStripping = true;
 	CompressionErrorThresholdScale = 1.f;
 
-	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject| EObjectFlags::RF_NeedLoad))
+#if WITH_EDITOR
+	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_NeedLoad) && ShouldDataModelBeValid())
 	{
 		check(DataModelInterface.GetObject());
 	}
+#endif
 #endif
 }
 
@@ -3292,13 +3294,17 @@ void UAnimSequence::RefreshCacheData()
 	Super::RefreshCacheData();
 }
 
-int32 UAnimSequence::GetNumberOfSampledKeys() const 
-{ 
+int32 UAnimSequence::GetNumberOfSampledKeys() const
+{
 #if WITH_EDITOR
-	return NumberOfSampledKeys;
-#else
-	return GetCompressedData_Internal().CompressedDataStructure ? GetCompressedData_Internal().CompressedDataStructure->CompressedNumberOfKeys : PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value + 1;
+	// The editor-side count is only ever computed from the source model, which cooked data does not have.
+	if (ShouldDataModelBeValid())
+	{
+		return NumberOfSampledKeys;
+	}
 #endif
+	const FCompressedAnimSequence& CompressedAnimData = GetCompressedData_Internal();
+	return CompressedAnimData.CompressedDataStructure ? CompressedAnimData.CompressedDataStructure->CompressedNumberOfKeys : PlatformTargetFrameRate.Default.AsFrameTime(GetPlayLength()).RoundToFrame().Value + 1;
 }
 
 void UAnimSequence::EvaluateCurveData(FBlendedCurve& OutCurve, const FAnimExtractContext& AnimExtractContext, bool bForceUseRawData) const
@@ -3758,10 +3764,8 @@ bool UAnimSequence::ShouldUseRawDataForPoseExtraction(const FBoneContainer& Requ
 bool UAnimSequence::ShouldUseRawDataForPoseExtraction_Lockless(const FBoneContainer& RequiredBones,
 	const FAnimExtractContext& ExtractionContext) const
 {
-	return ShouldUseRawDataForPoseExtraction_Lockless(ExtractionContext) ||
-	RequiredBones.GetDisableRetargeting() ||
-	RequiredBones.ShouldUseRawData() ||
-	RequiredBones.ShouldUseSourceData();
+	// A bone container can ask for raw data, but a cooked sequence has none to give.
+	return ShouldUseRawDataForPoseExtraction_Lockless(ExtractionContext) || (CanEvaluateRawAnimationData() && (RequiredBones.GetDisableRetargeting() || RequiredBones.ShouldUseRawData() || RequiredBones.ShouldUseSourceData()));
 }
 
 bool UAnimSequence::ShouldUseRawDataForPoseExtraction_Lockless(const FAnimExtractContext& ExtractionContext) const

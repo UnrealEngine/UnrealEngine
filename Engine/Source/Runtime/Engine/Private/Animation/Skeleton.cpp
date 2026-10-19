@@ -7,6 +7,7 @@
 #include "Animation/Skeleton.h"
 
 #include "AnimationSequenceCompiler.h"
+#include "AnimationUtils.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -1479,12 +1480,12 @@ void USkeleton::HandleSkeletonHierarchyChange(bool bShowProgress /*= true*/)
 	// Full rebuild of all compatible with this and with ones we are compatible with.
 	UE::Anim::FSkeletonRemappingRegistry::Get().RefreshMappings(this);
 
-	// Fix up loaded animations (any animations that aren't loaded will be fixed on load)
+	// Fix up loaded animations (any animations that aren't loaded will be fixed on load); cooked ones cannot be updated and are left as cooked.
 	int32 NumLoadedAssets = 0;
 	for (TObjectIterator<UAnimationAsset> It; It; ++It)
 	{
 		UAnimationAsset* CurrentAnimation = *It;
-		if (CurrentAnimation->GetSkeleton() == this)
+		if (CurrentAnimation->GetSkeleton() == this && !FAnimationUtils::IsCookedAsset(CurrentAnimation))
 		{
 			NumLoadedAssets++;
 		}
@@ -1499,7 +1500,7 @@ void USkeleton::HandleSkeletonHierarchyChange(bool bShowProgress /*= true*/)
 	for (TObjectIterator<UAnimationAsset> It; It; ++It)
 	{
 		UAnimationAsset* CurrentAnimation = *It;
-		if (CurrentAnimation->GetSkeleton() == this)
+		if (CurrentAnimation->GetSkeleton() == this && !FAnimationUtils::IsCookedAsset(CurrentAnimation))
 		{
 			if (bShowProgress)
 			{

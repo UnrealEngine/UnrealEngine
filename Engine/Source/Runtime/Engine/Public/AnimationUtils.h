@@ -67,6 +67,9 @@ public:
 
 	static int32 GetAnimTrackIndexForSkeletonBone(const int32 InSkeletonBoneIndex, const TArray<FTrackToSkeletonMap>& TrackToSkelMap);
 
+	/** Whether the asset's package was cooked with its editor-only data stripped, so no source data model, notify tracks or import data exist. True for a cooked package loaded by an editor build and in every non-editor build. */
+	ENGINE_API static bool IsCookedAsset(const UObject* Object);
+
 #if WITH_EDITOR
 	/**
 	 * Utility function to measure the accuracy of a compressed animation. Each end-effector is checked for 
