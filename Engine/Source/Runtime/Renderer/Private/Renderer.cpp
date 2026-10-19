@@ -786,7 +786,14 @@ static bool RendererExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (FParse::Command(&Cmd, TEXT("DumpUnbuiltLightInteractions")))
 	{
-		InWorld->Scene->DumpUnbuiltLightInteractions(Ar);
+		if (InWorld && InWorld->Scene)
+		{
+			InWorld->Scene->DumpUnbuiltLightInteractions(Ar);
+		}
+		else
+		{
+			Ar.Logf(TEXT("DumpUnbuiltLightInteractions requires a world with a scene."));
+		}
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("NaniteStats")))
