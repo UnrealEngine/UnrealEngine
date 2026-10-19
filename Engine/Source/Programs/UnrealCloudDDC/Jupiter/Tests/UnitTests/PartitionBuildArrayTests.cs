@@ -70,13 +70,70 @@ public class PartitionBuildArrayTests
 			Assert.AreEqual(Key(i), entries[i].Key);
 			Assert.AreEqual(new PartitionSpoolEntry(count - i, i + 1, i * 17, i % 2 == 0), entries[i].Value);
 		}
-		PartitionBuildArray<int> readOrder = new(count);
-		for (int i = 0; i < count; i++)
-		{
-			readOrder[i] = i;
-		}
-		readOrder.Sort((left, right) => entries[left].Value.Offset.CompareTo(entries[right].Value.Offset));
+		PartitionBuildArray<int> readOrder = BlockPartitionStore.CreateSpoolReadOrder(entries, default);
 		CollectionAssert.AreEqual(Enumerable.Range(0, count).Reverse().ToArray(), readOrder.ToArray());
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(1023)]
+	[DataRow(1024)]
+	[DataRow(1025)]
+	[DataRow(4095)]
+	[DataRow(4096)]
+	[DataRow(4097)]
+	[DataRow(16383)]
+	[DataRow(16384)]
+	[DataRow(16385)]
+	[DataRow(65539)]
+	public void SpoolReadOrderPreservesPositionsAndMetadataAcrossPages(int count)
+	{
+		Random random = new(20261016);
+		for (int shape = 0; shape < 5; shape++)
+		{
+			PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>> entries = new(count);
+			for (int i = 0; i < count; i++)
+			{
+				long offset = shape switch
+				{
+					0 => i,
+					1 => long.MaxValue - i,
+					2 => random.NextInt64(),
+					3 => i % 7,
+					_ => i % 2 == 0 ? 0 : long.MaxValue
+				};
+				entries[i] = new(Key(i), new(offset, i + 1, i * 17, i % 2 == 0));
+			}
+			KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>[] original = entries.ToArray();
+			long[] expectedOffsets = original.Select(entry => entry.Value.Offset).Order().ToArray();
+			PartitionBuildArray<int> readOrder = BlockPartitionStore.CreateSpoolReadOrder(entries, default);
+			Assert.AreEqual(count, readOrder.Length);
+			bool[] seen = new bool[count];
+			for (int i = 0; i < count; i++)
+			{
+				int position = readOrder[i];
+				Assert.IsTrue(position >= 0 && position < count);
+				Assert.IsFalse(seen[position]);
+				seen[position] = true;
+				Assert.AreEqual(expectedOffsets[i], entries[position].Value.Offset);
+				Assert.AreEqual(original[position], entries[position]);
+			}
+			CollectionAssert.AreEqual(original, entries.ToArray());
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(4097)]
+	public void SpoolReadOrderHonorsCancellation(int count)
+	{
+		PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>> entries = new(count);
+		using CancellationTokenSource cancellation = new();
+		cancellation.Cancel();
+		Assert.ThrowsExactly<OperationCanceledException>(() => BlockPartitionStore.CreateSpoolReadOrder(entries, cancellation.Token));
 	}
 
 	[TestMethod]

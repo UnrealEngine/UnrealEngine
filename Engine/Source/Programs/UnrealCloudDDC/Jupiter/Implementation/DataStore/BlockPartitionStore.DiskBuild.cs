@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Hashing;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,30 @@ namespace Jupiter.DataStore;
 
 internal sealed partial class BlockPartitionStore
 {
+	// Four-byte packing keeps the temporary sort metadata at 12 bytes per surviving record.
+	[StructLayout(LayoutKind.Sequential, Pack = 4)]
+	private readonly record struct SpoolReadEntry(long Offset, int Position);
+
+	internal static PartitionBuildArray<int> CreateSpoolReadOrder(
+		PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>> sorted, CancellationToken token)
+	{
+		// Compare cached offsets directly instead of repeatedly looking them up in the wider key-ordered metadata.
+		PartitionBuildArray<SpoolReadEntry> entries = new(sorted.Length, token);
+		for (int i = 0; i < sorted.Length; i++)
+		{
+			token.ThrowIfCancellationRequested();
+			entries[i] = new(sorted[i].Value.Offset, i);
+		}
+		entries.Sort(static (left, right) => left.Offset.CompareTo(right.Offset), token);
+		PartitionBuildArray<int> readOrder = new(sorted.Length, token);
+		for (int i = 0; i < sorted.Length; i++)
+		{
+			token.ThrowIfCancellationRequested();
+			readOrder[i] = entries[i].Position;
+		}
+		return readOrder;
+	}
+
 	public Task<long> BulkLoadFromDiskAsync(
 		IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries,
 		DiskBackedRebuildSettings settings, string tempPayloadRoot, ILogger logger, CancellationToken token,
@@ -32,15 +57,9 @@ internal sealed partial class BlockPartitionStore
 		{
 			token.ThrowIfCancellationRequested();
 			int count = sorted.Length;
-			PartitionBuildArray<int> readOrder = new(count, token);
-			for (int i = 0; i < count; i++)
-			{
-				token.ThrowIfCancellationRequested();
-				readOrder[i] = i;
-			}
 			// Pack in file order so each surviving payload is read once, sequentially, into its final block.
 			// The independent directory remains in key order for bottom-up construction.
-			readOrder.Sort((left, right) => sorted[left].Value.Offset.CompareTo(sorted[right].Value.Offset), token);
+			PartitionBuildArray<int> readOrder = CreateSpoolReadOrder(sorted, token);
 			BlockRecordIndex<Location>.SortedBuilder directory = new(count, _options.MaxPartitionRecords, token);
 			for (int first = 0; first < count;)
 			{
