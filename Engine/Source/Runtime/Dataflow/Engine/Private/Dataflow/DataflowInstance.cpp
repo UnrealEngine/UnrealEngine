@@ -413,6 +413,46 @@ bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, cons
 	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteStringValue);
 }
 
+bool FDataflowVariableOverrides::OverrideVariables(const FInstancedPropertyBag& VariableOverrides)
+{
+	const UPropertyBag* SourceStruct = VariableOverrides.GetPropertyBagStruct();
+	if (!SourceStruct)
+	{
+		return false;
+	}
+
+	// Mark the matching variables as overridden
+	TArray<FName> OverridenVariableNames;
+	for (const FPropertyBagPropertyDesc& SourceDesc : SourceStruct->GetPropertyDescs())
+	{
+		if (const FPropertyBagPropertyDesc* InstanceDesc = Variables.FindPropertyDescByName(SourceDesc.Name))
+		{
+			OverriddenVariableGuids.AddUnique(InstanceDesc->ID);
+			OverridenVariableNames.AddUnique(SourceDesc.Name);
+		}
+	}
+
+	if (OverridenVariableNames.Num() > 0)
+	{
+		// Values last, so the next SyncVariables (if any) preserves them via the now-populated overridden-GUIDs set.
+		Variables.CopyMatchingValuesByName(VariableOverrides);
+
+		// send notification for each overriden variable
+		if (FDataflowAssetDelegates::OnVariablesOverrideStateChanged.IsBound())
+		{
+			const UDataflow* DataflowAsset = Owner ? Owner->GetDataflowAsset() : nullptr;
+			constexpr bool bOverrideState = true;
+			for (const FName& VariableName : OverridenVariableNames)
+			{
+				FDataflowAssetDelegates::OnVariablesOverrideStateChanged.Broadcast(DataflowAsset, VariableName, bOverrideState);
+			}
+		}
+		return true;
+	}
+
+	return false;
+}
+
 const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
 {
 	if (Owner)

@@ -126,6 +126,12 @@ struct FDataflowVariableOverrides
 	/** override a dataflow String variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableString(FName VariableName, const TArray<FString>& Values);
 
+	/** 
+	* Override a dataflow variables from a property bag 
+	* variables will be matched by name
+	*/
+	DATAFLOWENGINE_API bool OverrideVariables(const FInstancedPropertyBag& VariableOverrides);
+
 	template <typename T>
 	bool OverrideVariableStruct(FName VariableName, const T& Value)
 	{
@@ -338,6 +344,28 @@ class IDataflowInstanceInterface
 public:
 	virtual const FDataflowInstance& GetDataflowInstance() const = 0;
 	virtual FDataflowInstance& GetDataflowInstance() = 0;
+};
+
+/**
+ * Standalone container for an FDataflowInstance for callers that want to drive a headless evaluation without having
+ * their target asset class implement IDataflowInstanceInterface. Passed as the FEngineContext::Owner so the Get
+ * Variable node can reach the per-run variable overrides via the interface, while SetAssetValue writes remain aimed
+ * at a caller-owned asset the terminal expects.
+ */
+UCLASS(MinimalAPI, Transient)
+class UDataflowInstanceOwner : public UObject, public IDataflowInstanceInterface
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin IDataflowInstanceInterface
+	virtual const FDataflowInstance& GetDataflowInstance() const override { return Instance; }
+	virtual FDataflowInstance& GetDataflowInstance() override { return Instance; }
+	//~ End IDataflowInstanceInterface
+
+private:
+	UPROPERTY()
+	FDataflowInstance Instance;
 };
 
 namespace UE::Dataflow::InstanceUtils
