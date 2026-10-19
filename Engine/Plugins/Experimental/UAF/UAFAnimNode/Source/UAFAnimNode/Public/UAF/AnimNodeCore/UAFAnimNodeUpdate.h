@@ -12,6 +12,10 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
 #include "UAF/AnimNodeCore/UAFScopedTypeId.h"
 
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+#include "Misc/MemStack.h"
+#endif
+
 #define UE_API UAFANIMNODE_API
 
 struct FAnimNextGraphLODPose;
@@ -37,6 +41,7 @@ namespace UE::UAF
 	class FUAFAnimNotifyCollector;
 	struct FUAFAnimOp;
 	struct FUAFNotifyEvaluationResult;
+	class FUAFAnimOpValueEvaluator;
 
 	template<class InterfaceType> InterfaceType* CastChecked(FUAFAnimNode* Node);
 }
@@ -124,6 +129,12 @@ namespace UE::UAF
 		// Pops the most recent update delta time from the top of the stack
 		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopDeltaTime();
+
+		// Returns the number of AnimOps the traversal has appended so far, or 0 outside of a traversal
+		// During its PreUpdate, a node reads the index its PreAnimOp is appended at; during its PostUpdate, the
+		// index of its PostAnimOp. A node that runs a FUAFSkipAnimOp computes the jump with this. Only true for a
+		// node that the cluster traversal does not place in a cluster, see EUAFAnimNodeChangeRate::Always
+		[[nodiscard]] int32 GetNumAnimOps() const;
 
 		// Pushes a variables owner for a child sub-hierarchy, e.g. a referenced graph's
 		// instance. Children resolve Local variables against it; Internal variables
@@ -300,6 +311,14 @@ namespace UE::UAF
 		// A stack that tracks the update delta time as nodes push/pop their own clock
 		FDeltaTimeStackEntry DeltaTimeStackTop;
 
+		// The AnimOps that the current traversal appends to, only valid within an update pass. Read through
+		// GetNumAnimOps. The cluster traversal uses a different allocator, so it has a pointer of its own
+		const TArray<FUAFAnimOp*>* AnimOps = nullptr;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		const TArray<FUAFAnimOp*, TMemStackAllocator<>>* ClusterAnimOps = nullptr;
+#endif
+
 		struct FWeightStackEntry
 		{
 			// The accumulated total blend weight (product of all ancestor blend weights) at push time
@@ -393,6 +412,10 @@ namespace UE::UAF
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend FUAFAnimNode;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
+#endif
 	};
 
 	// Updates the specified animation graph and advances time forward
@@ -478,6 +501,10 @@ namespace UE::UAF
 
 	// Evaluates the specified AnimOps to produce our value bundle (pose, curves, attributes, etc)
 	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
+
+	// Runs the specified top-level AnimOps on the evaluation stack of an evaluator, as EvaluateValues does
+	// It jumps over the AnimOps that a FUAFSkipAnimOp covers
+	UE_API void EvaluateAnimOpValues(FUAFAnimOpValueEvaluator& Evaluator, TConstArrayView<FUAFAnimOp*> AnimOps);
 
 	// Evaluates the specified AnimOps to produce a list of notifies to fire & any other notify related data needed
 	UE_API void EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps, FUAFNotifyEvaluationResult& OutResult);
@@ -601,6 +628,18 @@ namespace UE::UAF
 	inline bool FUAFAnimGraphUpdateContext::IsBlendingOut() const
 	{
 		return IsBlendingOutStackTop.bIsBlendingOut;
+	}
+
+	inline int32 FUAFAnimGraphUpdateContext::GetNumAnimOps() const
+	{
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		if (ClusterAnimOps != nullptr)
+		{
+			return ClusterAnimOps->Num();
+		}
+#endif
+
+		return AnimOps != nullptr ? AnimOps->Num() : 0;
 	}
 
 	inline const FUAFAnimNode* FUAFAnimGraphUpdateContext::GetCurrentActiveNode() const

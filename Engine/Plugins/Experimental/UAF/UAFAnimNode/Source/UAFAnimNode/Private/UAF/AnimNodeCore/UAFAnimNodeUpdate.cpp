@@ -10,6 +10,7 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/AnimOps/UAFSkipAnimOp.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -67,6 +68,27 @@ namespace UE::UAF
 #if DO_CHECK
 		// Debug counter used to enforce invariants
 		static std::atomic<uint32> GCurrentAnimNodeUpdateCounter = 1;
+
+		// Simulates the evaluation stack over the AnimOps that an evaluation runs, and reports a list that consumes a
+		// pose that is not there, or that does not leave exactly one pose
+		static void EnsureExecutedAnimOpsProduceOnePose(TConstArrayView<FUAFAnimOp*> AnimOps)
+		{
+			int32 NumPoses = 0;
+			bool bHasUnderflow = false;
+
+			ForEachExecutedAnimOp(AnimOps, [&NumPoses, &bHasUnderflow](FUAFAnimOp& AnimOp)
+			{
+				for (const FUAFAnimOp* FlatAnimOp : FlattenAnimOps(&AnimOp))
+				{
+					NumPoses -= FlatAnimOp->GetNumInputs();
+					bHasUnderflow |= NumPoses < 0;
+					NumPoses += FlatAnimOp->GetNumOutputs();
+				}
+			});
+
+			ensureMsgf(!bHasUnderflow, TEXT("The AnimOps that run consume a pose that is not there. Check the counts of the skip AnimOps."));
+			ensureMsgf(NumPoses == 1, TEXT("The AnimOps that run should produce a single output, found: %d. Check the counts of the skip AnimOps."), NumPoses);
+		}
 #endif
 	}
 
@@ -388,6 +410,16 @@ namespace UE::UAF
 		TArray<FUAFAnimOp*> AnimOps;
 		AnimOps.Reserve(32);
 
+		// Nodes read how many AnimOps we appended through the context, see GetNumAnimOps
+		const TArray<FUAFAnimOp*>* PreviousAnimOps = Context.AnimOps;
+		Context.AnimOps = &AnimOps;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		// GetNumAnimOps prefers the cluster list, so a nested update must hide the list of an outer cluster traversal
+		const TArray<FUAFAnimOp*, TMemStackAllocator<>>* PreviousClusterAnimOps = Context.ClusterAnimOps;
+		Context.ClusterAnimOps = nullptr;
+#endif
+
 		FUAFStackAllocator& StackAllocator = Context.StackAllocator;
 
 		// Add the graph root to kick start the evaluation process
@@ -568,9 +600,18 @@ namespace UE::UAF
 #if DO_CHECK
 		// We've simulated the evaluation stack and the produced/consumed inputs, check that only 1 remains.
 		ensureMsgf(NumAnimOpInputs == 1, TEXT("AnimOps should produce a single output, found: %u."), NumAnimOpInputs);
+
+		// The count above covers every AnimOp in the list, the AnimOps that a skip jumps over too. Count again over
+		// the AnimOps that an evaluation runs, which proves the skip counts
+		Private::EnsureExecutedAnimOpsProduceOnePose(AnimOps);
 #endif
 
 		Context.CurrentActiveNode = nullptr;
+		Context.AnimOps = PreviousAnimOps;
+
+#if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
+		Context.ClusterAnimOps = PreviousClusterAnimOps;
+#endif
 
 		return AnimOps;
 	}
@@ -694,6 +735,12 @@ namespace UE::UAF
 				}
 
 				FUAFAnimNodeCluster::Add(*Cluster, *CurrentNode);
+			}
+			else
+			{
+				// Our descendants must not join a cluster above us. That cluster updates after our PostUpdate, so their
+				// PostUpdate and their AnimOps would land after ours
+				PreviousCluster = nullptr;
 			}
 		}
 
@@ -1049,6 +1096,11 @@ namespace UE::UAF
 		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
 		AnimOps.Reserve(32);
 
+		// Nodes read how many AnimOps we appended through the context, see GetNumAnimOps
+		// Only a node that is not in a cluster reads a true value: a cluster appends the AnimOps of its nodes together
+		const TArray<FUAFAnimOp*, TMemStackAllocator<>>* PreviousClusterAnimOps = Context.ClusterAnimOps;
+		Context.ClusterAnimOps = &AnimOps;
+
 		// Our root always has full weight
 		RootNode.SetTotalWeight(1.0f);
 
@@ -1115,6 +1167,8 @@ namespace UE::UAF
 			}
 		}
 
+		Context.ClusterAnimOps = PreviousClusterAnimOps;
+
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
 
@@ -1161,6 +1215,52 @@ namespace UE::UAF
 	{
 	}
 
+	void EvaluateAnimOpValues(FUAFAnimOpValueEvaluator& Evaluator, TConstArrayView<FUAFAnimOp*> AnimOps)
+	{
+		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
+
+		// The walk jumps over the AnimOps that a skip covers
+		ForEachExecutedAnimOp(AnimOps, [&Evaluator, &EvaluationStack](FUAFAnimOp& AnimOp)
+		{
+			if (EvaluationStack.Num() < AnimOp.GetNumInputs()) [[unlikely]]
+			{
+				UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
+				return;
+			}
+
+#if DO_CHECK
+			int32 NumStackInputs = EvaluationStack.Num();
+#endif
+
+			AnimOp.EvaluateValues(Evaluator);
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+			Evaluator.ValidateAnimOpOutput(AnimOp);
+#endif
+
+#if DO_CHECK
+			{
+				// Simulate what the AnimOp should have consumed and produced
+				const TArray<const FUAFAnimOp*> FlatAnimOps = FlattenAnimOps(&AnimOp);
+				for (const FUAFAnimOp* FlatAnimOp : FlatAnimOps)
+				{
+					// Consume our inputs
+					if (ensureMsgf(NumStackInputs >= FlatAnimOp->GetNumInputs(), TEXT("Not enough inputs for this AnimOp to consume.")))
+					{
+						NumStackInputs -= FlatAnimOp->GetNumInputs();
+
+						// Produce our outputs
+						NumStackInputs += FlatAnimOp->GetNumOutputs();
+					}
+				}
+
+				// Validate that it did what it said it would do
+				ensureMsgf(EvaluationStack.Num() == NumStackInputs, TEXT("Unexpected number of evaluation stack entries after AnimOp executed (mismatch between expected behavior of NumInputs/NumOutputs and what the AnimOp actually did)."));
+			}
+#endif
+		});
+	}
+
 	// Always fully populates OutputValues. The bind pose is used when AnimOps generate nothing usable or when failing to evaluate.
     // Callers shouldn't prime OutputValues with the bind pose themselves.
 	void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues)
@@ -1199,47 +1299,9 @@ namespace UE::UAF
 		Evaluator.SetDebugDrawInterface(Args.GetDebugDrawInterface());
 #endif
 
+		EvaluateAnimOpValues(Evaluator, AnimOps);
+
 		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
-
-		for (FUAFAnimOp* AnimOp : AnimOps)
-		{
-			if (EvaluationStack.Num() < AnimOp->GetNumInputs()) [[unlikely]]
-			{
-				UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
-				continue;
-			}
-
-#if DO_CHECK
-			int32 NumStackInputs = EvaluationStack.Num();
-#endif
-
-			AnimOp->EvaluateValues(Evaluator);
-
-#if UE_UAF_VALIDATE_MAPPED_VALUES
-			Evaluator.ValidateAnimOpOutput(*AnimOp);
-#endif
-
-#if DO_CHECK
-			{
-				// Simulate what the AnimOp should have consumed and produced
-				const TArray<const FUAFAnimOp*> FlatAnimOps = FlattenAnimOps(AnimOp);
-				for (const FUAFAnimOp* FlatAnimOp : FlatAnimOps)
-				{
-					// Consume our inputs
-					if (ensureMsgf(NumStackInputs >= FlatAnimOp->GetNumInputs(), TEXT("Not enough inputs for this AnimOp to consume.")))
-					{
-						NumStackInputs -= FlatAnimOp->GetNumInputs();
-
-						// Produce our outputs
-						NumStackInputs += FlatAnimOp->GetNumOutputs();
-					}
-				}
-
-				// Validate that it did what it said it would do
-				ensureMsgf(EvaluationStack.Num() == NumStackInputs, TEXT("Unexpected number of evaluation stack entries after AnimOp executed (mismatch between expected behavior of NumInputs/NumOutputs and what the AnimOp actually did)."));
-			}
-#endif
-		}
 
 		const FValueSpace ExpectedValueSpace(EValueSpaceType::Local);
 		const FPoseValueBundle* BundleToConvert = nullptr;
@@ -1289,16 +1351,17 @@ namespace UE::UAF
 
 		FUAFAnimOpNotifyEvaluator Evaluator(HostObject, OutResult);
 
-		for (FUAFAnimOp* AnimOp : AnimOps)
+		// The walk jumps over the AnimOps that a skip covers, so their notifies do not fire
+		ForEachExecutedAnimOp(AnimOps, [&Evaluator](FUAFAnimOp& AnimOp)
 		{
-			if (!AnimOp->HasEvaluateNotifies()) [[likely]]
+			if (!AnimOp.HasEvaluateNotifies()) [[likely]]
 			{
 				// We skip AnimOps that don't implement EvaluateNotifies since most of them don't
-				continue;
+				return;
 			}
 
-			AnimOp->EvaluateNotifies(Evaluator);
-		}
+			AnimOp.EvaluateNotifies(Evaluator);
+		});
 	}
 
 	TArray<FUAFSyncContributor> EvaluateSyncContributors(const TArray<FUAFAnimOp*>& AnimOps)
@@ -1306,6 +1369,7 @@ namespace UE::UAF
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateSyncContributors, FColor::Orange);
 
 		// TODO: Use AnimOps to compute our phase contributors, we'll need them for the next update
+		// The loop must use ForEachExecutedAnimOp, as EvaluateNotifies does
 		return TArray<FUAFSyncContributor>();
 	}
 }

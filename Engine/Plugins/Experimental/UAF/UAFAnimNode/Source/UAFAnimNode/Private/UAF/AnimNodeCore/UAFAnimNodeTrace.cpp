@@ -59,6 +59,8 @@ namespace UE::UAF
 {
 
 
+	// Traces the raw list of an update. It holds the AnimOps that a FUAFSkipAnimOp jumps over too, without a mark,
+	// so the Rewind Debugger shows them as if they ran. The skip AnimOp itself shows with its count
 	void TraceAnimOps(FUAFAnimGraphUpdateContext& Context, const TArray<FUAFAnimOp*>& AnimOps)
 	{
 		const FUAFAnimDebugContext& DebugContext = Context.GetDebugContext();
