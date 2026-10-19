@@ -53,6 +53,25 @@ public:
 #endif
 };
 
+/** Why an op was skipped by its Max LOD or scalability tier range (None if it was not). */
+enum class EIKRetargetOpGateReason : uint8
+{
+	None,
+	LODAboveMax,
+	TierBelowMin,
+	TierAboveMax
+};
+
+/** The result of testing an op against its LOD and scalability tier ranges: the reason it was skipped and the values involved. */
+struct FIKRetargetOpGateStatus
+{
+	EIKRetargetOpGateReason Reason = EIKRetargetOpGateReason::None;
+	/** the current LOD or tier that failed the test (INDEX_NONE if none was supplied) */
+	int32 Current = INDEX_NONE;
+	/** the limit that was not met (MaxLOD, MinTier or MaxTier) */
+	int32 Limit = INDEX_NONE;
+};
+
 /** This is the base class for defining editable settings for a custom retargeting operation.
  * All user-configurable properties for an "op" should be stored within a single instance of a subclass of this type.
  * These settings will automatically be:
@@ -78,10 +97,38 @@ struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 	bool bEnabled = true;
 
 	/** The maximum LOD that this Op is allowed to run at.
-	 * For example if you have LODThreshold of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
-	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1. */
+	 * For example if you have a MaxLOD of 2, the Op will run until LOD 2 (based on 0 index). When the component LOD becomes 3, it will stop running.
+	 * A value of -1 forces the Op to execute at all LOD levels. Default is -1.
+	 * NOTE: this property was previously named LODThreshold. Saved values are upgraded by a property redirect (see DefaultIKRig.ini). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level of Detail")
-	int32 LODThreshold = INDEX_NONE;
+	int32 MaxLOD = INDEX_NONE;
+
+	/** The lowest scalability tier that this Op is allowed to run at.
+	 * The current tier is a project quality number (0 = lowest quality, higher = better), set by the a.IKRetarget.ScalabilityTier cvar
+	 * (typically per quality level in ini) and optionally capped per character by the Max Scalability Tier pin on the Retarget Pose From Mesh node.
+	 * For example a MinTier of 2 means the Op does not run at tier 0 or 1.
+	 * A value of -1 means there is no minimum. Default is -1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scalability", meta = (ClampMin = "-1"))
+	int32 MinTier = INDEX_NONE;
+
+	/** The highest scalability tier that this Op is allowed to run at.
+	 * For example a MaxTier of 1 means the Op runs at tier 0 and 1 and stops at tier 2 and above.
+	 * Use this on a cheaper stand-in Op that replaces an expensive Op whose MinTier is 2.
+	 * A value of -1 means there is no maximum. Default is -1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scalability", meta = (ClampMin = "-1"))
+	int32 MaxTier = INDEX_NONE;
+
+	/** Returns true if the Op is allowed to run at the given scalability tier (see MinTier and MaxTier).
+	 * INDEX_NONE means no tier was supplied (ie batch export or UAF callers), which is treated as the highest quality:
+	 * only Ops without a MaxTier run, so a stand-in Op never runs alongside the Op it replaces. */
+	bool IsAllowedAtTier(const int32 InTier) const
+	{
+		if (InTier == INDEX_NONE)
+		{
+			return MaxTier == INDEX_NONE;
+		}
+		return (MinTier == INDEX_NONE || InTier >= MinTier) && (MaxTier == INDEX_NONE || InTier <= MaxTier);
+	}
 
 	/** toggle on/off all debug drawing on the op. */
 	UPROPERTY()
@@ -380,6 +427,9 @@ public:
 
 	/** a timer for the op profiler */
 	FOpExecutionTimer Timer;
+
+	/** why this op was skipped by its LOD or scalability tier range the last time the stack was built (shown in the op stack) */
+	mutable FIKRetargetOpGateStatus GateStatus;
 
 	/** Called during PostLoad to allow ops to be split into multiple ops during version upgrade.
      * Return an array of new op instances that replace this op.

@@ -385,6 +385,10 @@ struct FRetargetRunParameters
 	float DeltaTime = 0.0f;
 	/** The current LOD level for the skeletal mesh */
 	int32 LOD = INDEX_NONE;
+	/** The current scalability tier (0 = lowest quality, higher = better), tested against each op's MinTier / MaxTier.
+	 * INDEX_NONE (the default) means no tier was supplied and is treated as the highest quality, so callers that never set it
+	 * (batch export, UAF) run the high quality Ops only, never both halves of a replacement pair. */
+	int32 ScalabilityTier = INDEX_NONE;
 };
 
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
@@ -637,10 +641,12 @@ private:
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose,
 		const double InDeltaTime,
-		const int32 InLOD);
+		const int32 InLOD,
+		const int32 InScalabilityTier);
 
-	/** Helper function to determine if an op should run this frame */
-	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD);
+	/** Helper function to determine if an op should run this frame (skipped if disabled, above its Max LOD, OR outside its scalability tier range)
+	 * @param OutGateStatus: optional, receives why the op was skipped by its LOD or tier range */
+	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD, int32 InScalabilityTier, FIKRetargetOpGateStatus* OutGateStatus = nullptr);
 
 	struct FOpEntry
 	{
@@ -650,6 +656,8 @@ private:
 
 		int32 StackIndex = INDEX_NONE;
 		bool bExecute = false;
+		/** true if the op ran the last time the execution stack was built. Starts true so a freshly initialized op is not treated as resuming. */
+		bool bWasExecuting = true;
 	};
 	
 	enum class ERetargetOpPhase : uint8
@@ -677,7 +685,7 @@ private:
 		FOpEntry* OpEntry;
 	};
 
-	void BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack);
+	void BuildExecutionStack(int32 InLOD, int32 InScalabilityTier, TArray<FRetargetOpCall>& OutStack);
 
 	void BuildInitializationStack(TArray<FRetargetOpCall>& OutStack);
 

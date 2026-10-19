@@ -1352,7 +1352,7 @@ TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParame
 	GenerateBasePoses(*Params.SourceGlobalPose);
 	
 	// run the stack of retargeting operations
-	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD);
+	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD, Params.ScalabilityTier);
 	
 	return TargetSkeleton.OutputGlobalPose;
 }
@@ -1402,7 +1402,8 @@ void FIKRetargetProcessor::RunRetargetOps(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose,
 	const double InDeltaTime,
-	const int32 InLOD)
+	const int32 InLOD,
+	const int32 InScalabilityTier)
 {
 #if WITH_EDITOR
 	// reset op timers for this frame (editor only)
@@ -1415,7 +1416,7 @@ void FIKRetargetProcessor::RunRetargetOps(
 
 	// build a stack of op calls in the correct order
 	TArray<FRetargetOpCall> ExecutionStack;
-	BuildExecutionStack(InLOD, ExecutionStack);
+	BuildExecutionStack(InLOD, InScalabilityTier, ExecutionStack);
 
 	// run the ops
 	for (FRetargetOpCall& Call : ExecutionStack)
@@ -1451,8 +1452,17 @@ void FIKRetargetProcessor::RunRetargetOps(
 	}
 }
 
-bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD)
+bool FIKRetargetProcessor::ShouldExecuteOp(
+	const FIKRetargetOpBase& InOp,
+	int32 InLOD,
+	int32 InScalabilityTier,
+	FIKRetargetOpGateStatus* OutGateStatus)
 {
+	if (OutGateStatus)
+	{
+		*OutGateStatus = FIKRetargetOpGateStatus();
+	}
+
 	if (!InOp.IsEnabled())
 	{
 		return false;
@@ -1462,10 +1472,32 @@ bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 
 		return false;
 	}
 
-	const int32 LODThreshold = InOp.GetSettingsConst()->LODThreshold;
-	if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
+	// Max LOD and the scalability tier range are independent gates: failing ANY one of them skips the op
+	const FIKRetargetOpSettingsBase* Settings = InOp.GetSettingsConst();
+	auto Skip = [OutGateStatus](const EIKRetargetOpGateReason InReason, const int32 InCurrent, const int32 InLimit)
 	{
+		if (OutGateStatus)
+		{
+			OutGateStatus->Reason = InReason;
+			OutGateStatus->Current = InCurrent;
+			OutGateStatus->Limit = InLimit;
+		}
 		return false;
+	};
+
+	// no LOD supplied (INDEX_NONE) behaves like LOD 0, the highest quality
+	const int32 LOD = FMath::Max(InLOD, 0);
+	if (Settings->MaxLOD != INDEX_NONE && LOD > Settings->MaxLOD)
+	{
+		return Skip(EIKRetargetOpGateReason::LODAboveMax, LOD, Settings->MaxLOD);
+	}
+
+	if (!Settings->IsAllowedAtTier(InScalabilityTier))
+	{
+		const bool bBelowMin = InScalabilityTier != INDEX_NONE && Settings->MinTier != INDEX_NONE && InScalabilityTier < Settings->MinTier;
+		return bBelowMin
+			? Skip(EIKRetargetOpGateReason::TierBelowMin, InScalabilityTier, Settings->MinTier)
+			: Skip(EIKRetargetOpGateReason::TierAboveMax, InScalabilityTier, Settings->MaxTier);
 	}
 
 	return true;
@@ -1496,14 +1528,38 @@ FIKRetargetOpBase* FIKRetargetProcessor::FRetargetOpCall::GetParentOp()
 	return OpEntry->Parent->Op;
 }
 
-void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack)
+void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, int32 InScalabilityTier, TArray<FRetargetOpCall>& OutStack)
 {
 	OutStack.Reset();
 
 	// 1st pass update bExecute
 	for (FOpEntry& Entry : OpEntries)
 	{
-		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD);
+		FIKRetargetOpGateStatus GateStatus;
+		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD, InScalabilityTier, &GateStatus);
+#if WITH_EDITOR
+		// remember why the op was skipped so the op stack can show it
+		Entry.Op->GateStatus = GateStatus;
+#endif
+	}
+
+	// An op that is skipped (outside its LOD or tier range, disabled, or under a skipped parent) does not run, so its per-frame state
+	// (filters, previous positions, springs, ...) goes stale. Skipping does not reinitialize the op, so when an op is about to run again
+	// after being skipped, give it the chance to reset that state exactly as it would for a playback reset.
+	for (FOpEntry& Entry : OpEntries)
+	{
+		// a child does not run if any of its parents is skipped
+		bool bWillRun = Entry.bExecute;
+		for (const FOpEntry* Parent = Entry.Parent; bWillRun && Parent; Parent = Parent->Parent)
+		{
+			bWillRun = Parent->bExecute;
+		}
+
+		if (bWillRun && !Entry.bWasExecuting)
+		{
+			Entry.Op->OnPlaybackReset();
+		}
+		Entry.bWasExecuting = bWillRun;
 	}
 
 	// 2nd pass, generate execution order and store in stack

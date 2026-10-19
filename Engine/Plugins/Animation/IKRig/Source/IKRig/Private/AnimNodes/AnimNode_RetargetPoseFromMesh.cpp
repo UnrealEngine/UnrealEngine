@@ -7,6 +7,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 
@@ -15,6 +16,15 @@
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 DECLARE_CYCLE_STAT(TEXT("IK Retarget PreUpdate"), STAT_IKRetargetPreUpdate, STATGROUP_Anim);
+
+// The current scalability tier for retarget ops (see Min Tier / Max Tier on each op). The project decides what each tier means by setting this
+// per quality level or device profile in ini, the same way p.ClothPhysics and the physics LOD thresholds are set.
+// -1 means no tier is configured, which is treated as the highest quality.
+static TAutoConsoleVariable<int32> CVarIKRetargetScalabilityTier(
+	TEXT("a.IKRetarget.ScalabilityTier"),
+	-1,
+	TEXT("The current scalability tier for IK Retargeter ops (0 = lowest quality, higher = better, -1 = none set, treated as the highest quality). Ops only run while the tier is within their Min Tier / Max Tier."),
+	ECVF_Scalability);
 
 void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
@@ -229,7 +239,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 
 	// LOD off the IK pass
 	const int32 CurrentLODLevel = Output.AnimInstanceProxy->GetLODLevel();
-	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && CurrentLODLevel > LODThresholdForIK;
+	bool bForceIKOff = MaxLODForIK != INDEX_NONE && CurrentLODLevel > MaxLODForIK;
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
 	// get the property overrides
@@ -247,6 +257,13 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	Params.BoundCurveValues = &BoundCurveValues;
 	Params.DeltaTime = DeltaTime;
 	Params.LOD = CurrentLODLevel;
+	// combine the project tier with the optional per-character cap: if either is unset use the other, otherwise use the lower
+	int32 ScalabilityTier = ScalabilityTierFromCVar;
+	if (MaxScalabilityTier != INDEX_NONE)
+	{
+		ScalabilityTier = (ScalabilityTier == INDEX_NONE) ? MaxScalabilityTier : FMath::Min(ScalabilityTier, MaxScalabilityTier);
+	}
+	Params.ScalabilityTier = ScalabilityTier;
 	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(Params);
 
 	// reset delta time (it's accumulated)
@@ -268,6 +285,9 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(PreUpdate)
 	SCOPE_CYCLE_COUNTER(STAT_IKRetargetPreUpdate);
 	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetPreUpdate);
+
+	// PreUpdate runs on the game thread, the only place the cvar can be read
+	ScalabilityTierFromCVar = CVarIKRetargetScalabilityTier.GetValueOnGameThread();
 
 	auto GetPoseToRetargetFromSourceMesh = [this](const USkeletalMeshComponent* TargetMeshComponent)
 	{

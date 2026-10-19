@@ -58,17 +58,26 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	TArray<FName> OverrideSetsToApply;
 	
 	// Max LOD that this node is allowed to run.
-	// For example if you have LODThreshold at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate
+	// For example if you have MaxLOD at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate
 	// A value of -1 forces the node to execute at all LOD levels.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "LOD Threshold"))
-	int32 LODThreshold = -1;
+	// NOTE: previously named LODThreshold. Saved values are upgraded by a property redirect (see DefaultIKRig.ini).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Max LOD"))
+	int32 MaxLOD = -1;
 	
 	// Max LOD that IK is allowed to run.
-	// For example if you have LODThresholdForIK at 2, it will skip the IK pass on LODs 3 and greater.
+	// For example if you have MaxLODForIK at 2, it will skip the IK pass on LODs 3 and greater.
 	// This only disables IK and does not affect the Root or FK passes.
 	// A value of -1 forces the node to execute at all LOD levels. 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "IK LOD Threshold"))
-	int32 LODThresholdForIK = -1;
+	// NOTE: previously named LODThresholdForIK. Saved values are upgraded by a property redirect (see DefaultIKRig.ini).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "IK Max LOD"))
+	int32 MaxLODForIK = -1;
+
+	// Caps the scalability tier that retarget ops on this node see. Ops have a Min Tier / Max Tier and only run while the current tier is within them.
+	// The tier normally comes from the a.IKRetarget.ScalabilityTier cvar (a project quality number, 0 = lowest quality, higher = better, typically set per quality level in ini).
+	// This cap is applied on top, so game code can drop individual characters to a lower tier (ie characters that are not being viewed) by binding this pin.
+	// A value of -1 means no cap.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Max Scalability Tier", PinHiddenByDefault, ClampMin = "-1"))
+	int32 MaxScalabilityTier = -1;
 
 	// Toggle whether to print warnings about missing or incorrectly configured retarget configurations.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (NeverAsPin))
@@ -84,7 +93,7 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	virtual bool HasPreUpdate() const override { return true; }
 	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
-	virtual int32 GetLODThreshold() const override { return LODThreshold; }
+	virtual int32 GetLODThreshold() const override { return MaxLOD; }
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_CustomProperty interface
@@ -130,6 +139,9 @@ private:
 
 	// the runtime processor used to run the retarget and generate new poses
 	FIKRetargetProcessor Processor;
+
+	// the a.IKRetarget.ScalabilityTier cvar, captured on the game thread in PreUpdate (the cvar is read on the game thread)
+	int32 ScalabilityTierFromCVar = INDEX_NONE;
 
 	// cached transforms, copied on the game thread
 	TArray<FTransform> PoseToRetargetFromComponentSpace;
