@@ -101,12 +101,12 @@ internal class LinkedAction : IExternalAction
 	/// Increment the number of dependents, recursively
 	/// </summary>
 	/// <param name="visitedActions">Set of visited actions</param>
-	/// <param name="bIsHighPriority">Propagate high priority to this and prerequisite actions</param>
-	public void IncrementDependentCount(HashSet<LinkedAction> visitedActions, bool bIsHighPriority)
+	/// <param name="isHighPriority">Propagate high priority to this and prerequisite actions</param>
+	public void IncrementDependentCount(HashSet<LinkedAction> visitedActions, bool isHighPriority)
 	{
 		if (visitedActions.Add(this))
 		{
-			if (bIsHighPriority)
+			if (isHighPriority)
 			{
 				Interlocked.Exchange(ref IsHighPriority, 1);
 			}
@@ -114,7 +114,7 @@ internal class LinkedAction : IExternalAction
 			Interlocked.Increment(ref NumTotalDependentActions);
 			foreach (LinkedAction prerequisiteAction in PrerequisiteActions)
 			{
-				prerequisiteAction.IncrementDependentCount(visitedActions, bIsHighPriority);
+				prerequisiteAction.IncrementDependentCount(visitedActions, isHighPriority);
 			}
 		}
 	}

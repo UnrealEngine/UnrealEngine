@@ -124,8 +124,8 @@ namespace UnrealBuildTool
 			List<string>? installedPlatforms;
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference?)null, BuildHostPlatform.Current.Platform);
 
-			bool bHasInstalledPlatformInfo;
-			if (ini.TryGetValue("InstalledPlatforms", "HasInstalledPlatformInfo", out bHasInstalledPlatformInfo) && bHasInstalledPlatformInfo)
+			bool hasInstalledPlatformInfo;
+			if (ini.TryGetValue("InstalledPlatforms", "HasInstalledPlatformInfo", out hasInstalledPlatformInfo) && hasInstalledPlatformInfo)
 			{
 				s_installedPlatformConfigurations = [];
 				if (ini.GetArray("InstalledPlatforms", "InstalledPlatformConfigurations", out installedPlatforms))
@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 			platformConfiguration = platformConfiguration.TrimStart('(');
 			platformConfiguration = platformConfiguration.TrimEnd(')');
 
-			bool bCanCreateEntry = true;
+			bool canCreateEntry = true;
 
 			string configurationName;
 			UnrealTargetConfiguration configuration = UnrealTargetConfiguration.Unknown;
@@ -166,7 +166,7 @@ namespace UnrealBuildTool
 			if (configuration == UnrealTargetConfiguration.Unknown)
 			{
 				//				Logger.LogWarning("Unable to read configuration from {PlatformConfiguration}", PlatformConfiguration);
-				bCanCreateEntry = false;
+				canCreateEntry = false;
 			}
 
 			string platformName;
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 				if (!UnrealTargetPlatform.IsValidName(platformName))
 				{
 					//					Logger.LogWarning("Unable to read platform from {PlatformConfiguration}", PlatformConfiguration);
-					bCanCreateEntry = false;
+					canCreateEntry = false;
 				}
 			}
 
@@ -214,19 +214,19 @@ namespace UnrealBuildTool
 			if (projectType == EProjectType.Unknown)
 			{
 				//				Logger.LogWarning("Unable to read project type from {PlatformConfiguration}", PlatformConfiguration);
-				bCanCreateEntry = false;
+				canCreateEntry = false;
 			}
 
 			string canBeDisplayedString;
-			bool bCanBeDisplayed = false;
+			bool canBeDisplayed = false;
 			if (ParseSubValue(platformConfiguration, "bCanBeDisplayed=", out canBeDisplayedString))
 			{
-				bCanBeDisplayed = Convert.ToBoolean(canBeDisplayedString);
+				canBeDisplayed = Convert.ToBoolean(canBeDisplayedString);
 			}
 
-			if (bCanCreateEntry)
+			if (canCreateEntry)
 			{
-				s_installedPlatformConfigurations!.Add(new InstalledPlatformConfiguration(configuration, UnrealTargetPlatform.Parse(platformName), platformType, architecture, requiredFile, projectType, bCanBeDisplayed));
+				s_installedPlatformConfigurations!.Add(new InstalledPlatformConfiguration(configuration, UnrealTargetPlatform.Parse(platformName), platformType, architecture, requiredFile, projectType, canBeDisplayed));
 			}
 		}
 

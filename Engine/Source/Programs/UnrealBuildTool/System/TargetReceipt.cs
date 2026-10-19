@@ -685,12 +685,12 @@ namespace UnrealBuildTool
 						if (!runtimeDependencyObject.TryGetEnumField("Type", out type))
 						{
 							// Previous format included an optional IgnoreIfMissing flag, which was only used for debug files. We can explicitly reference them as DebugNonUFS files now.
-							bool bIgnoreIfMissing;
-							if (runtimeDependencyObject.TryGetBoolField("IgnoreIfMissing", out bIgnoreIfMissing))
+							bool ignoreIfMissing;
+							if (runtimeDependencyObject.TryGetBoolField("IgnoreIfMissing", out ignoreIfMissing))
 							{
-								bIgnoreIfMissing = false;
+								ignoreIfMissing = false;
 							}
-							type = bIgnoreIfMissing ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
+							type = ignoreIfMissing ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
 						}
 
 						receipt.RuntimeDependencies.Add(file, type);

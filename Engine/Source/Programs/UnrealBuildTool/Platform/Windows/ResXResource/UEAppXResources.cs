@@ -379,8 +379,8 @@ namespace UnrealBuildTool
 				}
 
 				// remove old version, if any
-				bool bFileExists = FileReference.Exists(targetFile);
-				if (bFileExists)
+				bool fileExists = FileReference.Exists(targetFile);
+				if (fileExists)
 				{
 					try
 					{
@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 				// copy new version
 				try
 				{
-					if (bFileExists)
+					if (fileExists)
 					{
 						_logger.LogDebug("    updating {Path}", Utils.MakePathRelativeTo(targetFile.FullName, outputDirectory.FullName!));
 					}
@@ -488,11 +488,11 @@ namespace UnrealBuildTool
 
 			// The resource database is dependent on everything else calculated here (manifest, resource string tables, binary resources).
 			// So if any file has been updated we'll need to run the config.
-			bool bHadStaleResources = RemoveStaleResourceFiles(_filesToCopy.Values, OutputDirectory);
+			bool hadStaleResources = RemoveStaleResourceFiles(_filesToCopy.Values, OutputDirectory);
 			List<FileReference> updatedFilePaths = CopyFilesToOutput(OutputDirectory);
 			FileReference targetResourceIndexFile = FileReference.Combine(OutputDirectory, "resources.pri");
 
-			if (bHadStaleResources || updatedFilePaths.Any() || !FileReference.Exists(targetResourceIndexFile))
+			if (hadStaleResources || updatedFilePaths.Any() || !FileReference.Exists(targetResourceIndexFile))
 			{
 				// Create resource index configuration
 				FileReference resourceConfigFile = FileReference.Combine(IntermediateDirectory, "priconfig.xml");
@@ -552,7 +552,7 @@ namespace UnrealBuildTool
 			}
 
 			// Report if nothing was changed
-			if (!bHadStaleResources && !updatedFilePaths.Any())
+			if (!hadStaleResources && !updatedFilePaths.Any())
 			{
 				_logger.LogDebug($"Manifest resource files are up to date");
 			}

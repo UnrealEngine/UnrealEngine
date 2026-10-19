@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 		public static bool ConditionalMakeTempTargetForHybridProject(FileReference UProjectFile, ILogger Logger)
 		{
 			string? reason;
-			bool bIsHybrid = IsHybridContentOnlyProject(UProjectFile, out reason, Logger);
+			bool isHybrid = IsHybridContentOnlyProject(UProjectFile, out reason, Logger);
 
 			DirectoryReference tempDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
 
@@ -216,11 +216,11 @@ namespace UnrealBuildTool
 			FileReference sourceFileLocation = FileReference.Combine(tempDir, projectName + ".cpp");
 
 			// if all files exist, early out
-			bool bWasHybrid = targetFiles.Values.All(x => FileReference.Exists(x)) && FileReference.Exists(moduleLocation) && FileReference.Exists(sourceFileLocation);
-			if (!bIsHybrid)
+			bool wasHybrid = targetFiles.Values.All(x => FileReference.Exists(x)) && FileReference.Exists(moduleLocation) && FileReference.Exists(sourceFileLocation);
+			if (!isHybrid)
 			{
 				// clean up if needed
-				if (bWasHybrid)
+				if (wasHybrid)
 				{
 					Logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", projectName);
 					DirectoryReference.Delete(tempDir, bRecursive: true);
@@ -229,7 +229,7 @@ namespace UnrealBuildTool
 			}
 
 			// if the files existed, just leave them be
-			if (bIsHybrid && bWasHybrid)
+			if (isHybrid && wasHybrid)
 			{
 				return true;
 			}
@@ -347,13 +347,13 @@ namespace UnrealBuildTool
 				.Where(x => x.Value.bIsEnabled)
 				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64", StringComparison.Ordinal)))];
 
-			bool bHasCode = ProjectHasCode(uprojectFile, bCheckForTempTargets: false);
+			bool hasCode = ProjectHasCode(uprojectFile, bCheckForTempTargets: false);
 			foreach (UnrealTargetPlatform platform in platforms)
 			{
 				foreach (UnrealTargetConfiguration configuration in configurations)
 				{
 					string? innerReason;
-					if (RequiresTempTarget(uprojectFile, bHasCode, platform, configuration, TargetType.Game, out innerReason, logger))
+					if (RequiresTempTarget(uprojectFile, hasCode, platform, configuration, TargetType.Game, out innerReason, logger))
 					{
 						string platformNames = String.Join(", ", platforms.Select(x => x.ToString()));
 						Reason = $"{uprojectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {platformNames} because: {innerReason}.";
@@ -367,10 +367,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// NOTE: This function must mirror the functionality of TargetPlatformBase::RequiresTempTarget
 		/// </summary>
-		private static bool RequiresTempTarget(FileReference rawProjectPath, bool bProjectHasCode, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, out string? outReason, ILogger logger)
+		private static bool RequiresTempTarget(FileReference rawProjectPath, bool projectHasCode, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, out string? outReason, ILogger logger)
 		{
 			// check to see if we already have a Target.cs file
-			if (bProjectHasCode)
+			if (projectHasCode)
 			{
 				outReason = null;
 				return false;
@@ -473,7 +473,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static bool GetCodePluginsForTarget(ProjectDescriptor? projectDescriptor, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, HashSet<string> codePluginNames, Dictionary<string, PluginInfo> allPlugins, out PluginReferenceDescriptor? outMissingPlugin, ILogger logger)
 		{
-			bool bLoadPluginsForTargetPlatforms = (targetType == TargetType.Editor);
+			bool loadPluginsForTargetPlatforms = (targetType == TargetType.Editor);
 
 			// Map of all enabled plugins
 			Dictionary<string, PluginInfo> enabledPlugins = new(StringComparer.OrdinalIgnoreCase);
@@ -481,12 +481,12 @@ namespace UnrealBuildTool
 			// Keep a set of all the plugin names that have been configured. We read configuration data from different places, but only configure a plugin from the first place that it's referenced.
 			HashSet<string> configuredPluginNames = new(StringComparer.OrdinalIgnoreCase);
 
-			bool bAllowEnginePluginsEnabledByDefault = true;
+			bool allowEnginePluginsEnabledByDefault = true;
 
 			// Find all the plugin references in the project file
 			if (projectDescriptor != null)
 			{
-				bAllowEnginePluginsEnabledByDefault = !projectDescriptor.DisableEnginePluginsByDefault;
+				allowEnginePluginsEnabledByDefault = !projectDescriptor.DisableEnginePluginsByDefault;
 				if (projectDescriptor.Plugins != null)
 				{
 					// Copy the plugin references, since we may modify the project if any plugins are missing
@@ -495,7 +495,7 @@ namespace UnrealBuildTool
 						if (!configuredPluginNames.Contains(pluginReference.Name))
 						{
 							PluginReferenceDescriptor? missingPlugin;
-							if (!ConfigureEnabledPluginForTarget(pluginReference, null, platform, configuration, targetType, bLoadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
+							if (!ConfigureEnabledPluginForTarget(pluginReference, null, platform, configuration, targetType, loadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
 							{
 								outMissingPlugin = missingPlugin;
 								return false;
@@ -509,10 +509,10 @@ namespace UnrealBuildTool
 			// Add the plugins which are enabled by default
 			foreach (KeyValuePair<string, PluginInfo> pluginPair in allPlugins)
 			{
-				if (pluginPair.Value.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) && !configuredPluginNames.Contains(pluginPair.Key))
+				if (pluginPair.Value.IsEnabledByDefault(allowEnginePluginsEnabledByDefault) && !configuredPluginNames.Contains(pluginPair.Key))
 				{
 					PluginReferenceDescriptor? missingPlugin;
-					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(pluginPair.Key, null, true), null, platform, configuration, targetType, bLoadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
+					if (!ConfigureEnabledPluginForTarget(new PluginReferenceDescriptor(pluginPair.Key, null, true), null, platform, configuration, targetType, loadPluginsForTargetPlatforms, allPlugins, enabledPlugins, out missingPlugin, logger))
 					{
 						outMissingPlugin = missingPlugin;
 						return false;
@@ -522,15 +522,15 @@ namespace UnrealBuildTool
 			}
 
 			// Figure out which plugins have code 
-			bool bBuildDeveloperTools = (targetType == TargetType.Editor || targetType == TargetType.Program || (configuration != UnrealTargetConfiguration.Test && configuration != UnrealTargetConfiguration.Shipping));
-			bool bRequiresCookedData = (targetType != TargetType.Editor);
+			bool buildDeveloperTools = (targetType == TargetType.Editor || targetType == TargetType.Program || (configuration != UnrealTargetConfiguration.Test && configuration != UnrealTargetConfiguration.Shipping));
+			bool requiresCookedData = (targetType != TargetType.Editor);
 			foreach (KeyValuePair<string, PluginInfo> pair in enabledPlugins)
 			{
 				if (pair.Value.Descriptor.Modules != null)
 				{
 					foreach (ModuleDescriptor module in pair.Value.Descriptor.Modules)
 					{
-						if (module.IsCompiledInConfiguration(platform, configuration, "", targetType, bBuildDeveloperTools, bRequiresCookedData))
+						if (module.IsCompiledInConfiguration(platform, configuration, "", targetType, buildDeveloperTools, requiresCookedData))
 						{
 							codePluginNames.Add(pair.Key);
 							break;
@@ -546,7 +546,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// NOTE: This function should mirror FPluginManager::ConfigureEnabledPluginForTarget
 		/// </summary>
-		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor firstReference, string? targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, bool bLoadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> allPlugins, Dictionary<string, PluginInfo> enabledPlugins, out PluginReferenceDescriptor? outMissingPlugin, ILogger logger)
+		static bool ConfigureEnabledPluginForTarget(PluginReferenceDescriptor firstReference, string? targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, bool loadPluginsForTargetPlatforms, Dictionary<string, PluginInfo> allPlugins, Dictionary<string, PluginInfo> enabledPlugins, out PluginReferenceDescriptor? outMissingPlugin, ILogger logger)
 		{
 			if (!enabledPlugins.ContainsKey(firstReference.Name))
 			{
@@ -570,7 +570,7 @@ namespace UnrealBuildTool
 					}
 
 					// Check if the plugin is required for this platform
-					if (!bLoadPluginsForTargetPlatforms && !reference.IsSupportedTargetPlatform(platform))
+					if (!loadPluginsForTargetPlatforms && !reference.IsSupportedTargetPlatform(platform))
 					{
 						logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform", reference.Name);
 						continue;
@@ -593,7 +593,7 @@ namespace UnrealBuildTool
 					}
 
 					// Check the plugin supports this platform
-					if (!bLoadPluginsForTargetPlatforms && !plugin.Descriptor.SupportsTargetPlatform(platform))
+					if (!loadPluginsForTargetPlatforms && !plugin.Descriptor.SupportsTargetPlatform(platform))
 					{
 						logger.LogDebug("Ignoring plugin '{Arg0}' due to unsupported platform in plugin descriptor", reference.Name);
 						continue;

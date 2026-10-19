@@ -101,15 +101,15 @@ namespace UnrealBuildTool
 		/// <param name="outputFile">Output file to write to</param>
 		/// <param name="arguments"></param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="bIncludeAllTargets">Include all targets even if a default target is specified for a given target type.</param>
-		/// <param name="bIncludeParentAssembly">Include all targets from parent assemblies (useful for EngineRules which can be chained)</param>
-		/// <param name="bIncludeProgramTargets">Include or exclude all program targets, has presedence over bIncludeAllTargets.</param>
+		/// <param name="includeAllTargets">Include all targets even if a default target is specified for a given target type.</param>
+		/// <param name="includeParentAssembly">Include all targets from parent assemblies (useful for EngineRules which can be chained)</param>
+		/// <param name="includeProgramTargets">Include or exclude all program targets, has presedence over bIncludeAllTargets.</param>
 		public static void WriteTargetInfo(FileReference? projectFile, RulesAssembly assembly, FileReference outputFile, CommandLineArguments arguments, ILogger logger,
-			bool bIncludeAllTargets = true, bool bIncludeParentAssembly = false, bool bIncludeProgramTargets = true)
+			bool includeAllTargets = true, bool includeParentAssembly = false, bool includeProgramTargets = true)
 		{
 			// Construct all the targets in this assembly
 			List<string> targetNames = [];
-			assembly.GetAllTargetNames(targetNames, bIncludeParentAssembly);
+			assembly.GetAllTargetNames(targetNames, includeParentAssembly);
 
 			ConcurrentDictionary<TargetType, string?> defaultTargetNameCache = [];
 			ConcurrentBag<(string name, TargetType type, FileReference? path, bool? isDefaultTarget)> entries = [];
@@ -136,12 +136,12 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				bool? bIsDefaultTarget = null;
+				bool? isDefaultTarget = null;
 
 				// Program targets are controlled by bIncludeProgramTargets which has presedence over bIncludeAllTargets
 				if (targetRules.Type == TargetType.Program)
 				{
-					if (!bIncludeProgramTargets)
+					if (!includeProgramTargets)
 					{
 						return;
 					}
@@ -156,12 +156,12 @@ namespace UnrealBuildTool
 							t => ProjectFileGenerator.GetProjectDefaultTargetNameForType(projectFile.Directory, t));
 						if (defaultTargetName != null)
 						{
-							bIsDefaultTarget = defaultTargetName == targetName;
+							isDefaultTarget = defaultTargetName == targetName;
 						}
 					}
 
 					// If we don't want all targets, skip over non-defaults.
-					if (!bIncludeAllTargets && bIsDefaultTarget.HasValue && !bIsDefaultTarget.Value)
+					if (!includeAllTargets && isDefaultTarget.HasValue && !isDefaultTarget.Value)
 					{
 						return;
 					}
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 				// Get the path to the target
 				FileReference? path = assembly.GetTargetFileName(targetName);
 
-				entries.Add((targetName, targetRules.Type, path, bIsDefaultTarget));
+				entries.Add((targetName, targetRules.Type, path, isDefaultTarget));
 			});
 
 			// Generate json
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 					}
 					writer.WriteValue("Type", type.ToString());
 
-					if (bIncludeAllTargets && isDefaultTarget.HasValue)
+					if (includeAllTargets && isDefaultTarget.HasValue)
 					{
 						writer.WriteValue("DefaultTarget", isDefaultTarget.Value);
 					}

@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bUseVfs = reader.ReadBool();
+			UseVfs = reader.ReadBool();
 		}
 
 		/// <summary>
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 			Lookup = [.. other.Lookup];
 			Extras = new(other.Extras);
 			FolderNames = new(other.FolderNames);
-			bUseVfs = other.bUseVfs;
+			UseVfs = other.UseVfs;
 		}
 
 		/// <summary>
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 				writer.WriteCompactDirectoryReference(item.Item2.local);
 			});
 			writer.WriteDictionary(Extras, key => writer.WriteString(key), value => writer.WriteCompactDirectoryReference(value.local));
-			writer.WriteBool(bUseVfs);
+			writer.WriteBool(UseVfs);
 		}
 
 		/// <summary>
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 		public bool GetVfsOverlayPath(FileSystemReference reference, [NotNullWhen(true)] out string? vfsPath)
 		{
 			vfsPath = null;
-			if (!bUseVfs)
+			if (!UseVfs)
 			{
 				return false;
 			}
@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public FileReference GetLocalPath(FileReference reference)
 		{
-			if (!bUseVfs)
+			if (!UseVfs)
 			{
 				return reference;
 			}
@@ -363,7 +363,7 @@ namespace UnrealBuildTool
 
 			if (Object.TryGetBoolField("bUseVfs", out bool useVfs))
 			{
-				bUseVfs = useVfs;
+				UseVfs = useVfs;
 			}
 		}
 
@@ -415,7 +415,7 @@ namespace UnrealBuildTool
 				writer.WriteArrayEnd();
 			}
 
-			writer.WriteValue("bUseVfs", bUseVfs);
+			writer.WriteValue("bUseVfs", UseVfs);
 		}
 
 		/// <summary>
@@ -446,6 +446,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set to true to make sure all created paths are using virtual path
 		/// </summary>
-		public bool bUseVfs { get; set; }
+		public bool UseVfs { get; set; }
 	}
 }

@@ -289,8 +289,8 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					bool bPromoteToChoiceVersion = plugin.Descriptor.Version > existingPluginSet.ChoiceVersion?.Descriptor.Version;
-					existingPluginSet.Add(plugin, bPromoteToChoiceVersion);
+					bool promoteToChoiceVersion = plugin.Descriptor.Version > existingPluginSet.ChoiceVersion?.Descriptor.Version;
+					existingPluginSet.Add(plugin, promoteToChoiceVersion);
 				}
 			}
 			return nameToPluginInfos;
@@ -689,19 +689,19 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			bool bAllowEnginePluginsEnabledByDefault = (Project == null || !Project.DisableEnginePluginsByDefault);
-			bool bEnabled = Plugin.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault);
+			bool allowEnginePluginsEnabledByDefault = (Project == null || !Project.DisableEnginePluginsByDefault);
+			bool enabled = Plugin.IsEnabledByDefault(allowEnginePluginsEnabledByDefault);
 			if (Project != null && Project.Plugins != null)
 			{
 				foreach (PluginReferenceDescriptor pluginReference in Project.Plugins)
 				{
 					if (String.Equals(pluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.bOptional)
 					{
-						bEnabled = pluginReference.IsEnabledForPlatform(Platform) && pluginReference.IsEnabledForTargetConfiguration(Configuration) && pluginReference.IsEnabledForTarget(TargetType);
+						enabled = pluginReference.IsEnabledForPlatform(Platform) && pluginReference.IsEnabledForTargetConfiguration(Configuration) && pluginReference.IsEnabledForTarget(TargetType);
 					}
 				}
 			}
-			return bEnabled;
+			return enabled;
 		}
 
 		/// <summary>
@@ -717,20 +717,20 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin should be enabled for this project</returns>
 		public static bool IsPluginCompiledForTarget(PluginInfo Plugin, ProjectDescriptor Project, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bRequiresCookedData, UnrealArchitectures? Architectures = null)
 		{
-			bool bCompiledForTarget = false;
+			bool compiledForTarget = false;
 			if (IsPluginEnabledForTarget(Plugin, Project, Platform, Configuration, TargetType) && Plugin.Descriptor.Modules != null)
 			{
-				bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
+				bool buildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
 				foreach (ModuleDescriptor module in Plugin.Descriptor.Modules)
 				{
-					if (module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, bBuildDeveloperTools, bRequiresCookedData, Architectures))
+					if (module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, buildDeveloperTools, bRequiresCookedData, Architectures))
 					{
-						bCompiledForTarget = true;
+						compiledForTarget = true;
 						break;
 					}
 				}
 			}
-			return bCompiledForTarget;
+			return compiledForTarget;
 		}
 	}
 }

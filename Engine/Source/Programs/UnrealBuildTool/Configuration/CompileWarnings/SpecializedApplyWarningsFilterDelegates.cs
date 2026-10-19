@@ -24,9 +24,9 @@ namespace UnrealBuildTool
 
 			bool versionMin = context._toolChainVersion >= new VersionNumber(19);
 			bool isExcludedVersion = context._toolChainVersion == new VersionNumber(19, 0, 0);
-			bool bIsAndroidClang19 = isExcludedVersion && context._compileEnvironment.Platform == UnrealTargetPlatform.Android;
+			bool isAndroidClang19 = isExcludedVersion && context._compileEnvironment.Platform == UnrealTargetPlatform.Android;
 
-			return versionMin && !bIsAndroidClang19;
+			return versionMin && !isAndroidClang19;
 		}
 	}
 }

@@ -551,8 +551,8 @@ namespace UnrealBuildTool
 			public Dictionary<string, XElement> ElementVariables;
 
 			/** Local context trace */
-			public bool bTrace;
-			public bool bTraceFilename;
+			public bool Trace;
+			public bool TraceFilename;
 
 			public UPLContext(string inFilename, (string UEArch, string NativeArch) arch, string pluginDir)
 			{
@@ -573,8 +573,8 @@ namespace UnrealBuildTool
 				StringVariables["UnrealArch"] = arch.UEArch;
 				StringVariables["Architecture"] = arch.NativeArch;
 
-				bTrace = false;
-				bTraceFilename = false;
+				Trace = false;
+				TraceFilename = false;
 			}
 		}
 
@@ -929,7 +929,7 @@ namespace UnrealBuildTool
 		}
 
 		[return: NotNullIfNotNull(nameof(fallback))]
-		private string? GetAttribute(UPLContext context, XElement node, string attributeName, bool bExpand = true, bool bRequired = true, string? fallback = null)
+		private string? GetAttribute(UPLContext context, XElement node, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
 		{
 			XAttribute? attribute = node.Attribute(attributeName);
 			if (attribute == null)
@@ -941,11 +941,11 @@ namespace UnrealBuildTool
 				return fallback;
 			}
 			string result = attribute.Value;
-			return bExpand ? ExpandVariables(context, result) : result;
+			return expand ? ExpandVariables(context, result) : result;
 		}
 
 		[return: NotNullIfNotNull(nameof(fallback))]
-		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace Namespace, string attributeName, bool bExpand = true, bool bRequired = true, string? fallback = null)
+		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace Namespace, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
 		{
 			XAttribute? attribute = node.Attribute(Namespace + attributeName);
 			if (attribute == null)
@@ -957,7 +957,7 @@ namespace UnrealBuildTool
 				return fallback;
 			}
 			string result = attribute.Value;
-			return bExpand ? ExpandVariables(context, result) : result;
+			return expand ? ExpandVariables(context, result) : result;
 		}
 
 		private static Dictionary<string, ConfigCacheIni_UPL>? s_configCache = null;
@@ -1008,7 +1008,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static void CopyFileDirectory(string sourceDir, string destDir, ILogger logger, bool bForce = false)
+		private static void CopyFileDirectory(string sourceDir, string destDir, ILogger logger, bool force = false)
 		{
 			if (!Directory.Exists(sourceDir))
 			{
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool
 				// make the dst filename with the same structure as it was in SourceDir
 				string destFilename = Path.Combine(destDir, Utils.MakePathRelativeTo(filename, sourceDir));
 
-				if (bForce || FilesAreDifferent(filename, destFilename, logger))
+				if (force || FilesAreDifferent(filename, destFilename, logger))
 				{
 					if (File.Exists(destFilename))
 					{
@@ -1158,9 +1158,9 @@ namespace UnrealBuildTool
 			while (executionStack.Count > 0)
 			{
 				XElement node = executionStack.Pop();
-				if (s_globalTrace || currentContext.bTrace)
+				if (s_globalTrace || currentContext.Trace)
 				{
-					_logger.LogInformation("Execute: '{Node}'", TraceNodeString(currentContext, node, s_globalTraceFilename || currentContext.bTraceFilename));
+					_logger.LogInformation("Execute: '{Node}'", TraceNodeString(currentContext, node, s_globalTraceFilename || currentContext.TraceFilename));
 				}
 				switch (node.Name.ToString())
 				{
@@ -1169,13 +1169,13 @@ namespace UnrealBuildTool
 							string? traceFilename = GetAttribute(currentContext, node, "filename");
 							if (traceFilename != null)
 							{
-								currentContext.bTraceFilename = StringToBool(traceFilename);
+								currentContext.TraceFilename = StringToBool(traceFilename);
 							}
 							string? enable = GetAttribute(currentContext, node, "enable");
 							if (enable != null)
 							{
-								currentContext.bTrace = StringToBool(enable);
-								if (!s_globalTrace && currentContext.bTrace)
+								currentContext.Trace = StringToBool(enable);
+								if (!s_globalTrace && currentContext.Trace)
 								{
 									_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 								}
@@ -1185,7 +1185,7 @@ namespace UnrealBuildTool
 
 					case "dumpvars":
 						{
-							if (!s_globalTrace && !currentContext.bTrace)
+							if (!s_globalTrace && !currentContext.Trace)
 							{
 								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
@@ -1204,7 +1204,7 @@ namespace UnrealBuildTool
 								executionStack.Push(instruction);
 							}
 
-							if (s_globalTrace || currentContext.bTrace)
+							if (s_globalTrace || currentContext.Trace)
 							{
 								_logger.LogInformation("Context: '{Context}' using Architecture='{Arch}', NodeName='{NodeName}', Input='{Input}'", currentContext.StringVariables["PluginDir"], architecture, nodeName, input);
 							}
@@ -1436,7 +1436,7 @@ namespace UnrealBuildTool
 							if (name != null)
 							{
 								// make sure it isn't already added
-								bool bFound = false;
+								bool found = false;
 								foreach (XElement element in xmlWork.Descendants("uses-permission"))
 								{
 									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
@@ -1444,14 +1444,14 @@ namespace UnrealBuildTool
 									{
 										if (attribute.Value == name)
 										{
-											bFound = true;
+											found = true;
 											break;
 										}
 									}
 								}
 
 								// add it if not found
-								if (!bFound)
+								if (!found)
 								{
 									// Get the attributes and apply any variable expansion needed
 									List<XAttribute> attributeList = [.. node.Attributes()];
@@ -1494,7 +1494,7 @@ namespace UnrealBuildTool
 							if (name != null)
 							{
 								// make sure it isn't already added
-								bool bFound = false;
+								bool found = false;
 								foreach (XElement element in xmlWork.Descendants("uses-feature"))
 								{
 									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
@@ -1502,14 +1502,14 @@ namespace UnrealBuildTool
 									{
 										if (attribute.Value == name)
 										{
-											bFound = true;
+											found = true;
 											break;
 										}
 									}
 								}
 
 								// add it if not found
-								if (!bFound)
+								if (!found)
 								{
 									// Get the attributes and apply any variable expansion needed
 									List<XAttribute> attributeList = [.. node.Attributes()];
@@ -1552,7 +1552,7 @@ namespace UnrealBuildTool
 							if (name != null)
 							{
 								// make sure it isn't already added
-								bool bFound = false;
+								bool found = false;
 								foreach (XElement element in xmlWork.Descendants("uses-library"))
 								{
 									XAttribute? attribute = element.Attribute(_xmlDefaultNameSpace + "name");
@@ -1560,14 +1560,14 @@ namespace UnrealBuildTool
 									{
 										if (attribute.Value == name)
 										{
-											bFound = true;
+											found = true;
 											break;
 										}
 									}
 								}
 
 								// add it if not found
-								if (!bFound)
+								if (!found)
 								{
 									// Get the attributes and apply any variable expansion needed
 									List<XAttribute> attributeList = [.. node.Attributes()];
@@ -1607,7 +1607,7 @@ namespace UnrealBuildTool
 					case "removeElement":
 						{
 							string? tag = GetAttribute(currentContext, node, "tag");
-							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							bool once = StringToBool(GetAttribute(currentContext, node, "once", true, false));
 							if (tag != null)
 							{
 								if (tag == "$")
@@ -1622,7 +1622,7 @@ namespace UnrealBuildTool
 									foreach (XElement element in xmlWork.Descendants(tag).ToList())
 									{
 										element.Remove();
-										if (bOnce)
+										if (once)
 										{
 											break;
 										}
@@ -1636,7 +1636,7 @@ namespace UnrealBuildTool
 						{
 							string? tag = GetAttribute(currentContext, node, "tag");
 							string? name = GetAttribute(currentContext, node, "name");
-							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							bool once = StringToBool(GetAttribute(currentContext, node, "once", true, false));
 							if (tag != null && name != null)
 							{
 								XElement? element;
@@ -1676,7 +1676,7 @@ namespace UnrealBuildTool
 									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
 										addSet.Add(workNode);
-										if (bOnce)
+										if (once)
 										{
 											break;
 										}
@@ -1693,7 +1693,7 @@ namespace UnrealBuildTool
 					case "addElements":
 						{
 							string? tag = GetAttribute(currentContext, node, "tag");
-							bool bOnce = StringToBool(GetAttribute(currentContext, node, "once", true, false));
+							bool once = StringToBool(GetAttribute(currentContext, node, "once", true, false));
 							if (tag != null)
 							{
 								if (tag.StartsWith('$'))
@@ -1724,7 +1724,7 @@ namespace UnrealBuildTool
 									foreach (XElement workNode in currentElement.Descendants(tag))
 									{
 										addSet.Add(workNode);
-										if (bOnce)
+										if (once)
 										{
 											break;
 										}
@@ -1817,13 +1817,13 @@ namespace UnrealBuildTool
 						{
 							string? src = GetAttribute(currentContext, node, "src");
 							string? dst = GetAttribute(currentContext, node, "dst");
-							bool bForce = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
+							bool force = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
 							if (src != null && dst != null)
 							{
 								if (File.Exists(src))
 								{
 									// check to see if newer than last time we copied
-									if (bForce || FilesAreDifferent(src, dst, _logger))
+									if (force || FilesAreDifferent(src, dst, _logger))
 									{
 										if (File.Exists(dst))
 										{
@@ -1852,11 +1852,11 @@ namespace UnrealBuildTool
 						{
 							string? src = GetAttribute(currentContext, node, "src");
 							string? dst = GetAttribute(currentContext, node, "dst");
-							bool bForce = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
+							bool force = StringToBool(GetAttribute(currentContext, node, "force", true, false, "true"));
 							if (src != null && dst != null)
 							{
-								CopyFileDirectory(src, dst, _logger, bForce);
-								_logger.LogInformation("\nDirectory {Src} copied to {Dst} ({Force})", src, dst, bForce);
+								CopyFileDirectory(src, dst, _logger, force);
+								_logger.LogInformation("\nDirectory {Src} copied to {Dst} ({Force})", src, dst, force);
 							}
 						}
 						break;
@@ -1864,7 +1864,7 @@ namespace UnrealBuildTool
 					case "deleteFiles":
 						{
 							string? filespec = GetAttribute(currentContext, node, "filespec");
-							bool bRecursive = StringToBool(GetAttribute(currentContext, node, "recursive", true, false, "false"));
+							bool recursive = StringToBool(GetAttribute(currentContext, node, "recursive", true, false, "false"));
 							if (filespec != null)
 							{
 								if (filespec.Contains(':', StringComparison.Ordinal) || filespec.Contains("..", StringComparison.Ordinal))
@@ -1874,7 +1874,7 @@ namespace UnrealBuildTool
 								else
 								{
 									// force relative to BuildDir (and only from global context so someone doesn't try to be clever)
-									DeleteFiles(Path.Combine(_globalContext.StringVariables["BuildDir"], filespec), bRecursive, _logger);
+									DeleteFiles(Path.Combine(_globalContext.StringVariables["BuildDir"], filespec), recursive, _logger);
 								}
 							}
 						}
@@ -2666,11 +2666,11 @@ namespace UnrealBuildTool
 			return _globalContext.StringVariables["Output"];
 		}
 
-		public void Init(IEnumerable<string> architectures, bool bDistribution, string engineDirectory, string buildDirectory, string projectDirectory, string configuration, bool bIsEmbedded,
-			bool bPerArchBuildDir = false, Dictionary<string, string>? archRemapping = null)
+		public void Init(IEnumerable<string> architectures, bool distribution, string engineDirectory, string buildDirectory, string projectDirectory, string configuration, bool isEmbedded,
+			bool perArchBuildDir = false, Dictionary<string, string>? archRemapping = null)
 		{
-			_globalContext.BoolVariables["Distribution"] = bDistribution;
-			_globalContext.BoolVariables["IsEmbedded"] = bIsEmbedded;
+			_globalContext.BoolVariables["Distribution"] = distribution;
+			_globalContext.BoolVariables["IsEmbedded"] = isEmbedded;
 			_globalContext.StringVariables["Configuration"] = configuration;
 
 			_globalContext.StringVariables["EngineDir"] = engineDirectory.Replace("\\", "/", StringComparison.Ordinal);
@@ -2704,7 +2704,7 @@ namespace UnrealBuildTool
 
 			foreach (string arch in architectures)
 			{
-				if (bPerArchBuildDir)
+				if (perArchBuildDir)
 				{
 					string activeArch = arch;
 					if (archRemapping != null && archRemapping.ContainsKey(activeArch))
@@ -3251,7 +3251,7 @@ namespace UnrealBuildTool
 
 				// Line Index for exceptions
 				int lineIndex = 1;
-				bool bMultiLine = false;
+				bool multiLine = false;
 				string singleValue = "";
 				string key = "";
 				ParseAction lastAction = ParseAction.None;
@@ -3261,13 +3261,13 @@ namespace UnrealBuildTool
 				{
 					string trimmedLine = line.Trim();
 					// Multiline value support
-					bool bWasMultiLine = bMultiLine;
-					bMultiLine = trimmedLine.EndsWith('\\');
-					if (bMultiLine)
+					bool wasMultiLine = multiLine;
+					multiLine = trimmedLine.EndsWith('\\');
+					if (multiLine)
 					{
 						trimmedLine = trimmedLine.Substring(0, trimmedLine.Length - 1).TrimEnd();
 					}
-					if (!bWasMultiLine)
+					if (!wasMultiLine)
 					{
 						if (trimmedLine.StartsWith('['))
 						{
@@ -3300,11 +3300,11 @@ namespace UnrealBuildTool
 							}
 						}
 					}
-					if (bWasMultiLine)
+					if (wasMultiLine)
 					{
 						singleValue += trimmedLine;
 					}
-					if (!bMultiLine && lastAction != ParseAction.None && currentSection != null)
+					if (!multiLine && lastAction != ParseAction.None && currentSection != null)
 					{
 						ProcessKeyValuePair(currentSection, key, singleValue, lastAction);
 						KeyValueCommand command = new();

@@ -198,7 +198,7 @@ namespace UnrealBuildTool
 			foreach ((ApplyWarningsAttribute attribute, WarningLevel level, string _) in
 				warningAttributesBuffer.OrderBy(static x => x.Attribute.Position).ThenBy(static x => x.Name, StringComparer.Ordinal))
 			{
-				attribute.ApplyWarningsToArguments(PromoteWarningLevel(level, compileEnvironment.bWarningsAsErrors), toolChainContext, warningArguments);
+				attribute.ApplyWarningsToArguments(PromoteWarningLevel(level, compileEnvironment.WarningsAsErrors), toolChainContext, warningArguments);
 			}
 
 			return warningArguments;
@@ -227,7 +227,7 @@ namespace UnrealBuildTool
 			foreach ((ApplyWarningsAttribute attribute, WarningLevel level, string _) in
 				warningAttributesBuffer.OrderBy(static x => x.Attribute.Position).ThenBy(static x => x.Name, StringComparer.Ordinal))
 			{
-				attribute.ApplyWarningsToArguments(PromoteWarningLevel(level, compileEnvironment.bWarningsAsErrors), toolChainContext, warningArguments);
+				attribute.ApplyWarningsToArguments(PromoteWarningLevel(level, compileEnvironment.WarningsAsErrors), toolChainContext, warningArguments);
 			}
 
 			return warningArguments;
@@ -332,12 +332,12 @@ namespace UnrealBuildTool
 		/// Raises <see cref="WarningLevel.Warning"/> to <see cref="WarningLevel.Error"/> when all warnings are treated as errors.
 		/// </summary>
 		/// <param name="level">The warning level of a single warning setting.</param>
-		/// <param name="bWarningsAsErrors">Whether all warnings are treated as errors.</param>
+		/// <param name="warningsAsErrors">Whether all warnings are treated as errors.</param>
 		/// <returns>The warning level to emit arguments for.</returns>
 		/// <remarks>Clang's -Wno-error=X overrides -Werror regardless of argument order, so warning level arguments must not be emitted when all warnings are errors.</remarks>
-		private static WarningLevel PromoteWarningLevel(WarningLevel level, bool bWarningsAsErrors)
+		private static WarningLevel PromoteWarningLevel(WarningLevel level, bool warningsAsErrors)
 		{
-			return (bWarningsAsErrors && level == WarningLevel.Warning) ? WarningLevel.Error : level;
+			return (warningsAsErrors && level == WarningLevel.Warning) ? WarningLevel.Error : level;
 		}
 
 		/// <summary>

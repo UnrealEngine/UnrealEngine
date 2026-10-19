@@ -18,7 +18,7 @@ namespace UnrealBuildTool
 
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = false;
+			bool success = false;
 			string projectNameRaw = ProjectFilePath.GetFileNameWithoutExtension();
 			//string ProjectPath = ProjectFilePath.FullName;
 			string projectExtension = ProjectFilePath.GetExtension();
@@ -518,9 +518,9 @@ namespace UnrealBuildTool
 				//
 				codeLiteProject.Save(projectTargetFileName);
 
-				bSuccess = true;
+				success = true;
 			}
-			return bSuccess;
+			return success;
 		}
 	}
 }

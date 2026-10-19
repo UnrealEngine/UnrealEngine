@@ -239,10 +239,10 @@ namespace UnrealBuildTool
 		// AutoRTFM compiles Linux targets with the host's in-tree EpicClang, which is laid out per host arch
 		private static void AddEpicClangToolchains(List<EpicGames.UBA.CrossArchitecturePath> toolchains)
 		{
-			bool bHostIsX64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
-			string hostArch = bHostIsX64 ? "x64" : "arm64";
-			string crossArch = bHostIsX64 ? "arm64" : "x64";
-			Architecture crossArchitecture = bHostIsX64 ? Architecture.Arm64 : Architecture.X64;
+			bool hostIsX64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+			string hostArch = hostIsX64 ? "x64" : "arm64";
+			string crossArch = hostIsX64 ? "arm64" : "x64";
+			Architecture crossArchitecture = hostIsX64 ? Architecture.Arm64 : Architecture.X64;
 			OSPlatform hostOs = UBAExecutor.GetHostPlatform();
 
 			DirectoryReference epicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang");
@@ -473,7 +473,7 @@ namespace UnrealBuildTool
 		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
 			// don't do any target platform stuff if SDK is not available
-			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, bIgnoreSDKCheck: true))
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true))
 			{
 				return;
 			}
@@ -518,13 +518,13 @@ namespace UnrealBuildTool
 		/// <param name="Target">The target being build</param>
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
-			bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = Target.bForceBuildShaderFormats;
 
 			if (!Target.bBuildRequiresCookedData)
 			{
 				if (ModuleName == "TargetPlatform")
 				{
-					bBuildShaderFormats = true;
+					buildShaderFormats = true;
 				}
 			}
 
@@ -541,7 +541,7 @@ namespace UnrealBuildTool
 					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
 				}
 
-				if (bBuildShaderFormats)
+				if (buildShaderFormats)
 				{
 					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
 					Rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
@@ -579,37 +579,37 @@ namespace UnrealBuildTool
 				CompileEnvironment.SystemIncludePaths.Add(new DirectoryReference("/usr/include"));
 			}
 
-			if (CompileEnvironment.bPGOOptimize != LinkEnvironment.bPGOOptimize)
+			if (CompileEnvironment.PGOOptimize != LinkEnvironment.PGOOptimize)
 			{
 				throw new BuildException("Inconsistency between PGOOptimize settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.bPGOOptimize,
-					LinkEnvironment.bPGOOptimize
+					CompileEnvironment.PGOOptimize,
+					LinkEnvironment.PGOOptimize
 				);
 			}
 
-			if (CompileEnvironment.bPGOProfile != LinkEnvironment.bPGOProfile)
+			if (CompileEnvironment.PGOProfile != LinkEnvironment.PGOProfile)
 			{
 				throw new BuildException("Inconsistency between PGOProfile settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.bPGOProfile,
-					LinkEnvironment.bPGOProfile
+					CompileEnvironment.PGOProfile,
+					LinkEnvironment.PGOProfile
 				);
 			}
 
-			LinkEnvironment.bCodeCoverage = CompileEnvironment.bCodeCoverage;
+			LinkEnvironment.CodeCoverage = CompileEnvironment.CodeCoverage;
 
 			// For consistency with other platforms, also enable LTO whenever doing profile-guided optimizations.
 			// Obviously both PGI (instrumented) and PGO (optimized) binaries need to have that
-			if (CompileEnvironment.bPGOProfile || CompileEnvironment.bPGOOptimize)
+			if (CompileEnvironment.PGOProfile || CompileEnvironment.PGOOptimize)
 			{
-				CompileEnvironment.bAllowLTCG = true;
-				LinkEnvironment.bAllowLTCG = true;
+				CompileEnvironment.AllowLTCG = true;
+				LinkEnvironment.AllowLTCG = true;
 			}
 
-			if (CompileEnvironment.bAllowLTCG != LinkEnvironment.bAllowLTCG)
+			if (CompileEnvironment.AllowLTCG != LinkEnvironment.AllowLTCG)
 			{
 				throw new BuildException("Inconsistency between LTCG settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.bAllowLTCG,
-					LinkEnvironment.bAllowLTCG
+					CompileEnvironment.AllowLTCG,
+					LinkEnvironment.AllowLTCG
 				);
 			}
 

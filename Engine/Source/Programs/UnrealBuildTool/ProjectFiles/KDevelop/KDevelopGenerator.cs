@@ -30,8 +30,8 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = true;
-			return bSuccess;
+			bool success = true;
+			return success;
 		}
 
 		/// <summary>
@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 					// configuration dropdown - which it sorts by group name, not title, and which has
 					// no search - effectively unusable. Without -game the full target list is emitted
 					// (matching the other generators) for those who need it.
-					if (bGeneratingGameProjectFiles && OnlyGameProject != null && !targetFile.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory))
+					if (GeneratingGameProjectFiles && OnlyGameProject != null && !targetFile.TargetFilePath.IsUnderDirectory(OnlyGameProject.Directory))
 					{
 						continue;
 					}

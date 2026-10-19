@@ -327,7 +327,7 @@ namespace UnrealBuildTool.Tests
 					Assert.IsTrue(args.Contains("/w44668"));
 
 					CppCompileEnvironment preprocessOnlyCompileEnvironment = new(newCompileEnvironment);
-					preprocessOnlyCompileEnvironment.bPreprocessOnly = true;
+					preprocessOnlyCompileEnvironment.PreprocessOnly = true;
 					args = baseWarnings.GenerateWarningCommandLineArgs(preprocessOnlyCompileEnvironment, typeof(VCToolChain));
 
 					Assert.IsFalse(args.Any());
@@ -340,12 +340,12 @@ namespace UnrealBuildTool.Tests
 					VersionNumber newVersionNumber = new(18, 9, 9);
 
 					CppCompileEnvironment deterministicCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					deterministicCompileEnvironment.bDeterministic = false;
+					deterministicCompileEnvironment.Deterministic = false;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
 
-					deterministicCompileEnvironment.bDeterministic = true;
+					deterministicCompileEnvironment.Deterministic = true;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
@@ -402,23 +402,23 @@ namespace UnrealBuildTool.Tests
 						VersionNumber newVersionNumber = new(18, 9, 9);
 
 						CppCompileEnvironment deterministicCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-						deterministicCompileEnvironment.bDeterministic = false;
+						deterministicCompileEnvironment.Deterministic = false;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 						Assert.IsFalse(args.Any());
 
-						deterministicCompileEnvironment.bDeterministic = true;
+						deterministicCompileEnvironment.Deterministic = true;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 						Assert.IsTrue(args.Count() == 1);
 						Assert.IsTrue(args.Contains("-Wno-date-time"));
 
-						deterministicCompileEnvironment.bDeterministic = false;
+						deterministicCompileEnvironment.Deterministic = false;
 						baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
 						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 						Assert.IsFalse(args.Any());
 
-						deterministicCompileEnvironment.bDeterministic = true;
+						deterministicCompileEnvironment.Deterministic = true;
 						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 
 						Assert.IsTrue(args.Count() == 2);
@@ -440,12 +440,12 @@ namespace UnrealBuildTool.Tests
 						VersionNumber newVersionNumber = new(18, 9, 9);
 
 						CppCompileEnvironment pgoOptimizedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-						pgoOptimizedCompileEnvironment.bPGOOptimize = false;
+						pgoOptimizedCompileEnvironment.PGOOptimize = false;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 						Assert.IsFalse(args.Any());
 
-						pgoOptimizedCompileEnvironment.bPGOOptimize = true;
+						pgoOptimizedCompileEnvironment.PGOOptimize = true;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 
@@ -795,7 +795,7 @@ namespace UnrealBuildTool.Tests
 				VersionNumber newVersionNumber = new(18, 9, 9);
 				CppCompileEnvironment instrumentedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!)
 				{
-					bUseAutoRTFMCompiler = true
+					UseAutoRTFMCompiler = true
 				};
 				CppCompileEnvironment uninstrumentedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 				IEnumerable<string> args = null!;
@@ -865,13 +865,13 @@ namespace UnrealBuildTool.Tests
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					compileEnvironment.bDeterministic = true;
+					compileEnvironment.Deterministic = true;
 					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsTrue(args.SequenceEqual(["-Wdate-time", "-Wno-error=date-time"]));
 
-					compileEnvironment.bWarningsAsErrors = true;
+					compileEnvironment.WarningsAsErrors = true;
 					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsTrue(args.SequenceEqual(["-Wdate-time"]));
 
@@ -892,7 +892,7 @@ namespace UnrealBuildTool.Tests
 					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, newVersionNumber);
 					Assert.IsTrue(args.SequenceEqual(["-Wunreal-engine", "-Wno-error=unreal-engine"]));
 
-					compileEnvironment.bWarningsAsErrors = true;
+					compileEnvironment.WarningsAsErrors = true;
 					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, newVersionNumber);
 					Assert.IsTrue(args.SequenceEqual(["-Wunreal-engine"]));
 
@@ -907,7 +907,7 @@ namespace UnrealBuildTool.Tests
 					defaultedWarnings.DeprecationWarningLevel = WarningLevel.Off;
 
 					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
-					compileEnvironment.bWarningsAsErrors = true;
+					compileEnvironment.WarningsAsErrors = true;
 
 					args = defaultedWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsTrue(args.Contains("-Wno-deprecated-declarations"));
@@ -927,7 +927,7 @@ namespace UnrealBuildTool.Tests
 					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(VCToolChain));
 					Assert.IsTrue(args.SequenceEqual(["/w44668"]));
 
-					compileEnvironment.bWarningsAsErrors = true;
+					compileEnvironment.WarningsAsErrors = true;
 					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(VCToolChain));
 					Assert.IsTrue(args.SequenceEqual(["/we4668"]));
 

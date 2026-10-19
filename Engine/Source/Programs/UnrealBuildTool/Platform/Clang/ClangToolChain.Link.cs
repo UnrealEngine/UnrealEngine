@@ -9,13 +9,13 @@ namespace UnrealBuildTool
 	{
 		protected virtual void GetLinkArguments_Optimizations(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			bool bLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
-			bool bThinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
-			bool bSPGOEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
+			bool ltoEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
+			bool thinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
+			bool spgoEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
 
-			if (linkEnvironment.bPGOOptimize)
+			if (linkEnvironment.PGOOptimize)
 			{
-				if (bSPGOEnabled)
+				if (spgoEnabled)
 				{
 					arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(linkEnvironment.PGOProfileFile, linkEnvironment.RootPaths)}\"");
 				}
@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 				arguments.Add("-Wno-profile-instr-unprofiled");
 				arguments.Add("-Wno-backend-plugin");
 			}
-			else if (linkEnvironment.bPGOProfile)
+			else if (linkEnvironment.PGOProfile)
 			{
 				arguments.Add("-fprofile-generate");
 
@@ -43,9 +43,9 @@ namespace UnrealBuildTool
 			}
 
 			// Link Time Optimization (LTO)
-			if (bLTOEnabled)
+			if (ltoEnabled)
 			{
-				if (bThinLTOEnabled)
+				if (thinLTOEnabled)
 				{
 					arguments.Add("-flto=thin");
 
@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 					{
 						if (bSupportsThinLTODistributor)
 						{
-							AddThinLTODistributorArguments(arguments, Info.Clang, linkEnvironment.RootPaths, bLldLink: false);
+							AddThinLTODistributorArguments(arguments, Info.Clang, linkEnvironment.RootPaths, lldLink: false);
 						}
 						else
 						{

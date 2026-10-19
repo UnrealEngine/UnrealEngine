@@ -544,7 +544,7 @@ namespace UnrealBuildTool
 		public FileReference? UpdateFilePath(CppRootPaths rootPaths)
 		{
 			FileReference? fileReference = FileReference.FromString(File);
-			if (fileReference != null && rootPaths.bUseVfs)
+			if (fileReference != null && rootPaths.UseVfs)
 			{
 				fileReference = rootPaths.GetLocalPath(fileReference);
 				File = fileReference.FullName;
@@ -778,7 +778,7 @@ namespace UnrealBuildTool
 			// Preprocess the source files with the regular toolchain
 			CppCompileEnvironment preprocessCompileEnvironment = new(compileEnvironment)
 			{
-				bPreprocessOnly = true
+				PreprocessOnly = true
 			};
 			preprocessCompileEnvironment.AdditionalArguments += " /wd4005 /wd4828 /wd5105";
 			preprocessCompileEnvironment.Definitions.Add("PVS_STUDIO");
@@ -1012,7 +1012,7 @@ namespace UnrealBuildTool
 
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph)
 		{
-			if (compileEnvironment.bDisableStaticAnalysis)
+			if (compileEnvironment.DisableStaticAnalysis)
 			{
 				return new CPPOutput();
 			}
@@ -1062,7 +1062,7 @@ namespace UnrealBuildTool
 			_innerToolChain.GenerateTypeLibraryHeader(compileEnvironment, typeLibrary, outputFile, outputHeader, graph);
 		}
 
-		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder graph)
+		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
 			throw new BuildException("Unable to link with PVS toolchain.");
 		}
@@ -1079,7 +1079,7 @@ namespace UnrealBuildTool
 
 			// Collect the sourcefile items off of the Compile action added in CompileCPPFiles so that in SingleFileCompile mode the PVSGather step is also not filtered out
 			IEnumerable<FileItem> compileSourceFiles = [.. makefile.Actions.OfType<VCCompileAction>().Select(x => x.SourceFile!)];
-			IEnumerable<CppRootPaths> allRootPaths = makefile.Actions.OfType<VCCompileAction>().Where(x => x.RootPaths.bUseVfs && x.RootPaths.Any()).Select(x => x.RootPaths);
+			IEnumerable<CppRootPaths> allRootPaths = makefile.Actions.OfType<VCCompileAction>().Where(x => x.RootPaths.UseVfs && x.RootPaths.Any()).Select(x => x.RootPaths);
 			CppRootPaths rootPaths = allRootPaths.FirstOrDefault() ?? new();
 			foreach (CppRootPaths item in allRootPaths.Except([rootPaths]))
 			{

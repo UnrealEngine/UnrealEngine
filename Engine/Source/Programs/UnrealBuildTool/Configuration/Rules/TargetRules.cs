@@ -1312,7 +1312,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks the above flags to see if target SDKs are likely to be compiled in
 		/// </summary>
-		private bool bUsesTargetSDKs => bNeedsExtraShaderFormats || bBuildDeveloperTools || bBuildTargetDeveloperTools || bForceBuildShaderFormats || bForceBuildTargetPlatforms;
+		private bool UsesTargetSDKs => bNeedsExtraShaderFormats || bBuildDeveloperTools || bBuildTargetDeveloperTools || bForceBuildShaderFormats || bForceBuildTargetPlatforms;
 
 		/// <summary>
 		/// Whether we should compile SQLite using the custom "Unreal" platform (true), or using the native platform (false).
@@ -1489,7 +1489,7 @@ namespace UnrealBuildTool
 		/// Whether to compile SpeedTree support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bCompileSpeedTree")]
-		bool? bOverrideCompileSpeedTree { get; set; }
+		bool? OverrideCompileSpeedTree { get; set; }
 
 		/// <summary>
 		/// Whether we should compile in support for SpeedTree or not.
@@ -1497,8 +1497,8 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bCompileSpeedTree
 		{
-			set => bOverrideCompileSpeedTree = value;
-			get => bOverrideCompileSpeedTree ?? Type == TargetType.Editor;
+			set => OverrideCompileSpeedTree = value;
+			get => OverrideCompileSpeedTree ?? Type == TargetType.Editor;
 		}
 
 		/// <summary>
@@ -1639,12 +1639,12 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithPerfCounters
 		{
-			get => bWithPerfCountersOverride ?? (Type == TargetType.Editor || Type == TargetType.Server);
-			set => bWithPerfCountersOverride = value;
+			get => WithPerfCountersOverride ?? (Type == TargetType.Editor || Type == TargetType.Server);
+			set => WithPerfCountersOverride = value;
 		}
 
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bWithPerfCounters")]
-		bool? bWithPerfCountersOverride;
+		bool? WithPerfCountersOverride;
 
 		/// <summary>
 		/// Whether to enable support for live coding
@@ -1944,14 +1944,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bUseUnityBuild
 		{
-			get => bUseUnityBuildOverride ?? IntermediateEnvironment.IsUnity() && !bEnableCppModules;
-			set => bUseUnityBuildOverride = value;
+			get => UseUnityBuildOverride ?? IntermediateEnvironment.IsUnity() && !bEnableCppModules;
+			set => UseUnityBuildOverride = value;
 		}
 
 		/// <summary>
 		/// Whether to unify C++ code into larger files for faster compilation.
 		/// </summary>
-		bool? bUseUnityBuildOverride { get; set; }
+		bool? UseUnityBuildOverride { get; set; }
 
 		/// <summary>
 		/// Whether to force C++ source files to be combined into larger files for faster compilation.
@@ -2648,7 +2648,7 @@ namespace UnrealBuildTool
 		/// Whether to force skipping deployment for platforms that require deployment by default.
 		/// </summary>
 		[CommandLine("-SkipDeploy")]
-		private bool bForceSkipDeploy { get; set; }
+		private bool ForceSkipDeploy { get; set; }
 
 		/// <summary>
 		/// When enabled, allows XGE to compile pre-compiled header files on remote machines.  Otherwise, PCHs are always generated locally.
@@ -2848,7 +2848,7 @@ namespace UnrealBuildTool
 		/// Do not allow manifest changes when building this target. Used to cause earlier errors when building multiple targets with a shared build environment.
 		/// </summary>
 		[CommandLine("-NoManifestChanges")]
-		internal bool bNoManifestChanges { get; set; }
+		internal bool NoManifestChanges { get; set; }
 
 		/// <summary>
 		/// The build version string
@@ -3225,7 +3225,7 @@ namespace UnrealBuildTool
 			// developer tools are what pull in sdk versions for other platforms, so Programs that don't use dev tools don't care about versions
 			if (Type == global::UnrealBuildTool.TargetType.Program || Type == global::UnrealBuildTool.TargetType.Editor)
 			{
-				return bUsesTargetSDKs;
+				return UsesTargetSDKs;
 			}
 
 			// games/client/servers are not expected to contain other platform sdk bits in them, so we don't need to care
@@ -3561,14 +3561,14 @@ namespace UnrealBuildTool
 
 			// Allow the build platform to set defaults for this target
 			UEBuildPlatform.GetBuildPlatform(Platform).ResetTarget(this);
-			bDeployAfterCompile = !bForceSkipDeploy && bDeployAfterCompile;
+			bDeployAfterCompile = !ForceSkipDeploy && bDeployAfterCompile;
 
 			// Determine intermediate environment overrides based on command line flags
 			if (StaticAnalyzer != StaticAnalyzer.None)
 			{
 				if (!bUseUnityBuild)
 				{
-					bUseUnityBuildOverride = false;
+					UseUnityBuildOverride = false;
 				}
 				// Always override environment for analyzing, regardless of other settings
 				IntermediateEnvironment = UnrealIntermediateEnvironment.Analyze;
@@ -3868,7 +3868,7 @@ namespace UnrealBuildTool
 		/// Expose the bGenerateProjectFiles flag to targets, so we can modify behavior as appropriate for better intellisense
 		/// </summary>
 #pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
-		public bool bGenerateProjectFiles => ProjectFileGenerator.bGenerateProjectFiles;
+		public bool bGenerateProjectFiles => ProjectFileGenerator.GenerateProjectFiles;
 #pragma warning restore CA1822
 
 		/// <summary>
@@ -3876,7 +3876,7 @@ namespace UnrealBuildTool
 		/// </summary>
 #pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
 		public bool bShouldTargetRulesTogglePlugins => ((ProjectFileGenerator.Current != null) && ProjectFileGenerator.Current.ShouldTargetRulesTogglePlugins())
-					|| ((ProjectFileGenerator.Current == null) && !ProjectFileGenerator.bGenerateProjectFiles);
+					|| ((ProjectFileGenerator.Current == null) && !ProjectFileGenerator.GenerateProjectFiles);
 #pragma warning restore CA1822
 
 		/// <summary>

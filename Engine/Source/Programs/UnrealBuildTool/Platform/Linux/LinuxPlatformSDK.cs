@@ -88,12 +88,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to compile with the verbose flag
 		/// </summary>
-		public bool bVerboseCompiler = false;
+		public bool VerboseCompiler = false;
 
 		/// <summary>
 		/// Whether to link with the verbose flag
 		/// </summary>
-		public bool bVerboseLinker = false;
+		public bool VerboseLinker = false;
 
 		/// <summary>
 		/// Whether platform supports switching SDKs during runtime

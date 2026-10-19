@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 
 		private bool WriteEddieWorkset(ILogger logger)
 		{
-			bool bSuccess = false;
+			bool success = false;
 
 			StringBuilder worksetDataContent = new();
 			worksetDataContent.Append("# @Eddie Workset@" + ProjectFileGenerator.NewLine);
@@ -80,9 +80,9 @@ namespace UnrealBuildTool
 			string projectName = PrimaryProjectName;
 			string filePath = PrimaryProjectPath + "/" + projectName + ".wkst";
 
-			bSuccess = WriteFileIfChanged(filePath, worksetDataContent.ToString(), logger);
+			success = WriteFileIfChanged(filePath, worksetDataContent.ToString(), logger);
 
-			return bSuccess;
+			return success;
 		}
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 			// Call parent implementation first
 			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
 
-			if (bGeneratingGameProjectFiles)
+			if (GeneratingGameProjectFiles)
 			{
 				IncludeEngineSource = true;
 			}

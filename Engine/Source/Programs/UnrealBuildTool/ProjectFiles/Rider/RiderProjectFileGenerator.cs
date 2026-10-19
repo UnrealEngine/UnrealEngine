@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 			IncludeEngineSource = true;
 			IncludeDocumentation = false;
 			IncludeShaderSource = true;
-			bGenerateProjectFiles = true;
+			GenerateProjectFiles = true;
 			IncludeTemplateFiles = false;
 			IncludeTestAndShippingConfigs = true;
 			IncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 
 			// Find all of the target files.  This will filter out any modules or targets that don't
 			// belong to platforms we're generating project files for.
-			List<FileReference> allTargetFiles = DiscoverTargets(allGames, logger, OnlyGameProject, SupportedPlatforms, bIncludeEngineSource: IncludeEngineSource, bIncludeTempTargets: IncludeTempTargets);
+			List<FileReference> allTargetFiles = DiscoverTargets(allGames, logger, OnlyGameProject, SupportedPlatforms, includeEngineSource: IncludeEngineSource, includeTempTargets: IncludeTempTargets);
 
 			// Sort the targets by name. When we have multiple targets of a given type for a project, we'll use the order to determine which goes in the primary project file (so that client names with a suffix will go into their own project).
 			allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
@@ -434,7 +434,7 @@ namespace UnrealBuildTool
 		{
 			ConfigureProjectFileGeneration();
 
-			if (bGeneratingGameProjectFiles)
+			if (GeneratingGameProjectFiles)
 			{
 				PrimaryProjectPath = OnlyGameProject!.Directory;
 				PrimaryProjectName = OnlyGameProject.GetFileNameWithoutExtension();

@@ -34,9 +34,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string targetName = runTarget.Name;
 				string targetGuid = runTarget.Guid;
 
-				bool bHasEditorConfiguration = runTarget.BuildConfigList!.BuildConfigs.Any(x => x.Info.ProjectTarget!.TargetRules!.Type == TargetType.Editor);
-				bool bUseEditorConfiguration = bHasEditorConfiguration && !unrealData.bMakeProjectPerTarget && !XcodeProjectFileGenerator.bGenerateRunOnlyProject;
-				string defaultConfiguration = bUseEditorConfiguration ? "Development Editor" : "Development";
+				bool hasEditorConfiguration = runTarget.BuildConfigList!.BuildConfigs.Any(x => x.Info.ProjectTarget!.TargetRules!.Type == TargetType.Editor);
+				bool useEditorConfiguration = hasEditorConfiguration && !unrealData.MakeProjectPerTarget && !XcodeProjectFileGenerator.GenerateRunOnlyProject;
+				string defaultConfiguration = useEditorConfiguration ? "Development Editor" : "Development";
 
 				FileReference schemeFilePath = GetProjectSchemeFilePathForTarget(unrealData.XcodeProjectFileLocation, platform, targetName);
 
@@ -90,7 +90,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					"",
 				];
 
-				if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+				if (!XcodeProjectFileGenerator.GenerateRunOnlyProject)
 				{
 					scriptLines = scriptLines.Concat(
 					[
@@ -200,10 +200,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				content.WriteLine(".     </AdditionalOptions>");
 				if (String.IsNullOrEmpty(oldCommandLineArguments))
 				{
-					if (bHasEditorConfiguration && !String.IsNullOrEmpty(gameProjectPath))
+					if (hasEditorConfiguration && !String.IsNullOrEmpty(gameProjectPath))
 					{
 						content.WriteLine("      <CommandLineArguments>");
-						if (unrealData.bIsForeignProject)
+						if (unrealData.IsForeignProject)
 						{
 							content.WriteLine("         <CommandLineArgument");
 							content.WriteLine("            argument = \"&quot;" + gameProjectPath + "&quot;\"");

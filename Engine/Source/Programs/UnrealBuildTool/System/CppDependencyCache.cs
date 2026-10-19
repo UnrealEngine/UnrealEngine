@@ -78,7 +78,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Whether the cache has been modified and needs to be saved
 			/// </summary>
-			public bool bModified;
+			public bool Modified;
 
 			/// <summary>
 			/// Whether the partition has been loaded or not
@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 						}
 					}
 				}
-				bModified = false;
+				Modified = false;
 			}
 		}
 
@@ -317,7 +317,7 @@ namespace UnrealBuildTool
 				{
 					info = ReadDependencyInfo(inputFile);
 					partition.DependencyFileToInfo.AddOrUpdate(inputFile, info, (k, v) => info);
-					partition.bModified = true;
+					partition.Modified = true;
 				}
 				catch (Exception ex)
 				{
@@ -489,7 +489,7 @@ namespace UnrealBuildTool
 		{
 			Parallel2.ForEach(_globalPartitions.SelectMany(p => p.Item2).Select(f => f.Partition), cache =>
 			{
-				if (cache.bModified)
+				if (cache.Modified)
 				{
 					cache.Write();
 				}

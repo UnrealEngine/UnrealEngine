@@ -389,7 +389,7 @@ namespace UnrealBuildTool
 
 		public static void ExportActions(List<LinkedAction> actionsToExecute, string outFile, ILogger logger)
 		{
-			WriteTaskFile(actionsToExecute, outFile, ProgressWriter.s_writeMarkup, bXGEExport: true, logger);
+			WriteTaskFile(actionsToExecute, outFile, ProgressWriter.s_writeMarkup, xgeExport: true, logger);
 			logger.LogInformation("XGEEXPORT: Exported '{OutFile}'", outFile);
 		}
 
@@ -416,14 +416,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes a XGE task file containing the specified actions to the specified file path.
 		/// </summary>
-		static void WriteTaskFile(IEnumerable<LinkedAction> inActions, string taskFilePath, bool bProgressMarkup, bool bXGEExport, ILogger logger)
+		static void WriteTaskFile(IEnumerable<LinkedAction> inActions, string taskFilePath, bool progressMarkup, bool xgeExport, ILogger logger)
 		{
 			bool hostOnVpn = TryGetCoordinatorHost(out string? coordinatorHost) && IsHostOnVpn(coordinatorHost, logger);
 
 			Dictionary<string, string> exportEnv = [];
 
 			List<LinkedAction> actions = [.. inActions];
-			if (bXGEExport)
+			if (xgeExport)
 			{
 				IDictionary currentEnvironment = Environment.GetEnvironmentVariables();
 				foreach (Nullable<System.Collections.DictionaryEntry> pair in currentEnvironment)
@@ -498,7 +498,7 @@ namespace UnrealBuildTool
 				toolElement.SetAttribute("AllowIntercept", canExecuteRemotely.ToString());
 
 				string outputPrefix = "";
-				if (bProgressMarkup)
+				if (progressMarkup)
 				{
 					outputPrefix += $"{ProgressMarkupPrefix}_{actionIndex} ";
 				}
@@ -645,8 +645,8 @@ namespace UnrealBuildTool
 				throw new BuildException("Unable to find xgConsole executable.");
 			}
 
-			bool bSilentCompileOutput = false;
-			string silentOption = bSilentCompileOutput ? "/Silent" : "";
+			bool silentCompileOutput = false;
+			string silentOption = silentCompileOutput ? "/Silent" : "";
 
 			ProcessStartInfo xgeStartInfo = new(
 				xgConsolePath,
@@ -673,8 +673,8 @@ namespace UnrealBuildTool
 				// Start the process, redirecting stdout/stderr if requested.
 				using Process xgeProcess = new();
 				xgeProcess.StartInfo = xgeStartInfo;
-				bool bShouldRedirectOuput = outputEventHandler != null;
-				if (bShouldRedirectOuput)
+				bool shouldRedirectOuput = outputEventHandler != null;
+				if (shouldRedirectOuput)
 				{
 					xgeStartInfo.RedirectStandardError = true;
 					xgeStartInfo.RedirectStandardOutput = true;
@@ -683,7 +683,7 @@ namespace UnrealBuildTool
 					xgeProcess.ErrorDataReceived += outputEventHandler;
 				}
 				xgeProcess.Start();
-				if (bShouldRedirectOuput)
+				if (shouldRedirectOuput)
 				{
 					xgeProcess.BeginOutputReadLine();
 					xgeProcess.BeginErrorReadLine();

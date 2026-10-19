@@ -17,14 +17,14 @@ namespace UnrealBuildTool
 			return "TVOS";
 		}
 
-		public override bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool bBuildAsFramework)
+		public override bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool isUnrealGame, string GameName, bool isClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool buildAsFramework)
 		{
 			if (AppleExports.CreatingAppOnWindows(ProjectFile))
 			{
-				return AppleOnWindowsAppMaker.GenerateTVOSPList(ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, BundleID);
+				return AppleOnWindowsAppMaker.GenerateTVOSPList(ProjectDirectory, isUnrealGame, GameName, isClient, ProjectName, InEngineDir, AppDirectory, BundleID);
 			}
 
-			return base.GeneratePList(ProjectFile, Config, ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, UPLScripts, BundleID, bBuildAsFramework);		
+			return base.GeneratePList(ProjectFile, Config, ProjectDirectory, isUnrealGame, GameName, isClient, ProjectName, InEngineDir, AppDirectory, UPLScripts, BundleID, buildAsFramework);		
 		}
 	}
 }

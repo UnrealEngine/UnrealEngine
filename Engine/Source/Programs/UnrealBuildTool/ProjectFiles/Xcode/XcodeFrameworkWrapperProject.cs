@@ -293,17 +293,17 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 		public static bool GetBuildAsFramework(DirectoryReference projectDirectory)
 		{
 			ConfigHierarchy ini = GetIni(projectDirectory);
-			bool bBuildAsFramework;
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework", out bBuildAsFramework);
-			return bBuildAsFramework;
+			bool buildAsFramework;
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework", out buildAsFramework);
+			return buildAsFramework;
 		}
 
 		public static bool GetGenerateFrameworkWrapperProject(DirectoryReference projectDirectory)
 		{
 			ConfigHierarchy ini = GetIni(projectDirectory);
-			bool bGenerateFrameworkWrapperProject;
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject", out bGenerateFrameworkWrapperProject);
-			return bGenerateFrameworkWrapperProject;
+			bool generateFrameworkWrapperProject;
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject", out generateFrameworkWrapperProject);
+			return generateFrameworkWrapperProject;
 		}
 	}
 }

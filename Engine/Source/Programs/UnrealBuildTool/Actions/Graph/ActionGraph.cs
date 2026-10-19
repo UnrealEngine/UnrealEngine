@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 		/// <param name="logger">Logger for output</param>
 		public static void CheckForConflicts(IEnumerable<IExternalAction> actions, ILogger logger)
 		{
-			bool bResult = true;
+			bool result = true;
 
 			Dictionary<FileItem, IExternalAction> itemToProducingAction = [];
 			foreach (IExternalAction action in actions)
@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 					{
 						if (!conflicted.Contains(existingAction))
 						{
-							bResult &= CheckForConflicts(existingAction, action, logger);
+							result &= CheckForConflicts(existingAction, action, logger);
 							conflicted.Add(existingAction);
 						}
 					}
@@ -108,7 +108,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (!bResult)
+			if (!result)
 			{
 				throw new CompilationResultException(CompilationResult.ActionGraphInvalid, "Action graph is invalid; unable to continue. See log for additional details.");
 			}
@@ -263,13 +263,13 @@ namespace UnrealBuildTool
 		/// Builds a list of actions that need to be executed to produce the specified output items.
 		/// </summary>
 		public static List<LinkedAction> GetActionsToExecute(List<LinkedAction> actions,
-			CppDependencyCache cppDependencies, ActionHistory history, bool bIgnoreOutdatedImportLibraries, ILogger logger)
+			CppDependencyCache cppDependencies, ActionHistory history, bool ignoreOutdatedImportLibraries, ILogger logger)
 		{
 			using (UbtTracer.StartActiveSpan("ActionGraph.GetActionsToExecute()"))
 			{
 				// For all targets, build a set of all actions that are outdated.
 				ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary = new();
-				GatherAllOutdatedActions(actions, history, outdatedActionDictionary, cppDependencies, bIgnoreOutdatedImportLibraries, logger);
+				GatherAllOutdatedActions(actions, history, outdatedActionDictionary, cppDependencies, ignoreOutdatedImportLibraries, logger);
 
 				// Build a list of actions that are both needed for this target and outdated.
 				return [.. actions.Where(action => outdatedActionDictionary[action])];
@@ -532,21 +532,21 @@ namespace UnrealBuildTool
 			Dictionary<LinkedAction, List<LinkedAction>> cyclicActions = [];
 			while (true)
 			{
-				bool bFoundNewNonCyclicalAction = false;
+				bool foundNewNonCyclicalAction = false;
 
 				foreach (LinkedAction action in actions)
 				{
 					if (!actionIsNonCyclical.ContainsKey(action))
 					{
 						// Determine if the action depends on only actions that are already known to be non-cyclical.
-						bool bActionOnlyDependsOnNonCyclicalActions = true;
+						bool actionOnlyDependsOnNonCyclicalActions = true;
 						foreach (FileItem prerequisiteItem in action.PrerequisiteItems)
 						{
 							if (itemToProducingAction.TryGetValue(prerequisiteItem, out LinkedAction? producingAction))
 							{
 								if (!actionIsNonCyclical.ContainsKey(producingAction))
 								{
-									bActionOnlyDependsOnNonCyclicalActions = false;
+									actionOnlyDependsOnNonCyclicalActions = false;
 									if (!cyclicActions.ContainsKey(action))
 									{
 										cyclicActions.Add(action, []);
@@ -562,10 +562,10 @@ namespace UnrealBuildTool
 						}
 
 						// If the action only depends on known non-cyclical actions, then add it to the set of known non-cyclical actions.
-						if (bActionOnlyDependsOnNonCyclicalActions)
+						if (actionOnlyDependsOnNonCyclicalActions)
 						{
 							actionIsNonCyclical.Add(action, true);
-							bFoundNewNonCyclicalAction = true;
+							foundNewNonCyclicalAction = true;
 							cyclicActions.Remove(action);
 						}
 					}
@@ -573,7 +573,7 @@ namespace UnrealBuildTool
 
 				// If this iteration has visited all actions without finding a new non-cyclical action, then all non-cyclical actions have
 				// been found.
-				if (!bFoundNewNonCyclicalAction)
+				if (!foundNewNonCyclicalAction)
 				{
 					break;
 				}
@@ -694,15 +694,15 @@ namespace UnrealBuildTool
 		/// <param name="outdatedActionDictionary">-</param>
 		/// <param name="actionHistory"></param>
 		/// <param name="cppDependencies"></param>
-		/// <param name="bIgnoreOutdatedImportLibraries"></param>
+		/// <param name="ignoreOutdatedImportLibraries"></param>
 		/// <param name="logger"></param>
 		/// <returns>true if outdated</returns>
 		private static void IsIndividualActionOutdated(LinkedAction rootAction,
 			ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary,
-			ActionHistory actionHistory, CppDependencyCache cppDependencies, bool bIgnoreOutdatedImportLibraries, ILogger logger)
+			ActionHistory actionHistory, CppDependencyCache cppDependencies, bool ignoreOutdatedImportLibraries, ILogger logger)
 		{
 			// Only compute the outdated-ness for actions that don't aren't cached in the outdated action dictionary.
-			bool bIsOutdated = false;
+			bool isOutdated = false;
 			{
 				// OutdatedActionDictionary may have already been populated for RootAction as part of a previously processed target
 				if (outdatedActionDictionary.ContainsKey(rootAction))
@@ -732,7 +732,7 @@ namespace UnrealBuildTool
 						logger.LogTrace("  New attributes: {NewProducingAttributes}", newProducingAttributes);
 					}
 
-					bIsOutdated = true;
+					isOutdated = true;
 				}
 
 				// If the produced file doesn't exist or has zero size, consider it outdated.  The zero size check is to detect cases
@@ -753,17 +753,17 @@ namespace UnrealBuildTool
 				{
 					// If any of the produced items doesn't exist, the action is outdated.
 					logger.LogTrace("{StatusDescription}: Produced item \"{ProducedItem}\" doesn't exist.", rootAction.StatusDescription, producedItem.Location);
-					bIsOutdated = true;
+					isOutdated = true;
 				}
 			}
 
 			// Check if any prerequisite item has a newer timestamp than the last execution time of this action
-			if (!bIsOutdated)
+			if (!isOutdated)
 			{
 				foreach (FileItem prerequisiteItem in rootAction.PrerequisiteItems)
 				{
 					// Need to check for import libraries here too
-					if (bIgnoreOutdatedImportLibraries && IsImportLibraryDependency(rootAction, prerequisiteItem))
+					if (ignoreOutdatedImportLibraries && IsImportLibraryDependency(rootAction, prerequisiteItem))
 					{
 						continue;
 					}
@@ -774,12 +774,12 @@ namespace UnrealBuildTool
 					{
 						// allow a 1 second slop for network copies
 						TimeSpan timeDifference = prerequisiteItem.LastWriteTimeUtc - lastExecutionTimeUtc;
-						bool bPrerequisiteItemIsNewerThanLastExecution = timeDifference.TotalSeconds > 1;
-						if (bPrerequisiteItemIsNewerThanLastExecution)
+						bool prerequisiteItemIsNewerThanLastExecution = timeDifference.TotalSeconds > 1;
+						if (prerequisiteItemIsNewerThanLastExecution)
 						{
 							logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", rootAction.StatusDescription, prerequisiteItem.Location,
 									$"{prerequisiteItem.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {lastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
-							bIsOutdated = true;
+							isOutdated = true;
 							break;
 						}
 					}
@@ -788,19 +788,19 @@ namespace UnrealBuildTool
 						// If the PrerequisiteItem doesn't exist, it means it's being produced right now and we need to update the ProducedItem that
 						// depends on it
 						logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", rootAction.StatusDescription, prerequisiteItem.Location);
-						bIsOutdated = true;
+						isOutdated = true;
 						break;
 					}
 				}
 			}
 
 			// Check the dependency list
-			if (!bIsOutdated && rootAction.DependencyListFile != null)
+			if (!isOutdated && rootAction.DependencyListFile != null)
 			{
 				if (!cppDependencies.TryGetDependencies(rootAction.DependencyListFile, logger, out List<FileItem>? dependencyFiles))
 				{
 					logger.LogTrace("{StatusDescription}: Missing dependency list file \"{DependencyListFile}\"", rootAction.StatusDescription, rootAction.DependencyListFile);
-					bIsOutdated = true;
+					isOutdated = true;
 				}
 				else
 				{
@@ -816,14 +816,14 @@ namespace UnrealBuildTool
 						if (!dependencyFile.Exists)
 						{
 							logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} doesn't exist", rootAction.StatusDescription, dependencyFile.AbsolutePath);
-							bIsOutdated = true;
+							isOutdated = true;
 							break;
 						}
 						else if (dependencyFile.LastWriteTimeUtc > lastExecutionTimeUtc)
 						{
 							logger.LogTrace("{StatusDescription}: Dependency {DependencyFile} is newer than the last execution of the action: {Message}", rootAction.StatusDescription, dependencyFile.AbsolutePath,
 								$"{dependencyFile.LastWriteTimeUtc.ToLocalTime().ToString(CultureInfo.CurrentCulture)} vs {lastExecutionTimeUtc.LocalDateTime.ToString(CultureInfo.CurrentCulture)}");
-							bIsOutdated = true;
+							isOutdated = true;
 							break;
 						}
 					}
@@ -832,9 +832,9 @@ namespace UnrealBuildTool
 
 			// if the action is known to be out of date, record that fact 
 			// We don't yet know that the action is up-to-date - to determine that requires traversal of the graph of prerequisites.
-			if (bIsOutdated)
+			if (isOutdated)
 			{
-				outdatedActionDictionary.TryAdd(rootAction, bIsOutdated);
+				outdatedActionDictionary.TryAdd(rootAction, isOutdated);
 			}
 		}
 
@@ -844,39 +844,39 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="rootAction">- The action being considered.</param>
 		/// <param name="outdatedActionDictionary">-</param>
-		/// <param name="bIgnoreOutdatedImportLibraries"></param>
+		/// <param name="ignoreOutdatedImportLibraries"></param>
 		/// <param name="logger">Logger instance</param>
 		/// <returns>true if outdated</returns>
-		private static bool IsActionOutdatedDueToPrerequisites(LinkedAction rootAction, ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary, bool bIgnoreOutdatedImportLibraries, ILogger logger)
+		private static bool IsActionOutdatedDueToPrerequisites(LinkedAction rootAction, ConcurrentDictionary<LinkedAction, bool> outdatedActionDictionary, bool ignoreOutdatedImportLibraries, ILogger logger)
 		{
 			// Only compute the outdated-ness for actions that aren't already cached in the outdated action dictionary.
-			if (outdatedActionDictionary.TryGetValue(rootAction, out bool bIsOutdated))
+			if (outdatedActionDictionary.TryGetValue(rootAction, out bool isOutdated))
 			{
-				return bIsOutdated;
+				return isOutdated;
 			}
 
 			// Check if any of the prerequisite actions are out of date
 			foreach (LinkedAction prerequisiteAction in rootAction.PrerequisiteActions)
 			{
-				if (IsActionOutdatedDueToPrerequisites(prerequisiteAction, outdatedActionDictionary, bIgnoreOutdatedImportLibraries, logger))
+				if (IsActionOutdatedDueToPrerequisites(prerequisiteAction, outdatedActionDictionary, ignoreOutdatedImportLibraries, logger))
 				{
 					// Only check for outdated import libraries if we were configured to do so.  Often, a changed import library
 					// won't affect a dependency unless a public header file was also changed, in which case we would be forced
 					// to recompile anyway.  This just allows for faster iteration when working on a subsystem in a DLL, as we
 					// won't have to wait for dependent targets to be relinked after each change.
-					if (!bIgnoreOutdatedImportLibraries || !IsImportLibraryDependency(rootAction, prerequisiteAction))
+					if (!ignoreOutdatedImportLibraries || !IsImportLibraryDependency(rootAction, prerequisiteAction))
 					{
 						logger.LogTrace("{StatusDescription}: Prerequisite {PrereqStatusDescription} is produced by outdated action.", rootAction.StatusDescription, prerequisiteAction.StatusDescription);
-						bIsOutdated = true;
+						isOutdated = true;
 						break;
 					}
 				}
 			}
 
 			// Cache the outdated-ness of this action.
-			outdatedActionDictionary.TryAdd(rootAction, bIsOutdated);
+			outdatedActionDictionary.TryAdd(rootAction, isOutdated);
 
-			return bIsOutdated;
+			return isOutdated;
 		}
 
 		/// <summary>
@@ -935,7 +935,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void GatherAllOutdatedActions(IReadOnlyList<LinkedAction> actions, ActionHistory actionHistory,
 			ConcurrentDictionary<LinkedAction, bool> outdatedActions, CppDependencyCache cppDependencies,
-			bool bIgnoreOutdatedImportLibraries, ILogger logger)
+			bool ignoreOutdatedImportLibraries, ILogger logger)
 		{
 			using TelemetrySpan __ = UbtTracer.StartActiveSpan("GatherOutdatedActions");
 
@@ -943,14 +943,14 @@ namespace UnrealBuildTool
 			{
 				Parallel2.ForEach(actions,
 					action => IsIndividualActionOutdated(action, outdatedActions,
-						actionHistory, cppDependencies, bIgnoreOutdatedImportLibraries, logger));
+						actionHistory, cppDependencies, ignoreOutdatedImportLibraries, logger));
 			}
 
 			using (UbtTracer.StartActiveSpan("Cache outdated actions based on recursive prerequisites"))
 			{
 				foreach (LinkedAction action in actions)
 				{
-					IsActionOutdatedDueToPrerequisites(action, outdatedActions, bIgnoreOutdatedImportLibraries, logger);
+					IsActionOutdatedDueToPrerequisites(action, outdatedActions, ignoreOutdatedImportLibraries, logger);
 				}
 			}
 		}

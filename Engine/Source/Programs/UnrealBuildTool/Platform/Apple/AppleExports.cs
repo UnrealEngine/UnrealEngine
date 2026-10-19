@@ -14,9 +14,9 @@ namespace UnrealBuildTool
 #pragma warning disable CA1823 // unused private fields - This will be removed in a future version
 #pragma warning disable IDE0052 //  unused private member - This will be removed in a future version
 		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")]
-		private static readonly bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool ForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
 		[Obsolete("Deprecated in UE5.8. Legacy Xcode is no longer supported")]
-		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool ForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
 #pragma warning restore IDE0052
 #pragma warning restore CA1823
 
@@ -189,11 +189,11 @@ namespace UnrealBuildTool
 			string options = "";
 			
 			// handle AppStore Connect settings
-			bool bUseAppStoreConnect;
+			bool useAppStoreConnect;
 		
 			ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAppStoreConnect", out bUseAppStoreConnect);
-			if (bUseAppStoreConnect)
+			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAppStoreConnect", out useAppStoreConnect);
+			if (useAppStoreConnect)
 			{
 				string? issuerID, keyID, keyPath;
 				if (sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectIssuerID", out issuerID) &&
@@ -236,7 +236,7 @@ namespace UnrealBuildTool
 				return 1;
 			}
 
-			bool bUseAutomaticCodeSigning = false;
+			bool useAutomaticCodeSigning = false;
 			if (bForceDummySigning)
 			{
 				ExtraOptions += " CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY= PROVISIONING_PROFILE_SPECIFIER=";
@@ -245,15 +245,15 @@ namespace UnrealBuildTool
 			{
 				// look for the special app store connect key information
 				ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-				sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticCodeSigning);
+				sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out useAutomaticCodeSigning);
 
 				// disable automatic signing, if some extra options imply manual
 				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
 				{
-					bUseAutomaticCodeSigning = false;
+					useAutomaticCodeSigning = false;
 				}
 
-				if (bUseAutomaticCodeSigning)
+				if (useAutomaticCodeSigning)
 				{
 					ExtraOptions += " -allowProvisioningUpdates";
 
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 
 			// run xcodebuild on the generated project to make the .app
 			string xcodeBuildAction = BuildMode == XcodeBuildMode.Distribute ? "archive" : "build";
-			return AppleExports.FinalizeAppWithXcode(generatedProjectFile!, Platform, Architectures, bUseAutomaticCodeSigning, TargetName, Configuration.ToString(), xcodeBuildAction, ExtraOptions + $" UE_XCODE_BUILD_MODE={BuildMode}", Logger, DestinationIds);
+			return AppleExports.FinalizeAppWithXcode(generatedProjectFile!, Platform, Architectures, useAutomaticCodeSigning, TargetName, Configuration.ToString(), xcodeBuildAction, ExtraOptions + $" UE_XCODE_BUILD_MODE={BuildMode}", Logger, DestinationIds);
 		}
 
 		/// <summary>

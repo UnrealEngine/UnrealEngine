@@ -403,10 +403,10 @@ namespace UnrealBuildTool
 				module.AdditionalDependencies = additionalDependencies;
 			}
 
-			bool bHasExplicitPlatforms;
-			if (InObject.TryGetBoolField("HasExplicitPlatforms", out bHasExplicitPlatforms))
+			bool hasExplicitPlatforms;
+			if (InObject.TryGetBoolField("HasExplicitPlatforms", out hasExplicitPlatforms))
 			{
-				module.bHasExplicitPlatforms = bHasExplicitPlatforms;
+				module.bHasExplicitPlatforms = hasExplicitPlatforms;
 			}
 
 			return module;

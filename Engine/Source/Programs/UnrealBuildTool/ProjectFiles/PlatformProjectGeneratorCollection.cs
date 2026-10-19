@@ -54,15 +54,15 @@ namespace UnrealBuildTool
 		/// Retrieve the UEPlatformProjectGenerator instance for the given TargetPlatform
 		/// </summary>
 		/// <param name="inPlatform">    The UnrealTargetPlatform being built</param>
-		/// <param name="bInAllowFailure">   If true, do not throw an exception and return null</param>
+		/// <param name="inAllowFailure">   If true, do not throw an exception and return null</param>
 		/// <returns>UEPlatformProjectGenerator The instance of the project generator</returns>
-		public PlatformProjectGenerator? GetPlatformProjectGenerator(UnrealTargetPlatform inPlatform, bool bInAllowFailure = false)
+		public PlatformProjectGenerator? GetPlatformProjectGenerator(UnrealTargetPlatform inPlatform, bool inAllowFailure = false)
 		{
 			if (_projectGeneratorDictionary.ContainsKey(inPlatform) == true)
 			{
 				return _projectGeneratorDictionary[inPlatform];
 			}
-			if (bInAllowFailure == true)
+			if (inAllowFailure == true)
 			{
 				return null;
 			}
@@ -111,16 +111,16 @@ namespace UnrealBuildTool
 
 		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> inPlatforms)
 		{
-			bool bRequiresVSUserFileGeneration = false;
+			bool requiresVSUserFileGeneration = false;
 			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> entry in _projectGeneratorDictionary)
 			{
 				if (inPlatforms.Contains(entry.Key))
 				{
 					PlatformProjectGenerator projGen = entry.Value;
-					bRequiresVSUserFileGeneration |= projGen.RequiresVSUserFileGeneration();
+					requiresVSUserFileGeneration |= projGen.RequiresVSUserFileGeneration();
 				}
 			}
-			return bRequiresVSUserFileGeneration;
+			return requiresVSUserFileGeneration;
 		}
 	}
 }

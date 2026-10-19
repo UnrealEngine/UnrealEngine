@@ -94,14 +94,14 @@ namespace UnrealBuildTool
 
 				// look in ini settings for what platforms to compile for
 				ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(projectFile), UnrealTargetPlatform.Android);
-				bool bBuild;
-				bool bUnsupportedBinaryBuildArch = false;
+				bool build;
+				bool unsupportedBinaryBuildArch = false;
 
-				if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForArm64", out bBuild) && bBuild)
+				if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForArm64", out build) && build)
 				{
 					activeArches.Add("arm64");
 				}
-				if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForx8664", out bBuild) && bBuild)
+				if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForx8664", out build) && build)
 				{
 					activeArches.Add("x64");
 				}
@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 				// we expect one to be specified
 				if (activeArches.Count == 0)
 				{
-					if (bUnsupportedBinaryBuildArch)
+					if (unsupportedBinaryBuildArch)
 					{
 						throw new BuildException("Only architectures unsupported by binary-only engine selected.");
 					}
@@ -314,14 +314,14 @@ namespace UnrealBuildTool
 		{
 			// don't do any target platform stuff if not available for host and opted in
 			// do not require SDK to build it since we don't necessarily need it for editor building
-			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, bIgnoreSDKCheck: true))
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true))
 			{
 				return;
 			}
 
 			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac) || (Target.Platform == UnrealTargetPlatform.Linux))
 			{
-				bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+				bool buildShaderFormats = Target.bForceBuildShaderFormats;
 				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
@@ -332,7 +332,7 @@ namespace UnrealBuildTool
 					}
 					else if (ModuleName == "TargetPlatform")
 					{
-						bBuildShaderFormats = true;
+						buildShaderFormats = true;
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
@@ -350,7 +350,7 @@ namespace UnrealBuildTool
 						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
 					}
 
-					if (bBuildShaderFormats)
+					if (buildShaderFormats)
 					{
 						//Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatAndroid");		//@todo android: ShaderFormatAndroid
 					}

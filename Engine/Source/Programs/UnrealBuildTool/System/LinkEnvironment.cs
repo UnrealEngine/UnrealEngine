@@ -126,28 +126,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if debug info should be created.
 		/// </summary>
-		public bool bCreateDebugInfo = true;
+		public bool CreateDebugInfo = true;
 
 		/// <summary>
 		/// True if runtime symbols files should be generated as a post build step for some platforms.
 		/// These files are used by the engine to resolve symbol names of callstack backtraces in logs.
 		/// </summary>
-		public bool bGenerateRuntimeSymbolFiles = true;
+		public bool GenerateRuntimeSymbolFiles = true;
 
 		/// <summary>
 		/// True if debug symbols that are cached for some platforms should not be created.
 		/// </summary>
-		public bool bDisableSymbolCache = false;
+		public bool DisableSymbolCache = false;
 
 		/// <summary>
 		/// True if we're compiling .cpp files that will go into a library (.lib file)
 		/// </summary>
-		public bool bIsBuildingLibrary = false;
+		public bool IsBuildingLibrary = false;
 
 		/// <summary>
 		/// True if we're compiling a DLL
 		/// </summary>
-		public bool bIsBuildingDLL = false;
+		public bool IsBuildingDLL = false;
 
 		/// <summary>
 		/// The method of linking the target uses
@@ -157,17 +157,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether we should compile using the statically-linked CRT. This is not widely supported for the whole engine, but is required for programs that need to run without dependencies.
 		/// </summary>
-		public bool bUseStaticCRT = false;
+		public bool UseStaticCRT = false;
 
 		/// <summary>
 		/// Whether to use the debug CRT in debug configurations
 		/// </summary>
-		public bool bUseDebugCRT = false;
+		public bool UseDebugCRT = false;
 
 		/// <summary>
 		/// True if this is a console application that's being build
 		/// </summary>
-		public bool bIsBuildingConsoleApplication = false;
+		public bool IsBuildingConsoleApplication = false;
 
 		/// <summary>
 		/// If set, overrides the program entry function on Windows platform.  This is used by the base Unreal
@@ -179,18 +179,18 @@ namespace UnrealBuildTool
 		/// True if we're building a EXE/DLL target with an import library, and that library is needed by a dependency that
 		/// we're directly dependent on.
 		/// </summary>
-		public bool bIsCrossReferenced = false;
+		public bool IsCrossReferenced = false;
 
 		/// <summary>
 		/// True if the application we're linking has any exports, and we should be expecting the linker to
 		/// generate a .lib and/or .exp file along with the target output file
 		/// </summary>
-		public bool bHasExports = true;
+		public bool HasExports = true;
 
 		/// <summary>
 		/// True if we're building a .NET assembly (e.g. C# project)
 		/// </summary>
-		public bool bIsBuildingDotNetAssembly = false;
+		public bool IsBuildingDotNetAssembly = false;
 
 		/// <summary>
 		/// The default stack memory size allocation
@@ -205,39 +205,39 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Wether to link code coverage / tracing libs
 		/// </summary>
-		public bool bCodeCoverage = false;
+		public bool CodeCoverage = false;
 
 		/// <summary>
 		/// Whether to omit frame pointers or not. Disabling is useful for e.g. memory profiling on the PC
 		/// </summary>
-		public bool bOmitFramePointers = true;
+		public bool OmitFramePointers = true;
 
 		/// <summary>
 		/// Whether to support edit and continue.  Only works on Microsoft compilers in 32-bit compiles.
 		/// </summary>
-		public bool bSupportEditAndContinue;
+		public bool SupportEditAndContinue;
 
 		/// <summary>
 		/// Whether to use incremental linking or not.
 		/// </summary>
-		public bool bUseIncrementalLinking;
+		public bool UseIncrementalLinking;
 
 		/// <summary>
 		/// Whether to allow the use of LTCG (link time code generation) 
 		/// </summary>
-		public bool bAllowLTCG;
+		public bool AllowLTCG;
 
 		/// <summary>
 		/// Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 		/// </summary>
 		[MemberNotNullWhen(true, nameof(PGOProfileData))]
-		public bool bPGOProfile { get; set; }
+		public bool PGOProfile { get; set; }
 
 		/// <summary>
 		/// Whether to optimize this build with Profile Guided Optimization (PGO).
 		/// </summary>
 		[MemberNotNullWhen(true, nameof(PGOProfileData))]
-		public bool bPGOOptimize { get; set; }
+		public bool PGOOptimize { get; set; }
 
 		/// <summary>
 		/// Platform specific PGO profiling data files. The first entry is the primary (clang .profdata / MSVC .pgd); any remainingentries are the MSVC .pgc count files.
@@ -253,32 +253,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to request the linker create a map file as part of the build
 		/// </summary>
-		public bool bCreateMapFile;
+		public bool CreateMapFile;
 
 		/// <summary>
 		/// Whether PDB files should be used for Visual C++ builds.
 		/// </summary>
-		public bool bUsePDBFiles;
+		public bool UsePDBFiles;
 
 		/// <summary>
 		/// Use Position Independent Executable (PIE). Has an overhead cost
 		/// </summary>
-		public bool bUsePIE = false;
+		public bool UsePIE = false;
 
 		/// <summary>
 		/// Whether to ignore dangling (i.e. unresolved external) symbols in modules
 		/// </summary>
-		public bool bIgnoreUnresolvedSymbols;
+		public bool IgnoreUnresolvedSymbols;
 
 		/// <summary>
 		/// Set flags for determinstic compiles.
 		/// </summary>
-		public bool bDeterministic;
+		public bool Deterministic;
 
 		/// <summary>
 		/// Whether to log detailed timing information
 		/// </summary>
-		public bool bPrintTimingInfo;
+		public bool PrintTimingInfo;
 
 		/// <summary>
 		/// Package full path (directory + filename) where to store input files used at link time 
@@ -392,35 +392,35 @@ namespace UnrealBuildTool
 			AdditionalBundleResources.AddRange(other.AdditionalBundleResources);
 			DelayLoadDLLs.AddRange(other.DelayLoadDLLs);
 			AdditionalArguments = other.AdditionalArguments;
-			bCreateDebugInfo = other.bCreateDebugInfo;
-			bGenerateRuntimeSymbolFiles = other.bGenerateRuntimeSymbolFiles;
-			bIsBuildingLibrary = other.bIsBuildingLibrary;
-			bDisableSymbolCache = other.bDisableSymbolCache;
-			bIsBuildingDLL = other.bIsBuildingDLL;
+			CreateDebugInfo = other.CreateDebugInfo;
+			GenerateRuntimeSymbolFiles = other.GenerateRuntimeSymbolFiles;
+			IsBuildingLibrary = other.IsBuildingLibrary;
+			DisableSymbolCache = other.DisableSymbolCache;
+			IsBuildingDLL = other.IsBuildingDLL;
 			LinkType = other.LinkType;
-			bUseStaticCRT = other.bUseStaticCRT;
-			bUseDebugCRT = other.bUseDebugCRT;
-			bIsBuildingConsoleApplication = other.bIsBuildingConsoleApplication;
+			UseStaticCRT = other.UseStaticCRT;
+			UseDebugCRT = other.UseDebugCRT;
+			IsBuildingConsoleApplication = other.IsBuildingConsoleApplication;
 			WindowsEntryPointOverride = other.WindowsEntryPointOverride;
-			bIsCrossReferenced = other.bIsCrossReferenced;
-			bHasExports = other.bHasExports;
-			bIsBuildingDotNetAssembly = other.bIsBuildingDotNetAssembly;
+			IsCrossReferenced = other.IsCrossReferenced;
+			HasExports = other.HasExports;
+			IsBuildingDotNetAssembly = other.IsBuildingDotNetAssembly;
 			DefaultStackSize = other.DefaultStackSize;
 			DefaultStackSizeCommit = other.DefaultStackSizeCommit;
-			bCodeCoverage = other.bCodeCoverage;
-			bOmitFramePointers = other.bOmitFramePointers;
-			bSupportEditAndContinue = other.bSupportEditAndContinue;
-			bUseIncrementalLinking = other.bUseIncrementalLinking;
-			bAllowLTCG = other.bAllowLTCG;
-			bPGOOptimize = other.bPGOOptimize;
-			bPGOProfile = other.bPGOProfile;
+			CodeCoverage = other.CodeCoverage;
+			OmitFramePointers = other.OmitFramePointers;
+			SupportEditAndContinue = other.SupportEditAndContinue;
+			UseIncrementalLinking = other.UseIncrementalLinking;
+			AllowLTCG = other.AllowLTCG;
+			PGOOptimize = other.PGOOptimize;
+			PGOProfile = other.PGOProfile;
 			PGOProfileData = other.PGOProfileData;
-			bCreateMapFile = other.bCreateMapFile;
-			bUsePDBFiles = other.bUsePDBFiles;
-			bUsePIE = other.bUsePIE;
-			bIgnoreUnresolvedSymbols = other.bIgnoreUnresolvedSymbols;
-			bDeterministic = other.bDeterministic;
-			bPrintTimingInfo = other.bPrintTimingInfo;
+			CreateMapFile = other.CreateMapFile;
+			UsePDBFiles = other.UsePDBFiles;
+			UsePIE = other.UsePIE;
+			IgnoreUnresolvedSymbols = other.IgnoreUnresolvedSymbols;
+			Deterministic = other.Deterministic;
+			PrintTimingInfo = other.PrintTimingInfo;
 			PackagePath = other.PackagePath;
 			CrashDiagnosticDirectory = other.CrashDiagnosticDirectory;
 			ThinLTOCacheDirectory = other.ThinLTOCacheDirectory;

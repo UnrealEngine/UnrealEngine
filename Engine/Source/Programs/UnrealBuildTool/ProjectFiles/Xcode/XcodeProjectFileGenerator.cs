@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Should we generate only a run project (no build/index targets)
 		/// </summary>
-		public static bool bGenerateRunOnlyProject = false;
+		public static bool GenerateRunOnlyProject = false;
 
 		/// <summary>
 		/// Platforms we should generate IntelliSense data for, Xcode projects should index for each Apple platform.
@@ -287,10 +287,10 @@ namespace UnrealBuildTool
 
 		private bool WriteXcodeWorkspace(ILogger logger)
 		{
-			bool bSuccess = true;
+			bool success = true;
 
 			// loop opver all projects to see if at least one is modern (if not, we don't bother splitting up by platform)
-			bool bHasModernProjects = false;
+			bool hasModernProjects = false;
 			Action<List<PrimaryProjectFolder>>? findModern = null;
 			findModern = (folderList) =>
 			{
@@ -298,13 +298,13 @@ namespace UnrealBuildTool
 				{
 					ProjectFile? modern = curFolder.ChildProjects.FirstOrDefault(p =>
 						p.GetType() == typeof(XcodeProjectXcconfig.XcodeProjectFile) &&
-						!((XcodeProjectXcconfig.XcodeProjectFile)p).bHasLegacyProject);
+						!((XcodeProjectXcconfig.XcodeProjectFile)p).HasLegacyProject);
 					if (modern != null)
 					{
 						//Logger.LogWarning($"Project {Modern.ProjectFilePath} is modern");
-						bHasModernProjects = true;
+						hasModernProjects = true;
 					}
-					if (!bHasModernProjects)
+					if (!hasModernProjects)
 					{
 						findModern!(curFolder.SubFolders);
 					}
@@ -314,7 +314,7 @@ namespace UnrealBuildTool
 
 			// if we want one workspace with multiple platforms, and we have at least one modern project, then process each platform individually
 			// otherwise use null as Platform which means to merge all platforms
-			List<UnrealTargetPlatform?> platformsToProcess = bHasModernProjects ? WorkspacePlatforms : NullPlatformList;
+			List<UnrealTargetPlatform?> platformsToProcess = hasModernProjects ? WorkspacePlatforms : NullPlatformList;
 			foreach (UnrealTargetPlatform? platform in platformsToProcess)
 			{
 				StringBuilder workspaceDataContent = new();
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 							workspaceDataContent.Append(ident + "      location = \"container:\"      name = \"" + curFolder.FolderName + "\">" + ProjectFileGenerator.NewLine);
 
 							// add a reference to the file used for launching content only game projects (don't need the file if we are making a project for a single speciic project)
-							if (bHasModernProjects && OnlyGameProject == null && curFolder.FolderName == "Engine")
+							if (hasModernProjects && OnlyGameProject == null && curFolder.FolderName == "Engine")
 							{
 								workspaceDataContent.Append("     <FileRef" + ProjectFileGenerator.NewLine);
 								workspaceDataContent.Append("       location = \"group:" + ContentOnlySettingsFile.MakeRelativeTo(ProjectFileGenerator.PrimaryProjectPath) + "\">" + ProjectFileGenerator.NewLine);
@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 								// we have to re-check for each project - if it's a legacy project, even if we wanted it split, it won't be, so always point to 
 								// the shared legacy project
 								FileReference pathToProject = xcodeProject.ProjectFilePath;
-								if (!xcodeProject.bHasLegacyProject && PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform)
+								if (!xcodeProject.HasLegacyProject && PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform)
 								{
 									pathToProject = xcodeProject.ProjectFilePathForPlatform(platform);
 								}
@@ -418,13 +418,13 @@ namespace UnrealBuildTool
 				string projectName = PrimaryProjectNameForPlatform(platform);
 				string workspaceDataFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/contents.xcworkspacedata";
 				logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(workspaceDataFilePath));
-				bSuccess = WriteFileIfChanged(workspaceDataFilePath, workspaceDataContent.ToString(), logger);
-				if (bSuccess)
+				success = WriteFileIfChanged(workspaceDataFilePath, workspaceDataContent.ToString(), logger);
+				if (success)
 				{
 					string workspaceSettingsFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/xcuserdata/" + Environment.UserName + ".xcuserdatad/WorkspaceSettings.xcsettings";
-					bSuccess = WriteWorkspaceSettingsFile(workspaceSettingsFilePath, logger);
+					success = WriteWorkspaceSettingsFile(workspaceSettingsFilePath, logger);
 					string workspaceSharedSettingsFilePath = PrimaryProjectPath + "/" + projectName + ".xcworkspace/xcshareddata/WorkspaceSettings.xcsettings";
-					bSuccess = WriteWorkspaceSharedSettingsFile(workspaceSharedSettingsFilePath, logger);
+					success = WriteWorkspaceSharedSettingsFile(workspaceSharedSettingsFilePath, logger);
 
 					// cache the location of the workspace, for users of this to know where the final workspace is
 					XCWorkspace = new FileReference(workspaceDataFilePath).Directory;
@@ -432,9 +432,9 @@ namespace UnrealBuildTool
 			}
 
 			// delete outdated workspace files, reduce confusion (only for real workspaces, not stub ones)
-			if (!bGenerateRunOnlyProject)
+			if (!GenerateRunOnlyProject)
 			{
-				if (bHasModernProjects)
+				if (hasModernProjects)
 				{
 					DirectoryReference outdatedWorkspaceDirectory = new(PrimaryProjectPath + "/" + PrimaryProjectNameForPlatform(null) + ".xcworkspace");
 					if (DirectoryReference.Exists(outdatedWorkspaceDirectory))
@@ -455,7 +455,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return bSuccess;
+			return success;
 		}
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
@@ -476,7 +476,7 @@ namespace UnrealBuildTool
 			XcodeProjectFileGenerator.s_targetFrameworks.Clear();
 			XcodeProjectFileGenerator.s_targetBundles.Clear();
 			XcodeProjectFileGenerator.s_targetRawDylibs.Clear();
-			XcodeProjectFileGenerator.bGenerateRunOnlyProject = false;
+			XcodeProjectFileGenerator.GenerateRunOnlyProject = false;
 
 			if (ProjectPlatforms.Count > 0)
 			{
@@ -509,23 +509,23 @@ namespace UnrealBuildTool
 					curArgument.Contains("-tvOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
 					curArgument.Contains("-DeployOnly", StringComparison.InvariantCultureIgnoreCase))
 				{
-					bGenerateRunOnlyProject = true;
+					GenerateRunOnlyProject = true;
 					break;
 				}
 			}
 
-			if (bGenerateRunOnlyProject)
+			if (GenerateRunOnlyProject)
 			{
 				IncludeConfigFiles = false;
 				IncludeDocumentation = false;
 				IncludeShaderSource = false;
 				IncludeEngineSource = true;
-				bGeneratingTemporaryProjects = true;
+				GeneratingTemporaryProjects = true;
 
 				// generate just the engine project
 				if (OnlyGameProject != null)
 				{
-					bGeneratingGameProjectFiles = true;
+					GeneratingGameProjectFiles = true;
 				}
 			}
 		}
@@ -555,7 +555,7 @@ namespace UnrealBuildTool
 
 				// don't do this for legacy projects, for speed
 				((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).ConditionalCreateLegacyProject();
-				if (((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).bHasLegacyProject)
+				if (((XcodeProjectXcconfig.XcodeProjectFile)targetProjectFile).HasLegacyProject)
 				{
 					return;
 				}

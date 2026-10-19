@@ -12,7 +12,7 @@ namespace UnrealBuildTool
 		protected class LinuxToolChainInfo : ClangToolChainInfo
 		{
 			// cache the location of NDK tools
-			public bool bIsCrossCompiling { get; init; }
+			public bool IsCrossCompiling { get; init; }
 			public DirectoryReference? BaseLinuxPath { get; init; }
 			public DirectoryReference? MultiArchRoot { get; init; }
 
@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		UnrealArch _architecture;
 
 		/** Pass --gdb-index option to linker to generate .gdb_index section. */
-		protected bool bGdbIndexSection = true;
+		protected bool GdbIndexSection = true;
 
 		/** Allows you to override the maximum binary size allowed to be passed to objcopy.exe when cross building on Windows. */
 		/** Max value is 2GB, due to bat file limitation */
@@ -101,9 +101,9 @@ namespace UnrealBuildTool
 			DirectoryReference? multiArchRoot = PlatformSDK.GetSDKLocation();
 			DirectoryReference? baseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(_architecture);
 
-			bool bForceUseSystemCompiler = PlatformSDK.ForceUseSystemCompiler();
+			bool forceUseSystemCompiler = PlatformSDK.ForceUseSystemCompiler();
 
-			if (bForceUseSystemCompiler)
+			if (forceUseSystemCompiler)
 			{
 				// use native linux toolchain
 				FileReference? clangPath = FileReference.FromString(LinuxCommon.WhichClang(Logger));
@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Unable to find system llvm-objcopy; cannot instantiate Linux toolchain");
 				}
 
-				bIsCrossCompiling = false;
+				IsCrossCompiling = false;
 
 				return new LinuxToolChainInfo(null, null, clangPath, llvmArPath, objcopyPath, Logger);
 			}
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 					Environment.SetEnvironmentVariable("LC_ALL", "C");
 				}
 
-				bIsCrossCompiling = true;
+				IsCrossCompiling = true;
 
 				LinuxToolChainInfo toolChainInfo = new(baseLinuxPath, multiArchRoot, clangPath, llvmArPath, objcopyPath, Logger);
 				if (epicClangVersionDir != null)
@@ -195,18 +195,18 @@ namespace UnrealBuildTool
 
 		protected virtual bool CrossCompiling()
 		{
-			return bIsCrossCompiling;
+			return IsCrossCompiling;
 		}
 
 		protected internal virtual string GetDumpEncodeDebugCommand(LinkEnvironment LinkEnvironment, FileItem OutputFile, Action action)
 		{
-			bool bUseCmdExe = BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
-			string dumpCommand = bUseCmdExe ? "\"{0}\" \"{1}\" \"{2}\" 2>NUL" : "\"{0}\" -c -o \"{2}\" \"{1}\"";
+			bool useCmdExe = BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
+			string dumpCommand = useCmdExe ? "\"{0}\" \"{1}\" \"{2}\" 2>NUL" : "\"{0}\" -c -o \"{2}\" \"{1}\"";
 
 			string NormalizeFileRef(FileSystemReference file)
 			{
 				string normalized = NormalizeCommandLinePath(file, LinkEnvironment.RootPaths);
-				return bUseCmdExe ? normalized.Replace('/', '\\') : normalized;
+				return useCmdExe ? normalized.Replace('/', '\\') : normalized;
 			}
 
 			string NormalizeFile(FileItem file) => NormalizeFileRef(file.Location);
@@ -214,7 +214,7 @@ namespace UnrealBuildTool
 			string DeleteCommand(FileItem file)
 			{
 				string fileName = NormalizeFile(file);
-				return bUseCmdExe ? $"if exist \"{fileName}\" del /F \"{fileName}\"" : $"rm \"{fileName}\"";
+				return useCmdExe ? $"if exist \"{fileName}\" del /F \"{fileName}\"" : $"rm \"{fileName}\"";
 			}
 
 			FileItem encodedBinarySymbolsFile = FileItem.GetItemByPath(Path.Combine(LinkEnvironment.OutputDirectory!.FullName, OutputFile.Location.GetFileNameWithoutExtension() + ".sym"));
@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 
 			using StringWriter Out = new()
 			{
-				NewLine = bUseCmdExe ? "\r\n" : "\n"
+				NewLine = useCmdExe ? "\r\n" : "\n"
 			};
 
 			if (!Options.HasFlag(ClangToolChainOptions.DisableDumpSyms) || Options.HasFlag(ClangToolChainOptions.PreservePSYM))
@@ -262,9 +262,9 @@ namespace UnrealBuildTool
 
 			action.ProducedItems.Add(encodedBinarySymbolsFile);
 
-			if (LinkEnvironment.bCreateDebugInfo && !Options.HasFlag(ClangToolChainOptions.DisableStripSymbols))
+			if (LinkEnvironment.CreateDebugInfo && !Options.HasFlag(ClangToolChainOptions.DisableStripSymbols))
 			{
-				if (MaxBinarySizeOverrideForObjcopy > 0 && bUseCmdExe)
+				if (MaxBinarySizeOverrideForObjcopy > 0 && useCmdExe)
 				{
 					Out.WriteLine($"for /F \"tokens=*\" %%F in (\"{NormalizeFile(OutputFile)}\") DO set size=%%~zF");
 
@@ -282,7 +282,7 @@ namespace UnrealBuildTool
 
 				Out.WriteLine(DeleteCommand(strippedFile));
 
-				if (bUseCmdExe)
+				if (useCmdExe)
 				{
 					if (MaxBinarySizeOverrideForObjcopy > 0)
 					{
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 		{
 			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
 
-			if (CompileEnvironment.bCodeCoverage)
+			if (CompileEnvironment.CodeCoverage)
 			{
 				Arguments.Add("-O0");
 				if (ShouldUseLibcxx())
@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 					Arguments.Add("-fprofile-instr-generate -fcoverage-mapping"); // llvm-cov
 				}
 			}
-			else if (!CompileEnvironment.bOptimizeCode) // optimization level
+			else if (!CompileEnvironment.OptimizeCode) // optimization level
 			{
 				Arguments.Add("-O0");
 			}
@@ -375,7 +375,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile)
+						if (CompileEnvironment.PGOOptimize || CompileEnvironment.PGOProfile)
 						{
 							// -Os tends to be both faster and smaller than -O3 when PGO is enabled
 							Arguments.Add("-Os");
@@ -388,14 +388,14 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool bRetainFramePointers = CompileEnvironment.bRetainFramePointers
+			bool retainFramePointers = CompileEnvironment.RetainFramePointers
 				|| Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) || Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) || Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer)
 				|| CompileEnvironment.Configuration == CppConfiguration.Debug;
 
 			if (CompileEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 
-				if (!bRetainFramePointers)
+				if (!retainFramePointers)
 				{
 					Arguments.Add("-fomit-frame-pointer");
 				}
@@ -407,7 +407,7 @@ namespace UnrealBuildTool
 				Arguments.Add("-fstack-protector");             // detect stack smashing
 			}
 
-			if (bRetainFramePointers)
+			if (retainFramePointers)
 			{
 				Arguments.Add("-fno-optimize-sibling-calls");
 				Arguments.Add("-fno-omit-frame-pointer");
@@ -421,11 +421,11 @@ namespace UnrealBuildTool
 
 			// debug info
 			// bCreateDebugInfo is normally set for all configurations, including Shipping - this is needed to enable callstack in Shipping builds (proper resolution: UEPLAT-205, separate files with debug info)
-			if (CompileEnvironment.bCreateDebugInfo)
+			if (CompileEnvironment.CreateDebugInfo)
 			{
 				Arguments.Add("-gdwarf-4");
 
-				if (bGdbIndexSection)
+				if (GdbIndexSection)
 				{
 					// Generate .debug_pubnames and .debug_pubtypes sections in a format suitable for conversion into a
 					// GDB index. This option is only useful with a linker that can produce GDB index version 7.
@@ -437,18 +437,18 @@ namespace UnrealBuildTool
 					Arguments.Add("-glldb");
 				}
 
-				if (CompileEnvironment.bDebugLineTablesOnly)
+				if (CompileEnvironment.DebugLineTablesOnly)
 				{
 					Arguments.Add("-gline-tables-only");
 				}
 			}
 
-			if (CompileEnvironment.bHideSymbolsByDefault)
+			if (CompileEnvironment.HideSymbolsByDefault)
 			{
 				// With merge modules we use version-script to control visibility instead.
-				if (!bMergeModules)
+				if (!MergeModules)
 				{
-					if (CompileEnvironment.bIsBuildingDLL)
+					if (CompileEnvironment.IsBuildingDLL)
 					{
 						Arguments.Add("-fvisibility-ms-compat");
 					}
@@ -532,7 +532,7 @@ namespace UnrealBuildTool
 
 			//Arguments.Add("-DOPERATOR_NEW_INLINE=FORCENOINLINE");
 
-			if (CompileEnvironment.bIsBuildingDLL)
+			if (CompileEnvironment.IsBuildingDLL)
 			{
 				Arguments.Add("-fPIC");
 				// Use local-dynamic TLS model. This generates less efficient runtime code for __thread variables, but avoids problems of running into
@@ -546,9 +546,9 @@ namespace UnrealBuildTool
 			}
 
 			// only suppress if happen to be using a system compiler and we have not explicitly requested pie
-			if (!CompileEnvironment.bIsBuildingDLL)
+			if (!CompileEnvironment.IsBuildingDLL)
 			{
-				if (CompileEnvironment.bUsePIE)
+				if (CompileEnvironment.UsePIE)
 				{
 					Arguments.Add("-fPIE");
 				}
@@ -559,19 +559,19 @@ namespace UnrealBuildTool
 					// results in function addresses in the main executable
 					// resolving to PLT stubs instead of the address of the true
 					// function. This breaks function pointer equality.
-					if (!bMergeModules)
+					if (!MergeModules)
 					{
 						Arguments.Add("-fno-PIE");
 					}
 				}
 			}
 
-			if (CompileEnvironment.bUseStackProtection)
+			if (CompileEnvironment.UseStackProtection)
 			{
 				Arguments.Add("-fstack-protector");
 			}
 
-			if (PlatformSDK.bVerboseCompiler)
+			if (PlatformSDK.VerboseCompiler)
 			{
 				Arguments.Add("-v");                            // for better error diagnosis
 			}
@@ -628,13 +628,13 @@ namespace UnrealBuildTool
 				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
 				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
 			{
-				bool bInternalBuild = false;
+				bool internalBuild = false;
 				if (BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? version))
 				{
-					bInternalBuild = !version.IsLicenseeVersion;
+					internalBuild = !version.IsLicenseeVersion;
 				}
 
-				if (bInternalBuild)
+				if (internalBuild)
 				{
 					string? internalSdkPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)!.GetInternalSDKPath();
 					if (internalSdkPath != null)
@@ -768,7 +768,7 @@ namespace UnrealBuildTool
 			// Applying to all configurations @FIXME: temporary hack for FN to enable callstack in Shipping builds (proper resolution: UEPLAT-205)
 			Arguments.Add("-rdynamic");   // needed for backtrace_symbols()...
 
-			if (LinkEnvironment.bIsBuildingDLL)
+			if (LinkEnvironment.IsBuildingDLL)
 			{
 				Arguments.Add("-shared");
 			}
@@ -778,14 +778,14 @@ namespace UnrealBuildTool
 				Arguments.Add("-Wl,--unresolved-symbols=ignore-in-shared-libs");
 			}
 
-			if (LinkEnvironment.bCreateDebugInfo && bGdbIndexSection)
+			if (LinkEnvironment.CreateDebugInfo && GdbIndexSection)
 			{
 				// Generate .gdb_index section. On my machine, this cuts symbol loading time (breaking at main) from 45
 				// seconds to 17 seconds (with gdb v8.3.1).
 				Arguments.Add("-Wl,--gdb-index");
 			}
 
-			if (LinkEnvironment.bCodeCoverage)
+			if (LinkEnvironment.CodeCoverage)
 			{
 				// Unreal Separates the linking phase and the compilation phase.
 				// We pass to clang the flag `--coverage` during the compile time
@@ -830,11 +830,11 @@ namespace UnrealBuildTool
 
 			// This apparently can help LLDB speed up symbol lookups
 			Arguments.Add("-Wl,--build-id");
-			if (!LinkEnvironment.bIsBuildingDLL)
+			if (!LinkEnvironment.IsBuildingDLL)
 			{
 				Arguments.Add("-Wl,--gc-sections");
 
-				if (LinkEnvironment.bUsePIE)
+				if (LinkEnvironment.UsePIE)
 				{
 					Arguments.Add("-pie");
 				}
@@ -883,7 +883,7 @@ namespace UnrealBuildTool
 		}
 
 		// cache the location of NDK tools
-		protected bool bIsCrossCompiling;
+		protected bool IsCrossCompiling;
 
 		/// <summary>
 		/// Maps a cross-referenced DLL's real output .so to its import-library stub .so, which dependents link against.
@@ -951,7 +951,7 @@ namespace UnrealBuildTool
 
 			// this won't stomp linker's response (which is not used when compiling static libraries)
 			FileReference responsePath = GetResponseFileName(linkEnvironment, outputFile);
-			if (!ProjectFileGenerator.bGenerateProjectFiles)
+			if (!ProjectFileGenerator.GenerateProjectFiles)
 			{
 				archiveAction.ResponseFileContents = [.. inputFileNames];
 				FileItem responseFileItem = graph.CreateIntermediateTextFile(responsePath, archiveAction.ResponseFileContents);
@@ -987,7 +987,7 @@ namespace UnrealBuildTool
 				return [];
 			}
 
-			if (LinkEnvironment.bIsBuildingDLL && LinkEnvironment.bIsCrossReferenced)
+			if (LinkEnvironment.IsBuildingDLL && LinkEnvironment.IsCrossReferenced)
 			{
 				// Routed through LinkAllFiles to match the other toolchains, and so the stub is returned as one of
 				// the binary's output files. Hot reload renames a module's output files as a matched set; a stub
@@ -1006,7 +1006,7 @@ namespace UnrealBuildTool
 			// rather than VFS ones. This has to happen before anything normalizes a path against RootPaths.
 			if (OperatingSystem.IsMacOS())
 			{
-				linkEnvironment.RootPaths.bUseVfs = false;
+				linkEnvironment.RootPaths.UseVfs = false;
 			}
 
 			FileItem realOutputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
@@ -1047,23 +1047,23 @@ namespace UnrealBuildTool
 			return stubFile;
 		}
 
-		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			if (bBuildImportLibraryOnly)
+			if (buildImportLibraryOnly)
 			{
 				return CreateImportStub(LinkEnvironment, Graph);
 			}
 
 			List<string> rpaths = [];
 
-			if (LinkEnvironment.bIsBuildingLibrary)
+			if (LinkEnvironment.IsBuildingLibrary)
 			{
 				return CreateArchiveAndIndex(LinkEnvironment, Graph);
 			}
 
 			if (OperatingSystem.IsMacOS())
 			{
-				LinkEnvironment.RootPaths.bUseVfs = false;
+				LinkEnvironment.RootPaths.UseVfs = false;
 			}
 
 			// Create an action that invokes the linker.
@@ -1078,10 +1078,10 @@ namespace UnrealBuildTool
 
 			// Mark DLL links so a dependent whose only dependency here is the import library can conditionally ignore
 			// this action being out of date (see IsImportLibraryDependency).
-			linkAction.bProducesImportLibrary = LinkEnvironment.bIsBuildingDLL;
+			linkAction.bProducesImportLibrary = LinkEnvironment.IsBuildingDLL;
 
 			// Add profdata as a prerequisite for pgo optimize
-			if (LinkEnvironment.bPGOOptimize)
+			if (LinkEnvironment.PGOOptimize)
 			{
 				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.PGOProfileFile));
 			}
@@ -1093,15 +1093,15 @@ namespace UnrealBuildTool
 			linkAction.ProducedItems.Add(outputFile);
 
 			// LTO/PGO can take a lot of time, make it clear for the user
-			if (LinkEnvironment.bPGOProfile)
+			if (LinkEnvironment.PGOProfile)
 			{
 				linkAction.CommandDescription = "Link-PGI";
 			}
-			else if (LinkEnvironment.bPGOOptimize)
+			else if (LinkEnvironment.PGOOptimize)
 			{
 				linkAction.CommandDescription = "Link-PGO";
 			}
-			else if (LinkEnvironment.bAllowLTCG)
+			else if (LinkEnvironment.AllowLTCG)
 			{
 				linkAction.CommandDescription = "Link-LTO";
 			}
@@ -1143,11 +1143,11 @@ namespace UnrealBuildTool
 				linkAction.PrerequisiteItems.Add(inputFile);
 			}
 
-			if (LinkEnvironment.bIsBuildingDLL)
+			if (LinkEnvironment.IsBuildingDLL)
 			{
 				responseLines.Add($"-soname=\"{outputFile.Location.GetFileName()}\"");
 			}
-			else if (LinkEnvironment.bIsCrossReferenced && TargetRules?.bMergeModules == true)
+			else if (LinkEnvironment.IsCrossReferenced && TargetRules?.bMergeModules == true)
 			{
 				// Add executable SO name in order for merged modules to bind main exe dependents upon module load. 
 				responseLines.Add($"-soname=\"{GetCrossRefExeStubName(outputFile)}\"");
@@ -1179,7 +1179,7 @@ namespace UnrealBuildTool
 				{
 					string relativePath = new FileReference(additionalLibrary).Directory.MakeRelativeTo(realOutputFile.Location.Directory);
 
-					if (LinkEnvironment.bIsBuildingDLL)
+					if (LinkEnvironment.IsBuildingDLL)
 					{
 						// Remove the root Unreal.RootDirectory from the RuntimeLibaryPath
 						string additionalLibraryRootPath = new FileReference(additionalLibrary).Directory.MakeRelativeTo(Unreal.RootDirectory);
@@ -1214,7 +1214,7 @@ namespace UnrealBuildTool
 
 				if (!relativePath.StartsWith('$'))
 				{
-					if (LinkEnvironment.bIsBuildingDLL)
+					if (LinkEnvironment.IsBuildingDLL)
 					{
 						// Remove the root Unreal.RootDirectory from the RuntimeLibaryPath
 						string runtimeLibraryRootPath = new DirectoryReference(runtimeLibaryPath).MakeRelativeTo(Unreal.RootDirectory);
@@ -1250,7 +1250,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			responseLines.Add($"-rpath-link=\"{(LinkEnvironment.RootPaths.bUseVfs ? NormalizeCommandLinePath(realOutputFile.Directory.Location, LinkEnvironment.RootPaths) :  realOutputFile.Directory.FullName)}\"");
+			responseLines.Add($"-rpath-link=\"{(LinkEnvironment.RootPaths.UseVfs ? NormalizeCommandLinePath(realOutputFile.Directory.Location, LinkEnvironment.RootPaths) :  realOutputFile.Directory.FullName)}\"");
 
 			// Add the library paths to the argument list.
 			foreach (DirectoryReference libraryPath in allLibraryPaths)
@@ -1265,7 +1265,7 @@ namespace UnrealBuildTool
 			List<string> externalLibraries = [];
 
 			// libcrypto.a and libssl.a share one version script per link; only handle the first of them.
-			bool bOpenSSLIsolationHandled = false;
+			bool openSSLIsolationHandled = false;
 
 			// add libraries in a library group
 			responseLines.Add(String.Format("--start-group"));
@@ -1283,7 +1283,7 @@ namespace UnrealBuildTool
 					FileReference additionalLibraryReference = new(additionalLibrary);
 
 					// libcrypto/libssl contain number of functions that are being used in different DSOs. FIXME: generalize?
-					if (LinkEnvironment.bIsBuildingDLL && (additionalLibraryReference.FullName.Contains("libcrypto", StringComparison.Ordinal) || additionalLibraryReference.FullName.Contains("libssl", StringComparison.Ordinal)))
+					if (LinkEnvironment.IsBuildingDLL && (additionalLibraryReference.FullName.Contains("libcrypto", StringComparison.Ordinal) || additionalLibraryReference.FullName.Contains("libssl", StringComparison.Ordinal)))
 					{
 						responseLines.Add($"--whole-archive \"{NormalizeCommandLinePath(additionalLibraryReference, LinkEnvironment.RootPaths)}\" --no-whole-archive");
 
@@ -1291,7 +1291,7 @@ namespace UnrealBuildTool
 						// interpose it (and vice versa). Not --exclude-libs: that would confine an OpenSSL instance (with its state) to each DSO.
 						// Skip for MergeModules since it already hides OpenSSL via its own "local: *;" script and this would
 						// override that (exact match beats "*"), which is likely not desirable.
-						if (!bOpenSSLIsolationHandled && TargetRules?.bMergeModules != true)
+						if (!openSSLIsolationHandled && TargetRules?.bMergeModules != true)
 						{
 							FileReference openSSLVersionScript = FileReference.Combine(additionalLibraryReference.Directory, "UE_OpenSSL.ver");
 							if (FileReference.Exists(openSSLVersionScript))
@@ -1306,7 +1306,7 @@ namespace UnrealBuildTool
 								// interposition by a system libcrypto/libssl. Regenerate with GenerateLinuxVersionScript.py.
 								Logger.LogWarning("{Output}: no UE_OpenSSL.ver next to {Archive} - linking bundled OpenSSL without symbol isolation. Regenerate with GenerateLinuxVersionScript.py", outputFile.Location.GetFileName(), additionalLibraryReference.FullName);
 							}
-							bOpenSSLIsolationHandled = true;
+							openSSLIsolationHandled = true;
 						}
 					}
 					else
@@ -1364,7 +1364,7 @@ namespace UnrealBuildTool
 			linkArguments.AddRange(externalLibraries);
 
 			// Make unresolved symbols an error unless the module opted out.
-			if (!LinkEnvironment.bIgnoreUnresolvedSymbols)
+			if (!LinkEnvironment.IgnoreUnresolvedSymbols)
 			{
 				// Report undefined symbols in the current module, but ignore them in the dependent DSOs.
 				linkArguments.Add("-Wl,--unresolved-symbols=ignore-in-shared-libs");
@@ -1384,12 +1384,12 @@ namespace UnrealBuildTool
 				linkArguments.Add("-lm");
 				linkArguments.Add("-lc");
 				linkArguments.Add("-lpthread"); // pthread_mutex_trylock is missing from libc stubs
-				linkArguments.Add(LinkEnvironment.bUseStaticCRT ? "-lgcc_eh" : "-lgcc_s"); // -nodefaultlibs bypasses the driver's static-runtime selection.
+				linkArguments.Add(LinkEnvironment.UseStaticCRT ? "-lgcc_eh" : "-lgcc_s"); // -nodefaultlibs bypasses the driver's static-runtime selection.
 				linkArguments.Add("-lgcc");
 			}
 
 			// these can be helpful for understanding the order of libraries or library search directories
-			if (PlatformSDK.bVerboseLinker)
+			if (PlatformSDK.VerboseLinker)
 			{
 				linkArguments.Add("-Wl,--verbose");
 				linkArguments.Add("-Wl,--trace");
@@ -1401,19 +1401,19 @@ namespace UnrealBuildTool
 			linkArguments = [.. linkArguments.Select(x => x.Replace("\\\\", "/", StringComparison.Ordinal))];
 			linkArguments = [.. linkArguments.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))];
 
-			bool bUseCmdExe = BuildHostPlatform.Current.ShellType == ShellType.Cmd;
+			bool useCmdExe = BuildHostPlatform.Current.ShellType == ShellType.Cmd;
 			FileReference shellBinary = BuildHostPlatform.Current.Shell;
-			string executeSwitch = bUseCmdExe ? " /C" : ""; // avoid -c so scripts don't need +x
+			string executeSwitch = useCmdExe ? " /C" : ""; // avoid -c so scripts don't need +x
 
 			// Linux has issues with scripts and parameter expansion from curely brakets
-			if (!bUseCmdExe)
+			if (!useCmdExe)
 			{
 				linkArguments = [.. linkArguments.Select(x => x.Replace("{", "'{", StringComparison.Ordinal))];
 				linkArguments = [.. linkArguments.Select(x => x.Replace("}", "}'", StringComparison.Ordinal))];
 				linkArguments = [.. linkArguments.Select(x => x.Replace("$'{", "'${", StringComparison.Ordinal))]; // fixing $'{ORIGIN}' to be '${ORIGIN}'
 			}
 
-			string linkScriptName = String.Format((bUseCmdExe ? "Link-{0}.bat" : "Link-{0}.sh"), outputFile.Location.GetFileName());
+			string linkScriptName = String.Format((useCmdExe ? "Link-{0}.bat" : "Link-{0}.sh"), outputFile.Location.GetFileName());
 			FileReference linkScriptFullPath = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, linkScriptName);
 
 			linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(linkScriptFullPath));
@@ -1425,7 +1425,7 @@ namespace UnrealBuildTool
 				linkAction.PrerequisiteItems.Add(linkResponseFileItem);
 
 				using StringWriter linkWriter = new();
-				if (bUseCmdExe)
+				if (useCmdExe)
 				{
 					linkWriter.NewLine = "\r\n";
 					linkWriter.WriteLine("@echo off");
@@ -1470,10 +1470,10 @@ namespace UnrealBuildTool
 			{
 				foreach (UEBuildBinary binary in Binaries)
 				{
-					if (binary.bCreateImportLibrarySeparately)
+					if (binary.CreateImportLibrarySeparately)
 					{
 						// Precompiled binaries produce no import-library stub, so dependents link the real .so.
-						if (binary.bUsePrecompiled)
+						if (binary.UsePrecompiled)
 						{
 							continue;
 						}

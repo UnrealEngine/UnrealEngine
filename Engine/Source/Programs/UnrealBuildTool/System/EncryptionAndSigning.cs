@@ -260,8 +260,8 @@ namespace UnrealBuildTool
 			CryptoSettings settings = new();
 
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDirectory, InTargetPlatform);
-			ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool bDataCryptoRequired);
-			settings.bDataCryptoRequired = bDataCryptoRequired;
+			ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool dataCryptoRequired);
+			settings.bDataCryptoRequired = dataCryptoRequired;
 
 			ini.GetBool("PlatformCrypto", "PakSigningRequired", out bool pakSigningRequired);
 			settings.PakSigningRequired = pakSigningRequired;
@@ -273,8 +273,8 @@ namespace UnrealBuildTool
 				// Start by parsing the legacy encryption.ini settings
 				ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Encryption, InProjectDirectory, InTargetPlatform);
 
-				ini.GetBool("Core.Encryption", "SignPak", out bool bEnablePakSigning);
-				settings.bEnablePakSigning = bEnablePakSigning;
+				ini.GetBool("Core.Encryption", "SignPak", out bool enablePakSigning);
+				settings.bEnablePakSigning = enablePakSigning;
 
 				ini.GetString("Core.Encryption", "rsa.privateexp", out string privateExponent);
 				ini.GetString("Core.Encryption", "rsa.modulus", out string modulus);
@@ -297,8 +297,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				ini.GetBool("Core.Encryption", "EncryptPak", out bool bEnablePakIndexEncryption);
-				settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
+				ini.GetBool("Core.Encryption", "EncryptPak", out bool enablePakIndexEncryption);
+				settings.bEnablePakIndexEncryption = enablePakIndexEncryption;
 
 				settings.bEnablePakFullAssetEncryption = false;
 				settings.bEnablePakUAssetEncryption = false;
@@ -330,20 +330,20 @@ namespace UnrealBuildTool
 			// If we have new format crypto keys, read them in over the top of the legacy settings
 			if (cryptoSection != null && cryptoSection.KeyNames.Any())
 			{
-				ini.GetBool(sectionName, "bEnablePakSigning", out bool bEnablePakSigning);
-				settings.bEnablePakSigning = bEnablePakSigning;
+				ini.GetBool(sectionName, "bEnablePakSigning", out bool enablePakSigning);
+				settings.bEnablePakSigning = enablePakSigning;
 
-				ini.GetBool(sectionName, "bEncryptPakIniFiles", out bool bEnablePakIniEncryption);
-				settings.bEnablePakIniEncryption = bEnablePakIniEncryption;
+				ini.GetBool(sectionName, "bEncryptPakIniFiles", out bool enablePakIniEncryption);
+				settings.bEnablePakIniEncryption = enablePakIniEncryption;
 
-				ini.GetBool(sectionName, "bEncryptPakIndex", out bool bEnablePakIndexEncryption);
-				settings.bEnablePakIndexEncryption = bEnablePakIndexEncryption;
+				ini.GetBool(sectionName, "bEncryptPakIndex", out bool enablePakIndexEncryption);
+				settings.bEnablePakIndexEncryption = enablePakIndexEncryption;
 
-				ini.GetBool(sectionName, "bEncryptUAssetFiles", out bool bEnablePakUAssetEncryption);
-				settings.bEnablePakUAssetEncryption = bEnablePakUAssetEncryption;
+				ini.GetBool(sectionName, "bEncryptUAssetFiles", out bool enablePakUAssetEncryption);
+				settings.bEnablePakUAssetEncryption = enablePakUAssetEncryption;
 
-				ini.GetBool(sectionName, "bEncryptAllAssetFiles", out bool bEnablePakFullAssetEncryption);
-				settings.bEnablePakFullAssetEncryption = bEnablePakFullAssetEncryption;
+				ini.GetBool(sectionName, "bEncryptAllAssetFiles", out bool enablePakFullAssetEncryption);
+				settings.bEnablePakFullAssetEncryption = enablePakFullAssetEncryption;
 
 				// Parse encryption key
 				string encryptionKeyString;
@@ -510,9 +510,9 @@ namespace UnrealBuildTool
 				settings.bEnablePakSigning = false;
 			}
 
-			bool bEncryptionKeyValid = (settings.EncryptionKey != null && settings.EncryptionKey.IsValid());
-			bool bAnyEncryptionRequested = settings.bEnablePakFullAssetEncryption || settings.bEnablePakIndexEncryption || settings.bEnablePakIniEncryption || settings.bEnablePakUAssetEncryption;
-			if (settings.bDataCryptoRequired && bAnyEncryptionRequested && !bEncryptionKeyValid)
+			bool encryptionKeyValid = (settings.EncryptionKey != null && settings.EncryptionKey.IsValid());
+			bool anyEncryptionRequested = settings.bEnablePakFullAssetEncryption || settings.bEnablePakIndexEncryption || settings.bEnablePakIniEncryption || settings.bEnablePakUAssetEncryption;
+			if (settings.bDataCryptoRequired && anyEncryptionRequested && !encryptionKeyValid)
 			{
 				Log.TraceWarningOnce("Pak encryption is enabled, but no valid encryption key was found. Please generate a key in the editor project crypto settings. Encryption will be disabled");
 				settings.bEnablePakUAssetEncryption = false;

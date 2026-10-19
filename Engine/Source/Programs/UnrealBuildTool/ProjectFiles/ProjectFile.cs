@@ -271,7 +271,7 @@ namespace UnrealBuildTool
 				AddIntelliSenseIncludePaths(buildEnvironment.UserIncludePaths, CompileEnvironment.UserIncludePaths);
 			}
 
-			SetIntelliSenseEnableCoroutines(CompileEnvironment.bEnableCoroutines);
+			SetIntelliSenseEnableCoroutines(CompileEnvironment.EnableCoroutines);
 			SetIntelliSenseCppVersion(Module.Rules.CppStandard ?? CompileEnvironment.CppStandard);
 		}
 

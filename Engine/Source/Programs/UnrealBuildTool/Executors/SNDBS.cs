@@ -255,7 +255,7 @@ namespace UnrealBuildTool
 			// at once. To ease the pain of engine upgrades, we are temporarily maintaining support for older versions.
 			// When using older versions, a build failure will occur if the scenario requiring the newer version is
 			// encountered.
-			bool bUsePerJobToolTemplates = false;
+			bool usePerJobToolTemplates = false;
 
 			string? sndbsVersionString = GetInstalledSNDBSVersion();
 
@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 
 				if (installedVersion >= requiredVersion)
 				{
-					bUsePerJobToolTemplates = true;
+					usePerJobToolTemplates = true;
 				}
 			}
 			else
@@ -306,7 +306,7 @@ namespace UnrealBuildTool
 					};
 
 					// Associate this job with the platform-specific template directory
-					if (bUsePerJobToolTemplates)
+					if (usePerJobToolTemplates)
 					{
 						if (a.Target != null)
 						{
@@ -365,8 +365,8 @@ namespace UnrealBuildTool
 				}).ToArray()
 			}, jsonOption));
 
-			PrepareToolTemplates(bUsePerJobToolTemplates);
-			bool bHasRewrites = GenerateSNDBSIncludeRewriteRules();
+			PrepareToolTemplates(usePerJobToolTemplates);
+			bool hasRewrites = GenerateSNDBSIncludeRewriteRules();
 
 			IEnumerable<string> configList = _targetDescriptors.Select(descriptor => $"{descriptor.Name}|{descriptor.Platform}|{descriptor.Configuration}");
 			string configDescription = String.Join(",", configList);
@@ -378,7 +378,7 @@ namespace UnrealBuildTool
 				$"-q -p \"{configDescription}\" -s \"{s_scriptFile}\" -templates \"{s_intermediateDir}\""
 				);
 			startInfo.UseShellExecute = false;
-			if (bHasRewrites)
+			if (hasRewrites)
 			{
 				startInfo.Arguments += $" --include-rewrite-rules \"{s_includeRewriteRulesFile}\"";
 			}
@@ -463,14 +463,14 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void PrepareToolTemplates(bool bUsePerJobToolTemplates)
+		private void PrepareToolTemplates(bool usePerJobToolTemplates)
 		{
 			// Get distinct platforms being used in this build.
 			List<UnrealTargetPlatform> targetPlatforms = [.. _targetDescriptors
 				.Select(targetDescriptor => targetDescriptor.Platform)
 				.Distinct()];
 
-			if (bUsePerJobToolTemplates)
+			if (usePerJobToolTemplates)
 			{
 				// Write templates to a per-platform directory. Each job will refer to the directory of the associated
 				// platform. This allows different platforms to have different templates for a tool of the same name.

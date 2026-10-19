@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 				targetInfo = maybeTargetInfo ?? throw new BuildLogEventException("Target info file '{FilePath}' was invalid", filePath);
 			}
 
-			bool bNoManifestChanges = arguments.HasOption("-NoManifestChanges");
+			bool noManifestChanges = arguments.HasOption("-NoManifestChanges");
 			int versionNumber = arguments.GetInteger("-Version=");
 			arguments.CheckAllArgumentsUsed();
 
@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 						string currentText = await FileReference.ReadAllTextAsync(manifestFile);
 						if (currentText != outputText)
 						{
-							if (bNoManifestChanges)
+							if (noManifestChanges)
 							{
 								logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
@@ -204,7 +204,7 @@ namespace UnrealBuildTool
 						string currentText = await FileReference.ReadAllTextAsync(manifestFile);
 						if (currentText != outputText)
 						{
-							if (bNoManifestChanges)
+							if (noManifestChanges)
 							{
 								logger.LogError(
 									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",

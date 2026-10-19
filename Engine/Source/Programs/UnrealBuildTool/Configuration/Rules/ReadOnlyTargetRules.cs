@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 
 		internal List<FileReference>? PGOProfileDataFiles => Inner._pgoProfileDataFiles;
 
-		internal bool bNoManifestChanges => Inner.bNoManifestChanges;
+		internal bool NoManifestChanges => Inner.NoManifestChanges;
 
 		// Renamed: drops the 'b' prefix of the wrapped field.
 		public bool MergeOnlyGameFeatures => Inner.bMergeOnlyGameFeatures;
@@ -128,23 +128,23 @@ namespace UnrealBuildTool
 			{
 				if (!_withAutomationTestsPrivate.HasValue)
 				{
-					bool bCompileDevTests = (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping);
-					bool bCompilePerfTests = bCompileDevTests;
+					bool compileDevTests = (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping);
+					bool compilePerfTests = compileDevTests;
 
 					if (bForceCompileDevelopmentAutomationTests)
 					{
-						bCompileDevTests = true;
+						compileDevTests = true;
 					}
 					if (bForceCompilePerformanceAutomationTests)
 					{
-						bCompilePerfTests = true;
+						compilePerfTests = true;
 					}
 					if (bForceDisableAutomationTests)
 					{
-						bCompileDevTests = bCompilePerfTests = false;
+						compileDevTests = compilePerfTests = false;
 					}
 
-					_withAutomationTestsPrivate = bCompileDevTests || bCompilePerfTests;
+					_withAutomationTestsPrivate = compileDevTests || compilePerfTests;
 				}
 
 				return _withAutomationTestsPrivate.Value;

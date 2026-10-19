@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void ApplyWarningsToArgumentsInternal(WarningLevel level, CompilerWarningsToolChainContext toolChainContext, List<string> arguments)
 		{
-			if (!toolChainContext._compileEnvironment.bPreprocessOnly)
+			if (!toolChainContext._compileEnvironment.PreprocessOnly)
 			{
 				base.ApplyWarningsToArgumentsInternal(level, toolChainContext, arguments);
 			}

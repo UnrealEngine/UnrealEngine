@@ -28,12 +28,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the descriptor for this plugin is needed at runtime; because it has modules or content which is used, or because it references another module that does.
 		/// </summary>
-		public bool bDescriptorNeededAtRuntime;
+		public bool DescriptorNeededAtRuntime;
 
 		/// <summary>
 		/// Whether this descriptor is referenced non-optionally by something else; a project file or other plugin. This is recursively applied to the plugin's references.
 		/// </summary>
-		public bool bDescriptorReferencedExplicitly;
+		public bool DescriptorReferencedExplicitly;
 
 		/// <summary>
 		/// Chain of references to this plugin

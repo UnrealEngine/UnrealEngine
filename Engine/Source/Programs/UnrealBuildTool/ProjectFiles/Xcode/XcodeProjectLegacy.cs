@@ -18,7 +18,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			GroupName = inName;
 			GroupPath = inPath;
 			GroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			bIsReference = inIsReference;
+			IsReference = inIsReference;
 		}
 
 		public string GroupGuid;
@@ -26,7 +26,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		public string GroupPath;
 		public Dictionary<string, XcodeFileGroup> Children = [];
 		public List<XcodeSourceFile> Files = [];
-		public bool bIsReference;
+		public bool IsReference;
 	}
 
 	class XcodeBuildConfig
@@ -90,14 +90,14 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <param name="isForDistribution">True for distribution builds</param>
 		/// <param name="bundleID">Override option for bundle identifier</param>
 		/// <param name="inAppName"></param>
-		/// <param name="bMakeProjectPerTarget"></param>
-		public XcodeProjectFile(FileReference initFilePath, DirectoryReference baseDir, bool isForDistribution, string bundleID, string inAppName, bool bMakeProjectPerTarget)
+		/// <param name="makeProjectPerTarget"></param>
+		public XcodeProjectFile(FileReference initFilePath, DirectoryReference baseDir, bool isForDistribution, string bundleID, string inAppName, bool makeProjectPerTarget)
 			: base(initFilePath, baseDir)
 		{
 			_forDistribution = isForDistribution;
 			_bundleIdentifier = bundleID;
 			_appName = inAppName;
-			_makeProjectPerTarget = bMakeProjectPerTarget;
+			_makeProjectPerTarget = makeProjectPerTarget;
 		}
 
 		public override string ToString()
@@ -280,7 +280,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Generates bodies of all sections that contain a list of source files plus a dictionary of project navigator groups.
 		/// </summary>
-		private void GenerateSectionsWithSourceFiles(StringBuilder pbxBuildFileSection, StringBuilder pbxFileReferenceSection, StringBuilder pbxSourcesBuildPhaseSection, string targetAppGuid, string targetName, bool bIsAppBundle)
+		private void GenerateSectionsWithSourceFiles(StringBuilder pbxBuildFileSection, StringBuilder pbxFileReferenceSection, StringBuilder pbxSourcesBuildPhaseSection, string targetAppGuid, string targetName, bool isAppBundle)
 		{
 			SourceFiles.Sort((x, y) => { return x.Reference.CompareTo(y.Reference); });
 
@@ -315,7 +315,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				group?.Files.Add(sourceFile);
 			}
 
-			pbxFileReferenceSection.Append(String.Format("\t\t{0} /* {1} */ = {{isa = PBXFileReference; explicitFileType = {2}; path = {1}; sourceTree = BUILT_PRODUCTS_DIR; }};" + ProjectFileGenerator.NewLine, targetAppGuid, targetName, bIsAppBundle ? "wrapper.application" : "\"compiled.mach-o.executable\""));
+			pbxFileReferenceSection.Append(String.Format("\t\t{0} /* {1} */ = {{isa = PBXFileReference; explicitFileType = {2}; path = {1}; sourceTree = BUILT_PRODUCTS_DIR; }};" + ProjectFileGenerator.NewLine, targetAppGuid, targetName, isAppBundle ? "wrapper.application" : "\"compiled.mach-o.executable\""));
 		}
 
 		private void GenerateSectionsWithExtensions(StringBuilder pbxBuildFileSection, StringBuilder pbxFileReferenceSection, StringBuilder pbxCopyFilesBuildPhaseSection, StringBuilder pbxResourcesBuildPhaseSection,
@@ -406,16 +406,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 							configSection.Append("\t\t\t\tSKIP_INSTALL = YES;" + ProjectFileGenerator.NewLine);
 							configSection.Append("\t\t\t\tPRODUCT_NAME = \"$(TARGET_NAME)\";" + ProjectFileGenerator.NewLine);
 
-							bool bSupportIOS = true;
-							bool bSupportTVOS = true;
-							if (bSupportIOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.IOS, EProjectType.Code))
+							bool supportIOS = true;
+							bool supportTVOS = true;
+							if (supportIOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.IOS, EProjectType.Code))
 							{
 								IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 								IOSProjectSettings projectSettings = iosPlatform.ReadProjectSettings(uprojectPath);
 								configSection.Append("\t\t\t\t\"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]\" = " + projectSettings.BundleIdentifier + "." + extensionInfo.Name + ";" + ProjectFileGenerator.NewLine);
 							}
 
-							if (bSupportTVOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
+							if (supportTVOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
 							{
 								TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 								TVOSProjectSettings projectSettings = tvosPlatform.ReadProjectSettings(uprojectPath);
@@ -423,7 +423,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 							}
 
 							string? iosRuntimeVersion, tvosRuntimeVersion;
-							AppendPlatformConfiguration(configSection, configuration, extensionInfo.Name, uprojectPath, false, bSupportIOS, bSupportTVOS, out iosRuntimeVersion, out tvosRuntimeVersion);
+							AppendPlatformConfiguration(configSection, configuration, extensionInfo.Name, uprojectPath, false, supportIOS, supportTVOS, out iosRuntimeVersion, out tvosRuntimeVersion);
 
 							configSection.Append("\t\t\t};" + ProjectFileGenerator.NewLine);
 							configSection.Append("\t\t\tname = \"" + configName + "\";" + ProjectFileGenerator.NewLine);
@@ -441,7 +441,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private static void AppendGroup(XcodeFileGroup group, StringBuilder content)
 		{
-			if (!group.bIsReference)
+			if (!group.IsReference)
 			{
 				content.Append(String.Format("\t\t{0} = {{{1}", group.GroupGuid, ProjectFileGenerator.NewLine));
 				content.Append("\t\t\tisa = PBXGroup;" + ProjectFileGenerator.NewLine);
@@ -616,11 +616,11 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		}
 
 		private static void AppendRunTargetSection(StringBuilder content, string targetName, string targetGuid, string targetBuildConfigGuid, string targetDependencyGuid,
-				string targetAppGuid, string copyExtensionsBuildPhaseGuid, string shellScriptSectionGuid, List<XcodeExtensionInfo> allExtensions, bool bIsAppBundle)
+				string targetAppGuid, string copyExtensionsBuildPhaseGuid, string shellScriptSectionGuid, List<XcodeExtensionInfo> allExtensions, bool isAppBundle)
 		{
 			List<string> dependencyGuids = [];
 			// depends on the Run target if we want one
-			if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+			if (!XcodeProjectFileGenerator.GenerateRunOnlyProject)
 			{
 				dependencyGuids.Add(targetDependencyGuid);
 			}
@@ -642,7 +642,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 
 			// use generica target section function for an application type
-			AppendGenericTargetSection(content, targetName, targetGuid, bIsAppBundle ? "com.apple.product-type.application" : "com.apple.product-type.tool", targetBuildConfigGuid, targetAppGuid, dependencyGuids, buildPhases);
+			AppendGenericTargetSection(content, targetName, targetGuid, isAppBundle ? "com.apple.product-type.application" : "com.apple.product-type.tool", targetBuildConfigGuid, targetAppGuid, dependencyGuids, buildPhases);
 		}
 
 		private static void AppendGenericTargetSection(StringBuilder content, string targetName, string targetGuid, string targetType, string targetBuildConfigGuid, string targetAppGuid, IEnumerable<string>? targetDependencyGuids, Dictionary<string, string> buildPhases)
@@ -800,12 +800,12 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			content.Append("\t\t\t\tTargetAttributes = {" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t\t\t\t" + targetGuid + " = {" + ProjectFileGenerator.NewLine);
 
-			bool bAutomaticSigning = false;
+			bool automaticSigning = false;
 			if (InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.IOS, EProjectType.Code))
 			{
 				IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 				IOSProjectSettings projectSettings = iosPlatform.ReadProjectSettings(projectFile);
-				bAutomaticSigning = projectSettings.AutomaticSigning;
+				automaticSigning = projectSettings.AutomaticSigning;
 			}
 
 			if (InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
@@ -813,10 +813,10 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 				TVOSProjectSettings projectSettings = tvosPlatform.ReadProjectSettings(projectFile);
 				//TVOSProvisioningData ProvisioningData = TVOSPlatform.ReadProvisioningData(ProjectSettings, bForDistribution);
-				bAutomaticSigning = projectSettings.AutomaticSigning;
+				automaticSigning = projectSettings.AutomaticSigning;
 			}
 
-			if (bAutomaticSigning)
+			if (automaticSigning)
 			{
 				content.Append("\t\t\t\t\t\tProvisioningStyle = Automatic;" + ProjectFileGenerator.NewLine);
 			}
@@ -959,13 +959,13 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			return _cachedMacProjectArcitectures[targetName];
 		}
 
-		private void AppendPlatformConfiguration(StringBuilder content, XcodeBuildConfig config, string targetName, FileReference? projectFile, bool bSupportMac, bool bSupportIOS, bool bSupportTVOS, out string? iosRunTimeVersion, out string? tvosRunTimeVersion, string binariesSubDir = "/Payload")
+		private void AppendPlatformConfiguration(StringBuilder content, XcodeBuildConfig config, string targetName, FileReference? projectFile, bool supportMac, bool supportIOS, bool supportTVOS, out string? iosRunTimeVersion, out string? tvosRunTimeVersion, string binariesSubDir = "/Payload")
 		{
 			FileReference macExecutablePath = config.MacExecutablePath!;
 
 			string ueDir = ConvertPath(Path.GetFullPath(Directory.GetCurrentDirectory() + "../../.."));
-			string macExecutableDir = bSupportMac ? ConvertPath(macExecutablePath.Directory.FullName) : "";
-			string macExecutableFileName = bSupportMac ? macExecutablePath.GetFileName() : "";
+			string macExecutableDir = supportMac ? ConvertPath(macExecutablePath.Directory.FullName) : "";
+			string macExecutableFileName = supportMac ? macExecutablePath.GetFileName() : "";
 
 			// Get Mac architectures supported by this project
 			UnrealArchitectures supportedMacArchitectures = GetSupportedMacArchitectures(config, projectFile);
@@ -973,16 +973,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			iosRunTimeVersion = null;
 			tvosRunTimeVersion = null;
 
-			bool bIsUnrealGame = targetName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
-			bool bIsUnrealClient = targetName.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
+			bool isUnrealGame = targetName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
+			bool isUnrealClient = targetName.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
 			DirectoryReference? gameDir = projectFile?.Directory;
 			string? gamePath = gameDir != null ? ConvertPath(gameDir.FullName) : null;
 
 			string? iosRunTimeDevices = null;
 			string? tvosRunTimeDevices = null;
-			string supportedPlatforms = bSupportMac ? "macosx" : "";
+			string supportedPlatforms = supportMac ? "macosx" : "";
 
-			bool bAutomaticSigning = false;
+			bool automaticSigning = false;
 			string? uuidIOS = "";
 			string? uuidTVOS = "";
 			string? teamIOS = "";
@@ -991,7 +991,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string? tvosCert = "iPhone Developer";
 			string iosBundle = "";
 			string tvosBundle = "";
-			if (bSupportIOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.IOS, EProjectType.Code))
+			if (supportIOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.IOS, EProjectType.Code))
 			{
 				IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 				IOSProjectSettings projectSettings = iosPlatform.ReadProjectSettings(projectFile);
@@ -999,8 +999,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				iosRunTimeVersion = projectSettings.RuntimeVersion;
 				iosRunTimeDevices = projectSettings.RuntimeDevices;
 				supportedPlatforms += " iphoneos";
-				bAutomaticSigning = projectSettings.AutomaticSigning;
-				if (!bAutomaticSigning)
+				automaticSigning = projectSettings.AutomaticSigning;
+				if (!automaticSigning)
 				{
 					uuidIOS = provisioningData.MobileProvisionUUID;
 					iosCert = provisioningData.SigningCertificate;
@@ -1009,7 +1009,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				iosBundle = projectSettings.BundleIdentifier;
 			}
 
-			if (bSupportTVOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
+			if (supportTVOS && InstalledPlatformInfo.IsValidPlatform(UnrealTargetPlatform.TVOS, EProjectType.Code))
 			{
 				TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 				TVOSProjectSettings projectSettings = tvosPlatform.ReadProjectSettings(projectFile);
@@ -1017,7 +1017,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				tvosRunTimeVersion = projectSettings.RuntimeVersion;
 				tvosRunTimeDevices = projectSettings.RuntimeDevices;
 				supportedPlatforms += " appletvos";
-				if (!bAutomaticSigning)
+				if (!automaticSigning)
 				{
 					uuidTVOS = provisioningData.MobileProvisionUUID;
 					tvosCert = provisioningData.SigningCertificate;
@@ -1027,7 +1027,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 
 			content.Append("\t\t\t\tSUPPORTED_PLATFORMS = \"" + supportedPlatforms.Trim() + "\";" + ProjectFileGenerator.NewLine);
-			if (bAutomaticSigning)
+			if (automaticSigning)
 			{
 				content.Append("\t\t\t\tCODE_SIGN_STYLE = Automatic;" + ProjectFileGenerator.NewLine);
 			}
@@ -1042,7 +1042,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 					content.Append("\t\t\t\t\"DEVELOPMENT_TEAM[sdk=iphoneos*]\" = " + teamIOS + ";" + ProjectFileGenerator.NewLine);
 				}
 				content.Append("\t\t\t\t\"CODE_SIGN_IDENTITY[sdk=iphoneos*]\" = \"" + iosCert + "\";" + ProjectFileGenerator.NewLine);
-				if (!bAutomaticSigning && !String.IsNullOrEmpty(uuidIOS))
+				if (!automaticSigning && !String.IsNullOrEmpty(uuidIOS))
 				{
 					content.Append("\t\t\t\t\"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]\" = \"" + uuidIOS + "\";" + ProjectFileGenerator.NewLine);
 				}
@@ -1062,7 +1062,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 					content.Append("\t\t\t\t\"DEVELOPMENT_TEAM[sdk=appletvos*]\" = " + teamTVOS + ";" + ProjectFileGenerator.NewLine);
 				}
 				content.Append("\t\t\t\t\"CODE_SIGN_IDENTITY[sdk=appletvos*]\" = \"" + tvosCert + "\";" + ProjectFileGenerator.NewLine);
-				if (!bAutomaticSigning && !String.IsNullOrEmpty(uuidTVOS))
+				if (!automaticSigning && !String.IsNullOrEmpty(uuidTVOS))
 				{
 					content.Append("\t\t\t\t\"PROVISIONING_PROFILE_SPECIFIER[sdk=appletvos*]\" = \"" + uuidTVOS + "\";" + ProjectFileGenerator.NewLine);
 				}
@@ -1071,7 +1071,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 					content.Append("\t\t\t\t\"PRODUCT_BUNDLE_IDENTIFIER[sdk=appletvos*]\" = " + tvosBundle + ";" + ProjectFileGenerator.NewLine);
 				}
 			}
-			if (bSupportMac)
+			if (supportMac)
 			{
 				content.Append("\t\t\t\t\"VALID_ARCHS[sdk=macosx*]\" = \"" + String.Join(" ", supportedMacArchitectures.Architectures.Select(x => x.AppleName)) + "\";" + ProjectFileGenerator.NewLine);
 				content.Append("\t\t\t\t\"PRODUCT_NAME[sdk=macosx*]\" = \"" + macExecutableFileName + "\";" + ProjectFileGenerator.NewLine);
@@ -1083,8 +1083,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				iosIni.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out iosBundleIdentifier!);
 
 				// we are going to load/sign the UnrealEditor.app when doing modular editor builds, so reuse the shared identifier
-				bool bBuildingEditor = config.ProjectTarget!.TargetRules!.Type == TargetType.Editor && config.ProjectTarget!.TargetRules!.LinkType == TargetLinkType.Modular;
-				string macBundleIdentifier = bBuildingEditor ? ("com.epicgames.UnrealEditor") : (iosBundleIdentifier.Replace("[PROJECT_NAME]", targetName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal));
+				bool buildingEditor = config.ProjectTarget!.TargetRules!.Type == TargetType.Editor && config.ProjectTarget!.TargetRules!.LinkType == TargetLinkType.Modular;
+				string macBundleIdentifier = buildingEditor ? ("com.epicgames.UnrealEditor") : (iosBundleIdentifier.Replace("[PROJECT_NAME]", targetName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal));
 				// Xcode 14 wants this to match what is in the final plist
 				content.Append("\t\t\t\t\"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]\" = " + macBundleIdentifier + ";" + ProjectFileGenerator.NewLine);
 			}
@@ -1101,16 +1101,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private void AppendNativeTargetBuildConfiguration(StringBuilder content, XcodeBuildConfig config, string configGuid, FileReference? projectFile, ILogger logger)
 		{
-			bool bMacOnly = true;
+			bool macOnly = true;
 			if (config.ProjectTarget!.TargetRules != null)
 			{
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.IOS) && config.ProjectTarget.SupportedPlatforms.Contains(UnrealTargetPlatform.IOS))
 				{
-					bMacOnly = false;
+					macOnly = false;
 				}
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.TVOS) && config.ProjectTarget.SupportedPlatforms.Contains(UnrealTargetPlatform.TVOS))
 				{
-					bMacOnly = false;
+					macOnly = false;
 				}
 			}
 
@@ -1123,10 +1123,10 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string macExecutableFileName = config.MacExecutablePath!.GetFileName();
 
 			string? iosRunTimeVersion, tvosRunTimeVersion;
-			AppendPlatformConfiguration(content, config, config.BuildTarget, projectFile, true, !bMacOnly, !bMacOnly, out iosRunTimeVersion, out tvosRunTimeVersion);
+			AppendPlatformConfiguration(content, config, config.BuildTarget, projectFile, true, !macOnly, !macOnly, out iosRunTimeVersion, out tvosRunTimeVersion);
 
-			bool bIsUnrealGame = config.BuildTarget.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
-			bool bIsUnrealClient = config.BuildTarget.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
+			bool isUnrealGame = config.BuildTarget.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase);
+			bool isUnrealClient = config.BuildTarget.Equals("UnrealClient", StringComparison.OrdinalIgnoreCase);
 
 			DirectoryReference? gameDir = projectFile?.Directory;
 			string? gamePath = gameDir != null ? ConvertPath(gameDir.FullName) : null;
@@ -1136,7 +1136,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string macInfoPlistPath;
 			string? iosEntitlementPath = null;
 			string? tvosEntitlementPath = null;
-			if (bIsUnrealGame)
+			if (isUnrealGame)
 			{
 				iosInfoPlistPath = ueDir + "/Engine/Intermediate/IOS/" + config.BuildTarget + "-Info.plist";
 				tvosInfoPlistPath = ueDir + "/Engine/Intermediate/TVOS/" + config.BuildTarget + "-Info.plist";
@@ -1144,7 +1144,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				iosEntitlementPath = "";
 				tvosEntitlementPath = "";
 			}
-			else if (bIsUnrealClient)
+			else if (isUnrealClient)
 			{
 				iosInfoPlistPath = ueDir + "/Engine/Intermediate/IOS/UnrealGame-Info.plist";
 				tvosInfoPlistPath = ueDir + "/Engine/Intermediate/TVOS/UnrealGame-Info.plist";
@@ -1176,7 +1176,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			if (XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+			if (XcodeProjectFileGenerator.GenerateRunOnlyProject)
 			{
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.IOS))
 				{
@@ -1208,37 +1208,37 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			// This is needed for the target to pass the settings validation before code signing. UBT will overwrite this plist file later, with proper contents.
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				bool bCreateMacInfoPlist = !File.Exists(macInfoPlistPath);
-				bool bCreateIOSInfoPlist = !File.Exists(iosInfoPlistPath) && iosRunTimeVersion != null;
-				bool bCreateTVOSInfoPlist = !File.Exists(tvosInfoPlistPath) && tvosRunTimeVersion != null;
-				if (bCreateMacInfoPlist || bCreateIOSInfoPlist || bCreateTVOSInfoPlist)
+				bool createMacInfoPlist = !File.Exists(macInfoPlistPath);
+				bool createIOSInfoPlist = !File.Exists(iosInfoPlistPath) && iosRunTimeVersion != null;
+				bool createTVOSInfoPlist = !File.Exists(tvosInfoPlistPath) && tvosRunTimeVersion != null;
+				if (createMacInfoPlist || createIOSInfoPlist || createTVOSInfoPlist)
 				{
 					DirectoryReference? projectPath = gameDir;
 					DirectoryReference engineDir = DirectoryReference.Combine(new DirectoryReference(ueDir), "Engine");
 					string gameName = config.BuildTarget;
-					bool bIsClient = false;
+					bool isClient = false;
 					if (projectPath == null)
 					{
 						projectPath = engineDir;
 					}
-					if (bIsUnrealGame)
+					if (isUnrealGame)
 					{
 						projectPath = engineDir;
 						gameName = "UnrealGame";
-						bIsClient = (_appName == "UnrealClient");
+						isClient = (_appName == "UnrealClient");
 					}
 
-					if (bCreateMacInfoPlist)
+					if (createMacInfoPlist)
 					{
 						Directory.CreateDirectory(Path.GetDirectoryName(macInfoPlistPath)!);
-						UEDeployMac.GeneratePList(projectPath.FullName, bIsUnrealGame, gameName, config.BuildTarget, engineDir.FullName, macExecutableFileName, config.ProjectTarget!.TargetRules!.Type);
+						UEDeployMac.GeneratePList(projectPath.FullName, isUnrealGame, gameName, config.BuildTarget, engineDir.FullName, macExecutableFileName, config.ProjectTarget!.TargetRules!.Type);
 					}
-					if (bCreateIOSInfoPlist)
+					if (createIOSInfoPlist)
 					{
 						// get the receipt
 						FileReference receiptFilename;
 						UnrealArchitectures architectures = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.IOS).ActiveArchitectures(projectFile, gameName);
-						if (bIsUnrealGame)
+						if (isUnrealGame)
 						{
 							receiptFilename = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, "UnrealGame", UnrealTargetPlatform.IOS, config.BuildConfig, architectures);
 						}
@@ -1249,13 +1249,13 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 						Directory.CreateDirectory(Path.GetDirectoryName(iosInfoPlistPath)!);
 						TargetReceipt? receipt;
 						TargetReceipt.TryRead(receiptFilename, out receipt);
-						bool bBuildAsFramework = UEDeployIOS.GetCompileAsDll(receipt);
-						UEDeployIOS.GenerateIOSPList(projectFile, config.BuildConfig, projectPath.FullName, bIsUnrealGame, gameName, bIsClient, config.BuildTarget, engineDir.FullName, projectPath + "/Binaries/IOS/Payload", null, _bundleIdentifier, bBuildAsFramework, logger);
+						bool buildAsFramework = UEDeployIOS.GetCompileAsDll(receipt);
+						UEDeployIOS.GenerateIOSPList(projectFile, config.BuildConfig, projectPath.FullName, isUnrealGame, gameName, isClient, config.BuildTarget, engineDir.FullName, projectPath + "/Binaries/IOS/Payload", null, _bundleIdentifier, buildAsFramework, logger);
 					}
-					if (bCreateTVOSInfoPlist)
+					if (createTVOSInfoPlist)
 					{
 						Directory.CreateDirectory(Path.GetDirectoryName(tvosInfoPlistPath)!);
-						AppleOnWindowsAppMaker.GenerateTVOSPList(projectPath.FullName, bIsUnrealGame, gameName, bIsClient, config.BuildTarget, engineDir.FullName, projectPath + "/Binaries/TVOS/Payload", _bundleIdentifier);
+						AppleOnWindowsAppMaker.GenerateTVOSPList(projectPath.FullName, isUnrealGame, gameName, isClient, config.BuildTarget, engineDir.FullName, projectPath + "/Binaries/TVOS/Payload", _bundleIdentifier);
 					}
 				}
 			}
@@ -1269,7 +1269,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 			//#jira UE-50382 Xcode Address Sanitizer feature does not work on iOS
 			// address sanitizer dylib loader depends on the SDKROOT parameter. For macosx or default (missing, translated as macosx), the path is incorrect for iphone/appletv
-			if (XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+			if (XcodeProjectFileGenerator.GenerateRunOnlyProject)
 			{
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.IOS))
 				{
@@ -1293,16 +1293,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		private void AppendLegacyTargetBuildConfiguration(StringBuilder content, XcodeBuildConfig config, string configGuid)
 		{
-			bool bMacOnly = true;
+			bool macOnly = true;
 			if (config.ProjectTarget!.TargetRules != null)
 			{
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.IOS) && config.ProjectTarget.SupportedPlatforms.Contains(UnrealTargetPlatform.IOS))
 				{
-					bMacOnly = false;
+					macOnly = false;
 				}
 				if (XcodeProjectFileGenerator.XcodePlatforms.Contains(UnrealTargetPlatform.TVOS) && config.ProjectTarget.SupportedPlatforms.Contains(UnrealTargetPlatform.TVOS))
 				{
-					bMacOnly = false;
+					macOnly = false;
 				}
 			}
 
@@ -1312,7 +1312,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			content.Append("\t\t" + configGuid + " /* \"" + config.DisplayName + "\" */ = {" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t\tisa = XCBuildConfiguration;" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t\tbuildSettings = {" + ProjectFileGenerator.NewLine);
-			if (bMacOnly)
+			if (macOnly)
 			{
 				content.Append("\t\t\t\tVALID_ARCHS = \"" + String.Join(" ", supportedMacArchitectures.Architectures.Select(x => x.AppleName)) + "\";" + ProjectFileGenerator.NewLine);
 				content.Append("\t\t\t\tSUPPORTED_PLATFORMS = \"macosx\";" + ProjectFileGenerator.NewLine);
@@ -1443,10 +1443,10 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, configuration))
 									{
 										// Figure out if this is a monolithic build
-										bool bShouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
+										bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
 										try
 										{
-											bShouldCompileMonolithic |= (projectTarget.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
+											shouldCompileMonolithic |= (projectTarget.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
 										}
 										catch (BuildException)
 										{
@@ -1464,17 +1464,17 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											// Get the .uproject directory
 											DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(projectTarget.UnrealProjectFilePath);
 
-											bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), bShouldCompileMonolithic);
+											bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), shouldCompileMonolithic);
 
 											// Get the output directory
 											DirectoryReference rootDirectory;
 											if (uprojectDirectory != null &&
-												(bShouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
+												(shouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
 												projectTarget.TargetRules!.File!.IsUnderDirectory(uprojectDirectory))
 											{
 												rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, projectTarget.TargetRules.File!);
 											}
-											else if (bOutputExecutableToEngineBinaries)
+											else if (outputExecutableToEngineBinaries)
 											{
 												rootDirectory = Unreal.EngineDirectory;
 											}
@@ -1484,7 +1484,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											}
 
 											string exeName = targetName;
-											if (!bShouldCompileMonolithic && projectTarget.TargetRules!.Type != TargetType.Program && !bOutputExecutableToEngineBinaries)
+											if (!shouldCompileMonolithic && projectTarget.TargetRules!.Type != TargetType.Program && !outputExecutableToEngineBinaries)
 											{
 												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
 												if (projectTarget.TargetRules.Type != TargetType.Game)
@@ -1569,7 +1569,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			return FileReference.Combine(GetProjectSchemeDirectory(), targetName + ".xcscheme");
 		}
 
-		private void WriteSchemeFile(string targetName, string targetGuid, string buildTargetGuid, string indexTargetGuid, bool bHasEditorConfiguration, string gameProjectPath)
+		private void WriteSchemeFile(string targetName, string targetGuid, string buildTargetGuid, string indexTargetGuid, bool hasEditorConfiguration, string gameProjectPath)
 		{
 
 			FileReference schemeFilePath = GetProjectSchemeFilePathForTarget(targetName);
@@ -1588,7 +1588,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			string defaultConfiguration = _makeProjectPerTarget && bHasEditorConfiguration && !XcodeProjectFileGenerator.bGenerateRunOnlyProject ? "Development Editor" : "Development";
+			string defaultConfiguration = _makeProjectPerTarget && hasEditorConfiguration && !XcodeProjectFileGenerator.GenerateRunOnlyProject ? "Development Editor" : "Development";
 
 			StringBuilder content = new();
 
@@ -1657,7 +1657,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			content.Append("      </BuildableProductRunnable>" + ProjectFileGenerator.NewLine);
 			if (String.IsNullOrEmpty(oldCommandLineArguments))
 			{
-				if (bHasEditorConfiguration && !String.IsNullOrEmpty(gameProjectPath))
+				if (hasEditorConfiguration && !String.IsNullOrEmpty(gameProjectPath))
 				{
 					content.Append("      <CommandLineArguments>" + ProjectFileGenerator.NewLine);
 					if (IsForeignProject)
@@ -1794,7 +1794,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// Implements Project interface
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = true;
+			bool success = true;
 
 			string targetName = ProjectFilePath.GetFileNameWithoutExtension();
 			string targetGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
@@ -1836,8 +1836,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			bool bHasEditorConfiguration = false;
-			bool bIsAppBundle = true;
+			bool hasEditorConfiguration = false;
+			bool isAppBundle = true;
 
 			Dictionary<string, XcodeBuildConfig> projectBuildConfigs = [];
 			Dictionary<string, XcodeBuildConfig> targetBuildConfigs = [];
@@ -1852,11 +1852,11 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 				if (config.ProjectTarget!.TargetRules!.Type == TargetType.Editor)
 				{
-					bHasEditorConfiguration = true;
+					hasEditorConfiguration = true;
 				}
 				else if (config.ProjectTarget.TargetRules.bIsBuildingConsoleApplication || config.ProjectTarget.TargetRules.bShouldCompileAsDLL)
 				{
-					bIsAppBundle = false;
+					isAppBundle = false;
 				}
 			}
 
@@ -1866,7 +1866,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			StringBuilder pbxCopyExtensionsBuildPhaseSection = new();
 			StringBuilder pbxResourcesBuildPhaseSection = new();
 			List<XcodeExtensionInfo> allExtensions = [];
-			GenerateSectionsWithSourceFiles(pbxBuildFileSection, pbxFileReferenceSection, pbxSourcesBuildPhaseSection, targetAppGuid, targetName, bIsAppBundle);
+			GenerateSectionsWithSourceFiles(pbxBuildFileSection, pbxFileReferenceSection, pbxSourcesBuildPhaseSection, targetAppGuid, targetName, isAppBundle);
 			GenerateSectionsWithExtensions(pbxBuildFileSection, pbxFileReferenceSection, pbxCopyExtensionsBuildPhaseSection, pbxResourcesBuildPhaseSection, allExtensions, gameProjectPath, buildConfigs);
 
 			StringBuilder projectFileContent = new();
@@ -1885,7 +1885,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			AppendCopyExtensionsBuildPhaseSection(projectFileContent, pbxCopyExtensionsBuildPhaseSection, copyExtensionsBuildPhaseGuid);
 			projectFileContent.Append(pbxResourcesBuildPhaseSection);
 			AppendContainerItemProxySection(projectFileContent, buildTargetName, buildTargetGuid, targetProxyGuid, projectGuid);
-			if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+			if (!XcodeProjectFileGenerator.GenerateRunOnlyProject)
 			{
 				AppendTargetDependencySection(projectFileContent, buildTargetName, buildTargetGuid, targetDependencyGuid, targetProxyGuid);
 			}
@@ -1896,7 +1896,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 			AppendGroupSection(projectFileContent, mainGroupGuid, productRefGroupGuid, targetAppGuid, targetName, allExtensions);
 			AppendLegacyTargetSection(projectFileContent, buildTargetName, buildTargetGuid, buildTargetConfigListGuid, gameProjectPath);
-			AppendRunTargetSection(projectFileContent, targetName, targetGuid, targetConfigListGuid, targetDependencyGuid, targetAppGuid, copyExtensionsBuildPhaseGuid, shellScriptSectionGuid, allExtensions, bIsAppBundle);
+			AppendRunTargetSection(projectFileContent, targetName, targetGuid, targetConfigListGuid, targetDependencyGuid, targetAppGuid, copyExtensionsBuildPhaseGuid, shellScriptSectionGuid, allExtensions, isAppBundle);
 			AppendIndexTargetSection(projectFileContent, indexTargetName, indexTargetGuid, indexTargetConfigListGuid, sourcesBuildPhaseGuid);
 			AppendExtensionTargetSections(projectFileContent, allExtensions);
 			AppendProjectSection(projectFileContent, targetName, targetGuid, buildTargetName, buildTargetGuid, indexTargetName, indexTargetGuid, mainGroupGuid, productRefGroupGuid, projectGuid, projectConfigListGuid, gameProjectPath, allExtensions);
@@ -1909,19 +1909,19 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			projectFileContent.Append("\trootObject = " + projectGuid + " /* Project object */;" + ProjectFileGenerator.NewLine);
 			projectFileContent.Append("}" + ProjectFileGenerator.NewLine);
 
-			if (bSuccess)
+			if (success)
 			{
 				FileReference pbxProjFilePath = ProjectFilePath + "/project.pbxproj";
-				bSuccess = ProjectFileGenerator.WriteFileIfChanged(pbxProjFilePath.FullName, projectFileContent.ToString(), Logger);
+				success = ProjectFileGenerator.WriteFileIfChanged(pbxProjFilePath.FullName, projectFileContent.ToString(), Logger);
 			}
 
-			bool bNeedScheme = CanBuildProjectLocally();
+			bool needScheme = CanBuildProjectLocally();
 
-			if (bNeedScheme)
+			if (needScheme)
 			{
-				if (bSuccess)
+				if (success)
 				{
-					WriteSchemeFile(targetName, targetGuid, buildTargetGuid, indexTargetGuid, bHasEditorConfiguration, gameProjectPath != null ? gameProjectPath.FullName : "");
+					WriteSchemeFile(targetName, targetGuid, buildTargetGuid, indexTargetGuid, hasEditorConfiguration, gameProjectPath != null ? gameProjectPath.FullName : "");
 				}
 			}
 			else
@@ -1935,7 +1935,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				}
 			}
 
-			return bSuccess;
+			return success;
 		}
 	}
 }

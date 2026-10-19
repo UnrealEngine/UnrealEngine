@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 			return Task.FromResult(0);
 		}
 
-		private static void FindCircularDependencyModules(UEBuildModule searchForBuildModule, UEBuildModule currentBuildModule, HashSet<UEBuildModule> ignoreReferencedModules, bool bIncludePrivateDependencyModules, Stack<UEBuildModule> currentStack, List<Stack<UEBuildModule>> moduleDepStacks)
+		private static void FindCircularDependencyModules(UEBuildModule searchForBuildModule, UEBuildModule currentBuildModule, HashSet<UEBuildModule> ignoreReferencedModules, bool includePrivateDependencyModules, Stack<UEBuildModule> currentStack, List<Stack<UEBuildModule>> moduleDepStacks)
 		{
 			currentStack.Push(currentBuildModule);
 
@@ -226,11 +226,11 @@ namespace UnrealBuildTool
 			}
 
 			List<UEBuildModule> allDependencyModules = new(
-				((bIncludePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null) ? currentBuildModule.PrivateDependencyModules.Count : 0) +
+				((includePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null) ? currentBuildModule.PrivateDependencyModules.Count : 0) +
 				(currentBuildModule.PublicDependencyModules != null ? currentBuildModule.PublicDependencyModules.Count : 0) +
 				(currentBuildModule.PublicIncludePathModules != null ? currentBuildModule.PublicIncludePathModules!.Count : 0)
 				);
-			if (bIncludePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null)
+			if (includePrivateDependencyModules && currentBuildModule.PrivateDependencyModules != null)
 			{
 				allDependencyModules.AddRange(currentBuildModule.PrivateDependencyModules);
 			}

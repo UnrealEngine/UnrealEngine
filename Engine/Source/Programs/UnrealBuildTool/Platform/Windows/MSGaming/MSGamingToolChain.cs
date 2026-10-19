@@ -36,7 +36,7 @@ namespace UnrealBuildTool
 			base.AppendLinkArguments(LinkEnvironment, Arguments);
 
 			// do not strip the PDB path from the executable if we want to debug it (otherwise it can't find the symbols when attempting to debug an installed package build)
-			if (LinkEnvironment.bCreateDebugInfo && LinkEnvironment.Configuration != CppConfiguration.Shipping)
+			if (LinkEnvironment.CreateDebugInfo && LinkEnvironment.Configuration != CppConfiguration.Shipping)
 			{
 				Arguments.Remove("/PDBALTPATH:%_PDB%");
 			}
@@ -64,12 +64,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void ModifyFinalLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments, bool bBuildImportLibraryOnly)
+		protected override void ModifyFinalLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments, bool buildImportLibraryOnly)
 		{
-			base.ModifyFinalLinkArguments(LinkEnvironment, Arguments, bBuildImportLibraryOnly);
+			base.ModifyFinalLinkArguments(LinkEnvironment, Arguments, buildImportLibraryOnly);
 
 			// optionally audit the GDK editions of any libs we link to
-			GDKEditionAudit.VerifyLinkEnvironment(EnvVars, LinkEnvironment, bBuildImportLibraryOnly, Logger);
+			GDKEditionAudit.VerifyLinkEnvironment(EnvVars, LinkEnvironment, buildImportLibraryOnly, Logger);
 		}
 
 		public override void PrepareRuntimeDependencies(List<RuntimeDependency> RuntimeDependencies, Dictionary<FileReference, FileReference> TargetFileToSourceFile, DirectoryReference ExeDir)

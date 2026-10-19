@@ -148,15 +148,15 @@ namespace UnrealBuildTool
 			return CommonMakePathString(inRef, inPathType, inRelativeRoot);
 		}
 
-		private string MakePathString(FileSystemReference inRef, bool bInAbsolute = false, bool bForceSkipQuotes = false)
+		private string MakePathString(FileSystemReference inRef, bool inAbsolute = false, bool forceSkipQuotes = false)
 		{
-			if (bForceSkipQuotes)
+			if (forceSkipQuotes)
 			{
-				return MakeUnquotedPathString(inRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
+				return MakeUnquotedPathString(inRef, inAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
 			}
 			else
 			{
-				return MakeQuotedPathString(inRef, bInAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
+				return MakeQuotedPathString(inRef, inAbsolute ? EPathType.Absolute : EPathType.Relative, _projectRoot);
 			}
 		}
 
@@ -758,7 +758,7 @@ namespace UnrealBuildTool
 			{
 				FileReference compileCommands = FileReference.Combine(outputDirectory, String.Format("compileCommands_{0}.json", projectName));
 				WriteCompileCommands(compileCommands, sourceFiles, compilerPath, moduleCommandLines);
-				outFile.AddField("compileCommands", MakePathString(compileCommands, bInAbsolute: true, bForceSkipQuotes: true));
+				outFile.AddField("compileCommands", MakePathString(compileCommands, inAbsolute: true, forceSkipQuotes: true));
 			}
 
 			outFile.EndObject();
@@ -910,10 +910,10 @@ namespace UnrealBuildTool
 					}
 
 					writer.WriteObjectStart();
-					writer.WriteValue("file", MakePathString(file, bInAbsolute: true, bForceSkipQuotes: true));
+					writer.WriteValue("file", MakePathString(file, inAbsolute: true, forceSkipQuotes: true));
 					writer.WriteArrayStart("arguments");
-					writer.WriteValue(MakePathString(compilerPath, bInAbsolute: true, bForceSkipQuotes: true));
-					writer.WriteValue($"@{MakePathString(responseFile, bInAbsolute: true, bForceSkipQuotes: true)}");
+					writer.WriteValue(MakePathString(compilerPath, inAbsolute: true, forceSkipQuotes: true));
+					writer.WriteValue($"@{MakePathString(responseFile, inAbsolute: true, forceSkipQuotes: true)}");
 					writer.WriteArrayEnd();
 					writer.WriteValue("directory", Unreal.EngineSourceDirectory.ToString());
 					writer.WriteObjectEnd();
@@ -1160,13 +1160,13 @@ namespace UnrealBuildTool
 			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 
 			// Figure out if this is a monolithic build
-			bool bShouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
+			bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
 
 			if (targetRulesObject != null)
 			{
 				try
 				{
-					bShouldCompileMonolithic |= (target.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
+					shouldCompileMonolithic |= (target.CreateRulesDelegate(platform, configuration).LinkType == TargetLinkType.Monolithic);
 				}
 				catch (BuildException)
 				{
@@ -1177,7 +1177,7 @@ namespace UnrealBuildTool
 
 			// Get the output directory
 			DirectoryReference rootDirectory = Unreal.EngineDirectory;
-			if (targetRulesType != TargetType.Program && (bShouldCompileMonolithic || targetRulesObject!.BuildEnvironment == TargetBuildEnvironment.Unique))
+			if (targetRulesType != TargetType.Program && (shouldCompileMonolithic || targetRulesObject!.BuildEnvironment == TargetBuildEnvironment.Unique))
 			{
 				if (target.UnrealProjectFilePath != null)
 				{
@@ -1225,8 +1225,8 @@ namespace UnrealBuildTool
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(buildProduct.UProjectFile), buildProduct.Platform);
 
 			// Check if packaging for Meta Quest
-			bool boolResult = ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
-			if (!boolResult || !bPackageForMetaQuest)
+			bool boolResult = ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool packageForMetaQuest);
+			if (!boolResult || !packageForMetaQuest)
 			{
 				return;
 			}
@@ -1332,15 +1332,15 @@ namespace UnrealBuildTool
 
 		private void WriteNativeLaunchConfig(ProjectData.Project inProject, JsonFile outFile, ProjectData.Target target, ProjectData.BuildProduct buildProduct)
 		{
-			bool bIsLinux = buildProduct.Platform == UnrealTargetPlatform.Linux;
+			bool isLinux = buildProduct.Platform == UnrealTargetPlatform.Linux;
 			List<string> types = ["Launch"];
 
-			if (_addDebugAttachConfig && bIsLinux)
+			if (_addDebugAttachConfig && isLinux)
 			{
 				types.Add("Attach");
 			}
 
-			if (_addDebugCoreConfig && bIsLinux)
+			if (_addDebugCoreConfig && isLinux)
 			{
 				types.Add("Debug Core");
 			}
@@ -1589,7 +1589,7 @@ namespace UnrealBuildTool
 			string preLaunchTask = "";
 			List<string> args = ["-projectfiles", "-vscode"];
 
-			if (bGeneratingGameProjectFiles)
+			if (GeneratingGameProjectFiles)
 			{
 				args.Add("-project=" + MakeUnquotedPathString(OnlyGameProject!, EPathType.Absolute));
 				args.Add("-game");
@@ -1626,7 +1626,7 @@ namespace UnrealBuildTool
 
 			foreach (ProjectFile project in projects)
 			{
-				bool bFoundTarget = false;
+				bool foundTarget = false;
 				foreach (ProjectTarget target in project.ProjectTargets.OfType<ProjectTarget>())
 				{
 					if (target.TargetFilePath != null)
@@ -1637,11 +1637,11 @@ namespace UnrealBuildTool
 						DirectoryReference pluginRootDir = DirectoryReference.Combine(projDir, "Plugins");
 						WriteWorkspaceIgnoreFileForPlugins(pluginRootDir, pathsToExclude);
 
-						bFoundTarget = true;
+						foundTarget = true;
 					}
 				}
 
-				if (!bFoundTarget)
+				if (!foundTarget)
 				{
 					GetExcludePathsCSharp(project.ProjectFilePath.Directory.ToString(), pathsToExclude);
 				}

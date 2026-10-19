@@ -148,11 +148,11 @@ internal abstract class VisualStudioSolutionBuilder<TProjectParams> where TProje
 				{
 					project.AddProjectConfigurationRule(new(BuildDimension.Platform, solutionConfiguration, solutionPlatform, projectContext.PlatformName));
 				}
-				if (!projectContext.bBuildByDefault)
+				if (!projectContext.BuildByDefault)
 				{
 					project.AddProjectConfigurationRule(new(BuildDimension.Build, solutionConfiguration, solutionPlatform, "false"));
 				}
-				if (projectContext.bDeployByDefault)
+				if (projectContext.DeployByDefault)
 				{
 					project.AddProjectConfigurationRule(new(BuildDimension.Deploy, solutionConfiguration, solutionPlatform, "true"));
 				}
@@ -243,6 +243,6 @@ internal sealed class AutomationVisualStudioSolutionBuilder(
 			throw new ArgumentException($"{nameof(AutomationVisualStudioSolutionBuilder)} only supports C# projects.");
 		}
 
-		return csharpProjectFile.GetMatchingProjectContextForCSharp(bPreferBuildByDefault: true, projectParams.SolutionConfiguration);
+		return csharpProjectFile.GetMatchingProjectContextForCSharp(preferBuildByDefault: true, projectParams.SolutionConfiguration);
 	}
 }

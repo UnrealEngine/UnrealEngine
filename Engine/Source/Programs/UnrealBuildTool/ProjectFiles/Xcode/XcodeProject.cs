@@ -67,10 +67,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public UnrealTargetConfiguration BuildConfig;
 		public DirectoryReference RootDirectory;
 
-		public bool bSupportsMac => Supports(UnrealTargetPlatform.Mac);
-		public bool bSupportsIOS => Supports(UnrealTargetPlatform.IOS);
-		public bool bSupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
-		public bool bSupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
+		public bool SupportsMac => Supports(UnrealTargetPlatform.Mac);
+		public bool SupportsIOS => Supports(UnrealTargetPlatform.IOS);
+		public bool SupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
+		public bool SupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
 		public bool Supports(UnrealTargetPlatform? platform)
 		{
 			return UnrealData.Supports(platform) && (ProjectTarget == null || platform == null || ProjectTarget.SupportedPlatforms.Contains((UnrealTargetPlatform)platform));
@@ -83,7 +83,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public IEnumerable<string>? ForceIncludeFiles = null;
 		// @todo can we actually use this effectively with indexing other than fotced include?
 		public FileReference? PCHFile = null;
-		public bool bEnableRTTI = false;
+		public bool EnableRTTI = false;
 
 		// union of settings for all modules
 		public HashSet<string> AllDefines = ["__INTELLISENSE__", "MONOLITHIC_BUILD=1"];
@@ -122,7 +122,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				responseFileContents.Append($" -include {PCHFile.FullName}");
 			}
 
-			responseFileContents.Append(bEnableRTTI ? " -frtti" : " -fno-rtti");
+			responseFileContents.Append(EnableRTTI ? " -frtti" : " -fno-rtti");
 
 			DirectoryReference.CreateDirectory(ResponseFile.Directory);
 			FileReference.WriteAllText(ResponseFile, responseFileContents.ToString());
@@ -224,9 +224,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public Dictionary<MetadataPlatform, MetadataItem> ShippingEntitlementsFiles = [];
 		public Dictionary<MetadataPlatform, MetadataItem> ProjectPrivacyInfoFiles = [];
 
-		public Metadata(DirectoryReference productDirectory, DirectoryReference xcodeProject, ConfigHierarchy ini, bool bSupportsMac, bool bSupportsIOSOrTVOS)
+		public Metadata(DirectoryReference productDirectory, DirectoryReference xcodeProject, ConfigHierarchy ini, bool supportsMac, bool supportsIOSOrTVOS)
 		{
-			if (bSupportsMac)
+			if (supportsMac)
 			{
 				DirectoryReference resourceFolder = DirectoryReference.Combine(Unreal.EngineDirectory, "Build/Mac/Resources/");
 	
@@ -286,7 +286,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					MetadataMode.UsePremade,
 					resourceFolder);
 			}
-			if (bSupportsIOSOrTVOS)
+			if (supportsIOSOrTVOS)
 			{
 				DirectoryReference resourceFolder = DirectoryReference.Combine(Unreal.EngineDirectory, "Build/IOS/Resources/");
 
@@ -326,17 +326,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class UnrealData
 	{
-		public bool bIsStubProject;
-		public bool bIsForeignProject;
-		public bool bMakeProjectPerTarget;
-		public bool bIsContentOnlyProject;
+		public bool IsStubProject;
+		public bool IsForeignProject;
+		public bool MakeProjectPerTarget;
+		public bool IsContentOnlyProject;
 
 		public TargetRules TargetRules => _targetRules!;
 		bool _isAppBundle;
 
-		public bool bUseAutomaticSigning = false;
-		public bool bIsMergingProjects = false;
-		public bool bWriteCodeSigningSettings = true;
+		public bool UseAutomaticSigning = false;
+		public bool IsMergingProjects = false;
+		public bool WriteCodeSigningSettings = true;
 
 		public Metadata? Metadata;
 
@@ -371,12 +371,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		///  Used to mark the project for distribution (some platforms require this)
 		/// </summary>
-		public bool bForDistribution = false;
+		public bool ForDistribution = false;
 
 		/// <summary>
 		///  Used to force not using the entitlements
 		/// </summary>
-		public bool bNoEntitlements = false;
+		public bool NoEntitlements = false;
 
 		/// <summary>
 		/// Override for bundle identifier
@@ -401,10 +401,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		private XcodeProjectFile? _projectFile;
 		private TargetRules? _targetRules;
 
-		public static bool bSupportsMac => Supports(UnrealTargetPlatform.Mac);
-		public static bool bSupportsIOS => Supports(UnrealTargetPlatform.IOS);
-		public static bool bSupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
-		public static bool bSupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
+		public static bool SupportsMac => Supports(UnrealTargetPlatform.Mac);
+		public static bool SupportsIOS => Supports(UnrealTargetPlatform.IOS);
+		public static bool SupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
+		public static bool SupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
 		public static bool Supports(UnrealTargetPlatform? platform)
 		{
 			return platform == null || XcodeProjectFileGenerator.XcodePlatforms.Contains((UnrealTargetPlatform)platform);
@@ -420,7 +420,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return _isAppBundle;
 		}
 
-		public UnrealData(FileReference xcodeProjectFileLocation, bool bIsForDistribution, bool bForceNoEntitlements, string bundleID, string appName, bool bMakeProjectPerTarget)
+		public UnrealData(FileReference xcodeProjectFileLocation, bool isForDistribution, bool forceNoEntitlements, string bundleID, string appName, bool makeProjectPerTarget)
 		{
 			// the .xcodeproj is actually a directory
 			XcodeProjectFileLocation = new DirectoryReference(xcodeProjectFileLocation.FullName);
@@ -432,9 +432,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				ProductName = "UnrealGame";
 			}
 
-			this.bMakeProjectPerTarget = bMakeProjectPerTarget;
-			bForDistribution = bIsForDistribution;
-			bNoEntitlements = bForceNoEntitlements;
+			this.MakeProjectPerTarget = makeProjectPerTarget;
+			ForDistribution = isForDistribution;
+			NoEntitlements = forceNoEntitlements;
 			BundleIdentifier = bundleID;
 			DisplayName = String.IsNullOrEmpty(appName) ? "$(UE_PRODUCT_NAME)" : appName;
 		}
@@ -471,9 +471,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public bool Initialize(XcodeProjectFile projectFile, List<UnrealTargetConfiguration> configurations, ILogger logger)
 		{
 			_projectFile = projectFile;
-			bIsForeignProject = projectFile.IsForeignProject;
-			bIsStubProject = projectFile.IsStubProject;
-			bIsContentOnlyProject = projectFile.IsContentOnlyProject;
+			IsForeignProject = projectFile.IsForeignProject;
+			IsStubProject = projectFile.IsStubProject;
+			IsContentOnlyProject = projectFile.IsContentOnlyProject;
 			Logger = logger;
 
 			InitializeUProjectFileLocation(projectFile);
@@ -488,12 +488,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				// if a Programs directory under Source has a Resources directory, then use it as the Product directory - if it doesn't have 
 				// a Resources dir, then go up outside of Source and then into Programs (where .ini files are, etc)
-				bool bSetProductDirectory = true;
+				bool setProductDirectory = true;
 				if (DirectoryReference.Exists(DirectoryReference.Combine(projectFile.BaseDir, "Resources")))
 				{
 					ProductDirectory = projectFile.BaseDir;
 					// don't set the ProductDirectory, only the ConfigDirectory, below
-					bSetProductDirectory = false;
+					setProductDirectory = false;
 				}
 
 				DirectoryReference? programFinder = DirectoryReference.Combine(projectFile.BaseDir);
@@ -508,7 +508,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					// if it exists, we have a ProductDir we can use for plists, icons, etc
 					if (DirectoryReference.Exists(programFinder))
 					{
-						if (bSetProductDirectory)
+						if (setProductDirectory)
 						{
 							ProductDirectory = programFinder;
 						}
@@ -550,19 +550,19 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			_isAppBundle = !AllConfigs.Any(x => x.ProjectTarget!.TargetRules!.bIsBuildingConsoleApplication || x.ProjectTarget.TargetRules.bShouldCompileAsDLL);
 
 			// read config settings
-			if (AllConfigs.Any(x => x.bSupportsIOS))
+			if (AllConfigs.Any(x => x.SupportsIOS))
 			{
 				IOSPlatform iosPlatform = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS));
 				IOSProjectSettings = iosPlatform.ReadProjectSettings(UProjectFileLocation);
 			}
 
-			if (AllConfigs.Any(x => x.bSupportsTVOS))
+			if (AllConfigs.Any(x => x.SupportsTVOS))
 			{
 				TVOSPlatform tvosPlatform = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS));
 				TVOSProjectSettings = tvosPlatform.ReadProjectSettings(UProjectFileLocation);
 			}
 
-			if (AllConfigs.Any(x => x.bSupportsVisionOS))
+			if (AllConfigs.Any(x => x.SupportsVisionOS))
 			{
 				// this may not exist since it's a PlatformExtension and the VisionOS files may not be preset
 				UEBuildPlatform? buildPlatform;
@@ -575,7 +575,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (TargetRules?.bUseVFS == true)
 			{
-				CppRootPaths rootPaths = new() { bUseVfs = TargetRules.bUseVFS };
+				CppRootPaths rootPaths = new() { UseVfs = TargetRules.bUseVFS };
 				rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 				if (UProjectFileLocation != null)
 				{
@@ -591,12 +591,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			// read setings from the configs, now that we have a project
 			ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ConfigDirectory, UnrealTargetPlatform.Mac);
-			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticSigning);
+			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out UseAutomaticSigning);
 
-			Metadata = new Metadata(ProductDirectory, XcodeProjectFileLocation, sharedPlatformIni, bSupportsMac, bSupportsIOS || bSupportsTVOS || bSupportsVisionOS);
+			Metadata = new Metadata(ProductDirectory, XcodeProjectFileLocation, sharedPlatformIni, SupportsMac, SupportsIOS || SupportsTVOS || SupportsVisionOS);
 		}
 
-		public string? FindFile(List<string> paths, UnrealTargetPlatform platform, bool bMakeRelative)
+		public string? FindFile(List<string> paths, UnrealTargetPlatform platform, bool makeRelative)
 		{
 			foreach (string entry in paths)
 			{
@@ -608,7 +608,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				if (File.Exists(finalPath) || Directory.Exists(finalPath))
 				{
 					//					Console.WriteLine($"  Found it!");
-					if (bMakeRelative)
+					if (makeRelative)
 					{
 						finalPath = new FileReference(finalPath).MakeRelativeTo(XcodeProjectFileLocation.ParentDirectory!);
 					}
@@ -618,7 +618,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return null;
 		}
 
-		public string ProjectOrEnginePath(string subPath, bool bMakeRelative, string? altProjectSubPath = null)
+		public string ProjectOrEnginePath(string subPath, bool makeRelative, string? altProjectSubPath = null)
 		{
 			string? finalPath = null;
 			if (ProductDirectory != Unreal.EngineDirectory)
@@ -642,7 +642,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			// if the SubPath (or optional AlProjectsubPath) wasn't found, then fall back to engine location
 			finalPath ??= Path.Combine(Unreal.EngineDirectory.FullName, subPath);
-			if (bMakeRelative)
+			if (makeRelative)
 			{
 				finalPath = new FileReference(finalPath).MakeRelativeTo(XcodeProjectFileLocation.ParentDirectory!);
 			}
@@ -676,7 +676,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				fileBatch.ForceIncludeFiles = compileEnvironment.ForceIncludeFiles.Select(x => x.FullName);
 			}
 
-			fileBatch.bEnableRTTI = compileEnvironment.bUseRTTI;
+			fileBatch.EnableRTTI = compileEnvironment.UseRTTI;
 			fileBatch.SystemIncludePaths.UnionWith(compileEnvironment.SystemIncludePaths);
 			fileBatch.UserIncludePaths.UnionWith(compileEnvironment.UserIncludePaths);
 		}
@@ -710,20 +710,20 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 									if (MSBuildProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, platform, configuration))
 									{
 										// Figure out if this is a monolithic build
-										bool bShouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
-										bool bForceRetainTargetNameAsExeName = false;
+										bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform);
+										bool forceRetainTargetNameAsExeName = false;
 										try
 										{
 											TargetRules projectTargetRules = projectTarget.CreateRulesDelegate(platform, configuration);
-											bShouldCompileMonolithic |= projectTargetRules.LinkType == TargetLinkType.Monolithic;
-											bForceRetainTargetNameAsExeName = projectTargetRules.MacPlatform.bForceTargetNameAsExeName;
+											shouldCompileMonolithic |= projectTargetRules.LinkType == TargetLinkType.Monolithic;
+											forceRetainTargetNameAsExeName = projectTargetRules.MacPlatform.bForceTargetNameAsExeName;
 										}
 										catch (BuildException)
 										{
 										}
 
 										string configName = configuration.ToString();
-										if (!bMakeProjectPerTarget)
+										if (!MakeProjectPerTarget)
 										{
 											if (projectTarget.TargetRules!.Type != TargetType.Game && projectTarget.TargetRules.Type != TargetType.Program)
 											{
@@ -737,17 +737,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 											// Get the .uproject directory
 											DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(projectTarget.UnrealProjectFilePath);
 
-											bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), bShouldCompileMonolithic);
+											bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(projectTarget.TargetRules!), shouldCompileMonolithic);
 
 											// Get the output directory
 											DirectoryReference rootDirectory;
 											if (uprojectDirectory != null &&
-												(bShouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
+												(shouldCompileMonolithic || projectTarget.TargetRules!.BuildEnvironment == TargetBuildEnvironment.Unique) &&
 												projectTarget.TargetRules!.File!.IsUnderDirectory(uprojectDirectory))
 											{
 												rootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, projectTarget.TargetRules.File!);
 											}
-											else if (bOutputExecutableToEngineBinaries)
+											else if (outputExecutableToEngineBinaries)
 											{
 												rootDirectory = Unreal.EngineDirectory;
 											}
@@ -757,10 +757,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 											}
 
 											string exeName = targetName;
-											if (!bShouldCompileMonolithic
+											if (!shouldCompileMonolithic
 												&& projectTarget.TargetRules!.Type != TargetType.Program
-												&& !bForceRetainTargetNameAsExeName
-												&& !bOutputExecutableToEngineBinaries)
+												&& !forceRetainTargetNameAsExeName
+												&& !outputExecutableToEngineBinaries)
 											{
 												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
 												if (projectTarget.TargetRules.Type != TargetType.Game)
@@ -1063,7 +1063,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 	class XcodeShellScriptBuildPhase : XcodeBuildPhase
 	{
-		public XcodeShellScriptBuildPhase(string name, IEnumerable<string> scriptLines, IEnumerable<string> inputs, IEnumerable<string> outputs, bool bInstallOnly = false)
+		public XcodeShellScriptBuildPhase(string name, IEnumerable<string> scriptLines, IEnumerable<string> inputs, IEnumerable<string> outputs, bool installOnly = false)
 			: base(name, "PBXShellScriptBuildPhase")
 		{
 			MiscItems.Add($"name = \"{name}\";");
@@ -1086,7 +1086,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string script = String.Join("\\n", scriptLines);
 			MiscItems.Add($"shellPath = /bin/sh;");
 			MiscItems.Add($"shellScript = \"{script}\";");
-			if (bInstallOnly)
+			if (installOnly)
 			{
 				MiscItems.Add("runOnlyForDeploymentPostprocessing = 1;");
 			}
@@ -1101,10 +1101,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		// so that the _Build targets will have any platform as a supported platform, otherwise it can only compile for Mac (default Xcode platform)
 		private readonly bool _includeAllPlatforms;
 
-		public XcodeBuildConfig(UnrealBuildConfig info, bool bIncludeAllPlatforms)
+		public XcodeBuildConfig(UnrealBuildConfig info, bool includeAllPlatforms)
 		{
 			Info = info;
-			_includeAllPlatforms = bIncludeAllPlatforms;
+			_includeAllPlatforms = includeAllPlatforms;
 		}
 
 		public override void Write(StringBuilder Content)
@@ -1122,7 +1122,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphoneos appletvos xros xrsimulator\";");
 				Content.WriteLine(4, $"ONLY_ACTIVE_ARCH = YES;");
 
-				if (Info.bSupportsMac)
+				if (Info.SupportsMac)
 				{
 					string supportedMacArchitectures = String.Join(" ", XcodeUtils.GetSupportedMacArchitectures(Info.BuildTarget, Info.ProjectTarget?.UnrealProjectFilePath).Architectures.Select(x => x.AppleName));
 					Content.WriteLine(4, $"\"VALID_ARCHS[sdk=macos*]\" = \"{supportedMacArchitectures}\";");
@@ -1143,17 +1143,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public List<XcodeBuildConfig> BuildConfigs = [];
 
-		public bool bSupportsMac => Supports(UnrealTargetPlatform.Mac);
-		public bool bSupportsIOS => Supports(UnrealTargetPlatform.IOS);
-		public bool bSupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
-		public bool bSupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
+		public bool SupportsMac => Supports(UnrealTargetPlatform.Mac);
+		public bool SupportsIOS => Supports(UnrealTargetPlatform.IOS);
+		public bool SupportsTVOS => Supports(UnrealTargetPlatform.TVOS);
+		public bool SupportsVisionOS => Supports(UnrealTargetPlatform.VisionOS);
 		public bool Supports(UnrealTargetPlatform? platform)
 		{
 			return Platform == platform || (Platform == null && BuildConfigs.Any(x => x.Info.Supports(platform)));
 		}
 
 		public UnrealTargetPlatform? Platform;
-		public XcodeBuildConfigList(UnrealTargetPlatform? platform, string targetName, UnrealData unrealData, bool bIncludeAllPlatformsInConfig)
+		public XcodeBuildConfigList(UnrealTargetPlatform? platform, string targetName, UnrealData unrealData, bool includeAllPlatformsInConfig)
 		{
 			Platform = platform;
 			_unrealData = unrealData;
@@ -1166,7 +1166,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			TargetName = targetName;
 
 			// create build config objects for each info passed in, and them as references
-			IEnumerable<XcodeBuildConfig> configs = unrealData.AllConfigs.Select(x => new XcodeBuildConfig(x, bIncludeAllPlatformsInConfig));
+			IEnumerable<XcodeBuildConfig> configs = unrealData.AllConfigs.Select(x => new XcodeBuildConfig(x, includeAllPlatformsInConfig));
 			// filter out configs that dont match a platform if we are single-platform mode
 			configs = configs.Where(x => platform == null || x.Info.Supports((UnrealTargetPlatform)platform));
 			BuildConfigs = [.. configs];
@@ -1177,7 +1177,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			// figure out the default configuration to use
 			string Default = "Development";
-			if (!_unrealData.bMakeProjectPerTarget && BuildConfigs.Any(x => x.Info.DisplayName.Contains(" Editor", StringComparison.Ordinal)))
+			if (!_unrealData.MakeProjectPerTarget && BuildConfigs.Any(x => x.Info.DisplayName.Contains(" Editor", StringComparison.Ordinal)))
 			{
 				Default = "Development Editor";
 			}
@@ -1238,7 +1238,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public XcodeTarget(Type type, UnrealData unrealData, string? overrideName = null)
 		{
 			// when we are content only, we do not want to build with the uproject on the commandline, we will be building UnrealGame 
-			_gameProject = unrealData.bIsContentOnlyProject ? null : unrealData.UProjectFileLocation;
+			_gameProject = unrealData.IsContentOnlyProject ? null : unrealData.UProjectFileLocation;
 
 			string configName;
 			_targetType = type;
@@ -1416,7 +1416,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Platform = platform;
 			_unrealData = project.UnrealData;
 
-			BuildConfigList = new XcodeBuildConfigList(platform, Name, project.UnrealData, bIncludeAllPlatformsInConfig: false);
+			BuildConfigList = new XcodeBuildConfigList(platform, Name, project.UnrealData, includeAllPlatformsInConfig: false);
 			References.Add(BuildConfigList);
 
 			// add the Product item to the project to be visible in left pane
@@ -1601,8 +1601,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// rsync the Staged build into the .app, unless the UE_SKIP_STAGEDDATA_SYNC var is set to 1
 				// editor builds don't need staged content in them
 
-				bool bIsEngineBuild = project.UnrealData.UProjectFileLocation == null;
-				string defaultStageDir = bIsEngineBuild ? "" : "${UE_PROJECT_DIR}/Saved/StagedBuilds/${UE_TARGET_PLATFORM_NAME}";
+				bool isEngineBuild = project.UnrealData.UProjectFileLocation == null;
+				string defaultStageDir = isEngineBuild ? "" : "${UE_PROJECT_DIR}/Saved/StagedBuilds/${UE_TARGET_PLATFORM_NAME}";
 				string syncSourceSubdir = (Platform == UnrealTargetPlatform.Mac) ? "" : "/cookeddata";
 				string syncDestSubdir = (Platform == UnrealTargetPlatform.Mac) ? "/UE" : "/cookeddata";
 				string executableKey = $"UE_{Platform.ToString().ToUpperInvariant()}_EXECUTABLE_NAME";
@@ -1708,12 +1708,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// (note bInstallOnly which will make this onle run when archiving)
 			List<string> dsymScript = [];
 
-			bool bUsePremadeDSYMInXcArchive;
+			bool usePremadeDSYMInXcArchive;
 			// get ini file for the platform
 			ConfigHierarchy platformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, _unrealData.ConfigDirectory, Platform);
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUsePremadeDSYMInXcArchive", out bUsePremadeDSYMInXcArchive);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUsePremadeDSYMInXcArchive", out usePremadeDSYMInXcArchive);
 
-			if (bUsePremadeDSYMInXcArchive)
+			if (usePremadeDSYMInXcArchive)
 			{
 				dsymScript.AddRange(
 				[
@@ -1754,7 +1754,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			string dsymScriptInput = $"\\\"$(CONFIGURATION_BUILD_DIR)/$(EXECUTABLE_PATH)\\\"";
 			string dsymScriptOutput = $"\\\"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)\\\"";
-			XcodeShellScriptBuildPhase dsymScriptPhase = new("Generate dsym for archive, and strip", dsymScript, [dsymScriptInput], [dsymScriptOutput], bInstallOnly: true);
+			XcodeShellScriptBuildPhase dsymScriptPhase = new("Generate dsym for archive, and strip", dsymScript, [dsymScriptInput], [dsymScriptOutput], installOnly: true);
 			BuildPhases.Add(dsymScriptPhase);
 			References.Add(dsymScriptPhase);
 		}
@@ -1889,8 +1889,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					StringBuilder builder = new("UE_EMBED_FRAMEWORK_DIR_");
 					foreach (char letter in frameworkName)
 					{
-						bool bIsAllowed = (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9');
-						builder.Append(bIsAllowed ? letter : '_');
+						bool isAllowed = (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9');
+						builder.Append(isAllowed ? letter : '_');
 					}
 					return builder.ToString();
 				}
@@ -1906,11 +1906,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				XcodeFrameworkBuildPhase frameworkPhase = new(project.FileCollection);
 
 				// filter frameworks that need to installed into the .app (either the framework or a bundle inside a .zip)
-				IEnumerable<UEBuildFramework> installedFrameworks = frameworks.Where(x => x.bCopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
+				IEnumerable<UEBuildFramework> installedFrameworks = frameworks.Where(x => x.CopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
 				// filter frameworks that need to be unzipped before we compile
 				IEnumerable<UEBuildFramework> zippedFrameworks = frameworks.Where(x => x.ZipFile != null);
 
-				bool bHasEmbeddedFrameworks = false;
+				bool hasEmbeddedFrameworks = false;
 				// only look at frameworks that need anything copied into 
 				foreach (UEBuildFramework framework in installedFrameworks)
 				{
@@ -1947,7 +1947,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						resourcesBuildPhase.AddFolderResource(DirectoryReference.Combine(bundleRootDir, framework.CopyBundledAssets), "Resources");
 					}
 
-					if (framework.bCopyFramework)
+					if (framework.CopyFramework)
 					{
 						// A framework whose directory depends on the configuration declares that directory for each one. The project
 						// can only hold one path per framework, so the directory becomes a build setting that the xcconfig gives a
@@ -1995,11 +1995,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						embedFrameworks.AddFramework(embedFrameworkDir, fileRefGuid);
 						frameworkPhase.AddFramework(embedFrameworkDir, fileRefGuid);
 
-						bHasEmbeddedFrameworks = true;
+						hasEmbeddedFrameworks = true;
 					}
 				}
 
-				if (bHasEmbeddedFrameworks)
+				if (hasEmbeddedFrameworks)
 				{
 					BuildPhases.Add(embedFrameworks);
 					References.Add(embedFrameworks);
@@ -2041,17 +2041,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Content.WriteLine($"\t\t\tproductName = \"{_unrealData.ProductName}\";");
 		}
 
-		private string? CopyAndWriteEntitlements(ref MetadataItem? entitlementsMetadata, string configDisplayName, bool bUseEntitlementsForPrograms, DirectoryReference projectOrEngineDir)
+		private string? CopyAndWriteEntitlements(ref MetadataItem? entitlementsMetadata, string configDisplayName, bool useEntitlementsForPrograms, DirectoryReference projectOrEngineDir)
 		{
 			ConfigHierarchy platformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, _unrealData.ConfigDirectory, Platform);
-			platformGameConfig.GetBool("/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager", out bool bEnableContactsManager);
+			platformGameConfig.GetBool("/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager", out bool enableContactsManager);
 
 			// programs almost never want entitlements, so handle them specially
-			if ((_unrealData.bNoEntitlements) || (_unrealData.TargetRules.Type == TargetType.Program && !bUseEntitlementsForPrograms))
+			if ((_unrealData.NoEntitlements) || (_unrealData.TargetRules.Type == TargetType.Program && !useEntitlementsForPrograms))
 			{
 				entitlementsMetadata = null;
 			}
-			else if(entitlementsMetadata != null && entitlementsMetadata.File != null && bEnableContactsManager && Platform == UnrealTargetPlatform.Mac)
+			else if(entitlementsMetadata != null && entitlementsMetadata.File != null && enableContactsManager && Platform == UnrealTargetPlatform.Mac)
 			{
 				// if we are on iOS, IOSExports.cs already handles adding the addressbook entitlement if needed for us
 				string buildIntermediateDir = $"{DirectoryReference.Combine(projectOrEngineDir, "Intermediate/Mac")}";
@@ -2084,14 +2084,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			DirectoryReference projectOrEngineDir = _unrealData.UProjectFileLocation?.Directory ?? Unreal.EngineDirectory;
 
 			// point to the shader Engine/Binaries for content only project (sadly, the TargetRules.OutputFile is not filled out)
-			bool bUseEngineDirectory = targetRules.Type == TargetType.Editor || _unrealData.bIsContentOnlyProject;
+			bool useEngineDirectory = targetRules.Type == TargetType.Editor || _unrealData.IsContentOnlyProject;
 			if (targetRules.BuildEnvironment == TargetBuildEnvironment.Unique)
 			{
 				// unique build environment editors will put their binaries in the project
-				bUseEngineDirectory = false;
+				useEngineDirectory = false;
 			}
 
-			DirectoryReference configBuildDir = bUseEngineDirectory ? Unreal.EngineDirectory : projectOrEngineDir;
+			DirectoryReference configBuildDir = useEngineDirectory ? Unreal.EngineDirectory : projectOrEngineDir;
 			if (targetRules.Type == TargetType.Program && targetRules.File!.IsUnderDirectory(Unreal.EngineDirectory))
 			{
 				configBuildDir = buildConfig.RootDirectory;
@@ -2111,9 +2111,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			ConfigHierarchy platformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, _unrealData.ConfigDirectory, Platform);
 
 			// settings for all platforms
-			bool bAutomaticSigning;
-			bool bMacSignToRunLocally;
-			bool bUseEntitlementsForPrograms;
+			bool automaticSigning;
+			bool macSignToRunLocally;
+			bool useEntitlementsForPrograms;
 			string? signingTeam;
 			string? signingPrefix;
 			string? appCategory;
@@ -2130,9 +2130,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			List<string> extraConfigLines = [];
 
 			// get signing settings
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bAutomaticSigning);
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseEntitlementsForPrograms", out bUseEntitlementsForPrograms);
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bMacSignToRunLocally", out bMacSignToRunLocally);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out automaticSigning);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseEntitlementsForPrograms", out useEntitlementsForPrograms);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bMacSignToRunLocally", out macSignToRunLocally);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningTeam", out signingTeam);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningPrefix", out signingPrefix);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{Platform}ProvisioningProfile", out provisioningProfile);
@@ -2143,14 +2143,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (Platform == UnrealTargetPlatform.Mac)
 			{
 				// editor vs game metadata
-				bool bIsEditor = _unrealData.TargetRules.Type == TargetType.Editor;
-				metadataPlatform = bIsEditor ? MetadataPlatform.MacEditor : MetadataPlatform.Mac;
+				bool isEditor = _unrealData.TargetRules.Type == TargetType.Editor;
+				metadataPlatform = isEditor ? MetadataPlatform.MacEditor : MetadataPlatform.Mac;
 
 				sdkRoot = "macosx";
 				supportedPlatforms = "macosx";
 				deploymentTargetKey = "MACOSX_DEPLOYMENT_TARGET";
 				deploymentTarget = MacToolChainSettings.MinMacDeploymentVersion(_unrealData.TargetRules.Type);
-				bundleIdentifier = bIsEditor ? "com.epicgames.UnrealEditor" : _unrealData.BundleIdentifier;
+				bundleIdentifier = isEditor ? "com.epicgames.UnrealEditor" : _unrealData.BundleIdentifier;
 
 				platformIni.TryGetValue($"/Script/MacRuntimeSettings.MacRuntimeSettings", "VersionInfo", out marketingVersion);
 				if (String.IsNullOrEmpty(marketingVersion))
@@ -2182,9 +2182,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					extraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations = " + String.Join(" ", supportedOrientations));
 
 					// iPhone is always Fullscreen, however, an iPad can support SplitView mode (dynamic view resizeing), so check if that's enabled and then add iPad UISupportedInterfaceOrientations
-					bool bEnableSplitView = false;
-					platformIni.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bEnableSplitView);
-					if (bEnableSplitView)
+					bool enableSplitView = false;
+					platformIni.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out enableSplitView);
+					if (enableSplitView)
 					{
 						extraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown");
 						extraConfigLines.Add($"INFOPLIST_KEY_UIRequiresFullScreen_iPad = false");
@@ -2210,9 +2210,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					extraConfigLines.Add($"ARCHS = arm64");
 
 					// if we are doing immersive with SwiftUI we need a plist key
-					bool bUseSwiftUIMain;
-					AppleExports.GetSwiftIntegrationSettings(_unrealData.UProjectFileLocation, _unrealData.TargetRules.Type, Platform, out bUseSwiftUIMain, out _);
-					if (bUseSwiftUIMain)
+					bool useSwiftUIMain;
+					AppleExports.GetSwiftIntegrationSettings(_unrealData.UProjectFileLocation, _unrealData.TargetRules.Type, Platform, out useSwiftUIMain, out _);
+					if (useSwiftUIMain)
 					{
 						extraConfigLines.Add($"INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES");
 					}
@@ -2317,15 +2317,15 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Xcconfig.AppendLine($"INFOPLIST_FILE = {plistMetadata.XcodeProjectRelative}");
 			if (plistMetadata.Mode == MetadataMode.UpdateTemplate)
 			{
-				bool bAssetCatalogAllIcons = false;
+				bool assetCatalogAllIcons = false;
 				string? assetCatalogAlternates = null;
-				platformIni.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bAssetCatalogAllIcons", out bAssetCatalogAllIcons);
+				platformIni.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bAssetCatalogAllIcons", out assetCatalogAllIcons);
 				platformIni.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AssetCatalogAlternates", out assetCatalogAlternates);
 
 				// allow Xcode to generate the final plist file from our input, some INFOPLIST settings and other settings 
 				Xcconfig.AppendLine("GENERATE_INFOPLIST_FILE = YES");
 				Xcconfig.AppendLine($"ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon");
-				string allIcons = bAssetCatalogAllIcons ? "YES" : "NO";
+				string allIcons = assetCatalogAllIcons ? "YES" : "NO";
 				Xcconfig.AppendLine($"ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = {allIcons}");
 				if (!String.IsNullOrEmpty(assetCatalogAlternates))
 				{
@@ -2337,11 +2337,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 
 			// always use default codesigning for Editor, which is for running locally
-			if (_unrealData.bWriteCodeSigningSettings && _unrealData.TargetRules.Type != TargetType.Editor)
+			if (_unrealData.WriteCodeSigningSettings && _unrealData.TargetRules.Type != TargetType.Editor)
 			{
 				Xcconfig.AppendLine("");
 				Xcconfig.AppendLine("// Code-signing settings");
-				Xcconfig.AppendLine("CODE_SIGN_STYLE = " + (bAutomaticSigning ? "Automatic" : "Manual"));
+				Xcconfig.AppendLine("CODE_SIGN_STYLE = " + (automaticSigning ? "Automatic" : "Manual"));
 				Xcconfig.AppendLine($"DEVELOPMENT_TEAM = {signingTeam}");
 
 				// Mac has Sign to Run Locally to deal with
@@ -2349,18 +2349,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					// when set, always use the - identity, that's how Xcode selects "Sign to Run Locally"
 					// if it is not set, and Automatic is on, then it will use it's default of "Apple Development", but we don't specify it in case default changes
-					if (bMacSignToRunLocally)
+					if (macSignToRunLocally)
 					{
 						Xcconfig.AppendLine($"CODE_SIGN_IDENTITY = -");
 					}
-					else if (!bAutomaticSigning && signingIdentity != null)
+					else if (!automaticSigning && signingIdentity != null)
 					{
 						Xcconfig.AppendLine($"CODE_SIGN_IDENTITY = {signingIdentity}");
 					}
 				}
 				else
 				{
-					if (!bAutomaticSigning)
+					if (!automaticSigning)
 					{
 						// only use profile on IOS
 						if (!String.IsNullOrEmpty(provisioningProfile))
@@ -2396,13 +2396,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// we want to make Foo.app, not FooGame.app, since we added on the target type when making targets
 				string perTargetTypeProductName = _unrealData.ProductName;
-				if (_unrealData.bIsContentOnlyProject && targetRules.Type == TargetType.Game)
+				if (_unrealData.IsContentOnlyProject && targetRules.Type == TargetType.Game)
 				{
 					perTargetTypeProductName = _unrealData.UProjectFileLocation!.GetFileNameWithoutAnyExtensions();
 				}
 				string productName = executableName;
 				// content only projects don't want UnrealGame, etc as the ProductName
-				if (_unrealData.bIsContentOnlyProject && targetRules.Type != TargetType.Editor)
+				if (_unrealData.IsContentOnlyProject && targetRules.Type != TargetType.Editor)
 				{
 					productName = AppleExports.MakeBinaryFileName(perTargetTypeProductName, targetRules.DecoratedSeparator, Platform, config.BuildConfig, targetRules.Architectures, targetRules.UndecoratedConfiguration, null);
 				}
@@ -2419,7 +2419,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 				}
 
-				string? targetEntitlementsFilePath = CopyAndWriteEntitlements(ref entitlementsMetadata, config.DisplayName, bUseEntitlementsForPrograms, projectOrEngineDir);
+				string? targetEntitlementsFilePath = CopyAndWriteEntitlements(ref entitlementsMetadata, config.DisplayName, useEntitlementsForPrograms, projectOrEngineDir);
 
 				configXcconfig.AppendLine("// pull in the shared settings for all configs for this target");
 				configXcconfig.AppendLine($"#include \"{Xcconfig.Name}.xcconfig\"");
@@ -2502,7 +2502,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			_extConfig = extConfig ?? new ExtensionConfig();
 			_unrealData = project.UnrealData;
 
-			BuildConfigList = new XcodeBuildConfigList(platform, Name, project.UnrealData, bIncludeAllPlatformsInConfig: false);
+			BuildConfigList = new XcodeBuildConfigList(platform, Name, project.UnrealData, includeAllPlatformsInConfig: false);
 			References.Add(BuildConfigList);
 
 			if (project.UnrealData.IsAppBundle(platform))
@@ -2592,7 +2592,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (XcodeProjectFileGenerator.s_targetFrameworks.TryGetValue(frameworkKey, out frameworks))
 			{
 				// filter frameworks that need to installed into the .app (either the framework or a bundle inside a .zip)
-				IEnumerable<UEBuildFramework> installedFrameworks = frameworks.Where(x => x.bCopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
+				IEnumerable<UEBuildFramework> installedFrameworks = frameworks.Where(x => x.CopyFramework || !String.IsNullOrEmpty(x.CopyBundledAssets));
 
 				// only look at frameworks that need anything copied into 
 				foreach (UEBuildFramework framework in installedFrameworks)
@@ -2634,14 +2634,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			DirectoryReference projectOrEngineDir = _unrealData.UProjectFileLocation?.Directory ?? Unreal.EngineDirectory;
 
 			// point to the shader Engine/Binaries for content only project (sadly, the TargetRules.OutputFile is not filled out)
-			bool bUseEngineDirectory = targetRules.Type == TargetType.Editor || _unrealData.bIsContentOnlyProject;
+			bool useEngineDirectory = targetRules.Type == TargetType.Editor || _unrealData.IsContentOnlyProject;
 			if (targetRules.BuildEnvironment == TargetBuildEnvironment.Unique)
 			{
 				// unique build environment editors will put their binaries in the project
-				bUseEngineDirectory = false;
+				useEngineDirectory = false;
 			}
 
-			DirectoryReference configBuildDir = bUseEngineDirectory ? Unreal.EngineDirectory : projectOrEngineDir;
+			DirectoryReference configBuildDir = useEngineDirectory ? Unreal.EngineDirectory : projectOrEngineDir;
 			if (targetRules.Type == TargetType.Program && targetRules.File!.IsUnderDirectory(Unreal.EngineDirectory))
 			{
 				configBuildDir = buildConfig.RootDirectory;
@@ -2661,9 +2661,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			ConfigHierarchy platformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, _unrealData.ConfigDirectory, _platform);
 
 			// settings for all platforms
-			bool bAutomaticSigning;
-			bool bMacSignToRunLocally;
-			bool bUseEntitlementsForPrograms;
+			bool automaticSigning;
+			bool macSignToRunLocally;
+			bool useEntitlementsForPrograms;
 			string? signingTeam;
 			string? signingPrefix;
 			string? appCategory;
@@ -2680,9 +2680,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			List<string> extraConfigLines = [];
 
 			// get signing settings
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bAutomaticSigning);
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseEntitlementsForPrograms", out bUseEntitlementsForPrograms);
-			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bMacSignToRunLocally", out bMacSignToRunLocally);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out automaticSigning);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseEntitlementsForPrograms", out useEntitlementsForPrograms);
+			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bMacSignToRunLocally", out macSignToRunLocally);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningTeam", out signingTeam);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningPrefix", out signingPrefix);
 			platformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{_platform}ProvisioningProfile_{_targetName}", out provisioningProfile);
@@ -2699,14 +2699,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (_platform == UnrealTargetPlatform.Mac)
 			{
 				// editor vs game metadata
-				bool bIsEditor = _unrealData.TargetRules.Type == TargetType.Editor;
-				metadataPlatform = bIsEditor ? MetadataPlatform.MacEditor : MetadataPlatform.Mac;
+				bool isEditor = _unrealData.TargetRules.Type == TargetType.Editor;
+				metadataPlatform = isEditor ? MetadataPlatform.MacEditor : MetadataPlatform.Mac;
 
 				sdkRoot = "macosx";
 				supportedPlatforms = "macosx";
 				deploymentTargetKey = "MACOSX_DEPLOYMENT_TARGET";
 				deploymentTarget = MacToolChainSettings.MinMacDeploymentVersion(_unrealData.TargetRules.Type);
-				bundleIdentifier = bIsEditor ? "com.epicgames.UnrealEditor" : _unrealData.BundleIdentifier;
+				bundleIdentifier = isEditor ? "com.epicgames.UnrealEditor" : _unrealData.BundleIdentifier;
 
 				platformIni.TryGetValue($"/Script/MacRuntimeSettings.MacRuntimeSettings", "VersionInfo", out marketingVersion);
 				if (String.IsNullOrEmpty(marketingVersion))
@@ -2752,9 +2752,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					extraConfigLines.Add($"ARCHS = arm64");
 
 					// if we are doing immersive with SwiftUI we need a plist key
-					bool bUseSwiftUIMain;
-					AppleExports.GetSwiftIntegrationSettings(_unrealData.UProjectFileLocation, _unrealData.TargetRules.Type, _platform, out bUseSwiftUIMain, out _);
-					if (bUseSwiftUIMain)
+					bool useSwiftUIMain;
+					AppleExports.GetSwiftIntegrationSettings(_unrealData.UProjectFileLocation, _unrealData.TargetRules.Type, _platform, out useSwiftUIMain, out _);
+					if (useSwiftUIMain)
 					{
 						extraConfigLines.Add($"INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES");
 					}
@@ -2866,11 +2866,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 
 			// always use default codesigning for Editor, which is for running locally
-			if (_unrealData.bWriteCodeSigningSettings && _unrealData.TargetRules.Type != TargetType.Editor)
+			if (_unrealData.WriteCodeSigningSettings && _unrealData.TargetRules.Type != TargetType.Editor)
 			{
 				Xcconfig.AppendLine("");
 				Xcconfig.AppendLine("// Code-signing settings");
-				Xcconfig.AppendLine("CODE_SIGN_STYLE = " + (bAutomaticSigning ? "Automatic" : "Manual"));
+				Xcconfig.AppendLine("CODE_SIGN_STYLE = " + (automaticSigning ? "Automatic" : "Manual"));
 				Xcconfig.AppendLine($"DEVELOPMENT_TEAM = {signingTeam}");
 
 				// Mac has Sign to Run Locally to deal with
@@ -2878,18 +2878,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					// when set, always use the - identity, that's how Xcode selects "Sign to Run Locally"
 					// if it is not set, and Automatic is on, then it will use it's default of "Apple Development", but we don't specify it in case default changes
-					if (bMacSignToRunLocally)
+					if (macSignToRunLocally)
 					{
 						Xcconfig.AppendLine($"CODE_SIGN_IDENTITY = -");
 					}
-					else if (!bAutomaticSigning && signingIdentity != null)
+					else if (!automaticSigning && signingIdentity != null)
 					{
 						Xcconfig.AppendLine($"CODE_SIGN_IDENTITY = {signingIdentity}");
 					}
 				}
 				else
 				{
-					if (!bAutomaticSigning)
+					if (!automaticSigning)
 					{
 						// only use profile on IOS
 						if (!String.IsNullOrEmpty(provisioningProfile))
@@ -2925,13 +2925,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// we want to make Foo.app, not FooGame.app, since we added on the target type when making targets
 				string perTargetTypeProductName = _unrealData.ProductName;
-				if (_unrealData.bIsContentOnlyProject && targetRules.Type == TargetType.Game)
+				if (_unrealData.IsContentOnlyProject && targetRules.Type == TargetType.Game)
 				{
 					perTargetTypeProductName = _unrealData.UProjectFileLocation!.GetFileNameWithoutAnyExtensions();
 				}
 				string productName = executableName;
 				// content only projects don't want UnrealGame, etc as the ProductName
-				if (_unrealData.bIsContentOnlyProject && targetRules.Type != TargetType.Editor)
+				if (_unrealData.IsContentOnlyProject && targetRules.Type != TargetType.Editor)
 				{
 					productName = AppleExports.MakeBinaryFileName(perTargetTypeProductName, targetRules.DecoratedSeparator, _platform, config.BuildConfig, targetRules.Architectures, targetRules.UndecoratedConfiguration, null);
 				}
@@ -2949,7 +2949,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 
 				// programs almost never want entitlements, so handle them specially
-				if ((_unrealData.bNoEntitlements) || (_unrealData.TargetRules.Type == TargetType.Program && !bUseEntitlementsForPrograms))
+				if ((_unrealData.NoEntitlements) || (_unrealData.TargetRules.Type == TargetType.Program && !useEntitlementsForPrograms))
 				{
 					entitlementsMetadata = null;
 				}
@@ -3029,7 +3029,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public XcodeBuildTarget(XcodeProject project)
 			: base(XcodeTarget.Type.Build, project.UnrealData)
 		{
-			BuildConfigList = new XcodeBuildConfigList(project.Platform, Name, project.UnrealData, bIncludeAllPlatformsInConfig: false);
+			BuildConfigList = new XcodeBuildConfigList(project.Platform, Name, project.UnrealData, includeAllPlatformsInConfig: false);
 			References.Add(BuildConfigList);
 		}
 	}
@@ -3044,7 +3044,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			_unrealData = project.UnrealData;
 
-			BuildConfigList = new XcodeBuildConfigList(project.Platform, Name, _unrealData, bIncludeAllPlatformsInConfig: false);
+			BuildConfigList = new XcodeBuildConfigList(project.Platform, Name, _unrealData, includeAllPlatformsInConfig: false);
 			References.Add(BuildConfigList);
 
 			CreateXcconfigFile(project, project.Platform, Name);
@@ -3101,22 +3101,22 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public XcodeBuildConfigList ProjectBuildConfigs;
 
-		public XcodeProject(UnrealTargetPlatform? platform, UnrealData unrealData, XcodeFileCollection fileCollection, XcodeProjectFile projectFile, bool bIsStubEditor, ILogger logger)
+		public XcodeProject(UnrealTargetPlatform? platform, UnrealData unrealData, XcodeFileCollection fileCollection, XcodeProjectFile projectFile, bool isStubEditor, ILogger logger)
 		{
 			Platform = platform;
 			UnrealData = unrealData;
 			FileCollection = fileCollection;
 
-			_provisioningStyle = unrealData.bUseAutomaticSigning ? "Automatic" : "Manual";
+			_provisioningStyle = unrealData.UseAutomaticSigning ? "Automatic" : "Manual";
 
 			// if we are run-only, then we don't need a build target (this is shared between platforms if we are doing multi-target)
 			XcodeBuildTarget? buildTarget = null;
-			if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject && !unrealData.bIsStubProject && !bIsStubEditor)
+			if (!XcodeProjectFileGenerator.GenerateRunOnlyProject && !unrealData.IsStubProject && !isStubEditor)
 			{
 				buildTarget = new XcodeBuildTarget(this);
 			}
 
-			if (!bIsStubEditor)
+			if (!isStubEditor)
 			{
 				// create one run target for each platform if our platform is null (ie XcodeProjectGenerator.PerPlatformMode is RunTargetPerPlatform)
 				List<UnrealTargetPlatform> targetPlatforms = platform == null ? XcodeProjectFileGenerator.XcodePlatforms : [platform.Value];
@@ -3128,11 +3128,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 
-			ProjectBuildConfigs = new XcodeBuildConfigList(bIsStubEditor ? null : platform, unrealData.ProductName, unrealData, bIncludeAllPlatformsInConfig: true);
+			ProjectBuildConfigs = new XcodeBuildConfigList(isStubEditor ? null : platform, unrealData.ProductName, unrealData, includeAllPlatformsInConfig: true);
 			References.Add(ProjectBuildConfigs);
 
 			// make an indexing target if we aren't just a run-only project, and it has buildable source files
-			if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
+			if (!XcodeProjectFileGenerator.GenerateRunOnlyProject)
 			{
 				if (platform != null)
 				{
@@ -3214,16 +3214,16 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// </summary>
 		/// <param name="initFilePath">The path to the project file on disk</param>
 		/// <param name="baseDir">The base directory for files within this project</param>
-		/// <param name="bIsForDistribution">True for distribution builds</param>
-		/// <param name="bForceNoEntitlements">True to force disable entitlements</param>
+		/// <param name="isForDistribution">True for distribution builds</param>
+		/// <param name="forceNoEntitlements">True to force disable entitlements</param>
 		/// <param name="bundleID">Override option for bundle identifier</param>
 		/// <param name="appName"></param>
-		/// <param name="bMakeProjectPerTarget"></param>
+		/// <param name="makeProjectPerTarget"></param>
 		/// <param name="singleTargetName"></param>
-		public XcodeProjectFile(FileReference initFilePath, DirectoryReference baseDir, bool bIsForDistribution, bool bForceNoEntitlements, string bundleID, string appName, bool bMakeProjectPerTarget, string? singleTargetName)
+		public XcodeProjectFile(FileReference initFilePath, DirectoryReference baseDir, bool isForDistribution, bool forceNoEntitlements, string bundleID, string appName, bool makeProjectPerTarget, string? singleTargetName)
 			: base(initFilePath, baseDir)
 		{
-			UnrealData = new UnrealData(initFilePath, bIsForDistribution, bForceNoEntitlements, bundleID, appName, bMakeProjectPerTarget);
+			UnrealData = new UnrealData(initFilePath, isForDistribution, forceNoEntitlements, bundleID, appName, makeProjectPerTarget);
 
 			// create the container for all the files that will 
 			_sharedFileCollection = new XcodeFileCollection(this);
@@ -3240,7 +3240,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private XcodeProjectLegacy.XcodeProjectFile? _legacyProjectFile = null;
 		private bool _hasCheckedForLegacy = false;
-		public bool bHasLegacyProject => _legacyProjectFile != null;
+		public bool HasLegacyProject => _legacyProjectFile != null;
 
 		/// <summary>
 		/// Gathers the files and generates project sections
@@ -3279,7 +3279,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				UnrealData.InitializeUProjectFileLocation(this);
 				if (AppleExports.CreatingAppOnWindows(UnrealData.UProjectFileLocation))
 				{
-					_legacyProjectFile = new XcodeProjectLegacy.XcodeProjectFile(ProjectFilePath, BaseDir, UnrealData.bForDistribution, UnrealData.BundleIdentifier, UnrealData.AppName, UnrealData.bMakeProjectPerTarget);
+					_legacyProjectFile = new XcodeProjectLegacy.XcodeProjectFile(ProjectFilePath, BaseDir, UnrealData.ForDistribution, UnrealData.BundleIdentifier, UnrealData.AppName, UnrealData.MakeProjectPerTarget);
 					_legacyProjectFile.ProjectTargets.AddRange(ProjectTargets);
 					_legacyProjectFile.SourceFiles.AddRange(SourceFiles);
 					_legacyProjectFile.IsGeneratedProject = IsGeneratedProject;
@@ -3323,7 +3323,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				if (!excludedDirs.Any(dir => sourceFile.Reference.IsUnderDirectory(DirectoryReference.Combine(_sharedFileCollection.RootDirectory, dir))))
 				{
-					_sharedFileCollection.ProcessFile(sourceFile, bIsForBuild: IsGeneratedProject, bIsFolder: false, sourceToBuildFileMap: buildFileMap);
+					_sharedFileCollection.ProcessFile(sourceFile, isForBuild: IsGeneratedProject, isFolder: false, sourceToBuildFileMap: buildFileMap);
 				}
 			}
 
@@ -3400,18 +3400,18 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			FileReference templateProject = FileReference.Combine(buildDirLocation, $"Build/IOS/{UnrealData.ProductName}.xcodeproj/project.pbxproj");
 
 			// @todo this for per-platform!
-			UnrealData.bIsMergingProjects = FileReference.Exists(templateProject);
-			UnrealData.bWriteCodeSigningSettings = !UnrealData.bIsMergingProjects;
+			UnrealData.IsMergingProjects = FileReference.Exists(templateProject);
+			UnrealData.WriteCodeSigningSettings = !UnrealData.IsMergingProjects;
 
 			// turn all UE files into internal representation
 			ProcessSourceFiles();
 
-			bool bSuccess = true;
+			bool success = true;
 			foreach (UnrealTargetPlatform? platform in XcodeProjectFileGenerator.WorkspacePlatforms)
 			{
-				bool bAddStubEditor = platform != UnrealTargetPlatform.Mac && UnrealData.ProductName == "UnrealEditor";
+				bool addStubEditor = platform != UnrealTargetPlatform.Mac && UnrealData.ProductName == "UnrealEditor";
 				// skip the platform if the project has no configurations for it
-				if (!bAddStubEditor && !UnrealData.AllConfigs.Any(x => x.Supports(platform)))
+				if (!addStubEditor && !UnrealData.AllConfigs.Any(x => x.Supports(platform)))
 				{
 					continue;
 				}
@@ -3419,7 +3419,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// now create the xcodeproject elements (project -> target -> buildconfigs, etc)
 				FileCollection = new XcodeFileCollection(_sharedFileCollection);
-				XcodeProject rootProject = new(platform, UnrealData, FileCollection, this, bAddStubEditor, Logger);
+				XcodeProject rootProject = new(platform, UnrealData, FileCollection, this, addStubEditor, Logger);
 				RootProjects[rootProject] = platform;
 
 				if (FileReference.Exists(templateProject))
@@ -3453,13 +3453,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					content.WriteLine(0, "}");
 
 					// finally write out the pbxproj file!
-					bSuccess = ProjectFileGenerator.WriteFileIfChanged(pbxFilePath.FullName, content.ToString(), Logger) && bSuccess;
+					success = ProjectFileGenerator.WriteFileIfChanged(pbxFilePath.FullName, content.ToString(), Logger) && success;
 				}
 
-				bool bNeedScheme = !bAddStubEditor && XcodeUtils.ShouldIncludeProjectInWorkspace(this);
-				if (bNeedScheme)
+				bool needScheme = !addStubEditor && XcodeUtils.ShouldIncludeProjectInWorkspace(this);
+				if (needScheme)
 				{
-					if (bSuccess)
+					if (success)
 					{
 						string projectName = ProjectFilePathForPlatform(platform).GetFileNameWithoutAnyExtensions();
 						string? buildTargetGuid = XcodeProjectNode.GetNodesOfType<XcodeBuildTarget>(rootProject).FirstOrDefault()?.Guid;
@@ -3472,7 +3472,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					XcodeSchemeFile.CleanSchemeFile(UnrealData, platform);
 				}
 			}
-			return bSuccess;
+			return success;
 		}
 
 		private void ConditionalWriteMetadataFiles()

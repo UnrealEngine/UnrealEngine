@@ -27,22 +27,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this module should be included in the default hot reload set
 		/// </summary>
-		public bool bCanHotReload { get; set; }
+		public bool CanHotReload { get; set; }
 
 		/// <summary>
 		/// Whether this module should be compiled with optimization disabled in DebugGame configurations (ie. whether it's a game module).
 		/// </summary>
-		public bool bCanBuildDebugGame { get; set; }
+		public bool CanBuildDebugGame { get; set; }
 
 		/// <summary>
 		/// Whether this module can be used for generating shared PCHs
 		/// </summary>
-		public bool bCanUseForSharedPCH { get; set; }
+		public bool CanUseForSharedPCH { get; set; }
 
 		/// <summary>
 		/// Whether to treat this module as a game module for UHT ordering
 		/// </summary>
-		public bool bClassifyAsGameModuleForUHT { get; set; }
+		public bool ClassifyAsGameModuleForUHT { get; set; }
 
 		/// <summary>
 		/// The default module type for UnrealHeaderTool. Do not use this for inferring other things about the module.
@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 		{
 			Scope = scope;
 			DefaultOutputBaseDir = defaultOutputBaseDir;
-			bCanUseForSharedPCH = true;
+			CanUseForSharedPCH = true;
 		}
 
 		/// <summary>
@@ -68,10 +68,10 @@ namespace UnrealBuildTool
 			Scope = other.Scope;
 			DefaultOutputBaseDir = other.DefaultOutputBaseDir;
 			Plugin = other.Plugin;
-			bCanHotReload = other.bCanHotReload;
-			bCanBuildDebugGame = other.bCanBuildDebugGame;
-			bCanUseForSharedPCH = other.bCanUseForSharedPCH;
-			bClassifyAsGameModuleForUHT = other.bClassifyAsGameModuleForUHT;
+			CanHotReload = other.CanHotReload;
+			CanBuildDebugGame = other.CanBuildDebugGame;
+			CanUseForSharedPCH = other.CanUseForSharedPCH;
+			ClassifyAsGameModuleForUHT = other.ClassifyAsGameModuleForUHT;
 			DefaultUHTModuleType = other.DefaultUHTModuleType;
 		}
 	}

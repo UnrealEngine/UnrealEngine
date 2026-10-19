@@ -704,7 +704,7 @@ namespace UnrealBuildTool.Modes
 			private static IEnumerable<UEBuildModule> GetDirectDependencies(UEBuildModule module)
 			{
 				List<UEBuildModule> directDependencies = [];
-				module.GetAllDependencyModules(directDependencies, [], bIncludeDynamicallyLoaded: true, bForceCircular: true, bOnlyDirectDependencies: true);
+				module.GetAllDependencyModules(directDependencies, [], includeDynamicallyLoaded: true, forceCircular: true, onlyDirectDependencies: true);
 				return directDependencies;
 			}
 		}

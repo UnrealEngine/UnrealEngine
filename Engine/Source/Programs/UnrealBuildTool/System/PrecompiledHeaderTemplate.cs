@@ -26,8 +26,8 @@ namespace UnrealBuildTool
 		/// <param name="compileEnvironment">Compile environment to check with</param>
 		/// <returns>True if the template is compatible with the given compile environment</returns>
 		public bool IsValidFor(CppCompileEnvironment compileEnvironment) =>
-			compileEnvironment.bIsBuildingDLL == BaseCompileEnvironment.bIsBuildingDLL &&
-			compileEnvironment.bIsBuildingLibrary == BaseCompileEnvironment.bIsBuildingLibrary;
+			compileEnvironment.IsBuildingDLL == BaseCompileEnvironment.IsBuildingDLL &&
+			compileEnvironment.IsBuildingLibrary == BaseCompileEnvironment.IsBuildingLibrary;
 
 		/// <inheritdoc/>
 		public override string ToString() => HeaderFile.AbsolutePath;

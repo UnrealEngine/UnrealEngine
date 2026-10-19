@@ -31,8 +31,8 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = true;
-			return bSuccess;
+			bool success = true;
+			return success;
 		}
 
 		/// <summary>

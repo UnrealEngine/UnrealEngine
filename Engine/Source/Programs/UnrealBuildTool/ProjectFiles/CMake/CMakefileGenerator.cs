@@ -185,8 +185,8 @@ namespace UnrealBuildTool
 			{
 				hostArchitecture = "Mac";
 				buildCommand = "cd \"" + unrealRootPath + "\" && bash \"" + unrealRootPath + "/Engine/Build/BatchFiles/" + hostArchitecture + "/Build.sh\"";
-				bIncludeIOSTargets = true;
-				bIncludeTVOSTargets = true;
+				IncludeIOSTargets = true;
+				IncludeTVOSTargets = true;
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
@@ -417,7 +417,7 @@ namespace UnrealBuildTool
 			string cmakeProjectCmdArg = "";
 			string ubtArguements = "";
 
-			if (bGeneratingGameProjectFiles)
+			if (GeneratingGameProjectFiles)
 			{
 				ubtArguements += " -game";
 			}
@@ -453,11 +453,11 @@ namespace UnrealBuildTool
 								cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} -buildscw VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
 
 								// Add iOS and TVOS targets if valid
-								if (bIncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, curConfiguration))
+								if (IncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, curConfiguration))
 								{
 									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
 								}
-								if (bIncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, curConfiguration))
+								if (IncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, curConfiguration))
 								{
 									cmakefileContent.Append(String.Format("add_custom_target({0}-{3}-{1} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, confName, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
 								}
@@ -474,11 +474,11 @@ namespace UnrealBuildTool
 						cmakefileContent.Append(String.Format("add_custom_target({0} {4} {0} {2} Development {1}{3} -buildscw VERBATIM)\n\n", targetName, cmakeProjectCmdArg, hostArchitecture, ubtArguements, buildCommand));
 
 						// Add iOS and TVOS targets if valid
-						if (bIncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, UnrealTargetConfiguration.Development))
+						if (IncludeIOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.IOS, UnrealTargetConfiguration.Development))
 						{
 							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.IOS, ubtArguements, buildCommand));
 						}
-						if (bIncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, UnrealTargetConfiguration.Development))
+						if (IncludeTVOSTargets && !IsTargetExcluded(targetName, UnrealTargetPlatform.TVOS, UnrealTargetConfiguration.Development))
 						{
 							cmakefileContent.Append(String.Format("add_custom_target({0}-{3} {5} {0} {3} {1} {2}{4} VERBATIM)\n", targetName, UnrealTargetConfiguration.Development, cmakeProjectCmdArg, UnrealTargetPlatform.TVOS, ubtArguements, buildCommand));
 						}
@@ -499,28 +499,28 @@ namespace UnrealBuildTool
 			string fullFileName = Path.Combine(PrimaryProjectPath.FullName, ProjectFileName);
 
 			// Write out CMake files
-			bool bWriteMakeList = WriteFileIfChanged(fullFileName, cmakefileContent.ToString(), logger);
-			bool bWriteEngineHeaders = WriteFileIfChanged(engineHeadersFilePath, cmakeEngineHeaderFilesList.ToString(), logger);
-			bool bWriteProjectHeaders = WriteFileIfChanged(projectHeadersFilePath, cmakeProjectHeaderFilesList.ToString(), logger);
-			bool bWriteEngineSources = WriteFileIfChanged(engineSourcesFilePath, cmakeEngineSourceFilesList.ToString(), logger);
-			bool bWriteProjectSources = WriteFileIfChanged(projectSourcesFilePath, cmakeProjectSourceFilesList.ToString(), logger);
-			bool bWriteIncludes = WriteFileIfChanged(includeFilePath, includeDirectoriesList.ToString(), logger);
-			bool bWriteDefinitions = WriteFileIfChanged(definitionsFilePath, preprocessorDefinitionsList.ToString(), logger);
-			bool bWriteEngineConfigs = WriteFileIfChanged(engineConfigsFilePath, cmakeEngineConfigFilesList.ToString(), logger);
-			bool bWriteProjectConfigs = WriteFileIfChanged(projectConfigsFilePath, cmakeProjectConfigFilesList.ToString(), logger);
-			bool bWriteEngineShaders = WriteFileIfChanged(engineShadersFilePath, cmakeEngineShaderFilesList.ToString(), logger);
-			bool bWriteProjectShaders = WriteFileIfChanged(projectShadersFilePath, cmakeProjectShaderFilesList.ToString(), logger);
-			bool bWriteEngineCS = WriteFileIfChanged(engineCSFilePath, cmakeEngineCSFilesList.ToString(), logger);
-			bool bWriteProjectCS = WriteFileIfChanged(projectCSFilePath, cmakeProjectCSFilesList.ToString(), logger);
+			bool writeMakeList = WriteFileIfChanged(fullFileName, cmakefileContent.ToString(), logger);
+			bool writeEngineHeaders = WriteFileIfChanged(engineHeadersFilePath, cmakeEngineHeaderFilesList.ToString(), logger);
+			bool writeProjectHeaders = WriteFileIfChanged(projectHeadersFilePath, cmakeProjectHeaderFilesList.ToString(), logger);
+			bool writeEngineSources = WriteFileIfChanged(engineSourcesFilePath, cmakeEngineSourceFilesList.ToString(), logger);
+			bool writeProjectSources = WriteFileIfChanged(projectSourcesFilePath, cmakeProjectSourceFilesList.ToString(), logger);
+			bool writeIncludes = WriteFileIfChanged(includeFilePath, includeDirectoriesList.ToString(), logger);
+			bool writeDefinitions = WriteFileIfChanged(definitionsFilePath, preprocessorDefinitionsList.ToString(), logger);
+			bool writeEngineConfigs = WriteFileIfChanged(engineConfigsFilePath, cmakeEngineConfigFilesList.ToString(), logger);
+			bool writeProjectConfigs = WriteFileIfChanged(projectConfigsFilePath, cmakeProjectConfigFilesList.ToString(), logger);
+			bool writeEngineShaders = WriteFileIfChanged(engineShadersFilePath, cmakeEngineShaderFilesList.ToString(), logger);
+			bool writeProjectShaders = WriteFileIfChanged(projectShadersFilePath, cmakeProjectShaderFilesList.ToString(), logger);
+			bool writeEngineCS = WriteFileIfChanged(engineCSFilePath, cmakeEngineCSFilesList.ToString(), logger);
+			bool writeProjectCS = WriteFileIfChanged(projectCSFilePath, cmakeProjectCSFilesList.ToString(), logger);
 
 			// Return success flag if all files were written out successfully
-			return bWriteMakeList &&
-					bWriteEngineHeaders && bWriteProjectHeaders &&
-					bWriteEngineSources && bWriteProjectSources &&
-					bWriteEngineConfigs && bWriteProjectConfigs &&
-					bWriteEngineCS && bWriteProjectCS &&
-					bWriteEngineShaders && bWriteProjectShaders &&
-					bWriteIncludes && bWriteDefinitions;
+			return writeMakeList &&
+					writeEngineHeaders && writeProjectHeaders &&
+					writeEngineSources && writeProjectSources &&
+					writeEngineConfigs && writeProjectConfigs &&
+					writeEngineCS && writeProjectCS &&
+					writeEngineShaders && writeProjectShaders &&
+					writeIncludes && writeDefinitions;
 		}
 
 		private static bool IsPathExcludedOnPlatform(string sourceFileRelativeToRoot)
@@ -582,7 +582,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 			// Only do this level of filtering if we are trying to speed things up tremendously
-			if (bCmakeMinimalTargets)
+			if (CmakeMinimalTargets)
 			{
 				// Editor or game builds get all target configs
 				// The game project editor or game get all configs
@@ -642,17 +642,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// This will filter out numerous targets to speed up cmake processing
 		/// </summary>
-		protected bool bCmakeMinimalTargets = false;
+		protected bool CmakeMinimalTargets = false;
 
 		/// <summary>
 		/// Whether to include iOS targets or not
 		/// </summary>
-		protected bool bIncludeIOSTargets = false;
+		protected bool IncludeIOSTargets = false;
 
 		/// <summary>
 		/// Whether to include TVOS targets or not
 		/// </summary>
-		protected bool bIncludeTVOSTargets = false;
+		protected bool IncludeTVOSTargets = false;
 
 		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
 		{
@@ -669,7 +669,7 @@ namespace UnrealBuildTool
 						IncludeTemplateFiles = false;
 						IncludeConfigFiles = true;
 						// We want to filter out sets of targets to speed up builds via cmake
-						bCmakeMinimalTargets = true;
+						CmakeMinimalTargets = true;
 						break;
 				}
 			}

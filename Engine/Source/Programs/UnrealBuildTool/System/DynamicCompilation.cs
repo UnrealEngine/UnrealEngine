@@ -350,15 +350,15 @@ namespace UnrealBuildTool
 			// Check to see if the resulting assembly is compiled and up to date
 			FileReference assemblyManifestFilePath = FileReference.Combine(OutputAssemblyPath.Directory, Path.GetFileNameWithoutExtension(OutputAssemblyPath.FullName) + "Manifest.json");
 
-			bool bNeedsCompilation = ForceCompile;
+			bool needsCompilation = ForceCompile;
 			if (!DoNotCompile)
 			{
-				bNeedsCompilation = RequiresCompilation(SourceFileNames, assemblyManifestFilePath, OutputAssemblyPath, Logger);
+				needsCompilation = RequiresCompilation(SourceFileNames, assemblyManifestFilePath, OutputAssemblyPath, Logger);
 			}
 
 			// Load the assembly to ensure it is correct
 			Assembly? compiledAssembly = null;
-			if (!bNeedsCompilation)
+			if (!needsCompilation)
 			{
 				try
 				{
@@ -368,12 +368,12 @@ namespace UnrealBuildTool
 				catch (FileLoadException ex)
 				{
 					Logger.LogInformation("Unable to load the previously-compiled assembly file '{File}'.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
-					bNeedsCompilation = true;
+					needsCompilation = true;
 				}
 				catch (BadImageFormatException ex)
 				{
 					Logger.LogInformation("Compiled assembly file '{File}' appears to be for a newer CLR version or is otherwise invalid.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
-					bNeedsCompilation = true;
+					needsCompilation = true;
 				}
 				catch (FileNotFoundException)
 				{
@@ -386,7 +386,7 @@ namespace UnrealBuildTool
 			}
 
 			// Compile the assembly if me
-			if (bNeedsCompilation)
+			if (needsCompilation)
 			{
 				using (UbtTracer.StartActiveSpan($"Compiling rules assembly ({OutputAssemblyPath.GetFileName()})"))
 				{

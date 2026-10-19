@@ -308,68 +308,68 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Will replace pch with ifc and use header units instead
 		/// </summary>
-		public bool bUseHeaderUnitsForPch = false;
+		public bool UseHeaderUnitsForPch = false;
 
 		/// <summary>
 		/// Whether artifacts from this compile are shared with other targets. If so, we should not apply any target-wide modifications to the compile environment.
 		/// </summary>
-		public bool bUseSharedBuildEnvironment;
+		public bool UseSharedBuildEnvironment;
 
 		/// <summary>
 		/// Use run time type information
 		/// </summary>
-		public bool bUseRTTI = false;
+		public bool UseRTTI = false;
 
 		/// <summary>
 		/// Whether to direct MSVC to remove unreferenced COMDAT functions and data.
 		/// </summary>
 		/// <seealso href="https://learn.microsoft.com/en-us/cpp/build/reference/zc-inline-remove-unreferenced-comdat">zc-inline-remove-unreferenced-comdat</seealso>
-		public bool bVcRemoveUnreferencedComdat = true;
+		public bool VcRemoveUnreferencedComdat = true;
 
 		/// <summary>
 		/// Use Position Independent Executable (PIE). Has an overhead cost
 		/// </summary>
-		public bool bUsePIE = false;
+		public bool UsePIE = false;
 
 		/// <summary>
 		/// Use Stack Protection. Has an overhead cost
 		/// </summary>
-		public bool bUseStackProtection = false;
+		public bool UseStackProtection = false;
 
 		/// <summary>
 		/// Enable inlining.
 		/// </summary>
-		public bool bUseInlining = false;
+		public bool UseInlining = false;
 
 		/// <summary>
 		/// Whether to compile ISPC files.
 		/// </summary>
-		public bool bCompileISPC = false;
+		public bool CompileISPC = false;
 
 		/// <summary>
 		/// Enable buffer security checks.   This should usually be enabled as it prevents severe security risks.
 		/// </summary>
-		public bool bEnableBufferSecurityChecks = true;
+		public bool EnableBufferSecurityChecks = true;
 
 		/// <summary>
 		/// Whether the AutoRTFM compiler is being used or not.
 		/// </summary>
-		public bool bUseAutoRTFMCompiler = false;
+		public bool UseAutoRTFMCompiler = false;
 
 		/// <summary>
 		/// Disables AutoRTFM instrumentation to this cpp file only when AutoRTFMCompiler is enabled
 		/// </summary>
-		public bool bDisableAutoRTFMInstrumentation = false;
+		public bool DisableAutoRTFMInstrumentation = false;
 
 		/// <summary>
 		/// Whether AutoRTFM instrumentation is enabled or not.
 		/// </summary>
-		public bool bEnableAutoRTFMInstrumentation => bUseAutoRTFMCompiler && !bDisableAutoRTFMInstrumentation;
+		public bool EnableAutoRTFMInstrumentation => UseAutoRTFMCompiler && !DisableAutoRTFMInstrumentation;
 
 		/// <summary>
 		/// Whether AutoRTFM verification is enabled or not.
 		/// </summary>
-		public bool bEnableAutoRTFMVerification = false;
+		public bool EnableAutoRTFMVerification = false;
 
 		/// <summary>
 		/// AutoRTFM external open -> closed mapping files
@@ -385,23 +385,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
 		/// </summary>
-		public bool bAutoRTFMVerify = false;
+		public bool AutoRTFMVerify = false;
 
 		/// <summary>
 		/// Whether we should link closed function declarations statically.
 		/// </summary>
-		public bool bAutoRTFMClosedStaticLinkage = false;
+		public bool AutoRTFMClosedStaticLinkage = false;
 
 		/// <summary>
 		/// Whether we should instrument all memory accesses for redirection
 		/// </summary>
-		public bool bAutoRTFMRedirectionInstrumentation = false;
+		public bool AutoRTFMRedirectionInstrumentation = false;
 
 		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
 		/// This is set using the per module configurations in BuildConfiguration.
 		/// </summary>
-		public bool bUseUnity = false;
+		public bool UseUnity = false;
 
 		/// <summary>
 		/// The number of source files in this module before unity build will be activated for that module.  If set to
@@ -417,29 +417,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Module uses a #import so must be built locally when compiling with SN-DBS
 		/// </summary>
-		public bool bBuildLocallyWithSNDBS = false;
+		public bool BuildLocallyWithSNDBS = false;
 
 		/// <summary>
 		/// Whether to retain frame pointers
 		/// </summary>
-		public bool bRetainFramePointers = true;
+		public bool RetainFramePointers = true;
 
 		/// <summary>
 		/// Enable exception handling
 		/// </summary>
-		public bool bEnableExceptions = false;
+		public bool EnableExceptions = false;
 
 		/// <summary>
 		/// Enable objective C exception handling
 		/// </summary>
-		public bool bEnableObjCExceptions = false;
+		public bool EnableObjCExceptions = false;
 
 		/// <summary>
 		/// Enable objective C automatic reference counting (ARC)
 		/// If you set this to true you should not use shared PCHs for this module. The engine won't be extensively using ARC in the short term  
 		/// Not doing this will result in a compile errors because shared PCHs were compiled with different flags than consumer
 		/// </summary>
-		public bool bEnableObjCAutomaticReferenceCounting = false;
+		public bool EnableObjCAutomaticReferenceCounting = false;
 
 		/// <summary>
 		/// How to treat any warnings in the code
@@ -454,19 +454,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to treat all warnings as errors
 		/// </summary>
-		public bool bWarningsAsErrors = false;
+		public bool WarningsAsErrors = false;
 
 		/// <summary>
 		/// Whether to disable all static analysis - Clang, MSVC, PVS-Studio.
 		/// </summary>
-		public bool bDisableStaticAnalysis = false;
+		public bool DisableStaticAnalysis = false;
 
 		/// <summary>
 		/// Enable additional analyzer extension warnings using the EspXEngine plugin. This is only supported for MSVC.
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers
 		/// This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 		/// </summary>
-		public bool bStaticAnalyzerExtensions = false;
+		public bool StaticAnalyzerExtensions = false;
 
 		/// <summary>
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
@@ -497,17 +497,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to disable all dynamic analysis (such as Address Sanitizer)
 		/// </summary>
-		public bool bDisableDynamicAnalysis = false;
+		public bool DisableDynamicAnalysis = false;
 
 		/// <summary>
 		/// True if compiler optimizations should be enabled. This setting is distinct from the configuration (see CPPTargetConfiguration).
 		/// </summary>
-		public bool bOptimizeCode = false;
+		public bool OptimizeCode = false;
 
 		/// <summary>
 		/// True if the compilation should produce tracing output for code coverage.
 		/// </summary>
-		public bool bCodeCoverage = false;
+		public bool CodeCoverage = false;
 
 		/// <summary>
 		/// Clang special-case-list restricting coverage instrumentation (see TargetRules.CodeCoverageFilterFiles).
@@ -517,12 +517,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Restricts coverage to function-level only (see TargetRules.bCodeCoverageMethodOnly).
 		/// </summary>
-		public bool bCodeCoverageMethodOnly = false;
+		public bool CodeCoverageMethodOnly = false;
 
 		/// <summary>
 		/// Compiles coverage builds with /O1 instead of /Od (see TargetRules.bCodeCoverageOptimized).
 		/// </summary>
-		public bool bCodeCoverageOptimized = false;
+		public bool CodeCoverageOptimized = false;
 
 		/// <summary>
 		/// Allows to fine tune optimizations level for speed and\or code size
@@ -537,96 +537,96 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if debug info should be created.
 		/// </summary>
-		public bool bCreateDebugInfo = true;
+		public bool CreateDebugInfo = true;
 
 		/// <summary>
 		/// True if debug info should only generate line number tables (clang)
 		/// </summary>
-		public bool bDebugLineTablesOnly = false;
+		public bool DebugLineTablesOnly = false;
 
 		/// <summary>
 		/// If true, omits line tables for inlined functions at their callsites, and only includes line information 
 		/// for the caller.
 		/// </summary>
-		public bool bDebugNoInlineLineTables = false;
+		public bool DebugNoInlineLineTables = false;
 
 		/// <summary>
 		/// If true, use simple names for templates in debug type info. i.e. just TArray without template parameters.
 		/// Template argument information is still present in the type information. 
 		/// </summary>
-		public bool bDebugSimpleTemplateNames = false;
+		public bool DebugSimpleTemplateNames = false;
 
 		/// <summary>
 		/// True if we're compiling .cpp files that will go into a library (.lib file)
 		/// </summary>
-		public bool bIsBuildingLibrary = false;
+		public bool IsBuildingLibrary = false;
 
 		/// <summary>
 		/// True if we're compiling a DLL
 		/// </summary>
-		public bool bIsBuildingDLL = false;
+		public bool IsBuildingDLL = false;
 
 		/// <summary>
 		/// Whether we should compile using the statically-linked CRT. This is not widely supported for the whole engine, but is required for programs that need to run without dependencies.
 		/// </summary>
-		public bool bUseStaticCRT = false;
+		public bool UseStaticCRT = false;
 
 		/// <summary>
 		/// Whether to use the debug CRT in debug configurations
 		/// </summary>
-		public bool bUseDebugCRT = false;
+		public bool UseDebugCRT = false;
 
 		/// <summary>
 		/// Whether to omit frame pointers or not. Disabling is useful for e.g. memory profiling on the PC
 		/// </summary>
-		public bool bOmitFramePointers = true;
+		public bool OmitFramePointers = true;
 
 		/// <summary>
 		/// Whether PDB files should be used for Visual C++ builds.
 		/// </summary>
-		public bool bUsePDBFiles = false;
+		public bool UsePDBFiles = false;
 
 		/// <summary>
 		/// Whether to just preprocess source files
 		/// </summary>
-		public bool bPreprocessOnly = false;
+		public bool PreprocessOnly = false;
 
 		/// <summary>
 		/// Should an assembly file be generated while compiling. Works exclusively on MSVC compilers for now.
 		/// </summary>
-		public bool bWithAssembly = false;
+		public bool WithAssembly = false;
 
 		/// <summary>
 		/// Whether to support edit and continue.  Only works on Microsoft compilers in 32-bit compiles.
 		/// </summary>
-		public bool bSupportEditAndContinue;
+		public bool SupportEditAndContinue;
 
 		/// <summary>
 		/// Whether to use incremental linking or not.
 		/// </summary>
-		public bool bUseIncrementalLinking;
+		public bool UseIncrementalLinking;
 
 		/// <summary>
 		/// Whether to allow the use of LTCG (link time code generation) 
 		/// </summary>
-		public bool bAllowLTCG;
+		public bool AllowLTCG;
 
 		/// <summary>
 		/// Whether to enable Profile Guided Optimization (PGO) instrumentation in this build.
 		/// </summary>
 		[MemberNotNullWhen(true, nameof(PGOProfileData))]
-		public bool bPGOProfile { get; set; }
+		public bool PGOProfile { get; set; }
 
 		/// <summary>
 		/// Whether to optimize this build with Profile Guided Optimization (PGO).
 		/// </summary>
 		[MemberNotNullWhen(true, nameof(PGOProfileData))]
-		public bool bPGOOptimize { get; set; }
+		public bool PGOOptimize { get; set; }
 
 		/// <summary>
 		/// Enable virtual function calls devirtualization
 		/// </summary>
-		public bool bDevirtualizeFunctionCalls { get; set; }
+		public bool DevirtualizeFunctionCalls { get; set; }
 
 		/// <summary>
 		/// Platform specific PGO profiling data files. The first entry is the primary (clang .profdata / MSVC .pgd); any remainingentries are the MSVC .pgc count files.
@@ -642,12 +642,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to log detailed timing info from the compiler
 		/// </summary>
-		public bool bPrintTimingInfo;
+		public bool PrintTimingInfo;
 
 		/// <summary>
 		/// When enabled, allows XGE to compile pre-compiled header files on remote machines.  Otherwise, PCHs are always generated locally.
 		/// </summary>
-		public bool bAllowRemotelyCompiledPCHs = false;
+		public bool AllowRemotelyCompiledPCHs = false;
 
 		/// <summary>
 		/// Ordered list of include paths for the module
@@ -685,7 +685,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether headers in system paths should be checked for modification when determining outdated actions.
 		/// </summary>
-		public bool bCheckSystemHeadersForModification;
+		public bool CheckSystemHeadersForModification;
 
 		/// <summary>
 		/// List of header files to force include
@@ -730,7 +730,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the compile environment has a response file in AdditionalResponseFiles that contains global compiler arguments.
 		/// </summary>
-		public bool bHasSharedResponseFile = false;
+		public bool HasSharedResponseFile = false;
 
 		/// <summary>
 		/// Additional arguments to pass to the compiler.
@@ -770,22 +770,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// True if a single PRecompiledHeader exists, or at least one PerArchPrecompiledHeaderFile exists
 		/// </summary>
-		public bool bHasPrecompiledHeader => PrecompiledHeaderAction == PrecompiledHeaderAction.Include;
+		public bool HasPrecompiledHeader => PrecompiledHeaderAction == PrecompiledHeaderAction.Include;
 
 		/// <summary>
 		/// Whether or not UHT is being built
 		/// </summary>
-		public bool bHackHeaderGenerator;
+		public bool HackHeaderGenerator;
 
 		/// <summary>
 		/// Whether to hide symbols by default
 		/// </summary>
-		public bool bHideSymbolsByDefault = true;
+		public bool HideSymbolsByDefault = true;
 
 		/// <summary>
 		/// Whether this environment should be treated as an engine module.
 		/// </summary>
-		public bool bTreatAsEngineModule;
+		public bool TreatAsEngineModule;
 
 		/// <summary>
 		/// Which C++ standard to support for engine modules. CppStandard will be set to this for engine modules and CppStandardEngine should not be checked in any toolchain. May not be compatible with all platforms.
@@ -812,7 +812,7 @@ namespace UnrealBuildTool
 		/// Direct the compiler to compile with APX support for X64.
 		/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without APX support.
 		/// </summary>
-		public bool bMinCpuArchAPX = false;
+		public bool MinCpuArchAPX = false;
 
 		/// <summary>
 		/// Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for.
@@ -831,7 +831,7 @@ namespace UnrealBuildTool
 		/// For MSVC, adds "/await:strict" to the command line. Program should #include &lt;coroutine&gt;
 		/// For Clang, adds "-fcoroutines-ts" to the command line. Program should #include &lt;experimental/coroutine&gt; (not supported in every clang toolchain)
 		/// </summary>
-		public bool bEnableCoroutines = false;
+		public bool EnableCoroutines = false;
 
 		/// <summary>
 		/// What version of include order specified by the module rules. Used to determine shared PCH variants.
@@ -841,27 +841,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set flags for deterministic compiles.
 		/// </summary>
-		public bool bDeterministic;
+		public bool Deterministic;
 
 		/// <summary>
 		/// Emits compilation errors for incorrect UE_LOGF format strings.
 		/// </summary>
-		public bool bValidateFormatStrings = true;
+		public bool ValidateFormatStrings = true;
 
 		/// <summary>
 		/// Emits deprecated warnings\errors for internal API usage for non-engine modules.
 		/// </summary>
-		public bool bValidateInternalApi = false;
+		public bool ValidateInternalApi = false;
 
 		/// <summary>
 		/// Emits deprecated warnings\errors for experimental API usage for non-engine modules.
 		/// </summary>
-		public bool bValidateExperimentalApi = false;
+		public bool ValidateExperimentalApi = false;
 
 		/// <summary>
 		/// Experimental: Whether this module requires platform specific SDK files. Not supported on all platforms yet.
 		/// </summary>
-		public bool bRequiresPlatformSDK = false;
+		public bool RequiresPlatformSDK = false;
 
 		/// <summary>
 		/// Directory where to put crash report files for platforms that support it
@@ -922,76 +922,76 @@ namespace UnrealBuildTool
 			SharedPCHs = other.SharedPCHs;
 			PrecompiledHeaderIncludeFilename = other.PrecompiledHeaderIncludeFilename;
 			PrecompiledHeaderAction = other.PrecompiledHeaderAction;
-			bUseSharedBuildEnvironment = other.bUseSharedBuildEnvironment;
-			bUseRTTI = other.bUseRTTI;
-			bVcRemoveUnreferencedComdat = other.bVcRemoveUnreferencedComdat;
-			bUsePIE = other.bUsePIE;
-			bUseStackProtection = other.bUseStackProtection;
-			bUseInlining = other.bUseInlining;
-			bCompileISPC = other.bCompileISPC;
-			bEnableBufferSecurityChecks = other.bEnableBufferSecurityChecks;
-			bUseUnity = other.bUseUnity;
+			UseSharedBuildEnvironment = other.UseSharedBuildEnvironment;
+			UseRTTI = other.UseRTTI;
+			VcRemoveUnreferencedComdat = other.VcRemoveUnreferencedComdat;
+			UsePIE = other.UsePIE;
+			UseStackProtection = other.UseStackProtection;
+			UseInlining = other.UseInlining;
+			CompileISPC = other.CompileISPC;
+			EnableBufferSecurityChecks = other.EnableBufferSecurityChecks;
+			UseUnity = other.UseUnity;
 			MinSourceFilesForUnityBuildOverride = other.MinSourceFilesForUnityBuildOverride;
 			MinFilesUsingPrecompiledHeaderOverride = other.MinFilesUsingPrecompiledHeaderOverride;
-			bBuildLocallyWithSNDBS = other.bBuildLocallyWithSNDBS;
-			bRetainFramePointers = other.bRetainFramePointers;
-			bEnableExceptions = other.bEnableExceptions;
-			bEnableObjCExceptions = other.bEnableObjCExceptions;
-			bEnableObjCAutomaticReferenceCounting = other.bEnableObjCAutomaticReferenceCounting;
+			BuildLocallyWithSNDBS = other.BuildLocallyWithSNDBS;
+			RetainFramePointers = other.RetainFramePointers;
+			EnableExceptions = other.EnableExceptions;
+			EnableObjCExceptions = other.EnableObjCExceptions;
+			EnableObjCAutomaticReferenceCounting = other.EnableObjCAutomaticReferenceCounting;
 			DefaultWarningLevel = other.DefaultWarningLevel;
 			CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(other.CppCompileWarnings);
-			bWarningsAsErrors = other.bWarningsAsErrors;
-			bDisableStaticAnalysis = other.bDisableStaticAnalysis;
+			WarningsAsErrors = other.WarningsAsErrors;
+			DisableStaticAnalysis = other.DisableStaticAnalysis;
 			StaticAnalyzerCheckers = new(other.StaticAnalyzerCheckers);
 			StaticAnalyzerDisabledCheckers = new(other.StaticAnalyzerDisabledCheckers);
 			StaticAnalyzerAdditionalCheckers = new(other.StaticAnalyzerAdditionalCheckers);
 			StaticAnalyzerPVSDisabledErrors = new(other.StaticAnalyzerPVSDisabledErrors);
-			bStaticAnalyzerExtensions = other.bStaticAnalyzerExtensions;
+			StaticAnalyzerExtensions = other.StaticAnalyzerExtensions;
 			StaticAnalyzerRulesets = new(other.StaticAnalyzerRulesets);
-			bOptimizeCode = other.bOptimizeCode;
-			bUseAutoRTFMCompiler = other.bUseAutoRTFMCompiler;
-			bDisableAutoRTFMInstrumentation = other.bDisableAutoRTFMInstrumentation;
-			bEnableAutoRTFMVerification = other.bEnableAutoRTFMVerification;
+			OptimizeCode = other.OptimizeCode;
+			UseAutoRTFMCompiler = other.UseAutoRTFMCompiler;
+			DisableAutoRTFMInstrumentation = other.DisableAutoRTFMInstrumentation;
+			EnableAutoRTFMVerification = other.EnableAutoRTFMVerification;
 			AutoRTFMExternalMappingFiles = new(other.AutoRTFMExternalMappingFiles);
 			AutoRTFMModuleDefaultsFile = other.AutoRTFMModuleDefaultsFile;
-			bAutoRTFMVerify = other.bAutoRTFMVerify;
-			bAutoRTFMClosedStaticLinkage = other.bAutoRTFMClosedStaticLinkage;
-			bAutoRTFMRedirectionInstrumentation = other.bAutoRTFMRedirectionInstrumentation;
-			bCodeCoverage = other.bCodeCoverage;
+			AutoRTFMVerify = other.AutoRTFMVerify;
+			AutoRTFMClosedStaticLinkage = other.AutoRTFMClosedStaticLinkage;
+			AutoRTFMRedirectionInstrumentation = other.AutoRTFMRedirectionInstrumentation;
+			CodeCoverage = other.CodeCoverage;
 			CodeCoverageFilterFilesListPath = other.CodeCoverageFilterFilesListPath;
-			bCodeCoverageMethodOnly = other.bCodeCoverageMethodOnly;
-			bCodeCoverageOptimized = other.bCodeCoverageOptimized;
+			CodeCoverageMethodOnly = other.CodeCoverageMethodOnly;
+			CodeCoverageOptimized = other.CodeCoverageOptimized;
 			OptimizationLevel = other.OptimizationLevel;
 			FPSemantics = other.FPSemantics;
-			bCreateDebugInfo = other.bCreateDebugInfo;
-			bDebugLineTablesOnly = other.bDebugLineTablesOnly;
-			bDebugNoInlineLineTables = other.bDebugNoInlineLineTables;
-			bDebugSimpleTemplateNames = other.bDebugSimpleTemplateNames;
-			bIsBuildingLibrary = other.bIsBuildingLibrary;
-			bIsBuildingDLL = other.bIsBuildingDLL;
-			bUseStaticCRT = other.bUseStaticCRT;
-			bUseDebugCRT = other.bUseDebugCRT;
-			bOmitFramePointers = other.bOmitFramePointers;
-			bUsePDBFiles = other.bUsePDBFiles;
-			bPreprocessOnly = other.bPreprocessOnly;
-			bWithAssembly = other.bWithAssembly;
-			bSupportEditAndContinue = other.bSupportEditAndContinue;
-			bUseIncrementalLinking = other.bUseIncrementalLinking;
-			bAllowLTCG = other.bAllowLTCG;
-			bPGOOptimize = other.bPGOOptimize;
-			bPGOProfile = other.bPGOProfile;
+			CreateDebugInfo = other.CreateDebugInfo;
+			DebugLineTablesOnly = other.DebugLineTablesOnly;
+			DebugNoInlineLineTables = other.DebugNoInlineLineTables;
+			DebugSimpleTemplateNames = other.DebugSimpleTemplateNames;
+			IsBuildingLibrary = other.IsBuildingLibrary;
+			IsBuildingDLL = other.IsBuildingDLL;
+			UseStaticCRT = other.UseStaticCRT;
+			UseDebugCRT = other.UseDebugCRT;
+			OmitFramePointers = other.OmitFramePointers;
+			UsePDBFiles = other.UsePDBFiles;
+			PreprocessOnly = other.PreprocessOnly;
+			WithAssembly = other.WithAssembly;
+			SupportEditAndContinue = other.SupportEditAndContinue;
+			UseIncrementalLinking = other.UseIncrementalLinking;
+			AllowLTCG = other.AllowLTCG;
+			PGOOptimize = other.PGOOptimize;
+			PGOProfile = other.PGOProfile;
 			PGOProfileData = other.PGOProfileData;
-			bDevirtualizeFunctionCalls = other.bDevirtualizeFunctionCalls;
-			bPrintTimingInfo = other.bPrintTimingInfo;
-			bAllowRemotelyCompiledPCHs = other.bAllowRemotelyCompiledPCHs;
-			bHasSharedResponseFile = other.bHasSharedResponseFile;
-			bUseHeaderUnitsForPch = other.bUseHeaderUnitsForPch;
+			DevirtualizeFunctionCalls = other.DevirtualizeFunctionCalls;
+			PrintTimingInfo = other.PrintTimingInfo;
+			AllowRemotelyCompiledPCHs = other.AllowRemotelyCompiledPCHs;
+			HasSharedResponseFile = other.HasSharedResponseFile;
+			UseHeaderUnitsForPch = other.UseHeaderUnitsForPch;
 			UserIncludePaths = new(other.UserIncludePaths);
 			SystemIncludePaths = new(other.SystemIncludePaths);
 			SharedUserIncludePaths = new(other.SharedUserIncludePaths);
 			SharedSystemIncludePaths = new(other.SharedSystemIncludePaths);
 			ModuleInterfacePaths = new(other.ModuleInterfacePaths);
-			bCheckSystemHeadersForModification = other.bCheckSystemHeadersForModification;
+			CheckSystemHeadersForModification = other.CheckSystemHeadersForModification;
 			ForceIncludeFiles = [.. other.ForceIncludeFiles];
 			AdditionalPrerequisites = [.. other.AdditionalPrerequisites];
 			ExtraGeneratedCPPFileTypes = other.ExtraGeneratedCPPFileTypes;
@@ -1004,23 +1004,23 @@ namespace UnrealBuildTool
 			AdditionalFrameworks = [.. other.AdditionalFrameworks];
 			PCHInstance = other.PCHInstance;
 			ParentPCHInstance = other.ParentPCHInstance;
-			bHackHeaderGenerator = other.bHackHeaderGenerator;
-			bHideSymbolsByDefault = other.bHideSymbolsByDefault;
-			bTreatAsEngineModule = other.bTreatAsEngineModule;
+			HackHeaderGenerator = other.HackHeaderGenerator;
+			HideSymbolsByDefault = other.HideSymbolsByDefault;
+			TreatAsEngineModule = other.TreatAsEngineModule;
 			CppStandardEngine = other.CppStandardEngine;
 			CppStandard = other.CppStandard;
 			CStandard = other.CStandard;
 			MinCpuArchX64 = other.MinCpuArchX64;
-			bMinCpuArchAPX = other.bMinCpuArchAPX;
+			MinCpuArchAPX = other.MinCpuArchAPX;
 			MinArm64CpuTarget = other.MinArm64CpuTarget;
-			bEnableCoroutines = other.bEnableCoroutines;
+			EnableCoroutines = other.EnableCoroutines;
 			IncludeOrderVersion = other.IncludeOrderVersion;
-			bDeterministic = other.bDeterministic;
+			Deterministic = other.Deterministic;
 			CrashDiagnosticDirectory = other.CrashDiagnosticDirectory;
-			bValidateFormatStrings = other.bValidateFormatStrings;
-			bValidateInternalApi = other.bValidateInternalApi;
-			bValidateExperimentalApi = other.bValidateExperimentalApi;
-			bRequiresPlatformSDK = other.bRequiresPlatformSDK;
+			ValidateFormatStrings = other.ValidateFormatStrings;
+			ValidateInternalApi = other.ValidateInternalApi;
+			ValidateExperimentalApi = other.ValidateExperimentalApi;
+			RequiresPlatformSDK = other.RequiresPlatformSDK;
 			FPassPlugins = other.FPassPlugins;
 		}
 

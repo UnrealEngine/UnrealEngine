@@ -161,12 +161,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this module is read-only
 		/// </summary>
-		public required bool bIsReadOnly;
+		public required bool IsReadOnly;
 
 		/// <summary>
 		/// Whether to exclude the Tests/ folder from UHT generation
 		/// </summary>
-		public bool bShouldExcludeTestsFolder;
+		public bool ShouldExcludeTestsFolder;
 
 		/// <summary>
 		/// Path of the verse generated types
@@ -269,7 +269,7 @@ namespace UnrealBuildTool
 			GeneratedCPPFilenameBase = reader.ReadString();
 			GeneratedCodeDirectory = reader.ReadDirectoryItem()!;
 			GeneratedCodeVersion = (EGeneratedCodeVersion)reader.ReadInt();
-			bIsReadOnly = reader.ReadBool();
+			IsReadOnly = reader.ReadBool();
 			PublicDefines = reader.ReadList(() => reader.ReadString())!;
 			VersePath = reader.ReadString()!;
 			VerseModulePublicName = reader.ReadString()!;
@@ -305,7 +305,7 @@ namespace UnrealBuildTool
 			writer.WriteString(GeneratedCPPFilenameBase);
 			writer.WriteDirectoryItem(GeneratedCodeDirectory);
 			writer.WriteInt((int)GeneratedCodeVersion);
-			writer.WriteBool(bIsReadOnly);
+			writer.WriteBool(IsReadOnly);
 			writer.WriteList(PublicDefines, item => writer.WriteString(item));
 			writer.WriteString(VersePath);
 			writer.WriteString(VerseModulePublicName);
@@ -336,14 +336,14 @@ namespace UnrealBuildTool
 		public DirectoryItem SourceFolder;
 		public List<FileItem> HeaderFiles;
 		public List<FileItem> VerseSourceFiles;
-		public bool bUsePrecompiled;
+		public bool UsePrecompiled;
 
-		public UHTModuleHeaderInfo(DirectoryItem sourceFolder, List<FileItem> headerFiles, List<FileItem> verseSourceFiles, bool bUsePrecompiled)
+		public UHTModuleHeaderInfo(DirectoryItem sourceFolder, List<FileItem> headerFiles, List<FileItem> verseSourceFiles, bool usePrecompiled)
 		{
 			SourceFolder = sourceFolder;
 			HeaderFiles = headerFiles;
 			VerseSourceFiles = verseSourceFiles;
-			this.bUsePrecompiled = bUsePrecompiled;
+			this.UsePrecompiled = usePrecompiled;
 		}
 
 		public UHTModuleHeaderInfo(BinaryArchiveReader reader)
@@ -351,7 +351,7 @@ namespace UnrealBuildTool
 			SourceFolder = reader.ReadDirectoryItem()!;
 			HeaderFiles = reader.ReadList(() => reader.ReadFileItem())!;
 			VerseSourceFiles = reader.ReadList(() => reader.ReadFileItem())!;
-			bUsePrecompiled = reader.ReadBool();
+			UsePrecompiled = reader.ReadBool();
 		}
 
 		public void Write(BinaryArchiveWriter writer)
@@ -359,7 +359,7 @@ namespace UnrealBuildTool
 			writer.WriteDirectoryItem(SourceFolder);
 			writer.WriteList(HeaderFiles, item => writer.WriteFileItem(item));
 			writer.WriteList(VerseSourceFiles, item => writer.WriteFileItem(item));
-			writer.WriteBool(bUsePrecompiled);
+			writer.WriteBool(UsePrecompiled);
 		}
 	}
 
@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 		{
 			if (module.Rules._plugin != null)
 			{
-				if (module.bHasVerse && !module.Rules._plugin.Descriptor.bCanContainVerse)
+				if (module.HasVerse && !module.Rules._plugin.Descriptor.bCanContainVerse)
 				{
 					throw new BuildException("Module '{0}' has an associated Verse directory but its containing plugin '{1}' does not specify \"CanContainVerse\": true.", module.Name, module.Rules._plugin.Name);
 				}
@@ -396,7 +396,7 @@ namespace UnrealBuildTool
 				return module.Rules._plugin.Name;
 			}
 			// We currently allow Verse only in plugins and programs
-			if (module.bHasVerse && module.Rules.Context.DefaultUHTModuleType.GetValueOrDefault(UHTModuleType.Program) != UHTModuleType.Program)
+			if (module.HasVerse && module.Rules.Context.DefaultUHTModuleType.GetValueOrDefault(UHTModuleType.Program) != UHTModuleType.Program)
 			{
 				throw new BuildException("Module '{0}' has an associated Verse directory but it is neither in a plugin nor program.", module.Name);
 			}
@@ -413,7 +413,7 @@ namespace UnrealBuildTool
 		static UHTModuleType GetModuleType(ModuleRules rulesObject, ProjectDescriptor? projectDescriptor)
 		{
 			ModuleRulesContext context = rulesObject.Context;
-			if (context.bClassifyAsGameModuleForUHT)
+			if (context.ClassifyAsGameModuleForUHT)
 			{
 				if (rulesObject.Type == ModuleRules.ModuleType.External)
 				{
@@ -471,15 +471,15 @@ namespace UnrealBuildTool
 		/// <param name="baseDirectory">Base directory to search</param>
 		/// <param name="excludeFolders">Array of folders to exclude</param>
 		/// <param name="headers">Receives the list of headers that was found</param>
-		/// <param name="bShouldExcludeTestsFolder">Whether to exclude the Tests/ folder from the module's generated files</param>
-		static void FindHeadersTest(DirectoryItem moduleBaseDirectory, DirectoryItem baseDirectory, IReadOnlySet<string> excludeFolders, List<FileItem> headers, bool bShouldExcludeTestsFolder = false)
+		/// <param name="shouldExcludeTestsFolder">Whether to exclude the Tests/ folder from the module's generated files</param>
+		static void FindHeadersTest(DirectoryItem moduleBaseDirectory, DirectoryItem baseDirectory, IReadOnlySet<string> excludeFolders, List<FileItem> headers, bool shouldExcludeTestsFolder = false)
 		{
 			if (baseDirectory.TryGetFile(".ubtignore", out FileItem? outIgnoreFile))
 			{
 				return;
 			}
 
-			if (bShouldExcludeTestsFolder)
+			if (shouldExcludeTestsFolder)
 			{
 				// Skip the <Module Base Directory>/Tests folder
 				if (baseDirectory.Location.Equals(DirectoryReference.Combine(moduleBaseDirectory.Location, "Tests")))
@@ -495,7 +495,7 @@ namespace UnrealBuildTool
 			{
 				if (!excludeFolders.Contains(subDirectory.Name))
 				{
-					FindHeadersTest(moduleBaseDirectory, subDirectory, excludeFolders, headers, bShouldExcludeTestsFolder);
+					FindHeadersTest(moduleBaseDirectory, subDirectory, excludeFolders, headers, shouldExcludeTestsFolder);
 				}
 			}
 		}
@@ -612,7 +612,7 @@ namespace UnrealBuildTool
 					string verseMountPoint = String.Empty;
 					string versePackageName = String.Empty;
 					string verseDirectoryPath = String.Empty;
-					if (module.bHasVerse)
+					if (module.HasVerse)
 					{
 						DirectoryReference sourceDirectory = DirectoryReference.Combine(module.Rules.Directory, "Verse");
 						verseMountPoint = GetVerseMountPointForModule(module);
@@ -630,12 +630,12 @@ namespace UnrealBuildTool
 						ModuleType = moduleToType[module].ToString(),
 						GeneratedCodeDirectory = generatedCodeDirectory,
 						GeneratedCodeVersion = generatedCodeVersion,
-						bIsReadOnly = module.Rules.bUsePrecompiled,
+						IsReadOnly = module.Rules.bUsePrecompiled,
 						OverrideModuleType = module.Rules.OverridePackageType.ToString(),
 						VersePath = module.Rules.VersePath ?? "",
 						VerseModulePublicName = module.Rules.VerseModulePublicName ?? "",
 						VerseScope = module.Rules.VerseScope,
-						HasVerse = module.bHasVerse,
+						HasVerse = module.HasVerse,
 						VerseMountPoint = verseMountPoint,
 						VersePackageName = versePackageName,
 						VerseDirectoryPath = verseDirectoryPath,
@@ -648,7 +648,7 @@ namespace UnrealBuildTool
 					};
 					moduleInfoArray[idx] = info;
 
-					if (module.bHasVerse)
+					if (module.HasVerse)
 					{
 						DirectoryItem verseDirectoryItem = DirectoryItem.GetItemByDirectoryReference(module.VerseDirectory!);
 						queue.Enqueue(() =>
@@ -662,7 +662,7 @@ namespace UnrealBuildTool
 
 					if (module.Rules.Target.IsTestTarget)
 					{
-						info.bShouldExcludeTestsFolder = module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !module.Rules.Target.ExclusiveTestModuleNames.Contains(module.Name);
+						info.ShouldExcludeTestsFolder = module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !module.Rules.Target.ExclusiveTestModuleNames.Contains(module.Name);
 						queue.Enqueue(() => SetupUObjectModuleTest(info, excludedFolders, metadataCache, queue));
 					}
 					else
@@ -688,10 +688,10 @@ namespace UnrealBuildTool
 				info.PublicDefines.AddRange(module.PublicDefinitions);
 
 				// Do not consider the presence of native verse files until VNI is fully disabled
-				bool bHasUObjects = info.PublicUObjectClassesHeaders.Count > 0 || info.PrivateUObjectHeaders.Count > 0 || info.PublicUObjectHeaders.Count > 0 || info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
-				if (bHasUObjects || (module.bHasVerse && !module.Rules.VerseEnableVNI))
+				bool hasUObjects = info.PublicUObjectClassesHeaders.Count > 0 || info.PrivateUObjectHeaders.Count > 0 || info.PublicUObjectHeaders.Count > 0 || info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
+				if (hasUObjects || (module.HasVerse && !module.Rules.VerseEnableVNI))
 				{
-					module.bHasUObjects = bHasUObjects;
+					module.HasUObjects = hasUObjects;
 
 					// If we've got this far and there are no source files then it's likely we're installed and ignoring
 					// engine files, so we don't need a .gen.cpp either
@@ -756,7 +756,7 @@ namespace UnrealBuildTool
 
 							if (headerFiles.Any(x => metadataCache.ContainsReflectionMarkup(x)))
 							{
-								module.bHasUObjects = true;
+								module.HasUObjects = true;
 								break;
 							}
 						}
@@ -775,7 +775,7 @@ namespace UnrealBuildTool
 			moduleHasBeenGathered[idx] = true;
 
 			UEBuildModuleCPP buildModule = modulesSortedByType[idx];
-			if (buildModule.bHasVerse)
+			if (buildModule.HasVerse)
 			{
 				GatherVerseDependencies(modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered, buildModule.PublicDependencyModules, moduleInfo.VersePublicDependencies);
 				GatherVerseDependencies(modulesSortedByType, moduleInfoArray, moduleToIndex, moduleHasBeenGathered, buildModule.PrivateDependencyModules, moduleInfo.VersePrivateDependencies);
@@ -809,7 +809,7 @@ namespace UnrealBuildTool
 			{
 				if (pi is UEBuildModuleCPP includedModule)
 				{
-					if (includedModule.bHasUObjects)
+					if (includedModule.HasUObjects)
 					{
 						continue;
 					}
@@ -855,7 +855,7 @@ namespace UnrealBuildTool
 			foreach (DirectoryItem moduleDirectory in moduleInfo.ModuleDirectories)
 			{
 				List<FileItem> headerFiles = [];
-				FindHeadersTest(moduleInfo.ModuleDirectories[0], moduleDirectory, excludedFolders, headerFiles, moduleInfo.bShouldExcludeTestsFolder);
+				FindHeadersTest(moduleInfo.ModuleDirectories[0], moduleDirectory, excludedFolders, headerFiles, moduleInfo.ShouldExcludeTestsFolder);
 
 				foreach (FileItem headerFile in headerFiles)
 				{
@@ -886,31 +886,31 @@ namespace UnrealBuildTool
 			{
 				lock (moduleInfo)
 				{
-					bool bFoundHeaderLocation = false;
+					bool foundHeaderLocation = false;
 					foreach (DirectoryItem moduleDirectory in moduleInfo.ModuleDirectories)
 					{
 						if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Classes")))
 						{
 							moduleInfo.PublicUObjectClassesHeaders.Add(headerFile);
-							bFoundHeaderLocation = true;
+							foundHeaderLocation = true;
 						}
 						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Public")))
 						{
 							moduleInfo.PublicUObjectHeaders.Add(headerFile);
-							bFoundHeaderLocation = true;
+							foundHeaderLocation = true;
 						}
 						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Internal")))
 						{
 							moduleInfo.InternalUObjectHeaders.Add(headerFile);
-							bFoundHeaderLocation = true;
+							foundHeaderLocation = true;
 						}
 						else if (headerFile.Location.IsUnderDirectory(DirectoryReference.Combine(moduleDirectory.Location, "Tests")) && !includeTestsFolder)
 						{
 							moduleInfo.ExcludedUObjectHeaders.Add(headerFile);
-							bFoundHeaderLocation = true;
+							foundHeaderLocation = true;
 						}
 					}
-					if (!bFoundHeaderLocation)
+					if (!foundHeaderLocation)
 					{
 						moduleInfo.PrivateUObjectHeaders.Add(headerFile);
 					}
@@ -1013,7 +1013,7 @@ namespace UnrealBuildTool
 				}
 
 				// If we're using a precompiled engine, skip checking timestamps for modules that are under the engine directory
-				if (module.bIsReadOnly)
+				if (module.IsReadOnly)
 				{
 					return;
 				}
@@ -1214,7 +1214,7 @@ namespace UnrealBuildTool
 						ModuleDependencies = [.. uobjectModule.ModuleDependencies ],
 						PublicDefines = uobjectModule.PublicDefines,
 						GeneratedCPPFilenameBase = uobjectModule.GeneratedCPPFilenameBase,
-						SaveExportedHeaders = !uobjectModule.bIsReadOnly,
+						SaveExportedHeaders = !uobjectModule.IsReadOnly,
 						GeneratedCodeVersion = uobjectModule.GeneratedCodeVersion,
 						VersePath = uobjectModule.VersePath,
 						VerseModulePublicName = uobjectModule.VerseModulePublicName,
@@ -1451,13 +1451,13 @@ namespace UnrealBuildTool
 					// Get a composite date/time for critical assemblies being used
 					DateTime compositeTimestamp = UhtUtilities.GetLatestAssemblyDateTime(makefile.EnabledUhtPlugins?.Select(x => x.FullName));
 
-					bool bUHTNeedsToRun = false;
+					bool uhtNeedsToRun = false;
 
 					// Check explicit settings passed to UHT - this info is also saved in the manifest but we load just the settings here
 					FileReference uhtSettingsFileName = GetUHTSettingsFileName(makefile, targetName);
 					if (!FileReference.Exists(uhtSettingsFileName))
 					{
-						bUHTNeedsToRun = true;
+						uhtNeedsToRun = true;
 					}
 					else
 					{
@@ -1470,12 +1470,12 @@ namespace UnrealBuildTool
 								UHTTargetSettings settings = new(reader);
 								if (settings != makefile.UHTTargetSettings)
 								{
-									bUHTNeedsToRun = true;
+									uhtNeedsToRun = true;
 								}
 							}
 							catch (Exception)
 							{
-								bUHTNeedsToRun = true;
+								uhtNeedsToRun = true;
 							}
 						}
 					}
@@ -1483,25 +1483,25 @@ namespace UnrealBuildTool
 					// ensure the headers are up to date
 					if (buildConfiguration.ForceHeaderGeneration)
 					{
-						bUHTNeedsToRun = true;
+						uhtNeedsToRun = true;
 					}
-					else if (!bUHTNeedsToRun && AreGeneratedCodeFilesOutOfDate(timestampsFile, makefile.UObjectModules, compositeTimestamp, logger))
+					else if (!uhtNeedsToRun && AreGeneratedCodeFilesOutOfDate(timestampsFile, makefile.UObjectModules, compositeTimestamp, logger))
 					{
-						bUHTNeedsToRun = true;
+						uhtNeedsToRun = true;
 					}
 
 					// Check we're not using a different version of UHT
 					FileReference moduleInfoFileName = GetUHTModuleInfoFileName(makefile, targetName);
 					FileReference toolInfoFile = moduleInfoFileName.ChangeExtension(".uhtpath");
-					if (!bUHTNeedsToRun)
+					if (!uhtNeedsToRun)
 					{
 						if (!FileReference.Exists(toolInfoFile))
 						{
-							bUHTNeedsToRun = true;
+							uhtNeedsToRun = true;
 						}
 						else if (FileReference.ReadAllText(toolInfoFile) != uhtAssemblyPath)
 						{
-							bUHTNeedsToRun = true;
+							uhtNeedsToRun = true;
 						}
 					}
 
@@ -1509,10 +1509,10 @@ namespace UnrealBuildTool
 					FileReference externalDependenciesFile = GetUHTDepsFileName(moduleInfoFileName);
 					if (AreExternalDependenciesOutOfDate(externalDependenciesFile))
 					{
-						bUHTNeedsToRun = true;
+						uhtNeedsToRun = true;
 					}
 
-					if (bUHTNeedsToRun)
+					if (uhtNeedsToRun)
 					{
 						progress.Write(1, 3);
 

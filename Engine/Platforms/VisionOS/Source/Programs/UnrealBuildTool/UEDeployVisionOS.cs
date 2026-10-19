@@ -20,14 +20,14 @@ namespace UnrealBuildTool
 			return "VisionOS";
 		}
 
-		public static bool GenerateVisionOSPList(string projectDirectory, bool bIsUnrealGame, string gameName, bool bIsClient, string projectName, string inEngineDir, string appDirectory, UnrealPluginLanguage? upl, string? bundleID)
+		public static bool GenerateVisionOSPList(string projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName, string inEngineDir, string appDirectory, UnrealPluginLanguage? upl, string? bundleID)
 		{
 			// @todo visionos: THIS!
 
 			// generate the Info.plist for future use
 			string buildDirectory = projectDirectory + "/Build/VisionOS";
-			bool bSkipDefaultPNGs = false;
-			string intermediateDirectory = (bIsUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/VisionOS";
+			bool skipDefaultPNGs = false;
+			string intermediateDirectory = (isUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/VisionOS";
 			string plistFile = intermediateDirectory + "/" + gameName + "-Info.plist";
 			// @todo tvos: This is really nasty - both IOS and TVOS are setting static vars
 			VersionUtilities.BuildDirectory = buildDirectory;
@@ -39,7 +39,7 @@ namespace UnrealBuildTool
 			// get the settings from the ini file
 			// plist replacements
 			// @todo tvos: Are we going to make TVOS specific .ini files?
-			DirectoryReference? dirRef = bIsUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(projectDirectory);
+			DirectoryReference? dirRef = isUnrealGame ? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null) : new DirectoryReference(projectDirectory);
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, dirRef, UnrealTargetPlatform.IOS);
 
 			// bundle display name
@@ -79,9 +79,9 @@ namespace UnrealBuildTool
 			text.AppendLine("\t<key>CFBundleDisplayName</key>");
 			text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(bundleDisplayName, projectName)));
 			text.AppendLine("\t<key>CFBundleExecutable</key>");
-			string bundleExecutable = bIsUnrealGame ?
-				(bIsClient ? "UnrealClient" : "UnrealGame") :
-				(bIsClient ? gameName + "Client" : gameName);
+			string bundleExecutable = isUnrealGame ?
+				(isClient ? "UnrealClient" : "UnrealGame") :
+				(isClient ? gameName + "Client" : gameName);
 			text.AppendLine(String.Format("\t<string>{0}</string>", bundleExecutable));
 			text.AppendLine("\t<key>CFBundleIdentifier</key>");
 			string sanitizedBundleIdentifier = bundleIdentifier
@@ -184,12 +184,12 @@ namespace UnrealBuildTool
 				File.WriteAllText(appDirectory + "/Info.plist", text.ToString());
 			}
 
-			return bSkipDefaultPNGs;
+			return skipDefaultPNGs;
 		}
 
-		public override bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool bBuildAsFramework)
+		public override bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool isUnrealGame, string GameName, bool isClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool buildAsFramework)
 		{
-			return GenerateVisionOSPList(ProjectDirectory, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir, AppDirectory, null, BundleID);
+			return GenerateVisionOSPList(ProjectDirectory, isUnrealGame, GameName, isClient, ProjectName, InEngineDir, AppDirectory, null, BundleID);
 		}
 	}
 }

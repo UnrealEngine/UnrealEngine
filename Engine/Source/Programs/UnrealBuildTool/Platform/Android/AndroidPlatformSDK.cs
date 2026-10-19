@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		private static void CheckEnvironmentVariables(bool bUseConfig, ILogger logger)
+		private static void CheckEnvironmentVariables(bool useConfig, ILogger logger)
 		{
 			Dictionary<string, string> envVarNames = new() {
 													 {"ANDROID_HOME", "SDKPath"},
@@ -24,7 +24,7 @@ namespace UnrealBuildTool
 			Dictionary<string, string> androidEnv = [];
 
 			// first check for configuration overrides
-			if (bUseConfig)
+			if (useConfig)
 			{
 				ConfigHierarchy configCacheIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, BuildHostPlatform.Current.Platform);
 				string path;

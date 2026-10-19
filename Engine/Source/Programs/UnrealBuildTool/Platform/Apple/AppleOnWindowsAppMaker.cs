@@ -14,13 +14,13 @@ namespace UnrealBuildTool
 	/// </summary>
 	class AppleOnWindowsAppMaker
 	{
-		public static bool GenerateLegacyIOSPList(FileReference? projectFile, string projectDirectory, bool bIsUnrealGame, string gameName,
-			bool bIsClient, string projectName, string inEngineDir, string appDirectory, UnrealPluginLanguage? upl, string? bundleID,
-			bool bBuildAsFramework, ILogger logger)
+		public static bool GenerateLegacyIOSPList(FileReference? projectFile, string projectDirectory, bool isUnrealGame, string gameName,
+			bool isClient, string projectName, string inEngineDir, string appDirectory, UnrealPluginLanguage? upl, string? bundleID,
+			bool buildAsFramework, ILogger logger)
 		{
 			// generate the Info.plist for future use
 			string buildDirectory = projectDirectory + "/Build/IOS";
-			string intermediateDirectory = (bIsUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/IOS";
+			string intermediateDirectory = (isUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/IOS";
 			string plistFile = intermediateDirectory + "/" + gameName + "-Info.plist";
 			projectName = !String.IsNullOrEmpty(projectName) ? projectName : gameName;
 			UEDeployIOS.VersionUtilities.BuildDirectory = buildDirectory;
@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 
 			// get the settings from the ini file
 			// plist replacements
-			DirectoryReference? dirRef = bIsUnrealGame
+			DirectoryReference? dirRef = isUnrealGame
 				? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null)
 				: new DirectoryReference(projectDirectory);
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, dirRef, UnrealTargetPlatform.IOS);
@@ -41,16 +41,16 @@ namespace UnrealBuildTool
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string preferredLandscapeOrientation);
 
 			string supportedOrientations = "";
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bool bSupportsPortrait);
-			supportedOrientations += bSupportsPortrait ? "\t\t<string>UIInterfaceOrientationPortrait</string>\n" : "";
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bool supportsPortrait);
+			supportedOrientations += supportsPortrait ? "\t\t<string>UIInterfaceOrientationPortrait</string>\n" : "";
 
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bool bSupportsUpsideDown);
-			supportedOrientations += bSupportsUpsideDown ? "\t\t<string>UIInterfaceOrientationPortraitUpsideDown</string>\n" : "";
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bool supportsUpsideDown);
+			supportedOrientations += supportsUpsideDown ? "\t\t<string>UIInterfaceOrientationPortraitUpsideDown</string>\n" : "";
 
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool supportsLandscapeLeft);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool supportsLandscapeRight);
 
-			if (bSupportsLandscapeLeft && bSupportsLandscapeRight)
+			if (supportsLandscapeLeft && supportsLandscapeRight)
 			{
 				// if both landscape orientations are present, set the UIInterfaceOrientation key
 				// in the orientation list, the preferred orientation should be first
@@ -71,17 +71,17 @@ namespace UnrealBuildTool
 			else
 			{
 				// max one landscape orientation is supported
-				supportedOrientations += bSupportsLandscapeRight ? "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n" : "";
-				supportedOrientations += bSupportsLandscapeLeft ? "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n" : "";
+				supportedOrientations += supportsLandscapeRight ? "\t\t<string>UIInterfaceOrientationLandscapeRight</string>\n" : "";
+				supportedOrientations += supportsLandscapeLeft ? "\t\t<string>UIInterfaceOrientationLandscapeLeft</string>\n" : "";
 			}
 
 			// ITunes file sharing
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bool bSupportsITunesFileSharing);
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bool bSupportsFilesApp);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing", out bool supportsITunesFileSharing);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsFilesApp", out bool supportsFilesApp);
 
 			// device family — controls install eligibility on iPhone vs iPad
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone", out bool bSupportsIPhone);
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad", out bool bSupportsIPad);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPhone", out bool supportsIPhone);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsIPad", out bool supportsIPad);
 			
 			// bundle display name
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleDisplayName", out string bundleDisplayName);
@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out string bundleName);
 
 			// disable https requirement
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bool bDisableHTTPS);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableHTTPS", out bool disableHTTPS);
 
 			// short version string
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "VersionInfo", out string bundleShortVersion);
@@ -105,32 +105,32 @@ namespace UnrealBuildTool
 			// required capabilities (arm64 always required)
 			string requiredCaps = "\t\t<string>arm64</string>\n";
 
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetal", out bool bSupportsMetal);
-			requiredCaps += bSupportsMetal ? "\t\t<string>metal</string>\n" : "";
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetal", out bool supportsMetal);
+			requiredCaps += supportsMetal ? "\t\t<string>metal</string>\n" : "";
 
 			// minimum iOS version
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "MinimumiOSVersion", out string minVersionSetting);
 			string minVersion = UEDeployIOS.GetMinimumOSVersion(minVersionSetting, logger);
 
 			// Get Google Support details
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGoogleSupport", out bool bEnableGoogleSupport);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGoogleSupport", out bool enableGoogleSupport);
 
 			// Write the Google iOS URL Scheme if we need it.
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "GoogleReversedClientId", out string googleReversedClientId);
-			bEnableGoogleSupport = bEnableGoogleSupport && !String.IsNullOrWhiteSpace(googleReversedClientId);
+			enableGoogleSupport = enableGoogleSupport && !String.IsNullOrWhiteSpace(googleReversedClientId);
 
 			// Add remote-notifications as background mode
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bool bRemoteNotificationsSupported);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bool remoteNotificationsSupported);
 
 			// Add audio as background mode
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsBackgroundAudio", out bool bBackgroundAudioSupported);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsBackgroundAudio", out bool backgroundAudioSupported);
 
 			// Add background fetch as background mode
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool backgroundFetch);
 
 			// UIScene lifecycle adoption. Must match the UE_IOS_SCENE_LIFECYCLE compile define and the
 			// equivalent block in UEDeployIOS.WritePlistFile.
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool bUseSceneBasedLifecycle);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool useSceneBasedLifecycle);
 
 			// Get any Location Services permission descriptions added
 			ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription",
@@ -142,7 +142,7 @@ namespace UnrealBuildTool
 			ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalPlistData", out string extraData);
 
 			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bCustomLaunchscreenStoryboard",
-				out UEDeployIOS.VersionUtilities.bCustomLaunchscreenStoryboard);
+				out UEDeployIOS.VersionUtilities.CustomLaunchscreenStoryboard);
 
 			// generate the plist file
 			StringBuilder text = new();
@@ -157,7 +157,7 @@ namespace UnrealBuildTool
 			text.AppendLine("\t\t\t<string>com.Epic.Unreal</string>");
 			text.AppendLine("\t\t\t<key>CFBundleURLSchemes</key>");
 			text.AppendLine("\t\t\t<array>");
-			string urlScheme = bIsUnrealGame ? "UnrealGame" : gameName;
+			string urlScheme = isUnrealGame ? "UnrealGame" : gameName;
 			if (urlScheme.Contains('_', StringComparison.Ordinal))
 			{
 				string originalURLScheme = urlScheme;
@@ -165,7 +165,7 @@ namespace UnrealBuildTool
 				logger.LogWarning("Generated CFBundleURLSchemes value '{OriginalURLScheme}' contains underscores, which are not valid in URL schemes. Using '{URLScheme}' instead.", originalURLScheme, urlScheme);
 			}
 			text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", urlScheme));
-			if (bEnableGoogleSupport)
+			if (enableGoogleSupport)
 			{
 				text.AppendLine(String.Format("\t\t\t\t<string>{0}</string>", googleReversedClientId));
 			}
@@ -178,7 +178,7 @@ namespace UnrealBuildTool
 			text.AppendLine("\t<key>CFBundleDisplayName</key>");
 			text.AppendLine(String.Format("\t<string>{0}</string>", UEDeployIOS.EncodeBundleName(bundleDisplayName, projectName)));
 			text.AppendLine("\t<key>CFBundleExecutable</key>");
-			string bundleExecutable = bIsUnrealGame ? (bIsClient ? "UnrealClient" : "UnrealGame") : (bIsClient ? gameName + "Client" : gameName);
+			string bundleExecutable = isUnrealGame ? (isClient ? "UnrealClient" : "UnrealGame") : (isClient ? gameName + "Client" : gameName);
 			text.AppendLine(String.Format("\t<string>{0}</string>", bundleExecutable));
 			text.AppendLine("\t<key>CFBundleIdentifier</key>");
 			string sanitizedBundleIdentifier = bundleIdentifier
@@ -202,8 +202,8 @@ namespace UnrealBuildTool
 			text.AppendLine("\t<key>UIStatusBarHidden</key>");
 			text.AppendLine("\t<true/>");
 			text.AppendLine("\t<key>UIFileSharingEnabled</key>");
-			text.AppendLine(String.Format("\t<{0}/>", bSupportsITunesFileSharing ? "true" : "false"));
-			if (bSupportsFilesApp)
+			text.AppendLine(String.Format("\t<{0}/>", supportsITunesFileSharing ? "true" : "false"));
+			if (supportsFilesApp)
 			{
 				text.AppendLine("\t<key>LSSupportsOpeningDocumentsInPlace</key>");
 				text.AppendLine("\t<true/>");
@@ -242,11 +242,11 @@ namespace UnrealBuildTool
 
 			text.AppendLine("\t<key>UIDeviceFamily</key>");
 			text.AppendLine("\t<array>");
-			if (bSupportsIPhone)
+			if (supportsIPhone)
 			{
 				text.AppendLine("\t\t<integer>1</integer>");
 			}
-			if (bSupportsIPad)
+			if (supportsIPad)
 			{
 				text.AppendLine("\t\t<integer>2</integer>");
 			}
@@ -285,7 +285,7 @@ namespace UnrealBuildTool
 			text.AppendLine("\t<string>LaunchScreen</string>");
 
 			if (File.Exists(DirectoryReference.FromFile(projectFile) + "/Build/IOS/Resources/Interface/LaunchScreen.storyboard") &&
-			    UEDeployIOS.VersionUtilities.bCustomLaunchscreenStoryboard)
+			    UEDeployIOS.VersionUtilities.CustomLaunchscreenStoryboard)
 			{
 				string launchStoryboard = DirectoryReference.FromFile(projectFile) + "/Build/IOS/Resources/Interface/LaunchScreen.storyboard";
 
@@ -305,8 +305,8 @@ namespace UnrealBuildTool
 
 			// Support high refresh rates (iPhone only)
 			// https://developer.apple.com/documentation/quartzcore/optimizing_promotion_refresh_rates_for_iphone_13_pro_and_ipad_pro
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportHighRefreshRates", out bool bSupportHighRefreshRates);
-			if (bSupportHighRefreshRates)
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportHighRefreshRates", out bool supportHighRefreshRates);
+			if (supportHighRefreshRates)
 			{
 				text.AppendLine("\t<key>CADisableMinimumFrameDurationOnPhone</key><true/>");
 			}
@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 			}
 
 			// disable HTTPS requirement
-			if (bDisableHTTPS)
+			if (disableHTTPS)
 			{
 				text.AppendLine("\t<key>NSAppTransportSecurity</key>");
 				text.AppendLine("\t\t<dict>");
@@ -356,7 +356,7 @@ namespace UnrealBuildTool
 
 			// UIScene lifecycle manifest. UIKit only routes scene callbacks when this key is present.
 			// Single-window only - UIApplicationSupportsMultipleScenes stays false.
-			if (bUseSceneBasedLifecycle)
+			if (useSceneBasedLifecycle)
 			{
 				text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
 				text.AppendLine("\t<dict>");
@@ -378,21 +378,21 @@ namespace UnrealBuildTool
 			}
 
 			// Add remote-notifications as background mode
-			if (bRemoteNotificationsSupported || bBackgroundFetch || bBackgroundAudioSupported)
+			if (remoteNotificationsSupported || backgroundFetch || backgroundAudioSupported)
 			{
 				text.AppendLine("\t<key>UIBackgroundModes</key>");
 				text.AppendLine("\t<array>");
-				if (bBackgroundAudioSupported)
+				if (backgroundAudioSupported)
 				{
 					text.AppendLine("\t\t<string>audio</string>");
 				}
 
-				if (bRemoteNotificationsSupported)
+				if (remoteNotificationsSupported)
 				{
 					text.AppendLine("\t\t<string>remote-notification</string>");
 				}
 
-				if (bBackgroundFetch)
+				if (backgroundFetch)
 				{
 					text.AppendLine("\t\t<string>fetch</string>");
 				}
@@ -449,7 +449,7 @@ namespace UnrealBuildTool
 
 			File.WriteAllText(plistFile, text.ToString());
 
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !bBuildAsFramework)
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !buildAsFramework)
 			{
 				if (!Directory.Exists(appDirectory))
 				{
@@ -462,17 +462,17 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private static void SafeFileCopy(FileInfo sourceFile, string destinationPath, bool bOverwrite)
+		private static void SafeFileCopy(FileInfo sourceFile, string destinationPath, bool overwrite)
 		{
 			FileInfo di = new(destinationPath);
-			if (di.Exists && bOverwrite)
+			if (di.Exists && overwrite)
 			{
 				di.IsReadOnly = false;
 				di.Delete();
 			}
 
 			Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-			sourceFile.CopyTo(destinationPath, bOverwrite);
+			sourceFile.CopyTo(destinationPath, overwrite);
 
 			FileInfo di2 = new(destinationPath);
 			if (di2.Exists)
@@ -481,7 +481,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void CopyFiles(string sourceDirectory, string destinationDirectory, string targetFiles, bool bOverwrite = false)
+		private static void CopyFiles(string sourceDirectory, string destinationDirectory, string targetFiles, bool overwrite = false)
 		{
 			DirectoryInfo sourceFolderInfo = new(sourceDirectory);
 			if (sourceFolderInfo.Exists)
@@ -490,7 +490,7 @@ namespace UnrealBuildTool
 				foreach (FileInfo sourceFile in sourceFiles)
 				{
 					string destinationPath = Path.Combine(destinationDirectory, sourceFile.Name);
-					SafeFileCopy(sourceFile, destinationPath, bOverwrite);
+					SafeFileCopy(sourceFile, destinationPath, overwrite);
 				}
 			}
 		}
@@ -566,14 +566,14 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void CopyFolder(string sourceDirectory, string destinationDirectory, bool bOverwrite = false,
+		private static void CopyFolder(string sourceDirectory, string destinationDirectory, bool overwrite = false,
 			UEDeployIOS.FilenameFilter? filter = null)
 		{
 			Directory.CreateDirectory(destinationDirectory);
-			RecursiveFolderCopy(new DirectoryInfo(sourceDirectory), new DirectoryInfo(destinationDirectory), bOverwrite, filter);
+			RecursiveFolderCopy(new DirectoryInfo(sourceDirectory), new DirectoryInfo(destinationDirectory), overwrite, filter);
 		}
 
-		private static void RecursiveFolderCopy(DirectoryInfo sourceFolderInfo, DirectoryInfo destFolderInfo, bool bOverwrite = false,
+		private static void RecursiveFolderCopy(DirectoryInfo sourceFolderInfo, DirectoryInfo destFolderInfo, bool overwrite = false,
 			UEDeployIOS.FilenameFilter? filter = null)
 		{
 			foreach (FileInfo sourceFileInfo in sourceFolderInfo.GetFiles())
@@ -584,14 +584,14 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				SafeFileCopy(sourceFileInfo, destinationPath, bOverwrite);
+				SafeFileCopy(sourceFileInfo, destinationPath, overwrite);
 			}
 
 			foreach (DirectoryInfo sourceSubFolderInfo in sourceFolderInfo.GetDirectories())
 			{
 				string destFolderName = Path.Combine(destFolderInfo.FullName, sourceSubFolderInfo.Name);
 				Directory.CreateDirectory(destFolderName);
-				RecursiveFolderCopy(sourceSubFolderInfo, new DirectoryInfo(destFolderName), bOverwrite);
+				RecursiveFolderCopy(sourceSubFolderInfo, new DirectoryInfo(destFolderName), overwrite);
 			}
 		}
 
@@ -611,7 +611,7 @@ namespace UnrealBuildTool
 
 		private static void CopyLaunchScreenResources(string inEngineDir, string appDirectory, string buildDirectory, ILogger logger)
 		{
-			if (UEDeployIOS.VersionUtilities.bCustomLaunchscreenStoryboard)
+			if (UEDeployIOS.VersionUtilities.CustomLaunchscreenStoryboard)
 			{
 				CopyCustomLaunchScreenResources(inEngineDir, appDirectory, buildDirectory, logger);
 			}
@@ -627,8 +627,8 @@ namespace UnrealBuildTool
 		}
 
 		public static bool PrepareForUAT(UEDeployIOS deployContext, UnrealTargetConfiguration config, FileReference? projectFile, string inProjectName,
-			string inProjectDirectory, string inEngineDir, bool bCreateStubIPA, List<string> uplScripts, string? bundleID,
-			bool bBuildAsFramework, DirectoryReference binaryPath, string payloadDirectory, string appDirectory, string subDir, bool bIsUnrealGame,
+			string inProjectDirectory, string inEngineDir, bool createStubIPA, List<string> uplScripts, string? bundleID,
+			bool buildAsFramework, DirectoryReference binaryPath, string payloadDirectory, string appDirectory, string subDir, bool isUnrealGame,
 			string gameExeName, string gameName, ILogger logger, string targetPlatformName)
 		{
 			DirectoryReference mobileProvisionDirRef = AppleExports.GetProvisionDirectory();
@@ -751,7 +751,7 @@ namespace UnrealBuildTool
 				destFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 			}
 
-			deployContext.GeneratePList(projectFile, config, inProjectDirectory, bIsUnrealGame, gameExeName, false, inProjectName, inEngineDir, appDirectory, uplScripts, bundleID, bBuildAsFramework);
+			deployContext.GeneratePList(projectFile, config, inProjectDirectory, isUnrealGame, gameExeName, false, inProjectName, inEngineDir, appDirectory, uplScripts, bundleID, buildAsFramework);
 
 			// ensure the destination is writable
 			if (File.Exists(appDirectory + "/" + gameName))
@@ -774,7 +774,7 @@ namespace UnrealBuildTool
 				CopyLaunchScreenResources(inEngineDir, appDirectory, buildDirectory, logger);
 			}
 
-			if (!bCreateStubIPA)
+			if (!createStubIPA)
 			{
 				CopyCloudResources(inProjectDirectory, appDirectory);
 
@@ -799,15 +799,15 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public static bool GenerateTVOSPList(string projectDirectory, bool bIsUnrealGame, string gameName, bool bIsClient, string projectName,
+		public static bool GenerateTVOSPList(string projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName,
 			string inEngineDir, string appDirectory, string? bundleID)
 		{
 			// @todo tvos: THIS!
 
 			// generate the Info.plist for future use
 			string buildDirectory = projectDirectory + "/Build/TVOS";
-			bool bSkipDefaultPNGs = false;
-			string intermediateDirectory = (bIsUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/TVOS";
+			bool skipDefaultPNGs = false;
+			string intermediateDirectory = (isUnrealGame ? inEngineDir : projectDirectory) + "/Intermediate/TVOS";
 			string plistFile = intermediateDirectory + "/" + gameName + "-Info.plist";
 			// @todo tvos: This is really nasty - both IOS and TVOS are setting static vars
 			UEDeployIOS.VersionUtilities.BuildDirectory = buildDirectory;
@@ -819,7 +819,7 @@ namespace UnrealBuildTool
 			// get the settings from the ini file
 			// plist replacements
 			// @todo tvos: Are we going to make TVOS specific .ini files?
-			DirectoryReference? dirRef = bIsUnrealGame
+			DirectoryReference? dirRef = isUnrealGame
 				? (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : null)
 				: new DirectoryReference(projectDirectory);
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, dirRef, UnrealTargetPlatform.IOS);
@@ -854,7 +854,7 @@ namespace UnrealBuildTool
 			text.AppendLine("\t<key>CFBundleDisplayName</key>");
 			text.AppendLine(String.Format("\t<string>{0}</string>", UEDeployIOS.EncodeBundleName(bundleDisplayName, projectName)));
 			text.AppendLine("\t<key>CFBundleExecutable</key>");
-			string bundleExecutable = bIsUnrealGame ? (bIsClient ? "UnrealClient" : "UnrealGame") : (bIsClient ? gameName + "Client" : gameName);
+			string bundleExecutable = isUnrealGame ? (isClient ? "UnrealClient" : "UnrealGame") : (isClient ? gameName + "Client" : gameName);
 			text.AppendLine(String.Format("\t<string>{0}</string>", bundleExecutable));
 			text.AppendLine("\t<key>CFBundleIdentifier</key>");
 			string sanitizedBundleIdentifier = bundleIdentifier
@@ -935,7 +935,7 @@ namespace UnrealBuildTool
 				File.WriteAllText(appDirectory + "/Info.plist", text.ToString());
 			}
 
-			return bSkipDefaultPNGs;
+			return skipDefaultPNGs;
 		}
 	}
 }

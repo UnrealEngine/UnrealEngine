@@ -276,13 +276,13 @@ namespace UnrealBuildTool
 
 			// look in ini settings for what platforms to compile for
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(projectFile), UnrealTargetPlatform.Android);
-			bool bBuild;
+			bool build;
 
-			if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForArm64", out bBuild) && bBuild)
+			if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForArm64", out build) && build)
 			{
 				activeArches.Add("arm64");
 			}
-			if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForx8664", out bBuild) && bBuild)
+			if (ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildForx8664", out build) && build)
 			{
 				activeArches.Add("x64");
 			}
@@ -532,13 +532,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="configuration">The build configuration</param>
 		/// <param name="targetType">The type of target being built</param>
-		/// <param name="bMakeProjectPerTarget">True if we are making one project per target type, instead of rolling them into the configs</param>
+		/// <param name="makeProjectPerTarget">True if we are making one project per target type, instead of rolling them into the configs</param>
 		/// <returns>The generated solution configuration name</returns>
-		static string MakeSolutionConfigurationName(UnrealTargetConfiguration configuration, TargetType targetType, bool bMakeProjectPerTarget)
+		static string MakeSolutionConfigurationName(UnrealTargetConfiguration configuration, TargetType targetType, bool makeProjectPerTarget)
 		{
 			string solutionConfigName = configuration.ToString();
 
-			if (!bMakeProjectPerTarget)
+			if (!makeProjectPerTarget)
 			{
 				// Don't bother postfixing "Game" or "Program" -- that will be the default when using "Debug", "Development", etc.
 				// Also don't postfix "RocketGame" when we're building Rocket game projects.  That's the only type of game there is in that case!
@@ -745,7 +745,7 @@ namespace UnrealBuildTool
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Writing solution file");
 
-			bool bSuccess = true;
+			bool success = true;
 
 			string solutionFileName = PrimaryProjectName + ".sln";
 
@@ -790,13 +790,13 @@ namespace UnrealBuildTool
 			string slnxContents = builder.BuildSolution(Settings.ProjectFileFormat, forSlnx: true);
 
 			Logger.LogInformation("Writing '{SolutionPath}'...", slnFilePath);
-			bSuccess &= WriteFileIfChanged(slnFilePath.FullName, slnContents, Logger);
+			success &= WriteFileIfChanged(slnFilePath.FullName, slnContents, Logger);
 			Logger.LogInformation("Writing '{SolutionPath}'...", slnxFilePath);
-			bSuccess &= WriteFileIfChanged(slnxFilePath.FullName, slnxContents, Logger);
+			success &= WriteFileIfChanged(slnxFilePath.FullName, slnxContents, Logger);
 
 			// Save a solution config file which selects the development editor configuration by default.
 			// .suo file writable only on Windows, requires ole32
-			if (bSuccess && Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows())
+			if (success && Settings.WriteSolutionOptionFile && OperatingSystem.IsWindows())
 			{
 				VisualStudioPrimarySolutionProjectParams? defaultConfig = projectParamsList.Find(x =>
 					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
@@ -806,12 +806,12 @@ namespace UnrealBuildTool
 				WriteSolutionOptionFile(solutionFileName, defaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
 			}
 
-			if (bSuccess && Settings.WriteVsConfigFile && OperatingSystem.IsWindows())
+			if (success && Settings.WriteVsConfigFile && OperatingSystem.IsWindows())
 			{
-				bSuccess = WriteVsConfigFile(Logger);
+				success = WriteVsConfigFile(Logger);
 			}
 
-			return bSuccess;
+			return success;
 		}
 
 		/// <summary>
@@ -880,7 +880,7 @@ namespace UnrealBuildTool
 		}
 
 		public static void CollectSolutionConfigurations(List<UnrealTargetConfiguration> allConfigurations,
-			List<UnrealTargetPlatform> allPlatforms, List<ProjectFile> allProjectFiles, bool bMakeProjectPerTarget,
+			List<UnrealTargetPlatform> allPlatforms, List<ProjectFile> allProjectFiles, bool makeProjectPerTarget,
 			out HashSet<UnrealTargetPlatform> outValidPlatforms, out List<VisualStudioPrimarySolutionProjectParams> outSolutionVcxProjectParamsList)
 		{
 			outValidPlatforms = [];
@@ -917,7 +917,7 @@ namespace UnrealBuildTool
 											}
 
 											string solutionConfigName =
-												MakeSolutionConfigurationName(curConfiguration, targetType, bMakeProjectPerTarget);
+												MakeSolutionConfigurationName(curConfiguration, targetType, makeProjectPerTarget);
 											solutionConfigurationsValidForProjects[solutionConfigName] =
 												new Tuple<UnrealTargetConfiguration, Tuple<ProjectTarget, TargetType>>(curConfiguration, new Tuple<ProjectTarget, TargetType>(projectTarget, targetType));
 										}

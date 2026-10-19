@@ -194,16 +194,16 @@ namespace UnrealBuildTool
 			return config;
 		}
 
-		public UBAExecutor(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool bAllCores, bool bCompactOutput, ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors)
+		public UBAExecutor(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool allCores, bool compactOutput, ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors)
 			: base(logger)
 		{
 			UBAConfig = config;
 			_logger = logger;
 
 			// Figure out how many processors to use
-			NumParallelProcesses = GetDefaultNumParallelProcesses(config, maxLocalActions, bAllCores, logger);
+			NumParallelProcesses = GetDefaultNumParallelProcesses(config, maxLocalActions, allCores, logger);
 
-			_compactOutput = bCompactOutput;
+			_compactOutput = compactOutput;
 
 			_targetDescriptors = targetDescriptors;
 			_cancellationSource = new();
@@ -469,7 +469,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static int GetDefaultNumParallelProcesses(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool bAllCores, ILogger logger)
+		internal static int GetDefaultNumParallelProcesses(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool allCores, ILogger logger)
 		{
 			double memoryPerActionBytesComputed = Math.Max(config.MemoryPerActionBytes, MemoryPerActionBytesOverride);
 			if (memoryPerActionBytesComputed > config.MemoryPerActionBytes)
@@ -477,7 +477,7 @@ namespace UnrealBuildTool
 				logger.LogInformation("Overriding MemoryPerAction with target-defined value of {Memory} bytes", memoryPerActionBytesComputed / 1024 / 1024 / 1024);
 			}
 
-			return Utils.GetMaxActionsToExecuteInParallel(maxLocalActions, bAllCores ? 1.0f : config.ProcessorCountMultiplier, bAllCores, Convert.ToInt64(memoryPerActionBytesComputed));
+			return Utils.GetMaxActionsToExecuteInParallel(maxLocalActions, allCores ? 1.0f : config.ProcessorCountMultiplier, allCores, Convert.ToInt64(memoryPerActionBytesComputed));
 		}
 
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink)
@@ -502,7 +502,7 @@ namespace UnrealBuildTool
 
 			CaptureLogger recommendationLogger = new();
 			object recommendationLoggerLock = new();
-			if (_cacheableActionsLeft > 0 && !inputActions.Any(x => x.RootPaths.bUseVfs))
+			if (_cacheableActionsLeft > 0 && !inputActions.Any(x => x.RootPaths.UseVfs))
 			{
 				foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.bRequireVfs))
 				{
@@ -647,7 +647,7 @@ namespace UnrealBuildTool
 					writer.Write(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
 					writer.WriteLine("]");
 				}
-				if (action.RootPaths.bUseVfs && action.RootPaths.Any())
+				if (action.RootPaths.UseVfs && action.RootPaths.Any())
 				{
 					writer.Write("vfs: [");
 					bool isFirst = true;
@@ -786,9 +786,9 @@ namespace UnrealBuildTool
 			// Their copy gets a folder of its own so the assembly is never shared with the copies the visualizer makes of itself.
 			string architectureName = visualizerPath.Directory.GetDirectoryName();
 			DirectoryReference assemblyDir = DirectoryReference.Combine(visualizerPath.Directory, architectureName);
-			bool bHasAssembly = DirectoryReference.Exists(assemblyDir);
+			bool hasAssembly = DirectoryReference.Exists(assemblyDir);
 			DirectoryReference tempDir = new(System.IO.Path.GetTempPath());
-			if (bHasAssembly)
+			if (hasAssembly)
 			{
 				tempDir = DirectoryReference.Combine(tempDir, visualizerPath.GetFileNameWithoutAnyExtensions());
 			}
@@ -817,7 +817,7 @@ namespace UnrealBuildTool
 					FileReference.Copy(visualizerPath, tempPath, true);
 				}
 				// Refreshed on every launch since the files are small, so a copy that failed part way is retried
-				if (bHasAssembly)
+				if (hasAssembly)
 				{
 					DirectoryReference tempAssemblyDir = DirectoryReference.Combine(tempDir, architectureName);
 					DirectoryReference.CreateDirectory(tempAssemblyDir);
@@ -1134,7 +1134,7 @@ namespace UnrealBuildTool
 							{
 								// If files are compressed (pch, obj etc), then native will not work so must retry detoured
 								// If vfs paths are used, then native will not work
-								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.bUseVfs;
+								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.UseVfs;
 
 								++userData.RetryCount;
 
@@ -1429,8 +1429,8 @@ namespace UnrealBuildTool
 			// the shell results in dyld errors about no matching architecture.
 			// The shell is used to run various commands during a build like copy/ditto.
 			// So for these actions we need to make sure UBA is not used.
-			bool bIsShellAction = action.CommandPath == BuildHostPlatform.Current.Shell;
-			return bIsShellAction;
+			bool isShellAction = action.CommandPath == BuildHostPlatform.Current.Shell;
+			return isShellAction;
 		}
 
 		/// <summary>
@@ -1716,7 +1716,7 @@ namespace UnrealBuildTool
 			using MemoryStream outputsMemory = new(1024);
 			using (BinaryWriter writer = new(outputsMemory, System.Text.Encoding.UTF8, true))
 			{
-				bool useVfs = action.RootPaths.bUseVfs;
+				bool useVfs = action.RootPaths.UseVfs;
 				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) in action.RootPaths)
 				{
 					writer.Write((byte)id);
@@ -1816,7 +1816,7 @@ namespace UnrealBuildTool
 			bool success = true;
 			foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> item in _cacheClients.Where(x => x.Key.CanWrite))
 			{
-				if (item.Key.bRequireVfs && !action.RootPaths.bUseVfs)
+				if (item.Key.bRequireVfs && !action.RootPaths.UseVfs)
 				{
 					continue;
 				}

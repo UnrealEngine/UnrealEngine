@@ -144,8 +144,8 @@ namespace UnrealBuildTool
 			else if (_targetWorkerPlatform == OSPlatform.Linux)
 			{
 				agentFiles.Add("UbaAgent");
-				bool bIsDebug = false;
-				if (bIsDebug)
+				bool isDebug = false;
+				if (isDebug)
 				{
 					agentFiles.Add("UbaAgent.debug");
 					agentFiles.Add("UbaAgent.sym");
@@ -612,7 +612,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool bStrictErrors, ILogger logger, CancellationToken cancellationToken = default)
+		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool strictErrors, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan hordeCreateTimlineEvent = UbtTracer.StartActiveSpan("HordeCreate");
 
@@ -646,7 +646,7 @@ namespace UnrealBuildTool
 			UBAHordeSession? session = null;
 			try
 			{
-				session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger);
+				session = new(ubaConfig, hordeConfig, client, crypto, strictErrors, connectionMode, encryption, logger);
 				hordeCreateTimlineEvent.Dispose();
 				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
 				// The caller owns the session from here, so the finally block mustn't dispose it
@@ -660,12 +660,12 @@ namespace UnrealBuildTool
 			}
 			catch (ConditionException ex)
 			{
-				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Warning, "Invalid Horde condition '{Condition}': {Message}", hordeConfig.HordeCondition, ex.Message);
+				logger.Log(strictErrors ? LogLevel.Error : LogLevel.Warning, "Invalid Horde condition '{Condition}': {Message}", hordeConfig.HordeCondition, ex.Message);
 				return (null, ex.Message);
 			}
 			catch (Exception ex)
 			{
-				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Information, ex, "Unable to create Horde session: {Message}", ex.Message);
+				logger.Log(strictErrors ? LogLevel.Error : LogLevel.Information, ex, "Unable to create Horde session: {Message}", ex.Message);
 				return (null, ex.Message);
 			}
 			finally

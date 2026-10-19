@@ -73,7 +73,7 @@ namespace UnrealBuildTool
 			}
 
 			// Force C++ modules to always include their generated code directories
-			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
+			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
 			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 
 									List<string> cleanTextLines = new(textLines.Count);
 
-									bool bInComment = false;
+									bool inComment = false;
 									for (int i = 0; i < textLines.Count; i++)
 									{
 										string line = textLines[i];
@@ -168,16 +168,16 @@ namespace UnrealBuildTool
 										if (s_beginningCommentRegex.IsMatch(line))
 										{
 											line = s_beginningCommentRegex.Replace(line, String.Empty);
-											bInComment = true;
+											inComment = true;
 										}
 
 										if (s_endingCommentRegex.IsMatch(line))
 										{
 											line = s_endingCommentRegex.Replace(line, String.Empty);
-											bInComment = false;
+											inComment = false;
 										}
 
-										if (bInComment)
+										if (inComment)
 										{
 											line = String.Empty;
 										}

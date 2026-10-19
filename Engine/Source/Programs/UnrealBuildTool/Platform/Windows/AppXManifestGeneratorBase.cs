@@ -252,7 +252,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual bool BuildLocalizationData()
 		{
-			bool bHasPerCultureResources = false;
+			bool hasPerCultureResources = false;
 
 			// reset per-culture strings and make sure the default culture entry exists
 			AppXResources!.ClearStrings();
@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 			// add per culture strings
 			if (EngineIni.GetArray(IniSection_PlatformTargetSettings, "PerCultureResources", out List<string>? perCultureResources))
 			{
-				bHasPerCultureResources = true;
+				hasPerCultureResources = true;
 
 				foreach (string cultureResources in perCultureResources)
 				{
@@ -315,7 +315,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return bHasPerCultureResources;
+			return hasPerCultureResources;
 		}
 
 		/// <summary>
@@ -372,8 +372,8 @@ namespace UnrealBuildTool
 			}
 
 			// If specified in the project settings append the users machine name onto the package name to allow sharing of devkits without stomping of deploys
-			bool bPackageNameUseMachineName;
-			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bPackageNameUseMachineName", out bPackageNameUseMachineName) && bPackageNameUseMachineName)
+			bool packageNameUseMachineName;
+			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bPackageNameUseMachineName", out packageNameUseMachineName) && packageNameUseMachineName)
 			{
 				string machineName = Regex.Replace(Unreal.MachineName, "[^-.A-Za-z0-9]", "");
 				packageName = packageName + ".NOT.SHIPPABLE." + machineName;
@@ -400,8 +400,8 @@ namespace UnrealBuildTool
 			versionNumber = ValidatePackageVersion(versionNumber);
 
 			// If specified in the project settings attempt to retrieve the current build number and increment the version number by that amount, accounting for overflows
-			bool bIncludeEngineVersionInPackageVersion;
-			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out bIncludeEngineVersionInPackageVersion) && bIncludeEngineVersionInPackageVersion)
+			bool includeEngineVersionInPackageVersion;
+			if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out includeEngineVersionInPackageVersion) && includeEngineVersionInPackageVersion)
 			{
 				versionNumber = IncludeBuildVersionInPackageVersion(versionNumber);
 			}

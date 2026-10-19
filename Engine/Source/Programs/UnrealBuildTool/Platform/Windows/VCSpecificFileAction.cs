@@ -23,8 +23,8 @@ namespace UnrealBuildTool
 			_sourceDir = source;
 			_outputDir = output;
 			_baseAction = action;
-			_preprocessOnly = compileEnvironment?.bPreprocessOnly ?? false;
-			_withAssembly = compileEnvironment?.bWithAssembly ?? false;
+			_preprocessOnly = compileEnvironment?.PreprocessOnly ?? false;
+			_withAssembly = compileEnvironment?.WithAssembly ?? false;
 		}
 
 		public VcSpecificFileAction(BinaryArchiveReader reader) : base(ActionType.Compile)

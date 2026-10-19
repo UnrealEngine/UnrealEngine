@@ -78,7 +78,7 @@ namespace UnrealBuildTool
 			}
 
 			// Force C++ modules to always include their generated code directories
-			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
+			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
 			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);

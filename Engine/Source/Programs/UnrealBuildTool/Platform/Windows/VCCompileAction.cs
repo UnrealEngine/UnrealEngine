@@ -171,9 +171,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this compile is static code analysis (used for display)
 		/// </summary>
-		public bool bIsAnalyzing { get; set; }
+		public bool IsAnalyzing { get; set; }
 
-		public bool bWarningsAsErrors { get; set; }
+		public bool WarningsAsErrors { get; set; }
 
 		#region Public IAction implementation
 
@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 				{
 					return $"Preprocess [{Architecture}]";
 				}
-				else if (bIsAnalyzing)
+				else if (IsAnalyzing)
 				{
 					return $"Analyze [{Architecture}]";
 				}
@@ -238,8 +238,8 @@ namespace UnrealBuildTool
 			}
 		}
 		bool IExternalAction.bIsClangCompiler => false;
-		bool IExternalAction.bDeleteProducedItemsOnError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
-		bool IExternalAction.bForceWarningsAsError => CompilerType.IsClang() && bIsAnalyzing && bWarningsAsErrors;
+		bool IExternalAction.bDeleteProducedItemsOnError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
+		bool IExternalAction.bForceWarningsAsError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
 		bool IExternalAction.bProducesImportLibrary => false;
 		string IExternalAction.StatusDescription => SourceFile?.Location.GetFileName() ?? "Compiling";
 		bool IExternalAction.bShouldOutputStatusDescription => CompilerType.IsClang();
@@ -389,8 +389,8 @@ namespace UnrealBuildTool
 			bCanExecuteRemotelyWithSNDBS = inAction.bCanExecuteRemotelyWithSNDBS;
 			bCanExecuteRemotelyWithXGE = inAction.bCanExecuteRemotelyWithXGE;
 			Architecture = inAction.Architecture;
-			bIsAnalyzing = inAction.bIsAnalyzing;
-			bWarningsAsErrors = inAction.bWarningsAsErrors;
+			IsAnalyzing = inAction.IsAnalyzing;
+			WarningsAsErrors = inAction.WarningsAsErrors;
 			Weight = inAction.Weight;
 			CacheBucket = inAction.CacheBucket;
 
@@ -440,8 +440,8 @@ namespace UnrealBuildTool
 			bCanExecuteInUBA = reader.ReadBool();
 			bCanExecuteInUBACrossArchitecture = reader.ReadBool();
 			Architecture = UnrealArch.Parse(reader.ReadString()!);
-			bIsAnalyzing = reader.ReadBool();
-			bWarningsAsErrors = reader.ReadBool();
+			IsAnalyzing = reader.ReadBool();
+			WarningsAsErrors = reader.ReadBool();
 			Weight = reader.ReadDouble();
 			CacheBucket = new(reader.ReadUnsignedInt(), reader.ReadString());
 
@@ -520,8 +520,8 @@ namespace UnrealBuildTool
 			writer.WriteBool(bCanExecuteInUBA);
 			writer.WriteBool(bCanExecuteInUBACrossArchitecture);
 			writer.WriteString(Architecture.ToString());
-			writer.WriteBool(bIsAnalyzing);
-			writer.WriteBool(bWarningsAsErrors);
+			writer.WriteBool(IsAnalyzing);
+			writer.WriteBool(WarningsAsErrors);
 			writer.WriteDouble(Weight);
 			writer.WriteUnsignedInt(CacheBucket.Id);
 			writer.WriteString(CacheBucket.Key);

@@ -16,8 +16,8 @@ namespace UnrealBuildTool
 		}
 
 		protected FileReference? ProjectFile = null;
-		protected bool bMergeModules = false;
-		protected bool bAllowUbaCompression = false;
+		protected bool MergeModules = false;
+		protected bool AllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
 		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
 
@@ -39,8 +39,8 @@ namespace UnrealBuildTool
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 			ProjectFile = Target.ProjectFile;
-			bMergeModules = Target.bMergeModules;
-			bAllowUbaCompression = Target.bAllowUbaCompression;
+			MergeModules = Target.bMergeModules;
+			AllowUbaCompression = Target.bAllowUbaCompression;
 			TargetRules = Target;
 		}
 
@@ -335,12 +335,12 @@ namespace UnrealBuildTool
 			// Assumes that quotes at the start and end of the value string mean that everything between them should be passed on unchanged.
 
 			int doubleQuoteCount = definition.Count(c => c == '"');
-			bool bHasSingleQuote = definition.Contains('\'', StringComparison.Ordinal);
-			bool bHasSpace = definition.Contains(' ', StringComparison.Ordinal);
+			bool hasSingleQuote = definition.Contains('\'', StringComparison.Ordinal);
+			bool hasSpace = definition.Contains(' ', StringComparison.Ordinal);
 
 			string escaped = definition;
 
-			if (doubleQuoteCount > 0 || bHasSingleQuote || bHasSpace)
+			if (doubleQuoteCount > 0 || hasSingleQuote || hasSpace)
 			{
 				int equalsIndex = definition.IndexOf('=', StringComparison.Ordinal);
 				string name = definition[0..equalsIndex];
@@ -355,11 +355,11 @@ namespace UnrealBuildTool
 					doubleQuoteCount -= 2;
 				}
 
-				if (doubleQuoteCount == 0 && (bHasSingleQuote || bHasSpace))
+				if (doubleQuoteCount == 0 && (hasSingleQuote || hasSpace))
 				{
 					escaped = $"{name}=\"{unquotedValue}\"";
 				}
-				else if (!bHasSingleQuote && (bHasSpace || doubleQuoteCount > 0))
+				else if (!hasSingleQuote && (hasSpace || doubleQuoteCount > 0))
 				{
 					// If there are no single quotes, we can use them to quote the value string
 					escaped = $"{name}='{unquotedValue}'";
@@ -487,28 +487,28 @@ namespace UnrealBuildTool
 				target.LinkType.ToString(), // Modular or monolithic (we want this for compiles too in order to end up in same bucket
 				target.Type.ToString(), // Game, Editor, Client, Server or Program
 				!compileEnvironment.Architectures.bIsMultiArch ? compileEnvironment.Architecture.ToString() : compileEnvironment.Architectures.ToString(), // arm64 or x64
-				target.StaticAnalyzer != StaticAnalyzer.None && !compileEnvironment.bDisableStaticAnalysis ? target.StaticAnalyzer.ToString() : String.Empty, // If static analyzer
-				compileEnvironment.RootPaths.bUseVfs ? "VFS" : String.Empty,
-				compileEnvironment.bUseAutoRTFMCompiler ? "AUTORTFM" : String.Empty, // AutoRTFM
-				!compileEnvironment.bUseUnity ? "NU" : String.Empty, // Non-unity
+				target.StaticAnalyzer != StaticAnalyzer.None && !compileEnvironment.DisableStaticAnalysis ? target.StaticAnalyzer.ToString() : String.Empty, // If static analyzer
+				compileEnvironment.RootPaths.UseVfs ? "VFS" : String.Empty,
+				compileEnvironment.UseAutoRTFMCompiler ? "AUTORTFM" : String.Empty, // AutoRTFM
+				!compileEnvironment.UseUnity ? "NU" : String.Empty, // Non-unity
 			];
 
 			// Optimize settings
-			if (compileEnvironment.bPGOProfile)
+			if (compileEnvironment.PGOProfile)
 			{
 				strings = [.. strings, "PGOProfile"];
 			}
-			else if (compileEnvironment.bPGOOptimize)
+			else if (compileEnvironment.PGOOptimize)
 			{
 				strings = [.. strings, "PGOOptimize"];
 			}
-			else if (compileEnvironment.bAllowLTCG)
+			else if (compileEnvironment.AllowLTCG)
 			{
 				strings = [.. strings, "LTCG"];
 			}
 
 			// If vfs is disabled and pch is enabled
-			if (!compileEnvironment.RootPaths.bUseVfs && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
+			if (!compileEnvironment.RootPaths.UseVfs && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
 				strings = [.. strings, IoHash.Compute(String.Concat(compileEnvironment.RootPaths.Select(item => item.local.FullName))).ToString()];
 			}
@@ -536,21 +536,21 @@ namespace UnrealBuildTool
 				target.LinkType.ToString(), // Modular or monolithic
 				target.Type.ToString(), // Game, Editor, Client, Server or Program
 				!linkEnvironment.Architectures.bIsMultiArch ? linkEnvironment.Architecture.ToString() : linkEnvironment.Architectures.ToString(), // arm64 or x64
-				linkEnvironment.RootPaths.bUseVfs ? "VFS" : String.Empty,
+				linkEnvironment.RootPaths.UseVfs ? "VFS" : String.Empty,
 				target.bUseAutoRTFMCompiler ? "AUTORTFM" : String.Empty, // AutoRTFM
 				!target.bUseUnityBuild ? "NU" : String.Empty // Non-unity
 			];
 
 			// Optimize settings
-			if (linkEnvironment.bPGOProfile)
+			if (linkEnvironment.PGOProfile)
 			{
 				strings = [.. strings, "PGOProfile"];
 			}
-			else if (linkEnvironment.bPGOOptimize)
+			else if (linkEnvironment.PGOOptimize)
 			{
 				strings = [.. strings, "PGOOptimize"];
 			}
-			else if (linkEnvironment.bAllowLTCG)
+			else if (linkEnvironment.AllowLTCG)
 			{
 				strings = [.. strings, "LTCG"];
 			}
@@ -561,7 +561,7 @@ namespace UnrealBuildTool
 		{
 			CPPOutput result = new();
 
-			if (!CompileEnvironment.bCompileISPC)
+			if (!CompileEnvironment.CompileISPC)
 			{
 				return result;
 			}
@@ -597,8 +597,8 @@ namespace UnrealBuildTool
 			}
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
-			if ((CompileEnvironment.bIsBuildingDLL ||
-				CompileEnvironment.bIsBuildingLibrary) &&
+			if ((CompileEnvironment.IsBuildingDLL ||
+				CompileEnvironment.IsBuildingLibrary) &&
 				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
 				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
@@ -741,7 +741,7 @@ namespace UnrealBuildTool
 		{
 			CPPOutput result = new();
 
-			if (!CompileEnvironment.bCompileISPC)
+			if (!CompileEnvironment.CompileISPC)
 			{
 				return result;
 			}
@@ -788,7 +788,7 @@ namespace UnrealBuildTool
 				globalArguments.Add($"--cpu={cpuTarget}");
 			}
 
-			bool bByteCodeOutput = (platformObjectFileFormat == "llvm");
+			bool byteCodeOutput = (platformObjectFileFormat == "llvm");
 
 			List<string> commonArgs = [];
 			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
@@ -814,8 +814,8 @@ namespace UnrealBuildTool
 			globalArguments.AddRange(commonArgs);
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
-			if ((CompileEnvironment.bIsBuildingDLL ||
-				CompileEnvironment.bIsBuildingLibrary) &&
+			if ((CompileEnvironment.IsBuildingDLL ||
+				CompileEnvironment.IsBuildingLibrary) &&
 				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
 				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
@@ -853,7 +853,7 @@ namespace UnrealBuildTool
 				compileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
 				compileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
 				compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
-				if (bAllowUbaCompression)
+				if (AllowUbaCompression)
 				{
 					compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 				}
@@ -886,7 +886,7 @@ namespace UnrealBuildTool
 
 				string fileName = Path.GetFileName(ispcFile.AbsolutePath);
 
-				string compiledISPCObjFileSuffix = bByteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(CompileEnvironment.Platform);
+				string compiledISPCObjFileSuffix = byteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(CompileEnvironment.Platform);
 				foreach (string target in compileTargets)
 				{
 					string objTarget = target;
@@ -939,7 +939,7 @@ namespace UnrealBuildTool
 				arguments.Add($"-o \"{NormalizeCommandLinePath(compiledISPCObjFileNoISA, rootPaths)}\"");
 
 				// Generate the timing info
-				if (CompileEnvironment.bPrintTimingInfo)
+				if (CompileEnvironment.PrintTimingInfo)
 				{
 					FileItem traceFile = FileItem.GetItemByFileReference(new($"{compiledISPCObjFileNoISA}.json"));
 					arguments.Add("--time-trace");
@@ -961,7 +961,7 @@ namespace UnrealBuildTool
 
 				string additionalArguments = "";
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
-				if (!bByteCodeOutput && bMergeModules)
+				if (!byteCodeOutput && MergeModules)
 				{
 					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
 					additionalArguments = $" {MergeModulesAdditionalOptions}";
@@ -984,7 +984,7 @@ namespace UnrealBuildTool
 				// Add the source file and its included files to the prerequisite item list.
 				compileAction.PrerequisiteItems.Add(ispcFile);
 
-				if (bByteCodeOutput)
+				if (byteCodeOutput)
 				{
 					// If the platform toolchain supports bytecode compilation for ISPC, compile the bytecode object files to actual native object files 
 					string? byteCodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
@@ -1019,7 +1019,7 @@ namespace UnrealBuildTool
 								$"-o \"{NormalizeCommandLinePath(finalCompiledISPCObjFile, rootPaths)}\"",
 							];
 
-							if (bMergeModules)
+							if (MergeModules)
 							{
 								// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
 								additionalArguments = $" {MergeModulesAdditionalOptions}";
@@ -1040,7 +1040,7 @@ namespace UnrealBuildTool
 							postCompileAction.CommandPath = new FileReference(byteCodeCompilerPath);
 							postCompileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
 							compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ToString();
-							if (bAllowUbaCompression)
+							if (AllowUbaCompression)
 							{
 								compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 							}

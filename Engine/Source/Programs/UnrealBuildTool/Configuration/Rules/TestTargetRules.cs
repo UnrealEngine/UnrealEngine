@@ -139,32 +139,32 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bUsePlatformFileStub
 		{
-			get => bUsePlatformFileStubPrivate;
+			get => UsePlatformFileStubPrivate;
 			set
 			{
-				bUsePlatformFileStubPrivate = value;
+				UsePlatformFileStubPrivate = value;
 				GlobalDefinitions.Remove("UE_LLT_USE_PLATFORM_FILE_STUB=0");
 				GlobalDefinitions.Remove("UE_LLT_USE_PLATFORM_FILE_STUB=1");
-				GlobalDefinitions.Add($"UE_LLT_USE_PLATFORM_FILE_STUB={Convert.ToInt32(bUsePlatformFileStubPrivate)}");
+				GlobalDefinitions.Add($"UE_LLT_USE_PLATFORM_FILE_STUB={Convert.ToInt32(UsePlatformFileStubPrivate)}");
 			}
 		}
-		private bool bUsePlatformFileStubPrivate { get; set; }
+		private bool UsePlatformFileStubPrivate { get; set; }
 
 		/// <summary>
 		/// Whether to mock engine default instances for materials, AI controller etc.
 		/// </summary>
 		public bool bMockEngineDefaults
 		{
-			get => bMockEngineDefaultsPrivate;
+			get => MockEngineDefaultsPrivate;
 			set
 			{
-				bMockEngineDefaultsPrivate = value;
+				MockEngineDefaultsPrivate = value;
 				GlobalDefinitions.Remove("UE_LLT_WITH_MOCK_ENGINE_DEFAULTS=0");
 				GlobalDefinitions.Remove("UE_LLT_WITH_MOCK_ENGINE_DEFAULTS=1");
-				GlobalDefinitions.Add($"UE_LLT_WITH_MOCK_ENGINE_DEFAULTS={Convert.ToInt32(bMockEngineDefaultsPrivate)}");
+				GlobalDefinitions.Add($"UE_LLT_WITH_MOCK_ENGINE_DEFAULTS={Convert.ToInt32(MockEngineDefaultsPrivate)}");
 			}
 		}
-		private bool bMockEngineDefaultsPrivate { get; set; }
+		private bool MockEngineDefaultsPrivate { get; set; }
 		
 
 		/// <summary>
@@ -173,16 +173,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bWithOwnTestInitialization
 		{
-			get => bWithOwnTestInitializationPrivate;
+			get => WithOwnTestInitializationPrivate;
 			set
 			{
-				bWithOwnTestInitializationPrivate = value;
+				WithOwnTestInitializationPrivate = value;
 				GlobalDefinitions.Remove("UE_LLT_WITH_OWN_TEST_INITIALIZATION=0");
 				GlobalDefinitions.Remove("UE_LLT_WITH_OWN_TEST_INITIALIZATION=1");
-				GlobalDefinitions.Add($"UE_LLT_WITH_OWN_TEST_INITIALIZATION={Convert.ToInt32(bWithOwnTestInitializationPrivate)}");
+				GlobalDefinitions.Add($"UE_LLT_WITH_OWN_TEST_INITIALIZATION={Convert.ToInt32(WithOwnTestInitializationPrivate)}");
 			}
 		}
-		private bool bWithOwnTestInitializationPrivate { get; set; }
+		private bool WithOwnTestInitializationPrivate { get; set; }
 
 		/// <summary>
 		/// Automatically inject UE_MODULE_NAME as a tag on all test cases.
@@ -191,16 +191,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bWithModuleTags
 		{
-			get => bWithModuleTagsPrivate;
+			get => WithModuleTagsPrivate;
 			set
 			{
-				bWithModuleTagsPrivate = value;
+				WithModuleTagsPrivate = value;
 				GlobalDefinitions.Remove("UE_LLT_WITH_MODULE_TAGS=0");
 				GlobalDefinitions.Remove("UE_LLT_WITH_MODULE_TAGS=1");
-				GlobalDefinitions.Add($"UE_LLT_WITH_MODULE_TAGS={Convert.ToInt32(bWithModuleTagsPrivate)}");
+				GlobalDefinitions.Add($"UE_LLT_WITH_MODULE_TAGS={Convert.ToInt32(WithModuleTagsPrivate)}");
 			}
 		}
-		private bool bWithModuleTagsPrivate { get; set; } = true;
+		private bool WithModuleTagsPrivate { get; set; } = true;
 
 		/// <summary>
 		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
@@ -335,7 +335,7 @@ namespace UnrealBuildTool
 
 		private void SetupCommonProperties(TargetInfo target)
 		{
-			bool bRequestModularLinking = false;
+			bool requestModularLinking = false;
 
 			if (target.Arguments != null)
 			{
@@ -350,7 +350,7 @@ namespace UnrealBuildTool
 				}
 				if (target.Arguments.HasOption("-Modular"))
 				{
-					bRequestModularLinking = true;
+					requestModularLinking = true;
 				}
 			}
 
@@ -365,7 +365,7 @@ namespace UnrealBuildTool
 
 			Type = TargetType.Program;
 
-			if (bRequestModularLinking)
+			if (requestModularLinking)
 			{
 				LinkType = TargetLinkType.Modular;
 				bMergeModules = true;
@@ -494,8 +494,8 @@ namespace UnrealBuildTool
 		{
 			testedTarget.PrepareTargetForTests(this);
 
-			bool bIsEditorPlatform = Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(testedTarget.Platform);
-			bBuildWithEditorOnlyData = bIsEditorPlatform && (testedTarget.Configuration == UnrealTargetConfiguration.Debug || testedTarget.Configuration == UnrealTargetConfiguration.Development);
+			bool isEditorPlatform = Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(testedTarget.Platform);
+			bBuildWithEditorOnlyData = isEditorPlatform && (testedTarget.Configuration == UnrealTargetConfiguration.Debug || testedTarget.Configuration == UnrealTargetConfiguration.Development);
 
 			if (!bCompileAgainstEditor)
 			{

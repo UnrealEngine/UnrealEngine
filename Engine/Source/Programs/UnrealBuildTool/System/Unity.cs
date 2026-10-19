@@ -212,7 +212,7 @@ namespace UnrealBuildTool
 			// is beneficial when dealing with PCH files. The default PCH creation limit is X unity files so if we generate < X 
 			// this could be fairly slow and we'd rather bump the limit a bit to group them all into the same unity file.
 			// Optimization only makes sense if PCH files are enabled.
-			bool bForceIntoSingleUnityFile = target.bStressTestUnity || (totalBytesInSourceFiles < numIncludedBytesPerUnitySource * 2 && target.bUsePCHFiles);
+			bool forceIntoSingleUnityFile = target.bStressTestUnity || (totalBytesInSourceFiles < numIncludedBytesPerUnitySource * 2 && target.bUsePCHFiles);
 
 			// Even if every single file in the module appears in the working set adaptive unity should still be used even if it's slower.
 			GetAdaptiveFiles(target, sourceFiles, headerFiles, compileEnvironment, workingSet, intermediateDirectory, graph, out normalFiles, out adaptiveFiles);
@@ -231,21 +231,21 @@ namespace UnrealBuildTool
 					// declared in the header but are required to link. If they are placed later in the list, you will see
 					// compile errors because the templated function is instantiated but is defined later in the same translation unit
 					// which results in 'error C2908: explicit specialization; '*****' has already been instantiated'
-					bool bAIsGenerated = a.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(a.AbsolutePath);
-					bool bBIsGenerated = b.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(b.AbsolutePath);
-					if (bAIsGenerated != bBIsGenerated)
+					bool aIsGenerated = a.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(a.AbsolutePath);
+					bool bIsGenerated = b.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(b.AbsolutePath);
+					if (aIsGenerated != bIsGenerated)
 					{
-						return bAIsGenerated && !bBIsGenerated ? -1 : 1;
+						return aIsGenerated && !bIsGenerated ? -1 : 1;
 					}
 
 					// Sort oversized files to the end of the list so they will be placed into their own unity file
-					if (!bForceIntoSingleUnityFile)
+					if (!forceIntoSingleUnityFile)
 					{
-						bool bAIsOversized = FileLength(a) > numIncludedBytesPerUnitySource;
-						bool bBIsOversized = FileLength(b) > numIncludedBytesPerUnitySource;
-						if (bAIsOversized != bBIsOversized)
+						bool aIsOversized = FileLength(a) > numIncludedBytesPerUnitySource;
+						bool bIsOversized = FileLength(b) > numIncludedBytesPerUnitySource;
+						if (aIsOversized != bIsOversized)
 						{
-							return !bAIsOversized && bBIsOversized ? -1 : 1;
+							return !aIsOversized && bIsOversized ? -1 : 1;
 						}
 					}
 
@@ -253,10 +253,10 @@ namespace UnrealBuildTool
 				});
 
 				HashSet<FileItem> adaptiveFileSet = [.. adaptiveFiles];
-				UnityFileBuilder sourceUnityFileBuilder = new(bForceIntoSingleUnityFile ? -1 : numIncludedBytesPerUnitySource);
+				UnityFileBuilder sourceUnityFileBuilder = new(forceIntoSingleUnityFile ? -1 : numIncludedBytesPerUnitySource);
 				foreach (FileItem sourceFile in sortedSourceFiles)
 				{
-					if (!bForceIntoSingleUnityFile && sourceFile.AbsolutePath.Contains(".GeneratedWrapper.", StringComparison.InvariantCultureIgnoreCase))
+					if (!forceIntoSingleUnityFile && sourceFile.AbsolutePath.Contains(".GeneratedWrapper.", StringComparison.InvariantCultureIgnoreCase))
 					{
 						newSourceFiles.Add(sourceFile);
 					}
@@ -394,7 +394,7 @@ namespace UnrealBuildTool
 			// Add source files to the adaptive set if they or their first included header are in the working set.
 			foreach (FileItem cppFile in cppFiles)
 			{
-				bool bHeaderInWorkingSet = false;
+				bool headerInWorkingSet = false;
 				if (cppFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
 					// Ignore these files, does not need to be in adapt 
@@ -402,12 +402,12 @@ namespace UnrealBuildTool
 				else if (compileEnvironment.MetadataCache.GetFirstInclude(cppFile) is string firstInclude &&
 					nameToHeaderFileInWorkingSet.TryGetValue(Path.GetFileName(firstInclude), out FileItem? headerFile))
 				{
-					bHeaderInWorkingSet = true;
+					headerInWorkingSet = true;
 					unhandledHeaderFilesInWorkingSet.Remove(headerFile);
 				}
 
-				bool bAdaptive = (bHeaderInWorkingSet || workingSet.Contains(cppFile)) && !compileEnvironment.FileMatchesExtraGeneratedCPPTypes(cppFile.FullName);
-				List<FileItem> files = bAdaptive ? adaptiveFiles : normalFiles;
+				bool adaptive = (headerInWorkingSet || workingSet.Contains(cppFile)) && !compileEnvironment.FileMatchesExtraGeneratedCPPTypes(cppFile.FullName);
+				List<FileItem> files = adaptive ? adaptiveFiles : normalFiles;
 				files.Add(cppFile);
 			}
 

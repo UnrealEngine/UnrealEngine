@@ -289,8 +289,8 @@ namespace UnrealBuildTool
 			/// Otherwise, if .vcxproj.user doesn't exist, patching do nothing and instead creates a new file based on new file content.
 			/// </summary>
 			/// <param name="propertyName">Name of the property to patch.</param>
-			/// <param name="bPreserveExistingValue">If true, the value of the property will be taken from existing user file, but relative order will be taken from newly generated file.</param>
-			public void PatchProperty(string propertyName, bool bPreserveExistingValue = false)
+			/// <param name="preserveExistingValue">If true, the value of the property will be taken from existing user file, but relative order will be taken from newly generated file.</param>
+			public void PatchProperty(string propertyName, bool preserveExistingValue = false)
 			{
 				lock (_propertiesToPatchContainer)
 				{
@@ -299,7 +299,7 @@ namespace UnrealBuildTool
 						_propertiesToPatchContainer.Add(propertyName);
 					}
 
-					if (bPreserveExistingValue && !_propertiesToPatchOrderButPreserveValueContainer.Contains(propertyName))
+					if (preserveExistingValue && !_propertiesToPatchOrderButPreserveValueContainer.Contains(propertyName))
 					{
 						_propertiesToPatchOrderButPreserveValueContainer.Add(propertyName);
 					}

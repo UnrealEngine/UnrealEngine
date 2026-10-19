@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 
 		protected ClangToolChainOptions Options;
 
-		protected bool bOptimizeForDebugging => Options.HasFlag(ClangToolChainOptions.OptimizeForDebugging);
+		protected bool OptimizeForDebugging => Options.HasFlag(ClangToolChainOptions.OptimizeForDebugging);
 
 		// Dummy define to work around clang compilation related to the windows maximum path length limitation
 		private const string DummyStart = "-D \"DUMMY_DEFINE";
@@ -335,7 +335,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
 		{
-			return CompileEnvironment.bUseAutoRTFMCompiler;
+			return CompileEnvironment.UseAutoRTFMCompiler;
 		}
 
 		public override FileReference? GetCppCompilerPath()
@@ -502,17 +502,17 @@ namespace UnrealBuildTool
 
 		protected static bool IsPreprocessing(CppCompileEnvironment compileEnvironment) =>
 				compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& compileEnvironment.bPreprocessOnly;
+			&& compileEnvironment.PreprocessOnly;
 
 		protected bool IsAnalyzing(CppCompileEnvironment compileEnvironment) =>
 				StaticAnalyzer == StaticAnalyzer.Default
 			&& compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& !compileEnvironment.bDisableStaticAnalysis;
+			&& !compileEnvironment.DisableStaticAnalysis;
 
 		protected bool ShouldSkipCompile(CppCompileEnvironment compileEnvironment) =>
 				StaticAnalyzer == StaticAnalyzer.Default
 			&& compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
-			&& compileEnvironment.bDisableStaticAnalysis;
+			&& compileEnvironment.DisableStaticAnalysis;
 
 		protected virtual void GetCppStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
@@ -533,9 +533,9 @@ namespace UnrealBuildTool
 					throw new BuildException($"Unsupported C++ standard type set: {CompileEnvironment.CppStandard}");
 			}
 
-			if (CompileEnvironment.bEnableCoroutines)
+			if (CompileEnvironment.EnableCoroutines)
 			{
-				if (!CompileEnvironment.bEnableExceptions)
+				if (!CompileEnvironment.EnableExceptions)
 				{
 					Arguments.Add("-Wno-coroutine-missing-unhandled-exception");
 				}
@@ -548,27 +548,27 @@ namespace UnrealBuildTool
 				Arguments.Add("-fpch-validate-input-files-content");
 			}
 
-			if (CompileEnvironment.bEnableAutoRTFMInstrumentation)
+			if (CompileEnvironment.EnableAutoRTFMInstrumentation)
 			{
 				Arguments.Add("-fautortfm");
 
-				if (CompileEnvironment.bEnableAutoRTFMVerification)
+				if (CompileEnvironment.EnableAutoRTFMVerification)
 				{
 					Arguments.Add("-fautortfm-verify");
 				}
 			}
 
-			if (CompileEnvironment.bAutoRTFMVerify)
+			if (CompileEnvironment.AutoRTFMVerify)
 			{
 				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
 			}
 
-			if (CompileEnvironment.bAutoRTFMClosedStaticLinkage)
+			if (CompileEnvironment.AutoRTFMClosedStaticLinkage)
 			{
 				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 			}
 
-			if (CompileEnvironment.bAutoRTFMRedirectionInstrumentation)
+			if (CompileEnvironment.AutoRTFMRedirectionInstrumentation)
 			{
 				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
 			}
@@ -599,11 +599,11 @@ namespace UnrealBuildTool
 					throw new BuildException($"Unsupported C standard type set: {CompileEnvironment.CStandard}");
 			}
 
-			if (CompileEnvironment.bEnableAutoRTFMInstrumentation)
+			if (CompileEnvironment.EnableAutoRTFMInstrumentation)
 			{
 				Arguments.Add("-fautortfm");
 
-				if (CompileEnvironment.bEnableAutoRTFMVerification)
+				if (CompileEnvironment.EnableAutoRTFMVerification)
 				{
 					Arguments.Add("-fautortfm-verify");
 				}
@@ -652,7 +652,7 @@ namespace UnrealBuildTool
 		// Note that exception handling uses the same information, but it will generate it as needed.
 		protected virtual string GetRTTIFlag(CppCompileEnvironment CompileEnvironment)
 		{
-			return CompileEnvironment.bUseRTTI ? "-frtti" : "-fno-rtti";
+			return CompileEnvironment.UseRTTI ? "-frtti" : "-fno-rtti";
 		}
 
 		protected virtual string GetUserIncludePathArgument(DirectoryReference IncludePath, CppCompileEnvironment CompileEnvironment)
@@ -843,15 +843,15 @@ namespace UnrealBuildTool
 		/// <param name="Arguments"></param>
 		protected virtual void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			bool bLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
-			bool bSPGOEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
+			bool ltoEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
+			bool spgoEnabled = Options.HasFlag(ClangToolChainOptions.SampleBasedPGO);
 
 			// Link Time Optimization (LTO)
-			if (bLTOEnabled)
+			if (ltoEnabled)
 			{
 				Arguments.Add(Options.HasFlag(ClangToolChainOptions.EnableThinLTO) ? "-flto=thin" : "-flto");
 
-				if (CompileEnvironment.bDevirtualizeFunctionCalls)
+				if (CompileEnvironment.DevirtualizeFunctionCalls)
 				{
 					Arguments.Add("-fwhole-program-vtables");
 					Arguments.Add("-fforce-emit-vtables");
@@ -860,9 +860,9 @@ namespace UnrealBuildTool
 			}
 
 			// Profile Guided Optimization (PGO)
-			if (CompileEnvironment.bPGOOptimize)
+			if (CompileEnvironment.PGOOptimize)
 			{
-				if (bSPGOEnabled)
+				if (spgoEnabled)
 				{
 					Arguments.Add($"-fprofile-sample-use=\"{NormalizeCommandLinePath(CompileEnvironment.PGOProfileFile, CompileEnvironment.RootPaths)}\"");
 				}
@@ -871,9 +871,9 @@ namespace UnrealBuildTool
 					Arguments.Add($"-fprofile-use=\"{NormalizeCommandLinePath(CompileEnvironment.PGOProfileFile, CompileEnvironment.RootPaths)}\"");
 				}
 			}
-			else if (CompileEnvironment.bPGOProfile)
+			else if (CompileEnvironment.PGOProfile)
 			{
-				if (bSPGOEnabled)
+				if (spgoEnabled)
 				{
 					Arguments.Add("-gdwarf");
 					Arguments.Add("-gsplit-dwarf");
@@ -887,7 +887,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (!CompileEnvironment.bUseInlining)
+			if (!CompileEnvironment.UseInlining)
 			{
 				Arguments.Add("-fno-inline-functions");
 			}
@@ -972,7 +972,7 @@ namespace UnrealBuildTool
 			}
 
 			// Compile with support for APX on X64 architectures
-			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.bMinCpuArchAPX)
+			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchAPX)
 			{
 				Arguments.Add("-mapxf");
 			}
@@ -1016,7 +1016,7 @@ namespace UnrealBuildTool
 		protected virtual void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Optionally enable exception handling (off by default since it generates extra code needed to propagate exceptions)
-			if (CompileEnvironment.bEnableExceptions)
+			if (CompileEnvironment.EnableExceptions)
 			{
 				Arguments.Add("-fexceptions");
 				Arguments.Add("-DPLATFORM_EXCEPTIONS_DISABLED=0");
@@ -1027,19 +1027,19 @@ namespace UnrealBuildTool
 				Arguments.Add("-DPLATFORM_EXCEPTIONS_DISABLED=1");
 			}
 
-			if (bOptimizeForDebugging)
+			if (OptimizeForDebugging)
 			{
 				Arguments.Add("-fextend-lifetimes");
 			}
 
-			if (CompileEnvironment.bCreateDebugInfo)
+			if (CompileEnvironment.CreateDebugInfo)
 			{
-				if (CompileEnvironment.bDebugNoInlineLineTables)
+				if (CompileEnvironment.DebugNoInlineLineTables)
 				{
 					Arguments.Add("-gno-inline-line-tables");
 				}
 
-				if (CompileEnvironment.bDebugSimpleTemplateNames)
+				if (CompileEnvironment.DebugSimpleTemplateNames)
 				{
 					Arguments.Add("-gsimple-template-names");
 				}
@@ -1080,7 +1080,7 @@ namespace UnrealBuildTool
 
 			// AutoRTFMSan
 			if (Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) &&
-				CompileEnvironment.bUseAutoRTFMCompiler)
+				CompileEnvironment.UseAutoRTFMCompiler)
 			{
 				Arguments.Add("-fsanitize=autortfm");
 			}
@@ -1336,7 +1336,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add profdata as a prerequisite for pgo optimize
-			if (CompileEnvironment.bPGOOptimize)
+			if (CompileEnvironment.PGOOptimize)
 			{
 				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(CompileEnvironment.PGOProfileFile));
 			}
@@ -1369,7 +1369,7 @@ namespace UnrealBuildTool
 			if (!IsAnalyzing(CompileEnvironment))
 			{
 				// Generate the timing info
-				if (CompileEnvironment.bPrintTimingInfo)
+				if (CompileEnvironment.PrintTimingInfo)
 				{
 					FileItem traceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".json")));
 					Arguments.Add("-ftime-trace");
@@ -1454,7 +1454,7 @@ namespace UnrealBuildTool
 
 			newCompileEnvironment.AdditionalPrerequisites.Add(fileItem);
 			newCompileEnvironment.AdditionalResponseFiles.Add(fileItem);
-			newCompileEnvironment.bHasSharedResponseFile = true;
+			newCompileEnvironment.HasSharedResponseFile = true;
 
 			return newCompileEnvironment;
 		}
@@ -1468,7 +1468,7 @@ namespace UnrealBuildTool
 			}
 
 			List<string> globalArguments = [];
-			if (!CompileEnvironment.bHasSharedResponseFile)
+			if (!CompileEnvironment.HasSharedResponseFile)
 			{
 				GetCompileArguments_Global(CompileEnvironment, globalArguments);
 			}
@@ -1480,7 +1480,7 @@ namespace UnrealBuildTool
 			Action action = CompileCPPFile(CompileEnvironment, dummyFile, OutputDir, "<Unknown>", graphBuilder, globalArguments, result);
 			action.PrerequisiteItems.RemoveWhere(file => file.Name.Contains(dummyName, StringComparison.Ordinal));
 			action.bCanExecuteRemotely = true;
-			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.bBuildLocallyWithSNDBS;
+			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.BuildLocallyWithSNDBS;
 			action.Weight = CompileActionWeight;
 
 			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, action));
@@ -1492,7 +1492,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		void GetCompileArguments_AutoRTFM(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			if (!compileEnvironment.bUseAutoRTFMCompiler)
+			if (!compileEnvironment.UseAutoRTFMCompiler)
 			{
 				return;
 			}
@@ -1525,7 +1525,7 @@ namespace UnrealBuildTool
 			}
 
 			// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
-			if (CompileEnvironment.bUseAutoRTFMCompiler)
+			if (CompileEnvironment.UseAutoRTFMCompiler)
 			{
 				foreach (FileItem file in CompileEnvironment.AutoRTFMExternalMappingFiles)
 				{
@@ -1539,7 +1539,7 @@ namespace UnrealBuildTool
 			}
 
 			// The shared response file carries the AutoRTFM arguments when there is one
-			if (!CompileEnvironment.bHasSharedResponseFile)
+			if (!CompileEnvironment.HasSharedResponseFile)
 			{
 				GetCompileArguments_AutoRTFM(CompileEnvironment, fileArguments);
 			}
@@ -1566,8 +1566,8 @@ namespace UnrealBuildTool
 					cmdLineLength += 1 + line.Length;
 				}
 
-				bool bIsInDangerZone = cmdLineLength >= ClangCmdlineDangerZone && cmdLineLength <= ClangCmdLineMaxSize;
-				if (bIsInDangerZone)
+				bool isInDangerZone = cmdLineLength >= ClangCmdlineDangerZone && cmdLineLength <= ClangCmdLineMaxSize;
+				if (isInDangerZone)
 				{
 					responseFileContents.Add(ClangDummyDefine);
 				}
@@ -1578,7 +1578,7 @@ namespace UnrealBuildTool
 			FileItem compilerResponseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
 			string commandArguments = GetResponseFileArgument(compilerResponseFileItem, CompileEnvironment.RootPaths);
 
-			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
+			if (MergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
 				commandArguments += $" {MergeModulesAdditionalOptions}";
 				FileItem symFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
@@ -1591,7 +1591,7 @@ namespace UnrealBuildTool
 			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			compileAction.CommandPath = Info.Clang;
 			compileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
-			if (bAllowUbaCompression)
+			if (AllowUbaCompression)
 			{
 				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 			}
@@ -1608,12 +1608,12 @@ namespace UnrealBuildTool
 			// Don't farm out creation of pre-compiled headers as it is the critical path task.
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 			{
-				compileAction.bCanExecuteRemotely = CompileEnvironment.bAllowRemotelyCompiledPCHs;
+				compileAction.bCanExecuteRemotely = CompileEnvironment.AllowRemotelyCompiledPCHs;
 			}
 			else
 			{
 				// Don't farm out preprocess actions since they are more or less only IO
-				compileAction.bCanExecuteRemotely = !CompileEnvironment.bPreprocessOnly;
+				compileAction.bCanExecuteRemotely = !CompileEnvironment.PreprocessOnly;
 			}
 
 			compileAction.ArtifactMode = ArtifactMode.Enabled;
@@ -1624,7 +1624,7 @@ namespace UnrealBuildTool
 				compileAction.ArtifactMode |= ArtifactMode.AbsolutePath; // Unfortunately we require matching absolute paths for pch to be cached
 			}
 
-			if (IsAnalyzing(CompileEnvironment) && CompileEnvironment.bWarningsAsErrors)
+			if (IsAnalyzing(CompileEnvironment) && CompileEnvironment.WarningsAsErrors)
 			{
 				compileAction.bForceWarningsAsError = true;
 				compileAction.bDeleteProducedItemsOnError = true;
@@ -1642,7 +1642,7 @@ namespace UnrealBuildTool
 
 			List<string> globalArguments = [];
 
-			if (!CompileEnvironment.bHasSharedResponseFile)
+			if (!CompileEnvironment.HasSharedResponseFile)
 			{
 				GetCompileArguments_Global(CompileEnvironment, globalArguments);
 			}

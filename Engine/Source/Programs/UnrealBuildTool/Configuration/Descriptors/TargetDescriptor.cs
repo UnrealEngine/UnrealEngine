@@ -308,22 +308,22 @@ namespace UnrealBuildTool
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
 		/// <param name="arguments">Command-line arguments</param>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
-		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
-		/// <param name="bForceRulesCompile">Whether to always compile all rules assemblies</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine distribution</param>
+		/// <param name="skipRulesCompile">Whether to skip compiling rules assemblies</param>
+		/// <param name="forceRulesCompile">Whether to always compile all rules assemblies</param>
 		/// <param name="logger">Logger for output</param>
 		/// <returns>List of target descriptors</returns>
-		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, ILogger logger)
+		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments arguments, bool usePrecompiled, bool skipRulesCompile, bool forceRulesCompile, ILogger logger)
 		{
 			List<TargetDescriptor> targetDescriptors = [];
-			ParseCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, targetDescriptors, logger);
+			ParseCommandLine(arguments, usePrecompiled, skipRulesCompile, forceRulesCompile, targetDescriptors, logger);
 			return targetDescriptors;
 		}
 
 		public static IEnumerable<FileReference?> ParseCommandLineForProjects(CommandLineArguments arguments, ILogger logger)
 		{
 			List<TargetDescriptor> simplifiedTargetDescriptors = [];
-			ParseCommandLine(arguments, false, true, false, bCreateSimplifiedDescriptors: true, simplifiedTargetDescriptors, logger);
+			ParseCommandLine(arguments, false, true, false, createSimplifiedDescriptors: true, simplifiedTargetDescriptors, logger);
 			return simplifiedTargetDescriptors.Select(x => x.ProjectFile);
 		}
 
@@ -331,18 +331,18 @@ namespace UnrealBuildTool
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
 		/// <param name="arguments">Command-line arguments</param>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
-		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
-		/// <param name="bForceRulesCompile">Whether to always compile rules assemblies</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine distribution</param>
+		/// <param name="skipRulesCompile">Whether to skip compiling rules assemblies</param>
+		/// <param name="forceRulesCompile">Whether to always compile rules assemblies</param>
 		/// <param name="targetDescriptors">Receives the list of parsed target descriptors</param>
 		/// <param name="logger">Logger for output</param>
-		public static void ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
+		public static void ParseCommandLine(CommandLineArguments arguments, bool usePrecompiled, bool skipRulesCompile, bool forceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			// call the internal one
-			ParseCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, targetDescriptors, logger);
+			ParseCommandLine(arguments, usePrecompiled, skipRulesCompile, forceRulesCompile, createSimplifiedDescriptors: false, targetDescriptors, logger);
 		}
 
-		private static void ParseCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
+		private static void ParseCommandLine(CommandLineArguments arguments, bool usePrecompiled, bool skipRulesCompile, bool forceRulesCompile, bool createSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			List<string> targetLists;
 			arguments = arguments.Remove("-TargetList=", out targetLists);
@@ -367,7 +367,7 @@ namespace UnrealBuildTool
 						if (trimLine.Length > 0 && trimLine[0] != ';')
 						{
 							CommandLineArguments newArguments = arguments.Append(CommandLineArguments.Split(trimLine));
-							ParseCommandLine(newArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
+							ParseCommandLine(newArguments, usePrecompiled, skipRulesCompile, forceRulesCompile, createSimplifiedDescriptors, targetDescriptors, logger);
 						}
 					}
 				}
@@ -375,13 +375,13 @@ namespace UnrealBuildTool
 				foreach (string target in targets)
 				{
 					CommandLineArguments newArguments = arguments.Append(CommandLineArguments.Split(target));
-					ParseCommandLine(newArguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
+					ParseCommandLine(newArguments, usePrecompiled, skipRulesCompile, forceRulesCompile, createSimplifiedDescriptors, targetDescriptors, logger);
 				}
 			}
 			else
 			{
 				// Otherwise just process the whole command line together
-				ParseSingleCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors, targetDescriptors, logger);
+				ParseSingleCommandLine(arguments, usePrecompiled, skipRulesCompile, forceRulesCompile, createSimplifiedDescriptors, targetDescriptors, logger);
 			}
 		}
 
@@ -389,18 +389,18 @@ namespace UnrealBuildTool
 		/// Parse a list of target descriptors from the command line
 		/// </summary>
 		/// <param name="arguments">Command-line arguments</param>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine distribution</param>
-		/// <param name="bSkipRulesCompile">Whether to skip compiling rules assemblies</param>
-		/// <param name="bForceRulesCompile">Whether to always compile all rules assemblies</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine distribution</param>
+		/// <param name="skipRulesCompile">Whether to skip compiling rules assemblies</param>
+		/// <param name="forceRulesCompile">Whether to always compile all rules assemblies</param>
 		/// <param name="targetDescriptors">List of target descriptors</param>
 		/// <param name="logger">Logger for output</param>
-		public static void ParseSingleCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
+		public static void ParseSingleCommandLine(CommandLineArguments arguments, bool usePrecompiled, bool skipRulesCompile, bool forceRulesCompile, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			// call the internal one
-			ParseSingleCommandLine(arguments, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, bCreateSimplifiedDescriptors: false, targetDescriptors, logger);
+			ParseSingleCommandLine(arguments, usePrecompiled, skipRulesCompile, forceRulesCompile, createSimplifiedDescriptors: false, targetDescriptors, logger);
 		}
 
-		private static void ParseSingleCommandLine(CommandLineArguments arguments, bool bUsePrecompiled, bool bSkipRulesCompile, bool bForceRulesCompile, bool bCreateSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
+		private static void ParseSingleCommandLine(CommandLineArguments arguments, bool usePrecompiled, bool skipRulesCompile, bool forceRulesCompile, bool createSimplifiedDescriptors, List<TargetDescriptor> targetDescriptors, ILogger logger)
 		{
 			List<UnrealTargetPlatform> platforms = [];
 			List<UnrealTargetConfiguration> configurations = [];
@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 			}
 
 			// make a single simple descriptor with out a lot of processing or rules assembly creation
-			if (bCreateSimplifiedDescriptors)
+			if (createSimplifiedDescriptors)
 			{
 				// we expect either a targetname from the above loop, or -targetype combined with -project, so we should have -project or a TargetName already
 				string? targetName = targetNames.FirstOrDefault();
@@ -546,11 +546,11 @@ namespace UnrealBuildTool
 
 						if (projectFile == null)
 						{
-							targetNames.Add(RulesCompiler.CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, null, logger));
+							targetNames.Add(RulesCompiler.CreateEngineRulesAssembly(usePrecompiled, skipRulesCompile, forceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, null, logger));
 						}
 						else
 						{
-							targetNames.Add(RulesCompiler.CreateProjectRulesAssembly(projectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, projectFile, logger));
+							targetNames.Add(RulesCompiler.CreateProjectRulesAssembly(projectFile, usePrecompiled, skipRulesCompile, forceRulesCompile, logger).GetTargetNameByType(targetType, platform, configuration, projectFile, logger));
 						}
 					}
 

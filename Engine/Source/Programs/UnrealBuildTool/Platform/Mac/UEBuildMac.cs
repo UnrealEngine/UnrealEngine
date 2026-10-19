@@ -106,9 +106,9 @@ namespace UnrealBuildTool
 		}
 
 		private static readonly Dictionary<string, UnrealArchitectures> s_projectArchitectureCache = [];
-		private static UnrealArchitectures GetProjectArchitectures(FileReference? projectFile, string? targetName, bool bGetAllSupported, bool bIsDistributionMode)
+		private static UnrealArchitectures GetProjectArchitectures(FileReference? projectFile, string? targetName, bool getAllSupported, bool isDistributionMode)
 		{
-			string key = $"{projectFile}{targetName}{bGetAllSupported}{bIsDistributionMode}";
+			string key = $"{projectFile}{targetName}{getAllSupported}{isDistributionMode}";
 			lock (s_projectArchitectureCache)
 			{
 				UnrealArchitectures? cachedArches;
@@ -118,8 +118,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool bIsEditor = false;
-			bool bIsBuildMachine = Unreal.IsBuildMachine();
+			bool isEditor = false;
+			bool isBuildMachine = Unreal.IsBuildMachine();
 
 			// get project ini from ProjetFile, or if null, then try to get it from the target rules
 			if (targetName != null)
@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 					// back to this function to get the ActiveArchitectures! in this case the arch is unimportant
 					UnrealArchitectures dummyArchitectures = new(UnrealArch.X64);
 					TargetRules? rules = rulesAsm.CreateTargetRules(targetName, UnrealTargetPlatform.Mac, UnrealTargetConfiguration.Development, dummyArchitectures, projectFile, null, Log.Logger, ValidationOptions: TargetRulesValidationOptions.ValidateNothing);
-					bIsEditor = rules.Type == TargetType.Editor;
+					isEditor = rules.Type == TargetType.Editor;
 
 					// the projectfile passed in may be a game's uproject file that we are compiling a program in the context of, 
 					// but we still want the settings for the program
@@ -158,20 +158,20 @@ namespace UnrealBuildTool
 			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, UnrealTargetPlatform.Mac);
 
 			// get values from project ini
-			string supportKey = bIsEditor ? "EditorTargetArchitecture" : "TargetArchitecture";
-			string defaultKey = bIsEditor ? "EditorDefaultArchitecture" : "DefaultArchitecture";
+			string supportKey = isEditor ? "EditorTargetArchitecture" : "TargetArchitecture";
+			string defaultKey = isEditor ? "EditorDefaultArchitecture" : "DefaultArchitecture";
 			string supportedArchitecture;
 			string defaultArchitecture;
-			bool bBuildAllSupportedOnBuildMachine;
+			bool buildAllSupportedOnBuildMachine;
 			engineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", supportKey, out supportedArchitecture);
 			engineIni.GetString("/Script/MacTargetPlatform.MacTargetSettings", defaultKey, out defaultArchitecture);
-			engineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out bBuildAllSupportedOnBuildMachine);
+			engineIni.GetBool("/Script/MacTargetPlatform.MacTargetSettings", "bBuildAllSupportedOnBuildMachine", out buildAllSupportedOnBuildMachine);
 
-			bool bSupportsArm64 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
-			bool bSupportsX86 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
+			bool supportsArm64 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase);
+			bool supportsX86 = supportedArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) || supportedArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase);
 
 			// make sure we found a good value
-			if (!bSupportsArm64 && !bSupportsX86)
+			if (!supportsArm64 && !supportsX86)
 			{
 				throw new BuildException($"Unknown {supportKey} value found ('{supportedArchitecture}') in .ini");
 			}
@@ -180,14 +180,14 @@ namespace UnrealBuildTool
 			List<UnrealArch> architectures = [];
 
 			// return all supported if getting supported, compiling for distribution, or we want active, and "universal" is selected
-			if (bGetAllSupported || bIsDistributionMode || defaultArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) ||
-				(bIsBuildMachine && bBuildAllSupportedOnBuildMachine))
+			if (getAllSupported || isDistributionMode || defaultArchitecture.Contains("universal", StringComparison.OrdinalIgnoreCase) ||
+				(isBuildMachine && buildAllSupportedOnBuildMachine))
 			{
-				if (bSupportsArm64)
+				if (supportsArm64)
 				{
 					architectures.Add(UnrealArch.Arm64);
 				}
-				if (bSupportsX86)
+				if (supportsX86)
 				{
 					architectures.Add(UnrealArch.X64);
 				}
@@ -195,11 +195,11 @@ namespace UnrealBuildTool
 			else if (defaultArchitecture.Contains("host", StringComparison.OrdinalIgnoreCase))
 			{
 				// if we don't support Arm, then always use X64, otherwise use whatever the host arch is
-				architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
+				architectures.Add(supportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
 			}
 			else if (defaultArchitecture.Contains("apple", StringComparison.OrdinalIgnoreCase))
 			{
-				if (!bSupportsArm64)
+				if (!supportsArm64)
 				{
 					throw new BuildException($"{defaultKey} is set to {defaultArchitecture}, but AppleSilicon is not a supported architecture");
 				}
@@ -207,7 +207,7 @@ namespace UnrealBuildTool
 			}
 			else if (defaultArchitecture.Contains("intel", StringComparison.OrdinalIgnoreCase))
 			{
-				if (!bSupportsX86)
+				if (!supportsX86)
 				{
 					throw new BuildException($"{defaultKey} is set to {defaultArchitecture}, but Intel is not a supported architecture");
 				}
@@ -319,10 +319,10 @@ namespace UnrealBuildTool
 		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
 			// don't do any target platform stuff if SDK is not available
-			bool bIsPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, bIgnoreSDKCheck: true);
-			bool bIsPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
+			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true);
+			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
 
-			if (!bIsPlatformAvailableForTarget)
+			if (!isPlatformAvailableForTarget)
 			{
 				return;
 			}
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 				if (ModuleName == "Engine")
 				{
 					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
-					if (bIsPlatformAvailableForTargetWithSDK)
+					if (isPlatformAvailableForTargetWithSDK)
 					{
 						Rules.DynamicallyLoadedModuleNames.AddAll("MacTargetPlatform", "MacTargetPlatformControls", "MacPlatformEditor");
 					}
@@ -377,13 +377,13 @@ namespace UnrealBuildTool
 		/// <param name="Target">The target being build</param>
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
-			bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = Target.bForceBuildShaderFormats;
 
 			if (!Target.bBuildRequiresCookedData)
 			{
 				if (ModuleName == "TargetPlatform")
 				{
-					bBuildShaderFormats = true;
+					buildShaderFormats = true;
 				}
 			}
 
@@ -397,7 +397,7 @@ namespace UnrealBuildTool
 					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformControls");
 				}
 
-				if (bBuildShaderFormats)
+				if (buildShaderFormats)
 				{
 					// Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
 					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");

@@ -185,12 +185,12 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 		PlatformProjectGeneratorCollection PlatformProjectGenerators,
 		ILogger Logger)
 	{
-		bool bPreferBuildByDefault = SolutionCombination.ProjectTargetType is TargetType.Game or TargetType.Editor;
-		return GetMatchingProjectContextForCSharp(bPreferBuildByDefault, SolutionCombination.SolutionConfiguration);
+		bool preferBuildByDefault = SolutionCombination.ProjectTargetType is TargetType.Game or TargetType.Editor;
+		return GetMatchingProjectContextForCSharp(preferBuildByDefault, SolutionCombination.SolutionConfiguration);
 	}
 
 	public MSBuildProjectContext GetMatchingProjectContextForCSharp(
-		bool bPreferBuildByDefault,
+		bool preferBuildByDefault,
 		string solutionConfiguration)
 	{
 		// Find the matching platform name
@@ -220,10 +220,10 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 		}
 
 		// Figure out whether to build it by default
-		bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets || bPreferBuildByDefault;
+		bool buildByDefault = ShouldBuildByDefaultForSolutionTargets || preferBuildByDefault;
 
 		// Create the context
-		return new MSBuildProjectContext(projectConfigurationName, projectPlatformName) { bBuildByDefault = bBuildByDefault };
+		return new MSBuildProjectContext(projectConfigurationName, projectPlatformName) { BuildByDefault = buildByDefault };
 	}
 
 	/// <summary>

@@ -26,7 +26,7 @@ public class AutoRTFMModuleDefaultsTests
 
 	private static CppRootPaths MakeGlobalRootPaths(bool useVfs)
 	{
-		CppRootPaths rootPaths = new() { bUseVfs = useVfs };
+		CppRootPaths rootPaths = new() { UseVfs = useVfs };
 		rootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 		return rootPaths;
 	}

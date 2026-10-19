@@ -22,7 +22,7 @@ namespace UnrealBuildTool
 	{
 		/// True if intellisense data should be generated (takes a while longer)
 		/// Now this is needed for project target generation.
-		const bool bGenerateIntelliSenseData = true;
+		const bool GenerateIntelliSenseData = true;
 
 		/// Default constructor
 		public MakefileGenerator(FileReference? inOnlyGameProject, CSharpProjectCache csharpProjCache)
@@ -33,7 +33,7 @@ namespace UnrealBuildTool
 		/// True if we should include IntelliSense data in the generated project files when possible
 		public override bool ShouldGenerateIntelliSenseData()
 		{
-			return bGenerateIntelliSenseData;
+			return GenerateIntelliSenseData;
 		}
 
 		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
@@ -47,8 +47,8 @@ namespace UnrealBuildTool
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
-			bool bSuccess = true;
-			return bSuccess;
+			bool success = true;
+			return success;
 		}
 
 		private bool WriteMakefile(ILogger logger)

@@ -17,7 +17,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Version of Arm64 that can interop with X64 (Emulation Compatible)
 		/// </summary>
-		public static UnrealArch Arm64ec { get; } = FindOrAddByName("arm64ec", bIsX64: false);
+		public static UnrealArch Arm64ec { get; } = FindOrAddByName("arm64ec", isX64: false);
 
 		private struct WindowsArchInfo
 		{
@@ -1085,7 +1085,7 @@ namespace UnrealBuildTool
 	/// Information about a particular Visual Studio installation
 	/// </summary>
 	[DebuggerDisplay("{BaseDir}")]
-	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool bCommunity, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
+	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool community, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
 	{
 		/// <summary>
 		/// Compiler type
@@ -1105,7 +1105,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether it's a community edition of Visual Studio.
 		/// </summary>
-		public bool bCommunity { get; } = bCommunity;
+		public bool Community { get; } = community;
 
 		/// <summary>
 		/// The release channel of this installation
@@ -1205,8 +1205,8 @@ namespace UnrealBuildTool
 			{
 				Target.WindowsPlatform.Architecture = Target.Architecture;
 
-				bool bCompilingForArm = !Target.Architecture.bIsX64;
-				if (bCompilingForArm && Target.Name != "UnrealHeaderTool")
+				bool compilingForArm = !Target.Architecture.bIsX64;
+				if (compilingForArm && Target.Name != "UnrealHeaderTool")
 				{
 					// VTune does not support ARM
 					Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
@@ -1505,7 +1505,7 @@ namespace UnrealBuildTool
 		{
 			// An installed engine ships prebuilt binaries and objects that are only compatible with the compiler that produced them.
 			// This runs before any module is set up so the mismatch is reported instead of causing a build or runtime issue.
-			if (Unreal.IsEngineInstalled() && !ProjectFileGenerator.bGenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			if (Unreal.IsEngineInstalled() && !ProjectFileGenerator.GenerateProjectFiles && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
 				FileReference engineReceiptFile = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, UEBuildTarget.GetAppName(target), target.Platform, target.Configuration, target.Architectures);
 
@@ -1600,7 +1600,7 @@ namespace UnrealBuildTool
 		/// Gets the default compiler which should be used, if it's not set explicitly by the target, command line, or config file.
 		/// </summary>
 		/// <returns>The default compiler version</returns>
-		internal static WindowsCompiler GetDefaultCompiler(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool bSkipWarning = false)
+		internal static WindowsCompiler GetDefaultCompiler(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool skipWarning = false)
 		{
 			IEnumerable<WindowsCompiler> preferredCompilers = GetPreferredCompilers(targetRules);
 			if (preferredCompilers.Any())
@@ -1610,7 +1610,7 @@ namespace UnrealBuildTool
 				{
 					if (compiler != preferredCompilers.First())
 					{
-						logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} preferred compiler {Preferred} not available, compiler set to {Compiler}", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, preferredCompilers.First(), compiler);
+						logger.Log(skipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} preferred compiler {Preferred} not available, compiler set to {Compiler}", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, preferredCompilers.First(), compiler);
 					}
 					else
 					{
@@ -1618,17 +1618,17 @@ namespace UnrealBuildTool
 					}
 					return compiler;
 				}
-				logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, String.Join(',', preferredCompilers));
+				logger.Log(skipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", targetRules?.Name ?? "Default", targetRules?.Platform ?? UnrealTargetPlatform.Win64, architecture, String.Join(',', preferredCompilers));
 			}
 
-			return GetDefaultToolchain(targetRules, architecture, logger, bSkipWarning);
+			return GetDefaultToolchain(targetRules, architecture, logger, skipWarning);
 		}
 
 		/// <summary>
 		/// Gets the default toolchain which should be used, if it's not set explicitly by the target, command line, or config file.
 		/// </summary>
 		/// <returns>The default toolchain version</returns>
-		internal static WindowsCompiler GetDefaultToolchain(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool bSkipWarning = false)
+		internal static WindowsCompiler GetDefaultToolchain(TargetRules? targetRules, UnrealArch architecture, ILogger logger, bool skipWarning = false)
 		{
 			// If the compiler is set to MSVC, it should also be used as the toolchain
 			if (targetRules?.WindowsPlatform.Compiler.IsMSVC() == true)
@@ -1638,7 +1638,7 @@ namespace UnrealBuildTool
 
 			// Check if any valid compilers are installed so a warning can be shown if none are available
 			bool compilerAvailable = MicrosoftPlatformSDK.HasValidCompiler(WindowsCompiler.VisualStudio, architecture, NullLogger.Instance);
-			if (!compilerAvailable && !bSkipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
+			if (!compilerAvailable && !skipWarning && !MicrosoftPlatformSDK.IgnoreToolchainErrors)
 			{
 				UEBuildPlatformSDK? sdk = GetSDK(UnrealTargetPlatform.Win64);
 				VersionNumber? minimumMsvcVersion = sdk?.GetVersionNumberFromConfig("MinimumVisualCppVersion");
@@ -1900,13 +1900,13 @@ namespace UnrealBuildTool
 		/// <param name="Target">The target being build</param>
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
-			bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = Target.bForceBuildShaderFormats;
 
 			if (!Target.bBuildRequiresCookedData && Target.Type != TargetType.Program)
 			{
 				if (ModuleName == "TargetPlatform")
 				{
-					bBuildShaderFormats = true;
+					buildShaderFormats = true;
 				}
 			}
 
@@ -1926,7 +1926,7 @@ namespace UnrealBuildTool
 					Rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformControls");
 				}
 
-				if (bBuildShaderFormats)
+				if (buildShaderFormats)
 				{
 					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
 					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
@@ -1981,23 +1981,23 @@ namespace UnrealBuildTool
 
 			// Explicitly exclude the MS C++ runtime libraries we're not using, to ensure other libraries we link with use the same
 			// runtime library as the engine.
-			bool bUseDebugCRT = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
-			if (!Target.bUseStaticCRT || bUseDebugCRT)
+			bool useDebugCRT = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
+			if (!Target.bUseStaticCRT || useDebugCRT)
 			{
 				LinkEnvironment.ExcludedLibraries.Add("LIBCMT");
 				LinkEnvironment.ExcludedLibraries.Add("LIBCPMT");
 			}
-			if (!Target.bUseStaticCRT || !bUseDebugCRT)
+			if (!Target.bUseStaticCRT || !useDebugCRT)
 			{
 				LinkEnvironment.ExcludedLibraries.Add("LIBCMTD");
 				LinkEnvironment.ExcludedLibraries.Add("LIBCPMTD");
 			}
-			if (Target.bUseStaticCRT || bUseDebugCRT)
+			if (Target.bUseStaticCRT || useDebugCRT)
 			{
 				LinkEnvironment.ExcludedLibraries.Add("MSVCRT");
 				LinkEnvironment.ExcludedLibraries.Add("MSVCPRT");
 			}
-			if (Target.bUseStaticCRT || !bUseDebugCRT)
+			if (Target.bUseStaticCRT || !useDebugCRT)
 			{
 				LinkEnvironment.ExcludedLibraries.Add("MSVCRTD");
 				LinkEnvironment.ExcludedLibraries.Add("MSVCPRTD");
@@ -2159,7 +2159,7 @@ namespace UnrealBuildTool
 			//       data completely.
 			if (!Target.WindowsPlatform.bNoLinkerDebugInfo)
 			{
-				GlobalLinkEnvironment.bCreateDebugInfo = true;
+				GlobalLinkEnvironment.CreateDebugInfo = true;
 			}
 		}
 

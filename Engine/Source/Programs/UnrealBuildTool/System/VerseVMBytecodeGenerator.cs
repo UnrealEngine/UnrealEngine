@@ -320,8 +320,8 @@ namespace UnrealBuildTool
 				s.Append($"    static constexpr bool bYields = {inst._Yields.ToCpp()};\n\n");
 
 				// Constructor
-				bool bWriteBarrier = inst.Args.Any(arg => arg.Role == Role.Immediate && arg.Arity != Arity.Variadic);
-				IEnumerable<string> context = bWriteBarrier ? Extensions.Yield("FAccessContext Context") : [];
+				bool writeBarrier = inst.Args.Any(arg => arg.Role == Role.Immediate && arg.Arity != Arity.Variadic);
+				IEnumerable<string> context = writeBarrier ? Extensions.Yield("FAccessContext Context") : [];
 				IEnumerable<string> operands = inst.Args.Select(arg =>
 				{
 					switch (arg.Arity)
@@ -617,7 +617,7 @@ namespace UnrealBuildTool
 			return s.ToString();
 		}
 
-		private static void EmitReflectionMethods(StringBuilder s, Instruction inst, bool bIsSuspensionCapture)
+		private static void EmitReflectionMethods(StringBuilder s, Instruction inst, bool isSuspensionCapture)
 		{
 			s.Append("    template <typename FunctionType>\n");
 			s.Append("    void ForEachOperand(FunctionType&& Function)\n");
@@ -626,7 +626,7 @@ namespace UnrealBuildTool
 			{
 				s.Append($"        Function({arg.Role.ToCpp()}, {arg.Name}, TEXT(\"{arg.Name}\"));\n");
 			}
-			if (bIsSuspensionCapture)
+			if (isSuspensionCapture)
 			{
 				if (inst._CapturesIncomingEffectToken)
 				{
@@ -784,8 +784,8 @@ namespace UnrealBuildTool
 			Action<string, Func<string>> genFile = (fileName, method) =>
 			{
 				FileReference file = FileReference.Combine(genDirectory, fileName);
-				bool bWritten = FileReference.WriteAllTextIfDifferent(file, method());
-				logger.LogDebug("\tWriting out generated header file. Changed:{Changed} Path:'{Path}'", bWritten, file);
+				bool written = FileReference.WriteAllTextIfDifferent(file, method());
+				logger.LogDebug("\tWriting out generated header file. Changed:{Changed} Path:'{Path}'", written, file);
 			};
 
 			genFile("VVMBytecodeOps.gen.h", EmitBytecodeMacroList);

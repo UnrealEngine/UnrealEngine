@@ -344,11 +344,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Output a line of text from a local process. Implemented as a separate function to give a useful function name in the UAT log prefix.
 		/// </summary>
-		static void LocalProcessOutput(DataReceivedEventArgs args, bool bIsError, ILogger logger)
+		static void LocalProcessOutput(DataReceivedEventArgs args, bool isError, ILogger logger)
 		{
 			if (args != null && args.Data != null)
 			{
-				if (bIsError)
+				if (isError)
 				{
 					logger.LogError("{Message}", args.Data.TrimEnd());
 				}
@@ -676,7 +676,7 @@ namespace UnrealBuildTool
 			}
 			char prevC = '\0';
 			// Don't check for double separators until we run across a valid dir name. Paths that start with '//' or '\\' can still be valid.
-			bool bCanCheckDoubleSeparators = false;
+			bool canCheckDoubleSeparators = false;
 			for (int index = 0; index < FilePath.Length; ++index)
 			{
 				char c = FilePath[index];
@@ -688,7 +688,7 @@ namespace UnrealBuildTool
 						cleanPath ??= new StringBuilder(FilePath.Substring(0, index), FilePath.Length);
 					}
 
-					if (bCanCheckDoubleSeparators && c == prevC)
+					if (canCheckDoubleSeparators && c == prevC)
 					{
 						cleanPath ??= new StringBuilder(FilePath.Substring(0, index), FilePath.Length);
 						continue;
@@ -697,7 +697,7 @@ namespace UnrealBuildTool
 				else
 				{
 					// First non-separator character, safe to check double separators
-					bCanCheckDoubleSeparators = true;
+					canCheckDoubleSeparators = true;
 				}
 
 				cleanPath?.Append(c);
@@ -714,12 +714,12 @@ namespace UnrealBuildTool
 		public static string CollapseRelativeDirectories(string InPath)
 		{
 			string localString = InPath;
-			bool bHadBackSlashes = false;
+			bool hadBackSlashes = false;
 			// look to see what kind of slashes we had
 			if (localString.Contains('\\', StringComparison.Ordinal))
 			{
 				localString = localString.Replace("\\", "/", StringComparison.Ordinal);
-				bHadBackSlashes = true;
+				hadBackSlashes = true;
 			}
 
 			string parentDir = "/..";
@@ -778,7 +778,7 @@ namespace UnrealBuildTool
 			localString = localString.Replace("./", "", StringComparison.Ordinal);
 
 			// restore back slashes now
-			if (bHadBackSlashes)
+			if (hadBackSlashes)
 			{
 				localString = localString.Replace("/", "\\", StringComparison.Ordinal);
 			}
@@ -1200,14 +1200,14 @@ namespace UnrealBuildTool
 				{
 					currentArgument.Clear();
 
-					bool bInQuotes = false;
+					bool inQuotes = false;
 					for (; idx < CommandLine.Length; idx++)
 					{
 						if (CommandLine[idx] == '\"')
 						{
-							bInQuotes ^= true;
+							inQuotes ^= true;
 						}
-						else if (CommandLine[idx] == ' ' && !bInQuotes)
+						else if (CommandLine[idx] == ' ' && !inQuotes)
 						{
 							break;
 						}
@@ -1443,16 +1443,16 @@ namespace UnrealBuildTool
 		internal static FileReference? s_writeFileIfChangedTrace = null;
 		internal static string s_writeFileIfChangedContext = "";
 
-		static void RecordWriteFileIfChanged(FileReference file, bool bNew, bool bChanged, ILogger logger)
+		static void RecordWriteFileIfChanged(FileReference file, bool bNew, bool changed, ILogger logger)
 		{
 			int newWriteRequestCount = 1;
-			int newActualWriteCount = bChanged ? 1 : 0;
+			int newActualWriteCount = changed ? 1 : 0;
 
-			bool bOverrideLogEventType = FileReference.Equals(s_writeFileIfChangedTrace, file);
+			bool overrideLogEventType = FileReference.Equals(s_writeFileIfChangedTrace, file);
 			LogLevel overrideType = LogLevel.Information;
 
 			string prefix = "";
-			if (bOverrideLogEventType)
+			if (overrideLogEventType)
 			{
 				prefix = "[TraceWrites] ";
 			}
@@ -1476,19 +1476,19 @@ namespace UnrealBuildTool
 					{
 						if (bNew)
 						{
-							logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+							logger.Log(overrideLogEventType ? overrideType : LogLevel.Warning,
 								"{Prefix}Writing a file that previously existed was not overwritten and then removed: \"{File}\"{Context}", prefix, file, context);
 						}
 						else
 						{
-							if (bChanged)
+							if (changed)
 							{
-								logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+								logger.Log(overrideLogEventType ? overrideType : LogLevel.Warning,
 									"{Prefix}Writing a file that previously was not written \"{File}\"{Context}", prefix, file, context);
 							}
 							else
 							{
-								if (bOverrideLogEventType)
+								if (overrideLogEventType)
 								{
 									logger.Log(overrideType,
 										"{Prefix}Not writing a file that was previously not written: \"{File}\"{Context}", prefix, file, context);
@@ -1500,19 +1500,19 @@ namespace UnrealBuildTool
 					{
 						if (bNew)
 						{
-							logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+							logger.Log(overrideLogEventType ? overrideType : LogLevel.Warning,
 								"{Prefix}Re-writing a file that was previously written and then removed: \"{File}\"{Context}", prefix, file, context);
 						}
 						else
 						{
-							if (bChanged)
+							if (changed)
 							{
-								logger.Log(bOverrideLogEventType ? overrideType : LogLevel.Warning,
+								logger.Log(overrideLogEventType ? overrideType : LogLevel.Warning,
 									"{Prefix}Re-writing a file that was previously written: \"{File}\"{Context}", prefix, file, context);
 							}
 							else
 							{
-								if (bOverrideLogEventType)
+								if (overrideLogEventType)
 								{
 									logger.Log(overrideType,
 										"{Prefix}Not writing a file that was previously written: \"{File}\"{Context}", prefix, file, context);
@@ -1531,7 +1531,7 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							if (bChanged)
+							if (changed)
 							{
 								logger.LogInformation("{Prefix}Writing changed file: \"{File}\"{Context}", prefix, file, context);
 							}
@@ -1588,7 +1588,7 @@ namespace UnrealBuildTool
 				FileReference.WriteAllText(location, contents);
 				fileItem.ResetCachedInfo();
 
-				RecordWriteFileIfChanged(fileItem.Location, bNew: true, bChanged: true, logger);
+				RecordWriteFileIfChanged(fileItem.Location, bNew: true, changed: true, logger);
 			}
 			else
 			{
@@ -1610,11 +1610,11 @@ namespace UnrealBuildTool
 					FileReference.WriteAllText(location, contents);
 					fileItem.ResetCachedInfo();
 
-					RecordWriteFileIfChanged(fileItem.Location, bNew: false, bChanged: true, logger);
+					RecordWriteFileIfChanged(fileItem.Location, bNew: false, changed: true, logger);
 				}
 				else
 				{
-					RecordWriteFileIfChanged(fileItem.Location, bNew: false, bChanged: false, logger);
+					RecordWriteFileIfChanged(fileItem.Location, bNew: false, changed: false, logger);
 				}
 			}
 		}

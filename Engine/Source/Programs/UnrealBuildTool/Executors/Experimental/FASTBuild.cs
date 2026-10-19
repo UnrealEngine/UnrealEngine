@@ -878,9 +878,9 @@ namespace UnrealBuildTool
 						toolchainVersion: null,
 						windowsSdkVersion: null,
 						suppliedSdkDirectoryForVersion: null,
-						bUseCPPWinRT: false,
-						bAllowRadLinker: false,
-						bAllowRadObj: false,
+						useCPPWinRT: false,
+						allowRadLinker: false,
+						allowRadObj: false,
 						logger);
 				}
 			}

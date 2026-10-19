@@ -257,7 +257,7 @@ namespace UnrealBuildTool.Modes
 			}
 		}
 
-		public void WritePluginsListing(UEBuildTarget target, ILogger logger, bool bAllPlugins = false)
+		public void WritePluginsListing(UEBuildTarget target, ILogger logger, bool allPlugins = false)
 		{
 			// TODO: The path listing file won't match the .pth generated in-engine.
 			//		 In particular the additional paths setting
@@ -272,7 +272,7 @@ namespace UnrealBuildTool.Modes
 			}
 
 			List<PluginInfo> checkPlugins = [];
-			if (bAllPlugins)
+			if (allPlugins)
 			{
 				checkPlugins.AddAll([.. Plugins.ReadEnginePlugins(Unreal.EngineDirectory)]);
 				checkPlugins.AddAll([.. Plugins.ReadProjectPlugins(target.ProjectDirectory)]);
@@ -396,14 +396,14 @@ namespace UnrealBuildTool.Modes
 			}
 		}
 
-		public bool ParsePluginDependencies(bool bPipStrictHashCheck = true)
+		public bool ParsePluginDependencies(bool pipStrictHashCheck = true)
 		{
 			FileReference mergedReqsInFile = FileReference.Combine(_installDir, MergedReqsInFilename);
 			FileReference mergedRequirmentsFile = FileReference.Combine(_installDir, MergedRequirementsFilename);
 
 			// NOTE: Hashes are all-or-nothing so if we are ignoring, just remove them all with the parser
 			string disableHashing = "";
-			if (!bPipStrictHashCheck)
+			if (!pipStrictHashCheck)
 			{
 				disableHashing = "--disable-hashes";
 			}
@@ -414,7 +414,7 @@ namespace UnrealBuildTool.Modes
 			}
 		}
 
-		public bool InstallPluginDependencies(bool bPipStrictHashCheck = true, bool offlineOnly = false, string? forceIndexUrl = null)
+		public bool InstallPluginDependencies(bool pipStrictHashCheck = true, bool offlineOnly = false, string? forceIndexUrl = null)
 		{
 			FileReference mergedRequirementsFile = FileReference.Combine(_installDir, MergedRequirementsFilename);
 			FileReference extraUrlsFile = FileReference.Combine(_installDir, ExtraUrlsFilename);
@@ -432,7 +432,7 @@ namespace UnrealBuildTool.Modes
 
 			// Pip install from merged requirments
 			// TODO: Support pip-tools compile/sync system
-			return PipInstall(mergedRequirementsFile, extraUrls, bPipStrictHashCheck, offlineOnly, forceIndexUrl);
+			return PipInstall(mergedRequirementsFile, extraUrls, pipStrictHashCheck, offlineOnly, forceIndexUrl);
 		}
 
 		public bool ViewInstalledLicenses()
@@ -538,7 +538,7 @@ namespace UnrealBuildTool.Modes
 			DirectoryReference.CreateDirectory(_installDir);
 		}
 
-		private bool PipInstall(FileReference requirementsFile, string[]? extraUrls, bool bPipStrictHashCheck, bool offlineOnly, string? forceIndexUrl)
+		private bool PipInstall(FileReference requirementsFile, string[]? extraUrls, bool pipStrictHashCheck, bool offlineOnly, string? forceIndexUrl)
 		{
 			string[] reqs = FileReference.ReadAllLines(requirementsFile);
 			int requirementsCount = reqs.Length;
@@ -549,7 +549,7 @@ namespace UnrealBuildTool.Modes
 			}
 
 			string args = "-m pip install --disable-pip-version-check --only-binary=:all:";
-			if (bPipStrictHashCheck)
+			if (pipStrictHashCheck)
 			{
 				args += " --require-hashes";
 			}

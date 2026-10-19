@@ -91,7 +91,7 @@ namespace UnrealBuildTool.GDK
 
 			if (!IsDLC)
 			{
-				if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bMSAFullTrust", out bool bMSAFullTrust) && bMSAFullTrust)
+				if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bMSAFullTrust", out bool msaFullTrust) && msaFullTrust)
 				{
 					game.Add(new XElement(XName.Get("MSAFullTrust"), "true"));
 				}
@@ -121,7 +121,7 @@ namespace UnrealBuildTool.GDK
 				// but keeping this here in case Manifest version is overridden.  
 				if (manifestVersion == 0) // ModFolder is deprecated in Manifest Version 1
 				{
-					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bUseModFolder", out bool bUseModFolder) && bUseModFolder)
+					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bUseModFolder", out bool useModFolder) && useModFolder)
 					{
 						if (EngineIni.GetString(IniSection_PlatformTargetSettings, "ModFolder", out string modFolder) && !String.IsNullOrEmpty(modFolder))
 						{
@@ -157,9 +157,9 @@ namespace UnrealBuildTool.GDK
 				dependencyList.Add(new XElement(XName.Get("KnownDependency"), new XAttribute(XName.Get("Name"), "VC14")));
 			}
 
-			bool bNeedsDX11 = (GetConfigString("DefaultGraphicsRHI", null) == "DefaultGraphicsRHI_DX11") ||
+			bool needsDX11 = (GetConfigString("DefaultGraphicsRHI", null) == "DefaultGraphicsRHI_DX11") ||
 							  (GetConfigBool("bAlwaysIncludeDX11Dependency", null));
-			if (bNeedsDX11)
+			if (needsDX11)
 			{
 				// this will cause DX DLL loads to be redirected from %System32% to %ProgramFiles%\WindowsApps\Microsoft.DirectXRuntime_9.29.1974.0_x64__8wekyb3d8bbwe
 				Log.TraceInformationOnce("Adding KnownDependency on DX11 redist in MicrosoftGame.config");

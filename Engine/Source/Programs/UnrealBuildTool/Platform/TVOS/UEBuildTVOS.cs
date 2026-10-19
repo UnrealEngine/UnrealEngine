@@ -20,8 +20,8 @@ namespace UnrealBuildTool
 
 	class TVOSProvisioningData : IOSProvisioningData
 	{
-		public TVOSProvisioningData(TVOSProjectSettings projectSettings, bool bForDistribution, ILogger logger)
-			: base(projectSettings, true, bForDistribution, logger)
+		public TVOSProvisioningData(TVOSProjectSettings projectSettings, bool forDistribution, ILogger logger)
+			: base(projectSettings, true, forDistribution, logger)
 		{
 		}
 	}
@@ -56,14 +56,14 @@ namespace UnrealBuildTool
 			return new TVOSProjectSettings(ProjectFile, Bundle);
 		}
 
-		public TVOSProvisioningData ReadProvisioningData(TVOSProjectSettings projectSettings, bool bForDistribution = false)
+		public TVOSProvisioningData ReadProvisioningData(TVOSProjectSettings projectSettings, bool forDistribution = false)
 		{
-			return (TVOSProvisioningData)base.ReadProvisioningData(projectSettings, bForDistribution);
+			return (TVOSProvisioningData)base.ReadProvisioningData(projectSettings, forDistribution);
 		}
 
-		protected override IOSProvisioningData CreateProvisioningData(IOSProjectSettings ProjectSettings, bool bForDistribution)
+		protected override IOSProvisioningData CreateProvisioningData(IOSProjectSettings ProjectSettings, bool forDistribution)
 		{
-			return new TVOSProvisioningData((TVOSProjectSettings)ProjectSettings, bForDistribution, Logger);
+			return new TVOSProvisioningData((TVOSProjectSettings)ProjectSettings, forDistribution, Logger);
 		}
 
 		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)

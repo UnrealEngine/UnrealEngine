@@ -81,29 +81,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If true, build exports lib
 		/// </summary>
-		public bool bAllowExports = false;
+		public bool AllowExports = false;
 
 		/// <summary>
 		/// If true, create a separate import library
 		/// </summary>
-		public bool bCreateImportLibrarySeparately = false;
+		public bool CreateImportLibrarySeparately = false;
 
 		/// <summary>
 		/// If true, creates an additional console application. Hack for Windows, where it's not possible to conditionally inherit a parent's console Window depending on how
 		/// the application is invoked; you have to link the same executable with a different subsystem setting.
 		/// </summary>
-		public bool bBuildAdditionalConsoleApp = false;
+		public bool BuildAdditionalConsoleApp = false;
 
 		/// <summary>
 		/// If true, replaces the executable with a console application. Hack for Windows, where it's not possible to conditionally inherit a parent's console Window depending on how
 		/// the application is invoked
 		/// </summary>
-		public bool bBuildConsoleAppOnly = false;
+		public bool BuildConsoleAppOnly = false;
 
 		/// <summary>
 		/// 
 		/// </summary>
-		public bool bUsePrecompiled;
+		public bool UsePrecompiled;
 
 		/// <summary>
 		/// The primary module that this binary was constructed for. For executables, this is typically the launch module.
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If compiled objects will have unused exports stripped, only affects objects compiled into modular libraries.
 		/// </summary>
-		public bool bStripUnusedExports = false;
+		public bool StripUnusedExports = false;
 
 		/// <summary>
 		/// List of all objects that would be linked.
@@ -141,33 +141,33 @@ namespace UnrealBuildTool
 		/// <param name="type"></param>
 		/// <param name="outputFilePaths"></param>
 		/// <param name="intermediateDirectory"></param>
-		/// <param name="bAllowExports"></param>
-		/// <param name="bBuildAdditionalConsoleApp"></param>
-		/// <param name="bBuildConsoleAppOnly"></param>
+		/// <param name="allowExports"></param>
+		/// <param name="buildAdditionalConsoleApp"></param>
+		/// <param name="buildConsoleAppOnly"></param>
 		/// <param name="primaryModule"></param>
-		/// <param name="bUsePrecompiled"></param>
+		/// <param name="usePrecompiled"></param>
 		public UEBuildBinary(
 				UEBuildBinaryType type,
 				IEnumerable<FileReference> outputFilePaths,
 				DirectoryReference intermediateDirectory,
-				bool bAllowExports,
-				bool bBuildAdditionalConsoleApp,
-				bool bBuildConsoleAppOnly,
+				bool allowExports,
+				bool buildAdditionalConsoleApp,
+				bool buildConsoleAppOnly,
 				UEBuildModuleCPP primaryModule,
-				bool bUsePrecompiled
+				bool usePrecompiled
 			)
 		{
 			Type = type;
 			OutputDir = outputFilePaths.First().Directory;
 			OutputFilePaths = [.. outputFilePaths];
 			IntermediateDirectory = intermediateDirectory;
-			this.bAllowExports = bAllowExports;
-			this.bBuildAdditionalConsoleApp = bBuildAdditionalConsoleApp;
-			this.bBuildConsoleAppOnly = bBuildConsoleAppOnly;
+			this.AllowExports = allowExports;
+			this.BuildAdditionalConsoleApp = buildAdditionalConsoleApp;
+			this.BuildConsoleAppOnly = buildConsoleAppOnly;
 			PrimaryModule = primaryModule;
-			this.bUsePrecompiled = bUsePrecompiled;
+			this.UsePrecompiled = usePrecompiled;
 
-			primaryModule.bCreatePerModuleFile = true;
+			primaryModule.CreatePerModuleFile = true;
 
 			Modules.Add(primaryModule);
 
@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 		public List<FileItem> Build(ReadOnlyTargetRules target, UEToolChain toolChain, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment, ISourceFileWorkingSet workingSet, DirectoryReference exeDir, IActionGraphBuilder graph, ILogger logger)
 		{
 			// Return nothing if we're using precompiled binaries. If we're not linking, we might want just one module to be compiled (eg. a foreign plugin), so allow any actions to run.
-			if (bUsePrecompiled && !(target.LinkType == TargetLinkType.Monolithic && target.bDisableLinking))
+			if (UsePrecompiled && !(target.LinkType == TargetLinkType.Monolithic && target.bDisableLinking))
 			{
 				return [];
 			}
@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 			LinkEnvironment binaryLinkEnvironment = SetupBinaryLinkEnvironment(target, toolChain, linkEnvironment, compileEnvironment, workingSet, exeDir, graph, logger);
 
 			// If we're generating projects, we only need include paths and definitions, there is no need to run the linking logic.
-			if (ProjectFileGenerator.bGenerateProjectFiles)
+			if (ProjectFileGenerator.GenerateProjectFiles)
 			{
 				return binaryLinkEnvironment.InputFiles;
 			}
@@ -295,29 +295,29 @@ namespace UnrealBuildTool
 
 			// Generate import libraries as a separate step
 			List<FileItem> outputFiles = [];
-			if (bCreateImportLibrarySeparately)
+			if (CreateImportLibrarySeparately)
 			{
 				// Mark the link environment as cross-referenced.
-				binaryLinkEnvironment.bIsCrossReferenced = true;
+				binaryLinkEnvironment.IsCrossReferenced = true;
 			}
 
 			// Create the import library if needed
 			outputFiles.AddRange(toolChain.LinkImportLibrary(binaryLinkEnvironment, graph));
 
 			// Override the build to be a console app (i.e. only build a console app)
-			if (bBuildConsoleAppOnly)
+			if (BuildConsoleAppOnly)
 			{
-				binaryLinkEnvironment.bIsBuildingConsoleApplication = true;
-				binaryLinkEnvironment.bCodeCoverage = compileEnvironment.bCodeCoverage;
+				binaryLinkEnvironment.IsBuildingConsoleApplication = true;
+				binaryLinkEnvironment.CodeCoverage = compileEnvironment.CodeCoverage;
 				binaryLinkEnvironment.WindowsEntryPointOverride = "WinMainCRTStartup";       // For WinMain() instead of "main()" for Launch module
 				binaryLinkEnvironment.OutputFilePaths = [.. binaryLinkEnvironment.OutputFilePaths.Select(path => GetAdditionalConsoleAppPath(path))];
 			}
-			else if (bBuildAdditionalConsoleApp)
+			else if (BuildAdditionalConsoleApp)
 			{
 				// Produce additional binary but link it as a console app
 				LinkEnvironment consoleAppLinkEnvironment = new(binaryLinkEnvironment);
-				consoleAppLinkEnvironment.bIsBuildingConsoleApplication = true;
-				consoleAppLinkEnvironment.bCodeCoverage = compileEnvironment.bCodeCoverage;
+				consoleAppLinkEnvironment.IsBuildingConsoleApplication = true;
+				consoleAppLinkEnvironment.CodeCoverage = compileEnvironment.CodeCoverage;
 				consoleAppLinkEnvironment.WindowsEntryPointOverride = "WinMainCRTStartup";       // For WinMain() instead of "main()" for Launch module
 				consoleAppLinkEnvironment.OutputFilePaths = [.. consoleAppLinkEnvironment.OutputFilePaths.Select(path => GetAdditionalConsoleAppPath(path))];
 
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 
 			// If target type is monolithic and we are building a dll it means that this link step will output final binaries which is a dynamic library
 			// In this case we also want additional files (.lib etc) to end up in the same directory as the binary
-			if (target.LinkType == TargetLinkType.Monolithic && binaryLinkEnvironment.bIsBuildingDLL)
+			if (target.LinkType == TargetLinkType.Monolithic && binaryLinkEnvironment.IsBuildingDLL)
 			{
 				binaryLinkEnvironment.LocalShadowDirectory = binaryLinkEnvironment.OutputFilePath.Directory;
 			}
@@ -407,18 +407,18 @@ namespace UnrealBuildTool
 		/// <returns>Enumerable of modules</returns>
 		public IEnumerable<UEBuildModule> FindHotReloadModules()
 		{
-			return Modules.Where(x => x.Rules.Context.bCanHotReload);
+			return Modules.Where(x => x.Rules.Context.CanHotReload);
 		}
 
 		/// <summary>
 		/// Generates a list of all modules referenced by this binary
 		/// </summary>
-		/// <param name="bIncludeDynamicallyLoaded">True if dynamically loaded modules (and all of their dependent modules) should be included.</param>
-		/// <param name="bForceCircular">True if circular dependencies should be process</param>
+		/// <param name="includeDynamicallyLoaded">True if dynamically loaded modules (and all of their dependent modules) should be included.</param>
+		/// <param name="forceCircular">True if circular dependencies should be process</param>
 		/// <returns>List of all referenced modules</returns>
-		public IEnumerable<UEBuildModule> GetAllDependencyModules(bool bIncludeDynamicallyLoaded, bool bForceCircular)
+		public IEnumerable<UEBuildModule> GetAllDependencyModules(bool includeDynamicallyLoaded, bool forceCircular)
 		{
-			if (Modules.Count == 1 && bIncludeDynamicallyLoaded && bForceCircular)
+			if (Modules.Count == 1 && includeDynamicallyLoaded && forceCircular)
 			{
 				UEBuildModule first = Modules[0];
 				if (first.DependenciesForStableTopologicalSort != null)
@@ -436,7 +436,7 @@ namespace UnrealBuildTool
 			{
 				if (ignoreReferencedModules.Add(module))
 				{
-					module.GetAllDependencyModules(referencedModules, ignoreReferencedModules, bIncludeDynamicallyLoaded, bForceCircular, bOnlyDirectDependencies: false);
+					module.GetAllDependencyModules(referencedModules, ignoreReferencedModules, includeDynamicallyLoaded, forceCircular, onlyDirectDependencies: false);
 
 					referencedModules.Add(module);
 				}
@@ -487,10 +487,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Sets whether to create a separate import library to resolve circular dependencies for this binary
 		/// </summary>
-		/// <param name="bInCreateImportLibrarySeparately">True to create a separate import library</param>
-		public void SetCreateImportLibrarySeparately(bool bInCreateImportLibrarySeparately)
+		/// <param name="inCreateImportLibrarySeparately">True to create a separate import library</param>
+		public void SetCreateImportLibrarySeparately(bool inCreateImportLibrarySeparately)
 		{
-			bCreateImportLibrarySeparately = bInCreateImportLibrarySeparately;
+			CreateImportLibrarySeparately = inCreateImportLibrarySeparately;
 		}
 
 		/// <summary>
@@ -511,8 +511,8 @@ namespace UnrealBuildTool
 		/// <param name="target">The target being built</param>
 		/// <param name="toolChain">The platform toolchain</param>
 		/// <param name="buildProducts">Mapping of produced build product to type</param>
-		/// <param name="bCreateDebugInfo">Whether debug info is enabled for this binary</param>
-		public void GetBuildProducts(ReadOnlyTargetRules target, UEToolChain toolChain, Dictionary<FileReference, BuildProductType> buildProducts, bool bCreateDebugInfo)
+		/// <param name="createDebugInfo">Whether debug info is enabled for this binary</param>
+		public void GetBuildProducts(ReadOnlyTargetRules target, UEToolChain toolChain, Dictionary<FileReference, BuildProductType> buildProducts, bool createDebugInfo)
 		{
 			// Add all the precompiled outputs
 			foreach (UEBuildModule module in Modules)
@@ -541,27 +541,27 @@ namespace UnrealBuildTool
 				// Add the primary build products
 				string[] debugExtensions = UEBuildPlatform.GetBuildPlatform(target.Platform).GetDebugInfoExtensions(target, Type);
 
-				if (Type == UEBuildBinaryType.Executable && bBuildConsoleAppOnly)
+				if (Type == UEBuildBinaryType.Executable && BuildConsoleAppOnly)
 				{
 					foreach (FileReference outputFilePath in OutputFilePaths)
 					{
-						AddBuildProductAndDebugFiles(GetAdditionalConsoleAppPath(outputFilePath), outputType, debugExtensions, buildProducts, toolChain, bCreateDebugInfo);
+						AddBuildProductAndDebugFiles(GetAdditionalConsoleAppPath(outputFilePath), outputType, debugExtensions, buildProducts, toolChain, createDebugInfo);
 					}
 				}
 				else
 				{
 					foreach (FileReference outputFilePath in OutputFilePaths)
 					{
-						AddBuildProductAndDebugFiles(outputFilePath, outputType, debugExtensions, buildProducts, toolChain, bCreateDebugInfo);
+						AddBuildProductAndDebugFiles(outputFilePath, outputType, debugExtensions, buildProducts, toolChain, createDebugInfo);
 					}
 				}
 
 				// Add the console app, if there is one
-				if (Type == UEBuildBinaryType.Executable && !bBuildConsoleAppOnly && bBuildAdditionalConsoleApp)
+				if (Type == UEBuildBinaryType.Executable && !BuildConsoleAppOnly && BuildAdditionalConsoleApp)
 				{
 					foreach (FileReference outputFilePath in OutputFilePaths)
 					{
-						AddBuildProductAndDebugFiles(GetAdditionalConsoleAppPath(outputFilePath), outputType, debugExtensions, buildProducts, toolChain, bCreateDebugInfo);
+						AddBuildProductAndDebugFiles(GetAdditionalConsoleAppPath(outputFilePath), outputType, debugExtensions, buildProducts, toolChain, createDebugInfo);
 					}
 				}
 
@@ -583,14 +583,14 @@ namespace UnrealBuildTool
 		/// <param name="debugExtensions">Extensions for the matching debug file (may be null).</param>
 		/// <param name="buildProducts">Map of build products to their type</param>
 		/// <param name="toolChain">The toolchain used to build these binaries</param>
-		/// <param name="bCreateDebugInfo">Whether creating debug info is enabled</param>
-		static void AddBuildProductAndDebugFiles(FileReference outputFile, BuildProductType outputType, string[] debugExtensions, Dictionary<FileReference, BuildProductType> buildProducts, UEToolChain toolChain, bool bCreateDebugInfo)
+		/// <param name="createDebugInfo">Whether creating debug info is enabled</param>
+		static void AddBuildProductAndDebugFiles(FileReference outputFile, BuildProductType outputType, string[] debugExtensions, Dictionary<FileReference, BuildProductType> buildProducts, UEToolChain toolChain, bool createDebugInfo)
 		{
 			buildProducts.Add(outputFile, outputType);
 
 			foreach (string debugExtension in debugExtensions)
 			{
-				if (!String.IsNullOrEmpty(debugExtension) && toolChain.ShouldAddDebugFileToReceipt(outputFile, outputType) && bCreateDebugInfo)
+				if (!String.IsNullOrEmpty(debugExtension) && toolChain.ShouldAddDebugFileToReceipt(outputFile, outputType) && createDebugInfo)
 				{
 					// @todo this could be cleaned up if we replaced Platform.GetDebugExtensions() with ToolChain.GetDebugFiles(OutputFile)
 					// would need care in MacToolchain tho, so too risky for now
@@ -640,7 +640,7 @@ namespace UnrealBuildTool
 			FindModuleReferences(moduleReferencedBy);
 
 			// Loop through each of the output binaries and check them separately
-			bool bResult = true;
+			bool result = true;
 			foreach (FileReference outputFilePath in OutputFilePaths)
 			{
 				// Find the base directory for this binary
@@ -692,12 +692,12 @@ namespace UnrealBuildTool
 								referenceChain.Insert(0, referencedModule.Name);
 							}
 							logger.LogError("Output binary \"{OutputFilePath}\" is not in a {Folder} folder, but references \"{ReferenceFile}\" via {ReferenceChain}.", outputFilePath, pair.Key.ToString(), pair.Value, String.Join(" -> ", referenceChain));
-							bResult = false;
+							result = false;
 						}
 					}
 				}
 			}
-			return bResult;
+			return result;
 		}
 
 		/// <summary>
@@ -737,8 +737,8 @@ namespace UnrealBuildTool
 		public CppCompileEnvironment CreateBinaryCompileEnvironment(CppCompileEnvironment globalCompileEnvironment)
 		{
 			CppCompileEnvironment binaryCompileEnvironment = new(globalCompileEnvironment);
-			binaryCompileEnvironment.bIsBuildingDLL = IsBuildingDll(Type);
-			binaryCompileEnvironment.bIsBuildingLibrary = IsBuildingLibrary(Type);
+			binaryCompileEnvironment.IsBuildingDLL = IsBuildingDll(Type);
+			binaryCompileEnvironment.IsBuildingLibrary = IsBuildingLibrary(Type);
 			return binaryCompileEnvironment;
 		}
 
@@ -752,9 +752,9 @@ namespace UnrealBuildTool
 
 			CppCompileEnvironment binaryCompileEnvironment = CreateBinaryCompileEnvironment(compileEnvironment);
 
-			if (binaryCompileEnvironment.bUseSharedBuildEnvironment && target.ProjectFile != null && IntermediateDirectory.IsUnderDirectory(target.ProjectFile.Directory))
+			if (binaryCompileEnvironment.UseSharedBuildEnvironment && target.ProjectFile != null && IntermediateDirectory.IsUnderDirectory(target.ProjectFile.Directory))
 			{
-				binaryCompileEnvironment.bUseSharedBuildEnvironment = false;
+				binaryCompileEnvironment.UseSharedBuildEnvironment = false;
 			}
 
 			using ObjectPooled<HashSet<FileItem>> rented2 = HashSetPool<FileItem>.Rent();
@@ -845,7 +845,7 @@ namespace UnrealBuildTool
 			binaryLinkEnvironment.LinkType = target.LinkType;
 
 			// Set whether the link is allowed to have exports.
-			binaryLinkEnvironment.bHasExports = bAllowExports;
+			binaryLinkEnvironment.HasExports = AllowExports;
 
 			// Set the output folder for intermediate files
 			binaryLinkEnvironment.IntermediateDirectory = IntermediateDirectory;
@@ -854,8 +854,8 @@ namespace UnrealBuildTool
 			binaryLinkEnvironment.OutputDirectory = OutputFilePaths[0].Directory;
 
 			// Setup link output type
-			binaryLinkEnvironment.bIsBuildingDLL = IsBuildingDll(Type);
-			binaryLinkEnvironment.bIsBuildingLibrary = IsBuildingLibrary(Type);
+			binaryLinkEnvironment.IsBuildingDLL = IsBuildingDll(Type);
+			binaryLinkEnvironment.IsBuildingLibrary = IsBuildingLibrary(Type);
 
 			// Compile any resource files
 			CompileResourceFiles(toolChain, binaryCompileEnvironment, binaryLinkEnvironment, [.. compiledModules.SelectMany(x => x.ResourceFiles)], graph);
@@ -863,7 +863,7 @@ namespace UnrealBuildTool
 			// Setup object export stripping
 			if (target.bStripExports)
 			{
-				bStripUnusedExports = true;
+				StripUnusedExports = true;
 
 				string name = OutputFilePaths.First().GetFileNameWithoutExtension();
 				string ext = toolChain.GetExtraLinkFileExtension();
@@ -872,7 +872,7 @@ namespace UnrealBuildTool
 			}
 
 			// Code coverage inherited from compile environment
-			binaryLinkEnvironment.bCodeCoverage = compileEnvironment.bCodeCoverage;
+			binaryLinkEnvironment.CodeCoverage = compileEnvironment.CodeCoverage;
 
 			// Provide list of runtime dependencies to link environment.
 			binaryLinkEnvironment.RuntimeDependencies = RuntimeDependencies;
@@ -897,7 +897,7 @@ namespace UnrealBuildTool
 			FileItem pcLaunchResource = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "PCLaunch.rc"));
 			if (!inputFiles.Any(x => x != pcLaunchResource))
 			{
-				if (binaryLinkEnvironment.DefaultResourceFiles.Count > 0 && (binaryLinkEnvironment.bIsBuildingDLL || binaryLinkEnvironment.bIsBuildingLibrary))
+				if (binaryLinkEnvironment.DefaultResourceFiles.Count > 0 && (binaryLinkEnvironment.IsBuildingDLL || binaryLinkEnvironment.IsBuildingLibrary))
 				{
 					// If no resource files are found, use the precompiled default resource file for the target
 					if (!inputFiles.Any())
@@ -912,7 +912,7 @@ namespace UnrealBuildTool
 				{
 					// Otherwise compile the default resource file per-binary, so that it gets the correct ORIGINAL_FILE_NAME macro.
 					FileItem defaultResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", "Default.rc2"));
-					if (!binaryLinkEnvironment.bIsBuildingDLL && !binaryLinkEnvironment.bIsBuildingLibrary)
+					if (!binaryLinkEnvironment.IsBuildingDLL && !binaryLinkEnvironment.IsBuildingLibrary)
 					{
 						FileItem executableResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{OutputFilePaths[0].GetFileNameWithoutAnyExtensions()}-{defaultResourceFile.Location.GetFileName()}"));
 						graph.CreateCopyAction(defaultResourceFile, executableResourceFile);

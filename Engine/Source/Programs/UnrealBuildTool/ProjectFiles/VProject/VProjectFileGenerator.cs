@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 			if (!allVersePackages.TryGetValue(modulePackageName, out VersePackageInfo? info))
 			{
 				UEBuildModuleCPP? moduleCPP = module as UEBuildModuleCPP;
-				if (module.bHasVerse)
+				if (module.HasVerse)
 				{
 					if (moduleCPP == null || moduleCPP!.GeneratedCodeDirectory == null)
 					{
@@ -207,8 +207,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				bool bAnyModuleHasVerse = false;
-				bool bAnyModuleIsUnknown = false;
+				bool anyModuleHasVerse = false;
+				bool anyModuleIsUnknown = false;
 				if (plugin.Info.Descriptor.Modules != null)
 				{
 					foreach (ModuleDescriptor dependencyModule in plugin.Info.Descriptor.Modules)
@@ -221,18 +221,18 @@ namespace UnrealBuildTool
 								info.PublicVerseDependencies.Add(dependencyInfo.Name);
 							}
 							info.PublicVerseDependencies.UnionWith(dependencyInfo.PublicVerseDependencies);
-							bAnyModuleHasVerse |= (dependencyInfo.VerseDirectory != null);
+							anyModuleHasVerse |= (dependencyInfo.VerseDirectory != null);
 						}
 						else
 						{
-							bAnyModuleIsUnknown = true;
+							anyModuleIsUnknown = true;
 						}
 					}
 				}
 
 				// Report warning if a plugin has no Verse but says it might
 				// Suppress warning if any module was not found since in that case we can't really tell for sure
-				if (verseDirectory == null && !bAnyModuleHasVerse && !bAnyModuleIsUnknown && plugin.Info.Descriptor.bCanContainVerse)
+				if (verseDirectory == null && !anyModuleHasVerse && !anyModuleIsUnknown && plugin.Info.Descriptor.bCanContainVerse)
 				{
 					logger.LogWarning("{PluginFile}: Plugin specifies \"CanContainVerse\": true, but contains no Verse code.", plugin.Info.File);
 				}
@@ -303,7 +303,7 @@ namespace UnrealBuildTool
 
 				}
 			}
-			bool bAnyPackagesFound = false;
+			bool anyPackagesFound = false;
 
 			// Generate and write vproject file
 			FileReference vprojectPath = FileReference.Combine(IntermediateProjectFilesPath, "Verse", projectName, projectName + ".vproject");
@@ -319,7 +319,7 @@ namespace UnrealBuildTool
 						{
 							if (projectFile == null || package.InProjects.Contains(projectFile))
 							{
-								bAnyPackagesFound = true;
+								anyPackagesFound = true;
 
 								outJSON.WriteObjectStart();
 								{
@@ -377,14 +377,14 @@ namespace UnrealBuildTool
 				outJSON.WriteObjectEnd();
 
 				// Write vproject to disk
-				if (bAnyPackagesFound)
+				if (anyPackagesFound)
 				{
 					ProjectFileGenerator.WriteFileIfChanged(vprojectPath.FullName, writer.ToString(), logger);
 				}
 			}
 
 			// Generate and write VSCode workspace
-			if (bAnyPackagesFound)
+			if (anyPackagesFound)
 			{
 				// Generate JSON
 				StringWriter writer = new();
@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 				ProjectFileGenerator.WriteFileIfChanged(vsCodeWorkspacePath, writer.ToString(), logger);
 			}
 
-			return bAnyPackagesFound;
+			return anyPackagesFound;
 		}
 
 		private void GenerateVSCodeWorkspaces(ILogger logger)

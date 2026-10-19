@@ -32,12 +32,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this context should be built by default
 		/// </summary>
-		public bool bBuildByDefault;
+		public bool BuildByDefault;
 
 		/// <summary>
 		/// Whether this context should be deployed by default
 		/// </summary>
-		public bool bDeployByDefault;
+		public bool DeployByDefault;
 
 		/// <summary>
 		/// Constructor
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 		public Guid InternalLoadGUIDFromExistingProject()
 		{
 			// Only load GUIDs if we're in project generation mode.  Regular builds don't need GUIDs for anything.
-			if (ProjectFileGenerator.bGenerateProjectFiles)
+			if (ProjectFileGenerator.GenerateProjectFiles)
 			{
 				XmlDocument doc = new();
 				doc.Load(ProjectFilePath.FullName);
@@ -306,17 +306,17 @@ namespace UnrealBuildTool
 		/// <param name="filePath">The path to the project file on disk</param>
 		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <param name="projectFileFormat">Visual C++ project file version</param>
-		/// <param name="bUsePrecompiled">Whether to add the -UsePrecompiled argumemnt when building targets</param>
-		/// <param name="bMakeProjectPerTarget">Whether to add roll the target type into the config (ie "Development Editor")</param>
+		/// <param name="usePrecompiled">Whether to add the -UsePrecompiled argumemnt when building targets</param>
+		/// <param name="makeProjectPerTarget">Whether to add roll the target type into the config (ie "Development Editor")</param>
 		/// <param name="buildToolOverride">Optional arguments to pass to UBT when building</param>
 		/// <param name="settings">Other settings</param>
 		/// <param name="tryReadProjectGuid">Try read the project guid from already existsing file</param>
-		public VCProjectFile(FileReference filePath, DirectoryReference baseDir, VCProjectFileFormat projectFileFormat, bool bUsePrecompiled, bool bMakeProjectPerTarget, string? buildToolOverride, VCProjectFileSettings settings, bool tryReadProjectGuid)
+		public VCProjectFile(FileReference filePath, DirectoryReference baseDir, VCProjectFileFormat projectFileFormat, bool usePrecompiled, bool makeProjectPerTarget, string? buildToolOverride, VCProjectFileSettings settings, bool tryReadProjectGuid)
 			: base(filePath, baseDir, tryReadProjectGuid)
 		{
 			_projectFileFormat = projectFileFormat;
-			_usePrecompiled = bUsePrecompiled;
-			_makeProjectPerTarget = bMakeProjectPerTarget;
+			_usePrecompiled = usePrecompiled;
+			_makeProjectPerTarget = makeProjectPerTarget;
 			_buildToolOverride = buildToolOverride;
 			_settings = settings;
 		}
@@ -340,10 +340,10 @@ namespace UnrealBuildTool
 			string projectPlatformName = _invalidConfigPlatformNames!.First();
 
 			// Whether the configuration should be built automatically as part of the solution
-			bool bBuildByDefault = false;
+			bool buildByDefault = false;
 
 			// Whether this configuration should deploy by default (requires bBuildByDefault)
-			bool bDeployByDefault = false;
+			bool deployByDefault = false;
 
 			// Programs are built in editor configurations (since the editor is like a desktop program too) and game configurations (since we omit the "game" qualification in the configuration name).
 			bool isProgramProject = ProjectTargets.Any() && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
@@ -477,20 +477,20 @@ namespace UnrealBuildTool
 						}
 						if (supportedPlatforms == null || supportedPlatforms.Contains(ProjectParams.ProjectPlatform))
 						{
-							bBuildByDefault = true;
+							buildByDefault = true;
 
 							PlatformProjectGenerator? projGen = PlatformProjectGenerators.GetPlatformProjectGenerator(ProjectParams.ProjectPlatform, true);
 							if (matchingProjectTarget.ProjectDeploys ||
 								((projGen != null) && (projGen.GetVisualStudioDeploymentEnabled(new VSSettings(projectPlatform, projectConfiguration, _projectFileFormat, ProjectParams.ProjectArchitecture)) == true)))
 							{
-								bDeployByDefault = true;
+								deployByDefault = true;
 							}
 						}
 					}
 				}
 			}
 
-			return new MSBuildProjectContext(projectConfigurationName, projectPlatformName) { bBuildByDefault = bBuildByDefault, bDeployByDefault = bDeployByDefault };
+			return new MSBuildProjectContext(projectConfigurationName, projectPlatformName) { BuildByDefault = buildByDefault, DeployByDefault = deployByDefault };
 		}
 
 		class ProjectConfigAndTargetCombination
@@ -710,7 +710,7 @@ namespace UnrealBuildTool
 
 									Action<UnrealArch?> addProjectAndTargetCombination = (UnrealArch? arch) =>
 									{
-										PlatformProjectGenerator? platformProjectGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, bInAllowFailure: true);
+										PlatformProjectGenerator? platformProjectGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, inAllowFailure: true);
 										string projectPlatformName;
 										string projectConfigurationName = configuration.ToString();
 										bool createDistinctConfigName = false;
@@ -936,7 +936,7 @@ namespace UnrealBuildTool
 		{
 			string projectName = ProjectFilePath.GetFileNameWithoutExtension();
 
-			bool bSuccess = true;
+			bool success = true;
 
 			// Setup VC project file content
 			StringBuilder vcProjectFileContent = new();
@@ -952,8 +952,8 @@ namespace UnrealBuildTool
 			vcProjectFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			vcProjectFileContent.AppendLine("<Project DefaultTargets=\"Build\" ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
 
-			bool bGenerateUserFileContent = PlatformProjectGenerators.PlatformRequiresVSUserFileGeneration(InPlatforms);
-			if (bGenerateUserFileContent)
+			bool generateUserFileContent = PlatformProjectGenerators.PlatformRequiresVSUserFileGeneration(InPlatforms);
+			if (generateUserFileContent)
 			{
 				vcUserFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 				vcUserFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
@@ -1455,7 +1455,7 @@ namespace UnrealBuildTool
 					tmpVCProjectFileContent[index] = new StringBuilder();
 					tmpVCUserFileContent[index] = new StringBuilder();
 
-					WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], tmpVCProjectFileContent[index], PlatformProjectGenerators, bGenerateUserFileContent ? tmpVCUserFileContent[index] : null, bGenerateUserFileContent ? vcUserFileSettings : null);
+					WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], tmpVCProjectFileContent[index], PlatformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
 				});
 
 				for (int index = 0; index < _projectConfigAndTargetCombinations.Count; index++)
@@ -1809,25 +1809,25 @@ namespace UnrealBuildTool
 
 			vcFiltersFileContent.AppendLine("</Project>");
 
-			if (bGenerateUserFileContent)
+			if (generateUserFileContent)
 			{
 				vcUserFileContent.AppendLine("</Project>");
 			}
 
 			// Save the project file
-			if (bSuccess)
+			if (success)
 			{
-				bSuccess = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, vcProjectFileContent.ToString(), Logger);
+				success = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, vcProjectFileContent.ToString(), Logger);
 			}
 
 			// Save the filters file
-			if (bSuccess)
+			if (success)
 			{
 				// Create a path to the project file's filters file
 				string vcFiltersFilePath = ProjectFilePath.FullName + ".filters";
 				if (filtersFileIsNeeded)
 				{
-					bSuccess = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent.ToString(), Logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent.ToString(), Logger);
 				}
 				else
 				{
@@ -1851,17 +1851,17 @@ namespace UnrealBuildTool
 				// Create a path to the project file's user file
 				string vcUserFilePath = ProjectFilePath.FullName + ".user";
 				// Never overwrite the existing user path as it will cause them to lose their settings
-				if (ProjectFileGenerator.bForceUpdateAllFiles || File.Exists(vcUserFilePath) == false)
+				if (ProjectFileGenerator.ForceUpdateAllFiles || File.Exists(vcUserFilePath) == false)
 				{
-					bSuccess = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent.ToString(), Logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent.ToString(), Logger);
 				}
 				else
 				{
-					bSuccess = PatchVCUserFile(vcUserFilePath, vcUserFileContent.ToString(), vcUserFileSettings, Logger);
+					success = PatchVCUserFile(vcUserFilePath, vcUserFileContent.ToString(), vcUserFileSettings, Logger);
 				}
 			}
 
-			return bSuccess;
+			return success;
 		}
 
 		private static bool PatchVCUserFile(string fileName, string newFileContents, VisualStudioUserFileSettings userFileSettings, ILogger logger)
@@ -1921,7 +1921,7 @@ namespace UnrealBuildTool
 				.Where(pair => pair.Attribute != null)
 				.ToDictionary(pair => pair.Attribute!.Value, pair => pair.Element);
 
-			bool bNeedsSaving = false;
+			bool needsSaving = false;
 
 			// Go over every <PropertyGroup> in new document.
 			foreach ((string attribute, XElement newPropertyGroup) in newPropertyGroups)
@@ -1969,16 +1969,16 @@ namespace UnrealBuildTool
 					// Add new properties to existing <PropertyGroup> in the order as they are defined in new document.
 					currentPropertyGroup.Add(newPropertyGroupElementsForPatch);
 
-					bNeedsSaving = true;
+					needsSaving = true;
 				}
 				else // Otherwise add new <PropertyGroup> as-is to the end of existing document.
 				{
 					currentContent.Root.Add(newPropertyGroup);
-					bNeedsSaving = true;
+					needsSaving = true;
 				}
 			}
 
-			if (bNeedsSaving)
+			if (needsSaving)
 			{
 				try
 				{
@@ -2193,13 +2193,13 @@ namespace UnrealBuildTool
 		// Helper class to generate NMake build commands and arguments
 		public class BuildCommandBuilder
 		{
-			public bool bEditorDependsOnShaderCompileWorker = true;
-			public bool bBuildLiveCodingConsole;
-			public bool bAddFastPDBToProjects;
+			public bool EditorDependsOnShaderCompileWorker = true;
+			public bool BuildLiveCodingConsole;
+			public bool AddFastPDBToProjects;
 
-			public bool bIsForeignProject;
-			public bool bUsePrecompiled;
-			public bool bIsFromMSBuild;
+			public bool IsForeignProject;
+			public bool UsePrecompiled;
+			public bool IsFromMSBuild;
 
 			public PlatformProjectGenerator? ProjectGenerator;
 
@@ -2227,7 +2227,7 @@ namespace UnrealBuildTool
 				CleanScript = FileReference.Combine(batchFilesDirectory, "Clean.bat");
 			}
 
-			public string GetBuildArguments(bool bAllowExtraTargets = true)
+			public string GetBuildArguments(bool allowExtraTargets = true)
 			{
 				TargetRules targetRulesObject = _projectTarget.TargetRules!;
 				string targetName = _projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions();
@@ -2241,14 +2241,14 @@ namespace UnrealBuildTool
 				}
 
 				List<string> extraTargets = [];
-				if (!bUsePrecompiled && bAllowExtraTargets)
+				if (!UsePrecompiled && allowExtraTargets)
 				{
-					if (targetRulesObject.Type == TargetType.Editor && bEditorDependsOnShaderCompileWorker && !Unreal.IsEngineInstalled())
+					if (targetRulesObject.Type == TargetType.Editor && EditorDependsOnShaderCompileWorker && !Unreal.IsEngineInstalled())
 					{
 						string projParam = _uprojectPath.Length > 0 ? $" -Project=\\\"{_uprojectPath.Trim('"')}\\\"" : "";
 						extraTargets.Add($"ShaderCompileWorker Win64 Development{projParam}");
 					}
-					if (targetRulesObject.bWithLiveCoding && bBuildLiveCodingConsole && !Unreal.IsEngineInstalled() && targetRulesObject.Name != "LiveCodingConsole")
+					if (targetRulesObject.bWithLiveCoding && BuildLiveCodingConsole && !Unreal.IsEngineInstalled() && targetRulesObject.Name != "LiveCodingConsole")
 					{
 						extraTargets.Add(targetRulesObject.bUseDebugLiveCodingConsole ? "LiveCodingConsole Win64 Debug" : "LiveCodingConsole Win64 Development");
 					}
@@ -2265,7 +2265,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (bUsePrecompiled)
+				if (UsePrecompiled)
 				{
 					buildArguments.Append(" -UsePrecompiled");
 				}
@@ -2273,12 +2273,12 @@ namespace UnrealBuildTool
 				// Always wait for the mutex between UBT invocations, so that building the whole solution doesn't fail.
 				buildArguments.Append(" -WaitMutex");
 
-				if (bIsFromMSBuild)
+				if (IsFromMSBuild)
 				{
 					buildArguments.Append(" -FromMsBuild");
 				}
 
-				if (bAddFastPDBToProjects)
+				if (AddFastPDBToProjects)
 				{
 					// Pass Fast PDB option to make use of Visual Studio's /DEBUG:FASTLINK option
 					buildArguments.Append(" -FastPDB");
@@ -2309,13 +2309,13 @@ namespace UnrealBuildTool
 				combination.ProjectTarget!, uprojectPath, _buildToolOverride)
 			{
 				ProjectGenerator = projGenerator,
-				bEditorDependsOnShaderCompileWorker = _settings.EditorDependsOnShaderCompileWorker,
-				bBuildLiveCodingConsole = _settings.BuildLiveCodingConsole,
-				bAddFastPDBToProjects = _settings.AddFastPDBToProjects,
-				bIsForeignProject = IsForeignProject,
-				bUsePrecompiled = _usePrecompiled,
+				EditorDependsOnShaderCompileWorker = _settings.EditorDependsOnShaderCompileWorker,
+				BuildLiveCodingConsole = _settings.BuildLiveCodingConsole,
+				AddFastPDBToProjects = _settings.AddFastPDBToProjects,
+				IsForeignProject = IsForeignProject,
+				UsePrecompiled = _usePrecompiled,
 				// Always include a flag to format log messages for MSBuild
-				bIsFromMSBuild = true
+				IsFromMSBuild = true
 			};
 
 			return builder;
@@ -2422,20 +2422,20 @@ namespace UnrealBuildTool
 					UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 
 					// Figure out if this is a monolithic build
-					bool bShouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform) | (targetRulesObject.LinkType == TargetLinkType.Monolithic);
+					bool shouldCompileMonolithic = buildPlatform.ShouldCompileMonolithicBinary(platform) | (targetRulesObject.LinkType == TargetLinkType.Monolithic);
 
 					// Get the .uproject directory
 					DirectoryReference? uprojectDirectory = DirectoryReference.FromFile(combination.ProjectTarget.UnrealProjectFilePath);
 
-					bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(targetRulesObject), bShouldCompileMonolithic);
+					bool outputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(targetRulesObject), shouldCompileMonolithic);
 
 					// Get the output directory
 					DirectoryReference rootOutputDirectory;
-					if (uprojectDirectory != null && (bShouldCompileMonolithic || targetRulesObject.BuildEnvironment == TargetBuildEnvironment.Unique) && targetRulesObject.File!.IsUnderDirectory(uprojectDirectory))
+					if (uprojectDirectory != null && (shouldCompileMonolithic || targetRulesObject.BuildEnvironment == TargetBuildEnvironment.Unique) && targetRulesObject.File!.IsUnderDirectory(uprojectDirectory))
 					{
 						rootOutputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(uprojectDirectory, targetRulesObject.File!);
 					}
-					else if (bOutputExecutableToEngineBinaries)
+					else if (outputExecutableToEngineBinaries)
 					{
 						rootOutputDirectory = Unreal.EngineDirectory;
 					}
@@ -2460,7 +2460,7 @@ namespace UnrealBuildTool
 
 						// Get the executable name (minus any platform or config suffixes)
 						string baseExeName = targetRulesObject.Name;
-						if (!bShouldCompileMonolithic && targetRulesObject.Type != TargetType.Program && targetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique && !bOutputExecutableToEngineBinaries)
+						if (!shouldCompileMonolithic && targetRulesObject.Type != TargetType.Program && targetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique && !outputExecutableToEngineBinaries)
 						{
 							baseExeName = "Unreal" + targetRulesObject.Type.ToString();
 						}
@@ -2554,7 +2554,7 @@ namespace UnrealBuildTool
 						vcProjectFileContent.Append(projGenerator.GetVisualStudioLayoutDirSection(vsSettings, conditionString, combination.ProjectTarget.TargetRules!.Type, combination.ProjectTarget.TargetFilePath, ProjectFilePath, nmakePath));
 					}
 
-					string buildArgumentsForFileCompiles = builder.GetBuildArguments(bAllowExtraTargets: false);
+					string buildArgumentsForFileCompiles = builder.GetBuildArguments(allowExtraTargets: false);
 					vcProjectFileContent.AppendLine("  <ItemDefinitionGroup {0}>", conditionString);
 					vcProjectFileContent.AppendLine("    <NMakeCompile>");
 					vcProjectFileContent.AppendLine($"      <NMakeCompileFileCommandLine>$(BuildBatchScript) {buildArgumentsForFileCompiles} -WorkingDir=$(MSBuildProjectDirectory) -Files=$(SelectedFiles)</NMakeCompileFileCommandLine>");

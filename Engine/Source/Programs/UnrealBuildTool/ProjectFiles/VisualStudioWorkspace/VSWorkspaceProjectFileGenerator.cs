@@ -227,7 +227,7 @@ namespace UnrealBuildTool
 			bool includeAllPlatforms = true;
 			ConfigureProjectFileGeneration(Arguments, ref includeAllPlatforms, Logger);
 
-			if (bGeneratingGameProjectFiles || Unreal.IsEngineInstalled())
+			if (GeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
 				PrimaryProjectPath = OnlyGameProject!.Directory;
 				PrimaryProjectName = OnlyGameProject.GetFileNameWithoutExtension();
@@ -248,8 +248,8 @@ namespace UnrealBuildTool
 					Logger,
 					OnlyGameProject,
 					SupportedPlatforms,
-					bIncludeEngineSource: IncludeEngineSource,
-					bIncludeTempTargets: IncludeTempTargets);
+					includeEngineSource: IncludeEngineSource,
+					includeTempTargets: IncludeTempTargets);
 
 				// If there are multiple targets of a given type for a project, use the order to determine which one gets a suffix.
 				allTargetFiles = [.. allTargetFiles.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];

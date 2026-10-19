@@ -9,16 +9,16 @@ namespace UnrealBuildTool
 {
 	internal class TargetEntry
 	{
-		public TargetEntry(FileReference outputFile, UEBuildTarget buildTarget, bool bBuildByDefault)
+		public TargetEntry(FileReference outputFile, UEBuildTarget buildTarget, bool buildByDefault)
 		{
 			OutputFile = outputFile;
 			BuildTarget = buildTarget;
-			this.bBuildByDefault = bBuildByDefault;
+			this.BuildByDefault = buildByDefault;
 		}
 
 		public readonly FileReference OutputFile;
 		public readonly UEBuildTarget BuildTarget;
-		public readonly bool bBuildByDefault;
+		public readonly bool BuildByDefault;
 	}
 
 	internal class RiderProjectFile : ProjectFile
@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
+						bool buildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
 
 						DirectoryReference configurationFolder = DirectoryReference.Combine(projectRootFolder, platform.ToString(), configuration.ToString());
 
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
 
 							FileReference outputFile = FileReference.Combine(targetFolder, $"{projectName}.json");
-							fileToTarget.Add(new TargetEntry(outputFile, buildTarget, bBuildByDefault));
+							fileToTarget.Add(new TargetEntry(outputFile, buildTarget, buildByDefault));
 						}
 						catch (Exception ex)
 						{
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 				{
 					_currentTarget = targetEntry.BuildTarget;
 					_currentTarget.PreBuildSetup(logger);
-					SerializeTarget(targetEntry.OutputFile, _currentTarget, platformProjectGenerators, minimize, targetEntry.bBuildByDefault, logger);
+					SerializeTarget(targetEntry.OutputFile, _currentTarget, platformProjectGenerators, minimize, targetEntry.BuildByDefault, logger);
 				}
 				catch (Exception ex)
 				{
@@ -142,12 +142,12 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private void SerializeTarget(FileReference outputFile, UEBuildTarget buildTarget, PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle minimize, bool bBuildByDefault, ILogger logger)
+		private void SerializeTarget(FileReference outputFile, UEBuildTarget buildTarget, PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle minimize, bool buildByDefault, ILogger logger)
 		{
 			DirectoryReference.CreateDirectory(outputFile.Directory);
 			using (JsonWriter writer = new(outputFile, minimize))
 			{
-				ExportTarget(buildTarget, writer, platformProjectGenerators, bBuildByDefault, logger);
+				ExportTarget(buildTarget, writer, platformProjectGenerators, buildByDefault, logger);
 			}
 		}
 
@@ -157,9 +157,9 @@ namespace UnrealBuildTool
 		/// <param name="target"></param>
 		/// <param name="writer">Writer for the array data</param>
 		/// <param name="platformProjectGenerators"></param>
-		/// <param name="bBuildByDefault"></param>
+		/// <param name="buildByDefault"></param>
 		/// <param name="logger">Logger for output</param>
-		private void ExportTarget(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool bBuildByDefault, ILogger logger)
+		private void ExportTarget(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool buildByDefault, ILogger logger)
 		{
 			writer.WriteObjectStart();
 
@@ -172,7 +172,7 @@ namespace UnrealBuildTool
 				writer.WriteValue("ProjectFile", target.ProjectFile.FullName);
 			}
 
-			ExportEnvironmentToJson(target, writer, platformProjectGenerators, bBuildByDefault, logger);
+			ExportEnvironmentToJson(target, writer, platformProjectGenerators, buildByDefault, logger);
 
 			if (target.Binaries.Any())
 			{
@@ -468,9 +468,9 @@ namespace UnrealBuildTool
 		/// <param name="target"></param>
 		/// <param name="writer"></param>
 		/// <param name="platformProjectGenerators"></param>
-		/// <param name="bBuildByDefault"></param>
+		/// <param name="buildByDefault"></param>
 		/// <param name="logger"></param>
-		private void ExportEnvironmentToJson(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool bBuildByDefault, ILogger logger)
+		private void ExportEnvironmentToJson(UEBuildTarget target, JsonWriter writer, PlatformProjectGeneratorCollection platformProjectGenerators, bool buildByDefault, ILogger logger)
 		{
 			CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 
@@ -480,7 +480,7 @@ namespace UnrealBuildTool
 			_rootToolchainInfo.WriteAllFields(writer, logger);
 			writer.WriteObjectEnd();
 
-			ExportBuildInfo(writer, target, platformProjectGenerators, bBuildByDefault, logger);
+			ExportBuildInfo(writer, target, platformProjectGenerators, buildByDefault, logger);
 
 			writer.WriteArrayStart("EnvironmentIncludePaths");
 			foreach (DirectoryReference path in globalCompileEnvironment.UserIncludePaths)
@@ -512,7 +512,7 @@ namespace UnrealBuildTool
 		}
 
 		private void ExportBuildInfo(JsonWriter writer, UEBuildTarget target, PlatformProjectGeneratorCollection platformProjectGenerators,
-			bool bBuildByDefault, ILogger logger)
+			bool buildByDefault, ILogger logger)
 		{
 			if (IsStubProject)
 			{
@@ -541,7 +541,7 @@ namespace UnrealBuildTool
 							projectTarget, uprojectPath)
 						{
 							ProjectGenerator = projGenerator,
-							bIsForeignProject = IsForeignProject
+							IsForeignProject = IsForeignProject
 						};
 
 					buildArguments = rebuildArguments = cleanArguments = buildCommandBuilder.GetBuildArguments();
@@ -558,7 +558,7 @@ namespace UnrealBuildTool
 				}
 
 				writer.WriteObjectStart("BuildInfo");
-				writer.WriteValue("bBuildByDefault", bBuildByDefault);
+				writer.WriteValue("bBuildByDefault", buildByDefault);
 				WriteCommand(writer, "BuildCmd", buildScript, buildArguments);
 				WriteCommand(writer, "RebuildCmd", rebuildScript, rebuildArguments);
 				WriteCommand(writer, "CleanCmd", cleanScript, cleanArguments);
@@ -589,7 +589,7 @@ namespace UnrealBuildTool
 			return EscapePath(FileReference.Combine(batchFilesDirectory, "Build" + scriptExtension).FullName);
 		}
 
-		private string GetBuildArguments(UnrealTargetPlatform hostPlatform, ProjectTarget projectTarget, UEBuildTarget target, string uprojectPath, bool bIsClean)
+		private string GetBuildArguments(UnrealTargetPlatform hostPlatform, ProjectTarget projectTarget, UEBuildTarget target, string uprojectPath, bool isClean)
 		{
 			UnrealTargetConfiguration configuration = target.Configuration;
 			UnrealTargetPlatform platform = target.Platform;
@@ -607,7 +607,7 @@ namespace UnrealBuildTool
 				buildArguments.Append(" -buildscw");
 			}
 
-			if (bIsClean)
+			if (isClean)
 			{
 				buildArguments.Append(" -clean");
 			}
@@ -634,21 +634,21 @@ namespace UnrealBuildTool
 			{
 				CppStandard = compileEnvironment.CppStandard,
 				Configuration = compileEnvironment.Configuration.ToString(),
-				bEnableExceptions = compileEnvironment.bEnableExceptions,
-				bOptimizeCode = compileEnvironment.bOptimizeCode,
-				bUseInlining = compileEnvironment.bUseInlining,
-				bUseUnity = compileEnvironment.bUseUnity,
-				bCreateDebugInfo = compileEnvironment.bCreateDebugInfo,
-				bIsBuildingLibrary = compileEnvironment.bIsBuildingLibrary,
+				bEnableExceptions = compileEnvironment.EnableExceptions,
+				bOptimizeCode = compileEnvironment.OptimizeCode,
+				bUseInlining = compileEnvironment.UseInlining,
+				bUseUnity = compileEnvironment.UseUnity,
+				bCreateDebugInfo = compileEnvironment.CreateDebugInfo,
+				bIsBuildingLibrary = compileEnvironment.IsBuildingLibrary,
 				MinCpuArchX64 = compileEnvironment.MinCpuArchX64,
-				bIsBuildingDLL = compileEnvironment.bIsBuildingDLL,
-				bUseDebugCRT = compileEnvironment.bUseDebugCRT,
-				bUseRTTI = compileEnvironment.bUseRTTI,
-				bUseStaticCRT = compileEnvironment.bUseStaticCRT,
+				bIsBuildingDLL = compileEnvironment.IsBuildingDLL,
+				bUseDebugCRT = compileEnvironment.UseDebugCRT,
+				bUseRTTI = compileEnvironment.UseRTTI,
+				bUseStaticCRT = compileEnvironment.UseStaticCRT,
 				PrecompiledHeaderAction = compileEnvironment.PrecompiledHeaderAction.ToString(),
 				PrecompiledHeaderFile = compileEnvironment.PrecompiledHeaderFile?.ToString(),
 				ForceIncludeFiles = [.. compileEnvironment.ForceIncludeFiles.Select(item => item.ToString())],
-				bEnableCoroutines = compileEnvironment.bEnableCoroutines
+				bEnableCoroutines = compileEnvironment.EnableCoroutines
 			};
 
 			if (compileEnvironment.Architectures.Architectures.Count >= 1)

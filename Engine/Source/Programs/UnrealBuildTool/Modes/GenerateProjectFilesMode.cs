@@ -248,8 +248,8 @@ namespace UnrealBuildTool
 			// Arguments.CheckAllArgumentsUsed();
 
 			// Now generate project files
-			ProjectFileGenerator.bGenerateProjectFiles = true;
-			bool bGenerateSuccess = true;
+			ProjectFileGenerator.GenerateProjectFiles = true;
+			bool generateSuccess = true;
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> pair in generators)
 			{
 				using TelemetrySpan executeScope = UbtTracer.StartActiveSpan($"Generating {pair.Key} project files");
@@ -258,19 +258,19 @@ namespace UnrealBuildTool
 
 				ProjectFileGenerator.Current = pair.Value;
 				Arguments.ApplyTo(pair.Value);
-				bGenerateSuccess = await pair.Value.GenerateProjectFilesAsync(platformProjectGenerators, Arguments.GetRawArray(), Logger);
+				generateSuccess = await pair.Value.GenerateProjectFilesAsync(platformProjectGenerators, Arguments.GetRawArray(), Logger);
 				ProjectFileGenerator.Current = null;
 
-				if (!bGenerateSuccess)
+				if (!generateSuccess)
 				{
 					break;
 				}
 			}
-			if (bGenerateSuccess && generators.Count > 0)
+			if (generateSuccess && generators.Count > 0)
 			{
 				generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
 			}
-			return bGenerateSuccess ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
+			return generateSuccess ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 		}
 
 		private void ValidateProjectFileFormats(ILogger logger)

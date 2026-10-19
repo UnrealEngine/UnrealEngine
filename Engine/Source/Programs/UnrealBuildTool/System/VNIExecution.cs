@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 			{
 				if (verseModule.Value.Module is UEBuildModuleCPP module)
 				{
-					if (module.bHasVerse)
+					if (module.HasVerse)
 					{
 						if (!module.Rules.bUsePrecompiled)
 						{
@@ -188,7 +188,7 @@ namespace UnrealBuildTool
 
 			// Note: The cases asserted by exclamation signs below have been validated previously in GatherModuleRecursively()
 			vniModules = [.. gatheredModules
-				.Where(x => x.Value.Module.bHasVerse)
+				.Where(x => x.Value.Module.HasVerse)
 				.Select(x => new VNIModuleInfo(
 					x.Value.Module.Name,
 					x.Value.Module.Rules.VerseModulePublicName ?? String.Empty,
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 		static GatheredModule GatherModuleRecursively(UEBuildModule module, Dictionary<string, GatheredModule> gatheredModules)
 		{
 			// If this module has associated Verse code, make sure it also specifies a Verse path
-			if (module.bHasVerse)
+			if (module.HasVerse)
 			{
 				if (module.Rules?.VersePath == null)
 				{
@@ -239,8 +239,8 @@ namespace UnrealBuildTool
 					}
 					// TODO: This seems really inefficient, but there doesn't seem to be any other way to acquire the necessary information without 
 					// getting to the module descriptor.
-					bool bClientOnly = module.Rules?._plugin.Descriptor.Modules.FirstOrDefault(x => x.Name == module.Name)?.Type == ModuleHostType.ClientOnly;
-					if (bClientOnly)
+					bool clientOnly = module.Rules?._plugin.Descriptor.Modules.FirstOrDefault(x => x.Name == module.Name)?.Type == ModuleHostType.ClientOnly;
+					if (clientOnly)
 					{
 						throw new BuildException("Module '{0}' has associated Verse code but its plugin: {1} is also marked as client-only. This is unsupported; " +
 							"The reason for this is that Verse is meant to be server-authoritative, and if there are client-only modules that " +
@@ -259,14 +259,14 @@ namespace UnrealBuildTool
 
 				// Only recurse into this module's dependencies if it is a Verse module
 				// That means that any module without Verse will stop the search
-				if (module.bHasVerse)
+				if (module.HasVerse)
 				{
 					if (module.PublicDependencyModules != null)
 					{
 						foreach (UEBuildModule publicDependency in module.PublicDependencyModules)
 						{
 							GatheredModule gatheredDependency = GatherModuleRecursively(publicDependency, gatheredModules);
-							if (gatheredDependency.Module.bHasVerse)
+							if (gatheredDependency.Module.HasVerse)
 							{
 								gathered.PublicVerseDependencies.Add($"{gatheredDependency.MountPointName}/{publicDependency.Name}");
 							}
@@ -279,7 +279,7 @@ namespace UnrealBuildTool
 						foreach (UEBuildModule privateDependency in module.PrivateDependencyModules)
 						{
 							GatheredModule gatheredDependency = GatherModuleRecursively(privateDependency, gatheredModules);
-							if (gatheredDependency.Module.bHasVerse)
+							if (gatheredDependency.Module.HasVerse)
 							{
 								gathered.PrivateVerseDependencies.Add($"{gatheredDependency.MountPointName}/{privateDependency.Name}");
 							}
@@ -439,7 +439,7 @@ namespace UnrealBuildTool
 
 			System.Diagnostics.Stopwatch s = new();
 			s.Start();
-			string useVerseBPVMArg = makefile.bUseVerseBPVM ? " -useVerseBPVM" : "";
+			string useVerseBPVMArg = makefile.UseVerseBPVM ? " -useVerseBPVM" : "";
 			DateTime startTimeUtc = DateTime.UtcNow;
 			int result = RunExternalNativeExecutable(path, $"\"{vniProjectLocation}\" -module=VerseNativeInterfaceGen -basedir=\"{baseDir}\"{useVerseBPVMArg} -log", logger);
 			if (result != 0)

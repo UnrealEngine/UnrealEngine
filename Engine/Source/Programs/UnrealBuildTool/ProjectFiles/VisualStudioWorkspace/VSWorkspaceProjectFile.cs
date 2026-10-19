@@ -98,7 +98,7 @@ namespace UnrealBuildTool
 				projectGenerationDescriptionData,
 				(UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) => Task.Run(async () =>
 				{
-					bool bBuildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
+					bool buildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
 
 					UnrealArchitectures projectArchitectures = UEBuildPlatform
 						.GetBuildPlatform(platform)
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
 							buildTarget.PreBuildSetup(logger);
 
-							ExportedTargetInfo targetInfo = ExportTarget(buildTarget, architecture, bBuildByDefault, platformProjectGenerators, logger, vcFormat);
+							ExportedTargetInfo targetInfo = ExportTarget(buildTarget, architecture, buildByDefault, platformProjectGenerators, logger, vcFormat);
 
 							StringBuilder sb = new();
 							sb.Append(projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
@@ -226,12 +226,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="target"></param>
 		/// <param name="architecture"></param>
-		/// <param name="bBuildByDefault"></param>
+		/// <param name="buildByDefault"></param>
 		/// <param name="platformProjectGenerators"></param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="vcFormat">Project file format.</param>
 		private ExportedTargetInfo ExportTarget(
-			UEBuildTarget target, UnrealArch? architecture, bool bBuildByDefault, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger, VCProjectFileFormat vcFormat)
+			UEBuildTarget target, UnrealArch? architecture, bool buildByDefault, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger, VCProjectFileFormat vcFormat)
 		{
 			ExportedTargetInfo targetInfo = new()
 			{
@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 				Configuration = target.Configuration.ToString(),
 				VCConfiguration = GetVCConfiguration(target, architecture, platformProjectGenerators, vcFormat),
 				Architecture = GetArchitecture(target, architecture, platformProjectGenerators, vcFormat),
-				BuildInfo = ExportBuildInfo(target, architecture, platformProjectGenerators, bBuildByDefault, logger)
+				BuildInfo = ExportBuildInfo(target, architecture, platformProjectGenerators, buildByDefault, logger)
 			};
 
 			UEToolChain targetToolChain = target.CreateToolchain(target.Platform, logger);
@@ -359,7 +359,7 @@ namespace UnrealBuildTool
 			return result;
 		}
 
-		private TargetBuildInfo? ExportBuildInfo(UEBuildTarget target, UnrealArch? architecture, PlatformProjectGeneratorCollection platformProjectGenerators, bool bBuildByDefault, ILogger logger)
+		private TargetBuildInfo? ExportBuildInfo(UEBuildTarget target, UnrealArch? architecture, PlatformProjectGeneratorCollection platformProjectGenerators, bool buildByDefault, ILogger logger)
 		{
 			if (!BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
@@ -387,7 +387,7 @@ namespace UnrealBuildTool
 				new PlatformProjectGenerator.VSSettings(platform, configuration, VCProjectFileFormat.Default, architecture), projectTarget, uprojectPath)
 			{
 				ProjectGenerator = projGenerator,
-				bIsForeignProject = IsForeignProject
+				IsForeignProject = IsForeignProject
 			};
 
 			string buildArguments = buildCommandBuilder.GetBuildArguments();
@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 				RebuildCmd = $"\"{buildCommandBuilder.RebuildScript.FullName}\" {buildArguments}",
 				CleanCmd = $"\"{buildCommandBuilder.CleanScript.FullName}\" {buildArguments}",
 				PrimaryOutput = target.Binaries[0].OutputFilePath.FullName,
-				BuildByDefault = bBuildByDefault,
+				BuildByDefault = buildByDefault,
 			};
 		}
 

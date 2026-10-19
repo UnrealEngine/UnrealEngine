@@ -269,11 +269,11 @@ namespace UnrealBuildTool
 			return new ClangToolChainInfo(DirectoryReference.FromString(AndroidPlatformSDK.GetNDKRoot(Logger)), new(ClangPath!), new(ArPathArm64!), Logger);
 		}
 
-		public static string GetGLESVersion(bool bBuildForES31)
+		public static string GetGLESVersion(bool buildForES31)
 		{
 			string glesVersion = "0x00030000";
 
-			if (bBuildForES31)
+			if (buildForES31)
 			{
 				glesVersion = "0x00030002";
 			}
@@ -284,37 +284,37 @@ namespace UnrealBuildTool
 		private bool BuildWithHiddenSymbolVisibility()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuild) && bBuild;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool build) && build;
 		}
 
 		private bool CompressDebugSymbols()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bCompressDebugSymbols", out bool bBuild) && bBuild;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bCompressDebugSymbols", out bool build) && build;
 		}
 		
 		private bool DisableFunctionDataSections()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableFunctionDataSections", out bool bDisableFunctionDataSections) && bDisableFunctionDataSections;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableFunctionDataSections", out bool disableFunctionDataSections) && disableFunctionDataSections;
 		}
 
 		private bool EnableAdvancedBinaryCompression()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableAdvancedBinaryCompression", out bool bEnableAdvancedBinaryCompression) && bEnableAdvancedBinaryCompression;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableAdvancedBinaryCompression", out bool enableAdvancedBinaryCompression) && enableAdvancedBinaryCompression;
 		}
 
 		private bool DisableStackProtector()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableStackProtector", out bool bDisableStackProtector) && bDisableStackProtector;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableStackProtector", out bool disableStackProtector) && disableStackProtector;
 		}
 
 		private bool DisableLibCppSharedDependencyValidation()
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
-			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableLibCppSharedDependencyValidation", out bool bDisableLibCppSharedDependencyValidation) && bDisableLibCppSharedDependencyValidation;
+			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableLibCppSharedDependencyValidation", out bool disableLibCppSharedDependencyValidation) && disableLibCppSharedDependencyValidation;
 		}
 
 		private static FileReference GetVersionScriptFileName(LinkEnvironment linkEnvironment)
@@ -513,7 +513,7 @@ namespace UnrealBuildTool
 			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
 
 			// optimization level
-			if (!CompileEnvironment.bOptimizeCode)
+			if (!CompileEnvironment.OptimizeCode)
 			{
 				Arguments.Add("-O0");
 			}
@@ -529,7 +529,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile)
+					if (CompileEnvironment.PGOOptimize || CompileEnvironment.PGOProfile)
 					{
 						// -Os tends to be both faster and smaller than -O3 when PGO is enabled
 						Arguments.Add("-Os");
@@ -574,7 +574,7 @@ namespace UnrealBuildTool
 			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
 
 			// debug info
-			if (CompileEnvironment.bCreateDebugInfo)
+			if (CompileEnvironment.CreateDebugInfo)
 			{
 				Arguments.Add("-g2");
 				Arguments.Add("-gdwarf-4");
@@ -584,7 +584,7 @@ namespace UnrealBuildTool
 					Arguments.Add("-gz");
 				}
 
-				if (CompileEnvironment.bDebugLineTablesOnly)
+				if (CompileEnvironment.DebugLineTablesOnly)
 				{
 					Arguments.Add("-gline-tables-only");
 				}
@@ -730,7 +730,7 @@ namespace UnrealBuildTool
 				result += " -Wl,--gc-sections"; // Enable garbage collection of unused input sections. works best with -ffunction-sections, -fdata-sections
 			}
 
-			if (!LinkEnvironment.bCreateDebugInfo)
+			if (!LinkEnvironment.CreateDebugInfo)
 			{
 				result += " -Wl,--strip-debug";
 			}
@@ -1121,12 +1121,12 @@ namespace UnrealBuildTool
 			return base.CompileCPPFiles(CompileEnvironment, modifiedInputFiles, OutputDir, ModuleName, Graph);
 		}
 
-		public static string InlineArchName(string pathname, UnrealArch arch, bool bUseShortNames = false)
+		public static string InlineArchName(string pathname, UnrealArch arch, bool useShortNames = false)
 		{
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path may be case-sensitive
 			string finalArch = "-" + arch.ToString().ToLowerInvariant();
 #pragma warning restore CA1308
-			if (bUseShortNames)
+			if (useShortNames)
 			{
 				finalArch = ShortArchNames[finalArch];
 			}
@@ -1148,7 +1148,7 @@ namespace UnrealBuildTool
 			return DirectoryReference.Combine(pathRef, "include", arch.ToString());
 		}
 
-		public override FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
 			UnrealArch arch = LinkEnvironment.Architecture;
 
@@ -1157,7 +1157,7 @@ namespace UnrealBuildTool
 			linkAction.RootPaths = LinkEnvironment.RootPaths;
 			linkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 
-			if (LinkEnvironment.bIsBuildingLibrary)
+			if (LinkEnvironment.IsBuildingLibrary)
 			{
 				if (arch == UnrealArch.Arm64)
 				{
@@ -1176,7 +1176,7 @@ namespace UnrealBuildTool
 			DirectoryReference linkerPath = linkAction.WorkingDirectory;
 
 			// Get link arguments.
-			linkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments() : GetLinkArguments(LinkEnvironment, arch, Graph);
+			linkAction.CommandArguments = LinkEnvironment.IsBuildingLibrary ? GetArArguments() : GetLinkArguments(LinkEnvironment, arch, Graph);
 
 			// Add the output file as a production of the link action.
 			FileItem outputFile;
@@ -1188,7 +1188,7 @@ namespace UnrealBuildTool
 			// LinkAction.bPrintDebugInfo = true;
 
 			// Add the output file to the command-line.
-			if (LinkEnvironment.bIsBuildingLibrary)
+			if (LinkEnvironment.IsBuildingLibrary)
 			{
 				linkAction.CommandArguments += String.Format(" \"{0}\"", outputFile.AbsolutePath);
 			}
@@ -1197,7 +1197,7 @@ namespace UnrealBuildTool
 				linkAction.CommandArguments += String.Format(" -o \"{0}\"", outputFile.AbsolutePath);
 			}
 
-			if (LinkEnvironment.bAllowLTCG && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+			if (LinkEnvironment.AllowLTCG && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
 				linkAction.Weight = SystemUtils.GetLogicalProcessorCount();
@@ -1227,7 +1227,7 @@ namespace UnrealBuildTool
 			string linkResponseArguments = "";
 
 			// libs don't link in other libs
-			if (!LinkEnvironment.bIsBuildingLibrary)
+			if (!LinkEnvironment.IsBuildingLibrary)
 			{
 				// Make a list of library paths to search
 				List<string> additionalLibraryPaths = [];
@@ -1347,7 +1347,7 @@ namespace UnrealBuildTool
 				linkResponseArguments += String.Format(" -Wl,--end-group");
 
 				// Write the MAP file to the output directory.
-				if (LinkEnvironment.bCreateMapFile)
+				if (LinkEnvironment.CreateMapFile)
 				{
 					FileReference mapFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".map");
 					FileItem mapFile = FileItem.GetItemByFileReference(mapFilePath);
@@ -1540,21 +1540,21 @@ namespace UnrealBuildTool
 			return Path.Combine(homePath, "build-tools", GetBuildToolsVersion());
 		}
 
-		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, UnrealArch unrealArch, ILogger logger, bool bStripAll = false)
+		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, UnrealArch unrealArch, ILogger logger, bool stripAll = false)
 		{
 			string stripPath = GetStripExecutablePath(unrealArch).Trim('"');
-			StripSymbols(stripPath, sourceFile, targetFile, logger, bStripAll);
+			StripSymbols(stripPath, sourceFile, targetFile, logger, stripAll);
 		}
 
-		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger, bool bStripAll = false)
+		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger, bool stripAll = false)
 		{
 			string stripPath = GetStripPath(sourceFile).Trim('"');
-			StripSymbols(stripPath, sourceFile, targetFile, logger, bStripAll);
+			StripSymbols(stripPath, sourceFile, targetFile, logger, stripAll);
 		}
 
-		private static void StripSymbols(string stripPath, FileReference sourceFile, FileReference targetFile, ILogger logger, bool bStripAll = false)
+		private static void StripSymbols(string stripPath, FileReference sourceFile, FileReference targetFile, ILogger logger, bool stripAll = false)
 		{
-			string stripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
+			string stripCommand = stripAll ? "--strip-unneeded" : "--strip-debug";
 
 			ProcessStartInfo startInfo = new();
 			startInfo.FileName = stripPath;
@@ -1564,22 +1564,22 @@ namespace UnrealBuildTool
 			Utils.RunLocalProcessAndLogOutput(startInfo, logger);
 		}
 
-		public void SignApk(FileReference sourceApk, FileReference targetApk, bool bZipAlign = false)
+		public void SignApk(FileReference sourceApk, FileReference targetApk, bool runZipAlign = false)
 		{
 			string keyStore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android", "debug.keystore");
 			string keyStorePassword = "android";
 			string keyAlias = "androiddebugkey";
 			string keyPassword = "android";
 
-			SignApk(sourceApk, targetApk, keyStore, keyStorePassword, keyAlias, keyPassword, bZipAlign);
+			SignApk(sourceApk, targetApk, keyStore, keyStorePassword, keyAlias, keyPassword, runZipAlign);
 		}
 
-		public void SignApk(FileReference sourceApk, FileReference targetApk, string keyStore, string keyStorePassword, string keyAlias, string keyPassword, bool bZipAlign = false)
+		public void SignApk(FileReference sourceApk, FileReference targetApk, string keyStore, string keyStorePassword, string keyAlias, string keyPassword, bool runZipAlign = false)
 		{
 			ProcessStartInfo startInfo;
 			string buildTools = GetBuildToolsPath();
 
-			if (bZipAlign)
+			if (runZipAlign)
 			{
 				string zipAlign = Path.Combine(buildTools, "zipalign" + (OperatingSystem.IsWindows() ? ".exe" : ""));
 				startInfo = new ProcessStartInfo();
@@ -1617,7 +1617,7 @@ namespace UnrealBuildTool
 				startInfo.ArgumentList.Add("--out");
 				startInfo.ArgumentList.Add(targetApk.FullName);
 
-				if (bZipAlign)
+				if (runZipAlign)
 				{
 					startInfo.ArgumentList.Add(targetApk.FullName);
 				}

@@ -137,9 +137,9 @@ namespace UnrealBuildTool
 		/// <param name="projectFile">Project to read settings from</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="remoteIniPath">Remote ini path, or null to use UnrealBuildTool.GetRemoteIniPath()</param>
-		/// <param name="bIsPrimary">Is the primary Remote Mac or not. True by default.</param>
-		/// <param name="bPrepareForSecondaryMac">Added arguments when preparing a secondary Mac for debug. False by default.</param>
-		public RemoteMac(FileReference? projectFile, ILogger logger, string? remoteIniPath = null, bool bIsPrimary = true, bool bPrepareForSecondaryMac = false)
+		/// <param name="isPrimary">Is the primary Remote Mac or not. True by default.</param>
+		/// <param name="prepareForSecondaryMac">Added arguments when preparing a secondary Mac for debug. False by default.</param>
+		public RemoteMac(FileReference? projectFile, ILogger logger, string? remoteIniPath = null, bool isPrimary = true, bool prepareForSecondaryMac = false)
 		{
 			DirectoryReference cwrsync = DirectoryReference.Combine(Unreal.EngineDirectory, "Extras", "ThirdPartyNotUE", "cwrsync");
 			_rsyncExe = FileReference.Combine(cwrsync, "bin", "rsync.exe");
@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 				// Read the server name
 				string iniServerName;
 
-				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerName", out iniServerName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerName", out iniServerName)) && !String.IsNullOrEmpty(iniServerName))
+				if ((isPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerName", out iniServerName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerName", out iniServerName)) && !String.IsNullOrEmpty(iniServerName))
 				{
 					_serverName = iniServerName;
 				}
@@ -185,7 +185,7 @@ namespace UnrealBuildTool
 
 				// Parse the username
 				string iniUserName;
-				if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RSyncUsername", out iniUserName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRSyncUsername", out iniUserName)) && !String.IsNullOrEmpty(iniUserName))
+				if ((isPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RSyncUsername", out iniUserName) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRSyncUsername", out iniUserName)) && !String.IsNullOrEmpty(iniUserName))
 				{
 					_userName = iniUserName;
 				}
@@ -214,7 +214,7 @@ namespace UnrealBuildTool
 
 			// Get the path to the SSH private key
 			string overrideSshPrivateKeyPath;
-			if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondarySSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath)) && !String.IsNullOrEmpty(overrideSshPrivateKeyPath))
+			if ((isPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondarySSHPrivateKeyOverridePath", out overrideSshPrivateKeyPath)) && !String.IsNullOrEmpty(overrideSshPrivateKeyPath))
 			{
 				_sshPrivateKey = new FileReference(overrideSshPrivateKeyPath);
 				if (!FileReference.Exists(_sshPrivateKey))
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 
 			// Build a list of arguments for Rsync filters
 			_commonRsyncArguments = [.. _basicRsyncArguments, "--copy-links", "--recursive"];
-			if (!bPrepareForSecondaryMac)
+			if (!prepareForSecondaryMac)
 			{
 				_commonRsyncArguments.Add("--delete"); // Delete anything not in the source directory
 				_commonRsyncArguments.Add("--delete-excluded"); // Delete anything not in the source directory
@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 
 			// Get the remote base directory
 			string remoteServerOverrideBuildPath;
-			if ((bIsPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath)) && !String.IsNullOrEmpty(remoteServerOverrideBuildPath))
+			if ((isPrimary ? ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "RemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath) : ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SecondaryRemoteServerOverrideBuildPath", out remoteServerOverrideBuildPath)) && !String.IsNullOrEmpty(remoteServerOverrideBuildPath))
 			{
 				_remoteBaseDir = String.Format("{0}/{1}", remoteServerOverrideBuildPath.Trim().TrimEnd('/'), Unreal.MachineName);
 			}
@@ -456,17 +456,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="targetDesc">Descriptor for the target to build</param>
 		/// <param name="remoteLogFile">Path to store the remote log file</param>
-		/// <param name="bSkipPreBuildTargets">If true then any PreBuildTargets will be skipped</param>
+		/// <param name="skipPreBuildTargets">If true then any PreBuildTargets will be skipped</param>
 		/// <param name="logger">Logger for diagnostic output</param>
 		/// <returns>True if the build succeeded, false otherwise</returns>
-		public bool Build(TargetDescriptor targetDesc, FileReference remoteLogFile, bool bSkipPreBuildTargets, ILogger logger)
+		public bool Build(TargetDescriptor targetDesc, FileReference remoteLogFile, bool skipPreBuildTargets, ILogger logger)
 		{
 			// Compile the rules assembly
 			RulesAssembly rulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDesc.ProjectFile, targetDesc.Name, false, false, false, targetDesc.ForeignPlugin, targetDesc.BuildPluginAsLocal, logger);
 
 			// Create the target rules
 			TargetRules rules = rulesAssembly.CreateTargetRules(targetDesc.Name, targetDesc.Platform, targetDesc.Configuration, targetDesc.Architectures, targetDesc.ProjectFile, targetDesc.AdditionalArguments, logger);
-			if (!bSkipPreBuildTargets)
+			if (!skipPreBuildTargets)
 			{
 				foreach (TargetInfo preBuildTargetInfo in rules.PreBuildTargets)
 				{
@@ -485,16 +485,16 @@ namespace UnrealBuildTool
 			DirectoryReference tempDir = CreateTempDirectory(targetDesc);
 
 			// Map the path containing the remote log file
-			bool bLogIsMapped = false;
+			bool logIsMapped = false;
 			foreach (RemoteMapping mapping in _mappings)
 			{
 				if (remoteLogFile.Directory.FullName.Equals(mapping.LocalDirectory.FullName, StringComparison.OrdinalIgnoreCase))
 				{
-					bLogIsMapped = true;
+					logIsMapped = true;
 					break;
 				}
 			}
-			if (!bLogIsMapped)
+			if (!logIsMapped)
 			{
 				_mappings.Add(new RemoteMapping(remoteLogFile.Directory, GetRemotePath(remoteLogFile.Directory)));
 			}
@@ -1243,13 +1243,13 @@ namespace UnrealBuildTool
 		/// Handles data output by rsync
 		/// </summary>
 		/// <param name="args">The received data</param>e
-		/// <param name="bStdErr">whether the data was received on stderr</param>
+		/// <param name="stdErr">whether the data was received on stderr</param>
 		/// <param name="logger">Logger for output</param>
-		private static void RsyncOutput(DataReceivedEventArgs args, bool bStdErr, ILogger logger)
+		private static void RsyncOutput(DataReceivedEventArgs args, bool stdErr, ILogger logger)
 		{
 			if (args.Data != null)
 			{
-				if (bStdErr)
+				if (stdErr)
 				{
 					logger.LogError("  {Output}", args.Data);
 				}
@@ -1266,11 +1266,11 @@ namespace UnrealBuildTool
 		/// <param name="workingDir"></param>
 		/// <param name="command"></param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="bSilent"></param>
+		/// <param name="silent"></param>
 		/// <returns></returns>
-		public int Execute(DirectoryReference workingDir, string command, ILogger logger, bool bSilent = false)
+		public int Execute(DirectoryReference workingDir, string command, ILogger logger, bool silent = false)
 		{
-			return Execute(GetRemotePath(workingDir), command, logger, bSilent);
+			return Execute(GetRemotePath(workingDir), command, logger, silent);
 		}
 
 		/// <summary>
@@ -1279,9 +1279,9 @@ namespace UnrealBuildTool
 		/// <param name="workingDirectory">The remote working directory</param>
 		/// <param name="command">Command to be executed</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="bSilent">If true, logging is suppressed</param>
+		/// <param name="silent">If true, logging is suppressed</param>
 		/// <returns></returns>
-		protected int Execute(string workingDirectory, string command, ILogger logger, bool bSilent = false)
+		protected int Execute(string workingDirectory, string command, ILogger logger, bool silent = false)
 		{
 			string fullCommand = String.Format("cd {0} && {1}", EscapeShellArgument(workingDirectory), command);
 			using (Process sshProcess = new())
@@ -1292,7 +1292,7 @@ namespace UnrealBuildTool
 				sshProcess.StartInfo.FileName = _sshExe.FullName;
 				sshProcess.StartInfo.WorkingDirectory = _sshExe.Directory.FullName;
 				sshProcess.StartInfo.Arguments = String.Format("{0} {1}", String.Join(" ", _commonSshArguments), fullCommand);
-				if (!bSilent)
+				if (!silent)
 				{
 					sshProcess.OutputDataReceived += outputHandler;
 					sshProcess.ErrorDataReceived += errorHandler;
@@ -1307,14 +1307,14 @@ namespace UnrealBuildTool
 		/// Handler for output from running remote SSH commands
 		/// </summary>
 		/// <param name="args"></param>
-		/// <param name="bStdErr">whether the data was received on stderr</param>
+		/// <param name="stdErr">whether the data was received on stderr</param>
 		/// <param name="logger">Logger for output</param>
-		private void SshOutput(DataReceivedEventArgs args, bool bStdErr, ILogger logger)
+		private void SshOutput(DataReceivedEventArgs args, bool stdErr, ILogger logger)
 		{
 			if (args.Data != null)
 			{
 				string formattedOutput = ConvertRemotePathsToLocal(args.Data);
-				if (bStdErr)
+				if (stdErr)
 				{
 					logger.LogError("  {Output}", formattedOutput);
 				}

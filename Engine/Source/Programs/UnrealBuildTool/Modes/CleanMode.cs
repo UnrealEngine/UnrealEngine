@@ -386,9 +386,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Runs the given clean scripts in the host platform's shell. On a dry run, lists the commands each script would run instead.
 		/// </summary>
-		private static void RunCleanScript(List<FileReference> scripts, bool bDryRun, ILogger logger)
+		private static void RunCleanScript(List<FileReference> scripts, bool dryRun, ILogger logger)
 		{
-			if (bDryRun)
+			if (dryRun)
 			{
 				foreach (FileReference script in scripts)
 				{

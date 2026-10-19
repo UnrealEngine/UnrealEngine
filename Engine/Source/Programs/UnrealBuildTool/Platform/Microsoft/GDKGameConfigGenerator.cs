@@ -101,11 +101,11 @@ namespace UnrealBuildTool.GDK
 				}
 
 				// The latest guidance from Microsoft says this flag should always be included in the manifest even if it's false, and most titles should keep it false.
-				bool bRequiresXboxLive = GetConfigBool("bRequireXboxLive", null);
-				game.Add(new XElement(XName.Get("RequiresXboxLive"), bRequiresXboxLive));
+				bool requiresXboxLive = GetConfigBool("bRequireXboxLive", null);
+				game.Add(new XElement(XName.Get("RequiresXboxLive"), requiresXboxLive));
 
-				bool bUseSimplifiedUserModel = GetConfigBool("bUseSimplifiedUserModel", null);
-				if (bUseSimplifiedUserModel)
+				bool useSimplifiedUserModel = GetConfigBool("bUseSimplifiedUserModel", null);
+				if (useSimplifiedUserModel)
 				{
 					game.Add(new XElement(XName.Get("AdvancedUserModel"), "false"));
 				}
@@ -155,12 +155,12 @@ namespace UnrealBuildTool.GDK
 
 		private string GetAppId(UnrealTargetConfiguration inTargetConfig, UnrealArch? inArchitecture)
 		{
-			bool bIsDevBuild = (inTargetConfig != UnrealTargetConfiguration.Shipping);
-			bool bSkipAppIdSuffixForShippingConfig = GetConfigBool("bSkipAppIdSuffixForShippingConfig", null, false);
-			bool bIncludeConfigSuffix = bIsDevBuild || !bSkipAppIdSuffixForShippingConfig;
+			bool isDevBuild = (inTargetConfig != UnrealTargetConfiguration.Shipping);
+			bool skipAppIdSuffixForShippingConfig = GetConfigBool("bSkipAppIdSuffixForShippingConfig", null, false);
+			bool includeConfigSuffix = isDevBuild || !skipAppIdSuffixForShippingConfig;
 
 			string? packageBaseName = ValidateProjectBaseName(ReadIniString("ProjectName", IniSection_GeneralProjectSettings, "UEGame"));
-			string appId = "App" + packageBaseName + (bIncludeConfigSuffix ? inTargetConfig.ToString() : String.Empty);
+			string appId = "App" + packageBaseName + (includeConfigSuffix ? inTargetConfig.ToString() : String.Empty);
 			if (inArchitecture != null && !inArchitecture!.Value.bIsX64)
 			{
 				appId += "ARM64";
@@ -174,7 +174,7 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected XElement GetExecutable(AppXManifestExecutable Executable, bool IsDevOnly)
 		{
-			bool bIsDevBuild = (Executable.Configuration != UnrealTargetConfiguration.Shipping);
+			bool isDevBuild = (Executable.Configuration != UnrealTargetConfiguration.Shipping);
 
 			string relativeExePath;
 			if (Path.IsPathRooted(Executable.ExecutablePath))
@@ -194,7 +194,7 @@ namespace UnrealBuildTool.GDK
 
 			string displayNameDefault = ReadIniString(IniSection_GeneralProjectSettings, "ProjectName", GetDefaultDisplayName());
 			string resourceEntrySuffix = (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64) ? Executable.Architecture!.Value.ToString() : "";
-			if (bIsDevBuild)
+			if (isDevBuild)
 			{
 				string executableInfo = Executable.Configuration.ToString();
 				if (Executable.Architecture != null && Executable.Architecture != UnrealArch.X64)
@@ -425,7 +425,7 @@ namespace UnrealBuildTool.GDK
 				if (DLCConfig!.TryGetValue("PackageVersion", out string? packageVersion) && !String.IsNullOrEmpty(packageVersion))
 				{
 					// If specified in the project settings attempt to retrieve the current build number and increment the version number by that amount, accounting for overflows
-					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out bool bIncludeEngineVersionInPackageVersion) && bIncludeEngineVersionInPackageVersion)
+					if (EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bIncludeEngineVersionInPackageVersion", out bool includeEngineVersionInPackageVersion) && includeEngineVersionInPackageVersion)
 					{
 						packageVersion = IncludeBuildVersionInPackageVersion(packageVersion);
 					}
@@ -517,7 +517,7 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected override bool BuildLocalizationData()
 		{
-			bool bResult = base.BuildLocalizationData();
+			bool result = base.BuildLocalizationData();
 
 			// replace base strings with DLC strings
 			if (DLCConfig != null)
@@ -638,7 +638,7 @@ namespace UnrealBuildTool.GDK
 				}
 			}
 
-			return bResult;
+			return result;
 		}
 
 		/// <summary>
@@ -687,8 +687,8 @@ namespace UnrealBuildTool.GDK
 		protected void AddResourcesForPackaging()
 		{
 			// see if features and recipes are being used
-			EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bUseFeaturesAndRecipes", out bool bUseFeaturesAndRecipes);
-			if (!bUseFeaturesAndRecipes)
+			EngineIni!.GetBool(IniSection_PlatformTargetSettings, "bUseFeaturesAndRecipes", out bool useFeaturesAndRecipes);
+			if (!useFeaturesAndRecipes)
 			{
 				return;
 			}
@@ -714,8 +714,8 @@ namespace UnrealBuildTool.GDK
 					// copy the feature image. Image file name must match the one in GDKPackageGenerator.GenerateFeaturesAndRecipes
 					// note that localized feature images are not currently supported by the GDK
 					string imageFilename = "Feature_" + id + ".png";
-					bool bHasFeatureImage = AppXResources!.DoesDefaultResourceBinaryFileExist(imageFilename, AllowEngineFallback: false);
-					if (bHasFeatureImage)
+					bool hasFeatureImage = AppXResources!.DoesDefaultResourceBinaryFileExist(imageFilename, AllowEngineFallback: false);
+					if (hasFeatureImage)
 					{
 						if (!AppXResources!.AddResourceBinaryFileReference(imageFilename, AllowEngineFallback: false))
 						{

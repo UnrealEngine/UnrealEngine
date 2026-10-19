@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 				}
 
 				// inject the GameInput dependency if requested
-				if (EngineIni.GetBool(IniSection, "bAlwaysIncludeGameInputDependency", out bool bAlwaysIncludeGameInputDependency) && bAlwaysIncludeGameInputDependency)
+				if (EngineIni.GetBool(IniSection, "bAlwaysIncludeGameInputDependency", out bool alwaysIncludeGameInputDependency) && alwaysIncludeGameInputDependency)
 				{
 					DirectoryReference gameInputRedistDir = DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, @"Extras\Redist\en-us\");
 					FileReference gameInputRedist = FileReference.Combine(gameInputRedistDir, "GameInputRedist.msi");

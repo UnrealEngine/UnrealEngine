@@ -182,8 +182,8 @@ namespace UnrealBuildTool
 				}
 
 				// shipping builds do not support -WaitForDebugger, so the debugger can only attach after startup
-				bool bWaitForDebugger = receipt.Configuration != UnrealTargetConfiguration.Shipping;
-				if (!bWaitForDebugger)
+				bool waitForDebugger = receipt.Configuration != UnrealTargetConfiguration.Shipping;
+				if (!waitForDebugger)
 				{
 					Logger.LogWarning("Shipping builds do not support -WaitForDebugger. The debugger will attach after startup, so the start of the log and early breakpoints will be missed.");
 				}
@@ -201,10 +201,10 @@ namespace UnrealBuildTool
 				CopyRemappedBuildProductsToInstallFolder(receipt, projectFile, baseDirectory, installedApp!, aumid);
 
 				// launch the package and attach the debugger
-				int processId = LaunchPackage(aumid, VCProj.LaunchArguments ?? String.Empty, bWaitForDebugger);
+				int processId = LaunchPackage(aumid, VCProj.LaunchArguments ?? String.Empty, waitForDebugger);
 				if (!TryAttachDebugger(processId))
 				{
-					string runState = bWaitForDebugger ? "is waiting for a debugger" : "is running";
+					string runState = waitForDebugger ? "is waiting for a debugger" : "is running";
 					throw new Exception($"Could not attach a Visual Studio instance. {receipt.TargetName} {runState} - attach to process {processId} manually.");
 				}
 			}
@@ -318,9 +318,9 @@ namespace UnrealBuildTool
 				{
 					// the launch executable goes where the installed MicrosoftGame.config says, which may mean a different file name to the build product
 					string remappedFile = Path.Combine(installFolder, remappedExecutable);
-					bool bRemapped = !Path.GetFullPath(remappedFile).Equals(Path.GetFullPath(dstFile), StringComparison.OrdinalIgnoreCase);
+					bool remapped = !Path.GetFullPath(remappedFile).Equals(Path.GetFullPath(dstFile), StringComparison.OrdinalIgnoreCase);
 					dstFile = remappedFile;
-					Logger.LogInformation("\tCopying {Src} to {Dst}{RemapNote}", buildProduct.Path.GetFileName(), Path.GetRelativePath(installFolder, dstFile), bRemapped ? $" (remapped to match launch AUMID {aumid})" : String.Empty);
+					Logger.LogInformation("\tCopying {Src} to {Dst}{RemapNote}", buildProduct.Path.GetFileName(), Path.GetRelativePath(installFolder, dstFile), remapped ? $" (remapped to match launch AUMID {aumid})" : String.Empty);
 				}
 
 				CopyFile(srcFile, dstFile);
@@ -335,16 +335,16 @@ namespace UnrealBuildTool
 			FileReference windowsAppsPackagePath = FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)), "WindowsApps", packageFullName, executable);
 
 			// ProcessUtils is noisy (it logs a failed wait and a retry for each process), so only give it the real logger when verbose
-			bool bTerminated = false;
+			bool terminated = false;
 			bool ShouldTerminate(FileReference imageFile)
 			{
-				bool bMatch = imageFile == gdkPackagePath || imageFile == windowsAppsPackagePath;
-				bTerminated |= bMatch;
-				return bMatch;
+				bool match = imageFile == gdkPackagePath || imageFile == windowsAppsPackagePath;
+				terminated |= match;
+				return match;
 			}
 			ProcessUtils.TerminateProcesses(ShouldTerminate, MSGameStoreVerboseVSDeployment ? Logger : NullLogger.Instance, CancellationToken.None);
 
-			if (bTerminated)
+			if (terminated)
 			{
 				Logger.LogInformation("\tTerminated the running instance of {Executable}", executable);
 			}
@@ -354,10 +354,10 @@ namespace UnrealBuildTool
 		private static partial Regex ProcessIdRegex();
 
 		// launches the package, suspended until a debugger attaches if supported, returning the process id
-		private int LaunchPackage(string aumid, string arguments, bool bWaitForDebugger)
+		private int LaunchPackage(string aumid, string arguments, bool waitForDebugger)
 		{
-			string waitParam = bWaitForDebugger ? "-WaitForDebuggerNoBreak " : String.Empty;
-			string launchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {aumid} {waitParam}{arguments}".TrimEnd(), out int exitCode, bLog: MSGameStoreVerboseVSDeployment);
+			string waitParam = waitForDebugger ? "-WaitForDebuggerNoBreak " : String.Empty;
+			string launchOutput = ExecuteGDKCommand("wdapp.exe", $"launch {aumid} {waitParam}{arguments}".TrimEnd(), out int exitCode, log: MSGameStoreVerboseVSDeployment);
 			Match processIdMatch = ProcessIdRegex().Match(launchOutput);
 			if (exitCode != 0 || !processIdMatch.Success)
 			{
@@ -373,7 +373,7 @@ namespace UnrealBuildTool
 		private GDKInstalledApp? GetCurrentInstalledApp(string appPackageFamilyName, out List<GDKInstalledApp> allInstalledApps)
 		{
 			// get the list of installed applications
-			string appListOutput = ExecuteGDKCommand("wdapp.exe", "list /d /json", out int exitCode, bLog: false);
+			string appListOutput = ExecuteGDKCommand("wdapp.exe", "list /d /json", out int exitCode, log: false);
 			if (exitCode != 0)
 			{
 				Logger.LogInformation("\nwdapp failure - cannot get installed app list {ExitCode}\n{AppListOutput}", exitCode, appListOutput);
@@ -481,14 +481,14 @@ namespace UnrealBuildTool
 			}
 
 			// read the vcproj files in increasing priority order
-			bool bFoundConfiguration = false;
+			bool foundConfiguration = false;
 			foreach( string extension in new string[] { ".vcxproj", ".vcxproj.user" } )
 			{
 				foreach (string baseDirectory in baseDirectories)
 				{
 					if (TryReadXmlPropertyGroups(baseDirectory, extension, out IEnumerable<XElement>? xmlGlobalPropertyGroups, out IEnumerable<XElement>? xmlTargetPropertyGroups, out XNamespace xmlNs))
 					{
-						bFoundConfiguration |= xmlTargetPropertyGroups.Any();
+						foundConfiguration |= xmlTargetPropertyGroups.Any();
 						foreach (IEnumerable<XElement>? xmlPropertyGroup in new IEnumerable<XElement>?[] { xmlGlobalPropertyGroups, xmlTargetPropertyGroups })
 						{
 							TryGetElementInnerText(xmlPropertyGroup, xmlNs, "DebuggerFlavor", ref VCProj.DebuggerFlavor);
@@ -504,7 +504,7 @@ namespace UnrealBuildTool
 			}
 
 			// the project files must have the configuration we are building, otherwise we would be using the wrong debugger settings
-			if (VCProj.ProjectFiles.Count > 0 && !bFoundConfiguration)
+			if (VCProj.ProjectFiles.Count > 0 && !foundConfiguration)
 			{
 				Logger.LogInformation("\nNone of the {BaseFileName} project files have a configuration matching {Condition}.", baseFileName, vcCondition);
 				Logger.LogInformation("Regenerate the project files, or check that the target's platform and architecture are in the solution.");
@@ -529,10 +529,10 @@ namespace UnrealBuildTool
 		}
 		#endregion
 
-		protected string ExecuteGDKCommand(string command, string args, out int exitCode, bool bLog = true)
+		protected string ExecuteGDKCommand(string command, string args, out int exitCode, bool log = true)
 		{
 			string sdkCommand = Path.Combine(GDKExports.GetGSDKRoot(), "bin", command);
-			return bLog
+			return log
 				? Utils.RunLocalProcessAndReturnStdOut(sdkCommand, args, Logger, out exitCode)
 				: Utils.RunLocalProcessAndReturnStdOut(sdkCommand, args, out exitCode)
 				;

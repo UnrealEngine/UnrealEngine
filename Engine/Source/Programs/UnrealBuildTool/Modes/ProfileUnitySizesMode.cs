@@ -131,7 +131,7 @@ namespace UnrealBuildTool
 			}
 
 			// Force C++ modules to always include their generated code directories
-			UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = true;
+			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
 			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
@@ -266,13 +266,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns best compile timings after building the module times
 		/// </summary>
-		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> GetBestCompileModuleTimeAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool priming, bool disableUnity)
 		{
 			const int CompileCount = 3;
 			List<TimingData> allTimingData = [];
 			for (int compileIndex = 0; compileIndex < CompileCount; compileIndex++)
 			{
-				TimingData newTimingData = await CompileModuleAsync(logPrefix, buildConfiguration, targetDescriptor, module, logger, unitySize, bPriming, bDisableUnity);
+				TimingData newTimingData = await CompileModuleAsync(logPrefix, buildConfiguration, targetDescriptor, module, logger, unitySize, priming, disableUnity);
 				if (!newTimingData.IsValid())
 				{
 					return newTimingData;
@@ -288,7 +288,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Compiles the module and returns the timing information
 		/// </summary>
-		private static async Task<TimingData> CompileModuleAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool bPriming, bool bDisableUnity)
+		private static async Task<TimingData> CompileModuleAsync(string logPrefix, BuildConfiguration buildConfiguration, TargetDescriptor targetDescriptor, UEBuildModule module, ILogger logger, int unitySize, bool priming, bool disableUnity)
 		{
 			// Store the old arguments
 			string[] oldArgs = targetDescriptor.AdditionalArguments.GetRawArray();
@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				if (!bPriming)
+				if (!priming)
 				{
 					// Clear the output directory
 					logger.LogInformation("{LogPrefix}Deleting intermediate directory...", logPrefix);
@@ -314,16 +314,16 @@ namespace UnrealBuildTool
 
 					// Add the module name to the cmdline
 					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append([$"-BytesPerUnityCPP={unitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride"]);
-					targetDescriptor.UseUnityBuild = !bDisableUnity;
+					targetDescriptor.UseUnityBuild = !disableUnity;
 				}
 
 				using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 				{
-					if (bPriming)
+					if (priming)
 					{
 						logger.LogInformation("{LogPrefix}Priming module...", logPrefix);
 					}
-					else if (bDisableUnity)
+					else if (disableUnity)
 					{
 						logger.LogInformation("{LogPrefix}Compiling with no unity files...", logPrefix);
 					}
@@ -344,7 +344,7 @@ namespace UnrealBuildTool
 
 			newTimingData.UnitySize = unitySize;
 			EpicGames.Core.Log.EventParser.Flush(); // we need flush here to get all the logging info for this build
-			if (!bPriming)
+			if (!priming)
 			{
 				if (newTimingData.IsValid())
 				{

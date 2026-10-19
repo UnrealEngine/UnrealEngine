@@ -37,10 +37,10 @@ namespace UnrealBuildTool
 		/// Submission validator xml report can suggest multiple GDK editions for a single executable - the additional ones come from the libs that are linked to.
 		/// This function checks all the libs we are planning to link against and warns if they were built against a different GDK
 		/// </summary>
-		internal static void VerifyLinkEnvironment(VCEnvironment envVars, LinkEnvironment linkEnvironment, bool bBuildImportLibraryOnly, ILogger logger)
+		internal static void VerifyLinkEnvironment(VCEnvironment envVars, LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, ILogger logger)
 		{
 			Config config = new();
-			if (linkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly || !config.VerifyLibGDKEditions)
+			if (linkEnvironment.IsBuildingLibrary || buildImportLibraryOnly || !config.VerifyLibGDKEditions)
 			{
 				return;
 			}

@@ -106,13 +106,13 @@ namespace UnrealBuildTool
 		/// <param name="rootDirectories">The root directories to create rules for</param>
 		/// <param name="assemblyPrefix">A prefix for the assembly file name</param>
 		/// <param name="plugins">List of plugins to include in this assembly</param>
-		/// <param name="bReadOnly">Whether the assembly should be marked as installed</param>
-		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
+		/// <param name="readOnly">Whether the assembly should be marked as installed</param>
+		/// <param name="skipCompile">Whether to skip compilation for this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
 		/// <param name="parent">The parent rules assembly</param>
 		/// <param name="logger">Logger for output</param>
 		/// <returns>New rules assembly</returns>
-		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> rootDirectories, string assemblyPrefix, IReadOnlyList<PluginInfo> plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? parent, ILogger logger)
+		private static RulesAssembly CreateEngineRulesAssemblyInternal(List<DirectoryReference> rootDirectories, string assemblyPrefix, IReadOnlyList<PluginInfo> plugins, bool readOnly, bool skipCompile, bool forceCompile, RulesAssembly? parent, ILogger logger)
 		{
 			// Scope hierarchy
 			RulesScope scope = new("Engine", null);
@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 						DirectoryReference directory = DirectoryReference.Combine(baseDirectory, subDirectoryName);
 						if (DirectoryLookupCache.DirectoryExists(directory))
 						{
-							ModuleRulesContext moduleContext = new(baseModuleContext) { DefaultUHTModuleType = defaultUHTModuleType, bCanHotReload = true };
+							ModuleRulesContext moduleContext = new(baseModuleContext) { DefaultUHTModuleType = defaultUHTModuleType, CanHotReload = true };
 
 							IReadOnlyList<FileReference> rulesFiles = Rules.Get([directory], Rules.RulesFileType.Module);
 							foreach (FileReference rulesFile in rulesFiles)
@@ -180,7 +180,7 @@ namespace UnrealBuildTool
 			using (UbtTracer.StartActiveSpan("Finding plugin modules"))
 			{
 				ModuleRulesContext pluginsModuleContext = new(pluginsScope, rootDirectories[0]);
-				pluginsModuleContext.bCanHotReload = true;
+				pluginsModuleContext.CanHotReload = true;
 				FindModuleRulesForPlugins(plugins, pluginsModuleContext, moduleFileToContext);
 				// Plugin test target rules only
 				FindTestRulesForPlugins(plugins, pluginsModuleContext, moduleFileToContext, programTargetFiles);
@@ -190,7 +190,7 @@ namespace UnrealBuildTool
 			using TelemetrySpan erat = UbtTracer.StartActiveSpan("EngineRulesAssembly");
 			DirectoryReference assemblyDir = rootDirectories[0];
 			FileReference engineAssemblyFileName = FileReference.Combine(assemblyDir, "Intermediate", "Build", "BuildRules", assemblyPrefix + "Rules" + FrameworkAssemblyExtension);
-			RulesAssembly engineAssembly = new(scope, rootDirectories, plugins, moduleFileToContext, [], engineAssemblyFileName, bContainsEngineModules: true, defaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: logger);
+			RulesAssembly engineAssembly = new(scope, rootDirectories, plugins, moduleFileToContext, [], engineAssemblyFileName, containsEngineModules: true, defaultBuildSettings: DefaultEngineBuildSettingsVersion, readOnly: readOnly, skipCompile: skipCompile, forceCompile: forceCompile, parent: parent, logger: logger);
 			erat.End();
 
 			using TelemetrySpan prat = UbtTracer.StartActiveSpan("ProgramRulesAssembly");
@@ -218,7 +218,7 @@ namespace UnrealBuildTool
 
 			// Create a path to the assembly that we'll either load or compile
 			FileReference programAssemblyFileName = FileReference.Combine(assemblyDir, "Intermediate", "Build", "BuildRules", assemblyPrefix + "ProgramRules" + FrameworkAssemblyExtension);
-			RulesAssembly programAssembly = new(programsScope, rootDirectories, new List<PluginInfo>().AsReadOnly(), programModuleFiles, programTargetFiles, programAssemblyFileName, bContainsEngineModules: false, defaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: engineAssembly, logger: logger);
+			RulesAssembly programAssembly = new(programsScope, rootDirectories, new List<PluginInfo>().AsReadOnly(), programModuleFiles, programTargetFiles, programAssemblyFileName, containsEngineModules: false, defaultBuildSettings: DefaultEngineBuildSettingsVersion, readOnly: readOnly, skipCompile: skipCompile, forceCompile: forceCompile, parent: engineAssembly, logger: logger);
 
 			// Return the combined assembly
 			return programAssembly;
@@ -228,13 +228,13 @@ namespace UnrealBuildTool
 		/// Creates a rules assembly
 		/// </summary>
 		/// <param name="plugins">List of plugins to include in this assembly</param>
-		/// <param name="bReadOnly">Whether the assembly should be marked as installed</param>
-		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
+		/// <param name="readOnly">Whether the assembly should be marked as installed</param>
+		/// <param name="skipCompile">Whether to skip compilation for this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
 		/// <param name="parent">The parent rules assembly</param>
 		/// <param name="logger"></param>
 		/// <returns>New rules assembly</returns>
-		private static RulesAssembly CreateMarketplaceRulesAssembly(IReadOnlyList<PluginInfo> plugins, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly parent, ILogger logger)
+		private static RulesAssembly CreateMarketplaceRulesAssembly(IReadOnlyList<PluginInfo> plugins, bool readOnly, bool skipCompile, bool forceCompile, RulesAssembly parent, ILogger logger)
 		{
 			RulesScope marketplaceScope = new("Marketplace", parent._scope);
 
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 
 			// Create the assembly
 			FileReference assemblyFileName = FileReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "Build", "BuildRules", "MarketplaceRules.dll");
-			return new RulesAssembly(marketplaceScope, [DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace")], plugins, moduleFileToContext, [], assemblyFileName, bContainsEngineModules: true, defaultBuildSettings: null, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: logger);
+			return new RulesAssembly(marketplaceScope, [DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace")], plugins, moduleFileToContext, [], assemblyFileName, containsEngineModules: true, defaultBuildSettings: null, readOnly: readOnly, skipCompile: skipCompile, forceCompile: forceCompile, parent: parent, logger: logger);
 		}
 
 		/// <summary>
@@ -301,10 +301,10 @@ namespace UnrealBuildTool
 
 				// Create a new context for modules created by this assembly
 				ModuleRulesContext defaultModuleContext = new(scope, mainProjectDirectory);
-				defaultModuleContext.bCanBuildDebugGame = true;
-				defaultModuleContext.bCanHotReload = true;
-				defaultModuleContext.bClassifyAsGameModuleForUHT = true;
-				defaultModuleContext.bCanUseForSharedPCH = false;
+				defaultModuleContext.CanBuildDebugGame = true;
+				defaultModuleContext.CanHotReload = true;
+				defaultModuleContext.ClassifyAsGameModuleForUHT = true;
+				defaultModuleContext.CanUseForSharedPCH = false;
 
 				// gather modules from project and platforms
 				Dictionary<FileReference, ModuleRulesContext> moduleFiles = [];
@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					projectRulesAssembly = new RulesAssembly(scope, [mainProjectDirectory], projectPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules: false, defaultBuildSettings: null, bReadOnly: Unreal.IsProjectInstalled(), bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: parent, logger: Logger);
+					projectRulesAssembly = new RulesAssembly(scope, [mainProjectDirectory], projectPlugins, moduleFiles, targetFiles, assemblyFileName, containsEngineModules: false, defaultBuildSettings: null, readOnly: Unreal.IsProjectInstalled(), skipCompile: bSkipCompile, forceCompile: bForceCompile, parent: parent, logger: Logger);
 				}
 				return projectRulesAssembly;
 			})).Value;
@@ -439,13 +439,13 @@ namespace UnrealBuildTool
 
 				// Find all the modules
 				ModuleRulesContext pluginModuleContext = new(scope, PluginFileName.Directory);
-				pluginModuleContext.bClassifyAsGameModuleForUHT = !bContainsEngineModules;
+				pluginModuleContext.ClassifyAsGameModuleForUHT = !bContainsEngineModules;
 				if (bBuildPluginAsLocal)
 				{
-					pluginModuleContext.bCanBuildDebugGame = true;
-					pluginModuleContext.bCanHotReload = true;
-					pluginModuleContext.bClassifyAsGameModuleForUHT = true;
-					pluginModuleContext.bCanUseForSharedPCH = false;
+					pluginModuleContext.CanBuildDebugGame = true;
+					pluginModuleContext.CanHotReload = true;
+					pluginModuleContext.ClassifyAsGameModuleForUHT = true;
+					pluginModuleContext.CanUseForSharedPCH = false;
 				}
 				FindModuleRulesForPlugins(foreignPlugins, pluginModuleContext, moduleFiles);
 
@@ -457,7 +457,7 @@ namespace UnrealBuildTool
 
 				// Compile the assembly
 				FileReference assemblyFileName = FileReference.Combine(PluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(PluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
-				return new RulesAssembly(scope, [PluginFileName.Directory], foreignPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules, defaultBuildSettings: null, bReadOnly: false, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, parent: Parent, logger: Logger);
+				return new RulesAssembly(scope, [PluginFileName.Directory], foreignPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules, defaultBuildSettings: null, readOnly: false, skipCompile: bSkipCompile, forceCompile: bForceCompile, parent: Parent, logger: Logger);
 			})).Value;
 		}
 

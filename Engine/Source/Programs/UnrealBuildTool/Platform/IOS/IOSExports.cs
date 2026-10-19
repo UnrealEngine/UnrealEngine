@@ -127,11 +127,11 @@ namespace UnrealBuildTool
 		public static void GenerateAssetCatalog(FileReference ProjectFile, FileReference Executable, DirectoryReference StageDirectory, UnrealTargetPlatform Platform, ILogger Logger)
 		{
 			// Determine whether the user has modified icons that require a remote Mac to build.
-			bool bUserImagesExist = false;
-			DirectoryReference resourcesDir = IOSToolChain.GenerateAssetCatalog(ProjectFile, Platform, ref bUserImagesExist);
+			bool userImagesExist = false;
+			DirectoryReference resourcesDir = IOSToolChain.GenerateAssetCatalog(ProjectFile, Platform, ref userImagesExist);
 
 			// Don't attempt to do anything remotely if the user is using the default UE images.
-			if (!bUserImagesExist)
+			if (!userImagesExist)
 			{
 				return;
 			}
@@ -290,8 +290,8 @@ namespace UnrealBuildTool
 
 			// write the entitlements file
 			{
-				bool bCloudKitSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableCloudKitSupport", out bCloudKitSupported);
+				bool cloudKitSupported = false;
+				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableCloudKitSupport", out cloudKitSupported);
 				Directory.CreateDirectory(Path.GetDirectoryName(outputFileName)!);
 				// we need to have something so Xcode will compile, so we just set the get-task-allow, since we know the value,
 				// which is based on distribution or not (true means debuggable)
@@ -302,7 +302,7 @@ namespace UnrealBuildTool
 				text.AppendLine("<dict>");
 				text.AppendLine("\t<key>get-task-allow</key>");
 				text.AppendLine(String.Format("\t<{0}/>", bForDistribution ? "false" : "true"));
-				if (bCloudKitSupported)
+				if (cloudKitSupported)
 				{
 					if (!String.IsNullOrEmpty(iCloudContainerIdentifiersXML))
 					{
@@ -332,44 +332,44 @@ namespace UnrealBuildTool
 					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "Production" : "Development"));
 				}
 
-				bool bRemoteNotificationsSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out bRemoteNotificationsSupported);
+				bool remoteNotificationsSupported = false;
+				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out remoteNotificationsSupported);
 
 				// for TVOS we need push notifications when building for distribution with CloudKit
-				if (bCloudKitSupported && bForDistribution && Platform == UnrealTargetPlatform.TVOS)
+				if (cloudKitSupported && bForDistribution && Platform == UnrealTargetPlatform.TVOS)
 				{
-					bRemoteNotificationsSupported = true;
+					remoteNotificationsSupported = true;
 				}
 
-				if (bRemoteNotificationsSupported)
+				if (remoteNotificationsSupported)
 				{
 					text.AppendLine("\t<key>aps-environment</key>");
 					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "production" : "development"));
 				}
 
 				// for Sign in with Apple
-				bool bSignInWithAppleSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSignInWithAppleSupport", out bSignInWithAppleSupported);
+				bool signInWithAppleSupported = false;
+				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSignInWithAppleSupport", out signInWithAppleSupported);
 
-				if (bSignInWithAppleSupported)
+				if (signInWithAppleSupported)
 				{
 					text.AppendLine("\t<key>com.apple.developer.applesignin</key>");
 					text.AppendLine("\t<array><string>Default</string></array>");
 				}
 
 				// Add Multi-user support for tvOS
-				bool bUserSwitching = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUserSwitching", out bUserSwitching);
-				if (bUserSwitching && Platform == UnrealTargetPlatform.TVOS)
+				bool userSwitching = false;
+				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUserSwitching", out userSwitching);
+				if (userSwitching && Platform == UnrealTargetPlatform.TVOS)
 				{
 					text.AppendLine("\t<key>com.apple.developer.user-management</key>");
 					text.AppendLine("\t<array><string>runs-as-current-user</string></array>");
 				}
 
 				// As of iOS15, to support GameCenter, "com.apple.developer.game-center" entitlement must be set
-				bool bEnableGameCenterSupport = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGameCenterSupport", out bEnableGameCenterSupport);
-				if (bEnableGameCenterSupport)
+				bool enableGameCenterSupport = false;
+				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGameCenterSupport", out enableGameCenterSupport);
+				if (enableGameCenterSupport)
 				{
 					text.AppendLine("\t<key>com.apple.developer.game-center</key>");
 					text.AppendLine("\t<true/>");
@@ -383,9 +383,9 @@ namespace UnrealBuildTool
 				{
 					// read existing file
 					string exisitingFileContents = File.ReadAllText(outputFileName);
-					bool bFileChanged = !exisitingFileContents.Equals(text.ToString(), StringComparison.Ordinal);
+					bool fileChanged = !exisitingFileContents.Equals(text.ToString(), StringComparison.Ordinal);
 					// overwrite file if there are content changes
-					if (bFileChanged)
+					if (fileChanged)
 					{
 						File.WriteAllText(outputFileName, text.ToString());
 					}

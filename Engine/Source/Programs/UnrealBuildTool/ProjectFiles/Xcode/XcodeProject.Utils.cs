@@ -144,29 +144,29 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			List<string> orientations = [];
 
-			bool bSupported;
-			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out bSupported) && bSupported)
+			bool supported;
+			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsPortraitOrientation", out supported) && supported)
 			{
 				orientations.Add("UIInterfaceOrientationPortrait");
 			}
-			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out bSupported) && bSupported)
+			if (ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsUpsideDownOrientation", out supported) && supported)
 			{
 				orientations.Add("UIInterfaceOrientationPortraitUpsideDown");
 			}
 
 			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "PreferredLandscapeOrientation", out string? preferredLandscapeOrientation);
-			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool bSupportsLandscapeLeft);
-			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool bSupportsLandscapeRight);
+			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeLeftOrientation", out bool supportsLandscapeLeft);
+			ini.TryGetValue("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsLandscapeRightOrientation", out bool supportsLandscapeRight);
 
-			if (bSupportsLandscapeLeft && preferredLandscapeOrientation == "LandscapeLeft")
+			if (supportsLandscapeLeft && preferredLandscapeOrientation == "LandscapeLeft")
 			{
 				orientations.Add("UIInterfaceOrientationLandscapeLeft");
 			}
-			if (bSupportsLandscapeRight)
+			if (supportsLandscapeRight)
 			{
 				orientations.Add("UIInterfaceOrientationLandscapeRight");
 			}
-			if (bSupportsLandscapeLeft && preferredLandscapeOrientation != "LandscapeLeft")
+			if (supportsLandscapeLeft && preferredLandscapeOrientation != "LandscapeLeft")
 			{
 				orientations.Add("UIInterfaceOrientationLandscapeLeft");
 			}

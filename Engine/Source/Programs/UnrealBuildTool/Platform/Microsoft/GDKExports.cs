@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 		public static string GetCurrentGSDKDir()
 		{
 			string gameDKCoreLatest = Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKCoreLatest") ?? "");
-			if (bFavorModernFolderStructure && !String.IsNullOrEmpty(gameDKCoreLatest))
+			if (FavorModernFolderStructure && !String.IsNullOrEmpty(gameDKCoreLatest))
 			{
 				return gameDKCoreLatest;
 			}
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		const bool bFavorModernFolderStructure = true; // choose whether to use the modern folder structure if we find it
+		const bool FavorModernFolderStructure = true; // choose whether to use the modern folder structure if we find it
 
 		private static readonly Lazy<bool> s_gdkLegacyFolderStructure = new(() =>
 		{
@@ -266,26 +266,26 @@ namespace UnrealBuildTool
 			string? gameDKLatest = Environment.GetEnvironmentVariable("GameDKLatest");
 			if (!String.IsNullOrEmpty(gameDKCoreLatest) || !String.IsNullOrEmpty(gameDKLatest))
 			{
-				bool bHasModernFolderStructure = false;
+				bool hasModernFolderStructure = false;
 				if (!String.IsNullOrEmpty(gameDKCoreLatest))
 				{
 					string modernGRDKFolder = Path.Combine(gameDKCoreLatest, "windows");
-					bHasModernFolderStructure = (modernGRDKFolder != null && Directory.Exists(modernGRDKFolder));
+					hasModernFolderStructure = (modernGRDKFolder != null && Directory.Exists(modernGRDKFolder));
 				}
 
-				bool bHasLegacyFolderStructure = false;
+				bool hasLegacyFolderStructure = false;
 				if (!String.IsNullOrEmpty(gameDKLatest))
 				{
 					string legacyGDKFolder = Path.Combine(gameDKLatest, "GRDK");
-					bHasLegacyFolderStructure = (legacyGDKFolder != null && Directory.Exists(legacyGDKFolder));
+					hasLegacyFolderStructure = (legacyGDKFolder != null && Directory.Exists(legacyGDKFolder));
 				}
 
-				if (bHasModernFolderStructure && bFavorModernFolderStructure)
+				if (hasModernFolderStructure && FavorModernFolderStructure)
 				{
 					return false;
 				}
 
-				return bHasLegacyFolderStructure;
+				return hasLegacyFolderStructure;
 			}
 
 			return true;

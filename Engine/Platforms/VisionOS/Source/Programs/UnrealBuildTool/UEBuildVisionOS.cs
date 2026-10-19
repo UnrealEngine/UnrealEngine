@@ -54,10 +54,10 @@ namespace UnrealBuildTool
 		{
 			base.ModifyModuleRulesForOtherPlatform(ModuleName, Rules, Target);
 
-			bool bIsPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, bIgnoreSDKCheck: true);
-			bool bIsPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
+			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true);
+			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
 			// don't do any target platform stuff if SDK is not available
-			if (!bIsPlatformAvailableForTarget)
+			if (!isPlatformAvailableForTarget)
 			{
 				return;
 			}
@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 						(ModuleName == "TargetPlatform" && Target.bForceBuildTargetPlatforms))
 					{
 						Rules.DynamicallyLoadedModuleNames.Add("VisionOSTargetPlatformSettings");
-						if (bIsPlatformAvailableForTargetWithSDK)
+						if (isPlatformAvailableForTargetWithSDK)
 						{
 							Rules.DynamicallyLoadedModuleNames.Add("VisionOSTargetPlatform");
 							Rules.DynamicallyLoadedModuleNames.Add("VisionOSTargetPlatformControls");
@@ -79,7 +79,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (ModuleName == "UnrealEd" && bIsPlatformAvailableForTargetWithSDK)
+			if (ModuleName == "UnrealEd" && isPlatformAvailableForTargetWithSDK)
 			{
 				Rules.DynamicallyLoadedModuleNames.Add("VisionOSPlatformEditor");
 			}

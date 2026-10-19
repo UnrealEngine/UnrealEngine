@@ -157,7 +157,7 @@ namespace UnrealBuildTool
 
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			if (CompileEnvironment.bHasSharedResponseFile)
+			if (CompileEnvironment.HasSharedResponseFile)
 			{
 				return;
 			}
@@ -242,7 +242,7 @@ namespace UnrealBuildTool
 						Arguments.AddRange(_crossCompilingArguments);
 					}
 
-					if (CompileEnvironment.bHideSymbolsByDefault)
+					if (CompileEnvironment.HideSymbolsByDefault)
 					{
 						Arguments.Add("-fvisibility-ms-compat");
 						Arguments.Add("-fvisibility-inlines-hidden");
@@ -265,7 +265,7 @@ namespace UnrealBuildTool
 		}
 
 		// IWYU can't link
-		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
 			throw new BuildException("Unable to link with IWYU toolchain.");
 		}
@@ -325,8 +325,8 @@ namespace UnrealBuildTool
 			CompileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
 
 			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
-			bool bIsHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
-			if (SourceFile.HasExtension(".cpp") && !bIsHeaderCpp)
+			bool isHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
+			if (SourceFile.HasExtension(".cpp") && !isHeaderCpp)
 			{
 				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? inlinedFiles))
 				{
@@ -339,8 +339,8 @@ namespace UnrealBuildTool
 				// Module.<Module>.gen.<N>.cpp unity blobs are written asynchronously while the makefile is
 				// still being created, so reading their includes here can throw FileNotFoundException.
 				// Skipping them costs nothing: every include in such a blob is itself a .gen.cpp.
-				bool bIsUnityFile = SourceFile.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal);
-				if (SourceFile.Name != "SingleFile.cpp" && !bIsUnityFile && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				bool isUnityFile = SourceFile.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal);
+				if (SourceFile.Name != "SingleFile.cpp" && !isUnityFile && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
 					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
 					{

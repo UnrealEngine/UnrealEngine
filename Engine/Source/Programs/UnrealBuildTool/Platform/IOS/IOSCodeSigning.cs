@@ -186,8 +186,8 @@ namespace UnrealBuildTool
 				DateTime expirationDate = testCert.NotAfter.ToUniversalTime();
 				DateTime now = DateTime.UtcNow;
 
-				bool bCertTimeIsValid = (effectiveDate < now) && (expirationDate > now);
-				string certLine = String.Format("CERTIFICATE-Name:{0},Validity:{1},StartDate:{2},EndDate:{3}", GetFriendlyNameFromCert(testCert), bCertTimeIsValid ? "VALID" : "EXPIRED", effectiveDate.ToString("o"), expirationDate.ToString("o"));
+				bool certTimeIsValid = (effectiveDate < now) && (expirationDate > now);
+				string certLine = String.Format("CERTIFICATE-Name:{0},Validity:{1},StartDate:{2},EndDate:{3}", GetFriendlyNameFromCert(testCert), certTimeIsValid ? "VALID" : "EXPIRED", effectiveDate.ToString("o"), expirationDate.ToString("o"));
 				Log.Logger.LogInformation("{Certificate}", certLine);
 				certs.Add(certLine);
 			}
@@ -240,16 +240,16 @@ namespace UnrealBuildTool
 				DateTime expirationDate = p.ExpirationDate;
 				DateTime now = DateTime.UtcNow;
 
-				bool bCertTimeIsValid = (effectiveDate < now) && (expirationDate > now);
-				bool bValid = false;
+				bool certTimeIsValid = (effectiveDate < now) && (expirationDate > now);
+				bool valid = false;
 				X509Certificate2? cert = FindCertificate(p);
 				if (cert != null)
 				{
-					bValid = (cert.NotBefore.ToUniversalTime() < now) && (cert.NotAfter.ToUniversalTime() > now);
+					valid = (cert.NotBefore.ToUniversalTime() < now) && (cert.NotAfter.ToUniversalTime() > now);
 				}
-				bool bPassesNameCheck = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
-				bool bPassesCompanyCheck = false;
-				bool bPassesWildCardCheck = false;
+				bool passesNameCheck = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
+				bool passesCompanyCheck = false;
+				bool passesWildCardCheck = false;
 				if (p.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 				{
 					string companyName = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1);
@@ -257,48 +257,48 @@ namespace UnrealBuildTool
 					if (companyName != "*")
 					{
 						companyName = companyName.Substring(0, companyName.LastIndexOf('.'));
-						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(companyName, StringComparison.Ordinal);
+						passesCompanyCheck = CFBundleIdentifier.StartsWith(companyName, StringComparison.Ordinal);
 					}
 					else
 					{
-						bPassesWildCardCheck = true;
+						passesWildCardCheck = true;
 					}
 				}
-				bool bIsManaged = false;
+				bool isManaged = false;
 				if (p.ProvisionName == "iOS Team Provisioning Profile: " + CFBundleIdentifier)
 				{
-					bIsManaged = true;
+					isManaged = true;
 				}
-				bool bDistribution = ((p?.ProvisionedDeviceIDs?.Count == 0) && !(p?.bDebug ?? false));
+				bool distribution = ((p?.ProvisionedDeviceIDs?.Count == 0) && !(p?.bDebug ?? false));
 				string validity = "VALID";
-				if (!bCertTimeIsValid)
+				if (!certTimeIsValid)
 				{
 					validity = "EXPIRED";
 				}
-				else if (!bValid)
+				else if (!valid)
 				{
 					validity = "NO_CERT";
 				}
-				else if (!bPassesNameCheck && !bPassesWildCardCheck && !bPassesCompanyCheck)
+				else if (!passesNameCheck && !passesWildCardCheck && !passesCompanyCheck)
 				{
 					validity = "NO_MATCH";
 				}
-				if (bIsManaged)
+				if (isManaged)
 				{
 					validity = "MANAGED";
 				}
-				if ((String.IsNullOrWhiteSpace(selectedProvision) || foundName < 2) && validity == "VALID" && !bDistribution)
+				if ((String.IsNullOrWhiteSpace(selectedProvision) || foundName < 2) && validity == "VALID" && !distribution)
 				{
 					int prev = foundName;
-					if (bPassesNameCheck)
+					if (passesNameCheck)
 					{
 						foundName = 2;
 					}
-					else if (bPassesCompanyCheck && foundName < 1)
+					else if (passesCompanyCheck && foundName < 1)
 					{
 						foundName = 1;
 					}
-					else if (bPassesWildCardCheck && foundName == -1)
+					else if (passesWildCardCheck && foundName == -1)
 					{
 						foundName = 0;
 					}
@@ -311,7 +311,7 @@ namespace UnrealBuildTool
 				}
 				if (p != null)
 				{
-					Log.Logger.LogInformation("PROVISION-File:{Filename},Name:{Name},Validity:{Validity},StartDate:{StartDate},EndDate:{EndDate},Type:{Type}", Path.GetFileName(provisionFile), p.ProvisionName, validity, effectiveDate.ToString(), expirationDate.ToString(), bDistribution ? "DISTRIBUTION" : "DEVELOPMENT");
+					Log.Logger.LogInformation("PROVISION-File:{Filename},Name:{Name},Validity:{Validity},StartDate:{StartDate},EndDate:{EndDate},Type:{Type}", Path.GetFileName(provisionFile), p.ProvisionName, validity, effectiveDate.ToString(), expirationDate.ToString(), distribution ? "DISTRIBUTION" : "DEVELOPMENT");
 				}
 				if (provisionFile != null)
 				{
@@ -404,10 +404,10 @@ namespace UnrealBuildTool
 						DateTime expirationDate = testCert.NotAfter.ToUniversalTime();
 						DateTime now = DateTime.UtcNow;
 
-						bool bCertTimeIsValid = (effectiveDate < now) && (expirationDate > now);
+						bool certTimeIsValid = (effectiveDate < now) && (expirationDate > now);
 
-						Log.Logger.LogInformation("  .. .. Installed certificate '{CertFriendlyName}' is {Validity} (range '{StartDate}' to '{EndDate}')", GetFriendlyNameFromCert(testCert), bCertTimeIsValid ? "valid (choosing it)" : "EXPIRED", testCert.GetEffectiveDateString(), testCert.GetExpirationDateString());
-						if (bCertTimeIsValid)
+						Log.Logger.LogInformation("  .. .. Installed certificate '{CertFriendlyName}' is {Validity} (range '{StartDate}' to '{EndDate}')", GetFriendlyNameFromCert(testCert), certTimeIsValid ? "valid (choosing it)" : "EXPIRED", testCert.GetEffectiveDateString(), testCert.GetExpirationDateString());
+						if (certTimeIsValid)
 						{
 							validInTimeCert = testCert;
 							break;
@@ -583,14 +583,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="basePath">The path that the file should be in</param>
 		/// <param name="name">The name to check for (with and without SigningPrefix prepended to it)</param>
-		/// <param name="bIsDirectory">Is the desired name a directory?</param>
+		/// <param name="isDirectory">Is the desired name a directory?</param>
 		/// 
 		/// <returns>The path to the most desirable file (may still not exist)</returns>
-		public static string FindPrefixedFileOrDirectory(string basePath, string name, bool bIsDirectory)
+		public static string FindPrefixedFileOrDirectory(string basePath, string name, bool isDirectory)
 		{
 			string prefixedPath = Path.Combine(basePath, CodeSigningConfig.s_signingPrefix + name);
 
-			if ((bIsDirectory && Directory.Exists(prefixedPath)) || (!bIsDirectory && File.Exists(prefixedPath)))
+			if ((isDirectory && Directory.Exists(prefixedPath)) || (!isDirectory && File.Exists(prefixedPath)))
 			{
 				return prefixedPath;
 			}
@@ -864,16 +864,16 @@ namespace UnrealBuildTool
 					}
 
 					// Validate the name
-					bool bPassesNameCheck = false;
+					bool passesNameCheck = false;
 					if (phase == -1)
 					{
-						bPassesNameCheck = testProvision.UUID == CodeSigningConfig.s_provisionUUID;
-						bNameMatch = bPassesNameCheck;
+						passesNameCheck = testProvision.UUID == CodeSigningConfig.s_provisionUUID;
+						bNameMatch = passesNameCheck;
 					}
 					else if (phase == 0)
 					{
-						bPassesNameCheck = testProvision.ApplicationIdentifier.Substring(testProvision.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
-						bNameMatch = bPassesNameCheck;
+						passesNameCheck = testProvision.ApplicationIdentifier.Substring(testProvision.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
+						bNameMatch = passesNameCheck;
 					}
 					else if (phase == 1)
 					{
@@ -883,7 +883,7 @@ namespace UnrealBuildTool
 							if (companyName != "*")
 							{
 								companyName = companyName.Substring(0, companyName.LastIndexOf('.'));
-								bPassesNameCheck = CFBundleIdentifier.StartsWith(companyName, StringComparison.Ordinal);
+								passesNameCheck = CFBundleIdentifier.StartsWith(companyName, StringComparison.Ordinal);
 							}
 						}
 					}
@@ -892,10 +892,10 @@ namespace UnrealBuildTool
 						if (testProvision.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							string companyName = testProvision.ApplicationIdentifier.Substring(testProvision.ApplicationIdentifierPrefix.Length + 1);
-							bPassesNameCheck = companyName == "*";
+							passesNameCheck = companyName == "*";
 						}
 					}
-					if (!bPassesNameCheck && bCheckIdentifier)
+					if (!passesNameCheck && bCheckIdentifier)
 					{
 						Log.Logger.LogDebug("  .. Failed phase {Phase} name check (provision app ID was {ApplicationIdentifier})", phase, testProvision.ApplicationIdentifier);
 						continue;
@@ -905,8 +905,8 @@ namespace UnrealBuildTool
 					{
 						// Check to see if this is a distribution provision. get-task-allow must be false for distro profiles.
 						// TestProvision.ProvisionedDeviceIDs.Count==0 is not a valid check as ad-hoc distro profiles do list devices.
-						bool bDistroProv = !testProvision.bDebug;
-						if (!bDistroProv)
+						bool distroProv = !testProvision.bDebug;
+						if (!distroProv)
 						{
 							Log.Logger.LogDebug(
 								"  .. Failed distribution check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
@@ -920,8 +920,8 @@ namespace UnrealBuildTool
 					{
 						if (bCheckDistro)
 						{
-							bool bPassesDebugCheck = testProvision.bDebug;
-							if (!bPassesDebugCheck)
+							bool passesDebugCheck = testProvision.bDebug;
+							if (!passesDebugCheck)
 							{
 								Log.Logger.LogDebug(
 									" .. Failed debugging check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
@@ -938,8 +938,8 @@ namespace UnrealBuildTool
 					}
 
 					DateTime currentUTCTime = DateTime.UtcNow;
-					bool bPassesDateCheck = (currentUTCTime >= testProvision.CreationDate) && (currentUTCTime < testProvision.ExpirationDate);
-					if (!bPassesDateCheck)
+					bool passesDateCheck = (currentUTCTime >= testProvision.CreationDate) && (currentUTCTime < testProvision.ExpirationDate);
+					if (!passesDateCheck)
 					{
 						Log.Logger.LogDebug("  .. Failed time period check (valid from {StartDate} to {EndDate}, but UTC time is now {CurrentDate})",
 						testProvision.CreationDate, testProvision.ExpirationDate, currentUTCTime);
@@ -947,7 +947,7 @@ namespace UnrealBuildTool
 					}
 
 					// check to see if we have a certificate for this provision
-					bool bPassesHasMatchingCertCheck = false;
+					bool passesHasMatchingCertCheck = false;
 					if (bCheckCert)
 					{
 
@@ -962,18 +962,18 @@ namespace UnrealBuildTool
 							Console.WriteLine($"Error finding certificate: {ex.Message}");
 							return "";
 						}
-						bPassesHasMatchingCertCheck = (cert != null);
-						if (bPassesHasMatchingCertCheck && CodeSigningConfig.s_cert)
+						passesHasMatchingCertCheck = (cert != null);
+						if (passesHasMatchingCertCheck && CodeSigningConfig.s_cert)
 						{
-							bPassesHasMatchingCertCheck &= (AppleCodeSign.GetFriendlyNameFromCert(cert!) == CodeSigningConfig.s_certificate);
+							passesHasMatchingCertCheck &= (AppleCodeSign.GetFriendlyNameFromCert(cert!) == CodeSigningConfig.s_certificate);
 						}
 					}
 					else
 					{
-						bPassesHasMatchingCertCheck = true;
+						passesHasMatchingCertCheck = true;
 					}
 
-					if (!bPassesHasMatchingCertCheck)
+					if (!passesHasMatchingCertCheck)
 					{
 						Log.Logger.LogDebug("  .. Failed to find a matching certificate that was in date");
 						continue;
@@ -1245,19 +1245,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool ContainsUDID(string UDID)
 		{
-			bool bFound = false;
+			bool found = false;
 			if (ProvisionedDeviceIDs != null)
 			{
 				foreach (string testUDID in ProvisionedDeviceIDs)
 				{
 					if (testUDID.Equals(UDID, StringComparison.OrdinalIgnoreCase))
 					{
-						bFound = true;
+						found = true;
 						break;
 					}
 				}
 			}
-			return bFound;
+			return found;
 		}
 	}
 
@@ -1274,18 +1274,18 @@ namespace UnrealBuildTool
 			//@TODO: Is there anything better in .NET? That's going to be pretty slow on large files
 			for (int i = offset; i < haystack.Length - needleBytes.Length; ++i)
 			{
-				bool bMatch = true;
+				bool match = true;
 
 				for (int j = 0; j < needleBytes.Length; ++j)
 				{
 					if (haystack[i + j] != needleBytes[j])
 					{
-						bMatch = false;
+						match = false;
 						break;
 					}
 				}
 
-				if (bMatch)
+				if (match)
 				{
 					return i;
 				}

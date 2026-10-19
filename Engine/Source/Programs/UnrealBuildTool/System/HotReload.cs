@@ -318,8 +318,8 @@ namespace UnrealBuildTool
 		{
 			// Check if Hot-reload is disabled globally for this project
 			ConfigHierarchy hierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(targetDesc.ProjectFile), targetDesc.Platform);
-			bool bAllowHotReloadFromIDE;
-			if (hierarchy.TryGetValue("BuildConfiguration", "bAllowHotReloadFromIDE", out bAllowHotReloadFromIDE) && !bAllowHotReloadFromIDE)
+			bool allowHotReloadFromIDE;
+			if (hierarchy.TryGetValue("BuildConfiguration", "bAllowHotReloadFromIDE", out allowHotReloadFromIDE) && !allowHotReloadFromIDE)
 			{
 				return false;
 			}
@@ -333,14 +333,14 @@ namespace UnrealBuildTool
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) // Temporary - new 5.0 projects will have live coding setting on for platforms that don't support it.
 			{
 				ConfigHierarchy editorPerProjectHierarchy = ConfigCache.ReadHierarchy(ConfigHierarchyType.EditorPerProjectUserSettings, DirectoryReference.FromFile(targetDesc.ProjectFile), targetDesc.Platform);
-				bool bEnableLiveCode;
-				if (editorPerProjectHierarchy.GetBool("/Script/LiveCoding.LiveCodingSettings", "bEnabled", out bEnableLiveCode) && bEnableLiveCode)
+				bool enableLiveCode;
+				if (editorPerProjectHierarchy.GetBool("/Script/LiveCoding.LiveCodingSettings", "bEnabled", out enableLiveCode) && enableLiveCode)
 				{
 					return false;
 				}
 			}
 
-			bool bIsRunning = false;
+			bool isRunning = false;
 
 			// @todo ubtmake: Kind of cheating here to figure out if an editor target.  At this point we don't have access to the actual target description, and
 			// this code must be able to execute before we create or load module rules DLLs so that hot reload can work with bUseUBTMakefiles
@@ -399,11 +399,11 @@ namespace UnrealBuildTool
 								runningProcess = null;
 							}
 
-							bool bFileShouldBeDeleted = false;
+							bool fileShouldBeDeleted = false;
 
 							if (runningProcess == null)
 							{
-								bFileShouldBeDeleted = true;
+								fileShouldBeDeleted = true;
 							}
 							else
 							{
@@ -411,7 +411,7 @@ namespace UnrealBuildTool
 								{
 									if (runningProcess.HasExited)
 									{
-										bFileShouldBeDeleted = true;
+										fileShouldBeDeleted = true;
 									}
 								}
 								catch
@@ -419,7 +419,7 @@ namespace UnrealBuildTool
 									// if the PID represents an editor that has exited, and is now reused as the pid of a system process,
 									// RunningProcess.HasExited may fail with "Access is denied."
 									// If we can't determine if the process has exited, let's assume that the file should be deleted.
-									bFileShouldBeDeleted = true;
+									fileShouldBeDeleted = true;
 								}
 							}
 
@@ -443,10 +443,10 @@ namespace UnrealBuildTool
 							catch
 							{
 								mainModuleFile = null;
-								bFileShouldBeDeleted = true;
+								fileShouldBeDeleted = true;
 							}
 
-							if (bFileShouldBeDeleted)
+							if (fileShouldBeDeleted)
 							{
 								try
 								{
@@ -459,9 +459,9 @@ namespace UnrealBuildTool
 								continue;
 							}
 
-							if (!bIsRunning && editorLocation == mainModuleFile)
+							if (!isRunning && editorLocation == mainModuleFile)
 							{
-								bIsRunning = true;
+								isRunning = true;
 							}
 						}
 					}
@@ -482,16 +482,16 @@ namespace UnrealBuildTool
 							}
 
 							// Don't break here to allow clean-up of other stale files.
-							if (!bIsRunning)
+							if (!isRunning)
 							{
 								// Otherwise check if the path matches.
-								bIsRunning = new FileReference(proc.Filename) == editorLocation;
+								isRunning = new FileReference(proc.Filename) == editorLocation;
 							}
 						}
 					}
 				}
 			}
-			return bIsRunning;
+			return isRunning;
 		}
 
 		/// <summary>
@@ -798,7 +798,7 @@ namespace UnrealBuildTool
 				hotReloadState.Save(hotReloadStateFile);
 
 				// Prevent this target from deploying
-				makefile.bDeployAfterCompile = false;
+				makefile.DeployAfterCompile = false;
 			}
 
 			return targetActionsToExecute;
@@ -1253,7 +1253,7 @@ namespace UnrealBuildTool
 					}
 
 					// Update the module names
-					bool bHasUpdatedModuleNames = false;
+					bool hasUpdatedModuleNames = false;
 					foreach (KeyValuePair<FileReference, ModuleManifest> fileNameToVersionManifest in targetInfo.FileToManifest)
 					{
 						KeyValuePair<string, string>[] manifestEntries = [.. fileNameToVersionManifest.Value.ModuleNameToFileName];
@@ -1265,13 +1265,13 @@ namespace UnrealBuildTool
 							if (originalFileToHotReloadFile.TryGetValue(originalFile, out hotReloadFile))
 							{
 								fileNameToVersionManifest.Value.ModuleNameToFileName[manifest.Key] = hotReloadFile.GetFileName();
-								bHasUpdatedModuleNames = true;
+								hasUpdatedModuleNames = true;
 							}
 						}
 					}
 
 					// Write the hot-reload metadata file and update the argument list
-					if (bHasUpdatedModuleNames)
+					if (hasUpdatedModuleNames)
 					{
 						FileReference hotReloadTargetInfoFile = FileReference.Combine(targetInfoFile.Directory, "Metadata-HotReload.json");
 						byte[] infoBytes = JsonSerializer.SerializeToUtf8Bytes(targetInfo, WriteMetadataMode.s_serializerOptions);
@@ -1418,7 +1418,7 @@ namespace UnrealBuildTool
 
 							writer.WriteObjectEnd();
 
-							if (action.RootPaths.bUseVfs)
+							if (action.RootPaths.UseVfs)
 							{
 								foreach ((uint id, DirectoryReference vfs, DirectoryReference local) rootPath in action.RootPaths)
 								{

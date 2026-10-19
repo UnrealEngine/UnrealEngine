@@ -151,9 +151,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Find the Xcode developer directory
 		/// </summary>
-		/// <param name="bVerbose"></param>
+		/// <param name="verbose"></param>
 		/// <exception cref="BuildException"></exception>
-		private static void TestXcode(bool bVerbose)
+		private static void TestXcode(bool verbose)
 		{
 			DirectoryReference xcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
 			// make sure we get a full path
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 					"Either way, you will need to enter your Mac password.");
 			}
 
-			if (bVerbose && !xcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app", StringComparison.Ordinal))
+			if (verbose && !xcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app", StringComparison.Ordinal))
 			{
 				Log.TraceInformationOnce("Compiling with non-standard Xcode: {0}", xcodeDeveloperDir);
 			}

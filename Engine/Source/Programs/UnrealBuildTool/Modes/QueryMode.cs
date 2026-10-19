@@ -126,7 +126,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(_buildConfiguration);
 
 			// TODO: Document this hack 
-			ProjectFileGenerator.bGenerateProjectFiles = true;
+			ProjectFileGenerator.GenerateProjectFiles = true;
 
 			if (Query == null)
 			{
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 				}
 
 				List<FileReference> projects = projectFileArg != null ? [projectFileArg] : [.. NativeProjectsBase.EnumerateProjectFiles(logger)];
-				List<FileReference> allTargetFiles = ProjectFileGenerator.DiscoverTargets(projects, logger, null, platforms, bIncludeEngineSource: IncludeEngineSource, bIncludeTempTargets: false);
+				List<FileReference> allTargetFiles = ProjectFileGenerator.DiscoverTargets(projects, logger, null, platforms, includeEngineSource: IncludeEngineSource, includeTempTargets: false);
 
 				Dictionary<string, TargetConfigs> targets = [];
 				string? defaultTarget = null;
@@ -255,13 +255,13 @@ namespace UnrealBuildTool
 							UEBuildTarget currentTarget;
 							using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 							{
-								bool bUsePrecompiled = false;
+								bool usePrecompiled = false;
 
 								// Prevent multiple conflicting processes building TargetRules at the same time
 								string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 								using (await SingleInstanceMutex.AcquireAsync(mutexName))
 								{
-									currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
+									currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, usePrecompiled, targetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
 								}
 							}
 							targetType = currentTarget.Rules.Type.ToString();
@@ -360,13 +360,13 @@ namespace UnrealBuildTool
 				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
-					bool bUsePrecompiled = false;
+					bool usePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
 					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						currentTarget = UEBuildTarget.Create(descriptor, false, false, bUsePrecompiled, descriptor.IntermediateEnvironment, logger);
+						currentTarget = UEBuildTarget.Create(descriptor, false, false, usePrecompiled, descriptor.IntermediateEnvironment, logger);
 					}
 				}
 
@@ -450,13 +450,13 @@ namespace UnrealBuildTool
 				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
-					bool bUsePrecompiled = false;
+					bool usePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
 					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
+						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, usePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
 					}
 				}
 
@@ -632,13 +632,13 @@ namespace UnrealBuildTool
 				UEBuildTarget currentTarget;
 				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
-					bool bUsePrecompiled = false;
+					bool usePrecompiled = false;
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
 					string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
 					using (await SingleInstanceMutex.AcquireAsync(mutexName))
 					{
-						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, bUsePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
+						currentTarget = UEBuildTarget.Create(targetDescriptors[0], false, false, usePrecompiled, targetDescriptors[0].IntermediateEnvironment, logger);
 					}
 				}
 

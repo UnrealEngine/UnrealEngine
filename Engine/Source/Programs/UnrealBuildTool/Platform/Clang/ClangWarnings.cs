@@ -9,11 +9,11 @@ namespace UnrealBuildTool
 {
 	internal static class ClangWarnings
 	{
-		internal static void GetWarnings(CppCompileEnvironment compileEnvironment, VersionNumber clangVersion, List<string> arguments, bool bIsEpicClang = false)
+		internal static void GetWarnings(CppCompileEnvironment compileEnvironment, VersionNumber clangVersion, List<string> arguments, bool isEpicClang = false)
 		{
 			arguments.AddRange(compileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), clangVersion));
 
-			if (bIsEpicClang)
+			if (isEpicClang)
 			{
 				arguments.AddRange(compileEnvironment.CppCompileWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, clangVersion));
 			}

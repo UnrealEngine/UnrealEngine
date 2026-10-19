@@ -25,14 +25,14 @@ namespace UnrealBuildTool
 			Name = inName;
 			Path = inPath;
 			FullPath = null;
-			bIsModuleFolder = false;
+			IsModuleFolder = false;
 		}
 
 		public string Name;
 		public string Path;
 		public string? FullPath;
 		public string? WorksetPath;
-		public bool bIsModuleFolder;
+		public bool IsModuleFolder;
 		public Dictionary<string, EddieFolder> Folders = [];
 		public List<EddieSourceFile> Files = [];
 	}
@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 						fileName.EndsWith(".Build.cs", System.StringComparison.Ordinal) ||
 						fileName.EndsWith(".csproj", System.StringComparison.Ordinal))
 					{
-						group.bIsModuleFolder = true;
+						group.IsModuleFolder = true;
 						group.WorksetPath = ProjectFilePath.FullName + "." + group.Name + ".wkst";
 					}
 
@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 				{
 					content.Append("AddFileGroup \"" + Path.GetFileName(curGroup.Key) + "\" \"" + (curGroup.Value.FullPath ?? curGroup.Value.Path) + "\"" + ProjectFileGenerator.NewLine);
 
-					if (curGroup.Value.bIsModuleFolder)
+					if (curGroup.Value.IsModuleFolder)
 					{
 						StringBuilder projectFileContent = new();
 

@@ -26,7 +26,7 @@ namespace UnrealBuildTool
 		public struct FieldInfo
 		{
 			public int TagClass;
-			public bool bPrimitive;
+			public bool Primitive;
 			public FieldTag Tag;
 			public int Length;
 		}
@@ -56,7 +56,7 @@ namespace UnrealBuildTool
 			// Unpack the type
 			FieldInfo field = new();
 			field.TagClass = (type >> 6);
-			field.bPrimitive = (type & 0x20) == 0;
+			field.Primitive = (type & 0x20) == 0;
 			field.Tag = (FieldTag)(type & 0x1f);
 			field.Length = length;
 			return field;
@@ -64,7 +64,7 @@ namespace UnrealBuildTool
 
 		public static void SkipValue(BinaryReader reader, FieldInfo field)
 		{
-			if (field.bPrimitive)
+			if (field.Primitive)
 			{
 				reader.BaseStream.Seek(field.Length, SeekOrigin.Current);
 			}
@@ -141,7 +141,7 @@ namespace UnrealBuildTool
 
 			// If it's a primitive type, unpack the value
 			string descriptionSuffix = "";
-			if (field.bPrimitive)
+			if (field.Primitive)
 			{
 				if (field.Length > 0)
 				{
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 			Console.WriteLine("{0}{1}{2}", indent, field.Tag, descriptionSuffix);
 
 			// If it's not a primitive, print the contents
-			if (!field.bPrimitive)
+			if (!field.Primitive)
 			{
 				long endOffset = reader.BaseStream.Position + field.Length;
 				while (reader.BaseStream.Position < endOffset)

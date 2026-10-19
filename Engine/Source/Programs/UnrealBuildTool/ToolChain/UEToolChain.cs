@@ -91,9 +91,9 @@ namespace UnrealBuildTool
 		/// <param name="arguments">List to receive the linker arguments</param>
 		/// <param name="remoteCompiler">Compiler for the distributor to run for backend compilations</param>
 		/// <param name="rootPaths">Root paths for path normalization; the paths must be virtualizable because build machines run with vfs roots and reject raw paths</param>
-		/// <param name="bLldLink">True to emit COFF-style (lld-link) options, false for gnu-style</param>
+		/// <param name="lldLink">True to emit COFF-style (lld-link) options, false for gnu-style</param>
 		/// <param name="remoteCompilerArguments">Optional extra arguments for the remote compiler; appended after the distributor-generated arguments</param>
-		protected void AddThinLTODistributorArguments(List<string> arguments, FileReference remoteCompiler, CppRootPaths rootPaths, bool bLldLink, IEnumerable<string>? remoteCompilerArguments = null)
+		protected void AddThinLTODistributorArguments(List<string> arguments, FileReference remoteCompiler, CppRootPaths rootPaths, bool lldLink, IEnumerable<string>? remoteCompilerArguments = null)
 		{
 			Logger.LogInformation("Using Distributed ThinLTO (DTLTO)");
 
@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 				? FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), "UbaCli.exe")
 				: FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "UnrealBuildAccelerator", "UbaCli");
 #pragma warning restore CA1308 // Normalize strings to uppercase
-			if (bLldLink)
+			if (lldLink)
 			{
 				arguments.Add($"/thinlto-distributor:\"{NormalizeCommandLinePath(distributor, rootPaths)}\"");
 				arguments.Add($"/thinlto-remote-compiler:\"{NormalizeCommandLinePath(remoteCompiler, rootPaths)}\"");
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string remoteArg in remoteCompilerArguments)
 				{
-					arguments.Add(bLldLink ? $"/thinlto-remote-compiler-arg:{remoteArg}" : $"-Wl,--thinlto-remote-compiler-arg={remoteArg}");
+					arguments.Add(lldLink ? $"/thinlto-remote-compiler-arg:{remoteArg}" : $"-Wl,--thinlto-remote-compiler-arg={remoteArg}");
 				}
 			}
 		}
@@ -252,8 +252,8 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		public abstract FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph);
-		public virtual FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
+		public abstract FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph);
+		public virtual FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
 			List<FileItem> result = [];
 
@@ -272,7 +272,7 @@ namespace UnrealBuildTool
 
 					archEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference(x.FullName.Replace(platformArchitecturesString, archConfig.GetFolderNameForArchitecture(arch), StringComparison.Ordinal)))];
 
-					FileItem? linkFile = LinkFiles(archEnvironment, bBuildImportLibraryOnly, Graph);
+					FileItem? linkFile = LinkFiles(archEnvironment, buildImportLibraryOnly, Graph);
 					if (linkFile != null)
 					{
 						result.Add(linkFile);
@@ -281,7 +281,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				FileItem? linkFile = LinkFiles(LinkEnvironment, bBuildImportLibraryOnly, Graph);
+				FileItem? linkFile = LinkFiles(LinkEnvironment, buildImportLibraryOnly, Graph);
 				if (linkFile != null)
 				{
 					result.Add(linkFile);
@@ -351,8 +351,8 @@ namespace UnrealBuildTool
 
 		public virtual void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
-			GlobalCompileEnvironment.RootPaths.bUseVfs = Target.bUseVFS;
-			GlobalLinkEnvironment.RootPaths.bUseVfs = Target.bUseVFS;
+			GlobalCompileEnvironment.RootPaths.UseVfs = Target.bUseVFS;
+			GlobalLinkEnvironment.RootPaths.UseVfs = Target.bUseVFS;
 
 			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;

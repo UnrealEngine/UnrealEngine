@@ -265,7 +265,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether the target should be deployed after being built
 		/// </summary>
-		public bool bDeployAfterCompile;
+		public bool DeployAfterCompile;
 
 		/// <summary>
 		/// Collection of all located UBT C# plugins regardless of if they are in an enabled plugin (project file)
@@ -381,7 +381,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If Verse should use the BPVM backend
 		/// </summary>
-		public bool bUseVerseBPVM = true;
+		public bool UseVerseBPVM = true;
 
 		/// <summary>
 		/// List of all plugin names. The makefile will be considered invalid if any of these changes, or new plugins are added.
@@ -455,13 +455,13 @@ namespace UnrealBuildTool
 		/// <param name="projectIntermediateDirectoryNoArch">Path to the project intermediate directory</param>
 		/// <param name="targetType">The type of target</param>
 		/// <param name="configValueTracker">Set of dependencies on config files</param>
-		/// <param name="bDeployAfterCompile">Whether to deploy the target after compiling</param>
+		/// <param name="deployAfterCompile">Whether to deploy the target after compiling</param>
 		/// <param name="ubtPlugins">Collection of UBT plugins</param>
 		/// <param name="enabledUbtPlugins">Collection of UBT plugins</param>
 		/// <param name="enabledUhtPlugins">Collection of UBT plugins for UHT</param>
 		public TargetMakefile(string externalMetadata, FileReference executableFile, FileReference receiptFile,
 			DirectoryReference projectIntermediateDirectory, DirectoryReference projectIntermediateDirectoryNoArch,
-			TargetType targetType, ConfigValueTracker configValueTracker, bool bDeployAfterCompile,
+			TargetType targetType, ConfigValueTracker configValueTracker, bool deployAfterCompile,
 			FileReference[]? ubtPlugins, FileReference[]? enabledUbtPlugins, FileReference[]? enabledUhtPlugins)
 		{
 			CreateTimeUtc = UnrealBuildTool.StartTimeUtc;
@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 			ProjectIntermediateDirectoryNoArch = projectIntermediateDirectoryNoArch;
 			TargetType = targetType;
 			ConfigValueTracker = configValueTracker;
-			this.bDeployAfterCompile = bDeployAfterCompile;
+			this.DeployAfterCompile = deployAfterCompile;
 			UbtPlugins = ubtPlugins;
 			EnabledUbtPlugins = enabledUbtPlugins;
 			EnabledUhtPlugins = enabledUhtPlugins;
@@ -521,7 +521,7 @@ namespace UnrealBuildTool
 			TargetType = (TargetType)reader.ReadInt();
 			IsTestTarget = reader.ReadBool();
 			ConfigValueTracker = new ConfigValueTracker(reader);
-			bDeployAfterCompile = reader.ReadBool();
+			DeployAfterCompile = reader.ReadBool();
 			UbtPlugins = reader.ReadArray(() => reader.ReadFileReference())!;
 			EnabledUbtPlugins = reader.ReadArray(() => reader.ReadFileReference())!;
 			EnabledUhtPlugins = reader.ReadArray(() => reader.ReadFileReference())!;
@@ -544,7 +544,7 @@ namespace UnrealBuildTool
 			UObjectModuleHeaders = reader.ReadList(() => new UHTModuleHeaderInfo(reader))!;
 			UHTTargetSettings = new UHTTargetSettings(reader);
 			VNIModules = reader.ReadList(() => new VNIModuleInfo(reader))!;
-			bUseVerseBPVM = reader.ReadBool();
+			UseVerseBPVM = reader.ReadBool();
 			PluginFiles = reader.ReadHashSet(() => reader.ReadFileItem())!;
 			ExternalDependencies = reader.ReadHashSet(() => reader.ReadFileItem())!;
 			InternalDependencies = reader.ReadHashSet(() => reader.ReadFileItem())!;
@@ -611,7 +611,7 @@ namespace UnrealBuildTool
 			writer.WriteInt((int)TargetType);
 			writer.WriteBool(IsTestTarget);
 			ConfigValueTracker.Write(writer);
-			writer.WriteBool(bDeployAfterCompile);
+			writer.WriteBool(DeployAfterCompile);
 			writer.WriteArray(UbtPlugins, item => writer.WriteFileReference(item));
 			writer.WriteArray(EnabledUbtPlugins, item => writer.WriteFileReference(item));
 			writer.WriteArray(EnabledUhtPlugins, item => writer.WriteFileReference(item));
@@ -638,7 +638,7 @@ namespace UnrealBuildTool
 			writer.WriteList(UObjectModuleHeaders, x => x.Write(writer));
 			UHTTargetSettings.Write(writer);
 			writer.WriteList(VNIModules, e => e.Write(writer));
-			writer.WriteBool(bUseVerseBPVM);
+			writer.WriteBool(UseVerseBPVM);
 			writer.WriteHashSet(PluginFiles, x => writer.WriteFileItem(x));
 			writer.WriteHashSet(ExternalDependencies, x => writer.WriteFileItem(x));
 			writer.WriteHashSet(InternalDependencies, x => writer.WriteFileItem(x));
@@ -781,8 +781,8 @@ namespace UnrealBuildTool
 							return null;
 						}
 
-						bool bVProjectAvailable = reader.ReadBool();
-						if (!bVProjectAvailable)
+						bool vProjectAvailable = reader.ReadBool();
+						if (!vProjectAvailable)
 						{
 							reasonNotLoaded = "makefile VProject availability does not match";
 							return null;
@@ -1148,7 +1148,7 @@ namespace UnrealBuildTool
 		{
 			// Check whether the header file list has changed
 			List<FileReference> prevFiles = [.. makefile.UObjectModuleHeaders
-					.Where(x => !x.bUsePrecompiled)
+					.Where(x => !x.UsePrecompiled)
 					.SelectMany(selector)
 					.Select(x => x.Location)
 					.Order()];
@@ -1217,15 +1217,15 @@ namespace UnrealBuildTool
 		/// files elsewhere in the module (such as ScriptTemplates/*.vmodule) do not invalidate the makefile on every run.
 		/// </summary>
 		/// <param name="directory">The directory to search</param>
-		/// <param name="bIsModuleDirectory">Whether this is a module source directory, whose Verse subdirectory holds its native verse files</param>
-		/// <param name="bFindHeaders">Whether to look for headers with reflection markup in this directory</param>
-		/// <param name="bFindVerseFiles">Whether to look for native verse files in this directory</param>
+		/// <param name="isModuleDirectory">Whether this is a module source directory, whose Verse subdirectory holds its native verse files</param>
+		/// <param name="findHeaders">Whether to look for headers with reflection markup in this directory</param>
+		/// <param name="findVerseFiles">Whether to look for native verse files in this directory</param>
 		/// <param name="metadataCache">Cache of source file metadata</param>
 		/// <param name="excludedFolderNames">Set of folder names to ignore when recursing the directory tree for headers</param>
 		/// <param name="filesWithMarkup">Receives the set of files which contain reflection markup</param>
 		/// <param name="verseSourceFiles">Located verse source files</param>
 		/// <param name="queue">Queue to add sub-tasks to</param>
-		static void FindFilesOfInterest(DirectoryItem directory, bool bIsModuleDirectory, bool bFindHeaders, bool bFindVerseFiles, SourceFileMetadataCache metadataCache, IReadOnlySet<string> excludedFolderNames, ConcurrentBag<FileItem> filesWithMarkup, ConcurrentBag<FileItem> verseSourceFiles, ParallelQueue queue)
+		static void FindFilesOfInterest(DirectoryItem directory, bool isModuleDirectory, bool findHeaders, bool findVerseFiles, SourceFileMetadataCache metadataCache, IReadOnlySet<string> excludedFolderNames, ConcurrentBag<FileItem> filesWithMarkup, ConcurrentBag<FileItem> verseSourceFiles, ParallelQueue queue)
 		{
 			if (directory.TryGetFile(".ubtignore", out FileItem? outFile))
 			{
@@ -1237,12 +1237,12 @@ namespace UnrealBuildTool
 			{
 				if (file.HasExtension(".h"))
 				{
-					if (bFindHeaders && metadataCache.ContainsReflectionMarkup(file))
+					if (findHeaders && metadataCache.ContainsReflectionMarkup(file))
 					{
 						filesWithMarkup.Add(file);
 					}
 				}
-				else if (bFindVerseFiles && (file.HasExtension(".native.verse") || file.HasExtension(".vmodule")))
+				else if (findVerseFiles && (file.HasExtension(".native.verse") || file.HasExtension(".vmodule")))
 				{
 					verseSourceFiles.Add(file);
 				}
@@ -1250,7 +1250,7 @@ namespace UnrealBuildTool
 
 			// Same lookup as UEBuildModuleCPP uses to find the module's Verse directory
 			DirectoryItem? verseDirectory = null;
-			if (bIsModuleDirectory)
+			if (isModuleDirectory)
 			{
 				directory.TryGetDirectory("Verse", out verseDirectory);
 			}
@@ -1258,11 +1258,11 @@ namespace UnrealBuildTool
 			// Search through all the subfolders
 			foreach (DirectoryItem subDirectory in directory.EnumerateDirectories())
 			{
-				bool bSubFindHeaders = bFindHeaders && !excludedFolderNames.Contains(subDirectory.Name);
-				bool bSubFindVerseFiles = bFindVerseFiles || subDirectory == verseDirectory;
-				if (bSubFindHeaders || bSubFindVerseFiles)
+				bool subFindHeaders = findHeaders && !excludedFolderNames.Contains(subDirectory.Name);
+				bool subFindVerseFiles = findVerseFiles || subDirectory == verseDirectory;
+				if (subFindHeaders || subFindVerseFiles)
 				{
-					queue.Enqueue(() => FindFilesOfInterest(subDirectory, false, bSubFindHeaders, bSubFindVerseFiles, metadataCache, excludedFolderNames, filesWithMarkup, verseSourceFiles, queue));
+					queue.Enqueue(() => FindFilesOfInterest(subDirectory, false, subFindHeaders, subFindVerseFiles, metadataCache, excludedFolderNames, filesWithMarkup, verseSourceFiles, queue));
 				}
 			}
 		}

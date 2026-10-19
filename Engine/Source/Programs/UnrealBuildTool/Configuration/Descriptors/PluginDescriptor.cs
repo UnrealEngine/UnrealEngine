@@ -395,28 +395,28 @@ namespace UnrealBuildTool
 				VerseVersion = pluginVerseVersion;
 			}
 
-			bool bPluginEnableVerseAssetReflection;
-			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out bPluginEnableVerseAssetReflection))
+			bool pluginEnableVerseAssetReflection;
+			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out pluginEnableVerseAssetReflection))
 			{
-				bEnableVerseAssetReflection = bPluginEnableVerseAssetReflection;
+				bEnableVerseAssetReflection = pluginEnableVerseAssetReflection;
 			}
 
-			bool bPluginEnableSceneGraph;
-			if (RawObject.TryGetBoolField("EnableSceneGraph", out bPluginEnableSceneGraph))
+			bool pluginEnableSceneGraph;
+			if (RawObject.TryGetBoolField("EnableSceneGraph", out pluginEnableSceneGraph))
 			{
-				bEnableSceneGraph = bPluginEnableSceneGraph;
+				bEnableSceneGraph = pluginEnableSceneGraph;
 			}
 
-			bool bPluginEnableSceneGraphAnimation;
-			if (RawObject.TryGetBoolField("EnableSceneGraphAnimation", out bPluginEnableSceneGraphAnimation))
+			bool pluginEnableSceneGraphAnimation;
+			if (RawObject.TryGetBoolField("EnableSceneGraphAnimation", out pluginEnableSceneGraphAnimation))
 			{
-				bEnableSceneGraphAnimation = bPluginEnableSceneGraphAnimation;
+				bEnableSceneGraphAnimation = pluginEnableSceneGraphAnimation;
 			}
 
-			bool bPluginEnableVerseAssetRedirectorReflection;
-			if (RawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out bPluginEnableVerseAssetRedirectorReflection))
+			bool pluginEnableVerseAssetRedirectorReflection;
+			if (RawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out pluginEnableVerseAssetRedirectorReflection))
 			{
-				bEnableVerseAssetRedirectorReflection = bPluginEnableVerseAssetRedirectorReflection;
+				bEnableVerseAssetRedirectorReflection = pluginEnableVerseAssetRedirectorReflection;
 			}
 
 			VerseAssetAccessSpecifier pluginAssetAccessSpecifier;
@@ -425,10 +425,10 @@ namespace UnrealBuildTool
 				DefaultVerseAssetAccessSpecifier = pluginAssetAccessSpecifier;
 			}
 
-			bool bEnabledByDefaultValue;
-			if (RawObject.TryGetBoolField("EnabledByDefault", out bEnabledByDefaultValue))
+			bool enabledByDefaultValue;
+			if (RawObject.TryGetBoolField("EnabledByDefault", out enabledByDefaultValue))
 			{
-				bEnabledByDefault = bEnabledByDefaultValue;
+				bEnabledByDefault = enabledByDefaultValue;
 			}
 
 			RawObject.TryGetBoolField("CanContainContent", out bCanContainContent);
@@ -437,8 +437,8 @@ namespace UnrealBuildTool
 			RawObject.TryGetBoolField("IsExperimentalVersion", out bIsExperimentalVersion);
 			RawObject.TryGetBoolField("Installed", out bInstalled);
 
-			bool bCanBeUsedWithUnrealHeaderTool;
-			if (RawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out bCanBeUsedWithUnrealHeaderTool) && bCanBeUsedWithUnrealHeaderTool)
+			bool canBeUsedWithUnrealHeaderTool;
+			if (RawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out canBeUsedWithUnrealHeaderTool) && canBeUsedWithUnrealHeaderTool)
 			{
 				Array.Resize(ref SupportedPrograms, (SupportedPrograms == null) ? 1 : SupportedPrograms.Length + 1);
 				SupportedPrograms[^1] = "UnrealHeaderTool";

@@ -56,7 +56,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			GroupName = inName;
 			GroupPath = inPath;
 			GroupGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
-			bIsReference = inIsReference;
+			IsReference = inIsReference;
 		}
 
 		public XcodeFileGroup(XcodeFileGroup other)
@@ -64,7 +64,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			GroupName = other.GroupName;
 			GroupPath = other.GroupPath;
 			GroupGuid = other.GroupGuid;
-			bIsReference = other.bIsReference;
+			IsReference = other.IsReference;
 			Files.AddRange(other.Files);
 			foreach (string key in other.Children.Keys)
 			{
@@ -77,7 +77,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public string GroupPath;
 		public Dictionary<string, XcodeFileGroup> Children = [];
 		public List<XcodeSourceFile> Files = [];
-		public bool bIsReference;
+		public bool IsReference;
 	}
 
 	class XcconfigFile
@@ -227,10 +227,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				: uprojectLocation!.Directory;
 		}
 
-		public void ProcessFile(XcodeSourceFile file, bool bIsForBuild, bool bIsFolder, string? groupName = null, string extraResourceSettings = "", Dictionary<DirectoryReference, int>? sourceToBuildFileMap = null)
+		public void ProcessFile(XcodeSourceFile file, bool isForBuild, bool isFolder, string? groupName = null, string extraResourceSettings = "", Dictionary<DirectoryReference, int>? sourceToBuildFileMap = null)
 		{
 			// remember all buildable files
-			if (bIsForBuild)
+			if (isForBuild)
 			{
 				string fileExtension = file.Reference.GetExtension();
 
@@ -291,7 +291,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				else
 				{
 					groupName ??= (file.Reference.IsUnderDirectory(Unreal.EngineDirectory) ? "EngineReferences" : "ExternalReferences");
-					if (bIsFolder)
+					if (isFolder)
 					{
 						AddFolderReference(file.FileRefGuid, file.Reference.MakeRelativeTo(_projectDirectory), groupName);
 					}
@@ -431,7 +431,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			content.WriteLine("/* Begin PBXGroup section */");
 
 			// write main/root group and it's children (adding the manual groups to the main group, which is the true param here0
-			WriteGroup(content, rootGroup, bIsRootGroup: true);
+			WriteGroup(content, rootGroup, isRootGroup: true);
 
 			// write some manual groups
 			foreach (KeyValuePair<string, string> pair in _guidsForGroups)
@@ -453,9 +453,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			content.WriteLine("/* End PBXGroup section */");
 		}
 
-		private void WriteGroup(StringBuilder content, XcodeFileGroup group, bool bIsRootGroup)
+		private void WriteGroup(StringBuilder content, XcodeFileGroup group, bool isRootGroup)
 		{
-			if (!group.bIsReference)
+			if (!group.IsReference)
 			{
 				content.WriteLine($"\t\t{group.GroupGuid} = {{");
 				content.WriteLine("\t\t\tisa = PBXGroup;");
@@ -469,7 +469,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					content.WriteLine($"\t\t\t\t{file.FileRefGuid} /* {file.Reference.GetFileName()} */,");
 				}
 
-				if (bIsRootGroup)
+				if (isRootGroup)
 				{
 					foreach (KeyValuePair<string, string> pair in _guidsForGroups)
 					{
@@ -477,7 +477,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 				}
 				content.WriteLine("\t\t\t);");
-				if (!bIsRootGroup)
+				if (!isRootGroup)
 				{
 					content.WriteLine("\t\t\tname = \"" + group.GroupName + "\";");
 					content.WriteLine("\t\t\tpath = \"" + group.GroupPath + "\";");
@@ -491,7 +491,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				foreach (XcodeFileGroup childGroup in group.Children.Values)
 				{
-					WriteGroup(content, childGroup, bIsRootGroup: false);
+					WriteGroup(content, childGroup, isRootGroup: false);
 				}
 			}
 		}

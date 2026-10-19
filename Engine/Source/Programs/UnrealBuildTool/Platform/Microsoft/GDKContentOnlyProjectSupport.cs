@@ -114,13 +114,13 @@ namespace UnrealBuildTool
 			return projectFile;
 		}
 
-		private static FileReference? GetVerifiedProjectFile(string? projectFilePath, ILogger logger, bool bUseLog)
+		private static FileReference? GetVerifiedProjectFile(string? projectFilePath, ILogger logger, bool useLog)
 		{
 			FileReference? projectFile = null;
 
 			if (projectFilePath == null)
 			{
-				if (bUseLog)
+				if (useLog)
 				{
 					// ideally this would be a build failure for F5 debugging - unfortunately this same code is run via UnrealVS batch build and we can't distingish it
 					logger.LogError("{BuildConfigXmlFileName}: warning : *** No project specified for the engine solution - this is required for F5 debugging so that the correct MicrosoftGame.config can be generated. Missing <ContentOnlyDebugProject> *** \nPlease add this to your BuildConfiguration.xml:\n\n<GDKPlatform>\n\t<ContentOnlyDebugProject>Path/To/Project.uproject</ContentOnlyDebugProject>\n</GDKPlatform>\n", GetBuildConfigXmlFileName());

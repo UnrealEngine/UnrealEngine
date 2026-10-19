@@ -248,7 +248,7 @@ namespace UnrealBuildTool
 			// We'll have to manually dispose this as it doesn't fit nicely into the try/catch block below.
 			TelemetrySpan ubtScope = UbtTracer.StartActiveSpan("UnrealBuildTool", initialAttributes: UbaTraceProcessor.HideFromUba);
 
-			bool bShowTimeline = false;
+			bool showTimeline = false;
 
 			try
 			{
@@ -368,7 +368,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				bShowTimeline = options.ShowTimeline;
+				showTimeline = options.ShowTimeline;
 				ConfigureLogging(options, modeDescriptor.BaseLogName);
 
 				// Initialize the telemetry service
@@ -506,9 +506,9 @@ namespace UnrealBuildTool
 				Utils.LogWriteFileIfChangedActivity(logger);
 
 				// Print out all the performance info
-				bool bShowExecutionTime = modeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
-				LogLevel executionLogLevel = bShowExecutionTime ? LogLevel.Information : LogLevel.Debug;
-				LogLevel timelineLogLevel = bShowExecutionTime && bShowTimeline && s_applicationResult == CompilationResult.Succeeded ? LogLevel.Information : LogLevel.Debug;
+				bool showExecutionTime = modeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
+				LogLevel executionLogLevel = showExecutionTime ? LogLevel.Information : LogLevel.Debug;
+				LogLevel timelineLogLevel = showExecutionTime && showTimeline && s_applicationResult == CompilationResult.Succeeded ? LogLevel.Information : LogLevel.Debug;
 				loggerSummaryExporter.LogLevel = timelineLogLevel;
 
 				logger.Log(executionLogLevel, "");

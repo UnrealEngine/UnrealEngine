@@ -41,12 +41,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Link the framework libraries into the executable
 		/// </summary>
-		public readonly bool bLinkFramework = true;
+		public readonly bool LinkFramework = true;
 
 		/// <summary>
 		/// Copy the framework to the target's Framework directory
 		/// </summary>
-		public readonly bool bCopyFramework = false;
+		public readonly bool CopyFramework = false;
 
 		/// <summary>
 		/// For a framework whose directory on disk depends on the build configuration, that directory for each configuration, as
@@ -62,7 +62,7 @@ namespace UnrealBuildTool
 		/// For legacy xcode projects, we unzip in UBT (isntead of xcode), so we track if we've made an action for this framework yet (if two
 		/// modules use the same framework, we only want to unzip it once. Other than time waste, there could be conflicts
 		/// </summary>
-		public bool bHasMadeUnzipAction;
+		public bool HasMadeUnzipAction;
 
 		/// <summary>
 		/// List of variants contained in this XCFramework. Only non null for XCFrameworks
@@ -87,18 +87,18 @@ namespace UnrealBuildTool
 		/// <param name="zipFile">Path to the zip file for this framework/xcframework</param>
 		/// <param name="outputDirectory">Path for the extracted zip file</param>
 		/// <param name="copyBundledAssets"></param>
-		/// <param name="bLinkFramework">Link the framework into the executable</param>
-		/// <param name="bCopyFramework">Copy the framework to the target's Framework directory</param>
+		/// <param name="linkFramework">Link the framework into the executable</param>
+		/// <param name="copyFramework">Copy the framework to the target's Framework directory</param>
 		/// <param name="logger">Logger for diagnostic output</param>
-		public UEBuildFramework(string name, FileReference? zipFile, DirectoryReference outputDirectory, string? copyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger logger)
+		public UEBuildFramework(string name, FileReference? zipFile, DirectoryReference outputDirectory, string? copyBundledAssets, bool linkFramework, bool copyFramework, ILogger logger)
 		{
 			Name = name;
 			ZipFile = zipFile;
 			ZipOutputDirectory = outputDirectory;
 			_frameworkDirectory = outputDirectory;
 			CopyBundledAssets = copyBundledAssets;
-			this.bCopyFramework = bCopyFramework;
-			this.bLinkFramework = bLinkFramework;
+			this.CopyFramework = copyFramework;
+			this.LinkFramework = linkFramework;
 			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip", System.StringComparison.Ordinal))
 			{
 				_xcFrameworkVariants = LoadXCFrameworkVariantsFromZipFile(logger);
@@ -111,17 +111,17 @@ namespace UnrealBuildTool
 		/// <param name="name">The framework name</param>
 		/// <param name="frameworkDirectory">Path for the framework/xcframework on disk</param>
 		/// <param name="copyBundledAssets"></param>
-		/// <param name="bLinkFramework">Link the framework into the executable</param>
-		/// <param name="bCopyFramework">Copy the framework to the target's Framework directory</param>
+		/// <param name="linkFramework">Link the framework into the executable</param>
+		/// <param name="copyFramework">Copy the framework to the target's Framework directory</param>
 		/// <param name="logger">Logger for diagnostic output</param>
 		/// <param name="configurationDirectories">FrameworkDirectory for each configuration, when it varies by configuration</param>
-		public UEBuildFramework(string name, DirectoryReference frameworkDirectory, string? copyBundledAssets, bool bLinkFramework, bool bCopyFramework, ILogger logger, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? configurationDirectories = null)
+		public UEBuildFramework(string name, DirectoryReference frameworkDirectory, string? copyBundledAssets, bool linkFramework, bool copyFramework, ILogger logger, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>? configurationDirectories = null)
 		{
 			Name = name;
 			_frameworkDirectory = frameworkDirectory;
 			CopyBundledAssets = copyBundledAssets;
-			this.bCopyFramework = bCopyFramework;
-			this.bLinkFramework = bLinkFramework;
+			this.CopyFramework = copyFramework;
+			this.LinkFramework = linkFramework;
 			if (configurationDirectories != null)
 			{
 				ConfigurationDirectories = configurationDirectories;

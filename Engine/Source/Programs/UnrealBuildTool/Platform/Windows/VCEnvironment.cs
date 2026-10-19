@@ -71,17 +71,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Use the CPP/WinRT language projection
 		/// </summary>
-		public readonly bool bUseCPPWinRT;
+		public readonly bool UseCPPWinRT;
 
 		/// <summary>
 		/// Allow use of Rad linker
 		/// </summary>
-		public readonly bool bAllowRadLinker;
+		public readonly bool AllowRadLinker;
 
 		/// <summary>
 		/// Allow use of Rad object files
 		/// </summary>
-		public readonly bool bAllowRadObj;
+		public readonly bool AllowRadObj;
 
 		/// <summary>
 		/// The path to the compiler for compiling code
@@ -147,14 +147,14 @@ namespace UnrealBuildTool
 			WindowsSdkDir = Params.WindowsSdkDir;
 			WindowsSdkVersion = Params.WindowsSdkVersion;
 			RedistDir = Params.RedistDir;
-			bUseCPPWinRT = Params.bUseCPPWinRT;
-			bAllowRadLinker = Params.bAllowRadLinker;
-			bAllowRadObj = Params.bAllowRadObj;
+			UseCPPWinRT = Params.UseCPPWinRT;
+			AllowRadLinker = Params.AllowRadLinker;
+			AllowRadObj = Params.AllowRadObj;
 
 			// Get the compiler and linker paths from the Toolchain directory
 			CompilerPath = GetCompilerToolPath(Compiler, Architecture, CompilerDir);
 			LinkerPath = GetLinkerToolPath(Compiler, Architecture, CompilerDir, ToolChainDir);
-			LibraryManagerPath = GetLibraryLinkerToolPath(Compiler, Architecture, ToolChainDir, bAllowRadObj);
+			LibraryManagerPath = GetLibraryLinkerToolPath(Compiler, Architecture, ToolChainDir, AllowRadObj);
 			ToolchainCompilerPath = GetCompilerToolPath(ToolChain, Architecture, ToolChainDir);
 			ResourceToObjectConverterPath = GetResourceToObjectConverterToolPath(Architecture, ToolChainDir);
 
@@ -270,7 +270,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		FileReference GetLinkerToolPath(WindowsCompiler compiler, UnrealArch architecture, DirectoryReference compilerDir, DirectoryReference toochainDir)
 		{
-			if (bAllowRadLinker)
+			if (AllowRadLinker)
 			{
 				return FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "RadDebugger", architecture.ToString(), "radlink.exe");
 			}
@@ -288,9 +288,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path to the library linker.
 		/// </summary>
-		static FileReference GetLibraryLinkerToolPath(WindowsCompiler compiler, UnrealArch architecture, DirectoryReference toochainDir, bool bAllowRadObj)
+		static FileReference GetLibraryLinkerToolPath(WindowsCompiler compiler, UnrealArch architecture, DirectoryReference toochainDir, bool allowRadObj)
 		{
-			if (compiler.IsClang() || bAllowRadObj)
+			if (compiler.IsClang() || allowRadObj)
 			{
 				// Since obj files could be LLVM IR Stream or RAD object format, we can't use link.exe. UbaObjTool supports all formats and produces identical lib files as link.exe when running non-ltcg.
 #pragma warning disable CA1308 // Normalize strings to uppercase - the directory names are lowercased in VCS
@@ -336,15 +336,15 @@ namespace UnrealBuildTool
 				 DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator")
 			];
 
-			bool bHostIsX64 = MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64;
-			System.Runtime.InteropServices.Architecture crossArch = bHostIsX64
+			bool hostIsX64 = MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64;
+			System.Runtime.InteropServices.Architecture crossArch = hostIsX64
 				? System.Runtime.InteropServices.Architecture.Arm64
 				: System.Runtime.InteropServices.Architecture.X64;
 
 			foreach (DirectoryReference toolPath in toolPaths)
 			{
-				DirectoryReference hostBinDir = DirectoryReference.Combine(toolPath, bHostIsX64 ? "x64" : "arm64");
-				DirectoryReference crossBinDir = DirectoryReference.Combine(toolPath, !bHostIsX64 ? "x64" : "arm64");
+				DirectoryReference hostBinDir = DirectoryReference.Combine(toolPath, hostIsX64 ? "x64" : "arm64");
+				DirectoryReference crossBinDir = DirectoryReference.Combine(toolPath, !hostIsX64 ? "x64" : "arm64");
 				if (DirectoryReference.Exists(hostBinDir) && DirectoryReference.Exists(crossBinDir))
 				{
 					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(hostBinDir, crossBinDir, OSPlatform.Windows, crossArch);
@@ -434,7 +434,7 @@ namespace UnrealBuildTool
 				IncludePaths.Add(DirectoryReference.Combine(includeRootDir, "shared"));
 				IncludePaths.Add(DirectoryReference.Combine(includeRootDir, "um"));
 				IncludePaths.Add(DirectoryReference.Combine(includeRootDir, "winrt"));
-				if (bUseCPPWinRT)
+				if (UseCPPWinRT)
 				{
 					IncludePaths.Add(DirectoryReference.Combine(includeRootDir, "cppwinrt"));
 				}
@@ -475,15 +475,15 @@ namespace UnrealBuildTool
 		/// <param name="toolchainVersion">The specific toolchain version to use (if the compiler isn't msvc)</param>
 		/// <param name="windowsSdkVersion">Version of the Windows SDK to use</param>
 		/// <param name="suppliedSdkDirectoryForVersion">If specified, this is the SDK directory to use, otherwise, attempt to look up via registry. If specified, the WindowsSdkVersion is used directly</param>
-		/// <param name="bUseCPPWinRT">Include the CPP/WinRT language projection</param>
-		/// <param name="bAllowRadLinker">Allow use of Rad linker</param>
-		/// <param name="bAllowRadObj">Allow use of Rad object files</param>
+		/// <param name="useCPPWinRT">Include the CPP/WinRT language projection</param>
+		/// <param name="allowRadLinker">Allow use of Rad linker</param>
+		/// <param name="allowRadObj">Allow use of Rad object files</param>
 		/// <param name="logger">Logger for output</param>
 		/// <returns>New environment object with paths for the given settings</returns>
 		[SupportedOSPlatform("windows")]
-		public static VCEnvironment Create(WindowsCompiler compiler, WindowsCompiler toolChain, UnrealTargetPlatform platform, UnrealArch architecture, string? compilerVersion, string? toolchainVersion, string? windowsSdkVersion, string? suppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowRadLinker, bool bAllowRadObj, ILogger logger)
+		public static VCEnvironment Create(WindowsCompiler compiler, WindowsCompiler toolChain, UnrealTargetPlatform platform, UnrealArch architecture, string? compilerVersion, string? toolchainVersion, string? windowsSdkVersion, string? suppliedSdkDirectoryForVersion, bool useCPPWinRT, bool allowRadLinker, bool allowRadObj, ILogger logger)
 		{
-			return Create(new VCEnvironmentParameters(compiler, toolChain, platform, architecture, compilerVersion, toolchainVersion, windowsSdkVersion, suppliedSdkDirectoryForVersion, bUseCPPWinRT, bAllowRadLinker, bAllowRadObj, logger), logger);
+			return Create(new VCEnvironmentParameters(compiler, toolChain, platform, architecture, compilerVersion, toolchainVersion, windowsSdkVersion, suppliedSdkDirectoryForVersion, useCPPWinRT, allowRadLinker, allowRadObj, logger), logger);
 		}
 
 		/// <summary>
@@ -538,13 +538,13 @@ namespace UnrealBuildTool
 		public DirectoryReference? RedistDir;
 
 		/// <summary>Include the CPP/WinRT language projection</summary>
-		public bool bUseCPPWinRT;
+		public bool UseCPPWinRT;
 
 		/// <summary>Allow use of Rad linker</summary>
-		public bool bAllowRadLinker;
+		public bool AllowRadLinker;
 
 		/// <summary>Allow use of Rad object files</summary>
-		public bool bAllowRadObj;
+		public bool AllowRadObj;
 
 		/// <summary>
 		/// Creates VC environment construction parameters with the given settings
@@ -557,13 +557,13 @@ namespace UnrealBuildTool
 		/// <param name="toolchainVersion">The specific toolchain version to use (if the compiler isn't msvc)</param>
 		/// <param name="windowsSdkVersion">Version of the Windows SDK to use</param>
 		/// <param name="suppliedSdkDirectoryForVersion">If specified, this is the SDK directory to use, otherwise, attempt to look up via registry. If specified, the WindowsSdkVersion is used directly</param>
-		/// <param name="bUseCPPWinRT">Include the CPP/WinRT language projection</param>
-		/// <param name="bAllowRadLinker">Allow use of Rad linker</param>
-		/// <param name="bAllowRadObj">Allow use of Rad object files</param>
+		/// <param name="useCPPWinRT">Include the CPP/WinRT language projection</param>
+		/// <param name="allowRadLinker">Allow use of Rad linker</param>
+		/// <param name="allowRadObj">Allow use of Rad object files</param>
 		/// <param name="logger">Logger for output</param>
 		/// <returns>Creation parameters for VC environment</returns>
 		[SupportedOSPlatform("windows")]
-		public VCEnvironmentParameters(WindowsCompiler compiler, WindowsCompiler toolChain, UnrealTargetPlatform platform, UnrealArch architecture, string? compilerVersion, string? toolchainVersion, string? windowsSdkVersion, string? suppliedSdkDirectoryForVersion, bool bUseCPPWinRT, bool bAllowRadLinker, bool bAllowRadObj, ILogger logger)
+		public VCEnvironmentParameters(WindowsCompiler compiler, WindowsCompiler toolChain, UnrealTargetPlatform platform, UnrealArch architecture, string? compilerVersion, string? toolchainVersion, string? windowsSdkVersion, string? suppliedSdkDirectoryForVersion, bool useCPPWinRT, bool allowRadLinker, bool allowRadObj, ILogger logger)
 		{
 			// Get the compiler version info
 			if (!WindowsPlatform.TryGetToolChainDir(compiler, compilerVersion, architecture, logger, out VersionNumber? selectedCompilerVersion, out DirectoryReference? selectedCompilerDir, out DirectoryReference? selectedRedistDir))
@@ -653,9 +653,9 @@ namespace UnrealBuildTool
 			WindowsSdkDir = selectedWindowsSdkDir;
 			WindowsSdkVersion = selectedWindowsSdkVersion;
 			RedistDir = selectedRedistDir;
-			this.bUseCPPWinRT = bUseCPPWinRT;
-			this.bAllowRadLinker = bAllowRadLinker;
-			this.bAllowRadObj = bAllowRadObj;
+			this.UseCPPWinRT = useCPPWinRT;
+			this.AllowRadLinker = allowRadLinker;
+			this.AllowRadObj = allowRadObj;
 		}
 	}
 }

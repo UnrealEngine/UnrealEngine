@@ -149,22 +149,22 @@ namespace UnrealBuildTool
 		/// <param name="moduleFileToContext">List of module files to compile</param>
 		/// <param name="targetFiles">List of target files to compile</param>
 		/// <param name="assemblyFileName">The output path for the compiled assembly</param>
-		/// <param name="bContainsEngineModules">Whether this assembly contains engine modules. Used to initialize the default value for ModuleRules.bTreatAsEngineModule.</param>
+		/// <param name="containsEngineModules">Whether this assembly contains engine modules. Used to initialize the default value for ModuleRules.bTreatAsEngineModule.</param>
 		/// <param name="defaultBuildSettings">Optional override for the default build settings version for modules created from this assembly.</param>
-		/// <param name="bReadOnly">Whether the modules and targets in this assembly are installed, and should be created with the bUsePrecompiled flag set</param> 
-		/// <param name="bSkipCompile">Whether to skip compiling this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
+		/// <param name="readOnly">Whether the modules and targets in this assembly are installed, and should be created with the bUsePrecompiled flag set</param> 
+		/// <param name="skipCompile">Whether to skip compiling this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
 		/// <param name="parent">The parent rules assembly</param>
 		/// <param name="logger"></param>
-		internal RulesAssembly(RulesScope scope, IReadOnlyList<DirectoryReference> baseDirs, IReadOnlyList<PluginInfo> plugins, IReadOnlyDictionary<FileReference, ModuleRulesContext> moduleFileToContext, IReadOnlyList<FileReference> targetFiles, FileReference assemblyFileName, bool bContainsEngineModules, BuildSettingsVersion? defaultBuildSettings, bool bReadOnly, bool bSkipCompile, bool bForceCompile, RulesAssembly? parent, ILogger logger)
+		internal RulesAssembly(RulesScope scope, IReadOnlyList<DirectoryReference> baseDirs, IReadOnlyList<PluginInfo> plugins, IReadOnlyDictionary<FileReference, ModuleRulesContext> moduleFileToContext, IReadOnlyList<FileReference> targetFiles, FileReference assemblyFileName, bool containsEngineModules, BuildSettingsVersion? defaultBuildSettings, bool readOnly, bool skipCompile, bool forceCompile, RulesAssembly? parent, ILogger logger)
 		{
 			_scope = scope;
 			_baseDirs = baseDirs;
 			_plugins = plugins;
 			_moduleFileToContext = moduleFileToContext;
-			_containsEngineModules = bContainsEngineModules;
+			_containsEngineModules = containsEngineModules;
 			_defaultBuildSettings = defaultBuildSettings;
-			_readOnly = bReadOnly;
+			_readOnly = readOnly;
 			Parent = parent;
 
 			// Find all the source files
@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 				}
 
 				PreprocessorDefines = GetPreprocessorDefinitions();
-				_compiledAssembly = DynamicCompilation.CompileAndLoadAssembly(assemblyFileName, AssemblySourceFiles, logger, ReferencedAssembies: referencedAssembies, PreprocessorDefines: PreprocessorDefines, DoNotCompile: bSkipCompile, ForceCompile: bForceCompile);
+				_compiledAssembly = DynamicCompilation.CompileAndLoadAssembly(assemblyFileName, AssemblySourceFiles, logger, ReferencedAssembies: referencedAssembies, PreprocessorDefines: PreprocessorDefines, DoNotCompile: skipCompile, ForceCompile: forceCompile);
 			}
 
 			// Setup the module map
@@ -700,8 +700,8 @@ namespace UnrealBuildTool
 			FileReference baseFile = _targetNameToTargetFile[TargetInfo.Name];
 			FileReference platformFile = _targetNameToTargetFile.TryGetValue(platformRulesName, out FileReference? platformTargetFile) ? platformTargetFile : baseFile;
 			TargetRules rules = TargetRules.Create(rulesType, TargetInfo, baseFile, platformFile, _targetNameToTargetFile.Values, _defaultBuildSettings, Logger);
-			bool bValidateTarget = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateTargetOnly;
-			bool bValidateSDK = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateSDKOnly;
+			bool validateTarget = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateTargetOnly;
+			bool validateSDK = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateSDKOnly;
 
 			// Set the default overriddes for the configured target type
 			rules.SetOverridesForTargetType();
@@ -712,7 +712,7 @@ namespace UnrealBuildTool
 				throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "TargetRules.LinkType should be inferred from TargetType");
 			}
 
-			if (bValidateTarget)
+			if (validateTarget)
 			{
 				// Delayed-fixup of TargetBuildEnvironment.UniqueIfNeeded
 				rules.UpdateBuildEnvironmentIfNeeded(this, arguments: null, Logger);
@@ -857,7 +857,7 @@ namespace UnrealBuildTool
 			}
 
 			// Allow the platform to finalize the settings
-			if (bValidateTarget)
+			if (validateTarget)
 			{
 				UEBuildPlatform platform = UEBuildPlatform.GetBuildPlatform(rules.Platform);
 				platform.ValidateTarget(rules);
@@ -867,7 +867,7 @@ namespace UnrealBuildTool
 			}
 
 			// make sure any SDK overrides are valid
-			if (bValidateSDK)
+			if (validateSDK)
 			{
 				ValidateSDKs(rules);
 			}
@@ -945,12 +945,12 @@ namespace UnrealBuildTool
 			}
 
 			// Suppress TargetRules logging during project gen
-			ILogger logger = ProjectFileGenerator.bGenerateProjectFiles ? NullLogger.Instance : InLogger;
+			ILogger logger = ProjectFileGenerator.GenerateProjectFiles ? NullLogger.Instance : InLogger;
 
 			Architectures ??= UnrealArchitectureConfig.ForPlatform(Platform).ActiveArchitectures(ProjectFile, TargetName);
 
-			bool bFoundTargetName = _targetNameToTargetFile.ContainsKey(TargetName);
-			if (bFoundTargetName == false)
+			bool foundTargetName = _targetNameToTargetFile.ContainsKey(TargetName);
+			if (foundTargetName == false)
 			{
 				if (Parent == null)
 				{

@@ -58,7 +58,7 @@ namespace UnrealBuildTool
 		/// <returns>Working set instance for the given directory</returns>
 		public static ISourceFileWorkingSet Create(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger)
 		{
-			if (s_provider == ProviderType.None || ProjectFileGenerator.bGenerateProjectFiles)
+			if (s_provider == ProviderType.None || ProjectFileGenerator.GenerateProjectFiles)
 			{
 				return new EmptySourceFileWorkingSet();
 			}

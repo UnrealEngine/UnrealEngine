@@ -65,12 +65,12 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Whether or not the file contains reflection markup
 			/// </summary>
-			public bool bContainsMarkup;
+			public bool ContainsMarkup;
 
 			/// <summary>
 			/// Whether or not the file has types that use DLL export/import defines
 			/// </summary>
-			public bool bUsesAPIDefine;
+			public bool UsesAPIDefine;
 
 			/// <summary>
 			/// List of includes that header contains
@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 		/// <returns>The first include directive</returns>
 		static string? ParseFirstInclude(FileItem sourceFile, string[] fileToSourceFileFileText)
 		{
-			bool bMatchImport = sourceFile.HasExtension(".m") || sourceFile.HasExtension(".mm");
+			bool matchImport = sourceFile.HasExtension(".m") || sourceFile.HasExtension(".mm");
 			foreach (string line in fileToSourceFileFileText)
 			{
 				if (line == null)
@@ -240,7 +240,7 @@ namespace UnrealBuildTool
 					return includeMatch.Groups[1].Value;
 				}
 
-				if (bMatchImport)
+				if (matchImport)
 				{
 					Match importMatch = s_importRegex.Match(line);
 					if (importMatch.Success)
@@ -296,21 +296,21 @@ namespace UnrealBuildTool
 		/// <returns>A HeaderInfo struct containing information about header</returns>
 		private static void ParseHeader(HeaderFileInfo headerFileInfo, string[] fileText)
 		{
-			bool bContainsMarkup = false;
-			bool bUsesAPIDefine = false;
+			bool containsMarkup = false;
+			bool usesAPIDefine = false;
 			int insideDeprecationScope = 0;
 
 			SortedSet<string> includes = [];
 			foreach (string line in fileText)
 			{
-				if (!bUsesAPIDefine)
+				if (!usesAPIDefine)
 				{
-					bUsesAPIDefine = line.Contains("_API", StringComparison.Ordinal);
+					usesAPIDefine = line.Contains("_API", StringComparison.Ordinal);
 				}
 
-				if (!bContainsMarkup)
+				if (!containsMarkup)
 				{
-					bContainsMarkup = s_reflectionMarkupRegex.IsMatch(line);
+					containsMarkup = s_reflectionMarkupRegex.IsMatch(line);
 				}
 
 				ReadOnlySpan<char> lineSpan = line.AsSpan().TrimStart();
@@ -403,8 +403,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			headerFileInfo.bContainsMarkup = bContainsMarkup;
-			headerFileInfo.bUsesAPIDefine = bUsesAPIDefine;
+			headerFileInfo.ContainsMarkup = containsMarkup;
+			headerFileInfo.UsesAPIDefine = usesAPIDefine;
 			headerFileInfo.Includes = [.. includes];
 		}
 
@@ -435,7 +435,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the file contains reflection markup</returns>
 		public bool ContainsReflectionMarkup(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(headerFile).bContainsMarkup;
+			return GetHeaderFileInfo(headerFile).ContainsMarkup;
 		}
 
 		/// <summary>
@@ -445,7 +445,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the file uses the *_API define</returns>
 		public bool UsesAPIDefine(FileItem headerFile)
 		{
-			return GetHeaderFileInfo(headerFile).bUsesAPIDefine;
+			return GetHeaderFileInfo(headerFile).UsesAPIDefine;
 		}
 
 		/// <summary>
@@ -570,8 +570,8 @@ namespace UnrealBuildTool
 
 						HeaderFileInfo headerFileInfo = new();
 						headerFileInfo.LastWriteTimeUtc = reader.ReadLong();
-						headerFileInfo.bContainsMarkup = reader.ReadBool();
-						headerFileInfo.bUsesAPIDefine = reader.ReadBool();
+						headerFileInfo.ContainsMarkup = reader.ReadBool();
+						headerFileInfo.UsesAPIDefine = reader.ReadBool();
 						headerFileInfo.UnitType = (HeaderUnitType)reader.ReadByte();
 						headerFileInfo.Includes = reader.ReadList(() => reader.ReadString())!;
 
@@ -616,8 +616,8 @@ namespace UnrealBuildTool
 					{
 						writer.WriteCompactFileItem(pair.Key);
 						writer.WriteLong(pair.Value.LastWriteTimeUtc);
-						writer.WriteBool(pair.Value.bContainsMarkup);
-						writer.WriteBool(pair.Value.bUsesAPIDefine);
+						writer.WriteBool(pair.Value.ContainsMarkup);
+						writer.WriteBool(pair.Value.UsesAPIDefine);
 						writer.WriteByte((byte)pair.Value.UnitType);
 						writer.WriteList(pair.Value.Includes, item => writer.WriteString(item));
 					}

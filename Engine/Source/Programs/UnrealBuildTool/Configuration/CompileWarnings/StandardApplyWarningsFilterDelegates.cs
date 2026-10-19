@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		[ApplyWarningsFilterDelegate(nameof(DeterministcFlagSetFilter))]
 		internal static bool DeterministcFlagSetFilter(CompilerWarningsToolChainContext context)
 		{
-			return context._compileEnvironment.bDeterministic;
+			return context._compileEnvironment.Deterministic;
 		}
 
 		/// <summary>
@@ -26,7 +26,7 @@ namespace UnrealBuildTool
 		[ApplyWarningsFilterDelegate(nameof(PGOOptimizedFilter))]
 		internal static bool PGOOptimizedFilter(CompilerWarningsToolChainContext context)
 		{
-			return context._compileEnvironment.bPGOOptimize;
+			return context._compileEnvironment.PGOOptimize;
 		}
 
 		/// <summary>
@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		[ApplyWarningsFilterDelegate(nameof(AutoRTFMInstrumentationFilter))]
 		internal static bool AutoRTFMInstrumentationFilter(CompilerWarningsToolChainContext context)
 		{
-			return context._compileEnvironment.bEnableAutoRTFMInstrumentation;
+			return context._compileEnvironment.EnableAutoRTFMInstrumentation;
 		}
 
 		/// <summary>

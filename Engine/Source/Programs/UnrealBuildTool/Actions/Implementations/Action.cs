@@ -332,59 +332,59 @@ internal class Action : IExternalAction
 			action.StatusDescription = statusDescription;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotely", out bool bCanExecuteRemotely))
+		if (Object.TryGetBoolField("bCanExecuteRemotely", out bool canExecuteRemotely))
 		{
-			action.bCanExecuteRemotely = bCanExecuteRemotely;
+			action.bCanExecuteRemotely = canExecuteRemotely;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotelyWithSNDBS", out bool bCanExecuteRemotelyWithSNDBS))
+		if (Object.TryGetBoolField("bCanExecuteRemotelyWithSNDBS", out bool canExecuteRemotelyWithSNDBS))
 		{
-			action.bCanExecuteRemotelyWithSNDBS = bCanExecuteRemotelyWithSNDBS;
+			action.bCanExecuteRemotelyWithSNDBS = canExecuteRemotelyWithSNDBS;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotelyWithXGE", out bool bCanExecuteRemotelyWithXGE))
+		if (Object.TryGetBoolField("bCanExecuteRemotelyWithXGE", out bool canExecuteRemotelyWithXGE))
 		{
-			action.bCanExecuteRemotelyWithXGE = bCanExecuteRemotelyWithXGE;
+			action.bCanExecuteRemotelyWithXGE = canExecuteRemotelyWithXGE;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteInUBA", out bool bCanExecuteInUBA))
+		if (Object.TryGetBoolField("bCanExecuteInUBA", out bool canExecuteInUBA))
 		{
-			action.bCanExecuteInUBA = bCanExecuteInUBA;
+			action.bCanExecuteInUBA = canExecuteInUBA;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool bCanExecuteInUBACrossArchitecture))
+		if (Object.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool canExecuteInUBACrossArchitecture))
 		{
-			action.bCanExecuteInUBACrossArchitecture = bCanExecuteInUBACrossArchitecture;
+			action.bCanExecuteInUBACrossArchitecture = canExecuteInUBACrossArchitecture;
 		}
 
-		if (Object.TryGetBoolField("bIsClangCompiler", out bool bIsClangCompiler))
+		if (Object.TryGetBoolField("bIsClangCompiler", out bool isClangCompiler))
 		{
-			action.bIsClangCompiler = bIsClangCompiler;
+			action.bIsClangCompiler = isClangCompiler;
 		}
 
-		if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool bDeleteProducedItemsOnError))
+		if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool deleteProducedItemsOnError))
 		{
-			action.bDeleteProducedItemsOnError = bDeleteProducedItemsOnError;
+			action.bDeleteProducedItemsOnError = deleteProducedItemsOnError;
 		}
 
-		if (Object.TryGetBoolField("bForceWarningsAsError", out bool bForceWarningsAsError))
+		if (Object.TryGetBoolField("bForceWarningsAsError", out bool forceWarningsAsError))
 		{
-			action.bForceWarningsAsError = bForceWarningsAsError;
+			action.bForceWarningsAsError = forceWarningsAsError;
 		}
 
-		if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool bShouldOutputStatusDescription))
+		if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool shouldOutputStatusDescription))
 		{
-			action.bShouldOutputStatusDescription = bShouldOutputStatusDescription;
+			action.bShouldOutputStatusDescription = shouldOutputStatusDescription;
 		}
 
-		if (Object.TryGetBoolField("bShouldOutputLog", out bool bShouldOutputLog))
+		if (Object.TryGetBoolField("bShouldOutputLog", out bool shouldOutputLog))
 		{
-			action.bShouldOutputLog = bShouldOutputLog;
+			action.bShouldOutputLog = shouldOutputLog;
 		}
 
-		if (Object.TryGetBoolField("bProducesImportLibrary", out bool bProducesImportLibrary))
+		if (Object.TryGetBoolField("bProducesImportLibrary", out bool producesImportLibrary))
 		{
-			action.bProducesImportLibrary = bProducesImportLibrary;
+			action.bProducesImportLibrary = producesImportLibrary;
 		}
 
 		if (Object.TryGetStringArrayField("PrerequisiteItems", out string[]? prerequisiteItems))

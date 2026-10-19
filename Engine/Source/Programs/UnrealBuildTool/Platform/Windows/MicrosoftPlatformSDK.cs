@@ -980,7 +980,7 @@ namespace UnrealBuildTool
 							WindowsCompilerChannel releaseChannel = catalog?.IsPrerelease() == true ? WindowsCompilerChannel.Preview : WindowsCompilerChannel.Latest;
 
 							string productId = instance.GetProduct().GetId();
-							bool bCommunity = productId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
+							bool community = productId.Equals("Microsoft.VisualStudio.Product.Community", StringComparison.Ordinal);
 
 							Dictionary<string, VisualStudioPackage> packages = [];
 							foreach (ISetupPackageReference package in instance.GetPackages())
@@ -992,13 +992,13 @@ namespace UnrealBuildTool
 							}
 
 							DirectoryReference baseDir = new(instance.GetInstallationPath());
-							installations.Add(new VisualStudioInstallation(compiler, installationVersion, baseDir, bCommunity, releaseChannel, packages));
+							installations.Add(new VisualStudioInstallation(compiler, installationVersion, baseDir, community, releaseChannel, packages));
 
 							logger.LogDebug("Found {VisualStudio} installation: {BaseDir} (Product={ProductId}, Version={Version})", compiler, baseDir, productId, installationVersion);
 						}
 
 						installations = [.. installations.OrderByDescending(x => x.Compiler)
-							.ThenBy(x => x.bCommunity)
+							.ThenBy(x => x.Community)
 							.ThenBy(x => x.ReleaseChannel)
 							.ThenByDescending(x => x.Version)
 						];

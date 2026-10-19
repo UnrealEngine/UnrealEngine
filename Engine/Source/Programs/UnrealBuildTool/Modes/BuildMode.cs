@@ -773,7 +773,7 @@ namespace UnrealBuildTool
 					}
 
 					// these are parsed by external tools wishing to open this file directly
-					foreach (LinkedAction buildAction in mergedActionsToExecute.Where(buildAction => buildAction.ActionType == ActionType.Compile && (buildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
+					foreach (LinkedAction buildAction in mergedActionsToExecute.Where(buildAction => buildAction.ActionType == ActionType.Compile && (buildAction.Inner as VCCompileAction)?.IsAnalyzing != true))
 					{
 						FileItem? preprocessedFile = buildAction.ProducedItems.FirstOrDefault(x => x.HasExtension(".i"));
 						if (preprocessedFile != null)
@@ -793,7 +793,7 @@ namespace UnrealBuildTool
 					foreach (TargetMakefile makefile in makefiles)
 					{
 						// Receipt file may not exist when compiling specific files
-						if (makefile.bDeployAfterCompile && FileReference.Exists(makefile.ReceiptFile))
+						if (makefile.DeployAfterCompile && FileReference.Exists(makefile.ReceiptFile))
 						{
 							TargetReceipt receipt = TargetReceipt.Read(makefile.ReceiptFile);
 							logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", receipt.TargetName, receipt.Platform, receipt.Configuration);
@@ -1692,7 +1692,7 @@ namespace UnrealBuildTool
 			}
 
 			// set to true to have this code create some files in expected locations to report 
-			bool bTestDumpDetection = false;
+			bool testDumpDetection = false;
 
 			using TelemetrySpan scope = UbtTracer.StartActiveSpan("Processing crash dump files");
 
@@ -1707,7 +1707,7 @@ namespace UnrealBuildTool
 				DirectoryReference crashDumpsDirectory = DirectoryReference.Combine(DirectoryReference.FromString(localAppData)!, "CrashDumps");
 				if (DirectoryReference.Exists(crashDumpsDirectory))
 				{
-					if (bTestDumpDetection)
+					if (testDumpDetection)
 					{
 						System.IO.File.Create(System.IO.Path.Combine(crashDumpsDirectory.FullName, Guid.NewGuid().ToString() + ".dmp")).Close();
 					}
@@ -1729,7 +1729,7 @@ namespace UnrealBuildTool
 			{
 				DirectoryReference tmpDir = DirectoryReference.FromString(tmp)!;
 
-				if (bTestDumpDetection)
+				if (testDumpDetection)
 				{
 #pragma warning disable CA2000 // Left open on purpose, so that copying it fails
 					System.IO.File.Create(System.IO.Path.Combine(tmpDir.FullName, Guid.NewGuid().ToString() + ".dmp")); //.Close(); Intentionally not closed, to trigger catch() block below

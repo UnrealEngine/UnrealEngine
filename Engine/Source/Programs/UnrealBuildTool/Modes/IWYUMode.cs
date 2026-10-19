@@ -191,19 +191,19 @@ namespace UnrealBuildTool
 		public HashSet<string> SeenTransitiveForwardDeclarations = [];
 
 		/// <summary>
-		/// Full paths of <see cref="Includes"/>; when <see cref="bRewrittenThisPass"/>, a seen include missing from here is about to be deleted.
+		/// Full paths of <see cref="Includes"/>; when <see cref="RewrittenThisPass"/>, a seen include missing from here is about to be deleted.
 		/// </summary>
 		public HashSet<string> RecommendedIncludePaths = [];
 
 		/// <summary>
 		/// True if UpdateFiles will rewrite this file, so its seen includes that are no longer recommended will be removed.
 		/// </summary>
-		public bool bRewrittenThisPass;
+		public bool RewrittenThisPass;
 
 		/// <summary>
 		/// True if a rewritten file recommends this one, the only case where <see cref="SeenTransitiveIncludes"/> is read.
 		/// </summary>
-		public bool bNeedsSeenClosure;
+		public bool NeedsSeenClosure;
 
 		/// <summary>
 		/// Which .iwyu file that produced this info. Note, it might be null for some special cases (like .generated.h files)
@@ -1351,7 +1351,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				info.bRewrittenThisPass = WillBeRewritten(info, validPaths);
+				info.RewrittenThisPass = WillBeRewritten(info, validPaths);
 				info.RecommendedIncludePaths.EnsureCapacity(info.Includes.Count);
 				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
@@ -1362,13 +1362,13 @@ namespace UnrealBuildTool
 			// The seen closure is costly per file, so only build it where UpdateFile will read it.
 			Parallel2.ForEach(infos.Values, info =>
 			{
-				if (!info.bRewrittenThisPass)
+				if (!info.RewrittenThisPass)
 				{
 					return;
 				}
 				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
-					recommended.Resolved?.bNeedsSeenClosure = true;
+					recommended.Resolved?.NeedsSeenClosure = true;
 				}
 			});
 
@@ -1379,7 +1379,7 @@ namespace UnrealBuildTool
 				{
 					info.TransitiveIncludes.EnsureCapacity(300);
 					CalculateTransitive(info, info, info.TransitiveIncludes, null, false, false);
-					if (info.bNeedsSeenClosure)
+					if (info.NeedsSeenClosure)
 					{
 						CalculateTransitive(info, info, info.SeenTransitiveIncludes, info.SeenTransitiveForwardDeclarations, true, true);
 					}
@@ -1960,8 +1960,8 @@ namespace UnrealBuildTool
 				HashSet<string> liveIncludePaths = [];
 				foreach (IWYUIncludeEntry recommended in info.Includes)
 				{
-					bool bSkipped = info.File == recommended.Full || (isCpp && recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
-					if (!bSkipped)
+					bool skipped = info.File == recommended.Full || (isCpp && recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
+					if (!skipped)
 					{
 						liveIncludePaths.Add(recommended.Full);
 					}
@@ -2738,7 +2738,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo root, IWYUInfo info, HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool useSeenIncludes, bool bSkipPendingRemovals)
+		static void CalculateTransitive(IWYUInfo root, IWYUInfo info, HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool useSeenIncludes, bool skipPendingRemovals)
 		{
 			List<IWYUIncludeEntry> includes = useSeenIncludes ? info.IncludesSeenInFile : info.Includes;
 			foreach (IWYUIncludeEntry include in includes)
@@ -2746,7 +2746,7 @@ namespace UnrealBuildTool
 				string key = include.Full;
 
 				// Skip includes this pass will delete, so one file is never promised a header another file is losing.
-				if (bSkipPendingRemovals && info.bRewrittenThisPass && !info.RecommendedIncludePaths.Contains(key))
+				if (skipPendingRemovals && info.RewrittenThisPass && !info.RecommendedIncludePaths.Contains(key))
 				{
 					continue;
 				}
@@ -2759,7 +2759,7 @@ namespace UnrealBuildTool
 				transitiveIncludes.Add(key);
 				if (include.Resolved != null)
 				{
-					CalculateTransitive(root, include.Resolved, transitiveIncludes, transitiveForwardDeclarations, useSeenIncludes, bSkipPendingRemovals);
+					CalculateTransitive(root, include.Resolved, transitiveIncludes, transitiveForwardDeclarations, useSeenIncludes, skipPendingRemovals);
 				}
 			}
 

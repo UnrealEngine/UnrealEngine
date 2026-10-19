@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 
 			string iniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), Type) + ":";
 			string customConfigPrefix = "-CustomConfig=";
-			bool bDumpIniLoads = false;
+			bool dumpIniLoads = false;
 			foreach (string cmdLineArg in CmdLineArgs)
 			{
 				if (cmdLineArg.StartsWith(iniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 				}
 				if (cmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
 				{
-					bDumpIniLoads = true;
+					dumpIniLoads = true;
 				}
 			}
 
@@ -358,7 +358,7 @@ namespace UnrealBuildTool
 
 			ILogger logger = NullLogger.Instance;
 
-			if (bDumpIniLoads)
+			if (dumpIniLoads)
 			{
 				logger = Log.Logger;
 			}

@@ -757,7 +757,7 @@ namespace UnrealBuildTool
 					{
 						value.Append(chars[idx++]);
 
-						bool bInQuotes = false;
+						bool inQuotes = false;
 						for (int nesting = 1; nesting > 0; idx++)
 						{
 							if (chars[idx] == '\0')
@@ -765,17 +765,17 @@ namespace UnrealBuildTool
 								Properties = null;
 								return false;
 							}
-							else if (chars[idx] == '(' && !bInQuotes)
+							else if (chars[idx] == '(' && !inQuotes)
 							{
 								nesting++;
 							}
-							else if (chars[idx] == ')' && !bInQuotes)
+							else if (chars[idx] == ')' && !inQuotes)
 							{
 								nesting--;
 							}
 							else if (chars[idx] == '\"' || chars[idx] == '\'')
 							{
-								bInQuotes ^= true;
+								inQuotes ^= true;
 							}
 							value.Append(chars[idx]);
 						}
@@ -906,7 +906,7 @@ namespace UnrealBuildTool
 					{
 						value.Append(chars[idx++]);
 
-						bool bInQuotes = false;
+						bool inQuotes = false;
 						for (int nesting = 1; nesting > 0; idx++)
 						{
 							if (chars[idx] == '\0')
@@ -914,17 +914,17 @@ namespace UnrealBuildTool
 								Array = null;
 								return false;
 							}
-							else if (chars[idx] == '(' && !bInQuotes)
+							else if (chars[idx] == '(' && !inQuotes)
 							{
 								nesting++;
 							}
-							else if (chars[idx] == ')' && !bInQuotes)
+							else if (chars[idx] == ')' && !inQuotes)
 							{
 								nesting--;
 							}
 							else if (chars[idx] == '\"' || chars[idx] == '\'')
 							{
-								bInQuotes ^= true;
+								inQuotes ^= true;
 							}
 							value.Append(chars[idx]);
 						}
@@ -1213,16 +1213,16 @@ namespace UnrealBuildTool
 
 			foreach (string layer in s_configLayers)
 			{
-				bool bHasPlatformTag = layer.Contains("{PLATFORM}", StringComparison.Ordinal);
-				bool bHasProjectTag = layer.Contains("{PROJECT}", StringComparison.Ordinal);
-				bool bHasUserTag = layer.Contains("{USER}", StringComparison.Ordinal);
-				bool bHasCustomConfigTag = layer.Contains("{CUSTOMCONFIG}", StringComparison.Ordinal);
+				bool hasPlatformTag = layer.Contains("{PLATFORM}", StringComparison.Ordinal);
+				bool hasProjectTag = layer.Contains("{PROJECT}", StringComparison.Ordinal);
+				bool hasUserTag = layer.Contains("{USER}", StringComparison.Ordinal);
+				bool hasCustomConfigTag = layer.Contains("{CUSTOMCONFIG}", StringComparison.Ordinal);
 
 				// skip certain layers if we are platform-less, project-less, or userdir-less
-				if ((bHasPlatformTag && platformName == "None") ||
-					(bHasProjectTag && ProjectDir == null) ||
-					(bHasUserTag && Unreal.UserSettingDirectory == null) ||
-					(bHasCustomConfigTag && String.IsNullOrEmpty(CustomConfig)))
+				if ((hasPlatformTag && platformName == "None") ||
+					(hasProjectTag && ProjectDir == null) ||
+					(hasUserTag && Unreal.UserSettingDirectory == null) ||
+					(hasCustomConfigTag && String.IsNullOrEmpty(CustomConfig)))
 				{
 					continue;
 				}
@@ -1244,7 +1244,7 @@ namespace UnrealBuildTool
 						}
 
 						// now go up the ini parent chain
-						if (bHasPlatformTag)
+						if (hasPlatformTag)
 						{
 							DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo? info = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(platformName);
 							if (info != null && info.IniParentChain != null)

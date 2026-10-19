@@ -236,11 +236,11 @@ namespace UnrealBuildTool
 
 			// check DDPI to see if the platform is enabled on this host platform
 			string iniPlatformName = ConfigHierarchy.GetIniPlatformName(Platform);
-			bool bIsEnabled = false;
+			bool isEnabled = false;
 			ConfigDataDrivenPlatformInfo? ddpi = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(iniPlatformName);
 			if (ddpi != null)
 			{
-				bIsEnabled = ddpi.bIsEnabled;
+				isEnabled = ddpi.bIsEnabled;
 			}
 
 			UnrealPlatformGroup confidentialGroup = ddpi?.bIsConfidential == true ? UnrealPlatformGroup.Confidential : UnrealPlatformGroup.NonConfidential;
@@ -250,15 +250,15 @@ namespace UnrealBuildTool
 			}
 
 			// set up the SDK if the platform is enabled
-			UEBuildPlatformSDK.RegisterSDKForPlatform(sdk, Platform.ToString(), bIsEnabled);
-			if (bIsEnabled)
+			UEBuildPlatformSDK.RegisterSDKForPlatform(sdk, Platform.ToString(), isEnabled);
+			if (isEnabled)
 			{
 				sdk.ManageAndValidateSDK();
 			}
 		}
 
 		private static readonly string[] s_uatProjectParams = ["-project=", "-scriptsforproject="];
-		private static void InitializePerPlatformSDKs(string[] args, bool bArgumentsAreForUBT, ILogger logger)
+		private static void InitializePerPlatformSDKs(string[] args, bool argumentsAreForUBT, ILogger logger)
 		{
 			// Before we setup AutoSDK, we check to see if any projects need to override the Main version so that AutoSDK
 			// will set up an alternate SDK
@@ -267,7 +267,7 @@ namespace UnrealBuildTool
 
 			IEnumerable<FileReference?> projectFiles;
 
-			if (bArgumentsAreForUBT == false)
+			if (argumentsAreForUBT == false)
 			{
 				projectFiles = args
 						// find arguments that start with one of the hard-coded parameters
@@ -298,35 +298,35 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all the UEBuildPlatformFactory types in this assembly and uses them to register all the available platforms, and uses a UBT commandline to check for per-project SDKs
 		/// </summary>
-		/// <param name="bIncludeNonInstalledPlatforms">Whether to register platforms that are not installed</param>
-		/// <param name="bHostPlatformOnly">Only register the host platform</param>
+		/// <param name="includeNonInstalledPlatforms">Whether to register platforms that are not installed</param>
+		/// <param name="hostPlatformOnly">Only register the host platform</param>
 		/// <param name="argumentsForPerPlatform">Commandline args to look through for finding uprojects, to look up per-project SDK versions</param>
 		/// <param name="ubtModeType">The UBT mode (usually Build, but </param>
 		/// <param name="logger">Logger for output</param>
-		internal static void RegisterPlatforms(bool bIncludeNonInstalledPlatforms, bool bHostPlatformOnly, Type ubtModeType, string[] argumentsForPerPlatform, ILogger logger)
+		internal static void RegisterPlatforms(bool includeNonInstalledPlatforms, bool hostPlatformOnly, Type ubtModeType, string[] argumentsForPerPlatform, ILogger logger)
 		{
-			bool bUseTargetTripleParams = false;
+			bool useTargetTripleParams = false;
 			// @todo : add a ToolModeOptions.UseTargetTripleCommandLine or something
 			if (ubtModeType.Name == "BuildMode")
 			{
-				bUseTargetTripleParams = true;
+				useTargetTripleParams = true;
 			}
-			RegisterPlatforms(bIncludeNonInstalledPlatforms, bHostPlatformOnly, argumentsForPerPlatform, bArgumentsAreForUBT: bUseTargetTripleParams, logger);
+			RegisterPlatforms(includeNonInstalledPlatforms, hostPlatformOnly, argumentsForPerPlatform, argumentsAreForUBT: useTargetTripleParams, logger);
 		}
 
 		/// <summary>
 		/// Finds all the UEBuildPlatformFactory types in this assembly and uses them to register all the available platforms, and uses a UAT commandline to check for per-project SDKs
 		/// </summary>
-		/// <param name="bIncludeNonInstalledPlatforms">Whether to register platforms that are not installed</param>
-		/// <param name="bHostPlatformOnly">Only register the host platform</param>
+		/// <param name="includeNonInstalledPlatforms">Whether to register platforms that are not installed</param>
+		/// <param name="hostPlatformOnly">Only register the host platform</param>
 		/// <param name="argumentsForPerPlatform">Commandline args to look through for finding uprojects, to look up per-project SDK versions</param>
 		/// <param name="logger">Logger for output</param>
-		internal static void RegisterPlatforms(bool bIncludeNonInstalledPlatforms, bool bHostPlatformOnly, string[] argumentsForPerPlatform, ILogger logger)
+		internal static void RegisterPlatforms(bool includeNonInstalledPlatforms, bool hostPlatformOnly, string[] argumentsForPerPlatform, ILogger logger)
 		{
-			RegisterPlatforms(bIncludeNonInstalledPlatforms, bHostPlatformOnly, argumentsForPerPlatform, bArgumentsAreForUBT: false, logger);
+			RegisterPlatforms(includeNonInstalledPlatforms, hostPlatformOnly, argumentsForPerPlatform, argumentsAreForUBT: false, logger);
 		}
 
-		private static void RegisterPlatforms(bool bIncludeNonInstalledPlatforms, bool bHostPlatformOnly, string[] argumentsForPerPlatform, bool bArgumentsAreForUBT, ILogger logger)
+		private static void RegisterPlatforms(bool includeNonInstalledPlatforms, bool hostPlatformOnly, string[] argumentsForPerPlatform, bool argumentsAreForUBT, ILogger logger)
 		{
 			// Initialize the installed platform info
 			using (UbtTracer.StartActiveSpan("Initializing InstalledPlatformInfo"))
@@ -336,7 +336,7 @@ namespace UnrealBuildTool
 
 			using (UbtTracer.StartActiveSpan("Initializing PerPlatformSDKs"))
 			{
-				InitializePerPlatformSDKs(argumentsForPerPlatform, bArgumentsAreForUBT, logger);
+				InitializePerPlatformSDKs(argumentsForPerPlatform, argumentsAreForUBT, logger);
 			}
 
 			// Find and register all tool chains and build platforms that are present
@@ -358,13 +358,13 @@ namespace UnrealBuildTool
 						{
 							UEBuildPlatformFactory tempInst = (UEBuildPlatformFactory)Activator.CreateInstance(checkType)!;
 
-							if (bHostPlatformOnly && tempInst.TargetPlatform != BuildHostPlatform.Current.Platform)
+							if (hostPlatformOnly && tempInst.TargetPlatform != BuildHostPlatform.Current.Platform)
 							{
 								continue;
 							}
 
 							// We need all platforms to be registered when we run -validateplatform command to check SDK status of each
-							if (bIncludeNonInstalledPlatforms || InstalledPlatformInfo.IsValidPlatform(tempInst.TargetPlatform))
+							if (includeNonInstalledPlatforms || InstalledPlatformInfo.IsValidPlatform(tempInst.TargetPlatform))
 							{
 								tempInst.RegisterBuildPlatforms(logger);
 							}
@@ -629,11 +629,11 @@ namespace UnrealBuildTool
 		/// Determines whether a given platform is available
 		/// </summary>
 		/// <param name="platform">The platform to check for</param>
-		/// <param name="bIgnoreSDKCheck">Ignore the sdks presence when checking for platform availablity (many platforms can be cooked as a target platform without requiring sdk)</param>
+		/// <param name="ignoreSDKCheck">Ignore the sdks presence when checking for platform availablity (many platforms can be cooked as a target platform without requiring sdk)</param>
 		/// <returns>True if it's available, false otherwise</returns>
-		public static bool IsPlatformAvailable(UnrealTargetPlatform platform, bool bIgnoreSDKCheck = false)
+		public static bool IsPlatformAvailable(UnrealTargetPlatform platform, bool ignoreSDKCheck = false)
 		{
-			return s_buildPlatformDictionary.ContainsKey(platform) && (bIgnoreSDKCheck || s_buildPlatformDictionary[platform].HasRequiredSDKsInstalled() == SDKStatus.Valid);
+			return s_buildPlatformDictionary.ContainsKey(platform) && (ignoreSDKCheck || s_buildPlatformDictionary[platform].HasRequiredSDKsInstalled() == SDKStatus.Valid);
 		}
 
 		/// <summary>
@@ -641,11 +641,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="platform">The platform to check for</param>
 		/// <param name="target">A Target object that may further restrict available platforms</param>
-		/// <param name="bIgnoreSDKCheck">Ignore the sdks presence when checking for platform availablity (many platforms can be cooked as a target platform without requiring sdk)</param>
+		/// <param name="ignoreSDKCheck">Ignore the sdks presence when checking for platform availablity (many platforms can be cooked as a target platform without requiring sdk)</param>
 		/// <returns>True if it's available, false otherwise</returns>
-		public static bool IsPlatformAvailableForTarget(UnrealTargetPlatform platform, ReadOnlyTargetRules target, bool bIgnoreSDKCheck = false)
+		public static bool IsPlatformAvailableForTarget(UnrealTargetPlatform platform, ReadOnlyTargetRules target, bool ignoreSDKCheck = false)
 		{
-			return IsPlatformAvailable(platform, bIgnoreSDKCheck) && target.IsPlatformOptedIn(platform);
+			return IsPlatformAvailable(platform, ignoreSDKCheck) && target.IsPlatformOptedIn(platform);
 		}
 
 		/// <summary>
@@ -975,11 +975,11 @@ namespace UnrealBuildTool
 				return item.Exists ? file : null;
 			}
 
-			bool bMsvcPGO = IsMsvcPGO(target);
-			string ext = bMsvcPGO ? ".pgd" : ".profdata";
+			bool msvcPGO = IsMsvcPGO(target);
+			string ext = msvcPGO ? ".pgd" : ".profdata";
 
 			// A pre-merged MSVC .pgd needs no .pgc and resolves unambiguously.
-			if (bMsvcPGO && !String.IsNullOrEmpty(target.WindowsPlatform.PreMergedPgdFilename))
+			if (msvcPGO && !String.IsNullOrEmpty(target.WindowsPlatform.PreMergedPgdFilename))
 			{
 				string merged = Path.HasExtension(target.WindowsPlatform.PreMergedPgdFilename) ? target.WindowsPlatform.PreMergedPgdFilename : $"{target.WindowsPlatform.PreMergedPgdFilename}{ext}";
 				return ExistingFile(FileReference.Combine(GetPGODirectory(target, target.Platform), merged));
@@ -1103,8 +1103,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		private void DowngradePGOToLTCG(TargetRules target, string reason)
 		{
-			bool bUseLTCG = target.bAllowLTCG || PGOImpliesLTCG;
-			string fallback = bUseLTCG ? "Downgrading to LTCG." : "Disabling Profile Guided Optimization.";
+			bool useLTCG = target.bAllowLTCG || PGOImpliesLTCG;
+			string fallback = useLTCG ? "Downgrading to LTCG." : "Disabling Profile Guided Optimization.";
 
 			WarningLevel level = target.CppCompileWarningSettings.UnusablePGODataWarningLevel == WarningLevel.Default ? WarningLevel.Warning : target.CppCompileWarningSettings.UnusablePGODataWarningLevel;
 			switch (level)
@@ -1121,7 +1121,7 @@ namespace UnrealBuildTool
 			}
 
 			target.bPGOOptimize = false;
-			target.bAllowLTCG = bUseLTCG;
+			target.bAllowLTCG = useLTCG;
 		}
 
 		#endregion
@@ -1471,14 +1471,14 @@ namespace UnrealBuildTool
 		/// Return all valid configurations for this platform
 		/// Typically, this is always Debug, Development, and Shipping - but Test is a likely future addition for some platforms
 		/// </summary>
-		public virtual List<UnrealTargetConfiguration> GetConfigurations(UnrealTargetPlatform InUnrealTargetPlatform, bool bIncludeDebug)
+		public virtual List<UnrealTargetConfiguration> GetConfigurations(UnrealTargetPlatform InUnrealTargetPlatform, bool includeDebug)
 		{
 			List<UnrealTargetConfiguration> configurations =
 			[
 				UnrealTargetConfiguration.Development,
 			];
 
-			if (bIncludeDebug)
+			if (includeDebug)
 			{
 				configurations.Insert(0, UnrealTargetConfiguration.Debug);
 			}
@@ -1603,7 +1603,7 @@ namespace UnrealBuildTool
 		/// <param name="GlobalLinkEnvironment">The global link environment</param>
 		public virtual void SetUpConfigurationEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
-			if (GlobalCompileEnvironment.bUseDebugCRT)
+			if (GlobalCompileEnvironment.UseDebugCRT)
 			{
 				GlobalCompileEnvironment.Definitions.Add("_DEBUG=1"); // the engine doesn't use this, but lots of 3rd party stuff does
 			}
@@ -1632,9 +1632,9 @@ namespace UnrealBuildTool
 			}
 
 			// Create debug info based on the heuristics specified by the user.
-			GlobalCompileEnvironment.bCreateDebugInfo =
+			GlobalCompileEnvironment.CreateDebugInfo =
 				Target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(Target);
-			GlobalLinkEnvironment.bCreateDebugInfo = GlobalCompileEnvironment.bCreateDebugInfo;
+			GlobalLinkEnvironment.CreateDebugInfo = GlobalCompileEnvironment.CreateDebugInfo;
 		}
 
 		/// <summary>
