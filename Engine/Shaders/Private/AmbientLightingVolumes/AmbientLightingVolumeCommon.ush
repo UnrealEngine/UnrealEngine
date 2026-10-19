@@ -27,18 +27,27 @@ struct FAmbientLightingVolumeGPUInstanceData
 
 
 // Access to the per view ALV uniform buffer data.
-#define ALVInsts							ALV.AmbientLightingVolumeInstances
-#define ALVTileDataTex						ALV.AmbientLightingVolumeTileCullingDataTexture
-#define ALVWorldCullingDataTex				ALV.AmbientLightingVolumeWorldCullingDataTexture
+#define ALVInsts								ALV.AmbientLightingVolumeInstances
+#define ALVTileDataTex							ALV.AmbientLightingVolumeTileCullingDataTexture
+#define ALVWorldCullingDataTex					ALV.AmbientLightingVolumeWorldCullingDataTexture
 
-#define ALVInstcount						ALV.AmbientLightingVolumeInstanceCount
-#define ALVTileDataResolution				ALV.AmbientLightingVolumeTileCullingDataTextureResolution
-#define ALVTilePixelSize					ALV.AmbientLightingVolumeTilePixelSize
-#define ALVWorldCullingDataResolution		ALV.AmbientLightingVolumeWorldCullingDataTextureResolution
-#define ALVWorldCullingDataResolutionInv	ALV.AmbientLightingVolumeWorldCullingDataTextureResolutionInv
-#define ALVTranslatedWorldCullingAABBMin	ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
-#define ALVTranslatedWorldCullingAABBMax	ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
-#define ALVWorldCullingMaxInstanceCount		ALV.AmbientLightingVolumeWorldCullingMaxInstanceCount
+#define ALVInstcount							ALV.AmbientLightingVolumeInstanceCount
+#define ALVTileDataResolution					ALV.AmbientLightingVolumeTileCullingDataTextureResolution
+#define ALVTilePixelSize						ALV.AmbientLightingVolumeTilePixelSize
+#define ALVWorldCullingDataResolution			ALV.AmbientLightingVolumeWorldCullingDataTextureResolution
+#define ALVWorldCullingDataResolutionInv		ALV.AmbientLightingVolumeWorldCullingDataTextureResolutionInv
+#define ALVTranslatedWorldCullingAABBMin		ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
+#define ALVTranslatedWorldCullingAABBMax		ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
+#define ALVWorldCullingMaxVoxelInstanceCount	ALV.AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount
+
+// The world culling 3D texture is made of (1 + ALVWorldCullingMaxVoxelInstanceCount) blocks of ALVWorldCullingDataResolution.z depth slices along Z.
+// The first block stores the culled instance count of each voxel in a depth slice, the second block stores the first instance index of each voxel in a depth slice, and so on.
+// Grouping all the counts (then all the first indices...) together makes sampling the count of neighbouring voxels more cache coherent.
+// Returns the texel coordinate of the ListIndex-th element of the list of the voxel at VoxelCoord.
+uint3 GetALVWorldCullingDataTexel(uint3 VoxelCoord, uint ListIndex)
+{
+	return uint3(VoxelCoord.xy, ListIndex * ALVWorldCullingDataResolution.z + VoxelCoord.z);
+}
 
 
 FAmbientLightingVolumeGPUInstanceData GetAmbientLightingVolumeGPUInstanceData(uint Index)
@@ -216,28 +225,32 @@ FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin
 
 // Position-based ALV instances sampling using a spatial acceleration structure. 
 // Used by Lumen when r.AmbientLightingVolume.EnableForLumen=1.
-FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
+// DebugALVCount: returns -1 when outside the culling volume, otherwise returns the count of ambient light volumes.
+FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition, inout int DebugALVCount)
 {
 	FALVSample ALVSample = GetDefaultALVSample();
 
-	if (any(TranslatedWorldPosition.xy < ALVTranslatedWorldCullingAABBMin.xy) || any(TranslatedWorldPosition.xy > ALVTranslatedWorldCullingAABBMax.xy))
+	DebugALVCount = -1;
+
+	if (any(TranslatedWorldPosition < ALVTranslatedWorldCullingAABBMin) || any(TranslatedWorldPosition > ALVTranslatedWorldCullingAABBMax))
 	{
 		return ALVSample;
 	}
 
 	const float3 ALVWorldCullingAABBSize = ALVTranslatedWorldCullingAABBMax - ALVTranslatedWorldCullingAABBMin;
-	const float3 UVs = (TranslatedWorldPosition - ALVTranslatedWorldCullingAABBMin) / ALVWorldCullingAABBSize;
-	const uint2 ALVTilePos = uint2(UVs.xy * float2(ALVWorldCullingDataResolution.xy));
+	const float3 UVWs = (TranslatedWorldPosition - ALVTranslatedWorldCullingAABBMin) / ALVWorldCullingAABBSize;
+	const uint3 ALVVoxelPos = uint3(UVWs * float3(ALVWorldCullingDataResolution));
 
-	if (all(ALVTilePos < ALVWorldCullingDataResolution.xy))
+	if (all(ALVVoxelPos < ALVWorldCullingDataResolution))
 	{
 #if BRUTEFORCE_ALV_SAMPLING
 		const uint ALVCount = ALVInstcount;
 #else
-		const uint ALVCount = ALVWorldCullingDataTex[uint3(ALVTilePos, 0)];
+		const uint ALVCount = ALVWorldCullingDataTex[GetALVWorldCullingDataTexel(ALVVoxelPos, 0)];
 #endif
+		DebugALVCount = ALVCount;
 
-		// For each visible volume in the current world tile
+		// For each visible volume in the current world voxel
 		// The instance buffer is in ascending priority order, higher priority will be blended above the low priority volume.
 		LOOP
 		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
@@ -245,10 +258,16 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
 		#if BRUTEFORCE_ALV_SAMPLING
 			const uint InstanceIndex = ALVIndex;
 		#else
-			const uint InstanceIndex = ALVWorldCullingDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
+			const uint InstanceIndex = ALVWorldCullingDataTex[GetALVWorldCullingDataTexel(ALVVoxelPos, 1 + uint(ALVIndex))];
 		#endif
 			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
 		}
 	}
 	return ALVSample;
+}
+
+FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition)
+{
+	int DummyALVCount = -1;
+	return SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition, DummyALVCount);
 }

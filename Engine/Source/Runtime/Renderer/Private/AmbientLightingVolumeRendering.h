@@ -29,15 +29,14 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
 	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileCullingDataTextureResolution)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
-	SHADER_PARAMETER(FVector2f, AmbientLightingVolumeWorldCullingDataTextureResolutionInv)
-	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeWorldCullingDataTextureResolution)
+	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeWorldCullingDataTextureResolutionInv)
+	SHADER_PARAMETER(FUintVector3, AmbientLightingVolumeWorldCullingDataTextureResolution)
 	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeTranslatedWorldCullingAABBMin)
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount)
 	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeTranslatedWorldCullingAABBMax)
-	SHADER_PARAMETER(uint32, AmbientLightingVolumeWorldCullingMaxInstanceCount)
 
-	// World voxel culling list, first slice is the per voxel instance count and later slices are instance indices.
-	// NOTE: this could be extended to 3D later.
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeWorldCullingDataTexture)
+	// World voxel culling list stored in a 3D texture. See GetALVWorldCullingDataTexel for the layout details.
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<uint>, AmbientLightingVolumeWorldCullingDataTexture)
 
 	// Instances stored directly in the shared constant buffer, see FAmbientLightingVolumeGPUInstanceData for the layout.
 	SHADER_PARAMETER_ARRAY(FUintVector4, AmbientLightingVolumeInstances, [ALV_INSTANCE_DATA_UINT4_COUNT])
@@ -112,9 +111,9 @@ struct FAmbientLightingVolumeViewData
 	FRDGTextureSRVRef	TileCullingDataTextureArraySRV = nullptr;
 	FRDGTextureUAVRef	TileCullingDataTextureArrayUAV = nullptr;
 
-	FRDGTextureRef		WorldCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
-	FRDGTextureSRVRef	WorldCullingDataTextureArraySRV = nullptr;
-	FRDGTextureUAVRef	WorldCullingDataTextureArrayUAV = nullptr;
+	FRDGTextureRef		WorldCullingDataTexture = nullptr;
+	FRDGTextureSRVRef	WorldCullingDataTextureSRV = nullptr;
+	FRDGTextureUAVRef	WorldCullingDataTextureUAV = nullptr;
 };
 
 
@@ -176,7 +175,14 @@ bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const 
  */
 void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output);
 
-FScreenPassTexture RenderAmbientLightingVolumeVisualizationPostProcess(
+FScreenPassTexture RenderAmbientLightingVolumeTileCullingVisualizationPostProcess(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FScreenPassTexture& ScreenPassSceneColor,
+	const FScreenPassTexture& SceneDepth,
+	const FScreenPassRenderTarget& OverrideOutput);
+
+FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FScreenPassTexture& ScreenPassSceneColor,

@@ -41,7 +41,9 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeSkyLightIlluminance, SFG_Visualize, NSLOC
 /** Display the illuminance debug view for the skylight */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeLocalFogVolumes, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeLocalFogVolumes", "Local Fog Volumes"))
 /** Display the debug view for ambient lighting volumes */
-SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeAmbientLightingVolumes, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeAmbientLightingVolumes", "Ambient Lighting Volumes"))
+SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeAmbientLightingVolumesTileCulling, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeAmbientLightingVolumesTileCulling", "Ambient Lighting Volumes Tile Culling"))
+/** Display the debug view for ambient lighting volumes */
+SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeAmbientLightingVolumesWorldCulling, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeAmbientLightingVolumesWorldCulling", "Ambient Lighting Volumes World Culling"))
 /** Helper to tweak local expsoure settings */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeLocalExposure, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizeLocalExposureSF", "Local Exposure"))
 /** Image based lens flares (Simulate artifact of reflections within a camera system) */

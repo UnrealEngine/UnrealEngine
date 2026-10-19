@@ -94,35 +94,40 @@ void AmbientLightingVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 
 
 
-RWTexture2DArray<uint> AmbientLightingVolumeWorldCullingDataTextureUAV;
+RWTexture3D<uint> AmbientLightingVolumeWorldCullingDataTextureUAV;
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+// One thread per voxel of the 3D world culling grid.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView();
 
+	const uint3 VoxelCoord = DispatchThreadId;
 
-	uint2 TileCoord = uint2(DispatchThreadId.xy);
-
-	if (any(TileCoord >= ALVWorldCullingDataResolution))
+	if (any(VoxelCoord >= ALVWorldCullingDataResolution))
 	{
-		return; // Skip out of bound texture tile data
+		return; // Skip out of bound voxels
 	}
-	
-	float2 MinTileLerp =  float2(TileCoord)       * ALVWorldCullingDataResolutionInv;
-	float2 MaxTileLerp = (float2(TileCoord)+1.0f) * ALVWorldCullingDataResolutionInv;
 
-	// We operate simple culling in 2D for now on the XY plane (Z being Up) as a good first step. We can implement 3D culling later if needed.
-	float4 TilePlanes[4];
-	TilePlanes[0] = float4(-1, 0, 0,-lerp(ALVTranslatedWorldCullingAABBMin.x, ALVTranslatedWorldCullingAABBMax.x, MinTileLerp.x));
-	TilePlanes[1] = float4( 1, 0, 0, lerp(ALVTranslatedWorldCullingAABBMin.x, ALVTranslatedWorldCullingAABBMax.x, MaxTileLerp.x));
-	TilePlanes[2] = float4( 0,-1, 0,-lerp(ALVTranslatedWorldCullingAABBMin.y, ALVTranslatedWorldCullingAABBMax.y, MinTileLerp.y));
-	TilePlanes[3] = float4( 0, 1, 0, lerp(ALVTranslatedWorldCullingAABBMin.y, ALVTranslatedWorldCullingAABBMax.y, MaxTileLerp.y));
-	
+	const float3 MinVoxelLerp =  float3(VoxelCoord)       * ALVWorldCullingDataResolutionInv;
+	const float3 MaxVoxelLerp = (float3(VoxelCoord)+1.0f) * ALVWorldCullingDataResolutionInv;
+	const float3 VoxelMin = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, MinVoxelLerp);
+	const float3 VoxelMax = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, MaxVoxelLerp);
+
+	// Culling against the 6 axis aligned voxel planes, with normals pointing outward (xyz = normal, w = distance from origin along the normal).
+	float4 VoxelPlanes[6];
+	VoxelPlanes[0] = float4(-1, 0, 0,-VoxelMin.x);
+	VoxelPlanes[1] = float4( 1, 0, 0, VoxelMax.x);
+	VoxelPlanes[2] = float4( 0,-1, 0,-VoxelMin.y);
+	VoxelPlanes[3] = float4( 0, 1, 0, VoxelMax.y);
+	VoxelPlanes[4] = float4( 0, 0,-1,-VoxelMin.z);
+	VoxelPlanes[5] = float4( 0, 0, 1, VoxelMax.z);
+
 	uint ALVCount = 0;
-	for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
+	// Visit highest priority first so lower-priority candidates can be skipped at the limit.
+	for (int ALVIndex = int(ALVInstcount) - 1; ALVIndex >= 0; --ALVIndex)
 	{
-		if (ALVCount == ALVWorldCullingMaxInstanceCount)
+		if (ALVCount == ALVWorldCullingMaxVoxelInstanceCount)
 		{
 			break;
 		}
@@ -131,9 +136,9 @@ void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 
 		bool bCompletelyOutside = false;
 		UNROLL
-		for (uint i = 0; i < 4; ++i)
+		for (uint i = 0; i < 6; ++i)
 		{
-			if (dot(TilePlanes[i].xy, Sphere.xy) - TilePlanes[i].w > Sphere.w)
+			if (dot(VoxelPlanes[i].xyz, Sphere.xyz) - VoxelPlanes[i].w > Sphere.w)
 			{
 				bCompletelyOutside = true;
 				break;
@@ -142,10 +147,10 @@ void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 
 		if (!bCompletelyOutside)
 		{
-			AmbientLightingVolumeWorldCullingDataTextureUAV[uint3(TileCoord, 1 + ALVCount)] = ALVIndex;
+			AmbientLightingVolumeWorldCullingDataTextureUAV[GetALVWorldCullingDataTexel(VoxelCoord, 1 + ALVCount)] = ALVIndex;
 			ALVCount++;
 		}
 	}
 
-	AmbientLightingVolumeWorldCullingDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
+	AmbientLightingVolumeWorldCullingDataTextureUAV[GetALVWorldCullingDataTexel(VoxelCoord, 0)] = ALVCount;
 }
