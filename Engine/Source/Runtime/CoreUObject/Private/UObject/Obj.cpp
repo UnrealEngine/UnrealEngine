@@ -2615,7 +2615,15 @@ FPrimaryAssetId UObject::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
-#if !UE_STRIP_DEPRECATED_PROPERTIES 
+#if WITH_EDITOR
+void UObject::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context)
+{
+	// Lets global systems (e.g. the AssetManager) add cook dependencies for any object.
+	FCoreUObjectDelegates::OnCookEvent.Broadcast(this, CookEvent, Context);
+}
+#endif
+
+#if !UE_STRIP_DEPRECATED_PROPERTIES
 bool UObject::IsLocalizedResource() const
 {
 	const UPackage* ObjPackage = GetOutermost();

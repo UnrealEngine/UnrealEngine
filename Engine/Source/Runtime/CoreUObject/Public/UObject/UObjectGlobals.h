@@ -3380,6 +3380,10 @@ enum class ECompiledInUObjectsRegisteredStatus
 	SkippedCDO,
 };
 
+#if WITH_EDITOR
+namespace UE::Cook { enum class ECookEvent : uint32; class FCookEventContext; }
+#endif
+
 /**
  * Global CoreUObject delegates
  */
@@ -3615,6 +3619,12 @@ struct FCoreUObjectDelegates
 	/** Called when trying to figure out if a UObject is a primary asset, if it doesn't implement GetPrimaryAssetId itself */
 	DECLARE_DELEGATE_RetVal_OneParam(FPrimaryAssetId, FGetPrimaryAssetIdForObject, const UObject*);
 	static COREUOBJECT_API FGetPrimaryAssetIdForObject GetPrimaryAssetIdForObject;
+
+#if WITH_EDITOR
+	/** Called from UObject::OnCookEvent; lets global systems such as the AssetManager add cook dependencies for any object. */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnCookEvent, UObject*, UE::Cook::ECookEvent, UE::Cook::FCookEventContext&);
+	static COREUOBJECT_API FOnCookEvent OnCookEvent;
+#endif
 
 	/** Called during cooking to see if a specific package should be cooked for a given target platform */
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FShouldCookPackageForPlatform, const UPackage*, const ITargetPlatform*);

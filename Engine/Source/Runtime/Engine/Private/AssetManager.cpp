@@ -12,10 +12,18 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#if WITH_EDITOR
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
+#include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
+#endif
 #include "Engine/AssetManagerSettings.h"
 #include "Engine/AssetManagerTypes.h"
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/DataAsset.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
@@ -817,6 +825,11 @@ void UAssetManager::PostInitProperties()
 		{
 			FCoreUObjectDelegates::GetPrimaryAssetIdForObject.BindUObject(this, &UAssetManager::DeterminePrimaryAssetIdForObject);
 		}
+
+#if WITH_EDITOR
+		// Adds incremental-cook dependencies on primary-asset registration state during cook saves.
+		FCoreUObjectDelegates::OnCookEvent.AddUObject(this, &UAssetManager::OnObjectCookEvent);
+#endif
 
 		LoadRedirectorMaps();
 
@@ -4853,6 +4866,80 @@ void UAssetManager::ApplyPrimaryAssetLabels()
 	// PostLoad in UPrimaryDataAsset calls UpdateAssetBundleData.
 	// PostLoad in PrimaryAssetLabel sets PrimaryAssetRules overrides. Any other class that opts-in to
 	// bNeedsLoadForCooking and wants to set PrimaryAssetRules overrides needs to do the same.
+}
+
+namespace UE::AssetManager::Private
+{
+
+// Cook dependency function dispatcher; if the AssetManager is unavailable, report an error so the package recooks.
+static void HashPrimaryAssetRegistrationDependency(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	if (!UAssetManager::IsInitialized())
+	{
+		Context.LogError(TEXT("AssetManagerPrimaryAssetRegistration: AssetManager is not initialized."));
+		return;
+	}
+	UAssetManager::Get().HashPrimaryAssetRegistrationState(Args, Context);
+}
+
+} // namespace UE::AssetManager::Private
+
+UE_COOK_DEPENDENCY_FUNCTION(AssetManagerPrimaryAssetRegistration, UE::AssetManager::Private::HashPrimaryAssetRegistrationDependency);
+
+void UAssetManager::OnObjectCookEvent(UObject* Object, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+	// Match the object filter used by OnObjectPreSave: assets and (blueprint) classes.
+	if (!Object->IsAsset() && !Object->IsA(UClass::StaticClass()))
+	{
+		return;
+	}
+	FSoftObjectPath ObjectPath(Object);
+	FPrimaryAssetId RegisteredId = GetPrimaryAssetIdForPath(ObjectPath);
+	// Record only registered objects, plus PrimaryDataAssets (instances or blueprint classes) so that
+	// registering a currently-unregistered one invalidates it. Maps are a pending special case.
+	const UClass* AsClass = Cast<UClass>(Object);
+	const bool bIsPrimaryDataAsset = Object->IsA(UPrimaryDataAsset::StaticClass())
+		|| (AsClass && AsClass->IsChildOf(UPrimaryDataAsset::StaticClass()));
+	if (!RegisteredId.IsValid() && !bIsPrimaryDataAsset)
+	{
+		return;
+	}
+	FCbWriter Writer;
+	Writer << ObjectPath.ToString();
+	CookContext.AddSaveBuildDependency(UE::Cook::FCookDependency::Function(
+		UE_COOK_DEPENDENCY_FUNCTION_CALL(AssetManagerPrimaryAssetRegistration), Writer.Save()));
+}
+
+void UAssetManager::HashPrimaryAssetRegistrationState(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const
+{
+	FCbFieldViewIterator It(Args);
+	FString AssetPathString;
+	if (!LoadFromCompactBinary(It++, AssetPathString))
+	{
+		Context.LogError(TEXT("AssetManagerPrimaryAssetRegistration: failed to load arguments."));
+		return;
+	}
+
+	// Lowercased to match FName case-insensitive equality. Reads the asset maps unsynchronized; assumes
+	// game-thread evaluation like the rest of the UAssetManager API.
+	FPrimaryAssetId RegisteredId = GetPrimaryAssetIdForPath(FSoftObjectPath(AssetPathString));
+	TStringBuilder<256> State;
+	if (RegisteredId.IsValid())
+	{
+		const TSharedRef<FPrimaryAssetTypeData>* FoundType = AssetTypeMap.Find(RegisteredId.PrimaryAssetType);
+		const bool bEditorOnly = FoundType && (*FoundType)->Info.bIsEditorOnly;
+		State << RegisteredId.ToString().ToLower() << TEXT("|EditorOnly=") << (bEditorOnly ? 1 : 0);
+	}
+	else
+	{
+		State << TEXT("Unregistered");
+	}
+	FTCHARToUTF8 Utf8(State.GetData(), State.Len());
+	Context.Update(Utf8.Get(), Utf8.Length());
 }
 
 void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPlatforms, TArray<FName>& PackagesToCook, TArray<FName>& PackagesToNeverCook)

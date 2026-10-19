@@ -291,9 +291,7 @@ public:
 	 * Called during cooking for various events that happen on each UObject in a package during load/transform/save.
 	 * @see UE::Cook::ECookEvent for the possible events.
 	 */
-	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context)
-	{
-	}
+	COREUOBJECT_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context);
 
 	/**
 	 * Note that the object will be modified.  If we are currently recording into the 

@@ -358,6 +358,9 @@ FCoreUObjectDelegates::FShouldCookPackageForPlatform FCoreUObjectDelegates::Shou
 
 FCoreUObjectDelegates::FPackageCreatedForLoad FCoreUObjectDelegates::PackageCreatedForLoad;
 FCoreUObjectDelegates::FGetPrimaryAssetIdForObject FCoreUObjectDelegates::GetPrimaryAssetIdForObject;
+#if WITH_EDITOR
+FCoreUObjectDelegates::FOnCookEvent FCoreUObjectDelegates::OnCookEvent;
+#endif
 
 /** Check whether we should report progress or not */
 bool ShouldReportProgress()

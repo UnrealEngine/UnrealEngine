@@ -21,8 +21,9 @@ class ITargetPlatform;
 class FAssetManagerEditorModule;
 class FTimerManager;
 class UAssetManagerSettings;
+class FCbFieldViewIterator;
 namespace UE::AssetRegistry { struct FShouldSetManagerContext; }
-namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook { enum class ECookEvent : uint32; class FCookEventContext; struct FCookDependencyContext; class ICookInfo; }
 struct FCompiledAssetManagerSearchRules;
 struct FPrimaryAssetTypeData;
 struct FPrimaryAssetData;
@@ -862,6 +863,15 @@ public:
 	 * are recorded in the AssetManager but have cooktype Unknown and so are not returned from ModifyCook.
 	 */
 	ENGINE_API virtual void ModifyCookReferences(FName PackageName, TArray<FName>& PackagesToCook);
+
+	/**
+	 * Bound to FCoreUObjectDelegates::OnCookEvent. Adds an incremental cook dependency on the object's
+	 * primary-asset registration state, so registration changes made outside the package invalidate it.
+	 */
+	ENGINE_API virtual void OnObjectCookEvent(UObject* Object, UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
+
+	/** Hash the primary-asset registration state for the asset path in Args into the cook dependency context. */
+	ENGINE_API void HashPrimaryAssetRegistrationState(const FCbFieldViewIterator& Args, UE::Cook::FCookDependencyContext& Context) const;
 
 	/** Returns whether or not a specific UPackage should be cooked for the provied TargetPlatform */
 	ENGINE_API virtual bool ShouldCookForPlatform(const UPackage* Package, const ITargetPlatform* TargetPlatform);
