@@ -1168,3 +1168,17 @@ dotnet_diagnostic.MA0046.severity = none
 
 # MA0008: Add StructLayoutAttribute
 dotnet_diagnostic.MA0008.severity = none
+
+# StyleCop.Analyzers: every category is off, and the rules below are enabled one at a time.
+# Only projects that reference the package have these rules applied; without the package they are silently ignored.
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.DocumentationRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.LayoutRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.MaintainabilityRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.NamingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.OrderingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.ReadabilityRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpacingRules.severity = none
+dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpecialRules.severity = none
+
+# SA1317: Identifier should be named only with Latin letters
+dotnet_diagnostic.SA1317.severity = warning

@@ -16,4 +16,11 @@
     <EditorConfigFiles Include="..\Shared\Shared.globalconfig" />
     <EditorConfigFiles Include="..\UnrealBuildTool\.globalconfig" Link=".globalconfig" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>build; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
 </Project>

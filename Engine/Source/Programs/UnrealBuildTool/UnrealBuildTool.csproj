@@ -21,6 +21,14 @@
     <EditorConfigFiles Include="..\Shared\Shared.globalconfig" />
   </ItemGroup>
 
+  <!-- For the StyleCop rules that Shared.globalconfig enables -->
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>build; analyzers</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
   <!-- For regular builds, include only the source files without Link attribute. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
     <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" />
