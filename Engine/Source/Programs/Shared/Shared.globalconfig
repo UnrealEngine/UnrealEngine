@@ -1180,5 +1180,11 @@ dotnet_analyzer_diagnostic.category-StyleCop.CSharp.ReadabilityRules.severity = 
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpacingRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpecialRules.severity = none
 
+# SA0001: XML comment analysis disabled
+# Off by ID because category settings don't reach diagnostics without a source location, which is how StyleCop reports this one.
+# It would otherwise warn in any build that runs analyzers without generating XML documentation, and documentation rules are
+# enforced by Analyze builds, which always generate it.
+dotnet_diagnostic.SA0001.severity = none
+
 # SA1317: Identifier should be named only with Latin letters
 dotnet_diagnostic.SA1317.severity = warning
