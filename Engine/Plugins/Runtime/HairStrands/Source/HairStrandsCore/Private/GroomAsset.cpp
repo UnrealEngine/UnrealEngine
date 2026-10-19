@@ -1156,7 +1156,8 @@ inline void InternalReleaseResource(T*& Resource, bool bResetLoadedSize=false)
 			Resource->InternalResetLoadedSize();
 		}
 
-		ENQUEUE_RENDER_COMMAND(ReleaseHairResourceCommand)(UE::RenderCommandPipe::Groom,
+		// Render thread, not the Groom pipe: the Groom pipe can run ahead of a pending BeginInitResource/InitAtlasTexture on this resource
+		ENQUEUE_RENDER_COMMAND(ReleaseHairResourceCommand)(
 		[InResource](FRHICommandList& RHICmdList)
 		{
 			InResource->ReleaseResource();
