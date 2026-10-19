@@ -6,6 +6,8 @@
 #include "HAL/PlatformMemory.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 
+#include <atomic>
+
 #define UE_DEBUG_BREAK_IMPL() PLATFORM_BREAK()
 
 class GenericApplication;
@@ -146,9 +148,9 @@ struct FWindowsPlatformMisc
 
 	static CORE_API void AsymmetricThreadFenceHeavy();
 
-	UE_FORCEINLINE_HINT static void AsymmetricThreadFenceLight()
+	UE_REWRITE static void AsymmetricThreadFenceLight()
 	{
-		_ReadWriteBarrier();
+		std::atomic_signal_fence(std::memory_order_seq_cst);
 	}
 
 	static CORE_API bool IsRemoteSession();
