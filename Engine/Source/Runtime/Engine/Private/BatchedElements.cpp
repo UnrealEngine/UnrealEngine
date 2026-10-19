@@ -454,12 +454,12 @@ bool FBatchedElementsHDROutput::IsHDR() const
 
 bool FBatchedElementsHDROutput::IsScRGB() const
 {
-	return DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
+	return DisplayOutputFormat == EDisplayOutputFormat::HDR_scRGB || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED;
 }
 
 bool FBatchedElementsHDROutput::IsST2084() const
 {
-	return DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+	return DisplayOutputFormat == EDisplayOutputFormat::HDR_ST2084 || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED;
 }
 
 /** Translates a ESimpleElementBlendMode into a RHI state change for rendering a mesh with the blend mode normally. */

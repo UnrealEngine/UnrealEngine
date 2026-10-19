@@ -12,10 +12,10 @@ namespace UE::SceneCaptureToolset
 	{
 		switch (OutputFormat)
 		{
-		case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-		case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-		case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-		case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
+		case EDisplayOutputFormat::HDR_ST2084:
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED:
+		case EDisplayOutputFormat::HDR_scRGB:
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED:
 			return true;
 		default:
 			return false;

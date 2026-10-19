@@ -1246,7 +1246,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		static const auto CVarOutputDevice = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.Display.OutputDevice"));
 
 		FCompositeShader::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB);
+		PermutationVector.Set<FCompositeShader::FSCRGBEncoding>(Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_scRGB || Inputs.HDRMetaData.DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED);
 		PermutationVector.Set<FCompositeShader::FApplyColorDeficiency>(GSlateColorDeficiencyType != EColorVisionDeficiency::NormalVision && GSlateColorDeficiencySeverity > 0);
 
 		FCompositeShaderCommonParameters CommonParameters;

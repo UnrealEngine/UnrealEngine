@@ -362,8 +362,8 @@ bool FVariableRateShadingImageManager::IsVRSCompatibleWithOutputType(const EDisp
 	return OutputFormat == EDisplayOutputFormat::SDR_sRGB
 		|| OutputFormat == EDisplayOutputFormat::SDR_Rec709
 		|| OutputFormat == EDisplayOutputFormat::SDR_ExplicitGammaMapping
-		|| OutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084
-		|| OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+		|| OutputFormat == EDisplayOutputFormat::HDR_ST2084
+		|| OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED;
 }
 
 bool FVariableRateShadingImageManager::IsVRSCompatibleWithView(const FViewInfo& ViewInfo)

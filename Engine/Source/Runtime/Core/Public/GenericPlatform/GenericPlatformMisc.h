@@ -476,15 +476,24 @@ enum class EDisplayOutputFormat
 	SDR_sRGB = 0,
 	SDR_Rec709 = 1,
 	SDR_ExplicitGammaMapping = 2,
-	HDR_ACES_1000nit_ST2084 = 3,
-	HDR_ACES_2000nit_ST2084 = 4,
-	HDR_ACES_1000nit_ScRGB = 5,
-	HDR_ACES_2000nit_ScRGB = 6,
+	/** PQ encoding; tone mapping and peak luminance are configured separately. */
+	HDR_ST2084 = 3,
+	// Legacy value; resolves to HDR_ST2084. Peak luminance is set separately.
+	HDR_ACES_2000nit_ST2084_DEPRECATED = 4,
+	/** Linear scRGB output with 1.0 representing 80 nits. */
+	HDR_scRGB = 5,
+	// Legacy value; resolves to HDR_scRGB. Peak luminance is set separately.
+	HDR_ACES_2000nit_ScRGB_DEPRECATED = 6,
 	HDR_LinearEXR = 7,
 	HDR_LinearNoToneCurve = 8,
 	HDR_LinearWithToneCurve = 9,
 
-	MAX
+	MAX,
+
+	HDR_ACES_1000nit_ST2084 UE_DEPRECATED(6.0, "Use HDR_ST2084. Tone mapping and peak luminance are configured separately.") = HDR_ST2084,
+	HDR_ACES_1000nit_ScRGB UE_DEPRECATED(6.0, "Use HDR_scRGB. Tone mapping and peak luminance are configured separately.") = HDR_scRGB,
+	HDR_ACES_2000nit_ST2084 UE_DEPRECATED(6.0, "Use HDR_ST2084. Peak luminance is set separately.") = HDR_ACES_2000nit_ST2084_DEPRECATED,
+	HDR_ACES_2000nit_ScRGB UE_DEPRECATED(6.0, "Use HDR_scRGB. Peak luminance is set separately.") = HDR_ACES_2000nit_ScRGB_DEPRECATED,
 };
 
 /**

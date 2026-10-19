@@ -20,6 +20,8 @@
 #include "SceneData.h"
 #include "VirtualTexturing.h"
 
+#include <atomic>
+
 void UpdateShaderDevelopmentMode();
 
 void InitRenderGraph();
@@ -350,10 +352,10 @@ TAutoConsoleVariable<int32> CVarDisplayOutputDevice(
 	TEXT("0: sRGB (LDR)\n")
 	TEXT("1: Rec709 (LDR)\n")
 	TEXT("2: Explicit gamma mapping (LDR)\n")
-	TEXT("3: ACES 1000 nit ST-2084 (Dolby PQ) (HDR)\n")
-	TEXT("4: ACES 2000 nit ST-2084 (Dolby PQ) (HDR)\n")
-	TEXT("5: ACES 1000 nit ScRGB (HDR)\n")
-	TEXT("6: ACES 2000 nit ScRGB (HDR)\n")
+	TEXT("3: ST-2084 (PQ) (HDR)\n")
+	TEXT("4: Deprecated, resolves to 3. Peak luminance is set separately (r.HDR.Display.MaxLuminance)\n")
+	TEXT("5: Linear scRGB (1.0 = 80 nits) (HDR)\n")
+	TEXT("6: Deprecated, resolves to 5. Peak luminance is set separately (r.HDR.Display.MaxLuminance)\n")
 	TEXT("7: Linear EXR (HDR)\n")
 	TEXT("8: Linear final color, no tone curve (HDR)\n")
 	TEXT("9: Linear final color with tone curve\n"),
@@ -509,7 +511,31 @@ RENDERCORE_API bool IsDefaultBackBufferLinearSDR()
 
 RENDERCORE_API EDisplayOutputFormat HDRGetDefaultDisplayOutputFormat()
 {
-	return static_cast<EDisplayOutputFormat>(FMath::Clamp(CVarDisplayOutputDevice.GetValueOnAnyThread(), 0, static_cast<int32>(EDisplayOutputFormat::MAX) - 1));
+	const EDisplayOutputFormat OutputFormat = static_cast<EDisplayOutputFormat>(FMath::Clamp(CVarDisplayOutputDevice.GetValueOnAnyThread(), 0, static_cast<int32>(EDisplayOutputFormat::MAX) - 1));
+	EDisplayOutputFormat ResolvedFormat;
+	switch (OutputFormat)
+	{
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED:
+		ResolvedFormat = EDisplayOutputFormat::HDR_ST2084;
+		break;
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED:
+		ResolvedFormat = EDisplayOutputFormat::HDR_scRGB;
+		break;
+	default:
+		return OutputFormat;
+	}
+
+	// Display settings are read every frame and can be queried from multiple threads.
+	static std::atomic<uint32> WarnedOutputFormats{ 0 };
+	const uint32 WarningBit = 1u << static_cast<uint32>(OutputFormat);
+	if ((WarnedOutputFormats.load(std::memory_order_relaxed) & WarningBit) == 0 &&
+		(WarnedOutputFormats.fetch_or(WarningBit, std::memory_order_relaxed) & WarningBit) == 0)
+	{
+		UE_LOGF(LogRendererCore, Warning,
+			"r.HDR.Display.OutputDevice=%d is deprecated and resolves to %d, which uses the same encoding. Peak luminance is set separately (r.HDR.Display.MaxLuminance). This warning is logged once per deprecated value per process.",
+			static_cast<int32>(OutputFormat), static_cast<int32>(ResolvedFormat));
+	}
+	return ResolvedFormat;
 }
 
 RENDERCORE_API EDisplayColorGamut HDRGetDefaultDisplayColorGamut()
@@ -1215,7 +1241,7 @@ static inline float ST2084ToLinear(float pq)
 RENDERCORE_API void ConvertPixelDataToSCRGB(TArray<FLinearColor>& InOutRawPixels, EDisplayOutputFormat Pixelformat)
 {
 	int32 PixelCount = InOutRawPixels.Num();
-	if (Pixelformat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 || Pixelformat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084)
+	if (Pixelformat == EDisplayOutputFormat::HDR_ST2084 || Pixelformat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED)
 	{
 		const FMatrix44f Rec2020_2_sRGB_MAT = (XYZToGamutMatrix(EDisplayColorGamut::sRGB_D65) * GamutToXYZMatrix(EDisplayColorGamut::Rec2020_D65)).GetTransposed();
 

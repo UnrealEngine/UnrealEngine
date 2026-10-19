@@ -2490,17 +2490,17 @@ static const TCHAR* GetDisplayOutputFormatDebugName(EDisplayOutputFormat OutputF
 {
 	switch (OutputFormat)
 	{
-	case EDisplayOutputFormat::SDR_sRGB:					return TEXT("SDR_sRGB");
-	case EDisplayOutputFormat::SDR_Rec709:					return TEXT("SDR_Rec709");
-	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:	return TEXT("SDR_ExplicitGammaMapping");
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:		return TEXT("HDR_ACES_1000nit_ST2084");
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:		return TEXT("HDR_ACES_2000nit_ST2084");
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:		return TEXT("HDR_ACES_1000nit_ScRGB");
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:		return TEXT("HDR_ACES_2000nit_ScRGB");
-	case EDisplayOutputFormat::HDR_LinearEXR:				return TEXT("HDR_LinearEXR");
-	case EDisplayOutputFormat::HDR_LinearNoToneCurve:		return TEXT("HDR_LinearNoToneCurve");
-	case EDisplayOutputFormat::HDR_LinearWithToneCurve:		return TEXT("HDR_LinearWithToneCurve");
-	default:												return TEXT("Unknown");
+	case EDisplayOutputFormat::SDR_sRGB:							return TEXT("SDR_sRGB");
+	case EDisplayOutputFormat::SDR_Rec709:							return TEXT("SDR_Rec709");
+	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:			return TEXT("SDR_ExplicitGammaMapping");
+	case EDisplayOutputFormat::HDR_ST2084:							return TEXT("HDR_ST2084");
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED:	return TEXT("HDR_ACES_2000nit_ST2084");
+	case EDisplayOutputFormat::HDR_scRGB:							return TEXT("HDR_scRGB");
+	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED:	return TEXT("HDR_ACES_2000nit_ScRGB");
+	case EDisplayOutputFormat::HDR_LinearEXR:						return TEXT("HDR_LinearEXR");
+	case EDisplayOutputFormat::HDR_LinearNoToneCurve:				return TEXT("HDR_LinearNoToneCurve");
+	case EDisplayOutputFormat::HDR_LinearWithToneCurve:				return TEXT("HDR_LinearWithToneCurve");
+	default:														return TEXT("Unknown");
 	}
 }
 

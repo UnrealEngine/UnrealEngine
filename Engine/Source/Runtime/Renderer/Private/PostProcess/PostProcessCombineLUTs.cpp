@@ -1005,8 +1005,8 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	// Note: We also enforce floats with HDR ScRGB (editor only) to preserve negative values.
 	const bool bUseFloatOutput = ViewFamily.SceneCaptureSource == SCS_FinalColorHDR ||
 		ViewFamily.SceneCaptureSource == SCS_FinalToneCurveHDR ||
-		OutputDevice == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB ||
-		OutputDevice == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
+		OutputDevice == EDisplayOutputFormat::HDR_scRGB ||
+		OutputDevice == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED;
 
 	// Attempt to register the persistent view LUT texture.
 	const int32 LUTSize = CVarLUTSize->GetInt();

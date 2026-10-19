@@ -386,7 +386,7 @@ struct FWindowsPlatformMisc
 	inline static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
 		// Must match the HDR swap chain color space set by D3D11 and D3D12.
-		OutputDevice = (DisplayNitLevel == 1000) ? EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 : EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+		OutputDevice = EDisplayOutputFormat::HDR_ST2084;
 		ColorGamut = EDisplayColorGamut::Rec2020_D65;
 	}
 

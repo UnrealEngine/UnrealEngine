@@ -412,8 +412,8 @@ void AddCreateShadingRateImagePass(
 
 			const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*ViewInfo.Family);
 			const EDisplayOutputFormat OutputFormat = (EDisplayOutputFormat) OutputDeviceParameters.OutputDevice;
-			const bool bIsHDR10 = OutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 
-				|| OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+			const bool bIsHDR10 = OutputFormat == EDisplayOutputFormat::HDR_ST2084
+				|| OutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED;
 
 			FCalculateShadingRateImageCS::InitParameters(
 				*PassParameters,

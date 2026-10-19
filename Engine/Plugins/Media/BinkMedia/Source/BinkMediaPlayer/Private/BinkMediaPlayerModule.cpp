@@ -59,19 +59,19 @@ void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 			OutTonemap = 1;
 			OutNits    = 80;
 			break;
-		case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
+		case EDisplayOutputFormat::HDR_ST2084:
 			OutTonemap = 2;
 			OutNits    = (int32)DisplayMaxLuminance;
 			break;
-		case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
+		case EDisplayOutputFormat::HDR_scRGB:
 			OutTonemap = 1;
 			OutNits    = (int32)DisplayMaxLuminance;
 			break;
-		case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED:
 			OutTonemap = 2;
 			OutNits    = (int32)DisplayMaxLuminance;
 			break;
-		case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
+		case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED:
 			OutTonemap = 1;
 			OutNits    = (int32)DisplayMaxLuminance;
 			break;

@@ -275,8 +275,8 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 			case EDisplayOutputFormat::SDR_Rec709:
 				RequestedColorSpace = VK_COLOR_SPACE_BT709_NONLINEAR_EXT;
 				break;
-			case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-			case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
+			case EDisplayOutputFormat::HDR_ST2084:
+			case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED:
 				RequestedColorSpace = VK_COLOR_SPACE_HDR10_ST2084_EXT;
 				break;
 			default:

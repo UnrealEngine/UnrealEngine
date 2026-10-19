@@ -49,7 +49,7 @@ void FSceneCaptureFramebufferSpec::Define()
 {
 	It(TEXT("ConvertsScRGBToSRGB"), [this]()
 	{
-		for (EDisplayOutputFormat Format : { EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB })
+		for (EDisplayOutputFormat Format : { EDisplayOutputFormat::HDR_scRGB, EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED })
 		{
 			TArray<FLinearColor> Input = { FLinearColor(0.18f, 0.5f, 1.0f, 1.0f) };
 			TArray<FColor> Output;
@@ -62,7 +62,7 @@ void FSceneCaptureFramebufferSpec::Define()
 
 	It(TEXT("DecodesPQUsingScreenshotLuminanceUnits"), [this]()
 	{
-		for (EDisplayOutputFormat Format : { EDisplayOutputFormat::HDR_ACES_1000nit_ST2084, EDisplayOutputFormat::HDR_ACES_2000nit_ST2084 })
+		for (EDisplayOutputFormat Format : { EDisplayOutputFormat::HDR_ST2084, EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED })
 		{
 			TArray<FLinearColor> Input;
 			for (float Nits : { 0.0f, 14.4f, 80.0f, 1000.0f })
@@ -87,7 +87,7 @@ void FSceneCaptureFramebufferSpec::Define()
 		TArray<FLinearColor> Input = { FLinearColor(EncodePQForTest(8.0f), 0.0f, 0.0f, 1.0f) };
 		TArray<FColor> Output;
 		if (TestTrue(TEXT("PQPrimary_Converted"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Input, FIntPoint(1, 1), EDisplayOutputFormat::HDR_ACES_1000nit_ST2084, Output)))
+			Input, FIntPoint(1, 1), EDisplayOutputFormat::HDR_ST2084, Output)))
 		{
 			// Rec2020 red maps to about 1.6605 times sRGB red, with negative green/blue.
 			const FColor Expected = FLinearColor(0.16605f, 0.0f, 0.0f, 1.0f).ToFColorSRGB();
@@ -105,9 +105,9 @@ void FSceneCaptureFramebufferSpec::Define()
 		TArray<FColor> SingleOutput;
 		TArray<FColor> HighlightOutput;
 		if (TestTrue(TEXT("Normalization_Single"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Single, FIntPoint(1, 1), EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, SingleOutput))
+			Single, FIntPoint(1, 1), EDisplayOutputFormat::HDR_scRGB, SingleOutput))
 			&& TestTrue(TEXT("Normalization_Highlight"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-				WithHighlight, FIntPoint(2, 1), EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, HighlightOutput)))
+				WithHighlight, FIntPoint(2, 1), EDisplayOutputFormat::HDR_scRGB, HighlightOutput)))
 		{
 			TestEqual(TEXT("Normalization_UnchangedPixel"), HighlightOutput[0], SingleOutput[0]);
 			TestEqual(TEXT("Normalization_ClippedChannels"), HighlightOutput[1], FColor(255, 255, 0, 255));
@@ -122,7 +122,7 @@ void FSceneCaptureFramebufferSpec::Define()
 			Input, FIntPoint(1, 1), EDisplayOutputFormat::HDR_LinearEXR, Output));
 		TestTrue(TEXT("UnknownEncoding_NoPixels"), Output.IsEmpty());
 		TestFalse(TEXT("BadDimensions_Rejected"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Input, FIntPoint(2, 1), EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, Output));
+			Input, FIntPoint(2, 1), EDisplayOutputFormat::HDR_scRGB, Output));
 		TestTrue(TEXT("BadDimensions_NoPixels"), Output.IsEmpty());
 		TestFalse(TEXT("SDRNotMisclassifiedAsHDR"), UE::SceneCaptureToolset::IsSupportedHDRFramebufferFormat(EDisplayOutputFormat::SDR_sRGB));
 	});
@@ -144,7 +144,7 @@ void FSceneCaptureFramebufferSpec::Define()
 		TestTrue(TEXT("PQReadback_EncodedValuePreserved"), FMath::IsNearlyEqual(Input[0].R, PQ, 1.0f / 1023.0f));
 		TArray<FColor> Output;
 		if (TestTrue(TEXT("PQReadback_Converted"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Input, FIntPoint(4, 4), EDisplayOutputFormat::HDR_ACES_1000nit_ST2084, Output)))
+			Input, FIntPoint(4, 4), EDisplayOutputFormat::HDR_ST2084, Output)))
 		{
 			TestTrue(TEXT("PQReadback_SRGBGrey"), FMath::Abs(static_cast<int32>(Output[0].R) - 118) <= 2);
 		}
@@ -167,7 +167,7 @@ void FSceneCaptureFramebufferSpec::Define()
 		TestEqual(TEXT("ScRGBReadback_NegativePreserved"), Input[0].B, -0.25f);
 		TArray<FColor> Output;
 		if (TestTrue(TEXT("ScRGBReadback_Converted"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Input, FIntPoint(4, 4), EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, Output)))
+			Input, FIntPoint(4, 4), EDisplayOutputFormat::HDR_scRGB, Output)))
 		{
 			TestEqual(TEXT("ScRGBReadback_HighlightClipped"), Output[0].R, static_cast<uint8>(255));
 			TestTrue(TEXT("ScRGBReadback_Grey"), FMath::Abs(static_cast<int32>(Output[0].G) - 118) <= 1);
@@ -180,7 +180,7 @@ void FSceneCaptureFramebufferSpec::Define()
 		TArray<FLinearColor> Input = { FLinearColor(0.18f, 0.5f, 1.0f, 0.25f) };
 		TArray<FColor> Output;
 		if (!TestTrue(TEXT("HDRPNG_Converted"), UE::SceneCaptureToolset::ConvertHDRFramebufferToSDR(
-			Input, FIntPoint(1, 1), EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB, Output)))
+			Input, FIntPoint(1, 1), EDisplayOutputFormat::HDR_scRGB, Output)))
 		{
 			return;
 		}
