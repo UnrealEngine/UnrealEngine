@@ -48,6 +48,7 @@ public interface IDataStoreTableLog
 
 public interface IDataStoreTableLogService
 {
+	IEnumerable<IDataStoreTableLog> GetAllLogs();
 	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix);
 	public Task DropKeyspaceAsync(KeyspaceId keyspace, CancellationToken cancellationToken);
 }
@@ -58,6 +59,7 @@ public class DataStoreTableLogServicePollingState
 
 public class DataStoreTableLogService : PollingService<DataStoreTableLogServicePollingState>, IDataStoreTableLogService
 {
+	private readonly DataStoreSweep _flushSweep = new("datastore.flush.sweep");
 	private readonly IServiceProvider _provider;
 	private readonly IDataStoreObjectStore _objectStore;
 	private readonly ICloudEventSource _cloudEventSource;
@@ -75,7 +77,13 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	private readonly ConcurrentDictionary<string, IDataStoreTableLog> _instances = new ConcurrentDictionary<string, IDataStoreTableLog>();
 
-	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
+	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer)
+		: this(provider, objectStore, cloudEventSource, settings, globalSettings, logger, tracer, TimeSpan.FromMinutes(5))
+	{
+	}
+
+	internal DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer, TimeSpan interval)
+		: base(nameof(DataStoreTableLogService), interval, new DataStoreTableLogServicePollingState(), logger)
 	{
 		_provider = provider;
 		_objectStore = objectStore;
@@ -389,6 +397,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		// kestrel is the last hosted service to start, so nothing is served until this returns - this duration is what the
 		// kubernetes startup probe budget has to cover
 		_logger.LogInformation("Finished data store reconcile with object store in {ElapsedMs} ms", elapsedMs);
+		_flushSweep.Start();
 	}
 
 	private async Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
@@ -399,125 +408,101 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	protected override async Task OnStoppingAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)
 	{
-		if (!_settings.CurrentValue.Enabled)
-		{
-			return;
-		}
-
-		// Kestrel can still be serving during this hook. Refresh admission closes during drain, but
-		// rejected maintenance must not fail reads. The poll has already joined before this hook runs.
-		List<Exception>? failures = null;
 		try
 		{
-			DataStoreRefreshService? refreshes = _provider.GetService<DataStoreRefreshService>();
-			if (refreshes != null)
+			await _flushSweep.StopAsync();
+			DataStoreRetentionService? retention = _provider.GetService<DataStoreRetentionService>();
+			if (retention != null)
 			{
-				await refreshes.DrainAsync(cancellationToken);
+				await retention.StopAsync(cancellationToken);
 			}
-		}
-		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-		{
-			// DrainAsync cancelled queued work and joined executing callbacks. Flush their open segments too.
+
+			if (!_settings.CurrentValue.Enabled)
+			{
+				return;
+			}
+
+			// Kestrel can still be serving during this hook. Refresh admission closes during drain, but
+			// rejected maintenance must not fail reads. The poll has already joined before this hook runs.
+			List<Exception>? failures = null;
+			try
+			{
+				DataStoreRefreshService? refreshes = _provider.GetService<DataStoreRefreshService>();
+				if (refreshes != null)
+				{
+					await refreshes.DrainAsync(cancellationToken);
+				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// DrainAsync cancelled queued work and joined executing callbacks. Flush their open segments too.
+			}
+			finally
+			{
+				// Enumerate AFTER drain: accepted callbacks can create logs. Attempt every flush, even if a
+				// different log fails or the deadline expires during an upload.
+				foreach (IDataStoreTableLog tableLog in GetAllLogs())
+				{
+					try
+					{
+						await DataStoreFlush.FlushAsync(tableLog, "shutdown");
+					}
+					catch (Exception exception)
+					{
+						_logger.LogError(exception, "Final DataStore flush failed for {Type} {Keyspace} {Prefix}", tableLog.Type, tableLog.Keyspace, tableLog.Prefix);
+						(failures ??= new()).Add(exception);
+					}
+				}
+			}
+
+			if (failures != null)
+			{
+				throw new AggregateException("One or more DataStore logs failed their final flush", failures);
+			}
 		}
 		finally
 		{
-			// Enumerate AFTER drain: accepted callbacks can create logs. Attempt every flush, even if a
-			// different log fails or the deadline expires during an upload.
-			foreach (IDataStoreTableLog tableLog in GetAllLogs())
-			{
-				try
-				{
-					await tableLog.FlushAsync();
-				}
-				catch (Exception exception)
-				{
-					_logger.LogError(exception, "Final DataStore flush failed for {Type} {Keyspace} {Prefix}", tableLog.Type, tableLog.Keyspace, tableLog.Prefix);
-					(failures ??= new()).Add(exception);
-				}
-			}
-		}
-
-		if (failures != null)
-		{
-			throw new AggregateException("One or more DataStore logs failed their final flush", failures);
+			_flushSweep.Dispose();
 		}
 	}
 
 	public override async Task<bool> OnPollAsync(DataStoreTableLogServicePollingState state, CancellationToken cancellationToken)
 	{
-		if (!_settings.CurrentValue.Enabled)
+		if (!_settings.CurrentValue.Enabled || !_flushSweep.TryBegin())
 		{
 			return false;
 		}
 
-		foreach (IDataStoreTableLog tableLog in GetAllLogs())
+		int attempted = 0;
+		int failed = 0;
+		using CancellationTokenSource stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _flushSweep.StoppingToken);
+		try
 		{
-			if (cancellationToken.IsCancellationRequested)
+			foreach (IDataStoreTableLog tableLog in GetAllLogs())
 			{
-				break;
+				if (stopping.IsCancellationRequested)
+				{
+					break;
+				}
+				attempted++;
+				try
+				{
+					await DataStoreFlush.FlushAsync(tableLog, "periodic");
+				}
+				catch (Exception exception)
+				{
+					failed++;
+					_logger.LogError(exception, "DataStore flush failed for {Type} {Keyspace} {Prefix}", tableLog.Type, tableLog.Keyspace, tableLog.Prefix);
+				}
 			}
-
-			await tableLog.FlushAsync();
-		}
-
-		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
-
-		foreach (IDataStoreTableLog tableLog in GetAllLogs())
-		{
-			if (cancellationToken.IsCancellationRequested)
-			{
-				break;
-			}
-
-			await tableService.RunGarbageCollectionAsync(tableLog.Type, tableLog.Keyspace, tableLog.Prefix, cancellationToken);
-		}
-
-		// Dehydrate idle Ref partitions to reclaim memory.
-		if (!_settings.CurrentValue.DehydrationEnabled)
-		{
 			return true;
 		}
-
-		INamespacePolicyResolver policyResolver = _provider.GetRequiredService<INamespacePolicyResolver>();
-		foreach (IDataStoreTableLog tableLog in GetAllLogs())
+		finally
 		{
-			if (cancellationToken.IsCancellationRequested)
-			{
-				break;
-			}
-
-			if (tableLog.Type != TableType.Ref)
-			{
-				// only Ref partitions are dehydrated, blob and cid are kept hydrated for performance
-				continue;
-			}
-
-			NamespacePolicy policy;
-			try
-			{
-				// for Ref tables the keyspace is the namespace (see KeyspaceId.FromNamespace), so this round-trips exactly
-				policy = policyResolver.GetPoliciesForNs(tableLog.Keyspace.ToNamespaceId());
-			}
-			catch (NamespaceNotFoundException)
-			{
-				// unknown namespace
-				continue;
-			}
-
-			bool protectedFromDehydration = SpeculativeHydration.ProtectsFromDehydration(tableLog.Type, tableLog.Keyspace, tableLog.Prefix);
-			if (!ShouldDehydratePartition(tableLog.Type, _settings.CurrentValue.DehydrationEnabled, protectedFromDehydration, policy, out TimeSpan idleThreshold))
-			{
-				continue;
-			}
-
-			bool dehydrated = await tableService.DehydratePrefixIfIdleAsync(tableLog.Type, tableLog.Keyspace, tableLog.Prefix, idleThreshold, cancellationToken);
-			if (dehydrated)
-			{
-				_logger.LogInformation("Dehydrated idle partition {Type} {Keyspace} {Prefix} after {IdleThreshold} of inactivity", tableLog.Type, tableLog.Keyspace, tableLog.Prefix, idleThreshold);
-			}
+			string outcome = stopping.IsCancellationRequested ? "cancelled" : failed == 0 ? "completed" : "partial_failure";
+			_logger.LogInformation("DataStore flush sweep {Outcome}: {Attempted} logs attempted, {Failed} failed", outcome, attempted, failed);
+			_flushSweep.End(outcome);
 		}
-
-		return true;
 	}
 
 	/// <summary>

@@ -23,6 +23,12 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 	private readonly TableType _type;
 	private readonly string _prefix;
 	private readonly ReaderWriterLockSlim _rwLock;
+	private readonly SemaphoreSlim _flushGate = new(1, 1);
+	private readonly object _retentionLock = new();
+	private readonly Dictionary<string, int> _activeFiles = new(StringComparer.OrdinalIgnoreCase);
+	private readonly List<HashSet<string>> _remoteRetentionSweeps = new();
+	private readonly Dictionary<string, TaskCompletionSource> _remoteDeletes = new(StringComparer.OrdinalIgnoreCase);
+	private DataStoreSegmentId _segmentId;
 
 	private FilesystemTableWriter? _currentLogWriter;
 	private readonly string _remotePathBase;
@@ -49,6 +55,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		if (disposing)
 		{
 			_rwLock.Dispose();
+			_flushGate.Dispose();
 			_currentLogWriter?.Dispose();
 		}
 	}
@@ -430,25 +437,76 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 
 	public async Task FlushAsync()
 	{
-		DataStoreSegmentId oldSegment = SegmentId;
-
+		await _flushGate.WaitAsync();
+		IDisposable? protection = null;
 		try
 		{
-			_rwLock.EnterWriteLock();
+			DataStoreSegmentId oldSegment;
+			try
+			{
+				_rwLock.EnterWriteLock();
+				oldSegment = SegmentId;
+				// Pin before rotating: an idle open file can already be older than the retention cutoff.
+				protection = ProtectSegment(oldSegment);
+				_currentLogWriter?.Flush();
+				_currentLogWriter?.Dispose();
+				_currentLogWriter = null;
+				SegmentId = DataStoreSegmentId.NewId();
+			}
+			finally
+			{
+				_rwLock.ExitWriteLock();
+			}
 
-			_currentLogWriter?.Flush();
-			_currentLogWriter?.Dispose();
-			_currentLogWriter = null;
-
-			// if we attempt to write more data we should use a new segment, allocating the id now but not actually creating it until we have data
-			SegmentId = DataStoreSegmentId.NewId();
+			// Appends use the new writer while the old segment uploads.
+			await UploadLogSegmentAsync(oldSegment, CancellationToken.None);
 		}
 		finally
 		{
-			_rwLock.ExitWriteLock();
+			protection?.Dispose();
+			_flushGate.Release();
 		}
+	}
 
-		await UploadLogSegmentAsync(oldSegment, CancellationToken.None);
+	/// <summary>Protects a segment before materialization or upload without holding a lock over network I/O.</summary>
+	internal IDisposable ProtectSegment(DataStoreSegmentId segmentId)
+	{
+		string name = segmentId + ".bulk";
+		lock (_retentionLock)
+		{
+			_activeFiles.TryGetValue(name, out int count);
+			_activeFiles[name] = count + 1;
+			foreach (HashSet<string> protectedFiles in _remoteRetentionSweeps)
+			{
+				protectedFiles.Add(name);
+			}
+		}
+		return new SegmentProtection(_retentionLock, _activeFiles, name);
+	}
+
+	private sealed class SegmentProtection(object sync, Dictionary<string, int> files, string name) : IDisposable
+	{
+		private int _disposed;
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+			lock (sync)
+			{
+				int remaining = files[name] - 1;
+				if (remaining == 0)
+				{
+					files.Remove(name);
+				}
+				else
+				{
+					files[name] = remaining;
+				}
+			}
+		}
 	}
 
 	public async Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
@@ -471,6 +529,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 
 	public async Task UploadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
 	{
+		using IDisposable protection = ProtectSegment(segmentId);
 		string s = segmentId.ToString() + ".bulk";
 
 		DirectoryInfo stateDirectory = GetStateDirectory();
@@ -483,6 +542,13 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 
 		if (fi.Exists && fi.Length != 0)
 		{
+			Task deletion;
+			lock (_retentionLock)
+			{
+				deletion = _remoteDeletes.TryGetValue(s, out TaskCompletionSource? pending) ? pending.Task : Task.CompletedTask;
+			}
+			// A delete already issued for this path must finish before the replacement is uploaded.
+			await deletion.WaitAsync(cancellationToken);
 			// upload to object store for backup
 			await _objectStore.PutFileAsync(_keyspaceId, fi, _remotePathBase + fi.Name, cancellationToken);
 		}
@@ -610,6 +676,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		// counter across both loops would report double in production and the pending rebuild gauge built on it would
 		// read twice the real figure. Local is also the semantically right half: the replay reads local segments, so a
 		// segment that was never downloaded has no resident state referencing it and owes no rebuild.
+		DateTime cutoffUtc = DateTime.UtcNow - _gcSettings.CurrentValue.LastAccessCutoff;
 		int countOfDeletedLocalSegments = 0;
 		int countOfDeletedRemoteSegments = 0;
 		{
@@ -620,20 +687,22 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			{
 				foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
 				{
-					if (IsLocalFileAlive(localFile.LastWriteTimeUtc))
+					cancellationToken.ThrowIfCancellationRequested();
+					lock (_retentionLock)
 					{
-						continue;
-					}
+						localFile.Refresh();
+						if (!localFile.Exists || localFile.LastWriteTimeUtc > cutoffUtc ||
+							localFile.Name.Equals(_segmentId + ".bulk", StringComparison.OrdinalIgnoreCase) || _activeFiles.ContainsKey(localFile.Name))
+						{
+							continue;
+						}
 
-					_logger.LogInformation("Garbage collected local segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, localFile.Name, localFile.LastWriteTimeUtc);
-					localFile.Delete();
-
-					// Everything expired in this directory is deleted, but only segments are counted - the count is
-					// reported as a segment count and drives the pending rebuild accounting, and the replay reads
-					// exactly these. Anything else in here is cleaned up without pretending to be one.
-					if (localFile.Name.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase))
-					{
-						Interlocked.Increment(ref countOfDeletedLocalSegments);
+						_logger.LogInformation("Garbage collected local segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, localFile.Name, localFile.LastWriteTimeUtc);
+						localFile.Delete();
+						if (localFile.Name.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase))
+						{
+							countOfDeletedLocalSegments++;
+						}
 					}
 				}
 			}
@@ -642,16 +711,55 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		{
 			// check the object store for files to GC
 			// check out of date files in the object store and trigger clean up of them
-			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
+			HashSet<string> protectedFiles;
+			lock (_retentionLock)
 			{
-				if (IsLocalFileAlive(file.LastModifiedUtc))
+				// Keep uploads protected until this listing ends, even if the upload finishes first.
+				protectedFiles = new HashSet<string>(_activeFiles.Keys, StringComparer.OrdinalIgnoreCase);
+				_remoteRetentionSweeps.Add(protectedFiles);
+			}
+			try
+			{
+				await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
 				{
-					continue;
+					cancellationToken.ThrowIfCancellationRequested();
+					if (file.LastModifiedUtc > cutoffUtc)
+					{
+						continue;
+					}
+					TaskCompletionSource deletion;
+					lock (_retentionLock)
+					{
+						if (protectedFiles.Contains(file.Path) || file.Path.Equals(_segmentId + ".bulk", StringComparison.OrdinalIgnoreCase) ||
+							_remoteDeletes.ContainsKey(file.Path))
+						{
+							continue;
+						}
+						deletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						_remoteDeletes.Add(file.Path, deletion);
+					}
+					try
+					{
+						_logger.LogInformation("Garbage collected object store segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, file.Path, file.LastModifiedUtc);
+						await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
+						Interlocked.Increment(ref countOfDeletedRemoteSegments);
+					}
+					finally
+					{
+						lock (_retentionLock)
+						{
+							_remoteDeletes.Remove(file.Path);
+							deletion.SetResult();
+						}
+					}
 				}
-
-				_logger.LogInformation("Garbage collected object store segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, file.Path, file.LastModifiedUtc);
-				await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
-				Interlocked.Increment(ref countOfDeletedRemoteSegments);
+			}
+			finally
+			{
+				lock (_retentionLock)
+				{
+					_remoteRetentionSweeps.Remove(protectedFiles);
+				}
 			}
 		}
 
@@ -668,7 +776,23 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 	public KeyspaceId Keyspace => _keyspaceId;
 	public string Prefix => _prefix;
 	public bool ReadRecentValueSupported { get; } = false;
-	public DataStoreSegmentId SegmentId { get; set; }
+	public DataStoreSegmentId SegmentId
+	{
+		get
+		{
+			lock (_retentionLock)
+			{
+				return _segmentId;
+			}
+		}
+		set
+		{
+			lock (_retentionLock)
+			{
+				_segmentId = value;
+			}
+		}
+	}
 
 	private bool IsLocalFileAlive(DateTime lastAccessTimeUtc)
 	{

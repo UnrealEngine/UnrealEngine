@@ -951,8 +951,8 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			// Close the open segment so its entries are persisted and visible to the enumeration below, which
 			// deliberately skips the segment still being written. Without this, a write that had only reached the open
 			// segment would be dropped by the swap - the same hazard TryDehydrateIfIdleAsync flushes to avoid. We are
-			// on the background GC poll and hold no lock here, so the upload costs no request latency.
-			await _tableLog.FlushAsync();
+			// on background maintenance and hold no lock here, so the upload costs no request latency.
+			await DataStoreFlush.FlushAsync(_tableLog, "maintenance");
 
 			// The shadow is private to this rebuild until the swap below, so it can be filled in one pass rather than
 			// absorbing the replay one entry at a time.
@@ -1244,7 +1244,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		// re-read, so clearing the store without flushing would lose those writes until the next periodic flush. Flushing here
 		// keeps dehydration lossless regardless of caller.
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.dehydrate");
-		await _tableLog.FlushAsync();
+		await DataStoreFlush.FlushAsync(_tableLog, "maintenance");
 
 		IPartitionRecordStore replacement = CreateRecordStore();
 		IPartitionRecordStore previous;
@@ -1944,8 +1944,8 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 	}
 
 	/// <summary>
-	/// Deletes expired segments and records how many went, without rebuilding. Deletion stays on the frequent poll -
-	/// it is cheap and it is what keeps disk and replay size bounded - while the replay it used to trigger is left to
+	/// Deletes expired segments and records how many went, without rebuilding. Deletion stays on the independent retention poll
+	/// to keep disk and replay size bounded - while the replay it used to trigger is left to
 	/// <see cref="RebuildIfPendingAsync"/>, unless <see cref="DataStoreSettings.DeferRebuildToSchedule"/> is off.
 	/// </summary>
 	public async Task RunGarbageCollectionAsync(CancellationToken cancellationToken)

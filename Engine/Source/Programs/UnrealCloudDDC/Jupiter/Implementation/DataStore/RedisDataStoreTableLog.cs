@@ -27,6 +27,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	private readonly ICloudEventPublisher _cloudEventPublisher;
 	private readonly ICloudEventSource _cloudEventSource;
 	private DataStoreSegmentId? _currentSegmentId;
+	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ILogger<RedisDataStoreTableLog> logger, Tracer tracer, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
 	{
 		_filesystemTableLog = ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(provider, keyspaceId, type, prefix);
@@ -54,7 +55,9 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	{
 		if (disposing)
 		{
+			_cloudEventSource.OnNewDataStoreSegmentId -= OnNewSegmentId;
 			_filesystemTableLog.Dispose();
+			_flushGate.Dispose();
 		}
 	}
 
@@ -122,6 +125,19 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 	public async Task FlushAsync()
 	{
+		await _flushGate.WaitAsync();
+		try
+		{
+			await FlushCoreAsync();
+		}
+		finally
+		{
+			_flushGate.Release();
+		}
+	}
+
+	private async Task FlushCoreAsync()
+	{
 		// no segment currently being written
 		if (_currentSegmentId == null)
 		{
@@ -161,6 +177,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
+				using IDisposable protection = _filesystemTableLog.ProtectSegment(oldSegmentId);
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
 				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
 

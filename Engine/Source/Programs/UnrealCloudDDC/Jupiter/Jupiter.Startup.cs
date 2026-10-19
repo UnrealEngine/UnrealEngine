@@ -154,6 +154,8 @@ namespace Jupiter
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 			// Registered after the table log so it starts after reconciliation and stops before final log flushing.
+			services.AddSingleton<DataStoreRetentionService>();
+			services.AddHostedService<DataStoreRetentionService>(p => p.GetRequiredService<DataStoreRetentionService>());
 			services.AddHostedService<BlockMaintenanceService>(p => p.GetRequiredService<BlockMaintenanceService>());
 			services.AddHostedService<DataStoreSpeculativeHydrationService>(p => p.GetRequiredService<DataStoreSpeculativeHydrationService>());
 
