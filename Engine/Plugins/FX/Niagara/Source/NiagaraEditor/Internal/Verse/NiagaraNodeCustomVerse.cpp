@@ -2,6 +2,7 @@
 
 #include "Verse/NiagaraNodeCustomVerse.h"
 
+#include "EdGraph/EdGraph.h"
 #include "Editor.h"
 #include "NiagaraGraph.h"
 #include "ScopedTransaction.h"
@@ -137,6 +138,9 @@ void UNiagaraNodeCustomVerse::RecompileVerse()
 
 void UNiagaraNodeCustomVerse::UpdateVerseErrorMessage()
 {
+	const bool bHadMessage = bHasCompilerMessage;
+	const FString PreviousMessage = ErrorMsg;
+
 	if (NeedsRecompile(CustomVerse))
 	{
 		bHasCompilerMessage = true;
@@ -153,6 +157,17 @@ void UNiagaraNodeCustomVerse::UpdateVerseErrorMessage()
 	{
 		bHasCompilerMessage = false;
 		ErrorMsg.Reset();
+	}
+
+	// The banner is pushed into the node widget rather than polled, and the recompile notification names no node, so
+	// the graph panel ignores it. Without a notification of our own an edit that clears the error leaves the old
+	// banner up, and the edit after that shows the state before it.
+	if (bHasCompilerMessage != bHadMessage || !ErrorMsg.Equals(PreviousMessage, ESearchCase::CaseSensitive))
+	{
+		if (UEdGraph* Graph = GetGraph())
+		{
+			Graph->NotifyNodeChanged(this);
+		}
 	}
 }
 
