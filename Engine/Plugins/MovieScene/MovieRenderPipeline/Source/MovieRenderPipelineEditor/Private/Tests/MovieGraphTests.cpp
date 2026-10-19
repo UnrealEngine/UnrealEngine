@@ -2,19 +2,25 @@
 
 #include "MovieGraphEditorTestUtilities.h"
 
+#include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphNode.h"
 #include "Graph/MovieGraphPin.h"
+#include "Graph/MovieGraphRenderDataIdentifier.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
+#include "Graph/MovieGraphTraversalContext.h"
 #include "Graph/MovieGraphValueView.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 #include "Graph/Nodes/MovieGraphBranchNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
+#include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
+#include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
 #include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
@@ -25,6 +31,7 @@
 #include "Algo/RemoveIf.h"
 #include "Editor.h"
 #include "Misc/AutomationTest.h"
+#include "MoviePipelineUtils.h"
 #include "ScopedTransaction.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -1872,6 +1879,83 @@ namespace UE::MovieGraph::Private::Tests
 		}
 		TestEqual(TEXT("Omitting node titles preserves all other topology information"),
 			GraphConfig->GetGraphTopology(/*bIncludeNodeTitles=*/ false), ExpectedTopologyWithoutTitles);
+
+		return true;
+	}
+
+	/**
+	* 1) Put a Deferred Renderer (4 spatial samples), a Path Tracer (64 spatial samples) and a Panoramic Renderer (2 spatial samples) in the
+	*    same render layer branch
+	* 2) Resolve the metadata and {ss_count} token for each renderer's layer
+	* 3) Verify each layer gets its own renderer's values, no metadata from the other renderers (or from renderer CDOs), and that tokens only
+	*    provided by another renderer still resolve
+	*/
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResolveRenderLayerMetadataTest, "VirtualProduction.MovieGraph.ResolveRenderLayerMetadataTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FResolveRenderLayerMetadataTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("ResolveRenderLayerMetadataTest");
+		const UMovieGraphInput* LayerInput = GraphConfig ? GraphConfig->AddInput() : nullptr;
+		const UMovieGraphOutput* LayerOutput = GraphConfig ? GraphConfig->AddOutput() : nullptr;
+		UMovieGraphDeferredRenderPassNode* DeferredNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphDeferredRenderPassNode>() : nullptr;
+		UMovieGraphPathTracerRenderPassNode* PathTracerNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphPathTracerRenderPassNode>() : nullptr;
+		UMovieGraphDeferredPanoramicNode* PanoramicNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphDeferredPanoramicNode>() : nullptr;
+		if (!LayerInput || !LayerOutput || !DeferredNode || !PathTracerNode || !PanoramicNode)
+		{
+			AddError(TEXT("Unable to create the graph config, its render layer branch, or the renderer nodes."));
+			return false;
+		}
+
+		DeferredNode->bOverride_SpatialSampleCount = true;
+		DeferredNode->SpatialSampleCount = 4;
+		PathTracerNode->bOverride_SpatialSampleCount = true;
+		PathTracerNode->SpatialSampleCount = 64;
+		PanoramicNode->bOverride_SpatialSampleCount = true;
+		PanoramicNode->SpatialSampleCount = 2;
+
+		const FName LayerBranchName(LayerOutput->GetMemberName());
+		GraphConfig->AddLabeledEdge(GraphConfig->GetInputNode(), FName(LayerInput->GetMemberName()), DeferredNode, FName());
+		GraphConfig->AddLabeledEdge(DeferredNode, FName(), PathTracerNode, FName());
+		GraphConfig->AddLabeledEdge(PathTracerNode, FName(), PanoramicNode, FName());
+		GraphConfig->AddLabeledEdge(PanoramicNode, FName(), GraphConfig->GetOutputNode(), LayerBranchName);
+
+		FMovieGraphTraversalContext TraversalContext;
+		TraversalContext.RootGraph = GraphConfig;
+		FString FlattenError;
+		UMovieGraphEvaluatedConfig* EvaluatedConfig = GraphConfig->CreateFlattenedGraph(TraversalContext, FlattenError);
+		if (!EvaluatedConfig)
+		{
+			AddError(FString::Printf(TEXT("Unable to flatten the graph: %s"), *FlattenError));
+			return false;
+		}
+
+		const auto ResolveForRenderer = [this, EvaluatedConfig, &LayerBranchName](const UMovieGraphRenderPassNode* InRenderPassNode, const FString& InExpectedSampleCount,
+			const FString& InForeignMetadataKey, const FString& InForeignToken)
+		{
+			FMovieGraphFilenameResolveParams ResolveParams;
+			ResolveParams.EvaluatedConfig = EvaluatedConfig;
+			ResolveParams.RenderDataIdentifier = FMovieGraphRenderDataIdentifier(LayerBranchName, TEXT("Layer"), InRenderPassNode->GetRendererName(), TEXT("beauty"), TEXT("Camera"));
+
+			FMovieGraphResolveArgs ResolveArgs;
+			const FString ResolvedSampleCount = UMovieGraphBlueprintLibrary::ResolveFormatArguments(TEXT("{ss_count}"), ResolveParams, ResolveArgs);
+			const FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(ResolveParams.RenderDataIdentifier);
+			const FString* SampleCountMetadata = ResolveArgs.FileMetadata.Find(MetadataPrefix + TEXT("/spatialSampleCount"));
+			const FString SampleCountMetadataValue = SampleCountMetadata ? *SampleCountMetadata : FString();
+
+			const FString& RendererName = ResolveParams.RenderDataIdentifier.RendererName;
+			TestEqual(FString::Printf(TEXT("%s layer resolves {ss_count} from its own renderer"), *RendererName), ResolvedSampleCount, InExpectedSampleCount);
+			TestEqual(FString::Printf(TEXT("%s layer writes spatialSampleCount from its own renderer"), *RendererName), SampleCountMetadataValue, InExpectedSampleCount);
+			TestFalse(FString::Printf(TEXT("%s layer has no metadata from another renderer"), *RendererName), ResolveArgs.FileMetadata.Contains(MetadataPrefix + InForeignMetadataKey));
+
+			FMovieGraphResolveArgs ForeignTokenResolveArgs;
+			const FString ResolvedForeignToken = UMovieGraphBlueprintLibrary::ResolveFormatArguments(InForeignToken, ResolveParams, ForeignTokenResolveArgs);
+			TestFalse(FString::Printf(TEXT("%s layer resolves %s, which only another renderer provides"), *RendererName, *InForeignToken), ResolvedForeignToken.Contains(TEXT("{")));
+		};
+
+		ResolveForRenderer(DeferredNode, TEXT("4"), TEXT("/seedOffset"), TEXT("{path_tracer_seed_offset}"));
+		ResolveForRenderer(PathTracerNode, TEXT("64"), TEXT("/aaMethod"), TEXT("{aaMethod}"));
+		ResolveForRenderer(PanoramicNode, TEXT("2"), TEXT("/seedOffset"), TEXT("{overlap_percentage}"));
 
 		return true;
 	}

@@ -8,6 +8,7 @@
 #include "Graph/Nodes/MovieGraphCommandLineEncoderNode.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "Graph/Nodes/MovieGraphRenderPassNode.h"
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -360,14 +361,14 @@ namespace
 
 		// ToDo: This loops through class iterators every frame, we should probably initialize a copy of everything into the flattened config, since we could cache the classes
 		// once per run there. We don't cache the returned results here because you could potentially add/remove classes (via Blueprints) which would invalidate our cache.
+		TArray<UMovieGraphSettingNode*> SettingInstances;
 		for (UClass* InClass : AllSettingsNodeClasses)
 		{
-			TArray<UMovieGraphSettingNode*> SettingInstances;
 			if (InParams.EvaluatedConfig)
 			{
 				const bool bIncludeCDOs = true;
 				const bool bExactMatch = true;
-				SettingInstances = InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InBranchName, bIncludeCDOs, bExactMatch);
+				SettingInstances.Append(InParams.EvaluatedConfig->GetSettingsForBranch(InClass, InBranchName, bIncludeCDOs, bExactMatch));
 			}
 			else
 			{
@@ -375,10 +376,34 @@ namespace
 				// so we just get a non-const CDO pointer here instead, knowing that the function being called is const.
 				SettingInstances.Add(GetMutableDefault<UMovieGraphSettingNode>(InClass));
 			}
+		}
 
-			for (UMovieGraphSettingNode* Instance : SettingInstances)
+		// Render pass nodes write their settings under the layer's metadata prefix (and to shared tokens like {ss_count}), so if the layer was produced
+		// by a render pass node in this branch, the other renderers in the branch, and the CDOs of the renderer classes that aren't in it, must not
+		// overwrite its values. The renderer name can be overridden by the user, so CDOs are excluded explicitly.
+		const FString& LayerRendererName = InParams.RenderDataIdentifier.RendererName;
+		const auto IsLayerRenderPassNode = [&LayerRendererName](const UMovieGraphSettingNode* InNode)
+		{
+			const UMovieGraphRenderPassNode* RenderPassNode = Cast<UMovieGraphRenderPassNode>(InNode);
+			return RenderPassNode && !RenderPassNode->HasAnyFlags(RF_ClassDefaultObject) && (RenderPassNode->GetRendererName() == LayerRendererName);
+		};
+		const bool bLayerHasRenderPassNode = !LayerRendererName.IsEmpty() && SettingInstances.ContainsByPredicate(IsLayerRenderPassNode);
+
+		FMovieGraphResolveArgs OtherRendererResolveArgs;
+		for (UMovieGraphSettingNode* Instance : SettingInstances)
+		{
+			const bool bIsOtherRenderer = bLayerHasRenderPassNode && Instance->IsA<UMovieGraphRenderPassNode>() && !IsLayerRenderPassNode(Instance);
+			Instance->GetFormatResolveArgs(bIsOtherRenderer ? OtherRendererResolveArgs : GeneratedResolveArgs, InParams.RenderDataIdentifier);
+		}
+
+		// Only the other renderers' FilenameArguments are merged in, and only for tokens the layer's own nodes didn't provide, so that format strings shared
+		// between layers still resolve (eg, {aaMethod} for a path traced layer). Their FileMetadata is intentionally not merged: it is written under this
+		// layer's metadata prefix but describes a renderer that didn't produce the layer.
+		for (const TPair<FString, FString>& FilenameArgument : OtherRendererResolveArgs.FilenameArguments)
+		{
+			if (!GeneratedResolveArgs.FilenameArguments.Contains(FilenameArgument.Key))
 			{
-				Instance->GetFormatResolveArgs(GeneratedResolveArgs, InParams.RenderDataIdentifier);
+				GeneratedResolveArgs.FilenameArguments.Add(FilenameArgument.Key, FilenameArgument.Value);
 			}
 		}
 
