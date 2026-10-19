@@ -2293,8 +2293,13 @@ public:
 	/** Iterates Iostore Container while Predicate returns true */
 	virtual void ForeachPackageInIostore(TFunctionRef<bool(FName)> Predicate) = 0;
 
-protected:
-	PAKFILE_API virtual bool IsPakFileInstalled(const FString& InFilename) const;
+	/**
+	 * Checks with any current chunk installation system if the given pak file is installed
+	 * 
+	 * @param InFilename  the pak filename to check
+	 * @return whether the pak file is installed
+	 */
+	PAKFILE_API static bool IsPakFileInstalled(const FString& InFilename);
 };
 
 inline const TCHAR* FPakPlatformFile::GetTypeName()

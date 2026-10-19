@@ -4704,7 +4704,7 @@ bool FDefaultPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 }
 
 #if !HAS_PLATFORM_PAK_INSTALL_CHECK
-bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename) const
+bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
 {
 #if ENABLE_PLATFORM_CHUNK_INSTALL
 	IPlatformChunkInstall* ChunkInstall = FPlatformMisc::GetPlatformChunkInstall();
