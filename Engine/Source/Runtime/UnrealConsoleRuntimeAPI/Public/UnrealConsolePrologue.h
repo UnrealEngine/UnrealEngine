@@ -32,6 +32,7 @@
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformProcess.h"
 #include "Internationalization/PackageLocalizationManager.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "Internationalization/TextLocalizationManagerGlobals.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/CommandLine.h"
@@ -186,6 +187,11 @@ namespace UE::UnrealConsole
 
 		FConfigCacheIni::InitializeConfigSystem();
 		LogPhase(TEXT("config"));
+
+		// -LogCmds= and [Core.Log] are applied here and nowhere else: the only other caller reacts to that
+		// section changing, so skipping this leaves both silently ignored rather than merely late. Needs the
+		// config system, and runs before anything worth filtering is logged.
+		FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
 
 		// With ICU enabled (the modular editor build), internationalization must be initialized before any
 		// culture query or FICUInternationalization::AllowedCulturesFilter is null. Needs config only; the
