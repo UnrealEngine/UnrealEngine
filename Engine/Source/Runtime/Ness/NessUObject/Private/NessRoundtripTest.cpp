@@ -941,119 +941,6 @@ static UPackage* UnpinPackage(UPackage* Package)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Report of the exports the Ness save skips: objects of classes with no schema binding
-// (chain has no bindable content), and also objects whose effective class
-// reaches a custom-serialize struct with no explicit Ness binding.
-struct FSaveSkipReport
-{
-	// Distinct unsupported struct bind id -> number of skipped objects that referenced it.
-	TMap<FBindId, int32>				StructObjectCounts;
-	// Distinct unsupported struct bind id -> path of one example object that referenced it.
-	TMap<FBindId, FString>				StructExampleOwners;
-	// Distinct unbound property-less class bind id -> number of objects skipped because the class has no schema.
-	TMap<FBindId, int32>				PropertyLessClassObjectCounts;
-	// Total number of objects skipped during save because of an unsupported struct binding.
-	int32								NumSkippedObjects = 0;
-	// Total number of objects skipped during save because their property-less class is unbound.
-	int32								NumPropertyLessObjects = 0;
-};
-
-static void ReportUnsupportedStructSkip(const TSet<FBindId>& UnsupportedStructs, const UObject* Object, FSaveSkipReport& Report)
-{
-	++Report.NumSkippedObjects;
-
-	for (FBindId Struct : UnsupportedStructs)
-	{
-		int32& Count = Report.StructObjectCounts.FindOrAdd(Struct);
-		if (Count == 0)
-		{
-			Report.StructExampleOwners.Add(Struct, Object->GetPathName());
-		}
-		++Count;
-	}
-}
-
-// Mirrors the SaveUObjectPacket export loop, but only records which exports the save will skip.
-static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Report)
-{
-	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, GUE.Customs, GUE.Schemas);
-
-	SchemaBindPendingDataDefinedTypes();
-
-	for (const FObjectExport& Export : LinkerSave.ExportMap)
-	{
-		if (Export.Object->IsA<UField>())
-		{
-			continue;
-		}
-
-		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
-		if (Class == nullptr)
-		{
-			++Report.PropertyLessClassObjectCounts.FindOrAdd(GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass())));
-			++Report.NumPropertyLessObjects;
-			continue;
-		}
-
-		const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUEIds.Indexer.IndexBindId(IndexType(Class)));
-		if (!UnsupportedStructs.IsEmpty())
-		{
-			ReportUnsupportedStructSkip(UnsupportedStructs, Export.Object, Report);
-		}
-	}
-}
-
-static void PrintSaveSkipReport(const FSaveSkipReport& Report)
-{
-	if (Report.PropertyLessClassObjectCounts.Num())
-	{
-		// Report each distinct unbound property-less class once, most objects first.
-		TArray<FBindId> PropertyLessClasses;
-		Report.PropertyLessClassObjectCounts.GetKeys(PropertyLessClasses);
-		Algo::Sort(PropertyLessClasses, [&Report](FBindId A, FBindId B)
-		{
-			return Report.PropertyLessClassObjectCounts[A] > Report.PropertyLessClassObjectCounts[B];
-		});
-
-		UE_LOGFMT(LogNessUObject, Display, "");
-		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
-		UE_LOGFMT(LogNessUObject, Display, "Unbound property-less classes ({Num})", PropertyLessClasses.Num());
-		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
-		for (FBindId Class : PropertyLessClasses)
-		{
-			UE_LOGFMT(LogNessUObject, Display, "  {Class} - skipped {Count} object(s)",
-				GUEIds.Debug.Print(Class), Report.PropertyLessClassObjectCounts[Class]);
-		}
-		UE_LOGFMT(LogNessUObject, Display, "Save skipped {NumUnbound} object(s) ({NumClasses} unbound property-less classes)",
-			Report.NumPropertyLessObjects, Report.PropertyLessClassObjectCounts.Num());
-	}
-
-	if (Report.StructObjectCounts.Num())
-	{
-		// Report each distinct unsupported struct once, most-blocking first.
-		TArray<FBindId> UnsupportedStructs;
-		Report.StructObjectCounts.GetKeys(UnsupportedStructs);
-		Algo::Sort(UnsupportedStructs, [&Report](FBindId A, FBindId B)
-		{
-			return Report.StructObjectCounts[A] > Report.StructObjectCounts[B];
-		});
-
-		UE_LOGFMT(LogNessUObject, Display, "");
-		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
-		UE_LOGFMT(LogNessUObject, Display, "Unsupported Ness struct bindings ({Num})", UnsupportedStructs.Num());
-		UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
-		for (FBindId Struct : UnsupportedStructs)
-		{
-			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - skipped {Count} object(s), e.g. {Example}",
-				GUEIds.Debug.Print(Struct), Report.StructObjectCounts[Struct], Report.StructExampleOwners[Struct]);
-		}
-	}
-
-	UE_LOGFMT(LogNessUObject, Display, "Skipped {NumSkipped} object(s) ({NumStructs} unsupported struct bindings)",
-		Report.NumSkippedObjects, Report.StructObjectCounts.Num());
-}
-
-////////////////////////////////////////////////////////////////////////////////
 
 static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags);
 
@@ -1094,7 +981,7 @@ private:
 	TArray<UPackage*> SavedPackages;
 	TMap<FName, TUniquePtr<FLoadingHooks>> LoadingNessPackages;
 	TSet<const UObject*> SkippedObjects;
-	FSaveSkipReport SaveSkipReport;
+	FUObjectPacketReport ObjectPacketReport;
 };
 
 void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
@@ -1103,8 +990,7 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	FName PackageName = LinkerSave.LinkerRoot->GetFName();
 
 	UE_LOGFMT(LogNessUObject, Log, " Saving Ness for {PackageName}...", PackageName);
-	ReportSaveSkips(LinkerSave, SaveSkipReport);
-	FUObjectPacket Packet = SaveUObjectPacket(LinkerSave);
+	FUObjectPacket Packet = SaveUObjectPacket(LinkerSave, &ObjectPacketReport);
 	if (!Packet.IsValid())
 	{
 		// Every export was skipped; write no packet so the package loads via its legacy stream.
@@ -1993,7 +1879,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 		DropPackages(CopyTemp(BasePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
 	}
 
-	PrintSaveSkipReport(SaveSkipReport);
+	ObjectPacketReport.Print();
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DiffPackages);

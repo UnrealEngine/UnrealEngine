@@ -26,6 +26,7 @@ class FSensitiveName;
 struct FUnsupportedStructIds;
 class FUObjectPacket;
 class FUObjectPacketBuilder;
+struct FUObjectPacketReport;
 class FWriter;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -145,7 +146,7 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave);
+FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketReport* OutReport = nullptr);
 
 // Reads a StableNames name section from the reader and returns the
 // interned names.

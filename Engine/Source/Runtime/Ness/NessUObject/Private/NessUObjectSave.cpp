@@ -8,6 +8,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
+#include "NessUObjectStatsInternal.h"
 #include "NessBindUECore.h"
 #include "NessVisitDeclaration.h"
 #include "NessWrite.h"
@@ -398,7 +399,7 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 }
 
-FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave)
+FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketReport* OutReport)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SaveUObjectPacket);
 
@@ -436,6 +437,10 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave)
 		{
 			FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
 			BatchSaver.Skip(Id, Export.Object);
+			if (OutReport)
+			{
+				OutReport->AddPropertyLessSkip(Id);
+			}
 			continue;
 		}
 		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
@@ -443,6 +448,10 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave)
 		if (Cache.IsUnsupported(Id))
 		{
 			BatchSaver.Skip(Id, Export.Object);
+			if (OutReport)
+			{
+				OutReport->AddUnsupportedStructSkip(Cache.GetUnsupportedStructs(Id), Export.Object);
+			}
 		}
 		else if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
 		{

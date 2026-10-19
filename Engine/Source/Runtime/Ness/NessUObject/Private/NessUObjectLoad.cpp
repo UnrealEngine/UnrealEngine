@@ -26,15 +26,6 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-// {,,UnrealEditor-NessUObject.dll}UE::Ness::GUObjectLoadStats
-static FUObjectLoadStats GUObjectLoadStats;
-
-FUObjectLoadStats& GetUObjectLoadStats()
-{
-	return GUObjectLoadStats;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 template<typename T>
 static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 {

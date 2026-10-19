@@ -2,9 +2,15 @@
 
 #pragma once
 
+#include "NessTypes.h"
 #include "CoreTypes.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 
 #include <atomic>
+
+class UObject;
 
 namespace UE::Ness
 {
@@ -27,5 +33,24 @@ struct FUObjectLoadStats
 };
 
 FUObjectLoadStats& GetUObjectLoadStats();
+
+// Optional report for SaveUObjectPacket
+struct FUObjectPacketReport
+{
+	void AddPropertyLessSkip(FBindId Class);
+	void AddUnsupportedStructSkip(const TSet<FBindId>& UnsupportedStructs, const UObject* Object);
+	void Print() const;
+
+	// Distinct unsupported struct bind id -> number of skipped objects that referenced it.
+	TMap<FBindId, int32>				StructObjectCounts;
+	// Distinct unsupported struct bind id -> path of one example object that referenced it.
+	TMap<FBindId, FString>				StructExampleOwners;
+	// Distinct unbound property-less class bind id -> number of objects skipped because the class has no schema.
+	TMap<FBindId, int32>				PropertyLessClassObjectCounts;
+	// Total number of objects skipped during save because of an unsupported struct binding.
+	int32								NumSkippedObjects = 0;
+	// Total number of objects skipped during save because their property-less class is unbound.
+	int32								NumPropertyLessObjects = 0;
+};
 
 } // namespace UE::Ness
