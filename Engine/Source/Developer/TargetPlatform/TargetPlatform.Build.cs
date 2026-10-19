@@ -40,17 +40,12 @@ public class TargetPlatform : ModuleRules
 		if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 		{
 			// these are needed by multiple platform specific target platforms, so we make sure they are built with the base editor
-			DynamicallyLoadedModuleNames.Add("ShaderPreprocessor");
-			DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-            DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
             DynamicallyLoadedModuleNames.Add("ImageWrapper");
 
 			// @todo: should move all of this to specific UEBuild*.cs files
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				// these are needed by multiple platform specific target platforms, so we make sure they are built with the base editor
-				DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
-
 				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
