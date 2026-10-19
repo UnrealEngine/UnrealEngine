@@ -41,6 +41,7 @@
 	"generatedFileIdentityMacros": ["CURRENT_FILE_ID"],
 	"monolithicHeaderMacros": ["MONOLITHIC_HEADER_BOILERPLATE"],
 	"contextDependentHeaderMarkers": ["HEADER_UNIT_SKIP"],
+	"inlineHeaderMarkers": ["[[ IncludeTool: Inline ]]"],
 	"headerCompileExclusionMarkers": ["HEADER_UNIT_SKIP", "HEADER_UNIT_UNSUPPORTED"],
 	"headerCompileExclusionLineMarkers": ["UE_DEPRECATED_HEADER"],
 	"ignoredIncludeLineMarkers": ["HEADER_UNIT_IGNORE"],

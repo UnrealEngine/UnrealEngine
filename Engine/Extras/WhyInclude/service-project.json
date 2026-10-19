@@ -1,5 +1,102 @@
 {
 	"exportMacroPatterns": ["{MODULE}_API", "{MODULE}_NON_ATTRIBUTED_API"],
 	"moduleExtensionRoots": ["Platforms/*", "Restricted/*", "Restricted/*/Platforms/*"],
-	"testUnits": ["*/Source/Runtime/*/Tests/*"]
+	"testUnits": ["*/Source/Runtime/*/Tests/*"],
+	"externalOnlyHeaders": ["*/Source/Runtime/Core/Public/CoreMinimal.h"],
+	"newFilePreamble": ["// Copyright Epic Games, Inc. All Rights Reserved."],
+	"partialRules": {
+		"ownerSpecifier": "Partial",
+		"partialAnnotation": "UPARTIAL({Class})",
+		"partialName": "F{Feature}Partial",
+		"partialHeader": "{HeaderStem}{Feature}.h",
+		"featureSpecifier": "Category",
+		"accessor": "GetPartial<{Partial}>().",
+		"ownerAccessor": "GetOwner().",
+		"generatedHeaderSuffix": ".generated.h",
+		"bodyLines": [
+			"GENERATED_BODY()"
+		],
+		"notRealizable": {
+			"Replicated": "no partial replication registration: UHT writes GetLifetimeReplicatedProps = nullptr for every partial (UhtCodeGeneratorPartial.cs:194)",
+			"ReplicatedUsing": "no partial replication registration: UHT writes GetLifetimeReplicatedProps = nullptr for every partial (UhtCodeGeneratorPartial.cs:194)",
+			"Server": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
+			"Client": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
+			"NetMulticast": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
+			"BlueprintImplementableEvent": "event (UhtFunctionSpecifiers.cs:82 sets Event): its generated callback stub calls FindFunctionChecked and ProcessEvent (UhtCodeGeneratorFunction.cs:585, :399), UObject members a partial lacks",
+			"BlueprintNativeEvent": "event (UhtFunctionSpecifiers.cs:110 sets Event): its generated callback stub calls FindFunctionChecked and ProcessEvent (UhtCodeGeneratorFunction.cs:585, :399), UObject members a partial lacks"
+		},
+		"needsPrerequisites": {
+			"Config": "UHT sets the class Config flag from the class's own properties only (UhtClass.cs:1465-1475), so a moved config property leaves the class without it: set the class's config first",
+			"GlobalConfig": "UHT sets the class Config flag from the class's own properties only (UhtClass.cs:1465-1475), so a moved config property leaves the class without it: set the class's config first"
+		},
+		"staticAnnotated": "UHT's thunk calls a static UFUNCTION as the owner class's member (UhtCodeGeneratorFunction.cs:557-559), which a partial's static is not",
+		"nonPublic": "a derived class or friend of the class loses access to a protected or private member the partial takes (the partial befriends the class alone)",
+		"ownerLifecycle": "partials are constructed in PostConstructInit (ConstructPartials, UObjectGlobals.cpp:4325, UObjectPartials.cpp:171) after the owner's constructor body: a statement no edit moves keeps the member",
+		"storage": {
+			"propertyAnnotation": "UPROPERTY",
+			"edit": "UPROPERTY(Transient)",
+			"reason": "a partial is given storage only when it registers a property: the class reserves its Size only for a partial with FirstProperty / NumProperties (UObjectPartials.cpp:48-59) and advances PartialOffset likewise (:91-100), UHT sets NumProperties only for a partial with properties and wraps it in WITH_EDITORONLY_DATA when all are editor-only (UhtCodeGeneratorPartial.cs:173-179), yet every partial is constructed at its PartialOffset (:191, UObjectPartials.cpp:179), over other memory",
+			"editNote": "Transient: the property is neither saved nor loaded, so serialization is unchanged",
+			"reflectedTypeAnnotations": [
+				"USTRUCT",
+				"UCLASS",
+				"UENUM",
+				"UINTERFACE"
+			],
+			"reflectedTypes": [
+				"FString",
+				"FName",
+				"FText",
+				"FVector",
+				"FVector2D",
+				"FVector4",
+				"FRotator",
+				"FQuat",
+				"FTransform",
+				"FLinearColor",
+				"FColor",
+				"FGuid",
+				"FIntPoint",
+				"FIntVector",
+				"FBox",
+				"FBox2D",
+				"FDateTime",
+				"FTimespan",
+				"FSoftObjectPath",
+				"FSoftClassPath",
+				"FPrimaryAssetId",
+				"FPrimaryAssetType",
+				"FFrameNumber",
+				"FRandomStream"
+			],
+			"propertyTemplates": [
+				"TOptional",
+				"TArray",
+				"TMap",
+				"TSet",
+				"TObjectPtr",
+				"TSubclassOf",
+				"TWeakObjectPtr",
+				"TSoftObjectPtr",
+				"TSoftClassPtr",
+				"TLazyObjectPtr",
+				"TScriptInterface",
+				"TEnumAsByte"
+			],
+			"builtinTypes": [
+				"bool",
+				"int",
+				"int8",
+				"int16",
+				"int32",
+				"int64",
+				"uint8",
+				"uint16",
+				"uint32",
+				"uint64",
+				"float",
+				"double"
+			]
+		}
+	}
 }

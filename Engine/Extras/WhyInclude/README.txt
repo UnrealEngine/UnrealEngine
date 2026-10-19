@@ -48,6 +48,11 @@ The loop
    refreshes those records before the build returns (-NoWhyIncludeNotify skips the notify, -WhyIncludeNotifyTimeout=<s>
    bounds the wait, 120 s by default; the service's --no-notify turns its side off).
 
+4. Iterating on one header: the slice tool (query line "slice file:<header> out=<dir>/<Name>.WhyInclude.json",
+   includers=1 to keep the header's includers too) writes a small manifest of only the units that header's questions
+   read; start a second service with --target <Name>=<that file> and it loads in seconds. Answers on a slice lead with
+   its scope: includer-side effects are not checked there.
+
 Options
 -------
 WhyIncludeService.bat --help prints the full usage and the query-line verbs. The launcher passes every argument
