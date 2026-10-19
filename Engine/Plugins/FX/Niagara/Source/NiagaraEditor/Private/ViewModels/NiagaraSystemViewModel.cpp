@@ -3287,7 +3287,7 @@ void FNiagaraSystemViewModel::SequencerSectionSelectionChanged(TArray<UMovieScen
 
 void FNiagaraSystemViewModel::UpdateEmitterHandleSelectionFromSequencer()
 {
-	if (!Sequencer.IsValid())
+	if (!Sequencer.IsValid() || GIsTransacting)
 	{
 		return;
 	}
