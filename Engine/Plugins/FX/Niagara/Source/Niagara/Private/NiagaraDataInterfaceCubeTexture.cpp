@@ -294,7 +294,7 @@ void UNiagaraDataInterfaceCubeTexture::SetShaderParameters(const FNiagaraDataInt
 			if (InstanceData && RDGTexture == nullptr)
 			{
 				FTextureRHIRef ResolvedTextureRHI = InstanceData->TextureReferenceRHI->GetReferencedTexture();
-				if (ResolvedTextureRHI.IsValid())
+				if (ResolvedTextureRHI.IsValid() && ResolvedTextureRHI->GetDesc().Dimension == ETextureDimension::TextureCube)
 				{
 					InstanceData->TransientRDGTexture = GraphBuilder.FindExternalTexture(ResolvedTextureRHI);
 					if (InstanceData->TransientRDGTexture == nullptr)
