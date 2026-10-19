@@ -270,7 +270,7 @@ public class Core : ModuleRules
 		PublicDefinitions.Add($"UE_ENABLE_CONFIG_SYSTEM={(Target.bEnableConfigSystem ? 1 : 0)}");
 
 		// If we're compiling with the engine, then add Core's engine dependencies
-		if (Target.bCompileAgainstEngine && !Target.bBuildRequiresCookedData)
+		if (Target.bCompileAgainstEngine && !Target.bBuildRequiresCookedData && Target.bBuildWithEditorOnlyData)
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] { "DerivedDataCache" });
 			DynamicallyLoadedModuleNames.AddRange(new string[] { "Virtualization" });

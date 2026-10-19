@@ -2,7 +2,8 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatformGroups("Desktop")]
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class IoStoreUtilities : ModuleRules
 {
 	public IoStoreUtilities (ReadOnlyTargetRules Target) : base(Target)

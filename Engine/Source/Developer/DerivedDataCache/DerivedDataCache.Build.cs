@@ -3,7 +3,8 @@
 using UnrealBuildTool;
 using System.IO;
 
-[SupportedPlatformGroups("Desktop")]
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DerivedDataCache : ModuleRules
 {
 	public DerivedDataCache(ReadOnlyTargetRules Target) : base(Target)

@@ -3,11 +3,17 @@
 using UnrealBuildTool;
 using System.IO;
 
-[SupportedPlatformGroups("Desktop")]
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class NetworkCacheStores : ModuleRules
 {
 	public NetworkCacheStores(ReadOnlyTargetRules Target) : base(Target)
 	{
+		if (!Target.bBuildWithEditorOnlyData)
+		{
+			throw new BuildException($"Unable to instantiate {Name} module for non-editor-only-data targets.");
+		}
+
 		PublicDependencyModuleNames.Add("DerivedDataCache");
 
 		PrivateDependencyModuleNames.AddRange(new string[]

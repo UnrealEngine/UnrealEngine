@@ -4,7 +4,8 @@ using UnrealBuildTool;
 using System.IO;
 using System.Linq;
 
-[SupportedPlatformGroups("Desktop")]
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class Zen : ModuleRules
 {
 	public Zen(ReadOnlyTargetRules Target) : base(Target)
