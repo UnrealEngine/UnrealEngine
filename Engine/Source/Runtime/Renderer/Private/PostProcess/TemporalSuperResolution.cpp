@@ -973,7 +973,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 	DECLARE_GLOBAL_SHADER(FTSRRejectShadingCS);
 	SHADER_USE_PARAMETER_STRUCT(FTSRRejectShadingCS, FTSRConvolutionNetworkShader);
 
-	class FFlickeringDetectionDim : SHADER_PERMUTATION_BOOL("DIM_FLICKERING_DETECTION");
+	class FFlickeringDetectionDim : SHADER_SPECIALIZATION_BOOL("DIM_FLICKERING_DETECTION");
 	class FHistoryResurrectionDim : SHADER_PERMUTATION_BOOL("DIM_HISTORY_RESURRECTION");
 	class FThinGeometryDetectionDim : SHADER_PERMUTATION_BOOL("DIM_THIN_GEOMETRY_DETECTION");
 

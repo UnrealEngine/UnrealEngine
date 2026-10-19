@@ -16,8 +16,9 @@
 
 #define DEBUG_DIGESTABLE 0
 
-/** Whether to detect flickering. */
-#define CONFIG_MOIRE_DETECTION (DIM_FLICKERING_DETECTION)
+/** Whether to detect flickering. DIM_FLICKERING_DETECTION is a specialization constant on platforms that support them, a permutation otherwise. */
+UE_DECL(DIM_FLICKERING_DETECTION);
+#define CONFIG_MOIRE_DETECTION (UE_EVAL(DIM_FLICKERING_DETECTION))
 
 #define CONFIG_HISTORY_RESURRECTION (DIM_HISTORY_RESURRECTION)
 
@@ -140,7 +141,7 @@ void FetchThinGeometryEdge(
 		HistoryRelaxationWeight.SetElement(ElementIndex, Weight);
 		IsClusterHoleRegion.SetElement(ElementIndex, UseMultiplyOperation);
 	}
-} // FetchMoireInput()
+} // FetchThinGeometryEdge()
 
 void FetchDecimateMask(
 	tsr_tensor_short2 PixelPos,
@@ -224,8 +225,6 @@ void FetchReprojectedHistoryGuide(
 		/* out */ HistoryUncertainty);
 }
 
-#if CONFIG_MOIRE_DETECTION
-
 void FetchMoireInput(
 	tsr_tensor_short2 PixelPos,
 	out tsr_tensor_half MoireInput,
@@ -242,8 +241,6 @@ void FetchMoireInput(
 		bIsStatic.SetElement(ElementIndex, tsr_half(1.0) - tsr_half(IsMovingMaskTexture[ClampedFetchPixelPos]) * rcp(tsr_half(255.0)));
 	}
 } // FetchMoireInput()
-
-#endif // CONFIG_MOIRE_DETECTION
 
 #if CONFIG_HISTORY_RESURRECTION
 
@@ -330,7 +327,7 @@ void FetchDeviceZ(
 		
 		DeviceZ.SetElement(ElementIndex, ClosestDepthTexture[ClampedFetchPixelPos].g);
 	}
-} // FetchMoireInput()
+} // FetchDeviceZ()
 
 // Overwrite the reprojection field for pixels that needs resurrection.
 CALL_SITE_DEBUGLOC
@@ -469,9 +466,8 @@ void RejectShadingCS(
 	#endif	
 	// Analyses the moire pattern overtime.
 	tsr_tensor_half  MoireError;
-	#if CONFIG_MOIRE_DETECTION
 	BRANCH
-	if (bEnableFlickeringHeuristic)
+	if (CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic)
 	PLATFORM_SPECIFIC_ISOLATE
 	{
 		// Load its own data
@@ -534,7 +530,6 @@ void RejectShadingCS(
 		}
 	}
 	else
-	#endif // CONFIG_MOIRE_DETECTION
 	{
 		MoireError = tsr_tensor_half::Const(0.0);
 	}
@@ -649,7 +644,8 @@ void RejectShadingCS(
 	{
 		tsr_tensor_short2 PixelPos = ComputePixelPos();
 		tsr_tensor_bool IsThinGeometryRegion;
-		#if CONFIG_MOIRE_DETECTION
+		if (CONFIG_MOIRE_DETECTION != 0)
+		{
 			BRANCH
 			if (bApplyThinGeometryRelaxation || !ThinGeometryAffectMoireError || !bEnableFlickeringHeuristic)
 			{
@@ -661,10 +657,12 @@ void RejectShadingCS(
 			{
 				bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
 			}
-		#else
+		}
+		else
+		{
 			FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
 			bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
-		#endif
+		}
 	}
 #endif
 	#if CONFIG_HISTORY_RESURRECTION
