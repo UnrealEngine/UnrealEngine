@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="..\PerfReportTool\PerfreportTool.csproj" />
     <ProjectReference Include="..\CsvStats\CsvStats.csproj" />
+    <ProjectReference Include="..\CsvInfo\CsvInfo.csproj" />
   </ItemGroup>
 </Project>

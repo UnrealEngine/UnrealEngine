@@ -6,13 +6,16 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using CSVStats;
 
 namespace CSVInfo
 {
     class Version
     {
-        private static string VersionString = "1.08";
+        private static string VersionString = "1.09";
 
         public static string Get() { return VersionString; }
     };
@@ -42,29 +45,28 @@ namespace CSVInfo
             return 0;
         }
 
-		string Quotify(string s)
+		static void WriteNumberOrNull(Utf8JsonWriter writer, double value)
 		{
-			return "\"" + s + "\"";
-		}
-
-		string Sanitize(string s)
-		{
-			return s.Replace("\\","\\\\").Replace("\"", "\\\"");
-		}
-
-		string ToJsonString(string s)
-		{
-			return Quotify(Sanitize(s));
-		}
-
-		string ToJsonStringList(List<string> list)
-		{
-			List<string> safeList = new List<string>();
-			foreach(string s in list)
+			if (double.IsFinite(value))
 			{
-				safeList.Add(ToJsonString(s));
+				writer.WriteNumberValue(value);
 			}
-			return "[" + String.Join(",", safeList) + "]";
+			else
+			{
+				writer.WriteNullValue();
+			}
+		}
+
+		static void WriteNumberOrNull(Utf8JsonWriter writer, float value)
+		{
+			if (float.IsFinite(value))
+			{
+				writer.WriteNumberValue(value);
+			}
+			else
+			{
+				writer.WriteNullValue();
+			}
 		}
 
         void Run(string[] args)
@@ -120,44 +122,6 @@ namespace CSVInfo
 
 			if (jsonFilename != "")
 			{
-				// We just write the lines raw, since this version of .Net doesn't have a json serializer. 
-				// TODO: Fix this when we upgrade to .Net 5.0 and use System.Text.Json
-				List<string> jsonLines = new List<string>();
-				jsonLines.Add("{");
-				jsonLines.Add("  \"sampleCount\":" + fileInfo.SampleCount+",");
-
-				if (showMetdata && csvStats.metaData != null)
-				{
-					jsonLines.Add("  \"metadata\": {");
-					Dictionary<string, string> metadata = csvStats.metaData.Values;
-					int count = metadata.Count;
-					int index = 0;
-					foreach (string key in metadata.Keys)
-					{
-						string line = "    " + ToJsonString(key) + ":" + ToJsonString(metadata[key]);
-						if (index < count-1)
-						{
-							line += ",";
-						}
-						jsonLines.Add(line);
-						index++;
-					}
-					jsonLines.Add("  },");
-				}
-
-				if (showEvents)
-				{
-					jsonLines.Add("  \"events\": [");
-					for (int i = 0; i < csvStats.Events.Count; ++i)
-					{
-						CsvEvent csvEvent = csvStats.Events[i];
-						string line = $"		{{\"EventName\": \"{csvEvent.Name}\", \"Frame\": {csvEvent.Frame}}}";
-						line += (i < csvStats.Events.Count - 1) ? "," : "";
-						jsonLines.Add(line);
-					}
-					jsonLines.Add("  ],");
-				}
-
 				List<string> statLines = new List<string>();
 				foreach (StatSamples stat in csvStats.Stats.Values.ToArray())
 				{
@@ -165,48 +129,106 @@ namespace CSVInfo
 				}
 				statLines.Sort();
 
-				if (showTotals || showAverages || showMin || showMax || showAllStats)
+				// Write to a temp file and move it into place so an interrupted run never leaves a partial file
+				string tempFilename = jsonFilename + ".tmp";
+				try
 				{
-					jsonLines.Add("  \"stats\": {");
-					for (int i=0; i<statLines.Count; i++)
+					using (FileStream stream = File.Create(tempFilename))
+					using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
 					{
-						string statName = statLines[i];
-						List<string> entries = new List<string>();
-						if ( showTotals )
-						{
-							entries.Add("\"total\":" + csvStats.GetStat(statName).total);
-						}
-						if (showAverages)
-						{
-							entries.Add("\"average\":" + csvStats.GetStat(statName).average);
-						}
-						if (showMin)
-						{
-							entries.Add("\"min\":" + csvStats.GetStat(statName).ComputeMinValue());
-						}
-						if (showMax)
-						{
-							entries.Add("\"max\":" + csvStats.GetStat(statName).ComputeMaxValue());
-						}
-						if (showAllStats)
-						{
-							entries.Add("\"all\": [" + String.Join(",", csvStats.GetStat(statName).samples) + "]");
-						}
-						string line = "    \"" + statName + "\": {" + String.Join(",", entries) + "}";
-						if (i < statLines.Count-1)
-							line += ",";
-						jsonLines.Add(line);
-					}
-					jsonLines.Add("  }");
-				}
-				else
-				{
-					// Just output stats as an array if totals/averages were not requested
-					jsonLines.Add("  \"stats\": " + ToJsonStringList(statLines));
-				}
+						writer.WriteStartObject();
+						writer.WriteNumber("sampleCount", fileInfo.SampleCount);
 
-				jsonLines.Add("}");
-				System.IO.File.WriteAllLines(jsonFilename,jsonLines);
+						if (showMetdata && csvStats.metaData != null)
+						{
+							writer.WriteStartObject("metadata");
+							foreach (KeyValuePair<string, string> pair in csvStats.metaData.Values)
+							{
+								writer.WriteString(pair.Key, pair.Value);
+							}
+							writer.WriteEndObject();
+						}
+
+						if (showEvents)
+						{
+							writer.WriteStartArray("events");
+							foreach (CsvEvent csvEvent in csvStats.Events)
+							{
+								writer.WriteStartObject();
+								writer.WriteString("EventName", csvEvent.Name);
+								writer.WriteNumber("Frame", csvEvent.Frame);
+								writer.WriteEndObject();
+							}
+							writer.WriteEndArray();
+						}
+
+						if (showTotals || showAverages || showMin || showMax || showAllStats)
+						{
+							writer.WriteStartObject("stats");
+							foreach (string statName in statLines)
+							{
+								StatSamples stat = csvStats.GetStat(statName);
+								// Min/max of an empty stat are sentinels, not data
+								bool hasSamples = stat.samples.Count > 0;
+								writer.WriteStartObject(statName);
+								if (showTotals)
+								{
+									writer.WritePropertyName("total");
+									WriteNumberOrNull(writer, stat.total);
+								}
+								if (showAverages)
+								{
+									writer.WritePropertyName("average");
+									WriteNumberOrNull(writer, stat.average);
+								}
+								if (showMin)
+								{
+									writer.WritePropertyName("min");
+									WriteNumberOrNull(writer, hasSamples ? stat.ComputeMinValue() : float.NaN);
+								}
+								if (showMax)
+								{
+									writer.WritePropertyName("max");
+									WriteNumberOrNull(writer, hasSamples ? stat.ComputeMaxValue() : float.NaN);
+								}
+								if (showAllStats)
+								{
+									writer.WriteStartArray("all");
+									foreach (float sample in stat.samples)
+									{
+										WriteNumberOrNull(writer, sample);
+									}
+									writer.WriteEndArray();
+								}
+								writer.WriteEndObject();
+								// Utf8JsonWriter buffers everything in memory until flushed
+								if (writer.BytesPending > 65536)
+								{
+									writer.Flush();
+								}
+							}
+							writer.WriteEndObject();
+						}
+						else
+						{
+							// Just output stats as an array if totals/averages were not requested
+							writer.WriteStartArray("stats");
+							foreach (string statName in statLines)
+							{
+								writer.WriteStringValue(statName);
+							}
+							writer.WriteEndArray();
+						}
+
+						writer.WriteEndObject();
+					}
+					File.Move(tempFilename, jsonFilename, true);
+				}
+				catch
+				{
+					File.Delete(tempFilename);
+					throw;
+				}
 				Console.Out.WriteLine("Wrote csv info to " + jsonFilename);
 			}
 			else
