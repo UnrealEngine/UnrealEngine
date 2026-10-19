@@ -70,7 +70,7 @@ static TAutoConsoleVariable<int32> CVarAllowScalabilityGroupsToChangeAtRuntime(
 
 static TAutoConsoleVariable<int32> CVarDeviceProfileApplyMode(
 	TEXT("dp.CVarApplyMode"),
-	0,
+	2,
 	TEXT("0: Legacy mode for setting a DP: Legacy DP walking, then unset everything from old, set everything in new\n")
 	TEXT("1: Uses new DPChain walking, when changing DP cvars in a plugin, unset everything, then set everything\n")
 	TEXT("2: New DPChain walking, when setting DP cvars in a plugin, set cvars in place\n")
