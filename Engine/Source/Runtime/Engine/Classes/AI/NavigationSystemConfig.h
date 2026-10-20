@@ -41,6 +41,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	FName DefaultAgentName;
 
+	/** Experimental: puts this world in adaptive navigation mode. While set, the four override rows below read as ForceEnabled through
+	 *  their getters and are read-only, and a TilePoolNavBoundsSizeUU of 0 means AdaptiveTilePoolNavBoundsSizeUU. */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	bool bEnableAdaptiveNavigation = false;
+
 	/** Per-world override for UNavigationSystemV1::bGenerateNavigationOnlyAroundNavigationInvokers, letting a single
 	 *  map opt into invoker-only generation without changing the project-wide setting. */
 	UPROPERTY(EditAnywhere, Category = Navigation)
@@ -54,6 +59,36 @@ public:
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	ENavConfigOverride ProgressiveBuildOverride = ENavConfigOverride::UseProjectSetting;
 
+	/** Per-world override for ANavigationData::RuntimeGeneration on this world's navigation data. ForceEnabled sets Dynamic, ForceDisabled
+	 *  sets Static (a DynamicModifiersOnly navmesh becomes Static too), UseProjectSetting keeps each navigation data's own value. */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	ENavConfigOverride DynamicRuntimeGenerationOverride = ENavConfigOverride::UseProjectSetting;
+
+	/** Experimental: width of the square nav bounds, in uu, that this world's navmesh tile pools are sized to hold; the pool has room for
+	 *  every tile of that square, or of the nav bounds actually present when those cover less. 0 keeps bFixedTilePoolSize and TilePoolSize,
+	 *  or means AdaptiveTilePoolNavBoundsSizeUU while bEnableAdaptiveNavigation is set. Read it through GetTilePoolNavBoundsSizeUU(). */
+	UPROPERTY(EditAnywhere, Category = Navigation, meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float TilePoolNavBoundsSizeUU = 0.f;
+
+	/** The nav bounds square, 2 km by 2 km, an adaptive world's tile pools hold when TilePoolNavBoundsSizeUU is left at 0. */
+	static constexpr float AdaptiveTilePoolNavBoundsSizeUU = 200000.f;
+
+	/** The override this world applies: the saved row, or ForceEnabled while bEnableAdaptiveNavigation is set. */
+	ENavConfigOverride GetInvokerGenerationModeOverride() const { return ResolveAdaptiveOverride(InvokerGenerationModeOverride); }
+	ENavConfigOverride GetPreserveTilesOutsideInvokerRadiusOverride() const
+	{
+		return ResolveAdaptiveOverride(PreserveTilesOutsideInvokerRadiusOverride);
+	}
+	ENavConfigOverride GetProgressiveBuildOverride() const { return ResolveAdaptiveOverride(ProgressiveBuildOverride); }
+	ENavConfigOverride GetDynamicRuntimeGenerationOverride() const { return ResolveAdaptiveOverride(DynamicRuntimeGenerationOverride); }
+
+	/** Returns the nav bounds square the tile pools are sized for: TilePoolNavBoundsSizeUU, or AdaptiveTilePoolNavBoundsSizeUU when that is 0
+	 *  while bEnableAdaptiveNavigation is set. 0 means the pools keep bFixedTilePoolSize and TilePoolSize. */
+	float GetTilePoolNavBoundsSizeUU() const
+	{
+		return bEnableAdaptiveNavigation && TilePoolNavBoundsSizeUU <= 0.f ? AdaptiveTilePoolNavBoundsSizeUU : TilePoolNavBoundsSizeUU;
+	}
+
 protected:
 	/** If true it means the navigation system settings are overridden from another source (like a NavConfigOverrideActor) */
 	UPROPERTY(VisibleAnywhere, Category = Navigation)
@@ -66,11 +101,23 @@ public:
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 
 	void SetIsOverriden(const bool bInNewValue) { bIsOverriden = bInNewValue; }
 
 	static ENGINE_API TSubclassOf<UNavigationSystemConfig> GetDefaultConfigClass();
+
+	static bool ResolveOverride(bool bCurrentValue, ENavConfigOverride Override)
+	{
+		return Override == ENavConfigOverride::UseProjectSetting ? bCurrentValue : Override == ENavConfigOverride::ForceEnabled;
+	}
+
+private:
+	ENavConfigOverride ResolveAdaptiveOverride(ENavConfigOverride Saved) const
+	{
+		return bEnableAdaptiveNavigation ? ENavConfigOverride::ForceEnabled : Saved;
+	}
 };
 
 UCLASS(MinimalAPI, HideCategories=Navigation)

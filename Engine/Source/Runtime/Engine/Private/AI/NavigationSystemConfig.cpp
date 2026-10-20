@@ -66,6 +66,24 @@ void UNavigationSystemConfig::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		}
 	}
 }
+
+bool UNavigationSystemConfig::CanEditChange(const FProperty* InProperty) const
+{
+	// bEnableAdaptiveNavigation forces these four overrides on, so their rows are read-only while it is set.
+	if (InProperty && bEnableAdaptiveNavigation)
+	{
+		const FName PropertyName = InProperty->GetFName();
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UNavigationSystemConfig, InvokerGenerationModeOverride)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UNavigationSystemConfig, PreserveTilesOutsideInvokerRadiusOverride)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UNavigationSystemConfig, ProgressiveBuildOverride)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UNavigationSystemConfig, DynamicRuntimeGenerationOverride))
+		{
+			return false;
+		}
+	}
+
+	return Super::CanEditChange(InProperty);
+}
 #endif // WITH_EDITOR
 
 //----------------------------------------------------------------------//

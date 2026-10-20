@@ -748,7 +748,7 @@ struct FNavMeshNotBuiltTiles
 enum class ENavMeshCoverageTickResult : uint8
 {
 	Inactive,				// Coverage is off until the next grid-extent reset, or no tick has run yet.
-	ProgressiveBuildOff,	// bEnableProgressiveBuild is false.
+	ProgressiveBuildOff,	// IsProgressiveBuildEnabled() is false.
 	NotGameWorld,			// Editor world: baking volumes own the build.
 	NoDetourMesh,
 	NoSignificanceField,	// The field has not been refreshed yet, or IsTileSignificanceAllowed is false.
@@ -898,13 +898,13 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display)
 	uint32 bDrawOnScreenInformation : 1;
 
-	/** Color every tile in TileGridExtent by its ENavMeshTileBuildState (requires bEnableProgressiveBuild). */
-	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
+	/** Color every tile in TileGridExtent by its ENavMeshTileBuildState. Needs progressive build (IsProgressiveBuildEnabled). */
+	UPROPERTY(EditAnywhere, Category = Display, config)
 	uint32 bDrawTileStateGrid : 1;
 
 	/** Color tiles by significance, green at an anchor down to gray ai.debug.nav.TileSignificanceDrawRange levels below the
-	 *  maximum. Needs a game world in invoker mode, bEnableProgressiveBuild and ai.nav.TileSignificance.Enable. Skips tiles with no build state. */
-	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
+	 *  maximum. Needs a game world in invoker mode, progressive build and ai.nav.TileSignificance.Enable. Skips tiles with no build state. */
+	UPROPERTY(EditAnywhere, Category = Display, config)
 	uint32 bDrawTileSignificance : 1;
 
 	/** if true, show currently rebuilding tiles differently when visualizing */
@@ -922,7 +922,8 @@ class ARecastNavMesh : public ANavigationData
 	// NavMesh generation parameters
 	//----------------------------------------------------------------------//
 
-	/** if true, the NavMesh will allocate fixed size pool for tiles, should be enabled to support streaming */
+	/** if true, the NavMesh will allocate fixed size pool for tiles, should be enabled to support streaming.
+	 *  A world's navigation system config can size the pool instead (TilePoolNavBoundsSizeUU); see HasNavBoundsSizedTilePool(). */
 	UPROPERTY(EditAnywhere, Category=Generation, config)
 	uint32 bFixedTilePoolSize:1;
 
@@ -945,16 +946,14 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bMinimizeLinkPoolSize:1;
 
-	/** Experimental: enables the progressive tile-build feature set.
-	 *  When false, foundation data (TileStateGrid, TileGridExtent) is not maintained and dependent features do not run.
-	 *  Startup-only: this flag is read during navmesh/generator initialization. Toggling at runtime is not supported -
-	 *  the cache stays empty until the next bounds-change path triggers a rebuild of the grid extent.
-	 *  Default false. */
+	/** Experimental: enables the progressive tile-build feature set; when false, TileStateGrid and TileGridExtent are not maintained. Read it
+	 *  through IsProgressiveBuildEnabled(), which the world's navigation system config can override; a toggle takes effect at the next rebuild. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bEnableProgressiveBuild:1;
 
 	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection; the headroom release still runs).
-	 *  Active only in game worlds, with bEnableProgressiveBuild, invoker mode and bPreserveTilesOutsideInvokerRadius all on. Default 16. */
+	 *  Active only in game worlds, with progressive build (IsProgressiveBuildEnabled), invoker mode and bPreserveTilesOutsideInvokerRadius
+	 *  all on. Default 16. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="1024"))
 	int32 MaxCoverageTilesPerTick = 16;
 
@@ -1429,8 +1428,13 @@ public:
 	/** Inverse of WorldToNavMeshTileSpace for the horizontal plane. False without a Detour mesh. */
 	NAVIGATIONSYSTEM_API bool NavMeshTileSpaceToWorld(const FVector2D& TileSpaceLocation, FVector2D& OutWorldLocationXY) const;
 	
-	/** Whether NavMesh should adjust its tile pool size when NavBounds are changed */
+	/** Returns true when the tile pool follows the nav bounds when they change: false for bFixedTilePoolSize unless the world's config sizes
+	 *  it (HasNavBoundsSizedTilePool); that pool grows up to its cap on a bounds change and is sized from the current bounds on a full rebuild. */
 	NAVIGATIONSYSTEM_API bool IsResizable() const;
+
+	/** Returns true when TilePoolNavBoundsSizeUU on the world's navigation system config sizes this navmesh's tile pool, replacing
+	 *  bFixedTilePoolSize and TilePoolSize. Always false during the world partition navmesh build, which needs the whole bounds. */
+	NAVIGATIONSYSTEM_API bool HasNavBoundsSizedTilePool() const;
 
 	/** Returns bounding box for the whole navmesh. */
 	NAVIGATIONSYSTEM_API FBox GetNavMeshBounds() const;
@@ -1577,6 +1581,10 @@ public:
 	//----------------------------------------------------------------------//
 	// Tile build-state cache
 	//----------------------------------------------------------------------//
+
+	/** Returns true when progressive build runs on this navmesh: bEnableProgressiveBuild unless the world's navigation system config
+	 *  overrides it. */
+	NAVIGATIONSYSTEM_API bool IsProgressiveBuildEnabled() const;
 
 	/** Returns the cached build state for a tile coord. Returns Disabled when progressive build
 	 *  is off, OutOfExtent when the coord is outside the tracked grid. Game-thread only. */
@@ -1984,7 +1992,16 @@ private:
 	/** Removes a tile from DeferredDirtyTileSet. Returns true if the tile was deferred dirty. */
 	bool RemoveDeferredDirtyTile(const FIntPoint& TileCoord);
 
+	/** Hold the ProgressiveBuildOverride and TilePoolNavBoundsSizeUU of this world as ApplyWorldConfigOverrides last cached them. They are
+	 *  not saved with the actor. */
+	ENavConfigOverride ProgressiveBuildWorldOverride;
+	float TilePoolNavBoundsSizeWorldOverrideUU = 0.f;
+
+	bool IsInEditorWorldPartitionBuildMode() const;
+
 protected:
+	NAVIGATIONSYSTEM_API virtual void ApplyWorldConfigOverrides(const UNavigationSystemConfig* Config) override;
+
 	// retrieves RecastNavMeshImpl
 	FPImplRecastNavMesh* GetRecastNavMeshImpl() { return RecastNavMeshImpl; }
 	const FPImplRecastNavMesh* GetRecastNavMeshImpl() const { return RecastNavMeshImpl; }

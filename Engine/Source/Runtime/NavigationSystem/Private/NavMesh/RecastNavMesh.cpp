@@ -432,7 +432,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdValidateTileStateGrid(
 					continue;
 				}
 
-				if (!RecastNavMesh->bEnableProgressiveBuild)
+				if (!RecastNavMesh->IsProgressiveBuildEnabled())
 				{
 					OutputDevice.Logf(TEXT("[%s] Progressive build disabled - tile state grid is not maintained."), *RecastNavMesh->GetName());
 					continue;
@@ -714,6 +714,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, NavMeshVersion(NAVMESHVER_LATEST)	
 	, RecastNavMeshImpl(nullptr)
 {
+	ProgressiveBuildWorldOverride = ENavConfigOverride::UseProjectSetting;
 	HeuristicScale = 0.999f;
 	LedgeSlopeFilterMode = ENavigationLedgeSlopeFilterMode::Recast;
 	RegionPartitioning = ERecastPartitioning::Watershed;
@@ -774,7 +775,7 @@ ENavMeshTileBuildState ARecastNavMesh::GetTileBuildState(const FIntPoint& Coord)
 {
 	check(IsInGameThread());
 
-	if (!bEnableProgressiveBuild)
+	if (!IsProgressiveBuildEnabled())
 	{
 		return ENavMeshTileBuildState::Disabled;
 	}
@@ -799,7 +800,7 @@ void ARecastNavMesh::SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuild
 		return;
 	}
 
-	if (!bEnableProgressiveBuild)
+	if (!IsProgressiveBuildEnabled())
 	{
 		return;
 	}
@@ -1662,7 +1663,7 @@ bool ARecastNavMesh::GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats)
 
 	// No generator (e.g. Static runtime generation in a game world) or feature off: nothing to report.
 	const FRecastNavMeshGenerator* MyGenerator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
-	if (!MyGenerator || !bEnableProgressiveBuild)
+	if (!MyGenerator || !IsProgressiveBuildEnabled())
 	{
 		return false;
 	}
@@ -1734,7 +1735,7 @@ void ARecastNavMesh::GatherTileDebugOverview(const FNavMeshTileGridExtent& Windo
 	check(Window.Num() <= FNavMeshTileGridExtent::MaxAllowedNum);
 
 	OutOverview.Window = Window;
-	OutOverview.bHasBuildStates = bEnableProgressiveBuild && TileGridExtent.Num() > 0;
+	OutOverview.bHasBuildStates = IsProgressiveBuildEnabled() && TileGridExtent.Num() > 0;
 	OutOverview.Flags.Init(0, OutOverview.Window.Num());
 	OutOverview.Significance.Reset();
 	OutOverview.MaxSignificance = 0;
@@ -2033,16 +2034,31 @@ void ARecastNavMesh::Serialize( FArchive& Ar )
 #if WITH_EDITOR
 bool ARecastNavMesh::CanEditChange(const FProperty* InProperty) const
 {
-#if !WITH_NAVMESH_CLUSTER_LINKS
 	if (InProperty)
 	{
 		const FName PropertyName = InProperty->GetFName();
+#if !WITH_NAVMESH_CLUSTER_LINKS
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, bDrawClusters))
 		{
 			return false;
 		}
-	}
 #endif // WITH_NAVMESH_CLUSTER_LINKS
+
+		// The world's config can turn progressive build on while bEnableProgressiveBuild stays false, so these draws are gated here
+		// through IsProgressiveBuildEnabled() rather than by an EditCondition on the property.
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, bDrawTileStateGrid)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, bDrawTileSignificance))
+		{
+			return IsProgressiveBuildEnabled() && Super::CanEditChange(InProperty);
+		}
+
+		// A tile pool sized by the world's config replaces these two settings, so they are read-only while it applies.
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, bFixedTilePoolSize)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, TilePoolSize))
+		{
+			return !HasNavBoundsSizedTilePool() && Super::CanEditChange(InProperty);
+		}
+	}
 
 	return Super::CanEditChange(InProperty);
 }
@@ -2532,19 +2548,32 @@ int32 ARecastNavMesh::GetCompressedTileCacheSize()
 }
 #endif
 
+bool ARecastNavMesh::IsInEditorWorldPartitionBuildMode() const
+{
+	const UWorld* World = GetWorld();
+	const UNavigationSystemV1* NavSys = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	return NavSys && NavSys->GetRunMode() == FNavigationSystemRunMode::EditorWorldPartitionBuildMode;
+}
+
 bool ARecastNavMesh::IsResizable() const
 {
 	// Ignore bFixedTilePoolSize when in EditorWorldPartitionBuildMode
-	if (const UWorld* World = GetWorld())
+	if (IsInEditorWorldPartitionBuildMode())
 	{
-		const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-		if (NavSys && NavSys->GetRunMode() == FNavigationSystemRunMode::EditorWorldPartitionBuildMode)
-		{
-			return true;
-		}
+		return true;
 	}
-	
-	return !bFixedTilePoolSize;
+
+	return HasNavBoundsSizedTilePool() || !bFixedTilePoolSize;
+}
+
+bool ARecastNavMesh::HasNavBoundsSizedTilePool() const
+{
+	return TilePoolNavBoundsSizeWorldOverrideUU > 0.f && !IsInEditorWorldPartitionBuildMode();
+}
+
+bool ARecastNavMesh::IsProgressiveBuildEnabled() const
+{
+	return UNavigationSystemConfig::ResolveOverride(bEnableProgressiveBuild != 0, ProgressiveBuildWorldOverride);
 }
 
 float ARecastNavMesh::GetTileSizeUU() const
@@ -5078,14 +5107,14 @@ bool ARecastNavMesh::NeedsRebuild() const
 bool ARecastNavMesh::SupportsRuntimeGeneration() const
 {
 	// Generator should be disabled for Static navmesh
-	return (RuntimeGeneration != ERuntimeGenerationType::Static) || RequiresInitialRebuild();
+	return (GetRuntimeGenerationMode() != ERuntimeGenerationType::Static) || RequiresInitialRebuild();
 }
 
 bool ARecastNavMesh::SupportsStreaming() const
 {
 	// Actually nothing prevents us to support streaming with dynamic generation
 	// Right now streaming in sub-level causes navmesh to build itself, so no point to stream tiles in
-	return (RuntimeGeneration != ERuntimeGenerationType::Dynamic) || bIsWorldPartitioned;
+	return (GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic) || bIsWorldPartitioned;
 }
 
 bool ARecastNavMesh::IsWorldPartitionedDynamicNavmesh() const
@@ -5101,6 +5130,14 @@ FRecastNavMeshGenerator* ARecastNavMesh::CreateGeneratorInstance()
 bool ARecastNavMesh::IsUsingActiveTilesGeneration(const UNavigationSystemV1& NavSys) const
 {
 	return SupportsRuntimeGeneration() && (NavSys.IsActiveTilesGenerationEnabled() || bIsWorldPartitioned);
+}
+
+void ARecastNavMesh::ApplyWorldConfigOverrides(const UNavigationSystemConfig* Config)
+{
+	Super::ApplyWorldConfigOverrides(Config);
+
+	ProgressiveBuildWorldOverride = Config->GetProgressiveBuildOverride();
+	TilePoolNavBoundsSizeWorldOverrideUU = Config->GetTilePoolNavBoundsSizeUU();
 }
 
 void ARecastNavMesh::PostLoadPreRebuild()
@@ -5138,24 +5175,11 @@ void ARecastNavMesh::ConditionalConstructGenerator()
 	UWorld* World = GetWorld();
 	check(World);
 
-	// Per-world progressive-build override from the navigation system config, applied before the generator inits
-	// (its Init reads bEnableProgressiveBuild). Lets a map enable background coverage without project-global config.
-	if (const AWorldSettings* WorldSettings = World->GetWorldSettings())
-	{
-		if (const UNavigationSystemConfig* NavConfig = WorldSettings->GetNavigationSystemConfig())
-		{
-			if (NavConfig->ProgressiveBuildOverride != ENavConfigOverride::UseProjectSetting)
-			{
-				const bool bOverridden = (NavConfig->ProgressiveBuildOverride == ENavConfigOverride::ForceEnabled);
-
-				UE_CLOGF(bEnableProgressiveBuild != bOverridden, LogNavigation, Log,
-					"%ls: bEnableProgressiveBuild overridden to %ls by per-world NavigationSystemConfig.",
-					*GetName(), bOverridden ? TEXT("true") : TEXT("false"));
-
-				bEnableProgressiveBuild = bOverridden;
-			}
-		}
-	}
+	// Re-reads the world's overrides before the generator's Init reads IsProgressiveBuildEnabled() and the pool settings.
+	RefreshWorldConfigOverrides();
+	UE_CLOGF(IsProgressiveBuildEnabled() != (bEnableProgressiveBuild != 0), LogNavigation, Log
+		, "%ls: progressive build %ls by the world's navigation system config."
+		, *GetName(), IsProgressiveBuildEnabled() ? TEXT("enabled") : TEXT("disabled"));
 
 	const bool bRequiresGenerator = SupportsRuntimeGeneration() || !World->IsGameWorld();
 	if (bRequiresGenerator)

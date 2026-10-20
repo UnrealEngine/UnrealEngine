@@ -37,6 +37,9 @@ struct FNavMeshTestEnvironment
 	bool SpawnTestGeometry(FAutomationTestBase& Test);
 	bool Setup(FAutomationTestBase& Test);
 	bool IsPointOnNavMesh(const FVector& Point) const;
+
+	/** Advances the frame counter and ticks NavSys once; deferred nav data registration and pending bounds updates run on that tick. */
+	void TickNavigationSystem();
 };
 
 } // namespace UE::Navigation::NavMeshTestUtils

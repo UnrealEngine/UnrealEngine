@@ -302,13 +302,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return bWantsComponentChangeNotifies;
 	}
 
+	const UNavigationSystemConfig* GetNavigationSystemConfig(const UWorld* World)
+	{
+		const AWorldSettings* WorldSettings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent*/false, /*bChecked*/false) : nullptr;
+		return WorldSettings ? WorldSettings->GetNavigationSystemConfig() : nullptr;
+	}
+
 	bool ShouldAllowClientSideNavigation(const UWorld* World)
 	{
 		TSubclassOf<UNavigationSystemBase> NavSysClass;
 
 		// Same resolution as AddNavigationSystemToWorld: the world settings' config decides the class, and an empty class there means no navigation system.
-		const AWorldSettings* WorldSettings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent*/false, /*bChecked*/false) : nullptr;
-		const UNavigationSystemConfig* NavSysConfig = WorldSettings ? WorldSettings->GetNavigationSystemConfig() : nullptr;
+		const UNavigationSystemConfig* NavSysConfig = GetNavigationSystemConfig(World);
 		if (NavSysConfig)
 		{
 			NavSysClass = NavSysConfig->NavigationSystemClass.ResolveClass();

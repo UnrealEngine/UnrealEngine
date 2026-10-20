@@ -996,11 +996,11 @@ protected:
 
 	/** Marks a tile that finished with no geometry as Built ("Built == processed") so background
 	 *  coverage expands past it instead of re-injecting it, clears its transient build priority, and drops it from the
-	 *  preserved set when it ended empty. No-op unless bEnableProgressiveBuild. Game-thread only. */
+	 *  preserved set when it ended empty. No-op unless IsProgressiveBuildEnabled(). Game-thread only. */
 	NAVIGATIONSYSTEM_API void MarkTileProcessed(const FIntPoint& Coord);
 
 	/** Sets a tile NotBuilt after its landing dropped a layer. It leaves the held set only when no layer remains at Coord. No-op unless
-	 *  bEnableProgressiveBuild. Game-thread only. */
+	 *  IsProgressiveBuildEnabled(). Game-thread only. */
 	NAVIGATIONSYSTEM_API void MarkTileUnprocessed(const FIntPoint& Coord);
 
 	/** Drops Coord from the held set when the mesh holds no layer at it. */
@@ -1017,6 +1017,11 @@ protected:
 
 	/** Determine bit masks for poly address */
 	NAVIGATIONSYSTEM_API void CalcNavMeshProperties(int32& MaxTiles, int32& MaxPolys);
+
+	/** Returns the number of tile slots to allocate when the Detour mesh is created. A fixed pool (bFixedTilePoolSize) gets TilePoolSize.
+	 *  A pool sized by the world's config (ARecastNavMesh::HasNavBoundsSizedTilePool) gets the count its TilePoolNavBoundsSizeUU describes.
+	 *  Any other pool gets CalculateMaxTilesCount over the nav bounds, so it grows with them. */
+	int32 CalculateRequestedTilePoolSize() const;
 	
 	/** Marks grid tiles affected by specified areas as dirty. While bMarkingWholeMeshRebuild is set an editor build
 	 *  queues only BakingVolumeTileSet, so an override that does not call this drops that. */

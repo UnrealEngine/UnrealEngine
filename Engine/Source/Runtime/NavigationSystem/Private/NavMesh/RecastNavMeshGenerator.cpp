@@ -127,14 +127,14 @@ namespace UE::NavMesh::Private
 	/** Peeks ReleaseHeldTilesToHeadroom may spend in one tick walking past held tiles it cannot remove; each costs one IsTileBuildInFlight search. */
 	static constexpr int32 MaxHeldTilePeeksPerTick = 256;
 
-	/** Experimental tile significance. On where bEnableProgressiveBuild is, which is the only configuration that can use it. */
+	/** Experimental tile significance. Used only with progressive build on (ARecastNavMesh::IsProgressiveBuildEnabled). */
 	static int32 GTileSignificanceEnable = 1;
 	static FAutoConsoleVariableRef CVarTileSignificanceEnable(
 		TEXT("ai.nav.TileSignificance.Enable")
 		, GTileSignificanceEnable
 		, TEXT("Experimental. 1 computes the per-tile significance field each refresh. 0 skips it, which stops background coverage, ")
 		  TEXT("the headroom release and holding newly landed tiles, all of which rank by it; tiles already held stay held until the grid ")
-		  TEXT("extent changes. Also needs bEnableProgressiveBuild.")
+		  TEXT("extent changes. Also needs progressive build on the navmesh.")
 		, ECVF_Default);
 
 	/** The significance grid halves until neither side exceeds this, which holds the sweep cost flat as maps grow. */
@@ -6060,7 +6060,7 @@ void FRecastNavMeshGenerator::Init()
 	check(DestNavMesh);
 
 	// Coverage needs SortByTilePriority, so force it on progressive-build navmeshes only.
-	if (DestNavMesh->bEnableProgressiveBuild)
+	if (DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		SortPendingTilesMethod = ENavigationSortPendingTilesMethod::SortByTilePriority;
 	}
@@ -6179,15 +6179,29 @@ void FRecastNavMeshGenerator::Init()
 
 					// Only check for a tile count mismatch if there is somewhere to build navigation.
 					// With no bounds (and bWholeWorldNavigable false), MaxTiles == 0 is expected and correct.
-					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation() &&
-						FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles))))
+					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation())
 					{
-						bRecreateNavmesh = true;
-						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
-							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
-							, *DestNavMesh->GetName()
-							, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
-							, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
+						const int32 RequiredTileBits = FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles)));
+						const int32 SavedTileBits = FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)));
+
+						// A pool sized by the world's config only grows, so a saved pool with at least the slots the bounds need is kept, as the
+						// bounds-change path keeps it. Other pools keep the saved mesh when its tile bits match, which is what the poly refs need.
+						const bool bSavedPoolFits = DestNavMesh->HasNavBoundsSizedTilePool()
+							? SavedNavParams->maxTiles >= MaxTiles
+							: SavedTileBits == RequiredTileBits;
+						if (!bSavedPoolFits)
+						{
+							bRecreateNavmesh = true;
+							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls): the saved tile pool has %d slots (%d bits) "
+								"and the bounds need %d slots (%d bits)"
+								, *DestNavMesh->GetName(), SavedNavParams->maxTiles, SavedTileBits, MaxTiles, RequiredTileBits);
+						}
+						else if (DestNavMesh->HasNavBoundsSizedTilePool() && SavedNavParams->maxTiles != MaxTiles)
+						{
+							// The kept pool keeps its slot count and its split of tile and poly bits, which the generator must build against.
+							MaxTiles = SavedNavParams->maxTiles;
+							MaxPolysPerTile = SavedNavParams->maxPolys;
+						}
 					}
 
 					UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -6291,7 +6305,7 @@ void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
 
 	const FNavMeshTileGridExtent PreviousExtent = DestNavMesh->GetTileGridExtent();
 
-	if (!DestNavMesh->bEnableProgressiveBuild || !TotalNavBounds.IsValid)
+	if (!DestNavMesh->IsProgressiveBuildEnabled() || !TotalNavBounds.IsValid)
 	{
 		DestNavMesh->ResetTileStateGrid();
 	}
@@ -6346,7 +6360,7 @@ bool FRecastNavMeshGenerator::IsTileSignificanceAllowed() const
 {
 	using namespace UE::NavMesh::Private;
 
-	if (GTileSignificanceEnable == 0 || DestNavMesh == nullptr || !DestNavMesh->bEnableProgressiveBuild)
+	if (GTileSignificanceEnable == 0 || DestNavMesh == nullptr || !DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		return false;
 	}
@@ -6706,7 +6720,7 @@ ENavMeshCoverageTickResult FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavT
 		return ENavMeshCoverageTickResult::Inactive;
 	}
 
-	if (DestNavMesh == nullptr || !DestNavMesh->bEnableProgressiveBuild)
+	if (DestNavMesh == nullptr || !DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		return ENavMeshCoverageTickResult::ProgressiveBuildOff;
 	}
@@ -7012,6 +7026,31 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 	}
 }
 
+int32 FRecastNavMeshGenerator::CalculateRequestedTilePoolSize() const
+{
+	if (!DestNavMesh->IsResizable())
+	{
+		return DestNavMesh->TilePoolSize;
+	}
+
+	if (!DestNavMesh->HasNavBoundsSizedTilePool())
+	{
+		return UE::NavMesh::Private::CalculateMaxTilesCount(
+			InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
+	}
+
+	// The pool holds every tile of the configured square, or the tiles the nav bounds present cover (GetNavBoundsTileExtent) when those are
+	// fewer, plus the coverage headroom, so bounds that fit can build completely.
+	const FVector::FReal ConfiguredSizeUU = DestNavMesh->TilePoolNavBoundsSizeWorldOverrideUU;
+	TNavStatArray<FBox> ConfiguredBounds;
+	ConfiguredBounds.Add(FBox(FVector::ZeroVector, FVector(ConfiguredSizeUU, ConfiguredSizeUU, 0.)));
+	const int64 ConfiguredBoundsSlots = UE::NavMesh::Private::CalculateMaxTilesCount(
+		ConfiguredBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
+	const int64 ActualBoundsSlots = FMath::CeilToInt64(static_cast<double>(GetNavBoundsTileExtent().Num()) * Config.AverageLayersPerTile);
+	const int64 Slots = FMath::Min(ConfiguredBoundsSlots, ActualBoundsSlots) + DestNavMesh->CoveragePoolHeadroomInSlots;
+	return static_cast<int32>(FMath::Min<int64>(Slots, MAX_int32));
+}
+
 void FRecastNavMeshGenerator::CalcNavMeshProperties(int32& MaxTiles, int32& MaxPolys)
 {
 	int32 MaxTileBits = -1;
@@ -7021,16 +7060,7 @@ void FRecastNavMeshGenerator::CalcNavMeshProperties(int32& MaxTiles, int32& MaxP
 	CalcPolyRefBits(DestNavMesh, MaxTileBits, MaxPolyBits);
 	
 	const int32 MaxTilesFromMask = (1 << MaxTileBits);
-	int32 MaxRequestedTiles = 0;
-	if (DestNavMesh->IsResizable())
-	{
-		MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
-			InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
-	}
-	else
-	{
-		MaxRequestedTiles = DestNavMesh->TilePoolSize;
-	}
+	int32 MaxRequestedTiles = CalculateRequestedTilePoolSize();
 
 	if (MaxRequestedTiles < 0 || MaxRequestedTiles > MaxTilesFromMask)
 	{
@@ -7293,11 +7323,14 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 		{
 			if (NavSys && !NavSys->IsNavigationBuildingLocked())
 			{
-				// Check whether Navmesh size needs to be changed
-				const int32 MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
-					InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
+				// Check whether Navmesh size needs to be changed. A pool sized by the world's config only grows here, since the rebuild
+				// below drops every built tile; a full rebuild sizes it from the current bounds.
+				const int32 MaxRequestedTiles = CalculateRequestedTilePoolSize();
+				const bool bPoolSizeChanged = DestNavMesh->HasNavBoundsSizedTilePool()
+					? DetourMesh->getMaxTiles() < MaxRequestedTiles
+					: DetourMesh->getMaxTiles() != MaxRequestedTiles;
 
-				if (DetourMesh->getMaxTiles() != MaxRequestedTiles)
+				if (bPoolSizeChanged)
 				{
 					UE_LOGF(LogNavigation, Log, "%ls> Navigation bounds changed, rebuilding navmesh", *DestNavMesh->GetName());
 
@@ -7856,7 +7889,7 @@ void FRecastNavMeshGenerator::MarkTileProcessed(const FIntPoint& Coord)
 
 	// The tile was processed but produced no geometry. Under the "Built == processed" contract mark it Built so background
 	// coverage moves past it instead of leaving it NotBuilt and re-injecting it every tick.
-	if (!DestNavMesh->bEnableProgressiveBuild)
+	if (!DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		return;
 	}
@@ -7879,7 +7912,7 @@ void FRecastNavMeshGenerator::MarkTileUnprocessed(const FIntPoint& Coord)
 {
 	check(IsInGameThread());
 
-	if (!DestNavMesh->bEnableProgressiveBuild)
+	if (!DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		return;
 	}
@@ -7984,7 +8017,8 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 					bLayerDropped = true;
 					UE_LOGF(LogNavigation, Warning,
 						"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %s). "
-						"Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
+						"Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles. "
+						"A pool sized by the world's navigation system config follows its TilePoolNavBoundsSizeUU instead.",
 						*DestNavMesh->GetName(), TileX, TileY, LayerIndex, DetourMesh->getMaxTiles(), __FUNCTION__);
 				}
 			}
@@ -8017,7 +8051,7 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 
 	// A finished tile is Built whether or not it produced geometry, so coverage walks past empty (water/cliff/void) tiles instead of
 	// re-injecting them. A dropped layer is not finished. Called per layer; SetTileBuildState counts only the first change.
-	if (DestNavMesh->bEnableProgressiveBuild && !bLayerDropped)
+	if (DestNavMesh->IsProgressiveBuildEnabled() && !bLayerDropped)
 	{
 		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::Built);
 	}
@@ -8197,7 +8231,7 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 
 		// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built,
 		// and out of the held set.
-		if (DestNavMesh->bEnableProgressiveBuild)
+		if (DestNavMesh->IsProgressiveBuildEnabled())
 		{
 			if (SyncTimeSlicedData.bAddGenTilesLayerDropped)
 			{
@@ -8261,7 +8295,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 
 	// A dropped layer leaves the tile NotBuilt (MarkTileUnprocessed). A coord left with no layer and no drop produced no geometry: Built, and
 	// out of the held set.
-	if (DestNavMesh->bEnableProgressiveBuild)
+	if (DestNavMesh->IsProgressiveBuildEnabled())
 	{
 		if (bLayerDropped)
 		{
@@ -8301,7 +8335,7 @@ void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 
 	// Coverage registers tiles before they build; the discard above abandoned those builds, so prune preserved coords
 	// with no live geometry. They stay NotBuilt in the grid, where the NotBuilt walk reaches them again.
-	if (DestNavMesh && DestNavMesh->bEnableProgressiveBuild && bPreserveExistingTiles && !ExistingTileSet.IsEmpty())
+	if (DestNavMesh && DestNavMesh->IsProgressiveBuildEnabled() && bPreserveExistingTiles && !ExistingTileSet.IsEmpty())
 	{
 		const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
 		if (const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr)

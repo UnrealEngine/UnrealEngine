@@ -6,9 +6,12 @@
 #include "AI/Navigation/NavAgentInterface.h"
 #include "AI/Navigation/NavAreaBase.h"
 #include "AI/Navigation/NavigationDirtyArea.h"
+#include "AI/NavigationSystemBase.h"
+#include "AI/NavigationSystemConfig.h"
 #include "AssetCompilingManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "NavAreas/NavArea.h"
 #include "NavFilters/NavigationQueryFilter.h"
 #include "NavigationSystem.h"
@@ -200,6 +203,7 @@ ANavigationData::ANavigationData(const FObjectInitializer& ObjectInitializer)
 	SetCanBeDamaged(false);
 	DefaultQueryFilter = MakeShareable(new FNavigationQueryFilter());
 	ObservedPathsTickInterval = 0.5;
+	RuntimeGenerationWorldOverride = ENavConfigOverride::UseProjectSetting;
 
 	// by giving NavigationData a root component we can detect changes to 
 	// actor's location and react to it (see ARecastNavMesh::PostRegisterAllComponents)
@@ -505,6 +509,18 @@ void ANavigationData::PostEditUndo()
 		}
 	}
 }
+
+bool ANavigationData::CanEditChange(const FProperty* InProperty) const
+{
+	// The world's config overrides RuntimeGeneration through GetRuntimeGenerationMode(), so the saved value is read-only while it does.
+	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ANavigationData, RuntimeGeneration)
+		&& RuntimeGenerationWorldOverride != ENavConfigOverride::UseProjectSetting)
+	{
+		return false;
+	}
+
+	return Super::CanEditChange(InProperty);
+}
 #endif // WITH_EDITOR
 
 bool ANavigationData::DoesSupportAgent(const FNavAgentProperties& AgentProps) const
@@ -597,6 +613,37 @@ bool ANavigationData::SupportsRuntimeGeneration() const
 bool ANavigationData::SupportsStreaming() const
 {
 	return false;
+}
+
+ERuntimeGenerationType ANavigationData::GetRuntimeGenerationMode() const
+{
+	return ResolveRuntimeGenerationMode(RuntimeGeneration, RuntimeGenerationWorldOverride);
+}
+
+ERuntimeGenerationType ANavigationData::ResolveRuntimeGenerationMode(ERuntimeGenerationType Mode, ENavConfigOverride Override)
+{
+	switch (Override)
+	{
+	case ENavConfigOverride::ForceEnabled:
+		return ERuntimeGenerationType::Dynamic;
+	case ENavConfigOverride::ForceDisabled:
+		return ERuntimeGenerationType::Static;
+	default:
+		return Mode;
+	}
+}
+
+void ANavigationData::RefreshWorldConfigOverrides()
+{
+	const UNavigationSystemConfig* Config = FNavigationSystem::GetNavigationSystemConfig(GetWorld());
+
+	// A world without a config carries no overrides, so the class defaults reset the caches.
+	ApplyWorldConfigOverrides(Config ? Config : GetDefault<UNavigationSystemConfig>());
+}
+
+void ANavigationData::ApplyWorldConfigOverrides(const UNavigationSystemConfig* Config)
+{
+	RuntimeGenerationWorldOverride = Config->GetDynamicRuntimeGenerationOverride();
 }
 
 void ANavigationData::ConditionalConstructGenerator()

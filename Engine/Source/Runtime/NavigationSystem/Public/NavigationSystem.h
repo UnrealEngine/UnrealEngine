@@ -1592,3 +1592,17 @@ protected:
 #endif // WITH_EDITOR
 	NAVIGATIONSYSTEM_API void UpdateWithNavSysCDO(const UNavigationSystemV1& NavSysCDO);
 };
+
+//----------------------------------------------------------------------//
+// UAdaptiveNavigationSystemConfig
+//----------------------------------------------------------------------//
+/** Experimental: a navigation system config with UNavigationSystemConfig::bEnableAdaptiveNavigation set, for a one-pick adaptive navigation
+ *  world in World Settings > Navigation System Config. Any other config class gets the same by setting that flag. */
+UCLASS(MinimalAPI, DisplayName = "Adaptive Navigation System Config")
+class UAdaptiveNavigationSystemConfig : public UNavigationSystemModuleConfig
+{
+	GENERATED_BODY()
+
+public:
+	NAVIGATIONSYSTEM_API UAdaptiveNavigationSystemConfig(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+};

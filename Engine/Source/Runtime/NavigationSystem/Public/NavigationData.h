@@ -23,8 +23,10 @@ class INavLinkCustomInterface;
 class UNavArea;
 class UPrimitiveComponent;
 class UNavigationQueryFilter;
+class UNavigationSystemConfig;
 struct FNavigationDirtyArea;
 struct FVisualLogEntry;
+enum class ENavConfigOverride : uint8;
 
 USTRUCT()
 struct FSupportedAreaData
@@ -590,9 +592,12 @@ protected:
 	UPROPERTY(config)
 	uint32 bRebuildAtRuntime_DEPRECATED:1;
 
-	/** Navigation data runtime generation options */
+	/** Navigation data runtime generation options. Read through GetRuntimeGenerationMode(), which the world's config can override. */
 	UPROPERTY(EditAnywhere, Category = Runtime, config)
 	ERuntimeGenerationType RuntimeGeneration;
+
+	/** Holds the DynamicRuntimeGenerationOverride of this world as ApplyWorldConfigOverrides last cached it. It is not saved with the actor. */
+	ENavConfigOverride RuntimeGenerationWorldOverride;
 
 	/** Set when this nav data was spawned at runtime because no serialized
 	 *  instance existed in the loaded level. Gates that normally prevent
@@ -617,6 +622,7 @@ public:
 #if WITH_EDITOR
 	NAVIGATIONSYSTEM_API virtual void RerunConstructionScripts() override;
 	NAVIGATIONSYSTEM_API virtual void PostEditUndo() override;
+	NAVIGATIONSYSTEM_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	bool IsBuildingOnLoad() const { return bIsBuildingOnLoad; }
 	void SetIsBuildingOnLoad(bool bValue) { bIsBuildingOnLoad = bValue; }
 #endif // WITH_EDITOR
@@ -667,7 +673,12 @@ public:
 	//----------------------------------------------------------------------//
 public:
 	inline const FNavDataConfig& GetConfig() const { return NavDataConfig; }
-	inline ERuntimeGenerationType GetRuntimeGenerationMode() const { return RuntimeGeneration; }
+	/** Returns the mode this navigation data runs with: RuntimeGeneration, unless the world's navigation system config overrides it. */
+	NAVIGATIONSYSTEM_API ERuntimeGenerationType GetRuntimeGenerationMode() const;
+
+	/** Returns Dynamic for ForceEnabled, Static for ForceDisabled, and Mode for UseProjectSetting. */
+	static NAVIGATIONSYSTEM_API ERuntimeGenerationType ResolveRuntimeGenerationMode(ERuntimeGenerationType Mode, ENavConfigOverride Override);
+
 	bool RequiresInitialRebuild() const { return bRequiresInitialRebuild; }
 	void MarkRequiresInitialRebuild() { bRequiresInitialRebuild = true; }
 	void ClearRequiresInitialRebuild() { bRequiresInitialRebuild = false; }
@@ -702,6 +713,15 @@ public:
 
 protected:
 	virtual void FillConfig(FNavDataConfig& Dest) { Dest = NavDataConfig; }
+
+public:
+	/** Re-reads this world's overrides from its navigation system config and caches them through ApplyWorldConfigOverrides. That cache is
+	 *  what GetRuntimeGenerationMode() and the other readers return, so a config change shows up only after the next call. */
+	NAVIGATIONSYSTEM_API void RefreshWorldConfigOverrides();
+
+protected:
+	/** Caches the overrides this navigation data honors from Config, which is never null. Subclasses cache their own settings after calling Super. */
+	NAVIGATIONSYSTEM_API virtual void ApplyWorldConfigOverrides(const UNavigationSystemConfig* Config);
 
 public:
 	/** Creates new generator in case navigation supports it */

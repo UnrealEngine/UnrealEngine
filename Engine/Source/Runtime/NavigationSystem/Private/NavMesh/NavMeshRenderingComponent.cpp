@@ -1698,7 +1698,7 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 		}
 
 #if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
-		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileStateGrid) && NavMesh->bEnableProgressiveBuild)
+		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileStateGrid) && NavMesh->IsProgressiveBuildEnabled())
 		{
 			FNavMeshRenderingHelpers::GatherTileGridOverlay(NavMesh, TileSet, NavMeshDrawOffset
 				, FNavMeshRenderingHelpers::ETileGridOverlayMode::BuildState, MeshBuilders, OUT bTileStateGridHeightsPending);
@@ -1706,7 +1706,7 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 
 		// Both overlays share one ground-height cache and one pending flag. GatherTileGridOverlay assigns that flag
 		// instead of accumulating into it, so take this result in a local and merge it rather than overwriting.
-		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileSignificance) && NavMesh->bEnableProgressiveBuild)
+		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileSignificance) && NavMesh->IsProgressiveBuildEnabled())
 		{
 			bool bSignificanceHeightsPending = false;
 			FNavMeshRenderingHelpers::GatherTileGridOverlay(NavMesh, TileSet, NavMeshDrawOffset
@@ -2608,7 +2608,7 @@ FBoxSphereBounds UNavMeshRenderingComponent::CalcBounds(const FTransform& LocalT
 #if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 		// GetNavMeshBounds only covers built tiles, and the tile state grid draws where nothing is built yet -
 		// on a navmesh with no tiles at all it would otherwise have no bounds to be drawn against.
-		if (NavMesh->bDrawTileStateGrid && NavMesh->bEnableProgressiveBuild)
+		if (NavMesh->bDrawTileStateGrid && NavMesh->IsProgressiveBuildEnabled())
 		{
 			if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
 			{

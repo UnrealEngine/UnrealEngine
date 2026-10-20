@@ -109,6 +109,10 @@ namespace FNavigationSystem
 	/** Discards all navigation data chunks in all sub-levels */
 	ENGINE_API void DiscardNavigationDataChunks(UWorld& InWorld);
 
+	/** Returns the navigation system config held by World's world settings: the override set there when there is one, otherwise the
+	 *  settings' own config. Returns null when World is null, has no world settings, or they hold no config. */
+	ENGINE_API const UNavigationSystemConfig* GetNavigationSystemConfig(const UWorld* World);
+
 	ENGINE_API bool IsEditorRunMode(const FNavigationSystemRunMode Mode);
 	
 	template<typename TNavSys>

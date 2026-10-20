@@ -27,7 +27,8 @@ struct FNavMeshTileDebugOverview
 {
 	FNavMeshTileGridExtent Window;
 
-	/** False with bEnableProgressiveBuild off or before the tile state grid has an extent; Built and OutOfExtent are set only when true. */
+	/** False while progressive build is off (ARecastNavMesh::IsProgressiveBuildEnabled) or before the tile state grid has an extent;
+	 *  Built and OutOfExtent are set only when true. */
 	bool bHasBuildStates = false;
 
 	TArray<uint8> Flags;

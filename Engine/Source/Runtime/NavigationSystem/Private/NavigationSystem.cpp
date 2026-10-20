@@ -191,6 +191,13 @@ namespace UE::Navigation::Private
 
 TFunction<void()> GOnBlockingBuildIteration;
 
+/** Returns the DynamicRuntimeGenerationOverride of World's navigation system config, or UseProjectSetting when World has no config. */
+ENavConfigOverride GetRuntimeGenerationWorldOverride(const UWorld* World)
+{
+	const UNavigationSystemConfig* WorldConfig = FNavigationSystem::GetNavigationSystemConfig(World);
+	return WorldConfig ? WorldConfig->GetDynamicRuntimeGenerationOverride() : ENavConfigOverride::UseProjectSetting;
+}
+
 /**
  * Reports tile progress into the editor's build progress UI while UNavigationSystemV1::Build blocks the game thread.
  */
@@ -3085,6 +3092,9 @@ UNavigationSystemV1::ERegistrationResult UNavigationSystemV1::RegisterNavData(AN
 						NavData->SetSupportsDefaultAgent(SupportedAgents[AgentIndex].Name == DefaultAgentName);
 						NavData->ProcessNavAreas(ObjectPtrDecay(NavAreaClasses), AgentIndex);
 
+						// The listeners of the event below and the generator created in OnRegistered already need the effective modes.
+						NavData->RefreshWorldConfigOverrides();
+
 						OnNavDataRegisteredEvent.Broadcast(NavData);
 
 						NavDataSet.AddUnique(NavData);
@@ -4786,6 +4796,9 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 	
 	UE_LOGF(LogNavigation, Verbose, "%s Level: %ls, OuterWorld: %ls", __FUNCTION__, *GetNameSafe(InLevel), *GetNameSafe(NavWorld));
 
+	// A spawned instance starts from its class defaults, so the world's override resolves the mode for the CDO and the instance alike.
+	const ENavConfigOverride RuntimeGenerationOverride = UE::Navigation::Private::GetRuntimeGenerationWorldOverride(NavWorld);
+
 	ensure(SupportedAgents.Num() == InInstantiatedMask.Num());
 	int32 AllSupportedAgentsCount = InInstantiatedMask.Num();
 
@@ -4805,7 +4818,9 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 				continue;
 			}
 
-			if (NavWorld->WorldType != EWorldType::Editor && NavDataCDO->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
+			const ERuntimeGenerationType RuntimeGenerationMode
+				= ANavigationData::ResolveRuntimeGenerationMode(NavDataCDO->GetRuntimeGenerationMode(), RuntimeGenerationOverride);
+			if (NavWorld->WorldType != EWorldType::Editor && RuntimeGenerationMode == ERuntimeGenerationType::Static)
 			{
 				// if we're not in the editor, and specified navigation class is configured 
 				// to be static, and there're no navigation bounds present, then we don't want to create an instance	
@@ -4834,7 +4849,7 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			// Warn that we're about to spawn and build a navmesh that wasn't saved with this level.
 			// This triggers an unexpected runtime rebuild which has a performance cost.
 			// The level author should rebuild navigation in the editor and resave the level to prevent this.
-			if (NavWorld->IsGameWorld() && NavDataCDO->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
+			if (NavWorld->IsGameWorld() && RuntimeGenerationMode == ERuntimeGenerationType::Static)
 			{
 				UE_LOGF(LogNavigation, Warning, "SpawnMissingNavigationData: No saved navigation data found for '%ls' in level '%ls'. "
 					"Spawning and rebuilding at runtime to recover - this has a performance cost. "
@@ -4846,7 +4861,7 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			{
 				// Only flag Static navmesh for an initial rebuild - Dynamic already has its own
 				// runtime pipeline, and DynamicModifiersOnly must not trigger geometry storage.
-				if (NavWorld->IsGameWorld() && Instance->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
+				if (NavWorld->IsGameWorld() && RuntimeGenerationMode == ERuntimeGenerationType::Static)
 				{
 					Instance->MarkRequiresInitialRebuild();
 				}
@@ -5500,8 +5515,9 @@ ERuntimeGenerationType UNavigationSystemV1::GetRuntimeGenerationType() const
 			RuntimeGenerationType = NavData->GetRuntimeGenerationMode();
 		}
 	}
-	
-	return RuntimeGenerationType;
+
+	// With no navigation data registered yet, the world's override still decides whether a Dynamic default navmesh may be created.
+	return ANavigationData::ResolveRuntimeGenerationMode(RuntimeGenerationType, UE::Navigation::Private::GetRuntimeGenerationWorldOverride(World));
 }
 
 bool UNavigationSystemV1::DoesAnyNavDataSupportRuntimeGeneration() const
@@ -6643,17 +6659,11 @@ void UNavigationSystemV1::Configure(const UNavigationSystemConfig& Config)
 	}
 	SetSupportedAgentsMask(Config.SupportedAgentsMask);
 
-	// Per-world invoker/preserve overrides (UNavigationSystemConfig), applied on every config path before nav data is
-	// created. ProgressiveBuildOverride is applied later, at navmesh generator construction.
-	if (Config.InvokerGenerationModeOverride != ENavConfigOverride::UseProjectSetting)
-	{
-		SetGenerateNavigationOnlyAroundNavigationInvokers(Config.InvokerGenerationModeOverride == ENavConfigOverride::ForceEnabled);
-	}
-
-	if (Config.PreserveTilesOutsideInvokerRadiusOverride != ENavConfigOverride::UseProjectSetting)
-	{
-		SetPreserveTilesOutsideInvokerRadius(Config.PreserveTilesOutsideInvokerRadiusOverride == ENavConfigOverride::ForceEnabled);
-	}
+	// The invoker-only and preserve-tiles overrides apply here, on every path that configures the system and before any nav data is registered.
+	SetGenerateNavigationOnlyAroundNavigationInvokers(
+		UNavigationSystemConfig::ResolveOverride(bGenerateNavigationOnlyAroundNavigationInvokers, Config.GetInvokerGenerationModeOverride()));
+	SetPreserveTilesOutsideInvokerRadius(
+		UNavigationSystemConfig::ResolveOverride(bPreserveTilesOutsideInvokerRadius, Config.GetPreserveTilesOutsideInvokerRadiusOverride()));
 
 	if (DefaultAgentName == NAME_None)
 	{
@@ -6823,5 +6833,14 @@ void UNavigationSystemModuleConfig::PostEditChangeProperty(FPropertyChangedEvent
 	}
 }
 #endif // WITH_EDITOR
+
+//----------------------------------------------------------------------//
+// UAdaptiveNavigationSystemConfig
+//----------------------------------------------------------------------//
+UAdaptiveNavigationSystemConfig::UAdaptiveNavigationSystemConfig(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bEnableAdaptiveNavigation = true;
+}
 
 #undef LOCTEXT_NAMESPACE

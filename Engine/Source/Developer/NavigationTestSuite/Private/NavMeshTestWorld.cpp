@@ -182,9 +182,8 @@ bool FNavMeshTestEnvironment::Setup(FAutomationTestBase& Test)
 		| ENavigationBuildLock::AsyncLoadLock;
 	NavSys->RemoveNavigationBuildLock(AllBuildLocks, UNavigationSystemV1::ELockRemovalRebuildAction::NoRebuild);
 	
-	// Advance frame counter so deferred component registration flushes during tick.
-	GFrameCounter++;
-	NavSys->Tick(0.01f);
+	// Deferred component registration flushes during the tick.
+	TickNavigationSystem();
 
 	NavMesh = nullptr;
 	for (TObjectIterator<ARecastNavMesh> Iterator; Iterator; ++Iterator)
@@ -221,6 +220,12 @@ bool FNavMeshTestEnvironment::Setup(FAutomationTestBase& Test)
 	NavMeshOrigin = ProjectedOrigin.Location;
 
 	return true;
+}
+
+void FNavMeshTestEnvironment::TickNavigationSystem()
+{
+	GFrameCounter++;
+	NavSys->Tick(0.01f);
 }
 
 bool FNavMeshTestEnvironment::IsPointOnNavMesh(const FVector& Point) const
