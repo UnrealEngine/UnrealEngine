@@ -45,6 +45,14 @@ void FRigDispatch_ComponentBase::RegisterDependencyTypes_NoLock(FRigVMRegistryHa
 	Super::RegisterDependencyTypes_NoLock(InRegistry);
 
 	(void)InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigComponentKey::StaticStruct()), true);
+
+	// A localized registry only needs the component types its permutations use, and those arrive with the
+	// permutations. Taking every component struct here would make the cooked bytes of every rig that uses a
+	// component dispatch depend on which modules the cooking process had loaded.
+	if (!InRegistry->IsGlobalRegistry())
+	{
+		return;
+	}
 	
 	for (TObjectIterator<UScriptStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
 	{

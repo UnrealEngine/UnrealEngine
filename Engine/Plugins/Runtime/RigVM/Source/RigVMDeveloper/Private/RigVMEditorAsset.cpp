@@ -20,7 +20,6 @@
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
-#include "Hash/Blake3.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
 #include "RigVMTypeUtils.h"
@@ -1429,37 +1428,6 @@ void IRigVMEditorAssetInterface::AppendToClassSchema(FAppendToClassSchemaContext
 	// cooked like that.
 	bool bUseLocalizedRegistry = CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread();
 	Context.Update(&bUseLocalizedRegistry, sizeof(bUseLocalizedRegistry));
-
-	// A cooked VM saves a localized registry built from the templates its instructions use, and a template's
-	// permutations cover every type the global registry registered from the loaded modules, so a struct or enum
-	// added anywhere in the process changes the saved bytes of every rig. The native type names are hashed in so
-	// that such an addition recooks them. Array forms derive from their element type; base types carry no object;
-	// types from content packages (user-defined structs and enums, Blueprint classes) are tracked as package dependencies.
-	{
-		const FRigVMRegistry_RWLock& Registry = FRigVMRegistry_RWLock::Get();
-		const int32 NumTypes = Registry.NumTypes();
-		TArray<FString> NativeTypeNames;
-		NativeTypeNames.Reserve(NumTypes);
-		for (int32 TypeIndex = 0; TypeIndex < NumTypes; TypeIndex++)
-		{
-			const FRigVMTemplateArgumentType& Type = Registry.GetType(TypeIndex);
-			const UObject* TypeObject = Type.CPPTypeObject;
-			if (Type.IsArray() || TypeObject == nullptr || !TypeObject->IsNative())
-			{
-				continue;
-			}
-			NativeTypeNames.Add(Type.CPPType.ToString());
-		}
-		NativeTypeNames.Sort();
-		FBlake3 NativeTypeNamesHasher;
-		for (const FString& NativeTypeName : NativeTypeNames)
-		{
-			// The terminator keeps the names apart in the stream, so two name sets cannot hash the same.
-			NativeTypeNamesHasher.Update(*NativeTypeName, NativeTypeName.NumBytesWithNull());
-		}
-		const FBlake3Hash NativeTypeNamesHash = NativeTypeNamesHasher.Finalize();
-		Context.Update(&NativeTypeNamesHash, sizeof(NativeTypeNamesHash));
-	}
 }
 #endif
 

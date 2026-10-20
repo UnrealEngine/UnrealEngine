@@ -268,6 +268,14 @@ void FRigDispatch_AnimAttributeBase::RegisterDependencyTypes_NoLock(FRigVMRegist
 	Super::RegisterDependencyTypes_NoLock(InRegistry);
 
 	InRegistry->FindOrAddType_NoLock(FRigVMTemplateArgumentType(), true);
+
+	// A localized registry only needs the attribute types its permutations use, and those arrive with the
+	// permutations. Taking every registered type here would make the cooked bytes of every rig that reads or
+	// writes an attribute depend on which attribute types the cooking process had registered.
+	if (!InRegistry->IsGlobalRegistry())
+	{
+		return;
+	}
 	
 	TArray<TWeakObjectPtr<const UScriptStruct>> AttributeTypes = UE::Anim::AttributeTypes::GetRegisteredTypes();
 	for (TWeakObjectPtr<const UScriptStruct> Type : AttributeTypes)
