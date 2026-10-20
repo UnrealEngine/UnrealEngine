@@ -838,7 +838,7 @@ UObject* UDataflowScriptingSubsystem::CreateAssetWithDataflow(UClass* AssetClass
 	const UE::Dataflow::InstanceUtils::EDataflowSupport Support = UE::Dataflow::InstanceUtils::GetDataflowSupport(AssetClass);
 	if (Support == UE::Dataflow::InstanceUtils::EDataflowSupport::Attachment)
 	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetClass"), FString::Printf(TEXT("'%s' assets are not created from a Dataflow graph: give an existing one a graph with SetDataflowFromTemplate."), *AssetClass->GetName()));
+		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetClass"), FString::Printf(TEXT("'%s' assets are not created from a Dataflow graph: give an existing one a graph with SetDataflowFromTemplate."), AssetClass ? *AssetClass->GetName() : TEXT("None")));
 		return nullptr;
 	}
 	if (Support != UE::Dataflow::InstanceUtils::EDataflowSupport::Native || AssetClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
