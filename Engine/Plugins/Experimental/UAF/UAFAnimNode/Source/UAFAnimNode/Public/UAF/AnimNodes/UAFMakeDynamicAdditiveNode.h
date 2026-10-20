@@ -30,11 +30,24 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx SourceNode;
 
-		// Whether to compute the additive delta in mesh space (rotation only).
+		// The space to compute the additive delta in.
+		// Mesh and root space only affect rotations.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
-		bool bMeshSpaceAdditive = false;
+		EUAFAdditiveSpace AdditiveSpace = EUAFAdditiveSpace::Local;
+
+#if WITH_EDITORONLY_DATA
+		// Replaced by AdditiveSpace, Upgrade converts it.
+		// Delete this and Upgrade together once every asset has been resaved.
+		UPROPERTY()
+		bool bMeshSpaceAdditive_DEPRECATED = false;
+#endif
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+#if WITH_EDITORONLY_DATA
+		// FUAFAnimNodeDesc impl
+		UE_API virtual TInstancedStruct<FUAFAnimNodeDesc> Upgrade(TConstArrayView<FName> ConnectedInputNames) const override;
+#endif
 	};
 
 	class FUAFMakeDynamicAdditiveNode : public FUAFAnimNode

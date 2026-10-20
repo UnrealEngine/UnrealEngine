@@ -10,6 +10,7 @@
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "UAFLayerStack_EditorData.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
+#include "UAF/AnimOps/UAFMakeDynamicAdditiveAnimOp.h"
 #include "UAFLayer.generated.h"
 
 namespace UE::UAF
@@ -84,6 +85,8 @@ public:
 	
 	void BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges = false) const;
 
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -156,9 +159,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
 	FBindableName AdditiveCounterCachedPoseName;
 
-	// If the cached dynamic additive should be created in local or mesh space
+	// The space the cached dynamic additive is created in.
+	// Mesh and root space only affect rotations.
+	// Root space follows any root rotation, including tilt (e.g. on slopes), which is not desired for every character.
 	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
-	bool bCreateMeshSpaceAdditive = false;
+	UE::UAF::EUAFAdditiveSpace DynamicAdditiveSpace = UE::UAF::EUAFAdditiveSpace::Local;
+
+	// Replaced by DynamicAdditiveSpace, PostLoad converts it.
+	UPROPERTY()
+	bool bCreateMeshSpaceAdditive_DEPRECATED = false;
 
 	friend class  UE::UAF::Layering::SLayer;
 	friend class  UE::UAF::Layering::SLayerName;

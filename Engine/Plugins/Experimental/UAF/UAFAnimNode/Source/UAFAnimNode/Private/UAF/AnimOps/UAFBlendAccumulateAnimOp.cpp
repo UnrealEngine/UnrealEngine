@@ -2,6 +2,7 @@
 
 #include "UAF/AnimOps/UAFBlendAccumulateAnimOp.h"
 
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/Accumulate.h"
 
@@ -38,6 +39,15 @@ namespace UE::UAF
 		else if (InputB.IsEmpty())
 		{
 			Evaluator.GetEvaluationStack().Push(MoveTemp(InputRefB));
+		}
+		else if (InputA.GetValueSpace() != InputB.GetValueSpace())
+		{
+			// Their spaces differ (e.g. additives in different spaces), return an empty pose.
+			FPoseValueBundleStack EmptyBundle(Evaluator.GetActiveNamedSet());
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+			UE_LOGFMT(LogAnimation, Error,
+				"FUAFBlendAccumulateAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{SpaceA}] - Input B [{SpaceB}]. Returning an empty pose instead.",
+				InputA.GetValueSpace().ToString(), InputB.GetValueSpace().ToString());
 		}
 		else
 		{

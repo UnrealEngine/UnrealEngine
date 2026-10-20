@@ -45,6 +45,7 @@ namespace UE::UAF::Transformers
 		// Output = Base + Lerp(Identity, Additive, Weight)
 		// A weight above 1.0 extrapolates the additive
 		// This function supports outputting to either input
+		// The base must already be in the rotation space of the additive (local, mesh rotation or root rotation).
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
 			const FValueBundle& Base,
@@ -57,6 +58,7 @@ namespace UE::UAF::Transformers
 		// Output = Base + Lerp(Identity, Additive, HasValueWeight ? ValueWeight : DefaultWeight)
 		// A weight above 1.0 extrapolates the additive
 		// This function supports outputting to either input
+		// The base must already be in the rotation space of the additive (local, mesh rotation or root rotation).
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
 			const FValueBundle& Base,

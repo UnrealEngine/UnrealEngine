@@ -50,15 +50,27 @@ namespace UE::UAF
 		UPROPERTY()
 		FBindableName CachedPoseName;
 
-		// If true, the additive is computed in mesh space instead of local space.
+		// The space to compute the additive in.
 		UPROPERTY()
-		bool bCreateMeshSpaceAdditive = false;
+		EUAFAdditiveSpace AdditiveSpace = EUAFAdditiveSpace::Local;
+
+#if WITH_EDITORONLY_DATA
+		// Replaced by AdditiveSpace, Upgrade converts it.
+		// Delete this and Upgrade together once every asset has been resaved.
+		UPROPERTY()
+		bool bCreateMeshSpaceAdditive_DEPRECATED = false;
+#endif
 
 		// If true, ensures that a copy of the pose that is already on the eval stack remains available on the stack.
 		UPROPERTY()
 		bool bKeepPoseOnStack = false;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+#if WITH_EDITORONLY_DATA
+		// FUAFAnimNodeDesc impl
+		UE_API virtual TInstancedStruct<FUAFAnimNodeDesc> Upgrade(TConstArrayView<FName> ConnectedInputNames) const override;
+#endif
 	};
 
 	class FUAFMakeAndCacheAdditivePoseNode : public FUAFModifierAnimNode

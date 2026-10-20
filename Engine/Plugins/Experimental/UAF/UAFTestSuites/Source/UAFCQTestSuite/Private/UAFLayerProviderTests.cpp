@@ -23,6 +23,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
+#include "UAF/AnimNodes/UAFMakeDynamicAdditiveNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
@@ -317,6 +318,109 @@ TEST_CLASS(FUAFLayerContentProviderWithInputTests, "Animation.UAF.Layering")
 		ASSERT_THAT(IsNotNull(ReadDesc, TEXT("The base layer must read the cached pose instead of copying the top of the stack")));
 		ASSERT_THAT(AreEqual(0, ReadDesc->LayerIndex, TEXT("The reader and the cache node must derive the same key")));
 		ASSERT_THAT(AreEqual(0, Reports.Errors.Num()));
+	}
+};
+
+// The additive space authored on a layer is only honoured at runtime if it reaches the node that makes the dynamic additive.
+TEST_CLASS(FUAFLayerAdditiveSpaceTests, "Animation.UAF.Layering")
+{
+	TStrongObjectPtr<UUAFLayer> Layer;
+
+	// The pose caching settings are protected, authoring goes through the details panel.
+	template<typename MemberType>
+	MemberType& GetLayerMember(FName InMemberName)
+	{
+		const FProperty* Property = UUAFLayer::StaticClass()->FindPropertyByName(InMemberName);
+		check(Property != nullptr);
+		return *Property->ContainerPtrToValuePtr<MemberType>(Layer.Get());
+	}
+
+	BEFORE_EACH()
+	{
+		Layer = TStrongObjectPtr<UUAFLayer>(NewObject<UUAFLayer>(GetTransientPackage()));
+		Layer->RenameLayer("AdditiveSourceLayer");
+
+		TInstancedStruct<FUAFLayerContentProviderBase> Provider = ExternalPoseProviderHelpers::MakeExternalPoseProvider();
+		ExternalPoseProviderHelpers::GetProviderMember<FUAFInputVariableReference>(Provider, "ExternalPose") = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		Layer->SetLayerContentProvider(Provider);
+
+		// Both names are required for the layer to make a dynamic additive.
+		GetLayerMember<FBindableName>("AdditiveLayerCachedPoseName").SetConstantValue("AdditivePose");
+		GetLayerMember<FBindableName>("AdditiveCounterCachedPoseName").SetConstantValue("CounterpartPose");
+	}
+
+	AFTER_EACH()
+	{
+		Layer.Reset();
+	}
+
+	const FUAFMakeAndCacheAdditivePoseNodeDesc* CompileMakeAndCacheDesc(FUAFAnimNodeDescEx& OutAnimNodeData)
+	{
+		ExternalPoseProviderHelpers::FCompileReportScope Reports;
+		Layering::FLayerAnimNodeCreationContext Context(Reports.Settings);
+		Context.Layer = Layer.Get();
+
+		if (!Layer->CreateLayerContentAnimNodeDesc(Context, OutAnimNodeData) || !OutAnimNodeData.IsValid())
+		{
+			return nullptr;
+		}
+
+		return OutAnimNodeData.Get().GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+	}
+
+	TEST_METHOD(AnimNodeDesc_AdditiveSpaceReachesMakeAndCacheDesc)
+	{
+		for (const EUAFAdditiveSpace AdditiveSpace : { EUAFAdditiveSpace::Local, EUAFAdditiveSpace::Mesh, EUAFAdditiveSpace::Root })
+		{
+			GetLayerMember<EUAFAdditiveSpace>("DynamicAdditiveSpace") = AdditiveSpace;
+
+			FUAFAnimNodeDescEx AnimNodeData;
+			const FUAFMakeAndCacheAdditivePoseNodeDesc* MakeAndCacheDesc = CompileMakeAndCacheDesc(AnimNodeData);
+			ASSERT_THAT(IsNotNull(MakeAndCacheDesc, TEXT("A layer with both additive pose names must make a dynamic additive")));
+			ASSERT_THAT(IsTrue(MakeAndCacheDesc->AdditiveSpace == AdditiveSpace, TEXT("The authored additive space must reach the node making the additive")));
+		}
+	}
+
+	TEST_METHOD(AnimNodeDesc_DefaultLayerCreatesLocalSpaceAdditive)
+	{
+		FUAFAnimNodeDescEx AnimNodeData;
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* MakeAndCacheDesc = CompileMakeAndCacheDesc(AnimNodeData);
+		ASSERT_THAT(IsNotNull(MakeAndCacheDesc));
+		ASSERT_THAT(IsTrue(MakeAndCacheDesc->AdditiveSpace == EUAFAdditiveSpace::Local, TEXT("Existing layers must keep creating local space additives")));
+	}
+
+	// Layers saved with the mesh space bool must keep creating mesh space additives.
+	TEST_METHOD(PostLoad_UpgradesDeprecatedMeshSpaceFlag)
+	{
+		// Deprecated properties keep the saved name without the suffix, so old data loads into them.
+		GetLayerMember<bool>("bCreateMeshSpaceAdditive") = true;
+		Layer->PostLoad();
+
+		ASSERT_THAT(IsTrue(GetLayerMember<EUAFAdditiveSpace>("DynamicAdditiveSpace") == EUAFAdditiveSpace::Mesh));
+		ASSERT_THAT(IsFalse(GetLayerMember<bool>("bCreateMeshSpaceAdditive"), TEXT("The deprecated flag must be cleared once converted")));
+	}
+
+	TEST_METHOD(Upgrade_ConvertsDeprecatedMeshSpaceFlagsOnDescs)
+	{
+		FUAFMakeDynamicAdditiveNodeDesc MakeDynamicAdditiveDesc;
+		ASSERT_THAT(IsFalse(MakeDynamicAdditiveDesc.Upgrade({}).IsValid(), TEXT("A descriptor without the deprecated flag holds nothing to convert")));
+
+		MakeDynamicAdditiveDesc.bMeshSpaceAdditive_DEPRECATED = true;
+		const TInstancedStruct<FUAFAnimNodeDesc> UpgradedMakeDynamicAdditive = MakeDynamicAdditiveDesc.Upgrade({});
+		const FUAFMakeDynamicAdditiveNodeDesc* UpgradedMakeDynamicAdditiveDesc = UpgradedMakeDynamicAdditive.GetPtr<FUAFMakeDynamicAdditiveNodeDesc>();
+		ASSERT_THAT(IsNotNull(UpgradedMakeDynamicAdditiveDesc));
+		ASSERT_THAT(IsTrue(UpgradedMakeDynamicAdditiveDesc->AdditiveSpace == EUAFAdditiveSpace::Mesh));
+		ASSERT_THAT(IsFalse(UpgradedMakeDynamicAdditiveDesc->bMeshSpaceAdditive_DEPRECATED));
+
+		FUAFMakeAndCacheAdditivePoseNodeDesc MakeAndCacheDesc;
+		ASSERT_THAT(IsFalse(MakeAndCacheDesc.Upgrade({}).IsValid(), TEXT("A descriptor without the deprecated flag holds nothing to convert")));
+
+		MakeAndCacheDesc.bCreateMeshSpaceAdditive_DEPRECATED = true;
+		const TInstancedStruct<FUAFAnimNodeDesc> UpgradedMakeAndCache = MakeAndCacheDesc.Upgrade({});
+		const FUAFMakeAndCacheAdditivePoseNodeDesc* UpgradedMakeAndCacheDesc = UpgradedMakeAndCache.GetPtr<FUAFMakeAndCacheAdditivePoseNodeDesc>();
+		ASSERT_THAT(IsNotNull(UpgradedMakeAndCacheDesc));
+		ASSERT_THAT(IsTrue(UpgradedMakeAndCacheDesc->AdditiveSpace == EUAFAdditiveSpace::Mesh));
+		ASSERT_THAT(IsFalse(UpgradedMakeAndCacheDesc->bCreateMeshSpaceAdditive_DEPRECATED));
 	}
 };
 
