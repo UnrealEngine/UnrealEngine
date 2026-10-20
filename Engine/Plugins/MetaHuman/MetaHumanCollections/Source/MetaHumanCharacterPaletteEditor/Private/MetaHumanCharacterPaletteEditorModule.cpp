@@ -6,6 +6,8 @@
 #include "Customizations/CollectionInstanceParametersCustomization.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanCharacterPaletteItemWrapper.h"
+#include "MetaHumanUnappliedEditsExitPrompt.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "PaletteEditor/MetaHumanCharacterPaletteEditorToolkit.h"
 #include "MetaHumanSDKEditor.h"
 #include "MessageLogModule.h"
@@ -37,11 +39,29 @@ void FMetaHumanCharacterPaletteEditorModule::StartupModule()
 	PropertyEditorModule.RegisterCustomClassLayout(
 		UMetaHumanPaletteEditorCollectionInstanceParameters::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCollectionInstanceParametersCustomization::MakeInstance));
+
+	if (!IsRunningCommandlet())
+	{
+		if (IMainFrameModule* MainFrameModule = FModuleManager::LoadModulePtr<IMainFrameModule>("MainFrame"))
+		{
+			CanCloseEditorHandle = MainFrameModule->RegisterCanCloseEditor(
+				IMainFrameModule::FMainFrameCanCloseEditor::CreateStatic(&UE::MetaHuman::PromptForUnappliedEditsBeforeEditorExit));
+		}
+	}
 }
 
 void FMetaHumanCharacterPaletteEditorModule::ShutdownModule()
 {
 	FMetaHumanCharacterPaletteEditorCommands::Unregister();
+
+	if (CanCloseEditorHandle.IsValid())
+	{
+		if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+		{
+			MainFrameModule->UnregisterCanCloseEditor(CanCloseEditorHandle);
+		}
+		CanCloseEditorHandle.Reset();
+	}
 
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && UObjectInitialized() && !IsEngineExitRequested())
 	{

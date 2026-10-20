@@ -6,18 +6,23 @@
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanCollectionEditingSubsystem.h"
+#include "MetaHumanInstanceEditingSession.h"
+#include "MetaHumanInstanceSessionHandle.h"
 
 #include "MetaHumanCharacterPipelineSpecification.h"
 
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MessageDialog.h"
-#include "Subsystems/AssetEditorSubsystem.h"
+#include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
+#include "UObject/StrongObjectPtr.h"
 
 extern UNREALED_API class UEditorEngine* GEditor;
 
@@ -179,7 +184,10 @@ public:
 		RebuildTargetList();
 	}
 
-	bool WasConfirmed() const { return bConfirmed; }
+	bool WasConfirmed() const
+	{
+		return bConfirmed;
+	}
 
 	TArray<FMetaHumanPaletteItemKey> GetSelectedSourceItems() const
 	{
@@ -431,6 +439,72 @@ private:
 namespace UE::MetaHuman
 {
 
+namespace
+{
+const TCHAR* ReplaceItemClientLabel = TEXT("Replace Item");
+}
+
+EInstanceReplacementResult StageInstanceSlotSelectionReplacement(UMetaHumanInstanceEditingSession* Session,
+	const TArray<FMetaHumanPipelineSlotSelection>& NewSelections)
+{
+	if (!Session || !Session->IsActive())
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	if (Session->HasMatchingSlotSelections(NewSelections))
+	{
+		return EInstanceReplacementResult::Unchanged;
+	}
+	// The user stages the replacement into the shared session, which may be in use by an editor or a script.
+	UMetaHumanCollectionEditingSubsystem* EditingSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>();
+	UMetaHumanInstanceSessionHandle* Handle = EditingSubsystem->OpenInstanceSessionHandle(Session->GetSourceInstance(), EMetaHumanSessionClientKind::Interactive, ReplaceItemClientLabel);
+	if (!Handle)
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	ON_SCOPE_EXIT
+	{
+		Handle->Close();
+	};
+	const FScopedTransaction Transaction(LOCTEXT("ReplaceItem_Transaction", "Replace MetaHuman Instance selections"));
+	if (!Handle->ReplaceSlotSelections(NewSelections))
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	// An open Instance editor with Auto Apply enabled applies the replacement when it's staged.
+	return Session->HasUnappliedEdits() ? EInstanceReplacementResult::Staged : EInstanceReplacementResult::Applied;
+}
+
+EInstanceReplacementResult ApplyInstanceSlotSelectionReplacement(UMetaHumanInstance* Instance,
+	const TArray<FMetaHumanPipelineSlotSelection>& NewSelections)
+{
+	UMetaHumanCollectionEditingSubsystem* EditingSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>();
+	if (!IsValid(Instance) || EditingSubsystem->FindInstanceSession(Instance))
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	UMetaHumanInstanceSessionHandle* Handle = EditingSubsystem->OpenInstanceSessionHandle(Instance, EMetaHumanSessionClientKind::Interactive, ReplaceItemClientLabel);
+	if (!Handle)
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	ON_SCOPE_EXIT
+	{
+		// Releases the session, which no other client was using.
+		EditingSubsystem->ReleaseInstanceSession(Instance, true);
+	};
+	if (Handle->GetSession()->HasMatchingSlotSelections(NewSelections))
+	{
+		return EInstanceReplacementResult::Unchanged;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("ReplaceItem_Transaction", "Replace MetaHuman Instance selections"));
+	if (!Handle->ReplaceSlotSelections(NewSelections))
+	{
+		return EInstanceReplacementResult::Failed;
+	}
+	return Handle->TryApplyChanges().HasValue() ? EInstanceReplacementResult::Applied : EInstanceReplacementResult::Failed;
+}
+
 void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 {
 	TArray<UMetaHumanInstance*> Instances = InInstances;
@@ -439,46 +513,22 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 		return;
 	}
 
-	// Check for open asset editors and warn the user
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	TArray<UMetaHumanInstance*> InstancesWithOpenEditors;
-	for (UMetaHumanInstance* Instance : Instances)
+	UMetaHumanCollectionEditingSubsystem* EditingSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>();
+	TArray<TStrongObjectPtr<UMetaHumanInstanceEditingSession>> ExistingSessions;
+	TArray<TStrongObjectPtr<UMetaHumanInstance>> InstanceReferences;
+	for (int32 Index = 0; Index < Instances.Num(); ++Index)
 	{
-		if (AssetEditorSubsystem->FindEditorForAsset(Instance, /*bFocusIfOpen=*/ false) != nullptr)
-		{
-			InstancesWithOpenEditors.Add(Instance);
-		}
-	}
-
-	if (InstancesWithOpenEditors.Num() > 0)
-	{
-		FString OpenEditorList;
-		for (const UMetaHumanInstance* OpenInstance : InstancesWithOpenEditors)
-		{
-			OpenEditorList += TEXT("\n  - ") + OpenInstance->GetName();
-		}
-
-		const FText WarningMessage = FText::Format(
-			LOCTEXT("ReplaceItem_OpenEditors",
-				"The following {0}|plural(one=Instance has an,other=Instances have) "
-				"open asset {0}|plural(one=editor,other=editors). Any unapplied edits will be lost:{1}\n\n"
-				"Do you want to continue?"),
-			FText::AsNumber(InstancesWithOpenEditors.Num()),
-			FText::FromString(OpenEditorList));
-
-		const EAppReturnType::Type Response = FMessageDialog::Open(
-			EAppMsgCategory::Warning,
-			EAppMsgType::YesNo,
-			WarningMessage);
-
-		if (Response == EAppReturnType::No)
+		if (!IsValid(Instances[Index]))
 		{
 			return;
 		}
-
-		for (UMetaHumanInstance* OpenInstance : InstancesWithOpenEditors)
+		UMetaHumanInstanceEditingSession* Session = EditingSubsystem->FindInstanceSession(Instances[Index]);
+		ExistingSessions.Emplace(Session);
+		InstanceReferences.Emplace(Instances[Index]);
+		if (Session)
 		{
-			AssetEditorSubsystem->CloseAllEditorsForAsset(OpenInstance);
+			// Read the same workspace as the editor or Python; cancellation never discards it.
+			Instances[Index] = Session->GetStagedInstance();
 		}
 	}
 
@@ -662,6 +712,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 		PipelineSpec = Pipeline->GetSpecification();
 	}
 	int32 SuccessCount = 0;
+	int32 StagedCount = 0;
 	TArray<FString> FailedInstances;
 	bool bAskedPipelineOverride = false;
 	bool bAllowPipelineOverride = false;
@@ -700,7 +751,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 
 			if (SourceKeys.Contains(Selection.SelectedItem))
 			{
-				bChanged = true;
+				bChanged |= bRemoveOnly || Selection.SelectedItem != TargetKeyForInstance;
 
 				// If target is null (None/remove), we simply omit this selection to remove it
 				if (!bRemoveOnly && !TargetKeyForInstance.IsNull())
@@ -709,18 +760,18 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 					ReplacedSelection.ParentItemPath = Selection.ParentItemPath;
 					ReplacedSelection.SlotName = Selection.SlotName;
 					ReplacedSelection.SelectedItem = TargetKeyForInstance;
-					NewSelections.Add(ReplacedSelection);
+					NewSelections.AddUnique(ReplacedSelection);
 				}
 			}
 			else
 			{
-				NewSelections.Add(Selection);
+				NewSelections.AddUnique(Selection);
 			}
 		}
 
 		if (!bChanged)
 		{
-			// No matching selections found -- nothing to do for this Instance
+			// No matching selections, or the selected target is already in use.
 			continue;
 		}
 
@@ -769,7 +820,7 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 							"{0}: {1}\n\n"
 							"The MetaHuman Instance will not assemble correctly if it contains "
 							"selections that are not allowed by the pipeline.\n\n"
-							"Do you want to apply this replacement anyway?"),
+							"Do you want to continue with this replacement anyway?"),
 						FText::FromString(Instance->GetName()),
 						DisallowedReason);
 
@@ -789,50 +840,28 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 			}
 		}
 
-		// Apply the new selections: clear all existing selections and re-add
-		// We need to remove old selections and add new ones through the public API
-		// First remove all current selections
-		for (const FMetaHumanPipelineSlotSelectionData& SelectionData : CurrentSelections)
+		UMetaHumanInstanceEditingSession* Session = ExistingSessions[InstanceIdx].Get();
+		if (EditingSubsystem->FindInstanceSession(InInstances[InstanceIdx]) != Session)
 		{
-			Instance->TryRemoveSlotSelection(SelectionData.Selection);
-		}
-
-		// Then add the new selections
-		bool bAddFailed = false;
-		for (const FMetaHumanPipelineSlotSelection& NewSelection : NewSelections)
-		{
-			if (!Instance->TryAddSlotSelection(NewSelection))
-			{
-				bAddFailed = true;
-				FailedInstances.Add(FString::Printf(TEXT("%s: failed to add slot selection for slot '%s'"),
-					*Instance->GetName(), *NewSelection.SlotName.ToString()));
-				break;
-			}
-		}
-
-		if (bAddFailed)
-		{
-			// Rollback: restore the original selections to avoid leaving the
-			// instance in a partially-mutated state.
-			const TArray<FMetaHumanPipelineSlotSelectionData> SuccessfulNewSelections = Instance->GetSlotSelectionData();
-			for (const FMetaHumanPipelineSlotSelectionData& PartialData : SuccessfulNewSelections)
-			{
-				Instance->TryRemoveSlotSelection(PartialData.Selection);
-			}
-
-			for (const FMetaHumanPipelineSlotSelectionData& OriginalData : CurrentSelections)
-			{
-				// This is a best effort to recover from the failure.
-				//
-				// It shouldn't fail, and if it does there's nothing more we can do.
-				ensure(Instance->TryAddSlotSelection(OriginalData.Selection));
-			}
-
+			FailedInstances.Add(FString::Printf(TEXT("%s: its editing session changed while the dialog was open; retry the replacement"), *Instance->GetName()));
 			continue;
 		}
-
-		Instance->MarkPackageDirty();
-		Instance->NotifyAssemblyOutputInvalidated();
+		const EInstanceReplacementResult Result = Session
+			? StageInstanceSlotSelectionReplacement(Session, NewSelections)
+			: ApplyInstanceSlotSelectionReplacement(InInstances[InstanceIdx], NewSelections);
+		if (Result == EInstanceReplacementResult::Failed)
+		{
+			FailedInstances.Add(FString::Printf(TEXT("%s: failed to replace slot selections"), *Instance->GetName()));
+			continue;
+		}
+		if (Result == EInstanceReplacementResult::Unchanged)
+		{
+			continue;
+		}
+		if (Result == EInstanceReplacementResult::Staged)
+		{
+			++StagedCount;
+		}
 		++SuccessCount;
 	}
 
@@ -855,13 +884,18 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanInstance*>& InInstances)
 		ResultMessage = FText::Format(
 			LOCTEXT("ReplaceItem_PartialSuccess",
 				"Successfully updated {0} {0}|plural(one=Instance,other=Instances).\n\n"
-				"{1} {1}|plural(one=Instance,other=Instances) could not be updated because the pipeline "
-				"does not allow the resulting slot selections:{2}"),
+				"{1} {1}|plural(one=Instance,other=Instances) could not be updated:{2}"),
 			FText::AsNumber(SuccessCount),
 			FText::AsNumber(FailedInstances.Num()),
 			FText::FromString(FailedList));
 	}
 
+	if (StagedCount > 0)
+	{
+		ResultMessage = FText::Format(
+			LOCTEXT("ReplaceItem_StagedResults", "{0}\n\nReplacements for {1} {1}|plural(one=Instance,other=Instances) with an existing editing session are staged only. Use Apply in the Instance editor to commit them. Other staged edits are preserved."),
+			ResultMessage, FText::AsNumber(StagedCount));
+	}
 	FMessageDialog::Open(EAppMsgCategory::Info, EAppMsgType::Ok, ResultMessage);
 }
 

@@ -39,6 +39,10 @@ public:
 		return bIsCollectionEditable;
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
+	FBaseAssetToolkit* GetToolkitForTesting() const { return ToolkitInstance; }
+#endif
+
 	/** The Collection is the object being edited. Instance will be the Collection's default instance. */
 	void SetObjectToEdit(UMetaHumanCollection* InObject);
 	/** The Instance is the object being edited. Its Collection will be accessible but not editable. */

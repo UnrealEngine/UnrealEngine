@@ -10,6 +10,14 @@
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPaletteItemWrapper.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanCollectionEditingSubsystem.h"
+#include "MetaHumanCollectionEditingSession.h"
+#include "MetaHumanCollectionSessionHandle.h"
+#include "MetaHumanEditingSessionBase.h"
+#include "MetaHumanInstanceEditingSession.h"
+#include "MetaHumanInstanceSessionHandle.h"
+#include "MetaHumanSessionHandleBase.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
 
@@ -20,13 +28,25 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "IDetailTreeNode.h"
+#include "PropertyHandle.h"
+#endif
+#include "Misc/App.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/ScopeExit.h"
+#include "Containers/Ticker.h"
 #include "Selection.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolMenus.h"
 #include "Dialog/SCustomDialog.h"
 #include "Widgets/SCollectionItemTileView.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/StructuredLog.h"
@@ -40,6 +60,8 @@ static const FName ItemInstanceParametersTabID("ItemInstanceParameters");
 
 namespace UE::MetaHuman::Private
 {
+	static const TCHAR* AssetEditorClientLabel = TEXT("Asset Editor");
+
 	static void ShowFailureNotification(const FText& InMessage)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "{Message}", InMessage.ToString());
@@ -59,6 +81,45 @@ namespace UE::MetaHuman::Private
 			NotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
 			NotificationItem->ExpireAndFadeout();
 		}
+	}
+
+	/**
+	 * Asks whether Apply may go ahead despite an undo conflict. Unattended, nobody can be asked, so the
+	 * conflict is reported and Apply doesn't go ahead.
+	 */
+	static bool ConfirmApplyDespiteUndoConflict(bool bRetiredStagingGraph, const FString& AssetName)
+	{
+		const FText Message = bRetiredStagingGraph
+			? LOCTEXT("ApplyRetiredGraphConflictMessage",
+				"An Undo or Redo changed an earlier version of the staged edits, so that change is not part of what will be applied.\n\n"
+				"Applying commits the staged edits as they are now.")
+			: LOCTEXT("ApplyCommittedUndoConflictMessage",
+				"The committed asset was changed by an Undo or Redo after these edits were staged.\n\n"
+				"Applying replaces that change with the staged edits.");
+		if (FApp::IsUnattended())
+		{
+			ShowFailureNotification(Message);
+			return false;
+		}
+
+		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(FText::Format(LOCTEXT("ApplyDespiteUndoConflictTitleFmt", "Apply Anyway? -- {0}"), FText::FromString(AssetName)))
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(Message)
+				.AutoWrapText(true)
+			]
+			.Buttons({
+				SCustomDialog::FButton(LOCTEXT("ApplyDespiteUndoConflict", "Apply anyway")),
+				SCustomDialog::FButton(LOCTEXT("CancelApplyDespiteUndoConflict", "Cancel"))
+					.SetPrimary(true)
+					.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
+					.SetFocus()
+			});
+
+		// ShowModal returns the index of the button pressed, or -1 if the window was closed
+		return Dialog->ShowModal() == 0;
 	}
 }
 
@@ -129,8 +190,13 @@ FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit
 
 	if (Editor->IsCollectionEditable())
 	{
-		PreviewCollection = TStrongObjectPtr(DuplicateObject<UMetaHumanCollection>(Editor->GetMetaHumanCollection(), Editor));
-		PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
+		CollectionSessionHandle = TStrongObjectPtr(GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>()->OpenCollectionSessionHandle(
+			Editor->GetMetaHumanCollection(), EMetaHumanSessionClientKind::Interactive, UE::MetaHuman::Private::AssetEditorClientLabel));
+		check(CollectionSessionHandle.IsValid());
+		CollectionEditingSession = TStrongObjectPtr(CollectionSessionHandle->GetSession());
+		PreviewCollection = TStrongObjectPtr(CollectionEditingSession->GetStagedCollection());
+		PreviewInstance = TStrongObjectPtr(CollectionEditingSession->GetStagedInstance());
+		LastPresentedPipeline = PreviewCollection->GetMutablePipeline();
 		bPreviewCollectionNeedsBuild = true;
 
 		// Never auto-apply instance edits to a Collection. They have to be applied along with the 
@@ -143,7 +209,53 @@ FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit
 		bShouldAutoApplyInstanceEdits = false;
 	}
 
-	PreviewInstance = TStrongObjectPtr(DuplicateObject<UMetaHumanInstance>(Editor->GetMetaHumanInstance(), Editor));
+	if (!Editor->IsCollectionEditable())
+	{
+		InstanceSessionHandle = TStrongObjectPtr(GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>()->OpenInstanceSessionHandle(
+			Editor->GetMetaHumanInstance(), EMetaHumanSessionClientKind::Interactive, UE::MetaHuman::Private::AssetEditorClientLabel));
+		check(InstanceSessionHandle.IsValid());
+		InstanceEditingSession = TStrongObjectPtr(InstanceSessionHandle->GetSession());
+		PreviewInstance = TStrongObjectPtr(InstanceEditingSession->GetStagedInstance());
+	}
+}
+
+FMetaHumanCharacterPaletteEditorToolkit::~FMetaHumanCharacterPaletteEditorToolkit()
+{
+	if (PreviewCollection.IsValid())
+	{
+		PreviewCollection->OnPipelineChanged.RemoveAll(this);
+		PreviewCollection->OnCollectionBuilt.RemoveAll(this);
+	}
+	if (UMetaHumanCharacterPaletteAssetEditor* Editor = GetMutableCharacterEditor())
+	{
+		if (UMetaHumanCollection* Collection = Editor->GetMetaHumanCollection())
+		{
+			Collection->OnCollectionBuilt.RemoveAll(this);
+		}
+	}
+	if (CollectionEditingSession.IsValid())
+	{
+		CollectionEditingSession->OnSessionChanged.RemoveAll(this);
+		CollectionEditingSession->OnChangesApplied.RemoveAll(this);
+		CollectionEditingSession->OnDirectSettingsChanged.RemoveAll(this);
+		CollectionEditingSession->OnCollectionBuildInvalidated.RemoveAll(this);
+		CollectionEditingSession->OnInstanceChanged.RemoveAll(this);
+		CollectionEditingSession->OnItemKeyChanged.RemoveAll(this);
+	}
+	if (InstanceEditingSession.IsValid())
+	{
+		InstanceEditingSession->OnSessionChanged.RemoveAll(this);
+		InstanceEditingSession->OnChangesApplied.RemoveAll(this);
+	}
+	// Releases the session if no other client uses it and it has no unapplied edits.
+	if (CollectionSessionHandle.IsValid())
+	{
+		CollectionSessionHandle->Close();
+	}
+	if (InstanceSessionHandle.IsValid())
+	{
+		InstanceSessionHandle->Close();
+	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -183,14 +295,116 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView
 		.Label(LOCTEXT("PartsViewTab", "Items"))
 		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the items currently in this Collection"))
 		[
-			SAssignNew(PartsViewWidget, SCollectionItemTileView)
-			.MetaHumanInstance(PreviewInstance.Get())
-			.MetaHumanCollection(PreviewCollection.Get())
-			.OnSelectionChanged(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged)
-			.OnMouseButtonDoubleClick(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick)
-			.IsCollectionEditable(GetCharacterEditor()->IsCollectionEditable())
-			.OnCollectionModified(this, &FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+				.Padding(8.0f, 4.0f)
+				.Visibility_Lambda([this]()
+				{
+					return GetScriptClientsBannerText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text_Lambda([this]()
+						{
+							return GetScriptClientsBannerText();
+						})
+						.AutoWrapText(true)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("DismissScriptClients", "Dismiss"))
+						.ToolTipText(LOCTEXT("DismissScriptClientsTooltip", "Disconnect the agent from this asset. Its edits stay staged; you can still apply or discard them."))
+						.Visibility_Lambda([this]()
+						{
+							return HasActiveScriptClientsWithChanges() ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						.OnClicked_Lambda([this]()
+						{
+							DismissScriptClients();
+							return FReply::Handled();
+						})
+					]
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(PartsViewWidget, SCollectionItemTileView)
+				.MetaHumanInstance(PreviewInstance.Get())
+				.MetaHumanCollection(PreviewCollection.Get())
+				.OnSelectionChanged(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged)
+				.OnMouseButtonDoubleClick(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick)
+				.IsCollectionEditable(GetCharacterEditor()->IsCollectionEditable())
+				.CollectionSessionHandle(CollectionSessionHandle.Get())
+				.OnCollectionModified(this, &FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified)
+				.OnInstanceModified(this, &FMetaHumanCharacterPaletteEditorToolkit::OnDeferredInstanceSelectionModified)
+			]
 		];
+}
+
+UMetaHumanEditingSessionBase* FMetaHumanCharacterPaletteEditorToolkit::GetEditingSession() const
+{
+	if (CollectionEditingSession.IsValid())
+	{
+		return CollectionEditingSession.Get();
+	}
+	return InstanceEditingSession.Get();
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::HasActiveScriptClientsWithChanges() const
+{
+	const UMetaHumanEditingSessionBase* Session = GetEditingSession();
+	return Session && !Session->GetActiveScriptClientsWithChanges().IsEmpty();
+}
+
+FText FMetaHumanCharacterPaletteEditorToolkit::GetScriptClientsBannerText() const
+{
+	const UMetaHumanEditingSessionBase* Session = GetEditingSession();
+	if (!Session || !Session->IsActive())
+	{
+		return FText::GetEmpty();
+	}
+
+	const TArray<FString> ActiveClients = Session->GetActiveScriptClientsWithChanges();
+	if (!ActiveClients.IsEmpty())
+	{
+		int32 ChangeCount = 0;
+		for (const FString& Client : ActiveClients)
+		{
+			ChangeCount += Session->GetChangeCount(Client);
+		}
+		return FText::Format(LOCTEXT("ActiveScriptClientsBannerFmt", "{0} is working on this asset and has made {1} {1}|plural(one=change,other=changes) that aren't applied yet."),
+			FText::FromString(FString::Join(ActiveClients, TEXT(", "))), ChangeCount);
+	}
+
+	const TArray<FString> DepartedClients = Session->GetDepartedScriptClientsWithChanges();
+	if (!DepartedClients.IsEmpty() && Session->HasAnyUnappliedEdits())
+	{
+		return FText::Format(LOCTEXT("DepartedScriptClientsBannerFmt", "Edits by {0} are waiting for review. Apply or discard them."),
+			FText::FromString(FString::Join(DepartedClients, TEXT(", "))));
+	}
+	return FText::GetEmpty();
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::DismissScriptClients()
+{
+	if (UMetaHumanEditingSessionBase* Session = GetEditingSession())
+	{
+		Session->CloseScriptHandles(LOCTEXT("DismissedReason", "the user dismissed it in the asset editor"));
+	}
 }
 
 TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemDetails(const FSpawnTabArgs& Args)
@@ -259,8 +473,19 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick(TSharedPtr<
 	// If Item is null, the slot selection will be cleared
 	const FMetaHumanPaletteItemKey NewItemKey = Item.IsValid() ? Item->GetItemKey() : FMetaHumanPaletteItemKey();
 
-	bInstanceHasUnappliedEdits = true;
-	PreviewInstance->SetSingleSlotSelection(SlotName, NewItemKey);
+	{
+		const FScopedTransaction Transaction(LOCTEXT("SelectInstanceItemTransaction", "Change MetaHuman Instance selection"));
+		PreviewInstance->ClearAssemblyOutput();
+		// With Auto Apply, the transaction records the staged Instance, the committed Instance and the
+		// session's state together, so one Undo restores all three.
+		PreviewInstance->Modify();
+		PreviewInstance->SetSingleSlotSelection(SlotName, NewItemKey);
+		MarkSessionInstanceEdited();
+		if (bShouldAutoApplyInstanceEdits)
+		{
+			ApplyEditsToAsset();
+		}
+	}
 
 	if (PartsViewWidget.IsValid())
 	{
@@ -274,11 +499,6 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick(TSharedPtr<
 	}
 
 	UpdatePreview();
-
-	if (bShouldAutoApplyInstanceEdits)
-	{
-		ApplyEditsToAsset();
-	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(const FPropertyChangedEvent& Event)
@@ -372,7 +592,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	}
 
 	// Save off the key so that we can update CurrentlySelectedItemKey before calling 
-	// WriteItemToCollection, in case that call triggers another function on this object.
+	// updating the session, in case that call triggers another function on this object.
 	//
 	// This ensures that CurrentlySelectedItem and CurrentlySelectedItemKey are guaranteed to be in
 	// sync when any function is called.
@@ -382,20 +602,12 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	*CurrentlySelectedItem = ItemWrapper->Item;
 	CurrentlySelectedItemKey = ItemWrapper->Item.GetItemKey();
 
-	// Cosmetic-only edits shouldn't invalidate the collection build.
-	const FName ChangedMemberPropertyName = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
-	const FName DisplayNamePropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterPaletteItem, DisplayName);
-	const bool bAffectsBuild = (ChangedMemberPropertyName != DisplayNamePropertyName);
+	// Item Details only exist in the Collection editor, which always has a session.
+	check(CollectionEditingSession.IsValid());
 
-	// Commit the change back to the MetaHuman Collection asset as well
-	PartsViewWidget->WriteItemToCollection(OldItemKey, CurrentlySelectedItem.ToSharedRef(), bAffectsBuild);
-
-	if (!bAffectsBuild)
-	{
-		// Still mark the asset as having unapplied edits so the user is prompted to save, but
-		// don't trigger a preview rebuild.
-		bCollectionHasUnappliedEdits = true;
-	}
+	// Details ends its property transaction before this callback; transact the authoritative write separately.
+	const FScopedTransaction Transaction(LOCTEXT("EditCollectionItemTransaction", "Edit Collection item"));
+	CollectionSessionHandle->UpdateItem(OldItemKey, ItemWrapper->Item);
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event)
@@ -423,13 +635,21 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParamete
 
 	const FMetaHumanPaletteEditorItemInstanceParameters& EditedParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items[*ArrayIndexPtr];
 	
-	// TODO: Override only the property that has changed
-	const EMetaHumanInstanceParameterOverrideResult OverrideResult = PreviewInstance->OverrideInstanceParameters(EditedParameters.ItemPath, EditedParameters.InstanceParameters);
-	bInstanceHasUnappliedEdits = true;
-
-	if (!IsCollectionEditable() && bShouldAutoApplyInstanceEdits)
+	const bool bAutoApply = !IsCollectionEditable() && bShouldAutoApplyInstanceEdits;
+	EMetaHumanInstanceParameterOverrideResult OverrideResult;
 	{
-		ApplyEditsToAsset();
+		// These controls already contain the edit; session echoes must not recreate an active picker.
+		TGuardValue<bool> SessionNotificationGuard(bApplyingSharedSession, true);
+		const FScopedTransaction Transaction(LOCTEXT("EditInstanceParametersTransaction", "Edit MetaHuman Instance parameters"));
+		PreviewInstance->Modify();
+		// TODO: Override only the property that has changed
+		OverrideResult = PreviewInstance->OverrideInstanceParameters(EditedParameters.ItemPath, EditedParameters.InstanceParameters);
+		MarkSessionInstanceEdited();
+
+		if (bAutoApply)
+		{
+			ApplyEditsToAsset();
+		}
 	}
 
 	if (EnumHasAnyFlags(OverrideResult, EMetaHumanInstanceParameterOverrideResult::ReassemblyRequiredToApplyNewParameters))
@@ -438,9 +658,191 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParamete
 	}
 }
 
+void FMetaHumanCharacterPaletteEditorToolkit::ScheduleSharedCollectionRefresh()
+{
+	if (bSharedCollectionRefreshScheduled)
+	{
+		return;
+	}
+	bSharedCollectionRefreshScheduled = true;
+	TWeakPtr<FMetaHumanCharacterPaletteEditorToolkit> WeakToolkit = SharedThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakToolkit](float)
+	{
+		if (TSharedPtr<FMetaHumanCharacterPaletteEditorToolkit> Toolkit = WeakToolkit.Pin())
+		{
+			Toolkit->bSharedCollectionRefreshScheduled = false;
+			Toolkit->RefreshSharedCollectionPresentation();
+		}
+		return false;
+	}));
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::RefreshSharedCollectionPresentation()
+{
+	if (IsCollectionEditable() && PreviewCollection.IsValid())
+	{
+		UMetaHumanCollectionPipeline* Pipeline = PreviewCollection->GetMutablePipeline();
+		const bool bPipelineChanged = LastPresentedPipeline.Get() != Pipeline;
+		LastPresentedPipeline = Pipeline;
+		if (bSharedCollectionItemsNeedRefresh || bPipelineChanged)
+		{
+			// Rebuilding tiles replaces their item pointers. Clear stale details first.
+			if (ItemDetailsView.IsValid())
+			{
+				ItemDetailsView->SetObject(nullptr);
+			}
+			if (bPipelineChanged)
+			{
+				ClearInstanceParameterDetails();
+			}
+			CurrentlySelectedItem.Reset();
+			CurrentlySelectedItemKey = FMetaHumanPaletteItemKey();
+			if (PartsViewWidget.IsValid())
+			{
+				PartsViewWidget->Refresh(bSharedCollectionRefreshPreserveSelection);
+			}
+			RefreshInstanceParameterDisplayNames();
+		}
+		if (bSharedCollectionDetailsNeedRefresh || bPipelineChanged)
+		{
+			if (DetailsView.IsValid())
+			{
+				DetailsView->ForceRefresh();
+			}
+		}
+	}
+	else if (PartsViewWidget.IsValid())
+	{
+		PartsViewWidget->InvalidateSelectableState();
+	}
+	bSharedCollectionItemsNeedRefresh = false;
+	bSharedCollectionRefreshPreserveSelection = false;
+	bSharedCollectionDetailsNeedRefresh = false;
+	const bool bRefreshPreview = bSharedPreviewNeedsRefresh;
+	bSharedPreviewNeedsRefresh = false;
+	if (bRefreshPreview)
+	{
+		UpdatePreview();
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionBuildInvalidated()
+{
+	if (!bApplyingSharedSession)
+	{
+		bPreviewCollectionNeedsBuild = true;
+		bSharedPreviewNeedsRefresh = true;
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionInstanceChanged()
+{
+	if (!bApplyingSharedSession)
+	{
+		bSharedPreviewNeedsRefresh = true;
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionItemKeyChanged(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey)
+{
+	if (PartsViewWidget.IsValid())
+	{
+		PartsViewWidget->RemapSelectedItemKey(OldKey, NewKey);
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionSessionChanged()
+{
+	if (bApplyingSharedSession || !CollectionEditingSession.IsValid())
+	{
+		return;
+	}
+	// Also refresh without pending edits: an Undo can return the Collection to its committed state.
+	bSharedCollectionItemsNeedRefresh = true;
+	bSharedCollectionRefreshPreserveSelection = true;
+	bSharedCollectionDetailsNeedRefresh = true;
+	ScheduleSharedCollectionRefresh();
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionChangesApplied(bool bStagedCollectionReplaced)
+{
+	if (bStagedCollectionReplaced)
+	{
+		bPreviewCollectionNeedsBuild = true;
+	}
+	bSharedPreviewNeedsRefresh = true;
+	bSharedCollectionItemsNeedRefresh = true;
+	bSharedCollectionRefreshPreserveSelection = true;
+	bSharedCollectionDetailsNeedRefresh = true;
+	ScheduleSharedCollectionRefresh();
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionDirectSettingsChanged()
+{
+	TWeakPtr<FMetaHumanCharacterPaletteEditorToolkit> WeakToolkit = SharedThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakToolkit](float)
+	{
+		if (TSharedPtr<FMetaHumanCharacterPaletteEditorToolkit> Toolkit = WeakToolkit.Pin())
+		{
+			if (Toolkit->DetailsView.IsValid())
+			{
+				Toolkit->DetailsView->ForceRefresh();
+			}
+		}
+		return false;
+	}));
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedInstanceSessionChanged()
+{
+	if (bApplyingSharedSession)
+	{
+		return;
+	}
+	bSharedPreviewNeedsRefresh = true;
+	ScheduleSharedCollectionRefresh();
+
+	// Auto Apply covers the user's edits made outside this editor too, e.g. Replace Item. The editor applies
+	// its own edits itself, and edits by agents wait for review. Applying synchronously keeps the edit and
+	// the Apply in the caller's transaction, so one Undo reverts both.
+	const UMetaHumanSessionHandleBase* EditingHandle = InstanceEditingSession.IsValid() ? InstanceEditingSession->GetHandleUsedThisFrame() : nullptr;
+	if (bShouldAutoApplyInstanceEdits
+		&& EditingHandle
+		&& EditingHandle != InstanceSessionHandle.Get()
+		&& EditingHandle->GetClientKind() == EMetaHumanSessionClientKind::Interactive
+		&& InstanceEditingSession->HasUnappliedEdits())
+	{
+		ApplyEditsToAsset();
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnSharedInstanceChangesApplied()
+{
+	bSharedPreviewNeedsRefresh = true;
+	ScheduleSharedCollectionRefresh();
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::MarkSessionInstanceEdited()
+{
+	if (CollectionEditingSession.IsValid())
+	{
+		CollectionSessionHandle->NotifyStagedInstanceModified();
+	}
+	if (InstanceEditingSession.IsValid())
+	{
+		InstanceSessionHandle->NotifyStagedInstanceModified();
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnDeferredInstanceSelectionModified()
+{
+	MarkSessionInstanceEdited();
+	ScheduleSharedCollectionRefresh();
+}
+
 void FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified()
 {
-	bCollectionHasUnappliedEdits = true;
+	bSharedCollectionItemsNeedRefresh = true;
 	bPreviewCollectionNeedsBuild = true;
 
 	UpdatePreview();
@@ -448,23 +850,14 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified()
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingCollectionProperties(const FPropertyChangedEvent& Event)
 {
-	bCollectionHasUnappliedEdits = true;
-
-	// UnpackPathMode and UnpackFolderPath only affect where the cooked assets land on disk, so
-	// editing them shouldn't invalidate the build.
-	const FName ChangedMemberPropertyName = Event.MemberProperty ? Event.MemberProperty->GetFName() : NAME_None;
-	const FName UnpackPathModePropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackPathMode);
-	const FName UnpackFolderPathPropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackFolderPath);
-
-	const bool bAffectsBuild =
-		ChangedMemberPropertyName != UnpackPathModePropertyName
-		&& ChangedMemberPropertyName != UnpackFolderPathPropertyName;
-
-	if (bAffectsBuild)
+	if (UMetaHumanCollectionEditingSession::IsDirectCollectionSetting(Event.MemberProperty))
 	{
-		bPreviewCollectionNeedsBuild = true;
-		UpdatePreview();
+		return;
 	}
+
+	// The subsystem's property-change hook has already marked the session.
+	bPreviewCollectionNeedsBuild = true;
+	UpdatePreview();
 }
 
 AssetEditorViewportFactoryFunction FMetaHumanCharacterPaletteEditorToolkit::GetViewportDelegate()
@@ -552,6 +945,20 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
 
 void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 {
+	if (CollectionEditingSession.IsValid())
+	{
+		CollectionEditingSession->OnSessionChanged.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionSessionChanged);
+		CollectionEditingSession->OnChangesApplied.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionChangesApplied);
+		CollectionEditingSession->OnDirectSettingsChanged.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionDirectSettingsChanged);
+		CollectionEditingSession->OnCollectionBuildInvalidated.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionBuildInvalidated);
+		CollectionEditingSession->OnInstanceChanged.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionInstanceChanged);
+		CollectionEditingSession->OnItemKeyChanged.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedCollectionItemKeyChanged);
+	}
+	if (InstanceEditingSession.IsValid())
+	{
+		InstanceEditingSession->OnSessionChanged.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedInstanceSessionChanged);
+		InstanceEditingSession->OnChangesApplied.AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnSharedInstanceChangesApplied);
+	}
 	UpdatePreview();
 
 	// When editing a Collection, listen for property changes on the base Details view so we can
@@ -568,12 +975,30 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 	{
 		PreviewCollection->OnPipelineChanged.AddSPLambda(this, [this]()
 		{
+			bPreviewCollectionNeedsBuild = true;
+			bSharedCollectionItemsNeedRefresh = true;
+			bSharedCollectionDetailsNeedRefresh = true;
+			ScheduleSharedCollectionRefresh();
+		});
+
+		// The shared staging may also be built by another session client, e.g. a Python script.
+		//
+		// This is broadcast after the build has invalidated dependent Instances' assembly output,
+		// so that invalidation can't discard an assembly made here.
+		PreviewCollection->OnCollectionBuilt.AddSPLambda(this, [this]()
+		{
+			bPreviewCollectionNeedsBuild = false;
+			if (PreviewInstance.IsValid() && PreviewInstance->GetMetaHumanCollection() == PreviewCollection.Get())
+			{
+				PreviewInstance->Assemble(
+					FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
+			}
+
 			if (PartsViewWidget.IsValid())
 			{
-				PartsViewWidget->Refresh();
+				PartsViewWidget->InvalidateSelectableState();
+				PartsViewWidget->OnPreviewBuildComplete(true);
 			}
-			bPreviewCollectionNeedsBuild = true;
-			UpdatePreview();
 		});
 	}
 
@@ -581,17 +1006,14 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 	//
 	// Note that this could happen outside of this editor, e.g. if this is an Instance
 	// editor and the Collection it references is rebuilt by the Collection editor.
-	if (UMetaHumanCollection* const CollectionToWatch = PreviewInstance.IsValid()
-		? PreviewInstance->GetMetaHumanCollection()
-		: nullptr)
+	if (UMetaHumanCollection* const CollectionToWatch = GetCharacterEditor() ? GetCharacterEditor()->GetMetaHumanCollection() : nullptr)
 	{
 		CollectionToWatch->OnCollectionBuilt.AddSPLambda(this, [this]()
 		{
-			if (PartsViewWidget.IsValid())
+			if (!CollectionEditingSession.IsValid() || !CollectionEditingSession->IsBusy())
 			{
-				PartsViewWidget->Refresh();
+				ScheduleSharedCollectionRefresh();
 			}
-			UpdatePreview();
 		});
 	}
 
@@ -614,13 +1036,102 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 	ViewportClient->ToggleOrbitCamera(true);
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+TSharedPtr<IPropertyHandle> FMetaHumanCharacterPaletteEditorToolkit::FindDetailsPropertyHandleForTesting(EDetailsPanelForTesting Panel, FName PropertyName, const UStruct* OwnerStruct) const
+{
+	const TSharedPtr<IDetailsView>& View = Panel == EDetailsPanelForTesting::Asset ? DetailsView : ItemDetailsView;
+	if (!View.IsValid())
+	{
+		return nullptr;
+	}
+	TArray<TSharedRef<IDetailTreeNode>> Nodes = View->GetRootTreeNodes();
+	for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+	{
+		TSharedPtr<IPropertyHandle> Property = Nodes[Index]->CreatePropertyHandle();
+		if (Property.IsValid() && Property->GetProperty()
+			&& Property->GetProperty()->GetFName() == PropertyName
+			&& (!OwnerStruct || Property->GetProperty()->GetOwnerStruct() == OwnerStruct))
+		{
+			return Property;
+		}
+		TArray<TSharedRef<IDetailTreeNode>> Children;
+		Nodes[Index]->GetChildren(Children, true);
+		Nodes.Append(Children);
+	}
+	return nullptr;
+}
+
+FMetaHumanPaletteItemKey FMetaHumanCharacterPaletteEditorToolkit::GetSelectedItemKeyForTesting() const
+{
+	return CurrentlySelectedItemKey;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::RefreshSharedCollectionPresentationForTesting()
+{
+	RefreshSharedCollectionPresentation();
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::CompleteDeferredSelectionsForTesting()
+{
+	PartsViewWidget->OnPreviewBuildComplete(true);
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::ActivateItemForTesting(const FMetaHumanPaletteItemKey& ItemKey)
+{
+	FMetaHumanCharacterPaletteItem Item;
+	if (!PreviewInstance->GetMetaHumanCollection()->TryFindItem(ItemKey, Item))
+	{
+		return false;
+	}
+	OnPartsViewDoubleClick(MakeShared<FMetaHumanCharacterPaletteItem>(Item), Item.SlotName);
+	return true;
+}
+
+AActor* FMetaHumanCharacterPaletteEditorToolkit::GetPreviewActorForTesting() const
+{
+	return PreviewActor.Get();
+}
+
+FText FMetaHumanCharacterPaletteEditorToolkit::GetViewportOverlayTextForTesting() const
+{
+	return StaticCastSharedPtr<FMetaHumanCharacterPaletteViewportClient>(ViewportClient)->OverlayText;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::ClearSlotSelectionForTesting(FName SlotName)
+{
+	OnPartsViewDoubleClick(nullptr, SlotName);
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::EditInstanceParametersForTesting(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& Parameters)
+{
+	InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.Reset();
+	FMetaHumanPaletteEditorItemInstanceParameters& Item = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.AddDefaulted_GetRef();
+	Item.ItemPath = ItemPath;
+	Item.InstanceParameters = Parameters;
+	FProperty* ItemsProperty = FindFProperty<FProperty>(UMetaHumanPaletteEditorCollectionInstanceParameters::StaticClass(), GET_MEMBER_NAME_CHECKED(UMetaHumanPaletteEditorCollectionInstanceParameters, UMetaHumanPaletteEditorCollectionInstanceParameters_Items));
+	FPropertyChangedEvent Event(ItemsProperty);
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>> IndicesPerObject;
+	IndicesPerObject.Add({ { FPropertyChangeEventContainerKey(ItemsProperty), 0 } });
+	Event.SetArrayIndexPerObject(IndicesPerObject);
+	OnFinishedChangingInstanceParameters(Event);
+}
+
+UObject* FMetaHumanCharacterPaletteEditorToolkit::GetDetailsObjectForTesting() const
+{
+	return DetailsView.IsValid() && DetailsView->GetSelectedObjects().Num() == 1
+		? DetailsView->GetSelectedObjects()[0].Get() : nullptr;
+}
+#endif
+
 void FMetaHumanCharacterPaletteEditorToolkit::SetEditingObject(UObject* InObject)
 {
-	// When editing a Collection, point the Details view at the PreviewCollection instead of
-	// the underlying asset, so that pipeline property edits go to the preview copy.
 	if (IsCollectionEditable() && PreviewCollection.IsValid())
 	{
 		FBaseAssetToolkit::SetEditingObject(PreviewCollection.Get());
+	}
+	else if (PreviewInstance.IsValid())
+	{
+		FBaseAssetToolkit::SetEditingObject(PreviewInstance.Get());
 	}
 	else
 	{
@@ -633,6 +1144,8 @@ void FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoBuildForPreview()
 	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
 	check(Collection);
 
+	const FScopedTransaction Transaction(LOCTEXT("ToggleAutoBuildForPreviewTransaction", "Toggle Auto-Build Preview"));
+	Collection->Modify();
 	Collection->bAutoBuildForPreview = !Collection->bAutoBuildForPreview;
 	Collection->MarkPackageDirty();
 }
@@ -644,122 +1157,81 @@ bool FMetaHumanCharacterPaletteEditorToolkit::IsAutoBuildForPreviewEnabled() con
 
 void FMetaHumanCharacterPaletteEditorToolkit::ApplyEditsToAsset()
 {
+	TGuardValue<bool> SessionNotificationGuard(bApplyingSharedSession, true);
 	if (IsCollectionEditable())
 	{
-		if (bCollectionHasUnappliedEdits)
+		if (!CollectionEditingSession.IsValid())
 		{
-			UMetaHumanCollection* CollectionAsset = GetCharacterEditor()->GetMetaHumanCollection();
-			CollectionAsset->CopyContentsFrom(PreviewCollection.Get());
-
-			// The Instance being edited is PreviewInstance, so any user choices will be stored 
-			// there rather than the PreviewCollection's default Instance.
-			UMetaHumanInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
-			AssetDefaultInstance->CopyContentsFrom(PreviewInstance.Get());
-			AssetDefaultInstance->SetMetaHumanCollection(CollectionAsset);
-
-			FScopedSlowTask SlowTask(0, LOCTEXT("BuildProductionCollectionSlowTask", "Building Collection for Production..."));
-			SlowTask.MakeDialog();
-
-			UE::MetaHuman::Analytics::RecordBuildCollectionEvent(CollectionAsset);
-
-			CollectionAsset->Build(
-				FInstancedStruct(),
-				UMetaHumanCollection::FOnBuildComplete::CreateLambda(
-				[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
-				{
-					if (Status == EMetaHumanBuildStatus::Succeeded)
-					{
-						Toolkit->bCollectionHasUnappliedEdits = false;
-						Toolkit->bInstanceHasUnappliedEdits = false;
-
-						// The asset may have been mutated by ValidateCollection during the build. 
-						//
-						// Sync any fix-ups back to the preview Collection.
-						if (Toolkit->PreviewCollection.IsValid())
-						{
-							UMetaHumanCollection* AssetCollection = Toolkit->GetCharacterEditor()->GetMetaHumanCollection();
-							if (AssetCollection)
-							{
-								Toolkit->PreviewCollection->CopyContentsFrom(AssetCollection);
-
-								if (Toolkit->DetailsView.IsValid())
-								{
-									Toolkit->DetailsView->ForceRefresh();
-								}
-							}
-						}
-
-						Toolkit->UpdatePreview();
-
-						if (Toolkit->PartsViewWidget.IsValid())
-						{
-							Toolkit->PartsViewWidget->InvalidateSelectableState();
-						}
-					}
-					else
-					{
-						UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(
-							"BuildProductionCollectionFailed",
-							"Failed to build MetaHuman Collection for production. See the log for details."));
-					}
-				}));
+			UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT("NoCollectionEditingSession", "MetaHuman Collection editing session is unavailable; staged changes were not applied."));
+			return;
 		}
-		else if (bInstanceHasUnappliedEdits)
+		if (CollectionEditingSession->HasUnappliedEdits())
 		{
-			UMetaHumanCollection* CollectionAsset = GetCharacterEditor()->GetMetaHumanCollection();
-			UMetaHumanInstance* AssetDefaultInstance = CollectionAsset->GetMutableDefaultInstance();
-			AssetDefaultInstance->CopyContentsFrom(PreviewInstance.Get());
-
-			if (!ensure(AssetDefaultInstance->GetMetaHumanCollection() == CollectionAsset))
+			const bool bHasUndoConflict = CollectionEditingSession->HasUndoConflict();
+			if (bHasUndoConflict
+				&& !UE::MetaHuman::Private::ConfirmApplyDespiteUndoConflict(CollectionEditingSession->HasRetiredStagingGraphConflict(), GetEditingAssetName()))
 			{
-				// PreviewInstance should already have been pointing to the collection asset, but set 
-				// it here anyway in case of a logic error somewhere else.
-				AssetDefaultInstance->SetMetaHumanCollection(CollectionAsset);
+				return;
 			}
-
-			AssetDefaultInstance->NotifyAssemblyOutputInvalidated();
-			bInstanceHasUnappliedEdits = false;
+			const TValueOrError<void, FText> Result = CollectionSessionHandle->TryApplyChanges(/*bIncludeOtherClientsChanges=*/ true, bHasUndoConflict);
+			if (Result.HasError())
+			{
+				UE::MetaHuman::Private::ShowFailureNotification(Result.GetError());
+			}
 		}
-
-		// No changes to apply
-
 		return;
 	}
 
 	// Instance editor
-	if (bInstanceHasUnappliedEdits)
+	if (!InstanceEditingSession.IsValid())
 	{
-		UMetaHumanCollection* CollectionAsset = GetCharacterEditor()->GetMetaHumanCollection();
-
-		UMetaHumanInstance* InstanceAsset = GetCharacterEditor()->GetMetaHumanInstance();
-		InstanceAsset->CopyContentsFrom(PreviewInstance.Get());
-
-		if (!ensure(InstanceAsset->GetMetaHumanCollection() == CollectionAsset))
+		UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT("InstanceSessionApplyFailed", "MetaHuman Instance editing session is unavailable; changes were not applied."));
+		return;
+	}
+	if (InstanceEditingSession->HasUnappliedEdits())
+	{
+		const bool bHasUndoConflict = InstanceEditingSession->HasUndoConflict();
+		if (bHasUndoConflict
+			&& !UE::MetaHuman::Private::ConfirmApplyDespiteUndoConflict(/*bRetiredStagingGraph=*/ false, GetEditingAssetName()))
 		{
-			// PreviewInstance should already have been pointing to the collection asset, but set 
-			// it here anyway in case of a logic error somewhere else.
-			InstanceAsset->SetMetaHumanCollection(CollectionAsset);
+			return;
 		}
-
-		InstanceAsset->NotifyAssemblyOutputInvalidated();
-		bInstanceHasUnappliedEdits = false;
+		const TValueOrError<void, FText> Result = InstanceSessionHandle->TryApplyChanges(/*bIncludeOtherClientsChanges=*/ true, bHasUndoConflict);
+		if (Result.HasError())
+		{
+			UE::MetaHuman::Private::ShowFailureNotification(Result.GetError());
+		}
 	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::BuildForProduction()
 {
-	// This will copy the preview collection and instance back to the Collection asset and trigger 
-	// a full Production build. 
+	// Commits any staged edits and always runs a full Production build.
 	//
 	// Useful if the source assets have changed and you need to rebuild the Collection.
-
-	bCollectionHasUnappliedEdits = true;
-	ApplyEditsToAsset();
+	if (!CollectionEditingSession.IsValid())
+	{
+		UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT("NoCollectionEditingSession", "MetaHuman Collection editing session is unavailable; staged changes were not applied."));
+		return;
+	}
+	const bool bHasUndoConflict = CollectionEditingSession->HasUndoConflict();
+	if (bHasUndoConflict
+		&& !UE::MetaHuman::Private::ConfirmApplyDespiteUndoConflict(CollectionEditingSession->HasRetiredStagingGraphConflict(), GetEditingAssetName()))
+	{
+		return;
+	}
+	TGuardValue<bool> SessionNotificationGuard(bApplyingSharedSession, true);
+	const TValueOrError<void, FText> Result = CollectionSessionHandle->TryApplyChangesWithBuildInput(FInstancedStruct(), /*bIncludeOtherClientsChanges=*/ true, bHasUndoConflict);
+	if (Result.HasError())
+	{
+		UE::MetaHuman::Private::ShowFailureNotification(Result.GetError());
+	}
 }
 
 bool FMetaHumanCharacterPaletteEditorToolkit::IsApplyButtonEnabled() const
 {
-	return bCollectionHasUnappliedEdits || bInstanceHasUnappliedEdits;
+	return (CollectionEditingSession.IsValid() && CollectionEditingSession->HasUnappliedEdits())
+		|| (InstanceEditingSession.IsValid() && InstanceEditingSession->HasUnappliedEdits());
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::SaveAsset_Execute()
@@ -826,7 +1298,7 @@ bool FMetaHumanCharacterPaletteEditorToolkit::PromptToApplyEditsBeforeSave()
 	if (Pressed == 0)
 	{
 		ApplyEditsToAsset();
-		return true;
+		return !IsApplyButtonEnabled();
 	}
 	if (Pressed == 1)
 	{
@@ -839,25 +1311,75 @@ bool FMetaHumanCharacterPaletteEditorToolkit::PromptToApplyEditsBeforeSave()
 
 bool FMetaHumanCharacterPaletteEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
-	// Skip the prompt for non-interactive close paths.
-	if (InCloseReason == EAssetEditorCloseReason::AssetForceDeleted
-		|| InCloseReason == EAssetEditorCloseReason::AssetUnloadingOrInvalid
-		|| InCloseReason == EAssetEditorCloseReason::EditorRefreshRequested)
+	if (InCloseReason == EAssetEditorCloseReason::EditorRefreshRequested)
 	{
+		// Refresh reopens the same asset; other clients may still need its staged edits.
 		return FBaseAssetToolkit::OnRequestClose(InCloseReason);
 	}
 
+	// Skip the prompt for non-interactive close paths.
+	if (InCloseReason == EAssetEditorCloseReason::AssetForceDeleted
+		|| InCloseReason == EAssetEditorCloseReason::AssetUnloadingOrInvalid)
+	{
+		const bool bShouldClose = FBaseAssetToolkit::OnRequestClose(InCloseReason);
+		if (bShouldClose)
+		{
+			UMetaHumanCollectionEditingSubsystem* EditingSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCollectionEditingSubsystem>();
+			if (CollectionEditingSession.IsValid())
+			{
+				EditingSubsystem->ReleaseCollectionSession(GetCharacterEditor()->GetMetaHumanCollection(), true);
+			}
+			if (InstanceEditingSession.IsValid())
+			{
+				EditingSubsystem->ReleaseInstanceSession(GetCharacterEditor()->GetMetaHumanInstance(), true);
+			}
+		}
+		return bShouldClose;
+	}
+
+	bool bDiscardOnClose = false;
 	if (IsApplyButtonEnabled())
 	{
+		// While an agent is working here, closing leaves the edits staged for it to continue, rather than discarding them.
+		const UMetaHumanEditingSessionBase* Session = GetEditingSession();
+		const TArray<FString> ActiveClients = Session ? Session->GetActiveScriptClientsWithChanges() : TArray<FString>();
+		const TArray<FString> DepartedClients = Session ? Session->GetDepartedScriptClientsWithChanges() : TArray<FString>();
+		const bool bAgentIsWorking = !ActiveClients.IsEmpty();
+
+		FText Message;
+		if (bAgentIsWorking)
+		{
+			Message = FText::Format(LOCTEXT("ApplyChangesOnCloseWithAgentMessageFmt",
+				"This asset has unapplied edits, and {0} is still working on it.\n\n"
+				"Would you like to apply the edits before closing, or leave them staged for {0} to continue?"),
+				FText::FromString(FString::Join(ActiveClients, TEXT(", "))));
+		}
+		else if (!DepartedClients.IsEmpty())
+		{
+			Message = FText::Format(LOCTEXT("ApplyChangesOnCloseWithAgentEditsMessageFmt",
+				"This asset has unapplied edits, including edits by {0}.\n\n"
+				"Closing the editor without applying will discard those edits.\n\n"
+				"Would you like to apply the changes before closing?"),
+				FText::FromString(FString::Join(DepartedClients, TEXT(", "))));
+		}
+		else
+		{
+			Message = LOCTEXT("ApplyChangesOnCloseMessage",
+				"This asset has unapplied edits.\n\n"
+				"Closing the editor without applying will discard those edits.\n\n"
+				"Would you like to apply your changes before closing?");
+		}
+
+		const SCustomDialog::FButton SecondButton = bAgentIsWorking
+			? SCustomDialog::FButton(FText::Format(LOCTEXT("LeaveOpenForAgentOnClose", "Leave open for {0}"), FText::FromString(FString::Join(ActiveClients, TEXT(", ")))))
+			: SCustomDialog::FButton(LOCTEXT("DiscardChangesOnClose", "Discard changes"));
+
 		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
 			.Title(FText::Format(LOCTEXT("ApplyChangesOnCloseTitleFmt", "Apply Changes? -- {0}"), FText::FromString(GetEditingAssetName())))
 			.Content()
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("ApplyChangesOnCloseMessage",
-					"This asset has unapplied edits.\n\n"
-					"Closing the editor without applying will discard those edits.\n\n"
-					"Would you like to apply your changes before closing?"))
+				.Text(Message)
 				.AutoWrapText(true)
 			]
 			.Buttons({
@@ -865,7 +1387,7 @@ bool FMetaHumanCharacterPaletteEditorToolkit::OnRequestClose(EAssetEditorCloseRe
 					.SetPrimary(true)
 					.SetButtonRole(SCustomDialog::EButtonRole::Confirm)
 					.SetFocus(),
-				SCustomDialog::FButton(LOCTEXT("DiscardChangesOnClose", "Discard changes")),
+				SecondButton,
 				SCustomDialog::FButton(LOCTEXT("CancelClose", "Cancel"))
 					.SetButtonRole(SCustomDialog::EButtonRole::Cancel)
 			});
@@ -875,16 +1397,36 @@ bool FMetaHumanCharacterPaletteEditorToolkit::OnRequestClose(EAssetEditorCloseRe
 		if (Pressed == 0)
 		{
 			ApplyEditsToAsset();
+			if (IsApplyButtonEnabled())
+			{
+				return false;
+			}
 		}
 		else if (Pressed == 2 || Pressed == -1)
 		{
 			// User cancelled or dismissed the dialog -- abort the close.
 			return false;
 		}
-		// Pressed == 1 (Discard) -- fall through to close without applying.
+		else
+		{
+			// Pressed == 1: Discard, or leave the edits staged for the agent that's working on them.
+			bDiscardOnClose = !bAgentIsWorking;
+		}
 	}
 
-	return FBaseAssetToolkit::OnRequestClose(InCloseReason);
+	const bool bShouldClose = FBaseAssetToolkit::OnRequestClose(InCloseReason);
+	if (bShouldClose && bDiscardOnClose)
+	{
+		if (CollectionEditingSession.IsValid())
+		{
+			CollectionSessionHandle->TryDiscardChanges(/*bIncludeOtherClientsChanges=*/ true);
+		}
+		if (InstanceEditingSession.IsValid())
+		{
+			InstanceSessionHandle->TryDiscardChanges(/*bIncludeOtherClientsChanges=*/ true);
+		}
+	}
+	return bShouldClose;
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoApplyInstanceEdits()
@@ -902,8 +1444,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::ToggleBuildAllItemsOnEdit()
 	const UMetaHumanCharacterPaletteAssetEditor* Editor = GetCharacterEditor();
 	UMetaHumanCollection* Collection = Editor->GetMetaHumanCollection();
 	check(Collection);
-	
+
+	const FScopedTransaction Transaction(LOCTEXT("ToggleBuildAllItemsOnEditTransaction", "Toggle Build All Items On Edit"));
+	Collection->Modify();
 	Collection->bBuildAllItemsForPreview = !Collection->bBuildAllItemsForPreview;
+	Collection->MarkPackageDirty();
 
 	// Force a build on the next edit to make sure the new policy is used
 	bPreviewCollectionNeedsBuild = true;
@@ -942,58 +1487,67 @@ void FMetaHumanCharacterPaletteEditorToolkit::ClearBuildCache()
 	if (Dialog->ShowModal() == 0)
 	{
 		PreviewCollection->RefreshBuildCacheGuid();
-		bCollectionHasUnappliedEdits = true;
+		if (CollectionEditingSession.IsValid())
+		{
+			CollectionSessionHandle->NotifyStagedCollectionModified();
+		}
 	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 {
 	TSharedRef<FMetaHumanCharacterPaletteViewportClient> PaletteViewportClient = StaticCastSharedPtr<FMetaHumanCharacterPaletteViewportClient>(ViewportClient).ToSharedRef();
+	PaletteViewportClient->OverlayText = FText::GetEmpty();
 
-	// Set Collection to use
+	const bool bShowProductionBuild = ShouldViewportShowProductionBuild();
 	UMetaHumanCollection* Collection;
-	if (bCollectionHasUnappliedEdits)
+	if (!bShowProductionBuild)
 	{
 		check(PreviewCollection.IsValid());
-
 		Collection = PreviewCollection.Get();
-		PaletteViewportClient->OverlayText = LOCTEXT("ShowingPreviewQuality", "Build Quality: Preview");
 	}
 	else
 	{
 		const UMetaHumanCharacterPaletteAssetEditor* Editor = GetCharacterEditor();
 		check(Editor->GetMetaHumanCollection());
-
 		Collection = Editor->GetMetaHumanCollection();
-		PaletteViewportClient->OverlayText = LOCTEXT("ShowingProductionQuality", "Build Quality: Production");
+	}
+
+	FText MissingBuildMessage;
+	if (IsCollectionEditable())
+	{
+		MissingBuildMessage = CollectionEditingSession->HasUnappliedEdits()
+			? LOCTEXT("ApplyEditsToPopulateViewport", "Apply edits to populate viewport")
+			: LOCTEXT("RebuildToPopulateViewport", "Click the Rebuild toolbar button to populate viewport");
+	}
+	else
+	{
+		MissingBuildMessage = LOCTEXT("RebuildReferencedCollectionToPopulateViewport", "Rebuild the referenced Collection to populate viewport");
 	}
 
 	if (!Collection->GetEditorPipeline())
 	{
-		if (PreviewActor.IsValid())
-		{
-			PreviewActor->Destroy();
-			PreviewActor = nullptr;
-		}
-
+		ShowPreviewFailure(MissingBuildMessage);
 		return;
 	}
 
 	if (PreviewInstance->GetMetaHumanCollection() != Collection)
 	{
-		if (PreviewActor.IsValid())
-		{
-			PreviewActor->Destroy();
-			PreviewActor = nullptr;
-		}
+		DestroyPreviewActor();
 
 		PreviewInstance->SetMetaHumanCollection(Collection);
 	}
 
-	const bool bCollectionNeedsBuild = !ShouldViewportShowProductionBuild() && bPreviewCollectionNeedsBuild;
+	const bool bCollectionNeedsBuild = !bShowProductionBuild && bPreviewCollectionNeedsBuild;
 
 	if (!bCollectionNeedsBuild)
 	{
+		if (!Collection->IsBuilt())
+		{
+			ShowPreviewFailure(MissingBuildMessage);
+			return;
+		}
+
 		PreviewInstance->Assemble(
 			FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
 		return;
@@ -1001,7 +1555,10 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 
 	if (!IsAutoBuildForPreviewEnabled())
 	{
-		// User doesn't want to build for preview
+		if (!Collection->IsBuilt() || !PreviewActor.IsValid())
+		{
+			ShowPreviewFailure(MissingBuildMessage);
+		}
 		return;
 	}
 
@@ -1020,30 +1577,12 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 	Collection->Build(
 		FInstancedStruct(),
 		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
-			[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
+			[Toolkit = SharedThis(this), MissingBuildMessage](EMetaHumanBuildStatus Status)
 			{
-				if (Status == EMetaHumanBuildStatus::Succeeded)
+				// Success is handled by the staged Collection's OnCollectionBuilt subscription.
+				if (Status != EMetaHumanBuildStatus::Succeeded)
 				{
-					Toolkit->bPreviewCollectionNeedsBuild = false;
-					if (Toolkit->PreviewInstance.IsValid())
-					{
-						Toolkit->PreviewInstance->Assemble(
-							FMetaHumanCharacterAssembledNative::CreateSP(Toolkit, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
-					}
-
-					if (Toolkit->PartsViewWidget.IsValid())
-					{
-						Toolkit->PartsViewWidget->InvalidateSelectableState();
-						Toolkit->PartsViewWidget->OnPreviewBuildComplete(true);
-					}
-				}
-				else
-				{
-					if (Toolkit->PreviewActor.IsValid())
-					{
-						Toolkit->PreviewActor->Destroy();
-						Toolkit->PreviewActor = nullptr;
-					}
+					Toolkit->ShowPreviewFailure(MissingBuildMessage);
 
 					if (Toolkit->PartsViewWidget.IsValid())
 					{
@@ -1058,33 +1597,76 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()
 		PinnedSlotSelections);
 }
 
+void FMetaHumanCharacterPaletteEditorToolkit::ShowPreviewFailure(const FText& Message)
+{
+	DestroyPreviewActor();
+	ClearInstanceParameterDetails();
+	StaticCastSharedPtr<FMetaHumanCharacterPaletteViewportClient>(ViewportClient)->OverlayText = Message;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::DestroyPreviewActor()
+{
+	if (!PreviewActor.IsValid())
+	{
+		return;
+	}
+
+	// The preview actor is derived display state that this toolkit tracks itself. Preview updates can run
+	// while a transaction is open (the color picker keeps one open for its whole lifetime), and if that
+	// transaction recorded the destroy, undoing it would resurrect an actor the toolkit no longer tracks.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+	PreviewActor->Destroy();
+	PreviewActor = nullptr;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::RefreshInstanceParameterDisplayNames()
+{
+	const UMetaHumanCollection* AuthoringCollection = PreviewCollection.IsValid()
+		? PreviewCollection.Get()
+		: PreviewInstance->GetMetaHumanCollection();
+	if (!AuthoringCollection)
+	{
+		return;
+	}
+	for (FMetaHumanPaletteEditorItemInstanceParameters& Parameters : InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items)
+	{
+		const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+		FMetaHumanCharacterPaletteItem Item;
+		const bool bIsSelected = PreviewInstance->GetSlotSelections().ContainsByPredicate([&Parameters](const FMetaHumanPipelineSlotSelection& Selection)
+		{
+			return Selection.GetSelectedItemPath() == Parameters.ItemPath;
+		});
+		if (!bIsSelected || !AuthoringCollection->TryResolveItem(Parameters.ItemPath, ContainingPalette, Item))
+		{
+			ClearInstanceParameterDetails();
+			return;
+		}
+		Parameters.DisplayName = Item.GetOrGenerateDisplayName();
+	}
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::ClearInstanceParameterDetails()
+{
+	InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.Reset();
+	if (ItemInstanceParametersDetailsView)
+	{
+		ItemInstanceParametersDetailsView->SetObject(nullptr);
+	}
+}
+
 void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status)
 {
 	check(PreviewInstance.IsValid());
 
-	if (PreviewActor.IsValid())
-	{
-		PreviewActor->Destroy();
-		PreviewActor = nullptr;
-	}
-
-	// Clear instance parameter details view
-	{
-		InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.Empty();
-
-		if (ItemInstanceParametersDetailsView)
-		{
-			ItemInstanceParametersDetailsView->SetObject(nullptr);
-		}
-	}
-
 	if (Status != EMetaHumanCharacterAssemblyResult::Succeeded)
 	{
-		UE::MetaHuman::Private::ShowFailureNotification(LOCTEXT(
-			"AssembleInstanceFailed",
-			"Failed to assemble MetaHuman Instance. See the log for details."));
+		const FText FailureMessage = LOCTEXT("AssembleInstanceFailed", "Failed to assemble MetaHuman Instance. See the log for details.");
+		ShowPreviewFailure(FailureMessage);
+		UE::MetaHuman::Private::ShowFailureNotification(FailureMessage);
 		return;
 	}
+
+	DestroyPreviewActor();
 
 	UMetaHumanCollection* Collection = PreviewInstance->GetMetaHumanCollection();
 	if (!Collection
@@ -1092,11 +1674,14 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 		|| !Collection->GetPipeline()->GetActorClass()
 		|| !Collection->GetPipeline()->GetActorClass()->ImplementsInterface(UMetaHumanCharacterActorInterface::StaticClass()))
 	{
+		ShowPreviewFailure(LOCTEXT("NoCompatibleViewportActor", "The Collection Pipeline does not provide a compatible viewport actor."));
 		return;
 	}
 
 	// Populate instance parameter details view
 	{
+		const UMetaHumanCollection* AuthoringCollection = PreviewCollection.IsValid() ? PreviewCollection.Get() : Collection;
+		TArray<FMetaHumanPaletteEditorItemInstanceParameters> UpdatedParameters;
 		for (const FMetaHumanPipelineSlotSelectionData& SlotSelectionData : PreviewInstance->GetSlotSelectionData())
 		{
 			const FMetaHumanPaletteItemPath ItemPath = SlotSelectionData.Selection.GetSelectedItemPath();
@@ -1105,7 +1690,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 			if (ItemInstanceParameters.IsValid())
 			{
 				FMetaHumanPaletteEditorItemInstanceParameters& ItemParameters = 
-					InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.AddDefaulted_GetRef();
+					UpdatedParameters.AddDefaulted_GetRef();
 
 				ItemParameters.ItemPath = ItemPath;
 				ItemParameters.InstanceParameters = MoveTemp(ItemInstanceParameters);
@@ -1113,28 +1698,52 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 				// Resolve a friendly display name for the details panel category header.
 				const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
 				FMetaHumanCharacterPaletteItem ResolvedItem;
-				if (Collection->TryResolveItem(ItemPath, ContainingPalette, ResolvedItem))
+				if (AuthoringCollection->TryResolveItem(ItemPath, ContainingPalette, ResolvedItem))
 				{
 					ItemParameters.DisplayName = ResolvedItem.GetOrGenerateDisplayName();
 				}
 			}
 		}
 		
-		if (ItemInstanceParametersDetailsView)
+		TArray<FMetaHumanPaletteEditorItemInstanceParameters>& DisplayedParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items;
+		bool bCanReuseRows = DisplayedParameters.Num() == UpdatedParameters.Num();
+		for (int32 Index = 0; bCanReuseRows && Index < UpdatedParameters.Num(); ++Index)
 		{
-			const bool bForceRefresh = true;
-			ItemInstanceParametersDetailsView->SetObject(InstanceParameterWrapper.Get(), bForceRefresh);
+			bCanReuseRows = DisplayedParameters[Index].ItemPath == UpdatedParameters[Index].ItemPath
+				&& DisplayedParameters[Index].InstanceParameters.GetPropertyBagStruct() == UpdatedParameters[Index].InstanceParameters.GetPropertyBagStruct();
+		}
+		if (bCanReuseRows)
+		{
+			// Keep property storage and customizations alive while modeless editors preview changes.
+			for (int32 Index = 0; Index < UpdatedParameters.Num(); ++Index)
+			{
+				DisplayedParameters[Index].DisplayName = UpdatedParameters[Index].DisplayName;
+				DisplayedParameters[Index].InstanceParameters.CopyMatchingValuesByName(UpdatedParameters[Index].InstanceParameters);
+			}
+		}
+		else
+		{
+			DisplayedParameters = MoveTemp(UpdatedParameters);
+			if (ItemInstanceParametersDetailsView)
+			{
+				const bool bForceRefresh = true;
+				ItemInstanceParametersDetailsView->SetObject(InstanceParameterWrapper.Get(), bForceRefresh);
+			}
 		}
 	}
 
+	// See DestroyPreviewActor: spawning must not be recorded by a transaction that happens to be open.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpawnParameters.ObjectFlags &= ~RF_Transactional;
 	PreviewActor = TWeakObjectPtr(PreviewScene->GetWorld()->SpawnActor<AActor>(Collection->GetPipeline()->GetActorClass(), SpawnParameters));
 	if (!PreviewActor.IsValid())
 	{
-		// Failed to spawn
+		ShowPreviewFailure(LOCTEXT("ViewportActorSpawnFailed", "Failed to create the viewport actor. See the log for details."));
 		return;
 	}
+	StaticCastSharedPtr<FMetaHumanCharacterPaletteViewportClient>(ViewportClient)->OverlayText = FText::GetEmpty();
 
 	check(PreviewActor->Implements<UMetaHumanCharacterActorInterface>());
 
@@ -1162,7 +1771,8 @@ bool FMetaHumanCharacterPaletteEditorToolkit::IsCollectionEditable() const
 
 bool FMetaHumanCharacterPaletteEditorToolkit::ShouldViewportShowProductionBuild() const
 {
-	return !bCollectionHasUnappliedEdits;
+	// Cosmetic edits remain pending, but do not make the committed built data unsuitable for assembly.
+	return !(CollectionEditingSession.IsValid() && CollectionEditingSession->HasCollectionBuildEdits());
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -19,6 +19,7 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"UnrealEd",
+			"EditorSubsystem",
 			"Engine",
 			"SlateCore",
 			"Slate",
@@ -37,9 +38,18 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"ToolWidgets",
 			"Analytics",
 			"EngineSettings",
+			"MainFrame",
 
 			"MetaHumanCharacterPalette",
 			"MetaHumanSDKEditor",
+		});
+
+		// PythonScriptPlugin is optional and only used by the tests, which are skipped if it isn't
+		// loaded. Including its headers is safe because IPythonScriptPlugin::Get only looks up the
+		// module, so this module never links against it.
+		PrivateIncludePathModuleNames.AddRange(new string[]
+		{
+			"PythonScriptPlugin",
 		});
 	}
 }

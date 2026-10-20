@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
@@ -13,6 +14,15 @@
 #if WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorPipeline"
+
+bool UMetaHumanCharacterEditorPipeline::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	return !UMetaHumanCollection::IsInCommittedCollection(this);
+}
 
 bool UMetaHumanCharacterEditorPipeline::IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const
 {

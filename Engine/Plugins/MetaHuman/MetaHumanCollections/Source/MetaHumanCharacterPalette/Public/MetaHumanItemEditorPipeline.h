@@ -22,7 +22,7 @@ class UMetaHumanItemPipeline;
 /**
  * The editor-only component of a UMetaHumanItemPipeline.
  */
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta = (PythonType))
 class UMetaHumanItemEditorPipeline : public UMetaHumanCharacterEditorPipeline
 {
 	GENERATED_BODY()

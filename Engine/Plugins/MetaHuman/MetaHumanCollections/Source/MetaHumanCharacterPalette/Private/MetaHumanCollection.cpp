@@ -15,6 +15,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
@@ -34,6 +35,83 @@ UMetaHumanCollection::UMetaHumanCollection()
 }
 
 #if WITH_EDITOR
+void UMetaHumanCollection::MarkAsSessionStagingCopy()
+{
+	check(!IsAsset());
+	check(!IsTemplate());
+	bIsSessionStagingCopy = true;
+}
+
+bool UMetaHumanCollection::IsSessionStagingCopy() const
+{
+	return bIsSessionStagingCopy;
+}
+
+bool UMetaHumanCollection::IsCommittedAuthoringObject(const UObject* Object) const
+{
+	if (!Object || !IsAsset())
+	{
+		return false;
+	}
+
+	const UMetaHumanInstance* Instance = GetDefaultInstance();
+	return Object == this || Object->IsIn(this)
+		|| Object == Instance || Object->IsIn(Instance);
+}
+
+bool UMetaHumanCollection::IsInCommittedCollection(const UObject* Object)
+{
+	if (!Object)
+	{
+		return false;
+	}
+	const UMetaHumanCollection* Collection = Cast<UMetaHumanCollection>(Object);
+	if (!Collection)
+	{
+		Collection = Object->GetTypedOuter<UMetaHumanCollection>();
+	}
+	return Collection && Collection->IsCommittedAuthoringObject(Object);
+}
+
+bool UMetaHumanCollection::IsDirectCollectionSetting(const FProperty* Property)
+{
+	if (!Property)
+	{
+		return false;
+	}
+
+	const FName PropertyName = Property->GetFName();
+	return PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackPathMode)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, UnpackFolderPath);
+}
+
+bool UMetaHumanCollection::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	if (!InProperty || !IsCommittedAuthoringObject(this))
+	{
+		return true;
+	}
+
+	const FName PropertyName = InProperty->GetFName();
+	return IsDirectCollectionSetting(InProperty)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, bAutoBuildForPreview)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, bBuildAllItemsForPreview);
+}
+
+UMetaHumanInstance* UMetaHumanCollection::K2_GetDefaultInstance() const
+{
+	return DefaultInstance;
+}
+
+bool UMetaHumanCollection::IsBuilt() const
+{
+	return GetBuiltData().IsValid();
+}
+
 void UMetaHumanCollection::SetQuality(EMetaHumanCharacterPaletteBuildQuality InQuality)
 {
 	if (Quality == InQuality)
@@ -52,13 +130,58 @@ void UMetaHumanCollection::Build(
 	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
 {
+	// Build output can be very large, so it must never be recorded in a transaction. Without this
+	// guard, an open transaction would record every transactional object the pipeline creates or
+	// duplicates. An Undo that affects the build clears the built data instead.
+	//
+	// Validation, completion callbacks and delegates run with the caller's transaction restored,
+	// so their authoring edits are recorded with it.
+	ITransaction* const CallerTransaction = GUndo;
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
+	TSet<UObject*> ObjectsBeforeBuild;
+	ForEachObjectWithOuter(this, [&ObjectsBeforeBuild](UObject* Object)
+	{
+		ObjectsBeforeBuild.Add(Object);
+	}, EGetObjectsFlags::IncludeNestedObjects);
+
+	// Releases anything the pipeline created during this build that ended up unreferenced, e.g.
+	// intermediate objects or the output of a failed build.
+	const auto ReleaseUnreferencedNewObjects = [this, &ObjectsBeforeBuild]()
+	{
+		TSet<UObject*> NewObjects;
+		ForEachObjectWithOuter(this, [&NewObjects, &ObjectsBeforeBuild](UObject* Object)
+		{
+			if (!ObjectsBeforeBuild.Contains(Object))
+			{
+				NewObjects.Add(Object);
+			}
+		}, EGetObjectsFlags::IncludeNestedObjects);
+
+		ReleaseUnreferencedBuildOutput(NewObjects);
+	};
+
+	// Validation can change items before reporting failure. Never expose old
+	// Production output for the edited contents, including on early build exits.
+	ClearBuiltData();
+	MarkPackageDirty();
+
+	// The built data was cleared above, so Instances assembled from it must not keep their output.
+	const auto FailBuild = [this, &OnComplete, &ReleaseUnreferencedNewObjects, CallerTransaction]()
+	{
+		InvalidateObservedInstanceAssemblyOutputs();
+		ReleaseUnreferencedNewObjects();
+		TGuardValue<ITransaction*> RestoreCallerTransaction(GUndo, CallerTransaction);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+	};
+
 	if (!Pipeline
 		|| !Pipeline->GetEditorPipeline())
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		FailBuild();
 		return;
 	}
-	
+
 	// Resolve any duplicate item keys by permuting their Variations.
 	//
 	// Ideally item keys should never get into this state, but it can happen e.g. there are two 
@@ -93,15 +216,17 @@ void UMetaHumanCollection::Build(
 		}
 	}
 
-	// Give the pipeline a chance to validate and fix up the Collection before building.
+	// Validation may change authoring, so record its edits in the caller's transaction.
+	bool bIsCollectionValid = false;
 	{
+		TGuardValue<ITransaction*> RestoreCallerTransaction(GUndo, CallerTransaction);
 		UMetaHumanCollectionEditorPipeline* MutableEditorPipeline = Pipeline->GetMutableEditorPipeline();
-		if (!MutableEditorPipeline
-			|| !MutableEditorPipeline->ValidateCollection(this))
-		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-			return;
-		}
+		bIsCollectionValid = MutableEditorPipeline && MutableEditorPipeline->ValidateCollection(this);
+	}
+	if (!bIsCollectionValid)
+	{
+		FailBuild();
+		return;
 	}
 
 	TArray<FMetaHumanPaletteItemPath> LocalItemsToExclude;
@@ -116,7 +241,7 @@ void UMetaHumanCollection::Build(
 			const FMetaHumanPinnedSlotSelection& PinnedSelection = PinnedSlotSelections[Index];
 			if (PinnedSelection.Selection.SlotName == NAME_None)
 			{
-				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+				FailBuild();
 				return;
 			}
 
@@ -149,7 +274,7 @@ void UMetaHumanCollection::Build(
 				else
 				{
 					// TODO: Support nested items. These are currently not possible to create, but we want to support them in future.
-					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					FailBuild();
 					return;
 				}
 			}
@@ -211,25 +336,40 @@ void UMetaHumanCollection::Build(
 
 	const UMetaHumanCollectionEditorPipeline::FOnBuildComplete OnBuildCollectionComplete = UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(
 		this, 
-		[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
+		[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus, &ReleaseUnreferencedNewObjects, CallerTransaction](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
 		{
-			if (InBuiltData.IsValid())
+			// A failed build may supply partial output. Never expose it as valid built data.
+			if (Status == EMetaHumanBuildStatus::Succeeded && InBuiltData.IsValid() && InBuiltData->IsValid())
 			{
-				// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
-				// visible to the GC while stored in the lambda capture. This will need to be 
+				// Note that SortedPinnedSlotSelections may reference UObjects, but is not
+				// visible to the GC while stored in the lambda capture. This will need to be
 				// addressed when we make building properly async.
 				InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
 				BuiltData = MoveTemp(*InBuiltData);
 				bIsUnpacked = false;
 
-				// Clear out any old built data objects by marking them transient
-				UE::MetaHuman::UnpackUtilities::MarkUnreferencedSubobjectsAsTransient(this);
+				// The previous build's output was released by ClearBuiltData above
+				ReleaseUnreferencedNewObjects();
 
 				MarkPackageDirty();
 			}
+			else
+			{
+				if (Status == EMetaHumanBuildStatus::Succeeded)
+				{
+					UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+						"Collection '{Collection}' pipeline reported success without valid built data", GetPathName());
+					Status = EMetaHumanBuildStatus::Failed;
+				}
+				InvalidateObservedInstanceAssemblyOutputs();
+				ReleaseUnreferencedNewObjects();
+			}
 
-			OnComplete.ExecuteIfBound(Status);
+			{
+				TGuardValue<ITransaction*> RestoreCallerTransaction(GUndo, CallerTransaction);
+				OnComplete.ExecuteIfBound(Status);
+			}
 
 			if (Status == EMetaHumanBuildStatus::Succeeded)
 			{
@@ -238,20 +378,9 @@ void UMetaHumanCollection::Build(
 				//
 				// Done before broadcasting delegates so that dependent Instances are in a safe
 				// state before the delegate listeners have the chance to look at them.
-				for (TObjectIterator<UMetaHumanInstance> It; It; ++It)
-				{
-					UMetaHumanInstance* const Instance = *It;
-					if (!Instance
-						|| Instance->HasAnyFlags(RF_ClassDefaultObject)
-						|| Instance->GetMetaHumanCollection() != this)
-					{
-						continue;
-					}
+				InvalidateObservedInstanceAssemblyOutputs();
 
-					Instance->ClearAssemblyOutput();
-					Instance->NotifyAssemblyOutputInvalidated();
-				}
-
+				TGuardValue<ITransaction*> RestoreCallerTransaction(GUndo, CallerTransaction);
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				OnPaletteBuilt.Broadcast(Quality);
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -284,8 +413,88 @@ void UMetaHumanCollection::Build(
 
 void UMetaHumanCollection::ClearBuiltData()
 {
+	const TSet<UObject*> PreviousBuildOutput = CollectBuiltDataSubobjects();
+
 	BuiltData = FMetaHumanCollectionBuiltData();
 	bIsUnpacked = false;
+
+	// Explicitly mark unneeded build output objects as transient and clear flags such as 
+	// RF_Standalone that would keep them in memory.
+	ReleaseUnreferencedBuildOutput(PreviousBuildOutput);
+}
+
+TSet<UObject*> UMetaHumanCollection::CollectBuiltDataSubobjects() const
+{
+	// Unpacked output lives in its own packages, so it's never in this Collection's outer chain
+	return UE::MetaHuman::UnpackUtilities::GetAllSubobjectsOfOwnerFromStruct(
+		FMetaHumanCollectionBuiltData::StaticStruct(),
+		&BuiltData,
+		this,
+		/*bRecursive=*/ true);
+}
+
+void UMetaHumanCollection::ReleaseUnreferencedBuildOutput(const TSet<UObject*>& BuildOutputObjects)
+{
+	if (BuildOutputObjects.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<UObject*> Roots;
+	Roots.Add(this);
+	const TSet<UObject*> ReferencedObjects = UE::MetaHuman::UnpackUtilities::GetAllSubobjectsOfOwnerFromRoots(Roots, this, /*bRecursive=*/ true);
+
+	for (UObject* Object : BuildOutputObjects)
+	{
+		if (IsValid(Object)
+			&& Object->IsInOuter(this)
+			&& !ReferencedObjects.Contains(Object))
+		{
+			// These flag changes are deliberately not transacted. Built data is never restored by
+			// an Undo, so nothing can reference these objects again.
+			Object->SetFlags(RF_Transient);
+			Object->ClearFlags(RF_Public | RF_Standalone);
+		}
+	}
+}
+
+void UMetaHumanCollection::InvalidateObservedInstanceAssemblyOutputs()
+{
+	// Include the owned default even if its Collection reference was restored independently.
+	if (DefaultInstance && DefaultInstance->GetMetaHumanCollection() != this)
+	{
+		DefaultInstance->ClearAssemblyOutput();
+		DefaultInstance->NotifyAssemblyOutputInvalidated();
+	}
+
+	for (TObjectIterator<UMetaHumanInstance> It; It; ++It)
+	{
+		UMetaHumanInstance* const Instance = *It;
+		if (!Instance
+			|| Instance->HasAnyFlags(RF_ClassDefaultObject)
+			|| Instance->GetMetaHumanCollection() != this)
+		{
+			continue;
+		}
+
+		Instance->ClearAssemblyOutput();
+		Instance->NotifyAssemblyOutputInvalidated();
+	}
+}
+
+void UMetaHumanCollection::ReconcileAuthoringUndo()
+{
+	ClearBuiltData();
+	InvalidateObservedInstanceAssemblyOutputs();
+}
+
+void UMetaHumanCollection::ReconcileDefaultInstanceUndo()
+{
+	if (DefaultInstance)
+	{
+		DefaultInstance->ClearAssemblyOutput();
+		DefaultInstance->NotifyAssemblyOutputInvalidated();
+	}
 }
 
 void UMetaHumanCollection::RefreshBuildCacheGuid()
@@ -318,6 +527,11 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 	// so to avoid repeatedly hitting this during unpacking, we do it once here and the inner 
 	// FGlobalComponentReregisterContexts will be no-ops.
 	FGlobalComponentReregisterContext ComponentReregisterContext;
+
+	// Unpacking can't be undone. It moves objects into new packages, so a transaction would record
+	// large objects and only partially restore them. bIsUnpacked and the built data are
+	// NonTransactional for the same reason.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 
 	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, BuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
@@ -360,6 +574,8 @@ void UMetaHumanCollection::SetPipeline(UMetaHumanCollectionPipeline* InPipeline)
 		Pipeline->SetDefaultEditorPipeline();
 	}
 
+	MarkAuthoringObjectsTransactional();
+
 	// TODO: Delete any items belonging to slots that don't exist on the new pipeline
 
 	OnPipelineChanged.Broadcast();
@@ -369,7 +585,42 @@ void UMetaHumanCollection::SetPipelineFromClass(TSubclassOf<UMetaHumanCollection
 {
 	if (InPipelineClass)
 	{
-		SetPipeline(NewObject<UMetaHumanCollectionPipeline>(this, InPipelineClass));
+		SetPipeline(NewObject<UMetaHumanCollectionPipeline>(this, InPipelineClass, NAME_None, GetMaskedFlags(RF_Transactional)));
+	}
+}
+
+void UMetaHumanCollection::MarkAuthoringObjectsTransactional()
+{
+	// When the Collection is transactional, its owned authoring objects need to be transactional
+	// too: they are separate UObjects, and recording the Collection does not record edits to them.
+	// Mark those objects explicitly, rather than every nested object, so generated build output
+	// stays outside transaction history. Leave referenced assets' transaction flags unchanged.
+
+	if (!HasAnyFlags(RF_Transactional))
+	{
+		return;
+	}
+
+	DefaultInstance->SetFlags(RF_Transactional);
+
+	if (Pipeline && Pipeline->IsIn(this))
+	{
+		Pipeline->SetFlags(RF_Transactional);
+
+		UMetaHumanCollectionEditorPipeline* EditorPipeline = Pipeline->GetMutableEditorPipeline();
+		if (EditorPipeline && EditorPipeline->IsIn(this))
+		{
+			EditorPipeline->SetFlags(RF_Transactional);
+		}
+	}
+
+	for (const FMetaHumanCharacterPaletteItem& Item : Items)
+	{
+		if (Item.WardrobeItem && Item.WardrobeItem->IsIn(this))
+		{
+			Item.WardrobeItem->SetFlags(RF_Transactional);
+			Item.WardrobeItem->MarkAuthoringObjectsTransactional();
+		}
 	}
 }
 
@@ -407,6 +658,10 @@ bool UMetaHumanCollection::TryRemoveItem(const FMetaHumanPaletteItemKey& Existin
 		}
 	}
 
+	if (SelectionsToRemove.Num() > 0)
+	{
+		DefaultInstance->Modify();
+	}
 	for (const FMetaHumanPipelineSlotSelection& Selection : SelectionsToRemove)
 	{
 		DefaultInstance->TryRemoveSlotSelection(Selection);
@@ -478,6 +733,9 @@ void UMetaHumanCollection::CopyContentsFrom(TNotNull<const UMetaHumanCollection*
 	DefaultInstance->SetMetaHumanCollection(this);
 
 	BuildCacheGuid = Other->BuildCacheGuid;
+
+	// The duplicated objects carry the other Collection's flags rather than this one's
+	MarkAuthoringObjectsTransactional();
 }
 
 UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()
@@ -550,6 +808,14 @@ void UMetaHumanCollection::PostInitProperties()
 	{
 		BuildCacheGuid = FGuid::NewGuid();
 	}
+}
+
+void UMetaHumanCollection::PostLoad()
+{
+	Super::PostLoad();
+
+	// Collections saved before their authoring objects were made transactional need fixing up
+	MarkAuthoringObjectsTransactional();
 }
 
 void UMetaHumanCollection::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -659,6 +925,8 @@ void UMetaHumanCollection::OnItemsModified()
 {
 	// The built data is invalid as soon as any items are modified on the Collection
 	ClearBuiltData();
+
+	MarkAuthoringObjectsTransactional();
 }
 
 #endif // WITH_EDITOR

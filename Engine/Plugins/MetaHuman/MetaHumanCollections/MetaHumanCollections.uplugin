@@ -36,6 +36,11 @@
 		{
 			"Name": "MetaHumanSDK",
 			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }
