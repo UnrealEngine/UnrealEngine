@@ -264,6 +264,26 @@ void UContextualAnimSceneActorComponent::StopAnimation_Internal()
 	}
 }
 
+static bool HaveSameSectionLayout(const UAnimMontage& Leader, const UAnimMontage& Follower)
+{
+	if (Leader.CompositeSections.Num() != Follower.CompositeSections.Num())
+	{
+		return false;
+	}
+
+	for (int32 Idx = 0; Idx < Leader.CompositeSections.Num(); Idx++)
+	{
+		const FCompositeSection& LeaderSection = Leader.CompositeSections[Idx];
+		const FCompositeSection& FollowerSection = Follower.CompositeSections[Idx];
+		if (LeaderSection.SectionName != FollowerSection.SectionName || LeaderSection.NextSectionName != FollowerSection.NextSectionName)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool UContextualAnimSceneActorComponent::SyncMontageWithLeader()
 {
 	if (OwnerAnimInstance == nullptr)
@@ -295,6 +315,14 @@ bool UContextualAnimSceneActorComponent::SyncMontageWithLeader()
 	const UAnimSequenceBase* AnimSequence = SyncLeader->GetAnimation();
 	if (LeaderMontageInstance && LeaderMontageInstance->Montage == AnimSequence)
 	{
+		if (!HaveSameSectionLayout(*LeaderMontageInstance->Montage, *MontageInstance->Montage))
+		{
+			UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::SyncMontageWithLeader. Skipping sync, montages have different sections. Disable Sync Animations on the scene asset. Actor: %ls Montage: %ls Leader: %ls LeaderMontage: %ls Asset: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(MontageInstance->Montage),
+				*GetNameSafe(SyncLeader->GetActor()), *GetNameSafe(LeaderMontageInstance->Montage), *GetNameSafe(Bindings.GetSceneAsset()));
+			return true;
+		}
+
 		UE_LOGF(LogContextualAnim, VeryVerbose, "%-21ls \t\tUContextualAnimSceneActorComponent::SyncMontageWithLeader Syncing Animation. Actor: %ls Leader: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(SyncLeader->GetActor()));
 
