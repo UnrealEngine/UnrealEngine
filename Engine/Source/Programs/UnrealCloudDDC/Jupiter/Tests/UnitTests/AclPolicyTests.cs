@@ -61,16 +61,22 @@ public class AclPolicyTests
 	}
 
 	[TestMethod]
-	public void CustomHasClaimImplementationsRemainAuthoritative()
+	public void ExposedClaimsAreUsedForResolution()
 	{
-		foreach (bool grant in new[] { false, true })
-		{
-			AclPolicy policy = CreatePolicy(" role = reader ");
-			string[] matched = grant ? policy.Claims.ToArray() : Array.Empty<string>();
-			AssertResolution(policy, new OverridePrincipal(grant), s_scope, grant, matched);
-			AssertResolution(policy, new ClaimsPrincipal(new OverrideIdentity(grant)), s_scope, grant, matched);
-		}
+		AssertResolution(CreatePolicy("virtual=value"), new VirtualClaimsPrincipal(), s_scope, true, new[] { "virtual=value" });
 		AssertResolution(CreatePolicy("virtual=value"), new ClaimsPrincipal(new VirtualClaimsIdentity()), s_scope, true, new[] { "virtual=value" });
+	}
+
+	[TestMethod]
+	public void MatchingChecksAllValuesOfAClaimType()
+	{
+		ClaimsPrincipal user = new(new[]
+		{
+			new ClaimsIdentity(new[] { new Claim("groups", "unrelated"), new Claim(" groups ", " TEAM ") }),
+			new ClaimsIdentity(new[] { new Claim("groups", "reader"), new Claim("groups", "team") }),
+		});
+		AssertResolution(CreatePolicy("groups=team", "groups=reader"), user, s_scope, true, new[] { "groups=team", "groups=reader" });
+		AssertResolution(CreatePolicy("groups=team", "groups=missing"), user, s_scope, false, new[] { "groups=team" });
 	}
 
 	[TestMethod]
@@ -158,6 +164,10 @@ public class AclPolicyTests
 		CollectionAssert.AreEqual(expectedActions, policy.Resolve(user, scope, NullLogger.Instance, out List<string> matched).ToArray());
 		CollectionAssert.AreEqual(expectedClaims, matched);
 		CollectionAssert.AreEqual(expectedActions, policy.Resolve(user, scope, NullLogger.Instance).ToArray());
+		Claim[] userClaims = user.Claims.ToArray();
+		CollectionAssert.AreEqual(expectedActions, policy.Resolve(userClaims, scope, NullLogger.Instance, out List<string> snapshotMatches).ToArray());
+		CollectionAssert.AreEqual(expectedClaims, snapshotMatches);
+		CollectionAssert.AreEqual(expectedActions, policy.Resolve(userClaims, scope, NullLogger.Instance).ToArray());
 	}
 
 	[TestMethod]
@@ -191,6 +201,38 @@ public class AclPolicyTests
 	}
 
 	[TestMethod]
+	public async Task HandlerSharesClaimsWithinAuthorizationAndRefreshesBetweenChecksAsync()
+	{
+		AclPolicy readPolicy = CreatePolicy("role=reader");
+		AclPolicy writePolicy = CreatePolicy("group=team");
+		writePolicy.Actions = new() { JupiterAclAction.WriteObject };
+		AuthSettings settings = new() { Enabled = true, UseLegacyConfiguration = false, Policies = new() { readPolicy, writePolicy, CreatePolicy("missing") } };
+		Mock<IOptionsMonitor<AuthSettings>> options = new();
+		options.SetupGet(x => x.CurrentValue).Returns(settings);
+		Mock<INamespacePolicyResolver> resolver = new(MockBehavior.Strict);
+		ScopeAuthorizationHandler handler = new(options.Object, NullLogger<ScopeAuthorizationHandler>.Instance, resolver.Object);
+		ClaimsIdentity identity = new(new[] { new Claim("role", "reader"), new Claim("group", "team") });
+		CountingClaimsPrincipal user = new(identity);
+		async Task<bool> HasAccessAsync(ClaimsPrincipal principal)
+		{
+			ScopeAccessRequirement requirement = new();
+			AuthorizationHandlerContext context = new(new[] { requirement }, principal, new ScopeAccessRequest { AccessScope = s_scope, Actions = new[] { JupiterAclAction.ReadObject, JupiterAclAction.WriteObject } });
+			await handler.HandleAsync(context);
+			return context.HasSucceeded;
+		}
+		Assert.IsTrue(await HasAccessAsync(user));
+		Assert.AreEqual(1, user.EnumerationCount);
+		Claim reader = identity.FindFirst("role")!;
+		identity.RemoveClaim(reader);
+		Assert.IsFalse(await HasAccessAsync(user));
+		Assert.AreEqual(2, user.EnumerationCount);
+		identity.AddClaim(reader);
+		Assert.IsTrue(await HasAccessAsync(user));
+		Assert.AreEqual(3, user.EnumerationCount);
+		Assert.IsFalse(await HasAccessAsync(new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("group", "team") }))));
+	}
+
+	[TestMethod]
 	public void MatchingIsSafeAcrossConcurrentUsers()
 	{
 		AclPolicy policy = CreatePolicy(new string(" role = reader ".ToCharArray()));
@@ -202,14 +244,25 @@ public class AclPolicyTests
 		});
 	}
 
-	private sealed class OverridePrincipal(bool grant) : ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("role", "reader") }))
+	private sealed class VirtualClaimsPrincipal : ClaimsPrincipal
 	{
-		public override bool HasClaim(Predicate<Claim> match) => grant && match(new Claim(" ROLE ", " READER "));
+		public override IEnumerable<Claim> Claims => new[] { new Claim("virtual", "value") };
 	}
 
-	private sealed class OverrideIdentity(bool grant) : ClaimsIdentity(new[] { new Claim("role", "reader") })
+	private sealed class CountingClaimsPrincipal(ClaimsIdentity identity) : ClaimsPrincipal(identity)
 	{
-		public override bool HasClaim(Predicate<Claim> match) => grant && match(new Claim(" ROLE ", " READER "));
+		public int EnumerationCount { get; private set; }
+		public override IEnumerable<Claim> Claims
+		{
+			get
+			{
+				EnumerationCount++;
+				foreach (Claim claim in base.Claims)
+				{
+					yield return claim;
+				}
+			}
+		}
 	}
 
 	private sealed class VirtualClaimsIdentity : ClaimsIdentity

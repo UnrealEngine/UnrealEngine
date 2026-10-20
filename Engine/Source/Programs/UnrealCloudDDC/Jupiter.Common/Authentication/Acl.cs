@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
@@ -135,16 +136,20 @@ public class AclEntry
 // ReSharper disable once ClassNeverInstantiated.Global
 public class AclPolicy
 {
-	// Keep predicate creation separate so wildcard policies do not allocate a closure.
-	private static bool HasExpectedClaim(ClaimsPrincipal user, string expectedClaim, int separatorIndex)
+	private static bool HasExpectedClaim(ReadOnlySpan<Claim> userClaims, string expectedClaim, int separatorIndex)
 	{
-		return user.HasClaim(claim =>
+		ReadOnlySpan<char> expected = expectedClaim.AsSpan();
+		ReadOnlySpan<char> name = (separatorIndex < 0 ? expected : expected[..separatorIndex]).Trim();
+		ReadOnlySpan<char> value = separatorIndex < 0 ? default : expected[(separatorIndex + 1)..].Trim();
+		foreach (Claim claim in userClaims)
 		{
-			ReadOnlySpan<char> expected = expectedClaim.AsSpan();
-			ReadOnlySpan<char> name = separatorIndex < 0 ? expected : expected[..separatorIndex];
-			return claim.Type.AsSpan().Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
-				(separatorIndex < 0 || claim.Value.AsSpan().Trim().Equals(expected[(separatorIndex + 1)..].Trim(), StringComparison.OrdinalIgnoreCase));
-		});
+			if (claim.Type.AsSpan().Trim().Equals(name, StringComparison.OrdinalIgnoreCase) &&
+				(separatorIndex < 0 || claim.Value.AsSpan().Trim().Equals(value, StringComparison.OrdinalIgnoreCase)))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>
@@ -173,16 +178,28 @@ public class AclPolicy
 	/// <summary>Resolves actions without collecting matched claims for diagnostics.</summary>
 	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger)
 	{
-		return Resolve(user, scope, logger, null);
+		return Resolve(user.Claims.ToArray(), scope, logger);
 	}
 
 	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger, out List<string> matchedClaims)
 	{
-		matchedClaims = new List<string>();
-		return Resolve(user, scope, logger, matchedClaims);
+		return Resolve(user.Claims.ToArray(), scope, logger, out matchedClaims);
 	}
 
-	private IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger, List<string>? matchedClaims)
+	/// <summary>Resolves actions from a claim snapshot shared across policies without collecting diagnostic matches.</summary>
+	public IEnumerable<JupiterAclAction> Resolve(ReadOnlySpan<Claim> userClaims, AccessScope scope, ILogger logger)
+	{
+		return Resolve(userClaims, scope, logger, null);
+	}
+
+	/// <summary>Resolves actions from a claim snapshot shared across policies and collects matched claims for diagnostics.</summary>
+	public IEnumerable<JupiterAclAction> Resolve(ReadOnlySpan<Claim> userClaims, AccessScope scope, ILogger logger, out List<string> matchedClaims)
+	{
+		matchedClaims = new List<string>();
+		return Resolve(userClaims, scope, logger, matchedClaims);
+	}
+
+	private IEnumerable<JupiterAclAction> Resolve(ReadOnlySpan<Claim> userClaims, AccessScope scope, ILogger logger, List<string>? matchedClaims)
 	{
 		if (Scope == null)
 		{
@@ -211,7 +228,7 @@ public class AclPolicy
 			else
 			{
 				int separatorIndex = expectedClaim.IndexOf('=', StringComparison.Ordinal);
-				claimFound = HasExpectedClaim(user, expectedClaim, separatorIndex);
+				claimFound = HasExpectedClaim(userClaims, expectedClaim, separatorIndex);
 				if (claimFound)
 				{
 					if (logger.IsEnabled(LogLevel.Debug))

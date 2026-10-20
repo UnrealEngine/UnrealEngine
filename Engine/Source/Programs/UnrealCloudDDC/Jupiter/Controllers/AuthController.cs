@@ -88,10 +88,11 @@ namespace Jupiter.Controllers
 			CaptureLogger captureLogger = new CaptureLogger();
 			bool policiesFound = false;
 			List<MatchedPolicy> matchedPolicies = new();
+			Claim[] userClaims = User.Claims.ToArray();
 			foreach (AclPolicy acl in _authSettings.CurrentValue.Policies)
 			{
 				policiesFound = true;
-				List<JupiterAclAction> grantedActions = acl.Resolve(User, new AccessScope(ns), captureLogger, out List<string> matchedClaims).ToList();
+				List<JupiterAclAction> grantedActions = acl.Resolve(userClaims, new AccessScope(ns), captureLogger, out List<string> matchedClaims).ToList();
 				allowedActions.AddRange(grantedActions);
 
 				MatchedPolicy matchedPolicy = new MatchedPolicy { Actions = grantedActions, Claims = matchedClaims };
@@ -141,10 +142,11 @@ namespace Jupiter.Controllers
 			List<MatchedPolicy> matchedPolicies = new();
 			CaptureLogger captureLogger = new CaptureLogger();
 			bool policiesFound = false;
+			Claim[] userClaims = principal.Claims.ToArray();
 			foreach (AclPolicy acl in _authSettings.CurrentValue.Policies)
 			{
 				policiesFound = true;
-				List<JupiterAclAction> grantedActions = acl.Resolve(principal, new AccessScope(ns, bucket), captureLogger, out List<string> matchedClaims).ToList();
+				List<JupiterAclAction> grantedActions = acl.Resolve(userClaims, new AccessScope(ns, bucket), captureLogger, out List<string> matchedClaims).ToList();
 				allowedActions.AddRange(grantedActions);
 
 				MatchedPolicy matchedPolicy = new MatchedPolicy { Name = acl.Name, Actions = grantedActions, Claims = matchedClaims };

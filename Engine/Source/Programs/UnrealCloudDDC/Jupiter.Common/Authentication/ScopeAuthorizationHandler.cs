@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Jupiter.Common;
 using Microsoft.AspNetCore.Authorization;
@@ -67,9 +69,11 @@ namespace Jupiter
 			}
 
 			List<JupiterAclAction> allowedActions = new List<JupiterAclAction>();
+			// Enumerate claims once for this authorization; each policy scans the same snapshot.
+			Claim[] userClaims = context.User.Claims.ToArray();
 			foreach (AclPolicy acl in _authSettings.CurrentValue.Policies)
 			{
-				allowedActions.AddRange(acl.Resolve(context.User, accessRequest.AccessScope, _logger));
+				allowedActions.AddRange(acl.Resolve(userClaims, accessRequest.AccessScope, _logger));
 			}
 
 			if (_authSettings.CurrentValue.UseLegacyConfiguration)
