@@ -859,8 +859,12 @@ void FAnimationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterf
 	// draw bones for all debug skeletal meshes
 	for (UDebugSkelMeshComponent* PreviewMeshComponent : PreviewMeshComponents)
 	{
-		const bool bValidComponent = PreviewMeshComponent != nullptr;
-		const bool bValidSkeletalMesh = bValidComponent && PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr;
+		if (!PreviewMeshComponent)
+		{
+			continue;
+		}
+
+		const bool bValidSkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr;
 
 		if (UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 		{
@@ -927,7 +931,7 @@ void FAnimationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterf
 
 			DrawAssetUserData(PDI);
 		}
-		else if (bValidComponent && !bValidSkeletalMesh)
+		else if (!bValidSkeletalMesh)
 		{
 			if (const USkeleton* Skeleton = GetPreviewScene()->GetPersonaToolkit()->GetSkeleton())
 			{
@@ -1345,7 +1349,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 
 	// if not valid skeletalmesh
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetPreviewScene()->GetPreviewMeshComponent();
-	if (!UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
+	if (!PreviewMeshComponent || !UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 	{
 		return FText();
 	}
@@ -1484,7 +1488,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 		}
 	}
 
-	if (PreviewMeshComponent != nullptr && PreviewMeshComponent->MeshObject != nullptr)
+	if (PreviewMeshComponent->MeshObject != nullptr)
 	{
 		if (bDisplayAllInfo)
 		{
