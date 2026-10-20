@@ -134,7 +134,9 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint Clu
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
+	// Nanite primitives can still be ray traced using their fallback mesh (e.g. r.RayTracing.Nanite.SkinnedMeshes 0),
+	// so check whether the primitive is registered with Nanite ray tracing instead of whether it is a Nanite primitive.
+	if (UsingCLAS && PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 	{
 		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
 

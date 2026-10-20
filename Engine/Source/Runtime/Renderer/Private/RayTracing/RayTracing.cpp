@@ -57,6 +57,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
 #include "Rendering/NaniteInterface.h"
+#include "NaniteSceneProxy.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "RenderingThread.h"
 #include "RHI.h"
@@ -1614,7 +1615,7 @@ namespace RayTracing
 				const ERayTracingPrimitiveFlags Flags = PrimitiveRayTracingFlags[ScenePrimitiveId];
 				const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
-				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
+				const bool bUsingNaniteRayTracing = Nanite::UsesNaniteRayTracing(*SceneProxy);
 
 				if (bUsingNaniteRayTracing)
 				{

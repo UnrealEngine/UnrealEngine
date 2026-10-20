@@ -7,6 +7,7 @@
 #include "ScenePrimitiveUpdates.h"
 #include "ScenePrivate.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "NaniteSceneProxy.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "RenderUtils.h"
@@ -313,7 +314,7 @@ private:
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->RegisterProxyWithCachedRayTracingState(SceneProxy, PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
 		}
 
-		if (SceneProxy->IsNaniteMesh())
+		if (Nanite::UsesNaniteRayTracing(*SceneProxy))
 		{
 			Nanite::GRayTracingManager.Add(PrimitiveSceneInfo);
 		}

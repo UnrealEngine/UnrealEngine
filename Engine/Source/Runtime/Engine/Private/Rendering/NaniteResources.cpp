@@ -208,6 +208,18 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingMode(
 	ECVF_RenderThreadSafe
 );
 
+static bool GNaniteRayTracingSkinnedMeshes = true;
+static FAutoConsoleVariableRef CVarNaniteRayTracingSkinnedMeshes(
+	TEXT("r.RayTracing.Nanite.SkinnedMeshes"),
+	GNaniteRayTracingSkinnedMeshes,
+	TEXT("Whether Nanite skinned meshes use Nanite ray tracing when r.RayTracing.Nanite.Mode is not 0. When false, the fallback mesh is used instead."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
+	ECVF_RenderThreadSafe
+);
+
 int32 GNaniteCustomDepthEnabled = 1;
 static FAutoConsoleVariableRef CVarNaniteCustomDepthStencil(
 	TEXT("r.Nanite.CustomDepth"),
@@ -2603,8 +2615,18 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		}
 	}
 
-	bUseRayTracingCache = bHasRayTracingRepresentation && MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
-	bDynamicRayTracingGeometry |= bUseRayTracingCache;
+	bAllowNaniteRayTracing = GNaniteRayTracingSkinnedMeshes;
+
+	if (!UsesNaniteRayTracing(*this))
+	{
+		bUseRayTracingCache = bHasRayTracingRepresentation && MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
+		bDynamicRayTracingGeometry |= bUseRayTracingCache;
+	}
+	else
+	{
+		bUseRayTracingCache = false;
+		bDynamicRayTracingGeometry = false;
+	}
 #endif
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
@@ -3078,7 +3100,7 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetRayTracingPrimitiveFlags()
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
+	const bool bUsingNaniteRayTracing = UsesNaniteRayTracing(*this);
 	const bool bIsRayTracingFarField = IsRayTracingFarField();
 
 	int32 LODIndex = INDEX_NONE;
@@ -3126,7 +3148,7 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 		return;
 	}
 
-	const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
+	const bool bUsingNaniteRayTracing = UsesNaniteRayTracing(*this);
 
 	int32 LODIndex = INDEX_NONE;
 	const FRayTracingGeometry* StaticRayTracingGeometry = nullptr;

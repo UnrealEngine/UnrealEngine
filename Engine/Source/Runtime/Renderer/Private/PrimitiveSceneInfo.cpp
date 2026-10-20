@@ -590,7 +590,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 								CacheRayTracingMeshCommands(RayTracingInstance.GetMaterials(), SceneProxy, LODIndex, RayTracingInstanceData, DeferredInstanceData, Context.Commands, Context.CommandContext, Context.RayTracingMeshProcessor);
 
-								const bool bNaniteRayTracing = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && SceneProxy->IsNaniteMesh();
+								const bool bNaniteRayTracing = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && Nanite::UsesNaniteRayTracing(*SceneProxy);
 								const bool bIsHairStrands = RayTracingInstance.bIsHairStrands;
 								RayTracingInstanceData.bIsHairStrands = bIsHairStrands;
 								RayTracingInstanceData.MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(RayTracingInstanceData.CachedMeshCommandFlags, bNaniteRayTracing, bIsHairStrands, *SceneProxy, Scene->CachedRayTracingMeshCommandsType);
@@ -708,7 +708,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(
 		}
 	}
 
-	if (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback && SceneProxy->IsNaniteMesh())
+	if (Nanite::UsesNaniteRayTracing(*SceneProxy))
 	{
 		// nanite ray tracing geometry might not be ready yet
 		// if not ready, this pointer will be patched as soon as it is
@@ -778,7 +778,7 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 		Scene->RayTracingScene.UpdateCachedInstanceGeometry(InstanceData.RayTracingInstanceIndexDecal, GeometryRHI, InstanceData.InstanceContributionToHitGroupIndexDecal);
 	}
 
-	bIsCachedRayTracingInstanceValid = GeometryRHI != nullptr || (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && Proxy->IsNaniteMesh());
+	bIsCachedRayTracingInstanceValid = GeometryRHI != nullptr || (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && Nanite::UsesNaniteRayTracing(*Proxy));
 }
 
 void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()

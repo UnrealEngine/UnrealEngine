@@ -432,6 +432,9 @@ public:
 	inline void SetRayTracingDataOffset(uint32 InRayTracingDataOffset) { RayTracingDataOffset = InRayTracingDataOffset; }
 	inline uint32 GetRayTracingDataOffset() const { return RayTracingDataOffset; }
 
+	/** Whether this proxy can use Nanite ray tracing when it is enabled. Otherwise the fallback representation is ray traced. Must not change during the proxy lifetime. */
+	inline bool IsNaniteRayTracingAllowed() const { return bAllowNaniteRayTracing; }
+
 	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
 #if WITH_EDITOR
 	inline const TConstArrayView<const FHitProxyId> GetHitProxyIds() const
@@ -494,6 +497,7 @@ protected:
 	uint8 bReverseCulling : 1;
 	uint8 bHasPerClusterDisplacementFallbackRaster : 1;
 	uint8 bUsesInstancePayloadExtension	: 1 = false;
+	uint8 bAllowNaniteRayTracing : 1 = true;
 #if WITH_EDITOR
 	uint8 bHasSelectedInstances : 1;
 #endif
@@ -502,6 +506,14 @@ private:
 	uint32 RayTracingId = INDEX_NONE;
 	uint32 RayTracingDataOffset = INDEX_NONE;
 };
+
+/** Whether the proxy is ray traced using Nanite ray tracing instead of its fallback representation. */
+inline bool UsesNaniteRayTracing(const FPrimitiveSceneProxy& Proxy)
+{
+	return Proxy.IsNaniteMesh()
+		&& GetRayTracingMode() != ERayTracingMode::Fallback
+		&& static_cast<const FSceneProxyBase&>(Proxy).IsNaniteRayTracingAllowed();
+}
 
 class FSceneProxy : public FSceneProxyBase
 {
