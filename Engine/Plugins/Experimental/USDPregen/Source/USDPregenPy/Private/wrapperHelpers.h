@@ -144,7 +144,12 @@ protected:
 		{
 			if (py::override func = wrapper->GetOverride(functionName))
 			{
-				result = py::object(func(args...));
+				// Copy-initialize so method_result::operator T() is used.
+				// py::object(func(...)) would select the templated explicit
+				// object(T const&) constructor and try to convert the
+				// method_result itself to Python, which always fails.
+				py::object overrideResult = func(args...);
+				result = overrideResult;
 			}
 			else
 			{
@@ -241,7 +246,12 @@ protected:
 		{
 			if (py::override func = wrapper->GetOverride(functionName))
 			{
-				result = py::object(func(args...));
+				// Copy-initialize so method_result::operator T() is used.
+				// py::object(func(...)) would select the templated explicit
+				// object(T const&) constructor and try to convert the
+				// method_result itself to Python, which always fails.
+				py::object overrideResult = func(args...);
+				result = overrideResult;
 			}
 			else
 			{
