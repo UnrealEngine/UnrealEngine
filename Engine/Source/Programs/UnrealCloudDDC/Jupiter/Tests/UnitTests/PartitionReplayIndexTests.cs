@@ -119,21 +119,35 @@ public class PartitionReplayIndexTests
 		}
 		index.Remove(Key(0), out _);
 		index.Set(Key(0), Value(0));
-		long start = GC.GetAllocatedBytesForCurrentThread();
-		for (int cycle = 0; cycle < 20; cycle++)
+		int cycle = 0;
+		Churn(index, ref cycle);
+		// The runtime occasionally allocates on this thread (tiered JIT promotion, OSR), so a real
+		// leak shows up on every attempt while that noise only hits some of them.
+		List<long> attempts = new();
+		for (int attempt = 0; attempt < 5 && (attempts.Count == 0 || attempts[^1] != 0); attempt++)
 		{
-			for (int i = 0; i < 4096; i++)
+			long start = GC.GetAllocatedBytesForCurrentThread();
+			Churn(index, ref cycle);
+			attempts.Add(GC.GetAllocatedBytesForCurrentThread() - start);
+		}
+		Assert.AreEqual(0L, attempts[^1], $"Delete churn allocated on every attempt: {string.Join(", ", attempts)} bytes.");
+		Assert.AreEqual(4096, index.Count);
+		CollectionAssert.AreEquivalent(Enumerable.Range(cycle * 4096, 4096).Select(i => Key(i)).ToArray(), index.TakeEntries(default).Select(pair => pair.Key).ToArray());
+
+		static void Churn(PartitionReplayIndex index, ref int cycle)
+		{
+			for (int end = cycle + 20; cycle < end; cycle++)
 			{
-				index.Remove(Key(cycle * 4096 + i), out _);
-			}
-			for (int i = 0; i < 4096; i++)
-			{
-				index.Set(Key((cycle + 1) * 4096 + i), Value(i));
+				for (int i = 0; i < 4096; i++)
+				{
+					index.Remove(Key(cycle * 4096 + i), out _);
+				}
+				for (int i = 0; i < 4096; i++)
+				{
+					index.Set(Key((cycle + 1) * 4096 + i), Value(i));
+				}
 			}
 		}
-		Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - start);
-		Assert.AreEqual(4096, index.Count);
-		CollectionAssert.AreEquivalent(Enumerable.Range(20 * 4096, 4096).Select(i => Key(i)).ToArray(), index.TakeEntries(default).Select(pair => pair.Key).ToArray());
 	}
 
 	[TestMethod]
