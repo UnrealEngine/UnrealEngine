@@ -7,6 +7,7 @@
 #include "NavMesh/NavMeshRenderingComponent.h"
 #include "Materials/Material.h"
 #include "NavigationSystem.h"
+#include "AI/NavigationSystemConfig.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -1250,12 +1251,16 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			const ERuntimeGenerationType Mode = NavMesh->GetRuntimeGenerationMode();
 			const FString GenerationMode = Mode == ERuntimeGenerationType::Static ? TEXT("Static") :
 				(Mode == ERuntimeGenerationType::Dynamic ? TEXT("Dynamic") : (Mode == ERuntimeGenerationType::DynamicModifiersOnly ? TEXT("DynamicModifersOnly") : TEXT("Unknown")));
+			const UNavigationSystemConfig* WorldConfig = FNavigationSystem::GetNavigationSystemConfig(NavMesh->GetWorld());
+			const TCHAR* WorldPartitionedPrefix = NavMesh->bIsWorldPartitioned ? TEXT("WP ") : TEXT("");
+			const TCHAR* AdaptiveSuffix = (WorldConfig && WorldConfig->bEnableAdaptiveNavigation) ? TEXT(", Adaptive") : TEXT("");
 			
 			if (NavMesh->NeedsRebuild())
 			{
 				DebugLabels.Add(FDebugText(FString::Printf(TEXT("%s"), TEXT("*** NAVMESH NEEDS TO BE REBUILT ***"))));	
 			}
-			DebugLabels.Add(FDebugText(FString::Printf(TEXT("%s (%s%s)"), *NavMesh->GetName(), NavMesh->bIsWorldPartitioned ? TEXT("WP ") : TEXT(""), *GenerationMode)));
+			DebugLabels.Add(FDebugText(FString::Printf(TEXT("%s (%s%s%s)")
+				, *NavMesh->GetName(), WorldPartitionedPrefix, *GenerationMode, AdaptiveSuffix)));
 			DebugLabels.Add(FDebugText(FString::Printf(TEXT("AgentRadius %0.1f, AgentHeight %0.1f"), NavMesh->AgentRadius, NavMesh->AgentHeight)));
 			DebugLabels.Add(FDebugText(FString::Printf(
 				TEXT("CellSizes %0.1f/%0.1f/%0.1f, CellHeights %0.1f/%0.1f/%0.1f, AgentMaxStepHeight %0.1f/%0.1f/%0.1f (low/default/high)"),
@@ -1265,6 +1270,18 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 				)));
 			DebugLabels.Add(FDebugText(FString::Printf(TEXT("Region part %s, Layer part %s"), *GetPartitioningString(NavMesh->RegionPartitioning), *GetPartitioningString(NavMesh->LayerPartitioning))));
 			DebugLabels.Add(FDebugText(TEXT(""))); // empty line
+
+			// Each tile layer takes one pool slot. The capacity shows only when bFixedTilePoolSize or HasNavBoundsSizedTilePool caps the pool.
+			const int32 LayersWithData = NavMesh->GetNumActiveTiles();
+			if (!NavMesh->IsResizable() || NavMesh->HasNavBoundsSizedTilePool())
+			{
+				const int32 TilePoolCapacity = NavMesh->GetNavMeshTilesCount();
+				DebugLabels.Add(FDebugText(FString::Printf(TEXT("Tile layers with data: %i / %i pool slots"), LayersWithData, TilePoolCapacity)));
+			}
+			else
+			{
+				DebugLabels.Add(FDebugText(FString::Printf(TEXT("Tile layers with data: %i"), LayersWithData)));
+			}
 
 			if (NavMesh->GetGenerator() && !NavMesh->GetActiveTileSet().IsEmpty())
 			{
