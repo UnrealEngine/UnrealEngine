@@ -26,6 +26,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "Modules/ModuleManager.h"
 #include "PipelineStateCache.h"
+#include "ClearQuad.h"
 #include "Math/RandomStream.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -69,6 +70,12 @@ static TAutoConsoleVariable<int32> CVarSlateMobileMaterialShaderMode(
 	TEXT(" -1: No mobile override. Uses value from slate.MaterialShaderMode (default).\n")
 	TEXT(" [0-2]: See mode descriptions from slate.MaterialShaderMode.\n"),
 	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarSlateSceneTintBatching(
+	TEXT("r.HDR.UI.SceneTintBatching"),
+	1,
+	TEXT("Batch consecutive Modulate/Additive UI materials that blend against the HDR scene into one compose, material and write-back pass per run. 0 processes each material on its own."),
+	ECVF_RenderThreadSafe);
 
 static int32 GetSlateMaterialShaderMode(EShaderPlatform ShaderPlatform)
 {
@@ -668,6 +675,28 @@ public:
 		return UniformBuffers[(int32)View->FeatureLevel];
 	}
 
+	/**
+	 * Preserves viewport-relative material coordinates in an offset target.
+	 * Buffer UV and raw SV_Position remain target-relative.
+	 */
+	const TUniformBufferRef<FViewUniformShaderParameters>& GetViewUniformBuffer(const FSlateSceneView* View, const FIntPoint& TargetOrigin)
+	{
+		if (TargetOrigin == FIntPoint::ZeroValue)
+		{
+			return GetViewUniformBuffer(View);
+		}
+
+		FOffsetUniformBuffer& OffsetUniformBuffer = OffsetUniformBuffers[(int32)View->FeatureLevel];
+		if (!OffsetUniformBuffer.UniformBuffer || OffsetUniformBuffer.TargetOrigin != TargetOrigin)
+		{
+			OffsetUniformBuffer.UniformBuffer = CreateUniformBuffer(View->FeatureLevel, AllocateInputs, TargetOrigin);
+			OffsetUniformBuffer.TargetOrigin = TargetOrigin;
+			// Shader bindings hold raw pointers, so every buffer must outlive the passes that use it.
+			RetainedUniformBuffers.Add(OffsetUniformBuffer.UniformBuffer);
+		}
+		return OffsetUniformBuffer.UniformBuffer;
+	}
+
 	const FSlateSceneView* BeginAllocateSceneView(FRDGBuilder& GraphBuilder, int32 SceneViewIndex)
 	{
 		if (!SceneViews.IsValidIndex(SceneViewIndex))
@@ -703,7 +732,7 @@ private:
 		}
 	}
 
-	static TUniformBufferRef<FViewUniformShaderParameters> CreateUniformBuffer(ERHIFeatureLevel::Type FeatureLevel, const FSlateSceneViewAllocateInputs& Inputs)
+	static TUniformBufferRef<FViewUniformShaderParameters> CreateUniformBuffer(ERHIFeatureLevel::Type FeatureLevel, const FSlateSceneViewAllocateInputs& Inputs, const FIntPoint& TargetOrigin = FIntPoint::ZeroValue)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSlateSceneViewAllocator::CreateUniformBuffer);
 
@@ -716,6 +745,10 @@ private:
 		{
 			ViewRect.Max = Inputs.TextureExtent;
 		}
+
+		// SV_Position in a shifted target is offset by TargetOrigin; shifting the view rect by the same amount cancels
+		// it for viewport-relative material inputs.
+		ViewRect -= TargetOrigin;
 
 		FViewMatrices::FMinimalInitializer Initializer;
 		Initializer.ProjectionMatrix = FMatrix(Inputs.ViewProjectionMatrix);
@@ -760,6 +793,14 @@ private:
 	const FSlateSceneViewAllocateInputs AllocateInputs;
 	TArray<FSlateSceneView, FRDGArrayAllocator> SceneViews;
 	TStaticArray<TUniformBufferRef<FViewUniformShaderParameters>, (int32)ERHIFeatureLevel::Num> UniformBuffers;
+
+	struct FOffsetUniformBuffer
+	{
+		TUniformBufferRef<FViewUniformShaderParameters> UniformBuffer;
+		FIntPoint TargetOrigin = FIntPoint::ZeroValue;
+	};
+	TStaticArray<FOffsetUniformBuffer, (int32)ERHIFeatureLevel::Num> OffsetUniformBuffers;
+	TArray<TUniformBufferRef<FViewUniformShaderParameters>, FRDGArrayAllocator> RetainedUniformBuffers;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1039,28 +1080,37 @@ inline ESlateRenderBatchType GetSlateRenderBatchType(const FSlateRenderBatch& Dr
 	return ESlateRenderBatchType::Primitive;
 }
 
-/** @return the scene-tint blend mode for this batch's material (Modulate/Additive), or None if it does not need the scene. */
-static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& RenderBatch)
+/** @return the material that will render this batch, or nullptr if the batch does not draw with a material. */
+static const FMaterial* GetSlateRenderBatchMaterial(const FSlateRenderBatch& RenderBatch)
 {
 	const FSlateShaderResource* ShaderResource = RenderBatch.GetShaderResource();
 	if (ShaderResource == nullptr || ShaderResource->GetType() != ESlateShaderResource::Material)
 	{
-		return ESlateSceneTintMode::None;
+		return nullptr;
 	}
 
 	const FSlateMaterialResource* MaterialResource = static_cast<const FSlateMaterialResource*>(ShaderResource);
 	const FMaterialRenderProxy* MaterialRenderProxy = MaterialResource->GetRenderProxy();
 	if (MaterialRenderProxy == nullptr)
 	{
+		return nullptr;
+	}
+
+	// While the authored material's shaders compile, the fallback (default material, Opaque) draws in its place.
+	const FMaterialRenderProxy* FallbackRenderProxy = nullptr;
+	return &MaterialRenderProxy->GetMaterialWithFallback(GMaxRHIFeatureLevel, FallbackRenderProxy);
+}
+
+/** @return the scene-tint blend mode for this batch's material (Modulate/Additive), or None if it does not need the scene. */
+static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& RenderBatch)
+{
+	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch);
+	if (Material == nullptr)
+	{
 		return ESlateSceneTintMode::None;
 	}
 
-	// Route by the material that will actually render: while the authored material's shaders compile, the fallback
-	// (default material, Opaque) draws in its place, and it should draw directly rather than through the tint path.
-	const FMaterialRenderProxy* FallbackRenderProxy = nullptr;
-	const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(GMaxRHIFeatureLevel, FallbackRenderProxy);
-
-	switch (Material.GetBlendMode())
+	switch (Material->GetBlendMode())
 	{
 	case BLEND_Modulate: return ESlateSceneTintMode::Modulate;
 	case BLEND_Additive: return ESlateSceneTintMode::Additive;
@@ -1079,7 +1129,12 @@ static FIntRect ComputeRenderBatchScreenRect(const FSlateRenderBatch& RenderBatc
 	const int32 VertexBegin = RenderBatch.VertexOffset;
 	const int32 VertexEnd = VertexBegin + RenderBatch.NumVertices;
 
-	if (RenderBatch.NumVertices == 0 || VertexBegin < 0 || VertexEnd > FinalVertices.Num())
+	// Instance data and material screen-position overrides move the geometry in the vertex shader, so only the whole
+	// view bounds it.
+	const bool bInstanced = RenderBatch.InstanceCount > 0 && RenderBatch.InstanceData != nullptr;
+	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch);
+	const bool bMaterialMovesVertices = Material != nullptr && Material->HasVertexPositionOffsetConnected();
+	if (bInstanced || bMaterialMovesVertices || RenderBatch.NumVertices == 0 || VertexBegin < 0 || VertexEnd > FinalVertices.Num())
 	{
 		return ClampRect;
 	}
@@ -1153,6 +1208,8 @@ struct FSlateRenderBatchCreateInputs
 	float DisplayGamma;
 	float DisplayContrast;
 	float EngineGamma;
+	// Window-space origin of the render target the ops draw into.
+	FIntPoint TargetOrigin = FIntPoint::ZeroValue;
 #if WITH_SLATE_VISUALIZERS
 	FLinearColor BatchColor;
 #endif
@@ -1215,7 +1272,7 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		const ERHIFeatureLevel::Type SceneFeatureLevel = SceneView->FeatureLevel;
 		const EShaderPlatform SceneShaderPlatform = GetFeatureLevelShaderPlatform(SceneFeatureLevel);
 		const FSceneInterface* Scene = SceneView->Scene;
-		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView);
+		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer = Inputs.SceneViewAllocator->GetViewUniformBuffer(SceneView, Inputs.TargetOrigin);
 
 		TShaderRef<FSlateMaterialShaderVS> VertexShader;
 		TShaderRef<FSlateMaterialShaderPS> PixelShader;
@@ -1689,14 +1746,15 @@ void AddSlateDrawElementsPass(
 			return;
 		}
 
+		// Keep the cached parameters load-only so later flushes preserve previously drawn UI.
+		FSlateRenderBatchParameters* PassParameters = LastPassParameters;
 		if (ERenderTargetLoadAction LoadAction = ConsumeLoadAction(ElementsLoadAction); LoadAction != ERenderTargetLoadAction::ELoad)
 		{
-			// Load action differs from the default read one, so make a copy and modify.
-			LastPassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(LastPassParameters);
-			LastPassParameters->RenderTargets[0].SetLoadAction(LoadAction);
+			PassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(LastPassParameters);
+			PassParameters->RenderTargets[0].SetLoadAction(LoadAction);
 		}
 
-		FRDGPass* Pass = GraphBuilder.AddPass(RDG_EVENT_NAME("ElementBatch"), LastPassParameters, ERDGPassFlags::Raster, [Inputs = RenderBatchDrawInputs, RenderBatchHeadOp] (FRDGAsyncTask, FRHICommandList& RHICmdList)
+		FRDGPass* Pass = GraphBuilder.AddPass(RDG_EVENT_NAME("ElementBatch"), PassParameters, ERDGPassFlags::Raster, [Inputs = RenderBatchDrawInputs, RenderBatchHeadOp] (FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(Inputs->ElementsViewRect.Min.X, Inputs->ElementsViewRect.Min.Y, 0.0f, Inputs->ElementsViewRect.Max.X, Inputs->ElementsViewRect.Max.Y, 1.0f);
 			RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
@@ -1716,6 +1774,188 @@ void AddSlateDrawElementsPass(
 		GraphBuilder.SetPassWorkload(Pass, NumRenderBatchOps);
 		RenderBatchHeadOp = RenderBatchTailOp = nullptr;
 		NumRenderBatchOps = 0;
+	};
+
+	// Flush before an overlapping UI draw; each tint must read only the UI beneath it.
+	struct FPendingSceneTint
+	{
+		const FSlateRenderBatch* RenderBatch = nullptr;
+		FSlateSceneTintRegion Region;
+	};
+	TArray<FPendingSceneTint, TInlineAllocator<8>> PendingSceneTints;
+	// Bounds the per-run overlap checks, which are quadratic in run length.
+	constexpr int32 MaxSceneTintRunLength = 16;
+	ESlateSceneTintMode PendingSceneTintMode = ESlateSceneTintMode::None;
+	FIntRect PendingSceneTintUnionRect;
+	const FDepthStencilBinding* PendingSceneTintStencilBinding = nullptr;
+
+	const auto IntersectsPendingSceneTint = [&PendingSceneTints](const FIntRect& Rect)
+	{
+		for (const FPendingSceneTint& Pending : PendingSceneTints)
+		{
+			if (Rect.Intersect(Pending.Region.Rect))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Overlaps require a shared clip and gamma-space Additive blending.
+	// Other modes need per-tint conversion or peak clamping.
+	const bool bGammaBlendSpace = GetSlateHDRUICompositeBlend() == 0;
+	const auto CanJoinPendingSceneTints = [&PendingSceneTints, bGammaBlendSpace](const FIntRect& Rect, const FSlateClippingOp* ClippingOp, ESlateSceneTintMode Mode)
+	{
+		const bool bAccumulatesExactly = bGammaBlendSpace && Mode == ESlateSceneTintMode::Additive;
+		for (const FPendingSceneTint& Pending : PendingSceneTints)
+		{
+			if (Rect.Intersect(Pending.Region.Rect) && (!bAccumulatesExactly || Pending.Region.ClippingOp != ClippingOp))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	const auto FlushSceneTintRun = [&GraphBuilder, &Inputs, &ElementsTexture, &FlushDrawElementsPass, &ConsumeLoadAction, &ElementsLoadAction, &RenderBatchHeadOp, &LastPassParameters, &PendingSceneTints, &PendingSceneTintMode, &PendingSceneTintUnionRect, &PendingSceneTintStencilBinding, &RenderBatchCreateInputs, RenderBatchDrawInputs, NoneStencilActionPassParameters, &LastClippingState, &LastClippingOp]
+	{
+		if (PendingSceneTints.IsEmpty())
+		{
+			return;
+		}
+
+		const FIntRect UnionRect = PendingSceneTintUnionRect;
+		const ESlateSceneTintMode SceneTintMode = PendingSceneTintMode;
+		const FDepthStencilBinding* StencilBinding = PendingSceneTintStencilBinding;
+		const FVector2f UnionOffset(-(float)UnionRect.Min.X, -(float)UnionRect.Min.Y);
+
+		// Tints that overlap within a run share a clip, which the write-back applies to their combined value.
+		FSlateRenderBatchOp* TintHeadOp = nullptr;
+		FSlateRenderBatchOp* TintTailOp = nullptr;
+		FRHIBlendState* TintBlendState = SceneTintMode == ESlateSceneTintMode::Additive
+			? TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI()
+			: TStaticBlendState<CW_RGB, BO_Add, BF_Zero, BF_SourceColor>::GetRHI();
+
+		TArray<FSlateSceneTintRegion, TInlineAllocator<8>> Regions;
+
+		// The tint texture starts at UnionRect.Min; materials must still see window-space screen positions.
+		FSlateRenderBatchCreateInputs TintCreateInputs = RenderBatchCreateInputs;
+		TintCreateInputs.TargetOrigin = UnionRect.Min;
+
+		for (const FPendingSceneTint& Pending : PendingSceneTints)
+		{
+			const FIntRect& Rect = Pending.Region.Rect;
+			const FSlateRect RegionRect((float)Rect.Min.X, (float)Rect.Min.Y, (float)Rect.Max.X, (float)Rect.Max.Y);
+			const FSlateClippingOp* TintClippingOp = FSlateClippingOp::Scissor(GraphBuilder, UnionOffset, RegionRect);
+			if (FSlateRenderBatchOp* TintOp = CreateSlateRenderBatchOp(GraphBuilder, TintCreateInputs, Pending.RenderBatch, TintClippingOp))
+			{
+				TintOp->BlendState = TintBlendState;
+				if (!TintTailOp)
+				{
+					TintHeadOp = TintTailOp = TintOp;
+				}
+				else
+				{
+					TintTailOp->Next = TintOp;
+					TintTailOp = TintOp;
+				}
+				Regions.Add(Pending.Region);
+			}
+		}
+
+		PendingSceneTints.Reset();
+		PendingSceneTintMode = ESlateSceneTintMode::None;
+		PendingSceneTintStencilBinding = nullptr;
+
+		if (!TintHeadOp)
+		{
+			return;
+		}
+
+		// Reuse the element pass's last stencil mask when preserved; rebuilding it can admit pixels outside the clip.
+		const FSlateClippingOp* ElementsStencilOp = nullptr;
+		for (const FSlateRenderBatchOp* ElementOp = RenderBatchHeadOp; ElementOp != nullptr; ElementOp = ElementOp->Next)
+		{
+			if (ElementOp->ClippingStateOp && ElementOp->ClippingStateOp->Method == EClippingMethod::Stencil)
+			{
+				ElementsStencilOp = ElementOp->ClippingStateOp;
+			}
+		}
+		const FRDGTexture* ElementsStencilTexture = LastPassParameters->RenderTargets.DepthStencil.GetTexture();
+		const bool bStencilPreserved = ElementsStencilOp != nullptr
+			&& StencilBinding != nullptr
+			&& StencilBinding->GetTexture() == ElementsStencilTexture
+			&& StencilBinding->GetStencilLoadAction() == ERenderTargetLoadAction::ELoad;
+
+		// The UI drawn so far must be committed to the elements texture (or it cleared) before the compose reads it.
+		FlushDrawElementsPass();
+		if (ConsumeLoadAction(ElementsLoadAction) == ERenderTargetLoadAction::EClear)
+		{
+			AddClearRenderTargetPass(GraphBuilder, Inputs.ElementsTexture);
+		}
+
+		FSlateSceneTintComposeInputs ComposeInputs;
+		ComposeInputs.SceneTexture = Inputs.SceneViewportTexture;
+		ComposeInputs.ElementsTexture = Inputs.ElementsTexture;
+		ComposeInputs.Regions = Regions;
+		ComposeInputs.UnionRect = UnionRect;
+		ComposeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+		ComposeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		FRDGTexture* ComposeTexture = AddSlateSceneTintComposePass(GraphBuilder, ComposeInputs);
+
+		// Identity fills under each region preserve uncovered pixels; nothing outside a region is read. Float storage
+		// preserves additive values above 1.
+		const FLinearColor TintIdentity = SceneTintMode == ESlateSceneTintMode::Additive ? FLinearColor::Black : FLinearColor::White;
+		FRDGTexture* TintTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(UnionRect.Size(), PF_FloatR11G11B10, FClearValueBinding::None, GetSlateTransientRenderTargetFlags()),
+			TEXT("SlateSceneTint"));
+
+		FSlateRenderBatchParameters* MaterialPassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NoneStencilActionPassParameters);
+		MaterialPassParameters->RenderTargets[0] = FRenderTargetBinding(TintTexture, ERenderTargetLoadAction::ENoAction);
+
+		GraphBuilder.AddPass(RDG_EVENT_NAME("SlateSceneTintMaterial"), MaterialPassParameters, ERDGPassFlags::Raster,
+			[DrawInputs = RenderBatchDrawInputs, TintHeadOp, Regions, TintIdentity, UnionMin = UnionRect.Min, ViewRect = ElementsTexture.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			// Offset the full-window viewport so window space lands at the tint texture's origin; the projection itself
+			// is unchanged. Each op then sets its own (pre-shifted) scissor.
+			RHICmdList.SetViewport(
+				(float)(ViewRect.Min.X - UnionMin.X), (float)(ViewRect.Min.Y - UnionMin.Y), 0.0f,
+				(float)(ViewRect.Max.X - UnionMin.X), (float)(ViewRect.Max.Y - UnionMin.Y), 1.0f);
+
+			for (const FSlateSceneTintRegion& Region : Regions)
+			{
+				RHICmdList.SetScissorRect(true, Region.Rect.Min.X - UnionMin.X, Region.Rect.Min.Y - UnionMin.Y, Region.Rect.Max.X - UnionMin.X, Region.Rect.Max.Y - UnionMin.Y);
+				DrawClearQuad(RHICmdList, TintIdentity);
+			}
+
+			FSlateRenderBatchDrawState DrawState;
+			RHICmdList.ApplyCachedRenderTargets(DrawState.GraphicsPSOInit);
+			DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+
+			for (const FSlateRenderBatchOp* TintOp = TintHeadOp; TintOp != nullptr; TintOp = TintOp->Next)
+			{
+				DrawSlateRenderBatch(RHICmdList, DrawState, *DrawInputs, *TintOp);
+			}
+		});
+
+		FSlateSceneTintWriteBackInputs WriteBackInputs;
+		WriteBackInputs.IntermediateTexture = ComposeTexture;
+		WriteBackInputs.TintTexture = TintTexture;
+		WriteBackInputs.OutputTexture = Inputs.SceneViewportTexture;
+		WriteBackInputs.ElementsTexture = Inputs.ElementsTexture;
+		WriteBackInputs.BlendMode = SceneTintMode;
+		WriteBackInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
+		WriteBackInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
+		WriteBackInputs.Regions = Regions;
+		WriteBackInputs.UnionRect = UnionRect;
+		WriteBackInputs.ClippingStencilBinding = StencilBinding;
+		WriteBackInputs.PreservedStencilOp = bStencilPreserved ? ElementsStencilOp : nullptr;
+		WriteBackInputs.ClippingElementsViewRect = RenderBatchDrawInputs->ElementsViewRect;
+		AddSlateSceneTintWriteBackPass(GraphBuilder, WriteBackInputs);
+
+		// Inserted passes invalidate the cached clipping state.
+		LastClippingState = nullptr;
+		LastClippingOp = nullptr;
 	};
 
 	int32 NextRenderBatchIndex = FirstBatchIndex;
@@ -1786,8 +2026,15 @@ void AddSlateDrawElementsPass(
 			}
 		}
 
-		// Flush all primitive render batches when we encounter one that can't be added.
-		if (NextRenderBatchType != ESlateRenderBatchType::Primitive || NextPassParameters != LastPassParameters)
+		// A stencil clear restarts the masking ids, so pending tints must apply their masks before it.
+		if (NextRenderBatchType == ESlateRenderBatchType::CustomDrawer || NextRenderBatchType == ESlateRenderBatchType::PostProcess || NextPassParameters == ClearStencilActionPassParameters)
+		{
+			FlushSceneTintRun();
+		}
+
+		// Flush all primitive render batches when we encounter one that can't be added. Deferred scene tints add nothing
+		// to the elements pass, so they only force a flush when the pass parameters change under it.
+		if ((NextRenderBatchType != ESlateRenderBatchType::Primitive && NextRenderBatchType != ESlateRenderBatchType::SceneTintComposite) || NextPassParameters != LastPassParameters)
 		{
 			FlushDrawElementsPass();
 		}
@@ -1866,90 +2113,57 @@ void AddSlateDrawElementsPass(
 		}
 		case ESlateRenderBatchType::SceneTintComposite:
 		{
-			// Ensure UI drawn so far is committed to the elements texture (or cleared if nothing has drawn yet) so the
-			// composite below reads the correct UI content.
-			if (ConsumeLoadAction(ElementsLoadAction) == ERenderTargetLoadAction::EClear)
-			{
-				AddClearRenderTargetPass(GraphBuilder, Inputs.ElementsTexture);
-			}
-
 			const FIntRect TintRect = Inputs.FinalVertices
 				? ComputeRenderBatchScreenRect(NextRenderBatch, *Inputs.FinalVertices, ElementsTexture.ViewRect)
 				: ElementsTexture.ViewRect;
 
-			// Clipping is applied by the write-back below (in window space), so the tint itself is drawn unclipped.
-			FSlateRenderBatchOp* TintOp = (TintRect.Width() > 0 && TintRect.Height() > 0)
-				? CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, nullptr)
-				: nullptr;
-
-			if (TintOp)
+			if (!PendingSceneTints.IsEmpty() && (PendingSceneTintMode != SceneTintMode || !CanJoinPendingSceneTints(TintRect, NextClippingOp, SceneTintMode)))
 			{
-				// Composite the HDR scene and UI-so-far of the region into the base the material blends against.
-				FSlateSceneTintComposeInputs ComposeInputs;
-				ComposeInputs.SceneTexture = Inputs.SceneViewportTexture;
-				ComposeInputs.ElementsTexture = Inputs.ElementsTexture;
-				ComposeInputs.Rect = TintRect;
-				ComposeInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
-				ComposeInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
-				FRDGTexture* ComposeTexture = AddSlateSceneTintComposePass(GraphBuilder, ComposeInputs);
-
-				// Render the material into a region-sized tint texture. Overriding the blend to a plain replace makes the
-				// material write its tint colour directly; the combine against the base happens later, in a controlled
-				// colour space. Clear to the blend identity (white for modulate x1, black for additive +0) so texels the
-				// geometry does not cover leave the base unchanged. Float format so additive HDR tints are not clipped.
-				const FClearValueBinding TintClearValue(SceneTintMode == ESlateSceneTintMode::Additive ? FLinearColor::Black : FLinearColor::White);
-				FRDGTexture* TintTexture = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create2D(TintRect.Size(), PF_FloatR11G11B10, TintClearValue, ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable),
-					TEXT("SlateSceneTint"));
-
-				TintOp->BlendState = TStaticBlendState<CW_RGB>::GetRHI();
-
-				// Stencil-free pass parameters (the tint draw is unclipped; clipping is applied by the write-back).
-				FSlateRenderBatchParameters* MaterialPassParameters = GraphBuilder.AllocParameters<FSlateRenderBatchParameters>(NoneStencilActionPassParameters);
-				MaterialPassParameters->RenderTargets[0] = FRenderTargetBinding(TintTexture, ERenderTargetLoadAction::EClear);
-
-				GraphBuilder.AddPass(RDG_EVENT_NAME("SlateSceneTintMaterial"), MaterialPassParameters, ERDGPassFlags::Raster,
-					[DrawInputs = RenderBatchDrawInputs, TintOp, TintRect, ViewRect = ElementsTexture.ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					// Offset the full-window viewport so the batch's window-space region lands at the origin of the
-					// region-sized target; the projection itself is unchanged. The scissor must be set after the
-					// viewport: SetViewport re-derives the scissor from the viewport, and this one has a negative origin.
-					RHICmdList.SetViewport(
-						(float)(ViewRect.Min.X - TintRect.Min.X), (float)(ViewRect.Min.Y - TintRect.Min.Y), 0.0f,
-						(float)(ViewRect.Max.X - TintRect.Min.X), (float)(ViewRect.Max.Y - TintRect.Min.Y), 1.0f);
-					RHICmdList.SetScissorRect(true, 0, 0, TintRect.Width(), TintRect.Height());
-
-					FSlateRenderBatchDrawState DrawState;
-					RHICmdList.ApplyCachedRenderTargets(DrawState.GraphicsPSOInit);
-					DrawState.GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-					DrawSlateRenderBatch(RHICmdList, DrawState, *DrawInputs, *TintOp);
-				});
-
-				// Combine base with tint in the composite's blend space, re-encode into the scene, and punch the region
-				// out of the UI texture so the final UI composite does not draw it a second time.
-				FSlateSceneTintWriteBackInputs WriteBackInputs;
-				WriteBackInputs.IntermediateTexture = ComposeTexture;
-				WriteBackInputs.TintTexture = TintTexture;
-				WriteBackInputs.OutputTexture = Inputs.SceneViewportTexture;
-				WriteBackInputs.ElementsTexture = Inputs.ElementsTexture;
-				WriteBackInputs.BlendMode = SceneTintMode;
-				WriteBackInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
-				WriteBackInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
-				WriteBackInputs.Rect = TintRect;
-				WriteBackInputs.ClippingOp = NextClippingOp;
-				WriteBackInputs.ClippingStencilBinding = &NextPassParameters->RenderTargets.DepthStencil;
-				WriteBackInputs.ClippingElementsViewRect = RenderBatchDrawInputs->ElementsViewRect;
-				AddSlateSceneTintWriteBackPass(GraphBuilder, WriteBackInputs);
+				FlushSceneTintRun();
 			}
 
-			// Conservatively re-create clipping for the next batch rather than assume the cached op survived the inserted passes (matches the custom-drawer case).
-			LastClippingState = nullptr;
-			LastClippingOp = nullptr;
+			if (TintRect.Width() > 0 && TintRect.Height() > 0)
+			{
+				if (PendingSceneTints.IsEmpty())
+				{
+					PendingSceneTintMode = SceneTintMode;
+					PendingSceneTintUnionRect = TintRect;
+				}
+				else
+				{
+					PendingSceneTintUnionRect.Union(TintRect);
+				}
+
+				FPendingSceneTint& Pending = PendingSceneTints.AddDefaulted_GetRef();
+				Pending.RenderBatch = &NextRenderBatch;
+				Pending.Region.Rect = TintRect;
+				Pending.Region.ClippingOp = NextClippingOp;
+
+				if (NextClippingOp && NextClippingOp->Method == EClippingMethod::Stencil && !PendingSceneTintStencilBinding)
+				{
+					PendingSceneTintStencilBinding = &NextPassParameters->RenderTargets.DepthStencil;
+				}
+
+				// A tint that clears the stencil runs alone, so the clear keeps its place in the draw order.
+				if (CVarSlateSceneTintBatching.GetValueOnRenderThread() == 0 || NextPassParameters == ClearStencilActionPassParameters || PendingSceneTints.Num() >= MaxSceneTintRunLength)
+				{
+					FlushSceneTintRun();
+				}
+			}
 			break;
 		}
 		case ESlateRenderBatchType::Primitive:
 		{
+			// An element that overlaps a pending scene tint must draw after it (the tint reads the UI beneath it), so the
+			// run is flushed first. Without final vertex data the element's extent is unknown, so assume it overlaps.
+			if (!PendingSceneTints.IsEmpty())
+			{
+				if (!Inputs.FinalVertices || IntersectsPendingSceneTint(ComputeRenderBatchScreenRect(NextRenderBatch, *Inputs.FinalVertices, ElementsTexture.ViewRect)))
+				{
+					FlushSceneTintRun();
+				}
+			}
+
 			if (FSlateRenderBatchOp* RenderBatchOp = CreateSlateRenderBatchOp(GraphBuilder, RenderBatchCreateInputs, &NextRenderBatch, NextClippingOp))
 			{
 				if (!RenderBatchTailOp)
@@ -1974,6 +2188,8 @@ void AddSlateDrawElementsPass(
 		default: checkNoEntry();
 		}
 	}
+
+	FlushSceneTintRun();
 
 	if (NumRenderBatchOps > 0)
 	{

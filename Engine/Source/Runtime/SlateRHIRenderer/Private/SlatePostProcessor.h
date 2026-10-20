@@ -51,6 +51,9 @@ bool GetSlateClippingPipelineState(const FSlateClippingOp* ClippingStateOp, FRHI
 
 void SetSlateClipping(FRHICommandList& RHICmdList, const FSlateClippingOp* ClippingStateOp, FIntRect ViewportRect);
 
+/** r.HDR.UI.CompositeBlend: 0 blends the UI and scene tints in gamma space, 1 in linear. */
+int32 GetSlateHDRUICompositeBlend();
+
 struct FSlatePostProcessBlurPassInputs
 {
 	// An optional in/out separately composited UI texture that is composited with the input.
@@ -97,35 +100,44 @@ enum class ESlateSceneTintMode
 	MAX
 };
 
+/** One scene-tint material's screen region and the clipping it was drawn with. */
+struct FSlateSceneTintRegion
+{
+	// In ElementsTexture space.
+	FIntRect Rect;
+	const FSlateClippingOp* ClippingOp = nullptr;
+};
+
 struct FSlateSceneTintComposeInputs
 {
 	// HDR scene texture.
 	FRDGTexture* SceneTexture = nullptr;
 	// Separately composited SDR UI texture.
 	FRDGTexture* ElementsTexture = nullptr;
-	// Region, in ElementsTexture space, covered by the material. Both textures are sampled through this rect, so
+	// Regions, in ElementsTexture space, covered by the materials. Both textures are sampled through them, so
 	// SceneTexture must share ElementsTexture's extent.
-	FIntRect Rect;
+	TConstArrayView<FSlateSceneTintRegion> Regions;
+	// Bounding rect of Regions; the intermediate is this size and UnionRect.Min maps to its origin.
+	FIntRect UnionRect;
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
 };
 
 /**
- * Composites the HDR scene and the separately-composited SDR UI over Rect into a region-sized transient intermediate
- * (in the linear working space the blur path uses). A UI material can then blend against the result so it combines
- * with the real scene + UI instead of the otherwise-empty UI texture. Returns the intermediate (region-sized, origin).
+ * Composites scene + UI into a UnionRect-sized linear texture.
+ * Texels outside Regions are undefined.
  */
 FRDGTexture* AddSlateSceneTintComposePass(FRDGBuilder& GraphBuilder, const FSlateSceneTintComposeInputs& Inputs);
 
 struct FSlateSceneTintWriteBackInputs
 {
-	// Composited scene + UI the tint blends against (the emulated blend's "dst" operand), region-sized at origin. Read only; the combined result goes to OutputTexture.
+	// Composited scene + UI the tint blends against (the emulated blend's "dst" operand), UnionRect-sized at origin. Read only; the combined result goes to OutputTexture.
 	FRDGTexture* IntermediateTexture = nullptr;
-	// Tint the material rendered over the blend identity; combined with IntermediateTexture in-shader.
+	// Tint the materials rendered over the blend identity; combined with IntermediateTexture in-shader.
 	FRDGTexture* TintTexture = nullptr;
-	// HDR scene texture the blended region is re-encoded into.
+	// HDR scene texture the blended regions are re-encoded into.
 	FRDGTexture* OutputTexture = nullptr;
-	// SDR UI texture that gets the region punched out to transparent.
+	// SDR UI texture that gets the regions punched out to transparent.
 	FRDGTexture* ElementsTexture = nullptr;
 	// How the tint combines with the composited scene (multiply for Modulate, add for Additive).
 	ESlateSceneTintMode BlendMode = ESlateSceneTintMode::Modulate;
@@ -133,16 +145,20 @@ struct FSlateSceneTintWriteBackInputs
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	// Display peak (nits); clamps the combined result in both blend modes, and the Additive luminance scale.
 	float HDRMaximumLuminanceInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
-	FIntRect Rect;
+	// Each region is written back with its own clipping. Stencil clipping needs ClippingStencilBinding.
+	TConstArrayView<FSlateSceneTintRegion> Regions;
+	FIntRect UnionRect;
 
-	const FSlateClippingOp* ClippingOp = nullptr;
 	const FDepthStencilBinding* ClippingStencilBinding = nullptr;
+	// Stencil op whose mask ClippingStencilBinding already holds; regions using it skip rebuilding the mask.
+	const FSlateClippingOp* PreservedStencilOp = nullptr;
 	FIntRect ClippingElementsViewRect;
 };
 
 /**
- * Combines the material tint with the composited scene+UI base in-shader (in the composite's blend space), re-encodes
- * into the HDR scene, and punches a transparent hole in the UI texture so the final UI composite does not double-draw.
+ * Combines the material tints with the composited scene+UI base in-shader (in the composite's blend space), re-encodes
+ * each region into the HDR scene, and punches transparent holes in the UI texture so the final UI composite does not
+ * double-draw them.
  */
 void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateSceneTintWriteBackInputs& Inputs);
 
