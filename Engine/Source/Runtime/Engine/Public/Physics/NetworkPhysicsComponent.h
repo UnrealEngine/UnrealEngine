@@ -2574,6 +2574,9 @@ protected:
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStates)
 	FNetworkPhysicsRewindDataStateProxy ReplicatedStates;
 
+	/** Server only: the newest frame that ReplicatedRemoteInputs serialized */
+	int32 RemoteInputsLastSerializedFrame = INDEX_NONE;
+
 	/** Iris Replication */
 	// Server RPC to receive inputs from client
 	UFUNCTION(Server, unreliable)

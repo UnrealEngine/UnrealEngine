@@ -283,12 +283,41 @@ namespace PhysicsReplicationCVars
 
 		int32 bDebugTriggerResimEveryNFrames = 0;
 		static FAutoConsoleVariableRef CVarDebugTriggerResimEveryNFrames(TEXT("np2.Resim.Debug.TriggerResimEveryNFrames"), bDebugTriggerResimEveryNFrames, TEXT("When above 0, trigger a resim at an interval of the set value, as long as we receive a state or input on that frame."));
+
+		bool bRemoteInputSendAllUnsent = false;
+		static FAutoConsoleVariableRef CVarRemoteInputSendAllUnsent(TEXT("np2.Resim.RemoteInputSendAllUnsent"), bRemoteInputSendAllUnsent, TEXT("Server only, legacy data only. When true, ReplicatedRemoteInputs sends every input frame newer than the last frame it serialized, plus the redundant frames. Best effort: the frames before a gap in the received frames, and the frames of an update that a connection skips, are lost. When false, it sends a fixed number of the newest frames."));
 	}
 }
 
 namespace Chaos
 {
 	extern CHAOS_API int32 RewindBeforeAdvance;
+}
+
+namespace UE::NetworkPhysics::Private
+{
+	static bool HasGapBetween(const Chaos::FBaseRewindHistory& SentInputs, const Chaos::FBaseRewindHistory& IncomingInputs)
+	{
+		return SentInputs.HasDataInHistory() && SentInputs.GetLatestFrame() + 1 < IncomingInputs.GetEarliestFrame();
+	}
+
+	/**
+	 * Returns the size of the outgoing remote input history that holds every frame after LastSentFrame, plus MinSize - 1
+	 * redundant frames. SentInputs must hold one run of frames, because an empty entry goes out as frame 0.
+	 */
+	static int32 GetSizeForUnsentRemoteInputs(const Chaos::FBaseRewindHistory& SentInputs, const Chaos::FBaseRewindHistory& IncomingInputs, const int32 LastSentFrame, const int32 MinSize)
+	{
+		// The frame count is serialized in CeilLogTwo(MaxNumberOfElementsToNetwork) bits
+		const int32 MaxSize = NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork - 1;
+		const int32 IncomingEarliestFrame = IncomingInputs.GetEarliestFrame();
+		const int32 LatestFrame = IncomingInputs.GetLatestFrame();
+		const bool bJoinsSentInputs = SentInputs.HasDataInHistory() && !HasGapBetween(SentInputs, IncomingInputs);
+		const int32 EarliestFrame = bJoinsSentInputs ? FMath::Min(SentInputs.GetEarliestFrame(), IncomingEarliestFrame) : IncomingEarliestFrame;
+		const int32 NumExisting = LatestFrame - EarliestFrame + 1;
+		const int32 NumUnsent = (LastSentFrame == INDEX_NONE) ? NumExisting : FMath::Max(LatestFrame - LastSentFrame, 0);
+		const int32 NumRedundant = MinSize - 1;
+		return FMath::Clamp(FMath::Min(NumUnsent + NumRedundant, NumExisting), FMath::Min(MinSize, MaxSize), MaxSize);
+	}
 }
 
 bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess
@@ -511,6 +540,12 @@ bool FNetworkPhysicsRewindDataRemoteInputProxy::NetSerialize(FArchive& Ar, class
 		/*CreateHistoryFunction*/, [this]() { return Owner->InputHelper->CreateUniqueRewindHistory(0); }
 		/*GetLatestDeltaSourceIndex*/, [this]() -> const uint32 { return Owner->GetLatestAcknowledgedDeltaSourceInputIndex(); }
 		/*GetDeltaSourceData*/, [this](const int32 Value) -> FNetworkPhysicsData* { return Owner->GetDeltaSourceInput(Value, /*bValueIsIndex*/ true); });
+
+	if (Ar.IsSaving() && Owner && History && History->HasDataInHistory())
+	{
+		// One value for all connections, so a connection that skips an update misses the frames that only it held
+		Owner->RemoteInputsLastSerializedFrame = FMath::Max(Owner->RemoteInputsLastSerializedFrame, History->GetLatestFrame());
+	}
 
 #if DEBUG_NETWORK_PHYSICS_DELTASERIALIZATION
 	if (bDeltaSerializationIssue) { UE_LOGF(LogChaos, Warning, "		[DEBUG Delta Serialization] REMOTE INPUT"); }
@@ -1751,6 +1786,26 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 		}
 
 		ClientInputs.History->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
+
+		const bool bSendAllUnsent = PhysicsReplicationCVars::ResimulationCVars::bRemoteInputSendAllUnsent;
+		// The frames before a gap are dropped, because the gap would go out as frame 0 entries
+		const bool bDropSentInputs = bSendAllUnsent && UE::NetworkPhysics::Private::HasGapBetween(*ReplicatedRemoteInputs.History, *ClientInputs.History);
+		const int32 RemoteInputsSize = bSendAllUnsent
+			? UE::NetworkPhysics::Private::GetSizeForUnsentRemoteInputs(*ReplicatedRemoteInputs.History, *ClientInputs.History, RemoteInputsLastSerializedFrame, InputsToNetwork_Simulated)
+			: InputsToNetwork_Simulated;
+
+		if (bDropSentInputs || ReplicatedRemoteInputs.History->GetHistorySize() != RemoteInputsSize)
+		{
+			TUniquePtr<Chaos::FBaseRewindHistory> Resized = InputHelper->CreateUniqueRewindHistory(RemoteInputsSize);
+			if (!bDropSentInputs)
+			{
+				// ResizeDataHistory would leave frames at the wrong index for the new size.
+				// CopyAllData copies in slot order, so incremental recording keeps the newest frame of each slot.
+				Resized->SetRecordDataIncremental(true);
+				ReplicatedRemoteInputs.History->CopyAllData(*Resized, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+			}
+			ReplicatedRemoteInputs.History = MoveTemp(Resized);
+		}
 
 		// Send received inputs to remote clients
 		ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
