@@ -418,25 +418,6 @@ namespace UnrealBuildTool
 					}
 					outJSON.WriteArrayEnd();
 
-					// Debug settings
-					outJSON.WriteObjectStart("launch");
-					{
-						outJSON.WriteValue("version", "0.2.0");
-						outJSON.WriteArrayStart("configurations");
-						{
-							outJSON.WriteObjectStart();
-							{
-								outJSON.WriteValue("name", "Verse Debug");
-								outJSON.WriteValue("type", "verse");
-								outJSON.WriteValue("request", "attach");
-								outJSON.WriteValue("debugServer", 1961);
-							}
-							outJSON.WriteObjectEnd();
-						}
-						outJSON.WriteArrayEnd();
-					}
-					outJSON.WriteObjectEnd();
-
 					// Exclude non-Verse related UE files from the .code-workspace.
 					outJSON.WriteObjectStart("settings");
 					{

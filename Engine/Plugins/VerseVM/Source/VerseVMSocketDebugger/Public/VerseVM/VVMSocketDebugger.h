@@ -54,12 +54,17 @@ private:
 	}
 
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(ISocketSubsystem&, const FInternetAddr&, TFunction<bool(const FString&)> IsValidUserSessionIdToken);
+	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(ISocketSubsystem&, const FInternetAddr&, TFunction<bool(const FString&)> IsValidUserSessionIdToken, int32& OutPort);
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(const FString& Host, int32 Port, TFunction<bool(const FString&)> IsValidUserSessionIdToken);
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(int32 Port);
 	friend VERSEVMSOCKETDEBUGGER_API FDebuggerScope WaitForAttach(int32 Port);
 };
 
 VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(ISocketSubsystem&, const FInternetAddr&, TFunction<bool(const FString&)> IsValidUserSessionIdToken);
+
+// Like the above, but also sets `OutPort` to the port actually listened on, which differs from the port of the
+// `FInternetAddr` when that port is 0 (i.e. ephemeral).  `OutPort` is left unchanged on failure.
+VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(ISocketSubsystem&, const FInternetAddr&, TFunction<bool(const FString&)> IsValidUserSessionIdToken, int32& OutPort);
 
 VERSEVMSOCKETDEBUGGER_API FDebuggerScope Listen(const FString& Host, int32 Port, TFunction<bool(const FString&)> IsValidUserSessionIdToken);
 

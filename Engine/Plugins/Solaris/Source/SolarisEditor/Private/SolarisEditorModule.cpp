@@ -973,34 +973,6 @@ AUTORTFM_DISABLE bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const 
 		JSON->AddMember(VSCodeWorkspaceSettingsKey, SettingsValue, Allocator);
 	}
 
-	// Launch
-	{
-		uLang::JSONValue LaunchValue;
-		LaunchValue.SetObject();
-
-		LaunchValue.AddMember("version", "0.2.0", Allocator);
-
-		// Configuration
-		{
-			uLang::JSONValue ConfigValue;
-			ConfigValue.SetObject();
-
-			ConfigValue.AddMember("name", "Verse Debug", Allocator);
-			ConfigValue.AddMember("type", "verse", Allocator);
-			ConfigValue.AddMember("request", "attach", Allocator);
-			ConfigValue.AddMember("debugServer", 1961, Allocator);
-
-			uLang::JSONValue ConfigArrayValue;
-			ConfigArrayValue.SetArray();
-
-			ConfigArrayValue.PushBack(ConfigValue, Allocator);
-
-			LaunchValue.AddMember("configurations", ConfigArrayValue, Allocator);
-		}
-
-		JSON->AddMember("launch", LaunchValue, Allocator);
-	}
-
 	return true;
 }
 

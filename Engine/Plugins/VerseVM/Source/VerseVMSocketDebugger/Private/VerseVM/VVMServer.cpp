@@ -4,6 +4,8 @@
 
 #include "Misc/OutputDeviceRedirector.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogVerseVMSocketDebugger, Log, All);
+
 namespace Verse::SocketDebugger
 {
 TSharedRef<FInternetAddr> Server::GetLocalAddress(ISocketSubsystem& SocketSubsystem, int32 Port)
@@ -30,17 +32,24 @@ FUniqueSocket Server::Listen(ISocketSubsystem& SocketSubsystem, const FInternetA
 	FUniqueSocket Socket = SocketSubsystem.CreateUniqueSocket(NAME_Stream, "Verse VM Debugger Server", Addr.GetProtocolType());
 	if (!Socket)
 	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "Failed to create the Verse VM debugger server socket: %ls", SocketSubsystem.GetSocketError(SocketSubsystem.GetLastErrorCode()));
 		return nullptr;
 	}
 	Socket->SetReuseAddr();
 	if (!Socket->Bind(Addr))
 	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "Failed to bind the Verse VM debugger server socket to %ls: %ls", *Addr.ToString(true), SocketSubsystem.GetSocketError(SocketSubsystem.GetLastErrorCode()));
 		return nullptr;
 	}
 	if (!Socket->Listen(1))
 	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "Failed to listen on the Verse VM debugger server socket at %ls: %ls", *Addr.ToString(true), SocketSubsystem.GetSocketError(SocketSubsystem.GetLastErrorCode()));
 		return nullptr;
 	}
+	// Log the bound address rather than `Addr`, since `Addr` may have requested an ephemeral port.
+	TSharedRef<FInternetAddr> BoundAddr = SocketSubsystem.CreateInternetAddr();
+	Socket->GetAddress(*BoundAddr);
+	UE_LOGF(LogVerseVMSocketDebugger, Log, "Verse VM debugger listening on %ls", *BoundAddr->ToString(true));
 	return Socket;
 }
 

@@ -400,11 +400,18 @@ FDebuggerScope::~FDebuggerScope()
 
 FDebuggerScope Listen(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr, TFunction<bool(const FString&)> IsValidUserSessionIdToken)
 {
+	int32 Port = 0;
+	return Listen(SocketSubsystem, Addr, ::MoveTemp(IsValidUserSessionIdToken), Port);
+}
+
+FDebuggerScope Listen(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr, TFunction<bool(const FString&)> IsValidUserSessionIdToken, int32& OutPort)
+{
 	FUniqueSocket ServerSocket{Server::Listen(SocketSubsystem, Addr)};
 	if (!ServerSocket)
 	{
 		return FDebuggerScope{false};
 	}
+	OutPort = ServerSocket->GetPortNo();
 #if WITH_VERSE_VM
 	FAllocationContext Context{FRunningContextPromise{}};
 	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
