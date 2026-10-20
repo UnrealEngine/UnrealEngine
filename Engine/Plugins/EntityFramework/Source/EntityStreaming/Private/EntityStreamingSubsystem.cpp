@@ -76,7 +76,7 @@ namespace UE::EntityStreaming
 };
 
 #if WITH_EDITOR
-TMap<FName, TWeakObjectPtr<UEntityStreamingSubsystem>> UEntityStreamingSubsystem::EditorInstances;
+TArray<TWeakObjectPtr<UEntityStreamingSubsystem>> UEntityStreamingSubsystem::EditorInstances;
 #endif // WITH_EDITOR
 
 UEntityStreamingSubsystem::UEntityStreamingSubsystem(const FObjectInitializer& ObjectInitializer)
@@ -153,8 +153,7 @@ void UEntityStreamingSubsystem::PostInitialize()
 	EWorldType::Type WorldType = World->WorldType;
 	if (WorldType == EWorldType::Editor)
 	{
-		EditorInstanceName = World->GetFName();
-		EditorInstances.Add(EditorInstanceName, this);
+		EditorInstances.Add(this);
 	}
 	else if (World->WorldType == EWorldType::Inactive)
 	{
@@ -215,10 +214,7 @@ void UEntityStreamingSubsystem::Deinitialize()
 	Super::Deinitialize();
 
 #if WITH_EDITOR
-	if (GetWorld()->WorldType == EWorldType::Editor)
-	{
-		verify(EditorInstances.FindAndRemoveChecked(EditorInstanceName) == this);
-	}
+	EditorInstances.RemoveSingleSwap(this);
 #endif // WITH_EDITOR
 }
 
@@ -579,16 +575,6 @@ void UEntityStreamingSubsystem::AddReferencedObjects(UObject* InThis, FReference
 }
 
 #if WITH_EDITOR
-void UEntityStreamingSubsystem::OnPostWorldRenamed(UWorld* InWorld)
-{
-	if (InWorld == GetWorld())
-	{
-		verify(EditorInstances.FindAndRemoveChecked(EditorInstanceName) == this);
-		EditorInstanceName = InWorld->GetFName();
-		EditorInstances.Add(EditorInstanceName, this);
-	}
-}
-
 UEntityStreamingSubsystem::FContainerInstance UEntityStreamingSubsystem::GenerateStreaming(EStreamingGenerationType InType, ULevel* InLevel)
 {
 	FProcDumpHText ProcDumpNodeGraph(TEXT("NodeGraph"));
@@ -613,8 +599,18 @@ UEntityStreamingSubsystem::FContainerInstance UEntityStreamingSubsystem::Generat
 
 	if (InType == EStreamingGenerationType::PlayInEditor)
 	{
-		TWeakObjectPtr<UEntityStreamingSubsystem>* EditorInstancePtr = EditorInstances.Find(*UWorld::RemovePIEPrefix(World->GetName()));
-		World = EditorInstancePtr ? EditorInstancePtr->Get()->GetWorld() : World;
+		const FString EditorWorldName = UWorld::RemovePIEPrefix(World->GetName());
+		for (const TWeakObjectPtr<UEntityStreamingSubsystem>& EditorInstance : EditorInstances)
+		{
+			if (const UEntityStreamingSubsystem* EditorSubsystem = EditorInstance.Get())
+			{
+				if (EditorSubsystem->GetWorld()->GetName() == EditorWorldName)
+				{
+					World = EditorSubsystem->GetWorld();
+					break;
+				}
+			}
+		}
 	}
 
 	FTopLevelAssetPath WorldAssetPath(World);

@@ -81,24 +81,17 @@ private:
 	};
 
 #if WITH_EDITOR
-	// Events
-	void OnPostWorldRenamed(UWorld* InWorld);
 	FContainerInstance GenerateStreaming(EStreamingGenerationType InType, ULevel* InLevel);
 
 	FWorldCookPackageSplitter::ISubSplitter* MakeCookPackageSplitter();
 	void ReleaseCookPackageSplitter(FWorldCookPackageSplitter::ISubSplitter* CookPackageSplitter);
 
-	/** 
-	 * This is used to track editor instances of the subsystem, to allow streaming generation to happen on the 
-	 * duplicated version of the world in PIE.
+	/**
+	 * This is used to track editor instances of the subsystem, to allow streaming generation to happen on the
+	 * duplicated version of the world in PIE. Not keyed by world name: names are not unique (every NewMap world is
+	 * "Untitled") and change on save as, so the editor world is matched by its current name at lookup time.
 	 */
-	static TMap<FName, TWeakObjectPtr<UEntityStreamingSubsystem>> EditorInstances;
-
-	/** 
-	  * Name of the current world into the EditorInstances map. This is used to properly handle renaming worlds
-	  * during save as operations, etc.
-	  */
-	FName EditorInstanceName;
+	static TArray<TWeakObjectPtr<UEntityStreamingSubsystem>> EditorInstances;
 #endif // WITH_EDITOR
 
 	const ENetMode NetMode = ENetMode::NM_Standalone;
