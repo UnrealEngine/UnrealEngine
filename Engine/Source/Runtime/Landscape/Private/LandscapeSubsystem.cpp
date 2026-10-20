@@ -592,7 +592,8 @@ void ULandscapeSubsystem::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWor
 	// ALandscapeProxy::PostLoad expects no ULandscapeInfo to exist until registration during initial level loading
 	for (const ALandscape* Landscape : LandscapeActors)
 	{
-		if (InLevel == Landscape->GetLevel())
+		if ((InLevel == Landscape->GetLevel()) 
+			&& Landscape->GetLandscapeGuid().IsValid()) // A landscape with an invalid guid has no ULandscapeInfo (see ALandscapeProxy::PostRegisterAllComponents)
 		{
 			int32 NumRemovedPairs = ULandscapeInfo::RemoveLandscapeInfo(InWorld, Landscape->GetLandscapeGuid());
 			// Landscape actors in the level should still be registered and removable here

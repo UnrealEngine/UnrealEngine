@@ -3385,27 +3385,30 @@ void ALandscapeProxy::PostRegisterAllComponents()
 void ALandscapeProxy::UnregisterAllComponents(const bool bForReregister)
 {
 	// On shutdown the world will be unreachable
-	if (GetWorld() && IsValidChecked(GetWorld()) && !GetWorld()->IsUnreachable() &&
-		// When redoing the creation of a landscape we may get UnregisterAllComponents called when
-		// we are in a "pre-initialized" state (empty guid, etc)
-		LandscapeGuid.IsValid())
+	if (GetWorld() && IsValidChecked(GetWorld()) && !GetWorld()->IsUnreachable())
 	{
-		ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-		if (LandscapeInfo)
+		// When redoing the creation of a landscape we may get UnregisterAllComponents called when
+		// we are in a "pre-initialized" state (empty guid, etc), in which case this proxy was never registered with a ULandscapeInfo
+		if (LandscapeGuid.IsValid())
 		{
-#if WITH_EDITOR
-			if (LandscapeInfo->IsLandscapeEditableWorld())
+			ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+			if (LandscapeInfo)
 			{
-				// Unregister from data change events on the layer info objects
-				Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
-					{
-						InLayerInfoObject->OnLayerInfoChanged().RemoveAll(this);
-					});
-			}
+#if WITH_EDITOR
+				if (LandscapeInfo->IsLandscapeEditableWorld())
+				{
+					// Unregister from data change events on the layer info objects
+					Algo::ForEach(GetValidTargetLayerObjects(), [this](ULandscapeLayerInfoObject* InLayerInfoObject)
+						{
+							InLayerInfoObject->OnLayerInfoChanged().RemoveAll(this);
+						});
+				}
 #endif // WITH_EDITOR
-			LandscapeInfo->UnregisterActor(this);
+				LandscapeInfo->UnregisterActor(this);
+			}
 		}
 
+		// The subsystem registration does not depend on the guid, so always unregister :
 		if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
 		{
 			LandscapeSubsystem->UnregisterActor(this);
