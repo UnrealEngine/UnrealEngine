@@ -9,9 +9,13 @@
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/PlatformProcess.h"
 #include "HttpServerRequest.h"
 #include "IModelContextProtocolModule.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -20,9 +24,27 @@
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolVersionTests, "AIAssistant.ModelContextProtocol.ProtocolVersion", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	TSharedPtr<FJsonObject> ParseResponse(const FHttpServerResponse& Response);
+	void CheckInstanceMetadata(const FJsonObject& Result);
 	TUniquePtr<FHttpServerResponse> Post(FModelContextProtocolServer& Server, const FString& Body, const FString& SessionId = FString(), const FString& Version = FString());
 	UE::ModelContextProtocol::EProtocolVersion PreviousMaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
 END_DEFINE_SPEC(FModelContextProtocolVersionTests)
+
+void FModelContextProtocolVersionTests::CheckInstanceMetadata(const FJsonObject& Result)
+{
+	const TSharedPtr<FJsonObject>* Metadata = nullptr;
+	if (!TestTrue("The result has metadata", Result.TryGetObjectField(TEXT("_meta"), Metadata)) || !Metadata || !Metadata->IsValid()) { return; }
+	const TSharedPtr<FJsonObject>* Instance = nullptr;
+	if (!TestTrue("The metadata identifies the Unreal instance", (*Metadata)->TryGetObjectField(TEXT("com.epicgames.unrealengine/instance"), Instance)) || !Instance || !Instance->IsValid()) { return; }
+	TestEqual("The instance ID belongs to this process", (*Instance)->GetStringField(TEXT("instanceId")), FApp::GetInstanceId().ToString(EGuidFormats::DigitsWithHyphensLower));
+	TestEqual("The process ID belongs to this process", (*Instance)->GetNumberField(TEXT("processId")), static_cast<double>(FPlatformProcess::GetCurrentProcessId()));
+	TestEqual("The engine version matches the running build", (*Instance)->GetStringField(TEXT("engineVersion")), FEngineVersion::Current().ToString(EVersionComponent::Changelist));
+	TestEqual("The engine branch matches the running build", (*Instance)->GetStringField(TEXT("engineBranch")), FEngineVersion::Current().GetBranch());
+	TestEqual("The engine changelist matches the running build", (*Instance)->GetNumberField(TEXT("engineChangelist")), static_cast<double>(FEngineVersion::Current().GetChangelist()));
+	TestEqual("The project name matches the running project", (*Instance)->GetStringField(TEXT("projectName")), FString(FApp::GetProjectName()));
+	TestEqual("The engine directory matches the running engine", (*Instance)->GetStringField(TEXT("engineDirectory")), FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+	TestEqual("The project directory matches the running project", (*Instance)->GetStringField(TEXT("projectDirectory")), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+	TestEqual("The project file matches the running project", (*Instance)->GetStringField(TEXT("projectFile")), FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()));
+}
 
 TSharedPtr<FJsonObject> FModelContextProtocolVersionTests::ParseResponse(const FHttpServerResponse& Response)
 {
@@ -103,6 +125,7 @@ void FModelContextProtocolVersionTests::Define()
 			const TSharedPtr<FJsonObject>* Result = nullptr;
 			if (!TestTrue("Initialization returns a result", Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
 			TestEqual("Initialization returns the selected version", (*Result)->GetStringField(TEXT("protocolVersion")), Identifier);
+			CheckInstanceMetadata(**Result);
 			TestTrue("Initialization includes capabilities", (*Result)->HasField(TEXT("capabilities")));
 			TestFalse("Initialization does not use 2026 result fields", (*Result)->HasField(TEXT("resultType")));
 			const TArray<FString>* SessionHeaders = Response->Headers.Find(TEXT("Mcp-Session-Id"));
@@ -128,6 +151,47 @@ void FModelContextProtocolVersionTests::Define()
 			}
 		});
 	}
+
+	It("keeps instance metadata stable across initialization sessions and discovery", [this]()
+	{
+		GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2026_07_28;
+		FModelContextProtocolServer Servers[2];
+		FString PreviousSessionId;
+		for (FModelContextProtocolServer& Server : Servers)
+		{
+			for (int32 RequestIndex = 0; RequestIndex < 2; ++RequestIndex)
+			{
+				const TUniquePtr<FHttpServerResponse> Response = Post(Server, TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"instance-test\",\"version\":\"1\"}}}"));
+				if (!Response.IsValid()) { return; }
+				const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
+				if (!Envelope.IsValid()) { return; }
+				const TSharedPtr<FJsonObject>* Result = nullptr;
+				if (!TestTrue("Initialization returns a result", Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
+				CheckInstanceMetadata(**Result);
+				const TArray<FString>* SessionHeaders = Response->Headers.Find(TEXT("Mcp-Session-Id"));
+				if (!SessionHeaders || SessionHeaders->Num() != 1) { AddError(TEXT("Initialization returns a session")); return; }
+				TestNotEqual("Each initialization creates a distinct session", (*SessionHeaders)[0], PreviousSessionId);
+				PreviousSessionId = (*SessionHeaders)[0];
+			}
+			FHttpServerRequest Request;
+			const FTCHARToUTF8 Body(TEXT("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"));
+			Request.Body.Append(reinterpret_cast<const uint8*>(Body.Get()), Body.Length());
+			Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {TEXT("2026-07-28")});
+			Request.Headers.Add(TEXT("Mcp-Method"), {TEXT("server/discover")});
+			TUniquePtr<FHttpServerResponse> Response;
+			TestTrue("Discovery is handled", FServerAccessor::ProcessPostRequest(Server, Request, [&Response](TUniquePtr<FHttpServerResponse>&& Result) { Response = MoveTemp(Result); }));
+			if (!Response.IsValid()) { return; }
+			const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
+			if (!Envelope.IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!TestTrue("Discovery returns a result", Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
+			CheckInstanceMetadata(**Result);
+			const TSharedPtr<FJsonObject>* Metadata = nullptr;
+			if (!(*Result)->TryGetObjectField(TEXT("_meta"), Metadata) || !Metadata || !Metadata->IsValid()) { return; }
+			TestTrue("Discovery retains protocol server metadata", (*Metadata)->HasTypedField<EJson::Object>(TEXT("io.modelcontextprotocol/serverInfo")));
+			TestEqual("Discovery retains its complete result type", (*Result)->GetStringField(TEXT("resultType")), FString(TEXT("complete")));
+		}
+	});
 
 	for (const EProtocolVersion Version : {EProtocolVersion::Version2024_11_05, EProtocolVersion::Version2025_06_18, EProtocolVersion::Version2025_11_25, EProtocolVersion::Version2026_07_28})
 	{

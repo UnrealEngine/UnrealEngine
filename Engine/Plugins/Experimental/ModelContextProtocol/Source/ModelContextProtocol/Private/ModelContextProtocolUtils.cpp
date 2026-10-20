@@ -6,8 +6,14 @@
 #include "String/ParseTokens.h"
 #include "HttpServerRequest.h"
 #include "JsonDomBuilder.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/App.h"
 #include "Misc/Base64.h"
+#include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -1093,7 +1099,6 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 
-	/** Refuses a method not served during a modal dialog, with a retryable error that clients detect by data.reason. */
 	TSharedPtr<FJsonValue> AddProtocolFieldsToResult(const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method)
 	{
 		const TSharedPtr<FJsonObject>* ResultObject = nullptr;
@@ -1115,7 +1120,8 @@ namespace UE::ModelContextProtocol::Private
 		{
 			return nullptr;
 		}
-		if (Version != EProtocolVersion::Version2026_07_28)
+		const bool bIsInitialization = Method.Equals(Methods::Initialize, ESearchCase::CaseSensitive);
+		if (Version != EProtocolVersion::Version2026_07_28 && !bIsInitialization)
 		{
 			return Result;
 		}
@@ -1130,11 +1136,43 @@ namespace UE::ModelContextProtocol::Private
 			Metadata->Values = (*MetadataObject)->Values;
 		}
 
+		if (bIsInitialization || Method.Equals(Methods::ServerDiscover, ESearchCase::CaseSensitive))
+		{
+			const FEngineVersion& EngineVersion = FEngineVersion::Current();
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("instanceId"), FApp::GetInstanceId().ToString(EGuidFormats::DigitsWithHyphensLower));
+			Instance->SetNumberField(TEXT("processId"), FPlatformProcess::GetCurrentProcessId());
+			Instance->SetStringField(TEXT("engineVersion"), EngineVersion.ToString(EVersionComponent::Changelist));
+			Instance->SetStringField(TEXT("engineBranch"), EngineVersion.GetBranch());
+			Instance->SetNumberField(TEXT("engineChangelist"), EngineVersion.GetChangelist());
+			Instance->SetStringField(TEXT("projectName"), FApp::GetProjectName());
+			Instance->SetStringField(TEXT("engineDirectory"), FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+			Instance->SetStringField(TEXT("projectDirectory"), FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+			if (FPaths::IsProjectFilePathSet())
+			{
+				Instance->SetStringField(TEXT("projectFile"), FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()));
+			}
+			FString PerforceClient;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("P4Client="), PerforceClient))
+			{
+				PerforceClient = FPlatformMisc::GetEnvironmentVariable(TEXT("P4CLIENT"));
+			}
+			if (!PerforceClient.IsEmpty())
+			{
+				Instance->SetStringField(TEXT("perforceClient"), PerforceClient);
+			}
+			Metadata->SetObjectField(TEXT("com.epicgames.unrealengine/instance"), Instance);
+		}
+		CompletedResult->SetObjectField(TEXT("_meta"), Metadata);
+		if (Version != EProtocolVersion::Version2026_07_28)
+		{
+			return MakeShared<FJsonValueObject>(CompletedResult);
+		}
+
 		TSharedRef<FJsonObject> ServerInfo = MakeShared<FJsonObject>();
 		ServerInfo->SetStringField(TEXT("name"), DefaultServerName);
 		ServerInfo->SetStringField(TEXT("version"), FEngineVersion::Current().ToString(EVersionComponent::Changelist));
 		Metadata->SetObjectField(TEXT("io.modelcontextprotocol/serverInfo"), ServerInfo);
-		CompletedResult->SetObjectField(TEXT("_meta"), Metadata);
 		CompletedResult->SetStringField(TEXT("resultType"), TEXT("complete"));
 
 		if (Method.Equals(Methods::ServerDiscover, ESearchCase::CaseSensitive) || Method.Equals(Methods::ToolsList, ESearchCase::CaseSensitive) || Method.Equals(Methods::ResourcesList, ESearchCase::CaseSensitive) || Method.Equals(Methods::ResourcesRead, ESearchCase::CaseSensitive))

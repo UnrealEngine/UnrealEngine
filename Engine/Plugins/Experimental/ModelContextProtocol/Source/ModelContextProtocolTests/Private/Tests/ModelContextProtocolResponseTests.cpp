@@ -13,13 +13,16 @@
 #include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/PlatformMisc.h"
 #include "HttpServerRequest.h"
 #include "IModelContextProtocolModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonReader.h"
@@ -3407,6 +3410,57 @@ void FModelContextProtocolResponseTests::Define()
 			});
 		});
 	}
+
+	It("preserves producer metadata when adding instance metadata", [this]()
+	{
+		using namespace UE::ModelContextProtocol;
+		const TSharedRef<FJsonObject> Input = MakeShared<FJsonObject>();
+		const TSharedRef<FJsonObject> Metadata = MakeShared<FJsonObject>();
+		Metadata->SetStringField(TEXT("example.com/custom"), TEXT("preserved"));
+		Input->SetObjectField(TEXT("_meta"), Metadata);
+		for (const FProtocolVersionInfo& Entry : GetProtocolVersions())
+		{
+			const FString Method = Entry.Selection == EProtocolVersionSelection::Initialization ? TEXT("initialize") : TEXT("server/discover");
+			const TUniquePtr<FHttpServerResponse> Response = FServerAccessor::CreateResultResponse(MakeShared<FJsonValueNumber>(1), MakeShared<FJsonValueObject>(Input), Entry.Version, Method);
+			const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
+			if (!Envelope.IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!TestTrue("The response has a result", Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* ResultMetadata = nullptr;
+			if (!TestTrue("The result has metadata", (*Result)->TryGetObjectField(TEXT("_meta"), ResultMetadata)) || !ResultMetadata || !ResultMetadata->IsValid()) { return; }
+			TestEqual("Producer metadata remains in the response", (*ResultMetadata)->GetStringField(TEXT("example.com/custom")), FString(TEXT("preserved")));
+			TestTrue("Instance metadata is added", (*ResultMetadata)->HasTypedField<EJson::Object>(TEXT("com.epicgames.unrealengine/instance")));
+			TestEqual("Producer metadata is not modified", Metadata->Values.Num(), 1);
+			TestEqual("Producer result is not modified", Input->Values.Num(), 1);
+		}
+	});
+
+	It("omits unknown Perforce clients and reports explicit client hints", [this]()
+	{
+		const FString PreviousClient = FPlatformMisc::GetEnvironmentVariable(TEXT("P4CLIENT"));
+		ON_SCOPE_EXIT { FPlatformMisc::SetEnvironmentVar(TEXT("P4CLIENT"), *PreviousClient); };
+		FString CommandLineClient;
+		const bool bHasCommandLineClient = FParse::Value(FCommandLine::Get(), TEXT("P4Client="), CommandLineClient);
+		for (const FString& Client : {FString(), FString(TEXT("InstanceMetadataTestClient"))})
+		{
+			FPlatformMisc::SetEnvironmentVar(TEXT("P4CLIENT"), *Client);
+			const TUniquePtr<FHttpServerResponse> Response = FServerAccessor::CreateResultResponse(MakeShared<FJsonValueNumber>(1), MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25, TEXT("initialize"));
+			const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
+			if (!Envelope.IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!TestTrue("The response has a result", Envelope->TryGetObjectField(TEXT("result"), Result)) || !Result || !Result->IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* Metadata = nullptr;
+			if (!TestTrue("The result has metadata", (*Result)->TryGetObjectField(TEXT("_meta"), Metadata)) || !Metadata || !Metadata->IsValid()) { return; }
+			const TSharedPtr<FJsonObject>* Instance = nullptr;
+			if (!TestTrue("The metadata identifies the instance", (*Metadata)->TryGetObjectField(TEXT("com.epicgames.unrealengine/instance"), Instance)) || !Instance || !Instance->IsValid()) { return; }
+			const FString ExpectedClient = bHasCommandLineClient ? CommandLineClient : Client;
+			TestEqual("Only known client names are included", (*Instance)->HasField(TEXT("perforceClient")), !ExpectedClient.IsEmpty());
+			if (!ExpectedClient.IsEmpty())
+			{
+				TestEqual("The command line takes precedence over the environment", (*Instance)->GetStringField(TEXT("perforceClient")), ExpectedClient);
+			}
+		}
+	});
 
 	It("does not modify shared metadata or nested tool and resource content", [this]()
 	{
