@@ -7,6 +7,7 @@
 #include "Engine/GameEngine.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "GenericPlatform/ICursor.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Widgets/SViewport.h"
 #include "EngineLogs.h"
@@ -306,7 +307,22 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 
 		if (CachedUnboundedCursorPos.IsSet())
 		{
-			if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
+			// Hidden captured cursor relies on raw deltas to avoid OS pointer ballistics and edge clamping
+			const TSharedPtr<ICursor> PlatformCursor = FSlateApplication::Get().GetPlatformCursor();
+			const bool bCursorShapeHidden = PlatformCursor.IsValid() && PlatformCursor->GetType() == EMouseCursor::None;
+			const bool bHiddenCursorCaptured = (!bIsCursorVisible || bCursorShapeHidden) && !bIsSoftwareCursorVisible && HasMouseCapture();
+			const float SafeGeometryScale = InGeometry.Scale > 0.0f ? InGeometry.Scale : 1.0f;
+
+			if (bHiddenCursorCaptured)
+			{
+				if (bIsMoveEvent)
+				{
+					// Cursor delta is in desktop pixels; ToViewportPixelScale includes DPI scale which must not apply here
+					const FIntPoint UnboundDelta = (InMouseEvent.GetCursorDelta() * ToViewportPixelScale / SafeGeometryScale).IntPoint();
+					CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + UnboundDelta;
+				}
+			}
+			else if (NewPos.X > 0 && NewPos.X < PixelWidth - 1 && NewPos.Y > 0 && NewPos.Y < PixelHeight - 1)
 			{
 				// When the mouse is over the viewport and not on the edge, the unbound cursor should move in lock step with the normal cursor
 				CachedUnboundedCursorPos = CachedUnboundedCursorPos.GetValue() + Delta;
