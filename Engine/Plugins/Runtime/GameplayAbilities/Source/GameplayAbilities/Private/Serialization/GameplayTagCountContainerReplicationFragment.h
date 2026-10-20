@@ -32,7 +32,7 @@ public:
 
 protected:
 	virtual void ApplyReplicatedState(FReplicationStateApplyContext& Context) const override;
-	virtual bool PollReplicatedState(EReplicationFragmentPollFlags PollOption) override;
+	virtual bool PollReplicatedState(FReplicationStatePollContext& Context) override;
 	virtual void CallRepNotifies(FReplicationStateApplyContext& Context) override;
 	virtual void CollectOwner(FReplicationStateOwnerCollector* Owners) const override;
 

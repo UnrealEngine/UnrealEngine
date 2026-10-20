@@ -198,10 +198,10 @@ void FGameplayTagCountContainerReplicationFragment::ApplyReplicatedState(FReplic
 	PreviouslyAppliedTags = MoveTemp(AppliedTags);
 }
 
-bool FGameplayTagCountContainerReplicationFragment::PollReplicatedState(EReplicationFragmentPollFlags PollOption)
+bool FGameplayTagCountContainerReplicationFragment::PollReplicatedState(FReplicationStatePollContext& Context)
 {
-	const bool bPoll = EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollAllState) ||
-		(EnumHasAnyFlags(PollOption, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
+	const bool bPoll = EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollAllState) ||
+		(EnumHasAnyFlags(Context.PollFlags, EReplicationFragmentPollFlags::PollDirtyState) && (!EnumHasAnyFlags(EReplicationFragmentTraits::HasPushBasedDirtiness, Traits) || SrcReplicationState->IsDirtyForPolling()));
 
 	if (bPoll)
 	{
