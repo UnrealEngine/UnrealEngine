@@ -5,6 +5,7 @@
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
 
+class UMeshComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
@@ -38,14 +39,14 @@ public:
 	virtual bool ShouldRecordNonRootComponentTransform(const USceneComponent* Component) const { return true; }
 
 	/**
-	 * Return true if a cosmetic track should be recorded for the input static mesh component, false otherwise.
-	 *
-	 * The cosmetic track supports skeletal mesh components and static mesh components and records the component's mesh and runtime material instances
-	 * in order to recreate the correct cosmetic appearance during playback. Skeletal mesh components always get a cosmetic track.
-	 * By default, static mesh components do not get a cosmetic track. However, if any registered policy returns true,
-	 * the input static mesh component will get a cosmetics track.
-	 * 
-	 * Note: This differs from most of the other methods in this interface, in that only one policy needs to return true to opt in a component.
+	 * Return true if the input static mesh component should be considered by the Cosmetic track recorder.
+	 * Defaults to false, so only static mesh components that are opted in by at least one policy can get a cosmetic track.
 	 */
 	virtual bool ShouldRecordCosmeticsForStaticMesh(const UStaticMeshComponent* Component) const { return false; }
+
+	/**
+	 * Return true if the input mesh component (skeletal or static) should record changes to material parameters as part of its Cosmetics recording.
+	 * Initial overrides are preserved in the section's duplicated material instances regardless of this setting.
+	 */
+	virtual bool ShouldRecordMaterialParameters(const UMeshComponent* Component) const { return true; }
 };
