@@ -20,8 +20,6 @@ class FNiagaraSimulationStageGenericCustomization : public IDetailCustomization
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
-	virtual ~FNiagaraSimulationStageGenericCustomization();
-
 	// Begin IDetailCustomization interface
 	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
 	virtual void CustomizeDetails(class IDetailLayoutBuilder& DetailBuilder) override;
@@ -31,5 +29,4 @@ public:
 
 private:
 	TWeakPtr<IDetailLayoutBuilder> WeakDetailBuilder;
-	TWeakObjectPtr<UNiagaraSimulationStageGeneric> WeakSimStage;
 };
