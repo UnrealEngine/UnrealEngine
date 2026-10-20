@@ -898,28 +898,23 @@ using FPakFileRef = TRefCountPtr<FPakFileBase>;
  */
 class FPakFile
 	: FNoncopyable
+	, public FRefCountedObject
 	, public FPakFileBase
 {
 public:
 	virtual void AddRef() const override
 	{
-		RefCount.fetch_add(1, std::memory_order_relaxed);
+		FRefCountedObject::AddRef();
 	}
 
 	virtual FReturnedRefCountValue Release() const override
 	{
-		const int32 PreviousRefCount = RefCount.fetch_sub(1, std::memory_order_acq_rel);
-		if (PreviousRefCount == 1)
-		{
-			delete this;
-		}
-
-		return FReturnedRefCountValue{ static_cast<uint32>(PreviousRefCount - 1) };
+		return FRefCountedObject::Release();
 	}
 
 	virtual FReturnedRefCountValue GetRefCount() const override
 	{
-		return FReturnedRefCountValue{ static_cast<uint32>(RefCount.load(std::memory_order_relaxed)) };
+		return FRefCountedObject::GetRefCount();
 	}
 
 	/** Index data that provides a map from the hash of a Filename to an FPakEntryLocation */
@@ -1164,8 +1159,6 @@ public:
 private:
 	/** Private destructor, use AddRef/Release instead */
 	PAKFILE_API virtual ~FPakFile();
-
-	mutable std::atomic<int32> RefCount{ 0 };
 
 public:
 
