@@ -185,6 +185,15 @@ struct FOnDemandMountResult
 /** Mount completion callback. */
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 
+/** The kinds of container an on-demand TOC holds. */
+enum class EOnDemandTocContainerTypes : uint8
+{
+	None			= 0,
+	InstallOnDemand	= 1 << 0,
+	StreamOnDemand	= 1 << 1,
+};
+ENUM_CLASS_FLAGS(EOnDemandTocContainerTypes);
+
 #define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
 	XCASTYPE(General) \
 	XCASTYPE(MMap) \
@@ -873,6 +882,12 @@ public:
 UE_API IOnDemandIoStore* TryGetOnDemandIoStore();
 /** Returns the on-demand I/O store. */
 UE_API IOnDemandIoStore& GetOnDemandIoStore();
+/**
+ * Returns the kinds of container in the TOC file at TocPath, to tell install-on-demand TOCs from stream-on-demand ones
+ * before mounting them. Nothing is mounted.
+ * Note: this opens the file and reads its header from disk synchronously on the calling thread.
+ */
+UE_API TIoStatusOr<EOnDemandTocContainerTypes> GetOnDemandTocContainerTypes(const FString& TocPath);
 
 } // namespace UE::IoStore
 

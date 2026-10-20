@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IO/IoStatus.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/Parse.h"
@@ -639,6 +640,34 @@ IOnDemandIoStore& GetOnDemandIoStore()
 {
 	check(GOnDemandIoStore != nullptr);
 	return *GOnDemandIoStore;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TIoStatusOr<EOnDemandTocContainerTypes> GetOnDemandTocContainerTypes(const FString& TocPath)
+{
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V2;
+
+	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(TocPath);
+	if (!MaybeReader.IsOk())
+	{
+		return MaybeReader.Status();
+	}
+
+	EOnDemandTocContainerTypes Types = EOnDemandTocContainerTypes::None;
+	for (const FOnDemandContainerEntry& ContainerEntry : MaybeReader.ValueOrDie().Containers())
+	{
+		const EOnDemandContainerEntryFlags Flags = static_cast<EOnDemandContainerEntryFlags>(ContainerEntry.ContainerFlags);
+		if (EnumHasAnyFlags(Flags, EOnDemandContainerEntryFlags::InstallOnDemand))
+		{
+			Types |= EOnDemandTocContainerTypes::InstallOnDemand;
+		}
+		else if (EnumHasAnyFlags(Flags, EOnDemandContainerEntryFlags::StreamOnDemand))
+		{
+			Types |= EOnDemandTocContainerTypes::StreamOnDemand;
+		}
+	}
+	return Types;
 }
 
 FName IOnDemandIoStoreFactory::FeatureName = FName("OnDemandIoStoreFactory");
