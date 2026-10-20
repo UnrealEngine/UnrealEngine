@@ -684,7 +684,7 @@ bool FTransferBoneWeights::TransferWeightsToPoint(UE::AnimationCore::FBoneWeight
 
 			const FVector3f MatchedNormal = Normalized(BaryF[0]*Normal0 + BaryF[1]*Normal1 + BaryF[2]*Normal2);
 			const FVector3f InNormalNormalized = Normalized(InNormal);
-			const float NormalAngle = FMathf::ACos(InNormalNormalized.Dot(MatchedNormal));
+			const float NormalAngle = FMathf::ACos(FMath::Clamp(InNormalNormalized.Dot(MatchedNormal), -1.0f, 1.0f));
 			bPassedNormalsCheck = (double)NormalAngle <= NormalThreshold;
 
 			if (!bPassedNormalsCheck && LayeredMeshSupport)
