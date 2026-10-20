@@ -198,6 +198,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	UE_API virtual FLinearColor GetNodeColor() const;
 
+	// Returns whether the node's stored color comes from metadata or from a user operation.
+	ERigVMNodeColorType GetNodeColorType() const
+	{
+		return NodeColorType;
+	}
+
 	// Returns the icon of this node - used for UI.
 	UE_API virtual FSlateIcon GetNodeIcon() const;
 

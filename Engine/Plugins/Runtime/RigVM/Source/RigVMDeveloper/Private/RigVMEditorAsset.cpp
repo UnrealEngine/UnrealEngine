@@ -2473,6 +2473,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 	TArray<FString> InternalCommands;
 	
 	// Add variables
+	const TArray<FRigVMGraphVariableDescription> AssetVariables = GetAssetVariables();
 	for (const FRigVMExternalVariable& ExternalVariable : GetExternalVariables(true))
 	{
 		FString CPPType;
@@ -2489,12 +2490,19 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 				CPPType = CPPTypeObject->GetPathName();
 			}
 		}
+		const FRigVMGraphVariableDescription* AssetVariable = AssetVariables.FindByPredicate([&ExternalVariable](const FRigVMGraphVariableDescription& Variable)
+		{
+			return Variable.Name == ExternalVariable.GetName();
+		});
+		const FString DefaultValue = AssetVariable ? AssetVariable->DefaultValue : FString();
+
 		// FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
-		InternalCommands.Add(FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s)"),
+		InternalCommands.Add(FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s, %s)"),
 					*ExternalVariable.GetName().ToString(),
 					*CPPType,
 					ExternalVariable.IsPublic() ? TEXT("True") : TEXT("False"),
-					ExternalVariable.IsReadOnly() ? TEXT("True") : TEXT("False")));	
+					ExternalVariable.IsReadOnly() ? TEXT("True") : TEXT("False"),
+					*RigVMPythonUtils::StringToPythonString(DefaultValue)));
 	}
 	
 	// Create graphs
@@ -2621,12 +2629,12 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 				// Add them all as functions (even collapsed graphs)
 				// The controller will deal with deleting collapsed graph function when it creates the collapse node
 				{						
+					URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
+
 					// Add Function
 					InternalCommands.Add(FString::Printf(TEXT("library_controller.add_function_to_library(%s, mutable=%s)"),
 							*QuotedLibraryFunctionName,
-							Graph->GetEntryNode()->IsMutable() ? TEXT("True") : TEXT("False")));
-
-					URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
+							LibraryNode->IsMutable() ? TEXT("True") : TEXT("False")));
 
 					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_category_by_name(%s, %s)"),
 						*QuotedLibraryFunctionName,
@@ -2640,9 +2648,13 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 						*QuotedLibraryFunctionName,
 						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeDescription())));
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_color_by_name(%s, %s)"),
-						*QuotedLibraryFunctionName,
-						*RigVMPythonUtils::LinearColorToPythonString(LibraryNode->GetNodeColor()) ));
+					// Skip a color taken from metadata, so the rebuilt node keeps its color type
+					if (LibraryNode->GetNodeColorType() == ERigVMNodeColorType::UserDefined)
+					{
+						InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_color_by_name(%s, %s)"),
+							*QuotedLibraryFunctionName,
+							*RigVMPythonUtils::LinearColorToPythonString(LibraryNode->GetNodeColor()) ));
+					}
 					
 					URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode();
 					URigVMFunctionReturnNode* ReturnNode = Graph->GetReturnNode();
