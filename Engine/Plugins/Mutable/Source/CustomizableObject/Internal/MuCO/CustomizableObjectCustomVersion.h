@@ -312,6 +312,8 @@ struct FCustomizableObjectCustomVersion
 
 		ModifierSkeletalMeshMergeAddedPinName, // The Skeletal Mesh Merge modifier input added by ModifierSkeletalMeshMergeUseSkeletalMeshPin is named "Added", as on new nodes, not "Skeletal Mesh".
 
+		ModifierTargetTagsPinName, // The modifiers tags input is named "Target Tags", as on new nodes, not "Required Tags". A previous fixup was modified which made some COs skip that fix.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

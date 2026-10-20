@@ -279,6 +279,18 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 			RequiredTagsPinRef = Pin;
 		}
 	}
+
+	// The change to Target Tags was not made safely which did provoke that some COs did execute EnableMutableMacrosNewVersion before it was set to 
+	// set the PinName to Target Tags.
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierTargetTagsPinName)
+	{
+		UEdGraphPin* TagsPin = RequiredTagsPinRef.Get();
+		if (TagsPin && TagsPin->PinName == TEXT("Required Tags"))
+		{
+			TagsPin->PinName = TEXT("Target Tags");
+			TagsPin->PinFriendlyName = LOCTEXT("TargetTags", "Target Tags");
+		}
+	}
 }
 
 void UCustomizableObjectNodeModifierBase::PostBackwardsCompatibleFixup()
