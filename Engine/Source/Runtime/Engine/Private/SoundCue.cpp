@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SoundCue.h"
+#include "Async/Async.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
@@ -28,6 +29,13 @@
 -----------------------------------------------------------------------------*/
 
 int32 USoundCue::CachedQualityLevel = -1;
+
+static bool GRefreshSoundCueWaveDependentAggregatesAtRuntime = true;
+static FAutoConsoleVariableRef CVarRefreshSoundCueWaveDependentAggregatesAtRuntime(
+	TEXT("au.SoundCue.RefreshWaveDependentAggregatesAtRuntime"),
+	GRefreshSoundCueWaveDependentAggregatesAtRuntime,
+	TEXT("If true, a cooked SoundCue refreshes its cached Duration and bHasPlayWhenSilent from the live SoundWave graph once referenced waves resolve, so a wave recooked independently of the cue (e.g. referenced across projects) is picked up without recooking the cue. Disable to restore the legacy cook-time-only behavior."),
+	ECVF_Default);
 
 #if WITH_EDITOR
 TSharedPtr<ISoundCueAudioEditor> USoundCue::SoundCueAudioEditor = nullptr;
@@ -88,6 +96,48 @@ void USoundCue::CacheAggregateValues()
 		bHasConcatenatorNode = FirstNode->HasConcatenatorNode();
 		bHasPlayWhenSilent = FirstNode->IsPlayWhenSilent();
 		bHasAttenuationNode = FirstNode->HasAttenuationNode();
+	}
+}
+
+void USoundCue::RecacheAggregatesFromResolvedWaves()
+{
+	if (!GRefreshSoundCueWaveDependentAggregatesAtRuntime || !FirstNode)
+	{
+		return;
+	}
+
+	// A partially resolved graph would publish a duration from waves that have not arrived; the next
+	// resolution signals again. Probed above the hop so an N-wave cue queues one task, not N.
+	if (!FirstNode->HasResolvedWaveReferences())
+	{
+		return;
+	}
+
+	if (!IsInGameThread())
+	{
+		// Wave resolution can complete on the async loading thread. Hopping keeps the write off the loader
+		// and gives the wave time to finish serializing; it does not synchronize with the audio thread.
+		TWeakObjectPtr<USoundCue> WeakThis = MakeWeakObjectPtr(this);
+		AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+		{
+			if (USoundCue* Cue = WeakThis.Get())
+			{
+				Cue->RecacheAggregatesFromResolvedWaves();
+			}
+		});
+		return;
+	}
+
+	// Sole Duration writer outside the editor: CacheAggregateValues stores Duration only under
+	// GIsEditor, so the audio thread's GetDuration recache leaves this field alone in a cooked build.
+	Duration = FirstNode->GetDuration();
+
+	// Store only on change: this bit shares a byte with its neighboring flags, and GetDuration's
+	// const_cast recache rewrites that byte from the audio thread, so a no-op store is a needless race.
+	const bool bRefreshedPlayWhenSilent = FirstNode->IsPlayWhenSilent();
+	if (bRefreshedPlayWhenSilent != static_cast<bool>(bHasPlayWhenSilent))
+	{
+		bHasPlayWhenSilent = bRefreshedPlayWhenSilent;
 	}
 }
 
@@ -220,6 +270,10 @@ void USoundCue::PostLoad()
 
 	CacheAggregateValues();
 	
+	// Only refresh opportunity on the CookedQualityIndex path, where LoadProceduralAssets skips plain wave
+	// players so no LoadAsset notify ever arrives. A wave still RF_NeedLoad here keeps its cooked values.
+	RecacheAggregatesFromResolvedWaves();
+
 	ESoundWaveLoadingBehavior SoundClassLoadingBehavior = ESoundWaveLoadingBehavior::Inherited;
 
 	USoundClass* CurrentSoundClass = GetSoundClass();

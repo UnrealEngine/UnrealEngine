@@ -415,6 +415,23 @@ bool USoundNode::HasAttenuationNode() const
 	return false;
 }
 
+bool USoundNode::HasResolvedWaveReferences() const
+{
+	for (USoundNode* ChildNode : ChildNodes)
+	{
+		if (ChildNode)
+		{
+			ChildNode->ConditionalPostLoad();
+			if (!ChildNode->HasResolvedWaveReferences())
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 bool USoundNode::IsPlayWhenSilent() const
 {
 	for (USoundNode* ChildNode : ChildNodes)

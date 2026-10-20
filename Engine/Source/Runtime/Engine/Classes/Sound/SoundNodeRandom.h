@@ -52,6 +52,12 @@ class USoundNodeRandom : public USoundNode
 	UPROPERTY()
 	uint8 bSoundCueExcludedFromBranchCulling : 1;
 
+	/** Set when PostLoad removed branches. FixWeightsArray erases every other trace of the cull, and the
+	 *  owning cue needs to know so it keeps the cooked Duration that covered all authored branches.
+	 */
+	UPROPERTY(transient)
+	uint8 bBranchesCulled : 1;
+
 	/** 
 	 * Determines whether or not this SoundNodeRandom should randomize with or without
 	 * replacement.  
@@ -81,6 +87,7 @@ public:
 	//~ Begin USoundNode Interface.
 	virtual void ParseNodes( FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances ) override;
 	virtual int32 GetNumSounds(const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound) const override;
+	virtual bool HasResolvedWaveReferences() const override;
 	virtual int32 GetMaxChildNodes() const override 
 	{ 
 		return MAX_ALLOWED_CHILD_NODES; 

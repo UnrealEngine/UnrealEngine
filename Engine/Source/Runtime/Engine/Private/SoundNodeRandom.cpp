@@ -33,6 +33,7 @@ USoundNodeRandom::USoundNodeRandom(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	bRandomizeWithoutReplacement = true;
+	bBranchesCulled = false;
 	NumRandomUsed = 0;
 }
 
@@ -76,6 +77,10 @@ void USoundNodeRandom::PostLoad()
 		// Use the amount we determined above to remove branches:
 		if (!GIsEditor && AmountOfBranchesToPreselect > 0)
 		{
+			// The owning cue's cooked Duration still spans the branches about to go, so record the cull;
+			// FixWeightsArray below resizes the arrays and leaves no other evidence it happened.
+			bBranchesCulled = ChildNodes.Num() > AmountOfBranchesToPreselect;
+
 			// Cull branches from the end:
 			int32 LastIndex = ChildNodes.Num() - 1;
 			while (ChildNodes.Num() > AmountOfBranchesToPreselect)
@@ -93,6 +98,13 @@ void USoundNodeRandom::PostLoad()
 
 	FixWeightsArray();
 	FixHasBeenUsedArray();
+}
+
+bool USoundNodeRandom::HasResolvedWaveReferences() const
+{
+	// Reporting unresolved holds the owning cue on its cooked all-branch Duration. Recomputing from the
+	// survivors would silently shorten every culled cue, changing long-established playback behavior.
+	return !bBranchesCulled && Super::HasResolvedWaveReferences();
 }
 
 void USoundNodeRandom::PostEditImport()

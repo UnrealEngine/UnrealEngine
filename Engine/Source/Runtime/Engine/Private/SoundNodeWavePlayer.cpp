@@ -78,6 +78,7 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 			{
 				SoundWave->InitResources();
 			}
+			NotifyOwningCueWaveResolved();
 		}
 	}
 	else
@@ -104,6 +105,7 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 			{
 				SoundWave->InitResources();
 			}
+			NotifyOwningCueWaveResolved();
 		}
 	}
 }
@@ -111,6 +113,14 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 void USoundNodeWavePlayer::ClearAssetReferences()
 {
 	SoundWave = nullptr;
+}
+
+void USoundNodeWavePlayer::NotifyOwningCueWaveResolved() const
+{
+	if (USoundCue* OwningCue = Cast<USoundCue>(GetOuter()))
+	{
+		OwningCue->RecacheAggregatesFromResolvedWaves();
+	}
 }
 
 void USoundNodeWavePlayer::OnSoundWaveLoaded(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result, bool bAddToRoot)
@@ -128,6 +138,8 @@ void USoundNodeWavePlayer::OnSoundWaveLoaded(const FName& PackageName, UPackage*
 		}
 	}
 	bAsyncLoading = false;
+
+	NotifyOwningCueWaveResolved();
 }
 
 void USoundNodeWavePlayer::SetSoundWave(USoundWave* InSoundWave)
@@ -265,6 +277,19 @@ bool USoundNodeWavePlayer::IsPlayWhenSilent() const
 		return SoundWave->VirtualizationMode == EVirtualizationMode::PlayWhenSilent;
 	}
 	return false;
+}
+
+bool USoundNodeWavePlayer::HasResolvedWaveReferences() const
+{
+	if (SoundWave)
+	{
+		// A hard-referenced wave is already non-null here while still unserialized, so the flag is the
+		// real arbiter; see the matching RF_NeedLoad guard in LoadAsset.
+		return !SoundWave->HasAnyFlags(RF_NeedLoad);
+	}
+
+	// No wave assigned is itself a resolved (empty) state; only a reference still in flight should block.
+	return SoundWaveAssetPtr.IsNull();
 }
 
 #if WITH_EDITOR

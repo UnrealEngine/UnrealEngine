@@ -33,6 +33,9 @@ private:
 
 	void OnSoundWaveLoaded(const FName& PackageName, UPackage * Package, EAsyncLoadingResult::Type Result, bool bAddToRoot);
 
+	/** Tells the owning SoundCue our wave resolved, so it can refresh its wave-dependent aggregates. */
+	void NotifyOwningCueWaveResolved() const;
+
 	uint8 bAsyncLoading:1;
 
 public:
@@ -63,6 +66,7 @@ public:
 	virtual int32 GetMaxChildNodes() const override;
 	virtual float GetDuration() override;
 	virtual bool IsPlayWhenSilent() const override;
+	virtual bool HasResolvedWaveReferences() const override;
 	virtual int32 GetNumSounds(const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound) const { return 1; }
 	virtual void ParseNodes(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances) override;
 #if WITH_EDITOR

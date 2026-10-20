@@ -133,6 +133,9 @@ public:
 	/** Returns true if the sound node is set to play when silent. */
 	ENGINE_API virtual bool IsPlayWhenSilent() const;
 
+	/** Returns whether every SoundWave this node (and its children) depend on to answer GetDuration() / IsPlayWhenSilent() accurately is currently resolved */
+	ENGINE_API virtual bool HasResolvedWaveReferences() const;
+
 	ENGINE_API virtual void ParseNodes( FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const struct FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances );
 
 	/**

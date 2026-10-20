@@ -21,6 +21,10 @@ public:
 	virtual void ClearAssetReferences() PURE_VIRTUAL(USoundNodeAssetReferencer::ClearAssetReferences, );
 	virtual bool ContainsProceduralSoundReference() const { return false; }
 
+	/** Conservative default: a node owning an asset reference must positively confirm it resolved, so a
+	  * subclass that doesn't override this keeps the cooked aggregates instead of latching a wrong value. */
+	virtual bool HasResolvedWaveReferences() const override { return false; }
+
 	ENGINE_API bool ShouldHardReferenceAsset(const class ITargetPlatform*) const;
 
 #if WITH_EDITOR

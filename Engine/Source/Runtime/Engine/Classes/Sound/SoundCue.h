@@ -267,6 +267,10 @@ public:
 	/** Call to cache any values which need to be computed from the sound cue graph. e.g. MaxDistance, Duration, etc. */
 	ENGINE_API void CacheAggregateValues();
 
+	/** Called by child wave player nodes once their SoundWave resolves, to re-read Duration and bHasPlayWhenSilent
+	  * from the graph. No-ops until every referenced wave has resolved; marshals to the game thread if called off it. */
+	ENGINE_API void RecacheAggregatesFromResolvedWaves();
+
 	/** Call this when stream caching is enabled to prime all SoundWave assets referenced by this Sound Cue. */
 	ENGINE_API void PrimeSoundCue();
 
