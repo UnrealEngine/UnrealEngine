@@ -1173,6 +1173,9 @@ void FNiagaraEditorModule::OnPreExit()
 		}
 	}
 
+	// Worker tasks read the digest database so they must be drained before it's released
+	FNiagaraSystemCompilingManager::Get().AbortAllSystemCompiles();
+
 	FNiagaraDigestDatabase::Shutdown();
 
 	ClearObjectPool();

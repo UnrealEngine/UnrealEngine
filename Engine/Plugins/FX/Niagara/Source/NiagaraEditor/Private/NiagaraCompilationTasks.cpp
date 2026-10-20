@@ -613,6 +613,11 @@ void FNiagaraSystemCompilationTask::Abort()
 	CompileCompletionEvent.Trigger();
 }
 
+bool FNiagaraSystemCompilationTask::WaitForWorkerTasks(FTimespan Timeout) const
+{
+	return WorkerTask.Wait(Timeout);
+}
+
 FString FNiagaraSystemCompilationTask::GetDescription() const
 {
 	FString TaskDescription;
@@ -2687,7 +2692,7 @@ void FNiagaraSystemCompilationTask::IssuePostResultsProcessedTasks()
 	}, PutRequestHelper->CompletionEvent);
 }
 
-void FNiagaraSystemCompilationTask::IssueCompilationTasks()
+UE::Tasks::FTask FNiagaraSystemCompilationTask::IssueCompilationTasks()
 {
 	using namespace UE::Tasks;
 
@@ -2782,7 +2787,7 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 		}
 	}
 
-	Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
+	FTask TranslationCompleteTask = Launch(UE_SOURCE_LOCATION, [Self = AsShared()]
 	{
 		Self->CompilationState = EState::WaitingForProcessing;
 	}, IssuedCompilationTasks, TaskPriority, TaskExtendedPriority);
@@ -2792,6 +2797,8 @@ void FNiagaraSystemCompilationTask::IssueCompilationTasks()
 		UE_LOG_CONTEXT("NiagaraSystem", Self->SystemInfo.GetSystemPath());
 		Self->IssuePostResultsProcessedTasks();
 	}, CompilationTasks, TaskPriority, TaskExtendedPriority);
+
+	return TranslationCompleteTask;
 }
 
 bool FNiagaraSystemCompilationTask::HasOutstandingCompileTasks() const
@@ -2836,6 +2843,12 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BeginTasks()
 	{
 		COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
+		if (Self->bAborting)
+		{
+			Self->CompilationState = EState::Aborted;
+			return;
+		}
+
 		if (Self->HasOutstandingCompileTasks())
 		{
 			TArray<FTask> CompilationTaskPrerequisites;
@@ -2855,14 +2868,24 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BeginTasks()
 
 			FTask InnerTask = Launch(UE_SOURCE_LOCATION, [Self]
 			{
-				Self->IssueCompilationTasks();
+				if (Self->bAborting)
+				{
+					Self->CompilationState = EState::Aborted;
+					return;
+				}
+
+				AddNested(Self->IssueCompilationTasks());
 			}, CompilationTaskPrerequisites);
+
+			AddNested(InnerTask);
 		}
 		else
 		{
 			Self->IssuePostResultsProcessedTasks();
 		}
 	}, SystemTaskPrerequisites);
+
+	WorkerTask = SystemTask;
 
 	return SystemTask;
 }

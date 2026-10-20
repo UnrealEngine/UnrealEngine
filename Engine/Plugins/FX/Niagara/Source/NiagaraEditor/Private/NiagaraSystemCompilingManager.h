@@ -30,6 +30,9 @@ public:
 	bool PollSystemCompile(FNiagaraCompilationTaskHandle TaskHandle, bool bPeek, bool bWait, FNiagaraSystemAsyncCompileResults& Results);
 	void AbortSystemCompile(FNiagaraCompilationTaskHandle TaskHandle);
 
+	// Aborts every task and blocks until their in-flight worker tasks have finished
+	void AbortAllSystemCompiles();
+
 	void AdvanceAsyncTasks();
 
 	using FGameThreadFunction = TFunction<void()>;
@@ -49,6 +52,7 @@ protected:
 
 	bool ConditionalLaunchTask();
 	void CheckStalledTask(double CurrentTime, FNiagaraSystemCompilationTask* Task) const;
+	void ProcessGameThreadFunctions();
 
 	FNiagaraShaderType* NiagaraShaderType = nullptr;
 

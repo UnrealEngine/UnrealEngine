@@ -48,6 +48,9 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	void Abort();
 
+	// Waits for worker tasks that read the digested data (precompile, graph instantiation, translation); returns false on timeout.
+	bool WaitForWorkerTasks(FTimespan Timeout) const;
+
 	void DigestSystemInfo();
 	void DigestParameterCollections(TConstArrayView<TWeakObjectPtr<UNiagaraParameterCollection>> Collections);
 	void DigestShaderInfo(const ITargetPlatform* TargetPlatform, FNiagaraShaderType* ShaderType);
@@ -56,7 +59,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 
 	UE::Tasks::FTask BuildRapidIterationParametersAsync();
 	void BuildAndApplyRapidIterationParameters();
-	void IssueCompilationTasks();
+	UE::Tasks::FTask IssueCompilationTasks();
 	void IssuePostResultsProcessedTasks();
 	bool HasOutstandingCompileTasks() const;
 	FString GetDescription() const;
@@ -294,7 +297,9 @@ private:
 
 	UE::Tasks::FTaskEvent CompileCompletionEvent = UE::Tasks::FTaskEvent(UE_SOURCE_LOCATION);
 
-	bool bAborting = false;
+	UE::Tasks::FTask WorkerTask;
+
+	std::atomic<bool> bAborting = false;
 
 	bool bGenerateCompileMetaData = false;
 

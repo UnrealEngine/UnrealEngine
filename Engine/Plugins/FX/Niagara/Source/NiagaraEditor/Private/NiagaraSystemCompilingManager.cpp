@@ -262,6 +262,7 @@ void FNiagaraSystemCompilingManager::FinishAllCompilation()
 
 void FNiagaraSystemCompilingManager::Shutdown()
 {
+	AbortAllSystemCompiles();
 }
 
 void FNiagaraSystemCompilingManager::CheckStalledTask(double CurrentTime, FNiagaraSystemCompilationTask* Task) const
@@ -297,25 +298,27 @@ void FNiagaraSystemCompilingManager::CheckStalledTask(double CurrentTime, FNiaga
 	}
 }
 
+void FNiagaraSystemCompilingManager::ProcessGameThreadFunctions()
+{
+	TArray<FGameThreadFunction> PendingFunctions;
+
+	{
+		FWriteScopeLock Write(GameThreadFunctionLock);
+		PendingFunctions = MoveTemp(GameThreadFunctions);
+	}
+
+	for (FGameThreadFunction& PendingFunction : PendingFunctions)
+	{
+		PendingFunction();
+	}
+}
+
 void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 {
 	{
 		COOK_STAT(auto Timer = NiagaraSystemCookStats::UsageStats.TimeSyncWork(); Timer.TrackCyclesOnly(););
 
-		// process any pending GameThreadTasks
-		{
-			TArray<FGameThreadFunction> PendingFunctions;
-
-			{
-				FWriteScopeLock Write(GameThreadFunctionLock);
-				PendingFunctions = MoveTemp(GameThreadFunctions);
-			}
-
-			for (FGameThreadFunction& PendingFunction : PendingFunctions)
-			{
-				PendingFunction();
-			}
-		}
+		ProcessGameThreadFunctions();
 
 		{
 			double CurrentTime = FPlatformTime::Seconds();
@@ -629,6 +632,37 @@ void FNiagaraSystemCompilingManager::AbortSystemCompile(FNiagaraCompilationTaskH
 	if (TaskPtr.IsValid())
 	{
 		TaskPtr->Abort();
+	}
+}
+
+void FNiagaraSystemCompilingManager::AbortAllSystemCompiles()
+{
+	TArray<FTaskPtr> TasksToAbort;
+
+	{
+		FReadScopeLock ReadLock(QueueLock);
+
+		SystemRequestMap.GenerateValueArray(TasksToAbort);
+	}
+
+	for (const FTaskPtr& TaskPtr : TasksToAbort)
+	{
+		if (TaskPtr.IsValid())
+		{
+			TaskPtr->Abort();
+		}
+	}
+
+	const FTimespan WaitTimeout = FTimespan::FromMilliseconds(10.0);
+	for (const FTaskPtr& TaskPtr : TasksToAbort)
+	{
+		if (TaskPtr.IsValid())
+		{
+			while (!TaskPtr->WaitForWorkerTasks(WaitTimeout))
+			{
+				ProcessGameThreadFunctions();
+			}
+		}
 	}
 }
 
