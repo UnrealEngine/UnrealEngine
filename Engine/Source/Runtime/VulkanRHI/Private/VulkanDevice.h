@@ -13,6 +13,7 @@
 #include "VulkanQuery.h"
 #include "GPUProfiler.h"
 #include "Misc/StringBuilder.h"
+#include <atomic>
 
 class FVulkanSamplerState;
 class FVulkanDynamicRHI;
@@ -779,6 +780,24 @@ private:
 	// Reusable gpu-only barrier events
 	FCriticalSection BarrierEventLock;
 	TArray<VkEvent> BarrierEvents;
+
+	// CPU/GPU clock model when calibrating at an interval (r.Vulkan.ClockCalibration.IntervalMs > 0)
+	bool SampleCalibratedTimestamps(uint64& OutCPUTimestamp, uint64& OutGPUTimestamp, uint64& OutMaxDeviationNs);
+	struct FClockSample
+	{
+		uint64 CPU;
+		uint64 GPU;
+	};
+	FCriticalSection ClockCalibrationLock;
+	TArray<FClockSample> ClockSamples;
+	uint64 LastClockSampleAttemptCPU = 0;
+	uint64 LastClockCalibrationCallCPU = 0;
+	uint64 ClockAnchorCPU = 0;
+	uint64 ClockAnchorGPU = 0;
+	uint64 ClockFittedGPUFrequency = 0;
+	uint32 ClockRejectedSamples = 0;
+	std::atomic<bool> bClockResyncRequested = false;  // set when the app returns to the foreground
+	FDelegateHandle ClockResyncDelegateHandle;
 
 	TStaticArray<FVulkanQueue*, (int32)EVulkanQueueType::Count> Queues;
 	FVulkanQueue* PresentQueue = nullptr;  // points to an existing queue

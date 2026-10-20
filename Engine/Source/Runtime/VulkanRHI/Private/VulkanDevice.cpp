@@ -9,6 +9,7 @@
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -1452,6 +1453,9 @@ void FVulkanDevice::InitGPU()
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
 
+	// Interval clock calibration: the GPU may have power collapsed while we were away, and a suspend is invisible to Cycles64 on Android
+	ClockResyncDelegateHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddLambda([this]() { bClockResyncRequested = true; });
+
 	uint32 QueueCount = 0;
 	VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &QueueCount, nullptr);
 	check(QueueCount >= 1);
@@ -1638,6 +1642,8 @@ void FVulkanDevice::ReleasePendingResources()
 
 void FVulkanDevice::Destroy()
 {
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ClockResyncDelegateHandle);
+
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
 	if (ValidationCache != VK_NULL_HANDLE)
 	{
@@ -1755,14 +1761,171 @@ FVulkanTransientHeapCache& FVulkanDevice::GetOrCreateTransientHeapCache()
 	return *TransientHeapCache;
 }
 
+static int32 GVulkanClockCalibrationIntervalMs = 0;
+static FAutoConsoleVariableRef CVarVulkanClockCalibrationIntervalMs(
+	TEXT("r.Vulkan.ClockCalibration.IntervalMs"),
+	GVulkanClockCalibrationIntervalMs,
+	TEXT("Interval between vkGetCalibratedTimestamps calls used to map GPU timestamps onto the CPU timeline.\n")
+	TEXT(" 0: calibrate for every queue every frame (default)\n")
+	TEXT(">0: calibrate at this interval (capped at 10 s) and convert with a CPU/GPU clock model fitted over the last samples.\n")
+	TEXT("    Also resamples right away after a stall or when the app returns to the foreground."),
+	ECVF_Default);
+
+static int32 GVulkanClockCalibrationFitSamples = 8;
+static FAutoConsoleVariableRef CVarVulkanClockCalibrationFitSamples(
+	TEXT("r.Vulkan.ClockCalibration.FitSamples"),
+	GVulkanClockCalibrationFitSamples,
+	TEXT("Samples in the least-squares clock rate/offset fit when r.Vulkan.ClockCalibration.IntervalMs > 0.\n")
+	TEXT("1: no fit, use the latest sample with the nominal timestampPeriod rate."),
+	ECVF_Default);
+
+static int32 GVulkanClockCalibrationMaxDeviationUs = 50;
+static FAutoConsoleVariableRef CVarVulkanClockCalibrationMaxDeviationUs(
+	TEXT("r.Vulkan.ClockCalibration.MaxDeviationUs"),
+	GVulkanClockCalibrationMaxDeviationUs,
+	TEXT("Interval calibration discards samples whose reported max deviation exceeds this (0: keep all)."),
+	ECVF_Default);
+
 void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 {
 	// TimestampPeriod is the number of nanoseconds required for a timestamp query to be incremented by 1
 	InOutTiming.GPUFrequency = (uint64)((1000.0 * 1000.0 * 1000.0) / (double)GetDeviceProperties().limits.timestampPeriod);
 	InOutTiming.CPUFrequency = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 
+	uint64 MaxDeviationNs = 0;
+	if (GVulkanClockCalibrationIntervalMs <= 0 || !(GetOptionalExtensions().HasEXTCalibratedTimestamps || GetOptionalExtensions().HasKHRCalibratedTimestamps))
+	{
+		SampleCalibratedTimestamps(InOutTiming.CPUTimestamp, InOutTiming.GPUTimestamp, MaxDeviationNs);
+		return;
+	}
+
+	// Clocks drift over minutes, so per-frame calibration mostly measures jitter (and costs a driver call per queue).
+	// Sample at an interval and convert through a rate/offset fit; the anchor is always in the past, so query results stay ahead of it.
+	FScopeLock Lock(&ClockCalibrationLock);
+	const uint64 Now = FPlatformTime::Cycles64();
+
+	// Timestamp queries are converted as CPUTimestamp + (GPUDelta * CPUFrequency) / GPUFrequency in uint64 (VulkanSubmission.cpp),
+	// and GPUDelta grows with the age of the anchor. Bound the anchor age to half of the age at which that product overflows (the other
+	// half covers queries converted a few frames after the anchor was handed out), and keep enough attempts inside that bound for the
+	// deviation filter below. On mobile CPU clocks (us) the overflow age is days, so only the 10 s interval cap matters there.
+	constexpr uint32 MaxConsecutiveRejections = 3;
+	const double OverflowAgeSeconds = double(MAX_uint64 / InOutTiming.CPUFrequency) / double(InOutTiming.GPUFrequency);
+	const uint64 MaxAnchorAgeCycles = uint64(FMath::Min(OverflowAgeSeconds * 0.5, 86400.0) * double(InOutTiming.CPUFrequency));
+	const uint64 IntervalCycles = FMath::Min(
+		uint64(FMath::Min(GVulkanClockCalibrationIntervalMs * 0.001, 10.0) * double(InOutTiming.CPUFrequency)),
+		MaxAnchorAgeCycles / (MaxConsecutiveRejections + 1));
+	// Now is captured before sampling, and a sample's CPU time can be later than it, so a fresh anchor counts as age 0 (not a wrapped uint64)
+	auto AnchorAgeCycles = [this](uint64 Time) { return Time > ClockAnchorCPU ? Time - ClockAnchorCPU : 0; };
+
+	// Calibration normally runs every frame, so a long gap means we stalled or were backgrounded. Cycles64 is CLOCK_MONOTONIC on
+	// Android, which does not advance in suspend, so a suspend is caught by the foreground notification instead (see InitGPU).
+	// Either way the GPU may have power collapsed, so drop the model and resample now. A counter reset missed by both is caught by
+	// the backwards check on the next interval resample.
+	// A reset also withdraws the published anchor: it may describe the previous GPU clock epoch, so until a new sample is accepted
+	// we report no calibration rather than a stale one.
+	auto ResetClockModel = [this]()
+	{
+		ClockSamples.Reset();
+		ClockRejectedSamples = 0;
+		ClockAnchorCPU = 0;
+		ClockAnchorGPU = 0;
+		ClockFittedGPUFrequency = 0;
+	};
+	if (bClockResyncRequested.exchange(false) || (LastClockCalibrationCallCPU != 0 && Now - LastClockCalibrationCallCPU > InOutTiming.CPUFrequency))
+	{
+		ResetClockModel();
+		LastClockSampleAttemptCPU = 0;
+	}
+	LastClockCalibrationCallCPU = Now;
+
+	if (LastClockSampleAttemptCPU == 0 || Now - LastClockSampleAttemptCPU >= IntervalCycles)
+	{
+		LastClockSampleAttemptCPU = Now;
+
+		FClockSample Sample;
+		SampleCalibratedTimestamps(Sample.CPU, Sample.GPU, MaxDeviationNs);
+		if (Sample.GPU != 0 && !ClockSamples.IsEmpty() && Sample.GPU < ClockSamples.Last().GPU)
+		{
+			// GPU counter went backwards (reset); the old samples and anchor describe a different clock
+			ResetClockModel();
+		}
+		bool bAccept = Sample.GPU != 0 && (ClockSamples.IsEmpty() || GVulkanClockCalibrationMaxDeviationUs <= 0 || MaxDeviationNs <= uint64(GVulkanClockCalibrationMaxDeviationUs) * 1000);
+		if (!bAccept && Sample.GPU != 0)
+		{
+			// Some drivers report the same large max deviation on every call, which would freeze the model at its first sample.
+			// Accept the current (freshest) sample after a few rejections in a row, or before the anchor could outlive MaxAnchorAgeCycles
+			// by the next attempt.
+			++ClockRejectedSamples;
+			bAccept = ClockRejectedSamples >= MaxConsecutiveRejections || AnchorAgeCycles(Sample.CPU) + IntervalCycles >= MaxAnchorAgeCycles;
+		}
+		if (bAccept)
+		{
+			ClockRejectedSamples = 0;
+			ClockSamples.Add(Sample);
+			const int32 MaxSamples = FMath::Max(GVulkanClockCalibrationFitSamples, 1);
+			if (ClockSamples.Num() > MaxSamples)
+			{
+				ClockSamples.RemoveAt(0, ClockSamples.Num() - MaxSamples, EAllowShrinking::No);
+			}
+
+			const FClockSample& Latest = ClockSamples.Last();
+			const double NominalRate = double(InOutTiming.GPUFrequency) / double(InOutTiming.CPUFrequency); // GPU ticks per CPU cycle
+			double Rate = NominalRate;
+			double GPUAtLatest = 0.0;  // offset from Latest.GPU
+			const int32 N = ClockSamples.Num();
+			if (N >= 2 && Latest.CPU - ClockSamples[0].CPU >= InOutTiming.CPUFrequency)
+			{
+				// Least squares in coordinates relative to the latest sample (keeps the doubles small)
+				double MeanX = 0.0, MeanY = 0.0;
+				for (const FClockSample& S : ClockSamples)
+				{
+					MeanX += double(int64(S.CPU - Latest.CPU));
+					MeanY += double(int64(S.GPU - Latest.GPU));
+				}
+				MeanX /= N;
+				MeanY /= N;
+				double Sxx = 0.0, Sxy = 0.0;
+				for (const FClockSample& S : ClockSamples)
+				{
+					const double Dx = double(int64(S.CPU - Latest.CPU)) - MeanX;
+					Sxx += Dx * Dx;
+					Sxy += Dx * (double(int64(S.GPU - Latest.GPU)) - MeanY);
+				}
+				const double FitRate = Sxx > 0.0 ? Sxy / Sxx : 0.0;
+				// Ignore fits that disagree with timestampPeriod by more than 1% (bad samples, clock domain changes)
+				if (FMath::Abs(FitRate / NominalRate - 1.0) < 0.01)
+				{
+					Rate = FitRate;
+					// The fitted line can pass above the latest measured GPU sample, which would put the anchor ahead of queries
+					// issued just after it (VulkanSubmission.cpp treats QueryResult < GPUTimestamp as invalid calibration).
+					// Only let the fit move the anchor earlier.
+					GPUAtLatest = FMath::Min(MeanY - Rate * MeanX, 0.0);
+				}
+			}
+
+			ClockAnchorCPU = Latest.CPU;
+			// (clamped above 0: right after a counter reset Latest.GPU can be smaller than the fitted correction, and 0 means "no calibration")
+			ClockAnchorGPU = uint64(FMath::Max<int64>(int64(Latest.GPU) + FMath::RoundToInt64(GPUAtLatest), 1));
+			ClockFittedGPUFrequency = uint64(Rate * double(InOutTiming.CPUFrequency) + 0.5);
+		}
+	}
+
+	InOutTiming.CPUTimestamp = ClockAnchorCPU;
+	// GPUTimestamp 0 = no calibration (VulkanSubmission.cpp falls back): after a reset until a sample is accepted, or if sampling kept
+	// failing long enough for the anchor to age out (rather than overflow the conversion). The fitted frequency is also cleared on reset.
+	InOutTiming.GPUTimestamp = (AnchorAgeCycles(Now) < MaxAnchorAgeCycles) ? ClockAnchorGPU : 0;
+	if (ClockFittedGPUFrequency != 0)
+	{
+		InOutTiming.GPUFrequency = ClockFittedGPUFrequency;
+	}
+}
+
+bool FVulkanDevice::SampleCalibratedTimestamps(uint64& OutCPUTimestamp, uint64& OutGPUTimestamp, uint64& OutMaxDeviationNs)
+{
+	OutMaxDeviationNs = 0;
 	if (GetOptionalExtensions().HasEXTCalibratedTimestamps || GetOptionalExtensions().HasKHRCalibratedTimestamps)
 	{
+		SCOPED_NAMED_EVENT(VulkanGetCalibratedTimestamps, FColor::Red);
 		uint64_t Timestamps[2] = { 0, 0 };
 		uint64_t MaxDeviations[2] = { 0, 0 };
 		VkCalibratedTimestampInfoKHR CalibratedTimestampInfo[2];
@@ -1783,16 +1946,19 @@ void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 			VERIFYVULKANRESULT(VulkanDynamicAPI::vkGetCalibratedTimestampsEXT(GetHandle(), TimestampCount, CalibratedTimestampInfo, Timestamps, MaxDeviations));
 		}
 
-		InOutTiming.GPUTimestamp = Timestamps[0];
-		InOutTiming.CPUTimestamp = bHasHostTimeDomain ? FVulkanPlatform::CalibratedTimestampToCycles64(Timestamps[1]) : FPlatformTime::Cycles64();
+		OutGPUTimestamp = Timestamps[0];
+		OutMaxDeviationNs = MaxDeviations[0];  // the API writes a single max deviation for the call
+		OutCPUTimestamp = bHasHostTimeDomain ? FVulkanPlatform::CalibratedTimestampToCycles64(Timestamps[1]) : FPlatformTime::Cycles64();
 
-		checkf(InOutTiming.CPUTimestamp <= FPlatformTime::Cycles64(), TEXT("New calibration timestamp (%llu) ahead of current time (%llu)."), InOutTiming.CPUTimestamp, FPlatformTime::Cycles64());
+		checkf(OutCPUTimestamp <= FPlatformTime::Cycles64(), TEXT("New calibration timestamp (%llu) ahead of current time (%llu)."), OutCPUTimestamp, FPlatformTime::Cycles64());
+		return true;
 	}
 	else
 	{
-		InOutTiming.GPUTimestamp = 0;
-		InOutTiming.CPUTimestamp = FPlatformTime::Cycles64();
+		OutGPUTimestamp = 0;
+		OutCPUTimestamp = FPlatformTime::Cycles64();
 	}
+	return false;
 }
 
 void FVulkanDevice::ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback)
