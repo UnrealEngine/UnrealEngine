@@ -842,6 +842,7 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 
 		case ETimerStatus::Active:
 			Data.Status = ETimerStatus::ActivePendingRemoval;
+			Data.TimerDelegate.Unbind();
 			break;
 
 		case ETimerStatus::ActivePendingRemoval:
