@@ -1363,6 +1363,23 @@ bool FZenStoreWriter::TryReadEntry(FName PackageName,
 	return true;
 }
 
+void FZenStoreWriter::AddCommittedEntryFromOtherProcess(FPackageStoreEntryResource&& Entry,
+	FOplogCookInfo&& CookInfo)
+{
+	FWriteScopeLock _(EntriesLock);
+
+	// Mirror of the bookkeeping CommitPackageInternal does after a successful AppendOp. The op itself was
+	// appended by the other process; we are only recording that it exists so our queries can find it.
+	int32 EntryIndex = PackageNameToIndex.FindOrAdd(CookInfo.PackageName, PackageStoreEntries.Num());
+	if (EntryIndex == PackageStoreEntries.Num())
+	{
+		PackageStoreEntries.Emplace();
+		CookedPackagesInfo.Emplace(CookInfo.PackageName);
+	}
+	PackageStoreEntries[EntryIndex] = MoveTemp(Entry);
+	CookedPackagesInfo[EntryIndex] = MoveTemp(CookInfo);
+}
+
 void FZenStoreWriter::PopulateOplog(const FAssetRegistryState& /* PreviousState*/, int32& OutNumPackagesInOplog)
 {
 	// We already populated the oplog during FZenStoreWriter::Initialize. Just return the number of packages.

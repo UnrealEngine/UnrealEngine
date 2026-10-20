@@ -143,6 +143,8 @@ public:
 	IOSTOREUTILITIES_API virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Callback) override;
 	IOSTOREUTILITIES_API virtual bool TryReadEntry(FName PackageName,
 		TFunctionRef<void(const FPackageStoreEntryResource& Entry, const FOplogCookInfo& CookInfo)> Reader) override;
+	IOSTOREUTILITIES_API virtual void AddCommittedEntryFromOtherProcess(FPackageStoreEntryResource&& Entry,
+		FOplogCookInfo&& CookInfo) override;
 
 	DECLARE_DERIVED_EVENT(FZenStoreWriter, IPackageStoreWriter::FEntryCreatedEvent, FEntryCreatedEvent);
 	virtual FEntryCreatedEvent& OnEntryCreated() override

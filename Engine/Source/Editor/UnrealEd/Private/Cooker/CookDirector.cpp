@@ -6,22 +6,23 @@
 #include "Async/Fundamental/Scheduler.h"
 #include "CompactBinaryTCP.h"
 #include "Cooker/CookGenerationHelper.h"
-#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookWorkerServer.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
 #include "HAL/IConsoleManager.h"
-#include "LoadBalanceCookBurden.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/RunnableThread.h"
+#include "LoadBalanceCookBurden.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PathViews.h"
+#include "PackageStoreWriter.h"
 #include "PackageTracker.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -30,6 +31,7 @@
 #include "SocketSubsystem.h"
 #include "String/ParseTokens.h"
 #include "UnrealEdMisc.h"
+#include "ZenStoreHttpClient.h"
 
 extern CORE_API int32 GNumForegroundWorkers; // TaskGraph.cpp
 
@@ -1410,7 +1412,7 @@ void FCookDirector::HandleAsyncCommitCompleteMessage(FMPCollectorServerMessageCo
 	}
 
 	check(COTFS.RuntimeDependencyCache);
-	for (const TPair<uint8, TArray<FName>>& PlatformPair : Message.PlatformPackages)
+	for (TPair<uint8, TArray<FCommittedPackageReplication>>& PlatformPair : Message.PlatformPackages)
 	{
 		const ITargetPlatform* TargetPlatform = Context.IntToPlatform(PlatformPair.Key);
 		if (!TargetPlatform)
@@ -1420,16 +1422,41 @@ void FCookDirector::HandleAsyncCommitCompleteMessage(FMPCollectorServerMessageCo
 				Context.GetProfileId(), static_cast<int32>(PlatformPair.Key));
 			continue;
 		}
-		for (FName PackageName : PlatformPair.Value)
+		IPackageStoreWriter* PackageStoreWriter =
+			COTFS.FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
+
+		for (FCommittedPackageReplication& Committed : PlatformPair.Value)
 		{
-			FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+			FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(Committed.PackageName);
 			if (!PackageData)
 			{
 				UE_LOGF(LogCook, Error,
 					"AsyncCommitCompleteMessage from CookWorker %d reported unknown Package '%ls'.",
-					Context.GetProfileId(), *PackageName.ToString());
+					Context.GetProfileId(), *Committed.PackageName.ToString());
 				continue;
 			}
+
+			// Record the entry before reporting the commit. OnEntryCommittedToOplog evicts the package's
+			// RuntimeDependencyCache entry on the understanding that the oplog can answer for it from now on, so the
+			// oplog record has to be in place first or there is a window where neither source has the package.
+			// TODO: Remove the AsyncCommitCompletionMessage and move its data into FPackageResultsMessage
+			// Then we can remove this ZenWriter-specific code from the Director.
+			if (PackageStoreWriter)
+			{
+				IPackageStoreWriter::FOplogCookInfo CookInfo;
+				CookInfo.PackageName = Committed.PackageName;
+				CookInfo.bUpToDate = Committed.bUpToDate;
+				CookInfo.Attachments.Reserve(Committed.Attachments.Num());
+				for (const TPair<FUtf8String, FIoHash>& Attachment : Committed.Attachments)
+				{
+					// The key must be an interned id owned by this process, not the replicated string.
+					CookInfo.Attachments.Add(IPackageStoreWriter::FOplogCookInfo::FAttachment{
+						UE::FZenStoreHttpClient::FindOrAddAttachmentId(Attachment.Key), Attachment.Value });
+				}
+				PackageStoreWriter->AddCommittedEntryFromOtherProcess(MoveTemp(Committed.Entry),
+					MoveTemp(CookInfo));
+			}
+
 			COTFS.RuntimeDependencyCache->OnEntryCommittedToOplog(PackageData, TargetPlatform);
 		}
 	}
@@ -2929,7 +2956,7 @@ FGuid FRetractionResultsMessage::MessageType(TEXT("CBFB840A4FB94903A757C490514A4
 void FAsyncCommitCompleteMessage::Write(FCbWriter& Writer) const
 {
 	Writer.BeginArray("PlatformPackages");
-	for (const TPair<uint8, TArray<FName>>& Pair : PlatformPackages)
+	for (const TPair<uint8, TArray<FCommittedPackageReplication>>& Pair : PlatformPackages)
 	{
 		Writer.BeginArray();
 		Writer << Pair.Key;
@@ -2948,10 +2975,10 @@ bool FAsyncCommitCompleteMessage::TryRead(FCbObjectView Object)
 	{
 		FCbFieldViewIterator It = PlatformFieldView.CreateViewIterator();
 		uint8 PlatformIndex = 0;
-		TArray<FName> PackageNames;
-		if (LoadFromCompactBinary(*It++, PlatformIndex) & LoadFromCompactBinary(*It++, PackageNames))
+		TArray<FCommittedPackageReplication> Packages;
+		if (LoadFromCompactBinary(*It++, PlatformIndex) & LoadFromCompactBinary(*It++, Packages))
 		{
-			PlatformPackages.Emplace(PlatformIndex, MoveTemp(PackageNames));
+			PlatformPackages.Emplace(PlatformIndex, MoveTemp(Packages));
 		}
 		else
 		{

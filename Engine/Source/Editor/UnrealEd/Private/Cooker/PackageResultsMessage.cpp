@@ -297,4 +297,49 @@ bool FPackageResultsMessage::TryReadMessagesArray(FCbObjectView ObjectWithMessag
 
 FGuid FPackageResultsMessage::MessageType(TEXT("4631C6C0F6DC4CEFB2B09D3FB0B524DB"));
 
+FCbWriter& operator<<(FCbWriter& Writer, const FCommittedPackageReplication& Value)
+{
+	Writer.BeginObject();
+	Writer << "N" << Value.PackageName;
+	Writer << "E" << Value.Entry;
+	Writer << "U" << Value.bUpToDate;
+	Writer.BeginArray("A");
+	for (const TPair<FUtf8String, FIoHash>& Attachment : Value.Attachments)
+	{
+		Writer.BeginArray();
+		Writer << Attachment.Key;
+		Writer << Attachment.Value;
+		Writer.EndArray();
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	return Writer;
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, FCommittedPackageReplication& OutValue)
+{
+	bool bOk = LoadFromCompactBinary(Field["N"], OutValue.PackageName);
+	OutValue.Entry = FPackageStoreEntryResource::FromCbObject(Field["E"].AsObjectView());
+	bOk = LoadFromCompactBinary(Field["U"], OutValue.bUpToDate) & bOk;
+
+	OutValue.Attachments.Reset();
+	FCbFieldView AttachmentsField = Field["A"];
+	bOk = !AttachmentsField.HasError() && bOk;
+	for (FCbFieldView AttachmentField : AttachmentsField)
+	{
+		FCbFieldViewIterator It = AttachmentField.CreateViewIterator();
+		FUtf8String Key;
+		FIoHash Hash;
+		if (LoadFromCompactBinary(*It++, Key) & LoadFromCompactBinary(*It++, Hash))
+		{
+			OutValue.Attachments.Emplace(MoveTemp(Key), Hash);
+		}
+		else
+		{
+			bOk = false;
+		}
+	}
+	return bOk;
+}
+
 }

@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
+#include "Cooker/PackageResultsMessage.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/CriticalSection.h"
 #include "IPAddress.h"
@@ -77,7 +78,7 @@ public:
 		const ITargetPlatform* TargetPlatform,
 		TArray<TPair<FPackageData*, EInstigator>>&& RuntimeReferences);
 	/** Store the reported Commit completes for sending during the next TickFromSchedulerThread. */
-	void ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& PackageNames);
+	void ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& Packages);
 	void ReportLogMessage(const FReplicatedLogData& LogData);
 	void ReportFileTransfer(FStringView TempFileName, FStringView TargetFileName);
 
@@ -189,7 +190,7 @@ private:
 	/** Runtime references from CookSavePackage for packages that have saved but not yet reported to the director. */
 	TMap<FName, TMap<const ITargetPlatform*, TArray<TPair<FPackageData*, EInstigator>>>> PackageRuntimeDependencies;
 	/** Package commits completed on this worker since the last tick. */
-	TMap<const ITargetPlatform*, TArray<FName>> PendingAsyncCommitCompletes;
+	TMap<const ITargetPlatform*, TArray<FCommittedPackageReplication>> PendingAsyncCommitCompletes;
 	UE::CompactBinaryTCP::FSendBuffer SendBuffer;
 	UE::CompactBinaryTCP::FReceiveBuffer ReceiveBuffer;
 	FString DirectorURI;

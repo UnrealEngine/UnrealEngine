@@ -9,6 +9,8 @@
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
 #include "HAL/CriticalSection.h"
+#include "IO/IoHash.h"
+#include "Serialization/PackageStore.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -30,6 +32,25 @@ struct FRuntimeReferenceReplication
 	FName NormalizedFileName;
 	EInstigator Instigator = EInstigator::Unspecified;
 };
+
+/**
+ * A package that a CookWorker committed to the shared oplog, replicated to the CookDirector so the Director can record
+ * it in its own PackageWriter.
+ *
+ * The oplog is owned by the ZenServer process and read/write from the Director and its CookWorkers, but each process's
+ * PackageWriter keeps its own record of which packages are in it. The director needs up-to-date entries for use in
+ * reachability queries, so we replicate the entry information from CookWorkers.
+ */
+struct FCommittedPackageReplication
+{
+	FName PackageName;
+	FPackageStoreEntryResource Entry;
+	/** Transmittable copy of FOplogCookInfo.Attachments */
+	TArray<TPair<FUtf8String, FIoHash>> Attachments;
+	bool bUpToDate = false;
+};
+FCbWriter& operator<<(FCbWriter& Writer, const FCommittedPackageReplication& Value);
+bool LoadFromCompactBinary(FCbFieldView Field, FCommittedPackageReplication& OutValue);
 
 /**
  * Helper struct for FPackageResultsMessage.

@@ -17,6 +17,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "PackageResultsMessage.h"
+#include "PackageStoreWriter.h"
 #include "PackageTracker.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
@@ -368,21 +369,50 @@ void FCookWorkerClient::ReportCookedRuntimeReferences(FPackageData& PackageData,
 		.Add(TargetPlatform, MoveTemp(RuntimeReferences));
 }
 
-void FCookWorkerClient::ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform,
-	TArray<FName>&& PackageNames)
+void FCookWorkerClient::ReportAsyncCommitCompletes(const ITargetPlatform* TargetPlatform, TArray<FName>&& Packages)
 {
-	if (PackageNames.IsEmpty())
+	if (Packages.IsEmpty())
 	{
 		return;
 	}
-	TArray<FName>& Pending = PendingAsyncCommitCompletes.FindOrAdd(TargetPlatform);
+
+	// In addition to sending the completed package name, send the oplog entry (if supported), to give the
+	// Director an up-to-date catalog of what's in the oplog. @see FCommittedPackageReplication.
+	IPackageStoreWriter* PackageStoreWriter =
+		COTFS.FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
+	TArray<FCommittedPackageReplication> PackageMessages;
+	PackageMessages.Reserve(Packages.Num());
+	for (FName PackageName : Packages)
+	{
+		FCommittedPackageReplication& Committed = PackageMessages.Emplace_GetRef();
+		Committed.PackageName = PackageName;
+		if (PackageStoreWriter)
+		{
+			PackageStoreWriter->TryReadEntry(PackageName,
+				[&Committed](const FPackageStoreEntryResource& Entry,
+					const IPackageStoreWriter::FOplogCookInfo& CookInfo)
+				{
+					Committed.Entry = Entry;
+					Committed.bUpToDate = CookInfo.bUpToDate;
+					Committed.Attachments.Reserve(CookInfo.Attachments.Num());
+					for (const IPackageStoreWriter::FOplogCookInfo::FAttachment& Attachment :
+						CookInfo.Attachments)
+					{
+						// Send the key as text; the interned pointer is only valid in this process.
+						Committed.Attachments.Emplace(FUtf8String(Attachment.Key), Attachment.Hash);
+					}
+				});
+		}
+	}
+
+	TArray<FCommittedPackageReplication>& Pending = PendingAsyncCommitCompletes.FindOrAdd(TargetPlatform);
 	if (Pending.IsEmpty())
 	{
-		Pending = MoveTemp(PackageNames);
+		Pending = MoveTemp(PackageMessages);
 	}
 	else
 	{
-		Pending.Append(MoveTemp(PackageNames));
+		Pending.Append(MoveTemp(PackageMessages));
 	}
 }
 
@@ -395,7 +425,7 @@ void FCookWorkerClient::SendPendingAsyncCommitCompletes()
 
 	FAsyncCommitCompleteMessage Message;
 	Message.PlatformPackages.Reserve(PendingAsyncCommitCompletes.Num());
-	for (TPair<const ITargetPlatform*, TArray<FName>>& Pair : PendingAsyncCommitCompletes)
+	for (TPair<const ITargetPlatform*, TArray<FCommittedPackageReplication>>& Pair : PendingAsyncCommitCompletes)
 	{
 		int32 PlatformIndex = OrderedSessionPlatforms.IndexOfByKey(Pair.Key);
 		if (PlatformIndex == INDEX_NONE)

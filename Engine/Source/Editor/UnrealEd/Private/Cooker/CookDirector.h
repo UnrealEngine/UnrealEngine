@@ -10,6 +10,7 @@
 #include "Cooker/CookSockets.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/MPCollector.h"
+#include "Cooker/PackageResultsMessage.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -470,8 +471,12 @@ struct FAsyncCommitCompleteMessage : public IMPCollectorMessage
 	virtual const TCHAR* GetDebugName() const override { return TEXT("AsyncCommitCompleteMessage"); }
 
 public:
-	/** Completed package names, grouped by index into the ordered session platforms. */
-	TArray<TPair<uint8, TArray<FName>>> PlatformPackages;
+	/**
+	 * Packages the CookWorker committed to the shared oplog, grouped by index into the ordered session platforms.
+	 * Each carries the oplog entry so the Director can record it in its own PackageWriter;
+	 * @see FCommittedPackageReplication.
+	 */
+	TArray<TPair<uint8, TArray<FCommittedPackageReplication>>> PlatformPackages;
 	static FGuid MessageType;
 };
 
