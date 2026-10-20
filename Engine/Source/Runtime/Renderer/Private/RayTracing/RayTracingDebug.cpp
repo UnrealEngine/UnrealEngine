@@ -1606,6 +1606,12 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
 
+	if (SceneColorTexture->Desc.NumSamples > 1)
+	{
+		AddClearRenderTargetPass(GraphBuilder, SceneTextures.Color.Target);
+		return;
+	}
+
 	const ERayTracingSceneLayer LayerToTrace = CVarRayTracingVisualizeFarField.GetValueOnRenderThread() ? ERayTracingSceneLayer::FarField : ERayTracingSceneLayer::Base;
 
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
@@ -1924,6 +1930,18 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View, bool bViewHasFarFieldInstances)
 {
+	if (View.GetSceneTexturesConfig().NumSamples > 1)
+	{
+		static const FText Message = NSLOCTEXT(
+			"Renderer",
+			"RayTracingDebugMSAAUnsupported",
+			"Ray Tracing Debug visualization is unavailable with MSAA."
+			"Disable MSAA or set r.MSAACount=1.");
+
+		Writer.DrawLine(Message);
+		return;
+	}
+	
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 
 	switch (DebugVisualizationMode)

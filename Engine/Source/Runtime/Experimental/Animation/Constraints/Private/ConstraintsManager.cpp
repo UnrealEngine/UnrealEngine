@@ -87,16 +87,20 @@ FConstraintTickFunction& UTickableConstraint::GetTickFunction(const UWorld* InWo
 		return DummyFunction;
 	}
 
+	// Constraint is what the prerequisites referencing this tick function are validated against, so it is set here
+	// rather than in InitConstraint alone, the function being handed out before that for a level it never ticked in.
 	if (TUniquePtr<FConstraintTickFunction>* Found = ConstraintTicks.Find(InWorld->GetCurrentLevel()))
 	{
 		if (!ensure(Found->Get()))
 		{
 			(*Found) = MakeUnique<FConstraintTickFunction>();
 		}
+		(*Found)->Constraint = this;
 		return *Found->Get();
 	}
-	
+
 	TUniquePtr<FConstraintTickFunction>& NewFunction = ConstraintTicks.Emplace(InWorld->GetCurrentLevel(), MakeUnique<FConstraintTickFunction>());
+	NewFunction->Constraint = this;
 	return *NewFunction.Get();
 }
 
@@ -114,10 +118,12 @@ const FConstraintTickFunction& UTickableConstraint::GetTickFunction(const UWorld
 		{
 			(*Found) = MakeUnique<FConstraintTickFunction>();
 		}
+		(*Found)->Constraint = const_cast<UTickableConstraint*>(this);
 		return *Found->Get();
 	}
 	
 	TUniquePtr<FConstraintTickFunction>& NewFunction = ConstraintTicks.Emplace(InWorld->GetCurrentLevel(), MakeUnique<FConstraintTickFunction>());
+	NewFunction->Constraint = const_cast<UTickableConstraint*>(this);
 	return *NewFunction.Get();
 }
 

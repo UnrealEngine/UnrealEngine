@@ -40,6 +40,13 @@
 #include "PrimitiveSceneProxy.h"
 #include "Templates/UniquePtr.h"
 #include "TextureResource.h"
+#include "AssetCompilingManager.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
+#include "Engine/World.h"
+#include "RHICommandList.h"
+#include "RenderingThread.h"
+#include "UObject/UObjectIterator.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 
 #include "IMaterialBakingModule.h"
@@ -800,28 +807,99 @@ private:
 };
 
 /**
+ * Request the runtime virtual texture tiles covering a world region at the resolution of a capture of that region.
+ * Explicit requests are resolved on the next virtual texture update without waiting for the GPU feedback that normally drives
+ * tile production and adaptive virtual texture allocation, so they let a capture converge in a predictable number of frames.
+ */
+static void RequestRuntimeVirtualTexturePreload(UWorld* World, const FBox& WorldBounds, FIntPoint CaptureSize)
+{
+	if (World == nullptr || CaptureSize.GetMin() <= 0)
+	{
+		return;
+	}
+
+	const FVector BoundsSize = WorldBounds.GetSize();
+	const double CaptureTexelWorldSize = FMath::Max(BoundsSize.X / CaptureSize.X, BoundsSize.Y / CaptureSize.Y);
+	const FBoxSphereBounds RequestBounds(WorldBounds);
+
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It; It; ++It)
+	{
+		URuntimeVirtualTextureComponent* Component = *It;
+		URuntimeVirtualTexture* VirtualTexture = Component->GetVirtualTexture();
+		if (Component->GetWorld() != World || !Component->IsRegistered() || VirtualTexture == nullptr || !Component->Bounds.GetBox().IntersectXY(WorldBounds))
+		{
+			continue;
+		}
+
+		const FVector Scale = Component->GetComponentTransform().GetScale3D();
+		const double TexelWorldSize = FMath::Min(Scale.X, Scale.Y) / VirtualTexture->GetSize();
+		if (TexelWorldSize <= 0.0)
+		{
+			continue;
+		}
+
+		// Request the mip whose texels are at least as fine as the captured texels.
+		const int32 MaxLevel = FMath::CeilLogTwo(VirtualTexture->GetTileCount());
+		const int32 Level = FMath::Clamp(FMath::FloorToInt32(FMath::Log2(CaptureTexelWorldSize / TexelWorldSize)), 0, MaxLevel);
+		Component->RequestPreload(RequestBounds, Level);
+	}
+}
+
+/**
  * Render the scene to the provided canvas. Will potentially perform the render multiple times, depending on the value of
  * the CVarMaterialUtilitiesWarmupFrames CVar. This is needed to ensure various rendering systems are primed properly before capturing
  * the scene.
  */
-static void PerformSceneRender(FCanvas& Canvas, FSceneViewFamily& ViewFamily, FSceneView& View, bool bWithWarmup)
+static void PerformSceneRender(FCanvas& Canvas, FSceneViewFamily& ViewFamily, FSceneView& View, bool bWithWarmup, const FBox& CaptureWorldBounds, FIntPoint CaptureSize)
 {
-	if (bWithWarmup)
+	// Shaders used for the first time in this process are compiled on demand by the draws that request them, and until they are ready
+	// those draws use the default material or produce no output. Runtime virtual texture pages produced by such draws keep that content,
+	// so when a pass started compilations, finish them, apply the render state updates they queued, drop every page and render again.
+	const int32 MaxPasses = 3;
+	for (int32 Pass = 0; Pass < MaxPasses; ++Pass)
 	{
-		for (int32 i = 0; i < CVarMaterialUtilitiesWarmupFrames.GetValueOnGameThread(); i++)
+		if (bWithWarmup)
 		{
-			// Increment frame index when warming up virtual textures.
-			// This is necessary to jitter the virtual texture feedback location.
-			View.OverrideFrameIndexValue = i;
+			for (int32 i = 0; i < CVarMaterialUtilitiesWarmupFrames.GetValueOnGameThread(); i++)
+			{
+				// Increment frame index when warming up virtual textures.
+				// This is necessary to jitter the virtual texture feedback location.
+				View.OverrideFrameIndexValue = i;
 
-			GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+				// Adaptive runtime virtual textures gain resolution one allocation step per update and each step needs new tile requests,
+				// so the tiles are requested again before every warmup frame until they are all allocated and resident.
+				RequestRuntimeVirtualTexturePreload(ViewFamily.Scene->GetWorld(), CaptureWorldBounds, CaptureSize);
+
+				GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+
+				// Virtual texture and Nanite streaming requests come from GPU feedback buffers that are read back asynchronously.
+				// Without a GPU sync the render thread runs several frames ahead of the GPU and most warmup frames never see
+				// any feedback, which leaves virtual texture tiles unresolved in the final capture.
+				ENQUEUE_RENDER_COMMAND(WaitForWarmupFrame)([](FRHICommandListImmediate& RHICmdList)
+				{
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
+				});
+				FlushRenderingCommands();
+			}
 		}
+
+		// Do final capture with deterministic frame index 0.
+		View.OverrideFrameIndexValue = 0;
+		GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+		FlushRenderingCommands();
+
+		if (Pass == MaxPasses - 1 || FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
+		{
+			break;
+		}
+
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		if (UWorld* World = ViewFamily.Scene->GetWorld())
+		{
+			World->SendAllEndOfFrameUpdates();
+		}
+		GetRendererModule().FlushVirtualTextureCache();
 	}
-
-	// Do final capture with deterministic frame index 0.
-	View.OverrideFrameIndexValue = 0;
-
-	GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
 }
 
 static void RenderSceneToTexture(
@@ -835,6 +913,8 @@ static void RenderSceneToTexture(
 	FIntPoint TargetSize,
 	float TargetGamma,
 	bool bPerformWarmpup,
+	const FBox& CaptureWorldBounds,
+	FIntPoint PreloadCaptureSize,
 	TArray<FColor>& OutSamples)
 {
 	auto RenderTargetTexture = NewObject<UTextureRenderTarget2D>();
@@ -856,6 +936,10 @@ static void RenderSceneToTexture(
 	ViewFamily.EngineShowFlags.SetTonemapper(false);
 	ViewFamily.EngineShowFlags.SetScreenPercentage(false);
 	ViewFamily.EngineShowFlags.SetMegaLights(false);
+
+	// Produce every virtual texture tile this capture requests in the frame it is requested. The per-frame production
+	// budget exists to smooth out streaming during interactive rendering and would leave tiles unresolved here.
+	ViewFamily.bOverrideVirtualTextureThrottle = true;
 
 	FSceneViewStateReference ViewState;
 	ViewState.Allocate(Scene->GetFeatureLevel());
@@ -889,7 +973,7 @@ static void RenderSceneToTexture(
 		Extension->SetupView(ViewFamily, *NewView);
 	}
 
-	PerformSceneRender(Canvas, ViewFamily, *NewView, bPerformWarmpup);
+	PerformSceneRender(Canvas, ViewFamily, *NewView, bPerformWarmpup, CaptureWorldBounds, PreloadCaptureSize);
 
 	// Copy the contents of the remote texture to system memory
 	OutSamples.SetNumUninitialized(TargetSize.X*TargetSize.Y);
@@ -909,8 +993,20 @@ static void RenderSceneToTextures(
 	const FMatrix& ProjectionMatrix,
 	const TSet<FPrimitiveComponentId>& ShowOnlyPrimitives,
 	const TSet<FPrimitiveComponentId>& HiddenPrimitives,
+	const FBox& CaptureWorldBounds,
 	FFlattenMaterial& OutFlattenMaterial)
 {
+	// Runtime virtual texture tiles are requested for the largest property texture, finer tiles than a smaller property needs are harmless.
+	FIntPoint PreloadCaptureSize(0, 0);
+	for (int32 PropertyIndex = 0; PropertyIndex < (int32)EFlattenMaterialProperties::NumFlattenMaterialProperties; ++PropertyIndex)
+	{
+		const EFlattenMaterialProperties Property = (EFlattenMaterialProperties)PropertyIndex;
+		if (OutFlattenMaterial.ShouldGenerateDataForProperty(Property))
+		{
+			PreloadCaptureSize = PreloadCaptureSize.ComponentMax(OutFlattenMaterial.GetPropertySize(Property));
+		}
+	}
+
 	TMap<EFlattenMaterialProperties, TPair<FName, float>>	SupportedProperties; // Property -> VisualisationMode|Gamma
 	SupportedProperties.Add(EFlattenMaterialProperties::Diffuse) = TPair<FName, float>(FName("BaseColor"), true);	// BaseColor to gamma space
 	SupportedProperties.Add(EFlattenMaterialProperties::Normal) = TPair<FName, float>(FName("WorldNormal"), false);	// Dump normal texture in linear space
@@ -932,7 +1028,7 @@ static void RenderSceneToTextures(
 				const FName VisModeName = PropertyInfo->Key;
 				const float Gamma = PropertyInfo->Value ? 2.2f : 1.0f;
 
-				RenderSceneToTexture(Scene, VisModeName, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, Size, Gamma, bPerformWarmpup, Samples);
+				RenderSceneToTexture(Scene, VisModeName, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, Size, Gamma, bPerformWarmpup, CaptureWorldBounds, PreloadCaptureSize, Samples);
 				bPerformWarmpup = false; // Perform warmup only on first render
 			}
 			else
@@ -1024,8 +1120,9 @@ static bool ExportLandscapeMaterial(const ALandscapeProxy* InLandscape, const TS
 		ZOffset);
 
 	FSceneInterface* Scene = InLandscape->GetWorld()->Scene;
+	const FBox LandscapeBounds(LandscapeCenter - LandscapeExtent, LandscapeCenter + LandscapeExtent);
 
-	RenderSceneToTextures(Scene, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, OutFlattenMaterial);
+	RenderSceneToTextures(Scene, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, LandscapeBounds, OutFlattenMaterial);
 
 	OutFlattenMaterial.MaterialId = InLandscape->GetLandscapeGuid();
 	return true;
@@ -1607,7 +1704,8 @@ bool FMaterialUtilities::ExportBaseColor(ULandscapeComponent* LandscapeComponent
 	// Render diffuse texture using BufferVisualizationMode=BaseColor
 	static const FName BaseColorName("BaseColor");
 	const float BaseColorGamma = 2.2f;
-	RenderSceneToTexture(Scene, BaseColorName, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, TargetSize, BaseColorGamma, true, OutSamples);
+	const FBox ComponentBounds(LandscapeCenter - LandscapeExtent, LandscapeCenter + LandscapeExtent);
+	RenderSceneToTexture(Scene, BaseColorName, ViewOrigin, ViewRotationMatrix, ProjectionMatrix, ShowOnlyPrimitives, HiddenPrimitives, TargetSize, BaseColorGamma, true, ComponentBounds, TargetSize, OutSamples);
 	return true;
 }
 

@@ -5764,7 +5764,8 @@ namespace AutomationScripts
 				{
 					foreach (string FileName in Chunk.Manifest)
 					{
-						string FixedName = FileName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+						// Normalize The Path first to ensure It's consistent for Windows and Mac
+						string FixedName = Path.GetFullPath(FileName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
 
 						List<ChunkDefinition> Chunks;
 						if (!FileNameToChunks.TryGetValue(FixedName, out Chunks))

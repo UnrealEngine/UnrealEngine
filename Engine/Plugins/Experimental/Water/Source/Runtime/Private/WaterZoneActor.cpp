@@ -292,11 +292,15 @@ void AWaterZone::PostRegisterAllComponents()
 	{
 		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 		{
-			check(!OnHeightmapStreamedHandle.IsValid());
-			OnHeightmapStreamedHandle = LandscapeSubsystem->OnHeightmapStreamed().AddUObject(this, &AWaterZone::OnLandscapeHeightmapStreamed);
+			if (!OnHeightmapStreamedHandle.IsValid())
+			{
+				OnHeightmapStreamedHandle = LandscapeSubsystem->OnHeightmapStreamed().AddUObject(this, &AWaterZone::OnLandscapeHeightmapStreamed);
+			}
 
-			check(!OnLandscapeComponentDataChangedHandle.IsValid());
-			OnLandscapeComponentDataChangedHandle = LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &AWaterZone::OnLandscapeComponentDataChanged);
+			if (!OnLandscapeComponentDataChangedHandle.IsValid())
+			{
+				OnLandscapeComponentDataChangedHandle = LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &AWaterZone::OnLandscapeComponentDataChanged);
+			}
 		}
 	}
 #endif // WITH_EDITOR

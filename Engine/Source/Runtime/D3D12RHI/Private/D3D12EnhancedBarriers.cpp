@@ -828,9 +828,9 @@ TStaticArray ComputeQueueCompatibleLayouts = MakeStaticArray<D3D12_BARRIER_LAYOU
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE,
 	D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST,
-#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
-	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE,
-#endif
+	// GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE is deliberately absent: the layout is
+	// compute-queue-READABLE, but barrier transitions involving it are rejected on compute
+	// command lists by the platform validator — transitions must stay on the direct queue.
 	// Not in spec
 	D3D12_BARRIER_LAYOUT_UNDEFINED,
 #if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
@@ -1014,6 +1014,9 @@ static D3D12_BARRIER_LAYOUT GetQueueAgnosticVersionOfLayout(
 		return D3D12_BARRIER_LAYOUT_COMMON;
 	case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ:
 	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ:
+#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
+	case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE:
+#endif
 		return D3D12_BARRIER_LAYOUT_GENERIC_READ;
 	case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS:
 	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS:
@@ -1175,9 +1178,19 @@ static bool BarrierCanBeDiscarded(
 		InAfterValues.Layout);
 }
 
+// Which half of a barrier an access value occupies. Discard is the only
+// access whose sync depends on it: Discard on the before half is an acquire,
+// Discard on the after half is a release.
+enum class ED3D12BarrierHalf : uint8
+{
+	Before,
+	After,
+};
+
 static D3D12_BARRIER_SYNC GetEBSync(
 	ED3D12Access InD3D12Access,
-	ERHIPipeline InPipe)
+	ERHIPipeline InPipe,
+	ED3D12BarrierHalf InBarrierHalf)
 {
 	if (InPipe == ERHIPipeline::None)
 	{
@@ -1203,7 +1216,18 @@ static D3D12_BARRIER_SYNC GetEBSync(
 	if (EnumHasAnyFlags(InD3D12Access, ED3D12Access::Discard))
 	{
 		check(InD3D12Access == ED3D12Access::Discard);
-		return D3D12_BARRIER_SYNC_NONE;
+		// SYNC_NONE is only valid when the subresource has no other accesses in the same
+		// ExecuteCommandLists scope. Pooled and aliased memory can be released and re-acquired
+		// within one scope, so discard barriers must synchronize on both sides.
+		//
+		// Only the acquire needs the full scope: its metadata initialization must be ordered
+		// after every prior access to the aliased memory. The release performs no memory
+		// operations and only has to retire in a scope that a later acquire's SYNC_ALL wait
+		// pairs with, which any single sync bit provides. Copy is the scope least likely to
+		// gate other work between the release and the next acquire.
+		return (InBarrierHalf == ED3D12BarrierHalf::Before) ?
+			D3D12_BARRIER_SYNC_ALL :
+			D3D12_BARRIER_SYNC_COPY;
 	}
 
 	D3D12_BARRIER_SYNC EBSync = {};
@@ -1324,9 +1348,10 @@ static D3D12_BARRIER_SYNC GetEBSync(
 
 static D3D12_BARRIER_SYNC GetEBSync(
 	ERHIAccess InRHIAccess,
-	ERHIPipeline InPipe)
+	ERHIPipeline InPipe,
+	ED3D12BarrierHalf InBarrierHalf)
 {
-	return GetEBSync(ConvertToD3D12Access(InRHIAccess), InPipe);
+	return GetEBSync(ConvertToD3D12Access(InRHIAccess), InPipe, InBarrierHalf);
 }
 
 static D3D12_BARRIER_ACCESS GetEBAccess(
@@ -1485,17 +1510,15 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 		return D3D12_BARRIER_LAYOUT_COMMON;
 	}
 
+	// Layouts for shader-visible and read-only states are a pure function of the access,
+	// deliberately ignoring the pipe: before-layouts are recomputed from access at multiple
+	// recording sites (tracked state, explicit transition infos, initial states), so any
+	// pipe-dependent choice makes two sites disagree about the same resource state. Queue-specific
+	// layouts also make states illegal to consume on the other queue type, which nothing in the
+	// access model prevents (globally bound SRVs are read by async compute with no transition).
 	if (EnumHasAnyFlags(InD3D12Access, ED3D12Access::GenericRead))
 	{
-		switch (InRHIPipe)
-		{
-		case ERHIPipeline::Graphics:
-			return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ;
-		case ERHIPipeline::AsyncCompute:
-			return D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ;
-		default:
-			return D3D12_BARRIER_LAYOUT_GENERIC_READ;
-		}
+		return D3D12_BARRIER_LAYOUT_GENERIC_READ;
 	}
 
 	if (EnumHasOneFlag(InD3D12Access))
@@ -1555,27 +1578,11 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 			ExtraLayoutBits = GetSkipFastClearEliminateLayoutFlags();
 		}
 
-		switch (InRHIPipe)
-		{
-		case ERHIPipeline::Graphics:
-			return static_cast<D3D12_BARRIER_LAYOUT>(D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE | ExtraLayoutBits);
-		case ERHIPipeline::AsyncCompute:
-			return static_cast<D3D12_BARRIER_LAYOUT>(D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE | ExtraLayoutBits);
-		default:
-			return D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
-		}
+		return static_cast<D3D12_BARRIER_LAYOUT>(D3D12_BARRIER_LAYOUT_SHADER_RESOURCE | ExtraLayoutBits);
 	}
 	if (EnumOnlyContainsFlags(InD3D12Access, ED3D12Access::UAVMask))
 	{
-		switch (InRHIPipe)
-		{
-		case ERHIPipeline::Graphics:
-			return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS;
-		case ERHIPipeline::AsyncCompute:
-			return D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS;
-		default:
-			return D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
-		}
+		return D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
 	}
 
 	// And finally check for multiple read states
@@ -1589,29 +1596,19 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 			| ED3D12Access::ShadingRateSource
 		  	| ED3D12Access::ResolveSrc;
 
-		switch (InRHIPipe)
+		if (EnumHasAnyFlags(InD3D12Access, GfxOnlyGenericReadBits))
 		{
-		case ERHIPipeline::Graphics:
-			return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ;
-		case ERHIPipeline::AsyncCompute:
-			check(!EnumHasAnyFlags(InD3D12Access, GfxOnlyGenericReadBits));
-			return D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ;
-		case ERHIPipeline::All:
-			if (EnumHasAnyFlags(InD3D12Access, GfxOnlyGenericReadBits))
-			{
 #if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
-				// @TODO - This is to work around a hole in the API that won't allow DSVRead
-				//         access with any compute queue compatible layout.
-				return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ;
+			// @TODO - This is to work around a hole in the API that won't allow DSVRead
+			//         access with any compute queue compatible layout.
+			return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ;
 #elif D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
-				return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE;
+			// Transitions to/from this layout are direct-list-only; the compatibility tables and
+			// GetQueueAgnosticVersionOfLayout route them accordingly.
+			return D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE;
 #endif
-			}
-			return D3D12_BARRIER_LAYOUT_GENERIC_READ;
-		default:
-			checkNoEntry();
-			return D3D12_BARRIER_LAYOUT_GENERIC_READ;
 		}
+		return D3D12_BARRIER_LAYOUT_GENERIC_READ;
 	}
 
 	// Must be a combination of read and write flags
@@ -2768,10 +2765,20 @@ static bool ProcessTransitionInfoDuringBegin(
 	{
 		if (InResourceState.SrcPipelines != ERHIPipeline::All)
 		{
+			// When the destination spans multiple pipes, a state-changing barrier must be recorded
+			// exactly once: on the source pipe, where it is ordered ahead of the cross-pipe fences.
+			// Otherwise every destination context records the same barrier and the later copies
+			// carry stale before-values.
+			if (!EnumHasOneFlag(InResourceState.DstPipelines)
+				&& InResourceState.AccessBefore != InResourceState.AccessAfter)
+			{
+				return true;
+			}
+
 			// Are we going to a pipe that can't deal with one or more of our sync bits?
 			// If that's the case we'll need to perform the incompatible sync before 
 			// leaving the source pipe
-			const D3D12_BARRIER_SYNC CurrentSync = GetEBSync(InResourceState.AccessBefore, InResourceState.SrcPipelines);
+			const D3D12_BARRIER_SYNC CurrentSync = GetEBSync(InResourceState.AccessBefore, InResourceState.SrcPipelines, ED3D12BarrierHalf::Before);
 			if (!SyncIsCompatibleWithQueue(CurrentSync, InResourceState.DstPipelines))
 			{
 				return true;
@@ -2803,7 +2810,7 @@ static bool ProcessTransitionInfoDuringBegin(
 		{
 			// If we're already on all pipes then all bits should be compatible with the destination
 			// If not then something has changed or it's a bug somewhere else
-			check(SyncIsCompatibleWithQueue(GetEBSync(InResourceState.AccessBefore, InResourceState.DstPipelines), InResourceState.DstPipelines));
+			check(SyncIsCompatibleWithQueue(GetEBSync(InResourceState.AccessBefore, InResourceState.DstPipelines, ED3D12BarrierHalf::Before), InResourceState.DstPipelines));
 			check(AccessIsCompatibleWithQueue(GetEBAccess(InResourceState.AccessBefore, InResourceState.DstPipelines), InResourceState.DstPipelines));
 			if (InTexture)
 			{
@@ -2891,8 +2898,8 @@ void FD3D12EnhancedBarriersForContext::AddGlobalBarrier(
 
 	Batcher->AddGlobalBarrier(
 		Context,
-		GetEBSync(D3D12AccessBefore, Pipe),
-		GetEBSync(D3D12AccessAfter, Pipe),
+		GetEBSync(D3D12AccessBefore, Pipe, ED3D12BarrierHalf::Before),
+		GetEBSync(D3D12AccessAfter, Pipe, ED3D12BarrierHalf::After),
 		GetEBAccess(D3D12AccessBefore, Pipe),
 		GetEBAccess(D3D12AccessAfter, Pipe));
 }
@@ -2908,8 +2915,8 @@ void FD3D12EnhancedBarriersForContext::AddBarrier(
 
 	const ERHIPipeline Pipe = Context.GetRHIPipeline();
 
-	const D3D12_BARRIER_SYNC SyncBefore = GetEBSync(D3D12AccessBefore, Pipe);
-	const D3D12_BARRIER_SYNC SyncAfter = GetEBSync(D3D12AccessAfter, Pipe);
+	const D3D12_BARRIER_SYNC SyncBefore = GetEBSync(D3D12AccessBefore, Pipe, ED3D12BarrierHalf::Before);
+	const D3D12_BARRIER_SYNC SyncAfter = GetEBSync(D3D12AccessAfter, Pipe, ED3D12BarrierHalf::After);
 	const D3D12_BARRIER_ACCESS AccessBefore = GetEBAccess(D3D12AccessBefore, Pipe);
 	const D3D12_BARRIER_ACCESS AccessAfter = GetEBAccess(D3D12AccessAfter, Pipe);
 
@@ -3124,13 +3131,13 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 				bEnteringThisPipe ?
 					D3D12_BARRIER_SYNC_NONE :
 				*/
-					GetEBSync(ResourceState.AccessBefore, ResourceState.SrcPipelines);
+					GetEBSync(ResourceState.AccessBefore, ResourceState.SrcPipelines, ED3D12BarrierHalf::Before);
 			D3D12_BARRIER_SYNC SyncAfter =
 				/*
 				bLeavingThisPipe ?
 					D3D12_BARRIER_SYNC_NONE :
 				*/
-					GetEBSync(ResourceState.AccessAfter, ResourceState.DstPipelines);
+					GetEBSync(ResourceState.AccessAfter, ResourceState.DstPipelines, ED3D12BarrierHalf::After);
 
 			D3D12_BARRIER_ACCESS AccessBefore =
 				GetEBAccess(ResourceState.AccessBefore, ResourceState.SrcPipelines);
@@ -3216,20 +3223,14 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 			{
 				SyncBefore = FilterToQueueCompatibleSync(GetAccessCompatibleSync(AccessBefore), ThisPipe);
 			}
-#if PLATFORM_REQUIRES_ENHANCED_BARRIERS_GFX_ONLY_READ_BITS_HACK
-			// @TODO - This is necessary because of the hack that makes D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ
-			//         compatible with the compute pipe in order to support gfx specific read access when a resource is
-			//         available on multiple pipes at once. It should be removed when MS fixes the EB API.
-			//         Although we've made the layout and access bits compatible, there's no change to the sync bits so
-			//         we can end up in situations where the sync filters down to none when moving a resource to/from gfx
-			//         to compute.
+			// SyncAfter is derived from the destination pipelines. If the transition must complete
+			// on its source queue, filtering can remove every sync bit while AccessAfter remains non-empty.
 			if (ResourceState.AccessAfter != ERHIAccess::Present
 				&& SyncAfter == D3D12_BARRIER_SYNC_NONE
 				&& AccessAfter != D3D12_BARRIER_ACCESS_NO_ACCESS)
 			{
 				SyncAfter = FilterToQueueCompatibleSync(GetAccessCompatibleSync(AccessAfter), ThisPipe);
 			}
-#endif
 			check(!(ResourceState.AccessAfter != ERHIAccess::Present
 					&& SyncAfter == D3D12_BARRIER_SYNC_NONE
 					&& AccessAfter != D3D12_BARRIER_ACCESS_NO_ACCESS));

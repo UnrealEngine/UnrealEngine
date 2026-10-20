@@ -27,18 +27,22 @@ public class NVAPI : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			string ArchDir = Target.Architecture == UnrealArch.Arm64 ? "aarch64"      : "amd64";
-			string LibName = Target.Architecture == UnrealArch.Arm64 ? "nvapia64.lib" : "nvapi64.lib";
-			if (Target.Architecture == UnrealArch.Arm64 && !File.Exists(Path.Combine(Path.Combine(nvApiPath, ArchDir, LibName))))
+			PublicSystemIncludePaths.Add(nvApiPath);
+
+			if (Target.Architecture == UnrealArch.Arm64)
 			{
-				PublicDefinitions.Add("WITH_NVAPI=0"); // arm64 nvapi not found
+				PublicAdditionalLibraries.Add(Path.Combine(nvApiPath, "aarch64", "nvapia64.lib"));
+			}
+			else if (Target.Architecture == UnrealArch.Arm64ec)
+			{
+				PublicAdditionalLibraries.Add(Path.Combine(nvApiPath, "arm64ec", "nvapia64ec.lib"));
 			}
 			else
 			{
-				PublicSystemIncludePaths.Add(nvApiPath);
-				PublicAdditionalLibraries.Add(Path.Combine(nvApiPath, ArchDir, LibName));
-				PublicDefinitions.Add("WITH_NVAPI=1");
+				PublicAdditionalLibraries.Add(Path.Combine(nvApiPath, "amd64", "nvapi64.lib"));
 			}
+
+			PublicDefinitions.Add("WITH_NVAPI=1");
 		}
 		else
 		{

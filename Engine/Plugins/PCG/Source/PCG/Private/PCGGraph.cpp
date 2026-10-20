@@ -2645,8 +2645,16 @@ void UPCGGraph::OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, F
 
 				if (InChangeType == EPCGGraphParameterEvent::PropertyTypeModified)
 				{
-					// Also force a refresh on the pin output for the subtype.
+					// Also force a refresh on the pin output for the subtype, with delegate broadcast in editor.
+#if WITH_EDITOR
+					EPCGChangeType PinsChange = Node->UpdatePins();
+					if (PinsChange != EPCGChangeType::None)
+					{
+						Node->OnNodeChangedDelegate.Broadcast(Node, PinsChange);
+					}
+#else // WITH_EDITOR
 					Node->UpdatePins();
+#endif // WITH_EDITOR
 				}
 			}
 		}

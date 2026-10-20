@@ -21,12 +21,14 @@
 			"Name": "SemanticSearch",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": ["Win64:arm64"],
 			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "SemanticSearchEditorIntegrations",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
+			"PlatformArchitectureDenyList": ["Win64:arm64"],
 			"TargetAllowList": ["Editor"]
 		}
 	]

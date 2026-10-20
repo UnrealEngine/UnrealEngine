@@ -7,6 +7,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -64,8 +65,11 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 #if WITH_EDITORONLY_DATA
 	check(EditorAsset.Get() == nullptr);
 
+	// Intentionally not RF_Public: the editor asset is only reached via the editor-only EditorAsset property.
+	// The cooker harvests every RF_Public object in a package, so a public editor asset (and its default
+	// subobjects, which inherit the flag) would end up in cooked packages referencing UncookedOnly classes.
 	const FString EditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
-	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Public | RF_Transactional);
+	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Transactional);
 #endif
 }
 
@@ -122,11 +126,21 @@ void URigVMRuntimeAsset::PostLoad()
 #if WITH_EDITORONLY_DATA
 	if (EditorAsset)
 	{
-		constexpr EObjectFlags RequiredFlags = RF_Public | RF_Transactional;
-		if ((EditorAsset->GetFlags() & RequiredFlags) != RequiredFlags)
+		if (!EditorAsset->HasAnyFlags(RF_Transactional))
 		{
-			EditorAsset->SetFlags(RequiredFlags);
+			EditorAsset->SetFlags(RF_Transactional);
 		}
+
+		// Assets saved before the editor asset was created non-public have it, and its subobjects, marked RF_Public.
+		// Clear the flag so the cooker doesn't harvest them into cooked packages.
+		TArray<UObject*> EditorAssetObjects;
+		EditorAssetObjects.Add(EditorAsset);
+		GetObjectsWithOuter(EditorAsset, EditorAssetObjects, EGetObjectsFlags::IncludeNestedObjects);
+		for (UObject* EditorAssetObject : EditorAssetObjects)
+		{
+			EditorAssetObject->ClearFlags(RF_Public);
+		}
+
 		EditorAsset->PostLoad();
 	}
 #endif

@@ -105,11 +105,20 @@ bool FUVDensityAccumulatorSourceMesh::AccumulateDensitiesForMaterial(
 	check(OutWeightedUVDensities.Num() == OutWeights.Num());
 	check(OutWeightedUVDensities.Num() <= MaxUVChannels);
 
-	const int32 NumUVChannels = FMath::Min3(MeshDescription->GetNumUVElementChannels(), OutWeightedUVDensities.Num(), MaxUVChannels);
+	const FStaticMeshAttributes MeshAttributes(*MeshDescription);
+	TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs = MeshAttributes.GetVertexInstanceUVs();
+	if (!VertexInstanceUVs.IsValid())
+	{
+		return false;
+	}
+
+	// Clamp against the vertex instance UV attribute, since that is what AccumulatePolygonGroup indexes.
+	// This can have fewer channels than MeshDescription->GetNumUVElementChannels(), because the shared UV
+	// element channels and the vertex instance UV channels are sized independently of each other.
+	const int32 NumUVChannels = FMath::Min3(VertexInstanceUVs.GetNumChannels(), OutWeightedUVDensities.Num(), MaxUVChannels);
 	float LocalWeightedUVDensities[MaxUVChannels] {};
 	float LocalWeights[MaxUVChannels] {};
 
-	const FStaticMeshAttributes MeshAttributes(*MeshDescription);
 	TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
 	bool bAnyPolygonGroups = false;
 	for (FPolygonGroupID PolygonGroupID : MeshDescription->PolygonGroups().GetElementIDs())

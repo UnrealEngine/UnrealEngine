@@ -42,4 +42,6 @@ struct FFastGeoRegisteredComponent
 private:
 	FWeakFastGeoComponent Component;
 	int32 RegistrationEpoch = -1;
+
+	friend class UFastGeoWorldSubsystem;
 };

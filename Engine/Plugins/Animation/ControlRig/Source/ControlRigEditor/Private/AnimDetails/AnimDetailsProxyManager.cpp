@@ -541,8 +541,11 @@ void UAnimDetailsProxyManager::ForceUpdateProxyValues()
 		return;
 	}
 
-	// FTimerHandle has to be invalidated on the game thread
-	RequestUpdateProxyValuesTimerHandle.Invalidate();
+	// FTimerHandle has to be cleared on the game thread
+	if (GEditor)
+	{
+		GEditor->GetTimerManager()->ClearTimer(RequestUpdateProxyValuesTimerHandle);
+	}	
 
 	if (bSuspended)
 	{

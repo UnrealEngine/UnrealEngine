@@ -84,9 +84,10 @@ public:
 		PostInputs.OverrideOutput = Inputs.OverrideOutput;
 		PostInputs.bStandalonePass = bStandalone;
 
-		if (!bStandalone)
+		if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
 		{
 			// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
+			// An override output already determines the format and cannot be combined with OutputFormat.
 			PostInputs.OutputFormat = GetSceneColorFormatChecked();
 		}
 

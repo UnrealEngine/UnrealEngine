@@ -195,7 +195,10 @@ public:
 			// Tablet pressure
 			float Pressure = ViewportClient->Viewport->IsPenActive() ? ViewportClient->Viewport->GetTabletPressure() : 1.0f;
 
-			Cache.CacheData(X1, Y1, X2, Y2);
+			if (!Cache.CacheData(X1, Y1, X2, Y2))
+			{
+				return;
+			}
 			TArray<uint8> Data;
 			Cache.GetCachedData(X1, Y1, X2, Y2, Data);
 
@@ -308,7 +311,10 @@ public:
 			// Tablet pressure
 			float Pressure = ViewportClient->Viewport->IsPenActive() ? ViewportClient->Viewport->GetTabletPressure() : 1.0f;
 
-			Cache.CacheData(X1, Y1, X2, Y2);
+			if (!Cache.CacheData(X1, Y1, X2, Y2))
+			{
+				return;
+			}
 			TArray<uint8> Data;
 			Cache.GetCachedData(X1, Y1, X2, Y2, Data);
 
@@ -1022,15 +1028,22 @@ public:
 
 			if (bApplyToAll)
 			{
-				HeightCache.CacheData(X1, Y1, X2, Y2);
+				if (!HeightCache.CacheData(X1, Y1, X2, Y2))
+				{
+					return;
+				}
 				HeightCache.GetCachedData(X1, Y1, X2, Y2, HeightData);
 
-				WeightCache.CacheData(X1, Y1, X2, Y2);
+				const bool bHasWeightCache = WeightCache.CacheData(X1, Y1, X2, Y2);
+				check(bHasWeightCache); // If HeightCache.GetCachedData does not fail, then we expect WeightCache to never fail
 				WeightCache.GetCachedData(X1, Y1, X2, Y2, WeightDatas, LayerNum);
 			}
 			else
 			{
-				Cache.CacheData(X1, Y1, X2, Y2);
+				if (!Cache.CacheData(X1, Y1, X2, Y2))
+				{
+					return;
+				}
 				Cache.GetCachedData(X1, Y1, X2, Y2, Data);
 			}
 
@@ -1413,18 +1426,25 @@ public:
 
 			if (bApplyToAll)
 			{
-				HeightCache.CacheData(X1, Y1, X2, Y2);
+				if (!HeightCache.CacheData(X1, Y1, X2, Y2))
+				{
+					return;
+				}
 				HeightCache.GetCachedData(X1, Y1, X2, Y2, HeightData);
 
 				if (LayerNum > 0)
 				{
-					WeightCache.CacheData(X1, Y1, X2, Y2);
+					const bool bHasWeightCache = WeightCache.CacheData(X1, Y1, X2, Y2);
+					check(bHasWeightCache); // If HeightCache.GetCachedData does not fail, then we expect WeightCache to never fail
 					WeightCache.GetCachedData(X1, Y1, X2, Y2, WeightDatas, LayerNum);
 				}
 			}
 			else
 			{
-				Cache.CacheData(X1, Y1, X2, Y2);
+				if (!Cache.CacheData(X1, Y1, X2, Y2))
+				{
+					return;
+				}
 				Cache.GetCachedData(X1, Y1, X2, Y2, Data);
 			}
 

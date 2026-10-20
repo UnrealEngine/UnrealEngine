@@ -1415,9 +1415,6 @@ namespace UnrealBuildTool
 			{
 				// Disable PCHs for PVS studio analyzer.
 				Target.bUsePCHFiles = false;
-
-				// PVSStudio static analysis requires MSVC
-				Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer

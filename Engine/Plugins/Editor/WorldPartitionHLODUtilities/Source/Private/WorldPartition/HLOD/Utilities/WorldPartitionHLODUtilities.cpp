@@ -7,6 +7,7 @@
 
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/ContentBundle/ContentBundleActivationScope.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/CustomHLODActor.h"
@@ -29,6 +30,7 @@
 #include "AssetCompilingManager.h"
 #include "BodySetupEnums.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "VT/RuntimeVirtualTextureVolume.h"
 #include "Engine/CollisionProfile.h"
@@ -742,7 +744,106 @@ static TArray<UActorComponent*> GatherHLODRelevantComponents(UWorld* InWorld, co
 	return HLODRelevantComponents.Array();
 }
 
-bool LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, UWorld* TargetWorld, bool& bOutIsDirty)
+// Materials sampling a runtime virtual texture render in the build world, so it needs the runtime virtual texture volumes of
+// the source world. The volumes are duplicated rather than loaded because they are always loaded in the source world.
+static void MirrorRuntimeVirtualTextureVolumes(UWorld* InSourceWorld, UWorld* InTargetWorld)
+{
+	TArray<ARuntimeVirtualTextureVolume*> SourceRVTVolumes;
+	for (TActorIterator<ARuntimeVirtualTextureVolume> It(InSourceWorld); It; ++It)
+	{
+		SourceRVTVolumes.Add(*It);
+	}
+
+	if (SourceRVTVolumes.Num())
+	{
+		UActorContainer* ActorContainer = NewObject<UActorContainer>(InSourceWorld->PersistentLevel);
+
+		for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
+		{
+			SourceVolume->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
+			ActorContainer->Actors.Add(SourceVolume->GetFName(), SourceVolume);
+		}
+
+		FObjectDuplicationParameters Parameters(ActorContainer, InTargetWorld->PersistentLevel);
+		Parameters.DestClass = ActorContainer->GetClass();
+		Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
+		Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;
+		Parameters.DuplicationSeed.Add(InSourceWorld->PersistentLevel, InTargetWorld->PersistentLevel);
+
+		UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
+		check(ActorContainerDup);
+
+		for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
+		{
+			Pair.Value->Rename(nullptr, InTargetWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
+		{
+			SourceVolume->UObject::Rename(nullptr, InSourceWorld->PersistentLevel, REN_DoNotDirty);
+		}
+
+		ActorContainer->MarkAsGarbage();
+		ActorContainerDup->MarkAsGarbage();
+	}
+}
+
+// Materials sampling a runtime virtual texture see what the primitives writing to it render, typically the landscape. Those
+// primitives are not necessarily part of the HLOD source actors, so when runtime virtual texture volumes were mirrored into the
+// build world and the HLOD bakes its textures, the actors writing to runtime virtual textures that overlap the HLOD are loaded
+// into it as well. They only provide the virtual texture content and are not HLOD relevant.
+static void LoadRuntimeVirtualTextureWriters(AWorldPartitionHLOD* InHLODActor, UWorld* InTargetWorld)
+{
+	UWorld* SourceWorld = InHLODActor->GetWorld();
+	UWorldPartition* WorldPartition = SourceWorld ? SourceWorld->GetWorldPartition() : nullptr;
+	const UWorldPartitionHLODSourceActorsFromCell* SourceActors = Cast<UWorldPartitionHLODSourceActorsFromCell>(InHLODActor->GetSourceActors());
+	const UHLODLayer* HLODLayer = SourceActors ? SourceActors->GetHLODLayer() : nullptr;
+	const UHLODBuilderSettings* HLODBuilderSettings = HLODLayer ? HLODLayer->GetHLODBuilderSettings() : nullptr;
+	if (WorldPartition == nullptr || HLODBuilderSettings == nullptr || HLODBuilderSettings->IsReusingSourceMaterials() || !TActorIterator<ARuntimeVirtualTextureVolume>(InTargetWorld))
+	{
+		return;
+	}
+
+	TSet<FGuid> SourceActorGuids;
+	for (const FWorldPartitionRuntimeCellObjectMapping& SourceActor : SourceActors->GetActors())
+	{
+		SourceActorGuids.Add(SourceActor.ActorInstanceGuid);
+	}
+
+	// Shrink the query so that neighbors merely touching the HLOD bounds are left out.
+	const FBox QueryBounds = InHLODActor->GetHLODBounds().ExpandBy(-1.0);
+	const FName WorldPackageName = SourceWorld->GetPackage()->GetFName();
+
+	TArray<FWorldPartitionRuntimeCellObjectMapping> WriterMappings;
+	FWorldPartitionHelpers::ForEachIntersectingActorDescInstance(WorldPartition, QueryBounds, AActor::StaticClass(), [&SourceActorGuids, WorldPackageName, &WriterMappings](const FWorldPartitionActorDescInstance* ActorDescInstance)
+	{
+		const UActorDescContainerInstance* ContainerInstance = ActorDescInstance->GetContainerInstance();
+		const FGuid ActorInstanceGuid = ContainerInstance->GetContainerID().GetActorGuid(ActorDescInstance->GetGuid());
+		const bool bWritesRuntimeVirtualTexture = ActorDescInstance->GetActorDesc()->HasProperty(UPrimitiveComponent::RVTActorDescProperty);
+		if (bWritesRuntimeVirtualTexture && !ActorDescInstance->GetActorIsEditorOnly() && !SourceActorGuids.Contains(ActorInstanceGuid))
+		{
+			WriterMappings.Emplace(ActorDescInstance->GetActorPackage(), *ActorDescInstance->GetActorSoftPath().ToString(), ActorDescInstance->GetBaseClass(), ActorDescInstance->GetNativeClass(), ContainerInstance->GetContainerID(), ContainerInstance->GetTransform(), FTransform::Identity, ContainerInstance->GetContainerPackage(), WorldPackageName, ActorInstanceGuid, false);
+		}
+		return true;
+	});
+
+	if (WriterMappings.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGF(LogHLODBuilder, Verbose, "Loading %d actor(s) writing to runtime virtual textures for HLOD actor \"%ls\"", WriterMappings.Num(), *InHLODActor->GetActorLabel());
+
+	// Load through a transient source actors object so that unsaved actors and content bundles are handled like the HLOD source actors.
+	UWorldPartitionHLODSourceActorsFromCell* WriterSourceActors = NewObject<UWorldPartitionHLODSourceActorsFromCell>(InHLODActor, NAME_None, RF_Transient);
+	WriterSourceActors->SetActors(MoveTemp(WriterMappings));
+
+	bool bDirty = false;
+	WriterSourceActors->LoadSourceActors(bDirty, InTargetWorld);
+	WriterSourceActors->MarkAsGarbage();
+}
+
+bool LoadSourceActors(AWorldPartitionHLOD* InHLODActor, UWorld* TargetWorld, bool& bOutIsDirty)
 {
 	// If we're loading actors for an HLOD > 0
 	// Ensure that async writes for source actors (which are HLODs N-1) are completed.
@@ -751,11 +852,16 @@ bool LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, UWorld* TargetWorl
 		UPackage::WaitForAsyncFileWrites();
 	}
 	
+	// The volumes must exist in the build world before the source actors register so that their primitives write to them.
+	MirrorRuntimeVirtualTextureVolumes(InHLODActor->GetWorld(), TargetWorld);
+
 	bool bLoadSuccess = InHLODActor->GetSourceActors()->LoadSourceActors(bOutIsDirty, TargetWorld);
 	UE_CLOGF(bOutIsDirty, LogHLODBuilder, Warning, "HLOD actor \"%ls\" needs to be rebuilt as it didn't succeed in loading all actors.", *InHLODActor->GetActorLabel());
 
 	if (bLoadSuccess)
 	{
+		LoadRuntimeVirtualTextureWriters(InHLODActor, TargetWorld);
+
 		// Finish assets compilation
 		FAssetCompilingManager::Get().FinishAllCompilation();
 
@@ -849,49 +955,6 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	check(BuildHLODWorld);
 
 	UWorld* SourceWorld = HLODActor->GetWorld();
-
-	// Mirror the source world's RVT volumes into BuildHLODWorld so that materials sampling RVT
-	// (e.g. landscape) render correctly during HLOD capture.
-	{
-		TArray<ARuntimeVirtualTextureVolume*> SourceRVTVolumes;
-		for (TActorIterator<ARuntimeVirtualTextureVolume> It(SourceWorld); It; ++It)
-		{
-			SourceRVTVolumes.Add(*It);
-		}
-
-		if (SourceRVTVolumes.Num())
-		{
-			UActorContainer* ActorContainer = NewObject<UActorContainer>(SourceWorld->PersistentLevel);
-
-			for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
-			{
-				SourceVolume->UObject::Rename(nullptr, ActorContainer, REN_DoNotDirty);
-				ActorContainer->Actors.Add(SourceVolume->GetFName(), SourceVolume);
-			}
-
-			FObjectDuplicationParameters Parameters(ActorContainer, BuildHLODWorld->PersistentLevel);
-			Parameters.DestClass = ActorContainer->GetClass();
-			Parameters.FlagMask = RF_AllFlags & ~(RF_MarkAsRootSet | RF_MarkAsNative | RF_HasExternalPackage);
-			Parameters.InternalFlagMask = EInternalObjectFlags_AllFlags;
-			Parameters.DuplicationSeed.Add(SourceWorld->PersistentLevel, BuildHLODWorld->PersistentLevel);
-
-			UActorContainer* ActorContainerDup = (UActorContainer*)StaticDuplicateObjectEx(Parameters);
-			check(ActorContainerDup);
-
-			for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
-			{
-				Pair.Value->Rename(nullptr, BuildHLODWorld->PersistentLevel, REN_DoNotDirty);
-			}
-
-			for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
-			{
-				SourceVolume->UObject::Rename(nullptr, SourceWorld->PersistentLevel, REN_DoNotDirty);
-			}
-
-			ActorContainer->MarkAsGarbage();
-			ActorContainerDup->MarkAsGarbage();
-		}
-	}
 
 	ON_SCOPE_EXIT
 	{

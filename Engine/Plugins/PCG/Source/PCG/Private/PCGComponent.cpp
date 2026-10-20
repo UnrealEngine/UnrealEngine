@@ -2131,7 +2131,7 @@ void UPCGComponent::BeginDestroy()
 
 	// For the special case where a component is part of a reconstruction script (from a BP),
 	// but gets destroyed immediately, we need to force the unregistering. 
-	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
 	{
 		PCGSubsystem->UnregisterExecutionSource(this, /*bForce=*/true);
 	}

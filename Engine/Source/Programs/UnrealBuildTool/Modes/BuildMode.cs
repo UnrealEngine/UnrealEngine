@@ -1055,7 +1055,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			Logger.LogInformation("=================================");
+			Logger.LogInformation("===== End Toolchain Information =====");
 		}
 
 		/// <summary>

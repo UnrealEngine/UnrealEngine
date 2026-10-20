@@ -208,6 +208,9 @@ public class EOSSDK : ModuleRules
 		}
 	}
 	
+	// Whether the engine EOSSDK binary is linked and staged for this target, set by the constructor
+	protected bool bEnableLink;
+
 	public virtual bool bIncludeKITT => false;
 
 	public virtual string KittModuleName(string BaseName, string ConfigName)
@@ -239,7 +242,7 @@ public class EOSSDK : ModuleRules
 		bool bIsUniqueBuildEnv = Target.BuildEnvironment == TargetBuildEnvironment.Unique;
 
 		// Don't link against the SDK if this is a monolithic build and a project binary is being provided.
-		bool bEnableLink = !((bIsMonolithic || bIsMergedModulesClient) && HasProjectBinary);
+		bEnableLink = !((bIsMonolithic || bIsMergedModulesClient) && HasProjectBinary);
 
 		// Don't stage SDK binaries if we're not linking against the SDK, or if this is a unique build environment and a project binary is being provided
 		bool bEnableStage = bEnableLink && !(bIsUniqueBuildEnv && HasProjectBinary);

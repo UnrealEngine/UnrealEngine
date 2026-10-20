@@ -3,17 +3,8 @@
 #pragma once
 
 #include "ASDToolCommands.h"
+#include "ASDD3D12Utils.h"
 #include "ShaderCodeArchive.h"
-
-#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <d3d12.h>
-THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
-
-// Forward declarations for SQLite (avoids IncludeSQLite.h in header)
-struct sqlite3;
-struct sqlite3_stmt;
 
 namespace ASDTool
 {
@@ -39,6 +30,10 @@ struct FSODBEntry
 
 	TArray<uint8> RootSigData;             // Serialized root signature bytes (populated by SQLite read)
 	TRefCountPtr<ID3DBlob> RootSigBlob;    // Serialized root signature as ID3DBlob (populated by GenerateSODB)
+
+	// Owned storage for the D3D12_INPUT_ELEMENT_DESC array that the INPUT_LAYOUT subobject in StreamData
+	// points into. Must remain alive alongside StreamData for the duration of any D3D12 API call.
+	TArray<D3D12_INPUT_ELEMENT_DESC> InputElements;
 
 	/** Get a D3D12_PIPELINE_STATE_STREAM_DESC pointing into StreamData. */
 	D3D12_PIPELINE_STATE_STREAM_DESC GetDesc() const
@@ -77,13 +72,13 @@ struct FSODBGroup
 	/** Build an FSODBEntry from compute shader data and add to CollectedEntries. Thread-safe. */
 	bool StoreComputeShader(const FShaderHash& Hash, const uint8* DXBCData, int64 DXBCSize, ID3DBlob* RootSignatureBlob);
 
-	/** Build an FSODBEntry for a graphics PSO and add to CollectedEntries. Thread-safe.
-	 *  StageDXBC: raw DXBC per stage -- empty arrays for unused stages. VS or MS required (traditional raster or mesh shader pipeline). */
+	/** Build an FSODBEntry for a graphics PSO and add to CollectedEntries. Thread-safe. */
 	bool StoreGraphicsPSO(
 		const FShaderHash& Hash,
-		const TArray<uint8>& DXBC_VS, const TArray<uint8>& DXBC_PS,
-		const TArray<uint8>& DXBC_GS, const TArray<uint8>& DXBC_MS, const TArray<uint8>& DXBC_AS,
-		ID3DBlob* RootSignatureBlob);
+		const TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies],
+		ID3DBlob* RootSignatureBlob,
+		TArray<uint8>&& StreamBuffer,
+		TArray<D3D12_INPUT_ELEMENT_DESC>&& InputElements);
 
 private:
 	/** Returns true if this is the first time we've seen this hash. Thread-safe. */
@@ -174,51 +169,11 @@ private:
 };
 
 //--------------------------------------------------------------------------------------------------
-// FDirectSODBFile  -- Writes/reads SODB as SQLite database directly (fast, single transaction).
-//--------------------------------------------------------------------------------------------------
-
-class FDirectSODBFile : public ISODBFile
-{
-public:
-	~FDirectSODBFile();
-
-	virtual bool Open(const FString& Path, ESODBOpenMode Mode) override;
-	virtual void SetApplicationDesc(const D3D12_APPLICATION_DESC& AppDesc) override;
-	virtual bool WriteEntries(const TArray<FSODBEntry>& Entries) override;
-	virtual bool ReadEntries(TArray<FSODBEntry>& OutEntries) override;
-	virtual void Close() override;
-	virtual double GetWriteTimeSeconds() const override;
-
-private:
-	sqlite3* DB = nullptr;
-	sqlite3_stmt* StmtRootSig = nullptr;
-	sqlite3_stmt* StmtBytecode = nullptr;
-	sqlite3_stmt* StmtPSO = nullptr;
-	sqlite3_stmt* StmtPSO_Graphics = nullptr;
-	sqlite3_stmt* StmtGroup = nullptr;
-	volatile int64 WriteCycles = 0;
-	ESODBOpenMode OpenMode = ESODBOpenMode::Write;
-	FString FilePath;
-	D3D12_APPLICATION_DESC CachedAppDesc = {};
-	FString CachedExeFilename;
-	FString CachedAppName;
-	FString CachedEngineName;
-
-	void Cleanup();
-	void ExecSQL(const char* SQL);
-	void PrepareSQLite(const char* SQL, sqlite3_stmt** OutStmt);
-	void CreateSchema();
-};
-
-//--------------------------------------------------------------------------------------------------
 // Helpers
 //--------------------------------------------------------------------------------------------------
 
-/** Read PSO entries from an SODB. Tries D3D12 API path first (.keys manifest), falls back to direct SQLite. */
+/** Read PSO entries from an SODB via direct SQLite. (D3D12 API read path is disabled -- retrieved data is not usable by the compiler.) */
 bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries);
 
-/** Merge N per-thread PSDBs into a single destination PSDB via SQLite ATTACH.
- *  All inserts are content-addressed (INSERT OR IGNORE), keyids remapped through key content. */
-bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, double& OutMergeSeconds);
 
 };

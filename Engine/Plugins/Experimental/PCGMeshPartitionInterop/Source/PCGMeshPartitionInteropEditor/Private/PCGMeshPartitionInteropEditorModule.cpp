@@ -10,6 +10,7 @@
 #include "Data/Registry/PCGDataTypeRegistry.h"
 #include "PCGDataVisualizationRegistry.h"
 
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FPCGMegaMeshInteropEditorModule, PCGMeshPartitionInteropEditor);
@@ -20,9 +21,23 @@ void FPCGMegaMeshInteropEditorModule::StartupModule()
 {
 	RegisterPinColors();
 	RegisterDataVisualizations();
+
+	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
+	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGMegaMeshInteropEditorModule::PreExit);
 }
 
 void FPCGMegaMeshInteropEditorModule::ShutdownModule()
+{
+	// Make sure to do the cleanup in PreExit if the module is shutdown while the engine still runs (like in the UnitTests for example)
+	if (!IsEngineExitRequested())
+	{
+		PreExit();
+	}
+
+	FCoreDelegates::OnPreExit.RemoveAll(this);
+}
+
+void FPCGMegaMeshInteropEditorModule::PreExit()
 {
 	UnregisterDataVisualizations();
 	UnregisterPinColors();

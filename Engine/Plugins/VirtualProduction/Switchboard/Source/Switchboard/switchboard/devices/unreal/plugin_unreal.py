@@ -1049,12 +1049,15 @@ class DeviceUnreal(Device):
 
         roles = kwargs.get("roles", [])
 
+        weak_self = weakref.ref(self)
+
         self.setting_roles = MultiOptionSetting(
             attr_name="roles",
             nice_name="Roles",
             value=roles,
             tool_tip="List of roles for this device",
             category="UE Settings",
+            refresh_callback=lambda _: weak_self() and weak_self()._refresh_roles(),
         )
 
         self.setting_ddc_build_platforms = MultiOptionSetting(
@@ -1124,8 +1127,6 @@ class DeviceUnreal(Device):
         CONFIG.ENGINE_SYNC_METHOD.signal_setting_changed.connect(
             self.on_engine_sync_method_changed)
 
-        weak_self = weakref.ref(self)
-
         osc_port_setting = DeviceUnreal.csettings['osc_port']
 
         osc_port_setting.signal_setting_changed.connect(
@@ -1134,6 +1135,18 @@ class DeviceUnreal(Device):
         osc_port_setting.signal_setting_overridden.connect(
             lambda: weak_self() and weak_self()._check_recreate_osc_client()
         )
+
+        # Populate role choices from the local project before connecting, and
+        # re-read them if the project or roles file location changes.
+        self._load_local_roles()
+        CONFIG.UPROJECT_PATH.signal_setting_changed.connect(
+            lambda *_: weak_self() and weak_self()._refresh_roles())
+        roles_filename_setting = DeviceUnreal.csettings['roles_filename']
+        roles_filename_setting.signal_setting_changed.connect(
+            lambda *_: weak_self() and weak_self()._refresh_roles())
+        roles_filename_setting.signal_setting_overridden.connect(
+            lambda device_name, *_: weak_self() and device_name == weak_self().name
+            and weak_self()._refresh_roles())
 
         self.auto_connect = False
 
@@ -1595,6 +1608,31 @@ class DeviceUnreal(Device):
             return
 
         self.send_osc_message(osc.RECORD_STOP, 1)
+
+    def _load_local_roles(self):
+        '''
+        Seed the selectable roles from the local copy of the project so the
+        Settings dropdown is populated before this device has connected.
+
+        The listener remains authoritative: this is skipped while connected,
+        and a missing local file leaves any previously received roles intact.
+        '''
+        if self.unreal_client.is_connected:
+            return
+
+        roles_filename = DeviceUnreal.csettings['roles_filename'].get_value(self.name)
+        # Deliberately not the per-device override; we need the local path.
+        uproject_path = CONFIG.UPROJECT_PATH.get_value()
+        tags = read_local_roles_file(uproject_path, roles_filename)
+        if tags is not None:
+            self.setting_roles.update_possible_values(tags)
+
+    def _refresh_roles(self):
+        ''' Re-read the selectable roles after their location changed. '''
+        if self.unreal_client.is_connected:
+            self._request_roles_file()
+        else:
+            self._load_local_roles()
 
     def _request_roles_file(self):
         roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
@@ -2914,6 +2952,10 @@ class DeviceUnreal(Device):
                     device.device_qt_handler.signal_device_sync_update.emit(
                         device, "Done")
 
+                    # The sync may have changed the roles file.
+                    if device.unreal_client.is_connected:
+                        device._request_roles_file()
+
             else:
                 LOGGER.error(f"{self.name}: Sync failed!")
                 for line in get_stdout_str().splitlines():
@@ -3047,7 +3089,7 @@ class DeviceUnreal(Device):
     def _on_receive_roles(self, content):
         decoded_content = base64.b64decode(content).decode()
         tags = parse_unreal_tag_file(decoded_content.splitlines())
-        self.setting_roles.possible_values = tags
+        self.setting_roles.update_possible_values(tags)
         LOGGER.info(f"{self.name}: All possible roles: {tags}")
         unsupported_roles = [
             role for role in self.setting_roles.get_value()
@@ -3097,6 +3139,12 @@ class DeviceUnreal(Device):
     def on_file_receive_failed(self, source_path, error):
         roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
         if roles_filename and source_path.endswith(roles_filename):
+            # The listener is authoritative: roles seeded from the local
+            # project must not validate launch arguments for a remote that
+            # has no roles file. Selections are preserved; they are reported
+            # as unsupported at launch, as before local seeding existed.
+            self.setting_roles.update_possible_values([])
+
             roles = self.setting_roles.get_value()
             if len(roles) > 0:
                 LOGGER.error(
@@ -4117,11 +4165,36 @@ def parse_unreal_tag_file(file_content):
     tags = []
     for line in file_content:
         if line.startswith("GameplayTagList"):
+            if "Tag=" not in line:
+                LOGGER.warning(f'Skipping malformed roles entry: {line!r}')
+                continue
             tag = line.split("Tag=")[1]
             tag = tag.split(',', 1)[0]
             tag = tag.strip('"')
             tags.append(tag)
     return tags
+
+
+def read_local_roles_file(uproject_path: str, roles_filename: str) -> Optional[list[str]]:
+    '''
+    Parse the VP roles tag file from a project on the local file system.
+
+    Returns None when the file cannot be read to distinguish from "no roles".
+    '''
+    uproject_path = uproject_path.replace('"', '')
+    if not uproject_path or not roles_filename:
+        return None
+
+    roles_path = pathlib.Path(uproject_path).parent / 'Config' / 'Tags' / roles_filename
+    try:
+        content = roles_path.read_text(encoding='utf-8-sig')
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError) as exc:
+        LOGGER.warning(f'Could not read local roles file {roles_path}: {exc}')
+        return None
+
+    return parse_unreal_tag_file(content.splitlines())
 
 
 BASE_ENGINE_CL_TOOLTIP = "Current Engine Changelist"

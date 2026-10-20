@@ -381,7 +381,7 @@ void FReferenceBasedResidencyState::Update()
 	// ensure(GeometriesToMakeResidentAndStreamIn.Num() == TSet(GeometriesToMakeResidentAndStreamIn).Num());
 #endif
 
-	const int64 ResidentGeometryMemoryPoolSize = FUnitConversion::Convert(GRayTracingResidentGeometryMemoryPoolSizeInMB, EUnit::Megabytes, EUnit::Bytes);
+	const int64 ResidentGeometryMemoryPoolSize = FUnitConversion::Convert((int64)GRayTracingResidentGeometryMemoryPoolSizeInMB, EUnit::Megabytes, EUnit::Bytes);
 
 	// Step 3
 	// - if making requested geometries resident will put us over budget -> evict some geometry not referenced by TLAS
@@ -1203,7 +1203,7 @@ void FRayTracingGeometryManager::ProcessReferenceBasedResidency(FRHICommandList&
 	TArray<RayTracing::FGeometryHandle>& GeometriesToEvict = ReferenceBasedResidencyState->GeometriesToEvict;
 	TArray<RayTracing::FGeometryHandle>& GeometriesToMakeResidentAndStreamIn = ReferenceBasedResidencyState->GeometriesToMakeResidentAndStreamIn;
 
-	const int64 ResidentGeometryMemoryPoolSize = FUnitConversion::Convert(GRayTracingResidentGeometryMemoryPoolSizeInMB, EUnit::Megabytes, EUnit::Bytes);
+	const int64 ResidentGeometryMemoryPoolSize = FUnitConversion::Convert((int64)GRayTracingResidentGeometryMemoryPoolSizeInMB, EUnit::Megabytes, EUnit::Bytes);
 
 	// Evict geometries until we are in budget
 	{

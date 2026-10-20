@@ -4,6 +4,7 @@
 
 #include "TmvImgMediaTextureSample.h"
 #include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Decoder/ITmvMediaDecoder.h"
 #include "Decoder/ITmvMediaDecoderFactory.h"
 #include "Decoder/ITmvMediaDemuxer.h"
@@ -30,6 +31,18 @@ namespace UE::ImgMedia
 		TEXT("r.TmvReader.ForceOutputFullPrecision"),
 		bTmvReaderForceOutputFullPrecision,
 		TEXT("Force selecting half float precision pixel format. If this is disabled, a memory conservative format with less than half float precision may be selected for YUV formats that have no alpha channel."),
+		ECVF_Default);
+
+	static int32 GTmvReaderHonorFrameCancellation = 1;
+
+	static FAutoConsoleVariableRef CVarTmvReaderHonorFrameCancellation(
+		TEXT("r.TmvReader.HonorFrameCancellation"),
+		GTmvReaderHonorFrameCancellation,
+		TEXT("If 1 (default), a TMV read that is already running when the loader cancels its frame ")
+		TEXT("gives up at its next checkpoint, instead of decoding a result that will be discarded. ")
+		TEXT("A read that starts after the cancel is treated as a new request. Set to 0 to restore the previous ")
+		TEXT("always-run-to-completion behaviour, either as a rollback or to A/B the two against ")
+		TEXT("each other in one session."),
 		ECVF_Default);
 
 	/**
@@ -836,6 +849,64 @@ bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrame
 	return true;
 }
 
+void FTmvImgMediaReader::CancelFrame(int32 InFrameNumber)
+{
+	UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader %p: canceling frame %d.", this, InFrameNumber);
+	UE::TUniqueLock<UE::FMutex> Lock(CancelGenerationsMutex);
+	++CancelGenerations.FindOrAdd(InFrameNumber);
+}
+
+void FTmvImgMediaReader::UncancelFrame(int32 InFrameNumber)
+{
+	// Nothing to undo. Reads starting from now on snapshot the current generation, so an earlier
+	// cancel cannot reach them. Resetting it here would revive reads that are still in flight: the
+	// loader calls this whenever any read of the frame completes, including a replacement read.
+}
+
+uint32 FTmvImgMediaReader::GetCancelGeneration(int32 InFrameId) const
+{
+	UE::TUniqueLock<UE::FMutex> Lock(CancelGenerationsMutex);
+	const uint32* const Generation = CancelGenerations.Find(InFrameId);
+	return Generation ? *Generation : 0;
+}
+
+TSharedRef<FTmvImgMediaReader::FFrameReadLock> FTmvImgMediaReader::AcquireFrameReadLock(const FImgMediaFrame* InFrame, int32 InFrameId)
+{
+	TSharedPtr<FFrameReadLock> Lock;
+	bool bIsContended = false;
+	{
+		UE::TUniqueLock<UE::FMutex> RegistryLock(FrameReadLocksMutex);
+		if (const TSharedRef<FFrameReadLock>* const Existing = FrameReadLocks.Find(InFrame))
+		{
+			Lock = *Existing;
+		}
+		else
+		{
+			Lock = FrameReadLocks.Add(InFrame, MakeShared<FFrameReadLock>());
+		}
+		bIsContended = Lock->NumUsers > 0;
+		++Lock->NumUsers;
+	}
+
+	UE_CLOGF(bIsContended, LogImgMedia, Verbose,
+		"TmvImgMediaReader %p: frame %d is already being read into FImgMediaFrame %p; waiting for that read to finish.",
+		this, InFrameId, InFrame);
+
+	Lock->Mutex.Lock();
+	return Lock.ToSharedRef();
+}
+
+void FTmvImgMediaReader::ReleaseFrameReadLock(const FImgMediaFrame* InFrame, const TSharedRef<FFrameReadLock>& InLock)
+{
+	InLock->Mutex.Unlock();
+
+	UE::TUniqueLock<UE::FMutex> RegistryLock(FrameReadLocksMutex);
+	if (--InLock->NumUsers == 0)
+	{
+		FrameReadLocks.Remove(InFrame);
+	}
+}
+
 bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TmvImgMedia.ReadFrame %d"), InFrameId));
@@ -864,6 +935,36 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	}
 
 	using namespace UE::ImgMedia;
+
+	// Taken before waiting on the frame lock, so a cancel issued while this read waits still
+	// reaches it and it can bail as soon as it gets the lock.
+	const uint32 CancelGenerationOnEntry = GetCancelGeneration(InFrameId);
+
+	// Held for the rest of the read. A read that waited here then only decodes what the earlier
+	// read left missing, since the tiles that read decoded now resolve as resident.
+	const TSharedRef<FFrameReadLock> FrameReadLock = AcquireFrameReadLock(OutFrame.Get(), InFrameId);
+	ON_SCOPE_EXIT
+	{
+		ReleaseFrameReadLock(OutFrame.Get(), FrameReadLock);
+	};
+
+	const auto IsCanceledAt = [this, InFrameId, CancelGenerationOnEntry, ReadFrameStartT](const TCHAR* InStage) -> bool
+	{
+		if (GTmvReaderHonorFrameCancellation == 0 || GetCancelGeneration(InFrameId) == CancelGenerationOnEntry)
+		{
+			return false;
+		}
+
+		UE_LOGF(LogImgMedia, Verbose,
+			"TmvImgMediaReader: abandoning frame %d at %ls after %.0f ms.",
+			InFrameId, InStage, (FPlatformTime::Seconds() - ReadFrameStartT) * 1000.0);
+		return true;
+	};
+
+	if (IsCanceledAt(TEXT("start")))
+	{
+		return false;
+	}
 
 	TUniquePtr<ITmvMediaDecoderAccessUnit> AccessUnit = CreateAccessUnit(InFrameId);
 	if (!AccessUnit)
@@ -972,6 +1073,17 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 		}
 	}
 
+	// Last point at which abandoning the read is free. Past here the read starts changing state other
+	// reads depend on: ClearInactiveOwnerVisibility unpins tiles in the shared pool, and
+	// TmvSetupMipRequest claims slots in the tile residency, where a slot claimed but never decoded
+	// into reads back as resident on the next pass, so its stale contents would be sampled instead of
+	// re-decoded. Canceling mid-decode would need a cancellation token threaded into
+	// ITmvMediaDecoder::Decode.
+	if (IsCanceledAt(TEXT("mip setup")))
+	{
+		return false;
+	}
+
 	// Get a decoder for this access unit.
 	FTmvDecoderPool::FHandle DecoderHandle = DecoderPool->AcquireDecoder(*DecoderFactory);
 	if (!DecoderHandle.IsValid())
@@ -1002,6 +1114,12 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 		SampleConverter->ClearInactiveOwnerVisibility(ActiveMips);
 	}
 
+	// Requests that need no decode this read, typically because every tile asked for is already
+	// resident. Kept rather than dropped: a virtualized mip's tile descriptors are zeroed above and
+	// only rebuilt from its residency below, and an overflowed tile also leaves nothing to decode.
+	TArray<FTmvMediaDecoderMipRequest> SkippedMipRequests;
+	bool bMissingMip = false;
+
 	for (const TPair<int32, FMediaTileSelection>& TilesPerMip : MipTilesCopy)
 	{
 		const int32 CurrentMipLevel = TilesPerMip.Key;
@@ -1021,6 +1139,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 		if (!MipInfo)
 		{
 			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Missing mip %d for frame %d.", CurrentMipLevel, InFrameId);
+			bMissingMip = true;
 			break;
 		}
 
@@ -1042,7 +1161,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 			return false;	// Abort further reading (for now)
 		case ETmvSetupResult::Skipped:
 			// No new tiles need to be read, continue to the next mip level.
-			MipRequests.RemoveAt(MipRequests.Num()-1, EAllowShrinking::No);
+			SkippedMipRequests.Add(MipRequests.Pop(EAllowShrinking::No));
 			break;
 		default:
 			checkNoEntry();
@@ -1051,63 +1170,88 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	}
 
 	// Update the per-clip overflow hysteresis counter from this frame's total
-	// overflow count across all mip requests.
+	// overflow count across all mip requests, skipped ones included: a mip whose
+	// missing tiles all overflowed is skipped too, since it has nothing to decode.
 	int32 TotalOverflowed = 0;
-	for (const FTmvMediaDecoderMipRequest& MipRequest : MipRequests)
+	for (const TArray<FTmvMediaDecoderMipRequest>* Requests : { &MipRequests, &SkippedMipRequests })
 	{
-		// Overflow count now rides on the (Internal) mip buffer rather than the
-		// ABI-frozen request struct. Non-virtualized buffers never set it (stays 0).
-		if (MipRequest.MipBuffer.IsValid())
+		for (const FTmvMediaDecoderMipRequest& MipRequest : *Requests)
 		{
-			TotalOverflowed += MipRequest.MipBuffer->GetPendingDecodeOverflowCount();
+			// Overflow count now rides on the (Internal) mip buffer rather than the
+			// ABI-frozen request struct. Non-virtualized buffers never set it (stays 0).
+			if (MipRequest.MipBuffer.IsValid())
+			{
+				TotalOverflowed += MipRequest.MipBuffer->GetPendingDecodeOverflowCount();
+			}
 		}
 	}
 	OverflowHysteresis.RecordFrame(TotalOverflowed);
 
-	const double DecodeStartT = FPlatformTime::Seconds();
-	ETmvMediaDecoderResult DecodeResult = DecoderHandle->Decode(*AccessUnit, MipRequests);
-	const double DecodeMs = (FPlatformTime::Seconds() - DecodeStartT) * 1000.0;
-	if (DecodeMs > 200.0)
+	if (MipRequests.IsEmpty())
 	{
-		// Anything past ~200 ms is suspicious for what should be a sub-frame
-		// operation. Logs help correlate against the 10s ImgMedia BlockingFetch
-		// timeout we keep seeing during multi-plate appear events.
-		UE_LOGF(LogImgMedia, Warning,
-			"TmvImgMediaReader: SLOW Decode for frame %d took %.0f ms (mip requests=%d, overflows=%d).",
-			InFrameId, DecodeMs, MipRequests.Num(), TotalOverflowed);
+		// Nothing to decode is only a success when every requested mip was already resident,
+		// typically because an earlier read of this frame decoded it while this one waited. The read
+		// then skips the decode and still publishes the viewports and converter parameters below, so
+		// they reflect its tile selection. A missing mip, nothing visible at all, or tiles that got
+		// no slot still fail it.
+		if (SkippedMipRequests.IsEmpty() || bMissingMip || TotalOverflowed > 0)
+		{
+			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for frame %d.", InFrameId);
+			return false;
+		}
 	}
-	if (DecodeResult != ETmvMediaDecoderResult::Success)
+	else
 	{
-		UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for frame %d.", InFrameId);
-		return false;
+		const double DecodeStartT = FPlatformTime::Seconds();
+		ETmvMediaDecoderResult DecodeResult = DecoderHandle->Decode(*AccessUnit, MipRequests);
+		const double DecodeMs = (FPlatformTime::Seconds() - DecodeStartT) * 1000.0;
+		if (DecodeMs > 200.0)
+		{
+			// Anything past ~200 ms is suspicious for what should be a sub-frame
+			// operation. Logs help correlate against the 10s ImgMedia BlockingFetch
+			// timeout we keep seeing during multi-plate appear events.
+			UE_LOGF(LogImgMedia, Warning,
+				"TmvImgMediaReader: SLOW Decode for frame %d took %.0f ms (mip requests=%d, overflows=%d).",
+				InFrameId, DecodeMs, MipRequests.Num(), TotalOverflowed);
+		}
+		if (DecodeResult != ETmvMediaDecoderResult::Success)
+		{
+			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for frame %d.", InFrameId);
+			return false;
+		}
 	}
 
 	// For virtualized mips, rebuild TileInfoPerMipLevel from the buffer's
 	// residency map so the upload (CopyTileRegions) and the swizzle shader
 	// see slot-based byte offsets instead of natural-tile-index offsets.
 	// Must run AFTER decode (decoder doesn't read this) and BEFORE
-	// CopyTileRegions / SetParams_ThreadSafe.
-	for (const FTmvMediaDecoderMipRequest& MipRequest : MipRequests)
+	// CopyTileRegions / SetParams_ThreadSafe. Skipped mips need it too: their
+	// descriptors were zeroed with the rest, and publishing them as-is would point
+	// every tile of the mip at slot 0.
+	for (const TArray<FTmvMediaDecoderMipRequest>* Requests : { &MipRequests, &SkippedMipRequests })
 	{
-		const FTmvMediaFrameMipInfo& Mi = MipRequest.MipInfo;
-		// Use the buffer's latched decision, not Mi.IsVirtualized() (live CVars):
-		// the decode that just ran could span a CVar toggle, and the rebuild must
-		// match the buffer the decoder actually wrote into.
-		if (!MipRequest.MipBuffer.IsValid() || !MipRequest.MipBuffer->IsAllocatedVirtualized())
+		for (const FTmvMediaDecoderMipRequest& MipRequest : *Requests)
 		{
-			continue;
-		}
-		if (!ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
-		{
-			continue;
-		}
+			const FTmvMediaFrameMipInfo& Mi = MipRequest.MipInfo;
+			// Use the buffer's latched decision, not Mi.IsVirtualized() (live CVars):
+			// the decode that just ran could span a CVar toggle, and the rebuild must
+			// match the buffer the decoder actually wrote into.
+			if (!MipRequest.MipBuffer.IsValid() || !MipRequest.MipBuffer->IsAllocatedVirtualized())
+			{
+				continue;
+			}
+			if (!ConverterParams.TileInfoPerMipLevel.IsValidIndex(Mi.MipLevel))
+			{
+				continue;
+			}
 
-		const FTmvMediaTileResidency* Residency = MipRequest.MipBuffer->GetResidency();
-		if (!Residency)
-		{
-			continue;
+			const FTmvMediaTileResidency* Residency = MipRequest.MipBuffer->GetResidency();
+			if (!Residency)
+			{
+				continue;
+			}
+			FTmvTileDescriptorBuilder::BuildFromResidency(Mi, *Residency, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
 		}
-		FTmvTileDescriptorBuilder::BuildFromResidency(Mi, *Residency, ConverterParams.TileInfoPerMipLevel[Mi.MipLevel]);
 	}
 
 	for (const FTmvMediaDecoderMipRequest& MipRequest : MipRequests)

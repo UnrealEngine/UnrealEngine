@@ -12,6 +12,12 @@
 
 #define ENABLE_PIXEL_STREAMING_2 1
 
+#if defined(MISSING_LIBEPICRTC) && WITH_EDITOR
+// libpicrtc is necessary for editor connections
+#undef WITH_EDITOR
+#define WITH_EDITOR 0
+#endif
+
 #if ENABLE_PIXEL_STREAMING_2
 #if WITH_EDITOR
 #include "IPixelStreaming2Module.h"

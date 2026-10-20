@@ -19,6 +19,9 @@ static TAutoConsoleVariable<int32> CVarAVTMaxAllocPerFrame(
 	ECVF_RenderThreadSafe
 );
 
+/** Replaces the r.VT.AVT.MaxAllocPerFrame budget for the current update when greater than zero. Set by the virtual texture system for updates that run without throttling. */
+int32 GAdaptiveVirtualTextureMaxAllocationsOverride = 0;
+
 static TAutoConsoleVariable<int32> CVarAVTMaxFreePerFrame(
 	TEXT("r.VT.AVT.MaxFreePerFrame"),
 	1,
@@ -794,7 +797,7 @@ void FAdaptiveVirtualTexture::UpdateAllocations(FVirtualTextureSystem* InSystem,
 		}
 
 		// Process allocation requests.
-		const int32 NumToAlloc = CVarAVTMaxAllocPerFrame.GetValueOnRenderThread();
+		const int32 NumToAlloc = GAdaptiveVirtualTextureMaxAllocationsOverride > 0 ? GAdaptiveVirtualTextureMaxAllocationsOverride : CVarAVTMaxAllocPerFrame.GetValueOnRenderThread();
 
 		for (int32 AllocCount = 0; AllocCount < NumToAlloc && RequestsToMap.Num(); AllocCount++)
 		{

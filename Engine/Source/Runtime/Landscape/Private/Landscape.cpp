@@ -7052,6 +7052,7 @@ void ULandscapeInfo::RegisterActorComponent(ULandscapeComponent* Component, bool
 		if (RegisteredComponent == nullptr)
 		{
 			XYtoComponentMap.Add(ComponentKey, Component);
+			RegisteredComponent = Component;
 		}
 		else if (bMapCheck)
 		{
@@ -7075,6 +7076,12 @@ void ULandscapeInfo::RegisterActorComponent(ULandscapeComponent* Component, bool
 			FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 #endif
 		}
+		else
+		{
+			// Without a map check (e.g. at runtime or cook time), still report the overlap :
+			UE_LOGF(LogLandscape, Warning, "Landscape component '%ls' overlaps with '%ls' at location (%d, %d).",
+				*Component->GetPathName(), *RegisteredComponent->GetPathName(), Component->GetSectionBase().X, Component->GetSectionBase().Y);
+		}
 	}
 
 
@@ -7090,6 +7097,14 @@ void ULandscapeInfo::RegisterActorComponent(ULandscapeComponent* Component, bool
 		{
 			SelectedRegionComponents.Add(Component);
 		}
+	}
+
+	// The edit layers merge only processes components mapped to their key, so update flags given to this component while it wasn't mapped
+	// (e.g. while overlapped by another component) have been left pending. Re-arm them on the landscape, or it would consider itself up to date
+	// without them :
+	if (RegisteredComponent == Component && Component->GetLayerUpdateFlagPerMode() != 0)
+	{
+		Component->RequestLayersContentUpdateOnLandscape((ELandscapeLayerUpdateMode)Component->GetLayerUpdateFlagPerMode());
 	}
 #endif
 

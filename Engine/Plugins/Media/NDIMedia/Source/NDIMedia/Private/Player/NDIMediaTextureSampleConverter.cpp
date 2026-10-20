@@ -216,14 +216,14 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 				.SetExtent(FieldSize.X / 2, FieldSize.Y)
 				.SetFormat(PF_B8G8R8A8)
 				.SetNumMips(1)
-				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Dynamic);
+				.SetFlags(ETextureCreateFlags::RenderTargetable);
 			SourceYUVTexture = InRHICmdList.CreateTexture(CreateDesc);
 
 			const FRHITextureCreateDesc CreateAlphaDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverInterlacedAlphaSourceAlphaTexture"))
 				.SetExtent(FieldSize.X, FieldSize.Y)
 				.SetFormat(PF_A8)
 				.SetNumMips(1)
-				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Dynamic);
+				.SetFlags(ETextureCreateFlags::RenderTargetable);
 			SourceAlphaTexture = InRHICmdList.CreateTexture(CreateAlphaDesc);
 		}
 
@@ -252,14 +252,14 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 				.SetExtent(FieldSize.X, FieldSize.Y)
 				.SetFormat(PF_G16)
 				.SetNumMips(1)
-				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::Dynamic);
+				.SetFlags(ETextureCreateFlags::ShaderResource);
 			SourceYTexture = InRHICmdList.CreateTexture(CreateYDesc);
 
 			const FRHITextureCreateDesc CreateUVDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverP216SourceUVTexture"))
 				.SetExtent(PairWidth, FieldSize.Y)
 				.SetFormat(PF_G16R16)
 				.SetNumMips(1)
-				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::Dynamic);
+				.SetFlags(ETextureCreateFlags::ShaderResource);
 			SourceUVTexture = InRHICmdList.CreateTexture(CreateUVDesc);
 
 			if (bHasAlphaPlane)
@@ -268,7 +268,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 					.SetExtent(FieldSize.X, FieldSize.Y)
 					.SetFormat(PF_G16)
 					.SetNumMips(1)
-					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::Dynamic);
+					.SetFlags(ETextureCreateFlags::ShaderResource);
 				SourceA16Texture = InRHICmdList.CreateTexture(CreateADesc);
 			}
 		}

@@ -245,8 +245,10 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Try to launch a local process, and produce a friendly error message if it fails.
+		/// Pass <paramref name="bProvideEmptyStandardInput"/> for tools that must not inherit our own descriptor 0,
+		/// which is not guaranteed to be open in a process the build executor spawned.
 		/// </summary>
-		public static int RunLocalProcess(Process LocalProcess)
+		public static int RunLocalProcess(Process LocalProcess, bool bProvideEmptyStandardInput = false)
 		{
 			int ExitCode = -1;
 
@@ -256,11 +258,22 @@ namespace UnrealBuildTool
 				LocalProcess.StartInfo.UseShellExecute = false;
 				LocalProcess.StartInfo.RedirectStandardOutput = true;
 				LocalProcess.StartInfo.RedirectStandardError = true;
+				if (bProvideEmptyStandardInput)
+				{
+					// Has to be set before Start() to have any effect; the write end is closed straight after.
+					LocalProcess.StartInfo.RedirectStandardInput = true;
+				}
 
 				try
 				{
 					// Start the process up and then wait for it to finish
 					LocalProcess.Start();
+					if (bProvideEmptyStandardInput)
+					{
+						// Redirecting gave the child a fresh pipe for descriptor 0; close our write end immediately
+						// so anything that reads it gets EOF rather than blocking on input that will never arrive.
+						LocalProcess.StandardInput.Close();
+					}
 					LocalProcess.BeginOutputReadLine();
 					LocalProcess.BeginErrorReadLine();
 					LocalProcess.WaitForExit();

@@ -63,7 +63,8 @@
 				"Win64",
 				"Mac",
 				"Linux"
-			]
+			],
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		}
 	]
 }

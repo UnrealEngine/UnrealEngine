@@ -66,4 +66,11 @@ bool ImportPropertyWithNotify(
 	void* PropertyMemory,
 	FPropertyImportContext Ctx);
 
+/**
+ * True when Object is a child actor instance, or a component owned by one, while per-instance
+ * child actor editing is disabled. Such a write does not survive the child's next
+ * reconstruction, so callers should refuse rather than write.
+ */
+bool IsPerInstanceChildActorEditingBlocked(const UObject* Object);
+
 }  // namespace UE::ToolsetRegistry::Internal

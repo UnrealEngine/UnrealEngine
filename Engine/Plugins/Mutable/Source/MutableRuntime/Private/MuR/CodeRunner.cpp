@@ -7994,32 +7994,41 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				int32 FoundMaterialSlotIndex = INDEX_NONE;
+				TArray<int32> FoundMaterialSlotIndexes;
 
 				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
 				if (SkeletalMesh)
 				{
-					FName MaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
-					
-					FoundMaterialSlotIndex = SkeletalMesh->MaterialSlotNames.IndexOfByPredicate(
-					[MaterialSlotName](const FName& Name)
+					// Target the material slot by name.
+					const FName TargetMaterialSlotName = FName(Program.ConstantNames[Args.MaterialSlotName]);
+						
+					const int32 SkeletalMeshMaterialSlotsCount = SkeletalMesh->MaterialSlotNames.Num();
+					FoundMaterialSlotIndexes.Reserve(SkeletalMeshMaterialSlotsCount);
+						
+					for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < SkeletalMeshMaterialSlotsCount; ++MaterialSlotIndex)
 					{
-						return MaterialSlotName == Name;
-					});
-
-					if (FoundMaterialSlotIndex == INDEX_NONE)
-					{
-						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot [%s] not found."), *MaterialSlotName.ToString());
+						const FName SkeletalMeshMaterialSlotName = SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
+						if (TargetMaterialSlotName == SkeletalMeshMaterialSlotName)
+						{
+							FoundMaterialSlotIndexes.Add(MaterialSlotIndex);
+						}
 					}
 
+					if (FoundMaterialSlotIndexes.Num() == 0)
+					{
+						GetLogger().LogInfo(TEXT("Material Modify: SkeletalMesh - Material slot name [%s] not found."), *TargetMaterialSlotName.ToString());
+					}
 				}
 
-				if (FoundMaterialSlotIndex != INDEX_NONE)
+				if (FoundMaterialSlotIndexes.Num() > 0)
 				{
 					TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 					
-					check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
-					Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial); 
+					for (const int32& FoundMaterialSlotIndex : FoundMaterialSlotIndexes)
+					{
+						check(Result->MaterialSlotMaterials.IsValidIndex(FoundMaterialSlotIndex));
+						Result->MaterialSlotMaterials[FoundMaterialSlotIndex].Emplace<FOperation::ADDRESS>(Args.NewMaterial);
+					}
 					
 					StoreSkeletalMesh(Item, Result);
 				}

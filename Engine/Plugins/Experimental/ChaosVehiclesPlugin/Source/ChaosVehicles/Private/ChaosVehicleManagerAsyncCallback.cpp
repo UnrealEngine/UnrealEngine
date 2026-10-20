@@ -55,8 +55,8 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 			}
 		}
 
-		APlayerController* PlayerController = VehicleInput->Vehicle->GetPlayerController();
-		if(PlayerController && PlayerController->IsLocalController() && !bIsResimming)
+		AController* Controller = VehicleInput->Vehicle->GetController();
+		if (Controller && Controller->IsLocalController() && !bIsResimming)
 		{
 			VehicleSim->VehicleInputs = VehicleInput->PhysicsInputs.NetworkInputs.VehicleInputs;
 

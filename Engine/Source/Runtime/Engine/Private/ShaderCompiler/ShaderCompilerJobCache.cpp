@@ -678,6 +678,14 @@ private:
 
 	void InternalSetPriority(FShaderCommonCompileJob* Job, EShaderCompileJobPriority InPriority);
 
+	/**
+	 * Marks the job Cancelled and returns true if it was cancelled via RemoveAllPendingJobsWithId while its SubmitJob
+	 * task or async DDC query was in flight. Cancellation already accounts for the job in the pending and outstanding
+	 * job counts, so the caller must drop a cancelled job without further processing. Requires JobLock to be
+	 * write-locked.
+	 */
+	static bool TryMarkJobCancelled(FShaderCommonCompileJob& Job);
+
 	/** Looks for or adds an entry for the given hash in the cache.  Returns cached output if it exists, or may initialize DDC request if one has been issued. */
 	FShaderCacheLoadContext FindOrAdd(const FShaderCompilerInputHash& Hash, FShaderCommonCompileJob* Job, const bool bCheckDDC);
 
@@ -1339,6 +1347,20 @@ void FShaderJobCache::OnSubmitJobComplete()
 	}
 }
 
+bool FShaderJobCache::TryMarkJobCancelled(FShaderCommonCompileJob& Job)
+{
+	// Cancellation unlinks the job from PendingSubmitJobTaskJobs
+	if (Job.PrevLink)
+	{
+		check(Job.JobIndex != INDEX_NONE);
+		return false;
+	}
+
+	UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p with pending SubmitJob call.", &Job);
+	Job.UpdateStatus(EShaderCompileJobStatus::Cancelled);
+	return true;
+}
+
 void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 {
 	// Set thread local so DDC query callback can detect if it's in the same thread, and we need to run through the non-async code path.
@@ -1372,16 +1394,11 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 		double StallStart = FPlatformTime::Seconds();
 		JobLock.WriteLock();
 
-		// Job was linked in PendingSubmitJobTaskJobs before calling SubmitJob -- if it's not linked now, it means it was cancelled via
-		// call to RemoveAllPendingJobsWithId, so we can ignore it and just return.
-		if (!Job->PrevLink)
+		if (TryMarkJobCancelled(*Job))
 		{
-			UE_LOGF(LogShaderCompilers, Display, "Cancelled job 0x%p with pending SubmitJob call.", Job);
-			Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 			JobLock.WriteUnlock();
 			return;
 		}
-		check(Job->JobIndex != INDEX_NONE);
 
 		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, bCheckDDC);
 
@@ -1461,16 +1478,11 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			bJobCacheLocked = true;
 			JobLock.WriteLock();
 
-			// Job was linked in PendingSubmitJobTaskJobs before calling SubmitJob -- if it's not linked now, it means it was cancelled via
-			// call to RemoveAllPendingJobsWithId, so we can ignore it and just return.
-			if (!Job->PrevLink)
+			if (TryMarkJobCancelled(*Job))
 			{
-				UE_LOGF(LogShaderCompilers, Log, "Cancelled job 0x%p with pending SubmitJob call.", Job);
-				Job->UpdateStatus(EShaderCompileJobStatus::Cancelled);
 				JobLock.WriteUnlock();
 				return;
 			}
-			check(Job->JobIndex != INDEX_NONE);
 		}
 
 		// If an async DDC request is in flight, that will add the job to the pending queue for processing when the request completes,
@@ -1540,9 +1552,16 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 					else // if preprocessing ran and failed, finish the job immediately
 					{
 						JobLock.WriteLock();
-						Unlink(*Job); // from PendingSubmitJobTaskJobs
-						JobLock.WriteUnlock();
-						ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
+						if (TryMarkJobCancelled(*Job))
+						{
+							JobLock.WriteUnlock();
+						}
+						else
+						{
+							Unlink(*Job); // from PendingSubmitJobTaskJobs
+							JobLock.WriteUnlock();
+							ProcessFinishedJob(Job, EShaderCompileJobStatus::Skipped);
+						}
 					}
 
 					OnSubmitJobComplete();

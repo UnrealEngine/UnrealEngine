@@ -89,7 +89,8 @@ void FAnimNode_SequencerMixerTarget::ApplySequencerMixedPose(FPoseContext& Outpu
 		FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, LODLevel);
 
 		// Use the output pose in the mixer as the 'base pose'- push this pose first.
-		FKeyframeState Keyframe = EvaluationVM.MakeUninitializedKeyframe(false);
+		// Start from the reference pose because RemapPose skips LOD bones that are not in the source's required bones.
+		FKeyframeState Keyframe = EvaluationVM.MakeReferenceKeyframe(false);
 		FGenerationTools::RemapPose(Output, Keyframe.Pose);
 		Keyframe.Curves.CopyFrom(Output.Curve);
 		// TODO: There is not a remap attributes the other way- do we need one?

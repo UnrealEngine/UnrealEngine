@@ -61,16 +61,20 @@ inline int __builtin_ctz(unsigned long x) {
 
 #ifndef __clang__
 inline int __builtin_clzll(uint64_t x) {
-#if defined(_M_X64) || defined(__x86_64__)
-    return (int)__lzcnt64(x);
-#elif defined(_M_ARM64)
+// BEGIN EPIC MOD
+#if defined(_M_ARM64EC) || defined(_M_ARM64)
+    // ARM64EC also defines x64 compatibility macros, but its compiler does not
+    // provide __lzcnt64, so it must use the ARM-compatible fallback first.
     unsigned long index;
     int count = sizeof(uint64_t) * CHAR_BIT;
     if (_BitScanReverse64(&index, x)) {
         count = count - 1 - index;
     }
     return count;
+#elif defined(_M_X64) || defined(__x86_64__)
+    return (int)__lzcnt64(x);
 #endif
+// END EPIC MOD
 }
 #endif
 

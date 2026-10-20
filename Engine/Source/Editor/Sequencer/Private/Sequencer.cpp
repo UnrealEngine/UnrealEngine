@@ -1944,10 +1944,18 @@ void FSequencer::RerunConstructionScripts()
 
 	for (TWeakObjectPtr<AActor> BoundActor : BoundActors)
 	{
-		if (BoundActor.IsValid())
+		AActor* Actor = BoundActor.Get();
+		if (!Actor)
 		{
-			BoundActor.Get()->RerunConstructionScripts();
+			continue;
 		}
+
+		if (!Actor->GetWorld())
+		{
+			continue;
+		}
+
+		Actor->RerunConstructionScripts();
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

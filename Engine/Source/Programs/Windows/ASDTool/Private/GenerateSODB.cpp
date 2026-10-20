@@ -2,16 +2,10 @@
 
 #include "ASDToolCommands.h"
 
-// initguid.h must be included before any D3D12 headers to instantiate GUIDs
-#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <initguid.h>
-#include <D3D12.h>
-THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
-
 #include "SODBFile.h"
 #include "ASDToolShaderUtils.h"
+#include "ASDD3D12Utils.h"
+#include "ASDSqlUtils.h"
 #include "D3D12ShaderUtils.h"
 
 #include "Misc/CommandLine.h"
@@ -50,7 +44,8 @@ struct FGenerateSODBArgs
 	bool bSingleThreaded = false;
 	bool bCleanOutput    = false;
 	bool bSplitSODB      = false;
-	bool bDirectWrite    = false;
+	bool bDirectWrite    = true;   // Direct SQLite write (default). D3D12 API path (-D3D12Write) is known-broken for graphics PSOs.
+	bool bValidatePSOs   = false;  // -ValidatePSOs: compile all collected PSOs via D3D12 debug device to validate streams
 };
 
 //--------------------------------------------------------------------------------------------------
@@ -90,29 +85,30 @@ struct FGenerateSODBStats
 
 static void PrintGenerateSODBUsage()
 {
-	UE_LOGF(LogASDTool, Display, "GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders");
-	UE_LOGF(LogASDTool, Display, "  Extracts shader DXBC bytecode from cooked shader archives and writes");
-	UE_LOGF(LogASDTool, Display, "  them into SODB files for DirectX Advanced Shader Delivery.");
-	UE_LOGF(LogASDTool, Display, "");
-	UE_LOGF(LogASDTool, Display, "Required flags:");
-	UE_LOGF(LogASDTool, Display, "    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located");
-	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>: directory where the .sodb files will be created");
-	UE_LOGF(LogASDTool, Display, "    -Name=<string>: application name (e.g. MyGame)");
-	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
-	UE_LOGF(LogASDTool, Display, "    -Engine=<string>: engine name (e.g. UnrealEngine5.8)");
-	UE_LOGF(LogASDTool, Display, "At least one collection source (required):");
-	UE_LOGF(LogASDTool, Display, "    -AllCompute: collect all compute shaders from bytecode archives");
-	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
-	UE_LOGF(LogASDTool, Display, "Optional grouping:");
-	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
-	UE_LOGF(LogASDTool, Display, "Optional filtering flags:");
-	UE_LOGF(LogASDTool, Display, "    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)");
-	UE_LOGF(LogASDTool, Display, "Optional misc flags:");
-	UE_LOGF(LogASDTool, Display, "    -OneThread: don't parallelize extraction");
-	UE_LOGF(LogASDTool, Display, "    -Clean: delete existing .sodb files in the output directory before generating");
-	UE_LOGF(LogASDTool, Display, "    -DirectWrite: write SODB via direct SQLite instead of D3D12 API (faster)");
-	UE_LOGF(LogASDTool, Display, "    -SplitSODB: create separate SODB files per shader type (default: single file)");
-	UE_LOGF(LogASDTool, Display, "    -Help: print this help message");
+	UE_LOG(LogASDTool, Display, TEXT("GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders"));
+	UE_LOG(LogASDTool, Display, TEXT("  Extracts shader DXBC bytecode from cooked shader archives and writes"));
+	UE_LOG(LogASDTool, Display, TEXT("  them into SODB files for DirectX Advanced Shader Delivery."));
+	UE_LOG(LogASDTool, Display, TEXT(""));
+	UE_LOG(LogASDTool, Display, TEXT("Required flags:"));
+	UE_LOG(LogASDTool, Display, TEXT("    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located"));
+	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>: directory where the .sodb files will be created"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>: application name (e.g. MyGame)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name (e.g. UnrealEngine5.8)"));
+	UE_LOG(LogASDTool, Display, TEXT("At least one collection source (required):"));
+	UE_LOG(LogASDTool, Display, TEXT("    -AllCompute: collect all compute shaders from bytecode archives"));
+	UE_LOG(LogASDTool, Display, TEXT("    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)"));
+	UE_LOG(LogASDTool, Display, TEXT("Optional grouping:"));
+	UE_LOG(LogASDTool, Display, TEXT("    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups"));
+	UE_LOG(LogASDTool, Display, TEXT("Optional filtering flags:"));
+	UE_LOG(LogASDTool, Display, TEXT("    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)"));
+	UE_LOG(LogASDTool, Display, TEXT("Optional misc flags:"));
+	UE_LOG(LogASDTool, Display, TEXT("    -OneThread: don't parallelize extraction"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Clean: delete existing .sodb files in the output directory before generating"));
+	UE_LOG(LogASDTool, Display, TEXT("    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
 }
 
 static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
@@ -123,7 +119,8 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	OutArgs.bSingleThreaded = FParse::Param(CmdLine, TEXT("OneThread"));
 	OutArgs.bCleanOutput    = FParse::Param(CmdLine, TEXT("Clean"));
 	OutArgs.bSplitSODB      = FParse::Param(CmdLine, TEXT("SplitSODB"));
-	OutArgs.bDirectWrite    = FParse::Param(CmdLine, TEXT("DirectWrite"));
+	OutArgs.bDirectWrite    = !FParse::Param(CmdLine, TEXT("D3D12Write"));
+	OutArgs.bValidatePSOs   = FParse::Param(CmdLine, TEXT("ValidatePSOs"));
 
 	FParse::Value(CmdLine, TEXT("-ShaderCodeDir="), OutArgs.ShaderCodeDir);
 	FParse::Value(CmdLine, TEXT("-ShkDir="),        OutArgs.ShkDir);
@@ -529,6 +526,109 @@ static int32 CollectComputePSOs(
 }
 
 //--------------------------------------------------------------------------------------------------
+// LookupShaderDXBC
+// Look up a shader hash in the pre-loaded cache and return its DXBC + full UE blob.
+// Returns false if the hash is zero, not found, or has invalid DXBC magic.
+//--------------------------------------------------------------------------------------------------
+
+static bool LookupShaderDXBC(
+	const FShaderCacheMap& ShaderCache,
+	const FShaderHash& Hash,
+	TArray<uint8>& OutDXBC,
+	TArray<uint8>& OutFullBlob)
+{
+	if (Hash.IsZero())
+	{
+		return false;
+	}
+	const FCachedShaderEntry* Entry = ShaderCache.Find(Hash);
+	if (!Entry || Entry->DXBCData.IsEmpty())
+	{
+		UE_LOG(LogASDTool, Verbose, TEXT("  Shader not found in cache: %s"), *Hash.ToString());
+		return false;
+	}
+	uint32 EntryDXBCMagic = 0;
+	if (Entry->DXBCData.Num() >= 4)
+	{
+		FMemory::Memcpy(&EntryDXBCMagic, Entry->DXBCData.GetData(), sizeof(uint32));
+	}
+	if (Entry->DXBCData.Num() >= 4 && EntryDXBCMagic != 0x43425844)
+	{
+		UE_LOG(LogASDTool, Warning, TEXT("  Shader has invalid DXBC magic: %s"), *Hash.ToString());
+		return false;
+	}
+	OutDXBC     = Entry->DXBCData;
+	OutFullBlob = Entry->FullBlob;
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------
+// ProcessGraphicsPSO
+// Resolves per-stage DXBC from the shader cache, translates the graphics descriptor to D3D12 state,
+// builds the root signature and pipeline state stream, and stores the result in the group.
+// Returns: 1 = stored, 0 = duplicate, -1 = failed.
+//--------------------------------------------------------------------------------------------------
+
+static int32 ProcessGraphicsPSO(
+	const FPipelineCacheFileFormatPSO& PSO,
+	const FShaderCacheMap& ShaderCache,
+	FSODBGroup* Group)
+{
+	const FPipelineCacheFileFormatPSO::GraphicsDescriptor& GD = PSO.GraphicsDesc;
+
+	// Hash the full PSO descriptor for the entry key.
+	const uint32 PSOHash32 = GetTypeHash(PSO);
+	const FShaderHash PSOKeyHash = FXxHash64::HashBuffer(&PSOHash32, sizeof(PSOHash32));
+
+	// Resolve per-stage DXBC (native bytecode) and full UE blobs (for root sig extraction)
+	TArray<uint8> StageDXBC[SF_NumGraphicsFrequencies];
+	TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+
+	const bool bHasVS = LookupShaderDXBC(ShaderCache, GD.VertexShader,        StageDXBC[SF_Vertex],        StageBlob[SF_Vertex]);
+	const bool bHasPS = LookupShaderDXBC(ShaderCache, GD.FragmentShader,      StageDXBC[SF_Pixel],         StageBlob[SF_Pixel]);
+	const bool bHasGS = LookupShaderDXBC(ShaderCache, GD.GeometryShader,      StageDXBC[SF_Geometry],      StageBlob[SF_Geometry]);
+	const bool bHasMS = LookupShaderDXBC(ShaderCache, GD.MeshShader,          StageDXBC[SF_Mesh],          StageBlob[SF_Mesh]);
+	const bool bHasAS = LookupShaderDXBC(ShaderCache, GD.AmplificationShader, StageDXBC[SF_Amplification], StageBlob[SF_Amplification]);
+
+	if (!bHasVS && !bHasMS)
+	{
+		return -1; // failed
+	}
+
+	// Translate RHI state to D3D12 structs
+	FD3D12GraphicsPSOState PSOState;
+	TArray<D3D12_INPUT_ELEMENT_DESC> InputElements;
+	if (!TranslateGraphicsDescToD3D12(GD, PSOState, InputElements))
+	{
+		UE_LOG(LogASDTool, Warning, TEXT("  Failed to translate graphics PSO state (key=%s)"), *PSOKeyHash.ToString());
+		return -1;
+	}
+
+	// Build root signature
+	TRefCountPtr<ID3DBlob> RootSigBlob;
+	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !InputElements.IsEmpty(), RootSigBlob))
+	{
+		UE_LOG(LogASDTool, Warning, TEXT("  Root sig build failed for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
+		return -1;
+	}
+
+	// Build pipeline state stream
+	TArray<uint8> StreamBuffer;
+	if (!BuildGraphicsPipelineStateStream(PSOState, RootSigBlob->GetBufferPointer(), RootSigBlob->GetBufferSize(), StageDXBC, StreamBuffer))
+	{
+		UE_LOG(LogASDTool, Warning, TEXT("  Failed to build pipeline state stream for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
+		return -1;
+	}
+
+	// Store in group
+	if (Group->StoreGraphicsPSO(PSOKeyHash, StageDXBC, RootSigBlob.GetReference(), MoveTemp(StreamBuffer), MoveTemp(InputElements)))
+	{
+		return 1; // stored
+	}
+	return 0; // duplicate
+}
+
+//--------------------------------------------------------------------------------------------------
 // CollectPipelineFileCachePSOs
 // Loads each .upipelinecache file from -BundleDir and processes all PSO types:
 //   - Graphics: resolves per-stage shader hashes from the cache map, builds a merged root
@@ -545,6 +645,11 @@ static int32 CollectPipelineFileCachePSOs(
 	TMap<FString, TUniquePtr<FSODBGroup>>& Groups,
 	FGenerateSODBStats& OutStats)
 {
+	// Initialize GPixelFormats platform format fields so that TranslateGraphicsDescToD3D12
+	// can correctly map EPixelFormat -> DXGI format for RT formats and DSV format.
+	// bUseD24=false matches r.D3D12.Depth24Bit default (PF_DepthStencil -> D32_FLOAT_S8X24).
+	InitializeD3D12PixelFormats(/*bUseD24=*/false);
+
 	TArray<FString> CacheFiles;
 	IFileManager::Get().FindFiles(CacheFiles, *Args.BundleDir, TEXT(".upipelinecache"));
 
@@ -589,32 +694,6 @@ static int32 CollectPipelineFileCachePSOs(
 			continue;
 		}
 
-		// Helper: look up a shader hash in the cache and return its DXBC + full blob.
-		// Logs at Verbose when a non-zero hash is missing -- indicates a cache/cook mismatch.
-		auto GetStageDXBC = [&](const FShaderHash& Hash, TArray<uint8>& OutDXBC, TArray<uint8>& OutFullBlob) -> bool
-		{
-			if (Hash.IsZero())
-			{
-				return false;
-			}
-			const FCachedShaderEntry* Entry = ShaderCache.Find(Hash);
-			if (!Entry || Entry->DXBCData.IsEmpty())
-			{
-				UE_LOGF(LogASDTool, Verbose, "  Shader not found in cache: %ls", *Hash.ToString());
-				return false;
-			}
-			uint32 EntryDXBCMagic = 0;
-			if (Entry->DXBCData.Num() >= 4) { FMemory::Memcpy(&EntryDXBCMagic, Entry->DXBCData.GetData(), sizeof(uint32)); }
-			if (Entry->DXBCData.Num() >= 4 && EntryDXBCMagic != 0x43425844)
-			{
-				UE_LOGF(LogASDTool, Warning, "  Shader has invalid DXBC magic: %ls", *Hash.ToString());
-				return false;
-			}
-			OutDXBC     = Entry->DXBCData;
-			OutFullBlob = Entry->FullBlob;
-			return true;
-		};
-
 		for (const FPipelineCacheFileFormatPSO& PSO : PSOs)
 		{
 			switch (PSO.Type)
@@ -622,58 +701,10 @@ static int32 CollectPipelineFileCachePSOs(
 				case FPipelineCacheFileFormatPSO::DescriptorType::Graphics:
 				{
 					++TotalGraphicsProcessed;
-					const FPipelineCacheFileFormatPSO::GraphicsDescriptor& GD = PSO.GraphicsDesc;
-					// Hash the full PSO descriptor using the engine-provided GetTypeHash, which covers all PSO state
-					// fields (shaders, blend, depth, raster, RT formats etc.) via a carefully constructed CRC32 chain.
-					// We intentionally rely on GetTypeHash rather than hashing the raw struct bytes -- the struct
-					// contains padding and may grow over time, and raw memory hashing would produce incorrect or
-					// unstable keys. The result is 32 bits, widened to FShaderHash (64-bit) for storage uniformity.
-					const uint32 PSOHash32 = GetTypeHash(PSO);
-					const FShaderHash PSOKeyHash = FXxHash64::HashBuffer(&PSOHash32, sizeof(PSOHash32));
-
-					TArray<uint8> DXBC_VS, DXBC_PS, DXBC_GS, DXBC_MS, DXBC_AS;
-					TArray<uint8> Blob_VS, Blob_PS, Blob_GS, Blob_MS, Blob_AS;
-
-					bool bHasVS = GetStageDXBC(GD.VertexShader,        DXBC_VS, Blob_VS);
-					bool bHasPS = GetStageDXBC(GD.FragmentShader,      DXBC_PS, Blob_PS);
-					bool bHasGS = GetStageDXBC(GD.GeometryShader,      DXBC_GS, Blob_GS);
-					bool bHasMS = GetStageDXBC(GD.MeshShader,          DXBC_MS, Blob_MS);
-					bool bHasAS = GetStageDXBC(GD.AmplificationShader, DXBC_AS, Blob_AS);
-
-					// Must have at least VS (traditional raster) or MS (mesh shader pipeline)
-					if (!bHasVS && !bHasMS)
-					{
-						++GraphicsFailed;
-						continue;
-					}
-
-					// Build merged root signature across all active stages
-					TRefCountPtr<ID3DBlob> RootSigBlob;
-					{
-						TArray<TConstArrayView<uint8>> StageBlobs;
-						if (!Blob_VS.IsEmpty()) StageBlobs.Add(TConstArrayView<uint8>(Blob_VS));
-						if (!Blob_PS.IsEmpty()) StageBlobs.Add(TConstArrayView<uint8>(Blob_PS));
-						if (!Blob_GS.IsEmpty()) StageBlobs.Add(TConstArrayView<uint8>(Blob_GS));
-						if (!Blob_MS.IsEmpty()) StageBlobs.Add(TConstArrayView<uint8>(Blob_MS));
-						if (!Blob_AS.IsEmpty()) StageBlobs.Add(TConstArrayView<uint8>(Blob_AS));
-
-						if (!BuildGraphicsShaderRootSignature(TConstArrayView<TConstArrayView<uint8>>(StageBlobs), D3D12_RESOURCE_BINDING_TIER_3, RootSigBlob))
-						{
-							UE_LOGF(LogASDTool, Warning, "  Root sig build failed for graphics PSO (key=%ls)", *PSOKeyHash.ToString());
-							++GraphicsFailed;
-							continue;
-						}
-					}
-
-					if (Group->StoreGraphicsPSO(PSOKeyHash, DXBC_VS, DXBC_PS, DXBC_GS, DXBC_MS, DXBC_AS, RootSigBlob.GetReference()))
-					{
-						++GraphicsWritten;
-					}
-					else
-					{
-						++GraphicsDuplicates;
-					}
-
+					const int32 Result = ProcessGraphicsPSO(PSO, ShaderCache, Group);
+					if (Result > 0)      { ++GraphicsWritten; }
+					else if (Result < 0) { ++GraphicsFailed; }
+					else                 { ++GraphicsDuplicates; }
 					break;
 				}
 
@@ -703,7 +734,7 @@ static int32 CollectPipelineFileCachePSOs(
 					{
 						// Compute collection not active -- collect this PSO directly from the cache map.
 						TArray<uint8> DXBC, FullBlob;
-						if (GetStageDXBC(ComputeHash, DXBC, FullBlob))
+						if (LookupShaderDXBC(ShaderCache, ComputeHash, DXBC, FullBlob))
 						{
 							TRefCountPtr<ID3DBlob> RootSigBlob;
 							TConstArrayView<uint8> BlobView(FullBlob.GetData(), FullBlob.Num());
@@ -763,10 +794,50 @@ static int32 CollectPipelineFileCachePSOs(
 }
 
 //--------------------------------------------------------------------------------------------------
+// ValidateCollectedPSOs
+// Compiles all collected PSO streams via a D3D12 debug device to surface detailed error messages
+// that the IHV compiler DLL/EXE does not provide. Optional -- triggered by -ValidatePSOs.
+//--------------------------------------------------------------------------------------------------
+
+static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& Groups)
+{
+	FPSODebugCompiler Compiler;
+	if (!Compiler.Init())
+	{
+		UE_LOG(LogASDTool, Warning, TEXT("  PSO validation skipped -- D3D12 debug device init failed."));
+		return;
+	}
+
+	int32 TotalValidated = 0;
+	int32 TotalFailed = 0;
+
+	for (const auto& Pair : Groups)
+	{
+		const FSODBGroup& Group = *Pair.Value;
+		for (const FSODBEntry& Entry : Group.CollectedEntries)
+		{
+			const FString Label = FString::Printf(TEXT("%s/%s"),
+				Entry.bIsGraphics ? TEXT("gfx") : TEXT("cs"),
+				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
+
+			if (!Compiler.Compile(Entry.StreamData, Label))
+			{
+				++TotalFailed;
+			}
+			++TotalValidated;
+		}
+	}
+
+	UE_LOG(LogASDTool, Display, TEXT("  PSO validation: %d/%d passed (%d failed)"),
+		TotalValidated - TotalFailed, TotalValidated, TotalFailed);
+}
+
+//--------------------------------------------------------------------------------------------------
 // WriteSODBFiles
-// Opens one ISODBFile writer per group and writes all FSODBEntry instances collected during
-// CollectComputePSOs and CollectPipelineFileCachePSOs. Uses the D3D12 API path by default;
-// -DirectWrite uses the SQLite path instead.
+// Opens one ISODBFile writer per group and writes all FSODBEntry instances.
+// Default: direct SQLite write (FSqlSODBFile) -- correct and faster.
+// -D3D12Write: D3D12 API path (FD3D12SODBFile) -- known-broken for graphics PSOs
+//   (StorePipelineStateDesc writes corrupt SQL state data; to be investigated with MS).
 //--------------------------------------------------------------------------------------------------
 
 static int32 WriteSODBFiles(
@@ -806,7 +877,7 @@ static int32 WriteSODBFiles(
 		TUniquePtr<ISODBFile> Writer;
 		if (Args.bDirectWrite)
 		{
-			Writer = MakeUnique<FDirectSODBFile>();
+			Writer = MakeUnique<FSqlSODBFile>();
 		}
 		else
 		{
@@ -904,8 +975,9 @@ static void PrintStats(
 //   Step 3:  Pre-load shader bytecode cache (all SM6 archives -> FShaderCacheMap)
 //   Step 4a: Collect compute PSOs from shader cache (if -ShkDir or -AllCompute)
 //   Step 4b: Collect PSOs from pipeline cache files (if -BundleDir: graphics + compute)
-//   Step 5:  Write SODB files (one per group, batch write of all collected entries)
-//   Step 6:  Print per-group results and generation summary
+//   Step 5:  Validate collected PSOs via D3D12 debug device (if -ValidatePSOs)
+//   Step 6:  Write SODB files (one per group, batch write of all collected entries)
+//   Step 7:  Print per-group results and generation summary
 //--------------------------------------------------------------------------------------------------
 
 int32 GenerateSODBs()
@@ -987,7 +1059,16 @@ int32 GenerateSODBs()
 	}
 
 	// -------------------------------------------------------------------------
-	// Step 5: Write SODB files
+	// Step 5: Validate collected PSOs via D3D12 debug device (optional)
+	// -------------------------------------------------------------------------
+
+	if (Args.bValidatePSOs)
+	{
+		ValidateCollectedPSOs(Groups);
+	}
+
+	// -------------------------------------------------------------------------
+	// Step 6: Write SODB files
 	// -------------------------------------------------------------------------
 
 	Result = WriteSODBFiles(Args, Groups);
@@ -997,7 +1078,7 @@ int32 GenerateSODBs()
 	}
 
 	// -------------------------------------------------------------------------
-	// Step 6: Print summary
+	// Step 7: Print summary
 	// -------------------------------------------------------------------------
 
 	Stats.ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TotalStartCycles);

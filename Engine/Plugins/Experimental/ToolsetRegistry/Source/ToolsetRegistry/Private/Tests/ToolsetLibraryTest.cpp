@@ -1,10 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Components/ChildActorComponent.h"
+#include "Components/SceneComponent.h"
 #include "CoreMinimal.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -17,6 +22,7 @@
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetLibraryImpl.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -1509,6 +1515,152 @@ void FToolsetLibrarySpec::Define()
 			TestTrue(TEXT("SetProp"), UToolsetLibrary::SetObjectProperties(
 				TestObject, JsonToString(JsonObject.ToSharedRef())));
 			TestTrue(TEXT("Property written"), TestObject->VisibleProperty);
+		});
+	});
+
+	Describe(TEXT("SetObjectProperties child actor policy"), [this]()
+	{
+		// RAII helper: drives cac.ExperimentalAllowPerInstanceChildActorProperties for the
+		// duration of a test and restores it on scope exit so tests can't leak into each other.
+		struct FScopedPerInstanceChildActorCVar
+		{
+			IConsoleVariable* Variable = nullptr;
+			int32 SavedValue = 0;
+
+			explicit FScopedPerInstanceChildActorCVar(int32 NewValue)
+			{
+				Variable = IConsoleManager::Get().FindConsoleVariable(
+					TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties"));
+				if (Variable)
+				{
+					SavedValue = Variable->GetInt();
+					Variable->Set(NewValue, ECVF_SetByCode);
+				}
+			}
+
+			~FScopedPerInstanceChildActorCVar()
+			{
+				if (Variable)
+				{
+					Variable->Set(SavedValue, ECVF_SetByCode);
+				}
+			}
+		};
+
+		// Sets ParentComponent through OverrideParentComponent rather than driving the real child
+		// actor spawn, which has early-outs a fixture should not depend on. The component is
+		// added as an instance component because ParentComponent is weak.
+		struct FChildActorFixture
+		{
+			UWorld* World = nullptr;
+			AActor* Holder = nullptr;
+			UChildActorComponent* ParentComponent = nullptr;
+			AActor* ChildActor = nullptr;
+
+			FChildActorFixture()
+			{
+				World = UWorld::CreateWorld(EWorldType::Editor, false);
+				Holder = World->SpawnActor<AActor>();
+				ParentComponent = NewObject<UChildActorComponent>(Holder);
+				Holder->AddInstanceComponent(ParentComponent);
+
+				FActorSpawnParameters SpawnParameters;
+				SpawnParameters.OverrideParentComponent = ParentComponent;
+				ChildActor = World->SpawnActor<AActor>(
+					AActor::StaticClass(), FTransform::Identity, SpawnParameters);
+			}
+
+			~FChildActorFixture()
+			{
+				World->DestroyWorld(false);
+				World->RemoveFromRoot();
+			}
+		};
+
+		It(TEXT("blocks a child actor instance when per-instance editing is disabled."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(0);
+			FChildActorFixture Fixture;
+
+			TestTrue(TEXT("Child actor recognised"), Fixture.ChildActor->IsChildActor());
+			TestTrue(TEXT("Blocked"),
+				IsPerInstanceChildActorEditingBlocked(Fixture.ChildActor));
+		});
+
+		It(TEXT("allows a child actor instance when per-instance editing is enabled."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(1);
+			FChildActorFixture Fixture;
+
+			TestFalse(TEXT("Not blocked"),
+				IsPerInstanceChildActorEditingBlocked(Fixture.ChildActor));
+		});
+
+		It(TEXT("blocks a component owned by a child actor when per-instance editing is disabled."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(0);
+			FChildActorFixture Fixture;
+
+			// USceneComponent rather than UActorComponent, which is abstract.
+			USceneComponent* OwnedComponent = NewObject<USceneComponent>(Fixture.ChildActor);
+			Fixture.ChildActor->AddInstanceComponent(OwnedComponent);
+
+			TestTrue(TEXT("Blocked through the owning actor"),
+				IsPerInstanceChildActorEditingBlocked(OwnedComponent));
+		});
+
+		It(TEXT("allows an actor that is not a child actor."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(0);
+			FChildActorFixture Fixture;
+
+			TestFalse(TEXT("Holder is not a child actor"), Fixture.Holder->IsChildActor());
+			TestFalse(TEXT("Not blocked"),
+				IsPerInstanceChildActorEditingBlocked(Fixture.Holder));
+		});
+
+		It(TEXT("allows an object that is not an actor or component."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(0);
+
+			TestFalse(TEXT("Not blocked"),
+				IsPerInstanceChildActorEditingBlocked(NewObject<UToolsetJsonTestObject>()));
+		});
+
+		// No end-to-end counterpart with the CVar enabled: that write crashes the editor, which
+		// is the bug being fixed. The enabled case is covered against the predicate above.
+		It(TEXT("rejects SetObjectProperties on a child actor instance and writes nothing."), [this]()
+		{
+			const FScopedPerInstanceChildActorCVar CVar(0);
+			FChildActorFixture Fixture;
+			const FString ChildActorPath = Fixture.ChildActor->GetPathName();
+
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("bCanBeDamaged"), false);
+			const FString PropertiesJson = JsonToString(JsonObject.ToSharedRef());
+
+			// Same payload on the non-child Holder first: without it, the unchanged-value check
+			// below would also pass for a payload that never writes anything.
+			TestTrue(TEXT("Payload writes on a non-child actor"),
+				UToolsetLibrary::SetObjectProperties(Fixture.Holder, PropertiesJson));
+			TestFalse(TEXT("Holder was written"), Fixture.Holder->CanBeDamaged());
+
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, &Fixture, &PropertiesJson]()
+				{
+					TestFalse(TEXT("SetProp returns false"),
+						UToolsetLibrary::SetObjectProperties(Fixture.ChildActor, PropertiesJson));
+				});
+
+			TestTrue(TEXT("Child actor was not written"), Fixture.ChildActor->CanBeDamaged());
+
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Names the CVar that gates the write"),
+				Exception.Contains(TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties")));
+			TestTrue(TEXT("Points at the ChildActorTemplate"),
+				Exception.Contains(TEXT("ChildActorTemplate")));
+			TestTrue(TEXT("Names the object"), Exception.Contains(ChildActorPath));
 		});
 	});
 

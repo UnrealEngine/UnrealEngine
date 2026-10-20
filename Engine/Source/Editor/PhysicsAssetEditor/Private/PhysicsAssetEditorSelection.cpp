@@ -351,8 +351,6 @@ FPhysicsAssetEditorSelectionIterator::FPhysicsAssetEditorSelectionIterator(const
 	, FilteredElementIndex(0)
 	, ParentElementIndex(0)
 {
-	check(ParentSelection != nullptr);
-
 	// Find first element of the filtered type.
 	while (IsValid() && !GetElement().HasType(ElementTypeFlags))
 	{
@@ -429,7 +427,7 @@ const FPhysicsAssetEditorSelectionIterator::Element* FPhysicsAssetEditorSelectio
 
 bool FPhysicsAssetEditorSelectionIterator::IsValid() const
 {
-	return ParentSelection->SelectedElements().IsValidIndex(ParentElementIndex);
+	return ParentSelection && ParentSelection->SelectedElements().IsValidIndex(ParentElementIndex);
 }
 
 const FPhysicsAssetEditorSelectionIterator::Element& FPhysicsAssetEditorSelectionIterator::GetElement()

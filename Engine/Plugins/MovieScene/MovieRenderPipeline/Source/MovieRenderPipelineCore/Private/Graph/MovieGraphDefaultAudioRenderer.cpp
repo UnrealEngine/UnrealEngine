@@ -16,6 +16,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "HAL/IConsoleManager.h"
 #include "LevelSequencePlayer.h"
+#include "Misc/Optional.h"
 #include "MoviePipelineQueue.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineDataTypes.h"
@@ -37,6 +38,10 @@ static TAutoConsoleVariable<int32> CVarAudioLatencyCompensationFrames(
 
 namespace
 {
+	// Pre-render value of au.NeverDisableSubmixes. Kept at file scope (rather than on FAudioState) so it can be
+	// restored from the const teardown path without header changes; only one pipeline renders at a time.
+	TOptional<int32> PrevNeverDisableSubmixesValue;
+
 	// Sets the FMovieSceneAudioRecordingCapability flag on the pipeline's sequence player, if it
 	// exposes one. When true, the audio-component playhead is preserved across shot boundaries.
 	void SetMovieSceneAudioRecording(const UMovieGraphPipeline* InPipeline, const bool bInIsRecording)
@@ -267,6 +272,16 @@ void UMovieGraphDefaultAudioRenderer::SetupAudioRendering()
 		NeverMuteNRTAudioCvar->SetWithCurrentPriority(1, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 	}
 
+	// Submixes auto-disable after a short period of silence and stop processing entirely, which also stops them from
+	// appending to their recording. Recorded segments must contain silence rather than nothing so they stay in sync
+	// with the picture and are never empty when written to disk.
+	if (IConsoleVariable* NeverDisableSubmixesCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.NeverDisableSubmixes")))
+	{
+		PrevNeverDisableSubmixesValue = NeverDisableSubmixesCvar->GetInt();
+
+		NeverDisableSubmixesCvar->SetWithCurrentPriority(1, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+	}
+
 	// Suppress audio latency compensation for PIE renders only. The cvar's default (and any user-set value)
 	// is the project's compensation for new-process renders; PIE's per-world NRT device is aligned natively
 	// and doesn't need it. Snapshot the current value either way so Teardown restores it cleanly.
@@ -306,6 +321,16 @@ void UMovieGraphDefaultAudioRenderer::TeardownAudioRendering() const
 	if (IConsoleVariable* NeverMuteNRTAudioCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.NeverMuteNonRealtimeAudioDevices")))
 	{
 		NeverMuteNRTAudioCvar->SetWithCurrentPriority(AudioState.PrevNeverMuteNRTAudioValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+	}
+
+	if (PrevNeverDisableSubmixesValue.IsSet())
+	{
+		if (IConsoleVariable* NeverDisableSubmixesCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.NeverDisableSubmixes")))
+		{
+			NeverDisableSubmixesCvar->SetWithCurrentPriority(PrevNeverDisableSubmixesValue.GetValue(), NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+		}
+
+		PrevNeverDisableSubmixesValue.Reset();
 	}
 
 	// Restore the audio latency compensation cvar to its pre-render value.
