@@ -450,10 +450,19 @@ void FUniqueNetIdRepl::NetSerializeLoadV2(FArchive& Ar, const EUniqueIdEncodingF
 	Ar << OnlineServicesType;
 	TArray<uint8> ReplicationData;
 	Ar << ReplicationData;
+	if (Ar.IsError())
+	{
+		UE_LOGF(LogNet, Warning, "Error with V2 unique id contents");
+		return;
+	}
 
 	const UE::Online::FAccountId AccountId = UE::Online::FOnlineIdRegistryRegistry::Get().ToAccountId(OnlineServicesType, ReplicationData);
-	checkSlow(AccountId.IsValid());
+	if (!AccountId.IsValid())
+	{
+		UE_LOGF(LogNet, Warning, "Error decoding V2 unique id for online services %ls", UE::Online::LexToString(OnlineServicesType));
+	}
 	SetAccountId(AccountId);
+	bOutSuccess = AccountId.IsValid();
 }
 
 bool FUniqueNetIdRepl::Serialize(FArchive& Ar)

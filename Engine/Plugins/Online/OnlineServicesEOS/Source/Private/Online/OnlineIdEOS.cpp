@@ -3,6 +3,7 @@
 #include "OnlineIdEOS.h"
 
 #include "EOSShared.h"
+#include "Online/OnlineServicesLog.h"
 #include "String/HexToBytes.h"
 #include "String/BytesToHex.h"
 
@@ -117,9 +118,22 @@ TArray<uint8> FOnlineAccountIdRegistryEOS::ToReplicationData(const FAccountId& A
 
 FAccountId FOnlineAccountIdRegistryEOS::FromReplicationData(const TArray<uint8>& ReplicationData)
 {
+	if (ReplicationData.IsEmpty())
+	{
+		return FAccountId();
+	}
+
 	const EEOSAccountIdElements Elements = EEOSAccountIdElements(ReplicationData[0]);
 	const int EasHexBufferLength = EnumHasAnyFlags(Elements, EEOSAccountIdElements::EAS) ? OnlineIdEOSHexBufferLength : 0;
 	const int EosHexBufferLength = EnumHasAnyFlags(Elements, EEOSAccountIdElements::EOS) ? OnlineIdEOSHexBufferLength : 0;
+	const bool bHasUnknownElements = EnumHasAnyFlags(Elements, ~(EEOSAccountIdElements::EAS | EEOSAccountIdElements::EOS));
+	const int ExpectedNum = 1 + EasHexBufferLength + EosHexBufferLength;
+
+	if (Elements == EEOSAccountIdElements::None || bHasUnknownElements || ReplicationData.Num() != ExpectedNum)
+	{
+		UE_LOGF(LogOnlineServices, Warning, "[FOnlineAccountIdRegistryEOS::FromReplicationData] Rejected malformed data: Elements=0x%02X Num=%d", uint8(Elements), ReplicationData.Num());
+		return FAccountId();
+	}
 
 	EOS_EpicAccountId EpicAccountId = nullptr;
 	if (EasHexBufferLength > 0)

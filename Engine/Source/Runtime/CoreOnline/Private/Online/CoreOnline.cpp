@@ -27,7 +27,7 @@ void RegisterAliasForGameDefined(EOnlineServices Value, const TCHAR* InStr)
 
 const TCHAR* LexToString(EOnlineServices Value)
 {
-	if (Value >= EOnlineServices::GameDefined_0 && Value <= EOnlineServices((uint8)EOnlineServices::GameDefined_0 + OnlineServicesAliasArraySize))
+	if (Value >= EOnlineServices::GameDefined_0 && Value < EOnlineServices((uint8)EOnlineServices::GameDefined_0 + OnlineServicesAliasArraySize))
 	{
 		uint32 Index = (uint8)Value - (uint8)EOnlineServices::GameDefined_0;
 		check(Index >= 0 && Index < OnlineServicesAliasArraySize);

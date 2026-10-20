@@ -43,6 +43,35 @@ bool FAccountIdReplicationTest::RunTest(const FString& Parameters)
 			const FAccountId AccountId2 = Registry.FromReplicationData(RepData);
 			UTEST_EQUAL(TEXT(""), AccountId, AccountId2);
 		}
+
+		// Malformed replication data must be rejected rather than read out of bounds.
+		{
+			FOnlineAccountIdRegistryEOS Registry;
+			AddExpectedMessage(TEXT("Rejected malformed data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+
+			// EAS flag set, but none of its 16 bytes present. This is the HackerOne repro.
+			UTEST_FALSE(TEXT("EAS flag without bytes"), Registry.FromReplicationData({ 0x01 }).IsValid());
+
+			// No elements flagged.
+			UTEST_FALSE(TEXT("No elements"), Registry.FromReplicationData({ 0x00 }).IsValid());
+
+			// Unknown element flag.
+			UTEST_FALSE(TEXT("Unknown element flag"), Registry.FromReplicationData({ 0x04 }).IsValid());
+
+			// Both flags set, only enough bytes for one.
+			TArray<uint8> OneOfTwo;
+			OneOfTwo.Init(0, 1 + 16);
+			OneOfTwo[0] = 0x03;
+			UTEST_FALSE(TEXT("Both flags with bytes for one"), Registry.FromReplicationData(OneOfTwo).IsValid());
+
+			// Well formed id with a trailing byte.
+			TArray<uint8> Trailing = Registry.ToReplicationData(Registry.FindOrAddAccountId(EasId, EosId));
+			Trailing.Add(0);
+			UTEST_FALSE(TEXT("Trailing byte"), Registry.FromReplicationData(Trailing).IsValid());
+
+			// Empty.
+			UTEST_FALSE(TEXT("Empty"), Registry.FromReplicationData({}).IsValid());
+		}
 	}
 
 	return true;
