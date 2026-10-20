@@ -176,12 +176,10 @@ private:
 		return (ExpiresAt - RefreshWindow) <= Now;
 	}
 
-	// True iff HTTP 404 is paired with either JSON-RPC -32000 or a plain-text session-not-found
-	// signal. Either alone is ambiguous: a bare 404 can be a path typo, while -32000 with a
-	// successful HTTP response is a different server error.
-	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound)
+	// A request with a session ID must reinitialize after HTTP 404 regardless of the response body.
+	static bool IsSessionExpired(int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound, bool bHasSessionId = false)
 	{
-		return ResponseCode == 404 && (JsonRpcErrorCode == -32000 || bSessionNotFound);
+		return ResponseCode == 404 && (bHasSessionId || JsonRpcErrorCode == -32000 || bSessionNotFound);
 	}
 
 	// True when Port is a fixed, caller-specified OAuth callback port (non-zero); 0 means auto-scan.
@@ -250,6 +248,8 @@ private:
 		const TArray<TSharedPtr<FJsonValue>>& Tools,
 		bool* OutHasReconnectCollision = nullptr);
 
+	static bool IsValidTool(const TSharedPtr<FJsonValue>& Tool);
+
 	// Extracts the tools array from a tools/list JSON-RPC response, rebuilds CachedSchema from
 	// it, and logs the outcome once (Warning if the result is empty, Log otherwise) - shared by all
 	// three transports' initial handshake and the post-refresh re-list. ContextLabel is appended
@@ -258,10 +258,8 @@ private:
 	// previously non-empty tool count to zero (compared against LastKnownToolCount); the three
 	// initial-handshake call sites have no meaningful "previous" state and pass nullptr. Also updates
 	// bServerOwnsReconnectName from BuildSchemaFromMCPTools's collision output, so ExecuteToolInternal
-	// stays in sync with whichever tool list this called last applied. Returns the tool count.
-	int32 ApplyToolsListResult(
-		const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel,
-		bool* OutWentFromNonEmptyToZero = nullptr);
+	// stays in sync with whichever tool list this called last applied. Returns the tool count, or INDEX_NONE for an invalid response without changing the cache. Initial handshakes skip invalid tools when bSkipInvalidTools is true.
+	int32 ApplyToolsListResult(const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel, bool* OutWentFromNonEmptyToZero = nullptr, bool bSkipInvalidTools = false);
 
 	// SHA-256 digest of Msg into OutHash[32]; self-contained because FPlatformMisc::GetSHA256Signature isn't on every platform.
 	static void ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32]);
@@ -271,11 +269,10 @@ private:
 
 	// ---- Streamable HTTP transport ----
 	void StartStreamableHTTPHandshake();
+	TFuture<bool> SendStreamableHTTPInitialized();
 	TFuture<TSharedPtr<FJsonObject>> SendStreamableHTTPRequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params);
-	// Fires one Streamable-HTTP POST into an existing promise. bAllowAuthRetry guards the 401
-	// refresh path; bAllowSessionRetry guards the 404 + JSON-RPC -32000 session-reinit path
-	// (only meaningful here, not on SSE). Either disabled prevents that recovery from looping.
+	// Separate auth and session retry flags prevent either recovery path from looping.
 	void FireStreamableHTTPRequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise,
@@ -303,7 +300,7 @@ private:
 		int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound,
 		bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 		const FString& Method, TSharedPtr<FJsonObject> Params,
-		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable, const FString& RequestSessionId = FString());
 	// Park a failed request tagged with Kind; kicks the matching coalesced recovery.
 	// bOrigAllowAuthRetry/bOrigAllowSessionRetry are the original call's retry flags, carried
 	// through so a later replay can't regain a kind the caller explicitly disabled (e.g.
@@ -318,6 +315,7 @@ private:
 	// Start a session re-initialize if one isn't already in flight; clears StreamableSessionId,
 	// re-runs `initialize` + `notifications/initialized`, then drains the Session queue.
 	void BeginSessionReinitIfNeeded();
+	void CompleteSessionReinit(bool bSucceeded);
 	// Replay every parked request matching Kind (success) or resolve them with a null result
 	// (failure). Other-kind retries stay queued for their own recovery.
 	void DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded);
@@ -411,6 +409,8 @@ private:
 	};
 	bool                          bAuthRefreshInFlight   = false;
 	bool                          bSessionReinitInFlight = false;
+	bool                          bSessionRecoveryFailed = false;
+	uint64                        SessionRecoveryGeneration = 0;
 	TArray<FPendingRecoveryRetry> PendingRecoveryRetries;
 
 	// ---- Cached schema ----

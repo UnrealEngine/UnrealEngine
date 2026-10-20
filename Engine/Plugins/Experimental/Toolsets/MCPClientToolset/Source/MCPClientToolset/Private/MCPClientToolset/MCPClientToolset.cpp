@@ -1127,7 +1127,7 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 					return;
 				}
 
-				if (!InitResponse.IsValid())
+				if (!InitResponse.IsValid() || InitResponse->HasField(TEXT("error")))
 				{
 					if (StrongThis->CreatePromise.IsValid())
 					{
@@ -1189,7 +1189,7 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 							return;
 						}
 
-						if (!ToolsResponse.IsValid())
+						if (StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(""), nullptr, /*bSkipInvalidTools=*/true) == INDEX_NONE)
 						{
 							if (StrongThis2->CreatePromise.IsValid())
 							{
@@ -1200,9 +1200,6 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 							StrongThis2->Self.Reset();
 							return;
 						}
-
-						// ---- Step 5: build schema and resolve Create() ----
-						StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(""));
 
 						if (StrongThis2->CreatePromise.IsValid())
 						{
@@ -1531,17 +1528,53 @@ UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::BuildSchemaFromMCPToo
 	return UE::ToolsetRegistry::FToolsetJsonSchema(Schema.ToSharedRef());
 }
 
-int32 FMCPClientToolset::ApplyToolsListResult(
-	const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel, bool* OutWentFromNonEmptyToZero)
+bool FMCPClientToolset::IsValidTool(const TSharedPtr<FJsonValue>& Tool)
 {
-	TArray<TSharedPtr<FJsonValue>> Tools;
-	const TSharedPtr<FJsonObject>* ResultObj = nullptr;
-	if (Response->TryGetObjectField(TEXT("result"), ResultObj) && ResultObj)
+	const TSharedPtr<FJsonObject>* ToolObject = nullptr;
+	if (!Tool.IsValid() || !Tool->TryGetObject(ToolObject) || !ToolObject || !ToolObject->IsValid())
 	{
-		const TArray<TSharedPtr<FJsonValue>>* ToolsArray = nullptr;
-		if ((*ResultObj)->TryGetArrayField(TEXT("tools"), ToolsArray) && ToolsArray)
+		return false;
+	}
+	const TSharedPtr<FJsonValue> NameValue = (*ToolObject)->TryGetField(TEXT("name"));
+	FString Name;
+	if (!NameValue.IsValid() || NameValue->Type != EJson::String || !NameValue->TryGetString(Name) || Name.IsEmpty())
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+	return (*ToolObject)->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema && InputSchema->IsValid();
+}
+
+int32 FMCPClientToolset::ApplyToolsListResult(const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel, bool* OutWentFromNonEmptyToZero, bool bSkipInvalidTools)
+{
+	if (!Response.IsValid() || Response->HasField(TEXT("error")))
+	{
+		return INDEX_NONE;
+	}
+	const TSharedPtr<FJsonObject>* ResultObj = nullptr;
+	if (!Response->TryGetObjectField(TEXT("result"), ResultObj) || !ResultObj || !ResultObj->IsValid())
+	{
+		return INDEX_NONE;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* ToolsArray = nullptr;
+	if (!(*ResultObj)->TryGetArrayField(TEXT("tools"), ToolsArray) || !ToolsArray)
+	{
+		return INDEX_NONE;
+	}
+	TArray<TSharedPtr<FJsonValue>> Tools;
+	for (const TSharedPtr<FJsonValue>& Tool : *ToolsArray)
+	{
+		if (IsValidTool(Tool))
 		{
-			Tools = *ToolsArray;
+			Tools.Add(Tool);
+		}
+		else if (bSkipInvalidTools)
+		{
+			UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': skipping an invalid tool in the initial tools/list", *Config.Name);
+		}
+		else
+		{
+			return INDEX_NONE;
 		}
 	}
 
@@ -1667,6 +1700,48 @@ void FMCPClientToolset::RejectAllPendingRequests()
 // Streamable HTTP transport
 // ---------------------------------------------------------------------------
 
+TFuture<bool> FMCPClientToolset::SendStreamableHTTPInitialized()
+{
+	const TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
+	const TSharedRef<bool> Completed = MakeShared<bool>(false);
+	TFuture<bool> Future = Promise->GetFuture();
+	TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
+	Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+	Notif->SetStringField(TEXT("method"), TEXT("notifications/initialized"));
+	FString NotifBody;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&NotifBody);
+	FJsonSerializer::Serialize(Notif.ToSharedRef(), Writer);
+	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> NotifRequest = FHttpModule::Get().CreateRequest();
+	NotifRequest->SetURL(Config.ServerUrl);
+	NotifRequest->SetVerb(TEXT("POST"));
+	NotifRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	NotifRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
+	const FString AuthHdr = GetAuthHeader();
+	if (!AuthHdr.IsEmpty())
+	{
+		NotifRequest->SetHeader(TEXT("Authorization"), AuthHdr);
+	}
+	if (!StreamableSessionId.IsEmpty())
+	{
+		NotifRequest->SetHeader(TEXT("Mcp-Session-Id"), StreamableSessionId);
+	}
+	NotifRequest->SetContentAsString(NotifBody);
+	NotifRequest->OnProcessRequestComplete().BindLambda([Promise, Completed](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
+	{
+		if (!*Completed)
+		{
+			*Completed = true;
+			Promise->SetValue(bSuccess && Response.IsValid() && EHttpResponseCodes::IsOk(Response->GetResponseCode()));
+		}
+	});
+	if (!NotifRequest->ProcessRequest() && !*Completed)
+	{
+		*Completed = true;
+		Promise->SetValue(false);
+	}
+	return Future;
+}
+
 void FMCPClientToolset::StartStreamableHTTPHandshake()
 {
 	UE_LOGF(LogMCPClientToolset, Log,
@@ -1682,7 +1757,9 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 	ClientInfo->SetStringField(TEXT("version"), TEXT("1.0"));
 	InitParams->SetObjectField(TEXT("clientInfo"), ClientInfo);
 
-	SendStreamableHTTPRequest(TEXT("initialize"), InitParams)
+	const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> InitPromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+	FireStreamableHTTPRequest(TEXT("initialize"), InitParams, InitPromise, true, false);
+	InitPromise->GetFuture()
 		.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> InitResponse)
 		{
 			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
@@ -1691,7 +1768,7 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 				return;
 			}
 
-			if (!InitResponse.IsValid())
+			if (!InitResponse.IsValid() || InitResponse->HasField(TEXT("error")))
 			{
 				if (StrongThis->CreatePromise.IsValid())
 				{
@@ -1718,66 +1795,55 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 				}
 			}
 
-			// Fire-and-forget: notifications/initialized
+			StrongThis->SendStreamableHTTPInitialized().Next([WeakThis](bool bInitialized)
 			{
-				TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
-				Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
-				Notif->SetStringField(TEXT("method"),  TEXT("notifications/initialized"));
-
-				FString NotifBody;
-				TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&NotifBody);
-				FJsonSerializer::Serialize(Notif.ToSharedRef(), Writer);
-
-				TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> NotifRequest = FHttpModule::Get().CreateRequest();
-				NotifRequest->SetURL(StrongThis->Config.ServerUrl);
-				NotifRequest->SetVerb(TEXT("POST"));
-				NotifRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-				NotifRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
-
-				const FString AuthHdr = StrongThis->GetAuthHeader();
-				if (!AuthHdr.IsEmpty())
+				const TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+				if (!StrongThis.IsValid())
 				{
-					NotifRequest->SetHeader(TEXT("Authorization"), AuthHdr);
+					return;
 				}
-				if (!StrongThis->StreamableSessionId.IsEmpty())
+				if (!bInitialized)
 				{
-					NotifRequest->SetHeader(TEXT("Mcp-Session-Id"), StrongThis->StreamableSessionId);
-				}
-				NotifRequest->SetContentAsString(NotifBody);
-				NotifRequest->ProcessRequest();
-			}
-
-			// tools/list
-			StrongThis->SendStreamableHTTPRequest(TEXT("tools/list"), nullptr)
-				.Next([WeakThis](TSharedPtr<FJsonObject> ToolsResponse)
-				{
-					TSharedPtr<FMCPClientToolset> StrongThis2 = WeakThis.Pin();
-					if (!StrongThis2.IsValid())
+					if (StrongThis->CreatePromise.IsValid())
 					{
-						return;
+						StrongThis->CreatePromise->SetValue(MakeError(FString::Printf(TEXT("MCP initialized notification failed for '%s'"), *StrongThis->Config.Name)));
+						StrongThis->CreatePromise.Reset();
 					}
-
-					if (!ToolsResponse.IsValid())
+					StrongThis->Self.Reset();
+					return;
+				}
+				// tools/list
+				const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> ToolsPromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+				StrongThis->FireStreamableHTTPRequest(TEXT("tools/list"), nullptr, ToolsPromise, true, false);
+				ToolsPromise->GetFuture()
+					.Next([WeakThis](TSharedPtr<FJsonObject> ToolsResponse)
 					{
+						TSharedPtr<FMCPClientToolset> StrongThis2 = WeakThis.Pin();
+						if (!StrongThis2.IsValid())
+						{
+							return;
+						}
+
+						if (StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(""), nullptr, /*bSkipInvalidTools=*/true) == INDEX_NONE)
+						{
+							if (StrongThis2->CreatePromise.IsValid())
+							{
+								StrongThis2->CreatePromise->SetValue(
+									MakeError(FString::Printf(TEXT("MCP tools/list failed for '%s'"), *StrongThis2->Config.Name)));
+								StrongThis2->CreatePromise.Reset();
+							}
+							StrongThis2->Self.Reset();
+							return;
+						}
+
 						if (StrongThis2->CreatePromise.IsValid())
 						{
-							StrongThis2->CreatePromise->SetValue(
-								MakeError(FString::Printf(TEXT("MCP tools/list failed for '%s'"), *StrongThis2->Config.Name)));
+							StrongThis2->CreatePromise->SetValue(MakeValue(StrongThis2));
 							StrongThis2->CreatePromise.Reset();
 						}
 						StrongThis2->Self.Reset();
-						return;
-					}
-
-					StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(""));
-
-					if (StrongThis2->CreatePromise.IsValid())
-					{
-						StrongThis2->CreatePromise->SetValue(MakeValue(StrongThis2));
-						StrongThis2->CreatePromise.Reset();
-					}
-					StrongThis2->Self.Reset();
-				});
+					});
+			});
 		});
 }
 
@@ -1795,6 +1861,11 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise,
 	bool bAllowAuthRetry, bool bAllowSessionRetry)
 {
+	if (bSessionReinitInFlight && bAllowSessionRetry)
+	{
+		EnqueueRecoveryRetry(ERetryKind::Session, Method, Params, Promise, true, bAllowAuthRetry, bAllowSessionRetry);
+		return;
+	}
 	const int32 RequestId = NextRequestId++;
 
 	// Build JSON-RPC 2.0 request body
@@ -1833,9 +1904,11 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	{
 		HttpRequest->SetHeader(TEXT("Authorization"), AuthHdr);
 	}
-	if (!StreamableSessionId.IsEmpty())
+	const FString RequestSessionId = StreamableSessionId;
+	const uint64 RequestSessionRecoveryGeneration = SessionRecoveryGeneration;
+	if (!RequestSessionId.IsEmpty())
 	{
-		HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), StreamableSessionId);
+		HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), RequestSessionId);
 	}
 	HttpRequest->SetContentAsString(RequestBody);
 
@@ -1856,7 +1929,7 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 	const int32 CapturedId = RequestId;
 
 	HttpRequest->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak(), CapturedStreamState, CapturedId, Method, Params, Promise, bAllowAuthRetry, bAllowSessionRetry]
+		[WeakThis = AsWeak(), CapturedStreamState, CapturedId, Method, Params, Promise, bAllowAuthRetry, bAllowSessionRetry, RequestSessionId, RequestSessionRecoveryGeneration]
 		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
 			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
@@ -1889,7 +1962,7 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 			if (StrongThis->TryEnqueueRecoveryRetry(
 				ResponseCode, JsonRpcErrorCode, bSessionNotFound,
 				bAllowAuthRetry, bAllowSessionRetry,
-				CapturedId, Method, Params, Promise, /*bIsStreamable=*/true))
+				CapturedId, Method, Params, Promise, /*bIsStreamable=*/true, RequestSessionId))
 			{
 				return;
 			}
@@ -1911,8 +1984,19 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 				return;
 			}
 
-			// Capture session ID from the first successful response
-			if (StrongThis->StreamableSessionId.IsEmpty())
+			if (Method == TEXT("tools/list") && (RequestSessionRecoveryGeneration != StrongThis->SessionRecoveryGeneration || StrongThis->bSessionReinitInFlight))
+			{
+				const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> StalePromise = StrongThis->PendingRequests.FindRef(CapturedId);
+				StrongThis->PendingRequests.Remove(CapturedId);
+				if (StalePromise.IsValid())
+				{
+					StalePromise->SetValue(nullptr);
+				}
+				return;
+			}
+
+			// Only initialization can install a session because old requests can complete during recovery.
+			if (Method == TEXT("initialize") && RequestSessionId.IsEmpty() && StrongThis->StreamableSessionId.IsEmpty())
 			{
 				FString SessionId = Response->GetHeader(TEXT("Mcp-Session-Id"));
 				if (SessionId.IsEmpty())
@@ -1996,7 +2080,15 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 			}
 		});
 
-	HttpRequest->ProcessRequest();
+	if (!HttpRequest->ProcessRequest())
+	{
+		if (TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>* PendingPromise = PendingRequests.Find(CapturedId))
+		{
+			const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> FailedPromise = *PendingPromise;
+			PendingRequests.Remove(CapturedId);
+			FailedPromise->SetValue(nullptr);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2007,7 +2099,7 @@ bool FMCPClientToolset::TryEnqueueRecoveryRetry(
 	int32 ResponseCode, int32 JsonRpcErrorCode, bool bSessionNotFound,
 	bool bAllowAuthRetry, bool bAllowSessionRetry, int32 CapturedId,
 	const FString& Method, TSharedPtr<FJsonObject> Params,
-	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable, const FString& RequestSessionId)
 {
 	// Auth first: a re-initialize sends Authorization, so a dead token must be healed first.
 	if (bAllowAuthRetry && ResponseCode == 401 && !RefreshToken.IsEmpty())
@@ -2020,9 +2112,21 @@ bool FMCPClientToolset::TryEnqueueRecoveryRetry(
 
 	// Then session expiry. Only streamable HTTP carries Mcp-Session-Id, so SSE is a no-op here.
 	if (bAllowSessionRetry && bIsStreamable
-		&& IsSessionExpired(ResponseCode, JsonRpcErrorCode, bSessionNotFound))
+		&& IsSessionExpired(ResponseCode, JsonRpcErrorCode, bSessionNotFound, !RequestSessionId.IsEmpty()))
 	{
 		PendingRequests.Remove(CapturedId);
+		if (!RequestSessionId.IsEmpty() && !RequestSessionId.Equals(StreamableSessionId, ESearchCase::CaseSensitive) && !bSessionReinitInFlight)
+		{
+			if (bSessionRecoveryFailed || Method == TEXT("tools/list"))
+			{
+				Promise->SetValue(nullptr);
+			}
+			else
+			{
+				FireStreamableHTTPRequest(Method, Params, Promise, bAllowAuthRetry, /*bAllowSessionRetry=*/false);
+			}
+			return true;
+		}
 		EnqueueRecoveryRetry(ERetryKind::Session, Method, Params, Promise, bIsStreamable,
 			bAllowAuthRetry, bAllowSessionRetry);
 		return true;
@@ -2086,46 +2190,52 @@ void FMCPClientToolset::BeginTokenRefreshIfNeeded()
 			UE_LOGF(LogMCPClientToolset, Log,
 				"MCPClientToolset '%ls': token refreshed mid-session", *Config.Name);
 
-			// Some gateways invalidate the MCP session as a side effect of a token refresh without
-			// ever surfacing the clean 404+-32000 signal BeginSessionReinitIfNeeded waits for, which
-			// would otherwise leave the toolset silently wedged on its previously cached tool list.
-			// Re-list now so that gets caught and repaired automatically.
-			//
-			// NoAuthRetry: this call is itself minted from inside an auth-recovery completion. If
-			// the "refreshed" token is still rejected (401), TryEnqueueRecoveryRetry would otherwise
-			// see bAllowAuthRetry=true and start another refresh - which on success fires another
-			// tools/list, unbounded, at network speed. A second 401 here must just fail cleanly.
-			SendRequestNoAuthRetry(TEXT("tools/list"), nullptr)
-				.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> ToolsResponse)
-				{
-					TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
-					if (!StrongThis.IsValid())
+			if (!bSessionReinitInFlight && !CreatePromise.IsValid())
+			{
+				// Some gateways invalidate the MCP session as a side effect of a token refresh without
+				// ever surfacing the clean 404+-32000 signal BeginSessionReinitIfNeeded waits for, which
+				// would otherwise leave the toolset silently wedged on its previously cached tool list.
+				// Re-list now so that gets caught and repaired automatically.
+				//
+				// NoAuthRetry: this call is itself minted from inside an auth-recovery completion. If
+				// the "refreshed" token is still rejected (401), TryEnqueueRecoveryRetry would otherwise
+				// see bAllowAuthRetry=true and start another refresh - which on success fires another
+				// tools/list, unbounded, at network speed. A second 401 here must just fail cleanly.
+				SendRequestNoAuthRetry(TEXT("tools/list"), nullptr)
+					.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> ToolsResponse)
 					{
-						return;
-					}
+						TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+						if (!StrongThis.IsValid())
+						{
+							return;
+						}
 
-					if (!ToolsResponse.IsValid())
-					{
-						UE_LOGF(LogMCPClientToolset, Warning,
-							"MCPClientToolset '%ls': post-refresh tools/list failed - keeping previously cached tool list",
-							*StrongThis->Config.Name);
-						return;
-					}
+						if (!ToolsResponse.IsValid())
+						{
+							UE_LOGF(LogMCPClientToolset, Warning,
+								"MCPClientToolset '%ls': post-refresh tools/list failed - keeping previously cached tool list",
+								*StrongThis->Config.Name);
+							return;
+						}
 
-					bool bWentToZero = false;
-					StrongThis->ApplyToolsListResult(
-						ToolsResponse, TEXT(" after mid-session token refresh"), &bWentToZero);
+						bool bWentToZero = false;
+						if (StrongThis->ApplyToolsListResult(ToolsResponse, TEXT(" after mid-session token refresh"), &bWentToZero) == INDEX_NONE)
+						{
+							UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': post-refresh tools/list returned an invalid result - keeping previously cached tool list", *StrongThis->Config.Name);
+							return;
+						}
 
-					// Hand the outcome to the owning subsystem: either re-apply the refreshed schema
-					// through the registry (recomputes tool filters, fires the rebuild broadcasts),
-					// or - if tools just dropped from some to none - treat this like a connection
-					// failure and let the normal backoff/retry loop take over instead of leaving an
-					// empty-but-registered toolset behind.
-					if (StrongThis->Config.OnMidSessionSchemaRefreshed)
-					{
-						StrongThis->Config.OnMidSessionSchemaRefreshed(bWentToZero);
-					}
-				});
+						// Hand the outcome to the owning subsystem: either re-apply the refreshed schema
+						// through the registry (recomputes tool filters, fires the rebuild broadcasts),
+						// or - if tools just dropped from some to none - treat this like a connection
+						// failure and let the normal backoff/retry loop take over instead of leaving an
+						// empty-but-registered toolset behind.
+						if (StrongThis->Config.OnMidSessionSchemaRefreshed)
+						{
+							StrongThis->Config.OnMidSessionSchemaRefreshed(bWentToZero);
+						}
+					});
+			}
 		}
 		else
 		{
@@ -2152,6 +2262,7 @@ void FMCPClientToolset::BeginSessionReinitIfNeeded()
 		return;
 	}
 	bSessionReinitInFlight = true;
+	++SessionRecoveryGeneration;
 
 	// Drop the dead id so the reinit posts without a Mcp-Session-Id header and so the response's
 	// fresh id is captured by the IsEmpty() guard in FireStreamableHTTPRequest's completion handler.
@@ -2182,49 +2293,75 @@ void FMCPClientToolset::BeginSessionReinitIfNeeded()
 		{
 			return;
 		}
-		StrongThis->bSessionReinitInFlight = false;
-
-		const bool bSucceeded = InitResponse.IsValid();
-		if (bSucceeded)
+		if (!InitResponse.IsValid() || InitResponse->HasField(TEXT("error")))
 		{
-			// Fire-and-forget notifications/initialized so the server knows the client is ready.
-			TSharedPtr<FJsonObject> Notif = MakeShared<FJsonObject>();
-			Notif->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
-			Notif->SetStringField(TEXT("method"),  TEXT("notifications/initialized"));
-
-			FString NotifBody;
-			TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&NotifBody);
-			FJsonSerializer::Serialize(Notif.ToSharedRef(), Writer);
-
-			TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> NotifRequest = FHttpModule::Get().CreateRequest();
-			NotifRequest->SetURL(StrongThis->Config.ServerUrl);
-			NotifRequest->SetVerb(TEXT("POST"));
-			NotifRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-			NotifRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
-			const FString AuthHdr = StrongThis->GetAuthHeader();
-			if (!AuthHdr.IsEmpty())
-			{
-				NotifRequest->SetHeader(TEXT("Authorization"), AuthHdr);
-			}
-			if (!StrongThis->StreamableSessionId.IsEmpty())
-			{
-				NotifRequest->SetHeader(TEXT("Mcp-Session-Id"), StrongThis->StreamableSessionId);
-			}
-			NotifRequest->SetContentAsString(NotifBody);
-			NotifRequest->ProcessRequest();
-
-			UE_LOGF(LogMCPClientToolset, Log,
-				"MCPClientToolset '%ls': session reinitialized", *StrongThis->Config.Name);
+			StrongThis->CompleteSessionReinit(false);
+			return;
 		}
-		else
+		StrongThis->SendStreamableHTTPInitialized().Next([WeakThis](bool bInitialized)
 		{
-			UE_LOGF(LogMCPClientToolset, Warning,
-				"MCPClientToolset '%ls': session reinit failed; queued requests will be failed",
-				*StrongThis->Config.Name);
-		}
-
-		StrongThis->DrainRecoveryRetries(ERetryKind::Session, bSucceeded);
+			const TSharedPtr<FMCPClientToolset> Toolset = WeakThis.Pin();
+			if (Toolset.IsValid())
+			{
+				Toolset->CompleteSessionReinit(bInitialized);
+			}
+		});
 	});
+}
+
+void FMCPClientToolset::CompleteSessionReinit(bool bSucceeded)
+{
+	bSessionReinitInFlight = false;
+	bSessionRecoveryFailed = !bSucceeded;
+	if (bSucceeded)
+	{
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': session reinitialized", *Config.Name);
+		const bool bCatalogRetryQueued = PendingRecoveryRetries.ContainsByPredicate([](const FPendingRecoveryRetry& Retry) { return Retry.Kind == ERetryKind::Session && Retry.Method == TEXT("tools/list"); });
+		if (!bCatalogRetryQueued)
+		{
+			const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> ToolsPromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+			FireStreamableHTTPRequest(TEXT("tools/list"), nullptr, ToolsPromise, /*bAllowAuthRetry=*/false, /*bAllowSessionRetry=*/false);
+			ToolsPromise->GetFuture().Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> ToolsResponse)
+			{
+				const TSharedPtr<FMCPClientToolset> Toolset = WeakThis.Pin();
+				if (!Toolset.IsValid())
+				{
+					return;
+				}
+				if (!ToolsResponse.IsValid())
+				{
+					UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': post-reinit tools/list failed - keeping previously cached tool list", *Toolset->Config.Name);
+					return;
+				}
+				bool bWentToZero = false;
+				if (Toolset->ApplyToolsListResult(ToolsResponse, TEXT(" after session reinitialization"), &bWentToZero) == INDEX_NONE)
+				{
+					UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': post-reinit tools/list returned an invalid result - keeping previously cached tool list", *Toolset->Config.Name);
+					return;
+				}
+				if (Toolset->Config.OnMidSessionSchemaRefreshed)
+				{
+					Toolset->Config.OnMidSessionSchemaRefreshed(bWentToZero);
+				}
+			});
+		}
+	}
+	else
+	{
+		StreamableSessionId.Reset();
+		UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': session reinit failed; queued requests will be failed", *Config.Name);
+	}
+	DrainRecoveryRetries(ERetryKind::Session, bSucceeded);
+	if (!bSucceeded && Config.OnReconnectRequested)
+	{
+		const TFunction<void()> Reconnect = Config.OnReconnectRequested;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Reconnect](float)
+		{
+			Reconnect();
+			return false;
+		}));
+	}
 }
 
 void FMCPClientToolset::DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded)
@@ -2375,7 +2512,7 @@ void FMCPClientToolset::StartStdioHandshake()
 			{
 				return;
 			}
-			if (!InitResponse.IsValid())
+			if (!InitResponse.IsValid() || InitResponse->HasField(TEXT("error")))
 			{
 				StrongThis->FailStdioHandshake(TEXT("initialize"));
 				return;
@@ -2408,13 +2545,11 @@ void FMCPClientToolset::StartStdioHandshake()
 					{
 						return;
 					}
-					if (!ToolsResponse.IsValid())
+					if (StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(" over stdio"), nullptr, /*bSkipInvalidTools=*/true) == INDEX_NONE)
 					{
 						StrongThis2->FailStdioHandshake(TEXT("tools/list"));
 						return;
 					}
-
-					StrongThis2->ApplyToolsListResult(ToolsResponse, TEXT(" over stdio"));
 
 					// Handshake done — retire the one-shot watchdog (the drain ticker stays for tool calls).
 					FTSTicker::GetCoreTicker().RemoveTicker(StrongThis2->StdioTimeoutHandle);
@@ -3322,10 +3457,16 @@ void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/x-www-form-urlencoded"));
 	Request->SetContentAsString(Body);
 
+	const TSharedRef<bool> Completed = MakeShared<bool>(false);
 	Request->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak(), OnComplete]
+		[WeakThis = AsWeak(), OnComplete, Completed]
 		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
+			if (*Completed)
+			{
+				return;
+			}
+			*Completed = true;
 			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
 			if (!StrongThis.IsValid())
 			{
@@ -3336,11 +3477,9 @@ void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)
 			OnComplete(bRefreshed);
 		});
 
-	if (!Request->ProcessRequest())
+	if (!Request->ProcessRequest() && !*Completed)
 	{
-		// Dispatch failed synchronously (e.g. the HTTP module is tearing down). The completion
-		// delegate will never fire, so signal failure directly - otherwise bAuthRefreshInFlight
-		// stays stuck true and every later 401 parks forever.
+		*Completed = true;
 		OnComplete(false);
 	}
 }
