@@ -101,6 +101,41 @@ namespace InstallBundleUtil
 		const FString& BundleName,
 		TConstArrayView<FString> BundleSubsets);
 
+	// Decides which files a bundle installs. The bundle's FileRegex claims a file, and when the bundle manager selects one
+	// of the bundle's subsets, that subset's FileRegex decides whether the claimed file is installed.
+	struct FInstallBundleFileMatcher
+	{
+		FString BundleName;
+		TArray<FRegexPattern> FileRegex;
+		// The subset the bundle manager selected, empty when no subset applies
+		FString SelectedSubset;
+		TArray<FRegexPattern> SelectedSubsetFileRegex;
+
+		// True when the bundle's FileRegex matches Path. The first bundle in Order that claims a file owns it.
+		INSTALLBUNDLEMANAGER_API bool Claims(const FString& Path) const;
+
+		// True when the bundle installs a path it claims. A claimed path its selected subset excludes is installed by no
+		// bundle; it does not fall through to a later one.
+		INSTALLBUNDLEMANAGER_API bool Installs(const FString& Path) const;
+	};
+
+	// Builds the matcher for BundleName from its [InstallBundleDefinition] section, using the subset BundleManager selects.
+	// Callers on worker threads must resolve BundleManager beforehand; see SelectBundleSubset.
+	INSTALLBUNDLEMANAGER_API FInstallBundleFileMatcher MakeBundleFileMatcher(
+		const FConfigFile& InstallBundleConfig,
+		const FString& BundleName,
+		const TSharedPtr<IInstallBundleManager>& BundleManager);
+
+	// Matchers for every bundle that defines a FileRegex, sorted by Order
+	INSTALLBUNDLEMANAGER_API TArray<FInstallBundleFileMatcher> LoadBundleFileMatchers(
+		const FConfigFile& InstallBundleConfig,
+		const TSharedPtr<IInstallBundleManager>& BundleManager);
+
+	// The matcher for the bundle that owns Path, i.e. the first in Matchers that claims it, or null
+	INSTALLBUNDLEMANAGER_API const FInstallBundleFileMatcher* FindBundleFileMatcher(
+		TConstArrayView<FInstallBundleFileMatcher> Matchers,
+		const FString& Path);
+
 	constexpr float MinimumBundleWeight = 0.05f;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

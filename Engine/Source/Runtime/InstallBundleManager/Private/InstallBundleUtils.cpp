@@ -374,6 +374,96 @@ namespace InstallBundleUtil
 		return BundleManager->SelectBundleSubset(BundleName, BundleSubsets);
 	}
 
+	static TArray<FRegexPattern> LoadFileRegex(const FConfigFile& InstallBundleConfig, const FString& Section)
+	{
+		TArray<FString> StrSearchRegexPatterns;
+		InstallBundleConfig.GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns);
+
+		TArray<FRegexPattern> SearchRegexPatterns;
+		SearchRegexPatterns.Reserve(StrSearchRegexPatterns.Num());
+		for (const FString& Str : StrSearchRegexPatterns)
+		{
+			SearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
+		}
+		return SearchRegexPatterns;
+	}
+
+	static bool AnyRegexMatches(TConstArrayView<FRegexPattern> SearchRegexPatterns, const FString& Path)
+	{
+		return Algo::AnyOf(SearchRegexPatterns, [&Path](const FRegexPattern& Pattern)
+		{
+			return FRegexMatcher(Pattern, Path).FindNext();
+		});
+	}
+
+	static void SelectSubset(FInstallBundleFileMatcher& Matcher, const FConfigFile& InstallBundleConfig, const TSharedPtr<IInstallBundleManager>& BundleManager)
+	{
+		TArray<FString> BundleSubsets;
+		InstallBundleConfig.GetArray(*(GetInstallBundleSectionPrefix() + Matcher.BundleName), TEXT("Subsets"), BundleSubsets);
+		const int32 SubsetIndex = SelectBundleSubset(BundleManager, Matcher.BundleName, BundleSubsets);
+		if (BundleSubsets.IsValidIndex(SubsetIndex))
+		{
+			Matcher.SelectedSubset = BundleSubsets[SubsetIndex];
+			Matcher.SelectedSubsetFileRegex = LoadFileRegex(InstallBundleConfig, GetInstallBundleSubsetSectionPrefix() + Matcher.SelectedSubset);
+		}
+	}
+
+	bool FInstallBundleFileMatcher::Claims(const FString& Path) const
+	{
+		return AnyRegexMatches(FileRegex, Path);
+	}
+
+	bool FInstallBundleFileMatcher::Installs(const FString& Path) const
+	{
+		// A selected subset that defines no FileRegex installs nothing
+		return SelectedSubset.IsEmpty() || AnyRegexMatches(SelectedSubsetFileRegex, Path);
+	}
+
+	FInstallBundleFileMatcher MakeBundleFileMatcher(
+		const FConfigFile& InstallBundleConfig,
+		const FString& BundleName,
+		const TSharedPtr<IInstallBundleManager>& BundleManager)
+	{
+		FInstallBundleFileMatcher Matcher;
+		Matcher.BundleName = BundleName;
+		Matcher.FileRegex = LoadFileRegex(InstallBundleConfig, GetInstallBundleSectionPrefix() + BundleName);
+
+		// A bundle without FileRegex claims nothing, so its subset doesn't matter
+		if (!Matcher.FileRegex.IsEmpty())
+		{
+			SelectSubset(Matcher, InstallBundleConfig, BundleManager);
+		}
+		return Matcher;
+	}
+
+	TArray<FInstallBundleFileMatcher> LoadBundleFileMatchers(
+		const FConfigFile& InstallBundleConfig,
+		const TSharedPtr<IInstallBundleManager>& BundleManager)
+	{
+		TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList = LoadBundleRegexFromConfig(InstallBundleConfig);
+
+		TArray<FInstallBundleFileMatcher> Matchers;
+		Matchers.Reserve(BundleRegexList.Num());
+		for (TPair<FString, TArray<FRegexPattern>>& BundleRegex : BundleRegexList)
+		{
+			FInstallBundleFileMatcher& Matcher = Matchers.AddDefaulted_GetRef();
+			Matcher.BundleName = MoveTemp(BundleRegex.Key);
+			Matcher.FileRegex = MoveTemp(BundleRegex.Value);
+			SelectSubset(Matcher, InstallBundleConfig, BundleManager);
+		}
+		return Matchers;
+	}
+
+	const FInstallBundleFileMatcher* FindBundleFileMatcher(
+		TConstArrayView<FInstallBundleFileMatcher> Matchers,
+		const FString& Path)
+	{
+		return Algo::FindByPredicate(Matchers, [&Path](const FInstallBundleFileMatcher& Matcher)
+		{
+			return Matcher.Claims(Path);
+		});
+	}
+
 	FName FInstallBundleManagerKeepAwake::Tag(TEXT("InstallBundleManagerKeepAwake"));
 	FName FInstallBundleManagerKeepAwake::TagWithRendering(TEXT("InstallBundleManagerKeepAwakeWithRendering"));
 

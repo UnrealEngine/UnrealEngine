@@ -459,43 +459,16 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 					Data.MatchedFiles.Init(false, FoundFiles->Num());
 					Data.bAnyMatches = false;
 
-					TArray<FString> StrSearchRegexPatterns;
-					InstallBundleConfig->GetArray(*Section, TEXT("FileRegex"), StrSearchRegexPatterns);
-
-					if (StrSearchRegexPatterns.IsEmpty())
+					const InstallBundleUtil::FInstallBundleFileMatcher Matcher = InstallBundleUtil::MakeBundleFileMatcher(*InstallBundleConfig, BundleName, BundleManger);
+					if (Matcher.FileRegex.IsEmpty())
 					{
 						return;
 					}
 
-					TArray<FString> BundleSubsets;
-					InstallBundleConfig->GetArray(*Section, TEXT("Subsets"), BundleSubsets);
-					const int32 iSubset = InstallBundleUtil::SelectBundleSubset(BundleManger, BundleName, BundleSubsets);
-
-					TArray<FString> StrSubsetSearchRegexPatterns;
-					if (BundleSubsets.IsValidIndex(iSubset))
+					if (!Matcher.SelectedSubset.IsEmpty() && Matcher.SelectedSubsetFileRegex.IsEmpty())
 					{
-						const FString SubsetSection = InstallBundleUtil::GetInstallBundleSubsetSectionPrefix() + BundleSubsets[iSubset];
-						InstallBundleConfig->GetArray(*SubsetSection, TEXT("FileRegex"), StrSubsetSearchRegexPatterns);
-
-						if (StrSubsetSearchRegexPatterns.IsEmpty())
-						{
-							LOG_SOURCE_BULK(Log, "Bundle %ls selected subset %ls, which defines no FileRegex - this source will contribute no files for it",
-								*BundleName, *BundleSubsets[iSubset]);
-						}
-					}
-					
-					TArray<FRegexPattern> SearchRegexPatterns;
-					SearchRegexPatterns.Reserve(StrSearchRegexPatterns.Num());
-					for (const FString& Str : StrSearchRegexPatterns)
-					{
-						SearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
-					}
-
-					TArray<FRegexPattern> SubsetSearchRegexPatterns;
-					SubsetSearchRegexPatterns.Reserve(StrSubsetSearchRegexPatterns.Num());
-					for (const FString& Str : StrSubsetSearchRegexPatterns)
-					{
-						SubsetSearchRegexPatterns.Emplace(Str, ERegexPatternFlags::CaseInsensitive);
+						LOG_SOURCE_BULK(Log, "Bundle %ls selected subset %ls, which defines no FileRegex - this source will contribute no files for it",
+							*BundleName, *Matcher.SelectedSubset);
 					}
 					
 					for (int32 I = 0; I < FoundFiles->Num(); ++I)
@@ -508,17 +481,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 						
 						FString& File = (*FoundFiles)[I];
 
-						bool bMatches = false;
-						for (const FRegexPattern& Pattern : SearchRegexPatterns)
-						{
-							if (FRegexMatcher(Pattern, File).FindNext())
-							{
-								bMatches = true;
-								break;
-							}
-						}
-
-						if (!bMatches)
+						if (!Matcher.Claims(File))
 						{
 							continue;
 						}
@@ -527,15 +490,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 
 						// A selected subset that defines no FileRegex matches nothing, as InstallBundleUtil::MatchBundleSubsetRegex
 						// does for the other bundle sources - its files belong to whichever source does define them.
-						bMatches = !BundleSubsets.IsValidIndex(iSubset);
-						for (const FRegexPattern& Pattern : SubsetSearchRegexPatterns)
-						{
-							if (FRegexMatcher(Pattern, File).FindNext())
-							{
-								bMatches = true;
-								break;
-							}
-						}
+						const bool bMatches = Matcher.Installs(File);
 						
 						// Atomic min - see the MatchedBy declaration for why this cannot be a plain load/store.
 						int32 PrevMatchedBy = MatchedBy[I].load(std::memory_order_relaxed);
@@ -548,7 +503,7 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 						Data.bAnyMatches |= bMatches;
 						if (!bMatches)
 						{
-							LOG_SOURCE_BULK(Verbose, "Excluded %ls from Bundle %ls with subset %ls", *File, *BundleName, *BundleSubsets[iSubset]);
+							LOG_SOURCE_BULK(Verbose, "Excluded %ls from Bundle %ls with subset %ls", *File, *BundleName, *Matcher.SelectedSubset);
 						}
 					}
 				}, ParallelFlags);
