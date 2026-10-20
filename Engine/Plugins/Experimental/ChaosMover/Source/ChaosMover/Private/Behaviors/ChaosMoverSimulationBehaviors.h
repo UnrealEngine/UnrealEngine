@@ -20,7 +20,7 @@
 class FChaosCharacterDefaultInputBehavior : public IChaosMoverSimulationBehavior
 {
 public:
-	virtual void PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode) override;
+	virtual void PreSimTick(FChaosMoverPreSimContext& Context) override;
 };
 
 // ---------------------------------------------------------------------------
@@ -35,7 +35,7 @@ public:
 class FChaosMovementSettingsOverrideBehavior : public IChaosMoverSimulationBehavior
 {
 public:
-	virtual void PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode) override;
+	virtual void PreSimTick(FChaosMoverPreSimContext& Context) override;
 };
 
 // ---------------------------------------------------------------------------
@@ -50,8 +50,8 @@ public:
 class FChaosCharacterFloorBehavior : public IChaosMoverSimulationBehavior
 {
 public:
-	virtual void PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode) override;
-	virtual void PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode) override;
+	virtual void PreSimTick(FChaosMoverPreSimContext& Context) override;
+	virtual void PostSimTick(FChaosMoverPostSimContext& Context) override;
 };
 
 // ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ public:
 class FChaosCharacterConstraintBehavior : public IChaosMoverSimulationBehavior
 {
 public:
-	virtual void PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode) override;
+	virtual void PostSimTick(FChaosMoverPostSimContext& Context) override;
 };
 
 // ---------------------------------------------------------------------------
@@ -83,5 +83,5 @@ public:
 class FChaosKinematicActuationBehavior : public IChaosMoverSimulationBehavior
 {
 public:
-	virtual void PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode) override;
+	virtual void PostSimTick(FChaosMoverPostSimContext& Context) override;
 };

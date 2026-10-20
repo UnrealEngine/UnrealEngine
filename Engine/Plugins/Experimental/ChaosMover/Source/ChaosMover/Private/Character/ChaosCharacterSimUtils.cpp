@@ -122,7 +122,7 @@ void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChao
 
 void UE::ChaosMover::ReconcileParticleVelocity(FChaosMoverPostSimContext& Context, IChaosCharacterOrientationInterface* OrientationInterface)
 {
-	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
@@ -180,7 +180,7 @@ void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Conte
 		return;
 	}
 
-	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
@@ -213,13 +213,13 @@ void UE::ChaosMover::ApplyGroundAndWaterResults(FChaosMoverPostSimContext& Conte
 			PostSimDefaultSyncState->GetCapturedMovementBaseQuat().UnrotateVector(PostSimDefaultSyncState->MoveDirectionIntent);
 	}
 
-	FFloorResultData& FloorData = Context.OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
+	FFloorResultData& FloorData = Context.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
 	FloorData.FloorResult = FloorResult;
 
 	FWaterCheckResult WaterResult;
 	Blackboard->TryGet(CommonBlackboard::LastWaterResult, WaterResult);
 
-	FChaosWaterResultData& WaterData = Context.OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
+	FChaosWaterResultData& WaterData = Context.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
 	WaterData.WaterResult = WaterResult;
 }
 
@@ -278,7 +278,7 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	float TargetDeltaFacing = 0.0f;
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = ChaosMoverSim->GetControlledParticle())
 	{
-		FMoverDefaultSyncState* PostSimDefaultSyncState = Context.OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+		FMoverDefaultSyncState* PostSimDefaultSyncState = Context.SyncStateData.FindMutableDataByType<FMoverDefaultSyncState>();
 		check(PostSimDefaultSyncState);
 
 		TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();

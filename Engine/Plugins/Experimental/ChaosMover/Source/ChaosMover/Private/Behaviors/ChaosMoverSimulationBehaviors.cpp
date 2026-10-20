@@ -11,14 +11,26 @@
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
 
+namespace
+{
+	// The requested interface on the simulation's active mode, found on the mode or through a composite mode's executor
+	// and source; null when there is none, which is a behavior's "nothing to do this step"
+	template <typename InterfaceType, typename ContextType>
+	InterfaceType* FindCurrentModeInterface(const ContextType& Context)
+	{
+		UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(Context.Simulation);
+		return Sim ? UE::ChaosMover::GetModeInterface<InterfaceType>(Sim->GetCurrentMovementMode_Mutable().Get()) : nullptr;
+	}
+}
+
 // ---------------------------------------------------------------------------
 // FChaosCharacterDefaultInputBehavior
 // ---------------------------------------------------------------------------
 
-void FChaosCharacterDefaultInputBehavior::PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosCharacterDefaultInputBehavior::PreSimTick(FChaosMoverPreSimContext& Context)
 {
 	FCharacterDefaultInputs* CharacterInputs =
-		Context.InputData.InputCmd.InputCollection.FindMutableDataByType<FCharacterDefaultInputs>();
+		Context.InputData.FindMutableDataByType<FCharacterDefaultInputs>();
 	if (!CharacterInputs)
 	{
 		return;
@@ -43,7 +55,7 @@ void FChaosCharacterDefaultInputBehavior::PreSimTick(FChaosMoverPreSimContext& C
 // FChaosMovementSettingsOverrideBehavior
 // ---------------------------------------------------------------------------
 
-void FChaosMovementSettingsOverrideBehavior::PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosMovementSettingsOverrideBehavior::PreSimTick(FChaosMoverPreSimContext& Context)
 {
 	UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(Context.Simulation);
 	if (!Sim)
@@ -52,7 +64,7 @@ void FChaosMovementSettingsOverrideBehavior::PreSimTick(FChaosMoverPreSimContext
 	}
 
 	if (const FChaosMovementSettingsOverrides* Overrides =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverrides>())
+			Context.InputData.FindDataByType<FChaosMovementSettingsOverrides>())
 	{
 		TWeakObjectPtr<UBaseMovementMode> ModePtr = !Overrides->ModeName.IsNone()
 			? Sim->FindMovementModeByName_Mutable(Overrides->ModeName)
@@ -67,7 +79,7 @@ void FChaosMovementSettingsOverrideBehavior::PreSimTick(FChaosMoverPreSimContext
 	}
 
 	if (const FChaosMovementSettingsOverridesRemover* Remover =
-			Context.InputData.InputCmd.InputCollection.FindDataByType<FChaosMovementSettingsOverridesRemover>())
+			Context.InputData.FindDataByType<FChaosMovementSettingsOverridesRemover>())
 	{
 		TWeakObjectPtr<UBaseMovementMode> ModePtr = !Remover->ModeName.IsNone()
 			? Sim->FindMovementModeByName_Mutable(Remover->ModeName)
@@ -86,10 +98,10 @@ void FChaosMovementSettingsOverrideBehavior::PreSimTick(FChaosMoverPreSimContext
 // FChaosCharacterFloorBehavior
 // ---------------------------------------------------------------------------
 
-void FChaosCharacterFloorBehavior::PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosCharacterFloorBehavior::PreSimTick(FChaosMoverPreSimContext& Context)
 {
 	IChaosCharacterFloorInterface* FloorInterface =
-		UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(const_cast<UChaosMovementMode*>(Mode));
+		FindCurrentModeInterface<IChaosCharacterFloorInterface>(Context);
 	if (!FloorInterface)
 	{
 		return;
@@ -98,10 +110,10 @@ void FChaosCharacterFloorBehavior::PreSimTick(FChaosMoverPreSimContext& Context,
 	UE::ChaosMover::UpdateCurrentFloor(Context, *FloorInterface);
 }
 
-void FChaosCharacterFloorBehavior::PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosCharacterFloorBehavior::PostSimTick(FChaosMoverPostSimContext& Context)
 {
 	IChaosCharacterFloorInterface* FloorInterface =
-		UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(const_cast<UChaosMovementMode*>(Mode));
+		FindCurrentModeInterface<IChaosCharacterFloorInterface>(Context);
 	if (!FloorInterface)
 	{
 		return;
@@ -114,10 +126,10 @@ void FChaosCharacterFloorBehavior::PostSimTick(FChaosMoverPostSimContext& Contex
 // FChaosCharacterConstraintBehavior
 // ---------------------------------------------------------------------------
 
-void FChaosCharacterConstraintBehavior::PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosCharacterConstraintBehavior::PostSimTick(FChaosMoverPostSimContext& Context)
 {
 	IChaosCharacterConstraintInterface* ConstraintInterface =
-		UE::ChaosMover::GetModeInterface<IChaosCharacterConstraintInterface>(const_cast<UChaosMovementMode*>(Mode));
+		FindCurrentModeInterface<IChaosCharacterConstraintInterface>(Context);
 	if (!ConstraintInterface)
 	{
 		return;
@@ -130,9 +142,9 @@ void FChaosCharacterConstraintBehavior::PostSimTick(FChaosMoverPostSimContext& C
 // FChaosKinematicActuationBehavior
 // ---------------------------------------------------------------------------
 
-void FChaosKinematicActuationBehavior::PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode)
+void FChaosKinematicActuationBehavior::PostSimTick(FChaosMoverPostSimContext& Context)
 {
-	if (!UE::ChaosMover::GetModeInterface<IChaosKinematicActuationInterface>(const_cast<UChaosMovementMode*>(Mode)))
+	if (!FindCurrentModeInterface<IChaosKinematicActuationInterface>(Context))
 	{
 		return;
 	}
@@ -144,7 +156,7 @@ void FChaosKinematicActuationBehavior::PostSimTick(FChaosMoverPostSimContext& Co
 	}
 
 	const FMoverDefaultSyncState* PostSimSyncState =
-		Context.OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		Context.SyncStateData.FindDataByType<FMoverDefaultSyncState>();
 	if (!PostSimSyncState)
 	{
 		return;

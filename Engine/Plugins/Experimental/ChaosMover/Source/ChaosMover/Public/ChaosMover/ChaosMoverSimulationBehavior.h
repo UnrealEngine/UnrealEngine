@@ -22,9 +22,9 @@ class IChaosMoverSimulationBehavior
 public:
 	virtual ~IChaosMoverSimulationBehavior() = default;
 
-	virtual void PreSimTick(FChaosMoverPreSimContext& Context, const UChaosMovementMode* Mode) {}
+	virtual void PreSimTick(FChaosMoverPreSimContext& Context) {}
 
-	virtual void PostSimTick(FChaosMoverPostSimContext& Context, const UChaosMovementMode* Mode) {}
+	virtual void PostSimTick(FChaosMoverPostSimContext& Context) {}
 };
 
 struct FChaosMoverBehaviorEntry

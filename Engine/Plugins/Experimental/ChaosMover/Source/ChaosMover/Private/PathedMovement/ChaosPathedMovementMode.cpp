@@ -677,7 +677,7 @@ void UChaosPathedMovementMode::PostSimulationTick_Async(FChaosMoverPostSimContex
 	}
 
 	const FMoverDefaultSyncState* PostSimDefaultSyncState =
-		Context.OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		Context.SyncStateData.FindDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 	Simulation->SetActuationTargetTransform(PostSimDefaultSyncState->GetTransform_WorldSpace());
 }

@@ -612,9 +612,17 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 		// The local state's frame: the step writes this frame's slot and reads the previous frame's
 		LocalSimStateHistory.BeginFrame(TimeStep.ServerFrame);
 
-		OnPreSimulationTick(TimeStep, InputData);
+		// The pre-sim passes see the input collection the step starts from and the step's output for the game thread;
+		// the post-sim passes see the step's final sync state collection and that same output
+		FChaosMoverPreSimContext PreContext{ TimeStep, InputData.InputCmd.InputCollection, OutputData.AdditionalOutputData, this };
+		OnPreSimulationTick(PreContext);
+
 		OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
-		OnPostSimulationTick(TimeStep, OutputData);
+
+		FChaosMoverPostSimContext PostContext{ TimeStep, OutputData.SyncState.SyncStateCollection, OutputData.AdditionalOutputData, this };
+		OnPostSimulationTick(PostContext);
+
+		FinalizeStepOutput(TimeStep, OutputData);
 
 		RollbackBlackboard->EndSimulationFrame();
 	}
@@ -732,9 +740,17 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	RollbackBlackboard->EndRollback();
 }
 
-void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPreSimulationTick);
+
+	// The step's up direction, from the input the game thread produced
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		SetUpDirection(SimInputs->UpDir);
+	}
+
+	const FMoverTimeStep& TimeStep = Context.TimeStep;
 
 	InternalServerFrame = TimeStep.ServerFrame;
 
@@ -754,7 +770,6 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 			ChaosMode->CollectSimulationInterfaces(Cache);
 		}
 
-		FChaosMoverPreSimContext Context{ TimeStep, InputData, this };
 		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
@@ -763,16 +778,13 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 			}
 		}
 
-		// Dispatch to registered simulation behaviors. Each behavior checks internally
-		// whether it should do work for the current mode.
+		// Dispatch to registered simulation behaviors, whatever the active mode's class. Each behavior checks
+		// internally whether it should do work for the current mode.
 		if (CachedBehaviors)
 		{
-			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+			for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
 			{
-				for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
-				{
-					Entry.Behavior->PreSimTick(Context, ChaosMode);
-				}
+				Entry.Behavior->PreSimTick(Context);
 			}
 		}
 	}
@@ -802,16 +814,6 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext,
 	OutputData.SyncState = TickEndData.SyncState;
 	OutputData.LastUsedInputCmd = InputData.InputCmd;
 	OutputData.InternalGameplayTags = StateMachine.GetLastKnownGameplayTags();
-}
-
-FChaosMoverPostSimContext UChaosMoverSimulation::BuildPostSimContext(
-	const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
-{
-	return FChaosMoverPostSimContext{
-		.TimeStep   = TimeStep,
-		.OutputData = OutputData,
-		.Simulation = this,
-	};
 }
 
 void UChaosMoverSimulation::SetActuationTargetTransform(const FTransform& TargetTransform)
@@ -961,9 +963,11 @@ void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FM
 	DefaultSyncState.MoveDirectionIntent = TeleportDeltaTransform.TransformVector(DefaultSyncState.MoveDirectionIntent);
 }
 
-void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::OnPostSimulationTick(FChaosMoverPostSimContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPostSimulationTick);
+
+	const FMoverTimeStep& TimeStep = Context.TimeStep;
 
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
@@ -979,7 +983,6 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 		DisableActuationConstraint();
 
 		// Dispatch to all collected implementations.
-		FChaosMoverPostSimContext Context = BuildPostSimContext(TimeStep, OutputData);
 		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
@@ -988,16 +991,13 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 			}
 		}
 
-		// Dispatch to registered simulation behaviors. Each behavior checks internally
-		// whether it should do work for the current mode.
+		// Dispatch to registered simulation behaviors, whatever the active mode's class. Each behavior checks
+		// internally whether it should do work for the current mode.
 		if (CachedBehaviors)
 		{
-			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+			for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
 			{
-				for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
-				{
-					Entry.Behavior->PostSimTick(Context, ChaosMode);
-				}
+				Entry.Behavior->PostSimTick(Context);
 			}
 		}
 
@@ -1016,33 +1016,11 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 		}
 	}
 
-	// Collect simulation-authoritative montage state from all active layered moves that produce
-	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that all modes
-	// populate FMoverSimDrivenMontageData and trigger Montage_Stop on the game thread.
-	{
-		FMoverSimDrivenMontageData& MontageOutputData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
-		MontageOutputData.MontageStates.Reset();
+}
 
-		OutputData.SyncState.LayeredMoves.ForEachActiveMoveOfType<FLayeredMove_MontageStateProvider>(
-			[&MontageOutputData, &TimeStep](const FLayeredMove_MontageStateProvider& Move)
-			{
-				Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
-			});
-
-		// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
-		// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
-		// invisible to the ForEachActiveMoveOfType pass above.
-		if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
-		{
-			if (const UChaosCompositeMovementMode* CompositeMode = Cast<UChaosCompositeMovementMode>(CurrentModePtr.Get()))
-			{
-				if (CompositeMode->MoveSource)
-				{
-					CompositeMode->MoveSource->AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
-				}
-			}
-		}
-	}
+void UChaosMoverSimulation::FinalizeStepOutput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+{
+	UpdateMontageOutput(TimeStep, OutputData.SyncState, OutputData.AdditionalOutputData);
 
 	CurrentSyncState = OutputData.SyncState;
 
@@ -1051,6 +1029,35 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 	// Set the output data to be valid if we've reached here
 	OutputData.bIsValid = true;
+}
+
+void UChaosMoverSimulation::UpdateMontageOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData)
+{
+	// Collect simulation-authoritative montage state from all active layered moves that produce
+	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that all modes
+	// populate FMoverSimDrivenMontageData and trigger Montage_Stop on the game thread.
+	FMoverSimDrivenMontageData& MontageOutputData = AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
+	MontageOutputData.MontageStates.Reset();
+
+	SyncState.LayeredMoves.ForEachActiveMoveOfType<FLayeredMove_MontageStateProvider>(
+		[&MontageOutputData, &TimeStep](const FLayeredMove_MontageStateProvider& Move)
+		{
+			Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
+		});
+
+	// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
+	// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
+	// invisible to the ForEachActiveMoveOfType pass above.
+	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+	{
+		if (const UChaosCompositeMovementMode* CompositeMode = Cast<UChaosCompositeMovementMode>(CurrentModePtr.Get()))
+		{
+			if (CompositeMode->MoveSource)
+			{
+				CompositeMode->MoveSource->AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
+			}
+		}
+	}
 }
 
 void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)

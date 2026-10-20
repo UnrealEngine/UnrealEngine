@@ -181,9 +181,9 @@ protected:
 
 	CHAOSMOVER_API virtual void OnInit();
 	CHAOSMOVER_API virtual void OnDeinit();
-	CHAOSMOVER_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	CHAOSMOVER_API virtual void OnPreSimulationTick(FChaosMoverPreSimContext& Context);
 	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
-	CHAOSMOVER_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void OnPostSimulationTick(FChaosMoverPostSimContext& Context);
 	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState);
 
@@ -286,8 +286,9 @@ protected:
 	UWorld* World = nullptr;
 
 private:
+	void FinalizeStepOutput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	void UpdateMontageOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData);
 	void UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-	FChaosMoverPostSimContext BuildPostSimContext(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	FMoverInputCmdContext NetInputCmd;
 	FMoverSyncState NetSyncState;

@@ -553,27 +553,27 @@ class IChaosKinematicActuationInterface
 };
 
 /**
- * Context passed by mutable reference during OnPreSimulationTick. Filled once
- * per tick by the simulation; implementations perform mode-specific pre-simulation
- * setup (floor sweeps, input processing, etc.) via the Simulation pointer.
+ * Context passed by mutable reference during OnPreSimulationTick. InputData is the input the step starts from,
+ * writable; AdditionalOutputData is the step's output for the game thread.
  */
 struct FChaosMoverPreSimContext
 {
-	FMoverTimeStep                              TimeStep;
-	const UE::ChaosMover::FSimulationInputData& InputData;
-	UMoverSimulation*                           Simulation = nullptr;
+	FMoverTimeStep        TimeStep;
+	FMoverDataCollection& InputData;
+	FMoverDataCollection& AdditionalOutputData;
+	UMoverSimulation*     Simulation = nullptr;
 };
 
 /**
- * Context passed by mutable reference during OnPostSimulationTick. Filled once
- * per tick by the simulation; implementations read physics state and write results
- * back to OutputData via the Simulation pointer.
+ * Context passed by mutable reference during OnPostSimulationTick. SyncStateData is the step's working sync state
+ * data, which becomes its final one; AdditionalOutputData is the step's output for the game thread.
  */
 struct FChaosMoverPostSimContext
 {
-	FMoverTimeStep                         TimeStep;
-	UE::ChaosMover::FSimulationOutputData& OutputData;
-	UMoverSimulation*                      Simulation = nullptr;
+	FMoverTimeStep        TimeStep;
+	FMoverDataCollection& SyncStateData;
+	FMoverDataCollection& AdditionalOutputData;
+	UMoverSimulation*     Simulation = nullptr;
 };
 
 UINTERFACE(MinimalAPI)
