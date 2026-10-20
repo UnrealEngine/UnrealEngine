@@ -576,7 +576,7 @@ void UBooleanModifier::DrawVisualization(const FSceneView* View, FPrimitiveDrawI
 			FMatrix Id;
 			Id.SetIdentity();
 			DrawWireBox(PDI, Id, ComputeCombinedBounds(),
-				FColor::Green, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
+				GlobalBoundsColor, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
 
 			// operator bounds, if different
 			if (!FVector::Max(FVector::ZeroVector, ExpandOperatorBounds).Equals(FVector::Max3(FVector::ZeroVector, ExpandOperatorBounds, ExpandSectionInclusionBounds)))
