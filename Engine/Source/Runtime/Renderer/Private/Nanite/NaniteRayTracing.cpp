@@ -3664,7 +3664,7 @@ namespace Nanite
 			}
 		}
 
-		if (!GPUPagesWithClasResident.IsEmpty())
+		if (!GPUPagesWithClasResident.IsEmpty() || Nanite::GStreamingManager.HasDelayedRayTracingPageInstalls())
 		{
 			Nanite::GStreamingManager.ProcessModifiedClasStatus(GraphBuilder, GPUPagesWithClasResident);
 		}

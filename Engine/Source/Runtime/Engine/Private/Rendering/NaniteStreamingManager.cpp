@@ -231,6 +231,25 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingCLASReclaimMaxPagesPerUpdate(
 	ECVF_RenderThreadSafe
 );
 
+#if !UE_BUILD_SHIPPING
+static int32 GNaniteRayTracingDebugRootPageInstallDelay = 0;
+static FAutoConsoleVariableRef CVarNaniteRayTracingDebugRootPageInstallDelay(
+	TEXT("r.RayTracing.Nanite.Debug.RootPageInstallDelay"),
+	GNaniteRayTracingDebugRootPageInstallDelay,
+	TEXT("[DEBUG ONLY] Number of updates to delay the ray tracing installation of the root pages of each resource after all of their CLAS become resident."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GNaniteRayTracingDebugRandomInstallDelay = 0;
+static FAutoConsoleVariableRef CVarNaniteRayTracingDebugRandomInstallDelay(
+	TEXT("r.RayTracing.Nanite.Debug.RandomInstallDelay"),
+	GNaniteRayTracingDebugRandomInstallDelay,
+	TEXT("[DEBUG ONLY] Delay the ray tracing installation of every page (root and streaming) by a random number of updates in [0, N] after its CLAS becomes resident.\n")
+	TEXT("Randomizes the install order to exercise the fixup ordering. Combined with r.RayTracing.Nanite.Debug.RootPageInstallDelay by taking the larger delay."),
+	ECVF_RenderThreadSafe
+);
+#endif
+
 static_assert(NANITE_MAX_GPU_PAGES_BITS + MAX_RUNTIME_RESOURCE_VERSIONS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS + NANITE_STREAMING_REQUEST_FLAG_BITS <= 32,	"Streaming request member RuntimeResourceID_Packed doesn't fit in 32 bits");
 static_assert(NANITE_MAX_RESOURCE_PAGES_BITS + NANITE_MAX_GROUP_PARTS_BITS + NANITE_STREAMING_REQUEST_MAGIC_BITS <= 32,											"Streaming request member PageIndex_NumPages_Magic doesn't fit in 32 bits");
 
@@ -933,7 +952,7 @@ void FStreamingManager::Remove( FResources* Resources )
 				HierarchyDepthManager->Remove(RootPageInfo.MaxHierarchyDepth);
 			}
 
-			PagesPendingClasInstallation.Remove(GPUPageIndex);
+			ResourcesPendingRootClasInstallation.Remove(RootPageIndex);
 
 			RootPageInfo = FRootPageInfo();
 		}
@@ -1498,6 +1517,8 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 
 			check(ResidentPage.ClasState < EClasState::Resident);
 			ResidentPage.ClasState = EClasState::Resident;
+
+			PagesPendingClasInstallation.Add(GPUPageIndex);
 		}
 		else
 		{
@@ -1511,12 +1532,77 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 
 			check(RootPageInfo.ClasState < EClasState::Resident);
 			RootPageInfo.ClasState = EClasState::Resident;
-		}
 
-		PagesPendingClasInstallation.Add(GPUPageIndex);
+			// The root pages of a resource are installed together, so only queue the resource once all of its root page CLAS are resident.
+			FRootPageInfo* FirstRootPageInfo = GetRootPage(RootPageInfo.RuntimeResourceID);
+			check(FirstRootPageInfo);
+			check(FirstRootPageInfo->NumResidentRootPageClas < FirstRootPageInfo->NumRootPages);
+
+			FirstRootPageInfo->NumResidentRootPageClas++;
+			if (FirstRootPageInfo->NumResidentRootPageClas == FirstRootPageInfo->NumRootPages)
+			{
+				ResourcesPendingRootClasInstallation.Add(FirstRootPageInfo->Resources->RootPageIndex);
+			}
+		}
 	}
 
-	// Phase 2: A page is installed for ray tracing only once all of its page dependencies are themselves installed,
+#if !UE_BUILD_SHIPPING
+	// Decrement counters of delayed page installs
+	for (auto It = DelayedPageInstalls.CreateIterator(); It; ++It)
+	{
+		const bool bPending = (It.Key() < MaxStreamingPages) ? PagesPendingClasInstallation.Contains(It.Key()) : ResourcesPendingRootClasInstallation.Contains(It.Key() - MaxStreamingPages);
+		if (bPending)
+		{
+			It.Value() = FMath::Max(It.Value() - 1, 0);
+		}
+		else
+		{
+			// Remove page from delayed list if it's no longer pending install
+			It.RemoveCurrent();
+		}
+	}
+#endif
+
+	// Phase 2a: Install the root pages of resources whose root page CLAS are all resident.
+	// The root pages of a resource are installed together to avoid ending up in invalid state due to assumptions made in encoder about root pages.
+	for (auto It = ResourcesPendingRootClasInstallation.CreateIterator(); It; ++It)
+	{
+		const uint32 FirstRootPageIndex = *It;
+		const FRootPageInfo& FirstRootPageInfo = RootPageInfos[FirstRootPageIndex];
+		check(FirstRootPageInfo.NumResidentRootPageClas == FirstRootPageInfo.NumRootPages);
+
+#if !UE_BUILD_SHIPPING
+		if (IsRayTracingPageInstallDelayed(MaxStreamingPages + FirstRootPageIndex, true))
+		{
+			continue;
+		}
+#endif
+
+		FResources& Resources = *FirstRootPageInfo.Resources;
+		check(Resources.RootPageIndex == FirstRootPageIndex);
+
+		// Mark all root pages as installed first, so the fixups of groups spanning multiple root pages are applied.
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < Resources.NumRootPages; LocalPageIndex++)
+		{
+			FRootPageInfo& RootPageInfo = RootPageInfos[FirstRootPageIndex + LocalPageIndex];
+			check(RootPageInfo.ClasState == EClasState::Resident);
+			RootPageInfo.ClasState = EClasState::Installed;
+		}
+
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < Resources.NumRootPages; LocalPageIndex++)
+		{
+			const FRootPageInfo& RootPageInfo = RootPageInfos[FirstRootPageIndex + LocalPageIndex];
+
+			// Root pages only depend on other root pages (parent groups are always assigned to earlier pages).
+			check(ArePageDependenciesCommitted(Resources, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true));
+
+			ApplyFixups(*RootPageInfo.FixupChunk, Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, true);
+		}
+
+		It.RemoveCurrent();
+	}
+
+	// Phase 2b: A streaming page is installed for ray tracing only once all of its page dependencies are themselves installed,
 	// which reimposes the parent-before-child ordering the fixup machinery assumes.
 	// Scanning the whole set (not just this batch) also picks up pages deferred by earlier calls.
 	bool bProgress = true;
@@ -1527,40 +1613,29 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 		for (auto It = PagesPendingClasInstallation.CreateIterator(); It; ++It)
 		{
 			const uint32 GPUPageIndex = *It;
+			check(GPUPageIndex < MaxStreamingPages);
 
-			if (GPUPageIndex < MaxStreamingPages)
+			FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+			const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+			check(RootPageInfo);
+			FResources& Resources = *RootPageInfo->Resources;
+			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
+
+#if !UE_BUILD_SHIPPING
+			if (IsRayTracingPageInstallDelayed(GPUPageIndex, false))
 			{
-				FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-				const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
-				check(RootPageInfo);
-				FResources& Resources = *RootPageInfo->Resources;
-				const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
-
-				if (!ArePageDependenciesCommitted(Resources, ResidentPage.Key.PageIndex, VirtualPageRangeStart, true))
-				{
-					continue;
-				}
-
-				ResidentPage.ClasState = EClasState::Installed;
-
-				ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false, true);
+				continue;
 			}
-			else
+#endif
+
+			if (!ArePageDependenciesCommitted(Resources, ResidentPage.Key.PageIndex, VirtualPageRangeStart, true))
 			{
-				const uint32 RootPageIndex = GPUPageIndex - MaxStreamingPages;
-				FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
-				FResources& Resources = *RootPageInfo.Resources;
-				const uint32 LocalPageIndex = RootPageIndex - Resources.RootPageIndex;
-
-				if (!ArePageDependenciesCommitted(Resources, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true))
-				{
-					continue;
-				}
-
-				RootPageInfo.ClasState = EClasState::Installed;
-
-				ApplyFixups(*RootPageInfo.FixupChunk, Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, true);
+				continue;
 			}
+
+			ResidentPage.ClasState = EClasState::Installed;
+
+			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false, true);
 
 			It.RemoveCurrent();
 			bProgress = true;
@@ -1573,6 +1648,32 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 	HierarchyScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
 	ClusterScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer)));
 }
+
+#if !UE_BUILD_SHIPPING
+bool FStreamingManager::IsRayTracingPageInstallDelayed(uint32 GPUPageIndex, bool bDelayableRootPage)
+{
+	if (GNaniteRayTracingDebugRootPageInstallDelay <= 0 && GNaniteRayTracingDebugRandomInstallDelay <= 0)
+	{
+		DelayedPageInstalls.Remove(GPUPageIndex);
+		return false;
+	}
+
+	// The delay is picked once, when the page is first considered, and counted down once per ProcessModifiedClasStatus.
+	// The entry is kept at 0 while the page waits for its dependencies, so the random delay isn't rolled again.
+	int32* RemainingUpdates = DelayedPageInstalls.Find(GPUPageIndex);
+	if (!RemainingUpdates)
+	{
+		int32 Delay = bDelayableRootPage ? GNaniteRayTracingDebugRootPageInstallDelay : 0;
+		if (GNaniteRayTracingDebugRandomInstallDelay > 0)
+		{
+			Delay = FMath::Max(Delay, FMath::RandRange(0, GNaniteRayTracingDebugRandomInstallDelay));
+		}
+		RemainingUpdates = &DelayedPageInstalls.Add(GPUPageIndex, Delay);
+	}
+
+	return *RemainingUpdates > 0;
+}
+#endif
 
 void FStreamingManager::ForEachResidentPageInDependencyOrder(uint32 NumStreamingPages, TFunctionRef<void(uint32 GPUPageIndex)> Func)
 {
@@ -1665,6 +1766,7 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 		{
 			RootPageInfo.ClasState = EClasState::Requested;
 		}
+		RootPageInfo.NumResidentRootPageClas = 0;
 	}
 
 	const bool bVerify = VerificationLevel() >= 1;
@@ -1674,6 +1776,7 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 	ClusterScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer)));
 
 	PagesPendingClasInstallation.Reset();
+	ResourcesPendingRootClasInstallation.Reset();
 }
 
 #if DO_CHECK
@@ -1754,6 +1857,106 @@ void FStreamingManager::VerifyRayTracingClasState(const TMap<uint32, uint32>& RT
 			checkf(RootPageInfos.IsValidIndex(RootPageIndex) && RootPageInfos[RootPageIndex].RuntimeResourceID != INDEX_NONE,
 				TEXT("RT CLAS verify: ray tracing manager owns root page %u but it is not present"), GPUPageIndex);
 		}
+	}
+
+	VerifyRayTracingGroupFixups();
+}
+
+void FStreamingManager::VerifyRayTracingGroupFixups()
+{
+	// A group is installed in the ray tracing hierarchy iff all pages of its range have their CLAS installed.
+	// Reported as errors instead of asserts, so issues reproduced with the debug install delays don't stop the session.
+	uint32 NumMissedInstalls = 0;
+	uint32 NumStaleInstalls = 0;
+	uint32 NumLoggedErrors = 0;
+
+	auto VerifyChunk = [&](const FFixupChunk& FixupChunk, const FResources& Resources, uint32 VirtualPageRangeStart, uint32 PageIndex)
+	{
+		for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
+		{
+			const FFixupChunk::FGroupFixup& GroupFixup = FixupChunk.GetGroupFixup(i);
+
+			const bool bCommitted = ArePagesCommitted(Resources, GroupFixup.PageDependencies, MAX_uint32, VirtualPageRangeStart, true);
+			const bool bInstalled = (GroupFixup.Flags & NANITE_FIXUP_FLAG_RT_INSTALLED) != 0u;
+			if (bCommitted == bInstalled)
+			{
+				continue;
+			}
+
+			if (bCommitted)
+			{
+				++NumMissedInstalls;
+			}
+			else
+			{
+				++NumStaleInstalls;
+			}
+
+			if (NumLoggedErrors < 8)
+			{
+				++NumLoggedErrors;
+				UE_LOGF(LogNaniteStreaming, Error, "RT CLAS verify: group fixup %u in page %u of resource %x is %s",
+					i, PageIndex, Resources.RuntimeResourceID, bCommitted ? "committed but not installed" : "installed but not committed");
+			}
+		}
+	};
+
+	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
+	{
+		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+		if (ResidentPage.Key.RuntimeResourceID != INDEX_NONE && ResidentPage.ClasState == EClasState::Installed)
+		{
+			const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+			check(RootPageInfo);
+			VerifyChunk(*ResidentPageFixupChunks[GPUPageIndex], *RootPageInfo->Resources, RootPageInfo->VirtualPageRangeStart, ResidentPage.Key.PageIndex);
+		}
+	}
+
+	for (const FRootPageInfo& RootPageInfo : RootPageInfos)
+	{
+		if (RootPageInfo.RuntimeResourceID != INDEX_NONE && RootPageInfo.FixupChunk && RootPageInfo.ClasState == EClasState::Installed)
+		{
+			const uint32 LocalPageIndex = uint32(&RootPageInfo - RootPageInfos.GetData()) - RootPageInfo.Resources->RootPageIndex;
+			VerifyChunk(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, RootPageInfo.VirtualPageRangeStart, LocalPageIndex);
+		}
+	}
+
+	if (NumMissedInstalls > 0 || NumStaleInstalls > 0)
+	{
+		UE_LOGF(LogNaniteStreaming, Error, "RT CLAS verify: %u group fixups committed but not installed, %u installed but not committed", NumMissedInstalls, NumStaleInstalls);
+	}
+
+	// The root pages of a resource are installed together, so they must all be installed or none of them.
+	uint32 NumPartiallyInstalledResources = 0;
+	for (int32 RootPageIndex = 0; RootPageIndex < RootPageInfos.Num(); RootPageIndex++)
+	{
+		const FRootPageInfo& RootPageInfo = RootPageInfos[RootPageIndex];
+		if (RootPageInfo.RuntimeResourceID == INDEX_NONE || !RootPageInfo.FixupChunk || RootPageIndex != RootPageInfo.Resources->RootPageIndex)
+		{
+			continue;
+		}
+
+		uint32 NumInstalledRootPages = 0;
+		uint32 NumResidentRootPages = 0;
+		for (uint32 LocalPageIndex = 0; LocalPageIndex < RootPageInfo.Resources->NumRootPages; LocalPageIndex++)
+		{
+			const EClasState ClasState = RootPageInfos[RootPageIndex + LocalPageIndex].ClasState;
+			NumInstalledRootPages += ClasState == EClasState::Installed ? 1u : 0u;
+			NumResidentRootPages += ClasState >= EClasState::Resident ? 1u : 0u;
+		}
+		NumPartiallyInstalledResources += (NumInstalledRootPages != 0 && NumInstalledRootPages != RootPageInfo.Resources->NumRootPages) ? 1u : 0u;
+
+		checkf(RootPageInfo.NumResidentRootPageClas == NumResidentRootPages,
+			TEXT("RT CLAS verify: resource %x tracks %u resident root page CLAS, but %u are resident"),
+			RootPageInfo.RuntimeResourceID, RootPageInfo.NumResidentRootPageClas, NumResidentRootPages);
+		checkf(!ResourcesPendingRootClasInstallation.Contains(uint32(RootPageIndex)) || (NumResidentRootPages == RootPageInfo.Resources->NumRootPages && NumInstalledRootPages == 0),
+			TEXT("RT CLAS verify: resource %x is pending root page installation, but has %u resident and %u installed root pages"),
+			RootPageInfo.RuntimeResourceID, NumResidentRootPages, NumInstalledRootPages);
+	}
+
+	if (NumPartiallyInstalledResources > 0)
+	{
+		UE_LOGF(LogNaniteStreaming, Error, "RT CLAS verify: %u resources with partially installed root pages", NumPartiallyInstalledResources);
 	}
 }
 #endif // DO_CHECK
@@ -2334,6 +2537,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 					{
 						RootPageInfo.ClasState = EClasState::Requested;
 					}
+					RootPageInfo.NumResidentRootPageClas = 0;
 
 					ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, MAX_uint32, RootPageInfo.VirtualPageRangeStart, false, false, true, false);
 
@@ -2370,6 +2574,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 			HierarchyScatterUpdatesRT->Flush(GraphBuilder, GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer)));
 
 			PagesPendingClasInstallation.Reset();
+			ResourcesPendingRootClasInstallation.Reset();
 		}
 		
 		const uint32 RootPagesDataSize = NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE;

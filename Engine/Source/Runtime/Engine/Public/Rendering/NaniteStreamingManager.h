@@ -148,6 +148,16 @@ public:
 
 	UE_INTERNAL ENGINE_API bool IsRayTracingClasDemandDriven() const;
 
+	// Whether ProcessModifiedClasStatus needs to run even without newly resident pages.
+	UE_INTERNAL bool HasDelayedRayTracingPageInstalls() const
+	{
+#if !UE_BUILD_SHIPPING
+		return !DelayedPageInstalls.IsEmpty();
+#else
+		return false;
+#endif
+	}
+
 #if DO_CHECK
 	UE_INTERNAL ENGINE_API void VerifyRayTracingClasState(const TMap<uint32, uint32>& RTInstalledNumClusters);
 #endif
@@ -299,6 +309,7 @@ private:
 		uint32			VirtualPageRangeStart	= INDEX_NONE;	// Points to virtual address of this root page, not the first one
 		uint32			NumRootPages			= INDEX_NONE;
 		uint32			NumTotalPages			= INDEX_NONE;
+		uint32			NumResidentRootPageClas	= 0;			// Number of root pages with CLAS resident or installed. Only maintained on the first root page of the resource.
 
 		uint32			bInvalidResource : 1	= 0;	// Crude defensive measure against invalid DDC data and IO errors.
 														// Instead of just crashing on invalid data, emit an error and stop streaming from the resource.
@@ -370,7 +381,11 @@ private:
 	TArray<FFixupChunk*>				ResidentPageFixupChunks;			// Fixup information for resident streaming pages. We need to keep this around to be able to uninstall pages.
 	TArray<FResidentVirtualPage>		ResidentVirtualPages;
 
-	TSet<uint32>						PagesPendingClasInstallation;				// GPU page indices whose CLAS is resident but not yet installed into the hierarchy.
+	TSet<uint32>						PagesPendingClasInstallation;				// GPU page indices of streaming pages whose CLAS is resident but not yet installed into the hierarchy.
+	TSet<uint32>						ResourcesPendingRootClasInstallation;		// First root page index of resources whose root page CLAS are all resident but not yet installed into the hierarchy.
+#if !UE_BUILD_SHIPPING
+	TMap<uint32, int32>					DelayedPageInstalls;						// GPU page index -> remaining updates.
+#endif
 
 	TArray<FNewPageRequest>				RequestedNewPages;
 	TArray<uint32>						RequestedRegisteredPages;
@@ -427,6 +442,9 @@ private:
 
 	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall, bool bRayTracing);
 	void VerifyFixupState();
+#if DO_CHECK
+	void VerifyRayTracingGroupFixups();
+#endif
 
 	bool ArePagesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bRayTracing);
 	bool ArePageDependenciesCommitted(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bRayTracing);
@@ -447,6 +465,9 @@ private:
 
 	// Adjust ClasDependentCount of a page's (streaming) dependencies.
 	void AdjustClasDependentCounts(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bIncrement);
+#if !UE_BUILD_SHIPPING
+	bool IsRayTracingPageInstallDelayed(uint32 GPUPageIndex, bool bDelayableRootPage);
+#endif
 	
 	void ResetStreamingStateCPU();
 	void UpdatePageConfiguration();
