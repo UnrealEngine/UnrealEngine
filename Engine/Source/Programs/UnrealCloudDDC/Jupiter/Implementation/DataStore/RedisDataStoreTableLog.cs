@@ -145,6 +145,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		}
 
 		DataStoreSegmentId oldSegmentId = _currentSegmentId.Value;
+		using IDisposable protection = _filesystemTableLog.ProtectSegment(oldSegmentId);
 		IDatabase db = _redisConnection.GetDatabase();
 
 		RedisKey lockKey = BuildRedisKeyForSegmentFlushLock(Keyspace, Type, Prefix, oldSegmentId);
@@ -177,7 +178,6 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
-				using IDisposable protection = _filesystemTableLog.ProtectSegment(oldSegmentId);
 				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
 				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
 
@@ -232,6 +232,58 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		{
 			// publish that the segment is now flushed and ready to be consumed
 			await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(Keyspace, Type, Prefix, oldSegmentId));
+			await ShortenUploadedValueTTLsAsync(oldSegmentId);
+		}
+	}
+
+	private async Task ShortenUploadedValueTTLsAsync(DataStoreSegmentId segmentId)
+	{
+		if (!_settings.CurrentValue.RedisValueTTLReductionEnabled)
+		{
+			return;
+		}
+
+		// Keep newer writes, missing keys and existing shorter expiries intact. All checks and the expiry
+		// change are atomic and operate on one key, including on Redis clusters.
+		const string ShortenTTLScript = """
+			if redis.call('TYPE', KEYS[1]).ok ~= 'string' then return 0 end
+			local ttl = redis.call('PTTL', KEYS[1])
+			if ttl <= tonumber(ARGV[2]) then return 0 end
+			if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+			return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+			""";
+		try
+		{
+			string path = Path.Combine(_filesystemTableLog.GetStateDirectory().FullName, segmentId + ".bulk");
+			await using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+			await using DataStoreObjectStreamReader reader = new DataStoreObjectStreamReader(stream, FilesystemDataStoreTableLog.MaxObjectSize * 2, Keyspace, Type, Prefix, segmentId);
+			IDatabase db = _redisConnection.GetDatabase();
+			List<Task<RedisResult>> batch = new List<Task<RedisResult>>(32);
+			try
+			{
+				await foreach ((DataStorePartitionKey key, byte[] payload) in reader.GetObjectBuffersAsync(CancellationToken.None))
+				{
+					if (!_settings.CurrentValue.RedisValueTTLReductionEnabled)
+					{
+						break;
+					}
+					batch.Add(db.ScriptEvaluateAsync(ShortenTTLScript, [BuildRedisKey(Keyspace, Type, Prefix, key)], [payload, 5 * 60 * 1000]));
+					if (batch.Count == 32)
+					{
+						await Task.WhenAll(batch);
+						batch.Clear();
+					}
+				}
+			}
+			finally
+			{
+				await Task.WhenAll(batch);
+			}
+		}
+		catch (Exception exception)
+		{
+			// Expiry reduction is optional maintenance; it must not fail an already successful flush.
+			_logger.LogWarning(exception, "Could not shorten Redis value TTLs after flushing {Type} {Keyspace} {Prefix} segment {SegmentId}", Type, Keyspace, Prefix, segmentId);
 		}
 	}
 

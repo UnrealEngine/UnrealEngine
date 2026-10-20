@@ -403,6 +403,14 @@ The intended recovery model relies on persistent object storage and surviving re
 
 DDC data that is no longer present can be recomputed by clients. Build and symbol data must remain available in persistent storage or another region if it is expected to remain retrievable. Do not remove the surviving source or resume destructive cleanup in a recovering deployment until the required metadata and payloads have been checked together.
 
+## Redis Recent-Value TTL Reduction
+
+`DataStore.RedisValueTTLReductionEnabled` defaults to `false`. When enabled, a successful segment upload and announcement triggers a pass over that segment to shorten matching Redis recent values to at most five minutes remaining. New writes still receive `PendingValueTTLSeconds` (one hour by default), and failed uploads retain their original expiry. A newer different value, a missing key, a nonexpiring key or an already shorter expiry is left untouched. Redis values remain strings, and normal readers are unchanged.
+
+This live toggle controls future TTL reductions. Turning it off does not restore expiry time already removed. The five-minute grace period assumes other pods have downloaded and loaded the segment, after which delayed finalization uses the normal DataStore path. Missed notifications or failed downloads can leave a pod stale past that window; the existing one-hour TTL has the same limitation later. The periodic five-minute flush pass does not reconcile missed notifications. Validate propagation latency and finalize/read errors before enabling this setting across API and worker processes.
+
+Expiry updates use atomic value comparisons, with at most 32 Redis commands outstanding per flush. Failure of this optional cleanup is logged without failing the completed upload. Pending segment hashes and their expiry are unchanged.
+
 ## Observability and Routine Operation
 
 DataStore metrics are exported through the normal OpenTelemetry pipeline. `OTEL_TRACE_DATASTORE_REQUESTS=true` additionally enables DataStore spans; metrics do not require that trace flag. Keep `OpenTelemetry.Enabled` enabled to export telemetry.
@@ -438,7 +446,8 @@ These are the current compiled defaults. Apply deployment-specific values in the
 |---|---|---|
 | `Enabled` | `false` | Starts general DataStore maintenance services; Block maintenance follows `BlockPartitions.Enabled`. Does not change metadata selectors by itself. |
 | `RootDir` | empty | Writable local directory for segment state and staging, including Redis mode. |
-| `PendingValueTTLSeconds` | `3600` | Redis recent-value lifetime; separate from pending segment expiry. |
+| `PendingValueTTLSeconds` | `3600` | Initial Redis recent-value lifetime; separate from pending segment expiry. |
+| `RedisValueTTLReductionEnabled` | `false` | After upload and announcement, shorten matching recent values to at most five minutes remaining. |
 | `MaxParallelReconcileTasks` | CPU count | Startup prefix reconciliation concurrency; `-1` allows unlimited parallelism. |
 | `MaxParallelHydrationTasks` | CPU count | Startup hydration concurrency; zero or less removes this limit. |
 | `SpeculativeHydrationEnabled` | `true` | Global gate for namespace-opted-in Ref startup hydration. |

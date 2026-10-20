@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Jupiter.FunctionalTests.Replication;
@@ -304,6 +305,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 	{
 		BlockingStore store = new();
 		IHost writer = await CreateHostAsync(store, redis: true);
+		writer.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.RedisValueTTLReductionEnabled = false;
 		IHost reader = await CreateHostAsync(store, redis: true);
 		NamespaceId ns = new("flush-" + Guid.NewGuid().ToString("N"));
 		BucketId bucket = new("bucket");
@@ -321,7 +323,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		IConnectionMultiplexer connection = writer.Services.GetRequiredService<IConnectionMultiplexer>();
 		TimeSpan? remaining = await connection.GetDatabase().KeyTimeToLiveAsync($"v.Ref.{KeyspaceId.FromNamespace(ns)}.{bucket}.{DataStoreRefRecord.GetPartitionKey(key)}");
 		Assert.IsNotNull(remaining);
-		Assert.IsTrue(remaining.Value > TimeSpan.FromMinutes(59) && remaining.Value <= TimeSpan.FromHours(1), "Flush and retention must preserve the configured hour; do not shorten TTL after upload.");
+		Assert.IsTrue(remaining.Value > TimeSpan.FromMinutes(59) && remaining.Value <= TimeSpan.FromHours(1), "Flush and retention must preserve the configured hour when TTL reduction is disabled.");
 		// Both hosts were started before this write, and cloud events are disabled. Suppress lazy remote
 		// enumeration as well so the second pod must discover the unfinalized value in Redis.
 		store.HideSegments = true;
@@ -334,6 +336,226 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		Assert.IsNotNull(after);
 		Assert.IsTrue(after.IsFinalized);
 		CollectionAssert.AreEqual(payload, after.InlinePayload);
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Blob)]
+	[DataRow(TableType.Cid)]
+	[DataRow(TableType.Ref)]
+	public async Task UploadedRedisValuesExpireAfterFiveMinuteGraceAsync(TableType type)
+	{
+		BlockingStore store = new BlockingStore();
+		Mock<ICloudEventPublisher> publisher = new Mock<ICloudEventPublisher>();
+		IHost host = await CreateHostAsync(store, redis: true, publisher.Object);
+		DataStoreSettings settings = host.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue;
+		Assert.IsTrue(settings.RedisValueTTLReductionEnabled);
+		KeyspaceId keyspace = new KeyspaceId("ttl-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, "bucket");
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey firstKey = $"v.{type}.{keyspace}.bucket.{Key(0)}";
+		store.BeforePut = async _ => Assert.IsTrue(await db.KeyTimeToLiveAsync(firstKey) > TimeSpan.FromMinutes(59));
+		bool announced = false;
+		publisher.Setup(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentMessage>())).Returns(async () =>
+		{
+			Assert.IsTrue(await db.KeyTimeToLiveAsync(firstKey) > TimeSpan.FromMinutes(59));
+			announced = true;
+		});
+		// Cross more than one expiry-update batch, and retain the existing handling of empty tombstones.
+		for (byte index = 0; index < 70; index++)
+		{
+			await log.InsertAsync(Key(index), index == 0 ? Array.Empty<byte>() : new byte[] { index, 0, 255 });
+		}
+		await log.FlushAsync();
+		Assert.IsTrue(announced);
+		for (byte index = 0; index < 70; index++)
+		{
+			RedisKey valueKey = $"v.{type}.{keyspace}.bucket.{Key(index)}";
+			TimeSpan? ttl = await db.KeyTimeToLiveAsync(valueKey);
+			Assert.AreEqual(RedisType.String, await db.KeyTypeAsync(valueKey));
+			if (index == 0)
+			{
+				// The existing flusher omits empty values; TTL reduction only covers serialized entries.
+				Assert.IsTrue(ttl > TimeSpan.FromMinutes(59));
+				CollectionAssert.AreEqual(Array.Empty<byte>(), (byte[]?)(await db.StringGetAsync(valueKey)));
+			}
+			else
+			{
+				Assert.IsTrue(ttl > TimeSpan.FromMinutes(4) && ttl <= TimeSpan.FromMinutes(5));
+				CollectionAssert.AreEqual(new byte[] { index, 0, 255 }, await log.ReadRecentValueAsync(Key(index)));
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow("overwrite")]
+	[DataRow("tombstone")]
+	[DataRow("delete")]
+	[DataRow("shorter")]
+	[DataRow("persistent")]
+	[DataRow("identical")]
+	public async Task TtlReductionHonorsConcurrentRedisStateAsync(string operation)
+	{
+		BlockingStore store = new BlockingStore();
+		IHost host = await CreateHostAsync(store, redis: true);
+		host.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.RedisValueTTLReductionEnabled = true;
+		KeyspaceId keyspace = new KeyspaceId("ttl-race-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, "bucket");
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey valueKey = $"v.Ref.{keyspace}.bucket.{Key(1)}";
+		byte[] original = new byte[] { 1, 0, 255 };
+		await log.InsertAsync(Key(1), original);
+		store.BeforePut = async _ =>
+		{
+			switch (operation)
+			{
+				case "overwrite":
+					await log.InsertAsync(Key(1), new byte[] { 2 });
+					break;
+				case "tombstone":
+					await log.InsertAsync(Key(1), Array.Empty<byte>());
+					break;
+				case "delete":
+					await db.KeyDeleteAsync(valueKey);
+					break;
+				case "shorter":
+					await db.KeyExpireAsync(valueKey, TimeSpan.FromSeconds(30));
+					break;
+				case "persistent":
+					await db.KeyPersistAsync(valueKey);
+					break;
+				case "identical":
+					await log.InsertAsync(Key(1), original);
+					break;
+			}
+		};
+		await log.FlushAsync();
+		store.BeforePut = null;
+		TimeSpan? remaining = await db.KeyTimeToLiveAsync(valueKey);
+		byte[]? current = await log.ReadRecentValueAsync(Key(1));
+		switch (operation)
+		{
+			case "overwrite":
+			case "tombstone":
+				Assert.IsTrue(remaining > TimeSpan.FromMinutes(59));
+				CollectionAssert.AreEqual(operation == "overwrite" ? new byte[] { 2 } : Array.Empty<byte>(), (byte[]?)(await db.StringGetAsync(valueKey)));
+				break;
+			case "delete":
+				Assert.IsNull(current);
+				break;
+			case "persistent":
+				Assert.IsNull(remaining);
+				CollectionAssert.AreEqual(original, current);
+				await db.KeyDeleteAsync(valueKey);
+				break;
+			default:
+				Assert.IsTrue(remaining > TimeSpan.Zero && remaining <= TimeSpan.FromSeconds(operation == "shorter" ? 30 : 300));
+				CollectionAssert.AreEqual(original, current);
+				break;
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task UploadOrAnnouncementFailureRetainsOneHourTtlAsync(bool failAnnouncement)
+	{
+		BlockingStore store = new BlockingStore();
+		Mock<ICloudEventPublisher> publisher = new Mock<ICloudEventPublisher>();
+		IHost host = await CreateHostAsync(store, redis: true, publisher.Object);
+		host.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.RedisValueTTLReductionEnabled = true;
+		KeyspaceId keyspace = new KeyspaceId("ttl-failure-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, "bucket");
+		await log.InsertAsync(Key(1), new byte[] { 1 });
+		store.BeforePut = _ => failAnnouncement ? Task.CompletedTask : throw new IOException("upload failed");
+		publisher.Setup(p => p.PublishMessageAsync(It.IsAny<DataStoreNewSegmentMessage>())).ThrowsAsync(new IOException("announcement failed"));
+		await Assert.ThrowsExactlyAsync<IOException>(() => log.FlushAsync());
+		store.BeforePut = null;
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		Assert.IsTrue(await db.KeyTimeToLiveAsync($"v.Ref.{keyspace}.bucket.{Key(1)}") > TimeSpan.FromMinutes(59));
+	}
+
+	[TestMethod]
+	public async Task TtlReductionToggleCanChangeDuringUploadAsync()
+	{
+		BlockingStore store = new BlockingStore();
+		IHost host = await CreateHostAsync(store, redis: true);
+		DataStoreSettings settings = host.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue;
+		settings.RedisValueTTLReductionEnabled = true;
+		KeyspaceId keyspace = new KeyspaceId("ttl-toggle-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, "bucket");
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey valueKey = $"v.Ref.{keyspace}.bucket.{Key(1)}";
+		await log.InsertAsync(Key(1), new byte[] { 1 });
+		store.BeforePut = _ =>
+		{
+			settings.RedisValueTTLReductionEnabled = false;
+			return Task.CompletedTask;
+		};
+		await log.FlushAsync();
+		Assert.IsTrue(await db.KeyTimeToLiveAsync(valueKey) > TimeSpan.FromMinutes(59));
+		store.BeforePut = null;
+		settings.RedisValueTTLReductionEnabled = true;
+		await log.InsertAsync(Key(1), new byte[] { 2 });
+		await log.FlushAsync();
+		Assert.IsTrue(await db.KeyTimeToLiveAsync(valueKey) <= TimeSpan.FromMinutes(5));
+		settings.RedisValueTTLReductionEnabled = false;
+		Assert.IsTrue(await db.KeyTimeToLiveAsync(valueKey) <= TimeSpan.FromMinutes(5));
+		await log.InsertAsync(Key(1), new byte[] { 3 });
+		await log.FlushAsync();
+		Assert.IsTrue(await db.KeyTimeToLiveAsync(valueKey) > TimeSpan.FromMinutes(59));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task DelayedFinalizeUsesReplayedSegmentAfterRedisExpiryAsync(bool paged)
+	{
+		BlockingStore store = new BlockingStore();
+		IHost writer = await CreateHostAsync(store, redis: true, paged: paged);
+		IHost reader = await CreateHostAsync(store, redis: true, paged: paged);
+		writer.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.RedisValueTTLReductionEnabled = true;
+		NamespaceId ns = new NamespaceId("ttl-finalize-" + Guid.NewGuid().ToString("N"));
+		KeyspaceId keyspace = KeyspaceId.FromNamespace(ns);
+		BucketId bucket = new BucketId("bucket");
+		RefId key = RefId.FromName("delayed");
+		byte[] attachment = new byte[1024];
+		BlobId attachmentId = BlobId.FromBlob(attachment);
+		CbWriter cb = new CbWriter();
+		cb.BeginObject();
+		cb.WriteString("large", new string('x', 8192));
+		cb.WriteBinaryAttachment("attachment", attachmentId.AsIoHash());
+		cb.EndObject();
+		CbObject payload = cb.ToObject();
+		BlobId hash = BlobId.FromBlob(payload.GetView().ToArray());
+		(ContentId[] missingContent, BlobId[] missingBlobs) = await writer.Services.GetRequiredService<IRefService>().PutAsync(ns, bucket, key, hash, payload);
+		Assert.AreEqual(0, missingContent.Length);
+		CollectionAssert.AreEqual(new[] { attachmentId }, missingBlobs);
+		await writer.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, bucket.ToString()).FlushAsync();
+		IDatabase db = writer.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey valueKey = $"v.Ref.{keyspace}.{bucket}.{DataStoreRefRecord.GetPartitionKey(key)}";
+		Assert.IsTrue(await db.KeyTimeToLiveAsync(valueKey) <= TimeSpan.FromMinutes(5));
+		// Drive the normal download/replay path before expiry; the feature deliberately relies on propagation.
+		foreach (string path in store.Inner.StoredPaths.Where(path => path.StartsWith($"Objects/Ref/{keyspace}/{bucket}/", StringComparison.Ordinal)))
+		{
+			DataStoreSegmentId segment = DataStoreSegmentId.Parse(Path.GetFileNameWithoutExtension(path));
+			await reader.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, bucket.ToString()).DownloadLogSegmentAsync(segment, default);
+			await reader.Services.GetRequiredService<IDataStoreTableService>().IncrementallyHydratePrefixAsync(TableType.Ref, keyspace, bucket.ToString(), segment, default);
+		}
+		await db.KeyExpireAsync(valueKey, TimeSpan.FromMilliseconds(1));
+		using CancellationTokenSource timeout = new CancellationTokenSource(s_timeout);
+		while (await db.KeyExistsAsync(valueKey))
+		{
+			await Task.Delay(10, timeout.Token);
+		}
+		await reader.Services.GetRequiredService<IBlobService>().PutObjectAsync(ns, attachment, attachmentId);
+		(ContentId[] unresolved, BlobId[] absent) = await reader.Services.GetRequiredService<IRefService>().FinalizeAsync(ns, bucket, key, hash);
+		Assert.AreEqual(0, unresolved.Length);
+		Assert.AreEqual(0, absent.Length);
+		RefRecord? finalized = await reader.Services.GetRequiredService<IReferencesStore>().TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None);
+		Assert.IsNotNull(finalized);
+		Assert.IsTrue(finalized.IsFinalized);
+		Assert.AreEqual(hash, finalized.BlobIdentifier);
+		CollectionAssert.AreEqual(payload.GetView().ToArray(), finalized.InlinePayload);
 	}
 
 	private static async Task RunRetentionPassAsync(DataStoreRetentionService retention)
@@ -356,7 +578,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		}
 	}
 
-	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis, ICloudEventPublisher? publisher = null)
+	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis, ICloudEventPublisher? publisher = null, bool paged = false)
 	{
 		string? connection = redis ? RedisConnection() : null;
 		string root = Directory.CreateTempSubdirectory("datastore-flush-integration-").FullName;
@@ -373,6 +595,9 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			["DataStore:Enabled"] = "true",
 			["DataStore:RootDir"] = root,
 			["DataStore:RebuildCron"] = "0 0 30 2 *",
+			["DataStore:BlockPartitions:Enabled"] = paged.ToString(),
+			["DataStore:BlockPartitions:PayloadPaging:Enabled"] = paged.ToString(),
+			["DataStore:BlockPartitions:PayloadPaging:RootDir"] = Path.Combine(root, "pages"),
 			["CacheRef:Enabled"] = "false",
 			["Redis:Enabled"] = redis.ToString(),
 			["Redis:ConnectionString"] = connection,

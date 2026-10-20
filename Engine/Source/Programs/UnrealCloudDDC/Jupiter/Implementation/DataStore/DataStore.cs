@@ -152,6 +152,12 @@ public class DataStoreSettings
 	public double PendingValueTTLSeconds { get; set; } = 60 * 60.0; // 60 minutes
 
 	/// <summary>
+	/// Shorten matching Redis recent values to at most five minutes remaining after segment upload and announcement.
+	/// Read dynamically. Assumes other pods download and load the segment within the grace period.
+	/// </summary>
+	public bool RedisValueTTLReductionEnabled { get; set; } = true;
+
+	/// <summary>
 	/// Enable to get a dehydration pass that evicts eligible idle Ref partitions from memory. Partitions selected by
 	/// either speculative hydration phase are intentionally resident; with the default PostReady All mode, operators
 	/// must narrow or disable that phase before any Ref partition is eligible for dehydration.
