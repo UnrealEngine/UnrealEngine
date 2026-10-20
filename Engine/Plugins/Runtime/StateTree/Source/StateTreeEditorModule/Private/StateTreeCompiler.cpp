@@ -67,9 +67,10 @@ namespace UE::StateTree::Compiler
 	//You do not need to bump the version when the memory layout of UStateTree has changed.
 	static constexpr int32 ClassSchemaVersion = 11;
 
-	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
+	bool bEnableParameterDelegateDispatcherBinding = false;
+	FAutoConsoleVariableRef CVarLogEnableParameterDelegateDispatcherBinding(
 		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
-		false,
+		bEnableParameterDelegateDispatcherBinding,
 		TEXT("Enable binding from delegate dispatchers that are in the state tree parameters.")
 	);
 
@@ -498,17 +499,15 @@ void FStateTreeCompiler::AppendToStateTreeClassSchema(FAppendToClassSchemaContex
 {
 	Context.Update(&UE::StateTree::Compiler::ClassSchemaVersion, sizeof(UE::StateTree::Compiler::ClassSchemaVersion));
 
-	auto UpdateContext = [&Context](const FStringView Name)
+	auto UpdateContext = [&Context](const bool bCVarValue)
 		{
-			const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name.GetData());
-			ensure(Variable != nullptr);
-			const bool Value = Variable == nullptr || !Variable->GetBool();
+			const bool Value = !bCVarValue;
 			Context.Update(&Value, sizeof(bool));
 		};
-	UpdateContext(TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"));
-	UpdateContext(TEXT("StateTree.Compiler.EnablePropertyFunctionWithEvaluationScopeInstanceData"));
-	UpdateContext(TEXT("StateTree.Compiler.EnableConditionWithEvaluationScopeInstanceData"));
-	UpdateContext(TEXT("StateTree.Compiler.EnableUtilityConsiderationWithEvaluationScopeInstanceData"));
+	UpdateContext(UE::StateTree::Compiler::bEnableParameterDelegateDispatcherBinding);
+	UpdateContext(UE::StateTree::Compiler::bEnablePropertyFunctionWithEvaluationScopeInstanceData);
+	UpdateContext(UE::StateTree::Compiler::bEnableConditionWithEvaluationScopeInstanceData);
+	UpdateContext(UE::StateTree::Compiler::bEnableUtilityConsiderationWithEvaluationScopeInstanceData);
 }
 
 
@@ -844,7 +843,7 @@ bool FStateTreeCompiler::CreateParameters()
 	}
 
 	// Compile the delegate dispatcher.
-	if (UE::StateTree::Compiler::CVarLogEnableParameterDelegateDispatcherBinding->GetBool())
+	if (UE::StateTree::Compiler::bEnableParameterDelegateDispatcherBinding)
 	{
 		FValidatedPathBindings Bindings;
 		FStateTreeDataView SourceValue(StateTree->Parameters.GetMutableValue());
