@@ -2113,21 +2113,32 @@ namespace UE::EntityDetails
 
 			if (ComponentCreateAction == EVerseClassCreateAction::CreateNewVerseClass)
 			{
-				// Determine which content directory the entity's class belongs to
+				// Determine which content directory the entity belongs to
 				FString ContentDir;
 				if (verse::entity* Entity = GetSelectedEntity())
 				{
-					if (UClass* EntityClass = Entity->GetClass())
+					// Prefer the package that owns the entity, since its class is often a shared base class from another module.
+					FString OwningPackageName;
+					if (const UPackage* EntityPackage = Entity->GetOutermost())
 					{
-						if (UPackage* EntityClassPackage = EntityClass->GetPackage())
+						if (EntityPackage != GetTransientPackage())
 						{
-							FString EntityClassPackageName = EntityClassPackage->GetName();
-							FString MountPointName = FString(FPathViews::GetMountPointNameFromPath(EntityClassPackageName));
-							if (!MountPointName.IsEmpty())
-							{
-								FPackageName::TryConvertLongPackageNameToFilename(FString::Printf(TEXT("/%s/"), *MountPointName), ContentDir);
-							}
+							OwningPackageName = EntityPackage->GetName();
 						}
+					}
+
+					if (OwningPackageName.IsEmpty())
+					{
+						if (const UPackage* EntityClassPackage = Entity->GetClass()->GetPackage())
+						{
+							OwningPackageName = EntityClassPackage->GetName();
+						}
+					}
+
+					FString MountPointName = FString(FPathViews::GetMountPointNameFromPath(OwningPackageName));
+					if (!MountPointName.IsEmpty())
+					{
+						FPackageName::TryConvertLongPackageNameToFilename(FString::Printf(TEXT("/%s/"), *MountPointName), ContentDir);
 					}
 				}
 
