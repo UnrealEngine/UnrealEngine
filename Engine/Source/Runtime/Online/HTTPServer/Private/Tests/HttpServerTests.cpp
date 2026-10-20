@@ -10,6 +10,7 @@
 #include "HttpServerRequest.h"
 #include "HttpServerResponse.h"
 #include "HttpPath.h"
+#include "HttpConnectionRequestReadContext.h"
 #include "HttpRequestHandlerRegistrar.h"
 #include "HttpRequestHandlerIterator.h"
 #include "HttpConnectionResponseWriteContext.h"
@@ -503,6 +504,73 @@ namespace HttpServerTestHelpers
 		}
 		return LastState;
 	}
+
+	static EHttpConnectionContextState ReadRequestFromSocket(FAutomationTestBase& Test, const FLoopbackSocketPair& Sockets, FHttpConnectionRequestReadContext& ReadContext, const FString& RequestText)
+	{
+		ReadContext.ResetContext();
+		const FTCHARToUTF8 RequestUtf8(*RequestText);
+		int32 BytesSent = 0;
+		const bool bSent = Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+		Test.TestTrue(TEXT("Request sent"), bSent);
+		Test.TestEqual(TEXT("Complete request sent"), BytesSent, RequestUtf8.Length());
+		if (!bSent || BytesSent != RequestUtf8.Length())
+		{
+			return EHttpConnectionContextState::Error;
+		}
+
+		EHttpConnectionContextState State = EHttpConnectionContextState::Continue;
+		const double DeadlineSeconds = FPlatformTime::Seconds() + 2.0;
+		while (State == EHttpConnectionContextState::Continue && FPlatformTime::Seconds() < DeadlineSeconds)
+		{
+			if (Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(10)))
+			{
+				State = ReadContext.ReadStream(0.0f);
+			}
+		}
+		return State;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerSplitHeaderLineEndingTest, "System.Online.HttpServer.Request.SplitHeaderLineEnding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerSplitHeaderLineEndingTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	FHttpConnectionRequestReadContext ReadContext(Sockets.ServerSocket);
+	const FTCHARToUTF8 FirstPart(TEXT("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r"));
+	int32 BytesSent = 0;
+	if (!TestTrue(TEXT("First part sent"), Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(FirstPart.Get()), FirstPart.Length(), BytesSent)) || !TestEqual(TEXT("First part complete"), BytesSent, FirstPart.Length()))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("First part readable"), Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(2.0))))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Split carriage return waits for its line feed"), ReadContext.ReadStream(0.0f) == EHttpConnectionContextState::Continue);
+
+	const FTCHARToUTF8 SecondPart(TEXT("\n\r\n\n"));
+	if (!TestTrue(TEXT("Second part sent"), Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(SecondPart.Get()), SecondPart.Length(), BytesSent)) || !TestEqual(TEXT("Second part complete"), BytesSent, SecondPart.Length()))
+	{
+		return false;
+	}
+	EHttpConnectionContextState State = EHttpConnectionContextState::Continue;
+	const double DeadlineSeconds = FPlatformTime::Seconds() + 2.0;
+	while (State == EHttpConnectionContextState::Continue && FPlatformTime::Seconds() < DeadlineSeconds)
+	{
+		if (Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(10)))
+		{
+			State = ReadContext.ReadStream(0.0f);
+		}
+	}
+	TestTrue(TEXT("Split header and bare line feed in body complete"), State == EHttpConnectionContextState::Done);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerWriteContextStreamingTest, "System.Online.HttpServer.SSE.WriteContextStreaming", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

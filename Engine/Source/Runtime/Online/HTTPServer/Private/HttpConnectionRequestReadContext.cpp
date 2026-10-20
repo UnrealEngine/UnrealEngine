@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HttpConnectionRequestReadContext.h"
+#include "Algo/AllOf.h"
 #include "HttpServerConstants.h"
 #include "HttpServerConstantsPrivate.h"
 #include "HttpServerRequest.h"
@@ -11,6 +12,64 @@
 #include "SocketSubsystem.h"
 
 DEFINE_LOG_CATEGORY(LogHttpConnectionRequestReadContext)
+
+namespace HttpRequestHeaderUtils
+{
+	static bool IsHttpOptionalWhitespace(const TCHAR Character)
+	{
+		return Character == TEXT(' ') || Character == TEXT('\t');
+	}
+
+	static FString TrimHttpOptionalWhitespace(const FString& Value)
+	{
+		int32 Start = 0;
+		int32 End = Value.Len();
+		while (Start < End && IsHttpOptionalWhitespace(Value[Start]))
+		{
+			++Start;
+		}
+		while (End > Start && IsHttpOptionalWhitespace(Value[End - 1]))
+		{
+			--End;
+		}
+		return Value.Mid(Start, End - Start);
+	}
+
+	static bool IsHttpTokenCharacter(const TCHAR Character)
+	{
+		const bool bIsLetter = (Character >= TEXT('a') && Character <= TEXT('z')) || (Character >= TEXT('A') && Character <= TEXT('Z'));
+		const bool bIsDigit = Character >= TEXT('0') && Character <= TEXT('9');
+		const bool bIsSymbol = Character != TEXT('\0') && FCString::Strchr(TEXT("!#$%&'*+-.^_`|~"), Character) != nullptr;
+		return bIsLetter || bIsDigit || bIsSymbol;
+	}
+
+	static bool TryParseContentLengthValue(const FString& Value, int32& OutContentLength)
+	{
+		if (Value.IsEmpty())
+		{
+			return false;
+		}
+
+		int32 ContentLength = 0;
+		for (const TCHAR Character : Value)
+		{
+			if (Character < TEXT('0') || Character > TEXT('9'))
+			{
+				return false;
+			}
+
+			const int32 Digit = Character - TEXT('0');
+			if (ContentLength > (MAX_int32 - Digit) / 10)
+			{
+				return false;
+			}
+			ContentLength = ContentLength * 10 + Digit;
+		}
+
+		OutContentLength = ContentLength;
+		return true;
+	}
+}
 
 FHttpConnectionRequestReadContext::FHttpConnectionRequestReadContext(FSocket* InSocket)
 	: Socket(InSocket)
@@ -23,6 +82,7 @@ void FHttpConnectionRequestReadContext::ResetContext()
 	ElapsedIdleTime = 0.0f;
 	SecondsWaitingForReadableSocket = 0.f;
 	ErrorBuilder.Empty();
+	ErrorCode = EHttpServerResponseCodes::Unknown;
 	HeaderBytes.Empty();
 	IncomingRequestBodyBytesToRead = 0;
 
@@ -129,6 +189,18 @@ bool FHttpConnectionRequestReadContext::ParseHeader(uint8* ByteBuffer, int32 Buf
 		}
 	}
 
+	for (int32 CharacterIndex = FMath::Max(0, PreviousHeaderBytesLen - 1); CharacterIndex < HeaderBytes.Num(); ++CharacterIndex)
+	{
+		const uint8 Character = HeaderBytes[CharacterIndex];
+		const bool bIsBareCarriageReturn = Character == '\r' && CharacterIndex + 1 < HeaderBytes.Num() && HeaderBytes[CharacterIndex + 1] != '\n';
+		const bool bIsBareLineFeed = Character == '\n' && (CharacterIndex == 0 || HeaderBytes[CharacterIndex - 1] != '\r');
+		if (bIsBareCarriageReturn || bIsBareLineFeed)
+		{
+			AddError(UE_HTTP_SERVER_ERROR_STR_MALFORMED_REQUEST_HEADER, EHttpServerResponseCodes::BadRequest);
+			return false;
+		}
+	}
+
 	// Keep parsing.
 	return true;
 }
@@ -172,14 +244,21 @@ bool FHttpConnectionRequestReadContext::ParseBody(uint8* ByteBuffer, int32 Buffe
 
 bool FHttpConnectionRequestReadContext::IsRequestValid(const FHttpServerRequest& InRequest) 
 {
-	int32 RequestContentLength; 
-	bool bContentLengthSpecified = ParseContentLength(InRequest, RequestContentLength);
+	int32 RequestContentLength = 0;
+	const EContentLengthParseResult ContentLengthResult = ParseContentLength(InRequest, RequestContentLength);
+
+	// RFC 9112 Section 6.3 makes an invalid Content-Length an unrecoverable framing error that takes a 400, whatever the verb.
+	if (ContentLengthResult == EContentLengthParseResult::Invalid)
+	{
+		AddError(UE_HTTP_SERVER_ERROR_STR_INVALID_CONTENT_LENGTH_HEADER, EHttpServerResponseCodes::BadRequest);
+		return false;
+	}
 
 	switch (InRequest.Verb)
 	{
 	case EHttpServerRequestVerbs::VERB_GET:
 		// Enforce content length missing or 0
-		if (bContentLengthSpecified && 0 != RequestContentLength)
+		if (ContentLengthResult == EContentLengthParseResult::Valid && 0 != RequestContentLength)
 		{
 			AddError(UE_HTTP_SERVER_ERROR_STR_INVALID_CONTENT_LENGTH_HEADER, EHttpServerResponseCodes::BadRequest);
 			return false;
@@ -189,15 +268,9 @@ bool FHttpConnectionRequestReadContext::IsRequestValid(const FHttpServerRequest&
 	case EHttpServerRequestVerbs::VERB_PUT:
 	case EHttpServerRequestVerbs::VERB_POST:
 		// Content length must be set
-		if (!bContentLengthSpecified)
+		if (ContentLengthResult == EContentLengthParseResult::Missing)
 		{
 			AddError(UE_HTTP_SERVER_ERROR_STR_MISSING_CONTENT_LENGTH_HEADER, EHttpServerResponseCodes::LengthRequired);
-			return false;
-		}
-		// Content length must be valid
-		if(RequestContentLength < 0)
-		{
-			AddError(UE_HTTP_SERVER_ERROR_STR_INVALID_CONTENT_LENGTH_HEADER, EHttpServerResponseCodes::LengthRequired);
 			return false;
 		}
 		break;
@@ -206,17 +279,48 @@ bool FHttpConnectionRequestReadContext::IsRequestValid(const FHttpServerRequest&
 	return true;
 }
 
-bool FHttpConnectionRequestReadContext::ParseContentLength(const FHttpServerRequest& InRequest, int32& OutContentLength)
+FHttpConnectionRequestReadContext::EContentLengthParseResult FHttpConnectionRequestReadContext::ParseContentLength(const FHttpServerRequest& InRequest, int32& OutContentLength)
 {
 	const TArray<FString>* ContentLengthValues = InRequest.Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH);
-
-	if (ContentLengthValues && ContentLengthValues->Num() > 0)
+	if (!ContentLengthValues || ContentLengthValues->IsEmpty())
 	{
-		const FString& ContentLengthStr = (*ContentLengthValues)[0];
-		OutContentLength = FMath::Max(0, FCString::Atoi(*ContentLengthStr));
-		return true;
+		return EContentLengthParseResult::Missing;
 	}
-	return false;
+
+	TOptional<int32> ParsedContentLength;
+	for (const FString& FieldLineValue : *ContentLengthValues)
+	{
+		int32 MemberStart = 0;
+		while (MemberStart < FieldLineValue.Len())
+		{
+			int32 CommaIndex = FieldLineValue.Find(TEXT(","), ESearchCase::CaseSensitive, ESearchDir::FromStart, MemberStart);
+			const int32 MemberEnd = CommaIndex == INDEX_NONE ? FieldLineValue.Len() : CommaIndex;
+			const FString Member = HttpRequestHeaderUtils::TrimHttpOptionalWhitespace(FieldLineValue.Mid(MemberStart, MemberEnd - MemberStart));
+			if (!Member.IsEmpty())
+			{
+				int32 MemberContentLength = 0;
+				if (!HttpRequestHeaderUtils::TryParseContentLengthValue(Member, MemberContentLength) || (ParsedContentLength.IsSet() && ParsedContentLength.GetValue() != MemberContentLength))
+				{
+					return EContentLengthParseResult::Invalid;
+				}
+				ParsedContentLength = MemberContentLength;
+			}
+
+			if (CommaIndex == INDEX_NONE)
+			{
+				break;
+			}
+			MemberStart = CommaIndex + 1;
+		}
+	}
+
+	if (!ParsedContentLength.IsSet())
+	{
+		return EContentLengthParseResult::Invalid;
+	}
+
+	OutContentLength = ParsedContentLength.GetValue();
+	return EContentLengthParseResult::Valid;
 }
 
 TSharedPtr<FHttpServerRequest> FHttpConnectionRequestReadContext::BuildRequest(const FString& RequestHeader)
@@ -225,7 +329,21 @@ TSharedPtr<FHttpServerRequest> FHttpConnectionRequestReadContext::BuildRequest(c
 	{
 		return nullptr;
 	}
-	
+
+	// RFC 9112 Section 2.2 permits rejecting bare LF and requires rejecting or replacing bare CR; different line-ending interpretations can split a field line across a proxy.
+	for (int32 CharacterIndex = 0; CharacterIndex < RequestHeader.Len(); ++CharacterIndex)
+	{
+		const TCHAR Character = RequestHeader[CharacterIndex];
+		const bool bIsBareCarriageReturn = Character == TEXT('\r') && (CharacterIndex + 1 == RequestHeader.Len() || RequestHeader[CharacterIndex + 1] != TEXT('\n'));
+		const bool bIsBareLineFeed = Character == TEXT('\n') && (CharacterIndex == 0 || RequestHeader[CharacterIndex - 1] != TEXT('\r'));
+		const bool bIsInvalidControlCharacter = (Character < TEXT(' ') && Character != TEXT('\r') && Character != TEXT('\n') && Character != TEXT('\t')) || Character == TEXT('\x7f');
+		if (bIsBareCarriageReturn || bIsBareLineFeed || bIsInvalidControlCharacter)
+		{
+			AddError(UE_HTTP_SERVER_ERROR_STR_MALFORMED_REQUEST_HEADER, EHttpServerResponseCodes::BadRequest);
+			return nullptr;
+		}
+	}
+
 	TArray<FString> ParsedHeader;
 	RequestHeader.ParseIntoArrayLines(ParsedHeader);
 
@@ -350,27 +468,16 @@ TSharedPtr<FHttpServerRequest> FHttpConnectionRequestReadContext::BuildRequest(c
 	{
 		const FString& HeaderLine = ParsedHeader[i];
 		int32 SplitIndex = 0;
-		if (HeaderLine.FindChar(TCHAR(':'), SplitIndex))
+		// A proxy can read a malformed field line differently. RFC 9112 Section 5.1 requires a 400 for whitespace before the colon, and Sections 2.2 and 5.2 permit one for the other malformed lines.
+		if (!HeaderLine.FindChar(TCHAR(':'), SplitIndex) || SplitIndex == 0 || !Algo::AllOf(FStringView(HeaderLine).Left(SplitIndex), HttpRequestHeaderUtils::IsHttpTokenCharacter))
 		{
-			const auto& HeaderKey = HeaderLine.Mid(0, SplitIndex).TrimStartAndEnd().ToLower();
-			const auto& HeaderValuesStr = HeaderLine.Mid(SplitIndex + 1).TrimStartAndEnd();
-
-			TArray<FString> HeaderValues;
-			HeaderValuesStr.ParseIntoArray(HeaderValues, TEXT(","), true);
-
-			if (HeaderValues.Num() > 0)
-			{
-				TArray<FString>* ExistingHeaderValues = Request->Headers.Find(HeaderKey);
-				if (ExistingHeaderValues)
-				{
-					ExistingHeaderValues->Append(HeaderValues);
-				}
-				else
-				{
-					Request->Headers.Emplace(HeaderKey, MoveTemp(HeaderValues));
-				}
-			}
+			AddError(UE_HTTP_SERVER_ERROR_STR_MALFORMED_REQUEST_HEADER, EHttpServerResponseCodes::BadRequest);
+			return nullptr;
 		}
+
+		const FString HeaderKey = HeaderLine.Left(SplitIndex).ToLower();
+		const FString HeaderValue = HttpRequestHeaderUtils::TrimHttpOptionalWhitespace(HeaderLine.Mid(SplitIndex + 1));
+		Request->Headers.FindOrAdd(HeaderKey).Add(HeaderValue);
 	}
 
 	return Request;

@@ -136,6 +136,22 @@ namespace SseTestHelpers
 		}
 	}
 
+	static FString SendRequestAndReadResponse(FHttpServerModule* Module, float TickFrequency, uint32 Port, const FString& RequestText, const TCHAR* ExpectedBody = nullptr)
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		REQUIRE(SocketSubsystem != nullptr);
+		FSocket* ClientSocket = ConnectClient(SocketSubsystem, Port);
+		REQUIRE(ClientSocket != nullptr);
+		ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+		SendRequest(ClientSocket, RequestText);
+		FString Output;
+		TickUntil(Module, TickFrequency, 180, [&]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.Contains(TEXT("\r\n\r\n")) && (ExpectedBody == nullptr || Output.Contains(ExpectedBody));
+		});
+		return Output;
+	}
+
 	// Wait for the server to close its end of the socket. Returns true on EOF observed via Recv
 	// (graceful close: bytes_read == 0 or Recv error). Tick frequency matches the other helpers
 	// so the server's connection-destroy ticks run alongside the client read.
@@ -164,6 +180,215 @@ namespace SseTestHelpers
 			FPlatformProcess::Sleep(TickFrequency);
 		}
 		return false;
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server preserves request header field lines", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	TMap<FString, TArray<FString>> CapturedHeaders;
+	int32 HandledRequests = 0;
+	StartServerWithHandler(FHttpPath(TEXT("/headers")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		CapturedHeaders = Request.Headers;
+		++HandledRequests;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("ok")), TEXT("text/plain")));
+		return true;
+	}));
+	const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("GET /headers HTTP/1.1\r\nHost: localhost\r\nX-Empty:\r\nX-Whitespace: \t \r\nX-Empty-First:\r\nX-Empty-First: value\r\nX-Empty-Last: value\r\nX-Empty-Last:\r\nX-Repeated: first\r\nX-Repeated: second,third\r\nX-Commas: , ,\r\nConnection: keep-alive, close\r\nDate: Sat, 04 May 1996\r\nX-Uri: \"http://example.com/a,b\"\r\nX-Token!#$%&'*+-.^_`|~: token\r\nX-Mixed-Case: MiXeD, CaSe\r\n\r\n"), TEXT("ok"));
+	REQUIRE(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	REQUIRE(HandledRequests == 1);
+	const TMap<FString, TArray<FString>> ExpectedHeaders = {
+		{TEXT("host"), {TEXT("localhost")}},
+		{TEXT("x-empty"), {TEXT("")}},
+		{TEXT("x-whitespace"), {TEXT("")}},
+		{TEXT("x-empty-first"), {TEXT(""), TEXT("value")}},
+		{TEXT("x-empty-last"), {TEXT("value"), TEXT("")}},
+		{TEXT("x-repeated"), {TEXT("first"), TEXT("second,third")}},
+		{TEXT("x-commas"), {TEXT(", ,")}},
+		{TEXT("connection"), {TEXT("keep-alive, close")}},
+		{TEXT("date"), {TEXT("Sat, 04 May 1996")}},
+		{TEXT("x-uri"), {TEXT("\"http://example.com/a,b\"")}},
+		{TEXT("x-token!#$%&'*+-.^_`|~"), {TEXT("token")}},
+		{TEXT("x-mixed-case"), {TEXT("MiXeD, CaSe")}},
+	};
+	for (const TPair<FString, TArray<FString>>& ExpectedHeader : ExpectedHeaders)
+	{
+		INFO(TCHAR_TO_UTF8(*ExpectedHeader.Key));
+		const TArray<FString>* Values = CapturedHeaders.Find(ExpectedHeader.Key);
+		REQUIRE(Values != nullptr);
+		CHECK(*Values == ExpectedHeader.Value);
+	}
+	for (const TPair<FString, TArray<FString>>& Header : CapturedHeaders)
+	{
+		CHECK(Header.Key.Equals(Header.Key.ToLower(), ESearchCase::CaseSensitive));
+	}
+	CHECK(!CapturedHeaders.Contains(TEXT("x-absent")));
+	CHECK(CapturedHeaders.Num() == ExpectedHeaders.Num());
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server validates request Content-Length", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	TArray<uint8> CapturedBody;
+	int32 HandledRequests = 0;
+	StartServerWithHandler(FHttpPath(TEXT("/length")), EHttpServerRequestVerbs::VERB_GET | EHttpServerRequestVerbs::VERB_POST, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		CapturedBody = Request.Body;
+		++HandledRequests;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("ok")), TEXT("text/plain")));
+		return true;
+	}));
+	const TCHAR* InvalidRequests[] = {
+		TEXT("POST /length HTTP/1.1\r\nContent-Length:\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: \t \r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 7\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5, 7\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: ,\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5abc\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\u0665\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\u00a0\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: -5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: +5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 2147483648\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 9999999999999999999999999\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length : 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length\t: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length\v: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length\f: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\n Content-Length: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\r\nX-No-Colon\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nX-Foo: a\rContent-Length: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nX-Foo: a\nContent-Length: 5\r\n\r\n"),
+		TEXT("GET /length HTTP/1.1\r\nContent-Length:\r\n\r\n"),
+		TEXT("GET /length HTTP/1.1\r\nContent-Length: 5\r\n\r\n"),
+		TEXT("POST /length HTTP/1.1\r\nContent-Length: , ,\r\n\r\n"),
+	};
+	for (const TCHAR* RequestText : InvalidRequests)
+	{
+		INFO(TCHAR_TO_UTF8(*FString(RequestText).ReplaceCharWithEscapedChar()));
+		const int32 PreviousHandledRequests = HandledRequests;
+		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, RequestText);
+		CHECK(Output.Contains(TEXT(" 400\r\n")));
+		CHECK(HandledRequests == PreviousHandledRequests);
+	}
+	struct FValidRequest
+	{
+		const TCHAR* RequestText;
+		int32 BodyBytes;
+	};
+	const FValidRequest ValidRequests[] = {
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 0\r\n\r\n"), 0},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"), 5},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 5, 5\r\n\r\nhello"), 5},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 5, ,5,\r\n\r\nhello"), 5},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 5, 005\r\n\r\nhello"), 5},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length:\r\nContent-Length: 005\r\n\r\nhello"), 5},
+		{TEXT("POST /length HTTP/1.1\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello"), 5},
+		{TEXT("GET /length HTTP/1.1\r\nContent-Length: 0\r\n\r\n"), 0},
+	};
+	for (const FValidRequest& ValidRequest : ValidRequests)
+	{
+		INFO(TCHAR_TO_UTF8(*FString(ValidRequest.RequestText).ReplaceCharWithEscapedChar()));
+		const int32 PreviousHandledRequests = HandledRequests;
+		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, ValidRequest.RequestText, TEXT("ok"));
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+		REQUIRE(HandledRequests == PreviousHandledRequests + 1);
+		REQUIRE(CapturedBody.Num() == ValidRequest.BodyBytes);
+		if (ValidRequest.BodyBytes > 0)
+		{
+			CHECK(FMemory::Memcmp(CapturedBody.GetData(), "hello", 5) == 0);
+		}
+	}
+	CHECK(SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("POST /length HTTP/1.1\r\n\r\n")).StartsWith(TEXT("HTTP/1.1 411")));
+	CHECK(SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("GET /length HTTP/1.1\r\n\r\n"), TEXT("ok")).StartsWith(TEXT("HTTP/1.1 200")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server rejects malformed request header fields", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	int32 HandledRequests = 0;
+	StartServerWithHandler(FHttpPath(TEXT("/malformed")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		++HandledRequests;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("ok")), TEXT("text/plain")));
+		return true;
+	}));
+	const TCHAR* InvalidRequests[] = {
+		TEXT("GET /malformed HTTP/1.1\r\nHost : localhost\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\r\nHost\t: localhost\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\r\n Host: localhost\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\r\nHost\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\r\nHost: localhost\rX-Injected: value\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\r\nHost: localhost\nX-Injected: value\r\n\r\n"),
+		TEXT("GET /malformed HTTP/1.1\nHost: localhost\n\n"),
+		TEXT("GET /malformed HTTP/1.1\r\nX-Control\v: value\r\n\r\n"),
+	};
+	for (const TCHAR* RequestText : InvalidRequests)
+	{
+		INFO(TCHAR_TO_UTF8(*FString(RequestText).ReplaceCharWithEscapedChar()));
+		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, RequestText);
+		CHECK(Output.Contains(TEXT(" 400\r\n")));
+		CHECK(HandledRequests == 0);
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server follows Connection options across HTTP versions", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	struct FConnectionTest
+	{
+		const TCHAR* RequestText;
+		bool bExpectedKeepAlive;
+	};
+	const FConnectionTest ConnectionTests[] = {
+		{TEXT("GET /connection_options HTTP/1.1\r\nHost: localhost\r\n\r\n"), true},
+		{TEXT("GET /connection_options HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), false},
+		{TEXT("GET /connection_options HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive, close\r\n\r\n"), false},
+		{TEXT("GET /connection_options HTTP/1.0\r\nHost: localhost\r\n\r\n"), false},
+		{TEXT("GET /connection_options HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"), true},
+		{TEXT("GET /connection_options HTTP/1.0\r\nHost: localhost\r\nConnection: , keep-alive,\r\n\r\n"), true},
+		{TEXT("GET /connection_options HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\nConnection: CLOSE\r\n\r\n"), false},
+	};
+
+	int32 HandledRequests = 0;
+	StartServerWithHandler(FHttpPath(TEXT("/connection_options")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		OnComplete(FHttpServerResponse::Create(FString::Printf(TEXT("response-%d"), ++HandledRequests), TEXT("text/plain")));
+		return true;
+	}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	for (const FConnectionTest& ConnectionTest : ConnectionTests)
+	{
+		INFO(TCHAR_TO_UTF8(*FString(ConnectionTest.RequestText).ReplaceCharWithEscapedChar()));
+		HandledRequests = 0;
+		FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+		REQUIRE(ClientSocket != nullptr);
+		ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+		SendRequest(ClientSocket, ConnectionTest.RequestText);
+		FString Output;
+		TickUntil(HttpServerModule, TickFrequency, 180, [&]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.Contains(TEXT("\r\n\r\nresponse-1"));
+		});
+		REQUIRE(Output.Contains(TEXT("\r\n\r\nresponse-1")));
+		CHECK(HandledRequests == 1);
+		CHECK(Output.Contains(TEXT("content-length: 10")));
+		CHECK(Output.Contains(TEXT("keep-alive: timeout")) == ConnectionTest.bExpectedKeepAlive);
+
+		if (ConnectionTest.bExpectedKeepAlive)
+		{
+			SendRequest(ClientSocket, TEXT("GET /connection_options HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+			FString FollowupOutput;
+			TickUntil(HttpServerModule, TickFrequency, 180, [&]() {
+				FollowupOutput += ReadAvailable(ClientSocket, 0.01f);
+				return FollowupOutput.Contains(TEXT("\r\n\r\nresponse-2"));
+			});
+			CHECK(FollowupOutput.StartsWith(TEXT("HTTP/1.1 200")));
+			CHECK(FollowupOutput.Contains(TEXT("\r\n\r\nresponse-2")));
+			CHECK(HandledRequests == 2);
+		}
+		CHECK(WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60));
 	}
 }
 

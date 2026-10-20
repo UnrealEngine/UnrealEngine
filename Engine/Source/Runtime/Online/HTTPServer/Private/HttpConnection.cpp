@@ -163,11 +163,9 @@ void FHttpConnection::ContinueRead(float DeltaTime)
 void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_CompleteRead);
-	TArray<FString>* ConnectionHeaders = Request->Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION);
-	if (ConnectionHeaders)
-	{
-		bKeepAlive = ResolveKeepAlive(Request->HttpVersion, *ConnectionHeaders);
-	}
+	const TArray<FString>* ConnectionHeaders = Request->Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION);
+	const TArray<FString> EmptyConnectionHeaders;
+	bKeepAlive = ResolveKeepAlive(Request->HttpVersion, ConnectionHeaders ? *ConnectionHeaders : EmptyConnectionHeaders);
 
 	// Handlers must copy the token because ReadContext.ResetContext releases the request on the next read, while the connection can survive across requests.
 	// Set even once `Destroy` reset the token, so the request still reads as connection-backed rather than synthesised.
@@ -483,16 +481,32 @@ bool FHttpConnection::HasPeerClosed() const
 	return !Socket->Recv(&PeekedByte, 1, PeekedBytesRead, ESocketReceiveFlags::Peek);
 }
 
+namespace HttpConnectionUtils
+{
+	static bool ContainsConnectionOption(const TArray<FString>& ConnectionHeaders, const TCHAR* ConnectionOption)
+	{
+		for (const FString& FieldLineValue : ConnectionHeaders)
+		{
+			const TArray<FString> Members = HttpRequestHeaderUtils::ParseCommaSeparatedMembers(FieldLineValue);
+			for (const FString& Member : Members)
+			{
+				if (Member.Equals(ConnectionOption, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
+
 bool FHttpConnection::ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders)
 {
-	const bool bDefaultKeepAlive = HttpVersion == HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+	if (HttpConnectionUtils::ContainsConnectionOption(ConnectionHeaders, TEXT("close")))
+	{
+		return false;
+	}
 
-	if (bDefaultKeepAlive)
-	{
-		return !ConnectionHeaders.Contains(TEXT("close"));
-	}
-	else
-	{
-		return ConnectionHeaders.Contains(TEXT("Keep-Alive"));
-	}
+	return HttpVersion == HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1 || HttpConnectionUtils::ContainsConnectionOption(ConnectionHeaders, TEXT("keep-alive"));
 }

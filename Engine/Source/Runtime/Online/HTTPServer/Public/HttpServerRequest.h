@@ -68,3 +68,27 @@ public:
 	TOptional<TWeakPtr<const FHttpConnectionLiveness>> ConnectionLiveness;
 };
 
+namespace HttpRequestHeaderUtils
+{
+	inline TArray<FString> ParseCommaSeparatedMembers(const FString& FieldLineValue)
+	{
+		TArray<FString> Members;
+		FieldLineValue.ParseIntoArray(Members, TEXT(","), true);
+		for (FString& Member : Members)
+		{
+			int32 MemberStart = 0;
+			int32 MemberEnd = Member.Len();
+			while (MemberStart < MemberEnd && (Member[MemberStart] == TEXT(' ') || Member[MemberStart] == TEXT('\t')))
+			{
+				++MemberStart;
+			}
+			while (MemberEnd > MemberStart && (Member[MemberEnd - 1] == TEXT(' ') || Member[MemberEnd - 1] == TEXT('\t')))
+			{
+				--MemberEnd;
+			}
+			Member = Member.Mid(MemberStart, MemberEnd - MemberStart);
+		}
+		return Members;
+	}
+}
+

@@ -256,10 +256,8 @@ namespace UE::WebRemoteControl
 				{
 					if (const TArray<FString>* ForwardedIP = Request.Headers.Find(WebRemoteControlInternalUtils::ForwardedIPHeader))
 					{
-						if (ForwardedIP->Num())
+						if (TryGetLastForwardedAddress(*ForwardedIP, PeerAddress))
 						{
-							PeerAddress = ForwardedIP->Last();
-
 							if (GetDefault<URemoteControlSettings>()->IsClientAllowed(PeerAddress) || IsLocal(PeerAddress))
 							{
 								return FPreprocessorResult::Passthrough();
@@ -381,15 +379,18 @@ namespace UE::WebRemoteControl
 			FString OriginHeader;
 			if (const TArray<FString>* OriginHeaders = Request.Headers.Find(WebRemoteControlInternalUtils::OriginHeader))
 			{
-				if (OriginHeaders->Num())
+				if (OriginHeaders->Num() != 1 || (*OriginHeaders)[0].Contains(TEXT(",")))
 				{
-					OriginHeader = (*OriginHeaders)[0];
+					return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
+				}
+				OriginHeader = (*OriginHeaders)[0];
+				OriginHeader.TrimStartAndEndInline();
+				if (OriginHeader.IsEmpty() || OriginHeader.Contains(TEXT(" ")) || OriginHeader.Contains(TEXT("\t")))
+				{
+					return FPreprocessorResult::Deny(TEXT("Invalid Origin header"));
 				}
 			}
 
-			OriginHeader.RemoveSpacesInline();
-			OriginHeader.TrimStartAndEndInline();
-		
 			auto SimplifyAddress = [] (FString Address)
 			{
 				Address.RemoveFromStart(TEXT("https://www."));
@@ -427,6 +428,25 @@ namespace UE::WebRemoteControl
 		}
 
 		return FPreprocessorResult::Passthrough();
+	}
+
+	bool TryGetLastForwardedAddress(const TArray<FString>& FieldLineValues, FString& OutAddress)
+	{
+		for (int32 FieldLineIndex = FieldLineValues.Num() - 1; FieldLineIndex >= 0; --FieldLineIndex)
+		{
+			const TArray<FString> Members = HttpRequestHeaderUtils::ParseCommaSeparatedMembers(FieldLineValues[FieldLineIndex]);
+			for (int32 MemberIndex = Members.Num() - 1; MemberIndex >= 0; --MemberIndex)
+			{
+				const FString& Member = Members[MemberIndex];
+				if (!Member.IsEmpty())
+				{
+					OutAddress = Member;
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 }
 
