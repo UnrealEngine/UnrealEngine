@@ -4,23 +4,128 @@
 #include "AmbientLightingVolumeCommon.ush"
 
 Texture2D SceneDepthTexture;
+uint DownsampleFactor;
+
+// Sky pixels return FLOAT_MAX so the depth aware upsample never selects them for geometry.
+float GetSceneDepth(int2 PixelPos, int2 ViewRectMin, int2 ViewRectMax)
+{
+	const float DeviceZ = SceneDepthTexture.Load(int3(clamp(PixelPos, ViewRectMin, ViewRectMax), 0)).r;
+	return DeviceZ > 0.0f ? ConvertFromDeviceZ(DeviceZ) : FLOAT_MAX;
+}
+
+// Half resolution only. Scene depths the S10, S01 and S11 samples of this texel's 2x2 block were baked at, and of its pixels between samples.
+// Samples past the last texel of this view take this texel's depth.
+void GetDepthAwareUpsampleDepths(int2 Texel, int2 ViewRectMin, int2 ViewRectMax, out float Depth10, out float Depth01, out float Depth11, out float Pixel10, out float Pixel01, out float Pixel11)
+{
+	const int2 TexelMax = ViewRectMax >> 1;
+	Depth10 = GetSceneDepth(min(Texel + int2(1, 0), TexelMax) * 2, ViewRectMin, ViewRectMax);
+	Depth01 = GetSceneDepth(min(Texel + int2(0, 1), TexelMax) * 2, ViewRectMin, ViewRectMax);
+	Depth11 = GetSceneDepth(min(Texel + int2(1, 1), TexelMax) * 2, ViewRectMin, ViewRectMax);
+	Pixel10 = GetSceneDepth(Texel * 2 + int2(1, 0), ViewRectMin, ViewRectMax);
+	Pixel01 = GetSceneDepth(Texel * 2 + int2(0, 1), ViewRectMin, ViewRectMax);
+	Pixel11 = GetSceneDepth(Texel * 2 + int2(1, 1), ViewRectMin, ViewRectMax);
+}
+
+#if !AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+// Half resolution only. For the 3 full resolution pixels of this texel's 2x2 block that lie between texels, selects the surrounding texel
+// whose scene depth is closest to the pixel's, see GetALVBakedSelectedCorner(). Ties keep the earlier corner in 00, 10, 01, 11 order.
+uint GetDepthAwareNearestSelectionBits(int2 Texel, float Depth00, int2 ViewRectMin, int2 ViewRectMax)
+{
+	// Corners past the last texel of this view take this texel's depth, so they are never selected.
+	float Depth10, Depth01, Depth11, Pixel10, Pixel01, Pixel11;
+	GetDepthAwareUpsampleDepths(Texel, ViewRectMin, ViewRectMax, Depth10, Depth01, Depth11, Pixel10, Pixel01, Pixel11);
+
+	uint SelectionBits = 0;
+	SelectionBits |= abs(Depth10 - Pixel10) < abs(Depth00 - Pixel10) ? 1u : 0u;
+	SelectionBits |= abs(Depth01 - Pixel01) < abs(Depth00 - Pixel01) ? 2u : 0u;
+
+	uint Corner11 = 0;
+	float BestDelta11 = abs(Depth00 - Pixel11);
+	if (abs(Depth10 - Pixel11) < BestDelta11)
+	{
+		Corner11 = 1;
+		BestDelta11 = abs(Depth10 - Pixel11);
+	}
+	if (abs(Depth01 - Pixel11) < BestDelta11)
+	{
+		Corner11 = 2;
+		BestDelta11 = abs(Depth01 - Pixel11);
+	}
+	if (abs(Depth11 - Pixel11) < BestDelta11)
+	{
+		Corner11 = 3;
+	}
+	return SelectionBits | (Corner11 << 2);
+}
+#else
+// Marks the samples whose scene depth is close to PixelDepth. The closest sample is always marked. Samples with bValid false are never marked.
+uint GetCloseSamples(float4 SampleDepths, bool4 bValid, float PixelDepth)
+{
+	const float4 Deltas = abs(SampleDepths - PixelDepth);
+	// Within 4x the closest sample's depth difference, plus 1% of the depth so all the samples of a sloped flat surface are included.
+	const float Threshold = min(min(Deltas.x, Deltas.y), min(Deltas.z, Deltas.w)) * 4.0f + PixelDepth * 0.01f;
+
+	uint Samples = Deltas.x <= Threshold && bValid.x ? 1u : 0u;
+	Samples |= Deltas.y <= Threshold && bValid.y ? 2u : 0u;
+	Samples |= Deltas.z <= Threshold && bValid.z ? 4u : 0u;
+	Samples |= Deltas.w <= Threshold && bValid.w ? 8u : 0u;
+	return Samples;
+}
+
+// Half resolution only. For each full resolution pixel of this texel's 2x2 block that lies between texels, marks its bilinear samples whose scene depth
+// is close to the pixel's, see GetALVBakedBilinearCorners().
+uint GetDepthAwareBilinearCorners(int2 Texel, float Depth00, int2 ViewRectMin, int2 ViewRectMax)
+{
+	// Samples past the last texel of this view are never marked.
+	const int2 TexelMax = ViewRectMax >> 1;
+	const bool bValidX = Texel.x < TexelMax.x;
+	const bool bValidY = Texel.y < TexelMax.y;
+	float Depth10, Depth01, Depth11, Pixel10, Pixel01, Pixel11;
+	GetDepthAwareUpsampleDepths(Texel, ViewRectMin, ViewRectMax, Depth10, Depth01, Depth11, Pixel10, Pixel01, Pixel11);
+
+	// The top right and bottom left pixels have 2 bilinear samples, the unused lanes repeat S00 and are never marked.
+	const uint TopRight = GetCloseSamples(float4(Depth00, Depth10, Depth00, Depth00), bool4(true, bValidX, false, false), Pixel10);
+	const uint BottomLeft = GetCloseSamples(float4(Depth00, Depth01, Depth00, Depth00), bool4(true, bValidY, false, false), Pixel01);
+	const uint BottomRight = GetCloseSamples(float4(Depth00, Depth10, Depth01, Depth11), bool4(true, bValidX, bValidY, bValidX && bValidY), Pixel11);
+	return TopRight | (BottomLeft << 2) | (BottomRight << 4);
+}
+#endif
 
 // Mobile deferred only optimisation to make the directional light pass inlining the sky lighting cheaper by only fetching the all ALV tints  from a single texture fetch.
 // For this, we evaluates ALVs in a sperate pass baking all the tints per pixel.
+// When downsampled, each texel evaluates the volumes at the top-left full resolution pixel of its block.
 void AmbientLightingVolumeMobileBakeTintsPS(
 	in float4 SVPos : SV_POSITION,
 	out uint2 OutPackedTints : SV_Target0)
 {
 	ResolvedView = ResolveView();
 
-	FALVSample ALVSample = GetDefaultALVSample();
+	// Clamped so texels straddling the view rect edges still evaluate a pixel of this view.
+	const int2 ViewRectMin = int2(ResolvedView.ViewRectMin.xy);
+	const int2 ViewRectMax = ViewRectMin + int2(ResolvedView.ViewSizeAndInvSize.xy) - 1;
+	const int2 PixelPos = clamp(int2(SVPos.xy) * int(DownsampleFactor), ViewRectMin, ViewRectMax);
+	const float2 PixelSVPos = float2(PixelPos) + 0.5f;
 
-	const float DeviceZ = SceneDepthTexture.Load(int3(int2(SVPos.xy), 0)).r;
+	FALVSample ALVSample = GetDefaultALVSample();
+	float SceneDepth = FLOAT_MAX;
+
+	const float DeviceZ = SceneDepthTexture.Load(int3(PixelPos, 0)).r;
 	if (DeviceZ > 0.0f) // Skip the far plane (sky) where the reconstructed position is not finite where lighting is skipped anyway.
 	{
-		const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, DeviceZ, 1.0f));
+		const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(PixelSVPos, DeviceZ, 1.0f));
 		ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
+		SceneDepth = ConvertFromDeviceZ(DeviceZ);
 	}
 
-	OutPackedTints = PackALVSample(ALVSample);
+	uint SelectionBits = 0;
+	BRANCH
+	if (DownsampleFactor > 1)
+	{
+#if AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+		SelectionBits = GetDepthAwareBilinearCorners(int2(SVPos.xy), SceneDepth, ViewRectMin, ViewRectMax);
+#else
+		SelectionBits = GetDepthAwareNearestSelectionBits(int2(SVPos.xy), SceneDepth, ViewRectMin, ViewRectMax);
+#endif
+	}
+	OutPackedTints = PackALVBakedTintsAndSelectionBits(ALVSample, SelectionBits);
 }

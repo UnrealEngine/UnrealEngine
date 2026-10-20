@@ -154,17 +154,79 @@ half3 SkyLightDiffuseMobile(FGBufferData GBuffer, half3 DiffuseColor, half3 V, i
 }
 
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && (MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS || ENABLE_AMBIENT_LIGHTING_VOLUME)
+#ifndef AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+#define AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE 0
+#endif
+
 Texture2D<uint2> AmbientLightingVolumeBakedTintsTexture;
 uint AmbientLightingVolumeBakedTintsEnabled;
+uint AmbientLightingVolumeBakedTintsDownsampleFactor;
 
 FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 {
 	FALVSample ALVSample = GetDefaultALVSample();
+
+	// The ALV permutation of the directional light pass is only used when the tints were baked, so it skips the branch and its fetches can be scheduled earlier.
 	BRANCH
-	if (AmbientLightingVolumeBakedTintsEnabled != 0)
+	if (ENABLE_AMBIENT_LIGHTING_VOLUME || AmbientLightingVolumeBakedTintsEnabled != 0)
 	{
-		ALVSample = UnpackALVSample(AmbientLightingVolumeBakedTintsTexture.Load(int3(int2(SvPosition.xy), 0)));
+		// Texel N was baked at full resolution pixel N * DownsampleFactor (1 or 2), so this pixel lies Offset pixels past Texel00.
+		const int2 PixelPos = int2(SvPosition.xy);
+		const int DownsampleFactor = int(AmbientLightingVolumeBakedTintsDownsampleFactor);
+		const uint DownsampleShift = firstbithigh(AmbientLightingVolumeBakedTintsDownsampleFactor);
+		const int2 Texel00 = PixelPos >> DownsampleShift;
+		const int2 Offset = PixelPos & (DownsampleFactor - 1);
+
+		// Gather the 4 baked texels around this pixel at their shared corner, returned as texels (0,1), (1,1), (1,0), (0,0) in .xyzw.
+		// Gathering rather than loading keeps every read of this texture on one sampler, which GLES binds as a single combined sampler.
+		// The UV lands between the centers of texels Texel00 and Texel00 + 1 for both factors and for even and odd buffer sizes, without dividing by the texture size.
+		const float2 GatherUV = (float2(Texel00 * DownsampleFactor) + 0.75f * DownsampleFactor) * View.BufferSizeAndInvSize.zw;
+		const uint4 GatheredX = AmbientLightingVolumeBakedTintsTexture.GatherRed(View.SharedPointClampedSampler, GatherUV);
+		const uint4 GatheredY = AmbientLightingVolumeBakedTintsTexture.GatherGreen(View.SharedPointClampedSampler, GatherUV);
+
+		// The top left sample, S00, holds the SelectionBits for every pixel of its 2x2 block.
+		const uint SelectionBits = UnpackALVBakedSelectionBits(uint2(GatheredX.w, GatheredY.w));
+
+#if AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+		// Average the surrounding samples on the same surface as this pixel, see GetALVBakedBilinearCorners().
+		// Masks select the gathered samples, in gather order S01, S11, S10, S00 = corner bits 2, 3, 1, 0. ANDs are cheaper than integer multiplies.
+		const uint Corners = GetALVBakedBilinearCorners(SelectionBits, Offset);
+		const uint4 Include = 0u - ((Corners.xxxx >> uint4(2u, 3u, 1u, 0u)) & 1u);
+
+		// Sum the encoded 9:10:9 channels of the included samples. Red and blue are summed in place (into bits 0-10 and 19-29) and green is shifted down,
+		// so that each channel has room for 4 additions.
+		// Unpacks the 9:10:9 layout of PackALVBakedTintsAndSelectionBits() inline and sums the selected samples, so that we only need to decode once.
+		const uint4 DiffuseRB = (GatheredX & 0x0FF801FFu) & Include;
+		const uint4 DiffuseG = ((GatheredX >> 9u) & 0x3FFu) & Include;
+		const uint4 SpecularRB = (GatheredY & 0x0FF801FFu) & Include;
+		const uint4 SpecularG = ((GatheredY >> 9u) & 0x3FFu) & Include;
+		const uint SumDiffuseRB = DiffuseRB.x + DiffuseRB.y + DiffuseRB.z + DiffuseRB.w;
+		const uint SumDiffuseG = DiffuseG.x + DiffuseG.y + DiffuseG.z + DiffuseG.w;
+		const uint SumSpecularRB = SpecularRB.x + SpecularRB.y + SpecularRB.z + SpecularRB.w;
+		const uint SumSpecularG = SpecularG.x + SpecularG.y + SpecularG.z + SpecularG.w;
+
+		// Decode the average once, like DecodeALVBakedTint(). Averaging in the square root domain is slightly darker than linear across strong tint changes.
+		const float3 Scale = (1.0f / ALV_BAKED_TINTS_ENCODE_SCALE) / float(countbits(Corners));
+		const float3 Diffuse = float3(uint3(SumDiffuseRB & 0x7FFu, SumDiffuseG, SumDiffuseRB >> 19u)) * Scale;
+		const float3 Specular = float3(uint3(SumSpecularRB & 0x7FFu, SumSpecularG, SumSpecularRB >> 19u)) * Scale;
+		ALVSample.DiffuseTint = Diffuse * Diffuse * ALV_BAKED_TINTS_MAX_TINT;
+		ALVSample.SpecularTint = Specular * Specular * ALV_BAKED_TINTS_MAX_TINT;
+#else
+		// When not using bilinear upscaling, we use a depth aware nearest texel upscale to avoid artifacts along depth discontinuities.
+
+		// Pick the sample the bake selected for this pixel, see GetALVBakedSelectedCorner().
+		const uint Corner = GetALVBakedSelectedCorner(SelectionBits, Offset);
+
+		// Unpack the selected sample's 10:10:10 tints. Corner 0..3 = S00, S10, S01, S11.
+		const uint2 BestPacked =
+			Corner == 0u ? uint2(GatheredX.w, GatheredY.w) :
+			Corner == 1u ? uint2(GatheredX.z, GatheredY.z) :
+			Corner == 2u ? uint2(GatheredX.x, GatheredY.x) :
+			               uint2(GatheredX.y, GatheredY.y);
+		ALVSample = UnpackALVBakedTints(BestPacked);
+#endif
 	}
+
 	return ALVSample;
 }
 #endif

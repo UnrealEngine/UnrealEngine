@@ -124,6 +124,7 @@ struct FAmbientLightingVolumeViewData
 bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform);
 bool PlatformSupportsAmbientLightingVolumesOnLumen(FStaticShaderPlatform Platform);
 bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform);
+bool MobileUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform);
 bool AreRuntimeReflectionCapturesAllowed(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
@@ -139,25 +140,28 @@ void InitAmbientLightingVolumesForViews(
 	FRDGBuilder& GraphBuilder);
 
 /**
- * Mobile deferred only. Bakes the per pixel ambient lighting volume diffuse and specular tints of every view into a single
- * R32G32_UINT texture of the scene textures extent so the directional light pass inlining the sky lighting only fetches it 
- * instead of evaluating the volumes per pixel.
+ * Mobile deferred only. Bakes the ambient lighting volume diffuse and specular tints of each view into its own texture,
+ * downsampled from the scene textures extent by r.AmbientLightingVolume.MobileBakedTintsDownsample, so the lighting passes
+ * only fetch and upsample it instead of evaluating the volumes per pixel. OutBakedTintsTextures is indexed like Views, and left empty when nothing is baked.
  */
-FRDGTextureRef RenderMobileAmbientLightingVolumeBakedTints(
+void RenderMobileAmbientLightingVolumeBakedTints(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneDepthTexture,
 	FIntPoint Extent,
-	bool bIsMobileMultiView);
+	bool bIsMobileMultiView,
+	TArray<FRDGTextureRef>& OutBakedTintsTextures);
 
 // Mobile deferred only. Baked ambient lighting volume tints per pixel bound to the directional light shader.
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileAmbientLightingVolumeBakedTintsParameters, )
-	// Diffuse (.x) and specular (.y) tints baked per pixel as FP11-11-10 by RenderMobileAmbientLightingVolumeBakedTints(). A dummy texture when Enabled is 0.
+	// Baked by RenderMobileAmbientLightingVolumeBakedTints(), see PackALVBakedTintsAndSelectionBits().
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, AmbientLightingVolumeBakedTintsTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsEnabled)
+	// Either 1 or 2. Texel N of the baked tints texture holds the full resolution pixel N * DownsampleFactor.
+	SHADER_PARAMETER(uint32, AmbientLightingVolumeBakedTintsDownsampleFactor)
 END_SHADER_PARAMETER_STRUCT()
 
-// Sets up the parameters from the texture returned by RenderMobileAmbientLightingVolumeBakedTints(), binding a dummy texture with Enabled = 0 when not produced.
+// Sets up the parameters from a view's texture baked by RenderMobileAmbientLightingVolumeBakedTints(), binding a dummy texture with Enabled = 0 when not produced.
 FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeBakedTintsParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef BakedTintsTexture);
 
 struct FScreenPassTexture;

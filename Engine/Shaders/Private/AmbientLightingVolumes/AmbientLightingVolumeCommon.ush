@@ -127,19 +127,133 @@ FALVSample GetDefaultALVSample()
 	return Sample;
 }
 
-// Packing of FALVSample data per pixel into a R32G32_UINT texture. Used by the mobile deferred renderer.
-uint2 PackALVSample(FALVSample In)
+// Packing of the mobile deferred baked tints into a R32G32_UINT texture, see r.AmbientLightingVolume.MobileBakedTintsUpsampleMethod.
+// Tints are square root encoded over [0, ALV_BAKED_TINTS_MAX_TINT].
+#define ALV_BAKED_TINTS_MAX_TINT 4.0f
+
+#ifndef AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+#define AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE 0
+#endif
+
+// Baked tint upsampling method is chosen by r.AmbientLightingVolume.MobileBakedTintsUpsampleMethod:
+// 0 for nearest (depth-valid) texel, 1 for bilinear sampling (default)
+// Both methods are depth aware to prevent over/underdraw on depth discontinuities. Depth selection is performed in the bake pass and baked into the tints texture in order to speed up the lighting pass.
+// Nearest texel requires 4 bits for depth selection, while bilinear requires 8 bits. This affects the baked tint encoding (see below).
+#if AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
+// Bilinear upsample: red and blue use only 9 bits so that each pixel of a 2x2 block gets its own selection bits, see GetALVBakedBilinearCorners().
+// Each of .x and .y packs a 9:10:9 tint (red in bits 0-8, green in 9-18, blue in 19-27) and 4 of the 8 selection bits in bits 28-31.
+#define ALV_BAKED_TINTS_ENCODE_SCALE float3(511.0f, 1023.0f, 511.0f)
+
+uint3 EncodeALVBakedTint(float3 Tint)
 {
-	return uint2(PackR11G11B10F(max(In.DiffuseTint, 0.0f)), PackR11G11B10F(max(In.SpecularTint, 0.0f)));
+	return uint3(round(sqrt(saturate(Tint * (1.0f / ALV_BAKED_TINTS_MAX_TINT))) * ALV_BAKED_TINTS_ENCODE_SCALE));
 }
 
-FALVSample UnpackALVSample(uint2 In)
+uint2 PackALVBakedTintsAndSelectionBits(FALVSample In, uint SelectionBits)
+{
+	const uint3 Diffuse = EncodeALVBakedTint(In.DiffuseTint);
+	const uint3 Specular = EncodeALVBakedTint(In.SpecularTint);
+	return uint2(
+		Diffuse.x | (Diffuse.y << 9) | (Diffuse.z << 19) | ((SelectionBits & 0xFu) << 28),
+		Specular.x | (Specular.y << 9) | (Specular.z << 19) | ((SelectionBits >> 4) << 28));
+}
+
+// Bits 0-1 top right, bits 2-3 bottom left, bits 4-7 bottom right, see GetALVBakedBilinearCorners().
+uint UnpackALVBakedSelectionBits(uint2 In)
+{
+	return (In.x >> 28) | ((In.y >> 28) << 4);
+}
+
+// Bilinear upsample: each half resolution sample covers a 2x2 block of full resolution pixels, and has extra packed bits which mark, for each pixel of this
+// block that lies between samples, which of its bilinear samples are close to it in depth. The pixel blends its marked samples with equal weights.
+// This is similar to UE's DFAO upsampling, but takes advantage of the guaranteed half-res to use binary weights, since potentially relevant samples will always be equidistant from the sample point.
+//
+//   full-res x:  0      1      2      3
+//              +------+------+------+------+
+//   y = 0      | S00  |  TR  | S10  |      |   Top left (TL) always uses S00 (no bits).
+//              | (TL) |      |      |      |   Top right (TR) blends S00 and/or S10 (bit 0 = S00, bit 1 = S10).
+//              +------+------+------+------+   Bottom left (BL) blends S00 and/or S01 (bit 2 = S00, bit 3 = S01).
+//   y = 1      |  BL  |  BR  |      |      |   Bottom right (BR) blends any of S00, S10, S01, S11 (bits 4, 5, 6, 7).
+//              |      |      |      |      |
+//              +------+------+------+------+   S00, S10, S01, and S11 are half-res tint samples.
+//   y = 2      | S01  |      | S11  |      |   SelectionBits are decided against each pixel's own depth when tints are baked, and the closest sample is
+//              |      |      |      |      |   always marked (see GetDepthAwareBilinearCorners).
+//              +------+------+------+------+
+//   y = 3      |      |      |      |      |
+//              +------+------+------+------+
+//
+// Returns the samples blended by the pixel at PositionInBlock, bits 0..3 = S00, S10, S01, S11, from the SelectionBits of S00.
+uint GetALVBakedBilinearCorners(uint SelectionBits, int2 PositionInBlock)
+{
+	const uint Position = uint(PositionInBlock.x) | (uint(PositionInBlock.y) << 1); // 0 = TL, 1 = TR, 2 = BL, 3 = BR.
+	return
+		Position == 0u ? 1u :															// Top left: S00.
+		Position == 1u ? (SelectionBits & 3u) :										// Top right: S00, S10.
+		Position == 2u ? (((SelectionBits >> 2) & 1u) | ((SelectionBits >> 1) & 4u)) :	// Bottom left: S00, S01.
+		                 (SelectionBits >> 4);											// Bottom right: any of the 4.
+}
+#else
+// The nearest upsample packs 10:10:10 tints and 2 selection bits in each of .x and .y.
+uint3 EncodeALVBakedTint(float3 Tint)
+{
+	return uint3(round(sqrt(saturate(Tint * (1.0f / ALV_BAKED_TINTS_MAX_TINT))) * 1023.0f));
+}
+
+// Places the 10 bit values in the top of the mantissa of 1.0 to avoid an integer to float conversion, which is exact for 10 bit values.
+float3 DecodeALVBakedTint(uint3 Encoded)
+{
+	const float3 Normalized = (asfloat(0x3F800000u | (Encoded << 13)) - 1.0f) * (1024.0f / 1023.0f);
+	return Normalized * Normalized * ALV_BAKED_TINTS_MAX_TINT;
+}
+
+uint2 PackALVBakedTintsAndSelectionBits(FALVSample In, uint SelectionBits)
+{
+	const uint3 Diffuse = EncodeALVBakedTint(In.DiffuseTint);
+	const uint3 Specular = EncodeALVBakedTint(In.SpecularTint);
+	return uint2(
+		Diffuse.x | (Diffuse.y << 10) | (Diffuse.z << 20) | ((SelectionBits & 3u) << 30),
+		Specular.x | (Specular.y << 10) | (Specular.z << 20) | ((SelectionBits >> 2) << 30));
+}
+
+// Nearest upsample: bit 0 top right, bit 1 bottom left, bits 2-3 bottom right, see GetALVBakedSelectedCorner().
+uint UnpackALVBakedSelectionBits(uint2 In)
+{
+	return (In.x >> 30) | ((In.y >> 30) << 2);
+}
+
+FALVSample UnpackALVBakedTints(uint2 In)
 {
 	FALVSample Sample;
-	Sample.DiffuseTint = UnpackR11G11B10F(In.x);
-	Sample.SpecularTint = UnpackR11G11B10F(In.y);
+	Sample.DiffuseTint = DecodeALVBakedTint(uint3(In.x, In.x >> 10, In.x >> 20) & 0x3FFu);
+	Sample.SpecularTint = DecodeALVBakedTint(uint3(In.y, In.y >> 10, In.y >> 20) & 0x3FFu);
 	return Sample;
 }
+
+// Nearest upsample: each half resolution sample covers a 2x2 block of full resolution pixels, and has extra packed bits which designate which of the 4 surrounding samples is closest in depth to each pixel in this block.
+//
+//   full-res x:  0      1      2      3
+//              +------+------+------+------+
+//   y = 0      | S00  |  TR  | S10  |      |   Top left (TL) always uses S00.
+//              | (TL) |      |      |      |   Top right (TR) chooses between S00 and S10 (lowest bit of SelectionBits decides).
+//              +------+------+------+------+   Bottom left (BL) chooses between S00 and S01 (second lowest bit of SelectionBits decides).
+//   y = 1      |  BL  |  BR  |      |      |   Bottom right (BR) chooses between S00, S01, S10, and S11 (upper two bits of SelectionBits decide).
+//              |      |      |      |      |
+//              +------+------+------+------+   S00, S10, S01, and S11 are half-res tint samples.
+//   y = 2      | S01  |      | S11  |      |   SelectionBits are decided by nearest depth when tints are baked (see AmbientLightingVolumeMobileBakeTintsPS).
+//              |      |      |      |      |
+//              +------+------+------+------+
+//   y = 3      |      |      |      |      |
+//              +------+------+------+------+
+//
+// Returns the sample used by the pixel at PositionInBlock, 0..3 = S00, S10, S01, S11, from the SelectionBits of S00.
+uint GetALVBakedSelectedCorner(uint SelectionBits, int2 PositionInBlock)
+{
+	const uint Position = uint(PositionInBlock.x) | (uint(PositionInBlock.y) << 1); // 0 = TL, 1 = TR, 2 = BL, 3 = BR.
+	return
+		Position == 3u ? (SelectionBits >> 2) :	// Bottom right pixel in the 2x2 block: 2 bit index of the 4 surrounding samples.
+		(SelectionBits & Position);				// Top right: bit 0 picks S00 or S10. Bottom left: bit 1 picks S00 or S01. Top left: S00.
+}
+#endif
 
 // Returns the coverage of a single ALV instance at TranslatedWorldPosition (0 outside the volume, ramping to 1 over SoftTransitionDistance).
 // Bypassing the shared GetAmbientLightingVolumeBoxFalloff/GetAmbientLightingVolumeSphereFalloff until we can revisit optimization of those functions.
