@@ -1384,3 +1384,155 @@ TEST_CASE("FUAFAnimGraphUpdateContext.ForEachScoped_VisitsAllMatchingFromTopDown
 		Root = nullptr;
 	}
 }
+
+// ---------------------------------------------------------------------------
+// FUAFAnimGraphUpdateContext::PushAbsoluteWeight
+// ---------------------------------------------------------------------------
+
+namespace UE::UAF::TotalWeightTests
+{
+	// What a node saw during its PreUpdate
+	struct FTotalWeightVisit
+	{
+		int32 NodeId = 0;
+		float TotalWeight = 0.0f;
+	};
+
+	struct FTotalWeightTrace
+	{
+		TArray<FTotalWeightVisit> Visits;
+
+		[[nodiscard]] const FTotalWeightVisit* FindVisit(int32 NodeId) const
+		{
+			return Visits.FindByPredicate([NodeId](const FTotalWeightVisit& Visit) { return Visit.NodeId == NodeId; });
+		}
+	};
+
+	// A node that can push a total weight around its children, and that records the total weight it reads after
+	// its own push
+	class FTotalWeightTestNode : public FUAFAnimNode
+	{
+	public:
+		FTotalWeightTestNode(FUAFAnimGraphUpdateContext& Context, int32 InNodeId, FTotalWeightTrace& InTrace)
+			: FUAFAnimNode(Context)
+			, NodeId(InNodeId)
+			, Trace(&InTrace)
+		{
+			InitializeAs<FTotalWeightTestNode>(Context);
+
+			SetPostAnimOp(&PostOp);
+		}
+
+		// Adds a child with an edge weight. The PostAnimOp consumes every child
+		void TestAddChild(const FUAFAnimNodePtr& Child, float InChildWeight = 1.0f)
+		{
+			AddChild(Child);
+			ChildWeights.Add(InChildWeight);
+
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
+		}
+
+		virtual float GetChildBlendWeight(int32 ChildIndex) const override
+		{
+			return ChildWeights.IsValidIndex(ChildIndex) ? ChildWeights[ChildIndex] : 1.0f;
+		}
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+
+		// Pushed in PreUpdate and popped in PostUpdate when set
+		TOptional<float> TotalWeightToPush;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (TotalWeightToPush.IsSet())
+			{
+				Context.PushAbsoluteWeight(*TotalWeightToPush);
+			}
+
+			Trace->Visits.Add({ NodeId, Context.GetTotalWeight() });
+		}
+
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (TotalWeightToPush.IsSet())
+			{
+				Context.PopWeight();
+			}
+		}
+
+	private:
+		TArray<float> ChildWeights;
+		int32 NodeId = 0;
+		FTotalWeightTrace* Trace = nullptr;
+	};
+}
+
+TEST_CASE("UpdateContext.AbsoluteWeightReplacesAndRestoresTheTotal", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::TotalWeightTests;
+
+	// Root [ Pusher(0.25) [ Inner [ Leaf ] ], Sibling ] with edge weights 0.5 and 0.5
+	// The push replaces the 0.5 of the edge. The pop restores it for the rest of the walk
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FTotalWeightTrace Trace;
+	FUAFAnimNodePtr Root;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		FUAFAnimNodePtr PusherPtr, InnerPtr, LeafPtr, SiblingPtr;
+		Root = MakeAnimNode<FTotalWeightTestNode>(Context, 0, Trace);
+		PusherPtr = MakeAnimNode<FTotalWeightTestNode>(Context, 1, Trace);
+		InnerPtr = MakeAnimNode<FTotalWeightTestNode>(Context, 2, Trace);
+		LeafPtr = MakeAnimNode<FTotalWeightTestNode>(Context, 3, Trace);
+		SiblingPtr = MakeAnimNode<FTotalWeightTestNode>(Context, 4, Trace);
+
+		FTotalWeightTestNode* Pusher = static_cast<FTotalWeightTestNode*>(PusherPtr.GetReference());
+		Pusher->TotalWeightToPush = 0.25f;
+
+		static_cast<FTotalWeightTestNode*>(InnerPtr.GetReference())->TestAddChild(LeafPtr);
+		Pusher->TestAddChild(InnerPtr);
+		static_cast<FTotalWeightTestNode*>(Root.GetReference())->TestAddChild(PusherPtr, 0.5f);
+		static_cast<FTotalWeightTestNode*>(Root.GetReference())->TestAddChild(SiblingPtr, 0.5f);
+	}
+
+	auto Update = [&GCReferences, &Trace, &Root]()
+	{
+		Trace = FTotalWeightTrace();
+
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	};
+
+	Update();
+
+	const FTotalWeightVisit* PusherVisit = Trace.FindVisit(1);
+	const FTotalWeightVisit* InnerVisit = Trace.FindVisit(2);
+	const FTotalWeightVisit* LeafVisit = Trace.FindVisit(3);
+	const FTotalWeightVisit* SiblingVisit = Trace.FindVisit(4);
+	REQUIRE(PusherVisit != nullptr);
+	REQUIRE(InnerVisit != nullptr);
+	REQUIRE(LeafVisit != nullptr);
+	REQUIRE(SiblingVisit != nullptr);
+
+	// The value replaces the total, it does not multiply it
+	CHECK_EQUAL(PusherVisit->TotalWeight, 0.25f);
+	CHECK_EQUAL(InnerVisit->TotalWeight, 0.25f);
+	CHECK_EQUAL(LeafVisit->TotalWeight, 0.25f);
+
+	// The sibling reads its own edge weight from the restored parent total
+	CHECK_EQUAL(SiblingVisit->TotalWeight, 0.5f);
+
+	// A second update must see the same values, which proves that the stack is balanced
+	Update();
+	REQUIRE(Trace.FindVisit(4) != nullptr);
+	CHECK_EQUAL(Trace.FindVisit(4)->TotalWeight, 0.5f);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
