@@ -89,7 +89,7 @@ private:
 	double EndLoopTime = 0.0;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UWaveformTransformationMarkers final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()

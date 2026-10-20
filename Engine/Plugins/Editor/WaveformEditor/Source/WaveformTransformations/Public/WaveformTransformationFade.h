@@ -108,7 +108,7 @@ public:
 	float SigmoidFadeCurve = 0.6f;
 };
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FTransformationFadeFunctionData
 {
 	GENERATED_BODY()
@@ -148,7 +148,7 @@ private:
 // Maintains an array of fade regions that can be placed in any location on the waveform.
 // Each region has a start and end fade with optional offsets from the start and end of the waveform
 // This transformation can be used in other transformation (ex. TrimFade)
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UWaveformTransformationFade final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()

@@ -138,7 +138,7 @@ private:
 	double EndTime = 0.0;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UWaveformTransformationTrimFade final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()

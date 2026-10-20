@@ -8,7 +8,7 @@
 
 #define UE_API WAVEFORMTRANSFORMATIONS_API
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENormalizationMode : uint8
 {
 	Peak,
@@ -30,7 +30,7 @@ private:
 	ENormalizationMode Mode = ENormalizationMode::Peak;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UWaveformTransformationNormalize final : public UWaveformTransformationBase
 {
 	GENERATED_BODY()
