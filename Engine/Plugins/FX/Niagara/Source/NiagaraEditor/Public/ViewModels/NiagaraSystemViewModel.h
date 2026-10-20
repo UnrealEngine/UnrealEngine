@@ -93,6 +93,9 @@ struct FNiagaraSystemViewModelOptions
 	/** An optional unique id which associates this view model with messages in the message manager. */
 	TOptional<const FGuid> MessageLogGuid;
 
+	/** Optional source asset package for allocation tracing. NAME_None leaves allocations unattributed to a package. */
+	FName TraceAssetPackageName;
+
 	/** Gets the current editing mode for this system. */
 	ENiagaraSystemViewModelEditMode EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
 
@@ -224,6 +227,12 @@ public:
 
 	/** Get access to the underlying system*/
 	NIAGARAEDITOR_API UNiagaraSystem& GetSystem() const;
+
+	/** Allocation trace context captured at initialization, independent of the backing system's lifetime. */
+	FName GetTraceAssetPackageName() const
+	{
+		return TraceAssetPackageName;
+	}
 
 	/** Gets whether or not emitters can be added from the timeline. */
 	bool GetCanModifyEmittersFromTimeline() const;
@@ -678,6 +687,8 @@ private:
 private:
 	/** The System being viewed and edited by this view model. */
 	UNiagaraSystem* System;
+
+	FName TraceAssetPackageName;
 
 	/** The component used for previewing the System in a viewport. */
 	TObjectPtr<UNiagaraComponent> PreviewComponent;

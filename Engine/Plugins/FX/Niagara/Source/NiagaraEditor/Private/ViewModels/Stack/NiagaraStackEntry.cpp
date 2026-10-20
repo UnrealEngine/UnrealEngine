@@ -3,6 +3,7 @@
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 
 #include "NiagaraTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "NiagaraEditorUtilities.h"
@@ -828,6 +829,8 @@ void UNiagaraStackEntry::RefreshChildren()
 	{
 		return;
 	}
+
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), GetClass()->GetFName(), GetSystemViewModel()->GetTraceAssetPackageName());
 
 	for (UNiagaraStackEntry* Child : Children)
 	{

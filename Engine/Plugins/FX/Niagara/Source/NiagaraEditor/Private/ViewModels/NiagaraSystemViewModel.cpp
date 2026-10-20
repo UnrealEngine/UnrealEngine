@@ -3,7 +3,10 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 
 #include "NiagaraTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/StringsTrace.h"
+#include "UObject/Package.h"
 
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EdGraphSchema_NiagaraSystemOverview.h"
@@ -138,6 +141,16 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 
 void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSystemViewModelOptions InOptions)
 {
+	TraceAssetPackageName = InOptions.TraceAssetPackageName;
+
+#if UE_TRACE_ASSET_METADATA_ENABLED
+	// The asset field identifies editor work; the package identifies the edited asset.
+	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel)
+		<< Asset.Name(FStringTrace::GetNameRef(FName("NiagaraEditor/ViewModels")))
+		<< Asset.Class(FStringTrace::GetNameRef(FName("FNiagaraSystemViewModel")))
+		<< Asset.Package(FStringTrace::GetNameRef(TraceAssetPackageName));
+#endif
+
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_Initialize, CpuChannel | NiagaraChannel)
 		<< NiagaraSystemViewModel_Initialize.System(*InSystem.GetPathName())
@@ -213,6 +226,8 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	bIsCompileForEdit = false;
 	if (bSupportCompileForEdit)
 	{
+		UE_TRACE_METADATA_SCOPE_ASSET(System, System->GetClass());
+
 		bIsCompileForEdit = InOptions.bCompileForEdit;
 		System->SetCompileForEdit(bIsCompileForEdit);
 	}
@@ -287,6 +302,13 @@ void FNiagaraSystemViewModel::InvalidateCachedParams()
 
 void FNiagaraSystemViewModel::Cleanup()
 {
+#if UE_TRACE_ASSET_METADATA_ENABLED
+	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel)
+		<< Asset.Name(FStringTrace::GetNameRef(FName("NiagaraEditor/ViewModels")))
+		<< Asset.Class(FStringTrace::GetNameRef(FName("FNiagaraSystemViewModel")))
+		<< Asset.Package(FStringTrace::GetNameRef(TraceAssetPackageName));
+#endif
+
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_Cleanup, CpuChannel | NiagaraChannel)
 		<< NiagaraSystemViewModel_Cleanup.EmitterCount(EmitterHandleViewModels.Num());
@@ -315,6 +337,8 @@ void FNiagaraSystemViewModel::Cleanup()
 	{
 		if (bSupportCompileForEdit && bIsCompileForEdit && !IsEngineExitRequested())
 		{
+			UE_TRACE_METADATA_SCOPE_ASSET(System, System->GetClass());
+
 			System->SetCompileForEdit(false);
 			System->InvalidateActiveCompiles();
 			System->RequestCompile(false);
@@ -513,6 +537,8 @@ void FNiagaraSystemViewModel::CompileSystem(bool bForce)
 	}
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_SystemViewModel_CompileSystem);
 	check(SystemScriptViewModel.IsValid());
+	UE_TRACE_METADATA_SCOPE_ASSET(System, System->GetClass());
+
 	SystemScriptViewModel->CompileSystem(bForce);
 	bCompilePendingCompletion = true;
 	InvalidateCachedCompileStatus();
@@ -1179,6 +1205,8 @@ void FNiagaraSystemViewModel::Tick(float DeltaTime)
 		// and is about to be destroyed so don't run tick logic.
 		return;
 	}
+
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
 
 	if (bCompilePendingCompletion && GetSystem().HasOutstandingCompilationRequests() == false)
 	{
@@ -2129,6 +2157,8 @@ void FNiagaraSystemViewModel::TickCompileStatus()
 
 void FNiagaraSystemViewModel::SetupPreviewComponentAndInstance()
 {
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/Preview"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::SetupPreviewComponentAndInstance, NiagaraChannel);
 
 	if (bCanSimulate)
@@ -2155,6 +2185,8 @@ void FNiagaraSystemViewModel::SetupPreviewComponentAndInstance()
 
 void FNiagaraSystemViewModel::RefreshAll()
 {
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
+
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_RefreshAll, CpuChannel | NiagaraChannel)
 		<< NiagaraSystemViewModel_RefreshAll.EmitterCount(EmitterHandleViewModels.Num());
@@ -2508,6 +2540,8 @@ void FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks()
 
 void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 {
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
+
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraSystemViewModel_RefreshEmitterHandleViewModels, CpuChannel | NiagaraChannel)
 		<< NiagaraSystemViewModel_RefreshEmitterHandleViewModels.EmitterCount(EmitterHandleViewModels.Num());
@@ -2620,6 +2654,8 @@ void PopulateChildMovieSceneFoldersFromNiagaraFolders(const UNiagaraSystemEditor
 
 void FNiagaraSystemViewModel::RefreshSequencerTracks()
 {
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/Sequencer"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::RefreshSequencerTracks, NiagaraChannel);
 
 	TGuardValue<bool> UpdateGuard(bUpdatingSequencerFromEmitterDataChange, true);
@@ -2701,6 +2737,8 @@ UMovieSceneNiagaraEmitterTrack* FNiagaraSystemViewModel::GetTrackForHandleViewMo
 
 void FNiagaraSystemViewModel::SetupSequencer()
 {
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/Sequencer"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraSystemViewModel::SetupSequencer, NiagaraChannel);
 
 	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterDuringMerge || !FSlateApplicationBase::IsInitialized())
@@ -2860,6 +2898,8 @@ void FNiagaraSystemViewModel::ResetSystem(ETimeResetMode TimeResetMode, EMultiRe
 		bResetRequestPending = true;
 		return;
 	}
+
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/SimulationReset"), FName("FNiagaraSystemViewModel"), TraceAssetPackageName);
 
 	bool bResetAge = false;
 	if (Sequencer.IsValid())

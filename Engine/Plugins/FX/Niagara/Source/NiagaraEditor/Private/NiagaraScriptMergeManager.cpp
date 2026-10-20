@@ -26,6 +26,7 @@
 #include "NiagaraStackEditorData.h"
 
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/Package.h"
 
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -1447,6 +1448,7 @@ void FNiagaraScriptMergeManager::UpdateModuleVersions(const FVersionedNiagaraEmi
 		SystemOptions.bCanAutoCompile = false;
 		SystemOptions.bIsForDataProcessingOnly = true;
 		SystemOptions.EditMode = ENiagaraSystemViewModelEditMode::EmitterDuringMerge;
+		SystemOptions.TraceAssetPackageName = Instance.Emitter->GetPackage()->GetFName();
 		SystemOptions.MessageLogGuid = System->GetAssetGuid();
 		SystemViewModel->Initialize(*System, SystemOptions);
 		SystemViewModel->GetEditorData().SetOwningSystemIsPlaceholder(true, *System);

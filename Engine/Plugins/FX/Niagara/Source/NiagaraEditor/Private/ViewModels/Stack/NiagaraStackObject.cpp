@@ -3,6 +3,7 @@
 #include "ViewModels/Stack/NiagaraStackObject.h"
 
 #include "NiagaraTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackPropertyRow.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -278,6 +279,8 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 
 	if (GetSystemViewModel()->GetIsForDataProcessingOnly() == false && PropertyRowGenerator.IsValid() == false)
 	{
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/PropertyEditor"), GetClass()->GetFName(), GetSystemViewModel()->GetTraceAssetPackageName());
+
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(NiagaraStackObject_CreatePropertyRowGenerator, NiagaraChannel);
 
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");

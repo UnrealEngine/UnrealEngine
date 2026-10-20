@@ -9,7 +9,9 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraObjectSelection.h"
 #include "UObject/Linker.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
@@ -149,12 +151,18 @@ void FNiagaraSystemToolkit::InitializeWithSystem(const EToolkitMode::Type Mode, 
 	FNiagaraSystemViewModelOptions SystemOptions;
 	SystemOptions.bCanModifyEmittersFromTimeline = true;
 	SystemOptions.EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
+	SystemOptions.TraceAssetPackageName = InSystem.GetPackage()->GetFName();
 	SystemOptions.OnGetSequencerAddMenuContent.BindSP(this, &FNiagaraSystemToolkit::GetSequencerAddMenuContent);
 	SystemOptions.MessageLogGuid = InSystem.GetAssetGuid();
 	SystemOptions.bCompileForEdit = IsStatPerformanceChecked() ? IsProfileInEditMode() : true;
 
-	SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
-	SystemViewModel->Initialize(*System, SystemOptions);
+	{
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), SystemOptions.TraceAssetPackageName);
+
+		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+		SystemViewModel->Initialize(*System, SystemOptions);
+	}
+
 	ParameterPanelViewModel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(SystemViewModel);
 	ParameterDefinitionsPanelViewModel = MakeShared<FNiagaraSystemToolkitParameterDefinitionsPanelViewModel>(SystemViewModel);
 	FSystemToolkitUIContext UIContext = FSystemToolkitUIContext(
@@ -241,10 +249,16 @@ void FNiagaraSystemToolkit::InitializeWithEmitter(const EToolkitMode::Type Mode,
 	FNiagaraSystemViewModelOptions SystemOptions;
 	SystemOptions.bCanModifyEmittersFromTimeline = false;
 	SystemOptions.EditMode = ENiagaraSystemViewModelEditMode::EmitterAsset;
+	SystemOptions.TraceAssetPackageName = InEmitter.GetPackage()->GetFName();
 	SystemOptions.MessageLogGuid = System->GetAssetGuid();
 
-	SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
-	SystemViewModel->Initialize(*System, SystemOptions);
+	{
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName("NiagaraEditor/ViewModels"), FName("FNiagaraSystemViewModel"), SystemOptions.TraceAssetPackageName);
+
+		SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+		SystemViewModel->Initialize(*System, SystemOptions);
+	}
+
 	SystemViewModel->GetEditorData().SetOwningSystemIsPlaceholder(true, *System);
 	SystemViewModel->SetToolkitCommands(GetToolkitCommands());
 
