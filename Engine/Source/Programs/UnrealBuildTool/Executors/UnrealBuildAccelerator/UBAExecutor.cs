@@ -128,6 +128,19 @@ namespace UnrealBuildTool
 		// Event invoked when ISessionServer is created. Can be used to for example register virtual files etc
 		public event SessionCreatedDelegate? OnSessionCreated;
 
+		// Exit codes that should make a remotely executed action retry locally. Value is a description used in the log
+		readonly Dictionary<int, string> _remoteRetryExitCodes = [];
+
+		/// <summary>
+		/// Register an exit code that should make a remotely executed action retry locally
+		/// </summary>
+		/// <param name="exitCode">Exit code returned by the remote process</param>
+		/// <param name="description">Description written to the log when the retry happens</param>
+		public void AddRemoteRetryExitCode(int exitCode, string description)
+		{
+			_remoteRetryExitCodes[exitCode] = description;
+		}
+
 		public static OSPlatform GetHostPlatform()
 		{
 			if (OperatingSystem.IsLinux())
@@ -1101,6 +1114,10 @@ namespace UnrealBuildTool
 							else if ((uint)exitCode == 0xC0000602)
 							{
 								return Rerun("Fail Fast Exception");
+							}
+							else if (exitCode != 0 && _remoteRetryExitCodes.TryGetValue(exitCode, out string? retryDescription))
+							{
+								return Rerun(retryDescription);
 							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains(" C1001: ", StringComparison.Ordinal)))
 							{
