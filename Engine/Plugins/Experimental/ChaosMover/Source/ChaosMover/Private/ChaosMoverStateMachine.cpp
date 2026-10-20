@@ -741,13 +741,7 @@ namespace UE::ChaosMover
 
 					if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 					{
-						FVector UpDir = FVector::UpVector;
-						if (const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
-						{
-							UpDir = DefaultSimInputs->UpDir;
-						}
-
-						MovementMixer.MixProposedMoves(CombinedLayeredMove, UpDir, CombinedMove);
+						MovementMixer.MixProposedMoves(CombinedLayeredMove, Simulation->GetUpDirection(), CombinedMove);
 					}
 					else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
 					{
