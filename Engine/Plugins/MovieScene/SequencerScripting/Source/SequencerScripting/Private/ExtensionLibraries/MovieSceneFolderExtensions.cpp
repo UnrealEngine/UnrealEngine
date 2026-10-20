@@ -182,6 +182,33 @@ bool UMovieSceneFolderExtensions::SetFolderColor(UMovieSceneFolder* Folder, FCol
 	return true;
 }
 
+int32 UMovieSceneFolderExtensions::GetSortingOrder(UMovieSceneFolder* const Folder)
+{
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetSortingOrder on a null folder")))
+	{
+		return -1;
+	}
+
+#if WITH_EDITORONLY_DATA
+	return Folder->GetSortingOrder();
+#else
+	return -1;
+#endif //WITH_EDITORONLY_DATA
+}
+
+void UMovieSceneFolderExtensions::SetSortingOrder(UMovieSceneFolder* const Folder, const int32 SortingOrder)
+{
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call SetSortingOrder on a null folder")))
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	Folder->Modify();
+	Folder->SetSortingOrder(SortingOrder);
+#endif //WITH_EDITORONLY_DATA
+}
+
 TArray<UMovieSceneFolder*> UMovieSceneFolderExtensions::GetChildFolders(UMovieSceneFolder* Folder)
 {
 	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetChildFolders on a null folder")))

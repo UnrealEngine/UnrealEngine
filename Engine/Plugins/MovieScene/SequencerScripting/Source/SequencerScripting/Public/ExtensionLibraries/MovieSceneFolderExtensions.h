@@ -15,7 +15,7 @@ class UMovieSceneTrack;
 #define UE_API SEQUENCERSCRIPTING_API
 
 /**
- * Organizes movie scene folders, their display names and colors, and their child folders, tracks, and object bindings.
+ * Organizes movie scene folders, their display names, colors and sorting orders, and their child folders, tracks, and object bindings.
  * Null inputs and inaccessible assets raise script errors. Child folders and tracks must belong to the same movie scene as the folder.
  */
 UCLASS()
@@ -61,6 +61,24 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Write"))
 	static UE_API bool SetFolderColor(UMovieSceneFolder* Folder, FColor InFolderColor);
+
+	/**
+	 * Get the sorting order of the given folder. A negative value means the folder has no custom order and compares by name with sibling folders.
+	 *
+	 * @param Folder	The folder to get the sorting order of
+	 * @return The sorting order of the given folder, negative when it has none
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API int32 GetSortingOrder(UMovieSceneFolder* const Folder);
+
+	/**
+	 * Set the sorting order of the given folder. Siblings that each have a custom order sort by it, with higher values further down the list. A sibling folder with a negative order compares by name instead.
+	 *
+	 * @param Folder			The folder to set the sorting order of
+	 * @param SortingOrder	The new sorting order for the folder
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetSortingOrder(UMovieSceneFolder* const Folder, const int32 SortingOrder);
 
 	/**
 	 * Get the child folders of a given folder

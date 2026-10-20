@@ -122,7 +122,7 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		UMovieScene::IsTrackClassAllowedEvent = PreviousTrackClassFilter;
 	});
 
-	It("exposes thirteen static tools with unchanged script flags and development-only colors", [this]()
+	It("exposes static tools with unchanged script flags, Python-only sorting orders and development-only colors", [this]()
 	{
 		UClass* LibraryClass = UMovieSceneFolderExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
@@ -133,23 +133,28 @@ void FMovieSceneFolderExtensionsSpec::Define()
 			{
 				++Count;
 				const bool bGetter = Function->GetName().StartsWith(TEXT("Get"));
+				const bool bPythonOnly = Function->GetName().EndsWith(TEXT("SortingOrder"));
 				TestTrue(TEXT("Static"), Function->HasAnyFunctionFlags(FUNC_Static));
-				TestTrue(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
-				TestEqual(TEXT("Blueprint pure"), Function->HasAnyFunctionFlags(FUNC_BlueprintPure), bGetter);
+				TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
+				TestEqual(TEXT("Blueprint pure"), Function->HasAnyFunctionFlags(FUNC_BlueprintPure), bGetter && !bPythonOnly);
+				TestEqual(TEXT("Python callable"), Function->HasMetaData("PythonCallable"), bPythonOnly);
 				TestTrue(TEXT("Script method"), Function->HasMetaData("ScriptMethod"));
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bGetter ? FString(TEXT("Read")) : FString(TEXT("Write")));
 				TestEqual(TEXT("Development-only metadata"), Function->HasMetaData("DevelopmentOnly"), Function->GetName().EndsWith(TEXT("Color")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), Count, 13);
+		TestEqual(TEXT("Tool count"), Count, 15);
 	});
 
-	It("roundtrips names and colors", [this]()
+	It("roundtrips names, colors and sorting orders", [this]()
 	{
 		TestTrue(TEXT("Rename"), UMovieSceneFolderExtensions::SetFolderName(Folder.Get(), "Animation"));
 		TestEqual(TEXT("Name"), UMovieSceneFolderExtensions::GetFolderName(Folder.Get()), FName("Animation"));
 		TestTrue(TEXT("Set color"), UMovieSceneFolderExtensions::SetFolderColor(Folder.Get(), FColor(12, 34, 56, 255)));
 		TestEqual(TEXT("Color"), UMovieSceneFolderExtensions::GetFolderColor(Folder.Get()), FColor(12, 34, 56, 255));
+		TestEqual(TEXT("Default sorting order"), UMovieSceneFolderExtensions::GetSortingOrder(Folder.Get()), -1);
+		UMovieSceneFolderExtensions::SetSortingOrder(Folder.Get(), 7);
+		TestEqual(TEXT("Sorting order"), UMovieSceneFolderExtensions::GetSortingOrder(Folder.Get()), 7);
 	});
 
 	It("moves children from previous folders and removes them idempotently", [this]()
@@ -216,6 +221,14 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		{ TEXT("SetFolderColor"), []()
 			{
 				UMovieSceneFolderExtensions::SetFolderColor(nullptr, FColor::White);
+			} },
+		{ TEXT("GetSortingOrder"), []()
+			{
+				UMovieSceneFolderExtensions::GetSortingOrder(nullptr);
+			} },
+		{ TEXT("SetSortingOrder"), []()
+			{
+				UMovieSceneFolderExtensions::SetSortingOrder(nullptr, 0);
 			} },
 		{ TEXT("GetChildFolders"), []()
 			{
@@ -327,10 +340,12 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
 		const FName OriginalName = Folder->GetFolderName();
 		const FColor OriginalColor = Folder->GetFolderColor();
+		const int32 OriginalSortingOrder = Folder->GetSortingOrder();
 		{
 			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneFolderExtensionsTests", "EditFolder", "Edit folder"));
 			UMovieSceneFolderExtensions::SetFolderName(Folder.Get(), "Edited");
 			UMovieSceneFolderExtensions::SetFolderColor(Folder.Get(), FColor::Red);
+			UMovieSceneFolderExtensions::SetSortingOrder(Folder.Get(), 7);
 			UMovieSceneFolderExtensions::AddChildFolder(Folder.Get(), Child.Get());
 			UMovieSceneFolderExtensions::AddChildTrack(Folder.Get(), Track.Get());
 			UMovieSceneFolderExtensions::AddChildObjectBinding(Folder.Get(), Binding);
@@ -338,12 +353,14 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 		TestEqual(TEXT("Name restored"), Folder->GetFolderName(), OriginalName);
 		TestEqual(TEXT("Color restored"), Folder->GetFolderColor(), OriginalColor);
+		TestEqual(TEXT("Sorting order restored"), Folder->GetSortingOrder(), OriginalSortingOrder);
 		TestTrue(TEXT("Folder addition undone"), Folder->GetChildFolders().IsEmpty());
 		TestTrue(TEXT("Track addition undone"), Folder->GetChildTracks().IsEmpty());
 		TestTrue(TEXT("Binding addition undone"), Folder->GetChildObjectBindings().IsEmpty());
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestEqual(TEXT("Name redone"), Folder->GetFolderName(), FName("Edited"));
 		TestEqual(TEXT("Color redone"), Folder->GetFolderColor(), FColor::Red);
+		TestEqual(TEXT("Sorting order redone"), Folder->GetSortingOrder(), 7);
 		TestTrue(TEXT("Folder addition redone"), Folder->GetChildFolders().Contains(Child.Get()));
 		TestTrue(TEXT("Track addition redone"), Folder->GetChildTracks().Contains(Track.Get()));
 		TestTrue(TEXT("Binding addition redone"), Folder->GetChildObjectBindings().Contains(Binding.BindingID));
@@ -357,6 +374,10 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		[](UMovieSceneFolder* Target)
 		{
 			UMovieSceneFolderExtensions::GetFolderColor(Target);
+		},
+		[](UMovieSceneFolder* Target)
+		{
+			UMovieSceneFolderExtensions::GetSortingOrder(Target);
 		},
 		[](UMovieSceneFolder* Target)
 		{
@@ -379,6 +400,10 @@ void FMovieSceneFolderExtensionsSpec::Define()
 		[](UMovieSceneFolder* Target)
 		{
 			UMovieSceneFolderExtensions::SetFolderColor(Target, FColor::Red);
+		},
+		[](UMovieSceneFolder* Target)
+		{
+			UMovieSceneFolderExtensions::SetSortingOrder(Target, 7);
 		},
 		[this](UMovieSceneFolder* Target)
 		{
@@ -412,6 +437,7 @@ void FMovieSceneFolderExtensionsSpec::Define()
 			UE::SequencerScripting::Tests::FFolderPermissionFixture Restricted;
 			Restricted.Folder->SetFolderName("Original");
 			const FColor OriginalColor = Restricted.Folder->GetFolderColor();
+			const int32 OriginalSortingOrder = Restricted.Folder->GetSortingOrder();
 			TSharedRef<FPathPermissionList> Permissions = bHidden
 				? Restricted.AssetTools.GetFolderPermissionList()
 				: Restricted.AssetTools.GetWritableFolderPermissionList();
@@ -445,10 +471,12 @@ void FMovieSceneFolderExtensionsSpec::Define()
 			{
 				TestEqual(TEXT("Read-only name readable"), UMovieSceneFolderExtensions::GetFolderName(Restricted.Folder.Get()), FName("Original"));
 				TestEqual(TEXT("Read-only color readable"), UMovieSceneFolderExtensions::GetFolderColor(Restricted.Folder.Get()), OriginalColor);
+				TestEqual(TEXT("Read-only sorting order readable"), UMovieSceneFolderExtensions::GetSortingOrder(Restricted.Folder.Get()), OriginalSortingOrder);
 				TestTrue(TEXT("Read-only children readable"), UMovieSceneFolderExtensions::GetChildFolders(Restricted.Folder.Get()).IsEmpty());
 			}
 			TestEqual(TEXT("Name unchanged"), Restricted.Folder->GetFolderName(), FName("Original"));
 			TestEqual(TEXT("Color unchanged"), Restricted.Folder->GetFolderColor(), OriginalColor);
+			TestEqual(TEXT("Sorting order unchanged"), Restricted.Folder->GetSortingOrder(), OriginalSortingOrder);
 			TestTrue(TEXT("Folders unchanged"), Restricted.Folder->GetChildFolders().IsEmpty());
 			TestTrue(TEXT("Tracks unchanged"), Restricted.Folder->GetChildTracks().IsEmpty());
 			TestTrue(TEXT("Bindings unchanged"), Restricted.Folder->GetChildObjectBindings().IsEmpty());
