@@ -75,7 +75,7 @@ namespace UE::MeshPartition::CollisionTransformerPrivate
 
 		MeshPartition::FDependencyHash SettingsHash;
 
-		static const FGuid CollisionBuildVersionKey(TEXT("0b7e6a1d-3f2c-4a6e-9c5b-8d41f0e27a34"));
+		static constexpr FGuid CollisionBuildVersionKey(TEXT("0b7e6a1d-3f2c-4a6e-9c5b-8d41f0e27a34"));
 		SettingsHash += CollisionBuildVersionKey;
 
 		for (const FCustomVersion& CustomVersion : GetCollisionPayloadCustomVersions().GetAllVersions())

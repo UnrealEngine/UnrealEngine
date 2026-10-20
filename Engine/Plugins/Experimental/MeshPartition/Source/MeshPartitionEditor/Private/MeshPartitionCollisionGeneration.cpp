@@ -769,7 +769,7 @@ namespace UE::MeshPartition::Collision
 				Dependencies += CombineWithNormalScale;
 			}
 			// Version key to allow experimentation w/ the underlying methods, to be bumped with algorithm changes
-			static FGuid SimplificationVersionKey(TEXT("eca20698-b25e-4e08-8e93-887db53263fd"));
+			static constexpr FGuid SimplificationVersionKey(TEXT("eca20698-b25e-4e08-8e93-887db53263fd"));
 			Dependencies += SimplificationVersionKey;
 		}
 	}

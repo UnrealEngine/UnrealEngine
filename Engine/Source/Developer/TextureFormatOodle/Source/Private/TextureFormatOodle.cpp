@@ -407,7 +407,7 @@ class FOodleTextureBuildFunction final : public FTextureBuildFunction
 
 	void GetVersion(UE::DerivedData::FBuildVersionBuilder& Builder, ITextureFormat*& OutTextureFormatVersioning) const final
 	{
-		static FGuid Version(TEXT("e6b8884f-923a-44a1-8da1-298fb48865b2"));
+		static constexpr FGuid Version(TEXT("e6b8884f-923a-44a1-8da1-298fb48865b2"));
 		Builder << Version;
 		OutTextureFormatVersioning = FModuleManager::GetModuleChecked<ITextureFormatModule>(TEXT("TextureFormatOodle")).GetTextureFormat();
 	}
@@ -857,7 +857,7 @@ public:
 
 	static FGuid GetDecodeBuildFunctionVersionGuid()
 	{
-		static FGuid Version(TEXT("52C604A9-F0D5-4108-8F76-AFF78C2BC039"));
+		static constexpr FGuid Version(TEXT("52C604A9-F0D5-4108-8F76-AFF78C2BC039"));
 		return Version;
 	}
 	static FUtf8StringView GetDecodeBuildFunctionNameStatic()

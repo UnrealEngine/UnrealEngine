@@ -453,7 +453,7 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		FBlake3 Hasher;
 
-		static FGuid VersionKey(TEXT("b1d7c0a4-3f52-4a6e-9c18-84e0d5b7f213"));
+		static constexpr FGuid VersionKey(TEXT("b1d7c0a4-3f52-4a6e-9c18-84e0d5b7f213"));
 		AppendHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.

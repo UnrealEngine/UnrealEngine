@@ -44,7 +44,7 @@ class FETC2TextureBuildFunction final : public FTextureBuildFunction
 
 	void GetVersion(UE::DerivedData::FBuildVersionBuilder& Builder, ITextureFormat*& OutTextureFormatVersioning) const final
 	{
-		static FGuid Version(TEXT("af5192f4-351f-422f-b539-f6bd4abadfae"));
+		static constexpr FGuid Version(TEXT("af5192f4-351f-422f-b539-f6bd4abadfae"));
 		Builder << Version;
 		OutTextureFormatVersioning = FModuleManager::GetModuleChecked<ITextureFormatModule>(TEXT("TextureFormatETC2")).GetTextureFormat();
 	}
@@ -203,7 +203,7 @@ class FTextureFormatETC2 : public ITextureFormat
 public:
 	static FGuid GetDecodeBuildFunctionVersionGuid()
 	{
-		static FGuid Version(TEXT("B1C15A49-199A-4CD0-8F03-E19FB13292C2"));
+		static constexpr FGuid Version(TEXT("B1C15A49-199A-4CD0-8F03-E19FB13292C2"));
 		return Version;
 	}
 	static FUtf8StringView GetDecodeBuildFunctionNameStatic()

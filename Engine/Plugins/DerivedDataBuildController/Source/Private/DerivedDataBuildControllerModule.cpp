@@ -239,7 +239,7 @@ public:
 		// This version must match ShaderBuildWorker.cpp.
 		// Version is not yet meaningfully derived from the shader build code,
 		// which means that it cannot yet reliably distinguish two build workers.
-		static const FGuid Version(TEXT("83027356-2cf7-41ca-aba5-c81ab0ff2129"));
+		static constexpr FGuid Version(TEXT("83027356-2cf7-41ca-aba5-c81ab0ff2129"));
 		return Version;
 	}
 

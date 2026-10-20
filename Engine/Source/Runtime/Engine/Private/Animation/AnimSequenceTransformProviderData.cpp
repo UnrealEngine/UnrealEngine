@@ -780,7 +780,7 @@ bool UAnimSequenceTransformProviderData::IsEnabled() const
 
 const FGuid& UAnimSequenceTransformProviderData::GetTransformProviderID() const
 {
-	static FGuid AnimSequenceProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid AnimSequenceProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
 	return AnimSequenceProviderId;
 }
 

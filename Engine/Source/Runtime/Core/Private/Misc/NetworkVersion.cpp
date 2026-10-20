@@ -28,13 +28,13 @@ namespace UE::Net::Private
 {
 	FGuid GetEngineNetworkVersionGuid()
 	{
-		static FGuid Guid = FGuid(0x62915CA3, 0x1C8E4BF7, 0xA30E12C7, 0xC8219DF7);
+		static constexpr FGuid Guid = FGuid(0x62915CA3, 0x1C8E4BF7, 0xA30E12C7, 0xC8219DF7);
 		return Guid;
 	}
 
 	FGuid GetGameNetworkVersionGuid()
 	{
-		static FGuid Guid = FGuid(0xCC400D24, 0xE0E94E7B, 0x9BF9A283, 0xDCC0C027);
+		static constexpr FGuid Guid = FGuid(0xCC400D24, 0xE0E94E7B, 0x9BF9A283, 0xDCC0C027);
 		return Guid;
 	}
 

@@ -76,7 +76,7 @@ namespace NiagaraSystemCookStats
 
 namespace NiagaraCompilationTasksImpl
 {
-	static const FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
+	static constexpr FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
 	
 	// Resolved lazily (function-local static, not at static init) so the sandbox decision reflects
 	// r.Shaders.CacheSandbox, which is applied after module load.

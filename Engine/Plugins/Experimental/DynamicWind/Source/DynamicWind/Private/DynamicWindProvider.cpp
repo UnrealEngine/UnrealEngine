@@ -260,7 +260,7 @@ namespace
 } // anonymous namespace
 #endif // !UE_BUILD_SHIPPING
 
-static const FGuid DynamicWindTransformProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
+static constexpr FGuid DynamicWindTransformProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
 
 DECLARE_GPU_STAT(DynamicWind);
 

@@ -210,7 +210,7 @@ void FSkinningSceneExtensionProxy::BuildLODTable(bool bAllowScaling)
 
 const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
-	static FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
 	return MeshObjectProviderId;
 }
 
@@ -218,7 +218,7 @@ const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderIdWithFallback() 
 {
 	if (LODTable.IsValidIndex(LODIndex) && GetLODBoneData(LODIndex).bHasNoValidSections)
 	{
-		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		static constexpr FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 		return RefPoseProviderId;
 	}
 	return GetTransformProviderId();
@@ -257,7 +257,7 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 		UniqueAnimationCount = 1;
 		bUseSkeletonBatching = false;
 
-		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		static constexpr FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 		TransformProviderId = RefPoseProviderId;
 	}
 

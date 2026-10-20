@@ -3539,7 +3539,7 @@ void UMaterial::Serialize(FArchive& Ar)
 
 			// Now force the material to recompile and we use a hash of the original StateId.
 			// This is to avoid having different StateId each time we load the material and to not forever recompile it,i.e. use a cached version.
-			static FGuid VolumeExtinctionBecomesRGBConversionGuid(TEXT("2768E88D-9B58-4C53-9CB9-75696D1DF0CD"));
+			static constexpr FGuid VolumeExtinctionBecomesRGBConversionGuid(TEXT("2768E88D-9B58-4C53-9CB9-75696D1DF0CD"));
 			ReleaseResourcesAndMutateDDCKey(VolumeExtinctionBecomesRGBConversionGuid);
 		}
 	}
@@ -3650,7 +3650,7 @@ void UMaterial::BackwardsCompatibilityVirtualTextureOutputConversion()
 	if (MaterialDomain == MD_RuntimeVirtualTexture)
 	{
 		// Change this guid if you change the conversion code below
-		static FGuid BackwardsCompatibilityVirtualTextureOutputConversionGuid(TEXT("BABD7074-001F-4FC2-BDE5-3A0C436F4414"));
+		static constexpr FGuid BackwardsCompatibilityVirtualTextureOutputConversionGuid(TEXT("BABD7074-001F-4FC2-BDE5-3A0C436F4414"));
 
 		UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
@@ -3727,7 +3727,7 @@ void UMaterial::BackwardsCompatibilityDecalConversion()
 	if (GMaterialsThatNeedDecalFix.Get(this))
 	{
 		// Change this guid if you change the conversion code below
-		static FGuid BackwardsCompatibilityDecalConversionGuid(TEXT("352069F8-1B8C-406A-9B88-6946BCDF2C10"));
+		static constexpr FGuid BackwardsCompatibilityDecalConversionGuid(TEXT("352069F8-1B8C-406A-9B88-6946BCDF2C10"));
 		
 		UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
@@ -4575,7 +4575,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	{
 		// Now force the material to recompile and we use a hash of the original StateId.
 		// This is to avoid having different StateId each time we load the material and to not forever recompile it, i.e. use a cached version.
-		static FGuid LegacyToSubstrateConversionGuid(TEXT("0DAD35FE-21AE-4274-8B41-6C9D47285D8A"));
+		static constexpr FGuid LegacyToSubstrateConversionGuid(TEXT("0DAD35FE-21AE-4274-8B41-6C9D47285D8A"));
 		ReleaseResourcesAndMutateDDCKey(LegacyToSubstrateConversionGuid);
 	}
 
@@ -5008,7 +5008,7 @@ void UMaterial::PostLoad()
 								|| HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionVolumetricAdvancedMaterialInput>();
 		if (bUsedWithVolumetricCloud)
 		{
-			static FGuid BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid(TEXT("6F6336BF-D377-4FA5-9887-A7457BE6DE92"));
+			static constexpr FGuid BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid(TEXT("6F6336BF-D377-4FA5-9887-A7457BE6DE92"));
 			ReleaseResourcesAndMutateDDCKey(BackwardsCompatibilityUsedWithVolumetricCloudConversionGuid);
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -5114,7 +5114,7 @@ void UMaterial::PostLoad()
 		if (FixFeatureLevelNodesForSM6(EditorOnly->ExpressionCollection.Expressions))
 		{
 			// Change this guid if you change the conversion logic.
-			static FGuid BackwardsCompatibilityFeatureLevelSM6ConversionGuid(TEXT("FC75DED7-2FB3-463B-B56C-8295871A340C"));
+			static constexpr FGuid BackwardsCompatibilityFeatureLevelSM6ConversionGuid(TEXT("FC75DED7-2FB3-463B-B56C-8295871A340C"));
 			ReleaseResourcesAndMutateDDCKey(BackwardsCompatibilityFeatureLevelSM6ConversionGuid);
 		}
 	}
@@ -5137,7 +5137,7 @@ void UMaterial::PostLoad()
 			RefractionMethod = RM_None;
 
 			// Need to mutate since UPROPERTY like bUsesDistortion is changed and shaders need to recompile.
-			static FGuid MaterialRefractionModeOFFConversionGuid(TEXT("094C0316-EA95-4B39-A3FA-CA126A92989B"));
+			static constexpr FGuid MaterialRefractionModeOFFConversionGuid(TEXT("094C0316-EA95-4B39-A3FA-CA126A92989B"));
 			ReleaseResourcesAndMutateDDCKey(MaterialRefractionModeOFFConversionGuid);
 		}
 		// else keep the current refraction mode.

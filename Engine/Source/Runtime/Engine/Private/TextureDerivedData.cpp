@@ -82,7 +82,7 @@ static TAutoConsoleVariable<int32> CVarTexturesCookToDerivedDataReferences(
 // This GUID is mixed in for textures that are involved in shared linear encoded textures - both base and child. It's used
 // to rebuild textures affects by shared linear in the case of bugs that only affect such textures so we don't force a global
 // rebuild. This is in both texture build paths.
-static const FGuid GTextureSLEDerivedDataVer(0xBD855730U, 0xA5B44BBBU, 0x89D051D0U, 0x695AC618U);
+static constexpr FGuid GTextureSLEDerivedDataVer(0xBD855730U, 0xA5B44BBBU, 0x89D051D0U, 0x695AC618U);
 const FGuid& GetTextureSLEDerivedDataVersion() { return GTextureSLEDerivedDataVer; }
 
 static bool IsUsingNewDerivedData()
@@ -552,7 +552,7 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
  */
 const FGuid& GetTextureDerivedDataVersion()
 {
-	static FGuid Version(TEXTURE_DERIVEDDATA_VER);
+	static constexpr FGuid Version(TEXTURE_DERIVEDDATA_VER);
 	return Version;
 }
 

@@ -379,7 +379,7 @@ ECanCreateModelCommonStatus CanCreateModelCommon(const TObjectPtr<UNNEModelData>
 		return ECanCreateModelCommonStatus::Fail;
 	}
 
-	static const FGuid DeprecatedGUID = FGuid((int32)'O', (int32)'G', (int32)'P', (int32)'U');
+	static constexpr FGuid DeprecatedGUID = FGuid((int32)'O', (int32)'G', (int32)'P', (int32)'U');
 
 	bool bResult = FGenericPlatformMemory::Memcmp(&(Data[0]), &(GUID), GuidSize) == 0;
 	bResult |= FGenericPlatformMemory::Memcmp(&(Data[0]), &(DeprecatedGUID), GuidSize) == 0;

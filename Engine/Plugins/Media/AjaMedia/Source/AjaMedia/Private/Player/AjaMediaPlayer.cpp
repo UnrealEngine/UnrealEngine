@@ -161,7 +161,7 @@ void FAjaMediaPlayer::Close()
 
 FGuid FAjaMediaPlayer::GetPlayerPluginGUID() const
 {
-	static FGuid PlayerPluginGUID(0xfde28f0a, 0xf72c4cb9, 0x9c1358fb, 0x1ae552d9);
+	static constexpr FGuid PlayerPluginGUID(0xfde28f0a, 0xf72c4cb9, 0x9c1358fb, 0x1ae552d9);
 	return PlayerPluginGUID;
 }
 

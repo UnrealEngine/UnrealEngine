@@ -202,7 +202,7 @@ bool FPackedLevelActorBuilder::PackActor(FPackedLevelActorBuilderContext& InCont
 	FArchiveCrc32 Ar;
 
 	// Change this Guid if existing hashes need to be invalidated (code changes that aren't part of the computed hash)
-	static FGuid CodeVersionGuid = FGuid(0xE023D897, 0x4F404333, 0xAD604BB9, 0x8CC6B959);
+	static constinit FGuid CodeVersionGuid = FGuid(0xE023D897, 0x4F404333, 0xAD604BB9, 0x8CC6B959);
 	Ar << CodeVersionGuid;
 	Ar << HashArray;
 	InContext.GetPackedLevelActor()->SetPackedHash(Ar.GetCrc());

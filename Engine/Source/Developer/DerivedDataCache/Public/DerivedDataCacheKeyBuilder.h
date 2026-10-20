@@ -56,7 +56,7 @@ inline FCacheKeyBuilder::FCacheKeyBuilder()
 	SetIsPersistent(false);
 
 	// Hash this version to provide a way to invalidate keys that were created using the key builder.
-	static FGuid BaseVersion(TEXT("7ad57ac2-c657-4c11-890c-6d9a2d88dd33"));
+	static constexpr FGuid BaseVersion(TEXT("7ad57ac2-c657-4c11-890c-6d9a2d88dd33"));
 	HashBuilder.Update(&BaseVersion, sizeof(FGuid));
 }
 

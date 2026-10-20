@@ -1667,7 +1667,7 @@ static UE::DerivedData::FCacheKey GetBulkDataListKey(FName PackageName, const FI
 	// so the key is invariant to the casing with which the package name was encountered.
 	// Bump to orphan all existing records when the semantics of the cached values change without a
 	// serialized format change (e.g. how bulkdata identifiers or embedded package names are derived).
-	static const FGuid BulkDataListSchemaVersion(TEXT("7D3FBE0F-4C51-42E8-9A66-1B0DC28E5A34"));
+	static constexpr FGuid BulkDataListSchemaVersion(TEXT("7D3FBE0F-4C51-42E8-9A66-1B0DC28E5A34"));
 
 	FString PackageNameString = PackageName.ToString();
 	PackageNameString.ToLowerInline();

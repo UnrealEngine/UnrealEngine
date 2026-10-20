@@ -198,7 +198,7 @@ template<> struct TGetExpressionNodeTypeId<TYPE>\
 {\
 	static const FGuid& GetTypeId()\
 	{\
-		static FGuid Global(__VA_ARGS__);\
+		static constexpr FGuid Global(__VA_ARGS__);\
 		return Global;\
 	}\
 };

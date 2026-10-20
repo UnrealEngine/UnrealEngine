@@ -34,7 +34,7 @@ class FIntelISPCTexCompTextureBuildFunction final : public FTextureBuildFunction
 
 	void GetVersion(UE::DerivedData::FBuildVersionBuilder& Builder, ITextureFormat*& OutTextureFormatVersioning) const final
 	{
-		static FGuid Version(TEXT("19d413ad-f529-4687-902a-3b71919cfd72"));
+		static constexpr FGuid Version(TEXT("19d413ad-f529-4687-902a-3b71919cfd72"));
 		Builder << Version;
 		OutTextureFormatVersioning = FModuleManager::GetModuleChecked<ITextureFormatModule>(TEXT("TextureFormatIntelISPCTexComp")).GetTextureFormat();
 	}

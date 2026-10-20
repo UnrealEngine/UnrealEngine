@@ -28,7 +28,7 @@ namespace UE::StaticMesh
 DerivedData::FCacheKey MakeMeshDescriptionCacheKey(const FMeshDescriptionCacheId& CacheId)
 {
 	// Bump to orphan all existing records when the record layout changes.
-	static const FGuid SchemaVersion(TEXT("D3F50A71-6C28-4E9B-8A14-2B7C9E0F5A6D"));
+	static constexpr FGuid SchemaVersion(TEXT("D3F50A71-6C28-4E9B-8A14-2B7C9E0F5A6D"));
 
 	DerivedData::FCacheKeyBuilder KeyBuilder;
 	KeyBuilder << SchemaVersion;

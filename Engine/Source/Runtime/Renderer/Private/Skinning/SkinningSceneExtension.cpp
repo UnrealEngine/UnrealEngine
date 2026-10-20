@@ -253,8 +253,8 @@ private:
 
 IMPLEMENT_GLOBAL_SHADER(FCopyPreviousTransformsCS, "/Engine/Private/Skinning/CopyPreviousTransforms.usf", "CopyPreviousTransformsCS", SF_Compute);
 
-static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-static FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
+static constexpr FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+static constexpr FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
 
 static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
 {

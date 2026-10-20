@@ -1728,7 +1728,7 @@ USkeletalMesh* ConstructMeshFromBundle(
 
 // Bump this when the hashing logic below changes semantics, to invalidate
 // DDC entries produced by older versions of this code.
-static const FGuid ContentAddressableSkelMeshGuidVersion(0xD562E229, 0xFBE24C54, 0xA4C4113A, 0xC893DF21);
+static constexpr FGuid ContentAddressableSkelMeshGuidVersion(0xD562E229, 0xFBE24C54, 0xA4C4113A, 0xC893DF21);
 
 FGuid ComputeContentAddressableSkelMeshGuid(TNotNull<const USkeletalMesh*> Mesh)
 {

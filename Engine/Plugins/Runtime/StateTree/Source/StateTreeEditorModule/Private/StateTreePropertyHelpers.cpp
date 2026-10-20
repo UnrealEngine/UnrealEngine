@@ -293,7 +293,7 @@ FGuid MakeDeterministicID(const UObject& Owner, const FString& PropertyPath, con
 	FBlake3 Builder;
 
 	// Hash this as the namespace of the Version 3 UUID, to avoid collisions with any other guids created using Blake3.
-	static FGuid BaseVersion(TEXT("bf324a38-a445-45a4-8921-249554b58189"));
+	static constexpr FGuid BaseVersion(TEXT("bf324a38-a445-45a4-8921-249554b58189"));
 	Builder.Update(&BaseVersion, sizeof(FGuid));
 	Builder.Update(Utf8ObjectPath.GetData(), Utf8ObjectPath.Len() * sizeof(UTF8CHAR));
 	Builder.Update(Utf8PropertyPath.GetData(), Utf8PropertyPath.Len() * sizeof(UTF8CHAR));

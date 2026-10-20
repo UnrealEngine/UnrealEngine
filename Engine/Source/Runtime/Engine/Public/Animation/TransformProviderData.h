@@ -50,7 +50,7 @@ public:
 
 	virtual const FGuid& GetTransformProviderID() const
 	{
-		static FGuid InvalidID(0, 0, 0, 0);
+		static constexpr FGuid InvalidID(0, 0, 0, 0);
 		return InvalidID;
 	}
 

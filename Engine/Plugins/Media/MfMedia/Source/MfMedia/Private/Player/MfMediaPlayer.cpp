@@ -115,7 +115,7 @@ FString FMfMediaPlayer::GetInfo() const
 
 FGuid FMfMediaPlayer::GetPlayerPluginGUID() const
 {
-	static FGuid PlayerPluginGUID(0x6a5bd063, 0xe0854163, 0x867e5978, 0xf3eaa9f2);
+	static constexpr FGuid PlayerPluginGUID(0x6a5bd063, 0xe0854163, 0x867e5978, 0xf3eaa9f2);
 	return PlayerPluginGUID;
 }
 

@@ -694,7 +694,7 @@ namespace Metasound::EngineTest
 
 	static const FLazyName TestNodeName{"TEST_NODE"};
 	static const FLazyName TestVertexName{"TEXT_VERTEX"};
-	static const FGuid TestNodeID{0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5};
+	static constexpr FGuid TestNodeID{0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5};
 
 	// Create a node from a node registry key
 	TUniquePtr<INode> CreateNodeFromRegistry(const Frontend::FNodeRegistryKey& InNodeRegistryKey)

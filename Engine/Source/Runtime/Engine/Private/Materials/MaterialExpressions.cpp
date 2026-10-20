@@ -14594,7 +14594,7 @@ void UMaterialFunction::PostLoad()
 		if (!bAllExpressionsLoadedCorrectly)
 		{
 			// Dirty this function by deterministically changing its StateId.
-			static FGuid NotAllExpressionsLoadedCorrectlyToken(TEXT("6B9D300E-ED9D-4E4A-A141-05DE059B5704"));
+			static constexpr FGuid NotAllExpressionsLoadedCorrectlyToken(TEXT("6B9D300E-ED9D-4E4A-A141-05DE059B5704"));
 			StateId.A ^= NotAllExpressionsLoadedCorrectlyToken.A;
 			StateId.B ^= NotAllExpressionsLoadedCorrectlyToken.B;
 			StateId.C ^= NotAllExpressionsLoadedCorrectlyToken.C;

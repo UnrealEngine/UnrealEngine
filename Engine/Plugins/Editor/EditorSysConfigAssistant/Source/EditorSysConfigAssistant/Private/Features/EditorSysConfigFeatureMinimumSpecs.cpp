@@ -181,7 +181,7 @@ FText FEditorSysConfigFeatureMinimumSpecs::GetDisplayDescription() const
 
 FGuid FEditorSysConfigFeatureMinimumSpecs::GetVersion() const
 {
-	static FGuid VersionGuid(0x2b8e4f19, 0x6c3a4d72, 0x91f5b0e8, 0x3d7a26c4);
+	static constexpr FGuid VersionGuid(0x2b8e4f19, 0x6c3a4d72, 0x91f5b0e8, 0x3d7a26c4);
 	return VersionGuid;
 }
 

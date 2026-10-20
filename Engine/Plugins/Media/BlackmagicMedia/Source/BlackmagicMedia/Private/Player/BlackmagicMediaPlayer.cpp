@@ -590,7 +590,7 @@ void FBlackmagicMediaPlayer::Close()
 
 FGuid FBlackmagicMediaPlayer::GetPlayerPluginGUID() const
 {
-	static FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
+	static constexpr FGuid PlayerPluginGUID(0x62a47ff5, 0xf61243a1, 0x9b377536, 0xc906c883);
 	return PlayerPluginGUID;
 }
 

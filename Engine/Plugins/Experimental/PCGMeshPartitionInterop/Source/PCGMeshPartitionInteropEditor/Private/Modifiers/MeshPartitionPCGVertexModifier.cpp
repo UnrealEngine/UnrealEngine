@@ -291,7 +291,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("19bc8641-633c-473c-99b8-007f6e876fe9"));
+			static constexpr FGuid VersionKey(TEXT("19bc8641-633c-473c-99b8-007f6e876fe9"));
 			return VersionKey;
 		}
 

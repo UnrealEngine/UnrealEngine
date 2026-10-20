@@ -327,9 +327,9 @@ namespace Lightmass
 		int32 ShadowMapSizeY;
 	};
 
-	static const FGuid MeshAreaLightDataGuid = FGuid(0xe11f4760, 0xfa454d2b, 0xa090c388, 0x33326646);
+	static constexpr FGuid MeshAreaLightDataGuid = FGuid(0xe11f4760, 0xfa454d2b, 0xa090c388, 0x33326646);
 
-	static const FGuid VolumeDistanceFieldGuid = FGuid(0x4abf306e, 0x4c2f4a6e, 0x9feb5fa4, 0x5b910a8f);
+	static constexpr FGuid VolumeDistanceFieldGuid = FGuid(0x4abf306e, 0x4c2f4a6e, 0x9feb5fa4, 0x5b910a8f);
 	
 	class FMeshAreaLightData
 	{
@@ -416,7 +416,7 @@ namespace Lightmass
 	};
 
 	/** Guid used by Unreal to determine when the debug channel with the same Guid can be opened. */
-	static const FGuid DebugOutputGuid = FGuid(0x23219c9e, 0xb5934266, 0xb2144a7d, 0x3448abac);
+	static constexpr FGuid DebugOutputGuid = FGuid(0x23219c9e, 0xb5934266, 0xb2144a7d, 0x3448abac);
 
 	/** 
 	 * Debug output from the static lighting build.  
@@ -488,9 +488,9 @@ namespace Lightmass
 	};
 
 	/** Guid used by Unreal to determine when the volume lighting debug channel with the same Guid can be opened. */
-	static const FGuid VolumeLightingDebugOutputGuid = FGuid(0x1e8119ff, 0xa46f48f8, 0x92b18d49, 0x172c5832);
+	static constexpr FGuid VolumeLightingDebugOutputGuid = FGuid(0x1e8119ff, 0xa46f48f8, 0x92b18d49, 0x172c5832);
 	/** Guid used by Unreal to determine when the volume lighting sample channel with the same Guid can be opened. */
-	static const FGuid PrecomputedVolumeLightingGuid = FGuid(0xce97c5c3, 0xab614fd3, 0xb2da55c0, 0xe6c33fb4);
+	static constexpr FGuid PrecomputedVolumeLightingGuid = FGuid(0xce97c5c3, 0xab614fd3, 0xb2da55c0, 0xe6c33fb4);
 
 #if !PLATFORM_MAC && !PLATFORM_LINUX
 	#pragma pack(pop)

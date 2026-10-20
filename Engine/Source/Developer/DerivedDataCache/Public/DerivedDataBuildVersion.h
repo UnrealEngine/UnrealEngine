@@ -55,7 +55,7 @@ inline FBuildVersionBuilder::FBuildVersionBuilder()
 	SetIsPersistent(false);
 
 	// Hash this as the namespace of the Version 3 UUID created in Build().
-	static FGuid BaseVersion(TEXT("b9080e6a-9eb2-4c25-8810-e957009fa0a1"));
+	static constexpr FGuid BaseVersion(TEXT("b9080e6a-9eb2-4c25-8810-e957009fa0a1"));
 	HashBuilder.Update(&BaseVersion, sizeof(FGuid));
 }
 

@@ -65,7 +65,7 @@ bool UDynamicWindData::IsEnabled() const
 
 const FGuid& UDynamicWindData::GetTransformProviderID() const
 {
-	static FGuid DynamicWindProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid DynamicWindProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
 	return DynamicWindProviderId;
 }
 

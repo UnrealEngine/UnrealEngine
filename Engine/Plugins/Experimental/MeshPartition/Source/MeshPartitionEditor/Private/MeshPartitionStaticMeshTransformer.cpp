@@ -66,7 +66,7 @@ namespace UE::MeshPartition::StaticMeshTransformerPrivate
 
 		MeshPartition::FDependencyHash SettingsHash;
 
-		static const FGuid SimplifiedLODBuildVersionKey(TEXT("69dce4ed-1dc4-4c3d-bf94-30c21c85f9bf"));
+		static constexpr FGuid SimplifiedLODBuildVersionKey(TEXT("69dce4ed-1dc4-4c3d-bf94-30c21c85f9bf"));
 		SettingsHash += SimplifiedLODBuildVersionKey;
 
 		for (const ::FCustomVersion& CustomVersion : GetSimplifiedLODPayloadCustomVersions().GetAllVersions())

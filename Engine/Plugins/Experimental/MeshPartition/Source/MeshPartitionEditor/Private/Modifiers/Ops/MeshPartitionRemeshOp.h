@@ -51,7 +51,7 @@ namespace UE::MeshPartition
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("20d6f04f-c4e8-41e4-8479-d621a86ee652"));
+			static constexpr FGuid VersionKey(TEXT("20d6f04f-c4e8-41e4-8479-d621a86ee652"));
 			return VersionKey;
 		}
 

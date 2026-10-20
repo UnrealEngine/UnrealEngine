@@ -5,7 +5,7 @@
 
 IMPLEMENT_SCENE_EXTENSION(FAnimRuntimeTransformProvider);
 
-static FGuid AnimRuntimeProviderId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
+static constexpr FGuid AnimRuntimeProviderId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 
 FAnimRuntimeTransformProvider::FAnimRuntimeTransformProvider(FScene& InScene)
 	: ISceneExtension(InScene)

@@ -171,7 +171,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("e745cd17-aeb7-4a2c-b23d-5d7ddbcc5ec6"));
+			static constexpr FGuid VersionKey(TEXT("e745cd17-aeb7-4a2c-b23d-5d7ddbcc5ec6"));
 			return VersionKey;
 		}
 
@@ -235,7 +235,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("2f9babae-7872-471a-89b5-062d6971883e"));
+			static constexpr FGuid VersionKey(TEXT("2f9babae-7872-471a-89b5-062d6971883e"));
 			return VersionKey;
 		}
 
@@ -300,7 +300,7 @@ namespace MegaMeshSplineRemeshModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("46d272d9-15fd-4ed8-a149-bd271df24fb7"));
+			static constexpr FGuid VersionKey(TEXT("46d272d9-15fd-4ed8-a149-bd271df24fb7"));
 			return VersionKey;
 		}
 

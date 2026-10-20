@@ -33,7 +33,7 @@ FText FEditorSysConfigFeatureUSNJournal::GetDisplayDescription() const
 
 FGuid FEditorSysConfigFeatureUSNJournal::GetVersion() const
 {
-	static FGuid VersionGuid(0x52a34c4c, 0x93bb42c6, 0x96b5b787, 0x69b42f1c);
+	static constexpr FGuid VersionGuid(0x52a34c4c, 0x93bb42c6, 0x96b5b787, 0x69b42f1c);
 
 	return VersionGuid;
 }

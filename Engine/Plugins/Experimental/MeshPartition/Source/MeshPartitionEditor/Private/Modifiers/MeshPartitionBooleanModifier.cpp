@@ -45,7 +45,7 @@ namespace MegaMeshBooleanLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("6f0a5c17-2d94-4b3e-9a68-c1b7d4e05f83"));
+			static constexpr FGuid VersionKey(TEXT("6f0a5c17-2d94-4b3e-9a68-c1b7d4e05f83"));
 			return VersionKey;
 		}
 

@@ -33,7 +33,7 @@ namespace UE::MetaHuman::Private
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
 
 	// Bump this GUID whenever the outfit fitting logic changes in a way that invalidates cached results.
-	static const FGuid OutfitFittingDDCVersion(0xB1D574F5, 0x34D7427E, 0xA64C03AB, 0x95FD130F);
+	static constexpr FGuid OutfitFittingDDCVersion(0xB1D574F5, 0x34D7427E, 0xA64C03AB, 0x95FD130F);
 
 	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,

@@ -40,5 +40,5 @@ namespace FLandscapeCustomVersion
 	};
 
 	// The GUID for this custom version
-	const static FGuid GUID = FGuid(0x23AFE18E, 0x4CE14E58, 0x8D61C252, 0xB953BEB7);
+	static constexpr FGuid GUID = FGuid(0x23AFE18E, 0x4CE14E58, 0x8D61C252, 0xB953BEB7);
 };

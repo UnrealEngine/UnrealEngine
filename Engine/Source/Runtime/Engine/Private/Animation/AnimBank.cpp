@@ -1429,8 +1429,8 @@ bool UAnimBankData::IsEnabled() const
 
 const FGuid& UAnimBankData::GetTransformProviderID() const
 {
-	static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
-	static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
 
 	static const auto AnimBankGPUVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AnimBank.GPU"));
 	if (AnimBankGPUVar && AnimBankGPUVar->GetValueOnAnyThread() == 1)

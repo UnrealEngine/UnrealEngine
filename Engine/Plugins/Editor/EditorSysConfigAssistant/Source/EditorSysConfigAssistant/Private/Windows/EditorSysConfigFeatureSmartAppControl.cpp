@@ -32,7 +32,7 @@ FText FEditorSysConfigFeatureSmartAppControl::GetDisplayDescription() const
 
 FGuid FEditorSysConfigFeatureSmartAppControl::GetVersion() const
 {
-	static FGuid VersionGuid(0x7c3d9b2a, 0x4f8e4a1b, 0x9d6c2e58, 0xa1b3c4d5);
+	static constexpr FGuid VersionGuid(0x7c3d9b2a, 0x4f8e4a1b, 0x9d6c2e58, 0xa1b3c4d5);
 	return VersionGuid;
 }
 

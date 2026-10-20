@@ -4144,7 +4144,7 @@ bool TryMakeNaniteMeshCacheKey(const ITargetPlatform* TargetPlatform, const USta
 
 	// Bump to orphan all existing Nanite build records when the record layout or key
 	// composition changes.
-	static const FGuid SchemaVersion(TEXT("8F3A2C71-6E04-4D9B-B5A8-1C7E0D62F394"));
+	static constexpr FGuid SchemaVersion(TEXT("8F3A2C71-6E04-4D9B-B5A8-1C7E0D62F394"));
 
 	DerivedData::FCacheKeyBuilder Key;
 	Key << SchemaVersion;

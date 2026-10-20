@@ -5,7 +5,7 @@
 
 // The GUID identifying the built-in global curve simulation provider.
 // Must match CurveSimulationProvider.cpp in the Renderer module.
-static const FGuid GCurveSimulationProviderId(0x9C4D23E5, 0x6A7F8B91, 0xB2C3D4E5, 0xF6071829);
+static constexpr FGuid GCurveSimulationProviderId(0x9C4D23E5, 0x6A7F8B91, 0xB2C3D4E5, 0xF6071829);
 
 const FGuid& GetCurveSimulationProviderId()
 {

@@ -332,7 +332,7 @@ FGuid FGuid::NewDeterministicGuid(FStringView ObjectPath, uint64 Seed)
 	FBlake3 Builder;
 
 	// Hash this as the namespace of the Version 3 UUID, to avoid collisions with any other guids created using Blake3.
-	static FGuid BaseVersion(TEXT("182b8dd3-f963-477f-a57d-70a339d922d8"));
+	static constexpr FGuid BaseVersion(TEXT("182b8dd3-f963-477f-a57d-70a339d922d8"));
 	Builder.Update(&BaseVersion, sizeof(FGuid));
 	Builder.Update(&Seed, sizeof(Seed));
 	Builder.Update(Utf8ObjectPath.GetData(), Utf8ObjectPath.Len() * sizeof(UTF8CHAR));

@@ -87,7 +87,7 @@ namespace MegaMeshSplineModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("491c49ec-bd02-4fa5-851c-ed8f65b15baf"));
+			static constexpr FGuid VersionKey(TEXT("491c49ec-bd02-4fa5-851c-ed8f65b15baf"));
 			return VersionKey;
 		}
 

@@ -663,7 +663,7 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 		}
 
 		// Bump if changes to ULandscapeNaniteComponent::InitializeForLandscape() need to be enforced.
-		static FGuid ExportRawMeshGuid("36208D9A475B4D93B33BF84FFEDA1536");
+		static constinit FGuid ExportRawMeshGuid("36208D9A475B4D93B33BF84FFEDA1536");
 		ContentStateAr << ExportRawMeshGuid;
 
 		FGuid HeightmapGuid = ULandscapeTextureHash::GetHash(Component->GetHeightmap());

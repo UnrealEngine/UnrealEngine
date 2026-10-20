@@ -1078,7 +1078,7 @@ public:
 #if WITH_EDITORONLY_DATA
 		return LightingGuid;
 #else
-		static const FGuid NullGuid( 0, 0, 0, 0 );
+		static constexpr FGuid NullGuid( 0, 0, 0, 0 );
 		return NullGuid;
 #endif // WITH_EDITORONLY_DATA
 	}

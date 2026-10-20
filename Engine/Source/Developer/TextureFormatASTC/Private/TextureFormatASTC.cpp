@@ -85,7 +85,7 @@ class FASTCTextureBuildFunction final : public FTextureBuildFunction
 
 	void GetVersion(UE::DerivedData::FBuildVersionBuilder& Builder, ITextureFormat*& OutTextureFormatVersioning) const final
 	{
-		static FGuid Version(TEXT("4788dab5-b99c-479f-bc34-6d7df1cf30e5"));
+		static constexpr FGuid Version(TEXT("4788dab5-b99c-479f-bc34-6d7df1cf30e5"));
 		Builder << Version;
 		OutTextureFormatVersioning = FModuleManager::GetModuleChecked<ITextureFormatModule>(TEXT("TextureFormatASTC")).GetTextureFormat();
 	}
@@ -667,7 +667,7 @@ public:
 
 	static FGuid GetDecodeBuildFunctionVersionGuid()
 	{
-		static FGuid Version(TEXT("0520C2CC-FD1D-48FE-BDCB-4E6E07E01E5B"));
+		static constexpr FGuid Version(TEXT("0520C2CC-FD1D-48FE-BDCB-4E6E07E01E5B"));
 		return Version;
 	}
 	static FUtf8StringView GetDecodeBuildFunctionNameStatic()

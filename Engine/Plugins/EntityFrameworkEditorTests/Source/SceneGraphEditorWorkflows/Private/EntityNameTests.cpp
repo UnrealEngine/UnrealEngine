@@ -80,7 +80,7 @@ namespace FEntityNameTests
 
 			It("Generated", [this]()
 			{
-				static const FGuid Guid("{15DEA127-ED00-4E57-9F08-4C638F209DDD}");
+				static constexpr FGuid Guid("{15DEA127-ED00-4E57-9F08-4C638F209DDD}");
 
 				const FName BaseName("MyEntity");
 
@@ -99,7 +99,7 @@ namespace FEntityNameTests
 
 			It("GeneratedEmptyName", [this]()
 				{
-					static const FGuid Guid("{7D0A01C8-790A-4CB3-967F-C0C0F002811B}");
+					static constexpr FGuid Guid("{7D0A01C8-790A-4CB3-967F-C0C0F002811B}");
 
 					const FName BaseName{};
 
@@ -187,7 +187,7 @@ namespace FEntityNameTests
 			{
 				It("Strips the universally-unique GUID suffix", [this]()
 					{
-						static const FGuid Guid("{15DEA127-ED00-4E57-9F08-4C638F209DDD}");
+						static constexpr FGuid Guid("{15DEA127-ED00-4E57-9F08-4C638F209DDD}");
 						FUniversallyUniqueObjectNameGenerator Generator(Guid);
 						const FName UuidName = MakeUniversallyUniqueObjectName(nullptr, FName(TEXT("MyEntity")), &Generator);
 						const FName Result = UE::EntityNameHelpers::GetEntityNameWithoutGuid(UuidName);

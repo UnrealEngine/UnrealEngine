@@ -83,7 +83,7 @@ void UMaterialExpressionMeshPartitionResource::GetCaption(TArray<FString>& OutCa
 FGuid& UMaterialExpressionMeshPartitionResource::GetParameterExpressionId()
 {
 	// The resource guid is constant and shared for all the mesh partition material expression instances
-	static FGuid SharedGUID(0x4D656761, 0x4D657368, 0x20466F72, 0x65766572);
+	static constinit FGuid SharedGUID(0x4D656761, 0x4D657368, 0x20466F72, 0x65766572);
 	return SharedGUID;
 }
 

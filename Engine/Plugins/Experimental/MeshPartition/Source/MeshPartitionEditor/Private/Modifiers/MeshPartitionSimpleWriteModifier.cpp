@@ -112,7 +112,7 @@ namespace MegaMeshWriteModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("72de4911-82a9-4811-8a7f-19dbcbc8d34e"));
+			static constexpr FGuid VersionKey(TEXT("72de4911-82a9-4811-8a7f-19dbcbc8d34e"));
 			return VersionKey;
 		}
 

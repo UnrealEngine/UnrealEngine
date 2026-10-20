@@ -37,7 +37,7 @@ namespace MegaMeshLakeModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("2472f4fa-a90b-459b-97a4-65f0779dd072"));
+			static constexpr FGuid VersionKey(TEXT("2472f4fa-a90b-459b-97a4-65f0779dd072"));
 			return VersionKey;
 		}
 

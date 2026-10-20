@@ -2923,7 +2923,7 @@ FString FElectraPlayer::GetInfo() const
 FGuid FElectraPlayer::GetPlayerPluginGUID() const
 {
 	// Same GUID as used in the player factory.
-	static FGuid PlayerPluginGUID(0x94ee3f80, 0x8e604292, 0xb4d24dd5, 0xfdade1c2);
+	static constexpr FGuid PlayerPluginGUID(0x94ee3f80, 0x8e604292, 0xb4d24dd5, 0xfdade1c2);
 	return PlayerPluginGUID;
 }
 

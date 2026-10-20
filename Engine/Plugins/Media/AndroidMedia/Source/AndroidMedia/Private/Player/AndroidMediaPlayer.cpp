@@ -213,7 +213,7 @@ FString FAndroidMediaPlayer::GetInfo() const
 
 FGuid FAndroidMediaPlayer::GetPlayerPluginGUID() const
 {
-	static FGuid PlayerPluginGUID(0x894a9ab3, 0xb44d4373, 0x87a7dd0c, 0x9cbd9613);
+	static constexpr FGuid PlayerPluginGUID(0x894a9ab3, 0xb44d4373, 0x87a7dd0c, 0x9cbd9613);
 	return PlayerPluginGUID;
 }
 

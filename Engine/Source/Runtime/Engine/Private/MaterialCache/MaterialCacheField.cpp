@@ -946,7 +946,7 @@ void FMaterialCacheFieldBakedData::Serialize(FArchive& Ar)
 
 FGuid FMaterialCacheFieldBakedData::GetVersionKey()
 {
-	static FGuid VersionKey(TEXT("7b2f4c1e-9d63-4a8f-b0c5-3e1a6d9f2c48"));
+	static constexpr FGuid VersionKey(TEXT("7b2f4c1e-9d63-4a8f-b0c5-3e1a6d9f2c48"));
 	return VersionKey;
 }
 

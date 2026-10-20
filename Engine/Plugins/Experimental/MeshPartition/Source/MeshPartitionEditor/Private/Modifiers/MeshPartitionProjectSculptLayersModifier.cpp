@@ -403,7 +403,7 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("4ac9c748-7092-41ba-9a66-db6bdbcf9b93"));
+			static constexpr FGuid VersionKey(TEXT("4ac9c748-7092-41ba-9a66-db6bdbcf9b93"));
 			return VersionKey;
 		}
 

@@ -99,7 +99,7 @@ static void EncodeBoundsSeed(const FBoxSphereBounds& Bounds, bool bExact, UE::HL
 	Out.Padding = 0;
 }
 
-static FGuid AnimSequenceProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
+static constexpr FGuid AnimSequenceProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
 
 static TAutoConsoleVariable<float> CVarAnimSequenceTransformProviderTimeScale(
 	TEXT("r.AnimSequenceTransformProvider.TimeScale"),

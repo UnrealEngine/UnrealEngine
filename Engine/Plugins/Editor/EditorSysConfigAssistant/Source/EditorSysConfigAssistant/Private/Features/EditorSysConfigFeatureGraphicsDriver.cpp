@@ -56,7 +56,7 @@ FText FEditorSysConfigFeatureGraphicsDriver::GetDisplayDescription() const
 
 FGuid FEditorSysConfigFeatureGraphicsDriver::GetVersion() const
 {
-	static FGuid VersionGuid(0x9f2e6b14, 0x3a7d4c88, 0xb5e19d20, 0x6c8f0a37);
+	static constexpr FGuid VersionGuid(0x9f2e6b14, 0x3a7d4c88, 0xb5e19d20, 0x6c8f0a37);
 	return VersionGuid;
 }
 

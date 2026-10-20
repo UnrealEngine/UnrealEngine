@@ -19,7 +19,7 @@ namespace UE::StaticMesh
 DerivedData::FCacheKey MakeStaticMeshLODCacheKey(const FString& LODDerivedDataKey)
 {
 	// Bump to orphan all existing per-LOD records when the record layout changes.
-	static const FGuid SchemaVersion(TEXT("C7A0F3B2-5D81-4E69-9C4A-1F8E2D60B53A"));
+	static constexpr FGuid SchemaVersion(TEXT("C7A0F3B2-5D81-4E69-9C4A-1F8E2D60B53A"));
 
 	DerivedData::FCacheKeyBuilder KeyBuilder;
 	KeyBuilder << SchemaVersion;

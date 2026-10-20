@@ -29,5 +29,5 @@ namespace FMovieSceneEvaluationCustomVersion
 	};
 
 	// The GUID for this custom version
-	const static FGuid GUID = FGuid(0xA462B7EA, 0xF4994E3A, 0x99C1EC1F, 0x8224E1B2);
+	static constexpr FGuid GUID = FGuid(0xA462B7EA, 0xF4994E3A, 0x99C1EC1F, 0x8224E1B2);
 }

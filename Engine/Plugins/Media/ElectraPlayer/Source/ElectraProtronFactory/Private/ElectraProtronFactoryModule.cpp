@@ -115,7 +115,7 @@ public:
 
 	FGuid GetPlayerPluginGUID() const override
 	{
-		static FGuid PlayerPluginGUID(0x2899727b, 0xfc934ccb, 0x94119db7, 0x185741d8);
+		static constexpr FGuid PlayerPluginGUID(0x2899727b, 0xfc934ccb, 0x94119db7, 0x185741d8);
 		return PlayerPluginGUID;
 	}
 

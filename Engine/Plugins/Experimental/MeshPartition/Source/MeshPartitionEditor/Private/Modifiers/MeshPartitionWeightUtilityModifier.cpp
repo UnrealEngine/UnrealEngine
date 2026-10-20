@@ -32,7 +32,7 @@ namespace MegaMeshWeightUtilityModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid VersionKey(TEXT("6f7c7bac-9256-4b16-9a3a-ffa2261c426f"));
+			static constexpr FGuid VersionKey(TEXT("6f7c7bac-9256-4b16-9a3a-ffa2261c426f"));
 			return VersionKey;
 		}
 

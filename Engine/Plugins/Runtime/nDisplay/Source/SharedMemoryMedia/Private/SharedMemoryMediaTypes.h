@@ -13,7 +13,7 @@ namespace UE::SharedMemoryMedia
 	constexpr float SpinWaitTimeSeconds = 50 * 1e-6f;
 
 	// Guid that identifies the SharedMemoryMediaPlayer.
-	static const FGuid PlayerGuid = FGuid(0xAF8C5107, 0x13CF992C, 0x9FD4EBFE, 0x2E3E049F);
+	static constexpr FGuid PlayerGuid = FGuid(0xAF8C5107, 0x13CF992C, 0x9FD4EBFE, 0x2E3E049F);
 
 	/**
 	 * Used to generate a Guid based on the UniqueName that sender and receiver uses to open the same
@@ -32,7 +32,7 @@ namespace UE::SharedMemoryMedia
 	};
 
 	// Convenience ZeroGuid value.
-	static const FGuid ZeroGuid = FGuid(0, 0, 0, 0);
+	static constexpr FGuid ZeroGuid = FGuid(0, 0, 0, 0);
 }
 
 struct FSharedMemoryMediaTextureDescription

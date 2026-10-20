@@ -43,7 +43,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0x7F2B91D4, 0x5A6E3C08, 0x49E174BC, 0xD3088A2F);
+	static constexpr FGuid GroomFittingDDCVersion(0x7F2B91D4, 0x5A6E3C08, 0x49E174BC, 0xD3088A2F);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,

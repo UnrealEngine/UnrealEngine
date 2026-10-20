@@ -50,7 +50,7 @@ namespace MegaMeshLatticeModifierLocals
 		// Generate a new random guid before submitting any code changes to the op
 		static FGuid GetCodeVersionKey()
 		{
-			static FGuid Key(TEXT("a481f3f9-27f2-4d34-afe1-223758b29d7d"));
+			static constexpr FGuid Key(TEXT("a481f3f9-27f2-4d34-afe1-223758b29d7d"));
 			return Key;
 		}
 

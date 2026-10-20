@@ -34,7 +34,7 @@ class FDXTTextureBuildFunction final : public FTextureBuildFunction
 
 	void GetVersion(UE::DerivedData::FBuildVersionBuilder& Builder, ITextureFormat*& OutTextureFormatVersioning) const final
 	{
-		static FGuid Version(TEXT("c2d5dbc5-131c-4525-a332-843230076d99"));
+		static constexpr FGuid Version(TEXT("c2d5dbc5-131c-4525-a332-843230076d99"));
 		Builder << Version;
 		OutTextureFormatVersioning = FModuleManager::GetModuleChecked<ITextureFormatModule>(TEXT("TextureFormatDXT")).GetTextureFormat();
 	}

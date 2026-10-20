@@ -117,7 +117,7 @@ bool UAnimRuntimeTransformProviderData::IsEnabled() const
 
 const FGuid& UAnimRuntimeTransformProviderData::GetTransformProviderID() const
 {
-	static FGuid GUID(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
+	static constexpr FGuid GUID(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 	return GUID;
 }
 

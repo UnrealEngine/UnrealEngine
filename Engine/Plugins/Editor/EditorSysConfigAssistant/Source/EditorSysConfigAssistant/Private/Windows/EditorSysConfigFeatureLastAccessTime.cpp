@@ -29,7 +29,7 @@ FText FEditorSysConfigFeatureLastAccessTime::GetDisplayDescription() const
 
 FGuid FEditorSysConfigFeatureLastAccessTime::GetVersion() const
 {
-	static FGuid VersionGuid(0xe1f5a6ac, 0x86b24293, 0x8413c9af, 0xdbf49c89);
+	static constexpr FGuid VersionGuid(0xe1f5a6ac, 0x86b24293, 0x8413c9af, 0xdbf49c89);
 	return VersionGuid;
 }
 

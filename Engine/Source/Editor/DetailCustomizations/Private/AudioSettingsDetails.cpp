@@ -67,7 +67,7 @@ void FAudioSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder
 
 FText FAudioSettingsDetails::GetExampleDialogueFilename() const
 {
-	static const FGuid DummyGuid(0xa05875c2, 0xc7ca4601, 0x92e03564, 0x532674a3);
+	static constexpr FGuid DummyGuid(0xa05875c2, 0xc7ca4601, 0x92e03564, 0x532674a3);
 	static const FString DummyAssetName = TEXT("Bob_CannotDo_Dialogue");
 	static const FString DummyContextId = TEXT("C174FFF6B897CD21");
 

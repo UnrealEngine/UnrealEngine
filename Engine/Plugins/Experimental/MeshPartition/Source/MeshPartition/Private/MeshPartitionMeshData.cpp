@@ -945,7 +945,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 
 FGuid FMeshData::GetVersionKey()
 {
-	static FGuid VersionKey(TEXT("9edaa281-0ba4-49f8-ae19-85b67bd49f16"));
+	static constexpr FGuid VersionKey(TEXT("9edaa281-0ba4-49f8-ae19-85b67bd49f16"));
 	return VersionKey;
 }
 

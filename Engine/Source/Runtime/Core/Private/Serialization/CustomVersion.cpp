@@ -23,7 +23,7 @@
 
 namespace
 {
-	static const FGuid UnusedCustomVersionKey(0, 0, 0, 0xF99D40C1);
+	static constexpr FGuid UnusedCustomVersionKey(0, 0, 0, 0xF99D40C1);
 
 	static const FCustomVersion& GetUnusedCustomVersion()
 	{

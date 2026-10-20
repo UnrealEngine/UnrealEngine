@@ -33,7 +33,7 @@ void UNiagaraDataChannel::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
-	static FGuid BaseVersion(TEXT("182b8dd3-f963-477f-a57d-70a449d922d8"));
+	static constexpr FGuid BaseVersion(TEXT("182b8dd3-f963-477f-a57d-70a449d922d8"));
 	for (const FNiagaraVariable& Var : Variables_DEPRECATED)
 	{
 		FNiagaraDataChannelVariable ChannelVar;

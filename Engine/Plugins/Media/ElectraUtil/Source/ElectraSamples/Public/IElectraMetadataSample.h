@@ -16,7 +16,7 @@ class IElectraBinarySample : public IMediaBinarySample
 public:
 	static FGuid GetSampleTypeGUID()
 	{
-		static FGuid SampleTypeGUID(0xdfab9672, 0x754c459a, 0xa2831cb6, 0x332bab1d);
+		static constexpr FGuid SampleTypeGUID(0xdfab9672, 0x754c459a, 0xa2831cb6, 0x332bab1d);
 		return SampleTypeGUID;
 	}
 
