@@ -197,12 +197,20 @@ namespace UE::UAF
 
 	USkeletalMeshComponent* FUAFControlRigNodeCore::GetBindableObject(const FUAFAnimGraphUpdateContext& Context)
 	{
-		if (FUAFAssetInstance* RootAsset = Context.GetVariablesOwner())
+		FUAFAssetInstance* RootAsset = Context.GetVariablesOwner();
+		if (RootAsset == nullptr)
 		{
-			return RootAsset->GetOrAddComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+			return nullptr;
 		}
 
-		return nullptr;
+		// The system output lives on the root instance. Inside an anim tree the variables owner is the tree's nested instance.
+		while (RootAsset->GetHost() != nullptr)
+		{
+			RootAsset = RootAsset->GetHost();
+		}
+
+		const FUAFSystemOutputComponent* OutputComponent = RootAsset->TryGetComponent<FUAFSystemOutputComponent>();
+		return OutputComponent != nullptr ? OutputComponent->GetSkeletalMeshComponent() : nullptr;
 	}
 
 	bool FUAFControlRigNodeCore::SetBindableObject(TNonNullPtr<UControlRig> ControlRig, UObject* AnimContext, USkeletalMeshComponent* BindableObject)
