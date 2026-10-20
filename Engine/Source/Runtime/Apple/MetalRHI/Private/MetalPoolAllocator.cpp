@@ -865,6 +865,15 @@ bool FMetalPoolAllocator::HandleDefragRequest(FRHIContextArray const& Contexts, 
 		CopySources.Add(OldRange, FDefragCopySource{ OldBuffer, OldTexture, Owner, CopySize });
 	}
 
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	// The relocated texture is freed through ReleaseTexture like any pool texture; OldTexture is untracked
+	// when its copy retires.
+	if (SurfaceOwner)
+	{
+		MetalLLM::LogAllocTexture(SurfaceOwner->Texture.get());
+	}
+#endif
+
 	CopyQueue.Enqueue(FRHIPoolDefragCopyQueue::FCopyOp{ Owner, OldRange, InSourceBlock });
 
 	// The destination stays locked until its frame retires, so nothing relocates or reuses it while
@@ -1066,17 +1075,10 @@ void FMetalPoolAllocator::ProcessFrameFencedOperations()
 			Retired.Add(MoveTemp(Operation));
 			FrameFencedOperations.RemoveAt(Index, EAllowShrinking::No);
 		}
-	}
 
-	for (FFrameFencedOperation& Operation : Retired)
-	{
-		Operation.SourceBuffer.SafeRelease();
-		Operation.SourceTexture.reset();
-	}
-
-	{
-		FScopeLock PoolLock(&CS);
-
+		// Apply the ops in the same critical section that removes them. Free() looks for a block's pending
+		// op under CS and deletes the block when it finds none, so once an op has left FrameFencedOperations
+		// its block must already be unlocked or released.
 		for (FFrameFencedOperation& Operation : Retired)
 		{
 			switch (Operation.Operation)
@@ -1108,8 +1110,20 @@ void FMetalPoolAllocator::ProcessFrameFencedOperations()
 		}
 	}
 
+	// Source releases run driver deallocation and can re-enter the allocator through
+	// ~FMetalBuffer -> ReleaseBuffer -> Free, so keep them outside the pool lock.
 	for (FFrameFencedOperation& Operation : Retired)
 	{
+		Operation.SourceBuffer.SafeRelease();
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+		if (Operation.SourceTexture)
+		{
+			MetalLLM::LogFreeTexture(Operation.SourceTexture.get());
+		}
+#endif
+		Operation.SourceTexture.reset();
+
 		if (Operation.Operation == FFrameFencedOperation::EOperation::Deallocate)
 		{
 			delete Operation.AllocationData;
