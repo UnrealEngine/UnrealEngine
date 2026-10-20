@@ -13,16 +13,12 @@
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
 
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 
-#include "Brushes/SlateColorBrush.h"
 #include "Layout/Geometry.h"
-#include "Rendering/DrawElements.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SLeafWidget.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -33,87 +29,12 @@
 
 namespace NiagaraRibbonShapeEditorPrivate
 {
-	constexpr float CanvasSize = 256.0f;
-	constexpr float Padding = 8.0f;
-	constexpr float HandleRadius = 5.0f;
-	constexpr float HandleHitRadius = 8.0f;
-	constexpr float EdgeHitRadius = 8.0f;
-	constexpr float NormalPixels = 16.0f;
-	constexpr float MinViewExtent = 0.6f;
-	constexpr float ViewMargin = 1.2f;
-
 	// Normal as the renderer would interpret it: explicit when set, otherwise outward from origin.
 	static FVector2f ResolveNormal(const FNiagaraRibbonShapeCustomVertex& Vert)
 	{
 		return Vert.Normal.IsNearlyZero() ? Vert.Position.GetSafeNormal() : Vert.Normal;
 	}
-
-	static float DistSquaredToSegment(const FVector2D& P, const FVector2D& A, const FVector2D& B)
-	{
-		const FVector2D AB = B - A;
-		const double LenSq = AB.SizeSquared();
-		const double T = LenSq > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / LenSq, 0.0, 1.0) : 0.0;
-		return (float)(P - (A + AB * T)).SizeSquared();
-	}
 }
-
-/**
- * Inner canvas: paints the centered cross-section grid, the (open or closed) outline, per-vertex
- * normals, and selectable/draggable handles. Calls back into the owning editor to push edits.
- */
-class SNiagaraRibbonShapeCanvas : public SLeafWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SNiagaraRibbonShapeCanvas) {}
-		SLATE_ARGUMENT(TWeakPtr<SNiagaraRibbonShapeEditor>, Owner)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs)
-	{
-		WeakOwner = InArgs._Owner;
-	}
-
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override
-	{
-		return FVector2D(NiagaraRibbonShapeEditorPrivate::CanvasSize, NiagaraRibbonShapeEditorPrivate::CanvasSize);
-	}
-
-	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent) override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
-
-private:
-	UNiagaraRibbonRendererProperties* GetProperties() const;
-	FVector2D GetPlotOrigin(const FGeometry& Geometry) const;
-	float GetPlotSize(const FGeometry& Geometry) const;
-	FVector2D GetPlotCenter(const FGeometry& Geometry) const;
-	void UpdateViewExtent() const;
-	FVector2D ShapeToLocal(const FGeometry& Geometry, const FVector2f& Pos) const;
-	FVector2f LocalToShape(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	FVector2D ClampToPlot(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	int32 HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	int32 HitTestEdge(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	void ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 HitIndex);
-	void EndDragTransaction();
-
-	TWeakPtr<SNiagaraRibbonShapeEditor> WeakOwner;
-
-	int32 DraggingVertex = INDEX_NONE;
-	mutable int32 HoveredVertex = INDEX_NONE;
-	mutable float ViewExtent = 1.0f;
-	TUniquePtr<FScopedTransaction> ActiveTransaction;
-
-	// Reference-image brush, rebuilt lazily when the chosen texture changes (OnPaint is const).
-	mutable FSlateBrush ReferenceBrush;
-	mutable TWeakObjectPtr<UTexture2D> CachedReferenceTexture;
-};
-
-// ---------- SNiagaraRibbonShapeEditor ----------
 
 void SNiagaraRibbonShapeEditor::Construct(const FArguments& InArgs)
 {
@@ -127,8 +48,27 @@ void SNiagaraRibbonShapeEditor::Construct(const FArguments& InArgs)
 	ReferenceExtentHandle = InArgs._ReferenceExtentHandle;
 	ShowGridHandle = InArgs._ShowGridHandle;
 
-	TSharedRef<SNiagaraRibbonShapeCanvas> CanvasRef = SNew(SNiagaraRibbonShapeCanvas)
-		.Owner(SharedThis(this));
+	PointCanvas = SNew(SNiagaraPoint2DCanvas)
+		.Domain(ENiagaraPoint2DCanvasDomain::Centered)
+		.Shape(TAttribute<ENiagaraPoint2DCanvasShape>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetCanvasShape))
+		.GridDivisions(8)
+		.ShowGrid(TAttribute<bool>::CreateSP(this, &SNiagaraRibbonShapeEditor::IsGridVisible))
+		.CanEditStructure(true)
+		.SelectedPoint(TAttribute<int32>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetSelectedVertex))
+		.LockedViewExtent(TAttribute<float>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent))
+		.ReferenceTexture(TAttribute<UTexture2D*>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetReferenceTexture))
+		.ReferenceOpacity(TAttribute<float>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetReferenceOpacity))
+		.DragTransactionDescription(LOCTEXT("DragRibbonVertex", "Move Ribbon Vertex"))
+		.OnGetPointCount(FOnGetNiagaraPoint2DCount::CreateSP(this, &SNiagaraRibbonShapeEditor::GetVertexCount))
+		.OnGetPoint(FOnGetNiagaraPoint2D::CreateSP(this, &SNiagaraRibbonShapeEditor::GetVertexPosition))
+		.OnGetPointDirection(FOnGetNiagaraPoint2DDirection::CreateSP(this, &SNiagaraRibbonShapeEditor::GetVertexNormal))
+		.OnSetPoint(FOnSetNiagaraPoint2D::CreateSP(this, &SNiagaraRibbonShapeEditor::SetVertexPosition))
+		.OnInsertPoint(FOnInsertNiagaraPoint2D::CreateSP(this, &SNiagaraRibbonShapeEditor::InsertVertexAt))
+		.OnDeletePoint(FOnDeleteNiagaraPoint2D::CreateSP(this, &SNiagaraRibbonShapeEditor::RemoveVertex))
+		.OnSelectionChanged(FOnNiagaraPoint2DSelected::CreateSP(this, &SNiagaraRibbonShapeEditor::SetSelectedVertex))
+		.OnPreEditChange(FSimpleDelegate::CreateSP(this, &SNiagaraRibbonShapeEditor::NotifyPreChange))
+		.OnPostEditChange(FOnNiagaraPoint2DPostEditChange::CreateSP(this, &SNiagaraRibbonShapeEditor::NotifyPostChange))
+		.OnEditFinished(FSimpleDelegate::CreateSP(this, &SNiagaraRibbonShapeEditor::NotifyFinished));
 
 	SAssignNew(VertexRows, SVerticalBox);
 	RebuildVertexRows();
@@ -403,10 +343,10 @@ void SNiagaraRibbonShapeEditor::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		[
 			SNew(SBox)
-			.WidthOverride(NiagaraRibbonShapeEditorPrivate::CanvasSize)
-			.HeightOverride(NiagaraRibbonShapeEditorPrivate::CanvasSize)
+			.WidthOverride(SNiagaraPoint2DCanvas::DefaultCanvasSize)
+			.HeightOverride(SNiagaraPoint2DCanvas::DefaultCanvasSize)
 			[
-				CanvasRef
+				PointCanvas.ToSharedRef()
 			]
 		]
 
@@ -720,6 +660,54 @@ UNiagaraRibbonRendererProperties* SNiagaraRibbonShapeEditor::GetProperties() con
 	return WeakProperties.Get();
 }
 
+// ---------- Point canvas bindings ----------
+
+ENiagaraPoint2DCanvasShape SNiagaraRibbonShapeEditor::GetCanvasShape() const
+{
+	return IsClosed() ? ENiagaraPoint2DCanvasShape::Polygon : ENiagaraPoint2DCanvasShape::Polyline;
+}
+
+float SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent() const
+{
+	// Pin the view to the trace image so placed vertices stay aligned to it instead of auto-fitting.
+	return HasReferenceImage() ? GetReferenceExtent() : 0.0f;
+}
+
+int32 SNiagaraRibbonShapeEditor::GetVertexCount() const
+{
+	const UNiagaraRibbonRendererProperties* Props = GetProperties();
+	return Props ? Props->CustomVertices.Num() : 0;
+}
+
+FVector2f SNiagaraRibbonShapeEditor::GetVertexPosition(int32 Index) const
+{
+	const UNiagaraRibbonRendererProperties* Props = GetProperties();
+	return (Props && Props->CustomVertices.IsValidIndex(Index)) ? Props->CustomVertices[Index].Position : FVector2f::ZeroVector;
+}
+
+TOptional<FVector2f> SNiagaraRibbonShapeEditor::GetVertexNormal(int32 Index) const
+{
+	const UNiagaraRibbonRendererProperties* Props = GetProperties();
+	if (Props && Props->CustomVertices.IsValidIndex(Index))
+	{
+		return NiagaraRibbonShapeEditorPrivate::ResolveNormal(Props->CustomVertices[Index]);
+	}
+	return TOptional<FVector2f>();
+}
+
+void SNiagaraRibbonShapeEditor::SetVertexPosition(int32 Index, const FVector2f& NewPosition)
+{
+	UNiagaraRibbonRendererProperties* Props = GetProperties();
+	if (!Props || !Props->CustomVertices.IsValidIndex(Index))
+	{
+		return;
+	}
+
+	Props->CustomVertices[Index].Position = NewPosition;
+	RegenerateNormalsIfAuto();
+	RegenerateTextureVIfAuto();
+}
+
 // ---------- Reference image ----------
 
 UTexture2D* SNiagaraRibbonShapeEditor::GetReferenceTexture() const
@@ -816,60 +804,18 @@ void SNiagaraRibbonShapeEditor::InsertVertexAt(int32 Index, const FVector2f& Pos
 
 void SNiagaraRibbonShapeEditor::AddBeforeSelected()
 {
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Props || !Props->CustomVertices.IsValidIndex(SelectedVertex))
+	if (PointCanvas.IsValid())
 	{
-		return;
+		PointCanvas->InsertPointBefore(SelectedVertex);
 	}
-
-	const TArray<FNiagaraRibbonShapeCustomVertex>& Verts = Props->CustomVertices;
-	const int32 Num = Verts.Num();
-
-	// Place the new vertex on the edge leading into the selected one.
-	const FVector2f Cur = Verts[SelectedVertex].Position;
-	FVector2f Prev;
-	if (SelectedVertex > 0)
-	{
-		Prev = Verts[SelectedVertex - 1].Position;
-	}
-	else if (IsClosed())
-	{
-		Prev = Verts[Num - 1].Position;
-	}
-	else
-	{
-		Prev = Cur + FVector2f(-0.1f, 0.0f);
-	}
-	InsertVertexAt(SelectedVertex, (Prev + Cur) * 0.5f);
 }
 
 void SNiagaraRibbonShapeEditor::AddAfterSelected()
 {
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Props || !Props->CustomVertices.IsValidIndex(SelectedVertex))
+	if (PointCanvas.IsValid())
 	{
-		return;
+		PointCanvas->InsertPointAfter(SelectedVertex);
 	}
-
-	const TArray<FNiagaraRibbonShapeCustomVertex>& Verts = Props->CustomVertices;
-	const int32 Num = Verts.Num();
-
-	// Place the new vertex on the edge leaving the selected one.
-	const FVector2f Cur = Verts[SelectedVertex].Position;
-	FVector2f Next;
-	if (SelectedVertex < Num - 1)
-	{
-		Next = Verts[SelectedVertex + 1].Position;
-	}
-	else if (IsClosed())
-	{
-		Next = Verts[0].Position;
-	}
-	else
-	{
-		Next = Cur + FVector2f(0.1f, 0.0f);
-	}
-	InsertVertexAt(SelectedVertex + 1, (Cur + Next) * 0.5f);
 }
 
 void SNiagaraRibbonShapeEditor::RemoveVertex(int32 Index)
@@ -1266,532 +1212,6 @@ void SNiagaraRibbonShapeEditor::NotifyFinished()
 	{
 		CustomVerticesHandle->NotifyFinishedChangingProperties();
 	}
-}
-
-// ---------- SNiagaraRibbonShapeCanvas ----------
-
-UNiagaraRibbonRendererProperties* SNiagaraRibbonShapeCanvas::GetProperties() const
-{
-	if (TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin())
-	{
-		return Owner->GetProperties();
-	}
-	return nullptr;
-}
-
-FVector2D SNiagaraRibbonShapeCanvas::GetPlotOrigin(const FGeometry& Geometry) const
-{
-	const float Pad = NiagaraRibbonShapeEditorPrivate::Padding;
-	return FVector2D(Pad, Pad);
-}
-
-float SNiagaraRibbonShapeCanvas::GetPlotSize(const FGeometry& Geometry) const
-{
-	const FVector2D LocalSize = Geometry.GetLocalSize();
-	const float Pad = NiagaraRibbonShapeEditorPrivate::Padding;
-	return FMath::Max(0.0f, FMath::Min(LocalSize.X, LocalSize.Y) - 2.0f * Pad);
-}
-
-FVector2D SNiagaraRibbonShapeCanvas::GetPlotCenter(const FGeometry& Geometry) const
-{
-	const float Size = GetPlotSize(Geometry);
-	return GetPlotOrigin(Geometry) + FVector2D(Size * 0.5, Size * 0.5);
-}
-
-void SNiagaraRibbonShapeCanvas::UpdateViewExtent() const
-{
-	using namespace NiagaraRibbonShapeEditorPrivate;
-
-	// With a reference image, lock the view to its extent so placed vertices stay aligned to the image instead of auto-fitting.
-	if (TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin())
-	{
-		if (Owner->HasReferenceImage())
-		{
-			ViewExtent = FMath::Max(Owner->GetReferenceExtent(), MinViewExtent);
-			return;
-		}
-	}
-
-	float Extent = MinViewExtent;
-	if (const UNiagaraRibbonRendererProperties* Props = GetProperties())
-	{
-		for (const FNiagaraRibbonShapeCustomVertex& Vert : Props->CustomVertices)
-		{
-			Extent = FMath::Max3(Extent, FMath::Abs(Vert.Position.X), FMath::Abs(Vert.Position.Y));
-		}
-	}
-	ViewExtent = Extent * ViewMargin;
-}
-
-FVector2D SNiagaraRibbonShapeCanvas::ShapeToLocal(const FGeometry& Geometry, const FVector2f& Pos) const
-{
-	const FVector2D Center = GetPlotCenter(Geometry);
-	const float HalfSize = GetPlotSize(Geometry) * 0.5f;
-	const float Scale = ViewExtent > UE_SMALL_NUMBER ? (HalfSize / ViewExtent) : 0.0f;
-	// Flip Y so positive Y points up, matching how a cross-section reads.
-	return Center + FVector2D(Pos.X * Scale, -Pos.Y * Scale);
-}
-
-FVector2f SNiagaraRibbonShapeCanvas::LocalToShape(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-	const FVector2D Center = GetPlotCenter(Geometry);
-	const float HalfSize = GetPlotSize(Geometry) * 0.5f;
-	if (HalfSize <= UE_SMALL_NUMBER)
-	{
-		return FVector2f::ZeroVector;
-	}
-	const FVector2D Delta = LocalPos - Center;
-	return FVector2f((float)Delta.X / HalfSize * ViewExtent, -(float)Delta.Y / HalfSize * ViewExtent);
-}
-
-FVector2D SNiagaraRibbonShapeCanvas::ClampToPlot(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-	// Mouse capture lets the cursor travel well beyond the widget, so bound positions to the drawn grid.
-	const FVector2D Origin = GetPlotOrigin(Geometry);
-	const double Size = (double)GetPlotSize(Geometry);
-	return FVector2D(
-		FMath::Clamp(LocalPos.X, Origin.X, Origin.X + Size),
-		FMath::Clamp(LocalPos.Y, Origin.Y, Origin.Y + Size));
-}
-
-int32 SNiagaraRibbonShapeCanvas::HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Props)
-	{
-		return INDEX_NONE;
-	}
-
-	const float HitRadiusSq = FMath::Square(NiagaraRibbonShapeEditorPrivate::HandleHitRadius);
-
-	int32 BestIndex = INDEX_NONE;
-	float BestDistSq = HitRadiusSq;
-	for (int32 Index = 0; Index < Props->CustomVertices.Num(); ++Index)
-	{
-		const FVector2D HandlePos = ShapeToLocal(Geometry, Props->CustomVertices[Index].Position);
-		const float DistSq = (LocalPos - HandlePos).SizeSquared();
-		if (DistSq <= BestDistSq)
-		{
-			BestDistSq = DistSq;
-			BestIndex = Index;
-		}
-	}
-	return BestIndex;
-}
-
-int32 SNiagaraRibbonShapeCanvas::HitTestEdge(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-	using namespace NiagaraRibbonShapeEditorPrivate;
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Props)
-	{
-		return INDEX_NONE;
-	}
-
-	const TArray<FNiagaraRibbonShapeCustomVertex>& Verts = Props->CustomVertices;
-	const int32 Num = Verts.Num();
-	if (Num < 2)
-	{
-		return INDEX_NONE;
-	}
-
-	const bool bClosed = Props->bCustomShapeClosed != 0;
-	const int32 NumEdges = bClosed ? Num : (Num - 1);
-	const float HitRadiusSq = FMath::Square(EdgeHitRadius);
-
-	int32 BestInsertIndex = INDEX_NONE;
-	float BestDistSq = HitRadiusSq;
-	for (int32 Edge = 0; Edge < NumEdges; ++Edge)
-	{
-		const FVector2D A = ShapeToLocal(Geometry, Verts[Edge].Position);
-		const FVector2D B = ShapeToLocal(Geometry, Verts[(Edge + 1) % Num].Position);
-		const float DistSq = DistSquaredToSegment(LocalPos, A, B);
-		if (DistSq <= BestDistSq)
-		{
-			BestDistSq = DistSq;
-			BestInsertIndex = Edge + 1;
-		}
-	}
-	return BestInsertIndex;
-}
-
-void SNiagaraRibbonShapeCanvas::ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 HitIndex)
-{
-	TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin();
-	if (!Owner.IsValid())
-	{
-		return;
-	}
-
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2f ShapePos = LocalToShape(MyGeometry, ClampToPlot(MyGeometry, LocalPos));
-	TWeakPtr<SNiagaraRibbonShapeEditor> WeakEditor = Owner;
-
-	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, nullptr);
-	if (HitIndex != INDEX_NONE)
-	{
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("VertexSection", "Vertex"));
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CtxAddBefore", "Add Before"),
-			LOCTEXT("CtxAddBeforeTooltip", "Insert a new vertex before this one."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda(
-				[WeakEditor]()
-				{
-					if (TSharedPtr<SNiagaraRibbonShapeEditor> E = WeakEditor.Pin()) { E->AddBeforeSelected(); }
-				}
-			)));
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CtxAddAfter", "Add After"),
-			LOCTEXT("CtxAddAfterTooltip", "Insert a new vertex after this one."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda(
-				[WeakEditor]()
-				{
-					if (TSharedPtr<SNiagaraRibbonShapeEditor> E = WeakEditor.Pin()) { E->AddAfterSelected(); }
-				}
-			)));
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CtxDelete", "Delete"),
-			LOCTEXT("CtxDeleteTooltip", "Delete this vertex."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda(
-				[WeakEditor]()
-				{
-					if (TSharedPtr<SNiagaraRibbonShapeEditor> E = WeakEditor.Pin()) { E->DeleteSelected(); }
-				}
-			)));
-		MenuBuilder.EndSection();
-	}
-	else
-	{
-		// Off a handle: insert on the nearest edge if there is one, otherwise append.
-		const int32 EdgeInsert = HitTestEdge(MyGeometry, LocalPos);
-		UNiagaraRibbonRendererProperties* Props = Owner->GetProperties();
-		const int32 InsertIndex = (EdgeInsert != INDEX_NONE) ? EdgeInsert : (Props ? Props->CustomVertices.Num() : 0);
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("CtxAddPoint", "Add Point"),
-			LOCTEXT("CtxAddPointTooltip", "Add a vertex here (on the line if over one, otherwise at the end)."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda(
-				[WeakEditor, InsertIndex, ShapePos]()
-				{
-					if (TSharedPtr<SNiagaraRibbonShapeEditor> E = WeakEditor.Pin()) { E->InsertVertexAt(InsertIndex, ShapePos); }
-				}
-			)));
-	}
-
-	FSlateApplication::Get().PushMenu(
-		SharedThis(this),
-		FWidgetPath(),
-		MenuBuilder.MakeWidget(),
-		MouseEvent.GetScreenSpacePosition(),
-		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
-}
-
-void SNiagaraRibbonShapeCanvas::EndDragTransaction()
-{
-	// Idempotent: safe from the normal mouse-up path and from capture-loss / abnormal exits.
-	if (!ActiveTransaction.IsValid())
-	{
-		DraggingVertex = INDEX_NONE;
-		return;
-	}
-
-	if (TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin())
-	{
-		Owner->NotifyPostChange(EPropertyChangeType::ValueSet);
-		Owner->NotifyFinished();
-	}
-
-	ActiveTransaction.Reset();
-	DraggingVertex = INDEX_NONE;
-}
-
-int32 SNiagaraRibbonShapeCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
-{
-	using namespace NiagaraRibbonShapeEditorPrivate;
-
-	// Keep the view framing stable while dragging; auto-fit otherwise.
-	if (DraggingVertex == INDEX_NONE)
-	{
-		UpdateViewExtent();
-	}
-
-	const int32 SelectedVertex = WeakOwner.IsValid() ? WeakOwner.Pin()->GetSelectedVertex() : INDEX_NONE;
-
-	const FVector2D Origin = GetPlotOrigin(AllottedGeometry);
-	const float Size = GetPlotSize(AllottedGeometry);
-	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
-	const FLinearColor BackgroundColor(0.04f, 0.04f, 0.04f, 1.0f);
-	const FLinearColor MinorGridColor(0.18f, 0.18f, 0.18f, 1.0f);
-	const FLinearColor MajorGridColor(0.35f, 0.35f, 0.35f, 1.0f);
-	const FLinearColor AxisColor(0.50f, 0.50f, 0.50f, 1.0f);
-	const FLinearColor PolygonColor(0.95f, 0.85f, 0.20f, 1.0f);
-	const FLinearColor NormalColor(1.0f, 0.0f, 0.0f, 1.0f);
-	const FLinearColor HandleColor(1.0f, 1.0f, 1.0f, 1.0f);
-	const FLinearColor HandleHoverColor(0.40f, 0.85f, 1.0f, 1.0f);
-	const FLinearColor HandleSelectedColor(0.95f, 0.6f, 0.1f, 1.0f);
-
-	TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin();
-
-	// Background
-	FSlateDrawElement::MakeBox(
-		OutDrawElements,
-		LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Origin)),
-		WhiteBrush,
-		ESlateDrawEffect::None,
-		BackgroundColor);
-
-	// Reference image: drawn aspect-correct (letterboxed) inside the plot so the user can trace around it.
-	UTexture2D* ReferenceTexture = Owner.IsValid() ? Owner->GetReferenceTexture() : nullptr;
-	const bool bHasReference = ReferenceTexture != nullptr;
-	if (bHasReference)
-	{
-		if (CachedReferenceTexture.Get() != ReferenceTexture)
-		{
-			ReferenceBrush = FSlateBrush();
-			ReferenceBrush.SetResourceObject(ReferenceTexture);
-			ReferenceBrush.ImageSize = FVector2f((float)ReferenceTexture->GetSizeX(), (float)ReferenceTexture->GetSizeY());
-			ReferenceBrush.DrawAs = ESlateBrushDrawType::Image;
-			CachedReferenceTexture = ReferenceTexture;
-		}
-
-		const float TexW = (float)ReferenceTexture->GetSizeX();
-		const float TexH = (float)ReferenceTexture->GetSizeY();
-		FVector2D DrawSize(Size, Size);
-		if (TexW > 0.0f && TexH > 0.0f)
-		{
-			const float Aspect = TexW / TexH;
-			DrawSize = (Aspect >= 1.0f) ? FVector2D(Size, Size / Aspect) : FVector2D(Size * Aspect, Size);
-		}
-		const FVector2D DrawOffset = Origin + (FVector2D(Size, Size) - DrawSize) * 0.5;
-
-		FSlateDrawElement::MakeBox(
-			OutDrawElements,
-			LayerId + 1,
-			AllottedGeometry.ToPaintGeometry(DrawSize, FSlateLayoutTransform(DrawOffset)),
-			&ReferenceBrush,
-			ESlateDrawEffect::None,
-			FLinearColor(1.0f, 1.0f, 1.0f, Owner->GetReferenceOpacity()));
-	}
-
-	// Grid + frame + center axes (faint when overlaid on a reference image; hidden when the grid toggle is off)
-	if (!Owner.IsValid() || Owner->IsGridVisible())
-	{
-		const float GridAlpha = bHasReference ? 0.35f : 1.0f;
-		const int32 Divisions = 8;
-		TArray<FVector2D> LinePoints;
-		LinePoints.SetNumUninitialized(2);
-		for (int32 i = 1; i < Divisions; ++i)
-		{
-			const float T = (float)i / (float)Divisions;
-			const FLinearColor BaseColor = (i == Divisions / 2) ? AxisColor : MinorGridColor;
-			const FLinearColor LineColor = BaseColor.CopyWithNewOpacity(BaseColor.A * GridAlpha);
-
-			LinePoints[0] = Origin + FVector2D(T * Size, 0);
-			LinePoints[1] = Origin + FVector2D(T * Size, Size);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, LineColor, true, 1.0f);
-
-			LinePoints[0] = Origin + FVector2D(0, T * Size);
-			LinePoints[1] = Origin + FVector2D(Size, T * Size);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, LineColor, true, 1.0f);
-		}
-
-		TArray<FVector2D> Frame;
-		Frame.Add(Origin + FVector2D(0,    0));
-		Frame.Add(Origin + FVector2D(Size, 0));
-		Frame.Add(Origin + FVector2D(Size, Size));
-		Frame.Add(Origin + FVector2D(0,    Size));
-		Frame.Add(Origin + FVector2D(0,    0));
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), Frame, ESlateDrawEffect::None, MajorGridColor.CopyWithNewOpacity(MajorGridColor.A * GridAlpha), true, 1.0f);
-	}
-
-	if (UNiagaraRibbonRendererProperties* Props = GetProperties())
-	{
-		const TArray<FNiagaraRibbonShapeCustomVertex>& Verts = Props->CustomVertices;
-		const bool bClosed = Props->bCustomShapeClosed != 0;
-
-		// Outline
-		if (Verts.Num() >= 2)
-		{
-			TArray<FVector2D> Polyline;
-			Polyline.Reserve(Verts.Num() + 1);
-			for (const FNiagaraRibbonShapeCustomVertex& V : Verts)
-			{
-				Polyline.Add(ShapeToLocal(AllottedGeometry, V.Position));
-			}
-			if (bClosed)
-			{
-				Polyline.Add(ShapeToLocal(AllottedGeometry, Verts[0].Position));
-			}
-
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 3, AllottedGeometry.ToPaintGeometry(), Polyline, ESlateDrawEffect::None, PolygonColor, true, 2.0f);
-		}
-
-		// Normals
-		for (const FNiagaraRibbonShapeCustomVertex& V : Verts)
-		{
-			const FVector2f Normal = ResolveNormal(V);
-			if (Normal.IsNearlyZero())
-			{
-				continue;
-			}
-			const FVector2D Start = ShapeToLocal(AllottedGeometry, V.Position);
-			const FVector2D Dir = FVector2D(Normal.X, -Normal.Y).GetSafeNormal() * NormalPixels;
-			TArray<FVector2D> NormalLine = { Start, Start + Dir };
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 4, AllottedGeometry.ToPaintGeometry(), NormalLine, ESlateDrawEffect::None, NormalColor, true, 1.0f);
-		}
-
-		// Handles (selected handle drawn larger)
-		for (int32 Index = 0; Index < Verts.Num(); ++Index)
-		{
-			const FVector2D HandleCenter = ShapeToLocal(AllottedGeometry, Verts[Index].Position);
-
-			FLinearColor Color = HandleColor;
-			float Radius = HandleRadius;
-			if (Index == SelectedVertex)
-			{
-				Color = HandleSelectedColor;
-				Radius = HandleRadius + 1.5f;
-			}
-			else if (Index == DraggingVertex || Index == HoveredVertex)
-			{
-				Color = HandleHoverColor;
-			}
-
-			const FVector2D HandleExtent(Radius * 2.0f, Radius * 2.0f);
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				LayerId + 5,
-				AllottedGeometry.ToPaintGeometry(HandleExtent, FSlateLayoutTransform(HandleCenter - FVector2D(Radius, Radius))),
-				WhiteBrush,
-				ESlateDrawEffect::None,
-				Color);
-		}
-	}
-
-	return LayerId + 6;
-}
-
-FReply SNiagaraRibbonShapeCanvas::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& KeyEvent)
-{
-	if (KeyEvent.GetKey() == EKeys::Delete || KeyEvent.GetKey() == EKeys::BackSpace)
-	{
-		if (TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin())
-		{
-			if (Owner->HasSelection())
-			{
-				Owner->DeleteSelected();
-				return FReply::Handled();
-			}
-		}
-	}
-	return FReply::Unhandled();
-}
-
-FReply SNiagaraRibbonShapeCanvas::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin();
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	if (!Owner.IsValid() || !Props)
-	{
-		return FReply::Unhandled();
-	}
-
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const int32 HitIndex = HitTestVertex(MyGeometry, LocalPos);
-
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-	{
-		// Select now, but summon the menu on button-up: a menu pushed on button-down is dismissed
-		// by the up event that immediately follows.
-		if (HitIndex != INDEX_NONE)
-		{
-			Owner->SetSelectedVertex(HitIndex);
-		}
-		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
-	}
-
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-	{
-		return FReply::Unhandled();
-	}
-
-	// Left-click on empty space just clears the selection; on a handle, selects and begins a drag.
-	if (HitIndex == INDEX_NONE)
-	{
-		Owner->SetSelectedVertex(INDEX_NONE);
-		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
-	}
-
-	Owner->SetSelectedVertex(HitIndex);
-	DraggingVertex = HitIndex;
-	ActiveTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("DragRibbonVertex", "Move Ribbon Vertex"));
-	Owner->NotifyPreChange();
-
-	return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
-}
-
-FReply SNiagaraRibbonShapeCanvas::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-	{
-		const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		ShowContextMenu(MyGeometry, MouseEvent, HitTestVertex(MyGeometry, LocalPos));
-		return FReply::Handled();
-	}
-
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || DraggingVertex == INDEX_NONE)
-	{
-		return FReply::Unhandled();
-	}
-
-	EndDragTransaction();
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-void SNiagaraRibbonShapeCanvas::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
-{
-	EndDragTransaction();
-}
-
-FReply SNiagaraRibbonShapeCanvas::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-
-	if (DraggingVertex == INDEX_NONE)
-	{
-		// Track hover for handle highlighting.
-		HoveredVertex = HitTestVertex(MyGeometry, LocalPos);
-		return FReply::Unhandled();
-	}
-
-	UNiagaraRibbonRendererProperties* Props = GetProperties();
-	TSharedPtr<SNiagaraRibbonShapeEditor> Owner = WeakOwner.Pin();
-	if (!Props || !Owner.IsValid())
-	{
-		return FReply::Unhandled();
-	}
-
-	if (!Props->CustomVertices.IsValidIndex(DraggingVertex))
-	{
-		EndDragTransaction();
-		return FReply::Handled().ReleaseMouseCapture();
-	}
-
-	Props->CustomVertices[DraggingVertex].Position = LocalToShape(MyGeometry, ClampToPlot(MyGeometry, LocalPos));
-	Owner->RegenerateNormalsIfAuto();
-	Owner->RegenerateTextureVIfAuto();
-	Owner->NotifyPostChange(EPropertyChangeType::Interactive);
-
-	return FReply::Handled();
-}
-
-void SNiagaraRibbonShapeCanvas::OnMouseLeave(const FPointerEvent& MouseEvent)
-{
-	HoveredVertex = INDEX_NONE;
 }
 
 #undef LOCTEXT_NAMESPACE

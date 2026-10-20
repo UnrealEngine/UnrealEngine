@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SNiagaraPoint2DCanvas.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -38,9 +39,15 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
-	friend class SNiagaraRibbonShapeCanvas;
-
 	UNiagaraRibbonRendererProperties* GetProperties() const;
+
+	// Point canvas bindings; the canvas drives change notification around these.
+	ENiagaraPoint2DCanvasShape GetCanvasShape() const;
+	float GetCanvasLockedViewExtent() const;
+	int32 GetVertexCount() const;
+	FVector2f GetVertexPosition(int32 Index) const;
+	TOptional<FVector2f> GetVertexNormal(int32 Index) const;
+	void SetVertexPosition(int32 Index, const FVector2f& NewPosition);
 
 	FReply OnApplyTriangle();
 	FReply OnApplySquare();
@@ -126,6 +133,7 @@ private:
 	TSharedPtr<IPropertyHandle> ReferenceExtentHandle;
 	TSharedPtr<IPropertyHandle> ShowGridHandle;
 	TSharedPtr<SVerticalBox> VertexRows;
+	TSharedPtr<SNiagaraPoint2DCanvas> PointCanvas;
 
 	int32 SelectedVertex = INDEX_NONE;
 	int32 CircleSegments = 16;

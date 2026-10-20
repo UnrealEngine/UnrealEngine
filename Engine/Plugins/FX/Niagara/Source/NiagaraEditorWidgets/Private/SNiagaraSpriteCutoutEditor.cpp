@@ -3,6 +3,7 @@
 #include "SNiagaraSpriteCutoutEditor.h"
 
 #include "NiagaraSpriteRendererProperties.h"
+#include "SNiagaraPoint2DCanvas.h"
 
 #include "Editor.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -10,81 +11,32 @@
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
 
-#include "Brushes/SlateColorBrush.h"
-#include "Layout/Geometry.h"
-#include "Rendering/DrawElements.h"
-#include "Styling/AppStyle.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/SLeafWidget.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSpriteCutoutEditor"
 
-namespace NiagaraSpriteCutoutEditorPrivate
-{
-	constexpr float CanvasSize = 256.0f;
-	constexpr float Padding = 8.0f;
-	constexpr float HandleRadius = 5.0f;
-	constexpr float HandleHitRadius = 8.0f;
-}
-
-/**
- * Inner canvas: paints the [0,1] UV grid, the polygon, and draggable vertex handles.
- * Calls back into the owning editor to push edits through the property handle.
- */
-class SNiagaraSpriteCutoutCanvas : public SLeafWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SNiagaraSpriteCutoutCanvas) {}
-		SLATE_ARGUMENT(TWeakPtr<SNiagaraSpriteCutoutEditor>, Owner)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs)
-	{
-		WeakOwner = InArgs._Owner;
-	}
-
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override
-	{
-		return FVector2D(NiagaraSpriteCutoutEditorPrivate::CanvasSize, NiagaraSpriteCutoutEditorPrivate::CanvasSize);
-	}
-
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
-
-private:
-	UNiagaraSpriteRendererProperties* GetProperties() const;
-	FVector2D GetPlotOrigin(const FGeometry& Geometry) const;
-	float GetPlotSize(const FGeometry& Geometry) const;
-	FVector2D UVToLocal(const FGeometry& Geometry, const FVector2f& UV) const;
-	FVector2f LocalToUV(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	int32 HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const;
-	void EndDragTransaction();
-
-	TWeakPtr<SNiagaraSpriteCutoutEditor> WeakOwner;
-
-	int32 DraggingVertex = INDEX_NONE;
-	TUniquePtr<FScopedTransaction> ActiveTransaction;
-};
-
-// ---------- SNiagaraSpriteCutoutEditor ----------
-
 void SNiagaraSpriteCutoutEditor::Construct(const FArguments& InArgs)
 {
 	WeakProperties = InArgs._Properties;
 	CutoutVerticesHandle = InArgs._CutoutVerticesHandle;
 
-	TSharedRef<SNiagaraSpriteCutoutCanvas> CanvasRef = SNew(SNiagaraSpriteCutoutCanvas)
-		.Owner(SharedThis(this));
+	TSharedRef<SNiagaraPoint2DCanvas> CanvasRef = SNew(SNiagaraPoint2DCanvas)
+		.Domain(ENiagaraPoint2DCanvasDomain::UnitSquare)
+		.Shape(ENiagaraPoint2DCanvasShape::Polygon)
+		.GridDivisions(4)
+		.DragTransactionDescription(LOCTEXT("DragCutoutVertex", "Move Cutout Vertex"))
+		.OnGetPointCount(FOnGetNiagaraPoint2DCount::CreateSP(this, &SNiagaraSpriteCutoutEditor::GetVertexCount))
+		.OnGetPoint(FOnGetNiagaraPoint2D::CreateSP(this, &SNiagaraSpriteCutoutEditor::GetVertex))
+		.OnSetPoint(FOnSetNiagaraPoint2D::CreateSP(this, &SNiagaraSpriteCutoutEditor::SetVertex))
+		.OnPreEditChange(FSimpleDelegate::CreateSP(this, &SNiagaraSpriteCutoutEditor::NotifyPreChange))
+		.OnPostEditChange(FOnNiagaraPoint2DPostEditChange::CreateSP(this, &SNiagaraSpriteCutoutEditor::NotifyPostChange))
+		.OnEditFinished(FSimpleDelegate::CreateSP(this, &SNiagaraSpriteCutoutEditor::NotifyFinished));
 
 	ChildSlot
 	[
@@ -157,8 +109,8 @@ void SNiagaraSpriteCutoutEditor::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		[
 			SNew(SBox)
-			.WidthOverride(NiagaraSpriteCutoutEditorPrivate::CanvasSize)
-			.HeightOverride(NiagaraSpriteCutoutEditorPrivate::CanvasSize)
+			.WidthOverride(SNiagaraPoint2DCanvas::DefaultCanvasSize)
+			.HeightOverride(SNiagaraPoint2DCanvas::DefaultCanvasSize)
 			[
 				CanvasRef
 			]
@@ -296,6 +248,44 @@ int32 SNiagaraSpriteCutoutEditor::GetExpectedVertexCount() const
 	}
 #endif
 	return 4;
+}
+
+int32 SNiagaraSpriteCutoutEditor::GetVertexCount() const
+{
+#if WITH_EDITORONLY_DATA
+	if (UNiagaraSpriteRendererProperties* Props = GetProperties())
+	{
+		return Props->CutoutCustomVertices.Num();
+	}
+#endif
+	return 0;
+}
+
+FVector2f SNiagaraSpriteCutoutEditor::GetVertex(int32 Index) const
+{
+#if WITH_EDITORONLY_DATA
+	if (UNiagaraSpriteRendererProperties* Props = GetProperties())
+	{
+		if (Props->CutoutCustomVertices.IsValidIndex(Index))
+		{
+			return Props->CutoutCustomVertices[Index];
+		}
+	}
+#endif
+	return FVector2f::ZeroVector;
+}
+
+void SNiagaraSpriteCutoutEditor::SetVertex(int32 Index, const FVector2f& NewPosition)
+{
+#if WITH_EDITORONLY_DATA
+	if (UNiagaraSpriteRendererProperties* Props = GetProperties())
+	{
+		if (Props->CutoutCustomVertices.IsValidIndex(Index))
+		{
+			Props->CutoutCustomVertices[Index] = NewPosition;
+		}
+	}
+#endif
 }
 
 bool SNiagaraSpriteCutoutEditor::IsOctagonEnabled() const
@@ -442,275 +432,6 @@ void SNiagaraSpriteCutoutEditor::NotifyFinished()
 	{
 		CutoutVerticesHandle->NotifyFinishedChangingProperties();
 	}
-}
-
-// ---------- SNiagaraSpriteCutoutCanvas ----------
-
-UNiagaraSpriteRendererProperties* SNiagaraSpriteCutoutCanvas::GetProperties() const
-{
-	if (TSharedPtr<SNiagaraSpriteCutoutEditor> Owner = WeakOwner.Pin())
-	{
-		return Owner->GetProperties();
-	}
-	return nullptr;
-}
-
-FVector2D SNiagaraSpriteCutoutCanvas::GetPlotOrigin(const FGeometry& Geometry) const
-{
-	const float Pad = NiagaraSpriteCutoutEditorPrivate::Padding;
-	return FVector2D(Pad, Pad);
-}
-
-float SNiagaraSpriteCutoutCanvas::GetPlotSize(const FGeometry& Geometry) const
-{
-	const FVector2D LocalSize = Geometry.GetLocalSize();
-	const float Pad = NiagaraSpriteCutoutEditorPrivate::Padding;
-	return FMath::Max(0.0f, FMath::Min(LocalSize.X, LocalSize.Y) - 2.0f * Pad);
-}
-
-FVector2D SNiagaraSpriteCutoutCanvas::UVToLocal(const FGeometry& Geometry, const FVector2f& UV) const
-{
-	const FVector2D Origin = GetPlotOrigin(Geometry);
-	const float Size = GetPlotSize(Geometry);
-	return Origin + FVector2D(UV.X * Size, UV.Y * Size);
-}
-
-FVector2f SNiagaraSpriteCutoutCanvas::LocalToUV(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-	const FVector2D Origin = GetPlotOrigin(Geometry);
-	const float Size = GetPlotSize(Geometry);
-	if (Size <= UE_SMALL_NUMBER)
-	{
-		return FVector2f::ZeroVector;
-	}
-	const FVector2D UV = (LocalPos - Origin) / Size;
-	return FVector2f(
-		FMath::Clamp((float)UV.X, 0.0f, 1.0f),
-		FMath::Clamp((float)UV.Y, 0.0f, 1.0f));
-}
-
-int32 SNiagaraSpriteCutoutCanvas::HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const
-{
-#if WITH_EDITORONLY_DATA
-	UNiagaraSpriteRendererProperties* Props = GetProperties();
-	if (!Props)
-	{
-		return INDEX_NONE;
-	}
-
-	const float HitRadiusSq = FMath::Square(NiagaraSpriteCutoutEditorPrivate::HandleHitRadius);
-
-	int32 BestIndex = INDEX_NONE;
-	float BestDistSq = HitRadiusSq;
-	for (int32 Index = 0; Index < Props->CutoutCustomVertices.Num(); ++Index)
-	{
-		const FVector2D HandlePos = UVToLocal(Geometry, Props->CutoutCustomVertices[Index]);
-		const float DistSq = (LocalPos - HandlePos).SizeSquared();
-		if (DistSq <= BestDistSq)
-		{
-			BestDistSq = DistSq;
-			BestIndex = Index;
-		}
-	}
-	return BestIndex;
-#else
-	return INDEX_NONE;
-#endif
-}
-
-void SNiagaraSpriteCutoutCanvas::EndDragTransaction()
-{
-	// Idempotent: safe to call from the normal mouse-up path AND from OnMouseCaptureLost / abnormal
-	// exit paths. The presence of ActiveTransaction marks "drag is mid-flight"; once it's gone we've
-	// already finalized.
-	if (!ActiveTransaction.IsValid())
-	{
-		DraggingVertex = INDEX_NONE;
-		return;
-	}
-
-	// Finalize through the property-handle pipeline so listeners see a clean ValueSet terminal state
-	// even when the drag ended via capture loss (alt-tab, modal popup, focus stolen) rather than a
-	// regular mouse-up. Without this, the property system would be stuck in the last Interactive state.
-	if (TSharedPtr<SNiagaraSpriteCutoutEditor> Owner = WeakOwner.Pin())
-	{
-		Owner->NotifyPostChange(EPropertyChangeType::ValueSet);
-		Owner->NotifyFinished();
-	}
-
-	ActiveTransaction.Reset();
-	DraggingVertex = INDEX_NONE;
-}
-
-int32 SNiagaraSpriteCutoutCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
-{
-	using namespace NiagaraSpriteCutoutEditorPrivate;
-
-	const FVector2D Origin = GetPlotOrigin(AllottedGeometry);
-	const float Size = GetPlotSize(AllottedGeometry);
-	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteBrush");
-	const FLinearColor BackgroundColor(0.04f, 0.04f, 0.04f, 1.0f);
-	const FLinearColor MinorGridColor(0.18f, 0.18f, 0.18f, 1.0f);
-	const FLinearColor MajorGridColor(0.35f, 0.35f, 0.35f, 1.0f);
-	const FLinearColor PolygonColor(0.95f, 0.85f, 0.20f, 1.0f);
-	const FLinearColor HandleColor(1.0f, 1.0f, 1.0f, 1.0f);
-	const FLinearColor HandleHoverColor(0.40f, 0.85f, 1.0f, 1.0f);
-
-	// Background
-	FSlateDrawElement::MakeBox(
-		OutDrawElements,
-		LayerId,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Origin)),
-		WhiteBrush,
-		ESlateDrawEffect::None,
-		BackgroundColor);
-
-	// Grid (4 minor divisions inside, plus the [0,1] frame)
-	{
-		const int32 Divisions = 4;
-		TArray<FVector2D> LinePoints;
-		LinePoints.SetNumUninitialized(2);
-		for (int32 i = 1; i < Divisions; ++i)
-		{
-			const float T = (float)i / (float)Divisions;
-			LinePoints[0] = Origin + FVector2D(T * Size, 0);
-			LinePoints[1] = Origin + FVector2D(T * Size, Size);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, MinorGridColor, true, 1.0f);
-
-			LinePoints[0] = Origin + FVector2D(0, T * Size);
-			LinePoints[1] = Origin + FVector2D(Size, T * Size);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LinePoints, ESlateDrawEffect::None, MinorGridColor, true, 1.0f);
-		}
-
-		TArray<FVector2D> Frame;
-		Frame.Add(Origin + FVector2D(0,    0));
-		Frame.Add(Origin + FVector2D(Size, 0));
-		Frame.Add(Origin + FVector2D(Size, Size));
-		Frame.Add(Origin + FVector2D(0,    Size));
-		Frame.Add(Origin + FVector2D(0,    0));
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), Frame, ESlateDrawEffect::None, MajorGridColor, true, 1.0f);
-	}
-
-	// Polygon outline + handles
-#if WITH_EDITORONLY_DATA
-	if (UNiagaraSpriteRendererProperties* Props = GetProperties())
-	{
-		const TArray<FVector2f>& Verts = Props->CutoutCustomVertices;
-		if (Verts.Num() >= 2)
-		{
-			TArray<FVector2D> Polyline;
-			Polyline.Reserve(Verts.Num() + 1);
-			for (const FVector2f& V : Verts)
-			{
-				Polyline.Add(UVToLocal(AllottedGeometry, V));
-			}
-			Polyline.Add(UVToLocal(AllottedGeometry, Verts[0]));
-
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 3, AllottedGeometry.ToPaintGeometry(), Polyline, ESlateDrawEffect::None, PolygonColor, true, 2.0f);
-		}
-
-		const FVector2D HandleExtent(HandleRadius * 2.0f, HandleRadius * 2.0f);
-		for (int32 Index = 0; Index < Verts.Num(); ++Index)
-		{
-			const FVector2D Center = UVToLocal(AllottedGeometry, Verts[Index]);
-			const FLinearColor Color = (Index == DraggingVertex) ? HandleHoverColor : HandleColor;
-			FSlateDrawElement::MakeBox(
-				OutDrawElements,
-				LayerId + 4,
-				AllottedGeometry.ToPaintGeometry(HandleExtent, FSlateLayoutTransform(Center - FVector2D(HandleRadius, HandleRadius))),
-				WhiteBrush,
-				ESlateDrawEffect::None,
-				Color);
-		}
-	}
-#endif
-
-	return LayerId + 5;
-}
-
-FReply SNiagaraSpriteCutoutCanvas::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
-	{
-		return FReply::Unhandled();
-	}
-
-	TSharedPtr<SNiagaraSpriteCutoutEditor> Owner = WeakOwner.Pin();
-	UNiagaraSpriteRendererProperties* Props = GetProperties();
-	if (!Owner.IsValid() || !Props)
-	{
-		return FReply::Unhandled();
-	}
-
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const int32 HitIndex = HitTestVertex(MyGeometry, LocalPos);
-	if (HitIndex == INDEX_NONE)
-	{
-		return FReply::Unhandled();
-	}
-
-	DraggingVertex = HitIndex;
-	ActiveTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("DragCutoutVertex", "Move Cutout Vertex"));
-	Owner->NotifyPreChange();
-
-	return FReply::Handled().CaptureMouse(SharedThis(this));
-}
-
-FReply SNiagaraSpriteCutoutCanvas::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || DraggingVertex == INDEX_NONE)
-	{
-		return FReply::Unhandled();
-	}
-
-	// EndDragTransaction handles the notify/finish + transaction commit. The ReleaseMouseCapture below
-	// will trigger OnMouseCaptureLost, which is idempotent and will no-op since we already finalized.
-	EndDragTransaction();
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-void SNiagaraSpriteCutoutCanvas::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
-{
-	// Catches abnormal drag exits (focus loss, modal popup, application deactivation) that wouldn't
-	// route through OnMouseButtonUp. EndDragTransaction is idempotent so this is a safe defensive call
-	// even when capture loss was the consequence of our own ReleaseMouseCapture in the happy path.
-	EndDragTransaction();
-}
-
-FReply SNiagaraSpriteCutoutCanvas::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-#if WITH_EDITORONLY_DATA
-	if (DraggingVertex == INDEX_NONE)
-	{
-		return FReply::Unhandled();
-	}
-
-	UNiagaraSpriteRendererProperties* Props = GetProperties();
-	TSharedPtr<SNiagaraSpriteCutoutEditor> Owner = WeakOwner.Pin();
-	if (!Props || !Owner.IsValid())
-	{
-		return FReply::Unhandled();
-	}
-
-	if (!Props->CutoutCustomVertices.IsValidIndex(DraggingVertex))
-	{
-		EndDragTransaction();
-		return FReply::Handled().ReleaseMouseCapture();
-	}
-
-	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	Props->CutoutCustomVertices[DraggingVertex] = LocalToUV(MyGeometry, LocalPos);
-	Owner->NotifyPostChange(EPropertyChangeType::Interactive);
-
-	return FReply::Handled();
-#else
-	return FReply::Unhandled();
-#endif
-}
-
-void SNiagaraSpriteCutoutCanvas::OnMouseLeave(const FPointerEvent& MouseEvent)
-{
-	// Drag continues across the boundary while the mouse is captured; nothing to do here.
 }
 
 #undef LOCTEXT_NAMESPACE

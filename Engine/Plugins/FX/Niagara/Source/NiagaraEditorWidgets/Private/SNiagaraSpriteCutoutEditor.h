@@ -25,10 +25,12 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
-	friend class SNiagaraSpriteCutoutCanvas;
-
 	UNiagaraSpriteRendererProperties* GetProperties() const;
 	int32 GetExpectedVertexCount() const;
+
+	int32 GetVertexCount() const;
+	FVector2f GetVertex(int32 Index) const;
+	void SetVertex(int32 Index, const FVector2f& NewPosition);
 
 	FReply OnApplyQuad();
 	FReply OnApplyOctagon();
