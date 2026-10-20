@@ -340,7 +340,9 @@ void SLayer::Construct(const FArguments& InArgs)
 									.Padding(0.0f, 2.0f)
 									[
 										SNew(STextBlock)
-										.Text(LOCTEXT("CachedMeshSpaceLabel", "Mesh Space Additive"))
+										.Text(LOCTEXT("CachedAdditiveSpaceLabel", "Additive Space"))
+										.ToolTipText(LOCTEXT("CachedAdditiveSpaceLabelToolTip",
+										"The space the dynamic additive is created in.\nMesh Space: rotations relative to the component.\nRoot Space: rotations relative to the root bone, following any root rotation (yaw and tilt, e.g. on slopes). The root bone is never modified when applied."))
 									]
 									+ SGridPanel::Slot(1, 2)
 									.VAlign(VAlign_Center)
@@ -348,7 +350,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(SLayerMemberView)
 										.RowGenerator(LayerRowGenerator)
-										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive))
+										.Member(GET_MEMBER_NAME_CHECKED(UUAFLayer, DynamicAdditiveSpace))
 									]
 								]
 								+ SHorizontalBox::Slot() // Cached additive pose output, centred against the full height of the settings rows

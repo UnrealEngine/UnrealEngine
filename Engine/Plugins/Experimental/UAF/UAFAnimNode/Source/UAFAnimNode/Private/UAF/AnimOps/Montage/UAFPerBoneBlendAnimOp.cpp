@@ -3,6 +3,7 @@
 #include "UAF/AnimOps/Montage/UAFPerBoneBlendAnimOp.h"
 
 #include "Animation/SkeletonRemappingRegistry.h"
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -69,6 +70,16 @@ namespace UE::UAF
 		{
 			// B is empty, initialize it with the same space as A
 			InputRefB.GetMutable().InitPoseWithValueSpace(InputRefA.Get().GetValueSpace());
+		}
+		else if (InputRefA.Get().GetValueSpace() != InputRefB.Get().GetValueSpace())
+		{
+			// Neither input is empty and their spaces differ (e.g. additives in different spaces), return an empty pose.
+			FPoseValueBundleStack EmptyBundle(Evaluator.GetActiveNamedSet());
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+			UE_LOGFMT(LogAnimation, Error,
+				"FUAFPerBoneBlendAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{SpaceA}] - Input B [{SpaceB}]. Returning an empty pose instead.",
+				InputRefA.Get().GetValueSpace().ToString(), InputRefB.Get().GetValueSpace().ToString());
+			return;
 		}
 
 		FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());

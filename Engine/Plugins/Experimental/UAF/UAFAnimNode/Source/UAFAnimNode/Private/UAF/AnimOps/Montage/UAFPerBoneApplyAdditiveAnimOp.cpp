@@ -2,10 +2,10 @@
 
 #include "UAF/AnimOps/Montage/UAFPerBoneApplyAdditiveAnimOp.h"
 
+#include "Animation/AnimTypes.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/AnimOps/Montage/UAFPerBoneBlendAnimOp.h"
-#include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
-#include "UAF/ValueRuntime/Transformers/BoneSpace.h"
+#include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 namespace UE::UAF
@@ -67,37 +67,26 @@ namespace UE::UAF
 
 			UE_LOGF(LogAnimation, Warning, "FUAFPerBoneApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead.");
 		}
+		else if (Base.IsAdditive())
+		{
+			FPoseValueBundleStack EmptyBundle(Evaluator.GetActiveNamedSet());
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+			UE_LOGF(LogAnimation, Error, "FUAFPerBoneApplyAdditiveAnimOp::EvaluateValues - The base input is additive. Cannot apply the additive, pushing an empty pose instead.");
+			return;
+		}
 
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
 		check(&Base.GetNamedSet() == &Additive.GetNamedSet());
-
-		// If our additive input is in mesh rotation space, we ensure our base is in that space as well
-		bool bHasToConvertBaseToMeshSpace = false;
-		if (Additive.GetValueSpace().GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation)
-		{
-			const FValueSpace BaseSpace = Base.GetValueSpace();
-			bHasToConvertBaseToMeshSpace = BaseSpace.GetMixedSpaceFlags() != EMixedSpaceFlags::MeshRotation;
-		}
-
-		if (bHasToConvertBaseToMeshSpace)
-		{
-			Transformers::FBoneSpace::LocalToMeshRotation(Base, Base);
-		}
 
 		if (Skeleton != nullptr && !BoneWeights.IsEmpty())
 		{
 			FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 			BuildPerBoneValueWeights(Evaluator, Skeleton, BoneWeights, UniformWeight, PerValueWeights);
-			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, PerValueWeights, UniformWeight, Base);
+			FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(Evaluator, Base, Additive, &PerValueWeights, UniformWeight);
 		}
 		else
 		{
-			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, UniformWeight, Base);
-		}
-
-		if (bHasToConvertBaseToMeshSpace)
-		{
-			Transformers::FBoneSpace::MeshRotationToLocal(Base, Base);
+			FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(Evaluator, Base, Additive, nullptr, UniformWeight);
 		}
 
 		Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));

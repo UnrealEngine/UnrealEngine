@@ -32,8 +32,9 @@ namespace UE::UAF::Transformers
 		// Setup our output using the value space of our base and making it additive
 		FValueSpace OutputSpace = Base.GetValueSpace();
 		checkf(OutputSpace.GetType() == EValueSpaceType::Local
-			|| (OutputSpace.GetType() == EValueSpaceType::Mixed && OutputSpace.GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation),
-			TEXT("We can only create local and mesh space additives"));
+			|| (OutputSpace.GetType() == EValueSpaceType::Mixed
+				&& (OutputSpace.GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation || OutputSpace.GetMixedSpaceFlags() == EMixedSpaceFlags::RootRotation)),
+			TEXT("We can only create local, mesh space and root space additives"));
 		checkf(!OutputSpace.IsAdditive() && !Input.GetValueSpace().IsAdditive(), TEXT("Inputs cannot be additive"));
 		OutputSpace.SetIsAdditive(true);
 
@@ -147,11 +148,15 @@ namespace UE::UAF::Transformers
 
 		const FValueSpace BaseSpace = Base.GetValueSpace();
 		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
+		// Only the rotation space has to match, other mixed space flags (e.g. mesh scale) do not affect how additives are applied.
+		constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
 		checkf(BaseSpace.GetType() == EValueSpaceType::Local
-			|| (BaseSpace.GetType() == EValueSpaceType::Mixed && !!(BaseSpace.GetMixedSpaceFlags() & EMixedSpaceFlags::MeshRotation)), TEXT("Base must be in local or mesh space to apply an additive"));
+			|| (BaseSpace.GetType() == EValueSpaceType::Mixed && EnumHasAnyFlags(BaseSpace.GetMixedSpaceFlags(), RotationSpaceFlags)), TEXT("Base must be in local, mesh or root space to apply an additive"));
 		checkf(!BaseSpace.IsAdditive(), TEXT("Base input cannot be in additive space"));
 		checkf(AdditiveSpace.IsAdditive(), TEXT("Additive input must be in additive space"));
-		checkf(BaseSpace.GetType() == AdditiveSpace.GetType(), TEXT("Additive value space must match the base (local or mesh space additive)"));
+		checkf(BaseSpace.GetType() == AdditiveSpace.GetType()
+			&& (BaseSpace.GetMixedSpaceFlags() & RotationSpaceFlags) == (AdditiveSpace.GetMixedSpaceFlags() & RotationSpaceFlags),
+			TEXT("Additive value space must match the base (local, mesh or root space additive)"));
 
 		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)

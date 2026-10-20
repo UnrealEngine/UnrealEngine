@@ -167,7 +167,7 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 				FUAFMakeAndCacheAdditivePoseNodeDesc Desc;
 				Desc.AdditiveCachedPoseName = AdditiveLayerCachedPoseName;
 				Desc.CachedPoseName = AdditiveCounterCachedPoseName;
-				Desc.bCreateMeshSpaceAdditive = bCreateMeshSpaceAdditive;
+				Desc.AdditiveSpace = DynamicAdditiveSpace;
 				// The layer output will be the pose already on the stack, so the cached pose needs to act as the opposite to what the layer is set to
 				Desc.CachedPoseMakeAdditiveRole = LayerMakeDynamicAdditiveRole == EUAFMakeDynamicAdditivePoseRole::Source ? EUAFMakeDynamicAdditivePoseRole::Base : EUAFMakeDynamicAdditivePoseRole::Source;
 				Desc.bKeepPoseOnStack = !IsCacheOnly();
@@ -230,6 +230,17 @@ void UUAFLayer::BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNot
 	if (UUAFLayerStack_EditorData* OuterEditorData = Cast<UUAFLayerStack_EditorData>(GetOuter()))
 	{
 		OuterEditorData->BroadcastLayerStackChanged(InType, bNotifyLayerLayoutChanges);
+	}
+}
+
+void UUAFLayer::PostLoad()
+{
+	Super::PostLoad();
+
+	if (bCreateMeshSpaceAdditive_DEPRECATED)
+	{
+		DynamicAdditiveSpace = UE::UAF::EUAFAdditiveSpace::Mesh;
+		bCreateMeshSpaceAdditive_DEPRECATED = false;
 	}
 }
 

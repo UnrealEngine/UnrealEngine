@@ -14,6 +14,22 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFMakeDynamicAdditiveNode>(Context, *this);
 	}
 
+#if WITH_EDITORONLY_DATA
+	TInstancedStruct<FUAFAnimNodeDesc> FUAFMakeDynamicAdditiveNodeDesc::Upgrade(TConstArrayView<FName> ConnectedInputNames) const
+	{
+		// Unset means local space, which is what AdditiveSpace already defaults to.
+		if (!bMeshSpaceAdditive_DEPRECATED)
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>();
+		}
+
+		FUAFMakeDynamicAdditiveNodeDesc Upgraded = *this;
+		Upgraded.AdditiveSpace = EUAFAdditiveSpace::Mesh;
+		Upgraded.bMeshSpaceAdditive_DEPRECATED = false;
+		return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFMakeDynamicAdditiveNodeDesc>(MoveTemp(Upgraded));
+	}
+#endif
+
 	FUAFMakeDynamicAdditiveNode::FUAFMakeDynamicAdditiveNode(FUAFAnimGraphUpdateContext& Context, const FUAFMakeDynamicAdditiveNodeDesc& InData)
 		: FUAFAnimNode(Context)
 		, Data(InData)
@@ -40,7 +56,7 @@ namespace UE::UAF
 			AddChild(BaseChild);
 			AddChild(SourceChild);
 
-			MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(Data.bMeshSpaceAdditive);
+			MakeDynamicAdditiveAnimOp.SetAdditiveSpace(Data.AdditiveSpace);
 			SetPostAnimOp(&MakeDynamicAdditiveAnimOp);
 		}
 		else

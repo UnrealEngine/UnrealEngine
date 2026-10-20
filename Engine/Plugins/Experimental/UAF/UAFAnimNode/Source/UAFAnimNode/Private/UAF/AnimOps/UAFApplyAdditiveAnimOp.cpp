@@ -4,6 +4,7 @@
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 
 #include "Animation/SkeletonRemappingRegistry.h"
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
@@ -68,38 +69,109 @@ namespace UE::UAF
 		
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
 		check(&Base.GetNamedSet() == &Additive.GetNamedSet());
-		
-		// If our additive input is in mesh rotation space, we ensure our base is in that space as well
-		bool bHasToConvertBaseToMeshSpace = false;
-		if (Additive.GetValueSpace().GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation)
-		{
-			const FValueSpace BaseSpace = Base.GetValueSpace();
-			bHasToConvertBaseToMeshSpace = BaseSpace.GetMixedSpaceFlags() != EMixedSpaceFlags::MeshRotation;
-		}
-
-		// Modify our base input in-place
-		if (bHasToConvertBaseToMeshSpace)
-		{
-			Transformers::FBoneSpace::LocalToMeshRotation(Base, Base);
-		}
 
 		if (OptionalBlendMask)
 		{
 			FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 			BuildPerValueWeights(Evaluator, Base, PerValueWeights);
-			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, PerValueWeights, AdditiveWeight, Base);
+			ApplyInAdditiveSpace(Evaluator, Base, Additive, &PerValueWeights, AdditiveWeight);
 		}
 		else
 		{
-			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, AdditiveWeight, Base);
+			ApplyInAdditiveSpace(Evaluator, Base, Additive, nullptr, AdditiveWeight);
 		}
 		
-		if (bHasToConvertBaseToMeshSpace)
+		Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));
+	}
+
+	void FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace(const FUAFAnimOpValueEvaluator& Evaluator, FPoseValueBundle& Base, const FPoseValueBundle& Additive,
+		const FValueBundle* PerValueWeights, float DefaultWeight)
+	{
+		constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
+		const FValueSpace BaseSpace = Base.GetValueSpace();
+		const FValueSpace AdditiveSpace = Additive.GetValueSpace();
+		const EMixedSpaceFlags BaseRotationSpace = BaseSpace.GetMixedSpaceFlags() & RotationSpaceFlags;
+		const EMixedSpaceFlags AdditiveRotationSpace = AdditiveSpace.GetMixedSpaceFlags() & RotationSpaceFlags;
+
+		// Only the rotation space has to match, other mixed space flags (e.g. mesh scale) do not affect how additives are applied.
+		// A base without a rotation space is converted into the rotation space of the additive.
+		// A base in any other rotation space is left untouched.
+		const bool bIsBaseInAdditiveRotationSpace = BaseSpace.GetType() == AdditiveSpace.GetType() && BaseRotationSpace == AdditiveRotationSpace;
+		const bool bConvertBase = !bIsBaseInAdditiveRotationSpace && BaseRotationSpace == EMixedSpaceFlags::None && AdditiveRotationSpace != EMixedSpaceFlags::None;
+		if (!bIsBaseInAdditiveRotationSpace && !bConvertBase)
 		{
-			Transformers::FBoneSpace::MeshRotationToLocal(Base, Base);
+			UE_LOGFMT(LogAnimation, Error,
+				"FUAFApplyAdditiveAnimOp::ApplyInAdditiveSpace: The base [{BaseSpace}] must be in local space or in the rotation space of the additive [{AdditiveSpace}]. Skipping the additive.",
+				Base.GetValueSpace().ToString(), Additive.GetValueSpace().ToString());
+			return;
 		}
 
-		Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));
+		// Root space additives are relative to the root bone and must never move it, whatever delta they hold for it.
+		// The bone space conversions skip the root, so its value is the same in local space and in the space of the additive.
+		// Like those conversions, the first bone of the set acts as the root even when the set does not contain the skeleton root.
+		const FAttributeSetIndex RootBoneSetIndex(0);
+		FBoneTransformAnimationAttribute BaseRootTransform;
+		bool bRestoreBaseRoot = false;
+		if (AdditiveRotationSpace == EMixedSpaceFlags::RootRotation)
+		{
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* RootSourceTransforms = Base.FindBoneTransforms();
+			if (RootSourceTransforms == nullptr)
+			{
+				// A base without bone transforms is applied onto the reference pose, so that is the root to keep.
+				if (const TBoundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = Additive.FindBoneTransforms())
+				{
+					const FBoundValueMap* ReferenceMap = Base.GetNamedSet().GetDefaultAttributeValues().GetBoundValueMaps().Find(AdditiveBoneTransforms->GetMappingKey());
+					RootSourceTransforms = Cast<FBoneTransformAnimationAttribute>(ReferenceMap);
+				}
+			}
+
+			if (RootSourceTransforms != nullptr && RootSourceTransforms->Num() > 0)
+			{
+				BaseRootTransform = RootSourceTransforms->GetValue(RootBoneSetIndex);
+				bRestoreBaseRoot = true;
+			}
+		}
+
+		if (bConvertBase)
+		{
+			if (AdditiveRotationSpace == EMixedSpaceFlags::MeshRotation)
+			{
+				Transformers::FBoneSpace::LocalToMeshRotation(Base, Base);
+			}
+			else if (AdditiveRotationSpace == EMixedSpaceFlags::RootRotation)
+			{
+				Transformers::FBoneSpace::LocalToRootRotation(Base, Base);
+			}
+		}
+
+		if (PerValueWeights != nullptr)
+		{
+			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, *PerValueWeights, DefaultWeight, Base);
+		}
+		else
+		{
+			Transformers::FApplyAdditiveSpace::Apply(Evaluator.GetTransformerMap(), Base, Additive, DefaultWeight, Base);
+		}
+
+		if (bConvertBase)
+		{
+			if (AdditiveRotationSpace == EMixedSpaceFlags::MeshRotation)
+			{
+				Transformers::FBoneSpace::MeshRotationToLocal(Base, Base);
+			}
+			else if (AdditiveRotationSpace == EMixedSpaceFlags::RootRotation)
+			{
+				Transformers::FBoneSpace::RootRotationToLocal(Base, Base);
+			}
+		}
+
+		if (bRestoreBaseRoot)
+		{
+			if (TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = Base.FindBoneTransforms())
+			{
+				OutputBoneTransforms->SetValue(RootBoneSetIndex, BaseRootTransform);
+			}
+		}
 	}
 
 	void FUAFApplyAdditiveAnimOp::SetAdditiveWeight(const float InWeight)
@@ -124,9 +196,9 @@ namespace UE::UAF
 			return;
 		}
 		
-		if (UUAFSkeletonBlendMask* BlendMask = Cast<UUAFSkeletonBlendMask>(OptionalBlendMask))
+		if (const UUAFSkeletonBlendMask* BlendMask = Cast<UUAFSkeletonBlendMask>(OptionalBlendMask))
 		{
-			UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
+			const UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
 			const TObjectPtr<USkeleton> SourceSkeleton = BlendMask->GetSkeleton();
 			const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
 			const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 

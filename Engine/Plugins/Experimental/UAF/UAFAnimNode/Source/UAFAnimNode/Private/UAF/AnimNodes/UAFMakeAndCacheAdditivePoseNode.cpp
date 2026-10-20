@@ -9,6 +9,22 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFMakeAndCacheAdditivePoseNode>(Context, *this);
 	}
 
+#if WITH_EDITORONLY_DATA
+	TInstancedStruct<FUAFAnimNodeDesc> FUAFMakeAndCacheAdditivePoseNodeDesc::Upgrade(TConstArrayView<FName> ConnectedInputNames) const
+	{
+		// Unset means local space, which is what AdditiveSpace already defaults to.
+		if (!bCreateMeshSpaceAdditive_DEPRECATED)
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>();
+		}
+
+		FUAFMakeAndCacheAdditivePoseNodeDesc Upgraded = *this;
+		Upgraded.AdditiveSpace = EUAFAdditiveSpace::Mesh;
+		Upgraded.bCreateMeshSpaceAdditive_DEPRECATED = false;
+		return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFMakeAndCacheAdditivePoseNodeDesc>(MoveTemp(Upgraded));
+	}
+#endif
+
 	FUAFMakeAndCacheAdditivePoseNode::FUAFMakeAndCacheAdditivePoseNode(FUAFAnimGraphUpdateContext& Context, const FUAFMakeAndCacheAdditivePoseNodeDesc& InDesc)
 	: FUAFModifierAnimNode(Context)
 	{
@@ -18,7 +34,7 @@ namespace UE::UAF
 		PushCachedPoseAnimOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(InDesc.CachedPoseName.GetValue(Context.GetVariablesOwner())));
 		CacheAdditivePoseAnimOp.SetCachedPoseKey(FUAFCachedPoseKey::FromName(InDesc.AdditiveCachedPoseName.GetValue(Context.GetVariablesOwner())));
 
-		MakeDynamicAdditiveAnimOp.SetMeshSpaceAdditive(InDesc.bCreateMeshSpaceAdditive);
+		MakeDynamicAdditiveAnimOp.SetAdditiveSpace(InDesc.AdditiveSpace);
 
 		if (InDesc.bKeepPoseOnStack)
 		{
