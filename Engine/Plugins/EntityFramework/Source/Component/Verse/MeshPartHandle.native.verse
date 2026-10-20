@@ -38,7 +38,7 @@ mesh_part_handle_data<epic_internal><native> := struct<epic_internal>:
 # Lets native code build a mesh_part_handle (<constructor> can't be <native_callable>).
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeMeshPartHandle<constructor><epic_internal>(MeshPartHandleData:mesh_part_handle_data) := mesh_part_handle:
+MakeMeshPartHandle<constructor><epic_internal>(MeshPartHandleData:mesh_part_handle_data)<computes> := mesh_part_handle:
     Entity := MeshPartHandleData.Entity
     Component := MeshPartHandleData.MeshComponent
     MeshPart := MeshPartHandleData.MeshPart
