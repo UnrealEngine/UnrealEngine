@@ -1720,13 +1720,16 @@ namespace FEntityTest
 						for (const FProperty* Property = OverlapHitStruct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 						{
 							FoundProperties << Property->GetName() << TEXT(" ");
-							if (Property->IsA<FObjectPropertyBase>() && Property->GetName().Contains(TEXT("MeshPart")))
+							// Reflected names come from the Verse fields in CollisionQuery.native.verse, which are
+							// SourceMeshHandle/TargetMeshHandle (renamed from SourceMeshPart/TargetMeshPart), so this
+							// matches both mesh_part_handle properties.
+							if (Property->IsA<FObjectPropertyBase>() && Property->GetName().Contains(TEXT("MeshHandle")))
 							{
 								++NumMeshHitObjectProperties;
 							}
 						}
 
-						// SourceMeshPart and TargetMeshPart.
+						// SourceMeshHandle and TargetMeshHandle.
 						TestEqual(*FString::Printf(TEXT("overlap_hit should reflect 2 mesh_part_handle object properties. Found: %s"), FoundProperties.ToString()), NumMeshHitObjectProperties, 2);
 					});
 
@@ -1742,7 +1745,10 @@ namespace FEntityTest
 						for (const FProperty* Property = CollisionHitStruct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 						{
 							const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
-							if (ObjectProperty != nullptr && Property->GetName().Contains(TEXT("MeshPart")))
+							// Reflected names come from the Verse fields in CollisionQuery.native.verse, which are
+							// SourceMeshHandle/TargetMeshHandle (renamed from SourceMeshPart/TargetMeshPart), so this
+							// matches both mesh_part_handle properties.
+							if (ObjectProperty != nullptr && Property->GetName().Contains(TEXT("MeshHandle")))
 							{
 								MeshHitProperties.Add(ObjectProperty);
 							}

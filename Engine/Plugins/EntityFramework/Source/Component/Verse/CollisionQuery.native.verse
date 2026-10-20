@@ -5,7 +5,7 @@ using { /Verse.org/SpatialMath }
 
 # @deprecated/@experimental only suppress the warnings from setting deprecated fields and calling
 # MakeMeshPartHandle; native callers don't see them.
-@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshPart/TargetMeshPart instead."}
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHandle/TargetMeshHandle instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeOverlapHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InSourceComponent:?component, InTargetComponent:component, InSourceGlobalTransform:transform, InSourceVolume:collision_volume, InTargetVolume:collision_element, InMeshPartCache:?mesh_part_cache):overlap_hit =
@@ -19,8 +19,8 @@ MakeOverlapHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_par
         # a path that runs per query result and per contact. Native supplies a pooled instance.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
 
 @doc("{
 }The results of an overlap query. See entity.FindOverlapHits(). We will get one overlap_hit for {
@@ -48,11 +48,11 @@ overlap_hit<public><native> := struct<epic_internal>:
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the source end of the hit")
-    SourceMeshPart<public>:mesh_part_handle
+    SourceMeshHandle<public>:mesh_part_handle
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the target end of the hit")
-    TargetMeshPart<public>:mesh_part_handle
+    TargetMeshHandle<public>:mesh_part_handle
 
     # TODO: This is currently commented out because bounded_box is epic_internal, and structs cannot have internal fields
     # For now, bounded_box is epic_internal. This is a struct so we can't have epic_internal members
@@ -60,7 +60,7 @@ overlap_hit<public><native> := struct<epic_internal>:
     #IntersectionBounds<public>:bounded_box
 
 # @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there.
-@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshPart/TargetMeshPart instead."}
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHandle/TargetMeshHandle instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeSweepHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InSourceComponent:?component, InTargetComponent:component, InSourceStartGlobalTransform:transform, InSourceHitTranslation:vector3, InSourceHitDistance:float, InContactPosition:vector3, InContactNormal:vector3, InContactFaceNormal:vector3, InSourceVolume:collision_volume, InTargetVolume:collision_element, InMeshPartCache:?mesh_part_cache):sweep_hit =
@@ -79,8 +79,8 @@ MakeSweepHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_
         # they are passed in rather than constructed here.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
 
 @doc("{
 }The results of a sweep query. See entity.FindSweepHits(). We will get one sweep_hit for {
@@ -113,11 +113,11 @@ sweep_hit<public><native> := struct<epic_internal>:
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the source end of the hit")
-    SourceMeshPart<public>:mesh_part_handle
+    SourceMeshHandle<public>:mesh_part_handle
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the target end of the hit")
-    TargetMeshPart<public>:mesh_part_handle
+    TargetMeshHandle<public>:mesh_part_handle
 
     @doc("The Distance along the sweep at which SourceVolume touches TargetVolume.")
     SourceHitDistance<public><native>:float = 0.0
@@ -162,13 +162,13 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 
 
 # @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there.
-@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshPart/TargetMeshPart instead."}
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHandle/TargetMeshHandle instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeCollisionHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InMeshPartCache:?mesh_part_cache):collision_hit =
     collision_hit:
-        SourceMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshPart := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
         ContactPoints := InContactPoints
 
 @available{MinUploadedAtFNVersion := 4300}
@@ -179,11 +179,11 @@ collision_hit<public><native> := struct<epic_internal>:
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the source end of the hit")
-    SourceMeshPart<public>:mesh_part_handle
+    SourceMeshHandle<public>:mesh_part_handle
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the target end of the hit")
-    TargetMeshPart<public>:mesh_part_handle
+    TargetMeshHandle<public>:mesh_part_handle
 
     @doc("Array of physical contact points between the two meshes/mesh_parts.")
     ContactPoints<public><native>:[]contact_point
