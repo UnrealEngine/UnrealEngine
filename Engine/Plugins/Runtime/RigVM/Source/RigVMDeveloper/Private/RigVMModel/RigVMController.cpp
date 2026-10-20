@@ -1522,6 +1522,28 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 		}
 	}
 
+	// Emit a stored display name only when the pin would show another name without it. An interface node's pin
+	// stands for the library node's pin, and SetPinDisplayName relays to it, so the library pin's name is read.
+	const URigVMFunctionInterfaceNode* InterfaceNode = Cast<URigVMFunctionInterfaceNode>(Node);
+	const bool bNodeExists = !Commands.IsEmpty() || InterfaceNode;
+	if (bNodeExists && !Node->IsA<URigVMFunctionReferenceNode>())
+	{
+		for (const URigVMPin* Pin : Node->GetAllPinsRecursively())
+		{
+			const URigVMPin* DisplayNamePin = InterfaceNode ? InterfaceNode->FindReferencedPin(Pin) : Pin;
+			const bool bDefinesShownName = DisplayNamePin &&
+				!DisplayNamePin->DisplayName.IsNone() &&
+				!DisplayNamePin->DisplayName.IsEqual(DisplayNamePin->GetDerivedDisplayName(), ENameCase::CaseSensitive);
+			if (bDefinesShownName)
+			{
+				Commands.Add(FString::Printf(TEXT("%s.set_pin_display_name('%s', %s)"),
+					*InControllerExpression,
+					*GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
+					*RigVMPythonUtils::StringToPythonString(DisplayNamePin->DisplayName.ToString())));
+			}
+		}
+	}
+
 	return Commands;
 }
 

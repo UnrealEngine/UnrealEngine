@@ -205,6 +205,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API FName GetDisplayName() const;
 
+	// Returns the display label the pin shows when it stores none: the node's name for the pin,
+	// else the struct member's display text, else the pin's name
+	UE_API FName GetDerivedDisplayName() const;
+
 	// Returns the direction of the pin
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API ERigVMPinDirection GetDirection() const;
