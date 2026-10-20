@@ -5,6 +5,7 @@
 // Core
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
+#include "Templates/SharedPointer.h"
 
 // CoreUObject
 #include "UObject/NameTypes.h"
@@ -13,6 +14,9 @@
 #include "CharacterEditToolBase.generated.h"
 
 #define UE_API CHARACTEREDITTOOLS_API
+
+class FCharacterEditAssetLock;
+class FCharacterEditOperation;
 
 /**
  * Abstract base for the editor "state tools": owns a working edit-state, applies it to a host preview, and
@@ -48,7 +52,22 @@ public:
 	 */
 	UE_API virtual void Shutdown();
 
+	/** Attaches the tool to the lock of the asset it edits. The tool's session owner calls this; null detaches it. */
+	UE_API void SetAssetLock(TSharedPtr<FCharacterEditAssetLock> InLock);
+
+	/** The asset this tool edits, or null when the tool is detached or the asset has gone. */
+	UE_API UObject* GetEditedAsset() const;
+
 protected:
+	/**
+	 * Starts a script-facing operation on the edited asset. Raises a script error and returns an unacquired
+	 * operation when the tool is detached, its asset has gone, or another operation on the asset is in flight.
+	 */
+	UE_API FCharacterEditOperation BeginScriptOperation(const FString& InOperationName) const;
+
+	/** For script-facing queries: raises a script error and returns false when the tool is detached or its asset has gone. */
+	UE_API bool CheckScriptAttached(const FString& InOperationName) const;
+
 	/** Broadcasts OnChanged only (live edit, no persist). */
 	UE_API void NotifyChanged();
 
@@ -65,6 +84,9 @@ protected:
 	/** Optional undo-transaction label for committing setters; empty falls back to a default. */
 	UPROPERTY(VisibleAnywhere, Transient, NonTransactional, Category = "State")
 	FText TransactionSessionName;
+
+private:
+	TWeakPtr<FCharacterEditAssetLock> AssetLock;
 };
 
 #undef UE_API
