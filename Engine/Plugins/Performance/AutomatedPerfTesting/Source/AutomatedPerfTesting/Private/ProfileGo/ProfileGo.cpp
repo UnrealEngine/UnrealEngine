@@ -50,6 +50,8 @@
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 
+#include <tuple>
+
 
 // Incrementally stream in textures to smooth out memory spikes
 

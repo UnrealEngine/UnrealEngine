@@ -14,6 +14,8 @@
 #include "D3D12RHIPrivate.h"
 #endif
 
+#include <tuple>
+
 
 // Each platform must provide its own implementation of this
 extern D3D12_RESOURCE_STATES GetSkipFastClearEliminateStateFlags();

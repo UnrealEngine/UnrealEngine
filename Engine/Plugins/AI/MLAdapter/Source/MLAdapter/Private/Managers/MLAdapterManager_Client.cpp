@@ -12,6 +12,8 @@
 
 #include "RPCWrapper/Server.h"
 
+#include <tuple>
+
 #define REPORT_NOT_IMPLEMENTED() rpc::this_handler().respond_error("Not implemented yet")
 #define CHECK_AGENTID(AgentID) { \
 	if (HasSession() == false) \

@@ -17,7 +17,6 @@
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include "Traits/IsTriviallyRelocatable.h"
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -870,36 +869,6 @@ decltype(auto) get(TupleType&& val)
 // End of structured binding support //
 ///////////////////////////////////////
 
-// Overload for std::swap - to support swapping of references
-template <typename... Types>
-void swap(const TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
-{
-	VisitTupleElements(
-		[](auto& LhsElement, auto& RhsElement)
-		{
-			using std::swap;
-			swap(LhsElement, RhsElement);
-		},
-		Lhs,
-		Rhs
-	);
-}
-template <typename... Types>
-UE_REWRITE void swap(const TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
-{
-	std::swap(Lhs, AsConst(Rhs));
-}
-template <typename... Types>
-UE_REWRITE void swap(TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
-{
-	std::swap(AsConst(Lhs), Rhs);
-}
-template <typename... Types>
-UE_REWRITE void swap(TTuple<Types&...>& Lhs, TTuple<Types&...>& Rhs)
-{
-	std::swap(AsConst(Lhs), AsConst(Rhs));
-}
-
 // Overload for UE Swap - to support swapping of references
 template <typename... Types>
 void Swap(const TTuple<Types&...>& Lhs, const TTuple<Types&...>& Rhs)
@@ -964,4 +933,5 @@ UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TTuple<Types...>& Tuple)
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/MemoryLayout.h"
 #include "Serialization/StructuredArchive.h"
+#include <tuple>
 #endif

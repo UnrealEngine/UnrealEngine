@@ -9,6 +9,8 @@
 #include <Framework/MultiBox/MultiBoxBuilder.h>
 #include <Framework/Commands/UIAction.h>
 
+#include <tuple>
+
 
 class STextureGraphInsightBatchJobViewRow : public SMultiColumnTableRow<STextureGraphInsightBatchJobView::FItem>
 {

@@ -14,6 +14,8 @@
 #include "StateStreamTypeId.h"
 #include "Templates/SharedPointer.h"
 
+#include <tuple>
+
 namespace UE::StateStream
 {
 	template<typename EntityType>

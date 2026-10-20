@@ -13,6 +13,7 @@
 #include <atomic>
 #include <catch_amalgamated.hpp>
 #include <map>
+#include <tuple>
 #include <vector>
 
 namespace

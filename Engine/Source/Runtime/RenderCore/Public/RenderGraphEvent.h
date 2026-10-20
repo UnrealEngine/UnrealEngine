@@ -19,6 +19,8 @@
 #include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
+#include <tuple>
+
 //////////////////////////////////////////////////////////////////////////
 //
 // GPU Events - Named hierarchical events emitted to external profiling tools.

@@ -22,6 +22,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
+#include <tuple>
+
 namespace UE::StateTree::Compiler::Private
 {
 FAutoConsoleVariable CVarLogStateTreeDependencies(

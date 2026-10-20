@@ -11,6 +11,8 @@
 #include "Async/ParallelFor.h"
 #include "MathUtil.h"
 
+#include <tuple>
+
 namespace UE {
 namespace Geometry {
 

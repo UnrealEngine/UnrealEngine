@@ -63,6 +63,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
 
+#include <tuple>
 #include <type_traits>
 
 // EVerseAccessLevel must stay in sync with uLang::SAccessLevel::EKind (see VVMVerseAccessSpecifier.h).

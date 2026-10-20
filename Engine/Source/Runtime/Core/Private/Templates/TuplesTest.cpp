@@ -337,5 +337,35 @@ bool FTuplesTest::RunTest(const FString& Parameters)
 		TestTupleValues(TTuple<const float&, const int(&)[3]>(Float, Array), AddressesPair);
 		TestTupleValues(TTuple<float&&, const int(&&)[3]>( MoveTemp(Float), MoveTemp(Array)), AddressesPair);
 	}
+
+	// Test that Swap on tuples of references swaps the referred-to objects rather than trying to rebind the references
+	{
+		int32   IntA = 1;
+		int32   IntB = 2;
+		FString StrA = TEXT("A");
+		FString StrB = TEXT("B");
+
+		// Temporary tuples, as returned when dereferencing UE::Zip iterators
+		Swap(Tie(IntA, StrA), Tie(IntB, StrB));
+		check(IntA == 2 && StrA == TEXT("B"));
+		check(IntB == 1 && StrB == TEXT("A"));
+
+		// Lvalue tuples
+		TTuple<int32&, FString&> TupleA = Tie(IntA, StrA);
+		TTuple<int32&, FString&> TupleB = Tie(IntB, StrB);
+		Swap(TupleA, TupleB);
+		check(IntA == 1 && StrA == TEXT("A"));
+		check(IntB == 2 && StrB == TEXT("B"));
+		check(&TupleA.Get<0>() == &IntA && &TupleA.Get<1>() == &StrA);
+		check(&TupleB.Get<0>() == &IntB && &TupleB.Get<1>() == &StrB);
+
+		// Mixed lvalue and temporary tuples
+		Swap(TupleA, Tie(IntB, StrB));
+		check(IntA == 2 && StrA == TEXT("B"));
+		check(IntB == 1 && StrB == TEXT("A"));
+		Swap(Tie(IntA, StrA), TupleB);
+		check(IntA == 1 && StrA == TEXT("A"));
+		check(IntB == 2 && StrB == TEXT("B"));
+	}
 	return true;
 }

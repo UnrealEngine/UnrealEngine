@@ -5,6 +5,7 @@
 #include "Math/BoxSphereBounds.h"
 #include "Math/VectorRegister.h"
 
+#include <tuple>
 #include <type_traits>
 
 namespace UE::StateStream

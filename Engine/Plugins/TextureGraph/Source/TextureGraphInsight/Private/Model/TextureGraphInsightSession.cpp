@@ -14,6 +14,8 @@
 
 #include "Transform/Mix/T_UpdateTargets.h"
 
+#include <tuple>
+
 
 TextureGraphInsightSession::TextureGraphInsightSession() :
 	Record(new SessionRecord()),
