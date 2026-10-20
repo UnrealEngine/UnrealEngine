@@ -53,7 +53,7 @@ namespace AlgoImpl
 		// types, so that InIndex is known to be representable as an IndexType before it is cast.
 		using CompareType = std::make_unsigned_t<std::conditional_t<(sizeof(ArgIndexType) > sizeof(IndexType)), ArgIndexType, IndexType>>;
 		using ReportType [[maybe_unused]] = std::conditional_t<std::is_same_v<ArgIndexType, int32> && std::is_same_v<IndexType, int32>, int32, int64>; // Unused when DO_CHECK=0
-		UE_CHECK_EX_NORETURN(IsNonNegative(InIndex) & IsNonNegative(Num) & ((CompareType)InIndex < (CompareType)Num), UE::Core::Private::OnHeapRemoveAtInvalidIndex((ReportType)InIndex, (ReportType)Num, __FILE__, __LINE__)); // & for one branch
+		UE_CHECK_EX_NORETURN(IsNonNegative(InIndex) & IsNonNegative(Num) & ((CompareType)InIndex < (CompareType)Num), UE::Core::Private::OnHeapRemoveAtInvalidIndex((ReportType)InIndex, (ReportType)Num, __FILE__, __LINE__)); //-V792
 		const IndexType Index = (IndexType)InIndex;
 
 		const IndexType Last = (IndexType)(Num - 1);
