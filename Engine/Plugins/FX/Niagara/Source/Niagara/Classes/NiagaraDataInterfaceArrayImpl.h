@@ -234,6 +234,9 @@ struct FNDIArrayInstanceData_RenderThreadBase
 
 	bool IsReadOnly() const { return CountOffset == INDEX_NONE; }
 
+	/** Empty buffer matching the read template's format, for stages that can't be given the RW storage. */
+	NIAGARA_API static FRHIShaderResourceView* GetDummyReadSRV(EPixelFormat PixelFormat);
+
 	FNiagaraGpuComputeDispatchInterface* ComputeInterface = nullptr;
 
 	FBufferRHIRef				ArrayBuffer;
@@ -1056,7 +1059,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		InstanceData_GT->~FNDIArrayInstanceData_GameThread<TArrayType>();
 	}
 
-	virtual void SetShaderParameters(FShaderParameters* ShaderParameters, FNiagaraSystemInstanceID SystemInstanceID) const override
+	virtual void SetShaderParameters(FShaderParameters* ShaderParameters, FNiagaraSystemInstanceID SystemInstanceID, bool bReadBufferBound) const override
 	{
 		const auto* InstanceData_RT = &PerInstanceData_RenderThread.FindChecked(SystemInstanceID);
 		if ( InstanceData_RT->IsReadOnly() )
@@ -1070,6 +1073,21 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			ShaderParameters->ArrayBufferParams.X	= (int32)InstanceData_RT->CountOffset;
 			ShaderParameters->ArrayBufferParams.Y	= InstanceData_RT->NumElements;
 			ShaderParameters->ArrayRWBuffer			= InstanceData_RT->ArrayUAV;
+
+			if constexpr (FNDIArrayImplHelper<TArrayType>::bSupportsGPU)
+			{
+				// This stage only reads but another stage writes, so the storage is RW and can't be bound as the read buffer
+				if ( bReadBufferBound )
+				{
+					ShaderParameters->ArrayBufferParams	= FIntPoint::ZeroValue;
+					ShaderParameters->ArrayReadBuffer	= FNDIArrayInstanceData_RenderThreadBase::GetDummyReadSRV(FNDIArrayImplHelper<TArrayType>::ReadPixelFormat);
+					if ( !bLoggedReadOnlyStageError )
+					{
+						bLoggedReadOnlyStageError = true;
+						UE_LOGF(LogNiagara, Error, "Array data interface '%ls' is read by a GPU stage while another GPU stage in the same system writes to it, the reading stage will see an empty array.", *GetNameSafe(Owner));
+					}
+				}
+			}
 		}
 	}
 
@@ -1396,6 +1414,7 @@ private:
 	TOwnerType*	Owner = nullptr;
 	bool bShouldSyncToGpu = false;
 	bool bShouldSyncToCpu = false;
+	mutable bool bLoggedReadOnlyStageError = false;	// Render thread only, logged once per data interface rather than per system instance
 
 	TMap<FNiagaraSystemInstanceID, FNDIArrayInstanceData_GameThread<TArrayType>*>	PerInstanceData_GameThread;
 	TMap<FNiagaraSystemInstanceID, FNDIArrayInstanceData_RenderThread<TArrayType>>	PerInstanceData_RenderThread;
