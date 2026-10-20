@@ -225,6 +225,66 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Value for 'Bar'", Target.TestNameMap.FindRef(FName(TEXT("Bar"))), 200);
 		});
 
+		It("TMap<FTopLevelAssetPath, int32> round-trips with keys saved as strings", [this]()
+		{
+			const FTopLevelAssetPath PathA(TEXT("/Game/Foo"), TEXT("Alpha"));
+			const FTopLevelAssetPath PathB(TEXT("/Script/Engine"), TEXT("Beta"));
+
+			FJsonObjectConverterContainers Source;
+			Source.TestTopLevelAssetPathMap.Add(PathA, 100);
+			Source.TestTopLevelAssetPathMap.Add(PathB, 200);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* MapJson = nullptr;
+			if (TestTrue("Map exported as object", Json->TryGetObjectField(TEXT("testTopLevelAssetPathMap"), MapJson)))
+			{
+				TestTrue("Key A is the path string", (*MapJson)->HasField(TEXT("/Game/Foo.Alpha")));
+				TestTrue("Key B is the path string", (*MapJson)->HasField(TEXT("/Script/Engine.Beta")));
+			}
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestTopLevelAssetPathMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for PathA", Target.TestTopLevelAssetPathMap.FindRef(PathA), 100);
+			TestEqual("Value for PathB", Target.TestTopLevelAssetPathMap.FindRef(PathB), 200);
+		});
+
+		It("TMap<FSoftObjectPath, int32> round-trips with keys saved as strings", [this]()
+		{
+			const FSoftObjectPath PathA(TEXT("/Game/Foo.Alpha"));
+			const FSoftObjectPath PathB(TEXT("/Script/Engine.Beta:SubObject"));
+
+			FJsonObjectConverterContainers Source;
+			Source.TestSoftObjectPathMap.Add(PathA, 100);
+			Source.TestSoftObjectPathMap.Add(PathB, 200);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* MapJson = nullptr;
+			if (TestTrue("Map exported as object", Json->TryGetObjectField(TEXT("testSoftObjectPathMap"), MapJson)))
+			{
+				TestTrue("Key A is the path string", (*MapJson)->HasField(TEXT("/Game/Foo.Alpha")));
+				TestTrue("Key B is the path string", (*MapJson)->HasField(TEXT("/Script/Engine.Beta:SubObject")));
+			}
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestSoftObjectPathMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for PathA", Target.TestSoftObjectPathMap.FindRef(PathA), 100);
+			TestEqual("Value for PathB", Target.TestSoftObjectPathMap.FindRef(PathB), 200);
+		});
+
 		It("TOptional<int32> with a set value round-trips", [this]()
 		{
 			FJsonObjectConverterContainers Source;

@@ -11,6 +11,8 @@
 #include "UObject/StrProperty.h"
 #include "UObject/Utf8StrProperty.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "JsonUtilitiesModularFeature.h"
 #include "UObject/FieldPathProperty.h"
 #include "JsonSchema/JsonSchemaMetadata.h"
@@ -674,7 +676,13 @@ private:
 			KeyEnum = KeyByteProperty->Enum;
 		}
 
-		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>() || KeyEnum)
+		// These structs export to and import from a single string via text export/import, so they are valid object keys.
+		const FStructProperty* KeyStructProperty = CastField<FStructProperty>(MapProperty.KeyProp);
+		const bool bIsAssetPathKey = KeyStructProperty &&
+			(KeyStructProperty->Struct == FTopLevelAssetPath::StaticStruct() ||
+			KeyStructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get());
+
+		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>() || KeyEnum || bIsAssetPathKey)
 		{
 			// Enum keys are a closed set; constrain them via propertyNames (mirroring the enum
 			// list a bare enum property gets) instead of leaving callers to guess.

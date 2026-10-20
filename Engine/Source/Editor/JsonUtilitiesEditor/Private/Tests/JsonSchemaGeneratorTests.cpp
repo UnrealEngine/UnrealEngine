@@ -908,6 +908,51 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should generate valid JSON schema from a Map property w/ TopLevelAssetPath key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestTopLevelAssetPathMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestTopLevelAssetPathMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					// Like string/name keys, the key is a free-form string, so there is no propertyNames constraint.
+					TestFalse("PropertyNames", Schema->HasField(TEXT("propertyNames")));
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ SoftObjectPath key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestSoftObjectPathMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestSoftObjectPathMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					TestFalse("PropertyNames", Schema->HasField(TEXT("propertyNames")));
+				});
+
+			It(
 				"Should generate valid JSON schema from a Map property w/ Enum key",
 				[this]() -> void
 				{

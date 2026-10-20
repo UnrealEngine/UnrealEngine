@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "StructUtils/InstancedStruct.h"
@@ -205,6 +206,18 @@ struct FJsonSchemaGeneratorFakeStruct
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TMap<EJsonSchemaGeneratorFakeEnum, float> TestEnumMap;
+
+	/**
+	 * TestTopLevelAssetPathMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FTopLevelAssetPath, float> TestTopLevelAssetPathMap;
+
+	/**
+	 * TestSoftObjectPathMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FSoftObjectPath, float> TestSoftObjectPathMap;
 
 	/**
 	 * TestByteEnumMapDesc

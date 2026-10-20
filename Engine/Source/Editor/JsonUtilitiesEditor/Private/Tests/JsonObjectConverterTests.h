@@ -10,6 +10,7 @@
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "JsonObjectConverterTests.generated.h"
@@ -110,6 +111,12 @@ struct FJsonObjectConverterContainers
 
 	UPROPERTY()
 	TMap<FName, int32> TestNameMap;
+
+	UPROPERTY()
+	TMap<FTopLevelAssetPath, int32> TestTopLevelAssetPathMap;
+
+	UPROPERTY()
+	TMap<FSoftObjectPath, int32> TestSoftObjectPathMap;
 
 	UPROPERTY()
 	TOptional<int32> TestOptionalInt;
