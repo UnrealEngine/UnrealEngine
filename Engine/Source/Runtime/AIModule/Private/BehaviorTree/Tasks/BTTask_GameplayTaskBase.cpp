@@ -8,6 +8,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_GameplayTaskBase)
 
+namespace UE::BehaviorTree::Private
+{
+	// Task being cancelled by UBTTask_GameplayTaskBase::AbortTask (behavior trees only run on the game thread)
+	static const UGameplayTask* GameplayTaskBeingAborted = nullptr;
+}
+
 UBTTask_GameplayTaskBase::UBTTask_GameplayTaskBase(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	NodeName = "GameplayTask Base";
@@ -45,6 +51,9 @@ EBTNodeResult::Type UBTTask_GameplayTaskBase::AbortTask(UBehaviorTreeComponent& 
 	{
 		if (bWaitForGameplayTask.GetValue(OwnerComp))
 		{
+			// The deactivation callback is ignored while aborting (bObserverCanFinishTask was cleared above), so skip it.
+			// Logic run by the cancel (e.g. ability end) can stop or restart the tree, leaving no node memory to look up.
+			TGuardValue<const UGameplayTask*> AbortingTaskGuard(UE::BehaviorTree::Private::GameplayTaskBeingAborted, TaskOb);
 			TaskOb->ExternalCancel();
 		}
 		else
@@ -72,6 +81,11 @@ EBTNodeResult::Type UBTTask_GameplayTaskBase::DetermineGameplayTaskResult(UAITas
 
 void UBTTask_GameplayTaskBase::OnGameplayTaskDeactivated(UGameplayTask& Task)
 {
+	if (&Task == UE::BehaviorTree::Private::GameplayTaskBeingAborted)
+	{
+		return;
+	}
+
 	UAITask* AITask = Cast<UAITask>(&Task);
 	if (AITask && AITask->GetAIController() && AITask->GetState() != EGameplayTaskState::Paused)
 	{
