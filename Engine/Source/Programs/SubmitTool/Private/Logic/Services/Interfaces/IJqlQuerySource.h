@@ -45,6 +45,9 @@ private:
 	bool bCancelled = false;
 };
 
+/// InFailureReason is empty on success.
+using FOnJiraLoginComplete = TFunction<void(bool bInSuccess, const FString& InFailureReason)>;
+
 class IJqlQuerySource : public ISubmitToolService
 {
 public:
@@ -52,6 +55,10 @@ public:
 	virtual TSharedPtr<FJqlQueryOperation> QueryJql(const FString& InJql, int32 InMaxResults, const TArray<FString>& InFields, TFunction<void(const FJqlQueryResponse&)> InOnComplete) = 0;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnJiraCredentialsStateChanged, bool /*bAvailable*/);
 	virtual FOnJiraCredentialsStateChanged& OnJiraCredentialsStateChanged() = 0;
+	/// True when SubmitTool can start an interactive Jira login itself (OAuth configured and Jira enabled).
+	virtual bool CanRequestLogin() const = 0;
+	/// Starts the interactive login. InOnComplete (optional) gets false synchronously if the login cannot start, else late or never.
+	virtual void RequestLogin(FOnJiraLoginComplete InOnComplete = nullptr) = 0;
 };
 
 Expose_TNameOf(IJqlQuerySource);

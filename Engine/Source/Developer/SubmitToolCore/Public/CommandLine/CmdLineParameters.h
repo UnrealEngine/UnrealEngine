@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "CmdLineParameter.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/Paths.h"
 
 namespace FSubmitToolCmdLine
@@ -19,6 +20,8 @@ namespace FSubmitToolCmdLine
 	const FString AcceptFailed = TEXT("accept-failed");
 	const FString EventsFile = TEXT("events-file");
 	const FString Update = TEXT("update");
+	const FString JiraLogin = TEXT("jira-login");
+	const FString Timeout = TEXT("timeout");
 	const FString EnableLocks = TEXT("enablelocks");
 	const FString TestMode = TEXT("test-mode");
 	const FString WaitForDebugger = TEXT("wait-for-debugger");
@@ -81,12 +84,14 @@ namespace FSubmitToolCmdLine
 			}
 			OutValue = FString::Join(Names, TEXT(","));
 		}),
-		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate or -update: write that mode's JSON Lines events to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3."), false, nullptr,
+		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate, -update or -jira-login: write that mode's JSON Lines events to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3."), false, nullptr,
 		[](FString& OutValue)
 		{
 			OutValue.TrimQuotesInline();
 		}),
-		MakeShared<FCmdLineParameter>(Update, false, TEXT("Check Horde for a newer SubmitTool, download it, hand the swap to the platform update script and exit. Cannot be combined with -validate, -auto-submit or -accept-failed; does not open a CL. Exit: 0 already current, 7 update staged (wait on the script then re-run to confirm it applied), 4 download timed out, 3 cannot update. With -events-file the result event carries the update script pid."), true),
+		MakeShared<FCmdLineParameter>(Update, false, TEXT("Check Horde for a newer SubmitTool, download it, hand the swap to the platform update script and exit. Cannot be combined with -validate, -jira-login, -auto-submit or -accept-failed; does not open a CL. Exit: 0 already current, 7 update staged (wait on the script then re-run to confirm it applied), 4 download timed out, 3 cannot update. With -events-file the result event carries the update script pid."), true),
+		MakeShared<FCmdLineParameter>(JiraLogin, false, TEXT("Log in to Jira (OAuth) and save the login for SubmitTool runs started afterwards, then exit. Prints the consent URL as JIRA_LOGIN_URL and opens it; the browser must run on this machine. Needs no Perforce arguments and does not open a CL; cannot be combined with -validate, -update, -auto-submit or -accept-failed. Exit: 0 logged in, 4 timed out, 3 cannot log in (including port 8451 in use). With -events-file the login URL and the result are also written as events."), true),
+		MakeShared<FCmdLineParameter>(Timeout, false, TEXT("With -jira-login: seconds to wait for the browser login (default 300)."), false, [](const FString& InValue) { const double Seconds = FCString::Atod(*InValue); return InValue.IsNumeric() && FMath::IsFinite(Seconds) && Seconds > 0.0; }),
 		MakeShared<FCmdLineParameter>(EnableLocks, false, TEXT("Enables lockdown files previously defined by the config by their id")),
 		MakeShared<FCmdLineParameter>(TestMode, false, TEXT("Submit tool launched to execute RPC tests."), true),
 		MakeShared<FCmdLineParameter>(WaitForDebugger, false, TEXT("Submit tool waits for a debugger to attach."), true),
@@ -104,14 +109,31 @@ public:
 
 	const static FCmdLineParameters& Get();
 
+	/// True for a switch -InKey, or -InKey=... unless InKey is a flag.
 	bool Contains(const FString& InKey) const;
 	bool GetValue(const FString& InKey, FString& OutValue) const;
 	bool GetValueArray(const FString& InKey, TArray<FString>& OutValue, FString&& Delimiter = TEXT(",")) const;
 private:
+	struct FParsedCommandLine
+	{
+		uint32 Version = 0;
+		/// As written, so a switch keeps its '-'.
+		TArray<FString> Tokens;
+		/// Without the '-'.
+		TArray<FString> Switches;
+	};
+
 	const static FCmdLineParameters Instance;
 	void ConfigureCoreLimit() const;
 	void ConfigurePerforce() const;
 	void ConfigureTrace() const;
 
+	/// Re-parses only when FCommandLine has changed since the last call.
+	TSharedRef<const FParsedCommandLine> GetParsedCommandLine() const;
+	const FCmdLineParameter* FindDefinition(const FString& InKey) const;
+
 	const TArray<TSharedPtr<FCmdLineParameter>> Parameters;
+
+	mutable FRWLock ParsedLock;
+	mutable TSharedPtr<const FParsedCommandLine> Parsed;
 };

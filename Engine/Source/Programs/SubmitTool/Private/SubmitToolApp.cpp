@@ -22,6 +22,7 @@
 #include "View/SubmitToolMenu.h"
 
 #include "Models/ModelInterface.h"
+#include "HeadlessJiraLogin.h"
 #include "HeadlessUpdate.h"
 #include "HeadlessValidate.h"
 
@@ -289,7 +290,11 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	UE_LOGF(LogSubmitTool, Log, "Version %ls", *FAppVersion::GetVersion());
 
 	TSharedPtr<ITelemetryService> TelemetryService;
-	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Update))
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::JiraLogin))
+	{
+		ExitCode = HeadlessJiraLoginLoop();
+	}
+	else if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Update))
 	{
 		ExitCode = HeadlessUpdateLoop();
 	}

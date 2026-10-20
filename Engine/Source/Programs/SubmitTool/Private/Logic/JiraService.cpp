@@ -41,54 +41,47 @@ FJiraService::~FJiraService()
 {
 	if(JiraRequest.IsValid())
 	{
+		// The completion lambda captures raw this.
+		JiraRequest->OnProcessRequestComplete().Unbind();
 		JiraRequest->CancelRequest();
 	}
 	OnJiraIssuesRetrievedCallback.Unbind();
 }
 
-void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
+void FJiraService::ObtainOAuth(FOnJiraLoginComplete InCallback)
 {
-	if (!Definition.OAuthClientId.IsEmpty() && !bWaitingOAuth)
+	if (!Definition.OAuthClientId.IsEmpty())
 	{
+		// A login already pending still re-opens the consent page: the user may have closed the first one.
+		OAuthWaiters.Add(MoveTemp(InCallback));
 		if (!HttpServerListener.IsValid() || !HttpServerListener->IsListening())
 		{
-			bWaitingOAuth = true;
-			HttpServerListener = MakeUnique<FHttpServerListener>(TEXT("/submittool/code"), EHttpServerRequestVerbs::VERB_GET, 8451, FHttpRequestHandler::CreateLambda([this, InCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+			HttpServerListener = MakeUnique<FHttpServerListener>(TEXT("/submittool/code"), EHttpServerRequestVerbs::VERB_GET, 8451, FHttpRequestHandler::CreateLambda([this](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 			{
-				const FString Html = TEXT(
-					"<html><body>"
-					"<h2>Authentication received</h2>"
-					"<p>You can return to the application.</p>"
-					"</body></html>"
-				);
+				bool bStateMatched = false;
+				OnComplete(MakeOAuthCallbackResponse(Request, UserId.ToString(EGuidFormats::Digits), bStateMatched));
 
-				TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(
-					Html,
-					TEXT("text/html; charset=utf-8")
-				);
-
-				Response->Code = EHttpServerResponseCodes::Ok;
-				OnComplete(MoveTemp(Response));
-
-				if (!Request.QueryParams.Contains(TEXT("state")) || !Request.QueryParams[TEXT("state")].Equals(UserId.ToString(EGuidFormats::Digits)))
+				if (!bStateMatched)
 				{
-					bWaitingOAuth = false;
-					UE_LOGF(LogSubmitTool, Error, "Failed to match user code for OAuth, please try to reauthenticate");
-					InCallback(false);
-					return false;
+					// Not ours, but already answered; pending logins keep waiting.
+					UE_LOGF(LogSubmitTool, Warning, "Ignored a Jira OAuth redirect without this login's state.");
+					return true;
 				}
+
+				// Consumed: a reload or a second tab of this attempt now gets the expired-link page.
+				UserId = FGuid::NewGuid();
 
 				if (Request.QueryParams.Contains(TEXT("code")))
 				{
 					AuthCode = Request.QueryParams[TEXT("code")];
 					UE_LOGF(LogSubmitToolDebug, Log, "Retrieved Jira Auth Code");
-					ExchangeOAuthCode(InCallback);
+					// The exchange answers only the callers waiting so far; later ones wait for their own consent.
+					ExchangeOAuthCode(MoveTemp(OAuthWaiters));
 				}
 				else
 				{
-					bWaitingOAuth = false;
 					UE_LOGF(LogSubmitTool, Error, "Could not obtain Authorization code from Atlassian.");
-					InCallback(false);
+					CompleteOAuth(MoveTemp(OAuthWaiters), false, TEXT("Atlassian returned no authorization code (was the consent declined?)"));
 				}
 
 				return true;
@@ -96,17 +89,38 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 
 			if(!HttpServerListener->StartListening())
 			{
-				UE_LOGF(LogSubmitTool, Error, "Failed to set up Jira OAuth listener.");
-				bWaitingOAuth = false;
-				InCallback(false);
+				CompleteOAuth(MoveTemp(OAuthWaiters), false, TEXT("could not listen on 127.0.0.1:8451 (another SubmitTool, or an earlier -jira-login still waiting?)"));
 				return;
 			}
 		}
 
-		FString Url = FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=offline_access%20read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, UserId.ToString(EGuidFormats::Digits) });
-		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+		FPlatformProcess::LaunchURL(*BuildAuthorizeUrl(), nullptr, nullptr);
 		UE_LOGF(LogSubmitToolDebug, Log, "Sending OAuth request for code");
 	}
+}
+
+FString FJiraService::BuildAuthorizeUrl() const
+{
+	return FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=offline_access%20read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, UserId.ToString(EGuidFormats::Digits) });
+}
+
+TUniquePtr<FHttpServerResponse> FJiraService::MakeOAuthCallbackResponse(const FHttpServerRequest& InRequest, const FString& InExpectedState, bool& bOutStateMatched)
+{
+	const FString* State = InRequest.QueryParams.Find(TEXT("state"));
+	bOutStateMatched = State != nullptr && State->Equals(InExpectedState);
+	const bool bHasCode = InRequest.QueryParams.Contains(TEXT("code"));
+
+	const TCHAR* Body = TEXT("<html><body><h2>Expired login link</h2><p>This login link is from an earlier attempt; use the latest one.</p></body></html>");
+	if (bOutStateMatched)
+	{
+		Body = bHasCode
+			? TEXT("<html><body><h2>Authentication received</h2><p>You can return to the application.</p></body></html>")
+			: TEXT("<html><body><h2>Login not completed</h2><p>Atlassian returned no authorization code. Return to the application to try again.</p></body></html>");
+	}
+
+	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(Body, TEXT("text/html; charset=utf-8"));
+	Response->Code = bOutStateMatched && bHasCode ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::BadRequest;
+	return Response;
 }
 
 bool FJiraService::FetchJiraTickets(bool InForce, bool bInFailSilently)
@@ -129,28 +143,42 @@ void FJiraService::Reset()
 	JiraIssues.Reset();
 }
 
-void FJiraService::QueryIssues(bool bInFailSilently, bool bAllowTokenRefresh)
+bool FJiraService::QueryIssues(bool bInFailSilently, bool bAllowTokenRefresh, const FString& InPageCursor, TSharedPtr<FIssuePages> InPages)
 {
 	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 	if(JiraRequest.IsValid() || Definition.bDisableJira || !CredentialsService->HasJiraCredentials())
 	{
-		return;
+		return false;
 	}
 
 	FHttpModule& HttpModule = FModuleManager::GetModuleChecked<FHttpModule>("HTTP");
 	JiraRequest = HttpModule.Get().CreateRequest();
 
-	JiraRequest->OnProcessRequestComplete().BindLambda([this, bInFailSilently, bAllowTokenRefresh](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) { QueryIssues_HttpRequestComplete(HttpRequest, HttpResponse, bSucceeded, bInFailSilently, bAllowTokenRefresh); });
+	TSharedRef<FIssuePages> Pages = InPages.IsValid() ? InPages.ToSharedRef() : MakeShared<FIssuePages>();
+	if (!InPages.IsValid())
+	{
+		Pages->Account = GetFetchAccount();
+	}
+	JiraRequest->OnProcessRequestComplete().BindLambda([this, bInFailSilently, bAllowTokenRefresh, InPageCursor, Pages](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) { QueryIssues_HttpRequestComplete(HttpRequest, HttpResponse, bSucceeded, bInFailSilently, bAllowTokenRefresh, InPageCursor, Pages); });
 
+	// Newest first: capped fetches keep recent issues.
 	FString Url;
 	if (Definition.OAuthClientId.IsEmpty())
 	{
-		Url = FString::Format(TEXT("https://{0}/rest/api/2/search?maxResults={1}&jql=assignee={2}"), { Definition.ServerAddress, this->MaxResults, CredentialsService->GetUsername()});
+		Url = FString::Format(TEXT("https://{0}/rest/api/2/search?maxResults={1}&jql=assignee={2}%20ORDER%20BY%20created%20DESC"), { Definition.ServerAddress, this->MaxResults, CredentialsService->GetUsername()});
+		if (!InPageCursor.IsEmpty())
+		{
+			Url += TEXT("&startAt=") + InPageCursor;
+		}
 		JiraRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + CredentialsService->GetEncodedLoginString());
 	}
 	else
 	{
-		Url = FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/search/jql?maxResults={1}&jql=assignee%20%3D%20currentUser%28%29%20%20AND%20type%20IN%20(Bug%2C%20Task%2C%20SubTask)%20ORDER%20BY%20created&fields=key,description,summary,priority,status,issuetype,created"), { Definition.CloudID, MaxResults });
+		Url = FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/search/jql?maxResults={1}&jql=assignee%20%3D%20currentUser%28%29%20%20AND%20type%20IN%20(Bug%2C%20Task%2C%20SubTask)%20ORDER%20BY%20created%20DESC&fields=key,description,summary,priority,status,issuetype,created"), { Definition.CloudID, MaxResults });
+		if (!InPageCursor.IsEmpty())
+		{
+			Url += TEXT("&nextPageToken=") + FPlatformHttp::UrlEncode(InPageCursor);
+		}
 		JiraRequest->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + CredentialsService->GetJiraToken()->Access_Token);
 	}
 
@@ -159,9 +187,10 @@ void FJiraService::QueryIssues(bool bInFailSilently, bool bAllowTokenRefresh)
 	bOngoingRequest = true;
 	UE_LOGF(LogSubmitToolDebug, Log, "Sending Jira request for tickets");
 	JiraRequest->ProcessRequest();
+	return true;
 }
 
-void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, bool bFailSilently, bool bAllowTokenRefresh)
+void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, bool bFailSilently, bool bAllowTokenRefresh, const FString& InPageCursor, const TSharedRef<FIssuePages>& InPages)
 {
 	JiraRequest = nullptr;
 	bOngoingRequest = false;
@@ -172,10 +201,20 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 	}
 	TSharedPtr<ICredentialsService> CredentialsService = Provider->GetService<ICredentialsService>();
 
+	if (!InPages->Account.Equals(GetFetchAccount()))
+	{
+		UE_LOGF(LogSubmitTool, Log, "Jira login changed during the issues fetch; fetching again for the new login.");
+		if (!QueryIssues(bFailSilently))
+		{
+			OnJiraIssuesRetrievedCallback.ExecuteIfBound(CanQuery());
+		}
+		return;
+	}
+
 	if (!bSucceeded)
 	{
 		UE_LOGF(LogSubmitToolDebug, Error, "Unable to retrieve JIRA issues at the moment.");
-		OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
+		OnJiraIssuesRetrievedCallback.ExecuteIfBound(!InPageCursor.IsEmpty() && CanQuery());
 		return;
 	}
 
@@ -191,6 +230,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
 			FJsonSerializer::Deserialize(Reader, RootJsonObject);
 
+			bool bPageParsed = false;
 			if (RootJsonObject.IsValid())
 			{
 				const TArray<TSharedPtr<FJsonValue>>* Issues;
@@ -198,7 +238,8 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 				{
 					UE_LOGF(LogSubmitToolDebug, Log, "Retrieved %d issues for username %ls", Issues->Num(), *CredentialsService->GetUsername());
 
-					JiraIssues.Reset();
+					bPageParsed = true;
+					++InPages->PageCount;
 
 					for (const TSharedPtr<FJsonValue>& ArrVal : *Issues)
 					{
@@ -213,9 +254,9 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 							FJiraIssue Issue;
 							if(ParseIssue(*IssueObject, Definition.ServerAddress, Issue))
 							{
-								if (!JiraIssues.Contains(Issue.Key))
+								if (!InPages->Issues.Contains(Issue.Key))
 								{
-									JiraIssues.Add(Issue.Key, Issue);
+									InPages->Issues.Add(Issue.Key, Issue);
 								}
 							}
 							else
@@ -232,9 +273,37 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 						}
 					}
 
+					constexpr int32 MaxIssuePages = 20;
+					FString NextPageCursor;
+					if (TryGetNextPageCursor(RootJsonObject, Issues->Num(), NextPageCursor))
+					{
+						if (InPages->PageCount >= MaxIssuePages)
+						{
+							UE_LOGF(LogSubmitTool, Warning, "Stopped fetching Jira issues after %d pages, only the %d most recent are listed.", InPages->PageCount, InPages->Issues.Num());
+						}
+						else if (QueryIssues(bFailSilently, /*bAllowTokenRefresh=*/true, NextPageCursor, InPages))
+						{
+							return;
+						}
+						else
+						{
+							UE_LOGF(LogSubmitTool, Warning, "Could not request the next page of Jira issues; keeping the previous list.");
+							OnJiraIssuesRetrievedCallback.ExecuteIfBound(CanQuery());
+							return;
+						}
+					}
+
+					JiraIssues = MoveTemp(InPages->Issues);
 					SaveJiraIssues();
 					BroadcastCredentialsStateIfChanged();
 				}
+			}
+
+			if (!bPageParsed && !InPageCursor.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Warning, "Could not parse a page of Jira issues; keeping the previous list.");
+				OnJiraIssuesRetrievedCallback.ExecuteIfBound(CanQuery());
+				return;
 			}
 		}
 		else
@@ -242,11 +311,15 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 			if (HttpResponse->GetResponseCode() == EHttpResponseCodes::Denied && !Definition.OAuthClientId.IsEmpty() && bAllowTokenRefresh)
 			{
 				UE_LOGF(LogSubmitToolDebug, Log, "Jira access token expired (401), attempting token refresh.");
-				RequestTokenRefresh([this, bFailSilently](bool bRefreshSucceeded)
+				RequestTokenRefresh([this, bFailSilently, InPageCursor, InPages](bool bRefreshSucceeded)
 				{
 					if (bRefreshSucceeded)
 					{
-						QueryIssues(bFailSilently, /*bAllowTokenRefresh=*/false);
+						// A fetch started during the refresh owns JiraRequest and reports for itself.
+						if (!QueryIssues(bFailSilently, /*bAllowTokenRefresh=*/false, InPageCursor, InPages) && !JiraRequest.IsValid())
+						{
+							OnJiraIssuesRetrievedCallback.ExecuteIfBound(CanQuery());
+						}
 					}
 					else
 					{
@@ -261,7 +334,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 			if (HttpResponse->GetResponseCode() == EHttpResponseCodes::TooManyRequests)
 			{
 				UE_LOGF(LogSubmitTool, Warning, "Jira request rate limited (429), please try again later.");
-				OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
+				OnJiraIssuesRetrievedCallback.ExecuteIfBound(!InPageCursor.IsEmpty() && CanQuery());
 				return;
 			}
 
@@ -272,6 +345,12 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 			else
 			{
 				UE_LOGF(LogSubmitTool, Error, "Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once.", HttpResponse->GetResponseCode());
+			}
+			// Except a 401, a later page failing keeps the credentials and the previous list.
+			if (!InPageCursor.IsEmpty() && HttpResponse->GetResponseCode() != EHttpResponseCodes::Denied)
+			{
+				OnJiraIssuesRetrievedCallback.ExecuteIfBound(CanQuery());
+				return;
 			}
 			CredentialsService->InvalidateCredentials();
 			bLastBroadcastCredentialsState = false; // not broadcast (server error), but the next successful reconnect must be
@@ -437,7 +516,7 @@ void FJiraService::LoadJiraIssues()
 	}
 }
 
-void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
+void FJiraService::ExchangeOAuthCode(TArray<FOnJiraLoginComplete> InWaiters)
 {
 	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	FHttpRequestRef HttpRequest = HttpModule.Get().CreateRequest();
@@ -461,17 +540,23 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 	FJsonSerializer::Serialize(RequestJson.ToSharedRef(), JsonWriter);
 	HttpRequest->SetContentAsString(BodyString);
 
-	HttpRequest->OnProcessRequestComplete().BindLambda([this, InCallback](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, WeakThis = AsWeak(), Waiters = MoveTemp(InWaiters)](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		TSharedPtr<FJiraService> This = WeakThis.Pin();
+		TSharedPtr<FSubmitToolServiceProvider> Provider = This ? ServiceProvider.Pin() : nullptr;
+		if (!Provider)
+		{
+			return;
+		}
 		AuthCode.Empty();
-		bWaitingOAuth = false;
 
 		if (!bSucceeded)
-		{			
-			UE_LOGF(LogSubmitTool, Error, "Failed to exchange OAuth code for Token.")
-			InCallback(false);
+		{
+			UE_LOGF(LogSubmitTool, Error, "Failed to exchange OAuth code for Token.");
+			CompleteOAuth(Waiters, false, TEXT("the token exchange with Atlassian got no response"));
 			return;
 		}
 
+		FString FailureReason;
 		if (HttpResponse.IsValid())
 		{
 			if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
@@ -480,30 +565,34 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 				FJiraToken Token;
 				if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*ResponseStr, &Token))
 				{
-					ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(Token));
+					Provider->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(Token));
+					++OAuthLoginCount;
 					UE_LOGF(LogSubmitToolDebug, Log, "Obtained Jira Access Token correctly.");
-					InCallback(true);
+					BroadcastCredentialsStateIfChanged();
+					CompleteOAuth(Waiters, true);
 					return;
 				}
 				else
 				{
-					UE_LOGF(LogSubmitTool, Error, "Failed to parse Jira OAuth Token.")
+					UE_LOGF(LogSubmitTool, Error, "Failed to parse Jira OAuth Token.");
 					UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
-
+					FailureReason = TEXT("Atlassian returned an unreadable token");
 				}
 			}
 			else
 			{
-				UE_LOGF(LogSubmitTool, Error, "Received failed %d jira response.", HttpResponse->GetResponseCode())
+				UE_LOGF(LogSubmitTool, Error, "Received failed %d jira response.", HttpResponse->GetResponseCode());
 				UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
+				FailureReason = FString::Printf(TEXT("Atlassian rejected the token exchange (HTTP %d)"), HttpResponse->GetResponseCode());
 			}
 		}
 		else
 		{
 			UE_LOGF(LogSubmitTool, Error, "Invalid jira response.");
+			FailureReason = TEXT("the token exchange with Atlassian got an invalid response");
 		}
 
-		InCallback(false);
+		CompleteOAuth(Waiters, false, FailureReason);
 	});
 
 	HttpRequest->ProcessRequest();
@@ -909,6 +998,48 @@ bool FJiraService::CanQuery() const
 		&& (Definition.OAuthClientId.IsEmpty() || Credentials->GetJiraToken().IsValid());
 }
 
+FString FJiraService::GetFetchAccount() const
+{
+	if (!Definition.OAuthClientId.IsEmpty())
+	{
+		return FString::Printf(TEXT("%u"), OAuthLoginCount);
+	}
+	// Basic auth logins go straight to the credentials service, so they are told apart by username.
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	TSharedPtr<ICredentialsService> Credentials = Provider ? Provider->GetService<ICredentialsService>() : nullptr;
+	return Credentials ? Credentials->GetUsername() : FString();
+}
+
+bool FJiraService::CanRequestLogin() const
+{
+	// Basic auth has no login flow outside the Jira tag widget's credential fields.
+	return !Definition.bDisableJira && !Definition.OAuthClientId.IsEmpty();
+}
+
+void FJiraService::RequestLogin(FOnJiraLoginComplete InOnComplete)
+{
+	if (!CanRequestLogin())
+	{
+		if (InOnComplete)
+		{
+			InOnComplete(false, TEXT("Jira OAuth is not configured or Jira is disabled"));
+		}
+		return;
+	}
+
+	ObtainOAuth([this, OnComplete = MoveTemp(InOnComplete)](bool bInSuccess, const FString& InFailureReason)
+	{
+		if (bInSuccess)
+		{
+			FetchJiraTickets(true);
+		}
+		if (OnComplete)
+		{
+			OnComplete(bInSuccess, InFailureReason);
+		}
+	});
+}
+
 FString FJiraService::BuildSearchUrl(const FJiraParameters& InParameters, const FString& InJql, int32 InMaxResults, const TArray<FString>& InFields)
 {
 	FString BaseUrl = InParameters.OAuthClientId.IsEmpty()
@@ -994,8 +1125,9 @@ void FJiraService::SendJqlRequest(const TSharedRef<FJqlQueryOperation>& InOp, co
 				}
 				else
 				{
-					Op->Complete(FJqlQueryResponse::MakeError(TEXT("authentication failed")));
+					// Invalidate first: a listener that cancels on the lost login never gets this error.
 					This->InvalidateCredentials();
+					Op->Complete(FJqlQueryResponse::MakeError(TEXT("authentication failed")));
 				}
 			});
 			return;
@@ -1080,6 +1212,36 @@ bool FJiraService::ClassifySearchResponse(const FString& InBody, int32 InMaxResu
 	return true;
 }
 
+bool FJiraService::TryGetNextPageCursor(const TSharedPtr<FJsonObject>& InRoot, int32 InIssueCount, FString& OutCursor)
+{
+	OutCursor.Empty();
+	if (!InRoot.IsValid())
+	{
+		return false;
+	}
+
+	if (InRoot->TryGetStringField(TEXT("nextPageToken"), OutCursor))
+	{
+		bool bIsLast = false;
+		InRoot->TryGetBoolField(TEXT("isLast"), bIsLast);
+		if (!bIsLast && !OutCursor.IsEmpty() && InIssueCount > 0)
+		{
+			return true;
+		}
+		OutCursor.Empty();
+		return false;
+	}
+
+	int32 StartAt = 0;
+	int32 Total = 0;
+	if (InIssueCount > 0 && InRoot->TryGetNumberField(TEXT("startAt"), StartAt) && InRoot->TryGetNumberField(TEXT("total"), Total) && StartAt + InIssueCount < Total)
+	{
+		OutCursor = LexToString(StartAt + InIssueCount);
+		return true;
+	}
+	return false;
+}
+
 void FJiraService::CompleteTokenRefresh(bool bInSuccess)
 {
 	bRefreshInProgress = false;
@@ -1088,6 +1250,14 @@ void FJiraService::CompleteTokenRefresh(bool bInSuccess)
 	for (TFunction<void(bool)>& Waiter : Waiters)
 	{
 		Waiter(bInSuccess);
+	}
+}
+
+void FJiraService::CompleteOAuth(TArray<FOnJiraLoginComplete> InWaiters, bool bInSuccess, const FString& InFailureReason)
+{
+	for (FOnJiraLoginComplete& Waiter : InWaiters)
+	{
+		Waiter(bInSuccess, InFailureReason);
 	}
 }
 

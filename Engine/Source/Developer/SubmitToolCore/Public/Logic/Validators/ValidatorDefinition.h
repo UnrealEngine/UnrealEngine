@@ -589,7 +589,7 @@ struct FJiraQueryValidatorDefinition : public FValidatorDefinition
 	GENERATED_BODY()
 
 	/// JQL executed as the current Jira user. The validator fails (warns) when the query returns at least one issue.
-	/// Skipped when Jira is not connected, when the query fails, or when SubmitTool runs headless (-validate).
+	/// Skipped when Jira is not connected (see bRequireJiraLogin) or when the query fails.
 	/// Jira is queried once per session and the response cached. Pair with TaskArea=Changelist to have description edits requeue it without extra requests.
 	UPROPERTY()
 	FString Jql;
@@ -619,6 +619,19 @@ struct FJiraQueryValidatorDefinition : public FValidatorDefinition
 	/// Message for each issue excluded because the changelist references it; supports the same tokens as IssueMessage plus $(TagId).
 	UPROPERTY()
 	FString AddressedIssueMessage = TEXT("$(IssueKey) is referenced by this changelist's $(TagId) tag and is treated as being resolved by it.");
+
+	/// When Jira is not connected, prompt the user to log in (OAuth only) instead of skipping. Declining, a failed login or
+	/// JiraLoginTimeoutSeconds elapsing fails the validator. Query errors still skip. OAuth -validate fails, no prompt; -test-mode skips.
+	UPROPERTY()
+	bool bRequireJiraLogin = false;
+
+	/// How long a run waits for an answer to the login prompt, and then again for the browser login; zero or less waits indefinitely.
+	UPROPERTY()
+	float JiraLoginTimeoutSeconds = 180.0f;
+
+	/// Popup shown when the validator failed because the Jira login did not happen. No popup when empty.
+	UPROPERTY()
+	FString JiraUnavailablePopupMessage;
 };
 
 

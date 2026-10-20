@@ -13,6 +13,12 @@ public:
 		const TArray<FString>& Buttons,
 		const TSharedPtr<SWidget> AdditionalContent = nullptr,
 		TFunction<bool(size_t)> InIsBtnEnabled = nullptr) override;
+
+	virtual TSharedPtr<SWindow> ShowDialogAsync(
+		const FText& Title,
+		const FText& Message,
+		const TArray<FString>& Buttons,
+		TFunction<void(EDialogFactoryResult)> InOnResult) override;
 };
 
 class FNullDialogService : public IDialogService
@@ -24,4 +30,10 @@ public:
 		const TArray<FString>& Buttons,
 		const TSharedPtr<SWidget> AdditionalContent = nullptr,
 		TFunction<bool(size_t)> InIsBtnEnabled = nullptr) override;
+
+	virtual TSharedPtr<SWindow> ShowDialogAsync(
+		const FText& Title,
+		const FText& Message,
+		const TArray<FString>& Buttons,
+		TFunction<void(EDialogFactoryResult)> InOnResult) override;
 };

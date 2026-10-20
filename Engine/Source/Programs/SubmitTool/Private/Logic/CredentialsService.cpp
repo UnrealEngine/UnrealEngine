@@ -28,30 +28,35 @@ bool FHttpServerListener::StartListening()
 
 	FHttpServerModule& ServerModule = FHttpServerModule::Get();
 
-	HttpRouter = ServerModule.GetHttpRouter(Port);
+	// Enabled first so GetHttpRouter binds now and reports a busy port; with listeners disabled it returns an unbound router.
+	ServerModule.StartAllListeners();
+	HttpRouter = ServerModule.GetHttpRouter(Port, /*bFailOnBindFailure*/ true);
 
 	if (!HttpRouter.IsValid())
 	{
-		UE_LOGF(LogSubmitTool, Error, "Failed to start Http Jira OAuth listener in port %d on URI %ls", Port, *URI);
+		UE_LOGF(LogSubmitTool, Error, "Could not listen on port %d for %ls", Port, *URI);
 		return false;
 	}
 
 	RouteHandle = HttpRouter->BindRoute(FHttpPath(URI), Verb, Callback);
-
-	if (RouteHandle != nullptr)
+	if (!RouteHandle.IsValid())
 	{
-		ServerModule.StartAllListeners();
-
+		UE_LOGF(LogSubmitTool, Error, "Failed to bind route %ls on port %d", *URI, Port);
+		HttpRouter.Reset();
+		return false;
 	}
 
-	return RouteHandle != nullptr;
+	return true;
 }
 
 void FHttpServerListener::StopListening()
 {
 	if (HttpRouter.IsValid())
 	{
-		HttpRouter->UnbindRoute(RouteHandle);
+		if (RouteHandle.IsValid())
+		{
+			HttpRouter->UnbindRoute(RouteHandle);
+		}
 		RouteHandle.Reset();
 		HttpRouter.Reset();
 	}

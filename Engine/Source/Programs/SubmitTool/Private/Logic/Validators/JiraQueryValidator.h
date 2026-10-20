@@ -5,6 +5,9 @@
 #include "Logic/Validators/ValidatorBase.h"
 #include "Logic/Services/Interfaces/IJqlQuerySource.h"
 
+enum class EDialogFactoryResult : size_t;
+class SWindow;
+
 namespace SubmitToolParseConstants
 {
 	const FString JiraQueryValidator = TEXT("JiraQueryValidator");
@@ -13,7 +16,7 @@ namespace SubmitToolParseConstants
 /// Runs a JQL query as the current Jira user and warns when it returns any issues.
 /// Account-level check that queries Jira once per session: the successful response is cached and later runs only re-apply the filtering below.
 /// Issues whose key is referenced by the CL's AddressedIssuesTagId tag (default #jira) do not fail the validator
-/// Skipped (never failed) when Jira is unavailable.
+/// Skipped when Jira is unavailable, unless bRequireJiraLogin says otherwise (see its doc).
 class FJiraQueryValidator : public FValidatorBase
 {
 public:
@@ -29,19 +32,36 @@ public:
 	virtual const FString GetPopupMessageWhenFailedText() const override;
 	virtual const TArray<FAnalyticsEventAttribute> GetTelemetryAttributes() const override;
 	virtual void SetQueued(bool InbForceRun = false) override;
+	/// With bRequireJiraLogin and no Jira credentials, stays queued while asking the user to log in.
+	virtual bool CanStartTask() const override;
+	virtual FString GetQueuedStatusDetail() const override;
 
 protected:
 	/// Deliberately keeps the in-flight query alive: cancelling a run (description edit, requeue) must not waste the HTTP request.
 	virtual void StopInternalValidations() override {}
 	virtual TSharedPtr<IJqlQuerySource> GetQuerySource() const;
 	virtual bool IsHeadless() const;
+	virtual bool IsTestMode() const;
+	virtual double GetCurrentTimeSeconds() const;
 
 	/// Issues the JQL request unless one is pending or a response is already cached. Called from Activate to warm the cache and from Validate.
 	void StartQuery();
 	void CancelActiveQuery();
 	void OnQueryComplete(const FJqlQueryResponse& InResponse);
+	/// Queues to ask for a login when allowed, otherwise skips or fails as the run mode requires.
+	void OnJiraNotConnected();
 	void OnCredentialsChanged(bool bInAvailable);
 	void SkipWithWarning(const FString& InReason);
+	bool ShouldRequestLogin() const;
+	bool NeedsLogin() const;
+	void PromptForLogin() const;
+	void OnLoginPromptAnswered(EDialogFactoryResult InResult);
+	void OnLoginComplete(bool bInSuccess, const FString& InFailureReason);
+	void EndLoginWithFailure(const FString& InReason) const;
+	/// Ends the login attempt and dismisses its prompt if still open.
+	void CloseLoginPrompt() const;
+	bool HasLoginTimedOut() const;
+	void FailJiraUnavailable(const FString& InReason);
 	FString GetIssueCountText() const;
 	FString FormatIssue(const FJiraIssue& InIssue, const FString& InTemplate) const;
 	FString GetIssueUrlTextblock(const FJiraIssue& InIssue) const;
@@ -67,6 +87,17 @@ protected:
 	/// LastResponse.Issues referenced by the CL's addressed-issues tag.
 	TArray<FJiraIssue> AddressedIssues;
 	const FTag* AddressedIssuesTag = nullptr;
+	/// Set while a prompt or browser login is outstanding; callbacks hold it weakly so late ones are ignored.
+	/// The login-wait members are mutable because CanStartTask, which is const, starts the wait.
+	mutable TSharedPtr<bool> LoginAttempt;
+	mutable TWeakPtr<SWindow> LoginPromptWindow;
+	/// Start of the current wait (prompt shown, then browser login started). Not accumulated from Tick, which does not run while queued.
+	mutable double LoginStartTime = 0.0;
+	mutable bool bLoginInBrowser = false;
+	/// Why the login did not happen; the next run fails with it and clears it.
+	mutable TOptional<FString> LoginFailureReason;
+	/// Selects JiraUnavailablePopupMessage.
+	bool bJiraUnavailable = false;
 	FDelegateHandle CredentialsChangedHandle;
 	TWeakPtr<IJqlQuerySource> BoundSource;
 };

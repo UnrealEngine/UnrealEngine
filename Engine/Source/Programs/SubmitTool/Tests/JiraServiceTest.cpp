@@ -7,6 +7,11 @@
 
 #include "Logic/JiraService.h"
 #include "Parameters/SubmitToolParameters.h"
+#include "Dom/JsonObject.h"
+#include "HttpServerRequest.h"
+#include "HttpServerResponse.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::BuildSearchUrl", "[SubmitTool][Logic][FJiraService]")
 {
@@ -51,6 +56,31 @@ GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::ClassifySea
 	}
 }
 
+GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::TryGetNextPageCursor", "[SubmitTool][Logic][FJiraService]")
+{
+	auto Parse = [](const TCHAR* InBody)
+	{
+		TSharedPtr<FJsonObject> Root;
+		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InBody), Root);
+		return Root;
+	};
+	FString Cursor;
+
+	CHECK_EQUALS(TEXT("Cloud page with a token continues"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[{}],"nextPageToken":"abc=","isLast":false})")), 1, Cursor), true);
+	CHECK_EQUALS(TEXT("Cloud cursor is the token"), Cursor, FString(TEXT("abc=")));
+	CHECK_EQUALS(TEXT("Cloud isLast stops even with a token"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[{}],"nextPageToken":"abc","isLast":true})")), 1, Cursor), false);
+	CHECK_EQUALS(TEXT("Cloud isLast leaves no cursor"), Cursor.IsEmpty(), true);
+	CHECK_EQUALS(TEXT("Cloud empty token stops"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[{}],"nextPageToken":"","isLast":false})")), 1, Cursor), false);
+	CHECK_EQUALS(TEXT("Empty cloud page stops even with a token"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[],"nextPageToken":"abc","isLast":false})")), 0, Cursor), false);
+	CHECK_EQUALS(TEXT("Cloud last page has no token"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[{}],"isLast":true})")), 1, Cursor), false);
+
+	CHECK_EQUALS(TEXT("On-prem page short of total continues"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"startAt":100,"maxResults":100,"total":250,"issues":[]})")), 50, Cursor), true);
+	CHECK_EQUALS(TEXT("On-prem cursor advances by the returned count, not maxResults"), Cursor, FString(TEXT("150")));
+	CHECK_EQUALS(TEXT("On-prem page reaching total stops"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"startAt":200,"total":250,"issues":[]})")), 50, Cursor), false);
+	CHECK_EQUALS(TEXT("Empty on-prem page stops even below total"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"startAt":0,"total":250,"issues":[]})")), 0, Cursor), false);
+	CHECK_EQUALS(TEXT("No paging fields stops"), FJiraService::TryGetNextPageCursor(Parse(TEXT(R"({"issues":[]})")), 10, Cursor), false);
+}
+
 GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::DescribeHttpError", "[SubmitTool][Logic][FJiraService]")
 {
 	CHECK_EQUALS(TEXT("Jira error envelope surfaces its first message"), FJiraService::DescribeHttpError(400, TEXT(R"({"errorMessages":["A value with ID '42' does not exist for the field 'filter'."],"errors":{}})")), FString(TEXT("HTTP 400: A value with ID '42' does not exist for the field 'filter'.")));
@@ -73,6 +103,34 @@ GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::JqlOperatio
 	Once->Complete({ EJqlQueryResult::Success });
 	Once->Complete({ EJqlQueryResult::Success });
 	CHECK_EQUALS(TEXT("An operation completes at most once"), Completions, 1);
+}
+
+GROUP_TEST_CASE("JiraServiceTest", "SubmitTool::Logic::FJiraService::MakeOAuthCallbackResponse", "[SubmitTool][Logic][FJiraService]")
+{
+	FHttpServerRequest Request;
+	bool bStateMatched = false;
+
+	Request.QueryParams.Add(TEXT("state"), TEXT("abc"));
+	Request.QueryParams.Add(TEXT("code"), TEXT("xyz"));
+	TUniquePtr<FHttpServerResponse> Response = FJiraService::MakeOAuthCallbackResponse(Request, TEXT("abc"), bStateMatched);
+	CHECK_EQUALS(TEXT("Matching state is ours"), bStateMatched, true);
+	CHECK_EQUALS(TEXT("Matching state answers 200"), Response->Code == EHttpServerResponseCodes::Ok, true);
+
+	Request.QueryParams.Remove(TEXT("code"));
+	Response = FJiraService::MakeOAuthCallbackResponse(Request, TEXT("abc"), bStateMatched);
+	CHECK_EQUALS(TEXT("Matching state without a code is ours"), bStateMatched, true);
+	CHECK_EQUALS(TEXT("Matching state without a code answers 400"), Response->Code == EHttpServerResponseCodes::BadRequest, true);
+	Request.QueryParams.Add(TEXT("code"), TEXT("xyz"));
+
+	Request.QueryParams.Add(TEXT("state"), TEXT("other"));
+	Response = FJiraService::MakeOAuthCallbackResponse(Request, TEXT("abc"), bStateMatched);
+	CHECK_EQUALS(TEXT("A link from another attempt is not ours"), bStateMatched, false);
+	CHECK_EQUALS(TEXT("A link from another attempt answers 400"), Response->Code == EHttpServerResponseCodes::BadRequest, true);
+
+	Request.QueryParams.Remove(TEXT("state"));
+	Response = FJiraService::MakeOAuthCallbackResponse(Request, TEXT("abc"), bStateMatched);
+	CHECK_EQUALS(TEXT("A missing state is not ours"), bStateMatched, false);
+	CHECK_EQUALS(TEXT("A missing state answers 400"), Response->Code == EHttpServerResponseCodes::BadRequest, true);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

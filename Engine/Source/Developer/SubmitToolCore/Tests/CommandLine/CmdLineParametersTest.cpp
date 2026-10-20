@@ -56,6 +56,82 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	CHECK(FCmdLineParameters::Get().ValidateParameters());
 }
 
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::JiraLogin Needs No Perforce", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	FCommandLine::Set(TEXT("-jira-login"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -server -user -client"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -events-file=C:/temp/events.jsonl"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::JiraLogin Is Exclusive", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	FCommandLine::Set(TEXT("-jira-login -validate"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -update"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -auto-submit"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::Timeout", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	FCommandLine::Set(TEXT("-jira-login -timeout=60"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout=abc"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout=0"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout=-5"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout="));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout -5"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(*(FString(TEXT("-jira-login -timeout=")) + FString::ChrN(400, TEXT('9'))));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+
+	// Positive control first, so the next check fails only because of -timeout, not the missing P4 arguments.
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -timeout=60"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -HttpTimeout=30"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -timeout 30"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+}
+
+GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::Optional Parameter Validators Run", "[SubmitToolCore][CommandLine][Parameters]")
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl default"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl abc"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl="));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+
+	FCommandLine::Set(TEXT("-jira-login -events-file=C:/temp/events.jsonl -timeout=60"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-jira-login -events-file -timeout=60"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -root-dir \"\" -cl 1"));
+	CHECK_FALSE(FCmdLineParameters::Get().ValidateParameters());
+}
+
 GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::Contains", "[SubmitToolCore][CommandLine][Parameters]")
 {
 	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl 1234567"));
@@ -64,6 +140,18 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 	CHECK(FCmdLineParameters::Get().Contains(TEXT("user")));
 	CHECK(FCmdLineParameters::Get().Contains(TEXT("cl")));
 	CHECK_FALSE(FCmdLineParameters::Get().Contains(TEXT("1234567")));
+
+	FCommandLine::Set(TEXT("-server=perforce:9999 -timeout= -HttpTimeout=30"));
+	CHECK(FCmdLineParameters::Get().Contains(TEXT("server")));
+	CHECK(FCmdLineParameters::Get().Contains(TEXT("timeout")));
+	CHECK_FALSE(FCmdLineParameters::Get().Contains(TEXT("Http")));
+
+	FCommandLine::Set(TEXT("-VALIDATE -auto-submit=false"));
+	CHECK(FCmdLineParameters::Get().Contains(TEXT("validate")));
+	CHECK_FALSE(FCmdLineParameters::Get().Contains(TEXT("auto-submit")));
+
+	FCommandLine::Set(TEXT("-ini-file \"\" -validate"));
+	CHECK(FCmdLineParameters::Get().Contains(TEXT("validate")));
 }
 
 GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters::GetValue", "[SubmitToolCore][CommandLine][Parameters]")
@@ -80,6 +168,20 @@ GROUP_TEST_CASE("CmdLineParameters", "SubmitTool::Core::CommandLine::Parameters:
 
 	FCmdLineParameters::Get().GetValue(TEXT("user"), Value);
 	CHECK_EQUALS(TEXT("User Arg"), Value, TEXT("testuser"));
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -ini-file=D:/cfg/a=b.ini"));
+	CHECK(FCmdLineParameters::Get().GetValue(TEXT("ini-file"), Value));
+	CHECK_EQUALS(TEXT("A value keeps its own '='"), Value, TEXT("D:/cfg/a=b.ini"));
+	CHECK(FCmdLineParameters::Get().ValidateParameters());
+
+	FCommandLine::Set(TEXT("-events-file -jira-login"));
+	CHECK_FALSE(FCmdLineParameters::Get().GetValue(TEXT("events-file"), Value));
+
+	FCommandLine::Set(TEXT("-server -client mycomputer -user testuser -server perforce:1666"));
+	CHECK(FCmdLineParameters::Get().GetValue(TEXT("server"), Value));
+	CHECK_EQUALS(TEXT("A later -server value is read"), Value, TEXT("perforce:1666"));
+
+	FCommandLine::Set(TEXT("-server perforce:9999 -client mycomputer -user testuser -cl 1234567"));
 
 	FCmdLineParameters::Get().GetValue(TEXT("cl"), Value);
 	CHECK_EQUALS(TEXT("CL Arg"), Value, TEXT("1234567"));

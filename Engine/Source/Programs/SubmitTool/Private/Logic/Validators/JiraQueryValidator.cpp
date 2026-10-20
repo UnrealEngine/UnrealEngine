@@ -4,11 +4,15 @@
 
 #include "AnalyticsEventAttribute.h"
 #include "CommandLine/CmdLineParameters.h"
+#include "HAL/PlatformTime.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Logic/Services/Interfaces/ITasksService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
+#include "Widgets/SWindow.h"
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::JiraQueryValidator, FJiraQueryValidator)
 
@@ -20,6 +24,7 @@ FJiraQueryValidator::FJiraQueryValidator(const FName& InNameId, const FSubmitToo
 
 FJiraQueryValidator::~FJiraQueryValidator()
 {
+	CloseLoginPrompt();
 	CancelActiveQuery();
 	if (TSharedPtr<IJqlQuerySource> Source = BoundSource.Pin())
 	{
@@ -88,11 +93,14 @@ bool FJiraQueryValidator::Validate(const FString& InCLDescription, const TArray<
 	LastResponse = FJqlQueryResponse();
 	OutstandingIssues.Reset();
 	AddressedIssues.Reset();
+	bJiraUnavailable = false;
 	BindAddressedIssuesTag(InTags);
-	if (IsHeadless())
+
+	if (LoginFailureReason.IsSet())
 	{
-		UE_LOGF(LogValidators, Log, "[%ls] Running headless (-validate); Jira query check not performed.", *GetValidatorName());
-		Skip();
+		const FString Reason = LoginFailureReason.GetValue();
+		LoginFailureReason.Reset();
+		FailJiraUnavailable(Reason);
 		return true;
 	}
 
@@ -135,6 +143,7 @@ void FJiraQueryValidator::OnQueryComplete(const FJqlQueryResponse& InResponse)
 	{
 		// Cache even when the run that started the query was cancelled meanwhile: the next run evaluates it without a new request.
 		CachedResponse = InResponse;
+		CloseLoginPrompt();
 	}
 
 	if (State != EValidationStates::Running)
@@ -148,9 +157,7 @@ void FJiraQueryValidator::OnQueryComplete(const FJqlQueryResponse& InResponse)
 			return;
 
 		case EJqlQueryResult::NoCredentials:
-			UE_LOGF(LogValidators, Log, "[%ls] Jira is not connected; check not performed. Connect Jira from the Jira tag search to enable it.", *GetValidatorName());
-			UE_LOGF(LogValidatorsResult, Log, "[%ls] Jira is not connected; check not performed. Connect Jira from the Jira tag search to enable it.", *GetValidatorName());
-			Skip();
+			OnJiraNotConnected();
 			return;
 
 		case EJqlQueryResult::Error:
@@ -165,11 +172,75 @@ void FJiraQueryValidator::OnQueryComplete(const FJqlQueryResponse& InResponse)
 	EvaluateIssues();
 }
 
+void FJiraQueryValidator::OnJiraNotConnected()
+{
+	if (NeedsLogin())
+	{
+		SetQueued();
+		return;
+	}
+
+	TSharedPtr<IJqlQuerySource> Source = GetQuerySource();
+	const bool bCanJiraLogin = Source && Source->CanRequestLogin();
+	if (bCanJiraLogin && IsHeadless())
+	{
+		// Headless never prompts; the hint has to reach the events file, which only carries LogFailure messages.
+		if (GetTypedDefinition<FJiraQueryValidatorDefinition>()->bRequireJiraLogin)
+		{
+			FailJiraUnavailable(TEXT("Jira is not connected; run SubmitTool -jira-login (affects runs started afterwards)"));
+			return;
+		}
+		LogFailure(FString::Printf(TEXT("[%s] Jira is not connected; check not performed. Run SubmitTool -jira-login to enable it (affects runs started afterwards)."), *GetValidatorName()), /*bForceWarning=*/true);
+		Skip();
+		return;
+	}
+
+	const TCHAR* JiraLoginHint = bCanJiraLogin ? TEXT(" (or run SubmitTool -jira-login for runs started afterwards)") : TEXT("");
+	UE_LOGF(LogValidators, Log, "[%ls] Jira is not connected; check not performed. Connect Jira from the Jira tag search to enable it%ls.", *GetValidatorName(), JiraLoginHint);
+	UE_LOGF(LogValidatorsResult, Log, "[%ls] Jira is not connected; check not performed. Connect Jira from the Jira tag search to enable it%ls.", *GetValidatorName(), JiraLoginHint);
+	Skip();
+}
+
 void FJiraQueryValidator::SetQueued(bool InbForceRun)
 {
 	// FValidatorBase::StartValidation consumes its own bForceRun before Validate runs, so remember the request here.
 	bForceRequery |= InbForceRun;
+	LoginFailureReason.Reset();
+	if (LoginAttempt.IsValid() && HasLoginTimedOut())
+	{
+		CloseLoginPrompt();
+	}
 	FValidatorBase::SetQueued(InbForceRun);
+}
+
+bool FJiraQueryValidator::CanStartTask() const
+{
+	if (!FValidatorBase::CanStartTask())
+	{
+		return false;
+	}
+	if (LoginFailureReason.IsSet() || !NeedsLogin())
+	{
+		return true;
+	}
+
+	if (!LoginAttempt.IsValid())
+	{
+		PromptForLogin();
+	}
+	else if (HasLoginTimedOut())
+	{
+		const float LoginTimeout = GetTypedDefinition<FJiraQueryValidatorDefinition>()->JiraLoginTimeoutSeconds;
+		EndLoginWithFailure(bLoginInBrowser
+			? FString::Printf(TEXT("the Jira login did not complete within %.0f seconds"), LoginTimeout)
+			: FString::Printf(TEXT("the Jira login prompt was not answered within %.0f seconds"), LoginTimeout));
+	}
+	return LoginFailureReason.IsSet();
+}
+
+FString FJiraQueryValidator::GetQueuedStatusDetail() const
+{
+	return LoginAttempt.IsValid() ? FString(TEXT("Waiting for Jira login")) : FString();
 }
 
 void FJiraQueryValidator::EvaluateIssues()
@@ -257,17 +328,139 @@ void FJiraQueryValidator::SkipWithWarning(const FString& InReason)
 	Skip();
 }
 
+bool FJiraQueryValidator::ShouldRequestLogin() const
+{
+	// -test-mode's null dialog service auto-picks the first button, which would open a browser.
+	TSharedPtr<IJqlQuerySource> Source = GetQuerySource();
+	return GetTypedDefinition<FJiraQueryValidatorDefinition>()->bRequireJiraLogin && Source && Source->CanRequestLogin()
+		&& !IsHeadless() && !IsTestMode();
+}
+
+bool FJiraQueryValidator::NeedsLogin() const
+{
+	if (!IsEnabled() || CachedResponse.IsSet() || !ShouldRequestLogin())
+	{
+		return false;
+	}
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	TSharedPtr<ICredentialsService> Credentials = Provider ? Provider->GetService<ICredentialsService>() : nullptr;
+	return Credentials && !Credentials->HasJiraCredentials();
+}
+
+void FJiraQueryValidator::PromptForLogin() const
+{
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	TSharedPtr<IDialogService> Dialogs = Provider ? Provider->GetService<IDialogService>() : nullptr;
+	if (!Dialogs)
+	{
+		LoginFailureReason = TEXT("the Jira login prompt is unavailable");
+		return;
+	}
+
+	CloseLoginPrompt();
+	LoginAttempt = MakeShared<bool>(true);
+	LoginStartTime = GetCurrentTimeSeconds();
+	bLoginInBrowser = false;
+	UE_LOGF(LogValidators, Log, "[%ls] Jira is not connected; asking to log in.", *GetValidatorName());
+	LoginPromptWindow = Dialogs->ShowDialogAsync(
+		FText::FromString(GetValidatorName() + TEXT(" - Jira login required")),
+		FText::FromString(TEXT("This check needs to query Jira, but you are not logged in.\nLog in to Jira in your browser to run it; otherwise the check fails.")),
+		{ TEXT("Log in to Jira"), TEXT("Not now") },
+		[WeakAttempt = TWeakPtr<bool>(LoginAttempt), MutableThis = const_cast<FJiraQueryValidator*>(this)](EDialogFactoryResult InResult)
+		{
+			if (WeakAttempt.IsValid())
+			{
+				MutableThis->OnLoginPromptAnswered(InResult);
+			}
+		});
+}
+
+void FJiraQueryValidator::OnLoginPromptAnswered(EDialogFactoryResult InResult)
+{
+	LoginPromptWindow.Reset();
+	TSharedPtr<IJqlQuerySource> Source = GetQuerySource();
+	if (InResult != EDialogFactoryResult::FirstButton || !Source)
+	{
+		EndLoginWithFailure(Source ? TEXT("the Jira login was declined") : TEXT("the Jira service is unavailable"));
+		return;
+	}
+
+	// Started even if the validator was cancelled meanwhile: the login's credentials broadcast queues it again.
+	UE_LOGF(LogValidators, Log, "[%ls] Waiting for the Jira login in the browser.", *GetValidatorName());
+	LoginStartTime = GetCurrentTimeSeconds();
+	bLoginInBrowser = true;
+	Source->RequestLogin([this, WeakAttempt = TWeakPtr<bool>(LoginAttempt)](bool bInSuccess, const FString& InFailureReason)
+	{
+		if (WeakAttempt.IsValid())
+		{
+			OnLoginComplete(bInSuccess, InFailureReason);
+		}
+	});
+}
+
+void FJiraQueryValidator::OnLoginComplete(bool bInSuccess, const FString& InFailureReason)
+{
+	if (bInSuccess)
+	{
+		CloseLoginPrompt();
+		return;
+	}
+	EndLoginWithFailure(InFailureReason.IsEmpty() ? FString(TEXT("the Jira login failed")) : FString::Printf(TEXT("the Jira login failed: %s"), *InFailureReason));
+}
+
+void FJiraQueryValidator::EndLoginWithFailure(const FString& InReason) const
+{
+	CloseLoginPrompt();
+	if (State == EValidationStates::Queued)
+	{
+		LoginFailureReason = InReason;
+	}
+}
+
+void FJiraQueryValidator::CloseLoginPrompt() const
+{
+	// Reset first so the ClosedWithX reported by destroying the window is ignored.
+	LoginAttempt.Reset();
+	if (TSharedPtr<SWindow> Window = LoginPromptWindow.Pin())
+	{
+		Window->RequestDestroyWindow();
+	}
+	LoginPromptWindow.Reset();
+}
+
+bool FJiraQueryValidator::HasLoginTimedOut() const
+{
+	const float LoginTimeout = GetTypedDefinition<FJiraQueryValidatorDefinition>()->JiraLoginTimeoutSeconds;
+	return LoginTimeout > 0 && GetCurrentTimeSeconds() - LoginStartTime >= LoginTimeout;
+}
+
+void FJiraQueryValidator::FailJiraUnavailable(const FString& InReason)
+{
+	bJiraUnavailable = true;
+	LogFailure(FString::Printf(TEXT("[%s] Could not query Jira: %s."), *GetValidatorName(), *InReason));
+	ValidationFinished(false);
+}
+
 void FJiraQueryValidator::OnCredentialsChanged(bool bInAvailable)
 {
 	// The cached result and any pending query belong to the previous account, whatever state the validator is in.
 	CachedResponse.Reset();
 	CancelActiveQuery();
+	if (bInAvailable)
+	{
+		CloseLoginPrompt();
+	}
 	if (!IsEnabled() || State == EValidationStates::Not_Applicable)
 	{
 		return;
 	}
 	if (State == EValidationStates::Running)
 	{
+		if (!bInAvailable)
+		{
+			OnJiraNotConnected();
+			return;
+		}
 		UE_LOGF(LogValidators, Log, "[%ls] Jira credentials changed during the query; check cancelled.", *GetValidatorName());
 		Skip();
 	}
@@ -297,11 +490,24 @@ void FJiraQueryValidator::Tick(float InDeltaTime)
 
 bool FJiraQueryValidator::GetShowPopupWhenFailed() const
 {
-	return IsEnabled() && !Definition->PopupMessageWhenFailed.IsEmpty() && State == EValidationStates::Failed && (!OutstandingIssues.IsEmpty() || LastResponse.bTruncated);
+	if (!IsEnabled() || State != EValidationStates::Failed)
+	{
+		return false;
+	}
+	if (bJiraUnavailable)
+	{
+		return !GetTypedDefinition<FJiraQueryValidatorDefinition>()->JiraUnavailablePopupMessage.IsEmpty();
+	}
+	return !Definition->PopupMessageWhenFailed.IsEmpty() && (!OutstandingIssues.IsEmpty() || LastResponse.bTruncated);
 }
 
 const FString FJiraQueryValidator::GetPopupMessageWhenFailedText() const
 {
+	if (bJiraUnavailable)
+	{
+		return GetTypedDefinition<FJiraQueryValidatorDefinition>()->JiraUnavailablePopupMessage;
+	}
+
 	TArray<FString> IssueUrls;
 	for (const FJiraIssue& Issue : OutstandingIssues)
 	{
@@ -358,6 +564,16 @@ bool FJiraQueryValidator::IsHeadless() const
 	return FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
 }
 
+bool FJiraQueryValidator::IsTestMode() const
+{
+	return FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode);
+}
+
+double FJiraQueryValidator::GetCurrentTimeSeconds() const
+{
+	return FPlatformTime::Seconds();
+}
+
 const TArray<FAnalyticsEventAttribute> FJiraQueryValidator::GetTelemetryAttributes() const
 {
 	TArray<FString> IssueKeys;
@@ -375,6 +591,7 @@ const TArray<FAnalyticsEventAttribute> FJiraQueryValidator::GetTelemetryAttribut
 		TEXT("IssueCount"), IssueKeys.Num(),
 		TEXT("IssueKeys"), FString::Join(IssueKeys, TEXT(",")),
 		TEXT("AddressedIssueCount"), AddressedIssueKeys.Num(),
-		TEXT("AddressedIssueKeys"), FString::Join(AddressedIssueKeys, TEXT(","))));
+		TEXT("AddressedIssueKeys"), FString::Join(AddressedIssueKeys, TEXT(",")),
+		TEXT("JiraUnavailable"), bJiraUnavailable));
 	return Attributes;
 }

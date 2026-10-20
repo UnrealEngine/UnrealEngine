@@ -5,6 +5,8 @@
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeRWLock.h"
 #include "String/ParseTokens.h"
 
 const FCmdLineParameters FCmdLineParameters::Instance = FCmdLineParameters();
@@ -157,16 +159,23 @@ void FCmdLineParameters::ConfigureTrace() const
 
 bool FCmdLineParameters::ValidateParameters() const
 {
-	const TCHAR* CommandLine = FCommandLine::Get();
+	const bool bHasJiraLogin = Contains(FSubmitToolCmdLine::JiraLogin);
 
 	bool bIsValid = true;
 	for (const TSharedPtr<FCmdLineParameter>& Parameter : Parameters)
 	{
+		// ConfigurePerforce may have appended these empty.
+		if (bHasJiraLogin
+			&& (Parameter->Key == FSubmitToolCmdLine::P4Server || Parameter->Key == FSubmitToolCmdLine::P4Client || Parameter->Key == FSubmitToolCmdLine::P4User))
+		{
+			continue;
+		}
+
 		if (Parameter->bIsRequired)
 		{
 			if (Parameter->bIsFlag)
 			{
-				if (!FParse::Param(CommandLine, *Parameter->Key))
+				if (!Contains(Parameter->Key))
 				{
 					UE_LOGF(LogSubmitTool, Error, "Command Line missing '-%ls' argument.", *Parameter->Key);
 					bIsValid = false;
@@ -197,13 +206,17 @@ bool FCmdLineParameters::ValidateParameters() const
 		}
 		else
 		{
-			// optional parameters must contain a value if they are present in the command line
 			FString Val;
-			if (!Parameter->bIsFlag && GetValue(*Parameter->Key, Val))
+			if (!Parameter->bIsFlag && Contains(Parameter->Key))
 			{
-				if (Val.IsEmpty())
+				if (!GetValue(Parameter->Key, Val) || Val.IsEmpty())
 				{
 					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
+					bIsValid = false;
+				}
+				else if (!Parameter->IsValid(Val))
+				{
+					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' value '%ls' is invalid.", *Parameter->Key, *Val);
 					bIsValid = false;
 				}
 			}
@@ -220,15 +233,33 @@ bool FCmdLineParameters::ValidateParameters() const
 		bIsValid = false;
 	}
 
-	if (!bHasValidate && !bHasUpdate && GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue))
+	if (!bHasValidate && !bHasUpdate && !bHasJiraLogin && GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue))
 	{
-		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls' or '-%ls'.",
-			*FSubmitToolCmdLine::EventsFile, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::Update);
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls', '-%ls' or '-%ls'.",
+			*FSubmitToolCmdLine::EventsFile, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::Update, *FSubmitToolCmdLine::JiraLogin);
+		bIsValid = false;
+	}
+
+	if (!bHasJiraLogin && Contains(FSubmitToolCmdLine::Timeout))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *FSubmitToolCmdLine::Timeout, *FSubmitToolCmdLine::JiraLogin);
+		bIsValid = false;
+	}
+
+	if (bHasJiraLogin
+		&& (bHasValidate
+			|| bHasUpdate
+			|| Contains(FSubmitToolCmdLine::AutoSubmit)
+			|| GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue)))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' cannot be combined with '-%ls', '-%ls', '-%ls' or '-%ls'.",
+			*FSubmitToolCmdLine::JiraLogin, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::Update,
+			*FSubmitToolCmdLine::AutoSubmit, *FSubmitToolCmdLine::AcceptFailed);
 		bIsValid = false;
 	}
 
 	// -update triggers a binary update and runs nothing else, so it cannot be combined with a validation
-	// run or its options. -events-file is shared: both modes report through it.
+	// run or its options. -events-file is shared: all headless modes report through it.
 	if (bHasUpdate
 		&& (bHasValidate
 			|| Contains(FSubmitToolCmdLine::AutoSubmit)
@@ -256,33 +287,75 @@ const FCmdLineParameters& FCmdLineParameters::Get()
 	return Instance;
 }
 
+TSharedRef<const FCmdLineParameters::FParsedCommandLine> FCmdLineParameters::GetParsedCommandLine() const
+{
+	const uint32 Version = FCommandLine::GetCommandLineVersion();
+	{
+		FReadScopeLock ReadLock(ParsedLock);
+		if (Parsed.IsValid() && Parsed->Version == Version)
+		{
+			return Parsed.ToSharedRef();
+		}
+	}
+
+	FWriteScopeLock WriteLock(ParsedLock);
+	if (!Parsed.IsValid() || Parsed->Version != Version)
+	{
+		TSharedRef<FParsedCommandLine> NewParsed = MakeShared<FParsedCommandLine>();
+		NewParsed->Version = Version;
+		const TCHAR* Stream = FCommandLine::Get();
+		FString NextToken;
+		// Unlike FCommandLine::Parse, an empty quoted argument ("") does not end the split.
+		while (FParse::Token(Stream, NextToken, false) || *Stream != TEXT('\0'))
+		{
+			if (NextToken.StartsWith(TEXT("-")))
+			{
+				NewParsed->Switches.Add(NextToken.Mid(1));
+			}
+			NewParsed->Tokens.Add(MoveTemp(NextToken));
+		}
+		Parsed = NewParsed;
+	}
+
+	return Parsed.ToSharedRef();
+}
+
+const FCmdLineParameter* FCmdLineParameters::FindDefinition(const FString& InKey) const
+{
+	const TSharedPtr<FCmdLineParameter>* Definition = Parameters.FindByPredicate([&InKey](const TSharedPtr<FCmdLineParameter>& InCmdParam) { return InCmdParam->Key == InKey; });
+	return Definition != nullptr ? Definition->Get() : nullptr;
+}
+
 bool FCmdLineParameters::Contains(const FString& InKey) const
 {
-	return FParse::Param(FCommandLine::Get(), *InKey);
+	const TSharedRef<const FParsedCommandLine> CommandLine = GetParsedCommandLine();
+	const FCmdLineParameter* Definition = FindDefinition(InKey);
+	const bool bAcceptsValue = Definition == nullptr || !Definition->bIsFlag;
+	const FString KeyWithEquals = InKey + TEXT("=");
+	return CommandLine->Switches.ContainsByPredicate([&InKey, &KeyWithEquals, bAcceptsValue](const FString& InSwitch)
+	{
+		return InSwitch.Equals(InKey, ESearchCase::IgnoreCase) || (bAcceptsValue && InSwitch.StartsWith(KeyWithEquals, ESearchCase::IgnoreCase));
+	});
 }
 
 bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 {
-	const TCHAR* CommandLine = FCommandLine::Get();
+	const TSharedRef<const FParsedCommandLine> CommandLine = GetParsedCommandLine();
+	const FCmdLineParameter* Definition = FindDefinition(InKey);
 
-	TArray<FString> Tokens;
-	TArray<FString> Switches;
-	FCommandLine::Parse(CommandLine, Tokens, Switches);
-	const TSharedPtr<FCmdLineParameter>* Definition = Parameters.FindByPredicate([InKey](const TSharedPtr<FCmdLineParameter>& InCmdParam) { return InCmdParam->Key == InKey; });
-
-	for (int i = 0; i < Switches.Num(); i++)
+	const FString KeyWithEquals = InKey + TEXT("=");
+	for (const FString& Switch : CommandLine->Switches)
 	{
-		FString Switch = Switches[i];
-
-		if (Switch.StartsWith(InKey + TEXT("="), ESearchCase::IgnoreCase))
+		if (Switch.StartsWith(KeyWithEquals, ESearchCase::IgnoreCase))
 		{
-			TArray<FString> SplitSwitch;
-			if (2 == Switch.ParseIntoArray(SplitSwitch, TEXT("="), true))
+			// Everything after the first '=': values such as paths may contain '=' themselves.
+			FString Value = Switch.RightChop(KeyWithEquals.Len());
+			if (!Value.IsEmpty())
 			{
-				OutValue = SplitSwitch[1];
+				OutValue = MoveTemp(Value);
 				if (Definition)
 				{
-					(*Definition)->CustomParse(OutValue);
+					Definition->CustomParse(OutValue);
 				}
 
 				return true;
@@ -290,16 +363,25 @@ bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 		}
 	}
 
-	for(int i = 0; i < Tokens.Num(); i++)
+	const TArray<FString>& Tokens = CommandLine->Tokens;
+	for (int32 i = 0; i + 1 < Tokens.Num(); i++)
 	{
-		if(Tokens[i].Equals(InKey, ESearchCase::IgnoreCase) && i + 1 < Tokens.Num())
+		if (Definition != nullptr && Tokens[i].StartsWith(TEXT("-")) && Tokens[i].RightChop(1).Equals(InKey, ESearchCase::IgnoreCase))
 		{
-			if (Definition != nullptr)
+			if (Definition->bIsFlag)
 			{
-				OutValue = (*Definition)->bIsFlag ? TEXT("true") : Tokens[i + 1];
-				(*Definition)->CustomParse(OutValue);
-				return true;
+				OutValue = TEXT("true");
 			}
+			else if (Tokens[i + 1].IsEmpty() || Tokens[i + 1].StartsWith(TEXT("-")))
+			{
+				continue;
+			}
+			else
+			{
+				OutValue = Tokens[i + 1];
+			}
+			Definition->CustomParse(OutValue);
+			return true;
 		}
 	}
 

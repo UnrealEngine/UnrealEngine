@@ -136,5 +136,6 @@ public class SubmitTool : ModuleRules
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Logging"));
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "View"));
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Utils"));
+		TestModule.PrivateDependencyModuleNames.Add("Sockets"); // HttpServerListenerTest holds a port with a raw socket
 	}
 }

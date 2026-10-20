@@ -415,12 +415,7 @@ FReply SJiraWidget::Login()
 	}
 	else
 	{
-		JiraService.Pin()->ObtainOAuth([this](bool bSuccess) {
-			if (bSuccess)
-			{
-				JiraService.Pin()->FetchJiraTickets(true);
-			}
-		});
+		JiraService.Pin()->RequestLogin();
 	}
 
 	return FReply::Handled();

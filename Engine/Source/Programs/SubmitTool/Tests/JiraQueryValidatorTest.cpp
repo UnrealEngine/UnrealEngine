@@ -7,6 +7,8 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Logic/Validators/JiraQueryValidator.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Models/Tag.h"
 #include "Parameters/SubmitToolParameters.h"
@@ -23,7 +25,23 @@ namespace
 		TSharedPtr<FJqlQueryOperation> LastOp;
 		FOnJiraCredentialsStateChanged CredentialsChanged;
 
+		bool bCanRequestLogin = true;
+		/// Every RequestLogin callback, oldest first, so tests can fire a stale one.
+		TArray<FOnJiraLoginComplete> LoginCallbacks;
+
 		virtual FOnJiraCredentialsStateChanged& OnJiraCredentialsStateChanged() override { return CredentialsChanged; }
+		virtual bool CanRequestLogin() const override { return bCanRequestLogin; }
+		virtual void RequestLogin(FOnJiraLoginComplete InOnComplete = nullptr) override
+		{
+			LoginCallbacks.Add(MoveTemp(InOnComplete));
+		}
+		void CompleteLogin(int32 InIndex, bool bInSuccess, const FString& InFailureReason = FString())
+		{
+			if (LoginCallbacks.IsValidIndex(InIndex) && LoginCallbacks[InIndex])
+			{
+				LoginCallbacks[InIndex](bInSuccess, InFailureReason);
+			}
+		}
 		virtual TSharedPtr<FJqlQueryOperation> QueryJql(const FString&, int32, const TArray<FString>&, TFunction<void(const FJqlQueryResponse&)> InOnComplete) override
 		{
 			++QueryCount;
@@ -37,11 +55,67 @@ namespace
 		}
 	};
 
+	/// Only HasJiraCredentials is read by the validator.
+	class FFakeCredentialsService : public ICredentialsService
+	{
+	public:
+		bool bHasJiraCredentials = true;
+
+		virtual bool HasJiraCredentials() const override { return bHasJiraCredentials; }
+		virtual const FString& GetEncodedLoginString() const override { return Empty; }
+		virtual FString GetUsername() const override { return FString(); }
+		virtual bool IsOIDCTokenEnabled() override { return false; }
+		virtual bool IsTokenReady() const override { return false; }
+		virtual const FString& GetToken() const override { return Empty; }
+		virtual UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)>) override { return {}; }
+		virtual void InvalidateCredentials() override { bHasJiraCredentials = false; }
+		virtual void SetLogin(const FString&, const FString&) override {}
+		virtual void SetJiraToken(FJiraToken&&) override {}
+		virtual const TUniquePtr<FJiraToken>& GetJiraToken() const override { return Token; }
+
+	private:
+		FString Empty;
+		TUniquePtr<FJiraToken> Token;
+	};
+
+	/// Holds ShowDialogAsync callbacks until Answer() is called, like a window the user has not clicked yet.
+	class FFakeDialogService : public IDialogService
+	{
+	public:
+		TArray<TFunction<void(EDialogFactoryResult)>> AsyncCallbacks;
+
+		virtual EDialogFactoryResult ShowDialog(const FText&, const FText&, const TArray<FString>&, const TSharedPtr<SWidget>, TFunction<bool(size_t)>) override
+		{
+			return EDialogFactoryResult::ClosedWithX;
+		}
+
+		virtual TSharedPtr<SWindow> ShowDialogAsync(const FText&, const FText&, const TArray<FString>&, TFunction<void(EDialogFactoryResult)> InOnResult) override
+		{
+			AsyncCallbacks.Add(MoveTemp(InOnResult));
+			return nullptr;
+		}
+
+		void Answer(EDialogFactoryResult InResult)
+		{
+			if (AsyncCallbacks.IsEmpty())
+			{
+				return;
+			}
+			if (TFunction<void(EDialogFactoryResult)> Callback = MoveTemp(AsyncCallbacks.Last()))
+			{
+				Callback(InResult);
+			}
+		}
+	};
+
+	const TCHAR* const DefaultDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"$(JiraIssueCountText): $(JiraIssueUrls)\")");
+	const TCHAR* const RequireLoginDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"$(JiraIssueCountText): $(JiraIssueUrls)\",bRequireJiraLogin=true,JiraLoginTimeoutSeconds=180,JiraUnavailablePopupMessage=\"Jira unavailable\")");
+
 	class FJiraQueryValidatorTestHelper : public FJiraQueryValidator
 	{
 	public:
-		FJiraQueryValidatorTestHelper(const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InProvider)
-			: FJiraQueryValidator(FName(TEXT("TestJiraQuery")), InParameters, InProvider, TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"$(JiraIssueCountText): $(JiraIssueUrls)\")"))
+		FJiraQueryValidatorTestHelper(const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InProvider, const FString& InDefinition)
+			: FJiraQueryValidator(FName(TEXT("TestJiraQuery")), InParameters, InProvider, InDefinition)
 		{
 		}
 
@@ -57,14 +131,30 @@ namespace
 			RunTime = 0;
 			Validate(TEXT(""), {}, InTags);
 		}
+		/// Mirrors FTasksService: a queued task starts once CanStartTask allows it. Returns whether it started.
+		bool Pump()
+		{
+			if (State != EValidationStates::Queued || !CanStartTask())
+			{
+				return false;
+			}
+			Run();
+			return true;
+		}
 		EValidationStates GetTestState() const { return State; }
 		/// Simulates the IJqlQuerySource credentials broadcast the validator subscribes to in Activate.
 		void NotifyCredentialsChanged(bool bInAvailable) { OnCredentialsChanged(bInAvailable); }
 		void SetTestState(EValidationStates InState) { State = InState; }
 		void SetDisabled(bool bInDisabled) { const_cast<FValidatorDefinition*>(Definition.Get())->bIsDisabled = bInDisabled; }
 
+		/// Clock read by the login timeout.
+		double Now = 0.0;
+		bool bHeadless = false;
+
 	private:
-		virtual bool IsHeadless() const override { return false; }
+		virtual bool IsHeadless() const override { return bHeadless; }
+		virtual bool IsTestMode() const override { return false; }
+		virtual double GetCurrentTimeSeconds() const override { return Now; }
 	};
 
 	struct FFixture
@@ -73,12 +163,19 @@ namespace
 		FSubmitToolParameters Parameters;
 		TSharedRef<FSubmitToolServiceProvider> Provider = MakeShared<FSubmitToolServiceProvider>();
 		TSharedRef<FFakeJqlQuerySource> Source = MakeShared<FFakeJqlQuerySource>();
+		TSharedRef<FFakeDialogService> Dialogs = MakeShared<FFakeDialogService>();
+		TSharedRef<FFakeCredentialsService> Credentials = MakeShared<FFakeCredentialsService>();
 		TSharedPtr<FJiraQueryValidatorTestHelper> Validator;
 
-		FFixture()
+		explicit FFixture(const FString& InDefinition = DefaultDefinition, bool bInWithDialogs = true)
 		{
 			Provider->RegisterService<IJqlQuerySource>(Source);
-			Validator = MakeShared<FJiraQueryValidatorTestHelper>(Parameters, Provider);
+			Provider->RegisterService<ICredentialsService>(Credentials);
+			if (bInWithDialogs)
+			{
+				Provider->RegisterService<IDialogService>(Dialogs);
+			}
+			Validator = MakeShared<FJiraQueryValidatorTestHelper>(Parameters, Provider, InDefinition);
 		}
 
 		~FFixture()
@@ -407,6 +504,481 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 
 	Fixture.Source->LastOp->Complete(Fixture.Source->Response);
 	CHECK_EQUALS(TEXT("A late response is ignored"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginWaitsQueued", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+
+	CHECK_EQUALS(TEXT("Does not start without credentials"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Prompt shown"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+	CHECK_EQUALS(TEXT("Stays queued"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+	CHECK_EQUALS(TEXT("Queued reason"), Fixture.Validator->GetStatusText().Contains(TEXT("Waiting for Jira login")), true);
+	CHECK_EQUALS(TEXT("No query while waiting"), Fixture.Source->QueryCount, 0);
+
+	CHECK_EQUALS(TEXT("Still waiting on the next tick"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Prompt shown only once"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginWithCredentialsStartsDirectly", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Validator->SetQueued();
+
+	CHECK_EQUALS(TEXT("Starts when Jira is connected"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+	CHECK_EQUALS(TEXT("Query result is used"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginOffDoesNotWait", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->SetQueued();
+
+	CHECK_EQUALS(TEXT("Without bRequireJiraLogin it starts"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("And skips"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginDeclinedFails", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+	CHECK_EQUALS(TEXT("Declining lets the run start"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("Declining fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("Without querying"), Fixture.Source->QueryCount, 0);
+	CHECK_EQUALS(TEXT("No login started"), Fixture.Source->LoginCallbacks.Num(), 0);
+	CHECK_EQUALS(TEXT("Jira-unavailable popup is shown"), Fixture.Validator->GetShowPopupWhenFailed(), true);
+	CHECK_EQUALS(TEXT("Popup uses JiraUnavailablePopupMessage"), Fixture.Validator->GetPopupMessageWhenFailedText(), FString(TEXT("Jira unavailable")));
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginDeclineIsNotRemembered", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+	Fixture.Validator->Pump();
+
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("The next run waits again"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("And prompts again"), Fixture.Dialogs->AsyncCallbacks.Num(), 2);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginDeclineThenRequeuePromptsAgain", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+
+	// Reset by a description edit and queued again before the declined run started.
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("The new run does not inherit the decline"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("It asks again"), Fixture.Dialogs->AsyncCallbacks.Num(), 2);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginClosedPromptFails", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::ClosedWithX);
+	Fixture.Validator->Pump();
+
+	CHECK_EQUALS(TEXT("Closing the prompt counts as declining"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginSucceededRunsQuery", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	CHECK_EQUALS(TEXT("Accepting starts the login"), Fixture.Source->LoginCallbacks.Num(), 1);
+	CHECK_EQUALS(TEXT("Waits queued for the browser login"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Still reports the wait"), Fixture.Validator->GetStatusText().Contains(TEXT("Waiting for Jira login")), true);
+
+	// FJiraService saves the token and broadcasts, then completes the login callback.
+	Fixture.Credentials->bHasJiraCredentials = true;
+	Fixture.Validator->NotifyCredentialsChanged(true);
+	Fixture.Source->CompleteLogin(0, true);
+	CHECK_EQUALS(TEXT("Starts once logged in"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("Queries once"), Fixture.Source->QueryCount, 1);
+	CHECK_EQUALS(TEXT("Result of the query after login"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginLoggedInElsewhereWhilePromptOpen", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+
+	Fixture.Credentials->bHasJiraCredentials = true;
+	Fixture.Validator->NotifyCredentialsChanged(true);
+	CHECK_EQUALS(TEXT("Logging in from the Jira tag lets it start"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("Query result is used"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	CHECK_EQUALS(TEXT("The closed prompt's late answer starts no login"), Fixture.Source->LoginCallbacks.Num(), 0);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginAcceptedAfterCancelStillLogsIn", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	CHECK_EQUALS(TEXT("Accepting after the validator was cancelled still starts the login"), Fixture.Source->LoginCallbacks.Num(), 1);
+	CHECK_EQUALS(TEXT("Without changing the cancelled state"), Fixture.Validator->GetTestState(), EValidationStates::Not_Run);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginCredentialsLostMidRunWaitsAgain", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Source->bDeferred = true;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Source->LastOp->Complete({ EJqlQueryResult::NoCredentials });
+	CHECK_EQUALS(TEXT("Goes back to queued instead of skipping"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+	CHECK_EQUALS(TEXT("And waits for a login"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Prompt shown"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginDisconnectWhileRunningWaitsAgain", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Source->bDeferred = true;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+
+	// E.g. the issues fetch failed its token refresh and dropped the credentials.
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->NotifyCredentialsChanged(false);
+	CHECK_EQUALS(TEXT("Goes back to queued instead of skipping"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+	CHECK_EQUALS(TEXT("The query is cancelled"), Fixture.Source->LastOp->IsCancelled(), true);
+	CHECK_EQUALS(TEXT("And waits for a login"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Prompt shown"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginCachedResultNeedsNoLogin", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("First run queries"), Fixture.Source->QueryCount, 1);
+
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("A cached result starts without a login"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+	CHECK_EQUALS(TEXT("Evaluates the cache"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginFailedFails", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	Fixture.Source->CompleteLogin(0, false, TEXT("could not listen on 127.0.0.1:8451"));
+	Fixture.Validator->Pump();
+
+	CHECK_EQUALS(TEXT("A failed login fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("The failure says why"), FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n")).Contains(TEXT("could not listen on 127.0.0.1:8451")), true);
+	CHECK_EQUALS(TEXT("Jira-unavailable popup is shown"), Fixture.Validator->GetShowPopupWhenFailed(), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginUnansweredPromptTimesOut", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Validator->Now = 179.0;
+	CHECK_EQUALS(TEXT("Waits until the timeout"), Fixture.Validator->Pump(), false);
+	Fixture.Validator->Now = 181.0;
+	CHECK_EQUALS(TEXT("The timeout lets the run start"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("An unanswered prompt fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("The reason names the prompt"), FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n")).Contains(TEXT("not answered")), true);
+
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	CHECK_EQUALS(TEXT("A late answer does not start a login"), Fixture.Source->LoginCallbacks.Num(), 0);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginEachWaitGetsTheFullTimeout", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Validator->Now = 170.0;
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+
+	Fixture.Validator->Now = 300.0;
+	CHECK_EQUALS(TEXT("Time spent on the prompt does not count against the browser login"), Fixture.Validator->Pump(), false);
+
+	Fixture.Validator->Now = 351.0;
+	Fixture.Validator->Pump();
+	CHECK_EQUALS(TEXT("An abandoned browser login fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("The reason names the login"), FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n")).Contains(TEXT("did not complete")), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginStaleCallbackIgnored", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	Fixture.Validator->Now = 200.0;
+	Fixture.Validator->Pump();
+	CHECK_EQUALS(TEXT("First login times out"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	CHECK_EQUALS(TEXT("Second run starts its own login"), Fixture.Source->LoginCallbacks.Num(), 2);
+
+	Fixture.Source->CompleteLogin(0, false, TEXT("stale"));
+	CHECK_EQUALS(TEXT("The first login's late failure is ignored"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("The second run keeps waiting"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+
+	Fixture.Source->CompleteLogin(1, false);
+	CHECK_EQUALS(TEXT("The second login's failure ends the wait"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("Fails"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	const FString Messages = FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n"));
+	CHECK_EQUALS(TEXT("With the second login's reason"), Messages.Contains(TEXT("the Jira login failed")), true);
+	CHECK_EQUALS(TEXT("Not the first login's"), Messages.Contains(TEXT("stale")), false);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginRequeueKeepsPendingLogin", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("Keeps waiting"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("No second prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+	CHECK_EQUALS(TEXT("No second login"), Fixture.Source->LoginCallbacks.Num(), 1);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginKeptAttemptKeepsItsDeadline", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+	Fixture.Validator->Now = 100.0;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Now = 179.0;
+	CHECK_EQUALS(TEXT("Still waiting before the original deadline"), Fixture.Validator->Pump(), false);
+	Fixture.Validator->Now = 181.0;
+	CHECK_EQUALS(TEXT("Times out at the original deadline"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("And fails"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginExpiredAttemptAsksAgain", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+
+	// Reset by a description edit, so the login timeout is never checked while the browser tab is abandoned.
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+	Fixture.Validator->Now = 500.0;
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("The new run waits instead of failing on the expired attempt"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("And asks again"), Fixture.Dialogs->AsyncCallbacks.Num(), 2);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginCredentialsLostKeepsWaiting", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::FirstButton);
+	Fixture.Validator->NotifyCredentialsChanged(false);
+
+	CHECK_EQUALS(TEXT("A disconnect broadcast during the login keeps waiting"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Still queued"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+	CHECK_EQUALS(TEXT("No second prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
+	CHECK_EQUALS(TEXT("No second login"), Fixture.Source->LoginCallbacks.Num(), 1);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginNoCredentialsWhileCredentialsReportedSkips", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+
+	CHECK_EQUALS(TEXT("No requeue when a login would not help"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginNextRunUsesIssuesPopup", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+	Fixture.Validator->Pump();
+
+	Fixture.Credentials->bHasJiraCredentials = true;
+	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	CHECK_EQUALS(TEXT("Outstanding issue fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("Popup is the issues one again"), Fixture.Validator->GetPopupMessageWhenFailedText().Contains(TEXT("PROJ-1")), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginEmptyPopupMessageShowsNoPopup", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(TEXT("(Jql=\"filter = 1\",IsRequired=false,bRequireJiraLogin=true)"));
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+	Fixture.Validator->Pump();
+
+	CHECK_EQUALS(TEXT("Declining fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("No popup without JiraUnavailablePopupMessage"), Fixture.Validator->GetShowPopupWhenFailed(), false);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginWithoutDialogServiceFails", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition, /*bInWithDialogs=*/false);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("Nothing to wait for"), Fixture.Validator->Pump(), true);
+
+	CHECK_EQUALS(TEXT("No way to prompt fails the check"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("Jira-unavailable popup is shown"), Fixture.Validator->GetShowPopupWhenFailed(), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginDeclinedAfterCancelIsNotRemembered", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Validator->SetTestState(EValidationStates::Not_Run);
+	Fixture.Dialogs->Answer(EDialogFactoryResult::SecondButton);
+	CHECK_EQUALS(TEXT("Declining for a cancelled validator leaves it alone"), Fixture.Validator->GetTestState(), EValidationStates::Not_Run);
+
+	Fixture.Validator->SetQueued();
+	CHECK_EQUALS(TEXT("The next run waits again"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("And asks again"), Fixture.Dialogs->AsyncCallbacks.Num(), 2);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::HeadlessQueriesWithSavedCredentials", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Validator->bHeadless = true;
+	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Headless runs the query"), Fixture.Source->QueryCount, 1);
+	CHECK_EQUALS(TEXT("And reports outstanding issues"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::HeadlessNoIssuesPasses", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Validator->bHeadless = true;
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Headless with nothing outstanding passes"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::HeadlessRequireLoginFailsWithHint", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Validator->bHeadless = true;
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Headless with bRequireJiraLogin fails instead of prompting"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("No prompt is shown"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+	CHECK_EQUALS(TEXT("The failure says to run -jira-login"), FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n")).Contains(TEXT("-jira-login")), true);
+	CHECK_EQUALS(TEXT("Jira-unavailable popup applies"), Fixture.Validator->GetShowPopupWhenFailed(), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::HeadlessWithoutCredentialsSkipsWithHint", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Validator->bHeadless = true;
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Headless without credentials skips"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+	CHECK_EQUALS(TEXT("No prompt is shown"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
+	CHECK_EQUALS(TEXT("The skip warning reaches the events file with the -jira-login hint"), FString::Join(Fixture.Validator->GetWarningMessages(), TEXT("\n")).Contains(TEXT("-jira-login")), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::HeadlessWithoutLoginFlowSkipsSilently", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Validator->bHeadless = true;
+	Fixture.Source->bCanRequestLogin = false;
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Basic auth or Jira disabled still skips headless"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+	CHECK_EQUALS(TEXT("No -jira-login hint where it cannot help"), Fixture.Validator->GetWarningMessages().Num(), 0);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginZeroTimeoutWaits", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(TEXT("(Jql=\"filter = 1\",IsRequired=false,bRequireJiraLogin=true,JiraLoginTimeoutSeconds=0)"));
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Validator->SetQueued();
+	Fixture.Validator->Pump();
+	Fixture.Validator->Now = 100000.0;
+
+	CHECK_EQUALS(TEXT("Zero disables the login timeout, like TimeoutLimit"), Fixture.Validator->Pump(), false);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginWithoutLoginFlowSkips", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Source->bCanRequestLogin = false;
+	Fixture.Validator->Run();
+
+	CHECK_EQUALS(TEXT("Basic auth has no login flow, so the check skips"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
 }
 
 #endif // WITH_LOW_LEVEL_TESTS
