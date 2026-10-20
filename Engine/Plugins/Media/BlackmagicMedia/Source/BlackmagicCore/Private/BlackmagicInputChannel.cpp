@@ -135,20 +135,22 @@ namespace BlackmagicDesign
 				{
 					bProcessFormatChanged = true;
 
-					//Color space did change to something not supported / expected
-					if (bHasProcessedVideoInput)
+					// The pixel format isn't renegotiated on reinitialize, so the device keeps flagging frames as having no input source.
+					// Warn even before the first valid frame, otherwise a mismatched source just pauses silently.
+					if (!bHasWarnedColorSpaceMismatch)
 					{
-						UE_LOGF(LogBlackmagicCore, Display,"The color space changed on device '%d' and no longer matches the requested pixel format.", InputChannel->ChannelInfo.DeviceIndex);
+						bHasWarnedColorSpaceMismatch = true;
 
-						if ((InDetectedSignalFlags & bmdDetectedVideoInputYCbCr422) != 0)
-						{
-							UE_LOGF(LogBlackmagicCore, Display,"VideoInputYCbCr422");
-						}
-						if ((InDetectedSignalFlags & bmdDetectedVideoInputRGB444) != 0)
-						{
-							UE_LOGF(LogBlackmagicCore, Display,"VideoInputRGB444");
-						}
+						const bool bSignalIsRGB = (InDetectedSignalFlags & bmdDetectedVideoInputRGB444) != 0;
+						UE_LOGF(LogBlackmagicCore, Warning,"The input signal on device '%d' is %s, which doesn't match the requested pixel format. No video will be received until the media source Color Format is set to %s."
+							, InputChannel->ChannelInfo.DeviceIndex
+							, bSignalIsRGB ? "RGB 4:4:4" : "YCbCr 4:2:2"
+							, bSignalIsRGB ? "10bit RGB" : "8bit YUV or 10bit YUV");
 					}
+				}
+				else
+				{
+					bHasWarnedColorSpaceMismatch = false;
 				}
 			}
 			
