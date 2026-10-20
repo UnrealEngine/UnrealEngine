@@ -97,9 +97,10 @@ void FImportedValueCustomization::MakeHeaderRow(TSharedRef<class IPropertyHandle
 		}
 	}
 	
+	const float NameLeftPadding = NameHorizontalBox->NumSlots() ? 4.f : 0.f;  // Only pad when a toggle precedes the name
 	NameHorizontalBox->AddSlot().VAlign(VAlign_Center)
 			.HAlign(HAlign_Right)
-			.Padding(FMargin(4.f, 2.f, 4.0f, 2.f))
+			.Padding(FMargin(NameLeftPadding, 2.f, 4.0f, 2.f))
 			.AutoWidth()
 			[
 				StructPropertyHandle->CreatePropertyNameWidget()
