@@ -2058,6 +2058,22 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 	return bShouldDraw;
 }
 
+// Light map policy for the indirect lighting of lit translucent primitives casting volumetric translucent shadows, with simpler rules than
+static ELightMapPolicyType GetVolumetricTranslucentShadowLightMapPolicyType(ERHIFeatureLevel::Type FeatureLevel, bool bAllowStaticLighting, bool bUseVolumetricLightmap, bool bAllowIndirectLightingCache)
+{
+	if (bAllowStaticLighting && bUseVolumetricLightmap)
+	{
+		return LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING;
+	}
+
+	if (IsIndirectLightingCacheAllowed(FeatureLevel) && bAllowIndirectLightingCache)
+	{
+		return LMP_CACHED_POINT_INDIRECT_LIGHTING;
+	}
+
+	return LMP_NO_LIGHTMAP;
+}
+
 bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material)
 {
 	// Determine the mesh's material and blend mode.
@@ -2147,66 +2163,88 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		FMeshMaterialShaderElementData MeshMaterialShaderElementData;
 		MeshMaterialShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
-		// Render volumetric translucent self-shadowing only for >= SM4 and fallback to non-shadowed for lesser shader models
-		if (bIsLitMaterial
+		const bool bCastsVolumetricTranslucentShadow = bIsLitMaterial
 			&& bIsTranslucent
 			&& PrimitiveSceneProxy
-			&& PrimitiveSceneProxy->CastsVolumetricTranslucentShadow())
+			&& PrimitiveSceneProxy->CastsVolumetricTranslucentShadow();
+
+		if (bCastsVolumetricTranslucentShadow)
 		{
-			checkSlow(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->bIsViewInfo);
-			const FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
+			const ELightMapPolicyType SelfShadowLightmapPolicy = GetVolumetricTranslucentShadowLightMapPolicyType(FeatureLevel, bAllowStaticLighting, bUseVolumetricLightmap, bAllowIndirectLightingCache);
 
-			const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
-
-			const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo->TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
-
-			FSelfShadowLightCacheElementData ElementData;
-			ElementData.LCI = MeshBatch.LCI;
-			ElementData.SelfShadowTranslucencyUniformBuffer = UniformBufferPtr ? (*UniformBufferPtr).GetReference() : GEmptyTranslucentSelfShadowUniformBuffer.GetUniformBufferRHI();
-
-			if (bIsLitMaterial
-				&& bAllowStaticLighting
-				&& bUseVolumetricLightmap
-				&& PrimitiveSceneProxy)
+			// Render volumetric translucent self-shadowing
+			if (AllowTranslucencyPerObjectShadows(GetFeatureLevelShaderPlatform(FeatureLevel)))
 			{
-				bResult = Process< FSelfShadowedVolumetricLightmapPolicy >(
-					MeshBatch,
-					BatchElementMask,
-					StaticMeshId,
-					PrimitiveSceneProxy,
-					MaterialRenderProxy,
-					Material,
-					bIsMasked,
-					bIsTranslucent,
-					ShadingModels,
-					FSelfShadowedVolumetricLightmapPolicy(),
-					ElementData,
-					MeshFillMode,
-					MeshCullMode);
-			}
-			else if (IsIndirectLightingCacheAllowed(FeatureLevel)
-				&& bAllowIndirectLightingCache
-				&& PrimitiveSceneProxy)
-			{
-				// Apply cached point indirect lighting as well as self shadowing if needed
-				bResult = Process< FSelfShadowedCachedPointIndirectLightingPolicy >(
-					MeshBatch,
-					BatchElementMask,
-					StaticMeshId,
-					PrimitiveSceneProxy,
-					MaterialRenderProxy,
-					Material,
-					bIsMasked,
-					bIsTranslucent,
-					ShadingModels,
-					FSelfShadowedCachedPointIndirectLightingPolicy(),
-					ElementData,
-					MeshFillMode,
-					MeshCullMode);
+				checkSlow(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->bIsViewInfo);
+				const FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
+
+				const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
+
+				const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo->TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
+
+				FSelfShadowLightCacheElementData ElementData;
+				ElementData.LCI = MeshBatch.LCI;
+				ElementData.SelfShadowTranslucencyUniformBuffer = UniformBufferPtr ? (*UniformBufferPtr).GetReference() : GEmptyTranslucentSelfShadowUniformBuffer.GetUniformBufferRHI();
+
+				// Each self-shadowed policy is the uniform light map policy of the same indirect lighting plus TRANSLUCENT_SELF_SHADOWING
+				switch (SelfShadowLightmapPolicy)
+				{
+				case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
+					bResult = Process< FSelfShadowedVolumetricLightmapPolicy >(
+						MeshBatch,
+						BatchElementMask,
+						StaticMeshId,
+						PrimitiveSceneProxy,
+						MaterialRenderProxy,
+						Material,
+						bIsMasked,
+						bIsTranslucent,
+						ShadingModels,
+						FSelfShadowedVolumetricLightmapPolicy(),
+						ElementData,
+						MeshFillMode,
+						MeshCullMode);
+					break;
+
+				case LMP_CACHED_POINT_INDIRECT_LIGHTING:
+					// Apply cached point indirect lighting as well as self shadowing if needed
+					bResult = Process< FSelfShadowedCachedPointIndirectLightingPolicy >(
+						MeshBatch,
+						BatchElementMask,
+						StaticMeshId,
+						PrimitiveSceneProxy,
+						MaterialRenderProxy,
+						Material,
+						bIsMasked,
+						bIsTranslucent,
+						ShadingModels,
+						FSelfShadowedCachedPointIndirectLightingPolicy(),
+						ElementData,
+						MeshFillMode,
+						MeshCullMode);
+					break;
+
+				default:
+					bResult = Process< FSelfShadowedTranslucencyPolicy >(
+						MeshBatch,
+						BatchElementMask,
+						StaticMeshId,
+						PrimitiveSceneProxy,
+						MaterialRenderProxy,
+						Material,
+						bIsMasked,
+						bIsTranslucent,
+						ShadingModels,
+						FSelfShadowedTranslucencyPolicy(),
+						ElementData.SelfShadowTranslucencyUniformBuffer,
+						MeshFillMode,
+						MeshCullMode);
+					break;
+				}
 			}
 			else
 			{
-				bResult = Process< FSelfShadowedTranslucencyPolicy >(
+				bResult = Process< FUniformLightMapPolicy >(
 					MeshBatch,
 					BatchElementMask,
 					StaticMeshId,
@@ -2216,8 +2254,8 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 					bIsMasked,
 					bIsTranslucent,
 					ShadingModels,
-					FSelfShadowedTranslucencyPolicy(),
-					ElementData.SelfShadowTranslucencyUniformBuffer,
+					FUniformLightMapPolicy(SelfShadowLightmapPolicy),
+					MeshBatch.LCI,
 					MeshFillMode,
 					MeshCullMode);
 			}
@@ -2653,7 +2691,7 @@ void FBasePassMeshProcessor::CollectPSOInitializers(
 	const bool bIsTranslucent = IsTranslucentBlendMode(Material);
 	const bool bIsLitMaterial = ShadingModels.IsLit();
 	
-	if (UPSOPrecacheSettingsManager::GetSettings().bBasePassApplyLightMapPolicies && bIsLitMaterial && bIsTranslucent)
+	if (UPSOPrecacheSettingsManager::GetSettings().bBasePassApplyLightMapPolicies && bIsLitMaterial && bIsTranslucent && AllowTranslucencyPerObjectShadows(GetFeatureLevelShaderPlatform(FeatureLevel)))
 	{
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
 

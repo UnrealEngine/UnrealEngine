@@ -84,7 +84,7 @@ bool FSelfShadowedTranslucencyPolicy::ShouldCompilePermutation(const FMeshMateri
 {
 	return Parameters.MaterialParameters.ShadingModels.IsLit() &&
 		IsTranslucentBlendMode(Parameters.MaterialParameters) &&
-		IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		AllowTranslucencyPerObjectShadows(Parameters.Platform);
 }
 
 void FSelfShadowedTranslucencyPolicy::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
