@@ -495,6 +495,11 @@ namespace
 			return;
 		}
 
+		if (System->NeedsRequestCompile())
+		{
+			System->RequestCompile(false);
+		}
+
 		const bool bBusy = System->HasActiveCompilations()
 			|| System->HasOutstandingCompilationRequests(/*bIncludingGPUShaders=*/false);
 		if (!bBusy)
