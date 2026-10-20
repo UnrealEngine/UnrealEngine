@@ -33,6 +33,7 @@ PREDECLARE_GEOMETRY(class FDynamicMeshSelectionVisibilityBufferCache);
 class FBaseDynamicMeshSelector : public IGeometrySelector
 {
 public:
+	UE_API FBaseDynamicMeshSelector();
 	UE_API virtual ~FBaseDynamicMeshSelector();
 
 	/**
@@ -101,6 +102,7 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_DEPRECATED(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	UE_API virtual void GetSelectionPreviewForRaycast(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
@@ -170,7 +172,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API virtual void UpdateVisualizerHover(
 		IGeometrySelectionVisualizer* InVisualizer,
-		const FGeometrySelection& HoverPreview,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
 		const FGeometrySelection& CurrentSelection) override;
 
 	UE_API virtual void UpdateVisualizerRectangleMarquee(
@@ -225,8 +227,11 @@ protected:
 	//
 	// FColliderMesh is used to store a hit-testable AABBTree independent of the UDynamicMesh 
 	//
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	TPimplPtr<UE::Geometry::FColliderMesh> ColliderMesh;
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API void UpdateColliderMesh();
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API const UE::Geometry::FColliderMesh* GetColliderMesh();
 
 	//
@@ -239,8 +244,11 @@ protected:
 	//
 	// GroupEdgeSegmentTree stores a hit-testable AABBTree for the polygroup edges (depends on GroupTopology)
 	//
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	TPimplPtr<UE::Geometry::FSegmentTree3> GroupEdgeSegmentTree;
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API void UpdateGroupEdgeSegmentTree();
+	UE_DEPRECATED(5.9, "No longer used by the Selector, picking is GPU-driven. Build your own spatial structure if one is needed.")
 	UE_API const UE::Geometry::FSegmentTree3* GetGroupEdgeSpatial();
 
 	//
@@ -266,12 +274,14 @@ protected:
 	TWeakObjectPtr<UDynamicMesh> SleepingTargetMesh = nullptr;
 
 
+	UE_DEPRECATED(5.9, "CPU raycast selection was removed, picking is GPU-driven. This does nothing.")
 	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
+	UE_DEPRECATED(5.9, "CPU raycast selection was removed, picking is GPU-driven. This does nothing.")
 	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
@@ -282,6 +292,18 @@ private:
 	TPimplPtr<UE::Geometry::FDynamicMeshSelectables> Selectables;
 	FDelegateHandle SelectablesChangedHandle;
 	UE::Geometry::FDynamicMeshSelectables& GetSelectables();
+
+	void ResetDeprecatedSpatialCaches();
+
+	TOptional<FInputRayHit> TryRayHitTestViaGPUSurfaceHit(
+		const FInputDeviceRayQueryInfo& RayInfo,
+		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig);
+
+	void UpdateSelectionViaGPUPick(
+		const FInputDeviceRayQueryInfo& RayInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut);
 
 	TSharedPtr<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> VisibilityBufferCache;
 	TSharedRef<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> GetVisibilityBufferCache();

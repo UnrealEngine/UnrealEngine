@@ -127,8 +127,8 @@ static uint32 ToSelectableIndexOrNone(int32 InSelectableIndex, int32 InNumSelect
 }
 
 using FAddSelectableRegionTestPassesFunc = TFunction<void(
-	FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&,
-	const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)>;
+	FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&, const FDynamicMeshSelectableRegionTestOperation&,
+	const FDynamicMeshSelectionVisibilityBuffer&)>;
 
 using FAddOverlayPassesFunc = TFunction<FDynamicMeshSelectableOverlayLayers(
 	FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)>;
@@ -179,8 +179,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 	return [](
 		FRDGBuilder& InOutGraphBuilder,
 		const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
-		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-		FRDGBufferRef OutSelectableInRegionMask)
+		const FDynamicMeshSelectableRegionTestOperation& InOperation,
+		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 	{
 		check(IsInRenderingThread());
 
@@ -189,8 +189,7 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			return;
 		}
 
-		AddDynamicMeshSelectableVertexRegionTestPass(
-			InOutGraphBuilder, InRegionTestInputs, InVisibilityBuffer, OutSelectableInRegionMask);
+		AddDynamicMeshSelectableVertexRegionTestPass(InOutGraphBuilder, InRegionTestInputs, InOperation, InVisibilityBuffer);
 	};
 }
 
@@ -207,8 +206,8 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 	return [bInSelectableIndexIsLineIndex, InSelectableEdgePerLine](
 		FRDGBuilder& InOutGraphBuilder,
 		const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
-		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-		FRDGBufferRef OutSelectableInRegionMask)
+		const FDynamicMeshSelectableRegionTestOperation& InOperation,
+		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 	{
 		check(IsInRenderingThread());
 
@@ -218,10 +217,9 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 		}
 
 		AddDynamicMeshSelectableEdgeRegionTestPass(
-			InOutGraphBuilder, InRegionTestInputs, InVisibilityBuffer,
+			InOutGraphBuilder, InRegionTestInputs, InOperation, InVisibilityBuffer,
 			bInSelectableIndexIsLineIndex,
-			bInSelectableIndexIsLineIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableEdgePerLine),
-			OutSelectableInRegionMask);
+			bInSelectableIndexIsLineIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableEdgePerLine));
 	};
 }
 
@@ -238,16 +236,15 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 	return [bInSelectableFaceIndexIsTriangleIndex, InSelectableFacePerTriangle](
 		FRDGBuilder& InOutGraphBuilder,
 		const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
-		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-		FRDGBufferRef OutSelectableInRegionMask)
+		const FDynamicMeshSelectableRegionTestOperation& InOperation,
+		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 	{
 		check(IsInRenderingThread());
 
 		AddDynamicMeshSelectableFaceRegionTestPass(
-			InOutGraphBuilder, InRegionTestInputs, InVisibilityBuffer,
+			InOutGraphBuilder, InRegionTestInputs, InOperation, InVisibilityBuffer,
 			bInSelectableFaceIndexIsTriangleIndex,
-			bInSelectableFaceIndexIsTriangleIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableFacePerTriangle),
-			OutSelectableInRegionMask);
+			bInSelectableFaceIndexIsTriangleIndex ? nullptr : InOutGraphBuilder.RegisterExternalBuffer(InSelectableFacePerTriangle));
 	};
 }
 
@@ -414,8 +411,9 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 			TEXT("DynamicMeshSelection.VisibleSelectableMask"));
 		AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(VisibleSelectableMask), 0u);
 
-		AddDynamicMeshSelectableVertexRegionTestPass(
-			InOutGraphBuilder, RegionTestInputs, InOverlayInputs.VisibilityBuffer, VisibleSelectableMask);
+		const FDynamicMeshSelectableRegionTestOperation CollectVisibleSelectables(
+			TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ VisibleSelectableMask });
+		AddDynamicMeshSelectableVertexRegionTestPass(InOutGraphBuilder, RegionTestInputs, CollectVisibleSelectables, InOverlayInputs.VisibilityBuffer);
 
 		OverlayLayers.Add(CreateOverlayLayer(InOutGraphBuilder, InOverlayInputs, TEXT("DynamicMeshSelection.PointOverlayLayer")));
 		AddDynamicMeshSelectablePointOverlayPass(
@@ -565,6 +563,19 @@ const TRefCountPtr<FRDGPooledBuffer>& FDynamicMeshSelectableDerivedBuffer::Deriv
 	return Buffer;
 }
 
+uint32 FDynamicMeshSelectableModeData::AllocateSerial()
+{
+	check(IsInGameThread());
+
+	static uint32 NextSerial = 1u;
+	return NextSerial++;
+}
+
+FDynamicMeshSelectableBitMaskGPU::FDynamicMeshSelectableBitMaskGPU(const FDynamicMeshSelectableModeData& InModeData)
+	: FDynamicMeshSelectableBitMaskGPU(FMath::Max(1, FMath::DivideAndRoundUp(InModeData.NumSelectables, 32)), InModeData.Serial)
+{
+}
+
 FRDGBufferRef FDynamicMeshSelectableBitMaskGPU::AllocateForFill_RenderThread(FRDGBuilder& InOutGraphBuilder)
 {
 	check(Buffer.IsValid() == false);
@@ -673,8 +684,11 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectables::MakeMask(const FGeo
 	const FDynamicMeshSelectableModeData& ModeData = GetOrBuildModeData(Mode);
 	const FDynamicMesh3* Mesh = GetMeshFunc();
 
+	FDynamicMeshSelectableBitMaskGPURef Mask =
+		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(ModeData);
+
 	TArray<uint32> Words;
-	Words.Init(0u, FMath::Max(1, FMath::DivideAndRoundUp(ModeData.NumSelectables, 32)));
+	Words.Init(0u, Mask->NumWords());
 
 	for (const uint64 Encoded : InSelection.Selection)
 	{
@@ -684,9 +698,6 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectables::MakeMask(const FGeo
 			Words[SelectableIndex >> 5] |= 1u << (SelectableIndex & 31);
 		}
 	}
-
-	FDynamicMeshSelectableBitMaskGPURef Mask =
-		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(Words.Num());
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectablesUploadMask)(
 		[Mask, Words = MoveTemp(Words)](FRHICommandListImmediate& InOutRHICmdList)
@@ -698,6 +709,23 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectables::MakeMask(const FGeo
 		});
 
 	return Mask;
+}
+
+int32 FDynamicMeshSelectables::FindSelectableIndex(const FSelectionMode& InMode, FGeoSelectionID InSelectionID)
+{
+	check(IsInGameThread());
+
+	GetOrBuildModeData(InMode);
+	return MeshData.ConvertGeoSelectionIDToSelectable(InMode, InSelectionID, GetMeshFunc());
+}
+
+int32 FDynamicMeshSelectables::FindTriangleID(uint32 InTriangleIndex) const
+{
+	check(IsInGameThread());
+
+	return MeshData.TriangleIDPerTriangleIndex.IsValidIndex((int32)InTriangleIndex)
+		? MeshData.TriangleIDPerTriangleIndex[(int32)InTriangleIndex]
+		: INDEX_NONE;
 }
 
 FDynamicMeshSelectableSoftWeightsGPURef FDynamicMeshSelectables::MakeSoftWeights(const FGeometrySelection& InSelection)
@@ -800,8 +828,10 @@ FDynamicMeshSelectables::FMeshData::FRenderDataRef FDynamicMeshSelectables::GetO
 	if (Mesh != nullptr)
 	{
 		VertexIDs.Reserve(Mesh->TriangleCount() * 3);
+		MeshData.TriangleIDPerTriangleIndex.Reset(Mesh->TriangleCount());
 		for (int32 TriangleID : Mesh->TriangleIndicesItr())
 		{
+			MeshData.TriangleIDPerTriangleIndex.Add(TriangleID);
 			const FIndex3i Triangle = Mesh->GetTriangle(TriangleID);
 			VertexIDs.Add((uint32)Triangle.A);
 			VertexIDs.Add((uint32)Triangle.B);

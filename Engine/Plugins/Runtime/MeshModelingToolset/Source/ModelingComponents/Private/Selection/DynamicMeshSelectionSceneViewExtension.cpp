@@ -140,6 +140,15 @@ void FDynamicMeshSelectionSceneViewExtension::PostCreateSceneRenderer(
 		});
 }
 
+void FDynamicMeshSelectionSceneViewExtension::PreRenderViewFamily_RenderThread(
+	FRDGBuilder& InOutGraphBuilder, FSceneViewFamily& InOutViewFamily)
+{
+	if (DisplayState_RenderThread.VisibilityBufferCache.IsValid())
+	{
+		DisplayState_RenderThread.VisibilityBufferCache->PollSurfaceHitReadbacks_RenderThread();
+	}
+}
+
 void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPass_RenderThread(
 	FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FPostProcessingInputs& InPostProcessInputs)
 {
@@ -237,12 +246,17 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	if (DisplayState_RenderThread.VisibilityBufferCache.IsValid())
 	{
 		DisplayState_RenderThread.VisibilityBufferCache->Store_RenderThread(
-			InOutGraphBuilder, InView.GetViewKey(), DisplayState_RenderThread.Mode, VisibilityBuffer);
+			InOutGraphBuilder, InView.GetViewKey(), ModeRenderData, VisibilityBuffer);
 	}
 
+	const auto GetMaskForModeOrNull = [&ModeRenderData](const FDynamicMeshSelectableBitMaskGPUPtr& InMask)
+	{
+		return InMask.IsValid() && InMask->IsFor(ModeRenderData) ? InMask : FDynamicMeshSelectableBitMaskGPUPtr();
+	};
+
 	FDynamicMeshSelectableOverlayInputs OverlayInputs;
-	OverlayInputs.SelectionMask = DisplayState_RenderThread.SelectionMask;
-	OverlayInputs.HoverMask = DisplayState_RenderThread.HoverMask;
+	OverlayInputs.SelectionMask = GetMaskForModeOrNull(DisplayState_RenderThread.SelectionMask);
+	OverlayInputs.HoverMask = GetMaskForModeOrNull(DisplayState_RenderThread.HoverMask);
 	OverlayInputs.SoftWeights = DisplayState_RenderThread.SoftWeights;
 	OverlayInputs.LocalToWorld = DisplayState_RenderThread.LocalToWorld;
 	OverlayInputs.Style = DisplayState_RenderThread.Style;
@@ -250,9 +264,9 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	OverlayInputs.SurfaceDepth = SurfaceDepth;
 	OverlayInputs.SceneDepth = InSceneDepth;
 
-	const FDynamicMeshSelectableBitMaskGPUPtr& MarqueePreviewSelectableInRegionMask = DisplayState_RenderThread.MarqueePreviewSelectableInRegionMask;
-	const bool bShowMarqueePreview = OverlayInputs.SelectionMask.IsValid() && MarqueePreviewSelectableInRegionMask.IsValid()
-		&& MarqueePreviewSelectableInRegionMask->NumWords() == OverlayInputs.SelectionMask->NumWords();
+	const FDynamicMeshSelectableBitMaskGPUPtr MarqueePreviewSelectableInRegionMask =
+		GetMaskForModeOrNull(DisplayState_RenderThread.MarqueePreviewSelectableInRegionMask);
+	const bool bShowMarqueePreview = OverlayInputs.SelectionMask.IsValid() && MarqueePreviewSelectableInRegionMask.IsValid();
 	if (bShowMarqueePreview)
 	{
 		OverlayInputs.SelectionMask = AddDynamicMeshSelectableApplyMarqueePreviewPass(

@@ -1,0 +1,20 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectablePickStage.ush"
+
+uint NumSelectables;
+
+StructuredBuffer<uint> NearestSelectable;
+
+RWStructuredBuffer<uint> OutHoverMask;
+
+[numthreads(1, 1, 1)]
+void MarkHoveredSelectableCS()
+{
+	const uint PickedSelectable = DecodeNearestSelectable(NearestSelectable[PickStageNearestSelectableWord]);
+	if (PickedSelectable < NumSelectables)
+	{
+		OutHoverMask[PickedSelectable >> 5u] = 1u << (PickedSelectable & 31u);
+	}
+}

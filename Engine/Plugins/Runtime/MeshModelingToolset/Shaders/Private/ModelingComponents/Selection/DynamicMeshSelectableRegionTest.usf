@@ -122,7 +122,7 @@ void SelectableVertexRegionTestCS(uint3 InDispatchThreadId : SV_DispatchThreadID
 
 	if (bIncludeOccluded != 0u || !IsPointOccluded(Position, PixelPosition, CenterPosition))
 	{
-		MarkSelectableInRegion(SelectableIndex);
+		MarkSelectableHitAtPosition(SelectableIndex, PixelPosition);
 	}
 }
 
@@ -198,7 +198,7 @@ void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out fl
 	const uint SelectableIndex = bSelectableIndexIsLineIndex != 0u ? In.LineIndex : SelectableEdgePerLine[In.LineIndex];
 	if (SelectableIndex < NumSelectables)
 	{
-		MarkSelectableInRegion(SelectableIndex);
+		MarkSelectableHitAtPosition(SelectableIndex, Fragment.LinePixelPosition);
 	}
 }
 
@@ -271,6 +271,6 @@ void SelectableFaceRegionTestPS(FSelectableFaceRegionTestInterpolants In, out fl
 	const uint SelectableIndex = bSelectableFaceIndexIsTriangleIndex != 0u ? In.TriangleIndex : SelectableFacePerTriangle[In.TriangleIndex];
 	if (SelectableIndex < NumSelectables && IsFrontFacing(bUseFrontFacingFaceMask, FrontFacingFaceMask, SelectableIndex))
 	{
-		MarkSelectableInRegion(SelectableIndex);
+		MarkSelectableHitAtPixel(SelectableIndex, SamplePosition);
 	}
 }

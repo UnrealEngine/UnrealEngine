@@ -106,7 +106,7 @@ public:
 
 	UE_API virtual void UpdateVisualizerHover(
 		IGeometrySelectionVisualizer* InVisualizer,
-		const FGeometrySelection& HoverPreview,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
 		const FGeometrySelection& CurrentSelection) override;
 
 	UE_API virtual void AccumulateSelectionBounds(
@@ -127,6 +127,7 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_DEPRECATED(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	UE_API virtual void GetSelectionPreviewForRaycast(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
@@ -155,20 +156,6 @@ public:
 	UE_API virtual void ShutdownTransformation(IGeometrySelectionTransformer* Transformer) override;
 
 protected:
-	// --- Raycast sub-method overrides ---
-
-	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
-		const FInputDeviceRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& SelectionEditor,
-		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut) override;
-
-	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
-		const FInputDeviceRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& SelectionEditor,
-		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut) override;
-
 	// --- Editing Mesh State ---
 
 	TWeakObjectPtr<UDynamicMesh> EditingMesh;

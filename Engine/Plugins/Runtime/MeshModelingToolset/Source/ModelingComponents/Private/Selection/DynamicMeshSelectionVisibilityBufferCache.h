@@ -4,19 +4,25 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "HAL/CriticalSection.h"
 #include "Math/Box2D.h"
 #include "Math/Matrix.h"
+#include "Math/NumericLimits.h"
+#include "Math/Ray.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
+#include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
 #include "Misc/Optional.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "RendererInterface.h"
+#include "RHIGPUReadback.h"
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::Geometry
 {
@@ -35,31 +41,99 @@ public:
 		bool bIncludeOccluded = false;
 	};
 
+	struct FPickQuery
+	{
+		uint32 ViewKey = 0;
+
+		FVector2D ViewportPosition = FVector2D::ZeroVector;
+		float ToleranceUnscaledPixels = 0.0f;
+
+		TOptional<uint32> CycleStartSelectableIndex;
+		FDynamicMeshSelectableBitMaskGPUPtr PreferredSelectableMask;
+	};
+
+	struct FSurfaceHitQuery
+	{
+		uint32 ViewKey = 0;
+
+		FVector2D ViewportPosition = FVector2D::ZeroVector;
+		FRay3d WorldRay;
+		float ToleranceUnscaledPixels = 0.0f;
+
+		bool operator==(const FSurfaceHitQuery&) const = default;
+	};
+
+	struct FSurfaceHit
+	{
+		uint32 TriangleIndex = 0;
+		double HitDepth = 0.0;
+	};
+
 	void Reset();
 
 	void Store_RenderThread(
 		FRDGBuilder& InOutGraphBuilder,
 		uint32 InViewKey,
-		const FDynamicMeshSelectables::FSelectionMode& InMode,
+		const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
 		const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer);
 
 	FDynamicMeshSelectionVisibilityBuffer Register_RenderThread(
-		FRDGBuilder& InOutGraphBuilder, uint32 InViewKey, const FDynamicMeshSelectables::FSelectionMode& InMode) const;
+		FRDGBuilder& InOutGraphBuilder, uint32 InViewKey, const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData) const;
 
 	TArray<uint64> QueryMarquee(
-		const FDynamicMeshSelectables::FSelectionMode& InMode,
 		const FDynamicMeshSelectableModeData& InModeData,
 		const FMarqueeQuery& InMarqueeQuery) const;
 
 	FDynamicMeshSelectableBitMaskGPURef MakeMarqueeMask(
-		const FDynamicMeshSelectables::FSelectionMode& InMode,
 		const FDynamicMeshSelectableModeData& InModeData,
 		const FMarqueeQuery& InMarqueeQuery) const;
 
+	TOptional<uint64> QueryPick(
+		const FDynamicMeshSelectableModeData& InModeData,
+		const FPickQuery& InPickQuery) const;
+
+	FDynamicMeshSelectableBitMaskGPURef MakeHoverMask(
+		const FDynamicMeshSelectableModeData& InModeData,
+		const FPickQuery& InPickQuery) const;
+
+	TOptional<FSurfaceHit> QuerySurfaceHitAsync(
+		const FDynamicMeshSelectableModeData& InModeData,
+		const FSurfaceHitQuery& InSurfaceHitQuery);
+
+	void PollSurfaceHitReadbacks_RenderThread();
+
 private:
+	struct FSurfaceHitSnapshot
+	{
+		FRay3d WorldRay;
+		FMatrix LocalToWorld = FMatrix::Identity;
+	};
+
+	struct FSurfaceHitResult
+	{
+		uint32 ModeSerial = 0;
+		uint32 Words[FDynamicMeshSelectionWriteSurfaceHitCS::NumSurfaceHitWords] = {};
+		FSurfaceHitSnapshot Snapshot;
+	};
+
+	static TOptional<FSurfaceHit> DecodeSurfaceHit(const FDynamicMeshSelectableModeData& InModeData, const FSurfaceHitResult& InSurfaceHitResult);
+
+	FSurfaceHitSnapshot AddSurfaceHitPasses_RenderThread(
+		FRDGBuilder& InOutGraphBuilder,
+		const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
+		const FSurfaceHitQuery& InSurfaceHitQuery,
+		FRDGBufferRef OutSurfaceHit) const;
+
+	struct FSurfaceHitReadback
+	{
+		TUniquePtr<FRHIGPUBufferReadback> Readback;
+		uint32 ViewKey = 0;
+		FSurfaceHitResult Result;
+	};
+
 	struct FCachedVisibilityBuffer
 	{
-		FDynamicMeshSelectables::FSelectionMode Mode;
+		uint32 ModeSerial = 0;
 
 		TRefCountPtr<IPooledRenderTarget> TriangleIndex;
 		TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerTriangleCorner;
@@ -70,6 +144,7 @@ private:
 		TRefCountPtr<FRDGPooledBuffer> FrontFacingLineMask;
 		TRefCountPtr<FRDGPooledBuffer> FrontFacingFaceMask;
 
+		FMatrix LocalToWorld = FMatrix::Identity;
 		FMatrix44f LocalToClip = FMatrix44f::Identity;
 
 		FVector3f LocalViewOrigin = FVector3f::ZeroVector;
@@ -81,6 +156,15 @@ private:
 	};
 
 	TMap<uint32, FCachedVisibilityBuffer> VisibilityBufferPerViewKey;
+
+	uint64 LastSurfaceHitRequestFrame = TNumericLimits<uint64>::Max();
+	uint32 LastSurfaceHitRequestModeSerial = 0;
+	FSurfaceHitQuery LastSurfaceHitRequestQuery;
+
+	FCriticalSection LatestSurfaceHitLock;
+	TMap<uint32, FSurfaceHitResult> LatestSurfaceHitResultPerViewKey;
+
+	TArray<FSurfaceHitReadback> SurfaceHitReadbacks_RenderThread;
 };
 
 using FDynamicMeshSelectionVisibilityBufferCacheRef = TSharedRef<FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe>;

@@ -156,31 +156,11 @@ void UDynamicMeshSelectionVisualizer::SetSelection(
 	EnumRemoveFlags(DirtyFlags, SelectionServedFlags);
 }
 
-void UDynamicMeshSelectionVisualizer::SetHover(
-	const FGeometrySelection& InHoverPreview, const FGeometrySelection& InCurrentSelection,
-	FDynamicMeshSelectables& InOutSelectables)
+void UDynamicMeshSelectionVisualizer::SetHover(FDynamicMeshSelectableBitMaskGPUPtr InHoverMask)
 {
 	if (ViewExtension.IsValid())
 	{
-		const FDynamicMeshSelectables::FSelectionMode SelectionMode(InCurrentSelection);
-		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
-		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
-		{
-			const bool bHoverMatchesMode = InHoverPreview.IsEmpty() == false
-				&& FDynamicMeshSelectables::FSelectionMode(InHoverPreview) == SelectionMode;
-			if (bHoverMatchesMode)
-			{
-				HoverMask = InOutSelectables.MakeMask(InHoverPreview);
-			}
-			else
-			{
-				FGeometrySelection EmptyHover;
-				EmptyHover.InitializeTypes(SelectionMode.ElementType, SelectionMode.TopologyType);
-				HoverMask = InOutSelectables.MakeMask(EmptyHover);
-			}
-		}
-
-		ViewExtension->SetHover(MoveTemp(HoverMask));
+		ViewExtension->SetHover(MoveTemp(InHoverMask));
 	}
 
 	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);

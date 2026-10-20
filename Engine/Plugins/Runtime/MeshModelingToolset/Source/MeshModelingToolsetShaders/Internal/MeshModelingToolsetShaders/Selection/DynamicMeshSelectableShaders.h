@@ -105,6 +105,102 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, Mask)
 END_SHADER_PARAMETER_STRUCT()
 
+enum class EDynamicMeshSelectableRegionTestOperation : uint8
+{
+	CollectInRegion,
+	Pick,
+	MAX
+};
+
+class FDynamicMeshSelectableRegionTestOperationDim : SHADER_PERMUTATION_ENUM_CLASS("REGION_TEST_OPERATION", EDynamicMeshSelectableRegionTestOperation);
+
+enum class EDynamicMeshSelectablePickStage : uint32
+{
+	FindMinDistance = 0,
+	FindNearestSelectable = 1
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionPickParameters, )
+	SHADER_PARAMETER(FVector2f, CursorPosition)
+	SHADER_PARAMETER(float, TolerancePixels)
+	SHADER_PARAMETER(uint32, CycleStartSelectableIndex)
+	SHADER_PARAMETER(uint32, Stage)
+	SHADER_PARAMETER(uint32, bPreferMask)
+
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PreferredSelectableMask)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InOutNearestSelectable)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionSurfaceSearchParameters, )
+	SHADER_PARAMETER(FIntPoint, SearchMin)
+	SHADER_PARAMETER(FIntPoint, SearchSize)
+	SHADER_PARAMETER(FVector2f, CursorPosition)
+	SHADER_PARAMETER(float, TolerancePixels)
+
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
+
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InOutNearestSurface)
+END_SHADER_PARAMETER_STRUCT()
+
+class FDynamicMeshSelectionFindNearestSurfaceDistanceCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionFindNearestSurfaceDistanceCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionFindNearestSurfaceDistanceCS, FGlobalShader);
+
+public:
+	static constexpr uint32 ThreadGroupSize = 8;
+	static constexpr uint32 NumNearestSurfaceWords = 2;
+	static constexpr uint32 NoNearestSurface = 0xFFFFFFFFu;
+
+	using FParameters = FDynamicMeshSelectionSurfaceSearchParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+class FDynamicMeshSelectionFindNearestSurfacePixelCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionFindNearestSurfacePixelCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionFindNearestSurfacePixelCS, FGlobalShader);
+
+public:
+	static constexpr uint32 ThreadGroupSize = FDynamicMeshSelectionFindNearestSurfaceDistanceCS::ThreadGroupSize;
+
+	using FParameters = FDynamicMeshSelectionSurfaceSearchParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+class FDynamicMeshSelectionWriteSurfaceHitCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionWriteSurfaceHitCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectionWriteSurfaceHitCS, FGlobalShader);
+
+public:
+	static constexpr uint32 TriangleWord = 0;
+	static constexpr uint32 LocalPositionWord = 1;
+	static constexpr uint32 NumSurfaceHitWords = 4;
+	static constexpr uint32 NoSurfaceHit = 0xFFFFFFFFu;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FIntPoint, SearchMin)
+		SHADER_PARAMETER(FIntPoint, SearchSize)
+		SHADER_PARAMETER(FMatrix44f, ClipToLocal)
+		SHADER_PARAMETER(FVector2f, ViewSize)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionsPerTriangleCorner)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NearestSurface)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutSurfaceHit)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+};
+
 class FDynamicMeshSelectionRegionFanVS : public FGlobalShader
 {
 	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectionRegionFanVS, MESHMODELINGTOOLSETSHADERS_API);
@@ -152,9 +248,12 @@ class FDynamicMeshSelectableVertexRegionTestCS : public FGlobalShader
 public:
 	static constexpr uint32 ThreadGroupSize = 64;
 
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRegionTestOperationDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionPickParameters, Pick)
 
 		SHADER_PARAMETER(uint32, NumPoints)
 		SHADER_PARAMETER(uint32, NumSelectables)
@@ -195,9 +294,12 @@ class FDynamicMeshSelectableEdgeRegionTestPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableEdgeRegionTestPS, FGlobalShader);
 
 public:
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRegionTestOperationDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionPickParameters, Pick)
 
 		SHADER_PARAMETER(float, LineWidthPixels)
 
@@ -215,6 +317,8 @@ public:
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestVertexParameters, )
@@ -250,8 +354,11 @@ class FDynamicMeshSelectableFaceRegionTestPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableFaceRegionTestPS, FGlobalShader);
 
 public:
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicMeshSelectableRegionTestOperationDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionPickParameters, Pick)
 
 		SHADER_PARAMETER(uint32, NumSelectables)
 		SHADER_PARAMETER(uint32, bSelectableFaceIndexIsTriangleIndex)
@@ -267,6 +374,8 @@ public:
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
 class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("OVERLAY_LAYER_COUNT", 1, 2);
@@ -385,6 +494,36 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutDisplayedSelectionMask)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+class FDynamicMeshSelectableMarkHoveredSelectableCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableMarkHoveredSelectableCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableMarkHoveredSelectableCS, FGlobalShader);
+
+public:
+	static constexpr uint32 NumPickStageWords = 2;
+	static constexpr uint32 MinDistanceWord = 0;
+	static constexpr uint32 NearestSelectableWord = 1;
+	static constexpr uint32 PickStageClearValue = 0xFFFFFFFFu;
+	static constexpr uint32 PickStageWrappedFlag = 0x80000000u;
+	static constexpr uint32 PickStageNotPreferredFlag = 0x40000000u;
+	static constexpr uint32 PickStageSelectableIndexMask = 0x3FFFFFFFu;
+	static constexpr uint32 NoCycleStartSelectableIndex = 0xFFFFFFFFu;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumSelectables)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NearestSelectable)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutHoverMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void SetPickStageDefines(FShaderCompilerEnvironment& OutEnvironment);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
 	static void ModifyCompilationEnvironment(

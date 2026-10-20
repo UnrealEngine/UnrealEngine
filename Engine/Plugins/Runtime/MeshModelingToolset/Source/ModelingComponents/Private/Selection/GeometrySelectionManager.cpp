@@ -1301,22 +1301,18 @@ bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
-	FGeometrySelectionPreview NewPreview( *(Target->SelectionEditor) );
-	Target->Selector->GetConditionalSelectionPreviewForRaycast( RayQueryInfo, NewPreview, &Target->Selection );
-	if ( ! UE::Geometry::AreSelectionsIdentical(NewPreview.PreviewSelection, ActivePreviewSelection) )
-	{
-		ActivePreviewSelection = MoveTemp(NewPreview.PreviewSelection);
-		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
-	}
+	ActiveHoverRay = RayQueryInfo;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
 
-	return (ActivePreviewSelection.IsEmpty() == false);
+	FInputRayHit HoverHit;
+	return Target->Selector->RayHitTest(RayQueryInfo, GetCurrentSelectionQueryConfig(), HoverHit);
 }
 
 void UGeometrySelectionManager::ClearSelectionPreview()
 {
-	if (ActivePreviewSelection.IsEmpty() == false)
+	if (ActiveHoverRay.IsSet())
 	{
-		ActivePreviewSelection.Reset();
+		ActiveHoverRay.Reset();
 		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
 	}
 }
@@ -1771,7 +1767,7 @@ void UGeometrySelectionManager::DestroyActiveVisualizer()
 	ActiveVisualizerTarget.Reset();
 
 	// the preview refers to elements of the Target that is no longer presented
-	ActivePreviewSelection.Reset();
+	ActiveHoverRay.Reset();
 	ActiveRectangleMarqueePreview.Reset();
 	ActivePolyLassoMarqueePreview.Reset();
 }
@@ -1871,7 +1867,7 @@ void UGeometrySelectionManager::Render(IToolsContextRenderAPI* RenderAPI)
 		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
 		Target->Selector->UpdateVisualizerSelection(Visualizer, Target->Selection);
-		Target->Selector->UpdateVisualizerHover(Visualizer, ActivePreviewSelection, Target->Selection);
+		Target->Selector->UpdateVisualizerHover(Visualizer, ActiveHoverRay, Target->Selection);
 		if (ActivePolyLassoMarqueePreview.IsSet())
 		{
 			Target->Selector->UpdateVisualizerPolyLassoMarquee(

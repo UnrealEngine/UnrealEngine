@@ -242,6 +242,24 @@ static void RemapPreviewIDsToEditingMesh(
 	}
 }
 
+static void AppendOtherTriEdgeIDs(const FDynamicMesh3& InMesh, uint64 InTriEdgeElement, TArray<uint64>& InOutElements)
+{
+	const FMeshTriEdgeID TriEdgeID(FGeoSelectionID(InTriEdgeElement).GeometryID);
+	const int32 EdgeID = InMesh.IsTriangle(TriEdgeID.TriangleID) ? InMesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex) : IndexConstants::InvalidID;
+	if (InMesh.IsEdge(EdgeID) == false)
+	{
+		return;
+	}
+
+	InMesh.EnumerateTriEdgeIDsFromEdgeID(EdgeID, [&TriEdgeID, &InOutElements](const FMeshTriEdgeID InOtherTriEdgeID)
+	{
+		if (InOtherTriEdgeID.TriangleID != TriEdgeID.TriangleID)
+		{
+			InOutElements.Add(InOtherTriEdgeID.Encoded());
+		}
+	});
+}
+
 } // namespace SkeletalMeshEditingCacheSelector::Private
 
 using namespace SkeletalMeshEditingCacheSelector::Private;
@@ -519,20 +537,19 @@ void FSkeletalMeshEditingCacheSelector::UpdateVisualizerSelection(
 }
 
 void FSkeletalMeshEditingCacheSelector::UpdateVisualizerHover(
-	IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& HoverPreview,
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
 	const FGeometrySelection& CurrentSelection)
 {
 	if (ActiveSubmeshMapping == nullptr)
 	{
-		FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, HoverPreview, CurrentSelection);
+		FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, HoverRayInfo, CurrentSelection);
 		return;
 	}
 
-	FGeometrySelection PreviewHover = RemapSelectionToPreviewMesh(
-		HoverPreview, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelection PreviewCurrentSelection = RemapSelectionToPreviewMesh(
 		CurrentSelection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
-	FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, PreviewHover, PreviewCurrentSelection);
+	FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, HoverRayInfo, PreviewCurrentSelection);
 }
 
 void FSkeletalMeshEditingCacheSelector::AccumulateSelectionBounds(
@@ -634,70 +651,13 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
 		return;
 	}
 
-	if (SelectionEditor.GetTopologyType() == EGeometryTopologyType::Triangle)
-	{
-		UpdateSelectionViaRaycast_MeshTopology(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-		return;
-	}
-
-	check(SelectionEditor.GetTopologyType() == EGeometryTopologyType::Polygroup);
-
-	if (SelectionEditor.GetElementType() == EGeometryElementType::Edge)
-	{
-		UpdateSelectionViaRaycast_GroupEdges(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-	}
-	else
-	{
-		// Raycast into a temporary selection in preview-space, then remap final state and replace real selection.
-		FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-			SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
-		FGeometrySelectionEditor TempEditor;
-		TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
-
-		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
-		FGeometrySelectionUpdateResult TempResult;
-		UpdateGroupSelectionViaRaycast(
-			GetColliderMesh(), FBaseDynamicMeshSelector::GetGroupTopology(), &TempEditor,
-			LocalRay, UpdateConfig, TempResult);
-
-		ResultOut.bSelectionModified = TempResult.bSelectionModified;
-		ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
-		if (!TempResult.bSelectionMissed)
-		{
-			TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
-			RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
-				SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType(),
-				ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
-
-			UpdateSelectionWithNewElements(
-				&SelectionEditor, EGeometrySelectionChangeType::Replace,
-				EditingSpaceIDs, &ResultOut.SelectionDelta);
-		}
-	}
-}
-
-void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
-	const FInputDeviceRayQueryInfo& RayInfo,
-	FGeometrySelectionEditor& SelectionEditor,
-	const FGeometrySelectionUpdateConfig& UpdateConfig,
-	FGeometrySelectionUpdateResult& ResultOut)
-{
-	if (!ActiveSubmeshMapping)
-	{
-		FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_MeshTopology(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-		return;
-	}
-
-	// Raycast into a temp selection in preview-space, then remap and apply to real selection.
-	// Initialize temp selection with current selection remapped to preview space so removal deltas work.
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
 		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
 	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
-	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 	FGeometrySelectionUpdateResult TempResult;
-	UpdateTriangleSelectionViaRaycast(GetColliderMesh(), &TempEditor, LocalRay, UpdateConfig, TempResult);
+	FBaseDynamicMeshSelector::UpdateSelectionViaRaycast(RayInfo, TempEditor, UpdateConfig, TempResult);
 
 	ResultOut.bSelectionModified = TempResult.bSelectionModified;
 	ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
@@ -705,77 +665,21 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
 	{
 		TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
 		RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
-			EGeometryTopologyType::Triangle, SelectionEditor.GetElementType(),
+			SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType(),
 			ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
 
-		UpdateSelectionWithNewElements(
-			&SelectionEditor, EGeometrySelectionChangeType::Replace,
-			EditingSpaceIDs, &ResultOut.SelectionDelta);
-	}
-
-	// Handle dual TriEdgeIDs for edge selection — use editing mesh for topology lookup
-	if (ResultOut.bSelectionModified && SelectionEditor.GetElementType() == EGeometryElementType::Edge)
-	{
-		auto AffectBothTriEdgeIDs = [this, &SelectionEditor, &ResultOut](const EGeometrySelectionChangeType ChangeType)
+		const bool bMeshEdgeSelection =
+			SelectionEditor.GetTopologyType() == EGeometryTopologyType::Triangle && SelectionEditor.GetElementType() == EGeometryElementType::Edge;
+		if (bMeshEdgeSelection)
 		{
-			const TArray<uint64>& DeltaElements = (ChangeType == EGeometrySelectionChangeType::Add ? ResultOut.SelectionDelta.Added : ResultOut.SelectionDelta.Removed);
-			TArray<uint64> ElementsToUpdate;
-			for (const uint64 Element : DeltaElements)
+			EditingMesh->ProcessMesh([&EditingSpaceIDs, PickedTriEdgeElements = EditingSpaceIDs](const FDynamicMesh3& InMesh)
 			{
-				FMeshTriEdgeID TriEdgeID(FGeoSelectionID(Element).GeometryID);
-				EditingMesh->ProcessMesh([TriEdgeID, &ElementsToUpdate](const FDynamicMesh3& SourceMesh)
+				for (const uint64 PickedTriEdgeElement : PickedTriEdgeElements)
 				{
-					const int32 EdgeID = SourceMesh.IsTriangle(TriEdgeID.TriangleID) ? SourceMesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex) : IndexConstants::InvalidID;
-					if (SourceMesh.IsEdge(EdgeID))
-					{
-						SourceMesh.EnumerateTriEdgeIDsFromEdgeID(EdgeID,
-							[TriEdgeID, &ElementsToUpdate](const FMeshTriEdgeID OtherTriEdgeID)
-							{
-								if (OtherTriEdgeID.TriangleID != TriEdgeID.TriangleID)
-								{
-									ElementsToUpdate.Add(OtherTriEdgeID.Encoded());
-								}
-							});
-					}
-				});
-			}
-			UpdateSelectionWithNewElements(&SelectionEditor, ChangeType, ElementsToUpdate, &ResultOut.SelectionDelta);
-		};
-		AffectBothTriEdgeIDs(EGeometrySelectionChangeType::Remove);
-		AffectBothTriEdgeIDs(EGeometrySelectionChangeType::Add);
-	}
-}
-
-void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_GroupEdges(
-	const FInputDeviceRayQueryInfo& RayInfo,
-	FGeometrySelectionEditor& SelectionEditor,
-	const FGeometrySelectionUpdateConfig& UpdateConfig,
-	FGeometrySelectionUpdateResult& ResultOut)
-{
-	if (!ActiveSubmeshMapping)
-	{
-		FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(RayInfo, SelectionEditor, UpdateConfig, ResultOut);
-		return;
-	}
-
-	// Raycast into temp selection in preview-space, then remap and apply.
-	// Seed with current selection remapped to preview space so removal deltas work.
-	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
-		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
-	FGeometrySelectionEditor TempEditor;
-	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
-
-	FGeometrySelectionUpdateResult TempResult;
-	FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(RayInfo, TempEditor, UpdateConfig, TempResult);
-
-	ResultOut.bSelectionModified = TempResult.bSelectionModified;
-	ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
-	if (!TempResult.bSelectionMissed)
-	{
-		TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
-		RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
-			EGeometryTopologyType::Polygroup, EGeometryElementType::Edge,
-			ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+					AppendOtherTriEdgeIDs(InMesh, PickedTriEdgeElement, EditingSpaceIDs);
+				}
+			});
+		}
 
 		UpdateSelectionWithNewElements(
 			&SelectionEditor, EGeometrySelectionChangeType::Replace,
@@ -787,13 +691,6 @@ void FSkeletalMeshEditingCacheSelector::GetSelectionPreviewForRaycast(
 	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& PreviewEditor)
 {
-	if (IsLockable() && IsLocked())
-	{
-		return;
-	}
-
-	FGeometrySelectionUpdateResult UpdateResult;
-	UpdateSelectionViaRaycast(RayInfo, PreviewEditor, FGeometrySelectionUpdateConfig(), UpdateResult);
 }
 
 void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaShape(

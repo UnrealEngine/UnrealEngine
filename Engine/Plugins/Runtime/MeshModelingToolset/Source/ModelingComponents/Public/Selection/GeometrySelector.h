@@ -386,27 +386,16 @@ public:
 	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
 	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
 	 * always be updated in 'Add' mode, and currently no result information will be returned.
+	 * Hover highlighting is now driven through UpdateVisualizerHover, and implementations may resolve the preview
+	 * with a blocking GPU pick, so this must not be called every frame.
 	 */
+	UE_DEPRECATED(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	virtual void GetSelectionPreviewForRaycast(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor
-	) = 0;
-
-	/**
-	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
-	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
-	 * always be updated in 'Add' mode, and currently no result information will be returned.
-	 *
-	 * CurrentSelection is provided for selectors which have conditionally selectable geometry.
-	 * While not enforced, the expectation is that we add elements to the PreviewEditor only if
-	 * those elements are considered selectable with respect to CurrentSelection.
-	 */
-	UE_EXPERIMENTAL(5.7, "GetConditionalSelectionPreviewForRaycast is experimental while the API is under active development.")
-	virtual void GetConditionalSelectionPreviewForRaycast(
-		const FInputDeviceRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& PreviewEditor,
-		const FGeometrySelection* CurrentSelection
-	) { GetSelectionPreviewForRaycast(RayInfo, PreviewEditor); }
+	)
+	{
+	}
 
 
 
@@ -581,12 +570,13 @@ public:
 		const FGeometrySelection& Selection) { }
 
 	/**
-	 * Set visualizer's hover preview
+	 * Set visualizer's hover preview to the element under the hover ray
+	 * @param HoverRayInfo the active hover ray, or unset to clear the hover preview
 	 * @param CurrentSelection the committed selection the hover preview is presented relative to
 	 */
 	virtual void UpdateVisualizerHover(
 		IGeometrySelectionVisualizer* Visualizer,
-		const FGeometrySelection& HoverPreview,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
 		const FGeometrySelection& CurrentSelection) { }
 
 	/**

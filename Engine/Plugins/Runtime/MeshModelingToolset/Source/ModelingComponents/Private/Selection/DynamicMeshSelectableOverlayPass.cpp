@@ -73,6 +73,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTriangleOverlayPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+[[nodiscard]] static FRDGBufferRef CreateEmptyHoverMask(FRDGBuilder& InOutGraphBuilder, int32 InNumWords)
+{
+	FRDGBufferRef Mask = InOutGraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, InNumWords)), TEXT("DynamicMeshSelection.EmptyHoverMask"));
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(Mask), 0u);
+	return Mask;
+}
+
 static bool TryMakeCommonParameters(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,
@@ -80,7 +88,7 @@ static bool TryMakeCommonParameters(
 	bool bInUseSelection,
 	FDynamicMeshSelectableOverlayCommonParameters& OutCommon)
 {
-	if (bInUseSelection && (InOverlayInputs.SelectionMask.IsValid() == false || InOverlayInputs.HoverMask.IsValid() == false))
+	if (bInUseSelection && InOverlayInputs.SelectionMask.IsValid() == false)
 	{
 		return false;
 	}
@@ -121,7 +129,9 @@ static bool TryMakeCommonParameters(
 	{
 		OutCommon.NumSelectableWords = (uint32)InOverlayInputs.SelectionMask->NumWords();
 		OutCommon.SelectionMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.SelectionMask->Register_RenderThread(InOutGraphBuilder));
-		OutCommon.HoverMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.HoverMask->Register_RenderThread(InOutGraphBuilder));
+		OutCommon.HoverMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.HoverMask.IsValid()
+			? InOverlayInputs.HoverMask->Register_RenderThread(InOutGraphBuilder)
+			: CreateEmptyHoverMask(InOutGraphBuilder, InOverlayInputs.SelectionMask->NumWords()));
 	}
 	else
 	{
@@ -479,11 +489,11 @@ FDynamicMeshSelectableBitMaskGPURef AddDynamicMeshSelectableApplyMarqueePreviewP
 	const FDynamicMeshSelectableBitMaskGPU& InSelectableInRegionMask,
 	EGeometrySelectionChangeType InChangeType)
 {
-	check(InSelectionMask.NumWords() == InSelectableInRegionMask.NumWords());
+	check(InSelectionMask.GetModeSerial() == InSelectableInRegionMask.GetModeSerial());
 
 	const int32 NumSelectableWords = InSelectionMask.NumWords();
 	FDynamicMeshSelectableBitMaskGPURef DisplayedSelectionMask =
-		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(NumSelectableWords);
+		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(NumSelectableWords, InSelectionMask.GetModeSerial());
 
 	FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters* PassParameters =
 		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters>();

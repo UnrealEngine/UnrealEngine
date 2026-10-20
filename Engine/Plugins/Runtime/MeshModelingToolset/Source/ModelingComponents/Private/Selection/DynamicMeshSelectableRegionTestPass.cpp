@@ -60,10 +60,32 @@ END_SHADER_PARAMETER_STRUCT()
 	return RegionParameters;
 }
 
-[[nodiscard]] static FRDGBufferSRVRef CreateFrontFacingMaskSRV(FRDGBuilder& InOutGraphBuilder, FRDGBufferRef InFrontFacingMask)
+[[nodiscard]] static FRDGBufferSRVRef CreateMaskSRVOrDefault(FRDGBuilder& InOutGraphBuilder, FRDGBufferRef InMask)
 {
 	return InOutGraphBuilder.CreateSRV(
-		InFrontFacingMask != nullptr ? InFrontFacingMask : GSystemTextures.GetDefaultStructuredBuffer(InOutGraphBuilder, sizeof(uint32)));
+		InMask != nullptr ? InMask : GSystemTextures.GetDefaultStructuredBuffer(InOutGraphBuilder, sizeof(uint32)));
+}
+
+template<typename ParametersType>
+[[nodiscard]] static EDynamicMeshSelectableRegionTestOperation SetRegionTestOperationParameters(
+	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectableRegionTestOperation& InOperation, ParametersType& OutParameters)
+{
+	if (const FDynamicMeshSelectablePickOperation* Pick = InOperation.TryGet<FDynamicMeshSelectablePickOperation>())
+	{
+		OutParameters.Pick.CursorPosition = Pick->CursorPosition;
+		OutParameters.Pick.TolerancePixels = Pick->TolerancePixels;
+		OutParameters.Pick.CycleStartSelectableIndex = Pick->CycleStartSelectableIndex.Get(FDynamicMeshSelectableMarkHoveredSelectableCS::NoCycleStartSelectableIndex);
+		OutParameters.Pick.Stage = (uint32)Pick->Stage;
+		OutParameters.Pick.bPreferMask = Pick->PreferredSelectableMask != nullptr ? 1u : 0u;
+		OutParameters.Pick.PreferredSelectableMask = CreateMaskSRVOrDefault(InOutGraphBuilder, Pick->PreferredSelectableMask);
+		OutParameters.Pick.InOutNearestSelectable = InOutGraphBuilder.CreateUAV(Pick->InOutNearestSelectable);
+		return EDynamicMeshSelectableRegionTestOperation::Pick;
+	}
+
+	OutParameters.Pick.PreferredSelectableMask = CreateMaskSRVOrDefault(InOutGraphBuilder, nullptr);
+	OutParameters.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(
+		InOperation.Get<FDynamicMeshSelectableCollectInRegionOperation>().OutSelectableInRegionMask);
+	return EDynamicMeshSelectableRegionTestOperation::CollectInRegion;
 }
 
 [[nodiscard]] static FIntRect MakeRegionTestScissorRect(const FIntRect& InRegionBounds, const FIntPoint& InTargetSize)
@@ -193,8 +215,8 @@ FRDGTextureRef AddDynamicMeshSelectionRegionMaskPass(
 void AddDynamicMeshSelectableVertexRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
-	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
-	FRDGBufferRef OutSelectableInRegionMask)
+	const FDynamicMeshSelectableRegionTestOperation& InOperation,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 {
 	check(IsInRenderingThread());
 
@@ -220,13 +242,14 @@ void AddDynamicMeshSelectableVertexRegionTestPass(
 	Parameters->bUseFrontFacingPointMask = InVisibilityBuffer.FrontFacingPointMask != nullptr ? 1u : 0u;
 
 	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionPerPoint, PF_R32_FLOAT);
-	Parameters->FrontFacingPointMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingPointMask);
+	Parameters->FrontFacingPointMask = CreateMaskSRVOrDefault(InOutGraphBuilder, InVisibilityBuffer.FrontFacingPointMask);
 
 	Parameters->VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
 
-	Parameters->OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
-
-	TShaderMapRef<FDynamicMeshSelectableVertexRegionTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FDynamicMeshSelectableVertexRegionTestCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicMeshSelectableRegionTestOperationDim>(
+		SetRegionTestOperationParameters(InOutGraphBuilder, InOperation, *Parameters));
+	TShaderMapRef<FDynamicMeshSelectableVertexRegionTestCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		InOutGraphBuilder,
@@ -239,10 +262,10 @@ void AddDynamicMeshSelectableVertexRegionTestPass(
 void AddDynamicMeshSelectableEdgeRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+	const FDynamicMeshSelectableRegionTestOperation& InOperation,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
 	bool bInSelectableIndexIsLineIndex,
-	FRDGBufferRef InSelectableEdgePerLine,
-	FRDGBufferRef OutSelectableInRegionMask)
+	FRDGBufferRef InSelectableEdgePerLine)
 {
 	check(IsInRenderingThread());
 
@@ -279,17 +302,19 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 	PassParameters->PS.SelectableEdgePerLine = InOutGraphBuilder.CreateSRV(
 		bInSelectableIndexIsLineIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InSelectableEdgePerLine,
 		PF_R32_UINT);
-	PassParameters->PS.FrontFacingLineMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingLineMask);
+	PassParameters->PS.FrontFacingLineMask = CreateMaskSRVOrDefault(InOutGraphBuilder, InVisibilityBuffer.FrontFacingLineMask);
 	PassParameters->PS.VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
-	PassParameters->PS.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
 
 	PassParameters->VertexPositionPairPerLine = VertexPositionPairPerLine;
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(
 		CreateRegionTestTarget(InOutGraphBuilder, TargetSize), ERenderTargetLoadAction::ENoAction);
 
+	FDynamicMeshSelectableEdgeRegionTestPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicMeshSelectableRegionTestOperationDim>(
+		SetRegionTestOperationParameters(InOutGraphBuilder, InOperation, PassParameters->PS));
 	TShaderMapRef<FDynamicMeshSelectableEdgeRegionTestVS> VertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-	TShaderMapRef<FDynamicMeshSelectableEdgeRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectableEdgeRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	InOutGraphBuilder.AddPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.SelectableEdgeRegionTest"),
@@ -322,10 +347,10 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 void AddDynamicMeshSelectableFaceRegionTestPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectableRegionTestInputs& InRegionTestInputs,
+	const FDynamicMeshSelectableRegionTestOperation& InOperation,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
 	bool bInSelectableFaceIndexIsTriangleIndex,
-	FRDGBufferRef InSelectableFacePerTriangle,
-	FRDGBufferRef OutSelectableInRegionMask)
+	FRDGBufferRef InSelectableFacePerTriangle)
 {
 	check(IsInRenderingThread());
 
@@ -355,18 +380,20 @@ void AddDynamicMeshSelectableFaceRegionTestPass(
 	PassParameters->PS.SelectableFacePerTriangle = InOutGraphBuilder.CreateSRV(
 		bInSelectableFaceIndexIsTriangleIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InSelectableFacePerTriangle,
 		PF_R32_UINT);
-	PassParameters->PS.FrontFacingFaceMask = CreateFrontFacingMaskSRV(InOutGraphBuilder, InVisibilityBuffer.FrontFacingFaceMask);
+	PassParameters->PS.FrontFacingFaceMask = CreateMaskSRVOrDefault(InOutGraphBuilder, InVisibilityBuffer.FrontFacingFaceMask);
 	PassParameters->PS.VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
-	PassParameters->PS.OutSelectableInRegionMask = InOutGraphBuilder.CreateUAV(OutSelectableInRegionMask);
 
 	PassParameters->VertexPositionsPerTriangleCorner = VertexPositionsPerTriangleCorner;
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(
 		CreateRegionTestTarget(InOutGraphBuilder, TargetSize), ERenderTargetLoadAction::ENoAction);
 
+	FDynamicMeshSelectableFaceRegionTestPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicMeshSelectableRegionTestOperationDim>(
+		SetRegionTestOperationParameters(InOutGraphBuilder, InOperation, PassParameters->PS));
 	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestTriangleVS> TriangleVertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestTriangleCenterVS> TriangleCenterVertexShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FDynamicMeshSelectableFaceRegionTestPS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	const bool bDrawTriangleCenters = InRegionTestInputs.bIncludeOccluded;
 

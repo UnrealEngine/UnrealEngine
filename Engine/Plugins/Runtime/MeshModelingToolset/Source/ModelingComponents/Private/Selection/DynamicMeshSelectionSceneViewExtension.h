@@ -31,6 +31,8 @@ public:
 
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
+	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& InOutGraphBuilder, FSceneViewFamily& InOutViewFamily) override;
+
 	virtual void PrePostProcessPass_RenderThread(
 		FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FPostProcessingInputs& InPostProcessInputs) override;
 

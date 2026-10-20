@@ -377,8 +377,8 @@ public:
 public:
 
 	/**
-	 * Update the active preview selection from a World-space ray, eg for hover-highlighting.
-	 * @return true if the preview selection is non-empty
+	 * Update the hover preview from a World-space ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
 	 */
 	UE_DEPRECATED(5.9, "Use the UpdateSelectionPreviewViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
@@ -386,8 +386,8 @@ public:
 	);
 
 	/**
-	 * Update the active preview selection from an input device ray, eg for hover-highlighting.
-	 * @return true if the preview selection is non-empty
+	 * Update the hover preview from an input device ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
 	 */
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
 		const FInputDeviceRay& DeviceRay
@@ -738,7 +738,7 @@ private:
 	// Pushed to a visualizer when it is created and when it changes
 	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;
 
-	FGeometrySelection ActivePreviewSelection;
+	TOptional<IGeometrySelector::FInputDeviceRayQueryInfo> ActiveHoverRay;
 
 	TOptional<IGeometrySelector::FRectangleMarqueeQueryInfo> ActiveRectangleMarqueePreview;
 	TOptional<IGeometrySelector::FPolyLassoMarqueeQueryInfo> ActivePolyLassoMarqueePreview;

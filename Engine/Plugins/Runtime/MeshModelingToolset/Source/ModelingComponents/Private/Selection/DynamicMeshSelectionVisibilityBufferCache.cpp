@@ -3,8 +3,12 @@
 #include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 
 #include "Containers/ArrayView.h"
+#include "CoreGlobals.h"
+#include "GlobalShader.h"
 #include "Math/IntRect.h"
 #include "Math/UnrealMathUtility.h"
+#include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
+#include "Misc/ScopeLock.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
@@ -51,7 +55,6 @@ namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 static void AddMarqueePasses(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectionVisibilityBufferCache& InVisibilityBufferCache,
-	const FDynamicMeshSelectables::FSelectionMode& InMode,
 	const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
 	const FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery& InMarqueeQuery,
 	FRDGBufferRef OutSelectableInRegionMask)
@@ -64,7 +67,7 @@ static void AddMarqueePasses(
 	}
 
 	const FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer =
-		InVisibilityBufferCache.Register_RenderThread(InOutGraphBuilder, InMarqueeQuery.ViewKey, InMode);
+		InVisibilityBufferCache.Register_RenderThread(InOutGraphBuilder, InMarqueeQuery.ViewKey, InModeRenderData);
 	if (VisibilityBuffer.IsValid() == false)
 	{
 		return;
@@ -85,7 +88,137 @@ static void AddMarqueePasses(
 			InOutGraphBuilder, RegionTestInputs.RegionBounds, MakeViewPixelPolygon(InMarqueeQuery.ViewportPolygon.GetValue(), VisibilityBuffer.PixelSpace));
 	}
 
-	InModeRenderData.AddSelectableRegionTestPassesFunc(InOutGraphBuilder, RegionTestInputs, VisibilityBuffer, OutSelectableInRegionMask);
+	const FDynamicMeshSelectableRegionTestOperation CollectInRegion(
+		TInPlaceType<FDynamicMeshSelectableCollectInRegionOperation>(), FDynamicMeshSelectableCollectInRegionOperation{ OutSelectableInRegionMask });
+	InModeRenderData.AddSelectableRegionTestPassesFunc(InOutGraphBuilder, RegionTestInputs, CollectInRegion, VisibilityBuffer);
+}
+
+static constexpr uint32 NumNearestSelectableBytes = FDynamicMeshSelectableMarkHoveredSelectableCS::NumPickStageWords * sizeof(uint32);
+static constexpr uint32 NumSurfaceHitBytes = FDynamicMeshSelectionWriteSurfaceHitCS::NumSurfaceHitWords * sizeof(uint32);
+static constexpr int32 MaxPendingSurfaceHitReadbacks = 8;
+
+[[nodiscard]] static TOptional<uint64> GetPickedSelectionID(const FDynamicMeshSelectableModeData& InModeData, uint32 InNearestSelectableKey)
+{
+	if (InNearestSelectableKey == FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageClearValue)
+	{
+		return {};
+	}
+
+	const uint32 PickedSelectableIndex = InNearestSelectableKey & FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageSelectableIndexMask;
+	check(PickedSelectableIndex < (uint32)InModeData.NumSelectables);
+	return InModeData.SelectionIDPerSelectable[PickedSelectableIndex].Encoded();
+}
+
+static void ReadSurfaceHitWords(FRHIGPUBufferReadback& InOutReadback, TArrayView<uint32, int32> OutSurfaceHitWords)
+{
+	check(OutSurfaceHitWords.Num() * sizeof(uint32) == NumSurfaceHitBytes);
+
+	FMemory::Memcpy(OutSurfaceHitWords.GetData(), InOutReadback.Lock(NumSurfaceHitBytes), NumSurfaceHitBytes);
+	InOutReadback.Unlock();
+}
+
+[[nodiscard]] static FRDGBufferRef CreateSurfaceHitBuffer(FRDGBuilder& InOutGraphBuilder)
+{
+	FRDGBufferDesc SurfaceHitDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDynamicMeshSelectionWriteSurfaceHitCS::NumSurfaceHitWords);
+	SurfaceHitDesc.Usage |= EBufferUsageFlags::SourceCopy;
+	return InOutGraphBuilder.CreateBuffer(SurfaceHitDesc, TEXT("DynamicMeshSelection.SurfaceHit"));
+}
+
+static void AddMarkHoveredSelectablePass(
+	FRDGBuilder& InOutGraphBuilder, FRDGBufferRef InNearestSelectable, int32 InNumSelectables, FRDGBufferRef OutHoverMask)
+{
+	check(IsInRenderingThread());
+
+	FDynamicMeshSelectableMarkHoveredSelectableCS::FParameters* Parameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableMarkHoveredSelectableCS::FParameters>();
+	Parameters->NumSelectables = (uint32)InNumSelectables;
+	Parameters->NearestSelectable = InOutGraphBuilder.CreateSRV(InNearestSelectable);
+	Parameters->OutHoverMask = InOutGraphBuilder.CreateUAV(OutHoverMask);
+
+	TShaderMapRef<FDynamicMeshSelectableMarkHoveredSelectableCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder, RDG_EVENT_NAME("DynamicMeshSelection.MarkHoveredSelectable"), ComputeShader, Parameters, FIntVector(1, 1, 1));
+}
+
+struct FCursorToleranceRegion
+{
+	FVector2D CursorViewPixelPosition = FVector2D::ZeroVector;
+	float ToleranceViewPixels = 0.0f;
+	FIntRect ViewPixelBounds;
+};
+
+[[nodiscard]] static FCursorToleranceRegion MakeCursorToleranceRegion(
+	const FVector2D& InViewportPosition, float InToleranceUnscaledPixels, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
+{
+	FCursorToleranceRegion Region;
+	Region.CursorViewPixelPosition = InPixelSpace.ViewportToViewPixelPosition(InViewportPosition);
+	Region.ToleranceViewPixels = InPixelSpace.UnscaledToViewPixels(InToleranceUnscaledPixels);
+
+	const FIntPoint ViewSize = InPixelSpace.ViewRect.Size();
+	Region.ViewPixelBounds = FIntRect(
+		FMath::Clamp(FMath::FloorToInt32(Region.CursorViewPixelPosition.X - Region.ToleranceViewPixels), 0, ViewSize.X),
+		FMath::Clamp(FMath::FloorToInt32(Region.CursorViewPixelPosition.Y - Region.ToleranceViewPixels), 0, ViewSize.Y),
+		FMath::Clamp(FMath::FloorToInt32(Region.CursorViewPixelPosition.X + Region.ToleranceViewPixels) + 1, 0, ViewSize.X),
+		FMath::Clamp(FMath::FloorToInt32(Region.CursorViewPixelPosition.Y + Region.ToleranceViewPixels) + 1, 0, ViewSize.Y));
+	return Region;
+}
+
+[[nodiscard]] static FRDGBufferRef AddPickStagePasses(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectionVisibilityBufferCache& InVisibilityBufferCache,
+	const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
+	const FDynamicMeshSelectionVisibilityBufferCache::FPickQuery& InPickQuery)
+{
+	check(IsInRenderingThread());
+
+	FRDGBufferDesc NearestSelectableDesc =
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDynamicMeshSelectableMarkHoveredSelectableCS::NumPickStageWords);
+	NearestSelectableDesc.Usage |= EBufferUsageFlags::SourceCopy;
+	FRDGBufferRef NearestSelectable = InOutGraphBuilder.CreateBuffer(NearestSelectableDesc, TEXT("DynamicMeshSelection.NearestSelectable"));
+	AddClearUAVPass(
+		InOutGraphBuilder, InOutGraphBuilder.CreateUAV(NearestSelectable), FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageClearValue);
+
+	if (!InModeRenderData.AddSelectableRegionTestPassesFunc)
+	{
+		return NearestSelectable;
+	}
+
+	const FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer =
+		InVisibilityBufferCache.Register_RenderThread(InOutGraphBuilder, InPickQuery.ViewKey, InModeRenderData);
+	if (VisibilityBuffer.IsValid() == false)
+	{
+		return NearestSelectable;
+	}
+
+	const FCursorToleranceRegion ToleranceRegion =
+		MakeCursorToleranceRegion(InPickQuery.ViewportPosition, InPickQuery.ToleranceUnscaledPixels, VisibilityBuffer.PixelSpace);
+
+	FDynamicMeshSelectableRegionTestInputs RegionTestInputs;
+	RegionTestInputs.NumSelectables = InModeRenderData.NumSelectables;
+	RegionTestInputs.RegionBounds = ToleranceRegion.ViewPixelBounds;
+	if (RegionTestInputs.RegionBounds.Width() <= 0 || RegionTestInputs.RegionBounds.Height() <= 0)
+	{
+		return NearestSelectable;
+	}
+
+	FDynamicMeshSelectablePickOperation Pick;
+	Pick.CursorPosition = FVector2f(ToleranceRegion.CursorViewPixelPosition);
+	Pick.TolerancePixels = ToleranceRegion.ToleranceViewPixels;
+	Pick.CycleStartSelectableIndex = InPickQuery.CycleStartSelectableIndex;
+	if (InPickQuery.PreferredSelectableMask.IsValid() && InPickQuery.PreferredSelectableMask->IsFor(InModeRenderData))
+	{
+		Pick.PreferredSelectableMask = InPickQuery.PreferredSelectableMask->Register_RenderThread(InOutGraphBuilder);
+	}
+	Pick.InOutNearestSelectable = NearestSelectable;
+
+	for (const EDynamicMeshSelectablePickStage Stage : { EDynamicMeshSelectablePickStage::FindMinDistance, EDynamicMeshSelectablePickStage::FindNearestSelectable })
+	{
+		Pick.Stage = Stage;
+		const FDynamicMeshSelectableRegionTestOperation PickStage(TInPlaceType<FDynamicMeshSelectablePickOperation>(), Pick);
+		InModeRenderData.AddSelectableRegionTestPassesFunc(InOutGraphBuilder, RegionTestInputs, PickStage, VisibilityBuffer);
+	}
+
+	return NearestSelectable;
 }
 
 [[nodiscard]] static TRefCountPtr<FRDGPooledBuffer> ConvertToExternalBufferOrNull(FRDGBuilder& InOutGraphBuilder, FRDGBufferRef InBuffer)
@@ -110,13 +243,17 @@ void FDynamicMeshSelectionVisibilityBufferCache::Reset()
 		[Cache = AsShared()](FRHICommandListImmediate&)
 		{
 			Cache->VisibilityBufferPerViewKey.Reset();
+			Cache->SurfaceHitReadbacks_RenderThread.Reset();
+
+			FScopeLock Lock(&Cache->LatestSurfaceHitLock);
+			Cache->LatestSurfaceHitResultPerViewKey.Reset();
 		});
 }
 
 void FDynamicMeshSelectionVisibilityBufferCache::Store_RenderThread(
 	FRDGBuilder& InOutGraphBuilder,
 	uint32 InViewKey,
-	const FDynamicMeshSelectables::FSelectionMode& InMode,
+	const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
 	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer)
 {
 	check(IsInRenderingThread());
@@ -127,7 +264,7 @@ void FDynamicMeshSelectionVisibilityBufferCache::Store_RenderThread(
 	}
 
 	FCachedVisibilityBuffer& Cached = VisibilityBufferPerViewKey.FindOrAdd(InViewKey);
-	Cached.Mode = InMode;
+	Cached.ModeSerial = InModeRenderData.Serial;
 	Cached.TriangleIndex = InOutGraphBuilder.ConvertToExternalTexture(InVisibilityBuffer.TriangleIndex);
 	Cached.VertexPositionsPerTriangleCorner = InOutGraphBuilder.ConvertToExternalBuffer(InVisibilityBuffer.VertexPositionsPerTriangleCorner);
 	Cached.VertexPositionPerPoint = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.VertexPositionPerPoint);
@@ -135,6 +272,7 @@ void FDynamicMeshSelectionVisibilityBufferCache::Store_RenderThread(
 	Cached.FrontFacingPointMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingPointMask);
 	Cached.FrontFacingLineMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingLineMask);
 	Cached.FrontFacingFaceMask = ConvertToExternalBufferOrNull(InOutGraphBuilder, InVisibilityBuffer.FrontFacingFaceMask);
+	Cached.LocalToWorld = InVisibilityBuffer.LocalToWorld;
 	Cached.LocalToClip = InVisibilityBuffer.LocalToClip;
 	Cached.LocalViewOrigin = InVisibilityBuffer.LocalViewOrigin;
 	Cached.LocalViewDirection = InVisibilityBuffer.LocalViewDirection;
@@ -144,14 +282,14 @@ void FDynamicMeshSelectionVisibilityBufferCache::Store_RenderThread(
 }
 
 FDynamicMeshSelectionVisibilityBuffer FDynamicMeshSelectionVisibilityBufferCache::Register_RenderThread(
-	FRDGBuilder& InOutGraphBuilder, uint32 InViewKey, const FDynamicMeshSelectables::FSelectionMode& InMode) const
+	FRDGBuilder& InOutGraphBuilder, uint32 InViewKey, const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData) const
 {
 	check(IsInRenderingThread());
 
 	FDynamicMeshSelectionVisibilityBuffer Result;
 
 	const FCachedVisibilityBuffer* Cached = VisibilityBufferPerViewKey.Find(InViewKey);
-	if (Cached == nullptr || Cached->Mode != InMode)
+	if (Cached == nullptr || Cached->ModeSerial != InModeRenderData.Serial)
 	{
 		return Result;
 	}
@@ -163,6 +301,7 @@ FDynamicMeshSelectionVisibilityBuffer FDynamicMeshSelectionVisibilityBufferCache
 	Result.FrontFacingPointMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingPointMask);
 	Result.FrontFacingLineMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingLineMask);
 	Result.FrontFacingFaceMask = RegisterExternalBufferOrNull(InOutGraphBuilder, Cached->FrontFacingFaceMask);
+	Result.LocalToWorld = Cached->LocalToWorld;
 	Result.LocalToClip = Cached->LocalToClip;
 	Result.LocalViewOrigin = Cached->LocalViewOrigin;
 	Result.LocalViewDirection = Cached->LocalViewDirection;
@@ -173,7 +312,6 @@ FDynamicMeshSelectionVisibilityBuffer FDynamicMeshSelectionVisibilityBufferCache
 }
 
 TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
-	const FDynamicMeshSelectables::FSelectionMode& InMode,
 	const FDynamicMeshSelectableModeData& InModeData,
 	const FMarqueeQuery& InMarqueeQuery) const
 {
@@ -187,7 +325,7 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 		return EncodedSelectionIDs;
 	}
 
-	const FDynamicMeshSelectableBitMaskGPURef SelectableInRegionMask = MakeMarqueeMask(InMode, InModeData, InMarqueeQuery);
+	const FDynamicMeshSelectableBitMaskGPURef SelectableInRegionMask = MakeMarqueeMask(InModeData, InMarqueeQuery);
 
 	TArray<uint32> Words;
 	Words.SetNumZeroed(SelectableInRegionMask->NumWords());
@@ -204,7 +342,6 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 			}
 
 			InOutRHICmdList.SubmitAndBlockUntilGPUIdle();
-			Readback.Wait(InOutRHICmdList, InOutRHICmdList.GetGPUMask());
 
 			const void* ReadbackData = Readback.Lock(NumBytes);
 			FMemory::Memcpy(Words.GetData(), ReadbackData, NumBytes);
@@ -231,17 +368,15 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 }
 
 FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::MakeMarqueeMask(
-	const FDynamicMeshSelectables::FSelectionMode& InMode,
 	const FDynamicMeshSelectableModeData& InModeData,
 	const FMarqueeQuery& InMarqueeQuery) const
 {
 	check(IsInGameThread());
 
-	FDynamicMeshSelectableBitMaskGPURef Mask = MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(
-		FMath::Max(1, FMath::DivideAndRoundUp(InModeData.NumSelectables, 32)));
+	FDynamicMeshSelectableBitMaskGPURef Mask = MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(InModeData);
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionMakeMarqueeMask)(
-		[Cache = AsShared(), Mode = InMode, ModeRenderData = InModeData.RenderData, MarqueeQuery = InMarqueeQuery,
+		[Cache = AsShared(), ModeRenderData = InModeData.RenderData, MarqueeQuery = InMarqueeQuery,
 			bRegionValid = IsMarqueeRegionValid(InMarqueeQuery), Mask](FRHICommandListImmediate& InOutRHICmdList)
 		{
 			FRDGBuilder GraphBuilder(InOutRHICmdList);
@@ -251,13 +386,243 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::
 
 			if (bRegionValid)
 			{
-				AddMarqueePasses(GraphBuilder, *Cache, Mode, *ModeRenderData, MarqueeQuery, SelectableInRegionMask);
+				AddMarqueePasses(GraphBuilder, *Cache, *ModeRenderData, MarqueeQuery, SelectableInRegionMask);
 			}
 
 			GraphBuilder.Execute();
 		});
 
 	return Mask;
+}
+
+TOptional<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryPick(
+	const FDynamicMeshSelectableModeData& InModeData,
+	const FPickQuery& InPickQuery) const
+{
+	check(IsInGameThread());
+	check(InModeData.SelectionIDPerSelectable.Num() == InModeData.NumSelectables);
+
+	uint32 NearestSelectableKey = FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageClearValue;
+
+	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionQueryPick)(
+		[Cache = AsShared(), ModeRenderData = InModeData.RenderData, PickQuery = InPickQuery, &NearestSelectableKey](
+			FRHICommandListImmediate& InOutRHICmdList)
+		{
+			FRHIGPUBufferReadback Readback(TEXT("DynamicMeshSelection.PickReadback"));
+			{
+				FRDGBuilder GraphBuilder(InOutRHICmdList);
+
+				FRDGBufferRef NearestSelectable = AddPickStagePasses(GraphBuilder, *Cache, *ModeRenderData, PickQuery);
+				AddEnqueueCopyPass(GraphBuilder, &Readback, NearestSelectable, NumNearestSelectableBytes);
+
+				GraphBuilder.Execute();
+			}
+
+			InOutRHICmdList.SubmitAndBlockUntilGPUIdle();
+
+			uint32 NearestSelectableWords[FDynamicMeshSelectableMarkHoveredSelectableCS::NumPickStageWords];
+			FMemory::Memcpy(NearestSelectableWords, Readback.Lock(NumNearestSelectableBytes), NumNearestSelectableBytes);
+			Readback.Unlock();
+			NearestSelectableKey = NearestSelectableWords[FDynamicMeshSelectableMarkHoveredSelectableCS::NearestSelectableWord];
+		});
+
+	FlushRenderingCommands();
+
+	return GetPickedSelectionID(InModeData, NearestSelectableKey);
+}
+
+FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::MakeHoverMask(
+	const FDynamicMeshSelectableModeData& InModeData,
+	const FPickQuery& InPickQuery) const
+{
+	check(IsInGameThread());
+
+	FDynamicMeshSelectableBitMaskGPURef HoverMask = MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(InModeData);
+
+	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionMakeHoverMask)(
+		[Cache = AsShared(), ModeRenderData = InModeData.RenderData, PickQuery = InPickQuery, HoverMask](
+			FRHICommandListImmediate& InOutRHICmdList)
+		{
+			FRDGBuilder GraphBuilder(InOutRHICmdList);
+
+			FRDGBufferRef NearestSelectable = AddPickStagePasses(GraphBuilder, *Cache, *ModeRenderData, PickQuery);
+			FRDGBufferRef HoverMaskBuffer = HoverMask->AllocateForFill_RenderThread(GraphBuilder);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HoverMaskBuffer), 0u);
+			AddMarkHoveredSelectablePass(GraphBuilder, NearestSelectable, ModeRenderData->NumSelectables, HoverMaskBuffer);
+
+			GraphBuilder.Execute();
+		});
+
+	return HoverMask;
+}
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHit> FDynamicMeshSelectionVisibilityBufferCache::DecodeSurfaceHit(
+	const FDynamicMeshSelectableModeData& InModeData, const FSurfaceHitResult& InSurfaceHitResult)
+{
+	const uint32 TriangleIndex = InSurfaceHitResult.Words[FDynamicMeshSelectionWriteSurfaceHitCS::TriangleWord];
+	if (InSurfaceHitResult.ModeSerial != InModeData.Serial || TriangleIndex == FDynamicMeshSelectionWriteSurfaceHitCS::NoSurfaceHit)
+	{
+		return {};
+	}
+
+	FVector3f LocalPosition;
+	FMemory::Memcpy(&LocalPosition, &InSurfaceHitResult.Words[FDynamicMeshSelectionWriteSurfaceHitCS::LocalPositionWord], sizeof(FVector3f));
+
+	const FSurfaceHitSnapshot& Snapshot = InSurfaceHitResult.Snapshot;
+	const FVector WorldPosition(Snapshot.LocalToWorld.TransformPosition(FVector(LocalPosition)));
+
+	FSurfaceHit SurfaceHit;
+	SurfaceHit.TriangleIndex = TriangleIndex;
+	SurfaceHit.HitDepth = Snapshot.WorldRay.GetParameter(WorldPosition);
+	return SurfaceHit;
+}
+
+FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHitSnapshot FDynamicMeshSelectionVisibilityBufferCache::AddSurfaceHitPasses_RenderThread(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData,
+	const FSurfaceHitQuery& InSurfaceHitQuery,
+	FRDGBufferRef OutSurfaceHit) const
+{
+	check(IsInRenderingThread());
+
+	FSurfaceHitSnapshot Snapshot;
+	Snapshot.WorldRay = InSurfaceHitQuery.WorldRay;
+
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(OutSurfaceHit), FDynamicMeshSelectionWriteSurfaceHitCS::NoSurfaceHit);
+
+	const FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer = Register_RenderThread(InOutGraphBuilder, InSurfaceHitQuery.ViewKey, InModeRenderData);
+	if (VisibilityBuffer.IsValid() == false)
+	{
+		return Snapshot;
+	}
+	Snapshot.LocalToWorld = VisibilityBuffer.LocalToWorld;
+
+	const FCursorToleranceRegion ToleranceRegion =
+		MakeCursorToleranceRegion(InSurfaceHitQuery.ViewportPosition, InSurfaceHitQuery.ToleranceUnscaledPixels, VisibilityBuffer.PixelSpace);
+	const FIntPoint ViewSize = VisibilityBuffer.PixelSpace.ViewRect.Size();
+	const FIntRect SearchRect = ToleranceRegion.ViewPixelBounds;
+	if (SearchRect.Width() <= 0 || SearchRect.Height() <= 0)
+	{
+		return Snapshot;
+	}
+
+	FRDGBufferRef NearestSurface = InOutGraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDynamicMeshSelectionFindNearestSurfaceDistanceCS::NumNearestSurfaceWords),
+		TEXT("DynamicMeshSelection.NearestSurface"));
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(NearestSurface), FDynamicMeshSelectionFindNearestSurfaceDistanceCS::NoNearestSurface);
+
+	FDynamicMeshSelectionSurfaceSearchParameters SearchParameters;
+	SearchParameters.SearchMin = SearchRect.Min;
+	SearchParameters.SearchSize = SearchRect.Size();
+	SearchParameters.CursorPosition = FVector2f(ToleranceRegion.CursorViewPixelPosition);
+	SearchParameters.TolerancePixels = ToleranceRegion.ToleranceViewPixels;
+	SearchParameters.VisibilityTriangleIndex = VisibilityBuffer.TriangleIndex;
+	SearchParameters.InOutNearestSurface = InOutGraphBuilder.CreateUAV(NearestSurface);
+
+	const FIntVector SearchGroupCount =
+		FComputeShaderUtils::GetGroupCount(SearchRect.Size(), (int32)FDynamicMeshSelectionFindNearestSurfaceDistanceCS::ThreadGroupSize);
+
+	FDynamicMeshSelectionSurfaceSearchParameters* DistanceParameters = InOutGraphBuilder.AllocParameters<FDynamicMeshSelectionSurfaceSearchParameters>();
+	*DistanceParameters = SearchParameters;
+	TShaderMapRef<FDynamicMeshSelectionFindNearestSurfaceDistanceCS> DistanceShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder, RDG_EVENT_NAME("DynamicMeshSelection.FindNearestSurfaceDistance"), DistanceShader, DistanceParameters, SearchGroupCount);
+
+	FDynamicMeshSelectionSurfaceSearchParameters* PixelParameters = InOutGraphBuilder.AllocParameters<FDynamicMeshSelectionSurfaceSearchParameters>();
+	*PixelParameters = SearchParameters;
+	TShaderMapRef<FDynamicMeshSelectionFindNearestSurfacePixelCS> PixelShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder, RDG_EVENT_NAME("DynamicMeshSelection.FindNearestSurfacePixel"), PixelShader, PixelParameters, SearchGroupCount);
+
+	FDynamicMeshSelectionWriteSurfaceHitCS::FParameters* WriteParameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectionWriteSurfaceHitCS::FParameters>();
+	WriteParameters->SearchMin = SearchRect.Min;
+	WriteParameters->SearchSize = SearchRect.Size();
+	WriteParameters->ClipToLocal = FMatrix44f(FMatrix(VisibilityBuffer.LocalToClip).Inverse());
+	WriteParameters->ViewSize = FVector2f(ViewSize);
+	WriteParameters->VisibilityTriangleIndex = VisibilityBuffer.TriangleIndex;
+	WriteParameters->VertexPositionsPerTriangleCorner = InOutGraphBuilder.CreateSRV(VisibilityBuffer.VertexPositionsPerTriangleCorner, PF_R32_FLOAT);
+	WriteParameters->NearestSurface = InOutGraphBuilder.CreateSRV(NearestSurface);
+	WriteParameters->OutSurfaceHit = InOutGraphBuilder.CreateUAV(OutSurfaceHit);
+	TShaderMapRef<FDynamicMeshSelectionWriteSurfaceHitCS> WriteShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder, RDG_EVENT_NAME("DynamicMeshSelection.WriteSurfaceHit"), WriteShader, WriteParameters, FIntVector(1, 1, 1));
+
+	return Snapshot;
+}
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHit> FDynamicMeshSelectionVisibilityBufferCache::QuerySurfaceHitAsync(
+	const FDynamicMeshSelectableModeData& InModeData,
+	const FSurfaceHitQuery& InSurfaceHitQuery)
+{
+	check(IsInGameThread());
+
+	const uint32 ModeSerial = InModeData.Serial;
+	const bool bAlreadyRequestedThisFrame = LastSurfaceHitRequestFrame == GFrameCounter
+		&& LastSurfaceHitRequestModeSerial == ModeSerial && LastSurfaceHitRequestQuery == InSurfaceHitQuery;
+	if (bAlreadyRequestedThisFrame == false)
+	{
+		LastSurfaceHitRequestFrame = GFrameCounter;
+		LastSurfaceHitRequestModeSerial = ModeSerial;
+		LastSurfaceHitRequestQuery = InSurfaceHitQuery;
+
+		ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionQuerySurfaceHitAsync)(
+			[Cache = AsShared(), ModeRenderData = InModeData.RenderData, SurfaceHitQuery = InSurfaceHitQuery](
+				FRHICommandListImmediate& InOutRHICmdList)
+			{
+				if (Cache->SurfaceHitReadbacks_RenderThread.Num() >= MaxPendingSurfaceHitReadbacks)
+				{
+					return;
+				}
+
+				FSurfaceHitReadback SurfaceHitReadback;
+				SurfaceHitReadback.Readback = MakeUnique<FRHIGPUBufferReadback>(TEXT("DynamicMeshSelection.SurfaceHitReadback"));
+				SurfaceHitReadback.ViewKey = SurfaceHitQuery.ViewKey;
+				SurfaceHitReadback.Result.ModeSerial = ModeRenderData->Serial;
+				{
+					FRDGBuilder GraphBuilder(InOutRHICmdList);
+
+					FRDGBufferRef SurfaceHit = CreateSurfaceHitBuffer(GraphBuilder);
+					SurfaceHitReadback.Result.Snapshot = Cache->AddSurfaceHitPasses_RenderThread(GraphBuilder, *ModeRenderData, SurfaceHitQuery, SurfaceHit);
+					AddEnqueueCopyPass(GraphBuilder, SurfaceHitReadback.Readback.Get(), SurfaceHit, NumSurfaceHitBytes);
+
+					GraphBuilder.Execute();
+				}
+				Cache->SurfaceHitReadbacks_RenderThread.Add(MoveTemp(SurfaceHitReadback));
+			});
+	}
+
+	FSurfaceHitResult LatestSurfaceHitResult;
+	{
+		FScopeLock Lock(&LatestSurfaceHitLock);
+		const FSurfaceHitResult* Found = LatestSurfaceHitResultPerViewKey.Find(InSurfaceHitQuery.ViewKey);
+		if (Found == nullptr)
+		{
+			return {};
+		}
+		LatestSurfaceHitResult = *Found;
+	}
+
+	return DecodeSurfaceHit(InModeData, LatestSurfaceHitResult);
+}
+
+void FDynamicMeshSelectionVisibilityBufferCache::PollSurfaceHitReadbacks_RenderThread()
+{
+	check(IsInRenderingThread());
+
+	while (SurfaceHitReadbacks_RenderThread.Num() > 0 && SurfaceHitReadbacks_RenderThread[0].Readback->IsReady())
+	{
+		const FSurfaceHitReadback& OldestReadback = SurfaceHitReadbacks_RenderThread[0];
+
+		FSurfaceHitResult SurfaceHitResult = OldestReadback.Result;
+		ReadSurfaceHitWords(*OldestReadback.Readback, MakeArrayView(SurfaceHitResult.Words));
+		{
+			FScopeLock Lock(&LatestSurfaceHitLock);
+			LatestSurfaceHitResultPerViewKey.Add(OldestReadback.ViewKey, SurfaceHitResult);
+		}
+
+		SurfaceHitReadbacks_RenderThread.RemoveAt(0);
+	}
 }
 
 } // namespace UE::Geometry
