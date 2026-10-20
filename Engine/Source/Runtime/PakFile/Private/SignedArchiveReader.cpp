@@ -161,6 +161,8 @@ int32 FChunkCacheWorker::ProcessQueue()
 	SCOPE_SECONDS_ACCUMULATOR(STAT_FChunkCacheWorker_ProcessQueue);
 	INC_DWORD_STAT(STAT_FChunkCacheWorker_NumProcessQueue);
 
+	FScopeLock ProcessQueueScopeLock(&ProcessQueueLock);
+
 	// Add the queue to the active requests list
 	if (PendingQueueCounter.GetValue() > 0)
 	{

@@ -121,6 +121,16 @@ class FChunkCacheWorker : public FRunnable
 	TArray<FChunkRequest*> RequestQueue;	
 	/** Lock for manipulating the queue */
 	FCriticalSection QueueLock;
+	/**
+	 * Serializes ProcessQueue. Without a worker thread, ProcessQueue runs inline on whichever thread calls
+	 * FSignedArchiveReader::Serialize. Whether a worker gets a thread is decided once, at construction, from
+	 * FPlatformProcess::SupportsMultithreading(). A process that starts single-threaded and enables
+	 * multithreading later (e.g. a forking server whose children turn threading on after the fork) keeps
+	 * using threadless workers created before that switch, while its readers now run on multiple threads.
+	 * Those readers would otherwise share Reader, ActiveRequests and CachedChunks unsynchronized, so one
+	 * reader's Seek can move another's read and chunks get filled with the wrong bytes.
+	 */
+	FCriticalSection ProcessQueueLock;
 	/** Counter indicating how many pending queued request exist */
 	FThreadSafeCounter PendingQueueCounter;
 	/** Event used to signal there's work to be done */
