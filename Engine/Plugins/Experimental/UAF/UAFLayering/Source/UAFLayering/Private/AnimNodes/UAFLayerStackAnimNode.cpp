@@ -6,6 +6,8 @@
 #include "UAFLayerStack.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ScopeExit.h"
+#include "RewindDebugger/UAFTrace.h"
 #include "UAF/AnimNodeCore/UAFAssetTraceInfo.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
@@ -54,10 +56,16 @@ namespace UE::UAF::Layering
 	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers)
 		: FUAFAnimNode(Context)
 		, NodeDesc(InLayers)
+		, AssetInstance(InLayers.LayerStack, Context.GetVariablesOwner())
 	{
 		InitializeAs<FUAFLayerStackNode>(Context);
 
 		Initialize(Context);
+	}
+	void FUAFLayerStackNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	{
+		FUAFLayerStackNode* That = static_cast<FUAFLayerStackNode*>(This);
+		Collector.AddPropertyReferencesWithStructARO(FUAFAssetInstance::StaticStruct(), &That->AssetInstance);
 	}
 
 	void FUAFLayerStackNode::Reinitialize(FUAFAnimGraphUpdateContext& Context)
@@ -65,12 +73,20 @@ namespace UE::UAF::Layering
 		ResetChildren();
 		LayerStateTracker.Reset();
 		SetPostAnimOp(nullptr);
+		// The recompiled asset's variable bags have a new layout, so the instance is rebuilt too
+		AssetInstance.InitializeFromAsset(NodeDesc.LayerStack, Context.GetVariablesOwner());
 
 		Initialize(Context);
 	}
 
 	void FUAFLayerStackNode::Initialize(FUAFAnimGraphUpdateContext& Context)
 	{
+		// Construct the layers inside our variable scope
+		Context.PushVariablesOwner(&AssetInstance);
+		ON_SCOPE_EXIT
+		{
+			Context.PopVariablesOwner();
+		};
 		LayerStackScope.BuildLayerNames(NodeDesc.LayerStack->AnimNodeLayerConfig);
 
 		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
@@ -136,6 +152,10 @@ namespace UE::UAF::Layering
 		UAF_TRACE_ANIM_VALUE(Context.GetDebugContext(), GetDebugInstanceId(), "Asset", FConstStructView::Make(FUAFAssetTraceInfo(NodeDesc.LayerStack)));
 		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), NodeDesc.LayerStack, Context.GetTotalWeight(), "Asset");
 		
+		Context.PushVariablesOwner(&AssetInstance);
+
+		TRACE_UAF_VARIABLES(&AssetInstance, Context.GetHostObject());
+
 		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 		for (int32 SlotIndex = 0; SlotIndex < LayerStateTracker.Num(); ++SlotIndex)
 		{
@@ -184,6 +204,8 @@ namespace UE::UAF::Layering
 		Context.PopScoped(&LayerStackScope);
 
 		FUAFAnimNode::PostUpdate(Context);
+
+		Context.PopVariablesOwner();
 	}
 
 #if DO_CHECK

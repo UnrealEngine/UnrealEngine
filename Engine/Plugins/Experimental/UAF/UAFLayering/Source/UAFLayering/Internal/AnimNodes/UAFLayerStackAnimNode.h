@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAFAssetInstance.h"
 #include "AnimNodes/UAFLayerStackScope.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -58,7 +59,6 @@ namespace UE::UAF::Layering
 		GENERATED_BODY()
 
 		// The layer stack this node should run
-		// To resolve any bindings to the layer stacks properties/functions correctly layer stack asset it must be added as a shared variable to the system that runs this node
 		// Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place (see GetAssetPropertyName).
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
@@ -99,6 +99,8 @@ namespace UE::UAF::Layering
 
 		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers);
 
+		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -107,6 +109,7 @@ namespace UE::UAF::Layering
 	protected:
 		UE_API void Reinitialize(FUAFAnimGraphUpdateContext& Context);
 		UE_API void Initialize(FUAFAnimGraphUpdateContext& Context);
+		// Pushes AssetInstance as the variables owner for our subtree; PostUpdate pops it
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -119,6 +122,10 @@ namespace UE::UAF::Layering
 		
 		// Keeps track of the state of layers so we can prune or re-add them when needed
 		TArray<FUAFLayerSlot> LayerStateTracker;
+		
+		// Holds the layer stack asset's own variables, so its bindings resolve against it
+		// rather than against the enclosing module or graph
+		FUAFAssetInstance AssetInstance;
 
 		// Pushed while our layers update, see FUAFLayerStackScope
 		FUAFLayerStackScope LayerStackScope;
