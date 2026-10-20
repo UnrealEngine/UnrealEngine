@@ -4750,6 +4750,11 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 				// Force screen percentage's engine show flag to be turned on for preview screen percentage.
 				ViewFamily.EngineShowFlags.ScreenPercentage = (GlobalResolutionFraction != 1.0);
 			}
+			else if (!ViewFamily.SupportsScreenPercentage())
+			{
+				// Game View show flags enable screen percentage, and cinematic control viewports skip the reset above.
+				ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+			}
 
 			// In editor viewport, we ignore r.ScreenPercentage and FPostProcessSettings::ScreenPercentage by design.
 			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
