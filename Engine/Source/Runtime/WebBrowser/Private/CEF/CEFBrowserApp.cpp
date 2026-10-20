@@ -81,6 +81,8 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	CommandLine->AppendSwitch("disable-gpu-shader-disk-cache");
 	CommandLine->AppendSwitch("disable-sync");
 
+	CommandLine->AppendSwitch("disable-stack-profiler"); // Disable Chromium's stack sampler which is pointless for CEF, and causes random crashes during stack unwinding
+
 #if PLATFORM_MAC
 	CommandLine->AppendSwitch("use-mock-keychain"); // Disable the toolchain prompt on macOS.
 #endif
