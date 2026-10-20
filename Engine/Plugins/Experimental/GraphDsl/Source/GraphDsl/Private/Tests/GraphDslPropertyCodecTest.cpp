@@ -250,6 +250,29 @@ void FGraphDslPropertyCodecSpec::Define()
 				&& Form.Items.Num() == 3 && Form.Items[2].Items.Num() == 3 && Form.Items[2].Items[1].StringValue == TEXT(":Location"));
 		});
 
+		/** GameplayTag's Break returns the tag name rather than exposing outputs, and its Make takes
+		 *  the tag itself, so neither can carry the value. Found by path: GraphDsl does not link GameplayTags. */
+		It(TEXT("round-trips a bare value whose native Make/Break cannot carry it"), [this]()
+		{
+			const UScriptStruct* TagStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/GameplayTags.GameplayTag"));
+			const FNameProperty* TagName = TagStruct ? CastField<FNameProperty>(TagStruct->FindPropertyByName(TEXT("TagName"))) : nullptr;
+			if (!TagStruct || !TagName)
+			{
+				AddError(TEXT("GameplayTag has no TagName field"));
+				return;
+			}
+			const FName Expected(TEXT("GraphDsl.CodecTest.UnusableNativePair"));
+			Props::FStructScratch Source(*TagStruct);
+			TagName->SetPropertyValue_InContainer(Source.Get(), Expected);
+			FDslForm Form;
+			TestTrue(TEXT("tag reads"), Props::ReadStructValue(TagStruct, Source.Get(), Form) == Props::EReadResult::Value);
+			TestTrue(TEXT("tag reads with its name"), Values::IsStructForm(Form) && Form.Items.Num() == 3);
+			FString Error;
+			Props::FStructScratch Written(*TagStruct);
+			TestTrue(TEXT("tag writes back"), Props::WriteStructValue(TagStruct, Written.Get(), Form, Error));
+			TestEqual(TEXT("tag name survives"), TagName->GetPropertyValue_InContainer(Written.Get()), Expected);
+		});
+
 		// Native Make/Break take float components, so a stored property must not pass through them.
 		It(TEXT("rewrites a rotator and a transform property exactly from their own text"), [this]()
 		{

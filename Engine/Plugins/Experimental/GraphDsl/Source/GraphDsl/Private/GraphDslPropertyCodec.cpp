@@ -295,6 +295,28 @@ namespace UE::GraphDsl::Props
 			return Param && Param->Struct == Struct;
 		}
 
+		/** A pair whose Break exposes no members, or whose Make takes the struct itself (GameplayTag's
+		 *  GetTagName/MakeLiteralGameplayTag), would read every value as empty and write it as the default. */
+		bool CanCarryValue(UFunction* Make, UFunction* Break, const UScriptStruct* Struct)
+		{
+			for (TFieldIterator<FProperty> It(Make); It; ++It)
+			{
+				const FStructProperty* Param = CastField<FStructProperty>(*It);
+				if (Param && Param->Struct == Struct && !Param->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					return false;
+				}
+			}
+			for (TFieldIterator<FProperty> It(Break); It; ++It)
+			{
+				if (IsNativeOutput(**It))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		/** Native Make/Break parameters are Blueprint-facing member names (for example, Transform's
 		 *  Location rather than Translation) and match split pins. */
 		bool NativeMakeBreak(const UScriptStruct* Struct, const FDslPropertyCodecHooks* Hooks, UFunction*& OutMake, UFunction*& OutBreak)
@@ -305,7 +327,8 @@ namespace UE::GraphDsl::Props
 			}
 			OutMake = FindObject<UFunction>(nullptr, *Struct->GetMetaData(TEXT("HasNativeMake")));
 			OutBreak = FindObject<UFunction>(nullptr, *Struct->GetMetaData(TEXT("HasNativeBreak")));
-			return IsStructParam(OutMake, true, Struct) && IsStructParam(OutBreak, false, Struct);
+			return IsStructParam(OutMake, true, Struct) && IsStructParam(OutBreak, false, Struct)
+				&& CanCarryValue(OutMake, OutBreak, Struct);
 		}
 
 		// Static library functions run on their class default object.
