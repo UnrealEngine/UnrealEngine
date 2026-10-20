@@ -20,6 +20,9 @@
 #include "TimePosing/TimePosingCommands.h"
 #include "TimePosing/TimePosingSettings.h"
 #include "TimePosing/TimePosingToggle.h"
+#include "Tools/MotionTrailOptions.h"
+#include "ISequencerModule.h"
+#include "TimePosing/Sequencer/STimePosingSequencerOverlay.h"
 #include "TimePosing/TimePosingTypes.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenuMisc.h"
@@ -54,6 +57,9 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 	 * appended lists, so dropping this detaches the bindings without needing an un-append call.
 	 */
 	TSharedPtr<FUICommandList> TimePosingCommandList;
+
+	/** ISequencerModule section underlay painter for the Time Posing band. */
+	FDelegateHandle SectionUnderlayHandle;
 
 	/**
 	 * Push a settings edit through PostEditChangeProperty, and persist it unless the edit is still
@@ -274,11 +280,11 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 	{
 		FToolMenuSection& Section = InMenu->AddSection("TimePosingBehavior", LOCTEXT("BehaviorSection", "Behavior"));
 
-		// Built from the command so the row shows whatever chord is bound to it, and so the row and
-		// that binding share one definition of the action.
-		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(
-			FTimePosingCommands::Get().ToggleCenterOnCurrentFrame,
-			TimePosingCommandList));
+		// Built from the commands so each row shows whatever chord is bound to it.
+		const FTimePosingCommands& Commands = FTimePosingCommands::Get();
+		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(Commands.LinkToCurrentFrame, TimePosingCommandList));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(Commands.LinkAroundRange, TimePosingCommandList));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(Commands.KeepRangeFixed, TimePosingCommandList));
 
 		Section.AddEntry(CreateBoolProperty(InSettings,
 			GET_MEMBER_NAME_CHECKED(UTimePosingSettings, bSetKeyOnBoundaries),
@@ -346,18 +352,18 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 		return GLevelEditorModeTools().IsModeActive(FControlRigEditMode::ModeName);
 	}
 
-	bool IsCenterOnCurrentFrameEnabled()
+	bool IsLinkMode(ETimePosingLinkMode InLinkMode)
 	{
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
-		return Settings != nullptr && Settings->bCenterOnCurrentFrame;
+		return Settings != nullptr && Settings->LinkMode == InLinkMode;
 	}
 
-	void ToggleCenterOnCurrentFrameSetting()
+	void SetLinkMode(ETimePosingLinkMode InLinkMode)
 	{
 		if (UTimePosingSettings* Settings = GetMutableDefault<UTimePosingSettings>())
 		{
-			Settings->bCenterOnCurrentFrame = !Settings->bCenterOnCurrentFrame;
-			NotifyPropertyChanged(Settings, GET_MEMBER_NAME_CHECKED(UTimePosingSettings, bCenterOnCurrentFrame), EPropertyChangeType::ValueSet);
+			Settings->LinkMode = InLinkMode;
+			NotifyPropertyChanged(Settings, GET_MEMBER_NAME_CHECKED(UTimePosingSettings, LinkMode), EPropertyChangeType::ValueSet);
 		}
 	}
 
@@ -383,11 +389,20 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 			FCanExecuteAction(),
 			FIsActionChecked::CreateStatic(&IsActiveSequencerTimePosingActive));
 
-		TimePosingCommandList->MapAction(
-			Commands.ToggleCenterOnCurrentFrame,
-			FExecuteAction::CreateStatic(&ToggleCenterOnCurrentFrameSetting),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateStatic(&IsCenterOnCurrentFrameEnabled));
+		const TPair<TSharedPtr<FUICommandInfo>, ETimePosingLinkMode> LinkModeCommands[] =
+		{
+			{ Commands.LinkToCurrentFrame, ETimePosingLinkMode::CurrentFrame },
+			{ Commands.LinkAroundRange,    ETimePosingLinkMode::AroundRange },
+			{ Commands.KeepRangeFixed,     ETimePosingLinkMode::Fixed },
+		};
+		for (const TPair<TSharedPtr<FUICommandInfo>, ETimePosingLinkMode>& LinkModeCommand : LinkModeCommands)
+		{
+			TimePosingCommandList->MapAction(
+				LinkModeCommand.Key,
+				FExecuteAction::CreateStatic(&SetLinkMode, LinkModeCommand.Value),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateStatic(&IsLinkMode, LinkModeCommand.Value));
+		}
 
 		// A chord only reaches us if our list sits in the parent chain of whichever list handles the
 		// key event; SLevelEditor searches the global action list, so appending there covers the
@@ -417,6 +432,21 @@ namespace UE::AIE::TimePosing::ViewportMenu
 	void RegisterTimePosingToolbarEntry()
 	{
 		Private::BindCommands();
+
+		// The Time Posing motion trail style is only pickable while Time Posing is on.
+		UMotionTrailToolOptions::GetTrailOptions()->IsTrailStyleAvailableDelegate.BindLambda(
+			[](EMotionTrailTrailStyle InStyle)
+			{
+				return InStyle != EMotionTrailTrailStyle::TimePosing || IsActiveSequencerTimePosingActive();
+			});
+
+		// The Time Posing band inside Sequencer sections, under their keys.
+		if (!Private::SectionUnderlayHandle.IsValid())
+		{
+			ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+			Private::SectionUnderlayHandle = SequencerModule.RegisterSectionUnderlayPainter(
+				FOnPaintSequencerSectionUnderlay::CreateStatic(&UE::AIE::TimePosing::PaintSectionUnderlay));
+		}
 
 		FToolMenuOwnerScoped ScopeOwner(Private::TimePosingToolbarOwnerName);
 
@@ -452,6 +482,20 @@ namespace UE::AIE::TimePosing::ViewportMenu
 
 	void UnregisterTimePosingToolbarEntry()
 	{
+		if (UObjectInitialized())
+		{
+			UMotionTrailToolOptions::GetTrailOptions()->IsTrailStyleAvailableDelegate.Unbind();
+		}
+
+		if (Private::SectionUnderlayHandle.IsValid())
+		{
+			if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>(TEXT("Sequencer")))
+			{
+				SequencerModule->UnRegisterSectionUnderlayPainter(Private::SectionUnderlayHandle);
+			}
+			Private::SectionUnderlayHandle.Reset();
+		}
+
 		if (UToolMenus* ToolMenus = UToolMenus::TryGet())
 		{
 			ToolMenus->UnregisterOwnerByName(Private::TimePosingToolbarOwnerName);

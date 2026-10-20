@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSequencerSection.h"
+#include "ISequencerModule.h"
+#include "Modules/ModuleManager.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/CategoryModel.h"
@@ -1478,6 +1480,24 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 	// Ask the interface to draw the section
 	LayerId = SectionInterface->OnPaintSection(Painter);
+
+	// Externally registered underlays, above what OnPaintSection drew and below the channels/keys
+	{
+		static ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+		const TArrayView<const FOnPaintSequencerSectionUnderlay> UnderlayPainters = SequencerModule.GetSectionUnderlayPainters();
+		if (!UnderlayPainters.IsEmpty())
+		{
+			const TSharedRef<ISequencer> SequencerRef = GetSequencer().AsShared();
+			for (const FOnPaintSequencerSectionUnderlay& UnderlayPainter : UnderlayPainters)
+			{
+				if (UnderlayPainter.IsBound())
+				{
+					Painter.LayerId = LayerId;
+					LayerId = FMath::Max(LayerId, UnderlayPainter.Execute(SequencerRef, Painter));
+				}
+			}
+		}
+	}
 
 	FLinearColor SelectionColor = FAppStyle::GetSlateColor(SequencerSectionConstants::SelectionColorName).GetColor(FWidgetStyle());
 

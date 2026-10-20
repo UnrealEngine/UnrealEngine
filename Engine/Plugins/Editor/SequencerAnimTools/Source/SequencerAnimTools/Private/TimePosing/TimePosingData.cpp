@@ -229,3 +229,92 @@ TOptional<double> UTimePosingData::ComputeFullDelta(FFrameNumber InTime, double 
 	}
 	return InDelta / *Weight;
 }
+
+double UTimePosingData::EvaluateFalloff(double InAlpha)
+{
+	using namespace UE::AIE::TimePosing::Private;
+	return ApplyFalloff(InAlpha, GetSettingsFalloff());
+}
+
+void UTimePosingData::ApplyRangeLink(FFrameNumber InRangeStart, FFrameNumber InRangeEnd, FFrameNumber InPivot)
+{
+	using namespace UE::AIE::TimePosing::Private;
+
+	const int32 Gap = FMath::Max(TicksPerDisplayFrame, 1);
+
+	// FarLeft one frame before the range start, FarRight at the exclusive end; at least two frames apart.
+	RangePivot = FFrameNumber(SnapTicks(InPivot.Value, TicksPerDisplayFrame));
+	FarLeft    = FFrameNumber(SnapTicks(InRangeStart.Value, TicksPerDisplayFrame) - Gap);
+	FarRight   = FFrameNumber(FMath::Max(SnapTicks(InRangeEnd.Value, TicksPerDisplayFrame), FarLeft.Value + 2 * Gap));
+
+	LayoutRangeMiddles();
+}
+
+void UTimePosingData::ResetRangeHalfWidths()
+{
+	using namespace UE::AIE::TimePosing::Private;
+
+	const int32 Gap = FMath::Max(TicksPerDisplayFrame, 1);
+	const int32 CenterFrames = FMath::DivideAndRoundNearest(FMath::Max(MiddleRight.Value - MiddleLeft.Value, 0), Gap);
+
+	RangeLeftHalfWidth  = FFrameNumber((CenterFrames / 2) * Gap);
+	RangeRightHalfWidth = FFrameNumber((CenterFrames - CenterFrames / 2) * Gap);
+}
+
+UE::AIE::TimePosing::EAnchor UTimePosingData::MoveRangeLinkedMiddle(UE::AIE::TimePosing::EAnchor InAnchor, FFrameNumber InRequestedTime, bool bInAllowStackedRedirect)
+{
+	using namespace UE::AIE::TimePosing;
+	using namespace UE::AIE::TimePosing::Private;
+
+	const int32 Gap = FMath::Max(TicksPerDisplayFrame, 1);
+	const int32 Requested = SnapTicks(InRequestedTime.Value, TicksPerDisplayFrame);
+
+	// Stacked middles: a drag across the pivot moves the other middle.
+	if (bInAllowStackedRedirect && MiddleLeft == MiddleRight)
+	{
+		if (InAnchor == EAnchor::MiddleLeft && Requested > RangePivot.Value)
+		{
+			InAnchor = EAnchor::MiddleRight;
+		}
+		else if (InAnchor == EAnchor::MiddleRight && Requested < RangePivot.Value)
+		{
+			InAnchor = EAnchor::MiddleLeft;
+		}
+	}
+
+	if (InAnchor == EAnchor::MiddleLeft)
+	{
+		// MiddleLeft lives in [FarLeft + Gap, min(Pivot, FarRight - Gap)]; empty when the pivot is left of the range.
+		const int32 Lo = FarLeft.Value + Gap;
+		const int32 Hi = FMath::Min(RangePivot.Value, FarRight.Value - Gap);
+		if (Lo <= Hi)
+		{
+			RangeLeftHalfWidth = FFrameNumber(RangePivot.Value - FMath::Clamp(Requested, Lo, Hi));
+		}
+	}
+	else if (InAnchor == EAnchor::MiddleRight)
+	{
+		// MiddleRight lives in [max(Pivot, FarLeft + Gap), FarRight - Gap]; empty when the pivot is right of the range.
+		const int32 Lo = FMath::Max(RangePivot.Value, FarLeft.Value + Gap);
+		const int32 Hi = FarRight.Value - Gap;
+		if (Lo <= Hi)
+		{
+			RangeRightHalfWidth = FFrameNumber(FMath::Clamp(Requested, Lo, Hi) - RangePivot.Value);
+		}
+	}
+
+	LayoutRangeMiddles();
+	return InAnchor;
+}
+
+void UTimePosingData::LayoutRangeMiddles()
+{
+	using namespace UE::AIE::TimePosing::Private;
+
+	const int32 Gap = FMath::Max(TicksPerDisplayFrame, 1);
+	const int32 Lo = FarLeft.Value + Gap;
+	const int32 Hi = FMath::Max(FarRight.Value - Gap, Lo);
+
+	MiddleLeft  = FFrameNumber(FMath::Clamp(SnapTicks(RangePivot.Value - RangeLeftHalfWidth.Value, TicksPerDisplayFrame), Lo, Hi));
+	MiddleRight = FFrameNumber(FMath::Clamp(SnapTicks(RangePivot.Value + RangeRightHalfWidth.Value, TicksPerDisplayFrame), MiddleLeft.Value, Hi));
+}

@@ -254,7 +254,31 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		InteractionAdapter.Paint(
+		// Anchor bars on top; the band is painted under the curves in OnPaintUnderlay.
+		InteractionAdapter.PaintAnchors(
+			AllottedGeometry,
+			OutDrawElements,
+			PaintOnLayerId,
+			bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
+			FrameToPixel,
+			Tool);
+	}
+
+	void FCurveEditorTimePosingToolExtension::OnPaintUnderlay(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+	{
+		const FTimePosingTool* Tool = ResolveTool();
+		if (!Tool)
+		{
+			return;
+		}
+
+		TFunction<double(FFrameNumber)> FrameToPixel = MakeFrameToLocalPixelX(AllottedGeometry);
+		if (!FrameToPixel)
+		{
+			return;
+		}
+
+		InteractionAdapter.PaintBand(
 			AllottedGeometry,
 			OutDrawElements,
 			PaintOnLayerId,

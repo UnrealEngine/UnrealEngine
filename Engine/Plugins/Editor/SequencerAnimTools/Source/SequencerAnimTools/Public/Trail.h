@@ -18,6 +18,7 @@ class FEditorViewportClient;
 class FPrimitiveDrawInterface;
 class UMotionTrailEditorMode;
 class UMotionTrailToolOptions;
+class UTimePosingData;
 
 namespace UE
 {
@@ -84,6 +85,9 @@ struct FColorState
 	EMotionTrailTrailStyle PinnedStyle;
 	FLinearColor CalculatedColor = FColor(0xffffff);
 	UMotionTrailToolOptions* Options = nullptr;
+
+	/** Active Time Posing data for the TimePosing style, resolved per trail; null when Time Posing is off. */
+	const UTimePosingData* TimePosingData = nullptr;
 
 	SEQUENCERANIMTOOLS_API void Setup(FTrailHierarchy* TrailHierarchy);
 	SEQUENCERANIMTOOLS_API void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);

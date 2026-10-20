@@ -253,6 +253,11 @@ namespace UE::AIE::TimePosing
 
 	void FTimePosingViewportInteractor::Stop()
 	{
+		OffFrameEditDepth = 0;
+		++OffFrameEditGeneration;
+		OffFrameControlSnapshots.Reset();
+		OffFrameActorSnapshots.Reset();
+
 		if (!bBound)
 		{
 			OwningExtension = nullptr;
@@ -523,6 +528,12 @@ namespace UE::AIE::TimePosing
 		// A track/rig may have been added or removed - keep the ControlModified bindings in sync.
 		RebindControlRigs();
 
+		// Off-frame edit in progress: EndOffFrameEdit spreads it.
+		if (OffFrameEditDepth > 0)
+		{
+			return;
+		}
+
 		// Transforms have no ControlModified-equivalent live callback, so this is where a committed
 		// transform key is caught, whatever tool wrote it (gizmo, pivot, motion trail, details panel).
 		// Placed before the pending-pose early-return because a pose is only ever pending on the CR path.
@@ -670,80 +681,253 @@ namespace UE::AIE::TimePosing
 
 		const FFrameNumber PlayheadFrame = Sequencer->GetLocalTime().Time.GetFrame();
 
-		// Evaluate every tracked CR section's float channels at the playhead - the pre-edit values (and
-		// the pre-edit section signature) ComputeCommittedControlDeltas diffs the committed key against.
+		// Evaluate every tracked CR section's float channels and every transform section's 9 double channels
+		// at the playhead, with the pre-edit section signatures. Transform channel order matches
+		// UMovieScene3DTransformSection: 0..2 Location, 3..5 Rotation, 6..8 Scale.
+		ForEachTrackedSection(
+			[this, PlayheadFrame](UMovieSceneControlRigParameterSection* CRSection)
+			{
+				const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+					CRSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+				FSectionBaseline Baseline;
+				Baseline.Frame = PlayheadFrame;
+				Baseline.SectionSignature = CRSection->GetSignature();
+				Baseline.ChannelValues.SetNumZeroed(FloatChannels.Num());
+				for (int32 ChannelIdx = 0; ChannelIdx < FloatChannels.Num(); ++ChannelIdx)
+				{
+					if (FloatChannels[ChannelIdx])
+					{
+						FloatChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+					}
+				}
+				SectionBaselines.Add(CRSection, MoveTemp(Baseline));
+			},
+			[this, PlayheadFrame](UMovieScene3DTransformSection* TransformSection)
+			{
+				const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+					TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				if (DoubleChannels.Num() < 9)
+				{
+					return;
+				}
+
+				FTransformBaseline Baseline;
+				Baseline.Frame = PlayheadFrame;
+				Baseline.SectionSignature = TransformSection->GetSignature();
+				for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+				{
+					if (DoubleChannels[ChannelIdx])
+					{
+						DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+					}
+				}
+				TransformSectionBaselines.Add(TransformSection, MoveTemp(Baseline));
+			});
+	}
+
+	void FTimePosingViewportInteractor::ForEachTrackedSection(
+		TFunctionRef<void(UMovieSceneControlRigParameterSection*)> InControlRigSectionFunc,
+		TFunctionRef<void(UMovieScene3DTransformSection*)> InTransformSectionFunc) const
+	{
+		const TSharedPtr<ISequencer> Sequencer = OwningExtension ? OwningExtension->GetSequencer() : nullptr;
+		const UMovieScene* MovieScene = Sequencer.IsValid() ? Private::GetFocusedMovieScene(Sequencer.ToSharedRef()) : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+
 		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 		{
-			TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
-			for (UMovieSceneTrack* Track : Tracks)
+			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None))
 			{
-				UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
-				if (!CRTrack)
+				if (const UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
 				{
-					continue;
-				}
-				for (UMovieSceneSection* Section : CRTrack->GetAllSections())
-				{
-					UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
-					if (!CRSection)
+					for (UMovieSceneSection* Section : CRTrack->GetAllSections())
 					{
-						continue;
-					}
-					const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
-						CRSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-
-					FSectionBaseline Baseline;
-					Baseline.Frame = PlayheadFrame;
-					Baseline.SectionSignature = CRSection->GetSignature();
-					Baseline.ChannelValues.SetNumZeroed(FloatChannels.Num());
-					for (int32 ChannelIdx = 0; ChannelIdx < FloatChannels.Num(); ++ChannelIdx)
-					{
-						if (FloatChannels[ChannelIdx])
+						if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 						{
-							FloatChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+							InControlRigSectionFunc(CRSection);
 						}
 					}
-					SectionBaselines.Add(CRSection, MoveTemp(Baseline));
 				}
 			}
 
-			// Evaluate every transform section's 9 double channels at the playhead - the pre-edit values
-			// (and pre-edit signature) DetectTransformEdits diffs the committed key against. Channel order
-			// matches UMovieScene3DTransformSection: 0..2 Location, 3..5 Rotation, 6..8 Scale.
-			TArray<UMovieSceneTrack*> TransformTracks = MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
-			for (UMovieSceneTrack* Track : TransformTracks)
+			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None))
 			{
-				UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(Track);
-				if (!TransformTrack)
+				if (const UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(Track))
 				{
-					continue;
-				}
-				for (UMovieSceneSection* Section : TransformTrack->GetAllSections())
-				{
-					UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(Section);
-					if (!TransformSection)
+					for (UMovieSceneSection* Section : TransformTrack->GetAllSections())
 					{
-						continue;
-					}
-					const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
-						TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-					if (DoubleChannels.Num() < 9)
-					{
-						continue;
-					}
-
-					FTransformBaseline Baseline;
-					Baseline.Frame = PlayheadFrame;
-					Baseline.SectionSignature = TransformSection->GetSignature();
-					for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
-					{
-						if (DoubleChannels[ChannelIdx])
+						if (UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(Section))
 						{
-							DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+							InTransformSectionFunc(TransformSection);
 						}
 					}
-					TransformSectionBaselines.Add(TransformSection, MoveTemp(Baseline));
 				}
+			}
+		}
+	}
+
+	bool FTimePosingViewportInteractor::ComputeCommittedActorDeltas(FActorSnapshot& InOutSnapshot, const UTimePosingData& InData) const
+	{
+		UMovieScene3DTransformSection* Section = InOutSnapshot.WeakSection.Get();
+		if (!Section)
+		{
+			return false;
+		}
+		const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+			Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		if (DoubleChannels.Num() < 9)
+		{
+			return false;
+		}
+
+		// Diff the committed key at FrameAtStart against the pre-edit value; ComputeFullDelta is unset outside the window.
+		bool bAnyDelta = false;
+		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+		{
+			InOutSnapshot.FullDeltas[ChannelIdx] = 0.0;
+
+			FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
+			if (!Channel)
+			{
+				continue;
+			}
+			TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
+			const int32 KeyIndex = ChannelData.FindKey(InOutSnapshot.FrameAtStart);
+			if (KeyIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const double ObservedDelta = ChannelData.GetValues()[KeyIndex].Value - InOutSnapshot.PreDragValues[ChannelIdx];
+			if (FMath::IsNearlyZero(ObservedDelta))
+			{
+				continue;
+			}
+			const TOptional<double> FullDelta = InData.ComputeFullDelta(InOutSnapshot.FrameAtStart, ObservedDelta);
+			if (FullDelta.IsSet())
+			{
+				InOutSnapshot.FullDeltas[ChannelIdx] = *FullDelta;
+				bAnyDelta = true;
+			}
+		}
+		return bAnyDelta;
+	}
+
+	bool FTimePosingViewportInteractor::BeginOffFrameEdit(TConstArrayView<FFrameNumber> InEditFrames)
+	{
+		if (++OffFrameEditDepth > 1)
+		{
+			return false;
+		}
+
+		OffFrameControlSnapshots.Reset();
+		OffFrameActorSnapshots.Reset();
+
+		// Single distinct frame only; multi-frame edits just key.
+		if (InEditFrames.IsEmpty() || !OwningExtension || !OwningExtension->IsActive())
+		{
+			return false;
+		}
+		const FFrameNumber EditFrame = InEditFrames[0];
+		for (const FFrameNumber Frame : InEditFrames)
+		{
+			if (Frame != EditFrame)
+			{
+				return false;
+			}
+		}
+
+		ForEachTrackedSection(
+			[this, EditFrame](UMovieSceneControlRigParameterSection* CRSection)
+			{
+				const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+					CRSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+				FControlSnapshot& Snapshot = OffFrameControlSnapshots.AddDefaulted_GetRef();
+				Snapshot.WeakSection = CRSection;
+				Snapshot.FirstChannelIndex = 0;
+				Snapshot.ChannelCount = FloatChannels.Num();
+				Snapshot.FrameAtStart = EditFrame;
+				Snapshot.SectionSignature = CRSection->GetSignature();
+				Snapshot.PreDragValues.SetNumZeroed(FloatChannels.Num());
+				Snapshot.FullDeltas.Init(0.0, FloatChannels.Num());
+				for (int32 ChannelIdx = 0; ChannelIdx < FloatChannels.Num(); ++ChannelIdx)
+				{
+					if (FloatChannels[ChannelIdx])
+					{
+						FloatChannels[ChannelIdx]->Evaluate(FFrameTime(EditFrame), Snapshot.PreDragValues[ChannelIdx]);
+					}
+				}
+			},
+			[this, EditFrame](UMovieScene3DTransformSection* TransformSection)
+			{
+				const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+					TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				if (DoubleChannels.Num() < 9)
+				{
+					return;
+				}
+
+				FActorSnapshot& Snapshot = OffFrameActorSnapshots.AddDefaulted_GetRef();
+				Snapshot.WeakSection = TransformSection;
+				Snapshot.FrameAtStart = EditFrame;
+				Snapshot.SectionSignature = TransformSection->GetSignature();
+				for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+				{
+					if (DoubleChannels[ChannelIdx])
+					{
+						DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(EditFrame), Snapshot.PreDragValues[ChannelIdx]);
+					}
+				}
+			});
+		return true;
+	}
+
+	void FTimePosingViewportInteractor::EndOffFrameEdit(uint32 InGeneration, bool bInSpread)
+	{
+		if (InGeneration != OffFrameEditGeneration || OffFrameEditDepth <= 0 || --OffFrameEditDepth > 0)
+		{
+			return;
+		}
+
+		const UTimePosingData* Data = (bInSpread && OwningExtension && OwningExtension->IsActive()) ? OwningExtension->GetTool()->GetData() : nullptr;
+		bool bAnyApplied = false;
+		if (Data)
+		{
+			// Spread only sections whose key at the edit frame moved; untouched sections diff to zero.
+			for (FControlSnapshot& Snapshot : OffFrameControlSnapshots)
+			{
+				if (ComputeCommittedControlDeltas(Snapshot, *Data))
+				{
+					ApplyControlPose(Snapshot);
+					bAnyApplied = true;
+				}
+			}
+			for (FActorSnapshot& Snapshot : OffFrameActorSnapshots)
+			{
+				if (ComputeCommittedActorDeltas(Snapshot, *Data))
+				{
+					ApplyActorPose(Snapshot);
+					bAnyApplied = true;
+				}
+			}
+		}
+
+		OffFrameControlSnapshots.Reset();
+		OffFrameActorSnapshots.Reset();
+
+		// Re-snapshot the playhead baselines so the live paths do not see this edit as a new one.
+		InvalidatePending();
+		RefreshBaselines();
+
+		// Refresh views (trails, ghosts) on the spread keys.
+		if (bAnyApplied)
+		{
+			if (const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer())
+			{
+				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 		}
 	}
@@ -798,38 +982,12 @@ namespace UE::AIE::TimePosing
 			Snapshot.WeakSection = Section;
 			Snapshot.FrameAtStart = Baseline.Frame;
 			Snapshot.SectionSignature = Baseline.SectionSignature;
-			bool bAnyDelta = false;
 			for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
 			{
 				Snapshot.PreDragValues[ChannelIdx] = Baseline.ChannelValues[ChannelIdx];
-
-				FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
-				if (!Channel)
-				{
-					continue;
-				}
-				TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
-				const int32 KeyIndex = ChannelData.FindKey(Baseline.Frame);
-				if (KeyIndex == INDEX_NONE)
-				{
-					// No committed key at the pose frame on this channel (e.g. a key landed at a different
-					// time) - nothing to spread here.
-					continue;
-				}
-				const double ObservedDelta = ChannelData.GetValues()[KeyIndex].Value - Baseline.ChannelValues[ChannelIdx];
-				if (FMath::IsNearlyZero(ObservedDelta))
-				{
-					continue;
-				}
-				const TOptional<double> FullDelta = Data->ComputeFullDelta(Baseline.Frame, ObservedDelta);
-				if (FullDelta.IsSet())
-				{
-					Snapshot.FullDeltas[ChannelIdx] = *FullDelta;
-					bAnyDelta = true;
-				}
 			}
 
-			if (bAnyDelta)
+			if (ComputeCommittedActorDeltas(Snapshot, *Data))
 			{
 				// ApplyActorPose rewinds the committed key at the pose frame to the pre-edit value, then
 				// spreads the weighted delta. It sets bApplyingPending for its duration; our channel writes
@@ -876,7 +1034,7 @@ namespace UE::AIE::TimePosing
 		{
 			return;
 		}
-		if (!IsInGameThread() || GIsTransacting || bApplyingPending)
+		if (!IsInGameThread() || GIsTransacting || bApplyingPending || OffFrameEditDepth > 0)
 		{
 			return;
 		}

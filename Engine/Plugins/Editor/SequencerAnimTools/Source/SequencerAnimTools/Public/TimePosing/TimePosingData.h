@@ -120,7 +120,41 @@ public:
 	 */
 	TOptional<double> ComputeFullDelta(FFrameNumber InTime, double InDelta) const;
 
+	/** @return the falloff weight for InAlpha (0 at the far anchor, 1 at the middle) using the falloff curve from the settings. */
+	UE_API static double EvaluateFalloff(double InAlpha);
+
+	/**
+	 * Link Around Range layout: FarLeft one display frame before InRangeStart, FarRight at the exclusive
+	 * InRangeEnd, middles at the stored half-widths around InPivot, clamped one display frame inside the fars.
+	 */
+	UE_API void ApplyRangeLink(FFrameNumber InRangeStart, FFrameNumber InRangeEnd, FFrameNumber InPivot);
+
+	/** Re-derive the Link Around Range half-widths from the current centre width (extra frame goes right). */
+	UE_API void ResetRangeHalfWidths();
+
+	/**
+	 * Link Around Range drag: set the dragged middle's half-width from InRequestedTime (kept on its
+	 * side of the pivot and inside the fars), then re-lay out the middles. Far anchors are not moved.
+	 * When the middles are stacked and bInAllowStackedRedirect is set, a request across the pivot moves the other middle.
+	 * @return the middle that was moved.
+	 */
+	UE_API UE::AIE::TimePosing::EAnchor MoveRangeLinkedMiddle(UE::AIE::TimePosing::EAnchor InAnchor, FFrameNumber InRequestedTime, bool bInAllowStackedRedirect = true);
+
+	/** Ticks from the pivot to MiddleLeft in Link Around Range mode. */
+	UPROPERTY()
+	FFrameNumber RangeLeftHalfWidth;
+
+	/** Ticks from the pivot to MiddleRight in Link Around Range mode. */
+	UPROPERTY()
+	FFrameNumber RangeRightHalfWidth;
+
 private:
+	/** Place the middles at the half-widths around RangePivot, clamped one display frame inside the fars. */
+	void LayoutRangeMiddles();
+
+	/** Current time the Link Around Range middles are laid out around. Set by ApplyRangeLink. */
+	FFrameNumber RangePivot;
+
 	/**
 	 * Ticks per display-rate frame. Doubles as the snap interval and the minimum neighbor gap.
 	 * Transient and view-supplied - not serialized because it's derived from the live Sequencer

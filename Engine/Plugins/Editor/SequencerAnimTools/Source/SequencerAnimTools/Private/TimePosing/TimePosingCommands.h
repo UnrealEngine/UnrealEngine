@@ -28,8 +28,10 @@ namespace UE::AIE::TimePosing
 		 */
 		TSharedPtr<FUICommandInfo> ActivateTimePosingTool;
 
-		/** Toggle UTimePosingSettings::bCenterOnCurrentFrame. Bound alongside ActivateTimePosingTool. */
-		TSharedPtr<FUICommandInfo> ToggleCenterOnCurrentFrame;
+		/** Set UTimePosingSettings::LinkMode. Radio group, bound alongside ActivateTimePosingTool. */
+		TSharedPtr<FUICommandInfo> LinkToCurrentFrame;
+		TSharedPtr<FUICommandInfo> LinkAroundRange;
+		TSharedPtr<FUICommandInfo> KeepRangeFixed;
 
 		virtual void RegisterCommands() override;
 	};

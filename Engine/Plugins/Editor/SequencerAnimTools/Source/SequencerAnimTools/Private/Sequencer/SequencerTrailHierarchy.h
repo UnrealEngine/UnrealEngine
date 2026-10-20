@@ -4,6 +4,7 @@
 
 #include "TrailHierarchy.h"
 #include "ISequencer.h"
+#include "TimePosing/TimePosingOffFrameEdit.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "UnrealWidgetFwd.h"
 
@@ -61,6 +62,8 @@ public:
 	virtual void Update() override;
 	virtual void CalculateEvalRangeArray() override;
 	virtual bool IsTrailEvaluating(const FGuid& InTrailGuid, bool bIndirectlyOnly) const override;
+	virtual bool StartTracking() override;
+	virtual bool EndTracking() override;
 
 	// End FTrailHierarchy interface
 
@@ -85,6 +88,10 @@ private:
 	void RegisterControlRigDelegates(USkeletalMeshComponent* Component, UMovieSceneControlRigParameterTrack* CRParameterTrack);
 
 	TWeakPtr<ISequencer> WeakSequencer;
+
+	/** Time Posing opt-in for a trail key drag, alive from StartTracking to EndTracking. */
+	TUniquePtr<UE::AIE::TimePosing::FTimePosingOffFrameEditScope> TimePosingScope;
+
 	TMap<UObject*, FGuid> ObjectsTracked;
 	TMap<USceneComponent*, TMap<FName, FGuid>> SocketsTracked;
 

@@ -139,17 +139,25 @@ int32 SCurveEditorViewContainer::OnPaint(const FPaintArgs& Args, const FGeometry
 	const FSlateBrush* Background = FAppStyle::GetBrush(BackgroundBrushName);
 	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Background, DrawEffects, Background->GetTint(InWidgetStyle));
 
-	SVerticalBox::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	// Tool underlay sits between the background and the views (which may be a single retained image).
+	if (CurveEditor->GetCurrentTool())
+	{
+		CurveEditor->GetCurrentTool()->OnPaintUnderlay(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 1, InWidgetStyle, bParentEnabled);
+	}
+
+	// Views and everything layered relative to them start above the underlay.
+	const int32 ViewLayerId = LayerId + 2;
+	const int32 ViewsMaxLayerId = SVerticalBox::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, ViewLayerId, InWidgetStyle, bParentEnabled);
 
 	if (CurveEditor->GetCurrentTool())
 	{
-		CurveEditor->GetCurrentTool()->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + CurveViewConstants::ELayerOffset::Tools, InWidgetStyle, bParentEnabled);
+		CurveEditor->GetCurrentTool()->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, ViewLayerId + CurveViewConstants::ELayerOffset::Tools, InWidgetStyle, bParentEnabled);
 	}
 
 	if (DragOperation.IsSet() && DragOperation->IsDragging())
 	{
 		// We want this to be relative to the view pane for the curves and not the global editor.
-		DragOperation->DragImpl->Paint(AllottedGeometry, OutDrawElements, LayerId + CurveViewConstants::ELayerOffset::DragOperations);
+		DragOperation->DragImpl->Paint(AllottedGeometry, OutDrawElements, ViewLayerId + CurveViewConstants::ELayerOffset::DragOperations);
 	}
 
 	if (TimeSliderController)
@@ -163,10 +171,10 @@ int32 SCurveEditorViewContainer::OnPaint(const FPaintArgs& Args, const FGeometry
 			FAppStyle::GetBrush("Sequencer.Timeline.PlayRange_Bottom_R"),
 			6.f);
 
-		TimeSliderController->OnPaintViewArea(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + CurveViewConstants::ELayerOffset::GridOverlays, bParentEnabled, PaintArgs);
+		TimeSliderController->OnPaintViewArea(AllottedGeometry, MyCullingRect, OutDrawElements, ViewLayerId + CurveViewConstants::ELayerOffset::GridOverlays, bParentEnabled, PaintArgs);
 	}
 
-	return LayerId + CurveViewConstants::ELayerOffset::Last;
+	return FMath::Max(ViewsMaxLayerId, ViewLayerId + CurveViewConstants::ELayerOffset::Last);
 }
 
 bool SCurveEditorViewContainer::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent)

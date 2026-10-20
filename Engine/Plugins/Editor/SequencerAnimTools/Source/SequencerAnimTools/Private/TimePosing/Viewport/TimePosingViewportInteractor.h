@@ -60,6 +60,22 @@ namespace UE::AIE::TimePosing
 		/** @return true if currently bound (between Start and Stop). */
 		bool IsBound() const { return bBound; }
 
+		/**
+		 * Open an off-frame edit (see FTimePosingOffFrameEditScope). Pauses live spreading and, when
+		 * InEditFrames holds exactly one distinct frame, snapshots every tracked section there. Nests.
+		 * @return true when the outermost call took a snapshot (a spread can follow).
+		 */
+		bool BeginOffFrameEdit(TConstArrayView<FFrameNumber> InEditFrames);
+
+		/**
+		 * Close BeginOffFrameEdit opened in InGeneration (ignored if Stop ran since). The outermost close spreads
+		 * the committed key deltas at the snapshot frame when bInSpread.
+		 */
+		void EndOffFrameEdit(uint32 InGeneration, bool bInSpread = true);
+
+		/** @return the off-frame edit generation; Stop() advances it so scopes opened before it can't close later ones. */
+		uint32 GetOffFrameEditGeneration() const { return OffFrameEditGeneration; }
+
 	private:
 		/**
 		 * Bound to ISequencer::OnMovieSceneDataChanged. Rebinds ControlModified (tracks may have come or
@@ -179,6 +195,27 @@ namespace UE::AIE::TimePosing
 			/** Pre-edit section signature; used to detect when the pose key gets committed. */
 			FGuid SectionSignature;
 		};
+
+		/**
+		 * Fill InOutSnapshot.FullDeltas from the committed key at FrameAtStart minus PreDragValues, per channel.
+		 * @return true if any channel has a committed key that moved.
+		 */
+		bool ComputeCommittedActorDeltas(FActorSnapshot& InOutSnapshot, const UTimePosingData& InData) const;
+
+		/** Call the matching callable for every CR / transform section in the focused movie scene. */
+		void ForEachTrackedSection(
+			TFunctionRef<void(UMovieSceneControlRigParameterSection*)> InControlRigSectionFunc,
+			TFunctionRef<void(UMovieScene3DTransformSection*)> InTransformSectionFunc) const;
+
+		/** Open BeginOffFrameEdit calls; live spreading is paused while non-zero. */
+		int32 OffFrameEditDepth = 0;
+
+		/** Advanced by Stop(); see GetOffFrameEditGeneration. */
+		uint32 OffFrameEditGeneration = 0;
+
+		/** Whole-section snapshots at the off-frame edit frame, spread by the outermost EndOffFrameEdit. */
+		TArray<FControlSnapshot> OffFrameControlSnapshots;
+		TArray<FActorSnapshot> OffFrameActorSnapshots;
 
 		/**
 		 * Poses whose key had not been committed yet - held until OnMovieSceneDataChanged observes the key at

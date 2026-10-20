@@ -17,9 +17,8 @@
  * created for a Sequencer. Once seeded, the anchors persist and the user's manual
  * adjustments are preserved across toggles - the widths are not re-applied.
  *
- * bCenterOnCurrentFrame is consulted live every time the Sequencer's global time
- * changes, not just at seed time - flipping the flag at runtime takes effect on the
- * next time change broadcast.
+ * LinkMode is consulted live every time the Sequencer's global time or range changes,
+ * not just at seed time - switching it at runtime takes effect on the next change.
  */
 UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Time Posing"))
 class UTimePosingSettings : public UDeveloperSettings
@@ -56,12 +55,11 @@ public:
 	ETimePosingFalloff Falloff = ETimePosingFalloff::EaseInEaseOut;
 
 	/**
-	 * When true, the four anchors slide along with the Sequencer's current time as it
-	 * changes, preserving the relative offsets between them. When false the anchors stay
-	 * where the user placed them.
+	 * How the anchors follow the Sequencer: slide with the current frame, sit on the selection
+	 * (else playback) range with the middles around the current frame, or stay fixed.
 	 */
-	UPROPERTY(config, EditAnywhere, Category="Time Posing", meta=(DisplayName="Link Time Posing to Current Frame"))
-	bool bCenterOnCurrentFrame = true;
+	UPROPERTY(config, EditAnywhere, Category="Time Posing", meta=(DisplayName="Link Time Posing"))
+	ETimePosingLinkMode LinkMode = ETimePosingLinkMode::CurrentFrame;
 
 	/**
 	 * When posing writes a delta, also drop a key at each of the four anchors (FarLeft, MiddleLeft,

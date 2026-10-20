@@ -12,6 +12,7 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Misc/FrameRate.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneTimeHelpers.h"
 #include "TimePosing/CurveEditor/CurveEditorTimePosingToolExtension.h"
 #include "TimePosing/TimePosingData.h"
 #include "TimePosing/TimePosingSettings.h"
@@ -134,6 +135,12 @@ namespace UE::AIE::TimePosing
 		// Idempotent: harmless if Start was never called (still-active sessions get cleaned up here).
 		ViewportInteractor.Stop();
 
+		if (RangeLinkTickerHandle.IsValid())
+		{
+			FTSTicker::RemoveTicker(RangeLinkTickerHandle);
+			RangeLinkTickerHandle.Reset();
+		}
+
 		// Remove any still-bound time-changed callback so the Sequencer doesn't fire into a
 		// freed member function during shutdown.
 		if (TimeChangedHandle.IsValid())
@@ -149,6 +156,13 @@ namespace UE::AIE::TimePosing
 	void FTimePosingSequencerExtension::OnCreated(TSharedRef<::UE::Sequencer::FViewModel> InOwner)
 	{
 		WeakOwnerModel = InOwner->CastThisShared<::UE::Sequencer::FSequencerEditorViewModel>();
+	}
+
+	FTimePosingSequencerExtension* FTimePosingSequencerExtension::FindActive(const TSharedPtr<ISequencer>& InSequencer)
+	{
+		const TSharedPtr<::UE::Sequencer::FSequencerEditorViewModel> ViewModel = InSequencer.IsValid() ? InSequencer->GetViewModel() : nullptr;
+		FTimePosingSequencerExtension* Extension = ViewModel ? ViewModel->CastDynamic<FTimePosingSequencerExtension>() : nullptr;
+		return (Extension && Extension->IsActive()) ? Extension : nullptr;
 	}
 
 	TSharedPtr<ISequencer> FTimePosingSequencerExtension::GetSequencer() const
@@ -180,8 +194,9 @@ namespace UE::AIE::TimePosing
 		{
 			ViewportInteractor.Start(this);
 
-			// Listen for Sequencer time changes so we can slide the anchors when
-			// UTimePosingSettings::bCenterOnCurrentFrame is enabled.
+			RangeLinkTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTimePosingSequencerExtension::TickRangeLink));
+
+			// Listen for Sequencer time changes so the anchors follow the link mode.
 			if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
 			{
 				TimeChangedHandle = Sequencer->OnGlobalTimeChanged().AddRaw(this, &FTimePosingSequencerExtension::OnSequencerTimeChanged);
@@ -194,6 +209,12 @@ namespace UE::AIE::TimePosing
 		else
 		{
 			ViewportInteractor.Stop();
+
+			if (RangeLinkTickerHandle.IsValid())
+			{
+				FTSTicker::RemoveTicker(RangeLinkTickerHandle);
+				RangeLinkTickerHandle.Reset();
+			}
 
 			if (TimeChangedHandle.IsValid())
 			{
@@ -288,7 +309,14 @@ namespace UE::AIE::TimePosing
 		bHasBeenSeeded = true;
 
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
-		if (Settings && Settings->bCenterOnCurrentFrame)
+		if (Settings && Settings->LinkMode == ETimePosingLinkMode::AroundRange)
+		{
+			// Fars follow the Sequencer range and middles the playhead; key selection is ignored.
+			UpdateRangeLink();
+			return;
+		}
+
+		if (Settings && Settings->LinkMode == ETimePosingLinkMode::CurrentFrame)
 		{
 			// The playhead defines the centre in this mode, so the key selection and the band's
 			// previous position are both ignored - only its widths carry over. A first seed is
@@ -300,7 +328,7 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		// Centre-on-frame off: frame the middle band on the selected keys. With nothing selected the
+		// Fixed: frame the middle band on the selected keys. With nothing selected the
 		// anchors keep the centre and widths they had, or the defaults just laid down on a first seed.
 		if (const TOptional<TPair<FFrameNumber, FFrameNumber>> Range = ResolveSelectionKeyRange())
 		{
@@ -411,6 +439,8 @@ namespace UE::AIE::TimePosing
 		const FFrameNumber SnappedOld = Data->SnapToDisplayFrame(LastSequencerTime);
 		LastSequencerTime = NewTime;
 
+		UpdateRangeLink();
+
 		const int32 Delta = SnappedNew.Value - SnappedOld.Value;
 		if (Delta == 0)
 		{
@@ -418,7 +448,7 @@ namespace UE::AIE::TimePosing
 		}
 
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
-		if (!Settings || !Settings->bCenterOnCurrentFrame)
+		if (!Settings || Settings->LinkMode != ETimePosingLinkMode::CurrentFrame)
 		{
 			return;
 		}
@@ -431,5 +461,63 @@ namespace UE::AIE::TimePosing
 		Data->MiddleLeft  = FFrameNumber(Data->MiddleLeft.Value  + Delta);
 		Data->MiddleRight = FFrameNumber(Data->MiddleRight.Value + Delta);
 		Data->FarRight    = FFrameNumber(Data->FarRight.Value    + Delta);
+	}
+
+	void FTimePosingSequencerExtension::UpdateRangeLink()
+	{
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		if (!Settings || Settings->LinkMode != ETimePosingLinkMode::AroundRange)
+		{
+			bWasRangeLinked = false;
+			return;
+		}
+
+		UTimePosingData* Data = Tool->GetData();
+		const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+		if (!Data || !Sequencer.IsValid())
+		{
+			return;
+		}
+
+		// No bounded range: keep the current fars so the middles still follow the current time.
+		TRange<FFrameNumber> Range = ResolveLinkRange(*Sequencer);
+		if (Range.IsEmpty())
+		{
+			Range = TRange<FFrameNumber>(FFrameNumber(Data->FarLeft.Value + Data->GetTicksPerDisplayFrame()), Data->FarRight);
+		}
+
+		// Entering the mode: split the existing centre width around the current time.
+		if (!bWasRangeLinked)
+		{
+			Data->ResetRangeHalfWidths();
+			bWasRangeLinked = true;
+		}
+
+		// Lay out the anchors on the range around the current time (no Modify()).
+		const FFrameNumber CurrentTime = Sequencer->GetLocalTime().Time.GetFrame();
+		Data->ApplyRangeLink(UE::MovieScene::DiscreteInclusiveLower(Range), UE::MovieScene::DiscreteExclusiveUpper(Range), CurrentTime);
+	}
+
+	TRange<FFrameNumber> FTimePosingSequencerExtension::ResolveLinkRange(const ISequencer& InSequencer) const
+	{
+		const TRange<FFrameNumber> SelectionRange = InSequencer.GetSelectionRange();
+		if (!SelectionRange.IsEmpty() && SelectionRange.HasLowerBound() && SelectionRange.HasUpperBound())
+		{
+			return SelectionRange;
+		}
+
+		const TRange<FFrameNumber> PlaybackRange = InSequencer.GetPlaybackRange();
+		if (!PlaybackRange.IsEmpty() && PlaybackRange.HasLowerBound() && PlaybackRange.HasUpperBound())
+		{
+			return PlaybackRange;
+		}
+
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	bool FTimePosingSequencerExtension::TickRangeLink(float InDeltaTime)
+	{
+		UpdateRangeLink();
+		return true;
 	}
 }

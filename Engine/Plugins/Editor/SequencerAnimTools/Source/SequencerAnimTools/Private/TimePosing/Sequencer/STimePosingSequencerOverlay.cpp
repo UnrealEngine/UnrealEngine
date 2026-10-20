@@ -11,8 +11,16 @@
 #include "Misc/FrameRate.h"
 #include "Misc/InputState.h"       // UE::CurveEditor::InputState (CurveEditor module, Public)
 #include "SequencerCommands.h"     // FSequencerCommands          (Sequencer module, Public)
+#include "MVVM/ViewModels/SectionModel.h"
+#include "Sections/MovieScene3DTransformSection.h"
+#include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "SequencerSectionPainter.h"
 #include "TimePosing/Sequencer/TimePosingSequencerExtension.h"
+#include "TimePosing/TimePosingData.h"
+#include "TimePosing/TimePosingRendering.h"
+#include "TimePosing/TimePosingSettings.h"
 #include "TimePosing/TimePosingTool.h"
+#include "TimeToPixel.h"
 
 namespace UE::AIE::TimePosing
 {
@@ -173,15 +181,56 @@ namespace UE::AIE::TimePosing
 			return LayerId;
 		}
 
-		InteractionAdapter.Paint(
-			AllottedGeometry,
-			OutDrawElements,
-			LayerId,
-			bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
-			FrameToPixel,
-			Tool);
+		const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
-		return LayerId + 2; // anchor layer = LayerId + 1, return one above
+		// SSequencer: our container is a later slot of the SOverlay that holds the track area, so paint the
+		// band one layer above that SOverlay's base, under the track content (sections get it from
+		// PaintSectionUnderlay). SimpleView (container parent is not an SOverlay): band on top, as before.
+		const SWidget* Container = Args.GetPaintParent();
+		const TSharedPtr<SWidget> ContainerParent = Container ? Container->GetParentWidget() : nullptr;
+		static const FName SOverlayType(TEXT("SOverlay"));
+		if (ContainerParent.IsValid() && ContainerParent->GetType() == SOverlayType)
+		{
+			InteractionAdapter.PaintBand(AllottedGeometry, OutDrawElements, ContainerParent->GetPersistentState().LayerId + 1, DrawEffects, FrameToPixel, Tool);
+			InteractionAdapter.PaintAnchors(AllottedGeometry, OutDrawElements, LayerId, DrawEffects, FrameToPixel, Tool);
+			return LayerId + 1;
+		}
+
+		InteractionAdapter.PaintBand(AllottedGeometry, OutDrawElements, LayerId, DrawEffects, FrameToPixel, Tool);
+		InteractionAdapter.PaintAnchors(AllottedGeometry, OutDrawElements, LayerId + 1, DrawEffects, FrameToPixel, Tool);
+		return LayerId + 2;
+	}
+
+	int32 PaintSectionUnderlay(const TSharedRef<ISequencer>& InSequencer, FSequencerSectionPainter& InPainter)
+	{
+		// Only the sections Time Posing edits; other sections draw content (waveforms, thumbnails) in OnPaintSection.
+		const UMovieSceneSection* Section = InPainter.SectionModel.IsValid() ? InPainter.SectionModel->GetSection() : nullptr;
+		if (!Section || !(Section->IsA<UMovieSceneControlRigParameterSection>() || Section->IsA<UMovieScene3DTransformSection>()))
+		{
+			return InPainter.LayerId;
+		}
+
+		const FTimePosingSequencerExtension* Extension = FTimePosingSequencerExtension::FindActive(InSequencer);
+		const UTimePosingData* Data = Extension ? Extension->GetTool()->GetData() : nullptr;
+		if (!Data)
+		{
+			return InPainter.LayerId;
+		}
+
+		const FTimeToPixel& TimeToPixel = InPainter.GetTimeConverter();
+
+		// Clipped to the section so the band doesn't spill into the rest of the lane.
+		InPainter.DrawElements.PushClip(FSlateClippingZone(InPainter.SectionClippingRect));
+		PaintBand(
+			MakePaintContext(
+				InPainter.SectionGeometry,
+				InPainter.DrawElements,
+				InPainter.LayerId,
+				InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
+				[&TimeToPixel](FFrameNumber InFrame) { return static_cast<double>(TimeToPixel.FrameToPixel(FFrameTime(InFrame))); }),
+			*Data);
+		InPainter.DrawElements.PopClip();
+		return InPainter.LayerId + 1;
 	}
 
 	FReply STimePosingSequencerOverlay::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
