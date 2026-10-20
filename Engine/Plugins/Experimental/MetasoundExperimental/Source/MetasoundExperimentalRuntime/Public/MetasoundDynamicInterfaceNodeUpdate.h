@@ -16,7 +16,7 @@
 struct FMetaSoundFrontendDocumentBuilder;
 
 // Carries nodes that shipped as one registration per data type or per sub-interface count onto a single
-// replacement configured by FMetaSoundDynamicInterfaceNodeConfiguration.
+// replacement configured by FMetaSoundDynamicInterfaceNodeConfiguration. The updates never auto-apply.
 //
 // Authoring a node update takes two places. Beside the replacement node, a spec getter and one RegisterNodeUpdates
 // call in FMetasoundExperimentalRuntimeModule::StartupModule, declared in MetasoundExperimentalNodeUpdates.h.
@@ -86,6 +86,9 @@ namespace Metasound::Experimental::DynamicInterface
 
 		METASOUNDEXPERIMENTALRUNTIME_API virtual Metasound::Frontend::FNodeUpdateTransformData CreateNodeUpdateTransformData(
 			const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, const FGuid* InPageID) const override;
+
+		// Never auto-applied, so autoupdate leaves a loaded asset on its old classes.
+		METASOUNDEXPERIMENTALRUNTIME_API virtual bool ShouldAutoApply() const override;
 
 	private:
 		// Typed to match the replacement's registration, otherwise the builder discards it.

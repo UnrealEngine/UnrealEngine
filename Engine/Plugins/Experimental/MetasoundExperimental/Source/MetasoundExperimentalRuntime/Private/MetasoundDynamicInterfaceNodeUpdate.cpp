@@ -117,6 +117,12 @@ namespace Metasound::Experimental::DynamicInterface
 		return Data;
 	}
 
+	bool FNodeUpdateTransform::ShouldAutoApply() const
+	{
+		// A rewrite on load cannot be undone once saved. The transform stays registered for a deliberate Update call.
+		return false;
+	}
+
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FNodeUpdateTransform::BuildNewNodeConfiguration(
 		const Metasound::Frontend::FNodeClassRegistryKey& InNewNodeClassKey) const
 	{

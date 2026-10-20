@@ -34,7 +34,7 @@ namespace MetasoundNodeTestsPrivate
 
 		bool IsValid() const { return Builder.IsValid() && NodeID.IsValid(); }
 
-		// The document builder behind the patch, for mutating the document after it is built. ApplyAutoUpdate runs its transform
+		// The document builder behind the patch, for mutating the document after it is built. ApplyNodeUpdate runs its transform
 		// through this.
 		FMetaSoundFrontendDocumentBuilder& GetDocumentBuilder();
 
@@ -92,13 +92,13 @@ namespace MetasoundNodeTestsPrivate
 		const FNodeVertexRemap& InVertexRemap = {});
 
 #if WITH_EDITORONLY_DATA
-	// Runs autoupdate over InDocument in place, applying whatever migration the registry has registered for its nodes. It
-	// registers nothing itself, so this drives the real autoupdate path. Returns whether autoupdate reported a change.
-	bool ApplyAutoUpdate(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument);
+	// Applies the update transform registered for InDocument's node in place, calling it directly since node config updates do
+	// not auto-apply. Returns whether a transform was found and applied.
+	bool ApplyNodeUpdate(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument);
 
-	// The class autoupdate will rewrite InNode's class into. Invalid when nothing is registered for it or the transform is not
-	// auto-applied.
-	Metasound::Frontend::FNodeClassRegistryKey FindAutoAppliedNodeUpdateTarget(const FNodeUnderTest& InNode);
+	// The class the registered update transform rewrites InNode's class into, whether or not autoupdate would apply it.
+	// Invalid when nothing is registered for it.
+	Metasound::Frontend::FNodeClassRegistryKey FindNodeUpdateTarget(const FNodeUnderTest& InNode);
 #endif // WITH_EDITORONLY_DATA
 }
 

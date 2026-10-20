@@ -21,7 +21,6 @@
 
 #if WITH_EDITORONLY_DATA
 #include "MetasoundFrontendNodeUpdateTransform.h"
-#include "MetasoundFrontendTransform.h"
 #endif // WITH_EDITORONLY_DATA
 
 namespace MetasoundNodeTestsPrivate
@@ -430,28 +429,47 @@ namespace MetasoundNodeTestsPrivate
 	}
 
 #if WITH_EDITORONLY_DATA
-	bool ApplyAutoUpdate(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument)
+	bool ApplyNodeUpdate(FAutomationTestBase& InTest, FSingleNodeDocument& InDocument)
 	{
 		if (!InDocument.IsValid())
 		{
-			InTest.AddError(TEXT("Cannot run autoupdate on an invalid test document"));
+			InTest.AddError(TEXT("Cannot apply a node update to an invalid test document"));
 
 			return false;
 		}
 
-		FAutoUpdateRootGraph AutoUpdate(DocumentInternal::TestDocumentName.ToString(), /*bLogWarningOnDroppedConnection*/ true);
+		// Keyed on the class the document holds now, not the one the test asked for.
+		const FNodeClassRegistryKey Key = GetNodeClassKey(InDocument);
+		if (!Key.IsValid())
+		{
+			InTest.AddError(TEXT("The test document no longer holds the node under test, so there is nothing to update"));
 
-		// Transform reports whether the document changed, not whether it succeeded. A genuine failure logs its own error, which the
-		// automation framework turns into a test failure.
-		const bool bDidUpdate = AutoUpdate.Transform(InDocument.GetDocumentBuilder());
-		InTest.AddInfo(bDidUpdate
-			? TEXT("Autoupdate modified the test document")
-			: TEXT("Autoupdate made no changes to the test document"));
+			return false;
+		}
 
-		return bDidUpdate;
+		const TSharedPtr<const FBaseNodeUpdateTransform> Transform = INodeClassRegistry::GetChecked().FindCustomNodeUpdateTransform(Key.ClassName, Key.Version.Major);
+		if (!Transform.IsValid())
+		{
+			InTest.AddError(FString::Printf(TEXT("No node update transform is registered for %s"), *Key.ToString()));
+
+			return false;
+		}
+
+		if (!INodeClassRegistry::GetChecked().IsNodeRegistered(Transform->GetNewNodeClassKey()))
+		{
+			InTest.AddError(FString::Printf(TEXT("The update target %s is not registered, so the update cannot be applied"), *Transform->GetNewNodeClassKey().ToString()));
+
+			return false;
+		}
+
+		// Called directly since autoupdate skips a transform that does not auto-apply. Update keeps the node ID.
+		Transform->Update(InDocument.GetDocumentBuilder(), InDocument.NodeID, /*InPageID*/ nullptr);
+		InTest.AddInfo(FString::Printf(TEXT("Applied the node update from %s to %s"), *Key.ToString(), *Transform->GetNewNodeClassKey().ToString()));
+
+		return true;
 	}
 
-	FNodeClassRegistryKey FindAutoAppliedNodeUpdateTarget(const FNodeUnderTest& InNode)
+	FNodeClassRegistryKey FindNodeUpdateTarget(const FNodeUnderTest& InNode)
 	{
 		const FNodeClassRegistryKey Key = ResolveNodeKey(InNode);
 		if (!Key.IsValid())
@@ -459,10 +477,9 @@ namespace MetasoundNodeTestsPrivate
 			return FNodeClassRegistryKey::GetInvalid();
 		}
 
+		// FindCustomNodeUpdateTransform does not filter on ShouldAutoApply, so a transform that opts out of autoupdate is still found.
 		const TSharedPtr<const FBaseNodeUpdateTransform> Transform = INodeClassRegistry::GetChecked().FindCustomNodeUpdateTransform(Key.ClassName, Key.Version.Major);
-
-		// A transform that does not opt in is left for a commandlet to drive, so autoupdate never applies it.
-		if (!Transform.IsValid() || !Transform->ShouldAutoApply())
+		if (!Transform.IsValid())
 		{
 			return FNodeClassRegistryKey::GetInvalid();
 		}

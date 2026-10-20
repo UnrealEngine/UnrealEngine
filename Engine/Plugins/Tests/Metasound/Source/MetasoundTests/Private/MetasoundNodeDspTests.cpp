@@ -78,11 +78,11 @@ bool FMetasoundNodeEquivalenceTest::RunTest(const FString& InParameters)
 }
 
 #if WITH_EDITORONLY_DATA
-// Migration symmetry: a document containing the node must behave identically before and after autoupdate applies whatever
-// migration the registry has registered for it. Values go through the same NodesAreEquivalent the sweep above uses, since a
-// graph built from a document is itself an INode, with the case's pinned inputs held and everything else fuzzed. The node's
-// own pins are checked separately, because autoupdate never touches the promoted graph input and output nodes that make up
-// the graph interface.
+// Migration symmetry: a document containing the node must behave identically before and after the registered update transform
+// rewrites it. The transform is called directly, since node config updates do not auto-apply. Values go through the same
+// NodesAreEquivalent the sweep above uses, since a graph built from a document is itself an INode, with the case's pinned inputs
+// held and everything else fuzzed. The node's own pins are checked separately, because the rewrite never touches the promoted
+// graph input and output nodes that make up the graph interface.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundNodeMigrationSymmetryTest, "Audio.Metasound.Nodes.DSPTests.MigrationSymmetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FMetasoundNodeMigrationSymmetryTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
@@ -114,7 +114,7 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	}
 	const FNodeEquivalenceCase& Case = Cases[Index];
 
-	// Only the pre-migration half of the pair matters here, since autoupdate decides what it becomes.
+	// Only the pre-migration half of the pair matters here, since the registered update decides what it becomes.
 	const FNodeUnderTest& OldNode = Case.OldNode;
 
 	// A row that resolves by highest version cannot drive this test, because that lookup drops deprecated classes.
@@ -134,17 +134,17 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 	}
 
 	// If no transform is registered, skip the case rather than failing it.
-	const FNodeClassRegistryKey MigrationTarget = FindAutoAppliedNodeUpdateTarget(OldNode);
+	const FNodeClassRegistryKey MigrationTarget = FindNodeUpdateTarget(OldNode);
 	if (!MigrationTarget.IsValid())
 	{
-		AddInfo(FString::Printf(TEXT("%s: no auto-applied node update transform is registered for this class, skipping migration symmetry until one lands"), *Case.Description));
+		AddInfo(FString::Printf(TEXT("%s: no node update transform is registered for this class, skipping migration symmetry until one lands"), *Case.Description));
 
 		return true;
 	}
 
 	const FOperatorSettings& Settings = GetTestOperatorSettings();
 
-	// The control: the document as authored and the graph built from it, before autoupdate touches either.
+	// The control: the document as authored and the graph built from it, before the update touches either.
 	FSingleNodeGraph NodeGraph = BuildSingleNodeGraph(*this, OldNode);
 	if (!NodeGraph.IsValid())
 	{
@@ -160,18 +160,18 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	// Autoupdate rewrites the document in place. A false return means nothing migrated, so the comparison below would pass trivially.
-	if (!TestTrue(FString::Printf(TEXT("%s: autoupdate changed the document"), *Case.Description), ApplyAutoUpdate(*this, NodeGraph.Document)))
+	// Rewrites the document in place. A false return means nothing migrated, we return here when nothing migrated otherwise the comparison below would pass trivially.
+	if (!ApplyNodeUpdate(*this, NodeGraph.Document))
 	{
+		// ApplyNodeUpdate already logged why.
 		return false;
 	}
 
-	// A minor version bump or an interface refresh also counts as a change, so confirm the node moved to the class the registered
-	// migration names.
+	// Read back off the node, so a rewrite that landed on the wrong class is caught here rather than as a value mismatch below.
 	const FNodeClassRegistryKey MigratedKey = GetNodeClassKey(NodeGraph.Document);
 	if (!(MigratedKey == MigrationTarget))
 	{
-		AddError(FString::Printf(TEXT("%s: the registered migration targets %s but autoupdate left the document holding %s"),
+		AddError(FString::Printf(TEXT("%s: the registered migration targets %s but the update left the document holding %s"),
 			*Case.Description, *MigrationTarget.ToString(), *MigratedKey.ToString()));
 
 		return false;
