@@ -20,6 +20,7 @@ class UInterchangeShaderGraphNode;
 class UInterchangeShaderNode;
 class UInterchangeVariantSetNode;
 class UInterchangeMeshNode;
+class UInterchangeSceneNode;
 
 /* glTF translator class support import of texture, material, static mesh, skeletal mesh, */
 UCLASS(BlueprintType)
@@ -82,13 +83,27 @@ protected:
 	void HandleGltfNode( UInterchangeBaseNodeContainer& NodeContainer, const GLTF::FNode& GltfNode, const FString& ParentNodeUid, const int32 NodeIndex, 
 		bool &bHasVariants, TArray<int32>& SkinnedMeshNodes, TSet<int>& UnusedMeshIndices, const TMap<int32, FTransform>& T0Transforms, const FString& SceneNodeUid) const;
 	void HandleGltfVariants(UInterchangeBaseNodeContainer& NodeContainer, const FString& FileName) const;
-	UInterchangeMeshNode* HandleGltfMesh(UInterchangeBaseNodeContainer& NodeContainer, const GLTF::FMesh& GltfMesh, int MeshIndex,
-		TSet<int>& UnusedMeshIndices, const FString& SkeletalName = "" /*If set it creates the mesh even if it was already created (for Skeletals)*/, const FString& SkeletalId = "") const;
+
+	// MeshIndex is the mesh the instancing node references, and the one that stops counting as unused.
+	// SourceMeshIndex is the mesh the node is built from. The two differ exactly when a shared geometry group is
+	// collapsed onto its source. The caller pairs them with GLTF::FAsset::ResolveSourceMeshIndex rather than this
+	// function doing it itself, because on the skeletal path the node uid and the payload key each carry a skin
+	// half only that caller knows, and all of them have to agree on one mesh.
+	// Passing the two the same translates a mesh in its own right, which is what the unused-mesh loop does: a mesh
+	// no node instantiates is left out of every shared geometry group to begin with.
+	// Returns nullptr only if SourceMeshIndex names no mesh, which every caller rules out by range checking it.
+	UInterchangeMeshNode* HandleGltfMesh(UInterchangeBaseNodeContainer& NodeContainer, int32 MeshIndex, int32 SourceMeshIndex,
+		TSet<int>& UnusedMeshIndices, const FString& SkeletalName = "" /*If set, names the node and, with SkeletalId, its uid, so one mesh becomes one node per skin*/,
+		const FString& SkeletalId = "") const;
 
 	bool GetVariantSetPayloadData(UE::Interchange::FVariantSetPayloadData& PayloadData) const;
 
 private:
 	void SetTextureSRGB(UInterchangeBaseNodeContainer& NodeContainer, const GLTF::FTextureMap& TextureMap, bool bSRGB) const;
+
+	// Emits the per-instance material overrides that let Mesh render on SourceMesh's geometry: one per slot of
+	// SourceMesh whose material Mesh disagrees with. A no-op when the two are the same mesh.
+	void SetSharedMeshMaterialOverrides(UInterchangeSceneNode* InstancingSceneNode, const GLTF::FMesh& Mesh, const GLTF::FMesh& SourceMesh) const;
 
 	GLTF::FAsset GltfAsset;
 	mutable FNodeUidMap NodeUidMap;

@@ -98,10 +98,36 @@ namespace UE::Interchange::Private::MeshHelper
 		const UInterchangeStaticMeshFactoryNode* FactoryNode
 	);
 
+	/**
+	 * Append SourceMesh's polygon groups to TargetMesh, giving each the material slot name the pipeline assigned it.
+	 *
+	 * Groups are matched to existing target groups by imported material slot name, which is what makes several
+	 * instances of one shared mesh collapse onto a single section. SlotNameRemaps holds every rename the pipeline
+	 * made so that does not happen where two instances disagree about a material, keyed by
+	 * UInterchangeMeshFactoryNode::MakeMaterialSlotNameRemapKey() against LODIndex and ContributingNodeUid, the LOD and the
+	 * contribution SourceMesh belongs to. A group with no entry keeps its name and merges as it always has.
+	 *
+	 * LODIndex must be the one the caller is appending into, matching what the pipeline recorded; a writer with no
+	 * LOD dimension records against INDEX_NONE, which is consulted when the caller's own LOD has no entry.
+	 */
 	INTERCHANGEIMPORT_API void RemapPolygonGroups(
 		const FMeshDescription& SourceMesh,
 		FMeshDescription& TargetMesh,
-		PolygonGroupMap& RemapPolygonGroup
+		PolygonGroupMap& RemapPolygonGroup,
+		const TMap<FString, FString>& SlotNameRemaps,
+		const int32 LODIndex,
+		const FString& ContributingNodeUid
+	);
+
+	/**
+	 * Whether RemapPolygonGroups would give any of SourceMesh's groups a name of its own. Same arguments and same
+	 * lookup, so a caller with a shortcut that bypasses the remap can ask whether taking it would lose a rename.
+	 */
+	INTERCHANGEIMPORT_API bool HasMaterialSlotNameRemap(
+		const FMeshDescription& SourceMesh,
+		const TMap<FString, FString>& SlotNameRemaps,
+		const int32 LODIndex,
+		const FString& ContributingNodeUid
 	);
 
 	/** Attempts to polygonize a triangulated mesh, based on the existence of the "PolygonAssociation" int32 attribute.

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -446,35 +446,187 @@ namespace UE::Interchange::MeshesUtilities
 
 	/**
 	 * Applies material slot dependencies stored in SlotMaterialDependencies to FactoryNode.
-	 * If the caller want to support bKeepSectionSeparate feature it must provide a valid ExistingSlotMaterialDependenciesPtr.
+	 * A caller applying several sets of dependencies to one FactoryNode must provide a valid ExistingSlotMaterialDependenciesPtr,
+	 * without which a slot name applied twice is silently last-write-wins. It carries the slots applied so far, and is what
+	 * lets a colliding slot be given a section of its own, either because bKeepSectionSeparate is set or because the two
+	 * applications resolve that slot to different materials. Every name in it keeps the material of the application that
+	 * first claimed it, so that a later application agreeing with that one merges into it instead of opening a section.
+	 *
+	 * ContributingNodeUid identifies the contribution these dependencies came from:
+	 * the caller picks whatever tells its contributions apart, and two that can land in the same LOD must not share
+	 * one. Every slot renamed here is recorded on the factory node against it, because the geometry backing that slot
+	 * still carries the original name and the factory has no other way to tell one contribution from another. It is
+	 * only meaningful alongside a valid ExistingSlotMaterialDependenciesPtr, since nothing is ever renamed without one.
+	 *
+	 * A caller whose applications land in LODs passes the destination LODs of this one. They key the renames it
+	 * records, since one contribution can land in more than one LOD, and they pair with a
+	 * ClaimedSlotNamesPerDestinationLODPtr the caller owns for the whole factory node, which confines
+	 * bKeepSectionsSeparate to the LOD boundary: a LOD chain
+	 * reusing one slot name for its own LODs is not a collision, and splitting it would give every LOD a material
+	 * array of its own. An empty array is a caller saying this application lands in no LOD at all, so nothing is
+	 * applied for it - it carries no geometry, and a slot it opened would be one no section uses. Leaving the
+	 * parameter unset is a different thing entirely: renames and claims are then keyed
+	 * on INDEX_NONE alone, the one index every LOD falls back to, which is what a caller with no LOD dimension of
+	 * its own wants.
 	 */
 	template<class T>
 	void ApplySlotMaterialDependencies(T& FactoryNode
 		, const TMap<FString, FString>& SlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer& NodeContainer
-		, TMap<FString, FString> *ExistingSlotMaterialDependenciesPtr)
+		, TMap<FString, FString> *ExistingSlotMaterialDependenciesPtr
+		, const FString& ContributingNodeUid = FString()
+		, const TArray<int32>* DestinationLODIndicesPtr = nullptr
+		, TMap<int32, TSet<FString>>* ClaimedSlotNamesPerDestinationLODPtr = nullptr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies);
 
+		if (DestinationLODIndicesPtr && DestinationLODIndicesPtr->IsEmpty())
+		{
+			//The caller saying this application lands in no LOD. It brings no geometry with it, so it leaves no trace
+			//either: no slot on the factory node nothing uses, and no name held in the collision map that a kept
+			//application would then be renamed around.
+			return;
+		}
+
 		bool bKeepSectionsSeparate = false;
-		int32 IndexCounter = 0; //Only use when bKeepSectionsSeparate is true
+		int32 IndexCounter = 0; //Only used to make a new section name unique, so gaps in it are expected
 		if (ExistingSlotMaterialDependenciesPtr)
 		{
 			FactoryNode.GetCustomKeepSectionsSeparate(bKeepSectionsSeparate);
 			IndexCounter = ExistingSlotMaterialDependenciesPtr->Num();
 		}
+
+		//The LOD indices this application is keyed on, for both the renames it records and the claims it reads and
+		//makes. A caller with no LOD dimension is the single INDEX_NONE key every LOD falls back to, so that the
+		//distinction is drawn once here rather than at each of the three places downstream that would branch on it.
+		const TArray<int32> RecordLODIndices = DestinationLODIndicesPtr ? *DestinationLODIndicesPtr : TArray<int32>{ INDEX_NONE };
+
 		for (const TPair<FString, FString>& SlotMaterialDependency : SlotMaterialDependencies)
 		{
 			FString NewSlotName = SlotMaterialDependency.Key;
-			if (bKeepSectionsSeparate && ExistingSlotMaterialDependenciesPtr)
+			if (ExistingSlotMaterialDependenciesPtr)
 			{
-				if (ExistingSlotMaterialDependenciesPtr->Contains(NewSlotName))
+				//A slot already applied under this name needs a section of its own when the caller asked for separate
+				//sections, and also when this instance resolves it to a different material: several instances of one
+				//shared mesh land on the same slot name, and merging them drops all but one material.
+				const FString* AppliedMaterialUid = ExistingSlotMaterialDependenciesPtr->Find(NewSlotName);
+
+				//Without a claim set every name counts as claimed, which is the behaviour a caller that has no LOD
+				//dimension to confine the flag to wants.
+				auto IsClaimedInDestinationLOD = [ClaimedSlotNamesPerDestinationLODPtr, &RecordLODIndices](const FString& SlotName)
+					{
+						if (!ClaimedSlotNamesPerDestinationLODPtr)
+						{
+							return true;
+						}
+						for (const int32 RecordLODIndex : RecordLODIndices)
+						{
+							const TSet<FString>* ClaimedSlotNames = ClaimedSlotNamesPerDestinationLODPtr->Find(RecordLODIndex);
+							if (ClaimedSlotNames && ClaimedSlotNames->Contains(SlotName))
+							{
+								return true;
+							}
+						}
+						return false;
+					};
+
+				//Splitting because the caller asked for separate sections, as opposed to because the two applications
+				//disagree about the material. Only the former rules out joining a section already opened for this
+				//material, the flag having no say over a slot it is not confining within a LOD.
+				const bool bSplitForSeparateSections = bKeepSectionsSeparate && IsClaimedInDestinationLOD(NewSlotName);
+
+				//Several instances of one shared mesh alternate between a handful of materials, so join a section
+				//already opened for this material rather than opening another: a section per instance
+				//leaves most of them with no entry in the asset's material array, which
+				//UInterchangeMeshFactoryNode::GetSlotMaterialDependencies() collapses by material.
+				const FString SectionPrefix = SlotMaterialDependency.Key + TEXT("_Section");
+
+				//The slot already holding this material under some other name, looked for whether or not the name
+				//this application came with is free - a coarse instance of a shared mesh resolves two of the slots
+				//it inherited to one material, and neither of those names collides with anything. Only where
+				//sections may be combined, that collapse leaving one slot per material: a second name for one
+				//material is dropped from the dependencies, and the geometry under it then matches no slot and is
+				//given the default material. A section opened for this same slot is preferred, so nothing that
+				//already resolved moves to a different name.
+				FString MatchingSlotName;
+				if (!bSplitForSeparateSections)
 				{
-					NewSlotName += TEXT("_Section") + FString::FromInt(IndexCounter);
+					FString FallbackSlotName;
+					for (const TPair<FString, FString>& ExistingSlot : *ExistingSlotMaterialDependenciesPtr)
+					{
+						if (ExistingSlot.Value != SlotMaterialDependency.Value || ExistingSlot.Key == SlotMaterialDependency.Key)
+						{
+							//Its own name already holding this material is the merge-by-name case, which needs no
+							//rename and must not record one.
+							continue;
+						}
+
+						//A section already used in this LOD is one the flag keeps this application out of even though
+						//the material agrees - that is what separate sections means inside a LOD. A renamed
+						//application only ever claims the name it was given, so the original name going unclaimed is
+						//no evidence that the section opened under it is free.
+						if (bKeepSectionsSeparate && IsClaimedInDestinationLOD(ExistingSlot.Key))
+						{
+							continue;
+						}
+
+						if (ExistingSlot.Key.StartsWith(SectionPrefix))
+						{
+							MatchingSlotName = ExistingSlot.Key;
+							break;
+						}
+
+						if (!bKeepSectionsSeparate && FallbackSlotName.IsEmpty())
+						{
+							FallbackSlotName = ExistingSlot.Key;
+						}
+					}
+
+					if (MatchingSlotName.IsEmpty())
+					{
+						MatchingSlotName = FallbackSlotName;
+					}
+				}
+
+				//Two reasons an application cannot keep the name it came with: another material holds that name,
+				//or its own material already has a slot under a different one. The first opens a section of its
+				//own, minted where nothing holds this material yet; the second joins the slot that already holds
+				//it, a duplicate being exactly the entry the factory node's collapse would drop.
+				const bool bNameHeldByAnotherMaterial = AppliedMaterialUid && (bSplitForSeparateSections || *AppliedMaterialUid != SlotMaterialDependency.Value);
+				if (bNameHeldByAnotherMaterial || (!AppliedMaterialUid && !MatchingSlotName.IsEmpty()))
+				{
+					if (MatchingSlotName.IsEmpty())
+					{
+						//The counter is reseeded from the map's size on every call and advances for slots that overwrite
+						//rather than grow it, so an index it reaches can already be taken. A name already in the map
+						//belongs to an earlier application that recorded a rename to it, which minting it again would
+						//send to this material.
+						while (ExistingSlotMaterialDependenciesPtr->Contains(SectionPrefix + FString::FromInt(IndexCounter)))
+						{
+							IndexCounter++;
+						}
+					}
+
+					NewSlotName = MatchingSlotName.IsEmpty() ? SectionPrefix + FString::FromInt(IndexCounter) : MatchingSlotName;
+					//The factories merge polygon groups that share a name, so record the name this instance was given
+					//against it: this is the only record of it, the geometry still carries SlotMaterialDependency.Key.
+					//One record per destination LOD, since the factory looks the rename up with the LOD it is appending into.
+					for (const int32 RecordLODIndex : RecordLODIndices)
+					{
+						FactoryNode.SetMaterialSlotNameRemap(RecordLODIndex, ContributingNodeUid, SlotMaterialDependency.Key, NewSlotName);
+					}
 				}
 				ExistingSlotMaterialDependenciesPtr->Add(NewSlotName, SlotMaterialDependency.Value);
+				if (ClaimedSlotNamesPerDestinationLODPtr)
+				{
+					for (const int32 RecordLODIndex : RecordLODIndices)
+					{
+						ClaimedSlotNamesPerDestinationLODPtr->FindOrAdd(RecordLODIndex).Add(NewSlotName);
+					}
+				}
 				IndexCounter++;
 			}
+
 			// If the dependency value corresponds to a translated node, convert it to the matching factory node UID.
 			// Otherwise pass it through as-is (it may be a content path to an existing material)
 			if (NodeContainer.GetNode(SlotMaterialDependency.Value))
@@ -505,11 +657,6 @@ namespace UE::Interchange::MeshesUtilities
 				}
 				FactoryNode.SetSlotMaterialDependencyUid(NewSlotName, SlotMaterialDependency.Value);
 			}
-		}
-
-		if (ExistingSlotMaterialDependenciesPtr)
-		{
-			ExistingSlotMaterialDependenciesPtr->Append(SlotMaterialDependencies);
 		}
 	}
 

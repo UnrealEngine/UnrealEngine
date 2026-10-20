@@ -8,6 +8,7 @@ class FString;
 class UInterchangeBaseNode;
 class UInterchangeBaseNodeContainer;
 class UInterchangeGenericMeshPipeline;
+class UInterchangeMeshNode;
 class UInterchangePipelineMeshesUtilities;
 class UInterchangeTransformNode;
 class UInterchangeSceneNode;
@@ -56,7 +57,13 @@ private:
 	//
 	FTransform GlobalOffsetTransform;
 	TMap<int32, TLODDataNodeType*> LODIndexToLodDataNodeMap;
-	TMap<int32, TMap<FString, FString>> ExistingLodSlotMaterialDependenciesPerLODIndices;
+	/*
+	* Every slot application made on the factory node so far, across all of its LODs: two meshes that disagree about a
+	* slot name collide wherever they land, a LOD of their own not making them compatible. bKeepSectionsSeparate is the
+	* one thing confined to a LOD, through ClaimedSlotNamesPerDestinationLOD.
+	*/
+	TMap<FString, FString> ExistingSlotMaterialDependencies;
+	TMap<int32, TSet<FString>> ClaimedSlotNamesPerDestinationLOD;
 	TSet<FString> UniqueMeshUids; /*All MeshUids processed (including all LODs).*/
 	TMap<int32, int32> OriginalToCompactLODIndexMap;
 
@@ -90,6 +97,14 @@ private:
 	TLODDataNodeType* GetMeshLodDataNode(const int32 MappedLODIndex); //Mapped via OriginalToCompactLODIndexMap.
 	void LogWarning(const FText& Text);
 
+	/*
+	* The LODs of the factory node a contribution made against LODIndex ends up in: INDEX_NONE goes to every LOD,
+	* anything else to its compacted LOD alone, and to none at all when it was dropped for not being imported.
+	* The sole authority on that - the geometry is added to these LODs and a slot name rename is recorded against
+	* the same ones, which is what lets the factory find the rename for the geometry it is appending.
+	*/
+	TArray<int32> GetDestinationLODIndices(const int32 LODIndex) const;
+
 	void ProcessCollision(const FString& NodeUid, UInterchangeStaticMeshLodDataNode* LodDataNode, const FTransform& Transform);
 
 	/*
@@ -107,12 +122,20 @@ private:
 		{
 		}
 
+		FMeshTransformTracker(const FTransform& InMeshTransform, const FString& InContributionDiscriminator)
+			: MeshTransform(InMeshTransform)
+			, ContributionDiscriminator(InContributionDiscriminator)
+		{
+		}
+
 		FMeshTransformTracker(const FTransform& InMeshTransform, const FString& InSceneNodeName,
-		                      const FTransform& InGeometricTransform, const FTransform& InPivotTransform)
+		                      const FTransform& InGeometricTransform, const FTransform& InPivotTransform,
+		                      const FString& InSceneNodeUid)
 			: MeshTransform(InMeshTransform)
 			, SceneNodeName(InSceneNodeName)
 			, GeometricTransform(InGeometricTransform)
 			, PivotTransform(InPivotTransform)
+			, SceneNodeUid(InSceneNodeUid)
 		{
 			bAdditionalDataSet = true;
 		}
@@ -124,7 +147,40 @@ private:
 		FString SceneNodeName;
 		FTransform GeometricTransform;
 		FTransform PivotTransform;
+		/*
+		* The scene node of this one LOD, which is not the node placing it: a LOD container is placed by the single node
+		* instancing it, so that is the CurrentSceneNode every entry is processed against. Carries the entry's own
+		* material overrides, which are otherwise unreachable, and tells one entry from another where several land in
+		* the same LOD; empty where the container was built without one. Deliberately not carried for any transform -
+		* this node's local transform is already folded into MeshTransform.
+		*/
+		FString SceneNodeUid;
+		/*
+		* Appended to the uid identifying this contribution, for contributions the scene node they are processed
+		* against cannot tell apart. That node is the parent of an ISM component, so it answers for neither which of
+		* its components a contribution came through nor which instance of that component it is; without both here
+		* their slot renames are recorded under one key and overwrite each other, leaving every contribution renamed
+		* to the last one's name and merged into its section. Empty wherever the node is enough, which is everywhere
+		* else - node uids are unique, so nothing here ever chains two scene nodes.
+		*
+		* Carried down into the entries of a LOD container, whose own nodes identify them within the container but
+		* say nothing about which instance reached it.
+		*/
+		FString ContributionDiscriminator;
 	};
+	/*
+	* The slot materials one contribution should be applied with: the mesh node's own set, overridden by the set on
+	* the node placing it, overridden in turn by the set on the LOD entry's own scene node - least specific first.
+	* Only under bBakeMeshes, an unbaked import keeping the mesh node's set as it was translated.
+	* An override replaces the material of a slot the mesh has and never introduces one: a translator recording a
+	* placing node's whole material list rather than its differences would otherwise contribute slots no section
+	* can reference.
+	* A mesh node shared by several instances carries the materials of whichever of them the translator made the
+	* group's source, so an instance that disagrees records only the slots it differs on against its own scene node.
+	* This is where those come back, and the result is the one thing applied - nothing downstream re-reads the nodes.
+	*/
+	TMap<FString, FString> ResolveSlotMaterialDependencies(const UInterchangeMeshNode& MeshNode, const UInterchangeSceneNode* CurrentSceneNode, const FMeshTransformTracker& MeshTransformTracker) const;
+
 	void ProcessNode(const UInterchangeBaseNode* BaseNode, FMeshTransformTracker MeshTransformTracker, const UInterchangeSceneNode* CurrentSceneNode, const int32 LODIndex, const bool bProcessAsSubMesh, const bool bProcessAsCollision);
 
 	//Parses All nodes to identify used LODIndices, sets up OriginalToCompactLODIndexMap, and creates all MeshLodDataNodes.

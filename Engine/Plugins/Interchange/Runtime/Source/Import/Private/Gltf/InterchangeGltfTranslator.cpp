@@ -85,6 +85,13 @@ static const TArray<FString> ImporterSupportedExtensions = {
 
 namespace UE::Interchange::Gltf::Private
 {
+	// The node container uid of a translated mesh node. Kept in one place because the skeletal naming policy has
+	// to look an id up in the container before HandleGltfMesh builds the node under it.
+	FString MakeMeshNodeUid(const FString& MeshId)
+	{
+		return TEXT("\\Mesh\\") + MeshId;
+	}
+
 	EInterchangeTextureWrapMode ConvertWrap(GLTF::FSampler::EWrap Wrap)
 	{
 		switch (Wrap)
@@ -329,17 +336,34 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 		case GLTF::FNode::EType::Mesh:
 		{
-			if ( GltfAsset.Meshes.IsValidIndex( GltfNode.MeshIndex ) && ValidateSceneNode())
-			{
-				UInterchangeMeshNode* MeshNode = HandleGltfMesh(NodeContainer, GltfAsset.Meshes[GltfNode.MeshIndex], GltfNode.MeshIndex, UnusedMeshIndices);
+			//The mesh this node instances, and the mesh it is actually translated from - the group's source
+			//when the geometry is shared. The source's slots are what an override lands on, and its morph
+			//targets are the only ones that became nodes.
+			const int32 MeshIndex = GltfNode.MeshIndex;
+			const int32 SourceMeshIndex = GltfAsset.ResolveSourceMeshIndex(MeshIndex);
 
-				InterchangeSceneNode->SetCustomAssetInstanceUid( MeshNode->GetUniqueID() );
-				if (GltfAsset.Meshes[GltfNode.MeshIndex].MorphTargetNames.Num() > 0)
+			if ( GltfAsset.Meshes.IsValidIndex( MeshIndex ) && GltfAsset.Meshes.IsValidIndex( SourceMeshIndex )
+				&& ValidateSceneNode())
+			{
+				const GLTF::FMesh& Mesh = GltfAsset.Meshes[MeshIndex];
+				const GLTF::FMesh& SourceMesh = GltfAsset.Meshes[SourceMeshIndex];
+
+				if (UInterchangeMeshNode* MeshNode = HandleGltfMesh(NodeContainer, MeshIndex, SourceMeshIndex, UnusedMeshIndices))
 				{
-					const TArray<FString>& MorphTargetNames = GltfAsset.Meshes[GltfNode.MeshIndex].MorphTargetNames;
+					InterchangeSceneNode->SetCustomAssetInstanceUid( MeshNode->GetUniqueID() );
+				}
+
+				//Render this instance's own materials on the shared geometry.
+				SetSharedMeshMaterialOverrides(InterchangeSceneNode, Mesh, SourceMesh);
+
+				if (SourceMesh.MorphTargetNames.Num() > 0)
+				{
+					//SourceMesh is this mesh: ResolveSharedMeshGeometry leaves a mesh carrying morph targets out
+					//of every group, one set of morph target names being all an AnimSequence can tell apart.
+					const TArray<FString>& MorphTargetNames = SourceMesh.MorphTargetNames;
 					int32 MorphTargetNamesCount = MorphTargetNames.Num();
-					const TArray<float>& MorphTargetWeights = (GltfNode.MorphTargetWeights.Num() > 0) ? GltfNode.MorphTargetWeights : GltfAsset.Meshes[GltfNode.MeshIndex].MorphTargetWeights;
-					
+					const TArray<float>& MorphTargetWeights = (GltfNode.MorphTargetWeights.Num() > 0) ? GltfNode.MorphTargetWeights : Mesh.MorphTargetWeights;
+
 					if (MorphTargetWeights.Num() == MorphTargetNamesCount)
 					{
 						for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNamesCount; MorphTargetIndex++)
@@ -1000,10 +1024,13 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	}
 
 	// Create any Mesh Nodes for meshes that have not been used and just in the gltf as an asset:
+	// Each is translated in its own right. ResolveSharedMeshGeometry leaves a mesh no node instantiates out of every
+	// shared geometry group, there being no instancing node to carry the per-instance material override sharing
+	// relies on, so these keep their own material slot names.
 	TSet<int> UnusedMeshIndices = UnusedGltfMeshIndices;
 	for (int UnusedMeshIndex : UnusedMeshIndices)
 	{
-		HandleGltfMesh(NodeContainer, GltfAsset.Meshes[UnusedMeshIndex], UnusedMeshIndex, UnusedGltfMeshIndices);
+		HandleGltfMesh(NodeContainer, UnusedMeshIndex, UnusedMeshIndex, UnusedGltfMeshIndices);
 	}
 
 	if (UnusedGltfMeshIndices.Num() != 0)
@@ -1466,6 +1493,51 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeGLTFTranslator::GetMesh
 // The instance's Identity local generalizes cleanly: when the root joint IS a scene root (no non-joint parent),
 // its parent is the scene root and ParentWorld is identity, so the placement is identity too.
 //====================================================================================================================
+void UInterchangeGLTFTranslator::SetSharedMeshMaterialOverrides(UInterchangeSceneNode* InstancingSceneNode, const GLTF::FMesh& Mesh, const GLTF::FMesh& SourceMesh) const
+{
+	if (&Mesh == &SourceMesh || !InstancingSceneNode)
+	{
+		return;
+	}
+
+	TArray<int32> SourceSlotMaterialIndices;
+	SourceMesh.GetSlotOrderedMaterialIndices(SourceSlotMaterialIndices);
+
+	//The slots being overridden are the source mesh's, so the two meshes' ordinals are not walked in lockstep: the
+	//instanced mesh may resolve several of these slots to one material, and its own ordinals are irrelevant.
+	//Because its material partition is coarser than or equal to the source's (FAsset::ResolveSharedMeshGeometry
+	//only groups them on that condition), every primitive sharing one of these slots carries the same material in
+	//the instanced mesh - so the material for a slot is read off whichever primitive occupies it first.
+	for (int32 SlotOrdinal = 0; SlotOrdinal < SourceSlotMaterialIndices.Num(); SlotOrdinal++)
+	{
+		const int32 SourceMaterialIndex = SourceSlotMaterialIndices[SlotOrdinal];
+
+		const int32 FirstPrimitiveInSlot = SourceMesh.Primitives.IndexOfByPredicate([SourceMaterialIndex](const GLTF::FPrimitive& Primitive)
+			{
+				return Primitive.IsValid() && Primitive.MaterialIndex == SourceMaterialIndex;
+			});
+
+		if (!Mesh.Primitives.IsValidIndex(FirstPrimitiveInSlot))
+		{
+			continue;
+		}
+
+		//A group's members hold the same primitives in the same order with the same validity, so the primitive
+		//index carries across. The grouping already refuses a member and source that disagree about a slot unless
+		//both name a material for it, so the two below are the same test twice over: where this skips, the member
+		//agrees with the source and wanted no override anyway.
+		const int32 MaterialIndex = Mesh.Primitives[FirstPrimitiveInSlot].MaterialIndex;
+		if (MaterialIndex == SourceMaterialIndex || !GltfAsset.Materials.IsValidIndex(MaterialIndex))
+		{
+			continue;
+		}
+
+		const FString MaterialSlotName = UE::Interchange::Gltf::Private::MakeMaterialSlotName(GltfAsset, SourceMesh, SlotOrdinal);
+		const FString ShaderGraphNodeUid = UInterchangeShaderGraphNode::MakeNodeUid(GltfAsset.Materials[MaterialIndex].UniqueId);
+		InstancingSceneNode->SetSlotMaterialDependencyUid(MaterialSlotName, ShaderGraphNodeUid);
+	}
+}
+
 void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContainer& NodeContainer, const FString& SceneNodeUid, const TArray<int32>& SkinnedMeshNodes, TSet<int>& UnusedMeshIndices) const
 {
 	for (int32 SkinnedMeshNodeIndex : SkinnedMeshNodes)
@@ -1509,22 +1581,58 @@ void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContain
 		//skinned mesh node's own transform is ignored, and a dedicated instance node is synthesized and
 		//placed from the skin's joints.
 
-		int32 MeshIndex = SkinnedMeshNode.MeshIndex;
-		if (!GltfAsset.Meshes.IsValidIndex(MeshIndex))
+		//Translate shared geometry through the group's source, so the members become one skeletal mesh with
+		//per-instance material overrides. The source mesh has to reach the name, the uid and the payload key
+		//together or none of them: two members used with one skin then write an identical uid and an identical
+		//payload key, so the second call returns the existing node instead of overwriting its key with the other
+		//member's geometry.
+		const int32 MeshIndex = SkinnedMeshNode.MeshIndex;
+		const int32 SourceMeshIndex = GltfAsset.ResolveSourceMeshIndex(MeshIndex);
+		if (!GltfAsset.Meshes.IsValidIndex(MeshIndex) || !GltfAsset.Meshes.IsValidIndex(SourceMeshIndex))
 		{
 			continue;
 		}
 
-		//Skeletal Mesh's naming policy: (Mesh.Name)_(RootJointNode.Name) naming policy:
-		FString SkeletalName = GltfAsset.Meshes[MeshIndex].Name + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].Name;
-		FString SkeletalId = GltfAsset.Meshes[MeshIndex].UniqueId + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].UniqueId;
+		const GLTF::FMesh& Mesh = GltfAsset.Meshes[MeshIndex];
+		const GLTF::FMesh& SourceMesh = GltfAsset.Meshes[SourceMeshIndex];
+
+		const FString Payload = LexToString(SourceMeshIndex | (SkinnedMeshNode.Skindex << 16));
+
+		//Skeletal Mesh's naming policy: (SourceMesh.Name)_(RootSkinJointNode.Name), and the skin on top of that
+		//when those two already name a different skinning. The payload key is (mesh, skin) while the id names the
+		//skin only through its shallowest joint, so two skins sharing that joint would otherwise land on one node
+		//and the SetPayLoadKey below would discard the bone bindings of whichever lost the race.
+		//
+		//One suffix is always enough: the suffixed id names (source mesh, root skin joint, skin), so two nodes
+		//share it only when all three agree - and then they agree on the payload too. It cannot collide with an
+		//unsuffixed id either, which would need a joint whose UniqueId reads "<joint>_<skin>".
+		FString SkeletalName = SourceMesh.Name + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].Name;
+		FString SkeletalId = SourceMesh.UniqueId + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].UniqueId;
+
+		if (const UInterchangeMeshNode* ExistingMeshNode = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(UE::Interchange::Gltf::Private::MakeMeshNodeUid(SkeletalId))))
+		{
+			//Something already holds the id, so compare what it holds - on the payload key rather than on the skin
+			//directly, because the payload is the value that would be lost. An id nobody has reached yet is left
+			//alone, which is why only a file that actually collides is renamed.
+			const TOptional<FInterchangeMeshPayLoadKey> ExistingPayLoadKey = ExistingMeshNode->GetPayLoadKey();
+			if (!ExistingPayLoadKey.IsSet() || !(ExistingPayLoadKey.GetValue() == FInterchangeMeshPayLoadKey(Payload, EInterchangeMeshPayLoadType::SKELETAL)))
+			{
+				const GLTF::FSkinInfo& Skin = GltfAsset.Skins[SkinnedMeshNode.Skindex];
+				SkeletalName += TEXT("_") + Skin.Name;
+				SkeletalId += TEXT("_") + Skin.UniqueId;
+			}
+		}
 
 		//We need to duplicate the MeshNodes for each Skin, because they will have different payloadkeys.
 		//#interchange_MeshRefactor_note: would it make sense to drive SkeletalMesh payload acquisitions by the skeleton + a geometry payloadkey? (TBD)
-		UInterchangeMeshNode* SkeletalMeshNode = HandleGltfMesh(NodeContainer, GltfAsset.Meshes[MeshIndex], MeshIndex, UnusedMeshIndices, SkeletalName, SkeletalId);
+		UInterchangeMeshNode* SkeletalMeshNode = HandleGltfMesh(NodeContainer, MeshIndex, SourceMeshIndex, UnusedMeshIndices, SkeletalName, SkeletalId);
+		if (!SkeletalMeshNode)
+		{
+			continue;
+		}
+
 		SkeletalMeshNode->SetSkeletonDependencyUid(*SkeletonNodeUid);
 
-		FString Payload = LexToString(SkinnedMeshNode.MeshIndex | (SkinnedMeshNode.Skindex << 16));
 		SkeletalMeshNode->SetPayLoadKey(Payload, EInterchangeMeshPayLoadType::SKELETAL);
 
 		//Deal with instantiations:
@@ -1590,10 +1698,15 @@ void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContain
 			// Then carry morph weights and make it instance the skeletal mesh.
 			InstantiatingNode->SetCustomLocalTransform(&NodeContainer, FTransform::Identity);
 
+			//Render this instance's own materials on the shared geometry.
+			SetSharedMeshMaterialOverrides(InstantiatingNode, Mesh, SourceMesh);
+
 			//Set Morph Target Curve Weights
-			const TArray<FString>& MorphTargetNames = GltfAsset.Meshes[MeshIndex].MorphTargetNames;
+			//SourceMesh is this mesh: ResolveSharedMeshGeometry leaves a mesh carrying morph targets out of every
+			//group, one set of morph target names being all an AnimSequence can tell apart.
+			const TArray<FString>& MorphTargetNames = SourceMesh.MorphTargetNames;
 			const int32 MorphTargetNamesCount = MorphTargetNames.Num();
-			const TArray<float>& MorphTargetWeights = (SkinnedMeshNode.MorphTargetWeights.Num() > 0) ? SkinnedMeshNode.MorphTargetWeights : GltfAsset.Meshes[MeshIndex].MorphTargetWeights;
+			const TArray<float>& MorphTargetWeights = (SkinnedMeshNode.MorphTargetWeights.Num() > 0) ? SkinnedMeshNode.MorphTargetWeights : Mesh.MorphTargetWeights;
 			if (MorphTargetWeights.Num() == MorphTargetNamesCount)
 			{
 				for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNamesCount; MorphTargetIndex++)
@@ -1612,13 +1725,33 @@ void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContain
 }
 
 UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBaseNodeContainer& NodeContainer,
-	const GLTF::FMesh& GltfMesh, int MeshIndex,
+	int32 MeshIndex, int32 SourceMeshIndex,
 	TSet<int>& UnusedMeshIndices,
-	const FString& SkeletalName/*If set it creates the mesh even if it was already created (for Skeletals)*/,
+	const FString& SkeletalName/*If set, names the node and, with SkeletalId, its uid, so one mesh becomes one node per skin*/,
 	const FString& SkeletalId) const
 {
-	FString MeshName = SkeletalName.Len() ? SkeletalName : GltfMesh.Name;
-	FString MeshNodeUid = TEXT("\\Mesh\\") + (SkeletalId.Len() ? SkeletalId : GltfMesh.UniqueId);
+	// Every caller range checks the two indices it hands over, so this is an invariant check and not input
+	// validation. Leaving MeshIndex in UnusedMeshIndices is the honest outcome of failing it: no node was built
+	// for that mesh.
+	if (!ensure(GltfAsset.Meshes.IsValidIndex(SourceMeshIndex)))
+	{
+		return nullptr;
+	}
+
+	// The node describes the source mesh throughout - name, uid, payload key, material slots, morph targets - so
+	// a whole shared geometry group becomes one mesh node with one payload. The per-instance material difference
+	// becomes an override on the instancing scene node instead, which is the caller's job.
+	const GLTF::FMesh& SourceMesh = GltfAsset.Meshes[SourceMeshIndex];
+
+	FString MeshName = SkeletalName.Len() ? SkeletalName : SourceMesh.Name;
+	FString MeshNodeUid = UE::Interchange::Gltf::Private::MakeMeshNodeUid(SkeletalId.Len() ? SkeletalId : SourceMesh.UniqueId);
+
+	//to track which meshes we have to generate a mesh node for at the end of Translate. The mesh leaving the set is
+	//the one the calling node instances, never the source it was redirected to: a source no node instances on its
+	//own still wants the mesh node the end-of-Translate loop would give it. And it leaves even when we return an
+	//existing node below, because it is instanced either way - otherwise that loop would build it a second node and
+	//warn that mesh usage expectations are not met.
+	UnusedMeshIndices.Remove(MeshIndex);
 
 	//check if Node already exist with MeshNodeUid:
 	if (const UInterchangeMeshNode* Node = Cast< UInterchangeMeshNode >(NodeContainer.GetNode(MeshNodeUid)))
@@ -1630,15 +1763,12 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 		}
 	}
 
-	//to track which meshes we have to generate a mesh node for at the end of Translate:
-	UnusedMeshIndices.Remove(MeshIndex);
-
 	//Create Mesh Node:
 	UInterchangeMeshNode* MeshNode = NewObject< UInterchangeMeshNode >(&NodeContainer);
 	NodeContainer.SetupNode(MeshNode, MeshNodeUid, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
 
 	int32 PrimitiveIndex = 0;
-	for (const GLTF::FPrimitive& Primitive : GltfMesh.Primitives)
+	for (const GLTF::FPrimitive& Primitive : SourceMesh.Primitives)
 	{
 		FString Prefix = TEXT("Primitive[") + FString::FromInt(PrimitiveIndex) + TEXT("]_");
 		for (const TPair<FString, FString>& Extra : Primitive.Extras)
@@ -1648,36 +1778,52 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 
 		PrimitiveIndex++;
 	}
-	for (const TPair<FString, FString>& Extra : GltfMesh.Extras)
+	for (const TPair<FString, FString>& Extra : SourceMesh.Extras)
 	{
 		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(MeshNode, Extra.Key, Extra.Value, TOptional<FString>());
 	}
 
 	//Generate Mesh Payload:
-	FString PayloadKey = LexToString(MeshIndex);
+	FString PayloadKey = LexToString(SourceMeshIndex);
 	MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
 
-	//Set Slot Material Dependencies:
-	for (int32 PrimitiveCounter = 0; PrimitiveCounter < GltfMesh.Primitives.Num(); PrimitiveCounter++)
-	{
-		const GLTF::FPrimitive& Primitive = GltfMesh.Primitives[PrimitiveCounter];
+	//One dependency per material slot, keyed on the same name PatchPolygonGroups gives the payload's polygon
+	//groups. A slot whose material index is INDEX_NONE gets none: there is no material to name. The slot is still
+	//there and the factory gives it the default material, and every mesh sharing this geometry leaves it unnamed
+	//too - CanShareMaterialSlots will not group one that names a material for a slot the others do not, an
+	//override having nothing to replace there.
+	TArray<int32> SlotMaterialIndices;
+	SourceMesh.GetSlotOrderedMaterialIndices(SlotMaterialIndices);
 
-		// Assign materials
-		if (GltfAsset.Materials.IsValidIndex(Primitive.MaterialIndex))
+	auto SetSlotMaterialDependencies = [this, &SourceMesh, &SlotMaterialIndices](UInterchangeMeshNode* Node)
+	{
+		for (int32 SlotOrdinal = 0; SlotOrdinal < SlotMaterialIndices.Num(); SlotOrdinal++)
 		{
-			const FString MaterialName = GltfAsset.Materials[Primitive.MaterialIndex].Name;
-			const FString ShaderGraphNodeUid = UInterchangeShaderGraphNode::MakeNodeUid(GltfAsset.Materials[Primitive.MaterialIndex].UniqueId);
-			MeshNode->SetSlotMaterialDependencyUid(MaterialName, ShaderGraphNodeUid);
+			const int32 MaterialIndex = SlotMaterialIndices[SlotOrdinal];
+			if (!GltfAsset.Materials.IsValidIndex(MaterialIndex))
+			{
+				continue;
+			}
+
+			const FString MaterialSlotName = UE::Interchange::Gltf::Private::MakeMaterialSlotName(GltfAsset, SourceMesh, SlotOrdinal);
+			const FString ShaderGraphNodeUid = UInterchangeShaderGraphNode::MakeNodeUid(GltfAsset.Materials[MaterialIndex].UniqueId);
+			Node->SetSlotMaterialDependencyUid(MaterialSlotName, ShaderGraphNodeUid);
 		}
-	}
+	};
+
+	//Set Slot Material Dependencies:
+	SetSlotMaterialDependencies(MeshNode);
 
 	//Generate Morph Target Meshes:
-	if (GltfMesh.MorphTargetNames.Num() > 0)
+	//SourceMesh is this mesh wherever there are any: ResolveSharedMeshGeometry leaves a mesh carrying morph targets
+	//out of every group. A group would have one set of morph target names, the source's, and an AnimSequence names
+	//its morph curves - so two instances rigged to one skeleton could not hold a weight animation each.
+	if (SourceMesh.MorphTargetNames.Num() > 0)
 	{
-		for (int32 MorphTargetIndex = 0; MorphTargetIndex < GltfMesh.MorphTargetNames.Num(); MorphTargetIndex++)
+		for (int32 MorphTargetIndex = 0; MorphTargetIndex < SourceMesh.MorphTargetNames.Num(); MorphTargetIndex++)
 		{
 			//check if MorphTarget mesh was already created or not:
-			FString MorphTargetName = GltfMesh.MorphTargetNames[MorphTargetIndex]; //Morph Target Names are validated to be unique (GLTFAsset::GenerateNames)
+			FString MorphTargetName = SourceMesh.MorphTargetNames[MorphTargetIndex]; //Morph Target Names are validated to be unique (GLTFAsset::GenerateNames)
 
 			//Add the MorphTargetName as a dependency to original mesh:
 			MeshNode->SetMorphTargetDependencyUid(MorphTargetName);
@@ -1693,7 +1839,7 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 			NodeContainer.SetupNode(MorphTargetMeshNode, MorphTargetName, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
 
 			//Generate Payload:
-			FString MorphTargetPayLoadKey = LexToString(MeshIndex) + TEXT(":") + LexToString(MorphTargetIndex);
+			FString MorphTargetPayLoadKey = LexToString(SourceMeshIndex) + TEXT(":") + LexToString(MorphTargetIndex);
 			MorphTargetMeshNode->SetPayLoadKey(MorphTargetPayLoadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
 
 			//set mesh as a morph target:
@@ -1701,18 +1847,9 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 			MorphTargetMeshNode->SetMorphTargetName(MorphTargetName);
 
 			//Set Slot Material Dependencies:
-			for (int32 PrimitiveCounter = 0; PrimitiveCounter < GltfMesh.Primitives.Num(); PrimitiveCounter++)
-			{
-				const GLTF::FPrimitive& Primitive = GltfMesh.Primitives[PrimitiveCounter];
-
-				// Assign materials
-				if (GltfAsset.Materials.IsValidIndex(Primitive.MaterialIndex))
-				{
-					const FString MaterialName = GltfAsset.Materials[Primitive.MaterialIndex].Name;
-					const FString ShaderGraphNodeUid = UInterchangeShaderGraphNode::MakeNodeUid(GltfAsset.Materials[Primitive.MaterialIndex].UniqueId);
-					MorphTargetMeshNode->SetSlotMaterialDependencyUid(MaterialName, ShaderGraphNodeUid);
-				}
-			}
+			//The morph target payload goes through PatchPolygonGroups too, so its polygon groups carry the same
+			//slot names as the base mesh's and the dependencies have to match them.
+			SetSlotMaterialDependencies(MorphTargetMeshNode);
 		}
 	}
 

@@ -95,7 +95,7 @@ public:
 	bool bImportLods = true;
 
 	/**
-	 * If enabled, meshes are baked with the scene instance hierarchy transform.
+	 * If enabled, meshes are baked with the scene instance hierarchy transform, alongside the per-instance material overrides.
 	 * Forced off and read-only when the pipeline stack imports the scene as a prefab, since the prefab entities already carry the hierarchy transforms.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "!bIsBakeMeshesForcedOff", HideEditConditionToggle))
@@ -112,6 +112,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes", meta = (editcondition = "!bBakeMeshes"))
 	bool bBakePivotMeshes = false;
 	
+	//Confined to one destination LOD: a LOD chain reusing its own slot names across its LODs is not a collision,
+	//and splitting it would give every LOD a material array of its own. The other reason a section is opened -
+	//one slot name resolving to two different materials, which several instances of a shared mesh do routinely -
+	//is not governed by this flag and happens whether it is set or not.
 	/** If checked, sections with matching materials are kept separate and will not get combined. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common Meshes")
 	bool bKeepSectionsSeparate = false;

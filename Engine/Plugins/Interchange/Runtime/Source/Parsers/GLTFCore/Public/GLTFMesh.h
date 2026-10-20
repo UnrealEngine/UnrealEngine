@@ -55,6 +55,15 @@ namespace GLTF
 
 		GLTFCORE_API void HashAttributes(FMD5& MD5) const;
 
+		/**
+		 * Feeds which accessors the attributes point at into a running hash, rather than the data those accessors
+		 * hold. Absent attributes contribute nothing at all, so an owner that has an attribute never hashes the
+		 * same as one that lacks it, and the attribute type is hashed along with the index, so accessor 5 used as
+		 * positions is told apart from accessor 5 used as normals.
+		 * @see FMesh::GetSignatureHash.
+		 */
+		GLTFCORE_API void HashAttributeIndices(FMD5& MD5) const;
+
 	private:
 		TArray<TPair<EMeshAttributeType, FAccessor&>> AttributeAccessors;
 		bool bMorphTarget;
@@ -66,6 +75,12 @@ namespace GLTF
 
 		GLTFCORE_API bool IsValid(uint32 ExpectedElementCount) const;
 		GLTFCORE_API FMD5Hash GetHash() const;
+
+		/**
+		 * Hash of which accessors this morph target displaces from, no displacement data is read.
+		 * @see FMesh::GetSignatureHash.
+		 */
+		GLTFCORE_API FMD5Hash GetSignatureHash() const;
 
 		bool HasPositionDisplacements() const { return HasAttributeAccessor(EMeshAttributeType::POSITION); };
 		GLTFCORE_API void GetPositionDisplacements(TArray<FVector3f>& Buffer) const;
@@ -121,6 +136,14 @@ namespace GLTF
 		GLTFCORE_API bool IsValid() const;
 		GLTFCORE_API FMD5Hash GetHash() const;
 
+		/**
+		 * Hash of everything that makes this primitive's geometry what it is, including its morph targets, except
+		 * for its material assignment. Accessor indices only, no vertex data is read: two primitives that hash the
+		 * same are taken to point at the very same buffers, so the only difference left is the material they use.
+		 * @see FMesh::GetSignatureHash.
+		 */
+		GLTFCORE_API FMD5Hash GetSignatureHash() const;
+
 		bool HasPositions() const { return HasAttributeAccessor(EMeshAttributeType::POSITION); }
 		bool HasNormals() const { return HasAttributeAccessor(EMeshAttributeType::NORMAL); }
 		bool HasTangents() const { return HasAttributeAccessor(EMeshAttributeType::TANGENT); }
@@ -167,10 +190,60 @@ namespace GLTF
 		TArray<float>		MorphTargetWeights;
 		TArray<FString>		MorphTargetNames;
 
+		// Morph target names exactly as the file authored them, empty when it named none. MorphTargetNames starts
+		// out holding these as well, until FAsset::GenerateNames replaces or completes them with names that are
+		// unique across meshes by construction - which is why an identity test has to read these instead.
+		// @see GetSignatureHash.
+		TArray<FString>		AuthoredMorphTargetNames;
+
 		TMap<FString, FString> Extras;
 
 		FString				UniqueId; //will be generated in FAsset::GenerateNames
-	
+
+		// Index of the mesh whose geometry this one shares, or INDEX_NONE when this mesh's geometry is not shared
+		// with any other mesh. Set on every member of a sharing group, including the group's source mesh (where it
+		// equals that mesh's own index), so IsSharedGeometry() answers both "is this shared" and "which mesh is
+		// the source". Meshes only ever end up in a group if the sole difference between them is which materials
+		// their primitives use, and only if a material override per slot of the source can express that difference:
+		// a member may use fewer materials than the source, never more finely placed ones.
+		int32				SourceMeshIndex = INDEX_NONE; //will be generated in FAsset::GenerateNames
+
+		bool IsSharedGeometry() const { return SourceMeshIndex != INDEX_NONE; }
+
+		/**
+		 * Hash of everything that makes this mesh what it is, except for which materials its primitives use, so
+		 * that two meshes differing only in their materials hash the same. Unlike GetHash() no vertex data is
+		 * read, it is the accessor indices the primitives point at that are hashed.
+		 * Primitive order is part of it, as it decides both the vertex order of the mesh description and the
+		 * material slot ordinals: two meshes holding the same primitives in a different order do not hash the
+		 * same and are not shared.
+		 *
+		 * Morph targets are covered by which accessors they displace from and by AuthoredMorphTargetNames, as an
+		 * instantiation addresses them by name.
+		 *
+		 * @note MorphTargetWeights are not covered: a node is free to override them, so two meshes that disagree
+		 *       on them are still interchangeable. @see FAsset::ResolveSharedMeshGeometry.
+		 * @note Two meshes hashing the same are candidates for sharing, not necessarily shareable: their material
+		 *       slots still have to let one of them stand in for the other, which is a question this hash
+		 *       deliberately has no answer to. @see FAsset::ResolveSharedMeshGeometry.
+		 */
+		GLTFCORE_API FMD5Hash GetSignatureHash() const;
+
+		/**
+		 * The material index each of this mesh's material slots uses, indexed by slot ordinal: the primitives'
+		 * material indices deduplicated, in the order the primitives first ask for them. Skips primitives that
+		 * fail IsValid() and keeps an INDEX_NONE entry if there is one, so there is exactly one entry here per
+		 * polygon group FMeshFactory::FillMeshDescription creates for this mesh. IndexOfByKey() therefore answers
+		 * "which slot does this primitive draw into".
+		 *
+		 * @note First appearance order is load bearing, do not sort. Resolving each mesh's primitives against its
+		 *       own slot list is what makes two meshes' slots comparable at all, whatever their material indices
+		 *       happen to be: primitive materials [0, 1, 0] and [3, 2, 3] both hand out slots [0, 1, 0]. Ranking
+		 *       the slots by material index instead would turn the second into [1, 0, 1] and read a difference
+		 *       into two meshes that have none. @see FAsset::ResolveSharedMeshGeometry.
+		 */
+		GLTFCORE_API void GetSlotOrderedMaterialIndices(TArray<int32>& OutSlotMaterialIndices) const;
+
 		bool HasNormals() const;
 		bool HasTangents() const;
 		bool HasTexCoords(uint32 Index) const;

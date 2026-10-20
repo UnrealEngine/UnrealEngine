@@ -10,6 +10,7 @@ namespace GLTF
 {
 	struct FAsset;
 	struct FAnimation;
+	struct FMesh;
 	struct FNode;
 	struct FSkinInfo;
 }
@@ -32,6 +33,13 @@ namespace UE::Interchange
 
 		// Mesh related functions
 		int32 GetRootNodeIndex(const GLTF::FAsset& GltfAsset, const TArray<int32>& NodeIndices);
+
+		// The material slot name for one ordinal of a mesh. A shared mesh gets MaterialSlot_<ordinal>, the
+		// engine's own spelling for an ordinal-named slot, so the several glTF meshes sharing this geometry can
+		// all address the same slots; an unshared mesh keeps the glTF material name, which is what every
+		// existing import already produced. An unshared slot with no material falls back to the bare index
+		// string FMeshFactory wrote, leaving that slot exactly as today's import leaves it.
+		FString MakeMaterialSlotName(const GLTF::FAsset& GltfAsset, const GLTF::FMesh& GltfMesh, int32 SlotOrdinal);
 
 		bool GetSkeletalMeshDescriptionForPayLoadKey(const GLTF::FAsset& GltfAsset, const FString& PayLoadKey, const FTransform& MeshGlobalTransform,
 			FMeshDescription& MeshDescription, TArray<FString>* OutJointUniqueNames);

@@ -134,6 +134,45 @@ namespace GLTF
 		GLTFCORE_API void GenerateNames();
 
 		/**
+		 * Groups together the meshes whose only difference is which materials their primitives use, by setting
+		 * FMesh::SourceMeshIndex on each member of such a group. @see ResolveSourceMeshIndex, which is how a
+		 * consumer reads the result.
+		 * Is called from the end of GenerateNames(), and only sets SourceMeshIndex: every other field of every
+		 * mesh is left exactly as parsed.
+		 *
+		 * @note A mesh that is not valid, or that carries KHR_materials_variants mappings, is left out of the
+		 *		 grouping entirely and keeps SourceMeshIndex == INDEX_NONE. Sharing would change how many material
+		 *		 slots such a mesh ends up with, which is what a variant capture keys off.
+		 *
+		 * @note So is a mesh no FNode instantiates. The material difference between a group's members is expressed
+		 *		 on whatever instantiates them, so a mesh with nothing instantiating it has nowhere to carry one and
+		 *		 nothing to gain: it is imported in its own right either way, and a consumer that names a shared
+		 *		 mesh's slots by ordinal would otherwise rename its slots for no benefit.
+		 *
+		 * @note In particular each member keeps its own MorphTargetNames, even though the group is imported as the
+		 *		 source mesh alone and so only the source's morph targets ever become anything. Naming those is the
+		 *		 consumer's business, as only the consumer knows which mesh it built them from: it reads the names
+		 *		 off the source where it shared the geometry, and off the mesh itself where it did not.
+		 *
+		 * @note Which skin a mesh is instantiated with is a property of the node, not of the mesh, so it plays no
+		 *		 part in the grouping. A consumer that resolves a mesh per skin has to keep doing so, pairing the
+		 *		 group's source mesh with each skin rather than each member with each skin.
+		 */
+		GLTFCORE_API void ResolveSharedMeshGeometry();
+
+		/**
+		 * The mesh MeshIndex is to be imported from: the group's source mesh where ResolveSharedMeshGeometry
+		 * shared the geometry, MeshIndex itself everywhere else. A consumer that wants one mesh asset per
+		 * distinct geometry imports this mesh and expresses the difference as a material override on whatever
+		 * instantiates MeshIndex.
+		 *
+		 * @note Answers INDEX_NONE for an index that names no mesh, so the answer has to be range checked before
+		 *		 it addresses Meshes. That check covers MeshIndex too: a valid answer can only come from a valid
+		 *		 MeshIndex.
+		 */
+		GLTFCORE_API int32 ResolveSourceMeshIndex(int32 MeshIndex) const;
+
+		/**
 		 * Finds the indices for the nodes which are root nodes.
 		 *
 		 * @param NodeIndices - array with the results

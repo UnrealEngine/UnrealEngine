@@ -141,7 +141,13 @@ namespace UE::Private::InterchangeMeshPipeline
 
 				FTransform LocalTransfrom;
 				LOD.Key->GetCustomLocalTransform(LocalTransfrom);
-				LODContainerNode->AddMeshForLODIndex(LOD.Value, MeshUid, LocalTransfrom);
+
+				//The scene node is recorded so that this LOD's own material overrides stay reachable: the container as a
+				//whole is instantiated by a single node, and that is the only one the LOD parser would otherwise see.
+				//SceneNodeName is deliberately left unset - it drives skeletal rigid-mesh bone matching, not identity.
+				FInterchangeLODMeshData LODMeshData(MeshUid, LocalTransfrom);
+				LODMeshData.ContributingNodeUid = LOD.Key->GetUniqueID();
+				LODContainerNode->AddLODMeshDataForLODIndex(LOD.Value, LODMeshData);
 
 				LOD.Key->SetCustomDoNotInstantiateInLevel(true);
 			}
@@ -596,6 +602,7 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 						FInterchangeLODMeshData SkeletonRelativeMeshData;
 						SkeletonRelativeMeshData.MeshUid = AssetNodeUid;
 						SkeletonRelativeMeshData.SceneNodeName = OriginalInstantiatingSceneNode->GetDisplayLabel();
+						SkeletonRelativeMeshData.ContributingNodeUid = OriginalInstantiatingSceneNode->GetUniqueID();
 						SkeletonRelativeMeshData.Transform = OriginalInstantiatingNodeGlobalTransform * SkeletonInstantiatingNodeInverseGlobalTransform; //Transform to push to Skeleton Space.
 						SkeletonRelativeMeshData.GeometricTransform = OriginalInstantiatingNodeGeometricTransform;
 						SkeletonRelativeMeshData.PivotTransform = OriginalInstantiatingNodePivotTransform;
@@ -722,6 +729,7 @@ void BackwardCompatibilitySKMInstantiationConversion(UInterchangeBaseNodeContain
 					FInterchangeLODMeshData SkeletonRelativeMeshData;
 					SkeletonRelativeMeshData.MeshUid = AssetNodeUid;
 					SkeletonRelativeMeshData.SceneNodeName = OriginalInstantiatingJointNode->GetDisplayLabel();
+					SkeletonRelativeMeshData.ContributingNodeUid = OriginalInstantiatingJointNode->GetUniqueID();
 					SkeletonRelativeMeshData.Transform = OriginalInstantiatingNodeGlobalTransform * SkeletonInstantiatingNodeInverseGlobalTransform; //Transform to push to Skeleton Space.
 					SkeletonRelativeMeshData.GeometricTransform = OriginalInstantiatingNodeGeometricTransform;
 					SkeletonRelativeMeshData.PivotTransform = OriginalInstantiatingNodePivotTransform;

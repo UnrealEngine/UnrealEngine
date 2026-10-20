@@ -28,6 +28,12 @@ struct FInterchangeCustomVersion
 		// Added PivotTransform field to FInterchangeLODMeshData; FAttributeAllocationInfo caches custom version on load to disambiguate old/new layout
 		LODMeshDataHasPivotTransform,
 
+		// Added ContributingNodeUid field to FInterchangeLODMeshData, so a factory combining several instances of one shared mesh node can tell their contributions apart
+		LODMeshDataHasContributingNodeUid,
+
+		// FAttributeAllocationInfo persists the version its payload was written with, instead of re-deriving it from the archive on every save
+		AllocationInfoSerializesStoredCustomVersion,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

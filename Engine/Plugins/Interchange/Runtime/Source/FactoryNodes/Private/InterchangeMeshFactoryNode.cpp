@@ -91,6 +91,12 @@ namespace UE::Interchange
 		return SlotMaterialDependency_BaseKey;
 	}
 
+	const FAttributeKey& FMeshFactoryNodeStaticData::GetMaterialSlotNameRemapBaseKey()
+	{
+		static FAttributeKey MaterialSlotNameRemap_BaseKey(TEXT("__MaterialSlotNameRemap__"));
+		return MaterialSlotNameRemap_BaseKey;
+	}
+
 } // namespace UE::Interchange
 
 
@@ -99,6 +105,7 @@ UInterchangeMeshFactoryNode::UInterchangeMeshFactoryNode()
 	LodDependencies.Initialize(Attributes, UE::Interchange::FMeshFactoryNodeStaticData::GetLodDependenciesBaseKey().ToString());
 	SlotMaterialDependencies.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshFactoryNodeStaticData::GetSlotMaterialDependencyBaseKey().ToString());
 	AssemblyPartDependencies.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString());
+	MaterialSlotNameRemaps.Initialize(Attributes.ToSharedRef(), UE::Interchange::FMeshFactoryNodeStaticData::GetMaterialSlotNameRemapBaseKey().ToString());
 }
 
 #if WITH_EDITOR
@@ -150,6 +157,14 @@ FString UInterchangeMeshFactoryNode::GetKeyDisplayName(const UE::Interchange::FA
 	{
 		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Nanite Assembly Part Dependencies Index "), NodeAttributeKeyString);
 	}
+	else if (NodeAttributeKey == UE::Interchange::FMeshFactoryNodeStaticData::GetMaterialSlotNameRemapBaseKey())
+	{
+		return KeyDisplayName = TEXT("Material Slot Name Remaps Count");
+	}
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetMaterialSlotNameRemapBaseKey().ToString()))
+	{
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Material Slot Name Remaps Index "), NodeAttributeKeyString);
+	}
 	return Super::GetKeyDisplayName(NodeAttributeKey);
 }
 
@@ -166,6 +181,10 @@ FString UInterchangeMeshFactoryNode::GetAttributeCategory(const UE::Interchange:
 	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString()))
 	{
 		return TEXT("Nanite Assembly Part Dependencies");
+	}
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetMaterialSlotNameRemapBaseKey().ToString()))
+	{
+		return TEXT("Materials Dependencies");
 	}
 	else
 	{
@@ -249,6 +268,50 @@ bool UInterchangeMeshFactoryNode::GetCustomKeepSectionsSeparate(bool& AttributeV
 bool UInterchangeMeshFactoryNode::SetCustomKeepSectionsSeparate(const bool& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(KeepSectionsSeparate, bool)
+}
+
+int32 UInterchangeMeshFactoryNode::GetMaterialSlotNameRemapCount() const
+{
+	return MaterialSlotNameRemaps.GetCount();
+}
+
+void UInterchangeMeshFactoryNode::GetMaterialSlotNameRemaps(TMap<FString, FString>& OutSlotNameRemaps) const
+{
+	OutSlotNameRemaps = MaterialSlotNameRemaps.ToMap();
+}
+
+bool UInterchangeMeshFactoryNode::SetMaterialSlotNameRemap(const int32 LODIndex, const FString& ContributingNodeUid, const FString& OriginalSlotName, const FString& AssignedSlotName)
+{
+	return MaterialSlotNameRemaps.SetKeyValue(MakeMaterialSlotNameRemapKey(LODIndex, ContributingNodeUid, OriginalSlotName), AssignedSlotName);
+}
+
+FString UInterchangeMeshFactoryNode::MakeMaterialSlotNameRemapKey(const int32 LODIndex, const FString& ContributingNodeUid, const FString& OriginalSlotName)
+{
+	return FString::FromInt(LODIndex) + TEXT("|") + ContributingNodeUid + TEXT("|") + OriginalSlotName;
+}
+
+bool UInterchangeMeshFactoryNode::HasAnyMaterialSlotNameRemapForContribution(const TMap<FString, FString>& SlotNameRemaps, const int32 LODIndex, const FString& ContributingNodeUid)
+{
+	if (SlotNameRemaps.IsEmpty())
+	{
+		return false;
+	}
+
+	//An empty slot name leaves the key as the prefix every slot of this contribution is stored under, so the
+	//format stays owned by MakeMaterialSlotNameRemapKey. The INDEX_NONE prefix is the same fallback a reader
+	//takes when its own LOD has no entry.
+	const FString LODPrefix = MakeMaterialSlotNameRemapKey(LODIndex, ContributingNodeUid, FString());
+	const FString FallbackPrefix = MakeMaterialSlotNameRemapKey(INDEX_NONE, ContributingNodeUid, FString());
+
+	for (const TPair<FString, FString>& SlotNameRemap : SlotNameRemaps)
+	{
+		if (SlotNameRemap.Key.StartsWith(LODPrefix) || SlotNameRemap.Key.StartsWith(FallbackPrefix))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomRetainPolygons(bool& AttributeValue) const

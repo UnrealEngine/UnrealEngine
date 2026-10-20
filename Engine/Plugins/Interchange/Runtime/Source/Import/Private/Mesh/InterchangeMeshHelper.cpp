@@ -921,7 +921,20 @@ namespace UE::Interchange::Private::MeshHelper
 		return true;
 	}
 
-	void RemapPolygonGroups(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+	//The pipeline is the only thing that knows whether an instance was given a section of its own, and under which
+	//name. Null is it saying nothing, and the group then keeps its name and merges with a target group that shares it.
+	static const FString* FindAssignedSlotName(const TMap<FString, FString>& SlotNameRemaps, const int32 LODIndex, const FString& ContributingNodeUid, const FString& SlotName)
+	{
+		if (const FString* AssignedSlotName = SlotNameRemaps.Find(UInterchangeMeshFactoryNode::MakeMaterialSlotNameRemapKey(LODIndex, ContributingNodeUid, SlotName)))
+		{
+			return AssignedSlotName;
+		}
+
+		//A writer with no LOD dimension records once, against INDEX_NONE, and means it for every LOD.
+		return SlotNameRemaps.Find(UInterchangeMeshFactoryNode::MakeMaterialSlotNameRemapKey(INDEX_NONE, ContributingNodeUid, SlotName));
+	}
+
+	void RemapPolygonGroups(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup, const TMap<FString, FString>& SlotNameRemaps, const int32 LODIndex, const FString& ContributingNodeUid)
 	{
 		FStaticMeshConstAttributes SourceAttributes(SourceMesh);
 		TPolygonGroupAttributesConstRef<FName> SourceImportedMaterialSlotNames = SourceAttributes.GetPolygonGroupMaterialSlotNames();
@@ -931,10 +944,16 @@ namespace UE::Interchange::Private::MeshHelper
 
 		for (FPolygonGroupID SourcePolygonGroupID : SourceMesh.PolygonGroups().GetElementIDs())
 		{
+			FName SlotName = SourceImportedMaterialSlotNames[SourcePolygonGroupID];
+			if (const FString* AssignedSlotName = FindAssignedSlotName(SlotNameRemaps, LODIndex, ContributingNodeUid, SlotName.ToString()))
+			{
+				SlotName = FName(**AssignedSlotName);
+			}
+
 			FPolygonGroupID TargetMatchingID = INDEX_NONE;
 			for (FPolygonGroupID TargetPolygonGroupID : TargetMesh.PolygonGroups().GetElementIDs())
 			{
-				if (SourceImportedMaterialSlotNames[SourcePolygonGroupID] == TargetImportedMaterialSlotNames[TargetPolygonGroupID])
+				if (SlotName == TargetImportedMaterialSlotNames[TargetPolygonGroupID])
 				{
 					TargetMatchingID = TargetPolygonGroupID;
 					break;
@@ -943,17 +962,31 @@ namespace UE::Interchange::Private::MeshHelper
 			if (TargetMatchingID == INDEX_NONE)
 			{
 				TargetMatchingID = TargetMesh.CreatePolygonGroup();
-				TargetImportedMaterialSlotNames[TargetMatchingID] = SourceImportedMaterialSlotNames[SourcePolygonGroupID];
-			}
-			else
-			{
-				//Since we want to keep the sections separate we need to create a new polygongroup
-				TargetMatchingID = TargetMesh.CreatePolygonGroup();
-				FString NewSlotName = SourceImportedMaterialSlotNames[SourcePolygonGroupID].ToString() + TEXT("_Section") + FString::FromInt(TargetMatchingID.GetValue());
-				TargetImportedMaterialSlotNames[TargetMatchingID] = FName(NewSlotName);
+				TargetImportedMaterialSlotNames[TargetMatchingID] = SlotName;
 			}
 			RemapPolygonGroup.Add(SourcePolygonGroupID, TargetMatchingID);
 		}
+	}
+
+	bool HasMaterialSlotNameRemap(const FMeshDescription& SourceMesh, const TMap<FString, FString>& SlotNameRemaps, const int32 LODIndex, const FString& ContributingNodeUid)
+	{
+		if (SlotNameRemaps.IsEmpty())
+		{
+			return false;
+		}
+
+		FStaticMeshConstAttributes SourceAttributes(SourceMesh);
+		TPolygonGroupAttributesConstRef<FName> SourceImportedMaterialSlotNames = SourceAttributes.GetPolygonGroupMaterialSlotNames();
+
+		for (FPolygonGroupID SourcePolygonGroupID : SourceMesh.PolygonGroups().GetElementIDs())
+		{
+			if (FindAssignedSlotName(SlotNameRemaps, LODIndex, ContributingNodeUid, SourceImportedMaterialSlotNames[SourcePolygonGroupID].ToString()))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	bool PolygonizeMesh(

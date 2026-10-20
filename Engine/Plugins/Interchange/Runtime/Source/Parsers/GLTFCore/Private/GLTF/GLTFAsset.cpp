@@ -53,6 +53,72 @@ namespace GLTF
 				}
 			}
 		}
+
+		//True when any of the mesh's primitives carries a KHR_materials_variants mapping. Deliberately not limited to
+		//the primitives passing IsValid(), so that it matches its consumer: the glTF translator walks every primitive
+		//of the mesh when it builds the mesh's variant bindings.
+		bool HasVariantMappings(const FMesh& Mesh)
+		{
+			for (const FPrimitive& Primitive : Mesh.Primitives)
+			{
+				if (Primitive.VariantMappings.Num() > 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		//True when Mesh can be imported as SourceMesh plus one material override per slot. Slots are per distinct
+		//material index, so whatever SourceMesh draws with one material - one slot, one polygon group - Mesh has to
+		//draw with one material as well. Mesh may use fewer materials than SourceMesh, two of the source's slots
+		//then simply resolve to the same one; what it cannot do is want two materials inside a single slot, as an
+		//override redirects a slot and has no way to split one.
+		bool CanShareMaterialSlots(const FMesh& SourceMesh, const FMesh& Mesh, const TArray<FMaterial>& Materials)
+		{
+			if (Mesh.Primitives.Num() != SourceMesh.Primitives.Num())
+			{
+				//Cannot happen for two meshes of one signature, which frames the primitive count.
+				return false;
+			}
+
+			TMap<int32, int32> MaterialIndexPerSourceMaterialIndex;
+
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < SourceMesh.Primitives.Num(); ++PrimitiveIndex)
+			{
+				if (SourceMesh.Primitives[PrimitiveIndex].IsValid() != Mesh.Primitives[PrimitiveIndex].IsValid())
+				{
+					return false;
+				}
+
+				if (!SourceMesh.Primitives[PrimitiveIndex].IsValid())
+				{
+					//FMeshFactory::FillMeshDescription gives this primitive no polygon group, so the source has no
+					//slot here for Mesh to disagree about.
+					continue;
+				}
+
+				const int32 SourceMaterialIndex = SourceMesh.Primitives[PrimitiveIndex].MaterialIndex;
+				const int32 MaterialIndex = Mesh.Primitives[PrimitiveIndex].MaterialIndex;
+
+				if (MaterialIndex != SourceMaterialIndex && (!Materials.IsValidIndex(MaterialIndex) || !Materials.IsValidIndex(SourceMaterialIndex)))
+				{
+					//Carrying a difference takes an override, and an override needs a material named at both ends:
+					//one to apply, and one to replace. A slot whose material the file does not name - INDEX_NONE, or
+					//an index past the end - supplies neither, so whichever of the two leaves it unnamed, the meshes
+					//import separately. Equal indices need no override, which is why a slot both leave unnamed shares.
+					return false;
+				}
+
+				if (MaterialIndexPerSourceMaterialIndex.FindOrAdd(SourceMaterialIndex, MaterialIndex) != MaterialIndex)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
 	}
 
 	// Prefixes
@@ -378,6 +444,148 @@ namespace GLTF
 				}
 			}
 		}
+
+		//Runs last: it reads the validity caches settled above.
+		ResolveSharedMeshGeometry();
+	}
+
+	void FAsset::ResolveSharedMeshGeometry()
+	{
+		//Only a mesh some node instantiates takes part. Sharing puts the material difference on the instancing node,
+		//so a mesh with no node to carry one has nothing to gain: it is imported in its own right either way, and
+		//being in a group would only cost it its own material slot names.
+		TSet<int32> InstancedMeshIndices;
+		for (const FNode& Node : Nodes)
+		{
+			InstancedMeshIndices.Add(Node.MeshIndex);
+		}
+
+		//Keyed on the signature hash as a string, FMD5Hash cannot be a TMap key as it has no GetTypeHash.
+		TMap<FString, TArray<int32>> MeshIndicesPerSignature;
+
+		for (int32 MeshIndex = 0; MeshIndex < Meshes.Num(); ++MeshIndex)
+		{
+			const FMesh& Mesh = Meshes[MeshIndex];
+
+			//A mesh carrying material variants does not take part at all. Sharing can leave a member with more
+			//material slots than it would have had alone, as a coarser member takes on the source's section count,
+			//and the variant capture the glTF translator emits does not name the slot it applies to: the consumer
+			//resolves such a capture only while the component has exactly one slot, and silently records nothing
+			//otherwise. Changing a slot count underneath one would make the variant stop applying, so these meshes
+			//keep importing exactly as they do today.
+			//
+			//Neither does a mesh carrying morph targets. A group has one set of morph target names - the source's -
+			//and an AnimSequence identifies a morph curve by name, so two instances of one group rigged to the same
+			//skeleton have nowhere to put a weight animation each: the second overwrites the first and both deform
+			//alike. Per member morph targets would need a mesh node per member, which is not sharing at all, so
+			//there is no version of this that keeps both.
+			if (!Mesh.IsValid() || !InstancedMeshIndices.Contains(MeshIndex) || HasVariantMappings(Mesh)
+				|| Mesh.MorphTargetNames.Num() > 0)
+			{
+				continue;
+			}
+
+			//Note: skinned meshes are grouped as well. Which skin a mesh is used with is not a property of the mesh
+			//and so plays no part here, it is the consumer that pairs a group with a skin: the joint influences are
+			//part of the signature, so the whole group resolves the same joint indices through whichever skin
+			//instantiates it.
+			MeshIndicesPerSignature.FindOrAdd(LexToString(Mesh.GetSignatureHash())).Add(MeshIndex);
+		}
+
+		TArray<int32> Candidates;
+		TArray<int32> SlotMaterialIndices;
+		TMap<int32, int32> SlotCountPerMeshIndex;
+
+		for (const TPair<FString, TArray<int32>>& GeometryGroup : MeshIndicesPerSignature)
+		{
+			//Holding the same geometry only makes these meshes candidates. Whether one of them can stand in for
+			//another is up to their materials, so a bucket can yield several groups, or none at all.
+			Candidates = GeometryGroup.Value;
+
+			SlotCountPerMeshIndex.Reset();
+
+			for (const int32 MeshIndex : Candidates)
+			{
+				Meshes[MeshIndex].GetSlotOrderedMaterialIndices(SlotMaterialIndices);
+				SlotCountPerMeshIndex.Add(MeshIndex, SlotMaterialIndices.Num());
+			}
+
+			//Finest first: a source needs slots at least as fine as those of every member it hosts, so ordering the
+			//candidates by slot count means whichever one we reach still unassigned is a mesh that nothing after it
+			//can be finer than. StableSort leaves ties in the ascending mesh index the bucket was built in, so the
+			//outcome never depends on the order the file happens to list its meshes in.
+			//Ordering matters beyond the tie break: taken in index order a one slot mesh would be tried as a source
+			//first, host nobody, and be gone before the two slot mesh that could have hosted it got its turn.
+			Candidates.StableSort([&SlotCountPerMeshIndex](const int32 LeftMeshIndex, const int32 RightMeshIndex)
+				{
+					return SlotCountPerMeshIndex[LeftMeshIndex] > SlotCountPerMeshIndex[RightMeshIndex];
+				});
+
+			for (int32 SourceCandidateIndex = 0; SourceCandidateIndex < Candidates.Num(); ++SourceCandidateIndex)
+			{
+				const int32 GroupSourceMeshIndex = Candidates[SourceCandidateIndex];
+
+				if (Meshes[GroupSourceMeshIndex].IsSharedGeometry())
+				{
+					//Hosted by an earlier source already, and a member is never finer than its source, so anything
+					//this mesh could host that source can host too and has already been offered.
+					continue;
+				}
+
+				bool bHostsAnyMember = false;
+
+				//Only the candidates after this one, as everything before it either hosts it or was already tried
+				//against it. A source that ends up hosting nobody simply shares nothing, and the candidates it could
+				//not host go on to try among themselves further down this same loop.
+				for (int32 MemberCandidateIndex = SourceCandidateIndex + 1; MemberCandidateIndex < Candidates.Num(); ++MemberCandidateIndex)
+				{
+					const int32 MeshIndex = Candidates[MemberCandidateIndex];
+
+					if (Meshes[MeshIndex].IsSharedGeometry() || !CanShareMaterialSlots(Meshes[GroupSourceMeshIndex], Meshes[MeshIndex], Materials))
+					{
+						continue;
+					}
+
+					//Note: the member keeps its own morph target names, even though the group is imported as the
+					//source mesh alone and so only the source's morph targets ever become nodes. Naming those nodes
+					//is the consumer's business, as only the consumer knows which mesh it built a node from: it
+					//reads the names off the source where it shared the geometry, and off the mesh itself where it
+					//did not. Counts are equal either way, the signature covers each primitive's morph targets.
+					Meshes[MeshIndex].SourceMeshIndex = GroupSourceMeshIndex;
+					bHostsAnyMember = true;
+				}
+
+				if (bHostsAnyMember)
+				{
+					//Set on the source as well, so that IsSharedGeometry() is true for every member of the group,
+					//and only once it has a member, as that is also what marks a candidate as settled here.
+					Meshes[GroupSourceMeshIndex].SourceMeshIndex = GroupSourceMeshIndex;
+				}
+			}
+		}
+	}
+
+	int32 FAsset::ResolveSourceMeshIndex(int32 MeshIndex) const
+	{
+		if (!Meshes.IsValidIndex(MeshIndex))
+		{
+			return INDEX_NONE;
+		}
+
+		const FMesh& Mesh = Meshes[MeshIndex];
+		if (!Mesh.IsSharedGeometry())
+		{
+			return MeshIndex;
+		}
+
+		//ResolveSharedMeshGeometry only ever writes an index it has iterated, so a member naming no mesh is a
+		//broken invariant of this class rather than bad input from the caller.
+		if (!ensure(Meshes.IsValidIndex(Mesh.SourceMeshIndex)))
+		{
+			return MeshIndex;
+		}
+
+		return Mesh.SourceMeshIndex;
 	}
 
 	void FAsset::GetRootNodes(TArray<int32>& NodeIndices)

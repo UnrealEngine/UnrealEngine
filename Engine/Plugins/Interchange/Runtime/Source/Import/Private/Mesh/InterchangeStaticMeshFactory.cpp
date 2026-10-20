@@ -108,6 +108,9 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 	UE::Interchange::FAttributeStorage PayloadAttributes;
 	UInterchangeMeshFactoryNode::CopyPayloadKeyStorageAttributes(StaticMeshFactoryNode, PayloadAttributes);
 
+	TMap<FString, FString> SlotNameRemaps;
+	StaticMeshFactoryNode->GetMaterialSlotNameRemaps(SlotNameRemaps);
+
 	for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
 	{
 		FString LodUniqueId = LodDataUniqueIds[LodIndex];
@@ -120,7 +123,7 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 
 		FLodPayloads& LodPayloads = PayloadsPerLodIndex.FindOrAdd(LodIndex);
 
-		auto AddMeshPayloads = [&Arguments, MeshTranslatorPayloadInterface, bBakeMeshes, bBakePivotMeshes, &GlobalOffsetTransform, &PayloadTasks, bAsync, &PayloadAttributes, LodCount]
+		auto AddMeshPayloads = [&Arguments, MeshTranslatorPayloadInterface, bBakeMeshes, bBakePivotMeshes, &GlobalOffsetTransform, &PayloadTasks, bAsync, &PayloadAttributes, LodCount, &SlotNameRemaps, LodIndex]
 			(const TArray<FInterchangeLODMeshData>& MeshNodeUidTransformsPairs, TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload>& PayloadPerKey)
 			{
 				PayloadPerKey.Reserve(MeshNodeUidTransformsPairs.Num());
@@ -146,11 +149,25 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 					
 					FInterchangeMeshPayLoadKey GlobalPayLoadKey = PayLoadKey;
 					GlobalPayLoadKey.UniqueId += FInterchangeMeshPayLoadKey::GetTransformString(MeshNodeUidTransformsPair.Transform);
+
+					//Two contributions of one mesh at one transform are the same geometry in the same place, so the key
+					//folds them together and only the first is appended. A renamed contribution is the exception: the
+					//pipeline renames only where one disagrees with an earlier one about a material, so folding it away
+					//would drop a section it has already recorded a slot name and a material for.
+					if (UInterchangeMeshFactoryNode::HasAnyMaterialSlotNameRemapForContribution(SlotNameRemaps, LodIndex, MeshNodeUidTransformsPair.ContributingNodeUid))
+					{
+						GlobalPayLoadKey.UniqueId += MeshNodeUidTransformsPair.ContributingNodeUid;
+					}
+
 					if (!PayloadPerKey.Contains(GlobalPayLoadKey))
 					{
 						UE::Interchange::FMeshPayload& Payload = PayloadPerKey.FindOrAdd(GlobalPayLoadKey);
 						Payload.Transform = MeshNodeUidTransformsPair.Transform;
 						Payload.MeshName = PayLoadKey.UniqueId;
+						//Where the pipeline gave this contribution's material slots names of their own, it recorded them
+						//on the factory node against this uid, the geometry still carrying the original names. The append
+						//further down needs the uid to find them.
+						Payload.ContributingNodeUid = MeshNodeUidTransformsPair.ContributingNodeUid;
 						PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, MeshNodeUidTransformsPair.Transform);
 						TSharedPtr<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe> TaskGetMeshPayload = MakeShared<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe>(bAsync ? UE::Interchange::EInterchangeTaskThread::AsyncThread : UE::Interchange::EInterchangeTaskThread::GameThread
 							, [&Payload, MeshTranslatorPayloadInterface, PayLoadKey, PayloadAttributes]()
@@ -338,8 +355,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 		StaticMesh->GetVertexColorData(ExisitingVertexColorData);
 	}
 
-	bool bKeepSectionsSeparate = false;
-	StaticMeshFactoryNode->GetCustomKeepSectionsSeparate(bKeepSectionsSeparate);
+	TMap<FString, FString> SlotNameRemaps;
+	StaticMeshFactoryNode->GetMaterialSlotNameRemaps(SlotNameRemaps);
 
 	bool bRetainPolygons = false;
 	StaticMeshFactoryNode->GetCustomRetainPolygons(bRetainPolygons);
@@ -395,8 +412,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 		// Fill the lod mesh description using all combined mesh parts
 		FLodPayloads* LodPayloads = &PayloadsPerLodIndex.FindChecked(LodIndex);
 
-		// Just move the mesh description from the first valid payload then append the rest
-		bool bFirstValidMoved = false;
+		// Move the mesh description from the first valid payload that has no rename of its own, and append every other
+		// payload - which is all of them where that first one is renamed, the target then starting out registered but empty.
+		bool bLodMeshInitialized = false;
 
 		for (TPair<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload>& KeyAndPayload : LodPayloads->MeshPayloadPerKey)
 		{
@@ -407,33 +425,49 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 				continue;
 			}
 
-			if (!bFirstValidMoved)
+			if (LodMeshPayload->MeshDescription.IsEmpty())
+			{
+				continue;
+			}
+
+			//Moving takes the payload's own slot names, so it is the same as appending only where nothing renamed this
+			//contribution - the move has no polygon group remap to apply a rename with. Asked of the payload rather
+			//than of the whole table so that one rename somewhere does not cost every LOD its move.
+			const bool bMovePayload = !bLodMeshInitialized
+				&& !UE::Interchange::Private::MeshHelper::HasMaterialSlotNameRemap(LodMeshPayload->MeshDescription, SlotNameRemaps, LodIndex, KeyAndPayload.Value.ContributingNodeUid);
+
+			if (bMovePayload)
 			{
 				FMeshDescription& MeshDescription = const_cast<FMeshDescription&>(LodMeshPayload->MeshDescription);
-				if (MeshDescription.IsEmpty())
-				{
-					continue;
-				}
-				
+
 				// If retaining polygons, try to polygonize the mesh before just copying the first mesh across.
 				if (!bRetainPolygons || !UE::Interchange::Private::MeshHelper::PolygonizeMesh(MeshDescription, LodMeshDescription))
 				{
 					LodMeshDescription = MoveTemp(MeshDescription); // This is emptying the mesh description inside PayloadsPerLodIndex
 				}
-				
-				bFirstValidMoved = true;
+
+				bLodMeshInitialized = true;
 			}
 			else
 			{
-				if (LodMeshPayload->MeshDescription.IsEmpty())
+				if (!bLodMeshInitialized)
 				{
-					continue;
+					//Nothing was moved in, so the target has no attributes of its own to be appended into.
+					FStaticMeshAttributes LodMeshAttributes(LodMeshDescription);
+					LodMeshAttributes.Register();
+					bLodMeshInitialized = true;
 				}
-				if (bKeepSectionsSeparate)
+
+				//A rename recorded by the pipeline is the only record that this instance was given a section of its own,
+				//the geometry still carrying the original slot name. Re-bound every iteration because the delegate is
+				//tied to the instance being appended, and left off entirely when nothing was renamed so that untouched
+				//imports keep merging polygon groups by name.
+				if (!SlotNameRemaps.IsEmpty())
 				{
-					AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+					AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda(
+						[&SlotNameRemaps, LodIndex, ContributingNodeUid = KeyAndPayload.Value.ContributingNodeUid](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
 						{
-							UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
+							UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup, SlotNameRemaps, LodIndex, ContributingNodeUid);
 						});
 				}
 				

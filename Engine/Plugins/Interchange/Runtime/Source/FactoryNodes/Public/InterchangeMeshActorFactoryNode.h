@@ -83,6 +83,12 @@ public:
 		return false;
 	}
 
+	bool SetMaterialSlotNameRemap(const int32 LODIndex, const FString& ContributingNodeUid, const FString& OriginalSlotName, const FString& AssignedSlotName)
+	{
+		//Scene import never appends several meshes into one asset, so no slot is ever renamed and there is nothing to record
+		return false;
+	}
+
 private:
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
 

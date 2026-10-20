@@ -57,6 +57,13 @@ namespace UE::Interchange
 		*/
 		FString SceneNodeName;
 
+		/*
+		* Unique ID of the node this contribution came from: that same instancing UInterchangeSceneNode, or the mesh
+		* node itself where nothing instances it. Unlike SceneNodeName it identifies the contribution, which is what
+		* the material slot names the pipeline assigned are keyed on.
+		*/
+		FString ContributingNodeUid;
+
 		FInterchangeMeshPayLoadKey TranslatorPayloadKey;
 
 		//Return a new key with the translator key merge with the transform

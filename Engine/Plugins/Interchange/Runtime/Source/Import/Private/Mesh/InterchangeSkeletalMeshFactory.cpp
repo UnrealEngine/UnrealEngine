@@ -474,6 +474,7 @@ namespace UE
 													, const FString& RootJointNodeId
 													, USkeletalMesh* SkeletalMesh
 													, const int32 CurrentLodIndex
+													, const int32 LodIndex
 													, FMeshDescription& DestinationMeshDescription
 													, const FTransform& SkeletonTransform)
 			{
@@ -497,8 +498,8 @@ namespace UE
 				}
 				AppendSettings.bMergeObjectName = true;
 				
-				bool bKeepSectionsSeparate = false;
-				SkeletalMeshFactoryNode->GetCustomKeepSectionsSeparate(bKeepSectionsSeparate);
+				TMap<FString, FString> SlotNameRemaps;
+				SkeletalMeshFactoryNode->GetMaterialSlotNameRemaps(SlotNameRemaps);
 
 				bool bImportVertexAttributes = false;
 				SkeletalMeshFactoryNode->GetCustomImportVertexAttributes(bImportVertexAttributes);
@@ -644,11 +645,16 @@ namespace UE
 					//The Mesh node parent bake transform can be pass to the payload request or not, it depend on the count of instance and the scale of the transform.
 					const FInternalInstanceData& InstanceData = MeshInstancesDatas.FindChecked(MeshNodeContext.TranslatorPayloadKey.UniqueId);
 					AppendSettings.MeshTransform = InstanceData.ShouldFetchWithTransform() ? FTransform::Identity : MeshNodeContext.SceneGlobalTransform;
-					if (bKeepSectionsSeparate)
+					//A rename recorded by the pipeline is the only record that this instance was given a section of its own,
+					//the geometry still carrying the original slot name. Re-bound every iteration because the delegate is
+					//tied to the instance being appended, and left off entirely when nothing was renamed so that untouched
+					//imports keep merging polygon groups by name.
+					if (!SlotNameRemaps.IsEmpty())
 					{
-						AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
+						AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda(
+							[&SlotNameRemaps, LodIndex, ContributingNodeUid = MeshNodeContext.ContributingNodeUid](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
 							{
-								MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
+								MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup, SlotNameRemaps, LodIndex, ContributingNodeUid);
 							});
 					}
 					
@@ -783,6 +789,7 @@ namespace UE
 						MeshReference.SceneGlobalTransform = LODMeshData.Transform;
 						MeshReference.GeometricTransform = LODMeshData.GeometricTransform;
 						MeshReference.SceneNodeName = LODMeshData.SceneNodeName;
+						MeshReference.ContributingNodeUid = LODMeshData.ContributingNodeUid;
 
 						if (!ensure(MeshReference.MeshNode != nullptr))
 						{
@@ -1474,6 +1481,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 																	, RootJointNodeId
 																	, SkeletalMesh
 																	, CurrentLodIndex
+																	, LodIndex
 																	, MeshDescription
 																	, SkeletonTransform);
 

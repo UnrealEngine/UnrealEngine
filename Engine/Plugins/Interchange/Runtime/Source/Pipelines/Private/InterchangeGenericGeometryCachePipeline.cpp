@@ -272,6 +272,24 @@ void UInterchangeGenericMeshPipeline::AddMeshesToGeometryCache(UInterchangeGeome
 				MeshDependencyNode->AddTargetNodeUid(GeometryCacheFactoryNode->GetUniqueID());
 
 				MeshDependencyNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
+
+				if (CommonMeshesProperties->bBakeMeshes)
+				{
+					//Baking adds every scene node instancing the mesh, so each instance's own overrides have to come from
+					//its scene node: the mesh node carries the materials of whichever instance the translator made the
+					//group's source, and an instance that disagrees records only the slots it differs on. An override
+					//replaces the material of a slot the mesh has and never introduces one.
+					TMap<FString, FString> InstanceSlotMaterialDependencies;
+					SceneNode->GetSlotMaterialDependencies(InstanceSlotMaterialDependencies);
+
+					for (const TPair<FString, FString>& Override : InstanceSlotMaterialDependencies)
+					{
+						if (FString* MeshSlotDependency = SlotMaterialDependencies.Find(Override.Key))
+						{
+							*MeshSlotDependency = Override.Value;
+						}
+					}
+				}
 			}
 			else
 			{
@@ -289,6 +307,8 @@ void UInterchangeGenericMeshPipeline::AddMeshesToGeometryCache(UInterchangeGeome
 			MeshNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
 		}
 
-		UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(*GeometryCacheFactoryNode, SlotMaterialDependencies, *BaseNodeContainer, &ExistingLodSlotMaterialDependencies);
+		//Several contributions land in the one factory node here, so each one names itself: a rename recorded without
+		//that is one every other contribution finds as well.
+		UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(*GeometryCacheFactoryNode, SlotMaterialDependencies, *BaseNodeContainer, &ExistingLodSlotMaterialDependencies, NodeUid);
 	}
 }

@@ -285,15 +285,73 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::CreateMeshLodDataNode(cons
 template <class TMeshFactoryType>
 FInterchangeMeshLODDataParser<TMeshFactoryType>::TLODDataNodeType* FInterchangeMeshLODDataParser<TMeshFactoryType>::GetMeshLodDataNode(const int32 MappedLODIndex)
 {
-	if (LODIndexToLodDataNodeMap.Contains(MappedLODIndex))
+	//All required MeshLODDataNodes should have been created in the PreProcess stage, and a mapped index with
+	//no node behind it is as much a failure as a missing one.
+	TLODDataNodeType* LodDataNode = LODIndexToLodDataNodeMap.FindRef(MappedLODIndex);
+	ensure(LodDataNode);
+
+	return LodDataNode;
+}
+
+template <class TMeshFactoryType>
+TArray<int32> FInterchangeMeshLODDataParser<TMeshFactoryType>::GetDestinationLODIndices(const int32 LODIndex) const
+{
+	//The one place this is decided. Both the geometry and any slot name rename recorded for it go to exactly these
+	//LODs, so the factory looks a rename up under the same index it appends the geometry under.
+	TArray<int32> DestinationLODIndices;
+
+	if (LODIndex == INDEX_NONE)
 	{
-		return LODIndexToLodDataNodeMap[MappedLODIndex];
+		//Not coming from a LODContainer, so it goes to every LOD.
+		LODIndexToLodDataNodeMap.GetKeys(DestinationLODIndices);
+	}
+	else if (const int32* MappedLODIndex = OriginalToCompactLODIndexMap.Find(LODIndex))
+	{
+		DestinationLODIndices.Add(*MappedLODIndex);
+	}
+	//Left empty when the LOD index is unmapped: bImportLods==false discards the mesh rather than landing it anywhere.
+
+	return DestinationLODIndices;
+}
+
+template <class TMeshFactoryType>
+TMap<FString, FString> FInterchangeMeshLODDataParser<TMeshFactoryType>::ResolveSlotMaterialDependencies(const UInterchangeMeshNode& MeshNode, const UInterchangeSceneNode* CurrentSceneNode, const FMeshTransformTracker& MeshTransformTracker) const
+{
+	TMap<FString, FString> SlotMaterialDependencies;
+	MeshNode.GetSlotMaterialDependencies(SlotMaterialDependencies);
+
+	if (!bBakeMeshes)
+	{
+		return SlotMaterialDependencies;
 	}
 
-	//All required MeshLODDataNodes should have been created in the PreProcess stage.
-	ensure(false);
+	auto ApplySceneNodeOverrides = [&SlotMaterialDependencies](const UInterchangeSceneNode* SceneNodeWithOverrides)
+		{
+			if (!SceneNodeWithOverrides)
+			{
+				return;
+			}
+			TMap<FString, FString> InstanceSlotMaterialDependencies;
+			SceneNodeWithOverrides->GetSlotMaterialDependencies(InstanceSlotMaterialDependencies);
 
-	return nullptr;
+			for (const TPair<FString, FString>& Override : InstanceSlotMaterialDependencies)
+			{
+				if (FString* MeshSlotDependency = SlotMaterialDependencies.Find(Override.Key))
+				{
+					*MeshSlotDependency = Override.Value;
+				}
+			}
+		};
+
+	ApplySceneNodeOverrides(CurrentSceneNode);
+
+	//Only the entry the tracker came from has a LOD scene node of its own to override with; the placing node is not it.
+	if (MeshTransformTracker.bAdditionalDataSet)
+	{
+		ApplySceneNodeOverrides(Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(MeshTransformTracker.SceneNodeUid)));
+	}
+
+	return SlotMaterialDependencies;
 }
 
 template <class TMeshFactoryType>
@@ -465,45 +523,29 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			SceneNodeName = CurrentSceneNode->GetDisplayLabel();
 		}
 
-		auto AddLODMeshData = [this, &CompleteTransform, &GeometricTransform, &LODIndex, &SceneNodeName, &MeshNodeUid]()
+		//Identifies this contribution among everything reaching the same LOD of the factory node. A container entry
+		//answers for itself, the placing node for a mesh it instances directly; the mesh is the last resort, the
+		//placing node being no help where it is common to every entry of one container. The discriminator carries
+		//whatever the node still cannot separate, which is the baked instances of one ISM component.
+		const FString ContributingNodeUid = (MeshTransformTracker.bAdditionalDataSet
+			? (MeshTransformTracker.SceneNodeUid.IsEmpty() ? MeshNodeUid : MeshTransformTracker.SceneNodeUid)
+			: (CurrentSceneNode ? CurrentSceneNode->GetUniqueID() : MeshNodeUid))
+			+ MeshTransformTracker.ContributionDiscriminator;
+
+		//The LODs this contribution lands in. Shared with the slot rename recorded further down, so the two cannot
+		//disagree about where it went: a rename keyed on a LOD the geometry never reached is one the factory cannot find.
+		const TArray<int32> DestinationLODIndices = GetDestinationLODIndices(LODIndex);
+
+		auto AddLODMeshData = [this, &CompleteTransform, &GeometricTransform, &DestinationLODIndices, &SceneNodeName, &ContributingNodeUid, &MeshNodeUid]()
 			{
-				if (LODIndex == INDEX_NONE)
-				{
-					//LODIndex==INDEX_NONE means that the MeshUid is not coming from a LODContainer,
-					// in that case We need to add the MeshNodeUidTransformsPair to all LODs.
+				const FInterchangeLODMeshData LODMeshData(MeshNodeUid, SceneNodeName, CompleteTransform, GeometricTransform, FTransform::Identity, ContributingNodeUid);
 
-					for (const TPair<int32, TLODDataNodeType*>& LODIndexDataNodePair: LODIndexToLodDataNodeMap)
-					{
-						if (!LODIndexDataNodePair.Value)
-						{
-							ensure(false);
-							continue;
-						}
-						LODIndexDataNodePair.Value->AddLODMeshData(FInterchangeLODMeshData(MeshNodeUid, SceneNodeName, CompleteTransform, GeometricTransform));
-					}
-				}
-				else
+				for (const int32 DestinationLODIndex : DestinationLODIndices)
 				{
-					int32 MappedLODIndex = 0;
-					if (OriginalToCompactLODIndexMap.Contains(LODIndex))
+					if (TLODDataNodeType* LodDataNode = GetMeshLodDataNode(DestinationLODIndex))
 					{
-						MappedLODIndex = OriginalToCompactLODIndexMap[LODIndex];
+						LodDataNode->AddLODMeshData(LODMeshData);
 					}
-					else
-					{
-						//This inderictly happens, because of GenericMeshPipeline->CommonMeshesProperties->bImportLods==false
-						//As in that case we are only creating MappedLODIndex:=0 scenario.
-						//And so, if we are querying a LOD Index that is not part of the mapping, that means we want to discard the given mesh.
-						return;
-					}
-
-					TLODDataNodeType* LodDataNode = GetMeshLodDataNode(MappedLODIndex);
-					if (!LodDataNode)
-					{
-						ensure(false);
-						return;
-					}
-					LodDataNode->AddLODMeshData(FInterchangeLODMeshData(MeshNodeUid, SceneNodeName, CompleteTransform, GeometricTransform));
 				}
 			};
 
@@ -533,9 +575,9 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			UniqueMeshUids.Add(MeshNodeUid);
 		}
 
-		TMap<FString, FString> SlotMaterialDependencies;
-		MeshNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
-		UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(*MeshFactoryNode, SlotMaterialDependencies, BaseNodeContainer, &ExistingLodSlotMaterialDependenciesPerLODIndices.FindOrAdd(LODIndex));
+		const TMap<FString, FString> SlotMaterialDependencies = ResolveSlotMaterialDependencies(*MeshNode, CurrentSceneNode, MeshTransformTracker);
+
+		UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(*MeshFactoryNode, SlotMaterialDependencies, BaseNodeContainer, &ExistingSlotMaterialDependencies, ContributingNodeUid, &DestinationLODIndices, &ClaimedSlotNamesPerDestinationLOD);
 
 		//update assembly:
 		if (!bProcessAsSubMesh)
@@ -594,7 +636,13 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 						continue;
 					}
 				}
-				FMeshTransformTracker CurrentMeshTransformTracker(NodeUidTransformsPair.Transform, NodeUidTransformsPair.SceneNodeName, NodeUidTransformsPair.GeometricTransform, NodeUidTransformsPair.PivotTransform);
+				FMeshTransformTracker CurrentMeshTransformTracker(NodeUidTransformsPair.Transform, NodeUidTransformsPair.SceneNodeName, NodeUidTransformsPair.GeometricTransform, NodeUidTransformsPair.PivotTransform, NodeUidTransformsPair.ContributingNodeUid);
+
+				//The entry names a scene node of its own, which identifies this contribution on its own: a container
+				//is reached through the single node its uid was derived from, so no two placements of one container
+				//exist to be told apart. What does have to come down is the caller's discriminator, which is the only
+				//thing separating the baked instances of an ISM component whose asset is this container.
+				CurrentMeshTransformTracker.ContributionDiscriminator = MeshTransformTracker.ContributionDiscriminator;
 
 				//To support nested LODContainers with non identity Mesh Transforms:
 				if (MeshTransformTracker.bAdditionalDataSet)
@@ -622,22 +670,30 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			{
 				if (const UInterchangeBaseNode* AssetBaseNode = BaseNodeContainer.GetNode(AssetInstanceUid))
 				{
+					//What a contribution through this component has to be told apart by. The scene node it is processed
+					//against is the component's parent, which answers for neither which of that parent's components
+					//this is nor which of its instances - two components reaching one factory node, as any two do
+					//under Combine, would otherwise record their renames over each other. The component itself cannot
+					//be the node it is processed against, the Interchange component nodes being outside the
+					//UInterchangeSceneNode system the transforms are computed through.
+					const FString ComponentContribution = ISMComponentNode->GetUniqueID();
+
 					if (bBakeMeshes)
 					{
 						//In this case we want to add all instances to the LODDataNode
 						TArray<FTransform> InstanceTransforms;
 						ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
 
-						for (const FTransform& InstanceTransform : InstanceTransforms)
+						for (int32 InstanceIndex = 0; InstanceIndex < InstanceTransforms.Num(); InstanceIndex++)
 						{
-							ProcessNode(AssetBaseNode, FMeshTransformTracker(InstanceTransform), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+							ProcessNode(AssetBaseNode, FMeshTransformTracker(InstanceTransforms[InstanceIndex], ComponentContribution + TEXT("_Instance") + FString::FromInt(InstanceIndex)), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 						}
 					}
 					else
 					{
 						//bBakeMeshes := false, we don't bake the instances, we only use the single occurance
 						// => Primary use case is Level import, in which case the instances will be appled to the Instanced Static Mesh Component.
-						ProcessNode(AssetBaseNode, FMeshTransformTracker(), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+						ProcessNode(AssetBaseNode, FMeshTransformTracker(FTransform::Identity, ComponentContribution), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 					}
 
 					BaseNodeContainer.SetAssociatedFactoryNodeUid(ISMComponentNode->GetUniqueID(), MeshFactoryNodeUid);
@@ -762,7 +818,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 	const int32 InitialLODIndex = INDEX_NONE; // this indicates for the processing system that node being processed should be part of all LODs.
 	for (const FString& NodeUid : RenderNodeUids)
 	{
-		ProcessNode(BaseNodeContainer.GetNode(NodeUid), 
+		ProcessNode(BaseNodeContainer.GetNode(NodeUid),
 			FMeshTransformTracker() /*MeshTransformTracker*/, nullptr /*CurrentSceneNode*/,
 			InitialLODIndex,
             false /*bProcessAsSubmesh*/, false/*bProcessAsCollision*/);

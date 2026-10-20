@@ -17,6 +17,7 @@ namespace UE::Interchange
 		static UE_API const FAttributeKey& GetLodDependenciesBaseKey();
 		static UE_API const FAttributeKey& GetSlotMaterialDependencyBaseKey();
 		static UE_API const FAttributeKey& GetAssemblyPartDependencyBaseKey();
+		static UE_API const FAttributeKey& GetMaterialSlotNameRemapBaseKey();
 	};
 } // namespace Interchange
 
@@ -30,7 +31,8 @@ public:
 	UE_API UInterchangeMeshFactoryNode();
 
 	/**
-	 * Override Serialize() to restore SlotMaterialDependencies and AssemblyPartDependencies on load.
+	 * Override Serialize() to restore SlotMaterialDependencies, AssemblyPartDependencies and
+	 * MaterialSlotNameRemaps on load.
 	 */
 	virtual void Serialize(FArchive& Ar) override
 	{
@@ -40,6 +42,7 @@ public:
 		{
 			SlotMaterialDependencies.RebuildCache();
 			AssemblyPartDependencies.RebuildCache();
+			MaterialSlotNameRemaps.RebuildCache();
 #if WITH_ENGINE
 			// Make sure the class is properly set when we compile with engine, this will set the bIsNodeClassInitialized to true.
 			SetNodeClassFromClassAttribute();
@@ -101,6 +104,58 @@ public:
 	/** Set whether sections with matching materials are kept separate and will not get combined. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
 	UE_API bool SetCustomKeepSectionsSeparate(const bool& AttributeValue);
+
+	/**
+	 * Return the number of material slot renames recorded on this node, across every instance.
+	 *
+	 * A factory that combines several mesh instances into one asset uses this to decide whether it has to look
+	 * at the renames at all: zero means every contribution kept its original slot names and the appended
+	 * polygon groups can be merged by name, exactly as they were before any of this existed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API int32 GetMaterialSlotNameRemapCount() const;
+
+	/**
+	 * Retrieve every material slot rename the pipeline applied, keyed by MakeMaterialSlotNameRemapKey().
+	 *
+	 * The pipeline renames a slot when two instances of one shared mesh node disagree about the material bound to
+	 * it, so that each gets a section of its own instead of the last one written winning. The geometry the
+	 * translator produced still carries the original name, so the factory has to translate it through this map as
+	 * it appends each instance. A slot with no entry here was left alone and must keep merging by name.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API void GetMaterialSlotNameRemaps(TMap<FString, FString>& OutSlotNameRemaps) const;
+
+	/** Record that one instance's material slot was renamed. Returns false if the rename could not be stored. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	UE_API bool SetMaterialSlotNameRemap(const int32 LODIndex, const FString& ContributingNodeUid, const FString& OriginalSlotName, const FString& AssignedSlotName);
+
+	/**
+	 * Build the key one instance's rename of one slot is stored under.
+	 *
+	 * The renames of every instance share a single map, so the key has to carry the instance as well as the slot.
+	 * Callers that look a rename up go through here rather than assembling the key themselves.
+	 *
+	 * ContributingNodeUid is the node the contribution came from - the scene node instancing the mesh, or the mesh node itself
+	 * where nothing instances it.
+	 *
+	 * LODIndex is part of the key because that node does not identify a contribution on its own: every LOD of a
+	 * UInterchangeMeshLODContainerNode is processed against the same instancing node, so without it the LODs of one
+	 * chain overwrite each other's renames. It is the LOD index the factory iterates, not the translated one. Pass
+	 * INDEX_NONE from a caller with no LOD dimension; readers fall back to it when their own LOD has no entry.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	static UE_API FString MakeMaterialSlotNameRemapKey(const int32 LODIndex, const FString& ContributingNodeUid, const FString& OriginalSlotName);
+
+	/**
+	 * Query whether the pipeline renamed any of one contribution's material slots.
+	 *
+	 * It only renames where a contribution disagrees with an earlier one about a material, so true means the
+	 * pipeline wants this contribution appended as a section of its own rather than merged into the one already
+	 * opened under the same slot name. Takes the map so a caller walking contributions reads it off the node once.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
+	static UE_API bool HasAnyMaterialSlotNameRemapForContribution(const TMap<FString, FString>& SlotNameRemaps, const int32 LODIndex, const FString& ContributingNodeUid);
 
 	/** Query whether polygons are retained. If not set, meshes are imported only as fully triangulated. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | FactoryNode | Mesh")
@@ -295,6 +350,9 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> LodDependencies;
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
 	UE::Interchange::TMapAttributeHelper<FString, FString> AssemblyPartDependencies;
+
+	/* Keyed "<LODIndex>|<ContributingNodeUid>|<OriginalSlotName>" so one map holds the renames of every instance and LOD. */
+	UE::Interchange::TMapAttributeHelper<FString, FString> MaterialSlotNameRemaps;
 
 protected:
 	virtual void FillAssetClassFromAttribute() PURE_VIRTUAL("FillAssetClassFromAttribute");

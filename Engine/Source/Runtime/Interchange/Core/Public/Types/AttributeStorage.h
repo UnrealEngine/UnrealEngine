@@ -941,7 +941,18 @@ namespace UE
         		EAttributeProperty Property = EAttributeProperty::None;
         		//128 bit Attribute hash
         		FGuid Hash = FGuid();
-        		//Interchange custom version at load time; LatestVersion for freshly-created data. Not serialized — derived from archive.
+        		/*
+        		* The layout of this allocation's payload: the Interchange custom version its data was written with, or
+        		* LatestVersion for data this build created. Serialized, so loading and resaving a package cannot on
+        		* its own relabel older data as current - a read uses the stride the data actually has, which keeps a
+        		* field that predates the payload distinguishable from one a writer left empty.
+        		* Data is upgraded when it is written, not when it is loaded: SetAttribute always writes the current
+        		* layout and moves this to LatestVersion, so no write is silently narrowed to an older stride, and
+        		* nothing is invented for a payload nobody writes.
+        		* Distinct from the archive's own version, which governs how the fields of this struct are laid out and
+        		* agrees with this only for data this build wrote. Read by GetLODMeshDataAttributeCount, the one payload
+        		* whose stride has changed.
+        		*/
         		int32 StoredCustomVersion = FInterchangeCustomVersion::LatestVersion;
 
         		bool operator==(const FAttributeAllocationInfo& Other) const
@@ -960,11 +971,25 @@ namespace UE
         		{
 					Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
 
-					// Cache version once for both layout checks below and at runtime by GetAttribute. Not serialized.
-					AttributeAllocationInfo.StoredCustomVersion = Ar.CustomVer(FInterchangeCustomVersion::GUID);
+					//The version of this archive, which governs how the fields below are laid out in the stream.
+					//Deliberately not StoredCustomVersion: that one describes the payload and, now that it is
+					//persisted, can be older than the archive carrying it - using it here would read new bytes in an
+					//old format.
+					const int32 ArchiveCustomVersion = Ar.CustomVer(FInterchangeCustomVersion::GUID);
+
+					if (ArchiveCustomVersion >= FInterchangeCustomVersion::AllocationInfoSerializesStoredCustomVersion)
+					{
+						Ar << AttributeAllocationInfo.StoredCustomVersion;
+					}
+					else
+					{
+						//Loading an archive written before the stamp was in the stream, by a build where the two
+						//always agreed. A save cannot reach here, having just registered the latest version above.
+						AttributeAllocationInfo.StoredCustomVersion = ArchiveCustomVersion;
+					}
 
 					if (Ar.IsLoading()
-						&& AttributeAllocationInfo.StoredCustomVersion < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorageFixed)
+						&& ArchiveCustomVersion < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorageFixed)
 					{
 						uint64 OldOffset;
 						Ar << OldOffset;

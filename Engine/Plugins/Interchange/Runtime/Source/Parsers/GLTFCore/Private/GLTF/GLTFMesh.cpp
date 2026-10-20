@@ -6,6 +6,37 @@
 
 namespace GLTF
 {
+	namespace
+	{
+		//Feeds a string into a running hash. The length is hashed along with it, so that "ab" followed by "c"
+		//cannot hash the same as "a" followed by "bc".
+		void HashString(FMD5& MD5, const FString& Value)
+		{
+			const int32 Len = Value.Len();
+			MD5.Update(reinterpret_cast<const uint8*>(&Len), sizeof(Len));
+			MD5.Update(reinterpret_cast<const uint8*>(*Value), Len * sizeof(TCHAR));
+		}
+
+		//Feeds a set of extras into a running hash. Keys are sorted, so the result depends on the content of the
+		//extras and not on the order they happened to be parsed in.
+		void HashExtras(FMD5& MD5, const TMap<FString, FString>& Extras)
+		{
+			TArray<FString> Keys;
+			Extras.GetKeys(Keys);
+			Keys.Sort();
+
+			//Hashed even when there are none, so that what follows the extras can never be read as one more of them.
+			const int32 KeyCount = Keys.Num();
+			MD5.Update(reinterpret_cast<const uint8*>(&KeyCount), sizeof(KeyCount));
+
+			for (const FString& Key : Keys)
+			{
+				HashString(MD5, Key);
+				HashString(MD5, Extras[Key]);
+			}
+		}
+	}
+
 	FAttributeAccessors::FAttributeAccessors(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors, bool bInMorphTarget)
 	{
 		
@@ -103,6 +134,28 @@ namespace GLTF
 		}
 	}
 
+	void FAttributeAccessors::HashAttributeIndices(FMD5& MD5) const
+	{
+		for (const TPair<EMeshAttributeType, FAccessor&>& AccessorPair : AttributeAccessors)
+		{
+			//An attribute that is absent contributes nothing at all rather than an empty accessor's index, matching
+			//what HasAttributeAccessor reports, so an owner that has an attribute can never hash the same as one
+			//that lacks it.
+			if (!AccessorPair.Value.IsValid())
+			{
+				continue;
+			}
+
+			//The type is hashed along with the index, otherwise accessor 5 taken as positions could not be told
+			//apart from accessor 5 taken as normals.
+			const uint8 AttributeType = static_cast<uint8>(AccessorPair.Key);
+			const uint32 AccessorIndex = AccessorPair.Value.AccessorIndex;
+
+			MD5.Update(&AttributeType, sizeof(AttributeType));
+			MD5.Update(reinterpret_cast<const uint8*>(&AccessorIndex), sizeof(AccessorIndex));
+		}
+	}
+
 	FMorphTarget::FMorphTarget(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors)
 		: FAttributeAccessors(InAttributeAccessors, true)
 	{
@@ -124,7 +177,19 @@ namespace GLTF
 		FMD5 MD5;
 
 		HashAttributes(MD5);
-		
+
+		FMD5Hash Hash;
+		Hash.Set(MD5);
+
+		return Hash;
+	}
+
+	FMD5Hash FMorphTarget::GetSignatureHash() const
+	{
+		FMD5 MD5;
+
+		HashAttributeIndices(MD5);
+
 		FMD5Hash Hash;
 		Hash.Set(MD5);
 
@@ -355,6 +420,45 @@ namespace GLTF
 			{
 				MD5.Update(MorphTargetHash.GetBytes(), MorphTargetHash.GetSize());
 			}
+		}
+
+		FMD5Hash Hash;
+		Hash.Set(MD5);
+		return Hash;
+	}
+
+	FMD5Hash FPrimitive::GetSignatureHash() const
+	{
+		FMD5 MD5;
+
+		//Note: MaterialIndex and VariantMappings are left out on purpose, the material assignment is the one
+		//difference two primitives are allowed to have and still count as the same geometry.
+		//Unlike GetHash() an invalid primitive is hashed as well: an identity test may not declare two meshes
+		//equal just because what differs between them is invalid.
+
+		const uint8 ModeInt = static_cast<uint8>(Mode);
+		MD5.Update(&ModeInt, sizeof(ModeInt));
+
+		const uint32 IndicesAccessorIndex = Indices.IsValid() ? Indices.AccessorIndex : MAX_uint32;
+		MD5.Update(reinterpret_cast<const uint8*>(&IndicesAccessorIndex), sizeof(IndicesAccessorIndex));
+
+		HashAttributeIndices(MD5);
+
+		//Extras end up as user defined attributes on the mesh node, so two primitives that disagree on them are not
+		//interchangeable.
+		HashExtras(MD5, Extras);
+
+		//Hashed up front, so that a morph target's signature can never be read as the start of one more of them.
+		const int32 MorphTargetCount = MorphTargets.Num();
+		MD5.Update(reinterpret_cast<const uint8*>(&MorphTargetCount), sizeof(MorphTargetCount));
+
+		//Which morph target is which matters: an instantiation addresses them by name, and the names are handed out
+		//in this order (see FAsset::GenerateNames), so two primitives holding the same displacements in a different
+		//order are not interchangeable.
+		for (const FMorphTarget& MorphTarget : MorphTargets)
+		{
+			const FMD5Hash MorphTargetHash = MorphTarget.GetSignatureHash();
+			MD5.Update(MorphTargetHash.GetBytes(), MorphTargetHash.GetSize());
 		}
 
 		FMD5Hash Hash;
@@ -601,6 +705,58 @@ namespace GLTF
 		FMD5Hash Hash;
 		Hash.Set(MD5);
 		return Hash;
+	}
+
+	FMD5Hash FMesh::GetSignatureHash() const
+	{
+		FMD5 MD5;
+
+		//Hashed up front, so that the mesh's own extras can never be read as one more primitive's signature.
+		const int32 PrimitiveCount = Primitives.Num();
+		MD5.Update(reinterpret_cast<const uint8*>(&PrimitiveCount), sizeof(PrimitiveCount));
+
+		//Every primitive contributes, including the invalid ones the mesh factory will skip: an extra invalid
+		//primitive only costs us a sharing opportunity, while ignoring it here could pair up two meshes whose
+		//primitives no longer line up ordinal for ordinal.
+		for (const FPrimitive& Primitive : Primitives)
+		{
+			const FMD5Hash PrimitiveHash = Primitive.GetSignatureHash();
+			MD5.Update(PrimitiveHash.GetBytes(), PrimitiveHash.GetSize());
+		}
+
+		HashExtras(MD5, Extras);
+
+		//An instantiation addresses the morph targets by name, so two meshes that name theirs differently are not
+		//interchangeable. Order matters as much as the names do, it is what pairs each name with a displacement.
+		//These are the names the file authored: MorphTargetNames holds generated ones by the time the grouping
+		//runs, and those are unique per mesh by construction.
+		const int32 MorphTargetNameCount = AuthoredMorphTargetNames.Num();
+		MD5.Update(reinterpret_cast<const uint8*>(&MorphTargetNameCount), sizeof(MorphTargetNameCount));
+
+		for (const FString& MorphTargetName : AuthoredMorphTargetNames)
+		{
+			HashString(MD5, MorphTargetName);
+		}
+
+		FMD5Hash Hash;
+		Hash.Set(MD5);
+		return Hash;
+	}
+
+	void FMesh::GetSlotOrderedMaterialIndices(TArray<int32>& OutSlotMaterialIndices) const
+	{
+		OutSlotMaterialIndices.Reset();
+
+		for (const FPrimitive& Primitive : Primitives)
+		{
+			//FMeshFactory::FillMeshDescription only creates a polygon group for the primitives it accepts, so we
+			//only end up with one slot per polygon group if we skip the same ones.
+			if (Primitive.IsValid())
+			{
+				//In primitive order and deliberately not sorted, see the note on the declaration.
+				OutSlotMaterialIndices.AddUnique(Primitive.MaterialIndex);
+			}
+		}
 	}
 
 	//This is a helper functions for the validators.

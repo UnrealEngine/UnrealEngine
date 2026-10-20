@@ -481,6 +481,9 @@ namespace GLTF
 				{
 					Mesh.MorphTargetNames.Add(Value->AsString());
 				}
+
+				//Kept aside before FAsset::GenerateNames gets to replace or complete the names above.
+				Mesh.AuthoredMorphTargetNames = Mesh.MorphTargetNames;
 			}
 
 			ProcessExtras(Object, Mesh.Extras, { TEXT("targetNames") });

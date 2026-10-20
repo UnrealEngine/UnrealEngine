@@ -53,22 +53,58 @@ namespace UE::Interchange::Gltf::Private
 		return ClosestIndex;
 	}
 
-	void PatchPolygonGroups(FMeshDescription& MeshDescription, const GLTF::FAsset& GltfAsset)
+	FString MakeMaterialSlotName(const GLTF::FAsset& GltfAsset, const GLTF::FMesh& GltfMesh, int32 SlotOrdinal)
 	{
-		// Patch polygon groups material slot names to match Interchange expectations (rename material slots from indices to material names)
+		if (GltfMesh.IsSharedGeometry())
 		{
-			FStaticMeshAttributes StaticMeshAttributes(MeshDescription);
+			return FString::Printf(TEXT("MaterialSlot_%d"), SlotOrdinal);
+		}
 
-			for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < StaticMeshAttributes.GetPolygonGroupMaterialSlotNames().GetNumElements(); ++MaterialSlotIndex)
+		TArray<int32> SlotMaterialIndices;
+		GltfMesh.GetSlotOrderedMaterialIndices(SlotMaterialIndices);
+
+		const int32 MaterialIndex = SlotMaterialIndices.IsValidIndex(SlotOrdinal) ? SlotMaterialIndices[SlotOrdinal] : INDEX_NONE;
+		if (GltfAsset.Materials.IsValidIndex(MaterialIndex))
+		{
+			return GltfAsset.Materials[MaterialIndex].Name;
+		}
+
+		// No material for this slot: keep the bare index string FMeshFactory wrote, which is what today's import
+		// leaves in place for an INDEX_NONE primitive.
+		return FString::FromInt(MaterialIndex);
+	}
+
+	void PatchPolygonGroups(FMeshDescription& MeshDescription, const GLTF::FAsset& GltfAsset, const GLTF::FMesh& GltfMesh)
+	{
+		// FMeshFactory names each polygon group with the glTF material index as a string. Rename to the slot name
+		// the mesh node's material slot dependencies and the scene nodes' per-instance overrides are keyed on -
+		// these names are MeshAttribute::PolygonGroup::ImportedMaterialSlotName, the same namespace the mesh
+		// factories store in FStaticMaterial::ImportedMaterialSlotName.
+		FStaticMeshAttributes StaticMeshAttributes(MeshDescription);
+		TPolygonGroupAttributesRef<FName> SlotNames = StaticMeshAttributes.GetPolygonGroupMaterialSlotNames();
+
+		TArray<int32> SlotMaterialIndices;
+		GltfMesh.GetSlotOrderedMaterialIndices(SlotMaterialIndices);
+
+		for (int32 PolygonGroupIndex = 0; PolygonGroupIndex < SlotNames.GetNumElements(); ++PolygonGroupIndex)
+		{
+			int32 MaterialIndex = 0;
+			LexFromString(MaterialIndex, *SlotNames[PolygonGroupIndex].ToString());
+
+			// Polygon group order follows FMeshFactory's TSet iteration order, not primitive order, so the slot
+			// ordinal has to be resolved from the material index and never taken from PolygonGroupIndex.
+			const int32 SlotOrdinal = SlotMaterialIndices.IndexOfByKey(MaterialIndex);
+			if (SlotOrdinal == INDEX_NONE)
 			{
-				int32 MaterialIndex = 0;
-				LexFromString(MaterialIndex, *StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex].ToString());
+				continue;
+			}
 
-				if (GltfAsset.Materials.IsValidIndex(MaterialIndex))
-				{
-					const FString MaterialName = GltfAsset.Materials[MaterialIndex].Name;
-					StaticMeshAttributes.GetPolygonGroupMaterialSlotNames()[MaterialSlotIndex] = *MaterialName;
-				}
+			// A shared mesh names every slot, including one with no material: a member may override a slot the
+			// source leaves at INDEX_NONE, and the override needs that slot to exist by name. An unshared mesh
+			// keeps today's behaviour exactly, renaming only where the material resolves.
+			if (GltfMesh.IsSharedGeometry() || GltfAsset.Materials.IsValidIndex(MaterialIndex))
+			{
+				SlotNames[PolygonGroupIndex] = *MakeMaterialSlotName(GltfAsset, GltfMesh, SlotOrdinal);
 			}
 		}
 	}
@@ -132,7 +168,7 @@ namespace UE::Interchange::Gltf::Private
 		MeshFactory.SetUniformScale(GltfUnitConversionMultiplier); // GLTF is in meters while UE is in centimeters
 		MeshFactory.FillMeshDescription(GltfMesh, MeshGlobalTransform, &MeshDescription);
 
-		PatchPolygonGroups(MeshDescription, GltfAsset);
+		PatchPolygonGroups(MeshDescription, GltfAsset, GltfMesh);
 
 		const GLTF::FSkinInfo& Skin = GltfAsset.Skins[SkinIndex];
 
@@ -259,7 +295,7 @@ namespace UE::Interchange::Gltf::Private
 		MeshFactory.SetUniformScale(GltfUnitConversionMultiplier); // GLTF is in meters while UE is in centimeters
 		MeshFactory.FillMeshDescription(GltfMesh, MeshGlobalTransform, &MeshDescription, MorphTargetWeights);
 
-		PatchPolygonGroups(MeshDescription, GltfAsset);
+		PatchPolygonGroups(MeshDescription, GltfAsset, GltfMesh);
 
 		PrintGltfMessages(MeshFactory);
 

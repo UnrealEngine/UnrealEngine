@@ -77,6 +77,7 @@ namespace UE::Interchange
 
 				FInterchangeLODMeshData SkeletonRelativeEntry = LODMeshDataExtended;
 				SkeletonRelativeEntry.Transform = LODMeshDataExtended.Transform * Helper.InverseGlobalTransform;
+				SkeletonRelativeEntry.ContributingNodeUid = OriginalInstantiatingNodeUid; //The base struct has no node to copy, the derived one carries it as a pointer.
 				LODContainerNode->AddLODMeshDataForLODIndex(0, SkeletonRelativeEntry);
 
 				//Create SceneNode:

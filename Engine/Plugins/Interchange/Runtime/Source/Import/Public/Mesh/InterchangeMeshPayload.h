@@ -68,6 +68,11 @@ namespace UE
 			FString MeshName;
 			TOptional<UE::Interchange::FMeshPayloadData> PayloadData;
 			FTransform Transform = FTransform::Identity;
+
+			/* Node this contribution came from: the scene node instancing it, or the mesh node itself where nothing
+			   does. A factory combining several instances into one asset needs it to look up the material slot names
+			   the pipeline assigned them. */
+			FString ContributingNodeUid;
 		};
 	}//ns Interchange
 }//ns UE
