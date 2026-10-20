@@ -47,7 +47,10 @@ namespace UE::Audio::Insights
 		bool CanSpawnTab(const FSpawnTabArgs& Args) const;
 		TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
 
+		void OnSessionChangedEvent();
 		void OnSessionAnalysisCompletedEvent();
+
+		bool QueryIsAudioTrace() const;
 
 		bool Tick(float DeltaTime);
 
@@ -57,6 +60,7 @@ namespace UE::Audio::Insights
 		bool bIsInitialized = false;
 		bool bIsEditorTrace = false;
 		bool bCanSpawnTab   = false;
+		bool bIsAudioTraceCheckDone = false;
 
 		FTickerDelegate OnTick;
 		FTSTicker::FDelegateHandle OnTickHandle;

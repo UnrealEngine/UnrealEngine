@@ -39,6 +39,7 @@ public:
 	virtual void RequestChannelUpdate() = 0;
 	virtual void ResetTicker() = 0;
 	virtual bool TraceControllerIsAvailable() const = 0;
+	virtual bool GetAudioTracesAreEnabled() const = 0;
 #else
 	virtual bool IsAudioInsightsTrace() const = 0;
 #endif // !WITH_EDITOR

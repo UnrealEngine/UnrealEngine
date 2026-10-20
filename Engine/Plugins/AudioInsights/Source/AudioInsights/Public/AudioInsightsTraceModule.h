@@ -69,6 +69,7 @@ namespace UE::Audio::Insights
 		UE_API virtual void RequestChannelUpdate() override;
 		UE_API virtual void ResetTicker() override;
 		UE_API virtual bool TraceControllerIsAvailable() const override;
+		UE_API virtual bool GetAudioTracesAreEnabled() const override;
 #else
 		virtual bool IsAudioInsightsTrace() const override { return bIsAudioInsightsTrace; }
 #endif // !WITH_EDITOR
@@ -89,7 +90,6 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		UE_API bool IsSessionInfoAvailable() const;
-		UE_API bool GetAudioTracesAreEnabled() const;
 		UE_API void SendDiscoveryRequestToTraceController() const;
 		UE_API void OnSessionsUpdated();
 

@@ -6,6 +6,7 @@
 #include "AudioInsightsTraceModule.h"
 #include "AudioInsightsStyle.h"
 #include "CoreGlobals.h"
+#include "Framework/Docking/TabManager.h"
 #include "Insights/IInsightsManager.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/StoreClient.h"
@@ -58,6 +59,7 @@ namespace UE::Audio::Insights
 			TSharedPtr<::Insights::IInsightsManager> InsightsManager = UnrealInsightsModule.GetInsightsManager();
 			if (InsightsManager.IsValid())
 			{
+				InsightsManager->GetSessionChangedEvent().AddSP(this, &FAudioInsightsComponent::OnSessionChangedEvent);
 				InsightsManager->GetSessionAnalysisCompletedEvent().AddSP(this, &FAudioInsightsComponent::OnSessionAnalysisCompletedEvent);
 			}
 		}
@@ -88,6 +90,8 @@ namespace UE::Audio::Insights
 
 		if (Config.bIsAvailable)
 		{
+			InsightsModule.AddMajorTabToDefaultLayout(TabName);
+
 			// Register tab spawner for the Audio Insights.
 			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName,
 				FOnSpawnTab::CreateRaw(this,  &FAudioInsightsComponent::SpawnTab), 
@@ -129,6 +133,12 @@ namespace UE::Audio::Insights
 		OnTabSpawn.Broadcast();
 
 		return DockTab;
+	}
+
+	void FAudioInsightsComponent::OnSessionChangedEvent()
+	{
+		// A trace loaded in the same Unreal Insights instance gets its own audio channel check
+		bIsAudioTraceCheckDone = false;
 	}
 
 	void FAudioInsightsComponent::OnSessionAnalysisCompletedEvent()
@@ -207,6 +217,22 @@ namespace UE::Audio::Insights
 		return false;
 	}
 
+	bool FAudioInsightsComponent::QueryIsAudioTrace() const
+	{
+		const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();
+
+		if (Session.IsValid())
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+			return FAudioInsightsModule::GetChecked().GetTraceModule().GetAudioTracesAreEnabled();
+		}
+
+		return false;
+	}
+
 	bool FAudioInsightsComponent::Tick(float DeltaTime)
 	{
 		if (!bCanSpawnTab)
@@ -230,6 +256,26 @@ namespace UE::Audio::Insights
 				}
 
 				bCanSpawnTab = true;
+			}
+		}
+
+		if (bCanSpawnTab && !bIsAudioTraceCheckDone)
+		{
+			// Read before the query, so a trace that completes in between still gets its final channel list checked
+			const bool bIsAnalysisComplete = IsSessionAnalysisComplete();
+
+			if (QueryIsAudioTrace())
+			{
+				bIsAudioTraceCheckDone = true;
+
+				if (FGlobalTabmanager::Get()->HasTabSpawner(ComponentPrivate::TabName))
+				{
+					FGlobalTabmanager::Get()->TryInvokeTab(ComponentPrivate::TabName, true /*bInvokeAsInactive*/);
+				}
+			}
+			else if (bIsAnalysisComplete)
+			{
+				bIsAudioTraceCheckDone = true;
 			}
 		}
 
