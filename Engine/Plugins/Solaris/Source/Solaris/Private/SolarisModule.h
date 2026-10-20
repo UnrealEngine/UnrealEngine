@@ -342,9 +342,9 @@ private:
 	FVersePluginContentInfo* FindOrAddMountedPlugin(const TSharedRef<IPlugin>& Plugin);
 	bool FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin);
 	void RemoveMountedPlugin(const TSharedRef<IPlugin>& Plugin);
-	// Sets the Verse/MaxContentPackageMB and Verse/MaxAssetsPackageMB CSV stats to the uncompressed size of the largest
-	// mounted `_Verse` and `_Verse/Assets` packages, each of which is decompressed in one read.
-	void UpdateMaxPackageSizeCsvStats() const;
+	// Sets the Verse/TotalContentPackageMB and Verse/TotalAssetsPackageMB CSV stats to the summed uncompressed size of every mounted
+	// module's `_Verse` and `_Verse/Assets` packages, and logs ChangedPlugins' packages with the per-category and combined totals.
+	void UpdateTotalPackageSizeCsvStats(TConstArrayView<TSharedRef<IPlugin>> ChangedPlugins, bool bMounted) const;
 	void OnNewPluginMounted(IPlugin& Plugin);
 	void OnPluginUnmounted(IPlugin& Plugin);
 	void OnPostEngineInit();

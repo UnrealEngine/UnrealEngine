@@ -1956,8 +1956,8 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 		{
 			bAllPluginsAreCooked &= FindCookedVerseContent(CurrentPlugin);
 		}
+		UpdateTotalPackageSizeCsvStats(DeferredPluginsToHandle, /*bMounted*/ true);
 		DeferredPluginsToHandle.Empty();
-		UpdateMaxPackageSizeCsvStats();
 	}
 #if WITH_VERSE_COMPILER
 	if (bShouldScheduleBuild)
@@ -2102,11 +2102,11 @@ void FSolarisModule::RemoveMountedPlugin(const TSharedRef<IPlugin>& Plugin)
 	if (ensure(FoundIndex != INDEX_NONE))
 	{
 		VerseMountedPlugins.RemoveAt(FoundIndex);
-		UpdateMaxPackageSizeCsvStats();
+		UpdateTotalPackageSizeCsvStats(MakeArrayView(&Plugin, 1), /*bMounted*/ false);
 	}
 }
 
-void FSolarisModule::UpdateMaxPackageSizeCsvStats() const
+void FSolarisModule::UpdateTotalPackageSizeCsvStats(TConstArrayView<TSharedRef<IPlugin>> ChangedPlugins, bool bMounted) const
 {
 #if CSV_PROFILER_STATS
 	auto GetUncompressedPackageSize = [](FStringView PackageName) -> uint64
@@ -2115,18 +2115,43 @@ void FSolarisModule::UpdateMaxPackageSizeCsvStats() const
 		return ChunkSize.IsOk() ? ChunkSize.ValueOrDie() : 0;
 	};
 
-	uint64 MaxContentPackageBytes = 0;
-	uint64 MaxAssetsPackageBytes = 0;
+	uint64 TotalContentPackageBytes = 0;
+	uint64 TotalAssetsPackageBytes = 0;
 	for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
 	{
 		const FStringView MountPointName(MountedPlugin.Plugin->GetName());
-		MaxContentPackageBytes = FMath::Max(MaxContentPackageBytes, GetUncompressedPackageSize(Verse::Names::GetUPackagePathForContent(MountPointName)));
-		MaxAssetsPackageBytes = FMath::Max(MaxAssetsPackageBytes, GetUncompressedPackageSize(Verse::Names::GetUPackagePathForAssets(MountPointName)));
+		TotalContentPackageBytes += GetUncompressedPackageSize(Verse::Names::GetUPackagePathForContent(MountPointName));
+		TotalAssetsPackageBytes += GetUncompressedPackageSize(Verse::Names::GetUPackagePathForAssets(MountPointName));
 	}
-	static TCsvPersistentCustomStat<float>* MaxContentPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("MaxContentPackageMB", CSV_CATEGORY_INDEX(Verse));
-	static TCsvPersistentCustomStat<float>* MaxAssetsPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("MaxAssetsPackageMB", CSV_CATEGORY_INDEX(Verse));
-	MaxContentPackageMBStat->Set(float(MaxContentPackageBytes) / (1024.0f * 1024.0f));
-	MaxAssetsPackageMBStat->Set(float(MaxAssetsPackageBytes) / (1024.0f * 1024.0f));
+	static TCsvPersistentCustomStat<float>* TotalContentPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("TotalContentPackageMB", CSV_CATEGORY_INDEX(Verse));
+	static TCsvPersistentCustomStat<float>* TotalAssetsPackageMBStat = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat("TotalAssetsPackageMB", CSV_CATEGORY_INDEX(Verse));
+	const float TotalContentPackageMB = float(TotalContentPackageBytes) / (1024.0f * 1024.0f);
+	const float TotalAssetsPackageMB = float(TotalAssetsPackageBytes) / (1024.0f * 1024.0f);
+	TotalContentPackageMBStat->Set(TotalContentPackageMB);
+	TotalAssetsPackageMBStat->Set(TotalAssetsPackageMB);
+
+	const float TotalVersePackageMB = TotalContentPackageMB + TotalAssetsPackageMB;
+	// Fixed-width columns keep consecutive lines aligned; 51 is the length of a GUID mount point's `_Verse/Assets` package name
+	// and the friendly name after it says which module the GUID is.
+	auto LogChangedPackageSize = [&GetUncompressedPackageSize, bMounted, TotalVersePackageMB](const IPlugin& Plugin, const TCHAR* PackageName, const TCHAR* Category, float CategoryTotalMB)
+	{
+		const float PackageMB = float(GetUncompressedPackageSize(PackageName)) / (1024.0f * 1024.0f);
+		// Skips packages that would print as 0.00MB
+		if (PackageMB >= 0.005f)
+		{
+			UE_LOGF(LogSolaris, Log, "[%6.2fMB] [%ls total %6.2fMB] [Verse total %6.2fMB] %ls %-51ls %ls",
+				PackageMB, Category, CategoryTotalMB, TotalVersePackageMB,
+				bMounted ? TEXT("mounted  ") : TEXT("unmounted"), PackageName, *Plugin.GetFriendlyName());
+		}
+	};
+	for (const TSharedRef<IPlugin>& Plugin : ChangedPlugins)
+	{
+		const FStringView MountPointName(Plugin->GetName());
+		TStringBuilder<Verse::Names::DefaultNameLength> ContentPackageName = Verse::Names::GetUPackagePathForContent(MountPointName);
+		TStringBuilder<Verse::Names::DefaultNameLength> AssetsPackageName = Verse::Names::GetUPackagePathForAssets(MountPointName);
+		LogChangedPackageSize(*Plugin, *ContentPackageName, TEXT("Content"), TotalContentPackageMB);
+		LogChangedPackageSize(*Plugin, *AssetsPackageName, TEXT("Assets "), TotalAssetsPackageMB);
+	}
 #endif
 }
 
