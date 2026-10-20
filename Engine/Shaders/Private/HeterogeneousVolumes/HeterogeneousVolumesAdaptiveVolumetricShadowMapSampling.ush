@@ -18,12 +18,9 @@
 
 // Adaptive Volumetric Shadow Map implementation
 
+// Keep per-face data in uniform buffers: dynamically indexed local arrays can spill to scratch memory.
 struct FAdaptiveVolumetricShadowMap
 {
-	float4x4 TranslatedWorldToShadow[6];
-	float3 TranslatedWorldOrigin[6];
-	float4 TranslatedWorldPlane[6];
-	float4 SplitDepths[6];
 	float DownsampleFactor;
 
 	int2 Resolution;
@@ -31,12 +28,57 @@ struct FAdaptiveVolumetricShadowMap
 	int MaxSampleCount;
 	bool bIsEmpty;
 	bool bIsDirectionalLight;
+	bool bIsCameraShadowMap;
 
 	StructuredBuffer<uint4> IndirectionBuffer;
 	StructuredBuffer<uint> SampleBuffer;
 	Texture2D<float4> RadianceTexture;
 	SamplerState TextureSampler;
 };
+
+float4x4 AVSM_GetTranslatedWorldToShadow(inout FAdaptiveVolumetricShadowMap ShadowMap, int Face)
+{
+#if USE_CAMERA_AVSM
+	if (ShadowMap.bIsCameraShadowMap)
+	{
+		return CameraAVSM.TranslatedWorldToShadow[Face];
+	}
+#endif // USE_CAMERA_AVSM
+	return AVSM.TranslatedWorldToShadow[Face];
+}
+
+float3 AVSM_GetTranslatedWorldOrigin(inout FAdaptiveVolumetricShadowMap ShadowMap, int Face)
+{
+#if USE_CAMERA_AVSM
+	if (ShadowMap.bIsCameraShadowMap)
+	{
+		return CameraAVSM.TranslatedWorldOrigin[Face].xyz;
+	}
+#endif // USE_CAMERA_AVSM
+	return AVSM.TranslatedWorldOrigin[Face].xyz;
+}
+
+float4 AVSM_GetTranslatedWorldPlane(inout FAdaptiveVolumetricShadowMap ShadowMap, int Face)
+{
+#if USE_CAMERA_AVSM
+	if (ShadowMap.bIsCameraShadowMap)
+	{
+		return CameraAVSM.TranslatedWorldPlane[Face];
+	}
+#endif // USE_CAMERA_AVSM
+	return AVSM.TranslatedWorldPlane[Face];
+}
+
+float4 AVSM_GetSplitDepths(inout FAdaptiveVolumetricShadowMap ShadowMap, int Face)
+{
+#if USE_CAMERA_AVSM
+	if (ShadowMap.bIsCameraShadowMap)
+	{
+		return CameraAVSM.SplitDepths[Face];
+	}
+#endif // USE_CAMERA_AVSM
+	return AVSM.SplitDepths[Face];
+}
 
 bool AVSM_PixelAndDepth(
 	inout FAdaptiveVolumetricShadowMap ShadowMap,
@@ -48,7 +90,7 @@ bool AVSM_PixelAndDepth(
 {
 	Depth = 0.0;
 	Pixel = -1;
-	float4 ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face]);
+	float4 ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), AVSM_GetTranslatedWorldToShadow(ShadowMap, Face));
 	if (ShadowPositionAsFloat4.w > 0)
 	{
 		float3 ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
@@ -57,7 +99,8 @@ bool AVSM_PixelAndDepth(
 			Pixel = clamp(ShadowPosition.xy * ShadowMap.Resolution - 0.5, 0, ShadowMap.Resolution - 1);
 			if (ShadowMap.bIsDirectionalLight)
 			{
-				Depth = dot(ShadowMap.TranslatedWorldPlane[Face].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face].w;
+				const float4 TranslatedWorldPlane = AVSM_GetTranslatedWorldPlane(ShadowMap, Face);
+				Depth = dot(TranslatedWorldPlane.xyz, TranslatedWorldPosition) + TranslatedWorldPlane.w;
 			}
 			return true;
 		}
@@ -450,7 +493,7 @@ float AVSM_SampleTransmittance(
 		// Find the highest quality cascade for the shade point
 		for (; Face[1] > 0; --Face[1])
 		{
-			float Far = ShadowMap.SplitDepths[Face[1]].y;
+			float Far = AVSM_GetSplitDepths(ShadowMap, Face[1]).y;
 			if (Depth <= Far)
 			{
 				break;
@@ -459,16 +502,17 @@ float AVSM_SampleTransmittance(
 		Face[0] = max(Face[1] - 1, 0);
 
 		// Apply near-far distance fades
-		float Near = ShadowMap.SplitDepths[Face[1]].x;
-		float NearFadeDist = ShadowMap.SplitDepths[Face[1]].z;
+		const float4 SplitDepths = AVSM_GetSplitDepths(ShadowMap, Face[1]);
+		float Near = SplitDepths.x;
+		float NearFadeDist = SplitDepths.z;
 		if (Depth - Near < NearFadeDist)
 		{
 			Alpha = saturate((Depth - Near) / NearFadeDist);
 			Face[0] = min(Face[1] + 1, ShadowMap.NumShadowMatrices - 1);
 		}
 
-		float Far = ShadowMap.SplitDepths[Face[1]].y;
-		float FarFadeDist = ShadowMap.SplitDepths[Face[1]].w;
+		float Far = SplitDepths.y;
+		float FarFadeDist = SplitDepths.w;
 		if (Far - Depth < FarFadeDist)
 		{
 			Alpha = saturate((Far - Depth) / FarFadeDist);
@@ -477,7 +521,7 @@ float AVSM_SampleTransmittance(
 	}
 	else if (AVSM.NumShadowMatrices > 1)
 	{
-		float3 LightDir = TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[0];
+		float3 LightDir = TranslatedWorldPosition - AVSM_GetTranslatedWorldOrigin(ShadowMap, 0);
 		float3 LightDirAbs = abs(LightDir);
 
 		Face[0] = LightDirAbs[1] > LightDirAbs[0] ? 1 : 0;
@@ -491,17 +535,18 @@ float AVSM_SampleTransmittance(
 	float3 ShadowPosition = 0;
 	for (int Index = 0; Index < 2; ++Index)
 	{
-		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), AVSM_GetTranslatedWorldToShadow(ShadowMap, Face[Index]));
 		if (ShadowPositionAsFloat4.w > 0)
 		{
 			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
 			if (all(ShadowPosition.xyz > 0) || all(ShadowPosition.xy < 1))
 			{
 				float2 ShadowMapCoord = clamp(ShadowPosition.xy * ShadowMap.Resolution - 0.5, 0, ShadowMap.Resolution - 1);
-				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
+				float ShadowZ = length(TranslatedWorldPosition - AVSM_GetTranslatedWorldOrigin(ShadowMap, Face[Index]));
 				if (ShadowMap.bIsDirectionalLight)
 				{
-					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
+					const float4 TranslatedWorldPlane = AVSM_GetTranslatedWorldPlane(ShadowMap, Face[Index]);
+					ShadowZ = dot(TranslatedWorldPlane.xyz, TranslatedWorldPosition) + TranslatedWorldPlane.w;
 				}
 
 #define BILINEAR_INTERPOLATION 1
@@ -540,20 +585,13 @@ float AVSM_SampleTransmittance(
 FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMap()
 {
 	FAdaptiveVolumetricShadowMap ShadowMap;
-	for (int i = 0; i < 6; ++i)
-	{
-		ShadowMap.TranslatedWorldToShadow[i] = AVSM.TranslatedWorldToShadow[i];
-		ShadowMap.TranslatedWorldOrigin[i] = AVSM.TranslatedWorldOrigin[i].xyz;
-		ShadowMap.TranslatedWorldPlane[i] = AVSM.TranslatedWorldPlane[i];
-		ShadowMap.SplitDepths[i] = AVSM.SplitDepths[i];
-	}
-
 	ShadowMap.Resolution = AVSM.Resolution;
 	ShadowMap.DownsampleFactor = AVSM.DownsampleFactor;
 	ShadowMap.NumShadowMatrices = AVSM.NumShadowMatrices;
 	ShadowMap.MaxSampleCount = AVSM.MaxSampleCount;
 	ShadowMap.bIsEmpty = AVSM.bIsEmpty;
 	ShadowMap.bIsDirectionalLight = AVSM.bIsDirectionalLight;
+	ShadowMap.bIsCameraShadowMap = false;
 
 	ShadowMap.IndirectionBuffer = AVSM.IndirectionBuffer;
 	ShadowMap.SampleBuffer = AVSM.SampleBuffer;
@@ -567,20 +605,13 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMapForCamera()
 {
 	FAdaptiveVolumetricShadowMap ShadowMap;
 #if USE_CAMERA_AVSM
-	for (int i = 0; i < 6; ++i)
-	{
-		ShadowMap.TranslatedWorldToShadow[i] = CameraAVSM.TranslatedWorldToShadow[i];
-		ShadowMap.TranslatedWorldOrigin[i] = CameraAVSM.TranslatedWorldOrigin[i].xyz;
-		ShadowMap.TranslatedWorldPlane[i] = CameraAVSM.TranslatedWorldPlane[i];
-		ShadowMap.SplitDepths[i] = CameraAVSM.SplitDepths[i];
-	}
-
 	ShadowMap.Resolution = CameraAVSM.Resolution;
 	ShadowMap.DownsampleFactor = CameraAVSM.DownsampleFactor;
 	ShadowMap.NumShadowMatrices = CameraAVSM.NumShadowMatrices;
 	ShadowMap.MaxSampleCount = CameraAVSM.MaxSampleCount;
 	ShadowMap.bIsEmpty = CameraAVSM.bIsEmpty;
 	ShadowMap.bIsDirectionalLight = CameraAVSM.bIsDirectionalLight;
+	ShadowMap.bIsCameraShadowMap = true;
 
 	ShadowMap.IndirectionBuffer = CameraAVSM.IndirectionBuffer;
 	ShadowMap.SampleBuffer = CameraAVSM.SampleBuffer;
@@ -621,10 +652,6 @@ float4 AVSM_SampleCameraRadianceAndTransmittance4(
 
 struct FBeerShadowMap
 {
-	float4x4 TranslatedWorldToShadow[6];
-	float3 TranslatedWorldOrigin[6];
-	float4 TranslatedWorldPlane[6];
-	float4 SplitDepths[6];
 	float DownsampleFactor;
 
 	int2 Resolution;
@@ -641,14 +668,6 @@ struct FBeerShadowMap
 FBeerShadowMap GetBeerShadowMap()
 {
 	FBeerShadowMap ShadowMap;
-	for (int i = 0; i < 6; ++i)
-	{
-		ShadowMap.TranslatedWorldToShadow[i] = BeerShadowMap.TranslatedWorldToShadow[i];
-		ShadowMap.TranslatedWorldOrigin[i] = BeerShadowMap.TranslatedWorldOrigin[i].xyz;
-		ShadowMap.TranslatedWorldPlane[i] = BeerShadowMap.TranslatedWorldPlane[i];
-		ShadowMap.SplitDepths[i] = BeerShadowMap.SplitDepths[i];
-	}
-
 	ShadowMap.Resolution = BeerShadowMap.Resolution;
 	ShadowMap.DownsampleFactor = BeerShadowMap.DownsampleFactor;
 	ShadowMap.NumShadowMatrices = BeerShadowMap.NumShadowMatrices;
@@ -711,7 +730,7 @@ float BeerShadowMap_SampleTransmittanceSimple(
 	float3 ShadowPosition = 0;
 	for (int Index = 0; Index < 1; ++Index)
 	{
-		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), BeerShadowMap.TranslatedWorldToShadow[Face[Index]]);
 		if (ShadowPositionAsFloat4.w > 0)
 		{
 			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
@@ -725,10 +744,10 @@ float BeerShadowMap_SampleTransmittanceSimple(
 
 			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
 			{
-				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
+				float ShadowZ = length(TranslatedWorldPosition - BeerShadowMap.TranslatedWorldOrigin[Face[Index]].xyz);
 				if (ShadowMap.bIsDirectionalLight)
 				{
-					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
+					ShadowZ = dot(BeerShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + BeerShadowMap.TranslatedWorldPlane[Face[Index]].w;
 				}
 
 #define BILINEAR_INTERPOLATION 1
@@ -791,7 +810,7 @@ float BeerShadowMap_SampleTransmittance(
 		// Find the highest quality cascade for the shade point
 		for (; Face[1] > 0; --Face[1])
 		{
-			float Far = ShadowMap.SplitDepths[Face[1]].y;
+			float Far = BeerShadowMap.SplitDepths[Face[1]].y;
 			if (Depth <= Far)
 			{
 				break;
@@ -800,16 +819,16 @@ float BeerShadowMap_SampleTransmittance(
 		Face[0] = max(Face[1] - 1, 0);
 
 		// Apply near-far distance fades
-		float Near = ShadowMap.SplitDepths[Face[1]].x;
-		float NearFadeDist = ShadowMap.SplitDepths[Face[1]].z;
+		float Near = BeerShadowMap.SplitDepths[Face[1]].x;
+		float NearFadeDist = BeerShadowMap.SplitDepths[Face[1]].z;
 		if (Depth - Near < NearFadeDist)
 		{
 			Alpha = saturate((Depth - Near) / NearFadeDist);
 			Face[0] = min(Face[1] + 1, ShadowMap.NumShadowMatrices - 1);
 		}
 
-		float Far = ShadowMap.SplitDepths[Face[1]].y;
-		float FarFadeDist = ShadowMap.SplitDepths[Face[1]].w;
+		float Far = BeerShadowMap.SplitDepths[Face[1]].y;
+		float FarFadeDist = BeerShadowMap.SplitDepths[Face[1]].w;
 		if (Far - Depth < FarFadeDist)
 		{
 			Alpha = saturate((Far - Depth) / FarFadeDist);
@@ -818,7 +837,7 @@ float BeerShadowMap_SampleTransmittance(
 	}
 	else if (BeerShadowMap.NumShadowMatrices > 1)
 	{
-		float3 LightDir = TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[0];
+		float3 LightDir = TranslatedWorldPosition - BeerShadowMap.TranslatedWorldOrigin[0].xyz;
 		float3 LightDirAbs = abs(LightDir);
 
 		Face[0] = LightDirAbs[1] > LightDirAbs[0] ? 1 : 0;
@@ -832,7 +851,7 @@ float BeerShadowMap_SampleTransmittance(
 	float3 ShadowPosition = 0;
 	for (int Index = 0; Index < 2; ++Index)
 	{
-		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), ShadowMap.TranslatedWorldToShadow[Face[Index]]);
+		ShadowPositionAsFloat4 = mul(float4(TranslatedWorldPosition, 1), BeerShadowMap.TranslatedWorldToShadow[Face[Index]]);
 		if (ShadowPositionAsFloat4.w > 0)
 		{
 			ShadowPosition = ShadowPositionAsFloat4.xyz / ShadowPositionAsFloat4.w;
@@ -846,10 +865,10 @@ float BeerShadowMap_SampleTransmittance(
 
 			if (all(ShadowPosition > ClipUV[0]) && all(ShadowPosition < ClipUV[1]))
 			{
-				float ShadowZ = length(TranslatedWorldPosition - ShadowMap.TranslatedWorldOrigin[Face[Index]]);
+				float ShadowZ = length(TranslatedWorldPosition - BeerShadowMap.TranslatedWorldOrigin[Face[Index]].xyz);
 				if (ShadowMap.bIsDirectionalLight)
 				{
-					ShadowZ = dot(ShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + ShadowMap.TranslatedWorldPlane[Face[Index]].w;
+					ShadowZ = dot(BeerShadowMap.TranslatedWorldPlane[Face[Index]].xyz, TranslatedWorldPosition) + BeerShadowMap.TranslatedWorldPlane[Face[Index]].w;
 				}
 
 #define BILINEAR_INTERPOLATION 1
