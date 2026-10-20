@@ -26,7 +26,7 @@
 
 // If Chaos outfit asset derived data needs to be rebuilt (new format, serialization differences, etc.) replace the version GUID below with a new one.
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
-#define UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION TEXT("6B04665BB7A942CFABB6085C05807474")
+#define UE_CHAOS_OUTFIT_ASSET_DERIVED_DATA_VERSION TEXT("B04F07137A084AD3B32C0603484AD4BC")
 
 UChaosOutfitAsset::UChaosOutfitAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

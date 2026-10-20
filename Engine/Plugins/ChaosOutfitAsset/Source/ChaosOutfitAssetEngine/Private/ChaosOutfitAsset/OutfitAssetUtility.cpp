@@ -220,7 +220,7 @@ namespace UE::Chaos::OutfitAsset
 		return VertexUVs;
 	}
 
-	TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight, const TArray<int32>* const BoneMap)
+	TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight)
 	{
 		checkf(SkinWeightVertexBuffer.Use16BitBoneWeight() || !bUse16BitBoneWeight, TEXT("Weights can only be read from 8bit to 8bit, or 8bit to 16bit, but not 16bit to 8bit."));
 		const bool bRenormalizeTo16BitBoneWeight = bUse16BitBoneWeight && !SkinWeightVertexBuffer.Use16BitBoneWeight();
@@ -244,8 +244,8 @@ namespace UE::Chaos::OutfitAsset
 				uint16 TotalInfluenceWeight = 0;
 				for (uint32 InfluenceIndex = 0; InfluenceIndex < MaxBoneInfluences; ++InfluenceIndex)
 				{
-					SkinWeight.InfluenceBones[InfluenceIndex] = SkinWeightVertexBuffer.GetBoneIndex(VertexIndex, InfluenceIndex) << 8;
-					SkinWeight.InfluenceWeights[InfluenceIndex] = SkinWeightVertexBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+					SkinWeight.InfluenceBones[InfluenceIndex] = SkinWeightVertexBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
+					SkinWeight.InfluenceWeights[InfluenceIndex] = SkinWeightVertexBuffer.GetBoneWeight(VertexIndex, InfluenceIndex) << 8;
 					TotalInfluenceWeight += SkinWeight.InfluenceWeights[InfluenceIndex];
 				}
 				SkinWeight.InfluenceWeights[0] += TNumericLimits<uint16>::Max() - TotalInfluenceWeight;
@@ -257,8 +257,15 @@ namespace UE::Chaos::OutfitAsset
 				SkinWeight.InfluenceWeights[InfluenceIndex] = 0;
 			}
 		}
+		return SkinWeights;
+	}
+
+	TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight, const TArray<int32>* const BoneMap)
+	{
+		TArray<FSkinWeightInfo> SkinWeights = GetSkinWeights(SkinWeightVertexBuffer, bUse16BitBoneWeight);
 		if (BoneMap)
 		{
+			const uint32 MaxBoneInfluences = SkinWeightVertexBuffer.GetMaxBoneInfluences();
 			for (FSkinWeightInfo& SkinWeight : SkinWeights)
 			{
 				for (uint32 InfluenceIndex = 0; InfluenceIndex < MaxBoneInfluences; ++InfluenceIndex)

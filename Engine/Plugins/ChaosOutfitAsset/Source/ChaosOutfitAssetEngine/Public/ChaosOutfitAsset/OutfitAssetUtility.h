@@ -36,7 +36,10 @@ namespace UE::Chaos::OutfitAsset
 
 	CHAOSOUTFITASSETENGINE_API TArray<FVector2f> GetVertexUVs(const FStaticMeshVertexBuffer& StaticMeshVertexBuffer, const uint32 MaxTexCoords);
 
-	CHAOSOUTFITASSETENGINE_API TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight, const TArray<int32>* const BoneMap = nullptr);
+	CHAOSOUTFITASSETENGINE_API TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight);
+
+	UE_DEPRECATED(6.0, "Skin weight bone indices are local to their render section's BoneMap and must not be remapped, use the GetSkinWeights overload without a BoneMap instead.")
+	CHAOSOUTFITASSETENGINE_API TArray<FSkinWeightInfo> GetSkinWeights(const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const bool bUse16BitBoneWeight, const TArray<int32>* const BoneMap);
 
 	CHAOSOUTFITASSETENGINE_API TArray<FColor> GetVertexColors(const FStaticMeshVertexBuffers& StaticMeshVertexBuffers);
 
