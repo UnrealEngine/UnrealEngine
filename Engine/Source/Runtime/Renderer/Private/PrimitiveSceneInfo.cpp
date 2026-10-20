@@ -271,7 +271,13 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(FRayTracingInstanceData& Instanc
 
 	if (SegmentCount > 0)
 	{
-		InstanceData.SBTAllocation = Scene->RayTracingSBT.AllocateStaticRange(SegmentCount, RayTracingGeometry, InstanceData.CachedMeshCommandFlags);
+		TConstArrayView<FRayTracingMeshCommand> MeshCommands;
+		if (InstanceData.NumCachedMeshCommands > 0)
+		{
+			MeshCommands = MakeArrayView(&Scene->CachedRayTracingMeshCommands[InstanceData.BaseCachedMeshCommandIndex], InstanceData.NumCachedMeshCommands);
+		}
+
+		InstanceData.SBTAllocation = Scene->RayTracingSBT.AllocateStaticRange(SegmentCount, RayTracingGeometry, InstanceData.CachedMeshCommandFlags, MeshCommands);
 
 		if (InstanceData.SBTAllocation != nullptr)
 		{

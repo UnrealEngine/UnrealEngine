@@ -334,22 +334,64 @@ namespace RayTracing
 		uint8 bIsHairStrands : 1 = false;
 		FRayTracingInstanceMaskAndFlags MaskAndFlags;
 
-		uint64 InstancingKey() const
+		bool HasSBTAllocation() const
 		{
-			uint64 Key = CachedMeshCommandFlags.CachedMeshCommandHash;
-			Key ^= uint64(MaskAndFlags.Mask) << 32;
-			Key ^= uint64(MaskAndFlags.Flags) << 40;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsOpaque ? 0x1ull << 48 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsCastShadow ? 0x1ull << 49 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsCastShadow ? 0x1ull << 50 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsDecal ? 0x1ull << 51 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsDecal ? 0x1ull << 52 : 0x0;
-			Key ^= CachedMeshCommandFlags.bTwoSided ? 0x1ull << 53 : 0x0;
-			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 54 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 55 : 0x0;
-			Key ^= uint64(LightingChannelMask) << 56;
-			Key ^= uint64(bIsHairStrands) << 59;
-			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
+			return InstanceContributionToHitGroupIndexBase != INDEX_NONE || InstanceContributionToHitGroupIndexDecal != INDEX_NONE;
+		}
+	};
+
+	/**
+	 * Exact identity used to batch primitives into a single auto instance.
+	 * Static SBT allocations are only shared when the full mesh commands match, so the SBT record indices identify the shader bindings
+	 * without relying on the cached mesh command hash (which can collide).
+	 */
+	struct FAutoInstanceKey
+	{
+		const FRHIRayTracingGeometry* GeometryRHI = nullptr;
+		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
+		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
+		uint32 CachedMeshCommandFlagsData = 0;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
+		uint8 LightingChannelMask = 0;
+		bool bIsHairStrands = false;
+
+		FAutoInstanceKey() = default;
+
+		explicit FAutoInstanceKey(const FRelevantPrimitive& RelevantPrimitive)
+			: GeometryRHI(RelevantPrimitive.RayTracingGeometry->GetRHI())
+			, InstanceContributionToHitGroupIndexBase(RelevantPrimitive.InstanceContributionToHitGroupIndexBase)
+			, InstanceContributionToHitGroupIndexDecal(RelevantPrimitive.InstanceContributionToHitGroupIndexDecal)
+			, CachedMeshCommandFlagsData(RelevantPrimitive.CachedMeshCommandFlags.Data)
+			, MaskAndFlags(RelevantPrimitive.MaskAndFlags)
+			, LightingChannelMask(RelevantPrimitive.LightingChannelMask)
+			, bIsHairStrands(RelevantPrimitive.bIsHairStrands != 0)
+		{
+		}
+
+		bool operator==(const FAutoInstanceKey& Other) const
+		{
+			return GeometryRHI == Other.GeometryRHI
+				&& InstanceContributionToHitGroupIndexBase == Other.InstanceContributionToHitGroupIndexBase
+				&& InstanceContributionToHitGroupIndexDecal == Other.InstanceContributionToHitGroupIndexDecal
+				&& CachedMeshCommandFlagsData == Other.CachedMeshCommandFlagsData
+				&& MaskAndFlags.Mask == Other.MaskAndFlags.Mask
+				&& MaskAndFlags.Flags == Other.MaskAndFlags.Flags
+				&& LightingChannelMask == Other.LightingChannelMask
+				&& bIsHairStrands == Other.bIsHairStrands;
+		}
+
+		friend uint32 GetTypeHash(const FAutoInstanceKey& Key)
+		{
+			uint32 Hash = GetTypeHash(Key.GeometryRHI);
+			Hash = HashCombineFast(Hash, GetTypeHash(Key.InstanceContributionToHitGroupIndexBase));
+			Hash = HashCombineFast(Hash, GetTypeHash(Key.InstanceContributionToHitGroupIndexDecal));
+			Hash = HashCombineFast(Hash, Key.CachedMeshCommandFlagsData);
+
+			const uint32 PackedMaskAndFlags = uint32(Key.MaskAndFlags.Mask)
+				| (uint32(Key.MaskAndFlags.Flags) << 8)
+				| (uint32(Key.LightingChannelMask) << 16)
+				| (uint32(Key.bIsHairStrands) << 24);
+			return HashCombineFast(Hash, PackedMaskAndFlags);
 		}
 	};
 
@@ -1872,8 +1914,8 @@ namespace RayTracing
 
 		const bool bAutoInstance = CVarRayTracingAutoInstance.GetValueOnRenderThread() != 0;
 
-		// Instance batches by FRelevantPrimitive::InstancingKey()
-		Experimental::TSherwoodMap<uint64, FAutoInstanceBatch> InstanceBatches;
+		// Instance batches by FAutoInstanceKey
+		Experimental::TSherwoodMap<FAutoInstanceKey, FAutoInstanceBatch> InstanceBatches;
 
 		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		const auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
@@ -1921,11 +1963,11 @@ namespace RayTracing
 
 			const int32 NumInstances = SceneInfo->GetNumInstanceSceneDataEntries();
 
-			// location if this is a new entry
-			const uint64 InstanceKey = RelevantPrimitive.InstancingKey();
+			// Without an SBT allocation there is no exact shader binding identity, so don't merge with other primitives
+			const bool bCanAutoInstance = bAutoInstance && NumInstances == 1 && RelevantPrimitive.HasSBTAllocation();
 
 			FAutoInstanceBatch DummyInstanceBatch = { };
-			FAutoInstanceBatch& InstanceBatch = bAutoInstance && (NumInstances == 1) ? InstanceBatches.FindOrAdd(InstanceKey, DummyInstanceBatch) : DummyInstanceBatch;
+			FAutoInstanceBatch& InstanceBatch = bCanAutoInstance ? InstanceBatches.FindOrAdd(FAutoInstanceKey(RelevantPrimitive), DummyInstanceBatch) : DummyInstanceBatch;
 
 			if (InstanceBatch.IsValid())
 			{

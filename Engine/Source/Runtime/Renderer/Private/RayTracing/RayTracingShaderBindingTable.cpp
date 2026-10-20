@@ -443,7 +443,47 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRangeInte
 	return Allocation;
 }
 
-FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags)
+/**
+ * Returns true if both command lists write exactly the same data into the SBT records of a shared allocation
+ */
+static bool DoMeshCommandsMatchForSBTSharing(TConstArrayView<FRayTracingMeshCommand> CommandsA, TConstArrayView<FRayTracingMeshCommand> CommandsB)
+{
+	if (CommandsA.Num() != CommandsB.Num())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < CommandsA.Num(); ++Index)
+	{
+		const FRayTracingMeshCommand& CommandA = CommandsA[Index];
+		const FRayTracingMeshCommand& CommandB = CommandsB[Index];
+
+		const bool bSameFlags = CommandA.bCastRayTracedShadows == CommandB.bCastRayTracedShadows
+			&& CommandA.bOpaque == CommandB.bOpaque
+			&& CommandA.bAlphaMasked == CommandB.bAlphaMasked
+			&& CommandA.bDitherMasked == CommandB.bDitherMasked
+			&& CommandA.bIsTranslucent == CommandB.bIsTranslucent
+			&& CommandA.bDecal == CommandB.bDecal
+			&& CommandA.bIsSky == CommandB.bIsSky
+			&& CommandA.bTwoSided == CommandB.bTwoSided
+			&& CommandA.bNaniteRayTracing == CommandB.bNaniteRayTracing
+			&& CommandA.bProceduralPrimitive == CommandB.bProceduralPrimitive
+			&& CommandA.bCanBeCached == CommandB.bCanBeCached;
+
+		if (!bSameFlags
+			|| CommandA.MaterialShader != CommandB.MaterialShader
+			|| CommandA.MaterialShaderIndex != CommandB.MaterialShaderIndex
+			|| CommandA.GeometrySegmentIndex != CommandB.GeometrySegmentIndex
+			|| !CommandA.ShaderBindings.MatchesForDynamicInstancing(CommandB.ShaderBindings))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags, TConstArrayView<FRayTracingMeshCommand> MeshCommands)
 {
 	ensure(!bStaticAllocationsLocked);
 
@@ -475,22 +515,28 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 	Key.Flags = Flags;
 	Key.SegmentCount = SegmentCount;
 
-	// Already allocated for given hash
-	FRefCountedAllocation& Allocation = TrackedAllocationMap.FindOrAdd(Key);
-	if (Allocation.RefCount == 0)
-	{		
-		Allocation.Allocation = AllocateStaticRangeInternal(AllocatedLayers, SegmentCount, Geometry, Flags);
-		Allocation.Allocation->bDeduplicate = true;
-	}
-	else
+	// The key only contains the cached command hash, which can collide, so confirm the match with the full commands before sharing
+	for (auto It = TrackedAllocationMap.CreateKeyIterator(Key); It; ++It)
 	{
-		TotalStaticAllocationCount++;
+		FRefCountedAllocation& SharedAllocation = It.Value();
+		if (DoMeshCommandsMatchForSBTSharing(SharedAllocation.MeshCommands, MeshCommands))
+		{
+			check(SharedAllocation.Allocation->AllocatedLayers == AllocatedLayers);
+			check(SharedAllocation.Allocation->GetSegmentCount() == SegmentCount);
+
+			TotalStaticAllocationCount++;
+			SharedAllocation.RefCount++;
+			return SharedAllocation.Allocation;
+		}
 	}
-	check(Allocation.Allocation->AllocatedLayers == AllocatedLayers);
-	check(Allocation.Allocation->GetSegmentCount() == SegmentCount);
-	
-	Allocation.RefCount++;
-	return Allocation.Allocation;
+
+	FRefCountedAllocation& NewAllocation = TrackedAllocationMap.Add(Key);
+	NewAllocation.Allocation = AllocateStaticRangeInternal(AllocatedLayers, SegmentCount, Geometry, Flags);
+	NewAllocation.Allocation->bDeduplicate = true;
+	// Store a copy of the commands since the storage of the provided array view can be reallocated and the first owner can be freed while other owners still share this allocation.
+	NewAllocation.MeshCommands.Append(MeshCommands.GetData(), MeshCommands.Num());
+	NewAllocation.RefCount = 1;
+	return NewAllocation.Allocation;
 }
 
 void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Allocation)
@@ -513,16 +559,27 @@ void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Al
 		Key.Flags = Allocation->Flags;
 		Key.SegmentCount = Allocation->NumSegments;
 
-		FRefCountedAllocation* RefAllocation = TrackedAllocationMap.Find(Key);
-		check(RefAllocation);
-		check(RefAllocation->Allocation == Allocation);
-		RefAllocation->RefCount--;
-
-		if (RefAllocation->RefCount == 0)
+		// Multiple allocations can be tracked under the same key, so find the entry owning this allocation
+		bool bFoundAllocation = false;
+		for (auto It = TrackedAllocationMap.CreateKeyIterator(Key); It; ++It)
 		{
-			TrackedAllocationMap.Remove(Key);
-			bFreeAllocation = true;
+			FRefCountedAllocation& RefAllocation = It.Value();
+			if (RefAllocation.Allocation == Allocation)
+			{
+				check(RefAllocation.RefCount > 0);
+				RefAllocation.RefCount--;
+
+				if (RefAllocation.RefCount == 0)
+				{
+					It.RemoveCurrent();
+					bFreeAllocation = true;
+				}
+
+				bFoundAllocation = true;
+				break;
+			}
 		}
+		check(bFoundAllocation);
 	}
 	else
 	{
