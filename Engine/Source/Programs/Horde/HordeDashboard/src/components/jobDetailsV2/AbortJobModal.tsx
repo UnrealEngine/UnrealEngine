@@ -68,8 +68,8 @@ export const AbortJobModal: React.FC<{ jobDetails?: JobDetailsV2; jobDataIn?: Ge
 
    return <Modal isOpen={show} className={hordeClasses.modal} styles={{ main: { padding: 8, width: 540, height: height, minHeight: height } }} onDismiss={() => { if (show) close() }}>
       <Stack horizontal styles={{ root: { padding: 8 } }}>
-         <Stack.Item grow={2}>
-            <Text variant="mediumPlus">{headerText}</Text>
+         <Stack.Item grow={2} styles={{ root: { minWidth: 0 } }}>
+            <Text variant="mediumPlus" nowrap block title={headerText}>{headerText}</Text>
          </Stack.Item>
          <Stack.Item grow={0}>
             <IconButton
