@@ -803,6 +803,23 @@ public:
 	COREUOBJECT_API void PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject* NewObject,
 		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
 
+	/** State shared by a batched export patch and the validation that follows it. */
+	struct FExportPatchContext
+	{
+		TMap<const FLinkerLoad*, TMap<int32, TArray<int32>>> ChildExportsByLinker;
+		TMap<const UObject*, TPair<FLinkerLoad*, int32>> OldObjectExports;
+	};
+
+	/**
+	 * Patches old/new object pairs in order, caching export parent relationships for this call.
+	 * Export indices and OuterIndex values must remain stable throughout the batch, including during PostLinkerChange callbacks.
+	 */
+	COREUOBJECT_API static void PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
+		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true, FExportPatchContext* PatchContext = nullptr);
+
+	/** Temporary: compares a fresh scan of OldObject's child exports with the cache built during the batch. */
+	COREUOBJECT_API static void PRIVATE_ValidateBatchedChildExports(FExportPatchContext& PatchContext, const UObject* OldObject);
+
 	/**
 	 * Wraps a call to the package linker's ResolveAllImports().
 	 * 
@@ -871,15 +888,21 @@ private:
 
 #endif // WITH_EDITOR
 	/**
+	 * Shared implementation for individual and batched export patches.
+	 */
+	void PatchNewObjectIntoExportInternal(int32 OldExportIndex, UObject* NewObject, FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects, FExportPatchContext* PatchContext);
+
+	/**
 	 * Helper for recursion in PRIVATE_ForceLoadAllDependencies; searches the Export table to find
 	 * all children of the given ExportIndex. Does not search recursively - does not find children of children.
 	 */
-	void FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports);
+	void FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports, FExportPatchContext* PatchContext = nullptr);
+
 	/**
 	 * Recursive helper for InvalidateExport. Invalidates an export even if it does not have a UObject* in memory,
 	 * and recursively invalidates child exports.
 	 */
-	void InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects);
+	void InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects, FExportPatchContext* PatchContext = nullptr);
 
 	/**
 	 * Validate if the current linker may reference a certain package
