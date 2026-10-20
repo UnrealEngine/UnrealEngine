@@ -251,13 +251,15 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
     const borderColor = hasNoMatch ? getStatusColors().get(StatusColor.Failure)
         : statusContext.hasActiveFilters ? getHordeTheme().palette.themePrimary : "transparent";
 
+    const isFilterIdle = !hasNoMatch && !statusContext.hasActiveFilters;
+
     return <>
         <TooltipHost content={hasNoMatch ? "some filter value(s) missing in this test" : undefined} directionalHint={DirectionalHint.bottomCenter}>
         <div ref={buttonRef} style={{ display: 'inline-block' }}>
             <CommandBarButton
                 className={getCustomClasses().actionBar}
                 iconProps={{ iconName: "PageListFilter" }}
-                styles={{ ...actionButtonStyles, root: { ...actionButtonStyles.root, border: `1px solid ${borderColor}` } }}
+                styles={{ ...actionButtonStyles, root: { ...actionButtonStyles.root, border: `1px solid ${borderColor}` }, label: { opacity: isFilterIdle ? 0.55 : 1 }, labelHovered: { opacity: 1 } }}
                 onClick={() => setIsOpen(v => !v)}
                 text="Filter Issues"
             />
@@ -293,7 +295,7 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
                         </Stack>
                     )}
                     <Checkbox
-                        label="Show resolved"
+                        label={`Show resolved (${statusContext.resolvedIssueCount})`}
                         title="Include known issues whose related phases all succeeded"
                         styles={{ label: { fontSize: 12 } }}
                         checked={statusContext.showResolved}
@@ -448,7 +450,8 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 issueNavInfo.selectedKeys?.forEach(key => { if (!!findIssue(key)) selection.setKeySelected(key, true, false) });
                 selection.setChangeEvents(true);
                 const issue = findIssue(issueNavInfo.issueKey);
-                if (!!issue) {
+                // skip hidden stale issues
+                if (!!issue && statusContext.isIssueLoadable(issue)) {
                     onSelect?.(issue, statusContext, true);
                     scrollToIssue(issue);
                     selection.setKeySelected(issueNavInfo.issueKey!, true, true);
@@ -890,17 +893,17 @@ export const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContex
 
     const externalIssueUrl = issue.externalIssueKey && dashboard.externalIssueService? `${dashboard.externalIssueService.url}/browse/${issue.externalIssueKey}` : undefined;
 
-    const textNode = <Text style={{fontSize: isAlt? 12 : 11, fontWeight: 800, color: isAlt? theme.palette.neutralDark : theme.palette.neutralSecondaryAlt, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
+    const textNode = <Text title={issue.displayName} style={{minWidth: 0, maxWidth: isAlt? 300 : undefined, fontSize: isAlt? 12 : 11, fontWeight: 800, color: isAlt? theme.palette.neutralDark : theme.palette.neutralSecondaryAlt, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
     const iconColor = outcome? getPhaseOutcomeColor(outcome) : undefined;
     const iconName = outcome === TestPhaseOutcome.Interrupted? "IncidentTriangle" : outcome === TestPhaseOutcome.Success? "StatusCircleInner" : "TriangleShapeSolid"
 
-    return <Stack horizontal verticalAlign="center" style={{ padding: 2 }}>
-                <Stack style={{ paddingRight: 5, cursor: 'default' }} title={outcome}>
+    return <Stack horizontal verticalAlign="center" style={{ padding: 2, minWidth: 0 }}>
+                <Stack style={{ paddingRight: 5, cursor: 'default' }} title={outcome} disableShrink>
                     {!outcome && <Spinner size={SpinnerSize.xSmall} />}
                     {!!outcome && <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={iconName} />}
                 </Stack>
                 {!externalIssueUrl && textNode }
-                {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank" style={{fontSize: 11}}>{textNode}</Link>}
+                {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank" style={{fontSize: 11, minWidth: 0, overflow: 'hidden'}}>{textNode}</Link>}
             </Stack>
 });
 

@@ -417,7 +417,7 @@ export class TestIssueContext extends PollBase {
     // an issue's prefetch identity: its key plus the phases it covers
     private prefetchToken(issue: TestIssueType) { return `${issue.key}|${issue.phases?.map(p => p.phaseId).join() ?? ''}`; }
     // also changes when the test's phases arrive or a failed prefetch is retried, so the prefetch effect re-fires
-    get prefetchKey() { return `${this.phases?.size ?? -1}|${this._retryEpoch}|${this.allIssues.map(i => this.prefetchToken(i)).join()}`; }
+    get prefetchKey() { return `${this._showResolved}|${this.phases?.size ?? -1}|${this._retryEpoch}|${this.loadableIssues.map(i => this.prefetchToken(i)).join()}`; }
 
     // outcome-derived lookups are partial until all current issues are prefetched, and unusable if that failed
     get outcomesPending() {
@@ -425,7 +425,7 @@ export class TestIssueContext extends PollBase {
         const key = `${this.updated}|${loading}|${this.isKnownIssuesLoaded}|${this._unAcknowlegeIssues.length}|${this._knownIssues?.length}`;
         if (this._pendingCache?.key === key) return this._pendingCache.value;
         const value = loading || !this.isKnownIssuesLoaded || !this.phases
-            || this.allIssues.some(issue => {
+            || this.loadableIssues.some(issue => {
                 const token = this.prefetchToken(issue);
                 return !this._prefetchedTokens.has(token) || this._failedTokens.has(token);
             });
@@ -452,7 +452,7 @@ export class TestIssueContext extends PollBase {
     ensureIssuePhaseOutcomesLoaded() {
         // wait for known issues and phases: before that an empty phase list isn't "nothing to fetch"
         if (!this.isKnownIssuesLoaded || !this.phases) return;
-        const todo = this.allIssues.filter(issue => !this._prefetchedTokens.has(this.prefetchToken(issue)));
+        const todo = this.loadableIssues.filter(issue => !this._prefetchedTokens.has(this.prefetchToken(issue)));
         if (!todo.length) return;
         // marked up front: a failed query isn't retried until the next poll
         const tokens = todo.map(issue => this.prefetchToken(issue));
@@ -801,6 +801,13 @@ export class TestIssueContext extends PollBase {
     get unAcknowlegeIssues() { return this._unAcknowlegeIssues }
     get allIssues(): TestIssueType[] { return !this.knownIssues? [] : [...this.unAcknowlegeIssues, ...this.knownIssues] }
 
+    // stale known issues are only loaded with Show resolved
+    isIssueLoadable(issue: TestIssueType): boolean {
+        return this._showResolved || !issue.isProxy || this.getPhaseCount(issue) > 0;
+    }
+    get resolvedIssueCount() { return this.knownIssues?.filter(issue => this.getPhaseCount(issue) === 0).length ?? 0 }
+    get loadableIssues(): TestIssueType[] { return this.allIssues.filter(issue => this.isIssueLoadable(issue)) }
+
     // known issues aren't session-derived, so the sidebar platform filter is applied here
     get sidebarScopedIssues(): TestIssueType[] {
         const sidebarMeta = this._dataHandler.filterState.metadata;
@@ -839,7 +846,7 @@ export class TestIssueContext extends PollBase {
 
     get filteredIssues(): TestIssueType[] {
         const pending = this.outcomesPending;
-        return this.sidebarScopedIssues.filter(issue => (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
+        return this.sidebarScopedIssues.filter(issue => this.isIssueLoadable(issue) && (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
             if (pending && def.needsOutcomes) return true;
             const values = def.getValues(issue, this);
             if (def.kind === 'text') {
@@ -862,7 +869,7 @@ export class TestIssueContext extends PollBase {
     async ensureSummariesForSearch() {
         // the summary lookup needs the outcomes
         if (!this.isKnownIssuesLoaded || this.outcomesPending || !(this._filterText.get('summary') ?? '').trim()) return;
-        const todo = this.sidebarScopedIssues.filter(i => !i.summary && !this._cached_summary.has(i.key) && !this._summaryRequested.has(i.key));
+        const todo = this.sidebarScopedIssues.filter(i => this.isIssueLoadable(i) && !i.summary && !this._cached_summary.has(i.key) && !this._summaryRequested.has(i.key));
         if (!todo.length) return;
         todo.forEach(i => this._summaryRequested.add(i.key));
         const batchSize = 8;

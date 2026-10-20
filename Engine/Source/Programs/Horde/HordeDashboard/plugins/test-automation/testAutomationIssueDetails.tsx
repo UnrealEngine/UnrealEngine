@@ -195,8 +195,8 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                             key={`s-${issue.key}-${issue.id}`}
                             onReduceData={() => undefined} />
                     </Stack>
-                    <Stack horizontal tokens={{childrenGap: 10}}>
-                        <Stack style={{ height: 19 }}>
+                    <Stack horizontal tokens={{childrenGap: 10}} style={{ minWidth: 0 }}>
+                        <Stack style={{ height: 19, minWidth: 0 }}>
                             <TestIssueDisplayName issue={issue} statusContext={statusContext} isAlt/>
                         </Stack>
                         {!!externalItems.length &&
@@ -875,8 +875,8 @@ export const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusConte
 
     return <Stack tokens={{childrenGap: 2}} style={{backgroundColor: dashboard.darktheme ? "#0000002d" : "#00000012", height: '100%', borderRadius: 5, borderTop: `2px solid ${borderColor}`}}>
                 <Stack horizontal style={{backgroundColor: dashboard.darktheme? "#ffffff1b" : "#0000002d", padding: 4}}>
-                    <Stack grow={1}><TestIssueDetails key={`d-${issue.key}`} issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
-                    <Stack grow={0}>
+                    <Stack grow={1} style={{ minWidth: 0 }}><TestIssueDetails key={`d-${issue.key}`} issue={issue} statusContext={statusContext} onIssueChange={onIssueChange} /></Stack>
+                    <Stack grow={0} disableShrink>
                         <FontIcon
                             iconName="Cancel"
                             style={{cursor: 'pointer', fontSize: 12, paddingTop: 5}}
