@@ -162,7 +162,7 @@ void FViewportSurfaceReader::ResolveRenderTarget(FViewportSurfaceReader* RenderT
 				TargetSize.Y,							// Dest Height
 				U, V,									// Source U, V
 				SizeU, SizeV,							// Source USize, VSize
-				CaptureRect.Max - CaptureRect.Min,		// Target buffer size
+				TargetSize,								// Target buffer size
 				FIntPoint(1, 1),						// Source texture size
 				VertexShader,
 				EDRF_Default);
