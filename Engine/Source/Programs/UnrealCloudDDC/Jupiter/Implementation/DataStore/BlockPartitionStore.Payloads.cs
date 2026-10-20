@@ -87,6 +87,26 @@ internal sealed partial class BlockPartitionStore
 			byte[] payload = await _store._payloadStorage!.ReadAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, foreground, token);
 			return new(payload, IsFinalized, LastLogWriteTimeUtc);
 		}
+		internal ValueTask<bool> MatchesPayloadAsync(byte[] payload, CancellationToken token)
+			=> MatchesPayloadAsync(payload, _payloadRow.HasValue && Length == payload.Length ? BlockPayloadChecksum.Compute(payload) : default, token);
+
+		internal async ValueTask<bool> MatchesPayloadAsync(byte[] payload, BlockPayloadChecksum checksum, CancellationToken token)
+		{
+			token.ThrowIfCancellationRequested();
+			if (Length != payload.Length || (_payloadRow.HasValue && _payloadRow.Value.Checksum != checksum))
+			{
+				return false;
+			}
+			if (_store == null || _block!.IsResident)
+			{
+				return ReadResident().GetFirstRow().AsSpan().SequenceEqual(payload);
+			}
+			_store.AfterReadCapture?.Invoke();
+			byte[] previous = await _store._payloadStorage!.ReadForComparisonAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token);
+			// A matching checksum is only a filter; exact bytes decide whether the durable append is needed.
+			return previous.AsSpan().SequenceEqual(payload);
+		}
+
 		public void Dispose()
 		{
 			_header = default;

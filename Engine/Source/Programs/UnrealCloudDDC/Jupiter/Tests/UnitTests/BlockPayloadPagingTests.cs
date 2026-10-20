@@ -918,6 +918,432 @@ public class BlockPayloadPagingTests
 		}
 	}
 
+	[TestMethod]
+	[DataRow(true, 4096L)]
+	[DataRow(true, 0L)]
+	[DataRow(false, 4096L)]
+	[DataRow(false, 0L)]
+	public async Task ConcurrentPayloadReadsShareIoAndReturnIndependentArraysAsync(bool foreground, long cacheBytes)
+	{
+		using Fixture fixture = new(cacheBytes: cacheBytes);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		using ManualResetEventSlim entered = new();
+		using ManualResetEventSlim release = new();
+		int reads = 0;
+		fixture.Storage.BeforeRead = () =>
+		{
+			Interlocked.Increment(ref reads);
+			entered.Set();
+			Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+		};
+		List<Task<byte[]>> requests = new() { Task.Run(async () => await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, foreground, default)) };
+		try
+		{
+			Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+			for (int i = 1; i < 16; i++)
+			{
+				requests.Add(fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, foreground, default).AsTask());
+			}
+			Assert.AreEqual(16, fixture.Storage.ReadStatistics.Requests);
+			Assert.AreEqual(1, fixture.Storage.ReadStatistics.Inflight);
+		}
+		finally
+		{
+			release.Set();
+		}
+		byte[][] responses = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.AreEqual(1, reads, "Only the shared producer should read the file, even when caching is disabled.");
+		foreach (byte[] response in responses)
+		{
+			CollectionAssert.AreEqual(payload, response);
+			response[^1]++;
+		}
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+		Assert.AreEqual(foreground && cacheBytes != 0 ? payload.Length : 0, fixture.Storage.Statistics.ResidentBytes);
+	}
+
+	[TestMethod]
+	public async Task CacheIsRecheckedAfterMissAndAdmissionAsync()
+	{
+		using Fixture fixture = new();
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		using ManualResetEventSlim missed = new();
+		using ManualResetEventSlim release = new();
+		int admissions = 0, reads = 0;
+		fixture.Storage.BeforeReadAdmission = () =>
+		{
+			if (Interlocked.Increment(ref admissions) == 1)
+			{
+				missed.Set();
+				Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+			}
+		};
+		fixture.Storage.BeforeRead = () => Interlocked.Increment(ref reads);
+		Task<byte[]> delayed = Task.Run(async () => await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default));
+		try
+		{
+			Assert.IsTrue(missed.Wait(TimeSpan.FromSeconds(10)));
+			CollectionAssert.AreEqual(payload, await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default));
+		}
+		finally
+		{
+			release.Set();
+		}
+		CollectionAssert.AreEqual(payload, await delayed.WaitAsync(TimeSpan.FromSeconds(10)));
+		Assert.AreEqual(2, admissions);
+		Assert.AreEqual(1, reads, "A payload cached after the original miss must avoid another file read.");
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+	}
+
+	[TestMethod]
+	public async Task CancelingReadInitiatorPreservesJoinedReaderAndRetiredFileAsync()
+	{
+		using Fixture fixture = new(cacheBytes: 0);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		using CancellationTokenSource cancellation = new();
+		fixture.Storage.BeforeReadAsync = _ =>
+		{
+			entered.TrySetResult();
+			return release.Task;
+		};
+		Task<byte[]> initiator = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, cancellation.Token).AsTask();
+		Task<byte[]>? joined = null;
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			joined = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default).AsTask();
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => initiator);
+			file.Retire();
+			fixture.Storage.Sweep();
+			Assert.IsTrue(File.Exists(file.Path));
+			Assert.IsFalse(joined.IsCompleted);
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		CollectionAssert.AreEqual(payload, await joined!.WaitAsync(TimeSpan.FromSeconds(10)));
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+		fixture.Storage.Sweep();
+		Assert.IsFalse(File.Exists(file.Path));
+	}
+
+	[TestMethod]
+	public async Task CancelingAllQueuedReadersReleasesSharedAdmissionAsync()
+	{
+		using Fixture fixture = new(cacheBytes: 0, maxQueuedReads: 2);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile first = await CreateFileAsync(fixture, payload);
+		BlockPayloadStorage.PayloadFile second = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		using ManualResetEventSlim entered = new();
+		using ManualResetEventSlim release = new();
+		fixture.Storage.BeforeRead = () =>
+		{
+			entered.Set();
+			Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+		};
+		Task<byte[]> active = Task.Run(async () => await fixture.Storage.ReadAsync(first, 0, payload.Length, checksum, true, default));
+		try
+		{
+			Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+			using CancellationTokenSource cancellation = new();
+			Task<byte[]> waiting = fixture.Storage.ReadAsync(second, 0, payload.Length, checksum, true, cancellation.Token).AsTask();
+			Task<byte[]> joined = fixture.Storage.ReadAsync(second, 0, payload.Length, checksum, true, cancellation.Token).AsTask();
+			await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(async () => await fixture.Storage.ReadAsync(second, 0, payload.Length, checksum, true, default));
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => waiting);
+			await Assert.ThrowsAsync<OperationCanceledException>(() => joined);
+			await WaitForAsync(() => fixture.Storage.ReadStatistics.Requests == 1 && fixture.Storage.ReadStatistics.Inflight == 1);
+			second.Retire();
+			fixture.Storage.Sweep();
+			Assert.IsFalse(File.Exists(second.Path));
+		}
+		finally
+		{
+			release.Set();
+		}
+		CollectionAssert.AreEqual(payload, await active.WaitAsync(TimeSpan.FromSeconds(10)));
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+	}
+
+	[TestMethod]
+	public async Task SharedReadFailureReachesAllReadersAndCanRetryAsync()
+	{
+		using Fixture fixture = new(cacheBytes: 0);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		byte[] contents = await File.ReadAllBytesAsync(file.Path);
+		byte[] corrupt = contents.AsSpan().ToArray();
+		corrupt[^1]++;
+		await File.WriteAllBytesAsync(file.Path, corrupt);
+		using ManualResetEventSlim entered = new();
+		using ManualResetEventSlim release = new();
+		int reads = 0;
+		fixture.Storage.BeforeRead = () =>
+		{
+			Interlocked.Increment(ref reads);
+			entered.Set();
+			Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+		};
+		Task<byte[]> first = Task.Run(async () => await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default));
+		Task<byte[]>? second = null;
+		try
+		{
+			Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+			second = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default).AsTask();
+		}
+		finally
+		{
+			release.Set();
+		}
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => first);
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => second!);
+		Assert.AreEqual(1, reads);
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+		await File.WriteAllBytesAsync(file.Path, contents);
+		CollectionAssert.AreEqual(payload, await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default));
+		Assert.AreEqual(2, reads);
+	}
+
+	[TestMethod]
+	public async Task SharedResultRemainsChargedUntilConsumerCopiesFinishAsync()
+	{
+		using Fixture fixture = new(cacheBytes: 0);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		using ManualResetEventSlim copying = new();
+		using ManualResetEventSlim release = new();
+		fixture.Storage.BeforeSharedReadCopy = () =>
+		{
+			copying.Set();
+			Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+		};
+		Task<byte[]> read = Task.Run(async () => await fixture.Storage.ReadAsync(file, 0, payload.Length, BlockPayloadChecksum.Compute(payload), true, default));
+		try
+		{
+			Assert.IsTrue(copying.Wait(TimeSpan.FromSeconds(10)));
+			Assert.AreEqual(2L * payload.Length + BlockPayloadStorage.HeaderBytes, fixture.Storage.ReadStatistics.BufferBytes);
+			file.Retire();
+			fixture.Storage.Sweep();
+			Assert.IsTrue(File.Exists(file.Path));
+		}
+		finally
+		{
+			release.Set();
+		}
+		CollectionAssert.AreEqual(payload, await read.WaitAsync(TimeSpan.FromSeconds(10)));
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+		fixture.Storage.Sweep();
+		Assert.IsFalse(File.Exists(file.Path));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task DifferentPayloadMetadataAvoidsOldFileReadAsync(bool differentLength)
+	{
+		using Fixture fixture = new();
+		byte[] original = Payload(1, 40);
+		byte[] changed = Payload(1, differentLength ? 41 : 40);
+		changed[^1]++;
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		fixture.Storage.BeforeRead = () => Assert.Fail("Resident length/checksum differences prove inequality without reading old bytes.");
+		using BlockPartitionStore.WriteReservation write = await fixture.Store.ReserveWriteAsync(Key(1), changed, default);
+		Assert.IsNull(write.MatchingPayloadWriteTimeUtc);
+		write.Publish(new DataStorePartitionValue(changed, false));
+		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
+		CollectionAssert.AreEqual(changed, read.ReadResident().GetFirstRow());
+		Assert.IsFalse(read.IsFinalized);
+		Assert.AreEqual((0, 0, 0L), fixture.Storage.ReadStatistics);
+	}
+
+	[TestMethod]
+	public async Task MatchingChecksumStillRequiresExactBytesAsync()
+	{
+		using Fixture fixture = new();
+		byte[] original = Payload(1, 40);
+		byte[] changed = original.AsSpan().ToArray();
+		changed[^1]++;
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
+		// Supply the resident checksum to simulate a collision in the incoming comparison fingerprint.
+		Assert.IsFalse(await read.MatchesPayloadAsync(changed, BlockPayloadChecksum.Compute(original), default));
+		Assert.IsTrue(await read.MatchesPayloadAsync(original, BlockPayloadChecksum.Compute(original), default));
+		Assert.AreEqual(2, reads);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes, "Comparison misses must not populate the demand cache.");
+	}
+
+	[TestMethod]
+	public async Task WriteComparisonUsesCacheWithoutRefreshingItsIdleLifetimeAsync()
+	{
+		using Fixture fixture = new();
+		byte[] payload = Payload(1, 40);
+		DateTime timestamp = DateTime.UtcNow;
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, payload, timestamp)));
+		using BlockPartitionStore.ReadLease read = fixture.Store.CaptureRead(Key(1))!;
+		CollectionAssert.AreEqual(payload, (await read.ReadAsync(true, default)).GetFirstRow());
+		fixture.Clock.Advance(TimeSpan.FromHours(23));
+		fixture.Storage.BeforeRead = () => Assert.Fail("A comparison should reuse already validated cache bytes.");
+		using (BlockPartitionStore.WriteReservation write = await fixture.Store.ReserveWriteAsync(Key(1), payload, default))
+		{
+			Assert.AreEqual(timestamp, write.MatchingPayloadWriteTimeUtc);
+			write.Publish(new DataStorePartitionValue(payload, false, timestamp));
+		}
+		fixture.Clock.Advance(TimeSpan.FromHours(2));
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		CollectionAssert.AreEqual(payload, (await read.ReadAsync(true, default)).GetFirstRow());
+		Assert.AreEqual(1, reads, "The comparison must not keep an otherwise idle cache entry resident.");
+	}
+
+	[TestMethod]
+	public async Task WriteComparisonRevalidatesGenerationAfterSharedReadAsync()
+	{
+		using Fixture fixture = new();
+		byte[] original = Payload(1, 40);
+		byte[] replacement = Payload(2, 40);
+		await fixture.Store.BulkLoadAsync(EntriesAsync((1, original, DateTime.UtcNow)));
+		using ManualResetEventSlim entered = new();
+		using ManualResetEventSlim release = new();
+		fixture.Storage.BeforeRead = () =>
+		{
+			entered.Set();
+			Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+		};
+		Task<BlockPartitionStore.WriteReservation> comparison = Task.Run(async () => await fixture.Store.ReserveWriteAsync(Key(1), original, default));
+		try
+		{
+			Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+			fixture.Store.Upsert(Key(1), new DataStorePartitionValue(replacement, false), deferMerge: true);
+		}
+		finally
+		{
+			release.Set();
+		}
+		using BlockPartitionStore.WriteReservation write = await comparison.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.IsNull(write.MatchingPayloadWriteTimeUtc, "A matching old generation must not suppress the replacement write.");
+		write.Publish(new DataStorePartitionValue(original, true));
+		using BlockPartitionStore.ReadLease current = fixture.Store.CaptureRead(Key(1))!;
+		CollectionAssert.AreEqual(original, current.ReadResident().GetFirstRow());
+	}
+
+	[TestMethod]
+	public async Task AbandonedReadRetainsAdmissionUntilIoStopsAsync()
+	{
+		using Fixture fixture = new(cacheBytes: 0, maxQueuedReads: 0);
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = _ => release.Task;
+		using CancellationTokenSource cancellation = new();
+		Task<byte[]> read = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, cancellation.Token).AsTask();
+		try
+		{
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => read);
+			Assert.AreEqual(1, fixture.Storage.ReadStatistics.Requests);
+			Assert.AreEqual(0, fixture.Storage.ReadStatistics.Inflight, "New readers cannot join an abandoned producer.");
+			Assert.AreEqual(2L * payload.Length + BlockPayloadStorage.HeaderBytes, fixture.Storage.ReadStatistics.BufferBytes);
+			await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(async () => await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default));
+			file.Retire();
+			fixture.Storage.Sweep();
+			Assert.IsTrue(File.Exists(file.Path));
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+		fixture.Storage.Sweep();
+		Assert.IsFalse(File.Exists(file.Path));
+	}
+
+	[TestMethod]
+	public async Task ForegroundReaderJoiningComparisonPopulatesCacheOnceAsync()
+	{
+		using Fixture fixture = new();
+		byte[] payload = Payload(1, 40);
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, payload);
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = _ => release.Task;
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		Task<byte[]> comparison = fixture.Storage.ReadForComparisonAsync(file, 0, payload.Length, checksum, default).AsTask();
+		Task<byte[]> foreground = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default).AsTask();
+		release.TrySetResult();
+		byte[][] results = await Task.WhenAll(comparison, foreground).WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.AreEqual(1, reads);
+		Assert.AreEqual(payload.Length, fixture.Storage.Statistics.ResidentBytes);
+		Assert.AreNotSame(results[0], results[1]);
+		CollectionAssert.AreEqual(payload, await fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, false, default));
+		Assert.AreEqual(2, reads, "Maintenance-only reads continue to bypass the demand cache.");
+	}
+
+	[TestMethod]
+	[DataRow("generation")]
+	[DataRow("offset")]
+	[DataRow("length")]
+	[DataRow("checksum")]
+	public async Task SharedReadsPreservePayloadIdentityAsync(string difference)
+	{
+		using Fixture fixture = new(cacheBytes: 0);
+		byte[] payload = Payload(1, 40);
+		byte[] combined = payload.Concat(payload).ToArray();
+		BlockPayloadStorage.PayloadFile file = await CreateFileAsync(fixture, combined);
+		BlockPayloadStorage.PayloadFile other = difference == "generation" ? await CreateFileAsync(fixture, combined) : file;
+		BlockPayloadChecksum checksum = BlockPayloadChecksum.Compute(payload);
+		int offset = difference == "offset" ? payload.Length : 0;
+		int length = difference == "length" ? payload.Length / 2 : payload.Length;
+		BlockPayloadChecksum otherChecksum = difference == "checksum" ? new(checksum.Value ^ 1) : BlockPayloadChecksum.Compute(payload.AsSpan(0, length));
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = _ => release.Task;
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		Task<byte[]> first = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default).AsTask();
+		Task<byte[]> second = fixture.Storage.ReadAsync(other, offset, length, otherChecksum, true, default).AsTask();
+		try
+		{
+			Assert.AreEqual(2, fixture.Storage.ReadStatistics.Inflight);
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		CollectionAssert.AreEqual(payload, await first.WaitAsync(TimeSpan.FromSeconds(10)));
+		if (difference == "checksum")
+		{
+			await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => second);
+		}
+		else
+		{
+			CollectionAssert.AreEqual(payload.AsSpan(0, length).ToArray(), await second.WaitAsync(TimeSpan.FromSeconds(10)));
+		}
+		Assert.AreEqual(2, reads);
+		await WaitForAsync(() => fixture.Storage.ReadStatistics == (0, 0, 0L));
+	}
+
+	private static async Task<BlockPayloadStorage.PayloadFile> CreateFileAsync(Fixture fixture, byte[] payload)
+	{
+		await using BlockPayloadStorage.Writer writer = await fixture.Storage.CreateAsync(payload.Length, default);
+		await writer.Stream.WriteAsync(payload);
+		return await writer.CompleteAsync(default);
+	}
+
 	private static async Task<BlockPayloadStorage.PayloadFile> CreateCachedFileAsync(Fixture fixture, byte[] payload, int rows)
 	{
 		await using BlockPayloadStorage.Writer writer = await fixture.Storage.CreateAsync(rows * payload.Length, default);
@@ -1002,14 +1428,14 @@ public class BlockPayloadPagingTests
 		internal BlockPartitionStore Store { get; }
 		internal BlockMaintenanceBudget Budget { get; } = new();
 		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true,
-			int targetBlockBytes = 128, int maxBlockRecords = 3, PayloadHeaderValidator? validatePayloadHeader = null)
+			int targetBlockBytes = 128, int maxBlockRecords = 3, PayloadHeaderValidator? validatePayloadHeader = null, int maxQueuedReads = 128)
 		{
 			Settings = new()
 			{
 				BlockPartitions = new()
 				{
 					Enabled = true,
-					PayloadPaging = new() { Enabled = true, RootDir = Root, MaxResidentBytes = cacheBytes, MaxConcurrentReads = 1 },
+					PayloadPaging = new() { Enabled = true, RootDir = Root, MaxResidentBytes = cacheBytes, MaxConcurrentReads = 1, MaxQueuedReads = maxQueuedReads },
 				},
 			};
 			if (diskBytes.HasValue)

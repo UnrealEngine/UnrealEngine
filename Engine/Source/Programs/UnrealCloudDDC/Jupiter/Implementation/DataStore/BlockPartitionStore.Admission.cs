@@ -95,8 +95,7 @@ internal sealed partial class BlockPartitionStore
 		{
 			token.ThrowIfCancellationRequested();
 			using ReadLease? read = CaptureRead(key);
-			DataStorePartitionValue? previous = read != null ? await read.ReadAsync(false, token) : null;
-			bool matches = previous.HasValue && previous.Value.GetFirstRow().AsSpan().SequenceEqual(payload);
+			bool matches = read != null && await read.MatchesPayloadAsync(payload, token);
 			WriteReservation reservation;
 			lock (_gate)
 			{
@@ -104,7 +103,7 @@ internal sealed partial class BlockPartitionStore
 				{
 					continue;
 				}
-				reservation = ReserveWrite(key, payload, matches ? previous!.Value.LastLogWriteTimeUtc : null, compared: true);
+				reservation = ReserveWrite(key, payload, matches ? read!.LastLogWriteTimeUtc : null, compared: true);
 			}
 			try
 			{

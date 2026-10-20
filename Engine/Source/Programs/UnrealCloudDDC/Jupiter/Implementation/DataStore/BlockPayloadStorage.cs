@@ -76,6 +76,8 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	private const long Magic = 0x31464444434B4C42; // BLKCDDF1, local format version 1
 	private readonly Lock _gate = new();
 	private readonly Lock _cleanupGate = new();
+	private readonly Lock _readGate = new();
+	private readonly Dictionary<SharedReadKey, SharedRead> _inflightReads = new();
 	private LinkedListNode<CacheEntry>? _sweepCursor;
 	private readonly ILogger _logger;
 	private readonly Meter _meter = new(DataStoreTelemetry.Name);
@@ -103,6 +105,9 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	private int _shutdownCleanupQueued;
 	internal TimeProvider Clock { get; init; } = TimeProvider.System;
 	internal Action? BeforeRead { get; set; }
+	internal Func<CancellationToken, Task>? BeforeReadAsync { get; set; }
+	internal Action? BeforeReadAdmission { get; set; }
+	internal Action? BeforeSharedReadCopy { get; set; }
 	internal Action? BeforeCacheReadCopy { get; set; }
 	internal Action? BeforeDelete { get; set; }
 	internal Action? AfterBackgroundSweepBatch { get; set; }
@@ -277,54 +282,70 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	}
 
 	internal ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
+		=> ReadAsync(file, offset, length, checksum, foreground, foreground, token);
+
+	// Comparisons may reuse validated cached bytes without filling the cache or extending idle residency.
+	internal ValueTask<byte[]> ReadForComparisonAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, CancellationToken token)
+		=> ReadAsync(file, offset, length, checksum, true, false, token);
+
+	private ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool useCache, bool populateCache, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
+		byte[]? cached = useCache ? TryReadCached(file, offset, length, populateCache, token) : null;
+		if (cached != null)
+		{
+			return ValueTask.FromResult(cached);
+		}
+		BeforeReadAdmission?.Invoke();
+		return ReadUncachedAsync(new(file, offset, length, checksum, useCache), populateCache, token);
+	}
+
+	private byte[]? TryReadCached(PayloadFile file, int offset, int length, bool touch, CancellationToken token)
+	{
 		CacheEntry? captured = null;
 		try
 		{
-			if (foreground)
+			CacheKey key = new(file, offset);
+			lock (_gate)
 			{
-				CacheKey key = new(file, offset);
-				lock (_gate)
+				if (_cache.TryGetValue(key, out LinkedListNode<CacheEntry>? cached))
 				{
-					if (_cache.TryGetValue(key, out LinkedListNode<CacheEntry>? cached))
+					if (Clock.GetElapsedTime(cached.Value.Touched) >= _limits.IdleThreshold)
 					{
-						if (Clock.GetElapsedTime(cached.Value.Touched) < _limits.IdleThreshold)
-						{
-							captured = cached.Value;
-							captured.Acquire();
-							if (file.IsRetired)
-							{
-								RemoveCache(cached);
-							}
-							else
-							{
-								// Moving the scan cursor to the tail could skip retired entries during this pass.
-								if (ReferenceEquals(_sweepCursor, cached))
-								{
-									_sweepCursor = cached.Next;
-								}
-								_lru.Remove(cached);
-								cached.Value.Touched = Clock.GetTimestamp();
-								_lru.AddLast(cached);
-							}
-						}
-						else
+						RemoveCache(cached);
+					}
+					else if (cached.Value.Payload.Length == length)
+					{
+						captured = cached.Value;
+						captured.Acquire();
+						if (file.IsRetired)
 						{
 							RemoveCache(cached);
 						}
+						else if (touch)
+						{
+							// Moving the scan cursor to the tail could skip retired entries during this pass.
+							if (ReferenceEquals(_sweepCursor, cached))
+							{
+								_sweepCursor = cached.Next;
+							}
+							_lru.Remove(cached);
+							cached.Value.Touched = Clock.GetTimestamp();
+							_lru.AddLast(cached);
+						}
 					}
 				}
-				if (captured != null)
-				{
-					// Keep the array and its quota charge alive without serializing response allocations/copies.
-					BeforeCacheReadCopy?.Invoke();
-					token.ThrowIfCancellationRequested();
-					byte[] copy = captured.Payload.AsSpan().ToArray();
-					_hits.Add(1);
-					return ValueTask.FromResult(copy);
-				}
 			}
+			if (captured == null)
+			{
+				return null;
+			}
+			// Keep the array and its quota charge alive without serializing response allocations/copies.
+			BeforeCacheReadCopy?.Invoke();
+			token.ThrowIfCancellationRequested();
+			byte[] copy = captured.Payload.AsSpan().ToArray();
+			_hits.Add(1);
+			return copy;
 		}
 		finally
 		{
@@ -333,43 +354,216 @@ internal sealed class BlockPayloadStorage : BackgroundService
 				ReleaseCacheReference(captured);
 			}
 		}
-		return ReadUncachedAsync(file, offset, length, checksum, foreground, token);
 	}
 
-	private async ValueTask<byte[]> ReadUncachedAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
+	// Maintenance keeps its cache bypass. Foreground reads and comparisons can share validated bytes.
+	private readonly record struct SharedReadKey(PayloadFile File, int Offset, int Length, BlockPayloadChecksum Checksum, bool UseCache);
+
+	private sealed class SharedRead : IDisposable
 	{
-		CacheKey key = new(file, offset);
+		internal readonly TaskCompletionSource<byte[]> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		internal CancellationTokenSource Cancellation { get; } = new();
+		internal BlockMaintenanceBudget.Lease? Admission { get; set; }
+		internal SemaphoreSlim? Copies { get; set; }
+		internal int Readers = 1;
+		internal bool Completed;
+		internal bool PopulateCache;
+		private readonly PayloadFile _file;
+
+		internal SharedRead(PayloadFile file, bool populateCache)
+		{
+			_file = file;
+			PopulateCache = populateCache;
+			try
+			{
+				// The caller owns a captured generation, which may have retired before this read starts.
+				file.Acquire(allowRetired: true);
+			}
+			catch
+			{
+				Cancellation.Dispose();
+				Copies?.Dispose();
+				throw;
+			}
+		}
+
+		public void Dispose()
+		{
+			Admission?.Dispose();
+			Cancellation.Dispose();
+			Copies?.Dispose();
+			_file.Release();
+		}
+	}
+
+	internal (int Requests, int Inflight, long BufferBytes) ReadStatistics
+	{
+		get
+		{
+			lock (_readGate)
+			{
+				return (Volatile.Read(ref _requests), _inflightReads.Count, _reads.Usage.ScratchBytes);
+			}
+		}
+	}
+
+	private async ValueTask<byte[]> ReadUncachedAsync(SharedReadKey key, bool populateCache, CancellationToken token)
+	{
 		if (Interlocked.Increment(ref _requests) > _limits.MaxConcurrentReads + _limits.MaxQueuedReads)
 		{
 			Interlocked.Decrement(ref _requests);
 			throw new PartitionAdmissionException("Block payload read queue is full; retry the request.");
 		}
 		long started = Stopwatch.GetTimestamp();
+		SharedRead? read = null;
 		try
 		{
-			using BlockMaintenanceBudget.Lease admission = await _reads.ReserveAsync(2L * length + HeaderBytes, token, allowOversizedRecord: true);
+			token.ThrowIfCancellationRequested();
+			bool start = false;
+			lock (_readGate)
+			{
+				if (_inflightReads.TryGetValue(key, out read))
+				{
+					read.Readers++;
+					if (populateCache)
+					{
+						Volatile.Write(ref read.PopulateCache, true);
+					}
+				}
+				else
+				{
+					SharedRead created = new(key.File, populateCache);
+					try
+					{
+						_inflightReads.Add(key, created);
+					}
+					catch
+					{
+						created.Dispose();
+						throw;
+					}
+					read = created;
+					start = true;
+				}
+			}
+			if (start)
+			{
+				_ = CompleteReadAsync(key, read);
+			}
+			byte[] payload = await read.Completion.Task.WaitAsync(token);
+			BeforeSharedReadCopy?.Invoke();
+			token.ThrowIfCancellationRequested();
+			SemaphoreSlim copies;
+			lock (_readGate)
+			{
+				if (read.Completed && read.Readers == 1)
+				{
+					return payload;
+				}
+				copies = read.Copies ??= new(1, 1);
+			}
+			// Serialize copies only when readers share this result; one source and one copy stay covered.
+			await copies.WaitAsync(token);
+			try
+			{
+				token.ThrowIfCancellationRequested();
+				lock (_readGate)
+				{
+					if (read.Completed && read.Readers == 1)
+					{
+						// No new caller can join a completed read. Transfer the last result without a copy.
+						return payload;
+					}
+				}
+				return payload.AsSpan().ToArray();
+			}
+			finally
+			{
+				copies.Release();
+			}
+		}
+		finally
+		{
+			if (read == null)
+			{
+				Interlocked.Decrement(ref _requests);
+			}
+			else
+			{
+				ReleaseRead(key, read);
+			}
+			_latency.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+		}
+	}
+
+	private void ReleaseRead(SharedReadKey key, SharedRead read)
+	{
+		lock (_readGate)
+		{
+			if (--read.Readers == 0)
+			{
+				if (!read.Completed)
+				{
+					_inflightReads.Remove(key);
+					read.Cancellation.Cancel();
+					// Keep one request charged until the abandoned I/O actually releases its resources.
+					return;
+				}
+				read.Dispose();
+			}
+			Interlocked.Decrement(ref _requests);
+		}
+	}
+
+	private async Task CompleteReadAsync(SharedReadKey key, SharedRead read)
+	{
+		CancellationToken token = read.Cancellation.Token;
+		PayloadFile file = key.File;
+		int length = key.Length;
+		byte[]? result = null;
+		Exception? failure = null;
+		bool cancelled = false;
+		try
+		{
+			// Retain coverage through the final consumer copy, including uncached and retired results.
+			read.Admission = await _reads.ReserveAsync(2L * length + HeaderBytes, token, allowOversizedRecord: true);
+			byte[]? cached = key.UseCache ? TryReadCached(file, key.Offset, length, Volatile.Read(ref read.PopulateCache), token) : null;
+			if (cached != null)
+			{
+				result = cached;
+				return;
+			}
+			if (BeforeReadAsync != null)
+			{
+				await BeforeReadAsync(token);
+			}
 			BeforeRead?.Invoke();
-			using Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess);
-			byte[] header = new byte[HeaderBytes];
-			await ReadExactlyAsync(handle, header, 0, token);
-			if (!header.AsSpan().SequenceEqual(file.Header) || RandomAccess.GetLength(handle) != file.DiskBytes)
+			byte[] payload;
+			using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess))
 			{
-				throw new InvalidDataException("Block payload file header or length does not match its serving generation.");
+				byte[] header = new byte[HeaderBytes];
+				await ReadExactlyAsync(handle, header, 0, token);
+				if (!header.AsSpan().SequenceEqual(file.Header) || RandomAccess.GetLength(handle) != file.DiskBytes)
+				{
+					throw new InvalidDataException("Block payload file header or length does not match its serving generation.");
+				}
+				payload = new byte[length];
+				await ReadExactlyAsync(handle, payload, HeaderBytes + (long)key.Offset, token);
+				if (BlockPayloadChecksum.Compute(payload) != key.Checksum)
+				{
+					throw new InvalidDataException("Block payload checksum mismatch.");
+				}
 			}
-			byte[] payload = new byte[length];
-			await ReadExactlyAsync(handle, payload, HeaderBytes + (long)offset, token);
-			if (BlockPayloadChecksum.Compute(payload) != checksum)
-			{
-				throw new InvalidDataException("Block payload checksum mismatch.");
-			}
-			_readBytes.Add(length, new KeyValuePair<string, object?>("reason", foreground ? "foreground" : "maintenance"));
-			if (foreground && (long)length + CacheEntryOverhead <= _limits.MaxResidentBytes)
+			bool populateCache = Volatile.Read(ref read.PopulateCache);
+			_readBytes.Add(length, new KeyValuePair<string, object?>("reason", populateCache ? "foreground" : "maintenance"));
+			if (populateCache && (long)length + CacheEntryOverhead <= _limits.MaxResidentBytes)
 			{
 				// The read reservation covers both arrays until cache ownership is published.
 				byte[] cacheCopy = payload.AsSpan().ToArray();
+				CacheKey cacheKey = new(file, key.Offset);
 				lock (_gate)
 				{
-					if (!_disposed && !file.IsRetired && !_cache.ContainsKey(key))
+					if (!_disposed && !file.IsRetired && !_cache.ContainsKey(cacheKey))
 					{
 						while (_lru.First != null && (long)length + CacheEntryOverhead > _limits.MaxResidentBytes - _cacheBytes)
 						{
@@ -378,8 +572,8 @@ internal sealed class BlockPayloadStorage : BackgroundService
 						// Evicted entries still held by copying readers retain their quota charge.
 						if ((long)length + CacheEntryOverhead <= _limits.MaxResidentBytes - _cacheBytes)
 						{
-							LinkedListNode<CacheEntry> entry = _lru.AddLast(new CacheEntry(key, cacheCopy, Clock.GetTimestamp()));
-							_cache.Add(key, entry);
+							LinkedListNode<CacheEntry> entry = _lru.AddLast(new CacheEntry(cacheKey, cacheCopy, Clock.GetTimestamp()));
+							_cache.Add(cacheKey, entry);
 							_residentBytes += length;
 							file.Memory?.Add(length);
 							_cacheBytes += (long)length + CacheEntryOverhead;
@@ -387,17 +581,51 @@ internal sealed class BlockPayloadStorage : BackgroundService
 					}
 				}
 			}
-			return payload;
+			result = payload;
 		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
-			_errors.Add(1, new KeyValuePair<string, object?>("operation", "read"));
-			throw new BlockPayloadUnavailableException("Unable to read a known Block payload.", exception);
+			cancelled = true;
+		}
+		catch (Exception exception)
+		{
+			if (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+			{
+				_errors.Add(1, new KeyValuePair<string, object?>("operation", "read"));
+				exception = new BlockPayloadUnavailableException("Unable to read a known Block payload.", exception);
+			}
+			failure = exception;
 		}
 		finally
 		{
-			Interlocked.Decrement(ref _requests);
-			_latency.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
+			lock (_readGate)
+			{
+				if (_inflightReads.TryGetValue(key, out SharedRead? current) && ReferenceEquals(current, read))
+				{
+					_inflightReads.Remove(key);
+				}
+				// Close producer ownership before waking consumers; a sole reader can then take the array.
+				read.Completed = true;
+				if (failure != null)
+				{
+					read.Completion.TrySetException(failure);
+					// All callers may have cancelled before a file error arrived.
+					_ = read.Completion.Task.Exception;
+				}
+				else if (cancelled)
+				{
+					read.Completion.TrySetCanceled(token);
+				}
+				else
+				{
+					read.Completion.TrySetResult(result!);
+				}
+				if (read.Readers == 0)
+				{
+					read.Dispose();
+					Interlocked.Decrement(ref _requests);
+				}
+			}
 		}
 	}
 
@@ -584,12 +812,12 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			BinaryPrimitives.WriteInt64LittleEndian(Header.AsSpan(8), length);
 			Guid.NewGuid().TryWriteBytes(Header.AsSpan(16));
 		}
-		internal void Acquire()
+		internal void Acquire(bool allowRetired = false)
 		{
 			while (true)
 			{
 				int count = Volatile.Read(ref _references);
-				if (count == 0 || IsRetired)
+				if (count == 0 || (!allowRetired && IsRetired))
 				{
 					throw new ObjectDisposedException(nameof(PayloadFile));
 				}
