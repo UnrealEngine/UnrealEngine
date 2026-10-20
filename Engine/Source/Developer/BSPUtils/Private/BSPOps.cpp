@@ -523,7 +523,12 @@ void FBSPOps::csgPrepMovingBrush( ABrush* Actor )
 	check(Actor);
 //	UE_LOGF(LogBSPOps, Log,  "Preparing brush %ls", *Actor->GetName() );  // moved here so that we can easily debug when an actor has lost parts of its brush
 
-	check(Actor->GetBrushComponent());
+	if (!ensureMsgf(Actor->GetBrushComponent(), TEXT("%s (%s) has no brush component; skipping the brush preparation"),
+		*Actor->GetPathName(), *Actor->GetClass()->GetName()))
+	{
+		return;
+	}
+
 	if (!ensureMsgf(Actor->Brush, TEXT("%s (%s) has no brush model (component model %s); skipping the brush preparation"),
 		*Actor->GetPathName(), *Actor->GetClass()->GetName(), *GetNameSafe(Actor->GetBrushComponent()->Brush)))
 	{
@@ -1281,6 +1286,12 @@ int32	FBSPOps::bspAddNode( UModel* Model, int32 iParent, ENodePlace NodePlace, u
  */
 void FBSPOps::RebuildBrush(UModel* Brush)
 {
+	if (!ensureMsgf(Brush->Polys, TEXT("Brush model %s has no polygon list (%d nodes); skipping the brush rebuild"),
+		*Brush->GetPathName(), Brush->Nodes.Num()))
+	{
+		return;
+	}
+
 	Brush->Modify(false);
 	Brush->EmptyModel(1, 0);
 
