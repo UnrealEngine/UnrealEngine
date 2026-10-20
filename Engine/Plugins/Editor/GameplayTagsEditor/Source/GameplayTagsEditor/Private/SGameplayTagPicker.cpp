@@ -1446,16 +1446,20 @@ const FString& SGameplayTagPicker::GetGameplayTagsEditorStateIni()
 
 void SGameplayTagPicker::MigrateSettings()
 {
-	if (const FConfigSection* EditorPerProjectIniSection = GConfig->GetSection(*SettingsIniSection, /*Force=*/false, GEditorPerProjectIni))
-	{
-		if (EditorPerProjectIniSection->Num() > 0)
+	const FString& DestFilename = GetGameplayTagsEditorStateIni();
+	bool bCopiedAny = false;
+	const bool bSectionExists = GConfig->ForEachValueInSection(*SettingsIniSection, GEditorPerProjectIni,
+		[&DestFilename, &bCopiedAny](FName Key, const FString& Value)
 		{
-			const FString& DestFilename = GetGameplayTagsEditorStateIni();
-			for (const auto& It : *EditorPerProjectIniSection)
-			{
-				GConfig->AddUniqueToSection(*SettingsIniSection, It.Key, It.Value.GetSavedValue(), DestFilename);
-			}
+			GConfig->AddUniqueToSection(*SettingsIniSection, Key, Value, DestFilename);
+			bCopiedAny = true;
+		},
+		/*bUseExpandedValues=*/false);
 
+	if (bSectionExists)
+	{
+		if (bCopiedAny)
+		{
 			GConfig->Flush(false, DestFilename);
 		}
 

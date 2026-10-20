@@ -3,7 +3,6 @@
 #include "GameplayTagRedirectors.h"
 #include "GameplayTagsSettings.h"
 #include "GameplayTagsManager.h"
-#include "Misc/ConfigCacheIni.h"
 #if WITH_EDITOR
 #include "Algo/Sort.h"
 #include "Hash/Blake3.h"
@@ -19,45 +18,8 @@ FGameplayTagRedirectors& FGameplayTagRedirectors::Get()
 
 FGameplayTagRedirectors::FGameplayTagRedirectors()
 {
-	UGameplayTagsSettings* MutableDefault = GetMutableDefault<UGameplayTagsSettings>();
-
-	// Check the deprecated location
-	bool bFoundDeprecated = false;
-	const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("/Script/Engine.Engine"), false, GEngineIni);
-
-	if (PackageRedirects)
-	{
-		for (FConfigSection::TConstIterator It(*PackageRedirects); It; ++It)
-		{
-			if (It.Key() == TEXT("+GameplayTagRedirects"))
-			{
-				FName OldTagName = NAME_None;
-				FName NewTagName;
-
-				if (FParse::Value(*It.Value().GetValue(), TEXT("OldTagName="), OldTagName))
-				{
-					if (FParse::Value(*It.Value().GetValue(), TEXT("NewTagName="), NewTagName))
-					{
-						FGameplayTagRedirect Redirect;
-						Redirect.OldTagName = OldTagName;
-						Redirect.NewTagName = NewTagName;
-
-						MutableDefault->GameplayTagRedirects.AddUnique(Redirect);
-
-						bFoundDeprecated = true;
-					}
-				}
-			}
-		}
-	}
-
-	if (bFoundDeprecated)
-	{
-		UE_LOGF(LogGameplayTags, Error, "GameplayTagRedirects is in a deprecated location, after editing GameplayTags developer settings you must remove these manually");
-	}
-
 #if WITH_EDITOR
-	// Only doing the deprecated parse once at startup is fine, but we need to update from the settings object after in-editor config updates
+	// Update from the settings object after in-editor config updates
 	// This is a singleton that is never destroyed, so just bind raw once
 	UGameplayTagsManager::OnEditorRefreshGameplayTagTree.AddRaw(this, &FGameplayTagRedirectors::RefreshTagRedirects);
 #endif

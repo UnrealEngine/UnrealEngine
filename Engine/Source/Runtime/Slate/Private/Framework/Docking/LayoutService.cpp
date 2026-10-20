@@ -83,17 +83,18 @@ static bool GetConfigSection(TArray<FString>& Result, const FString& Filename, b
 	return true;
 }
 
-static const FConfigSection* GetConfigSectionPrivate(const bool Force, const FString& Filename, bool bAllowFallback = true)
+static const TCHAR* GetConfigSectionNamePrivate(const FString& Filename, bool bAllowFallback = true)
 {
-	const FConfigSection* FoundSection = GConfig->GetSection(GetEditorLayoutsSectionName(), /*Force*/false, Filename);
-	if (FoundSection)
+	const TCHAR* FoundSectionName = nullptr;
+	if (GConfig->DoesSectionExist(GetEditorLayoutsSectionName(), Filename))
 	{
+		FoundSectionName = GetEditorLayoutsSectionName();
 		if (bAllowFallback && GetEditorLayoutsSectionName() != DefaultEditorLayoutsSectionName)
 		{
-			FoundSection = GConfig->GetSection(DefaultEditorLayoutsSectionName, /*Force*/false, Filename);
+			FoundSectionName = GConfig->DoesSectionExist(DefaultEditorLayoutsSectionName, Filename) ? DefaultEditorLayoutsSectionName : nullptr;
 		}
 	}
-	return FoundSection;
+	return FoundSectionName;
 }
 
 static FString PrepareLayoutStringForIni(const FString& LayoutString)
@@ -298,10 +299,11 @@ TSharedRef<FTabManager::FLayout> FLayoutSaveRestore::LoadFromConfigPrivate(const
 	else if (bInRemoveOlderLayoutVersions)
 	{
 		// If File and Section exist
-		if (const FConfigSection* ConfigSection = GetConfigSectionPrivate(/*Force*/false, InConfigFileName))
+		if (const TCHAR* ConfigSectionName = GetConfigSectionNamePrivate(InConfigFileName))
 		{
 			// If Key does not exist (i.e., Section does but not contain that Key)
-			if (!ConfigSection->Find(*LayoutNameString))
+			FString ExistingLayoutString;
+			if (!GConfig->GetString(ConfigSectionName, *LayoutNameString, ExistingLayoutString, InConfigFileName))
 			{
 				// Create LayoutKeyToRemove
 				FString LayoutKeyToRemove;
@@ -315,14 +317,14 @@ TSharedRef<FTabManager::FLayout> FLayoutSaveRestore::LoadFromConfigPrivate(const
 				}
 				// Look for older versions of this Key
 				OutRemovedOlderLayoutVersions.Empty();
-				for (const auto& SectionPair : *ConfigSection/*->ArrayOfStructKeys*/)
+				GConfig->ForEachValueInSection(ConfigSectionName, InConfigFileName, [&LayoutKeyToRemove, &OutRemovedOlderLayoutVersions](FName Key, const FString& /*Value*/)
 				{
-					FString CurrentKey = SectionPair.Key.ToString();
+					FString CurrentKey = Key.ToString();
 					if (CurrentKey.Len() > LayoutKeyToRemove.Len() && CurrentKey.Left(LayoutKeyToRemove.Len()) == LayoutKeyToRemove)
 					{
 						OutRemovedOlderLayoutVersions.Emplace(std::move(CurrentKey));
 					}
-				}
+				});
 				// Remove older versions of this Key
 				for (const FString& KeyToRemove : OutRemovedOlderLayoutVersions)
 				{

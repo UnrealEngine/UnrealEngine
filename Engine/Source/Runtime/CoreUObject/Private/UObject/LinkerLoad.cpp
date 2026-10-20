@@ -311,16 +311,16 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 
 	if (GConfig)
 	{
-		const FConfigSection* PackageRedirects = GConfig->GetSection( TEXT("/Script/Engine.Engine"), false, GEngineIniName );
-		if (PackageRedirects)
+		const TCHAR* PackageRedirectsSectionName = TEXT("/Script/Engine.Engine");
+		if (GConfig->DoesSectionExist(PackageRedirectsSectionName, GEngineIniName))
 		{
 			TArray<FCoreRedirect> NewRedirects;
 			FDeferredMessageLog RedirectErrors(NAME_LoadErrors);
 
 			static FName ActiveClassRedirectsKey("ActiveClassRedirects");
-			for( FConfigSection::TConstIterator It(*PackageRedirects); It; ++It )
+			GConfig->ForEachValueInSection(PackageRedirectsSectionName, GEngineIniName, [&](FName Key, const FString& Value)
 			{
-				if (It.Key() == ActiveClassRedirectsKey)
+				if (Key == ActiveClassRedirectsKey)
 				{
 					FName OldClassName = NAME_None;
 					FName NewClassName = NAME_None;
@@ -332,17 +332,17 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 
 					bool bInstanceOnly = false;
 
-					FParse::Bool( *It.Value().GetValue(), TEXT("InstanceOnly="), bInstanceOnly );
-					FParse::Value( *It.Value().GetValue(), TEXT("ObjectName="), ObjectName );
+					FParse::Bool( *Value, TEXT("InstanceOnly="), bInstanceOnly );
+					FParse::Value( *Value, TEXT("ObjectName="), ObjectName );
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldClassName="), OldClassName );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewClassName="), NewClassName );
+					FParse::Value( *Value, TEXT("OldClassName="), OldClassName );
+					FParse::Value( *Value, TEXT("NewClassName="), NewClassName );
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldSubobjName="), OldSubobjName );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewSubobjName="), NewSubobjName );
+					FParse::Value( *Value, TEXT("OldSubobjName="), OldSubobjName );
+					FParse::Value( *Value, TEXT("NewSubobjName="), NewSubobjName );
 
-					FParse::Value( *It.Value().GetValue(), TEXT("NewClassClass="), NewClassClass );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewClassPackage="), NewClassPackage );
+					FParse::Value( *Value, TEXT("NewClassClass="), NewClassClass );
+					FParse::Value( *Value, TEXT("NewClassPackage="), NewClassPackage );
 
 					if (NewSubobjName != NAME_None || OldSubobjName != NAME_None)
 					{
@@ -396,64 +396,64 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 						}
 					}
 				}
-				else if( It.Key() == TEXT("ActiveGameNameRedirects") )
+				else if( Key == TEXT("ActiveGameNameRedirects") )
 				{
 					FName OldGameName = NAME_None;
 					FName NewGameName = NAME_None;
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldGameName="), OldGameName );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewGameName="), NewGameName );
+					FParse::Value( *Value, TEXT("OldGameName="), OldGameName );
+					FParse::Value( *Value, TEXT("NewGameName="), NewGameName );
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Package, OldGameName.ToString(), NewGameName.ToString());
 				}
-				else if ( It.Key() == TEXT("ActiveStructRedirects") )
+				else if ( Key == TEXT("ActiveStructRedirects") )
 				{
 					FName OldStructName = NAME_None;
 					FName NewStructName = NAME_None;
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldStructName="), OldStructName );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewStructName="), NewStructName );
+					FParse::Value( *Value, TEXT("OldStructName="), OldStructName );
+					FParse::Value( *Value, TEXT("NewStructName="), NewStructName );
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Struct, OldStructName.ToString(), NewStructName.ToString());
 				}
-				else if ( It.Key() == TEXT("ActivePluginRedirects") )
+				else if ( Key == TEXT("ActivePluginRedirects") )
 				{
 					FString OldPluginName;
 					FString NewPluginName;
 
-					FParse::Value( *It.Value().GetValue(), TEXT("OldPluginName="), OldPluginName );
-					FParse::Value( *It.Value().GetValue(), TEXT("NewPluginName="), NewPluginName );
+					FParse::Value( *Value, TEXT("OldPluginName="), OldPluginName );
+					FParse::Value( *Value, TEXT("NewPluginName="), NewPluginName );
 
 					OldPluginName = FString("/") + OldPluginName + FString("/");
 					NewPluginName = FString("/") + NewPluginName + FString("/");
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Option_MatchSubstring, OldPluginName, NewPluginName);
 				}
-				else if ( It.Key() == TEXT("KnownMissingPackages") )
+				else if ( Key == TEXT("KnownMissingPackages") )
 				{
 					FName KnownMissingPackage = NAME_None;
 
-					FParse::Value( *It.Value().GetValue(), TEXT("PackageName="), KnownMissingPackage );
+					FParse::Value( *Value, TEXT("PackageName="), KnownMissingPackage );
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Category_Removed, KnownMissingPackage.ToString(), FString());
 				}
-				else if (It.Key() == TEXT("TaggedPropertyRedirects"))
+				else if (Key == TEXT("TaggedPropertyRedirects"))
 				{
 					FName ClassName = NAME_None;
 					FName OldPropertyName = NAME_None;
 					FName NewPropertyName = NAME_None;
 
-					FParse::Value(*It.Value().GetValue(), TEXT("ClassName="), ClassName);
-					FParse::Value(*It.Value().GetValue(), TEXT("OldPropertyName="), OldPropertyName);
-					FParse::Value(*It.Value().GetValue(), TEXT("NewPropertyName="), NewPropertyName);
+					FParse::Value(*Value, TEXT("ClassName="), ClassName);
+					FParse::Value(*Value, TEXT("OldPropertyName="), OldPropertyName);
+					FParse::Value(*Value, TEXT("NewPropertyName="), NewPropertyName);
 
 					check(ClassName != NAME_None && OldPropertyName != NAME_None && NewPropertyName != NAME_None);
 
 					NewRedirects.Emplace(ECoreRedirectFlags::Type_Property, FCoreRedirectObjectName(OldPropertyName, ClassName, NAME_None), FCoreRedirectObjectName(NewPropertyName, ClassName, NAME_None));
 				}
-				else if (It.Key() == TEXT("EnumRedirects"))
+				else if (Key == TEXT("EnumRedirects"))
 				{
-					const FString& ConfigValue = It.Value().GetValue();
+					const FString& ConfigValue = Value;
 					FName EnumName = NAME_None;
 					FName OldEnumEntry = NAME_None;
 					FName NewEnumEntry = NAME_None;
@@ -474,7 +474,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 						UE_LOGF(LogLinker, Warning, "OldEnumSubstring no longer supported! Replace with multiple entries or use the better syntax in the CoreRedirects section ");
 					}
 				}
-			}
+			});
 
 			FCoreRedirects::AddRedirectList(NewRedirects, FString::Printf(TEXT("ActiveClassRedirects %s"), *GEngineIniName));
 		}

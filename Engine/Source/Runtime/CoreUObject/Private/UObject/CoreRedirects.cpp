@@ -3012,12 +3012,11 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 	if (GConfig)
 	{
 		const TCHAR* RedirectSectionName = TEXT("CoreRedirects");
-		const FConfigSection* RedirectSection = GConfig->GetSection(RedirectSectionName, false, IniName);
-		if (RedirectSection)
+		if (GConfig->DoesSectionExist(RedirectSectionName, IniName))
 		{
 			TArray<FCoreRedirect> NewRedirects;
 
-			for (FConfigSection::TConstIterator It(*RedirectSection); It; ++It)
+			GConfig->ForEachValueInSection(RedirectSectionName, IniName, [&](FName Key, const FString& ValueString)
 			{
 				FString OldName, NewName, OverrideClassName;
 
@@ -3027,8 +3026,6 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 				bool bMatchSubstring = false;
 				bool bMatchWildcard = false;
 				bool bSuppressIterateWarning = false;
-
-				const FString& ValueString = It.Value().GetValue();
 
 				FParse::Bool(*ValueString, TEXT("InstanceOnly="), bInstanceOnly);
 				FParse::Bool(*ValueString, TEXT("Iterate="), bIterate);
@@ -3042,7 +3039,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 				FParse::Value(*ValueString, TEXT("OverrideClassName="), OverrideClassName);
 
-				ECoreRedirectFlags* FlagPtr = LockedContext.Get().GetConfigKeyMap().Find(It.Key());
+				ECoreRedirectFlags* FlagPtr = LockedContext.Get().GetConfigKeyMap().Find(Key);
 
 				// If valid type
 				if (FlagPtr)
@@ -3098,7 +3095,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 						{
 							UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse OldName for wildcard redirect %ls! "
 								"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *IniName, *ValueString);
-							continue;
+							return;
 						}
 
 						if (bMatchPrefix)
@@ -3146,7 +3143,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 				{
 					UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse type for redirect %ls!", *IniName, *ValueString);
 				}
-			}
+			});
 
 			// We no longer need the redirect config data in memory so remove it entirely
 			GConfig->RemoveSectionFromBranch(RedirectSectionName, *IniName);

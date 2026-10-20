@@ -3736,11 +3736,9 @@ void UObject::SaveConfig(const FSaveConfigContext& Context)
 				}
 				else
 				{
-
-					const FConfigSection* Sec = Config->GetSection(*Section, 1, PropFileName);
 					// Layer ini's require the array syntax to be applied to the property name
 					FString CompleteKey = FString::Printf(TEXT("%s%s"), bIsLayerWrite ? TEXT("+") : TEXT(""), *Key);
-					if (Sec)
+					if (Config->DoesSectionExist(*Section, PropFileName))
 					{
 						// Delete the old value for the property in the ConfigCache before (conditionally) adding in the new value
 						Config->ResetKeyInSection(*Section, *CompleteKey, PropFileName);

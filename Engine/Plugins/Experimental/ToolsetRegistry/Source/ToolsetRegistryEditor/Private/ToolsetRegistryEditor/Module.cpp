@@ -271,15 +271,19 @@ namespace UE::ToolsetRegistry::Private
 	static void WarnOnStaleUserSettingsSection()
 	{
 		static const TCHAR* StaleSection = TEXT("/Script/ToolsetRegistry.ToolsetRegistrySettings");
-		if (const FConfigSection* Section = GConfig->GetSection(StaleSection, /*Force=*/false, GEditorPerProjectIni))
-		{
-			if (Section->Num() > 0)
+		bool bHasEntries = false;
+		GConfig->ForEachValueInSection(StaleSection, GEditorPerProjectIni,
+			[&bHasEntries](FName /*Key*/, const FString& /*Value*/)
 			{
-				UE_LOGF(LogToolsetRegistry, Warning,
-					"Found stale [%ls] section in %ls. UToolsetRegistrySettings now uses "
-					"config=Game -- move this section to Config/DefaultGame.ini or the values will be ignored.",
-					StaleSection, *GEditorPerProjectIni);
-			}
+				bHasEntries = true;
+			});
+
+		if (bHasEntries)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Found stale [%ls] section in %ls. UToolsetRegistrySettings now uses "
+				"config=Game -- move this section to Config/DefaultGame.ini or the values will be ignored.",
+				StaleSection, *GEditorPerProjectIni);
 		}
 	}
 }
