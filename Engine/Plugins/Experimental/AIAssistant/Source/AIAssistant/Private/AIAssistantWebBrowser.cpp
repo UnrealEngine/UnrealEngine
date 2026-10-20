@@ -829,7 +829,21 @@ void SAIAssistantWebBrowser::NavigateToSelectedConversation(uint64 SelectionGene
 
 void SAIAssistantWebBrowser::NavigateToConversation(const FConversationId& ConversationId)
 {
-	JavaScriptBridge->ExecuteJavaScript(FString::Printf(TEXT(R"js((() => { const basePath = window.location.pathname.replace(/\/conversations\/[^/]+\/?$/, '').replace(/\/$/, ''); window.history.pushState({}, '', `${basePath}/conversations/%s`); window.dispatchEvent(new PopStateEvent('popstate')); })();)js"), *GetConversationRouteSegment(ConversationId)));
+	// Newer pages navigate to the conversation themselves, in lower case. Pushing it again would start a second navigation
+	// and add a history entry, so the push is kept only for pages that have not navigated.
+	JavaScriptBridge->ExecuteJavaScript(FString::Printf(TEXT(R"js(
+(() => {
+  const segment = '%s';
+  const path = window.location.pathname;
+  const current = path.match(/\/conversations\/([^/]+)\/?$/);
+  if (current && (current[1] === segment || current[1] === segment.toLowerCase())) {
+    return;
+  }
+  const basePath = (current ? path.slice(0, current.index) : path).replace(/\/$/, '');
+  window.history.pushState({}, '', `${basePath}/conversations/${segment}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+})();
+)js"), *GetConversationRouteSegment(ConversationId)));
 }
 
 FString SAIAssistantWebBrowser::GetConversationRouteSegment(const FConversationId& ConversationId)
