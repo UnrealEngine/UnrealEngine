@@ -80,6 +80,7 @@ public:
 
 	virtual void RegisterMajorTabConfig(const FName& InMajorTabId, const FInsightsMajorTabConfig& InConfig) override;
 	virtual void UnregisterMajorTabConfig(const FName& InMajorTabId) override;
+	virtual void AddMajorTabToDefaultLayout(const FName& InMajorTabId, ETabState::Type InTabState = ETabState::ClosedTab, EMajorTabLocation InLocation = EMajorTabLocation::Anywhere, const FName& InReferenceMajorTabId = NAME_None) override;
 	virtual FOnInsightsMajorTabCreated& OnMajorTabCreated() override { return OnInsightsMajorTabCreatedDelegate; }
 	virtual FOnRegisterMajorTabExtensions& OnRegisterMajorTabExtension(const FName& InMajorTabId) override;
 
@@ -153,6 +154,9 @@ private:
 
 	TMap<FName, FInsightsMajorTabConfig> TabConfigs;
 	TMap<FName, FOnRegisterMajorTabExtensions> MajorTabExtensionDelegates;
+
+	// Major tabs of the main tab well in the default layout, in display order
+	TArray<FTabManager::FTab> DefaultLayoutMajorTabs;
 
 	FOnInsightsMajorTabCreated OnInsightsMajorTabCreatedDelegate;
 

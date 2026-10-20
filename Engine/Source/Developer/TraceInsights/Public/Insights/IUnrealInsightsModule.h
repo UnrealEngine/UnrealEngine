@@ -112,6 +112,19 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnCustomizeHintBar, TShar
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** Where IUnrealInsightsModule::AddMajorTabToDefaultLayout places a major tab in the main tab well */
+enum class EMajorTabLocation : uint8
+{
+	// At the end of the main tab well
+	Anywhere,
+	// Before the reference major tab
+	BeforeMajorTab,
+	// After the reference major tab
+	AfterMajorTab
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 /** Configuration for an Insights major tab */
 struct FInsightsMajorTabConfig
 {
@@ -376,6 +389,18 @@ public:
 	 * @param InMajorTabId The major tab ID we are supplying a layout to
 	 */
 	virtual void UnregisterMajorTabConfig(const FName& InMajorTabId) = 0;
+
+	/**
+	 * Adds a major tab to the main tab well of the default Unreal Insights layout. A closed tab acts as a placeholder,
+	 * so invoking it later docks it in the main tab well instead of a new window. Call from IInsightsComponent::RegisterMajorTabs.
+	 * @param InMajorTabId The major tab ID to add to the default layout
+	 * @param InTabState The state of the tab in the default layout
+	 * @param InLocation Where to place the tab, relative to InReferenceMajorTabId for BeforeMajorTab and AfterMajorTab
+	 * @param InReferenceMajorTabId The major tab to place the tab before or after
+	 * When the reference tab is not in the default layout, the tab is added at the end.
+	 * Adding a tab that is already in the default layout moves it.
+	 */
+	virtual void AddMajorTabToDefaultLayout(const FName& InMajorTabId, ETabState::Type InTabState = ETabState::ClosedTab, EMajorTabLocation InLocation = EMajorTabLocation::Anywhere, const FName& InReferenceMajorTabId = NAME_None) {}
 
 	/**
 	 * Allows for registering a delegate callback for populating a FInsightsMajorTabExtender structure.

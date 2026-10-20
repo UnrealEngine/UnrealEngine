@@ -79,6 +79,31 @@ void FTraceInsightsModule::StartupModule()
 	FInsightsStyle::Initialize();
 #if !WITH_EDITOR
 	FAppStyle::SetAppStyleSet(FInsightsStyle::Get());
+
+	// Components can extend this list with AddMajorTabToDefaultLayout, from RegisterMajorTabs
+	DefaultLayoutMajorTabs =
+	{
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::SessionInfoTabId), ETabState::OpenedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId), ETabState::OpenedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::LoadingProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::NetworkingProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::MemoryProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::MessageLogTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(UE::Insights::ObjectProfiler::ObjectProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(UE::Insights::SpatialProfiler::SpatialProfilerTabId), ETabState::ClosedTab)
+	};
+#else
+	// In editor, we default to all tabs closed.
+	DefaultLayoutMajorTabs =
+	{
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::SessionInfoTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::LoadingProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::NetworkingProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(FInsightsManagerTabs::MemoryProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(UE::Insights::ObjectProfiler::ObjectProfilerTabId), ETabState::ClosedTab),
+		FTabManager::FTab(FTabId(UE::Insights::SpatialProfiler::SpatialProfilerTabId), ETabState::ClosedTab)
+	};
 #endif
 
 	// Register FInsightsManager first, as the main component (first to init, last to shutdown).
@@ -352,7 +377,7 @@ TSharedRef<SWindow> FTraceInsightsModule::CreateRootWindow()
 
 TSharedRef<FTabManager::FLayout> FTraceInsightsModule::CreateDefaultLayout()
 {
-	TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("UnrealInsightsLayout_v1.2");
+	TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("UnrealInsightsLayout_v1.3");
 
 	AddAreaForSessionViewer(DefaultLayout);
 
@@ -421,15 +446,12 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 {
 	TSharedRef<FTabManager::FStack> Stack = FTabManager::NewStack();
 
+	for (const FTabManager::FTab& Tab : DefaultLayoutMajorTabs)
+	{
+		Stack->AddTab(Tab);
+	}
+
 #if WITH_EDITOR
-	// In editor, we default to all tabs closed.
-	Stack->AddTab(FInsightsManagerTabs::SessionInfoTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::TimingProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::LoadingProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::NetworkingProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	//Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	// Create area for the main window.
@@ -440,14 +462,6 @@ void FTraceInsightsModule::AddAreaForSessionViewer(TSharedRef<FTabManager::FLayo
 		->Split(Stack)
 	);
 #else
-	Stack->AddTab(FInsightsManagerTabs::SessionInfoTabId, ETabState::OpenedTab);
-	Stack->AddTab(FInsightsManagerTabs::TimingProfilerTabId, ETabState::OpenedTab);
-	Stack->AddTab(FInsightsManagerTabs::LoadingProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::NetworkingProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::MemoryProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(FInsightsManagerTabs::MessageLogTabId, ETabState::ClosedTab);
-	Stack->AddTab(UE::Insights::ObjectProfiler::ObjectProfilerTabId, ETabState::ClosedTab);
-	Stack->AddTab(UE::Insights::SpatialProfiler::SpatialProfilerTabId, ETabState::ClosedTab);
 	Stack->SetForegroundTab(FTabId(FInsightsManagerTabs::TimingProfilerTabId));
 
 	Layout->AddArea
@@ -602,6 +616,40 @@ void FTraceInsightsModule::RegisterMajorTabConfig(const FName& InMajorTabId, con
 void FTraceInsightsModule::UnregisterMajorTabConfig(const FName& InMajorTabId)
 {
 	TabConfigs.Remove(InMajorTabId);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::AddMajorTabToDefaultLayout(const FName& InMajorTabId, ETabState::Type InTabState, EMajorTabLocation InLocation, const FName& InReferenceMajorTabId)
+{
+	auto FindTabIndex = [this](const FName& InTabId)
+	{
+		return DefaultLayoutMajorTabs.IndexOfByPredicate([&InTabId](const FTabManager::FTab& InTab) { return InTab.TabId.TabType == InTabId; });
+	};
+
+	// Adding a tab again moves it
+	const int32 ExistingIndex = FindTabIndex(InMajorTabId);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		DefaultLayoutMajorTabs.RemoveAt(ExistingIndex);
+	}
+
+	int32 InsertIndex = DefaultLayoutMajorTabs.Num();
+
+	if (InLocation != EMajorTabLocation::Anywhere)
+	{
+		const int32 ReferenceIndex = FindTabIndex(InReferenceMajorTabId);
+		if (ReferenceIndex == INDEX_NONE)
+		{
+			UE_LOGF(TraceInsights, Warning, "Major tab '%ls' is not in the default layout, adding '%ls' at the end.", *InReferenceMajorTabId.ToString(), *InMajorTabId.ToString());
+		}
+		else
+		{
+			InsertIndex = InLocation == EMajorTabLocation::BeforeMajorTab ? ReferenceIndex : ReferenceIndex + 1;
+		}
+	}
+
+	DefaultLayoutMajorTabs.Insert(FTabManager::FTab(FTabId(InMajorTabId), InTabState), InsertIndex);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
