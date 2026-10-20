@@ -151,7 +151,7 @@ public:
 		CacheLineID LineID;
 		int32 NextSlotIndex = 0;
 		int32 PrevSlotIndex = 0;
-		int32 LockCount = 0;
+		std::atomic<int32> LockCount { 0 };
 		std::atomic<ECacheSlotState> State { ECacheSlotState::Empty };
 	};
 
@@ -436,13 +436,13 @@ CacheSlotID FFileCache::AcquireAndLockSlot(FFileCacheHandle* InHandle, CacheLine
 	check(SlotIndex != 0);
 
 	FSlotInfo& Info = SlotInfo[SlotIndex];
-	check(Info.LockCount == 0); // slot should not be in free list if it's locked
+	check(Info.LockCount.load(std::memory_order_relaxed) == 0); // slot should not be in free list if it's locked
 	if (Info.Handle)
 	{
 		Info.Handle->Evict(Info.LineID, CacheSlotID(SlotIndex - 1));
 	}
 
-	Info.LockCount = 1;
+	Info.LockCount.store(1, std::memory_order_relaxed);
 	Info.Handle = InHandle;
 	Info.LineID = InLineID;
 	Info.State.store(ECacheSlotState::Pending, std::memory_order_relaxed);
@@ -455,14 +455,14 @@ bool FFileCache::IsSlotLocked(CacheSlotID InSlotID) const
 {
 	const int32 SlotIndex = InSlotID.Get() + 1;
 	const FSlotInfo& Info = SlotInfo[SlotIndex];
-	return Info.LockCount > 0;
+	return Info.LockCount.load(std::memory_order_relaxed) > 0;
 }
 
 void FFileCache::LockSlot(CacheSlotID InSlotID)
 {
 	const int32 SlotIndex = InSlotID.Get() + 1;
 	FSlotInfo& Info = SlotInfo[SlotIndex];
-	const int32 PrevLockCount = Info.LockCount;
+	const int32 PrevLockCount = Info.LockCount.load(std::memory_order_relaxed);
 	if (PrevLockCount == 0)
 	{
 		check(NumFreeSlots > 0);
@@ -470,13 +470,13 @@ void FFileCache::LockSlot(CacheSlotID InSlotID)
 		MinNumFreeSlots = FMath::Min(MinNumFreeSlots, NumFreeSlots);
 		UnlinkSlot(SlotIndex);
 	}
-	Info.LockCount = PrevLockCount + 1;
+	Info.LockCount.store(PrevLockCount + 1, std::memory_order_relaxed);
 }
 
 void FFileCache::UnlockSlot(CacheSlotID InSlotID)
 {
 	const int32 SlotIndex = InSlotID.Get() + 1;
-	const int32 PrevLockCount = SlotInfo[SlotIndex].LockCount;
+	const int32 PrevLockCount = SlotInfo[SlotIndex].LockCount.load(std::memory_order_relaxed);
 	check(PrevLockCount > 0);
 	if (PrevLockCount == 1)
 	{
@@ -485,7 +485,7 @@ void FFileCache::UnlockSlot(CacheSlotID InSlotID)
 		++NumFreeSlots;
 		check(NumFreeSlots < SlotInfo.Num());
 	}
-	SlotInfo[SlotIndex].LockCount = PrevLockCount - 1;
+	SlotInfo[SlotIndex].LockCount.store(PrevLockCount - 1, std::memory_order_relaxed);
 }
 
 bool FFileCache::EvictAll(FFileCacheHandle* InFile)
@@ -500,7 +500,7 @@ bool FFileCache::EvictAll(FFileCacheHandle* InFile)
 		FSlotInfo& Info = SlotInfo[SlotIndex];
 		if (Info.Handle && ((Info.Handle == InFile) || InFile == nullptr))
 		{
-			if (Info.LockCount == 0)
+			if (Info.LockCount.load(std::memory_order_relaxed) == 0)
 			{
 				Info.Handle->Evict(Info.LineID, CacheSlotID(SlotIndex - 1));
 				Info.Handle = nullptr;
