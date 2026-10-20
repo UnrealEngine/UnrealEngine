@@ -264,6 +264,22 @@ public:
 	void AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& RootObj) const;
 
 	/**
+	 * Write the pak-to-pak dependency graph as JSON: containers, the edges between them with
+	 * hard/soft crossing counts and a sample of the assets responsible, and any dependency
+	 * cycles. See ContainerGraph.h for what the numbers mean.
+	 */
+	bool ExportContainerGraphToJsonSync(const FString& OutputPath) const;
+
+	/**
+	 * Write every asset reference behind one pak-to-pak edge -- the full list, not the
+	 * capped sample the graph carries for display. This is the "why does chunk A need
+	 * chunk B?" answer, and on a real build it can run to hundreds of thousands of rows,
+	 * which is why it is a separate pass asked for by name.
+	 */
+	bool ExportEdgeAssetsToJsonSync(const FString& OutputPath,
+		const FString& FromContainer, const FString& ToContainer) const;
+
+	/**
 	 * The shared body of both dependency exports: builds the JSON tree the two of them write.
 	 * See the definition for why this is one function rather than a copy in each.
 	 *

@@ -51,6 +51,21 @@ namespace IoStoreViewer
 		const IAssetGraph* Graph);
 
 	/**
+	 * Line thickness for a pak-to-pak edge carrying this many asset references.
+	 *
+	 * Logarithmic because the real spread makes linear useless: edge weights run from single
+	 * digits to hundreds of thousands, so a linear scale draws all but the heaviest few as
+	 * invisible hairlines. Log keeps a 1-reference edge visible and the heaviest merely thick
+	 * rather than a filled rectangle.
+	 *
+	 * @return MinContainerEdgeThickness for 0 or fewer, rising to MaxContainerEdgeThickness.
+	 */
+	float ContainerEdgeThickness(int32 Crossings);
+
+	inline constexpr float MinContainerEdgeThickness = 1.0f;
+	inline constexpr float MaxContainerEdgeThickness = 9.0f;
+
+	/**
 	 * Tint for an asset's container variant. Matches the graph panel's node colours so the tree
 	 * and the lists read as one scheme.
 	 *
@@ -62,13 +77,18 @@ namespace IoStoreViewer
 	 * What to rebuild when the container-variant preference changes.
 	 *
 	 * The dependency and referencer lists resolve every row through the preference, so they
-	 * cannot just be redrawn. AllAssets and ContainerDependencies draw without a selection and
-	 * still resolve edges through it, so they rebuild too -- otherwise changing "Follow:" does
-	 * nothing in exactly the modes showing the most edges.
+	 * cannot just be redrawn. AllAssets draws without a selection and still resolves edges
+	 * through it, so it rebuilds too -- otherwise changing "Follow:" does nothing in the mode
+	 * showing the most edges.
 	 *
-	 * @return SelectedAsset whenever there is a selection; WholeGraph for a selection-free mode
-	 *         with nothing selected; None only for SelectedAssetDependencies with no selection,
-	 *         where there is nothing on screen to rebuild.
+	 * ContainerDependencies is the exception: its graph collapses a .utoc and its twin into one
+	 * node and resolves dependencies without the preference, so the preference provably cannot
+	 * change the result and a rebuild there is a multi-second no-op.
+	 *
+	 * @return SelectedAsset whenever there is a selection; WholeGraph for AllAssets with nothing
+	 *         selected; None for SelectedAssetDependencies with no selection, where there is
+	 *         nothing on screen to rebuild, and for ContainerDependencies, where a rebuild could
+	 *         not change anything.
 	 */
 	EVariantRefresh DecideVariantRefresh(bool bHasSelection, EGraphViewMode ViewMode);
 }

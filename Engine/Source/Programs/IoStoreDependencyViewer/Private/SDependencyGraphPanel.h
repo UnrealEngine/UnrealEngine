@@ -7,6 +7,10 @@
 #include "Widgets/SCanvas.h"
 #include "ViewerPresentation.h"
 
+// By reference only in the declarations below, so the definition stays out of every file
+// that includes this panel.
+struct FContainerGraph;
+
 /** Represents a node in the visual graph */
 struct FGraphNode
 {
@@ -24,6 +28,23 @@ struct FGraphNode
 	// For container view
 	FString ContainerName;
 	bool bIsContainer = false;
+
+	/**
+	 * Non-empty when this node stands for a collapsed dependency cycle, listing its members.
+	 *
+	 * Pak dependencies are genuinely circular, and one cycle can hold most of the containers and
+	 * every heavy edge. Drawn expanded that is a hairball a tree layout cannot order at all, so a
+	 * cycle collapses to one node that can be opened.
+	 */
+	TArray<FString> ClusterMembers;
+	bool IsCluster() const { return ClusterMembers.Num() > 0; }
+
+	/**
+	 * For a container drawn individually because its cycle is open: the cluster label to collapse
+	 * back to. Without this an expanded cycle is a one-way door -- the cluster node is gone, so
+	 * there is nothing left to double-click to close it again.
+	 */
+	FString CollapsesToCluster;
 	int32 HardDependencyCount = 0;  // Deprecated: Use HardDependencyCounts array for accurate per-edge counts
 	int32 SoftDependencyCount = 0;  // Deprecated: Use SoftDependencyCounts array for accurate per-edge counts
 
@@ -60,6 +81,63 @@ public:
 	/** Rebuild graph showing all assets */
 	void RebuildGraphAllAssets(const TArray<TSharedPtr<FIoStoreAssetInfo>>& Assets,
 		TSharedPtr<FIoStoreAssetInfo> SelectedAsset);
+
+	/**
+	 * Open or close a collapsed cycle by its label, as a double-click does.
+	 *
+	 * Layered only: the clustered layout rings every cycle open and would rebuild it that way
+	 * whatever this did.
+	 *
+	 * @return false when no node carries that label, or when the clustered layout is showing, so a
+	 *         caller can tell "toggled" from "there was nothing there" rather than silently
+	 *         succeeding.
+	 */
+	bool ToggleCluster(const FString& Label);
+
+	/** How the container view arranges its nodes. */
+	enum class EContainerLayout : uint8
+	{
+		/** Coupled containers ringed together, rings orbiting the largest. The default. */
+		Clustered,
+		/** Longest-path layers. Readable only when cycles are collapsed, so it needs that on. */
+		Layered,
+	};
+
+	/**
+	 * Both setters rebuild only when the container view is the one on screen. They used to rebuild
+	 * unconditionally, so calling either from a script while an asset graph was displayed replaced
+	 * it with container nodes while the View selector still said otherwise.
+	 */
+	void SetContainerLayout(EContainerLayout InLayout);
+
+	/**
+	 * How tightly two containers must reference each other to be ringed together.
+	 *
+	 * Exposed because there is no intrinsically right value -- see ClusterByCoupling, where the
+	 * measured coupling falls off smoothly with no gap to cut at, so the threshold decides the
+	 * answer. A value tuned on one build does not transfer to another: on a 39-node Android
+	 * partial 100,000 gives nine groups, and on a full Windows build the same number leaves most
+	 * containers as singletons.
+	 *
+	 * @param InThreshold least coupling that binds two containers; clamped at 0. Rebuilds.
+	 */
+	void SetClusterCouplingThreshold(int64 InThreshold);
+	int64 GetClusterCouplingThreshold() const { return ClusterCouplingThreshold; }
+
+	/** @param InMax how many of the heaviest edges to draw; 0 for all. Rebuilds. */
+	void SetMaxVisibleEdges(int32 InMax);
+	int32 GetMaxVisibleEdges() const { return MaxVisibleEdges; }
+	EContainerLayout GetContainerLayout() const { return ContainerLayout; }
+
+	/**
+	 * Multi-circle layout: each coupled group on its own ring, the biggest ring in the middle and
+	 * the rest orbiting it. Handles cycles, which is the point -- a ring needs no topological
+	 * order, so mutually dependent containers stop being a special case.
+	 */
+	void LayoutContainerClusters(const FContainerGraph& InContainerGraph);
+
+	/** Lay the collapsed container graph out in layers. Valid only once cycles are collapsed. */
+	void LayoutContainerGraph();
 
 	/** Rebuild graph showing container dependencies, over every asset in the bound graph. */
 	void RebuildGraphContainers();
@@ -133,7 +211,8 @@ private:
 
 	/** Draw a connection between nodes */
 	void DrawConnection(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
-		const FVector2D& Start, const FVector2D& End, const FLinearColor& Color, float Thickness) const;
+		const FVector2D& Start, const FVector2D& End, const FLinearColor& Color, float Thickness,
+		bool bArrowhead = false) const;
 
 	/** Get screen space position for a node */
 	FVector2D GetNodeScreenPosition(TSharedPtr<FGraphNode> Node) const;
@@ -175,6 +254,37 @@ private:
 
 	/** Root node */
 	TSharedPtr<FGraphNode> RootNode;
+
+	/**
+	 * Cycles the user has opened, keyed by the cluster label. Collapsed is the default because
+	 * an expanded 16-node cycle is unreadable; opening one is a deliberate act.
+	 */
+	TSet<FString> ExpandedClusters;
+
+	EContainerLayout ContainerLayout = EContainerLayout::Clustered;
+
+	/**
+	 * Least coupling that binds two containers into one ring.
+	 *
+	 * A control rather than a constant because there is no intrinsic grouping to find: coupling
+	 * falls off smoothly, so this number decides the answer. See ClusterByCoupling.
+	 */
+	int64 ClusterCouplingThreshold = 100000;
+
+	/**
+	 * How many of the heaviest pak-to-pak edges to draw. 0 means all of them.
+	 *
+	 * The primary density control, not a nicety: real edge weights span several orders of
+	 * magnitude and half the edges carry under 1% of the heaviest, so drawing all of them is a
+	 * mesh nothing can be traced through.
+	 *
+	 * 50 rather than 20, which leaves a coupled group too few edges to hold together and
+	 * degenerates into a hub and spokes, losing the grouping the view exists to show.
+	 */
+	int32 MaxVisibleEdges = 50;
+
+	/** True when the nodes currently held are containers rather than assets. */
+	bool bShowingContainers = false;
 
 	/** The graph every lookup goes through. Shared, so holding it is enough to keep it valid. */
 	TSharedPtr<const IAssetGraph> Graph;

@@ -27,6 +27,10 @@ enum class EIoStoreScriptAction
 	SetMatchTags,        // Toggle the "Match tags" checkbox
 	SetGraphSearch,      // Set the graph regex filter
 	ZoomToFit,           // Press Zoom to Fit
+	ToggleCluster,       // Open or close a collapsed dependency cycle in the container view
+	SetContainerLayout,  // Choose the container view arrangement (Clustered / Layered)
+	SetMaxEdges,         // How many of the heaviest pak edges to draw; 0 for all
+	SetClusterThreshold, // How tightly coupled two paks must be to be ringed together
 	Screenshot,          // Capture the window to a PNG
 	Quit,                // Close the app (0; 1 if an export ran over a partial load, unless -AllowPartialLoad)
 };

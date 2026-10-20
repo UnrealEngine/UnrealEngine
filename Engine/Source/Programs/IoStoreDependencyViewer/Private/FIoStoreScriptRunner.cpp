@@ -508,6 +508,59 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 			return true;
 		}
 
+		case EIoStoreScriptAction::SetContainerLayout:
+		{
+			const FString LayoutName = Step.Params.FindRef(TEXT("layout"));
+			if (!Viewer->SetContainerLayoutByName(LayoutName))
+			{
+				OutError = FString::Printf(
+					TEXT("SetContainerLayout requires layout= Clustered or Layered (got '%s')"),
+					*LayoutName);
+				return false;
+			}
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetMaxEdges:
+		{
+			const FString Value = Step.Params.FindRef(TEXT("count"));
+			if (Value.IsEmpty() || !Value.IsNumeric())
+			{
+				OutError = FString::Printf(
+					TEXT("SetMaxEdges requires count=<n>, 0 for all (got '%s')"), *Value);
+				return false;
+			}
+			Viewer->SetMaxContainerEdges(FCString::Atoi(*Value));
+			return true;
+		}
+
+		case EIoStoreScriptAction::SetClusterThreshold:
+		{
+			const FString Value = Step.Params.FindRef(TEXT("threshold"));
+			if (Value.IsEmpty() || !Value.IsNumeric())
+			{
+				OutError = FString::Printf(
+					TEXT("SetClusterThreshold requires threshold=<n> (got '%s')"), *Value);
+				return false;
+			}
+			Viewer->SetClusterThreshold(FCString::Atoi(*Value));
+			return true;
+		}
+
+		case EIoStoreScriptAction::ToggleCluster:
+		{
+			// Same gesture a double-click performs; exposed so the collapse can be tested
+			// without a human at the mouse.
+			if (!Viewer->ToggleContainerCluster(Step.Params.FindRef(TEXT("label"))))
+			{
+				OutError = FString::Printf(
+					TEXT("ToggleCluster: no collapsed cycle matching label='%s' (container view only)"),
+					*Step.Params.FindRef(TEXT("label")));
+				return false;
+			}
+			return true;
+		}
+
 		case EIoStoreScriptAction::Screenshot:
 		{
 			FString OutputPath = Step.Params.FindRef(TEXT("output"));

@@ -39,6 +39,21 @@ namespace IoStoreViewer
 		return AssetInfo->FileName;
 	}
 
+	float ContainerEdgeThickness(int32 Crossings)
+	{
+		if (Crossings <= 0)
+		{
+			return MinContainerEdgeThickness;
+		}
+		// log10 scaled so a decade of weight is a fixed step of thickness, then clamped: the
+		// top of the range is reached around a million references, past the heaviest edge seen.
+		const float Steps = FMath::LogX(10.0f, static_cast<float>(Crossings));
+		return FMath::Clamp(
+			MinContainerEdgeThickness + Steps * 1.35f,
+			MinContainerEdgeThickness,
+			MaxContainerEdgeThickness);
+	}
+
 	FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo)
 	{
 		if (!AssetInfo.IsValid())
@@ -56,8 +71,9 @@ namespace IoStoreViewer
 		{
 			return EVariantRefresh::SelectedAsset;
 		}
-		return ViewMode == EGraphViewMode::SelectedAssetDependencies
-			? EVariantRefresh::None
-			: EVariantRefresh::WholeGraph;
+		const bool bNothingToRebuild =
+			ViewMode == EGraphViewMode::SelectedAssetDependencies ||
+			ViewMode == EGraphViewMode::ContainerDependencies;
+		return bNothingToRebuild ? EVariantRefresh::None : EVariantRefresh::WholeGraph;
 	}
 }

@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -286,6 +287,10 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 	ContainerVariantOptions.Add(MakeShared<FString>(TEXT(".utoc")));
 	ContainerVariantOptions.Add(MakeShared<FString>(TEXT(".uondemandtoc")));
 
+	// Order matters: the combo highlights Options[0] on open, so it must match the panel default.
+	ContainerLayoutOptions.Add(MakeShared<FString>(TEXT("Clustered")));
+	ContainerLayoutOptions.Add(MakeShared<FString>(TEXT("Layered")));
+
 	// Build file menu bar
 	FMenuBarBuilder MenuBarBuilder(nullptr);
 	MenuBarBuilder.AddPullDownMenu(
@@ -548,17 +553,19 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 				.AutoHeight()
 				.Padding(4.0f, 4.0f, 4.0f, 2.0f)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					SNew(SWrapBox)
+					// Wraps rather than clips: the container controls only appear in container
+					// mode, and with them the row is wider than the graph panel at common
+					// window sizes, which silently cut off whichever control came last.
+					.UseAllottedSize(true)
+					+ SWrapBox::Slot()
 					.VAlign(VAlign_Center)
 					.Padding(4.0f, 0.0f)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ViewModeLabel", "View:"))
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
 					[
 						SAssignNew(GraphViewModeComboBox, SComboBox<TSharedPtr<FString>>)
@@ -571,16 +578,14 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 							.Text(this, &SIoStoreDependencyViewer::GetCurrentGraphViewModeText)
 						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.VAlign(VAlign_Center)
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ContainerVariantLabel", "Follow:"))
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
 					[
 						SNew(SComboBox<TSharedPtr<FString>>)
@@ -600,16 +605,97 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 							.Text(this, &SIoStoreDependencyViewer::GetCurrentContainerVariantText)
 						]
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					// Container-view controls. Only these two make the pak graph readable: the
+					// layout decides whether cycles are ringed or collapsed, and the edge count
+					// decides whether you see structure or a mesh -- on a real build 130 edges
+					// span five orders of magnitude and the top 20 carry 83% of the weight.
+					+ SWrapBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ContainerLayoutLabel", "Layout:"))
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+					]
+					+ SWrapBox::Slot()
+					.Padding(4.0f, 0.0f)
+					[
+						SNew(SComboBox<TSharedPtr<FString>>)
+						.OptionsSource(&ContainerLayoutOptions)
+						.InitiallySelectedItem(ContainerLayoutOptions.Num() > 0 ? ContainerLayoutOptions[0] : nullptr)
+						.OnGenerateWidget(this, &SIoStoreDependencyViewer::OnGenerateContainerLayoutWidget)
+						.OnSelectionChanged(this, &SIoStoreDependencyViewer::OnContainerLayoutChanged)
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+						.ToolTipText(LOCTEXT("ContainerLayoutTooltip",
+							"Clustered rings each tightly coupled group and orbits the rest around the "
+							"largest. Layered stacks containers in dependency order, which needs cycles "
+							"collapsed first."))
+						.Content()
+						[
+							SNew(STextBlock)
+							.Text(this, &SIoStoreDependencyViewer::GetCurrentContainerLayoutText)
+						]
+					]
+					+ SWrapBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ClusterThresholdLabel", "Group:"))
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+					]
+					+ SWrapBox::Slot()
+					.Padding(4.0f, 0.0f)
+					[
+						SNew(SSpinBox<int32>)
+						.MinValue(0)
+						.MaxValue(2000000)
+						.Delta(1000)
+						.MinDesiredWidth(80.0f)
+						.Value(this, &SIoStoreDependencyViewer::GetClusterThreshold)
+						.OnValueCommitted(this, &SIoStoreDependencyViewer::OnClusterThresholdCommitted)
+						.OnEndSliderMovement(this, &SIoStoreDependencyViewer::SetClusterThresholdFromSlider)
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+						.ToolTipText(LOCTEXT("ClusterThresholdTooltip",
+							"How many asset references two paks must share to be ringed together. "
+							"There is no right value -- lower it until the groups mean something for "
+							"the build you are looking at, since a value tuned on one build does not "
+							"carry to another."))
+					]
+					+ SWrapBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("MaxEdgesLabel", "Edges:"))
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+					]
+					+ SWrapBox::Slot()
+					.Padding(4.0f, 0.0f)
+					[
+						SNew(SSpinBox<int32>)
+						.MinValue(0)
+						.MaxValue(500)
+						.MinDesiredWidth(60.0f)
+						.Value(this, &SIoStoreDependencyViewer::GetMaxContainerEdges)
+						// Committed, not changed: SSpinBox fires OnValueChanged for every step of a
+						// drag, and each step would rebuild the whole container graph on the game
+						// thread.
+						.OnValueCommitted(this, &SIoStoreDependencyViewer::OnMaxContainerEdgesCommitted)
+						.OnEndSliderMovement(this, &SIoStoreDependencyViewer::SetMaxContainerEdgesFromSlider)
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+						.ToolTipText(LOCTEXT("MaxEdgesTooltip",
+							"How many of the heaviest pak-to-pak dependencies to draw. 0 draws all of "
+							"them, which on a real build is a mesh."))
+					]
+					+ SWrapBox::Slot()
 					.VAlign(VAlign_Center)
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("DepthLabel", "Graph Depth:"))
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
 					[
 						SNew(SSpinBox<int32>)
@@ -618,16 +704,14 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.Value(this, &SIoStoreDependencyViewer::GetCurrentDepth)
 						.OnValueChanged(this, &SIoStoreDependencyViewer::OnDepthChanged)
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.VAlign(VAlign_Center)
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ReferencerDepthLabel", "Referencer Depth:"))
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
 					[
 						SNew(SSpinBox<int32>)
@@ -636,8 +720,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.Value(this, &SIoStoreDependencyViewer::GetCurrentReferencerDepth)
 						.OnValueChanged(this, &SIoStoreDependencyViewer::OnReferencerDepthChanged)
 					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
+					+ SWrapBox::Slot()
 					.Padding(10.0f, 0.0f)
 					[
 						SNew(SButton)
@@ -1655,6 +1738,107 @@ void SIoStoreDependencyViewer::CopySoftDepsToClipboard()
 // ============================================================================
 // Asset list row / selection
 // ============================================================================
+
+TSharedRef<SWidget> SIoStoreDependencyViewer::OnGenerateContainerLayoutWidget(TSharedPtr<FString> InOption)
+{
+	return SNew(STextBlock).Text(FText::FromString(InOption.IsValid() ? *InOption : FString()));
+}
+
+void SIoStoreDependencyViewer::OnContainerLayoutChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type)
+{
+	if (NewValue.IsValid())
+	{
+		SetContainerLayoutByName(*NewValue);
+	}
+}
+
+EVisibility SIoStoreDependencyViewer::GetContainerControlsVisibility() const
+{
+	return CurrentGraphViewMode == EGraphViewMode::ContainerDependencies
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
+bool SIoStoreDependencyViewer::SetContainerLayoutByName(const FString& LayoutName)
+{
+	if (!GraphPanel.IsValid())
+	{
+		return false;
+	}
+	if (LayoutName.Equals(TEXT("Clustered"), ESearchCase::IgnoreCase))
+	{
+		GraphPanel->SetContainerLayout(SDependencyGraphPanel::EContainerLayout::Clustered);
+		return true;
+	}
+	if (LayoutName.Equals(TEXT("Layered"), ESearchCase::IgnoreCase))
+	{
+		GraphPanel->SetContainerLayout(SDependencyGraphPanel::EContainerLayout::Layered);
+		return true;
+	}
+	return false;
+}
+
+FText SIoStoreDependencyViewer::GetCurrentContainerLayoutText() const
+{
+	if (GraphPanel.IsValid()
+		&& GraphPanel->GetContainerLayout() == SDependencyGraphPanel::EContainerLayout::Layered)
+	{
+		return LOCTEXT("LayoutLayered", "Layered");
+	}
+	return LOCTEXT("LayoutClustered", "Clustered");
+}
+
+void SIoStoreDependencyViewer::SetClusterThreshold(int32 InThreshold)
+{
+	if (GraphPanel.IsValid())
+	{
+		GraphPanel->SetClusterCouplingThreshold(InThreshold);
+	}
+}
+
+int32 SIoStoreDependencyViewer::GetClusterThreshold() const
+{
+	return GraphPanel.IsValid()
+		? static_cast<int32>(GraphPanel->GetClusterCouplingThreshold()) : 0;
+}
+
+void SIoStoreDependencyViewer::OnClusterThresholdCommitted(int32 InThreshold, ETextCommit::Type)
+{
+	SetClusterThreshold(InThreshold);
+}
+
+void SIoStoreDependencyViewer::SetClusterThresholdFromSlider(int32 InThreshold)
+{
+	SetClusterThreshold(InThreshold);
+}
+
+void SIoStoreDependencyViewer::OnMaxContainerEdgesCommitted(int32 InMax, ETextCommit::Type)
+{
+	SetMaxContainerEdges(InMax);
+}
+
+void SIoStoreDependencyViewer::SetMaxContainerEdgesFromSlider(int32 InMax)
+{
+	SetMaxContainerEdges(InMax);
+}
+
+void SIoStoreDependencyViewer::SetMaxContainerEdges(int32 InMax)
+{
+	if (GraphPanel.IsValid())
+	{
+		GraphPanel->SetMaxVisibleEdges(InMax);
+	}
+}
+
+int32 SIoStoreDependencyViewer::GetMaxContainerEdges() const
+{
+	return GraphPanel.IsValid() ? GraphPanel->GetMaxVisibleEdges() : 0;
+}
+
+bool SIoStoreDependencyViewer::ToggleContainerCluster(const FString& Label)
+{
+	return GraphPanel.IsValid() && GraphPanel->ToggleCluster(Label);
+}
 
 FString SIoStoreDependencyViewer::ResolveDisplayName(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const
 {

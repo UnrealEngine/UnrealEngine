@@ -191,12 +191,13 @@ namespace ViewModelTest
 		// This is the bug the old handler had: no selection in a selection-free mode did nothing.
 		Result.Report(TEXT("No selection in AllAssets rebuilds the whole graph"),
 			DecideVariantRefresh(false, EGraphViewMode::AllAssets) == EVariantRefresh::WholeGraph);
-		Result.Report(TEXT("No selection in ContainerDependencies rebuilds the whole graph"),
-			DecideVariantRefresh(false, EGraphViewMode::ContainerDependencies) == EVariantRefresh::WholeGraph);
-
-		// The one genuine no-op: that mode draws nothing without a selection.
+		// The no-ops: SelectedAssetDependencies draws nothing without a selection, and the
+		// container graph collapses the variants and resolves without the preference, so a
+		// rebuild there would reproduce the same graph.
 		Result.Report(TEXT("No selection in SelectedAssetDependencies does nothing"),
 			DecideVariantRefresh(false, EGraphViewMode::SelectedAssetDependencies) == EVariantRefresh::None);
+		Result.Report(TEXT("No selection in ContainerDependencies does nothing"),
+			DecideVariantRefresh(false, EGraphViewMode::ContainerDependencies) == EVariantRefresh::None);
 	}
 	/**
 	 * The invariant the whole two-phase design rests on: every public operation goes through the
@@ -208,6 +209,48 @@ namespace ViewModelTest
 	 * recursive: an operation that locks twice has a window between the two where the graph can
 	 * change, and the two halves of its answer then describe different graphs.
 	 */
+	void RunEdgeThicknessTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "ContainerEdgeThickness");
+
+		// The spread this has to cope with on a real build: a single reference at one end and
+		// hundreds of thousands at the other. The property that matters is that both are legible.
+		const float One = ContainerEdgeThickness(1);
+		const float Heaviest = ContainerEdgeThickness(416271);
+
+		Result.Report(TEXT("Zero and negative crossings give the minimum, not a zero-width line"),
+			ContainerEdgeThickness(0) == MinContainerEdgeThickness
+			&& ContainerEdgeThickness(-5) == MinContainerEdgeThickness);
+
+		Result.Report(TEXT("A single reference is still visible"),
+			One >= MinContainerEdgeThickness,
+			FString::Printf(TEXT("%.2f"), One));
+
+		Result.Report(TEXT("The heaviest real edge stays within the clamp"),
+			Heaviest <= MaxContainerEdgeThickness,
+			FString::Printf(TEXT("%.2f vs max %.2f"), Heaviest, MaxContainerEdgeThickness));
+
+		// Monotonic, or a heavier dependency could draw thinner than a lighter one.
+		Result.Report(TEXT("Thickness never decreases as crossings grow"),
+			ContainerEdgeThickness(1) <= ContainerEdgeThickness(10)
+			&& ContainerEdgeThickness(10) <= ContainerEdgeThickness(1000)
+			&& ContainerEdgeThickness(1000) <= ContainerEdgeThickness(416271));
+
+		// The point of log scaling: the gap between 1 and 1000 must be comparable to the gap
+		// between 1000 and a million, which is what linear scaling destroys.
+		const float LowDecades = ContainerEdgeThickness(1000) - One;
+		const float HighDecades = ContainerEdgeThickness(1000000) - ContainerEdgeThickness(1000);
+		Result.Report(TEXT("Equal decades get comparable thickness steps"),
+			LowDecades > 0.0f && HighDecades > 0.0f && FMath::Abs(LowDecades - HighDecades) < LowDecades,
+			FString::Printf(TEXT("1->1k gained %.2f, 1k->1M gained %.2f"), LowDecades, HighDecades));
+
+		// A linear scale over this range would put a 1-reference edge at ~0.00002 of the max; this
+		// is the assertion that we are not doing that.
+		Result.Report(TEXT("A single reference is more than a tenth of the heaviest edge"),
+			One > Heaviest * 0.1f,
+			FString::Printf(TEXT("%.2f vs %.2f"), One, Heaviest));
+	}
+
 	void RunAssetGraphTests(FTestResult& Result)
 	{
 		UE_LOGF(LogViewModelTest, Display, "IAssetGraph");
@@ -301,6 +344,7 @@ bool RunTestViewModelUnit()
 	ViewModelTest::RunVariantColorTests(Result);
 	ViewModelTest::RunVariantRefreshTests(Result);
 	ViewModelTest::RunAssetGraphTests(Result);
+	ViewModelTest::RunEdgeThicknessTests(Result);
 
 	UE_LOGF(LogViewModelTest, Display, "========================================");
 	UE_LOGF(LogViewModelTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

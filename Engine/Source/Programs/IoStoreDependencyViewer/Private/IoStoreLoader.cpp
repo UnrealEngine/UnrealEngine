@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreLoader.h"
+#include "ContainerGraph.h"
 #include "IoStoreDependencyViewer.h"
 #include "IoStoreReaderAdapter.h"
 #include "IoStoreReaderZenBuild.h"
@@ -1610,6 +1611,167 @@ TSharedPtr<FJsonObject> FIoStoreLoader::BuildDepsJsonRoot(
 	AddContainerLoadStatsToJson(RootObj);
 
 	return RootObj;
+}
+
+bool FIoStoreLoader::ExportEdgeAssetsToJsonSync(const FString& OutputPath,
+	const FString& FromContainer, const FString& ToContainer) const
+{
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+	if (Graph->GetAssetCount() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
+		return false;
+	}
+
+	const TArray<TPair<FString, FString>> Pairs =
+		CollectEdgeJustifications(*Graph, FromContainer, ToContainer);
+
+	// An empty result is reported rather than written: asking why A depends on B and being handed
+	// an empty file reads like "no reason", when the real answer is that the edge does not exist.
+	if (Pairs.Num() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"No references from %ls to %ls -- check the container names (use the names from "
+			"-ExportContainerGraph, which drop the .utoc/.uondemandtoc extension).",
+			*FromContainer, *ToContainer);
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetStringField(TEXT("from"), ContainerIdentity(FromContainer));
+	RootObj->SetStringField(TEXT("to"), ContainerIdentity(ToContainer));
+	RootObj->SetNumberField(TEXT("referenceCount"), Pairs.Num());
+
+	TArray<TSharedPtr<FJsonValue>> Rows;
+	Rows.Reserve(Pairs.Num());
+	for (const TPair<FString, FString>& Pair : Pairs)
+	{
+		TSharedPtr<FJsonObject> Row = MakeShared<FJsonObject>();
+		Row->SetStringField(TEXT("referencer"), Pair.Key);
+		Row->SetStringField(TEXT("referenced"), Pair.Value);
+		Rows.Add(MakeShared<FJsonValueObject>(Row));
+	}
+	RootObj->SetArrayField(TEXT("references"), Rows);
+
+	AddContainerLoadStatsToJson(RootObj);
+
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!FileArchive)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create file for writing: %ls", *OutputPath);
+		return false;
+	}
+
+	TSharedRef<TJsonWriter<UTF8CHAR>> Writer = TJsonWriterFactory<UTF8CHAR>::Create(FileArchive.Get());
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+	FileArchive->Close();
+
+	if (FileArchive->IsError())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write edge assets JSON (I/O error): %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Edge %ls -> %ls: %d reference(s) -> %ls",
+		*ContainerIdentity(FromContainer), *ContainerIdentity(ToContainer), Pairs.Num(), *OutputPath);
+	return true;
+}
+
+bool FIoStoreLoader::ExportContainerGraphToJsonSync(const FString& OutputPath) const
+{
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+	if (Graph->GetAssetCount() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
+		return false;
+	}
+
+	const FContainerGraph ContainerGraph = BuildContainerGraph(*Graph);
+
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+
+	TArray<TSharedPtr<FJsonValue>> NodeArray;
+	for (const FContainerNode& Node : ContainerGraph.Nodes)
+	{
+		TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("name"), Node.Name);
+		Obj->SetNumberField(TEXT("assetCount"), Node.AssetCount);
+		Obj->SetNumberField(TEXT("size"), static_cast<double>(Node.Size));
+		Obj->SetNumberField(TEXT("compressedSize"), static_cast<double>(Node.CompressedSize));
+		NodeArray.Add(MakeShared<FJsonValueObject>(Obj));
+	}
+	RootObj->SetArrayField(TEXT("containers"), NodeArray);
+
+	TArray<TSharedPtr<FJsonValue>> EdgeArray;
+	for (const FContainerEdge& Edge : ContainerGraph.Edges)
+	{
+		TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("from"), ContainerGraph.Nodes[Edge.FromIndex].Name);
+		Obj->SetStringField(TEXT("to"), ContainerGraph.Nodes[Edge.ToIndex].Name);
+		Obj->SetNumberField(TEXT("hard"), Edge.HardCount);
+		Obj->SetNumberField(TEXT("soft"), Edge.SoftCount);
+		Obj->SetBoolField(TEXT("backEdge"), Edge.IsBackEdge);
+
+		TArray<TSharedPtr<FJsonValue>> Sample;
+		for (const TPair<FString, FString>& Pair : Edge.SampleJustifications)
+		{
+			TSharedPtr<FJsonObject> PairObj = MakeShared<FJsonObject>();
+			PairObj->SetStringField(TEXT("referencer"), Pair.Key);
+			PairObj->SetStringField(TEXT("referenced"), Pair.Value);
+			Sample.Add(MakeShared<FJsonValueObject>(PairObj));
+		}
+		Obj->SetArrayField(TEXT("sample"), Sample);
+		EdgeArray.Add(MakeShared<FJsonValueObject>(Obj));
+	}
+	RootObj->SetArrayField(TEXT("edges"), EdgeArray);
+
+	TArray<TSharedPtr<FJsonValue>> CycleArray;
+	for (const TArray<int32>& Cycle : ContainerGraph.Cycles)
+	{
+		TArray<TSharedPtr<FJsonValue>> Members;
+		for (int32 NodeIndex : Cycle)
+		{
+			Members.Add(MakeShared<FJsonValueString>(ContainerGraph.Nodes[NodeIndex].Name));
+		}
+		TSharedPtr<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetArrayField(TEXT("containers"), Members);
+		CycleArray.Add(MakeShared<FJsonValueObject>(Obj));
+	}
+	RootObj->SetArrayField(TEXT("cycles"), CycleArray);
+
+	TSharedPtr<FJsonObject> Totals = MakeShared<FJsonObject>();
+	Totals->SetNumberField(TEXT("containers"), ContainerGraph.Nodes.Num());
+	Totals->SetNumberField(TEXT("edges"), ContainerGraph.Edges.Num());
+	Totals->SetNumberField(TEXT("crossings"), ContainerGraph.TotalCrossings());
+	Totals->SetNumberField(TEXT("cycles"), ContainerGraph.Cycles.Num());
+	RootObj->SetObjectField(TEXT("totals"), Totals);
+
+	AddContainerLoadStatsToJson(RootObj);
+
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!FileArchive)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create file for writing: %ls", *OutputPath);
+		return false;
+	}
+
+	TSharedRef<TJsonWriter<UTF8CHAR>> Writer = TJsonWriterFactory<UTF8CHAR>::Create(FileArchive.Get());
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+	FileArchive->Close();
+
+	if (FileArchive->IsError())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write container graph JSON (I/O error): %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display,
+		"Container graph: %d containers, %d edges, %d crossings, %d cycle(s) -> %ls",
+		ContainerGraph.Nodes.Num(), ContainerGraph.Edges.Num(),
+		ContainerGraph.TotalCrossings(), ContainerGraph.Cycles.Num(), *OutputPath);
+	return true;
 }
 
 bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FString& RootPackage, int32 Depth)

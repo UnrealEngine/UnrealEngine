@@ -170,6 +170,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    With -root, exports BFS subgraph from that package to -depth.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Per-asset entries also carry hard_missing / soft_missing arrays listing");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    deps that point outside the loaded build (cook-completeness).");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ExportContainerGraph -output=<file> <source>");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Pak-to-pak dependencies: containers, edges with hard/soft counts and sample");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    justifying assets, and any dependency cycles.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -ExportEdgeAssets -from=<container> -to=<container> -output=<file> <source>");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Every asset reference behind one pak-to-pak edge (the full list, not a sample).");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Partial loads (-ExportAssets, -ExportDeps and -Script):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  The export modes exit 1 if a container failed to load, because the export still");
@@ -374,6 +379,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		extern bool RunTestAssetCollectionUnit();
 		bool bSuccess = RunTestAssetCollectionUnit();
+		ExitCode = bSuccess ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	// Synthetic unit tests for the pak-to-pak dependency graph: edge derivation, the
+	// .utoc/.uondemandtoc collapse, and cycle detection.
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestContainerGraphUnit")))
+	{
+		extern bool RunTestContainerGraphUnit();
+		bool bSuccess = RunTestContainerGraphUnit();
 		ExitCode = bSuccess ? 0 : 1;
 		bRunGuiMode = false;
 	}
@@ -601,9 +615,16 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 	// CLI: Export assets or dependencies (shared setup)
 	else if (FParse::Param(FCommandLine::Get(), TEXT("ExportAssets")) ||
-			 FParse::Param(FCommandLine::Get(), TEXT("ExportDeps")))
+			 FParse::Param(FCommandLine::Get(), TEXT("ExportDeps")) ||
+			 FParse::Param(FCommandLine::Get(), TEXT("ExportContainerGraph")) ||
+			 FParse::Param(FCommandLine::Get(), TEXT("ExportEdgeAssets")))
 	{
 		bool bExportAssets = FParse::Param(FCommandLine::Get(), TEXT("ExportAssets"));
+		const bool bExportContainerGraph = FParse::Param(FCommandLine::Get(), TEXT("ExportContainerGraph"));
+		const bool bExportEdgeAssets = FParse::Param(FCommandLine::Get(), TEXT("ExportEdgeAssets"));
+		FString EdgeFrom, EdgeTo;
+		FParse::Value(FCommandLine::Get(), TEXT("from="), EdgeFrom);
+		FParse::Value(FCommandLine::Get(), TEXT("to="), EdgeTo);
 		FString IniPath, DirPath, OutputFile, RootPackage;
 		FString CloudNamespace, CloudBucket, CloudBuildId, CloudDownloadPath;
 		bool bPartial = FParse::Param(FCommandLine::Get(), TEXT("partial"));
@@ -734,7 +755,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 				if (bLoaded)
 				{
 					bool bExported = false;
-					if (bExportAssets)
+					if (bExportEdgeAssets)
+					{
+						bExported = Loader->ExportEdgeAssetsToJsonSync(OutputFile, EdgeFrom, EdgeTo);
+					}
+					else if (bExportContainerGraph)
+					{
+						bExported = Loader->ExportContainerGraphToJsonSync(OutputFile);
+					}
+					else if (bExportAssets)
 					{
 						bExported = Loader->ExportAssetsToJsonSync(OutputFile);
 					}

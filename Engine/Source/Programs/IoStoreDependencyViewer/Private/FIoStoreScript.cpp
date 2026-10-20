@@ -94,6 +94,14 @@ bool FIoStoreScript::LoadFromFile(const FString& FilePath, FIoStoreScript& OutSc
 			Action = EIoStoreScriptAction::SetGraphSearch;
 		else if (ActionStr == TEXT("ZoomToFit"))
 			Action = EIoStoreScriptAction::ZoomToFit;
+		else if (ActionStr == TEXT("ToggleCluster"))
+			Action = EIoStoreScriptAction::ToggleCluster;
+		else if (ActionStr == TEXT("SetContainerLayout"))
+			Action = EIoStoreScriptAction::SetContainerLayout;
+		else if (ActionStr == TEXT("SetMaxEdges"))
+			Action = EIoStoreScriptAction::SetMaxEdges;
+		else if (ActionStr == TEXT("SetClusterThreshold"))
+			Action = EIoStoreScriptAction::SetClusterThreshold;
 		else if (ActionStr == TEXT("Screenshot"))
 			Action = EIoStoreScriptAction::Screenshot;
 		else if (ActionStr == TEXT("Quit"))

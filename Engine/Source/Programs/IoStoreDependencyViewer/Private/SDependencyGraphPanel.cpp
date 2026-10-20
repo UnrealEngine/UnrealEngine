@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SDependencyGraphPanel.h"
+#include "ContainerGraph.h"
 #include "Rendering/DrawElements.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -42,6 +43,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	int32 DepthLimit,
 	int32 ReferencerDepthLimit)
 {
+	bShowingContainers = false;
 	// Clear existing graph
 	AllNodes.Empty();
 	RootNode.Reset();
@@ -317,6 +319,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoStoreAssetInfo>>& Assets,
 	TSharedPtr<FIoStoreAssetInfo> SelectedAsset)
 {
+	bShowingContainers = false;
 	// Clear existing graph
 	AllNodes.Empty();
 	RootNode.Reset();
@@ -511,7 +514,6 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 
 void SDependencyGraphPanel::RebuildGraphContainers()
 {
-	// Clear existing graph
 	AllNodes.Empty();
 	RootNode.Reset();
 	SelectedNode.Reset();
@@ -523,150 +525,487 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 	NodeReachableFromMatched.Empty();
 	NodeCanReachSelected.Empty();
 
+	// Keyed and valued by shared pointer, so leaving it populated would keep every node of the
+	// asset graph we just dropped alive for as long as containers are on screen -- millions of
+	// them after an All Assets view. Rebuilt below once the container nodes exist.
+	ReverseEdges.Empty();
+
+	bShowingContainers = true;
+
 	if (!Graph.IsValid())
 	{
 		return;
 	}
 
-	// Build a map of container -> assets. Bucketing every asset in the build is exactly the
-	// bulk case ForEachAsset exists for: one pass, no copy of the asset array.
-	TMap<FString, TArray<TSharedPtr<FIoStoreAssetInfo>>> ContainerToAssets;
-	Graph->ForEachAsset([&ContainerToAssets](const TSharedPtr<FIoStoreAssetInfo>& Asset)
+	// Edges, counts, cycles and the assets behind each edge all come from ContainerGraph.h, which
+	// is tested on its own. This function is now only presentation: collapse, layout, labels.
+	const FContainerGraph CG = BuildContainerGraph(*Graph);
+	if (CG.Nodes.Num() == 0)
 	{
-		if (Asset.IsValid())
+		return;
+	}
+
+	// Which display node each container maps to. A container inside an unexpanded cycle maps to
+	// that cycle's cluster node; everything else maps to itself.
+	// The label doubles as the identity in ExpandedClusters and ToggleCluster, so size alone is
+	// not enough: two independent cycles of equal size would share a key and open together, and a
+	// script could not name one of them. The first member is stable because Cycles members are
+	// sorted, so the label does not move between rebuilds.
+	auto ClusterLabel = [&CG](int32 CycleIndex) -> FString
+	{
+		const TArray<int32>& Members = CG.Cycles[CycleIndex];
+		const FString& First = CG.Nodes[Members[0]].Name;
+		return FString::Printf(TEXT("%d paks (cycle from %s)"), Members.Num(), *First);
+	};
+
+	TArray<int32> CycleOf;
+	TArray<FString> ReopenLabel;
+	CycleOf.Init(INDEX_NONE, CG.Nodes.Num());
+	ReopenLabel.SetNum(CG.Nodes.Num());
+	for (int32 CycleIndex = 0; CycleIndex < CG.Cycles.Num(); ++CycleIndex)
+	{
+		const FString Label = ClusterLabel(CycleIndex);
+		// Collapsing a cycle into one node exists to give the layered layout a topological order.
+		// The clustered layout needs no such order -- it rings the cycle instead -- and collapsing
+		// there would hide the structure the view is for: one cycle can carry nearly all of the
+		// dependency weight, leaving a collapsed view of mostly-isolated boxes.
+		const bool bExpanded = ContainerLayout == EContainerLayout::Clustered
+			|| ExpandedClusters.Contains(Label);
+		for (int32 Member : CG.Cycles[CycleIndex])
 		{
-			ContainerToAssets.FindOrAdd(Asset->ContainerName).Add(Asset);
+			if (bExpanded)
+			{
+				ReopenLabel[Member] = Label;
+			}
+			else
+			{
+				CycleOf[Member] = CycleIndex;
+			}
 		}
-	});
-
-	// Create a map of container name -> node for quick lookup
-	TMap<FString, TSharedPtr<FGraphNode>> ContainerNodes;
-
-	// Check if we have any valid containers (all assets might be invalid)
-	// If ContainerToAssets is empty, NumContainers would be 0 and cause division by zero in angle calculation
-	int32 NumContainers = ContainerToAssets.Num();
-	if (NumContainers == 0)
-	{
-		return; // No valid containers to display
 	}
 
-	// Create nodes for each container in a circular layout
-	int32 Index = 0;
-	float Radius = FMath::Max(400.0f, NumContainers * 50.0f); // Radius increases with container count
-	FVector2D Center(0, 0);
+	TArray<TSharedPtr<FGraphNode>> DisplayNodeFor;   // per container
+	DisplayNodeFor.Init(nullptr, CG.Nodes.Num());
+	TMap<int32, TSharedPtr<FGraphNode>> ClusterNodes;
 
-	for (const auto& Pair : ContainerToAssets)
+	for (int32 i = 0; i < CG.Nodes.Num(); ++i)
 	{
-		TSharedPtr<FGraphNode> Node = MakeShared<FGraphNode>();
-		Node->bIsContainer = true;
-		Node->ContainerName = Pair.Key;
-
-		// Arrange in a circle
-		float Angle = (2.0f * PI * Index) / NumContainers;
-		Node->Position = Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
-		Node->Size = FVector2D(NodeWidth, NodeHeight);
-
-		AllNodes.Add(Node);
-		ContainerNodes.Add(Pair.Key, Node);
-		Index++;
-	}
-
-	// Build dependency counts between containers
-	for (const auto& Pair : ContainerToAssets)
-	{
-		const FString& SourceContainer = Pair.Key;
-		const TArray<TSharedPtr<FIoStoreAssetInfo>>& SourceAssets = Pair.Value;
-
-		TSharedPtr<FGraphNode>* SourceNodePtr = ContainerNodes.Find(SourceContainer);
-		if (!SourceNodePtr)
+		const int32 CycleIndex = CycleOf[i];
+		if (CycleIndex != INDEX_NONE)
 		{
+			TSharedPtr<FGraphNode>& Cluster = ClusterNodes.FindOrAdd(CycleIndex);
+			if (!Cluster.IsValid())
+			{
+				Cluster = MakeShared<FGraphNode>();
+				Cluster->bIsContainer = true;
+				Cluster->ContainerName = ClusterLabel(CycleIndex);
+				Cluster->DisplayName = Cluster->ContainerName + TEXT(" - double-click to open");
+				Cluster->Size = FVector2D(NodeWidth, NodeHeight);
+				for (int32 Member : CG.Cycles[CycleIndex])
+				{
+					Cluster->ClusterMembers.Add(CG.Nodes[Member].Name);
+				}
+				AllNodes.Add(Cluster);
+			}
+			DisplayNodeFor[i] = Cluster;
 			continue;
 		}
 
-		TSharedPtr<FGraphNode> SourceNode = *SourceNodePtr;
+		TSharedPtr<FGraphNode> Node = MakeShared<FGraphNode>();
+		Node->bIsContainer = true;
+		Node->ContainerName = CG.Nodes[i].Name;
+		Node->DisplayName = CG.Nodes[i].Name;
+		Node->CollapsesToCluster = ReopenLabel[i];
+		Node->Size = FVector2D(NodeWidth, NodeHeight);
+		AllNodes.Add(Node);
+		DisplayNodeFor[i] = Node;
+	}
 
-		// Resolve targets in the source's own container type rather than the "Follow:" preference: a
-		// .utoc and its .uondemandtoc twin list the same packages, so resolving to the other type would
-		// count a dependency inside the pair as an edge to the twin.
-		const EContainerVariantPreference SourcePreference = SourceAssets[0]->IsOnDemandContainer()
-			? EContainerVariantPreference::OnDemandToc
-			: EContainerVariantPreference::Utoc;
-
-		// Count dependencies to other containers
-		TMap<FString, int32> HardDepsToContainer;
-		TMap<FString, int32> SoftDepsToContainer;
-
-		for (const TSharedPtr<FIoStoreAssetInfo>& SourceAsset : SourceAssets)
+	// Aggregate the container edges onto display nodes. Collapsing turns every edge inside a
+	// cycle into a self-edge, which is exactly the hairball being removed, so those are dropped.
+	TMap<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>> Aggregated;
+	for (const FContainerEdge& Edge : CG.Edges)
+	{
+		const TSharedPtr<FGraphNode>& From = DisplayNodeFor[Edge.FromIndex];
+		const TSharedPtr<FGraphNode>& To = DisplayNodeFor[Edge.ToIndex];
+		if (From == To)
 		{
-			// Count hard dependencies
-			for (const FAssetDependency& Dep : SourceAsset->HardDependencies)
-			{
-				TSharedPtr<FIoStoreAssetInfo> TargetAssetPtr = LookupAsset(Dep.PackageId, SourcePreference);
-				if (TargetAssetPtr.IsValid())
-				{
-					const FString& TargetContainer = TargetAssetPtr->ContainerName;
-					if (TargetContainer != SourceContainer)
-					{
-						HardDepsToContainer.FindOrAdd(TargetContainer)++;
-					}
-				}
-			}
-
-			// Count soft dependencies
-			for (const FAssetDependency& Dep : SourceAsset->SoftDependencies)
-			{
-				TSharedPtr<FIoStoreAssetInfo> TargetAssetPtr = LookupAsset(Dep.PackageId, SourcePreference);
-				if (TargetAssetPtr.IsValid())
-				{
-					const FString& TargetContainer = TargetAssetPtr->ContainerName;
-					if (TargetContainer != SourceContainer)
-					{
-						SoftDepsToContainer.FindOrAdd(TargetContainer)++;
-					}
-				}
-			}
+			continue;
 		}
+		TPair<int32, int32>& Counts = Aggregated.FindOrAdd(TPair<FGraphNode*, FGraphNode*>(From.Get(), To.Get()));
+		Counts.Key += Edge.HardCount;
+		Counts.Value += Edge.SoftCount;
+	}
 
-		// Create connections to other container nodes
-		for (const auto& DepPair : HardDepsToContainer)
+	// Keep only the heaviest edges. Done on the aggregate rather than per source node, so the
+	// cut is global -- a top-N taken per node would keep one trivial edge from every container
+	// and still draw a mesh.
+	if (MaxVisibleEdges > 0 && Aggregated.Num() > MaxVisibleEdges)
+	{
+		TArray<TPair<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>>> Ranked;
+		Ranked.Reserve(Aggregated.Num());
+		for (const TPair<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>>& Entry : Aggregated)
 		{
-			TSharedPtr<FGraphNode>* TargetNodePtr = ContainerNodes.Find(DepPair.Key);
-			if (TargetNodePtr)
-			{
-				// Store hard dependency connection
-				TSharedPtr<FGraphNode> TargetNode = *TargetNodePtr;
-				// Store count on source node (edge property) to prevent overwriting when multiple sources point to same target
-				// Using parallel arrays: count at index i corresponds to dependency at index i
-				SourceNode->HardDependencies.Add(TargetNode);
-				SourceNode->HardDependencyCounts.Add(DepPair.Value);
-			}
+			Ranked.Add(Entry);
 		}
-
-		for (const auto& DepPair : SoftDepsToContainer)
+		// Ties broken on name. Ranked comes out of a TMap keyed by node pointer, so without this
+		// the cut at MaxVisibleEdges is decided by heap addresses and the same build can draw a
+		// different picture run to run -- the same reproducibility the clustering goes to trouble
+		// for below.
+		Ranked.Sort([](const TPair<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>>& A,
+			const TPair<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>>& B)
 		{
-			TSharedPtr<FGraphNode>* TargetNodePtr = ContainerNodes.Find(DepPair.Key);
-			if (TargetNodePtr)
+			const int32 WeightA = A.Value.Key + A.Value.Value;
+			const int32 WeightB = B.Value.Key + B.Value.Value;
+			if (WeightA != WeightB)
 			{
-				// Store soft dependency connection
-				TSharedPtr<FGraphNode> TargetNode = *TargetNodePtr;
+				return WeightA > WeightB;
+			}
+			if (A.Key.Key->ContainerName != B.Key.Key->ContainerName)
+			{
+				return A.Key.Key->ContainerName < B.Key.Key->ContainerName;
+			}
+			return A.Key.Value->ContainerName < B.Key.Value->ContainerName;
+		});
 
-				// Only add if not already in hard dependencies
-				if (!SourceNode->HardDependencies.Contains(TargetNode))
-				{
-					// Store count on source node (edge property) to prevent overwriting when multiple sources point to same target
-					// Using parallel arrays: count at index i corresponds to dependency at index i
-					SourceNode->SoftDependencies.Add(TargetNode);
-					SourceNode->SoftDependencyCounts.Add(DepPair.Value);
-				}
+		TMap<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>> Kept;
+		for (int32 i = 0; i < MaxVisibleEdges && i < Ranked.Num(); ++i)
+		{
+			Kept.Add(Ranked[i].Key, Ranked[i].Value);
+		}
+		Aggregated = MoveTemp(Kept);
+	}
+
+	TMap<FGraphNode*, TSharedPtr<FGraphNode>> ByRaw;
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		ByRaw.Add(Node.Get(), Node);
+	}
+
+	for (const TPair<TPair<FGraphNode*, FGraphNode*>, TPair<int32, int32>>& Entry : Aggregated)
+	{
+		const TSharedPtr<FGraphNode> From = ByRaw.FindRef(Entry.Key.Key);
+		const TSharedPtr<FGraphNode> To = ByRaw.FindRef(Entry.Key.Value);
+		if (!From.IsValid() || !To.IsValid())
+		{
+			continue;
+		}
+		if (Entry.Value.Key > 0)
+		{
+			From->HardDependencies.Add(To);
+			From->HardDependencyCounts.Add(Entry.Value.Key);
+		}
+		if (Entry.Value.Value > 0)
+		{
+			From->SoftDependencies.Add(To);
+			From->SoftDependencyCounts.Add(Entry.Value.Value);
+		}
+	}
+
+	BuildReverseEdges();
+
+	if (ContainerLayout == EContainerLayout::Clustered)
+	{
+		LayoutContainerClusters(CG);
+	}
+	else
+	{
+		LayoutContainerGraph();
+	}
+
+	// The highlight state was cleared at the top of this function, so without this every rebuild
+	// (layout, edge count, expanding a cycle) silently drops a search that is still typed in the
+	// box. PerformSearch matches container names too, so the feature works here.
+	PerformSearch();
+}
+
+void SDependencyGraphPanel::SetClusterCouplingThreshold(int64 InThreshold)
+{
+	const int64 Clamped = FMath::Max<int64>(0, InThreshold);
+	if (ClusterCouplingThreshold != Clamped)
+	{
+		ClusterCouplingThreshold = Clamped;
+		if (bShowingContainers)
+		{
+			RebuildGraphContainers();
+		}
+	}
+}
+
+void SDependencyGraphPanel::SetMaxVisibleEdges(int32 InMax)
+{
+	const int32 Clamped = FMath::Max(0, InMax);
+	if (MaxVisibleEdges != Clamped)
+	{
+		MaxVisibleEdges = Clamped;
+		if (bShowingContainers)
+		{
+			RebuildGraphContainers();
+		}
+	}
+}
+
+void SDependencyGraphPanel::SetContainerLayout(EContainerLayout InLayout)
+{
+	if (ContainerLayout != InLayout)
+	{
+		ContainerLayout = InLayout;
+		if (bShowingContainers)
+		{
+			RebuildGraphContainers();
+		}
+	}
+}
+
+void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InContainerGraph)
+{
+	// Node index -> the display node standing for it. A collapsed cycle maps several containers
+	// onto one node, so this is a lookup rather than a parallel array.
+	TMap<FString, TSharedPtr<FGraphNode>> NodeByContainer;
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid())
+		{
+			NodeByContainer.Add(Node->ContainerName, Node);
+			for (const FString& Member : Node->ClusterMembers)
+			{
+				NodeByContainer.Add(Member, Node);
 			}
 		}
 	}
 
-	// Build reverse edge map for efficient referencer queries
-	BuildReverseEdges();
+	const TArray<FContainerCluster> Clusters = ClusterByCoupling(InContainerGraph, ClusterCouplingThreshold);
+	if (Clusters.Num() == 0)
+	{
+		return;
+	}
 
-	// Re-apply search if there's search text
-	PerformSearch();
+	// Ring radius grows with membership, with a floor so a two-member ring is still a ring.
+	// Circumference has to fit the nodes themselves, so radius comes from node width rather than
+	// member count alone -- sizing by count let labels overlap on the denser rings.
+	auto RingRadius = [](int32 Members) -> float
+	{
+		const float Needed = Members * (NodeWidth + 70.0f);
+		return FMath::Max(140.0f, Needed / (2.0f * PI));
+	};
+
+	// How much room a placed cluster actually takes. A lone member sits at the point rather than
+	// on a ring, so charging it the ring floor below made the orbit several times wider than its
+	// contents needed and shrank the whole picture to fit.
+	auto ClusterExtent = [&RingRadius](int32 Members) -> float
+	{
+		return Members == 1 ? NodeWidth * 0.5f : RingRadius(Members);
+	};
+
+	// Place one cluster: members evenly around a circle, or at the point itself if alone.
+	auto PlaceCluster = [&](const FContainerCluster& Cluster, const FVector2D& Centre)
+	{
+		const int32 Count = Cluster.Members.Num();
+		if (Count == 1)
+		{
+			if (TSharedPtr<FGraphNode>* Node = NodeByContainer.Find(InContainerGraph.Nodes[Cluster.Members[0]].Name))
+			{
+				(*Node)->Position = Centre;
+			}
+			return;
+		}
+		const float Radius = RingRadius(Count);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const float Angle = (2.0f * PI * i) / Count;
+			if (TSharedPtr<FGraphNode>* Node = NodeByContainer.Find(InContainerGraph.Nodes[Cluster.Members[i]].Name))
+			{
+				(*Node)->Position = Centre + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
+			}
+		}
+	};
+
+	// Containers left with no visible edge are parked in a column to the side. They are real and
+	// worth showing, but giving them equal billing in the middle buries the structure -- most of
+	// the canvas was spent on them before.
+	TArray<TSharedPtr<FGraphNode>> Unconnected;
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid() && Node->HardDependencies.Num() == 0 && Node->SoftDependencies.Num() == 0)
+		{
+			bool bReferenced = false;
+			for (const TSharedPtr<FGraphNode>& Other : AllNodes)
+			{
+				auto Mentions = [&Node](const TArray<TWeakPtr<FGraphNode>>& Deps)
+				{
+					for (const TWeakPtr<FGraphNode>& Weak : Deps)
+					{
+						if (Weak.Pin() == Node) { return true; }
+					}
+					return false;
+				};
+				if (Other != Node && (Mentions(Other->HardDependencies) || Mentions(Other->SoftDependencies)))
+				{
+					bReferenced = true;
+					break;
+				}
+			}
+			if (!bReferenced)
+			{
+				Unconnected.Add(Node);
+			}
+		}
+	}
+
+	// The largest cluster takes the middle. Which one is centre matters less than that something
+	// is: every other ring is then placed by how hard it pulls against what is already down.
+	PlaceCluster(Clusters[0], FVector2D::ZeroVector);
+	const float CentreRadius = ClusterExtent(Clusters[0].Members.Num());
+
+	// Coupling from each remaining cluster to the centre, so the strongly tied ones are placed
+	// first and land nearest.
+	TMap<int32, int64> ToCentre;
+	TSet<int32> CentreMembers(Clusters[0].Members);
+	for (int32 ClusterIndex = 1; ClusterIndex < Clusters.Num(); ++ClusterIndex)
+	{
+		TSet<int32> Members(Clusters[ClusterIndex].Members);
+		int64 Weight = 0;
+		for (const FContainerEdge& Edge : InContainerGraph.Edges)
+		{
+			const bool bAcross =
+				(Members.Contains(Edge.FromIndex) && CentreMembers.Contains(Edge.ToIndex)) ||
+				(CentreMembers.Contains(Edge.FromIndex) && Members.Contains(Edge.ToIndex));
+			if (bAcross)
+			{
+				Weight += static_cast<int64>(Edge.HardCount) + Edge.SoftCount;
+			}
+		}
+		ToCentre.Add(ClusterIndex, Weight);
+	}
+
+	TArray<int32> Satellites;
+	ToCentre.GetKeys(Satellites);
+	Satellites.Sort([&ToCentre, &Clusters](int32 A, int32 B)
+	{
+		if (ToCentre[A] != ToCentre[B])
+		{
+			return ToCentre[A] > ToCentre[B];
+		}
+		// Ties broken on size then first member, so the picture does not reshuffle per rebuild.
+		if (Clusters[A].Members.Num() != Clusters[B].Members.Num())
+		{
+			return Clusters[A].Members.Num() > Clusters[B].Members.Num();
+		}
+		return Clusters[A].Members[0] < Clusters[B].Members[0];
+	});
+
+	// Angular share proportional to the room each satellite needs, so a big ring is not crammed
+	// against a singleton.
+	float TotalWidth = 0.0f;
+	for (int32 Index : Satellites)
+	{
+		TotalWidth += ClusterExtent(Clusters[Index].Members.Num()) * 2.0f + 80.0f;
+	}
+	if (TotalWidth <= 0.0f)
+	{
+		return;
+	}
+
+	float MaxSatelliteRadius = 0.0f;
+	for (int32 Index : Satellites)
+	{
+		MaxSatelliteRadius = FMath::Max(MaxSatelliteRadius, ClusterExtent(Clusters[Index].Members.Num()));
+	}
+	// Far enough out to clear the centre ring, and far enough out that the circumference actually
+	// fits TotalWidth. Without the second term the angular shares are proportional but too small:
+	// 20 singleton satellites divide a circle that was only ever sized for the centre, and their
+	// boxes overlap into an unreadable band.
+	const float Orbit = FMath::Max(CentreRadius + MaxSatelliteRadius + 220.0f, TotalWidth / (2.0f * PI));
+
+	float Cursor = 0.0f;
+	for (int32 Index : Satellites)
+	{
+		const float Width = ClusterExtent(Clusters[Index].Members.Num()) * 2.0f + 80.0f;
+		const float Angle = 2.0f * PI * ((Cursor + Width * 0.5f) / TotalWidth);
+		Cursor += Width;
+		PlaceCluster(Clusters[Index], FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Orbit);
+	}
+
+	// Parked last so the column sits clear of whatever the orbit used.
+	const float ParkX = Orbit + MaxSatelliteRadius + 320.0f;
+	for (int32 i = 0; i < Unconnected.Num(); ++i)
+	{
+		Unconnected[i]->Position = FVector2D(ParkX, (i - Unconnected.Num() * 0.5f) * (NodeHeight + 16.0f));
+	}
+}
+
+bool SDependencyGraphPanel::ToggleCluster(const FString& Label)
+{
+	// The clustered layout rings every cycle open and rebuilds it that way regardless of
+	// ExpandedClusters, so a collapse here would report success and change nothing.
+	if (ContainerLayout == EContainerLayout::Clustered)
+	{
+		return false;
+	}
+
+	// Match either a collapsed cluster (open it) or a member of an open cycle (close it), so
+	// one entry point covers both directions the way the double-click does.
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (!Node.IsValid())
+		{
+			continue;
+		}
+		if (Node->IsCluster() && Node->ContainerName == Label)
+		{
+			ExpandedClusters.Add(Label);
+			RebuildGraphContainers();
+			return true;
+		}
+		if (Node->CollapsesToCluster == Label && !Label.IsEmpty())
+		{
+			ExpandedClusters.Remove(Label);
+			RebuildGraphContainers();
+			return true;
+		}
+	}
+	return false;
+}
+
+void SDependencyGraphPanel::LayoutContainerGraph()
+{
+	// Layering is in ContainerGraph.h, where it is tested: it removes cycle-closing edges first, so
+	// this is correct even when a cycle has been expanded here and the display graph is not a DAG.
+	TMap<FGraphNode*, int32> IndexOf;
+	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
+	{
+		IndexOf.Add(AllNodes[Index].Get(), Index);
+	}
+
+	TArray<TPair<int32, int32>> Edges;
+	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
+	{
+		auto AddEdges = [&](const TArray<TWeakPtr<FGraphNode>>& Deps)
+		{
+			for (const TWeakPtr<FGraphNode>& WeakDep : Deps)
+			{
+				if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
+				{
+					if (const int32* To = IndexOf.Find(Dep.Get()))
+					{
+						Edges.Emplace(Index, *To);
+					}
+				}
+			}
+		};
+		AddEdges(AllNodes[Index]->HardDependencies);
+		AddEdges(AllNodes[Index]->SoftDependencies);
+	}
+
+	const TArray<int32> Layers = AssignLayers(AllNodes.Num(), Edges);
+
+	TMap<int32, int32> CountInLayer;
+	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
+	{
+		const int32 Layer = Layers[Index];
+		const int32 Row = CountInLayer.FindOrAdd(Layer)++;
+		AllNodes[Index]->Position = FVector2D(Layer * HorizontalSpacing * 1.5f, Row * VerticalSpacing);
+	}
 }
 
 void SDependencyGraphPanel::ZoomToFit()
@@ -780,18 +1119,41 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				LineColor = FLinearColor(0.0f, 0.4f, 0.9f); // Blue for path edges
 			}
 
-			DrawConnection(AllottedGeometry, OutDrawElements, LayerId, StartPos, EndPos,
-				LineColor, 2.0f);
-
 			// For container nodes, draw dependency count on the line (from parallel array)
 			int32 HardCount = (DepIndex < Node->HardDependencyCounts.Num()) ? Node->HardDependencyCounts[DepIndex] : 0;
+
+			// A pak pair usually has both kinds of crossing, and both edges are drawn between the
+			// same two node centres -- so the second spline lands exactly on the first and the two
+			// labels overprint each other. Draw the pair once here, with both counts, and let the
+			// soft pass skip it.
+			int32 PairedSoftCount = 0;
+			if (Node->bIsContainer)
+			{
+				for (int32 SoftIndex = 0; SoftIndex < Node->SoftDependencies.Num(); ++SoftIndex)
+				{
+					if (Node->SoftDependencies[SoftIndex].Pin() == DepNode)
+					{
+						PairedSoftCount = SoftIndex < Node->SoftDependencyCounts.Num()
+							? Node->SoftDependencyCounts[SoftIndex] : 0;
+						break;
+					}
+				}
+			}
+
+			// A pak edge is weighted and directed; an asset edge keeps the plain 2px line.
+			DrawConnection(AllottedGeometry, OutDrawElements, LayerId, StartPos, EndPos, LineColor,
+				Node->bIsContainer ? IoStoreViewer::ContainerEdgeThickness(HardCount + PairedSoftCount) : 2.0f,
+				Node->bIsContainer);
+
 			if (Node->bIsContainer && HardCount > 0)
 			{
 				FVector2D MidPoint = (StartPos + EndPos) * 0.5f;
 				FSlateFontInfo FontInfo = FAppStyle::GetFontStyle("NormalFont");
 				FontInfo.Size = FMath::Max(8.0f, 9.0f * ZoomLevel);
 
-				FString CountText = FString::Printf(TEXT("H:%d"), HardCount);
+				FString CountText = PairedSoftCount > 0
+					? FString::Printf(TEXT("H:%d S:%d"), HardCount, PairedSoftCount)
+					: FString::Printf(TEXT("H:%d"), HardCount);
 
 				FSlateDrawElement::MakeText(
 					OutDrawElements,
@@ -810,6 +1172,13 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		{
 			TSharedPtr<FGraphNode> DepNode = Node->SoftDependencies[DepIndex].Pin();
 			if (!DepNode.IsValid())
+			{
+				continue;
+			}
+
+			// Already drawn, with both counts, by the hard pass above.
+			if (Node->bIsContainer && Node->HardDependencies.ContainsByPredicate(
+				[&DepNode](const TWeakPtr<FGraphNode>& Weak) { return Weak.Pin() == DepNode; }))
 			{
 				continue;
 			}
@@ -846,11 +1215,13 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 				LineColor = FLinearColor(0.0f, 0.4f, 0.9f); // Blue for path edges
 			}
 
-			DrawConnection(AllottedGeometry, OutDrawElements, LayerId, StartPos, EndPos,
-				LineColor, 1.5f);
-
 			// For container nodes, draw dependency count on the line (from parallel array)
 			int32 SoftCount = (DepIndex < Node->SoftDependencyCounts.Num()) ? Node->SoftDependencyCounts[DepIndex] : 0;
+
+			DrawConnection(AllottedGeometry, OutDrawElements, LayerId, StartPos, EndPos, LineColor,
+				Node->bIsContainer ? IoStoreViewer::ContainerEdgeThickness(SoftCount) : 1.5f,
+				Node->bIsContainer);
+
 			if (Node->bIsContainer && SoftCount > 0)
 			{
 				FVector2D MidPoint = (StartPos + EndPos) * 0.5f;
@@ -1082,21 +1453,107 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 }
 
 void SDependencyGraphPanel::DrawConnection(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
-	const FVector2D& Start, const FVector2D& End, const FLinearColor& Color, float Thickness) const
+	const FVector2D& Start, const FVector2D& End, const FLinearColor& Color, float Thickness, bool bArrowhead) const
 {
-	TArray<FVector2D> LinePoints;
-	LinePoints.Add(Start);
-	LinePoints.Add(End);
+	FVector2D SplineEndTangent = FVector2D::ZeroVector;
+
+	if (bArrowhead)
+	{
+		// Container edges bow toward the middle of the view. On a ring layout straight chords all
+		// cross the centre and each other, which is what made the original circular view
+		// unreadable; curving them lets a dense bundle be followed by eye.
+		const FVector2D Mid = (Start + End) * 0.5f;
+		const FVector2D Along = End - Start;
+		const FVector2D Normal = FVector2D(-Along.Y, Along.X).GetSafeNormal();
+		// Bow proportional to span, so short hops stay near-straight and long chords curve most.
+		const float Bow = FMath::Min(Along.Size() * 0.22f, 260.0f * ZoomLevel);
+		const FVector2D Control = Mid + Normal * Bow;
+
+		// Kept for the arrowhead below: it must point along the curve where it arrives, not along
+		// the straight chord, or it sits at a visibly wrong angle to its own line.
+		SplineEndTangent = End - (End + (Control - End) * 0.6f);
+
+		FSlateDrawElement::MakeCubicBezierSpline(
+			OutDrawElements,
+			LayerId++,
+			AllottedGeometry.ToPaintGeometry(),
+			Start,
+			Start + (Control - Start) * 0.6f,
+			End + (Control - End) * 0.6f,
+			End,
+			Thickness * ZoomLevel,
+			ESlateDrawEffect::None,
+			Color);
+	}
+	else
+	{
+		TArray<FVector2D> LinePoints;
+		LinePoints.Add(Start);
+		LinePoints.Add(End);
+
+		FSlateDrawElement::MakeLines(
+			OutDrawElements,
+			LayerId++,
+			AllottedGeometry.ToPaintGeometry(),
+			LinePoints,
+			ESlateDrawEffect::None,
+			Color,
+			true,
+			Thickness * ZoomLevel
+		);
+	}
+
+	if (!bArrowhead)
+	{
+		return;
+	}
+
+	// Direction matters for pak dependencies -- "chunk 30 needs chunk 100" and the reverse are
+	// different facts, and with cycles present the reader cannot infer it from the layout.
+	const FVector2D Along = End - Start;
+	const float Length = Along.Size();
+	if (Length < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// Along the curve if one was drawn, else along the straight line.
+	const FVector2D Unit = SplineEndTangent.IsNearlyZero()
+		? Along / Length
+		: SplineEndTangent.GetSafeNormal();
+	const FVector2D Normal(-Unit.Y, Unit.X);
+
+	// Stop short of the destination. Edges are drawn to node centres and nodes paint an opaque
+	// background over them afterwards, so an arrowhead ending at the centre is covered completely
+	// and the edge communicates no direction at all.
+	//
+	// The setback is where Unit leaves the node's box, not a fixed radius: nodes are several times
+	// wider than they are tall, so backing off by half the width left arrows from above and below
+	// floating clear of the node they point at. Endpoints are already in screen space, so the box
+	// has to be scaled to match.
+	const FVector2D HalfExtent = FVector2D(NodeWidth, NodeHeight) * 0.5f * ZoomLevel;
+	const float ToEdgeX = FMath::Abs(Unit.X) > KINDA_SMALL_NUMBER ? HalfExtent.X / FMath::Abs(Unit.X) : TNumericLimits<float>::Max();
+	const float ToEdgeY = FMath::Abs(Unit.Y) > KINDA_SMALL_NUMBER ? HalfExtent.Y / FMath::Abs(Unit.Y) : TNumericLimits<float>::Max();
+	const FVector2D Tip = End - Unit * FMath::Min3(ToEdgeX, ToEdgeY, Length * 0.5f);
+	// Scaled with the line so a heavy edge does not get a pinhead, and clamped so a short edge
+	// is not swallowed by its own arrow.
+	const float HeadLength = FMath::Min(14.0f * ZoomLevel + Thickness, Length * 0.4f);
+	const float HeadWidth = HeadLength * 0.5f;
+
+	TArray<FVector2D> Head;
+	Head.Add(Tip - Unit * HeadLength + Normal * HeadWidth);
+	Head.Add(Tip);
+	Head.Add(Tip - Unit * HeadLength - Normal * HeadWidth);
 
 	FSlateDrawElement::MakeLines(
 		OutDrawElements,
 		LayerId++,
 		AllottedGeometry.ToPaintGeometry(),
-		LinePoints,
+		Head,
 		ESlateDrawEffect::None,
 		Color,
 		true,
-		Thickness * ZoomLevel
+		FMath::Max(Thickness, 2.0f) * ZoomLevel
 	);
 }
 
@@ -1180,6 +1637,24 @@ FReply SDependencyGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeomet
 	if (!ClickedNode.IsValid())
 	{
 		return FReply::Unhandled();
+	}
+
+	// A collapsed cycle opens instead of activating: it stands for several containers, so there
+	// is no single asset to navigate to. Rebuilding is what applies it -- the collapse decision
+	// lives in RebuildGraphContainers, which reads ExpandedClusters.
+	if (ClickedNode->IsCluster())
+	{
+		ExpandedClusters.Add(ClickedNode->ContainerName);
+		RebuildGraphContainers();
+		return FReply::Handled();
+	}
+
+	// The way back out: any member of an open cycle closes it.
+	if (!ClickedNode->CollapsesToCluster.IsEmpty())
+	{
+		ExpandedClusters.Remove(ClickedNode->CollapsesToCluster);
+		RebuildGraphContainers();
+		return FReply::Handled();
 	}
 
 	// Activate the node: select it and fire the delegate so the widget navigates to the asset

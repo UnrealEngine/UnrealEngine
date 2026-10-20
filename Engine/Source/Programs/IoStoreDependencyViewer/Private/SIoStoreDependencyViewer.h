@@ -174,6 +174,41 @@ private:
 	void OnReferencerDepthChanged(int32 NewDepth);
 	int32 GetCurrentReferencerDepth() const { return CurrentReferencerDepth; }
 	FReply OnZoomToFitClicked();
+
+public:
+	/** Open or close a collapsed dependency cycle in the container view. @return false if absent. */
+	bool ToggleContainerCluster(const FString& Label);
+
+	/**
+	 * Choose how the container view arranges itself.
+	 * @return false for a name that is not a layout, so a script says so rather than silently
+	 *         leaving the view as it was.
+	 */
+	bool SetContainerLayoutByName(const FString& LayoutName);
+
+private:
+	TArray<TSharedPtr<FString>> ContainerLayoutOptions;
+	TSharedRef<SWidget> OnGenerateContainerLayoutWidget(TSharedPtr<FString> InOption);
+	void OnContainerLayoutChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo);
+	/** The layout and edge controls only mean anything in the container view. */
+	EVisibility GetContainerControlsVisibility() const;
+
+public:
+	FText GetCurrentContainerLayoutText() const;
+
+	/** How tightly coupled two containers must be for the clustered layout to ring them together. */
+	void SetClusterThreshold(int32 InThreshold);
+	int32 GetClusterThreshold() const;
+	void OnClusterThresholdCommitted(int32 InThreshold, ETextCommit::Type CommitType);
+	void SetClusterThresholdFromSlider(int32 InThreshold);
+
+	/** How many of the heaviest pak edges the container view draws; 0 for all. */
+	void SetMaxContainerEdges(int32 InMax);
+	void OnMaxContainerEdgesCommitted(int32 InMax, ETextCommit::Type CommitType);
+	void SetMaxContainerEdgesFromSlider(int32 InMax);
+	int32 GetMaxContainerEdges() const;
+
+private:
 	void OnGraphViewModeChanged(TSharedPtr<FString> NewMode, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> OnGenerateGraphViewModeWidget(TSharedPtr<FString> InItem);
 	FText GetCurrentGraphViewModeText() const;
@@ -261,8 +296,8 @@ private:
 	int32 SearchMode = 0; // 0=Name, 1=ChunkId, 2=Tags
 	bool bSearchIncludeTags = false;
 
-	// Search debounce + async filter — the sweep iterates millions of assets
-	// on Fortnite-scale builds, so we (a) debounce keystrokes and (b) run the
+	// Search debounce + async filter — the sweep iterates millions of assets on a large build,
+	// so we (a) debounce keystrokes and (b) run the
 	// sweep on a worker so the game thread stays responsive while it churns.
 	// Each new keystroke pushes the fire time out and cancels any in-flight
 	// worker; only the latest-epoch result is committed to FilteredAssets.
