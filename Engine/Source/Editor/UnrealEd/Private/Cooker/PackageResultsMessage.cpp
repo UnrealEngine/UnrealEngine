@@ -330,7 +330,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCommittedPackageReplication& Out
 		FCbFieldViewIterator It = AttachmentField.CreateViewIterator();
 		FUtf8String Key;
 		FIoHash Hash;
-		if (LoadFromCompactBinary(*It++, Key) & LoadFromCompactBinary(*It++, Hash))
+		if (LoadFromCompactBinary(*It++, Key) && LoadFromCompactBinary(*It++, Hash))
 		{
 			OutValue.Attachments.Emplace(MoveTemp(Key), Hash);
 		}
