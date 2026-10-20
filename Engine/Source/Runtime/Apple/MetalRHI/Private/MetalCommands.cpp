@@ -27,6 +27,7 @@
 #include "RHIShaderParametersShared.h"
 #include "RHIUtilities.h"
 #include "MetalBindlessDescriptors.h"
+#include "MetalDescriptorRange.h"
 #include "MetalResourceCollection.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIUniformBufferUtilities.h"
@@ -658,6 +659,16 @@ struct FMetalShaderBinder
 		FMetalResourceCollection* MetalResourceCollection = ResourceCast(ResourceCollection);
 		SetSRV(MetalResourceCollection->GetShaderResourceView(), Index);
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		FMetalDescriptorRange* MetalDescriptorRange = static_cast<FMetalDescriptorRange*>(DescriptorRange);
+
+		const FRHIDescriptorRangeShaderData ShaderData = MetalDescriptorRange->GetShaderData();
+		ShaderParameters.Set(0, Offset, sizeof(ShaderData), &ShaderData);
+
+		MetalDescriptorRange->MakeResident(StateCache, Stage);
+	}
 #endif
 };
 
@@ -708,6 +719,10 @@ static void SetShaderParameters(
 			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
 				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
+			}
+			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
+			{
+				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{

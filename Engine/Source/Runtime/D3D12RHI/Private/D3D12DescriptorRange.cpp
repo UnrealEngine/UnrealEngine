@@ -4,34 +4,10 @@
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
-#include "D3D12Adapter.h"
 #include "D3D12RHIPrivate.h"
-
-static FD3D12View* GetViewFromDescriptorResource(const FRHIDescriptorResource& Resource, uint32 GpuIndex)
-{
-	switch (Resource.Type)
-	{
-	case FRHIDescriptorResource::EType::Texture:
-	{
-		FD3D12Texture* D3D12Texture = FD3D12CommandContext::RetrieveTexture(static_cast<FRHITexture*>(Resource.Resource), GpuIndex);
-		return D3D12Texture->GetShaderResourceView(); //-V522
-	}
-	case FRHIDescriptorResource::EType::ResourceView:
-	{
-		FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resource.Resource);
-		FD3D12ShaderResourceView_RHI* D3D12ShaderResourceView = FD3D12CommandContext::RetrieveObject<FD3D12ShaderResourceView_RHI>(SRV, GpuIndex);
-		return D3D12ShaderResourceView;
-	}
-	case FRHIDescriptorResource::EType::UnorderedAccessView:
-	{
-		FRHIUnorderedAccessView* UAV = static_cast<FRHIUnorderedAccessView*>(Resource.Resource);
-		FD3D12UnorderedAccessView_RHI* D3D12UnorderedAccessView = FD3D12CommandContext::RetrieveObject<FD3D12UnorderedAccessView_RHI>(UAV, GpuIndex);
-		return D3D12UnorderedAccessView;
-	}
-	}
-
-	return nullptr;
-}
+#include "D3D12Adapter.h"
+#include "D3D12View.h"
+#include "D3D12ViewUtils.h"
 
 FD3D12DescriptorRange::FD3D12DescriptorRange(FD3D12Device* InParent)
 	: FRHIDescriptorRange(FRHIDescriptorRangeDesc(), {})
@@ -44,14 +20,34 @@ FD3D12DescriptorRange::FD3D12DescriptorRange(FD3D12Device* InParent, const FRHID
 	: FRHIDescriptorRange(InDesc, InResources)
 	, FD3D12DeviceChild(InParent)
 	, Allocation(InAllocation)
+	, ScratchDescriptor(InParent->GetOfflineDescriptorManager(ERHIDescriptorHeapType::Standard).AllocateHeapSlot())
 {
+	ShaderResources.SetNumZeroed(InDesc.Count);
+
+	SlotListeners.Reserve(InDesc.Count);
+	for (int32 Index = 0; Index < int32(InDesc.Count); Index++)
+	{
+		SlotListeners.Emplace(this, Index);
+	}
 }
 
 FD3D12DescriptorRange::~FD3D12DescriptorRange()
 {
+	for (int32 Index = 0; Index < ShaderResources.Num(); Index++)
+	{
+		if (ShaderResources[Index])
+		{
+			ShaderResources[Index]->RemoveRenameListener(&SlotListeners[Index]);
+		}
+	}
+
+	if (ScratchDescriptor)
+	{
+		GetParentDevice()->GetOfflineDescriptorManager(ERHIDescriptorHeapType::Standard).FreeHeapSlot(ScratchDescriptor);
+	}
+
 	if (Allocation.Count > 0)
 	{
-		// Deferred so in-flight command lists can finish referencing these descriptors.
 		FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(Allocation, GetDesc().TypeMask, GetParentDevice());
 	}
 }
@@ -64,99 +60,121 @@ FRHIDescriptorRangeShaderData FD3D12DescriptorRange::GetShaderData() const
 	return ShaderData;
 }
 
-void FD3D12DescriptorRange::InitializeResources(TConstArrayView<FRHIDescriptorResource> InResources)
+FRHIViewableResource* FD3D12DescriptorRange::GetSlotDeviceResource(int32 Index) const
 {
-	const ERHIDescriptorTypeMask DescriptorTypeMask = GetDesc().TypeMask;
-
-	FD3D12Device* Device = GetParentDevice();
-	const uint32 GpuIndex = Device->GetGPUIndex();
-
-	FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
-
-	const int32 NumResources = FMath::Min(InResources.Num(), (int32)GetDesc().Count);
-
-	for (int32 Index = 0; Index < NumResources; Index++)
+	FRHIViewableResource* Resource = Resources[Index].GetReference();
+	if (!Resource)
 	{
-		const FRHIDescriptorResource& Resource = InResources[Index];
-
-		if (const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex))
-		{
-			checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
-				TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
-				GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
-				*GetDescriptorMaskString(DescriptorTypeMask));
-
-			const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + Index);
-			Manager.InitializeDescriptor(UpdateHandle, View);
-		}
+		return nullptr;
 	}
-
-	// Rebuild cached views so residency is correct at next bind.
-	PopulateResidencyViews();
-}
-
-void FD3D12DescriptorRange::UpdateResources(const FRHIContextArray& Contexts, uint32 FirstResourceIndex, TConstArrayView<FRHIDescriptorResource> NewResources)
-{
-	const ERHIDescriptorTypeMask DescriptorTypeMask = GetDesc().TypeMask;
-
-	FD3D12Device* Device = GetParentDevice();
-	const uint32 GpuIndex = Device->GetGPUIndex();
-
-	FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
-
-	for (int32 Index = 0; Index < NewResources.Num(); Index++)
-	{
-		const int32 InternalIndex = FirstResourceIndex + Index;
-		if (InternalIndex < (int32)GetDesc().Count)
-		{
-			const FRHIDescriptorResource& Resource = NewResources[Index];
-			UpdateResource(FirstResourceIndex + Index, Resource);
-
-			if (const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex))
-			{
-				checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
-					TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
-					GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
-					*GetDescriptorMaskString(DescriptorTypeMask));
-
-				const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + InternalIndex);
-				Manager.UpdateDescriptor(Contexts, UpdateHandle, View);
-			}
-		}
-	}
-
-	// Rebuild cached views so residency is correct at next bind.
-	PopulateResidencyViews();
-}
-
-void FD3D12DescriptorRange::PopulateResidencyViews()
-{
-	AllSrvs.Reset();
-	AllUavs.Reset();
 
 	const uint32 GpuIndex = GetParentDevice()->GetGPUIndex();
+	if (ViewDescs[Index].IsBuffer())
+	{
+		return FD3D12DynamicRHI::ResourceCast(static_cast<FRHIBuffer*>(Resource), GpuIndex);
+	}
+	return FD3D12DynamicRHI::ResourceCast(static_cast<FRHITexture*>(Resource), GpuIndex);
+}
 
+void FD3D12DescriptorRange::UpdateSlotShaderResource(int32 Index)
+{
+	FRHIViewableResource* DeviceResource = GetSlotDeviceResource(Index);
+	if (!DeviceResource)
+	{
+		ShaderResources[Index] = nullptr;
+	}
+	else if (ViewDescs[Index].IsBuffer())
+	{
+		ShaderResources[Index] = static_cast<FD3D12Buffer*>(static_cast<FRHIBuffer*>(DeviceResource));
+	}
+	else
+	{
+		ShaderResources[Index] = static_cast<FD3D12Texture*>(static_cast<FRHITexture*>(DeviceResource));
+	}
+}
+
+void FD3D12DescriptorRange::WriteSlotDescriptor(int32 Index, const FD3D12ContextArray* Contexts)
+{
+	FD3D12Device* Device = GetParentDevice();
+	const FD3D12DefaultViews& DefaultViews = Device->GetDefaultViews();
+
+	ERHIDescriptorType DescriptorType;
+	FD3D12OfflineDescriptor SourceDescriptor;
+
+	if (FRHIViewableResource* DeviceResource = GetSlotDeviceResource(Index))
+	{
+		const FRHIViewDesc& ViewDesc = ViewDescs[Index];
+		DescriptorType = RHIDescriptorTypeFromViewDesc(ViewDesc);
+
+		const bool bWritten = UE::D3D12ViewUtils::WriteViewDescriptor(Device, DeviceResource, ViewDesc, ScratchDescriptor);
+		SourceDescriptor = bWritten
+			? ScratchDescriptor
+			: (ViewDesc.IsSRV() ? DefaultViews.NullSRV : DefaultViews.NullUAV);
+	}
+	else
+	{
+		// Empty slots are cleared so they never keep a descriptor for a resource the range no longer references.
+		const bool bClearAsSRV = EnumHasAnyFlags(GetDesc().TypeMask, ERHIDescriptorTypeMask::SRV);
+		DescriptorType = bClearAsSRV ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
+		SourceDescriptor = bClearAsSRV ? DefaultViews.NullSRV : DefaultViews.NullUAV;
+	}
+
+	const FRHIDescriptorHandle Handle(DescriptorType, Allocation.StartIndex + Index);
+	FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
+
+	if (Contexts)
+	{
+		Manager.UpdateDescriptor(*Contexts, Handle, SourceDescriptor);
+	}
+	else
+	{
+		Manager.InitializeDescriptor(Handle, SourceDescriptor);
+	}
+}
+
+void FD3D12DescriptorRange::InitializeDescriptors()
+{
 	for (int32 Index = 0; Index < Resources.Num(); Index++)
 	{
-		FRHIResource* Resource = Resources[Index].GetReference();
-		if (!Resource)
+		UpdateSlotShaderResource(Index);
+
+		if (ShaderResources[Index])
+		{
+			ShaderResources[Index]->AddRenameListener(&SlotListeners[Index]);
+		}
+
+		WriteSlotDescriptor(Index, nullptr);
+	}
+}
+
+void FD3D12DescriptorRange::UpdateResources(const FD3D12ContextArray& Contexts, uint32 FirstResourceIndex, TConstArrayView<FRHIDescriptorResource> NewResources)
+{
+	const int32 NumResources = FMath::Min<int32>(NewResources.Num(), Resources.Num() - int32(FirstResourceIndex));
+
+	for (int32 Offset = 0; Offset < NumResources; Offset++)
+	{
+		const int32 Index = int32(FirstResourceIndex) + Offset;
+		const FRHIDescriptorResource& NewResource = NewResources[Offset];
+
+		if (GetResource(Index) == NewResource)
 		{
 			continue;
 		}
 
-		const FRHIDescriptorResource DescriptorResource(ResourceTypes[Index], Resource);
-
-		if (FD3D12View* View = GetViewFromDescriptorResource(DescriptorResource, GpuIndex))
+		if (ShaderResources[Index])
 		{
-			if (ResourceTypes[Index] == FRHIDescriptorResource::EType::UnorderedAccessView)
-			{
-				AllUavs.AddUnique(static_cast<FD3D12UnorderedAccessView*>(View));
-			}
-			else
-			{
-				AllSrvs.AddUnique(static_cast<FD3D12ShaderResourceView*>(View));
-			}
+			ShaderResources[Index]->RemoveRenameListener(&SlotListeners[Index]);
 		}
+
+		UpdateResource(Index, NewResource);
+		UpdateSlotShaderResource(Index);
+
+		if (ShaderResources[Index])
+		{
+			ShaderResources[Index]->AddRenameListener(&SlotListeners[Index]);
+		}
+
+		WriteSlotDescriptor(Index, &Contexts);
 	}
 }
 
@@ -173,15 +191,13 @@ FDescriptorRangeRHIRef FD3D12DynamicRHI::RHICreateDescriptorRange(FRHICommandLis
 			return new FD3D12DescriptorRange(Device);
 		});
 
-	// Because view descriptor initialization can be deferred to the RHI thread, we need to also defer our descriptor copies.
-	TConstArrayView<FRHIDescriptorResource> InitialResourcesCmd = RHICmdList.IsTopOfPipe() ? RHICmdList.AllocArray(InitialResources) : InitialResources;
-
+	// Resources are renamed on the RHI timeline, so descriptor writes and listener registration must happen there too.
 	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("RHICreateDescriptorRange"),
-		[DescriptorRange, InitialResources = MoveTemp(InitialResourcesCmd)](const FRHIContextArray& Contexts)
+		[DescriptorRange = TRefCountPtr<FD3D12DescriptorRange>(DescriptorRange)](const FRHIContextArray& Contexts)
 		{
-			for (FD3D12DescriptorRange::FLinkedObjectIterator RangeIt(DescriptorRange); RangeIt; ++RangeIt)
+			for (FD3D12DescriptorRange::FLinkedObjectIterator RangeIt(DescriptorRange.GetReference()); RangeIt; ++RangeIt)
 			{
-				RangeIt->InitializeResources(InitialResources);
+				RangeIt->InitializeDescriptors();
 			}
 		});
 
@@ -199,11 +215,12 @@ void FD3D12DynamicRHI::RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList,
 		TConstArrayView<FRHIDescriptorResource> NewResourcesCmd = RHICmdList.IsTopOfPipe() ? RHICmdList.AllocArray(NewResources) : NewResources;
 
 		RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("RHIUpdateDescriptorRange"),
-			[DescriptorRange, FirstResourceIndex, NewResources = MoveTemp(NewResourcesCmd)](const FRHIContextArray& Contexts)
+			[DescriptorRange = TRefCountPtr<FD3D12DescriptorRange>(DescriptorRange), FirstResourceIndex, NewResources = MoveTemp(NewResourcesCmd)](const FRHIContextArray& Contexts)
 			{
-				for (FD3D12DescriptorRange::FLinkedObjectIterator RangeIt(DescriptorRange); RangeIt; ++RangeIt)
+				const FD3D12ContextArray D3D12Contexts(Contexts);
+				for (FD3D12DescriptorRange::FLinkedObjectIterator RangeIt(DescriptorRange.GetReference()); RangeIt; ++RangeIt)
 				{
-					RangeIt->UpdateResources(Contexts, FirstResourceIndex, NewResources);
+					RangeIt->UpdateResources(D3D12Contexts, FirstResourceIndex, NewResources);
 				}
 			});
 	}

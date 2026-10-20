@@ -4,6 +4,7 @@
 //	Include Files
 //-----------------------------------------------------------------------------
 #include "D3D12DescriptorCache.h"
+#include "D3D12DescriptorRange.h"
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12RHIPrivate.h"
 #include "D3D12RayTracing.h"
@@ -508,7 +509,7 @@ void FD3D12DescriptorCache::SetSRVTable(EShaderFrequency ShaderStage, const FD3D
 #endif
 }
 
-void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, TConstArrayView<FD3D12ShaderResourceView*> SRVs, TConstArrayView<FD3D12UnorderedAccessView*> UAVs)
+void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, TConstArrayView<FD3D12ShaderResourceView*> SRVs, TConstArrayView<FD3D12UnorderedAccessView*> UAVs, TConstArrayView<FD3D12DescriptorRange*> DescriptorRanges)
 {
 	for (FD3D12ShaderResourceView* SRV : SRVs)
 	{
@@ -531,6 +532,17 @@ void FD3D12DescriptorCache::PrepareBindlessViews(EShaderFrequency ShaderStage, T
 		if (ensure(UAV))
 		{
 			Context.UpdateResidency(UAV->GetResource());
+		}
+	}
+
+	for (FD3D12DescriptorRange* DescriptorRange : DescriptorRanges)
+	{
+		for (FD3D12BaseShaderResource* Resource : DescriptorRange->GetShaderResources())
+		{
+			if (FD3D12Resource* D3D12Resource = Resource ? Resource->GetResource() : nullptr)
+			{
+				Context.UpdateResidency(D3D12Resource);
+			}
 		}
 	}
 }

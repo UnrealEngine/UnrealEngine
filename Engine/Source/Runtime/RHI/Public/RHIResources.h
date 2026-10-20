@@ -2951,6 +2951,7 @@ struct FRHIViewDesc::FBufferSRV::FInitializer : private FRHIViewDesc
 {
 	friend FRHIViewDesc;
 	friend FRHICommandListBase;
+	friend struct FRHIDescriptorResource;
 	friend struct FShaderResourceViewInitializer;
 	friend struct FRawBufferShaderResourceViewInitializer;
 
@@ -3022,6 +3023,7 @@ struct FRHIViewDesc::FBufferUAV::FInitializer : private FRHIViewDesc
 {
 	friend FRHIViewDesc;
 	friend FRHICommandListBase;
+	friend struct FRHIDescriptorResource;
 
 protected:
 	FInitializer()
@@ -3094,6 +3096,7 @@ struct FRHIViewDesc::FTextureSRV::FInitializer : private FRHIViewDesc
 {
 	friend FRHIViewDesc;
 	friend FRHICommandListBase;
+	friend struct FRHIDescriptorResource;
 
 protected:
 	FInitializer()
@@ -3181,6 +3184,7 @@ struct FRHIViewDesc::FTextureUAV::FInitializer : private FRHIViewDesc
 {
 	friend FRHIViewDesc;
 	friend FRHICommandListBase;
+	friend struct FRHIDescriptorResource;
 
 protected:
 	FInitializer()

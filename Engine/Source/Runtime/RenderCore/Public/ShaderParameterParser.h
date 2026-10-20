@@ -20,6 +20,7 @@ enum class EBindlessConversionType : uint8
 	SRV,
 	UAV,
 	Sampler,
+	DescriptorRange,
 };
 
 enum class EShaderParameterParserConfigurationFlags
@@ -137,6 +138,7 @@ public:
 	static constexpr const TCHAR* kBindlessSRVPrefix = TEXT("BindlessSRV_");
 	static constexpr const TCHAR* kBindlessUAVPrefix = TEXT("BindlessUAV_");
 	static constexpr const TCHAR* kBindlessSamplerPrefix = TEXT("BindlessSampler_");
+	static constexpr const TCHAR* kDescriptorRangePrefix = TEXT("DescriptorRange_");
 
 	// Prefix used to declare arrays of samplers/resources for bindless
 	static constexpr const TCHAR* kBindlessSRVArrayPrefix = TEXT("SRVDescriptorHeap_");

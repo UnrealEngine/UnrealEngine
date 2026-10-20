@@ -512,7 +512,7 @@ void FD3D12BindlessResourceManager::Recycle(FD3D12DescriptorHeap* DescriptorHeap
 	}
 }
 
-void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
+void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor)
 {
 	if (DstHandle.IsValid())
 	{
@@ -521,13 +521,12 @@ void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle Ds
 		FScopeLock ScopeLock(&HeapsCS);
 
 		// Update both CPU and active GPU heap since it's initialization and we know the handle isn't currently in use by the GPU
-		FD3D12OfflineDescriptor OfflineCpuHandle = View->GetOfflineCpuHandle();	
-		UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), CpuHeap, DstHandle, OfflineCpuHandle);
+		UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), CpuHeap, DstHandle, SourceDescriptor);
 
 		// Copy descriptor to active gpu heaps and to dirty list (needs lock because active gpu heap could be changed on RHI thread)
 		if (ActiveGpuHeapIndex >= 0 && !bCPUHeapResized)
 		{
-			UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), ActiveGpuHeaps[ActiveGpuHeapIndex].GpuHeap, DstHandle, OfflineCpuHandle);
+			UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), ActiveGpuHeaps[ActiveGpuHeapIndex].GpuHeap, DstHandle, SourceDescriptor);
 			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices.Add(DstHandle.GetIndex());
 		}
 
@@ -535,7 +534,7 @@ void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle Ds
 	}
 }
 
-void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
+void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor)
 {
 	if (DstHandle.IsValid())
 	{
@@ -544,7 +543,7 @@ void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& C
 		FScopeLock ScopeLock(&HeapsCS);
 
 		// Update the shared CPU heap
-		UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), CpuHeap, DstHandle, View->GetOfflineCpuHandle());
+		UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), CpuHeap, DstHandle, SourceDescriptor);
 
 		// Add to update list so it's updated for the next heap
 		if (ActiveGpuHeapIndex >= 0)
@@ -874,9 +873,19 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 
 void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
+	InitializeDescriptor(DstHandle, View->GetOfflineCpuHandle());
+}
+
+void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
+{
+	UpdateDescriptor(Contexts, DstHandle, View->GetOfflineCpuHandle());
+}
+
+void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor)
+{
 	if (ResourceManager && ResourceManager->HandlesAllocation(DstHandle.GetType()))
 	{
-		ResourceManager->InitializeDescriptor(DstHandle, View);
+		ResourceManager->InitializeDescriptor(DstHandle, SourceDescriptor);
 		return;
 	}
 
@@ -884,11 +893,11 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 	checkNoEntry();
 }
 
-void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
+void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor)
 {
 	if (ResourceManager)
 	{
-		ResourceManager->UpdateDescriptor(Contexts, DstHandle, View);
+		ResourceManager->UpdateDescriptor(Contexts, DstHandle, SourceDescriptor);
 		return;
 	}
 

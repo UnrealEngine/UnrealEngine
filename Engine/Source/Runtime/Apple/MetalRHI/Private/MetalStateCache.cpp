@@ -1536,7 +1536,7 @@ void FMetalStateCache::CacheResourceResidency(MTL::Resource* InResource, EMetalS
 	}
 }
 
-void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV)
+void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, const FMetalResourceViewBase& SRV)
 {
 	if (bIsMetal4Device)
 	{
@@ -1548,7 +1548,7 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
 		return;
 	}
 	
-    switch (SRV->GetMetalType())
+    switch (SRV.GetMetalType())
     {
         case FMetalResourceViewBase::EMetalType::Null:
 		{
@@ -1558,14 +1558,14 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
             
         case FMetalResourceViewBase::EMetalType::TextureView:
         {
-            auto const& View = SRV->GetTextureView();
+            auto const& View = SRV.GetTextureView();
 			IRMakeTextureResident(Frequency, View.get());
 			
 			break;
         }
         case FMetalResourceViewBase::EMetalType::BufferView:
         {
-            auto const& View = SRV->GetBufferView();
+            auto const& View = SRV.GetBufferView();
 			CacheOrSkipResourceResidencyUpdate(View.Buffer->GetMTLBuffer(), Frequency, true);
 			
 			break;
@@ -1573,7 +1573,7 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
 #if METAL_RHI_RAYTRACING
         case FMetalResourceViewBase::EMetalType::AccelerationStructure:
         {
-            FMetalAccelerationStructure* AccelerationStructure = SRV->GetAccelerationStructure();
+            FMetalAccelerationStructure* AccelerationStructure = SRV.GetAccelerationStructure();
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetIndirectArgumentBuffer()->GetMTLBuffer(), Frequency, true);
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetHitContributionsBuffer()->GetMTLBuffer(), Frequency, true);
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetAccelerationStructure().get(), Frequency, true);
@@ -1584,7 +1584,12 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
     };
 }
 
-void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV)
+void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV)
+{
+	IRMakeSRVResident(Frequency, static_cast<const FMetalResourceViewBase&>(*SRV));
+}
+
+void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, const FMetalResourceViewBase& UAV)
 {
 	if (bIsMetal4Device)
 	{
@@ -1596,15 +1601,15 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
 		return;
 	}
 
-    switch (UAV->GetMetalType())
+    switch (UAV.GetMetalType())
     {
         case FMetalResourceViewBase::EMetalType::Null:
-            checkf(false, TEXT("Attempt to bind a null UAV. %s"), *UAV->GetOwnerName().ToString());
+            checkf(false, TEXT("Attempt to bind a null UAV."));
             break;
             
         case FMetalResourceViewBase::EMetalType::TextureView:
         {
-            auto const& View = UAV->GetTextureView();
+            auto const& View = UAV.GetTextureView();
             
 			if (View->buffer())
 			{
@@ -1621,7 +1626,7 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
             
         case FMetalResourceViewBase::EMetalType::BufferView:
         {
-            auto const& View = UAV->GetBufferView();
+            auto const& View = UAV.GetBufferView();
 			CacheOrSkipResourceResidencyUpdate(View.Buffer->GetMTLBuffer(), Frequency, false);
 			
 			break;
@@ -1629,7 +1634,7 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
             
         case FMetalResourceViewBase::EMetalType::TextureBufferBacked:
         {
-            auto const& View = UAV->GetTextureBufferBacked();
+            auto const& View = UAV.GetTextureBufferBacked();
             
 			CacheOrSkipResourceResidencyUpdate(View.Buffer->GetMTLBuffer(), Frequency, false);
 			CacheOrSkipResourceResidencyUpdate(View.Texture.get(),Frequency, false);
@@ -1646,6 +1651,16 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
             checkNoEntry();
             break;
     }
+}
+
+void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV)
+{
+	if (IsMetalBindlessEnabled() && !bIsMetal4Device)
+	{
+		checkf(UAV->GetMetalType() != FMetalResourceViewBase::EMetalType::Null, TEXT("Attempt to bind a null UAV. %s"), *UAV->GetOwnerName().ToString());
+	}
+
+	IRMakeUAVResident(Frequency, static_cast<const FMetalResourceViewBase&>(*UAV));
 }
 
 void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture)

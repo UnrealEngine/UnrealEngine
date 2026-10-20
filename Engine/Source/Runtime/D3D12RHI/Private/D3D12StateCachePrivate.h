@@ -416,6 +416,7 @@ protected:
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 			TArray<FD3D12ShaderResourceView*> QueuedBindlessSRVs[SF_NumStandardFrequencies];
 			TArray<FD3D12UnorderedAccessView*> QueuedBindlessUAVs[SF_NumStandardFrequencies];
+			TArray<FD3D12DescriptorRange*> QueuedDescriptorRanges[SF_NumStandardFrequencies];
 #endif
 		} Common = {};
 	} PipelineState = {};
@@ -782,6 +783,10 @@ public:
 	void QueueBindlessUAVs(EShaderFrequency ShaderFrequency, TConstArrayView<FD3D12UnorderedAccessView*> UAVs)
 	{
 		PipelineState.Common.QueuedBindlessUAVs[ShaderFrequency].Append(UAVs);
+	}
+	void QueueDescriptorRange(EShaderFrequency ShaderFrequency, FD3D12DescriptorRange* DescriptorRange)
+	{
+		PipelineState.Common.QueuedDescriptorRanges[ShaderFrequency].Emplace(DescriptorRange);
 	}
 #endif
 };

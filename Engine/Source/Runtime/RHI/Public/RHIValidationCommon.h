@@ -965,6 +965,15 @@ namespace RHIValidation
 		private:
 			TArray<FRHIUnorderedAccessView*> UAVs;
 
+			struct FRangeUAV
+			{
+				int32 Slot;
+				FResourceIdentity Identity;
+			};
+
+			// UAVs held by bound descriptor ranges, keyed by the range's parameter slot. They don't count against the simultaneous UAV limit.
+			TArray<FRangeUAV> RangeUAVs;
+
 		public:
 			FUAVTracker()
 			{
@@ -980,9 +989,19 @@ namespace RHIValidation
 				return UAVs[Slot];
 			}
 
+			inline void SetRangeUAVs(int32 Slot, TConstArrayView<FResourceIdentity> Identities)
+			{
+				RangeUAVs.RemoveAllSwap([Slot](const FRangeUAV& RangeUAV) { return RangeUAV.Slot == Slot; }, EAllowShrinking::No);
+				for (const FResourceIdentity& Identity : Identities)
+				{
+					RangeUAVs.Add({ Slot, Identity });
+				}
+			}
+
 			inline void Reset()
 			{
 				UAVs.SetNum(0, EAllowShrinking::No);
+				RangeUAVs.SetNum(0, EAllowShrinking::No);
 			}
 
 			void DrawOrDispatch(FTracker* BarrierTracker, const FState& RequiredState);
@@ -1039,6 +1058,12 @@ namespace RHIValidation
 		{
 			checkSlow(Mode == EUAVMode::Compute || Pipeline == ERHIPipeline::Graphics);
 			UAVTrackers[int32(Mode)][Slot] = UAV;
+		}
+
+		void AssertDescriptorRangeUAVs(TConstArrayView<FResourceIdentity> Identities, EUAVMode Mode, int32 Slot)
+		{
+			checkSlow(Mode == EUAVMode::Compute || Pipeline == ERHIPipeline::Graphics);
+			UAVTrackers[int32(Mode)].SetRangeUAVs(Slot, Identities);
 		}
 
 		void AssertUAV(FRHIUnorderedAccessView* UAV, ERHIAccess Access, int32 Slot)

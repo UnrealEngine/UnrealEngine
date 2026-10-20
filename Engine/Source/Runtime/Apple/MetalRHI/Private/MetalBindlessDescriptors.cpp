@@ -173,6 +173,19 @@ void FMetalDescriptorHeap::FreeDescriptor(FRHIDescriptorHandle DescriptorHandle)
 	});
 }
 
+TOptional<FRHIDescriptorAllocation> FMetalDescriptorHeap::AllocateDescriptors(uint32 NumDescriptors)
+{
+	return Manager->Allocate(NumDescriptors);
+}
+
+void FMetalDescriptorHeap::FreeDescriptors(FRHIDescriptorAllocation Allocation)
+{
+	FMetalDynamicRHI::Get().DeferredDelete([this, Allocation]()
+	{
+		Manager->Free(Allocation);
+	});
+}
+
 void FMetalDescriptorHeap::UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData)
 {
 	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
@@ -259,6 +272,20 @@ void FMetalBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle Descri
 	}
 }
 
+TOptional<FRHIDescriptorAllocation> FMetalBindlessDescriptorManager::AllocateDescriptors(ERHIDescriptorTypeMask TypeMask, uint32 NumDescriptors)
+{
+	if (EnumHasAllFlags(StandardResources.GetTypeMask(), TypeMask))
+	{
+		return StandardResources.AllocateDescriptors(NumDescriptors);
+	}
+
+	return {};
+}
+
+void FMetalBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation Allocation)
+{
+	StandardResources.FreeDescriptors(Allocation);
+}
 
 void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry Descriptor, EMetalDescriptorUpdateType InUpdateType)
 {

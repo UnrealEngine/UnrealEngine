@@ -1086,19 +1086,16 @@ public:
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	RHI_API static void ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources);
+	RHI_API static void ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, uint32 FirstSlot, TConstArrayView<FRHIDescriptorResource> Resources);
 
 	virtual FDescriptorRangeRHIRef RHICreateDescriptorRange(FRHICommandListBase& RHICmdList, const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources) override final
 	{
-		ValidateDescriptorRangeResources(Desc, InitialResources);
+		ValidateDescriptorRangeResources(Desc, 0, InitialResources);
 		return RHI->RHICreateDescriptorRange(RHICmdList, Desc, InitialResources);
 	}
 	virtual void RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList, FRHIDescriptorRange* Range, uint32 StartIndex, TConstArrayView<FRHIDescriptorResource> Resources) override final
 	{
-		RHI_VALIDATION_CHECK((uint64)StartIndex + Resources.Num() <= Range->GetDesc().Count,
-			*FString::Printf(TEXT("UpdateDescriptorRange would write past end of range. StartIndex=%u, ResourceCount=%d, RangeCapacity=%u."),
-				StartIndex, Resources.Num(), Range->GetDesc().Count));
-		ValidateDescriptorRangeResources(Range->GetDesc(), Resources);
+		ValidateDescriptorRangeResources(Range->GetDesc(), StartIndex, Resources);
 		RHI->RHIUpdateDescriptorRange(RHICmdList, Range, StartIndex, Resources);
 	}
 #endif

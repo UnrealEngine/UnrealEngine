@@ -7,8 +7,12 @@
 //
 // RHI Descriptor Range - Experimental feature, these types may completely change in the future.
 //
-// Abstraction around allocating a contiguous range of descriptors and loading them in shaders. The descriptor range will manage updating the platform specific
-// bindless descriptor heap with its resources. When bound to a shader, the offset into the bindless descriptor heap will be available in the shader.
+// Abstraction around allocating a contiguous range of descriptors and loading them in shaders.
+// When bound to a shader, the offset into the platform bindless descriptor heap will be available in the shader.
+//
+// Each slot is described by a resource and the FRHIViewDesc of the view the slot should expose.
+// The range creates and owns its descriptors; no RHI view objects are created or kept.
+// When the RHI relocates a resource (e.g. a dynamic buffer renamed on lock), the range rewrites the affected slots.
 // 
 // Type Mask
 //   Due to limitations on certain platforms, not all resource/view types can be in the same descriptor range. The types that can be used together are exposed
@@ -19,6 +23,9 @@
 // 
 // Resource Lifetimes
 //   The Descriptor Range will keep the resources assigned to it alive until the descriptor range is destroyed.
+//
+// Restrictions
+//   Texture references, acceleration structures and UAV counters (append / atomic counter buffers) are not supported.
 // 
 // Support checks for this feature:
 //   Shader support: FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange
@@ -28,7 +35,9 @@
 // 
 // Creation:
 //   FRHIDescriptorRangeDesc Desc{ Count, TypeMask };
-//   TArray<FRHIDescriptorResource> Resources = ...;
+//   TArray<FRHIDescriptorResource> Resources;
+//   Resources.Emplace(FRHIDescriptorResource::DefaultSRV(Texture));
+//   Resources.Emplace(Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer));
 //   FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(Desc, Resources);
 //   // Creation can fail if the platform descriptor heap is exhausted. Always check IsValid() before use.
 //   if (DescriptorRange && DescriptorRange->IsValid()) { ... }
@@ -36,6 +45,7 @@
 // Updating:
 //   TArray<FRHIDescriptorResource> Resources = ...;
 //   RHICmdList.UpdateDescriptorRange(DescriptorRange, Offset, Resources);
+//   // A default constructed FRHIDescriptorResource clears the slot to a null descriptor.
 // 
 // Shader binding:
 //   SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, DescriptorRange)
@@ -65,46 +75,57 @@ struct FRHIDescriptorRangeShaderData
 };
 static_assert(sizeof(FRHIDescriptorRangeShaderData) == sizeof(void*), "FRHIDescriptorRangeShaderData must be exactly the same size as a pointer");
 
-// Wraps a single resource (Texture, SRV, or UAV) for use as an entry in an FRHIDescriptorRange.
-// Construct directly from an FRHITexture*, FRHIShaderResourceView*, or FRHIUnorderedAccessView*
-// using the provided implicit constructors.
+// Describes the contents of a single descriptor range slot: a resource and the view of that resource the slot exposes.
+// A null resource describes an empty slot, which is cleared to a null descriptor.
 struct FRHIDescriptorResource
 {
-	enum class EType : uint8
-	{
-		None,
-		Texture,
-		ResourceView,
-		UnorderedAccessView,
-	};
-
 	FRHIDescriptorResource() = default;
-	FRHIDescriptorResource(EType InType, FRHIResource* InResource)
+
+	FRHIDescriptorResource(FRHIViewableResource* InResource, const FRHIViewDesc& InViewDesc)
 		: Resource(InResource)
-		, Type(InType)
+		, ViewDesc(InViewDesc)
 	{
 	}
-	FRHIDescriptorResource(FRHITexture* InTexture)
-		: FRHIDescriptorResource(FRHIDescriptorResource::EType::Texture, InTexture)
+
+	// Accept the builders returned by FRHIViewDesc::CreateBufferSRV() etc. directly, paired with the matching resource type like the view creation API.
+	FRHIDescriptorResource(FRHIBuffer* InBuffer, const FRHIViewDesc::FBufferSRV::FInitializer& InViewDesc)
+		: Resource(InBuffer)
+		, ViewDesc(InViewDesc)
 	{
 	}
-	FRHIDescriptorResource(FRHIShaderResourceView* InView)
-		: FRHIDescriptorResource(FRHIDescriptorResource::EType::ResourceView, InView)
+
+	FRHIDescriptorResource(FRHIBuffer* InBuffer, const FRHIViewDesc::FBufferUAV::FInitializer& InViewDesc)
+		: Resource(InBuffer)
+		, ViewDesc(InViewDesc)
 	{
 	}
-	FRHIDescriptorResource(FRHIUnorderedAccessView* InUAV)
-		: FRHIDescriptorResource(FRHIDescriptorResource::EType::UnorderedAccessView, InUAV)
+
+	FRHIDescriptorResource(FRHITexture* InTexture, const FRHIViewDesc::FTextureSRV::FInitializer& InViewDesc)
+		: Resource(InTexture)
+		, ViewDesc(InViewDesc)
 	{
+	}
+
+	FRHIDescriptorResource(FRHITexture* InTexture, const FRHIViewDesc::FTextureUAV::FInitializer& InViewDesc)
+		: Resource(InTexture)
+		, ViewDesc(InViewDesc)
+	{
+	}
+
+	// Whole resource SRV of a texture, using the texture's own format and dimension.
+	static FRHIDescriptorResource DefaultSRV(FRHITexture* InTexture)
+	{
+		return FRHIDescriptorResource(InTexture, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(InTexture));
 	}
 
 	bool operator==(const FRHIDescriptorResource& Other) const
 	{
 		return Resource == Other.Resource
-			&& Type == Other.Type;
+			&& (Resource == nullptr || ViewDesc == Other.ViewDesc);
 	}
 
-	FRHIResource* Resource = nullptr;
-	EType         Type = EType::None;
+	FRHIViewableResource* Resource = nullptr;
+	FRHIViewDesc          ViewDesc;
 };
 
 class FRHIDescriptorRange : public FRHIResource
@@ -122,21 +143,16 @@ public:
 
 	virtual FRHIDescriptorRangeShaderData GetShaderData() const = 0;
 
-	// Returns the resource and type at the given index as an FRHIDescriptorResource.
+	// Returns the resource and view description assigned to the given slot.
 	FRHIDescriptorResource GetResource(int32 Index) const
 	{
 		checkSlow(Index >= 0 && Index < Resources.Num());
-		return FRHIDescriptorResource(ResourceTypes[Index], Resources[Index].GetReference());
+		return FRHIDescriptorResource(Resources[Index].GetReference(), ViewDescs[Index]);
 	}
 
 	int32 GetNumResources() const
 	{
 		return Resources.Num();
-	}
-
-	TConstArrayView<FRHIDescriptorResource::EType> GetResourceTypes() const
-	{
-		return MakeConstArrayView(ResourceTypes);
 	}
 
 protected:
@@ -147,9 +163,8 @@ protected:
 	FRHIDescriptorRange(const FRHIDescriptorRange&) = delete;
 	FRHIDescriptorRange& operator=(const FRHIDescriptorRange&) = delete;
 
-	// Updates a single resource slot. The base class manages AddRef/Release on the old and new resource —
-	// subclasses should call this rather than writing to Resources/ResourceTypes directly.
-	RHI_API void UpdateResource(int32 Index, FRHIDescriptorResource InResource);
+	// Updates a single slot and manages AddRef/Release; subclasses should call this rather than writing to Resources/ViewDescs directly.
+	RHI_API void UpdateResource(int32 Index, const FRHIDescriptorResource& InResource);
 
 	// Batch variant of UpdateResource. Applies InResources starting at StartIndex.
 	RHI_API void UpdateResources(int32 StartIndex, TConstArrayView<FRHIDescriptorResource> InResources);
@@ -157,8 +172,8 @@ protected:
 	const FRHIDescriptorRangeDesc Desc;
 
 	// Resources assigned to this range. Sized to Desc.Count.
-	TArray<TRefCountPtr<FRHIResource>> Resources;
+	TArray<TRefCountPtr<FRHIViewableResource>> Resources;
 
-	// Parallel array storing the descriptor type for each slot. Sized to Desc.Count.
-	TArray<FRHIDescriptorResource::EType> ResourceTypes;
+	// Parallel array storing the view description for each slot. Sized to Desc.Count.
+	TArray<FRHIViewDesc> ViewDescs;
 };

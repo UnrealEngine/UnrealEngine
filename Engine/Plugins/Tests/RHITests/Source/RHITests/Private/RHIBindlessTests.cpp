@@ -117,8 +117,8 @@ static bool SupportsDescriptorRangeTests()
 		&& IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform));
 }
 
-// Helper: Create a 1x1 texture with a given color and return it along with its SRV.
-static void CreateColorTextureAndSRV(FRHICommandListBase& RHICmdList, FColor Color, FTextureRHIRef& OutTexture, FShaderResourceViewRHIRef& OutSRV)
+// Helper: Create a 1x1 texture with a given color.
+static FTextureRHIRef CreateColorTexture(FRHICommandListBase& RHICmdList, FColor Color)
 {
 	const FRHITextureCreateDesc TextureDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("Test_DescriptorRange"), 1, 1, PF_R8G8B8A8)
@@ -128,34 +128,72 @@ static void CreateColorTextureAndSRV(FRHICommandListBase& RHICmdList, FColor Col
 	uint32 PackedColor = Color.ToPackedABGR();
 	FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(TextureDesc);
 	Initializer.GetTexture2DSubresource(0).WriteData(&PackedColor, sizeof(PackedColor));
-	OutTexture = Initializer.Finalize();
-
-	const FRHIViewDesc::FTextureSRV::FInitializer SRVInit =
-		FRHIViewDesc::CreateTextureSRV()
-		.SetDimension(TextureDesc.Dimension)
-		.SetFormat(PF_R8G8B8A8)
-		.SetMipRange(0, 1);
-
-	OutSRV = RHICmdList.CreateShaderResourceView(OutTexture, SRVInit);
+	return Initializer.Finalize();
 }
 
-// Helper: Create an array of 1x1 color textures with SRVs and descriptor resources.
-static void CreateColorTextureSRVResources(
+// Helper: Describe a descriptor range slot exposing an explicit SRV of a 1x1 color texture.
+static FRHIDescriptorResource MakeColorTextureSRV(FRHITexture* Texture)
+{
+	return FRHIDescriptorResource(Texture,
+		FRHIViewDesc::CreateTextureSRV()
+		.SetDimension(ETextureDimension::Texture2D)
+		.SetFormat(PF_R8G8B8A8)
+		.SetMipRange(0, 1));
+}
+
+// Helper: Create an array of 1x1 color textures and the descriptor range slots exposing them.
+static void CreateColorTextureResources(
 	FRHICommandListBase& RHICmdList,
 	TConstArrayView<FColor> Colors,
 	TArray<FTextureRHIRef>& OutTextures,
-	TArray<FShaderResourceViewRHIRef>& OutSRVs,
 	TArray<FRHIDescriptorResource>& OutResources)
 {
 	for (int32 Index = 0; Index < Colors.Num(); Index++)
 	{
-		FTextureRHIRef Texture;
-		FShaderResourceViewRHIRef SRV;
-		CreateColorTextureAndSRV(RHICmdList, Colors[Index], Texture, SRV);
-		OutResources.Emplace(SRV.GetReference());
+		FTextureRHIRef Texture = CreateColorTexture(RHICmdList, Colors[Index]);
+		OutResources.Emplace(MakeColorTextureSRV(Texture));
 		OutTextures.Emplace(MoveTemp(Texture));
-		OutSRVs.Emplace(MoveTemp(SRV));
 	}
+}
+
+// Helper: Create a buffer holding a single float4. Dynamic buffers get new memory (are renamed) when locked for write after their first use.
+static FBufferRHIRef CreateColorBuffer(FRHICommandListBase& RHICmdList, const FLinearColor& Color, EBufferUsageFlags ExtraUsage = EBufferUsageFlags::None)
+{
+	FRHIBufferCreateDesc BufferDesc =
+		FRHIBufferCreateDesc::Create(TEXT("Test_DescriptorRangeBuffer"), sizeof(FLinearColor), sizeof(FLinearColor), EBufferUsageFlags::ShaderResource | ExtraUsage)
+		.SetInitialState(ERHIAccess::SRVCompute)
+		.SetInitActionInitializer();
+	TRHIBufferInitializer<FLinearColor> BufferInitializer = RHICmdList.CreateBufferInitializer(BufferDesc);
+	{
+		BufferInitializer.WriteData(&Color, sizeof(Color));
+	}
+	return BufferInitializer.Finalize();
+}
+
+// Helper: Overwrite the contents of a dynamic color buffer.
+static void WriteColorBuffer(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, const FLinearColor& Color)
+{
+	void* Data = RHICmdList.LockBuffer(Buffer, 0, sizeof(FLinearColor), RLM_WriteOnly);
+	FMemory::Memcpy(Data, &Color, sizeof(Color));
+	RHICmdList.UnlockBuffer(Buffer);
+}
+
+// Helper: Create a dynamic color buffer whose next write lock renames it.
+// The first write lock of a dynamic buffer can reuse its initial memory, so it is consumed here.
+static FBufferRHIRef CreateRenamableColorBuffer(FRHICommandListImmediate& RHICmdList, const FLinearColor& Color)
+{
+	FBufferRHIRef Buffer = CreateColorBuffer(RHICmdList, Color, EBufferUsageFlags::Dynamic);
+	WriteColorBuffer(RHICmdList, Buffer, Color);
+	return Buffer;
+}
+
+// Helper: Describe a descriptor range slot exposing a typed float4 SRV of a buffer.
+static FRHIDescriptorResource MakeColorBufferSRV(FRHIBuffer* Buffer)
+{
+	return FRHIDescriptorResource(Buffer,
+		FRHIViewDesc::CreateBufferSRV()
+		.SetType(FRHIViewDesc::EBufferType::Typed)
+		.SetFormat(PF_A32B32G32R32F));
 }
 
 // Helper: Readback a structured buffer of float4s and compare against expected colors.
@@ -218,6 +256,20 @@ class FDescriptorRangeFillFromTexturesCS : public FDescriptorRangeTestCS
 };
 IMPLEMENT_GLOBAL_SHADER(FDescriptorRangeFillFromTexturesCS, "/Plugin/RHITests/Private/TestDescriptorRange.usf", "FillFromTextures", SF_Compute);
 
+class FDescriptorRangeFillFromBuffersCS : public FDescriptorRangeTestCS
+{
+	DECLARE_GLOBAL_SHADER(FDescriptorRangeFillFromBuffersCS);
+	SHADER_USE_PARAMETER_STRUCT(FDescriptorRangeFillFromBuffersCS, FDescriptorRangeTestCS);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_UAV(RWBuffer<float4>, OutputUAV)
+		SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, DescriptorRange)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FDescriptorRangeFillFromBuffersCS, "/Plugin/RHITests/Private/TestDescriptorRange.usf", "FillFromBuffers", SF_Compute);
+
+// Dispatches a shader that copies element 0 of every slot of the range into an output buffer, then compares it against ExpectedColors.
+template<typename TShaderType>
 static bool DispatchAndVerifyDescriptorRange(
 	FRHICommandListImmediate& RHICmdList,
 	FDescriptorRangeRHIRef& DescriptorRange,
@@ -239,10 +291,10 @@ static bool DispatchAndVerifyDescriptorRange(
 	);
 
 	{
-		TShaderMapRef<FDescriptorRangeFillFromTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
-		const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(NumResources, FDescriptorRangeFillFromTexturesCS::ThreadGroupSizeX);
+		TShaderMapRef<TShaderType> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(NumResources, TShaderType::ThreadGroupSizeX);
 
-		FDescriptorRangeFillFromTexturesCS::FParameters Parameters;
+		typename TShaderType::FParameters Parameters;
 		Parameters.OutputUAV = OutputUAV;
 		Parameters.DescriptorRange = DescriptorRange;
 
@@ -265,11 +317,16 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV(FRHICommandListImmediate& RHICmd
 	const FColor TextureColors[] = { FColor::White, FColor::Black, FColor::Red, FColor::Green, FColor::Blue, FColor::Yellow };
 	constexpr int32 NumResources = UE_ARRAY_COUNT(TextureColors);
 
+	// Uses the default SRV of each texture rather than an explicit view description.
 	TArray<FTextureRHIRef> Textures;
-	TArray<FShaderResourceViewRHIRef> SRVs;
 	TArray<FRHIDescriptorResource> Resources;
 
-	CreateColorTextureSRVResources(RHICmdList, TextureColors, Textures, SRVs, Resources);
+	for (const FColor& Color : TextureColors)
+	{
+		FTextureRHIRef Texture = CreateColorTexture(RHICmdList, Color);
+		Resources.Emplace(FRHIDescriptorResource::DefaultSRV(Texture));
+		Textures.Emplace(MoveTemp(Texture));
+	}
 
 	FRHIDescriptorRangeDesc RangeDesc;
 	RangeDesc.Count = NumResources;
@@ -288,7 +345,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV(FRHICommandListImmediate& RHICmd
 		ExpectedColors.Emplace(FLinearColor(TextureColors[Index]));
 	}
 
-	return DispatchAndVerifyDescriptorRange(RHICmdList, DescriptorRange, NumResources, ExpectedColors, TEXT("Descriptor Range SRV"));
+	return DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromTexturesCS>(RHICmdList, DescriptorRange, NumResources, ExpectedColors, TEXT("Descriptor Range SRV"));
 }
 
 
@@ -313,10 +370,9 @@ bool RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(FRHICommandListImme
 	for (FColor& Color : InitialColors) { Color = InitialColor; }
 
 	TArray<FTextureRHIRef> Textures;
-	TArray<FShaderResourceViewRHIRef> SRVs;
 	TArray<FRHIDescriptorResource> Resources;
 
-	CreateColorTextureSRVResources(RHICmdList, InitialColors, Textures, SRVs, Resources);
+	CreateColorTextureResources(RHICmdList, InitialColors, Textures, Resources);
 
 	FRHIDescriptorRangeDesc RangeDesc;
 	RangeDesc.Count = NumSlots;
@@ -331,10 +387,9 @@ bool RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(FRHICommandListImme
 
 	// Update slots 2, 3, 4 with new colors.
 	TArray<FTextureRHIRef> UpdatedTextures;
-	TArray<FShaderResourceViewRHIRef> UpdatedSRVs;
 	TArray<FRHIDescriptorResource> UpdatedResources;
 
-	CreateColorTextureSRVResources(RHICmdList, UpdatedColors, UpdatedTextures, UpdatedSRVs, UpdatedResources);
+	CreateColorTextureResources(RHICmdList, UpdatedColors, UpdatedTextures, UpdatedResources);
 
 	RHICmdList.UpdateDescriptorRange(DescriptorRange, UpdateStartIndex, UpdatedResources);
 
@@ -352,7 +407,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(FRHICommandListImme
 		}
 	}
 
-	return DispatchAndVerifyDescriptorRange(RHICmdList, DescriptorRange, NumSlots, ExpectedColors, TEXT("Descriptor Range Update With Offset"));
+	return DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromTexturesCS>(RHICmdList, DescriptorRange, NumSlots, ExpectedColors, TEXT("Descriptor Range Update With Offset"));
 }
 
 class FDescriptorRangeWriteToUAVsCS : public FDescriptorRangeTestCS
@@ -403,9 +458,8 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 			.SetStride(sizeof(FLinearColor)).SetNumElements(NumResources)
 	);
 
-	// Create output UAV buffers — one per descriptor range slot.
+	// One output buffer per descriptor range slot, each exposed as a UAV.
 	TArray<FBufferRHIRef> OutputBuffers;
-	TArray<FUnorderedAccessViewRHIRef> OutputUAVs;
 	TArray<FRHIDescriptorResource> Resources;
 
 	for (int32 Index = 0; Index < NumResources; Index++)
@@ -416,16 +470,11 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 			.SetInitialState(ERHIAccess::UAVCompute);
 		FBufferRHIRef OutputBuffer = RHICmdList.CreateBuffer(OutputBufferDesc);
 
-		FUnorderedAccessViewRHIRef OutputUAV = RHICmdList.CreateUnorderedAccessView(
-			OutputBuffer,
+		Resources.Emplace(OutputBuffer,
 			FRHIViewDesc::CreateBufferUAV()
 				.SetType(FRHIViewDesc::EBufferType::Structured)
-				.SetStride(sizeof(FLinearColor)).SetNumElements(1)
-		);
-
-		Resources.Emplace(OutputUAV.GetReference());
+				.SetStride(sizeof(FLinearColor)).SetNumElements(1));
 		OutputBuffers.Emplace(MoveTemp(OutputBuffer));
-		OutputUAVs.Emplace(MoveTemp(OutputUAV));
 	}
 
 	FRHIDescriptorRangeDesc RangeDesc;
@@ -449,9 +498,9 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 
 		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumResources, 1, 1));
 
-		for (const FUnorderedAccessViewRHIRef& UAV : OutputUAVs)
+		for (const FBufferRHIRef& OutputBuffer : OutputBuffers)
 		{
-			RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+			RHICmdList.Transition(FRHITransitionInfo(OutputBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
 		}
 	}
 
@@ -535,21 +584,16 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate
 		.SetInitialState(ERHIAccess::UAVCompute);
 	FBufferRHIRef OutputBuffer = RHICmdList.CreateBuffer(OutputBufferDesc);
 
-	FUnorderedAccessViewRHIRef OutputUAV = RHICmdList.CreateUnorderedAccessView(
-		OutputBuffer,
-		FRHIViewDesc::CreateBufferUAV()
-			.SetType(FRHIViewDesc::EBufferType::Structured)
-			.SetStride(sizeof(FLinearColor)).SetNumElements(NumTextures)
-	);
-
 	// Build the resource list: UAV at index 0, then SRVs.
 	TArray<FTextureRHIRef> Textures;
-	TArray<FShaderResourceViewRHIRef> SRVs;
 	TArray<FRHIDescriptorResource> Resources;
 
-	Resources.Emplace(OutputUAV.GetReference());
+	Resources.Emplace(OutputBuffer,
+		FRHIViewDesc::CreateBufferUAV()
+			.SetType(FRHIViewDesc::EBufferType::Structured)
+			.SetStride(sizeof(FLinearColor)).SetNumElements(NumTextures));
 
-	CreateColorTextureSRVResources(RHICmdList, TextureColors, Textures, SRVs, Resources);
+	CreateColorTextureResources(RHICmdList, TextureColors, Textures, Resources);
 
 	FRHIDescriptorRangeDesc RangeDesc;
 	RangeDesc.Count = NumResources;
@@ -571,7 +615,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate
 
 		FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumTextures, 1, 1));
 
-		RHICmdList.Transition(FRHITransitionInfo(OutputUAV, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+		RHICmdList.Transition(FRHITransitionInfo(OutputBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
 	}
 
 	TArray<FLinearColor> ExpectedColors;
@@ -610,44 +654,20 @@ bool RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(FRHICommandListIm
 	constexpr int32 NumResources = NumPairs * 2; // Texture + Buffer per pair
 
 	TArray<FTextureRHIRef> Textures;
-	TArray<FShaderResourceViewRHIRef> TextureSRVs;
 	TArray<FBufferRHIRef> Buffers;
-	TArray<FShaderResourceViewRHIRef> BufferSRVs;
 	TArray<FRHIDescriptorResource> Resources;
 
 	for (int32 Index = 0; Index < NumPairs; Index++)
 	{
-		// Even slot: 1x1 texture SRV
-		FTextureRHIRef Texture;
-		FShaderResourceViewRHIRef TextureSRV;
-		CreateColorTextureAndSRV(RHICmdList, Colors[Index], Texture, TextureSRV);
+		// Even slot: 1x1 texture SRV. Odd slot: buffer SRV containing the same color.
+		FTextureRHIRef Texture = CreateColorTexture(RHICmdList, Colors[Index]);
+		FBufferRHIRef Buffer = CreateColorBuffer(RHICmdList, FLinearColor(Colors[Index]));
 
-		// Odd slot: buffer SRV containing the same color
-		FLinearColor BufferColor(Colors[Index]);
-		FRHIBufferCreateDesc BufferDesc =
-			FRHIBufferCreateDesc::Create(TEXT("MixedRangeBuffer"), sizeof(FLinearColor), sizeof(FLinearColor), EBufferUsageFlags::ShaderResource)
-			.SetInitialState(ERHIAccess::SRVCompute)
-			.SetInitActionInitializer();
-		TRHIBufferInitializer<FLinearColor> BufferInitializer = RHICmdList.CreateBufferInitializer(BufferDesc);
-		{
-			BufferInitializer.WriteData(&BufferColor, sizeof(BufferColor));
-		}
-		FBufferRHIRef Buffer = BufferInitializer.Finalize();
-
-		FShaderResourceViewRHIRef BufferSRV = RHICmdList.CreateShaderResourceView(
-			Buffer,
-			FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(PF_A32B32G32R32F)
-		);
-
-		Resources.Emplace(TextureSRV.GetReference());
-		Resources.Emplace(BufferSRV.GetReference());
+		Resources.Emplace(MakeColorTextureSRV(Texture));
+		Resources.Emplace(MakeColorBufferSRV(Buffer));
 
 		Textures.Emplace(MoveTemp(Texture));
-		TextureSRVs.Emplace(MoveTemp(TextureSRV));
 		Buffers.Emplace(MoveTemp(Buffer));
-		BufferSRVs.Emplace(MoveTemp(BufferSRV));
 	}
 
 	FRHIDescriptorRangeDesc RangeDesc;
@@ -696,6 +716,117 @@ bool RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(FRHICommandListIm
 	}
 
 	return ReadbackAndVerifyColors(RHICmdList, OutputBuffer, OutputBufferDesc.Size, NumResources, ExpectedColors, TEXT("Descriptor Range Mixed Resource Types"));
+}
+
+static FDescriptorRangeRHIRef CreateSRVDescriptorRange(FRHICommandListImmediate& RHICmdList, TConstArrayView<FRHIDescriptorResource> Resources)
+{
+	FRHIDescriptorRangeDesc RangeDesc;
+	RangeDesc.Count = Resources.Num();
+	RangeDesc.TypeMask = ERHIDescriptorTypeMask::SRV;
+
+	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
+	if (!DescriptorRange || !DescriptorRange->IsValid())
+	{
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
+		return nullptr;
+	}
+	return DescriptorRange;
+}
+
+// Test that a slot follows its buffer when the RHI gives the buffer new memory.
+// Locking a dynamic buffer for write after it has been used renames it; the range must rewrite the slot's descriptor.
+bool RHIBindlessTests::Test_DescriptorRange_BufferRename(FRHICommandListImmediate& RHICmdList)
+{
+	if (!SupportsDescriptorRangeTests())
+	{
+		return true;
+	}
+
+	const FLinearColor InitialColor(1.0f, 0.0f, 0.0f, 1.0f);
+	const FLinearColor RenamedColor(0.0f, 1.0f, 0.0f, 1.0f);
+
+	FBufferRHIRef Buffer = CreateRenamableColorBuffer(RHICmdList, InitialColor);
+
+	const FRHIDescriptorResource Resources[] = { MakeColorBufferSRV(Buffer) };
+	FDescriptorRangeRHIRef DescriptorRange = CreateSRVDescriptorRange(RHICmdList, Resources);
+	if (!DescriptorRange)
+	{
+		return false;
+	}
+
+	bool bResult = DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromBuffersCS>(RHICmdList, DescriptorRange, 1, MakeConstArrayView(&InitialColor, 1), TEXT("Descriptor Range Buffer Rename (before rename)"));
+
+	WriteColorBuffer(RHICmdList, Buffer, RenamedColor);
+
+	bResult &= DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromBuffersCS>(RHICmdList, DescriptorRange, 1, MakeConstArrayView(&RenamedColor, 1), TEXT("Descriptor Range Buffer Rename (after rename)"));
+	return bResult;
+}
+
+// Test that replacing a slot stops it from following its previous resource.
+// The previous dynamic buffer is renamed after being replaced; the slot must keep exposing the new buffer.
+bool RHIBindlessTests::Test_DescriptorRange_ReplaceRenamedResource(FRHICommandListImmediate& RHICmdList)
+{
+	if (!SupportsDescriptorRangeTests())
+	{
+		return true;
+	}
+
+	const FLinearColor PreviousColor(1.0f, 0.0f, 0.0f, 1.0f);
+	const FLinearColor ReplacementColor(0.0f, 0.0f, 1.0f, 1.0f);
+
+	FBufferRHIRef PreviousBuffer = CreateRenamableColorBuffer(RHICmdList, PreviousColor);
+	FBufferRHIRef ReplacementBuffer = CreateColorBuffer(RHICmdList, ReplacementColor);
+
+	const FRHIDescriptorResource InitialResources[] = { MakeColorBufferSRV(PreviousBuffer) };
+	FDescriptorRangeRHIRef DescriptorRange = CreateSRVDescriptorRange(RHICmdList, InitialResources);
+	if (!DescriptorRange)
+	{
+		return false;
+	}
+
+	bool bResult = DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromBuffersCS>(RHICmdList, DescriptorRange, 1, MakeConstArrayView(&PreviousColor, 1), TEXT("Descriptor Range Replace Renamed Resource (before replace)"));
+
+	const FRHIDescriptorResource ReplacementResources[] = { MakeColorBufferSRV(ReplacementBuffer) };
+	RHICmdList.UpdateDescriptorRange(DescriptorRange, 0, ReplacementResources);
+
+	WriteColorBuffer(RHICmdList, PreviousBuffer, FLinearColor::White);
+
+	bResult &= DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromBuffersCS>(RHICmdList, DescriptorRange, 1, MakeConstArrayView(&ReplacementColor, 1), TEXT("Descriptor Range Replace Renamed Resource (after rename)"));
+	return bResult;
+}
+
+// Test that clearing a slot replaces its descriptor with a null descriptor, which reads as zero.
+bool RHIBindlessTests::Test_DescriptorRange_ClearSlot(FRHICommandListImmediate& RHICmdList)
+{
+	if (!SupportsDescriptorRangeTests())
+	{
+		return true;
+	}
+
+	const FColor TextureColors[] = { FColor::White, FColor::Red, FColor::Green };
+	constexpr int32 NumResources = UE_ARRAY_COUNT(TextureColors);
+	constexpr int32 ClearedSlot = 1;
+
+	TArray<FTextureRHIRef> Textures;
+	TArray<FRHIDescriptorResource> Resources;
+	CreateColorTextureResources(RHICmdList, TextureColors, Textures, Resources);
+
+	FDescriptorRangeRHIRef DescriptorRange = CreateSRVDescriptorRange(RHICmdList, Resources);
+	if (!DescriptorRange)
+	{
+		return false;
+	}
+
+	const FRHIDescriptorResource ClearedResources[] = { FRHIDescriptorResource() };
+	RHICmdList.UpdateDescriptorRange(DescriptorRange, ClearedSlot, ClearedResources);
+
+	TArray<FLinearColor> ExpectedColors;
+	for (int32 Index = 0; Index < NumResources; Index++)
+	{
+		ExpectedColors.Emplace(Index == ClearedSlot ? FLinearColor(0.0f, 0.0f, 0.0f, 0.0f) : FLinearColor(TextureColors[Index]));
+	}
+
+	return DispatchAndVerifyDescriptorRange<FDescriptorRangeFillFromTexturesCS>(RHICmdList, DescriptorRange, NumResources, ExpectedColors, TEXT("Descriptor Range Clear Slot"));
 }
 
 // Uniform buffer struct used to test BindlessAccessible uniform buffers.

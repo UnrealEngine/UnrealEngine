@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "D3D12RHIPrivate.h"
+#include "D3D12ViewUtils.h"
 #include "D3D12RayTracing.h"
 
 FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, ERHIDescriptorType InDescriptorType, FD3D12RayTracingScene* InRayTracingScene)
@@ -103,148 +104,8 @@ void FD3D12ShaderResourceView::UpdateMinLODClamp(FD3D12ContextArray const& Conte
 
 void FD3D12ShaderResourceView::UpdateDescriptor()
 {
-#if D3D12_RHI_RAYTRACING
-	// NOTE (from D3D Debug runtime): pResource must be NULL for acceleration structures, since the resource location comes from a GPUVA in pDesc.
-	ID3D12Resource* TargetResource = D3DViewDesc.ViewDimension != D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE
-		? GetResource()->GetResource()
-		: nullptr;
-#else
-	ID3D12Resource* TargetResource = GetResource()->GetResource();
-#endif
-
-	GetParentDevice()->GetDevice()->CreateShaderResourceView(
-		TargetResource,
-		&D3DViewDesc,
-		OfflineCpuHandle
-	);
-
+	UE::D3D12ViewUtils::WriteViewDescriptor(GetParentDevice(), GetResource(), D3DViewDesc, OfflineCpuHandle);
 	OfflineCpuHandle.IncrementVersion();
-}
-
-static FD3D12ShaderResourceView::EFlags TranslateDesc(D3D12_SHADER_RESOURCE_VIEW_DESC& SRVDesc, FD3D12Buffer* Buffer, const FRHIViewDesc::FBufferSRV::FViewInfo& Info)
-{
-	if (!Info.bNullView)
-	{
-		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-
-		if (Info.BufferType == FRHIViewDesc::EBufferType::AccelerationStructure)
-		{
-#if D3D12_RHI_RAYTRACING
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
-			SRVDesc.Format = DXGI_FORMAT_UNKNOWN;
-
-			SRVDesc.RaytracingAccelerationStructure.Location = Info.OffsetInBytes + Buffer->ResourceLocation.GetGPUVirtualAddress();
-#else
-			UE_LOGF(LogD3D12RHI, Fatal, "Raytracing not implemented.");
-#endif
-		}
-		else
-		{
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-			SRVDesc.Format = UE::DXGIUtilities::FindShaderResourceFormat(DXGI_FORMAT(GPixelFormats[Info.Format].PlatformFormat), false);
-			SRVDesc.Buffer.FirstElement = (Info.OffsetInBytes + Buffer->ResourceLocation.GetOffsetFromBaseOfResource()) / Info.StrideInBytes;
-			SRVDesc.Buffer.NumElements = Info.NumElements;
-
-			switch (Info.BufferType)
-			{
-			case FRHIViewDesc::EBufferType::Raw:
-				SRVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
-				SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-				break;
-
-			case FRHIViewDesc::EBufferType::Structured:
-				SRVDesc.Buffer.StructureByteStride = Info.StrideInBytes;
-				break;
-
-			case FRHIViewDesc::EBufferType::Typed:
-				// Nothing more to specify
-				break;
-			}
-		}
-	}
-
-	return FD3D12ShaderResourceView::EFlags::None;
-}
-
-static FD3D12ShaderResourceView::EFlags TranslateDesc(D3D12_SHADER_RESOURCE_VIEW_DESC& SRVDesc, FD3D12Texture* Texture, const FRHIViewDesc::FTextureSRV::FViewInfo& Info)
-{
-	FRHITextureDesc const& TextureDesc = Texture->GetDesc();
-
-	DXGI_FORMAT const ViewFormat = UE::DXGIUtilities::FindShaderResourceFormat(DXGI_FORMAT(GPixelFormats[Info.Format].PlatformFormat), Info.bSRGB);
-	DXGI_FORMAT const BaseFormat = UE::DXGIUtilities::GetPlatformTextureResourceFormat(DXGI_FORMAT(GPixelFormats[TextureDesc.Format].PlatformFormat), TextureDesc.Flags);
-
-	SRVDesc.Format = ViewFormat;
-	SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-
-	uint32 const PlaneSlice = UE::DXGIUtilities::GetPlaneSliceFromViewFormat(BaseFormat, ViewFormat);
-	FRHIRange8 const PlaneRange(PlaneSlice, 1);
-	FRHIViewDesc::EDimension ViewDimension = UE::RHICore::AdjustViewInfoDimensionForNarrowing(Info, TextureDesc);
-	switch (ViewDimension)
-	{
-	case FRHIViewDesc::EDimension::Texture2D:
-		if (TextureDesc.NumSamples > 1)
-		{
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
-		}
-		else
-		{
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			SRVDesc.Texture2D.MostDetailedMip = Info.MipRange.First;
-			SRVDesc.Texture2D.MipLevels = Info.MipRange.Num;
-			SRVDesc.Texture2D.PlaneSlice = PlaneSlice;
-		}
-		break;
-
-	case FRHIViewDesc::EDimension::Texture2DArray:
-		if (TextureDesc.NumSamples > 1)
-		{
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY;
-			SRVDesc.Texture2DMSArray.FirstArraySlice = Info.ArrayRange.First;
-			SRVDesc.Texture2DMSArray.ArraySize = Info.ArrayRange.Num;
-		}
-		else
-		{
-			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-			SRVDesc.Texture2DArray.FirstArraySlice = Info.ArrayRange.First;
-			SRVDesc.Texture2DArray.ArraySize = Info.ArrayRange.Num;
-			SRVDesc.Texture2DArray.MostDetailedMip = Info.MipRange.First;
-			SRVDesc.Texture2DArray.MipLevels = Info.MipRange.Num;
-			SRVDesc.Texture2DArray.PlaneSlice = PlaneSlice;
-		}
-		break;
-
-	case FRHIViewDesc::EDimension::Texture3D:
-		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
-		SRVDesc.Texture3D.MostDetailedMip = Info.MipRange.First;
-		SRVDesc.Texture3D.MipLevels = Info.MipRange.Num;
-		break;
-
-	case FRHIViewDesc::EDimension::TextureCube:
-		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-		SRVDesc.TextureCube.MostDetailedMip = Info.MipRange.First;
-		SRVDesc.TextureCube.MipLevels = Info.MipRange.Num;
-		break;
-
-	case FRHIViewDesc::EDimension::TextureCubeArray:
-		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
-		SRVDesc.TextureCubeArray.MostDetailedMip = Info.MipRange.First;
-		SRVDesc.TextureCubeArray.MipLevels = Info.MipRange.Num;
-		SRVDesc.TextureCubeArray.First2DArrayFace = Info.ArrayRange.First * 6;
-		SRVDesc.TextureCubeArray.NumCubes = Info.ArrayRange.Num;
-		break;
-
-	default:
-		checkNoEntry();
-		break;
-	}
-
-	FD3D12ShaderResourceView::EFlags Flags = FD3D12ShaderResourceView::EFlags::None;
-	if (Texture->SkipsFastClearFinalize())
-	{
-		Flags |= FD3D12ShaderResourceView::EFlags::SkipFastClearFinalize;
-	}
-
-	return Flags;
 }
 
 void FD3D12ShaderResourceView_RHI::CreateView()
@@ -254,7 +115,7 @@ void FD3D12ShaderResourceView_RHI::CreateView()
 		FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(GetBuffer());
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
-		const EFlags CreateFlags = TranslateDesc(SRVDesc, Buffer, ViewDesc.Buffer.SRV.GetViewInfo(Buffer));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(SRVDesc, Buffer, ViewDesc.Buffer.SRV.GetViewInfo(Buffer));
 
 		FD3D12ShaderResourceView::CreateView(Buffer, SRVDesc, CreateFlags);
 	}
@@ -263,7 +124,7 @@ void FD3D12ShaderResourceView_RHI::CreateView()
 		FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(GetTexture());
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
-		const EFlags CreateFlags = TranslateDesc(SRVDesc, Texture, ViewDesc.Texture.SRV.GetViewInfo(Texture));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(SRVDesc, Texture, ViewDesc.Texture.SRV.GetViewInfo(Texture));
 
 		FD3D12ShaderResourceView::CreateView(Texture, SRVDesc, CreateFlags);
 	}
@@ -276,7 +137,7 @@ void FD3D12ShaderResourceView_RHI::UpdateView(FD3D12ContextArray const& Contexts
 		FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(GetBuffer());
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
-		const EFlags CreateFlags = TranslateDesc(SRVDesc, Buffer, ViewDesc.Buffer.SRV.GetViewInfo(Buffer));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(SRVDesc, Buffer, ViewDesc.Buffer.SRV.GetViewInfo(Buffer));
 
 		FD3D12ShaderResourceView::UpdateView(Contexts, Buffer, SRVDesc, CreateFlags);
 	}
@@ -285,7 +146,7 @@ void FD3D12ShaderResourceView_RHI::UpdateView(FD3D12ContextArray const& Contexts
 		FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(GetTexture());
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
-		const EFlags CreateFlags = TranslateDesc(SRVDesc, Texture, ViewDesc.Texture.SRV.GetViewInfo(Texture));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(SRVDesc, Texture, ViewDesc.Texture.SRV.GetViewInfo(Texture));
 
 		FD3D12ShaderResourceView::UpdateView(Contexts, Texture, SRVDesc, CreateFlags);
 	}

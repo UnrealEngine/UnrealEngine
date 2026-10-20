@@ -230,6 +230,7 @@ public:
 private:
 	friend FMetalShaderResourceView;
 	friend FMetalUnorderedAccessView;
+	friend FMetalResourceViewBase;
 	FMetalResourceViewBase* LinkedViews = nullptr;
 };
 
@@ -648,6 +649,36 @@ public:
 #endif
 	};
 
+	// The Metal objects behind a view, built by UE::MetalViewUtils.
+	struct FViewData
+	{
+		TStorage Storage;
+		bool bOwnsResource = true;
+
+		void InitAsTextureView(MTLTexturePtr Texture)
+		{
+			Storage.Emplace<MTLTexturePtr>(Texture);
+		}
+
+		void InitAsBufferView(FMetalBufferPtr Buffer, uint32 Offset, uint32 Size)
+		{
+			Storage.Emplace<FBufferView>(Buffer, Offset, Size);
+			bOwnsResource = false;
+		}
+
+		void InitAsTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer)
+		{
+			Storage.Emplace<FTextureBufferBacked>(Texture, Buffer, Offset, Size, Format, bIsBuffer);
+		}
+
+#if METAL_RHI_RAYTRACING
+		void InitAsAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure)
+		{
+			Storage.Emplace<FMetalAccelerationStructure*>(AccelerationStructure);
+		}
+#endif
+	};
+
 protected:
 	FMetalResourceViewBase(FMetalDevice& InDevice) : Device(InDevice)
 	{}
@@ -692,13 +723,13 @@ public:
 	virtual void UpdateView(FMetalRHICommandContext* Context, const bool bConstructing) = 0;
 
 protected:
-	void InitAsTextureView(MTLTexturePtr);
-	void InitAsBufferView(FMetalBufferPtr Buffer, uint32 Offset, uint32 Size);
-	void InitAsTextureBufferBacked(MTLTexturePtr Texture, FMetalBufferPtr Buffer, uint32 Offset, uint32 Size, EPixelFormat Format, bool bIsBuffer);
+	void SetViewData(FViewData&& InData);
 
-#if METAL_RHI_RAYTRACING
-	void InitAsAccelerationStructure(FMetalAccelerationStructure* AccelerationStructure);
-#endif
+	// Registers for UpdateView calls when the resource is renamed or moved.
+	void LinkToResource(FMetalViewableResource* Resource)
+	{
+		LinkHead(Resource->LinkedViews);
+	}
 	
 	void Invalidate();
 	

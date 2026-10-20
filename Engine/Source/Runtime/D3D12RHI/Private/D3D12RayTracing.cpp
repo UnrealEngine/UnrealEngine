@@ -23,6 +23,7 @@
 #include "D3D12RayTracingDebug.h"
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12ResourceCollection.h"
+#include "D3D12DescriptorRange.h"
 #include "RHIShaderBindingLayout.h"
 #include "RHIUniformBufferUtilities.h"
 #include "RHIResourceUtils.h"
@@ -6124,6 +6125,20 @@ static bool SetRayTracingShaderResources(
 			}
 		}
 
+		void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint8 Index)
+		{
+			FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GPUIndex);
+			check(D3D12DescriptorRange != nullptr);
+
+			for (FD3D12BaseShaderResource* Resource : D3D12DescriptorRange->GetShaderResources())
+			{
+				if (Resource && Resource->GetResource())
+				{
+					Binder.AddReferencedShaderResource(Resource);
+				}
+			}
+		}
+
 		void SetSampler(FRHISamplerState* RHISampler, uint8 Index)
 		{
 			FD3D12SamplerState* Sampler = FD3D12CommandContext::RetrieveObject<FD3D12SamplerState>(RHISampler, GPUIndex);
@@ -6164,6 +6179,9 @@ static bool SetRayTracingShaderResources(
 					break;
 				case FRHIShaderParameterResource::EType::ResourceCollection:
 					Bindings.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), BindlessParameterIndex);
+					break;
+				case FRHIShaderParameterResource::EType::DescriptorRange:
+					Bindings.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), BindlessParameterIndex);
 					break;
 				case FRHIShaderParameterResource::EType::UniformBuffer:
 				{

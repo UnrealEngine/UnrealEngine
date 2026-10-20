@@ -837,10 +837,12 @@ void FD3D12StateCache::ApplyBindlessResources(const FD3D12RootSignature* const p
 		DescriptorCache.PrepareBindlessViews(
 			static_cast<EShaderFrequency>(Index)
 			, PipelineState.Common.QueuedBindlessSRVs[Index]
-			, PipelineState.Common.QueuedBindlessUAVs[Index]);
+			, PipelineState.Common.QueuedBindlessUAVs[Index]
+			, PipelineState.Common.QueuedDescriptorRanges[Index]);
 
 		PipelineState.Common.QueuedBindlessSRVs[Index].Reset();
 		PipelineState.Common.QueuedBindlessUAVs[Index].Reset();
+		PipelineState.Common.QueuedDescriptorRanges[Index].Reset();
 	}
 
 	if (pRootSignature && pRootSignature->HasCBVs())

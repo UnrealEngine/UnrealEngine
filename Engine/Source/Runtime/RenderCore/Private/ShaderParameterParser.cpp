@@ -236,6 +236,11 @@ EShaderParameterType FShaderParameterParser::ParseAndRemoveBindlessParameterPref
 		return EShaderParameterType::BindlessSampler;
 	}
 
+	if (InName = UE::String::RemoveFromStart(InName, FStringView(kDescriptorRangePrefix)); InName != OriginalName)
+	{
+		return EShaderParameterType::DescriptorRange;
+	}
+
 	return EShaderParameterType::LooseData;
 }
 
@@ -262,6 +267,7 @@ FStringView FShaderParameterParser::GetBindlessParameterPrefix(EShaderParameterT
 	case EShaderParameterType::BindlessSampler: return kBindlessSamplerPrefix;
 	case EShaderParameterType::BindlessSRV:     return kBindlessSRVPrefix;
 	case EShaderParameterType::BindlessUAV:     return kBindlessUAVPrefix;
+	case EShaderParameterType::DescriptorRange: return kDescriptorRangePrefix;
 	}
 
 	return FStringView();
@@ -434,6 +440,11 @@ bool FShaderParameterParser::ParseParameters(
 						{
 							BindlessConversionType = EBindlessConversionType::Sampler;
 							ParsedConstantBufferType = EShaderParameterType::BindlessSampler;
+						}
+						else if (const FParsedShaderParameter* RootParameter = FindParameterInfosUnsafe(Name); RootParameter && RootParameter->BaseType == UBMT_DESCRIPTOR_RANGE)
+						{
+							BindlessConversionType = EBindlessConversionType::DescriptorRange;
+							ParsedConstantBufferType = EShaderParameterType::DescriptorRange;
 						}
 					}
 
@@ -953,6 +964,7 @@ static FStringView GetBindlessParameterPrefix(EBindlessConversionType InConversi
 	case EBindlessConversionType::SRV:     return FShaderParameterParser::kBindlessSRVPrefix;
 	case EBindlessConversionType::UAV:     return FShaderParameterParser::kBindlessUAVPrefix;
 	case EBindlessConversionType::Sampler: return FShaderParameterParser::kBindlessSamplerPrefix;
+	case EBindlessConversionType::DescriptorRange: return FShaderParameterParser::kDescriptorRangePrefix;
 	}
 	return FStringView();
 }
@@ -981,6 +993,19 @@ FString FShaderParameterParser::GenerateBindlessParameterDeclaration(const FPars
 	IndexString << IndexPrefix << Name;
 
 	TStringBuilder<512> Result;
+
+	// Descriptor ranges are plain data, so the getter returns the prefixed member itself.
+	if (ParsedParameter.BindlessConversionType == EBindlessConversionType::DescriptorRange)
+	{
+		// e.g. `FDescriptorRange DescriptorRange_##Name; FDescriptorRange GetDescriptorRange##Name() { return DescriptorRange_##Name; } static const FDescriptorRange Name = GetDescriptorRange##Name();`
+		if (ParsedParameter.RootCBParameterType == EShaderParameterType::Num)
+		{
+			Result << Type << TEXT(" ") << IndexString << TEXT("; ");
+		}
+		Result << Type << TEXT(" GetDescriptorRange") << Name << TEXT("() { return ") << IndexString << TEXT("; } ");
+		Result << TEXT("static const ") << Type << TEXT(" ") << Name << TEXT(" = GetDescriptorRange") << Name << TEXT("();");
+		return FString(Result);
+	}
 
 	// If we weren't going to be added to a root constant buffer, that means we need to declare our index before we declare our getter.
 	if (ParsedParameter.RootCBParameterType == EShaderParameterType::Num)
@@ -1175,12 +1200,14 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 				}
 
 #define SVARG(N) N.Len(), N.GetData()
-				if (IsParameterBindless(ParsedParameter->RootCBParameterType))
+				const bool bDescriptorRange = (ParsedParameter->RootCBParameterType == EShaderParameterType::DescriptorRange);
+				if (IsParameterBindless(ParsedParameter->RootCBParameterType) || bDescriptorRange)
 				{
 					const FStringView Prefix = GetBindlessParameterPrefix(ParsedParameter->RootCBParameterType);
 
 					ConstantBufferMembers.Appendf(
-						TEXT("uint %.*s%.*s : packoffset(c%d%s);\n"),
+						TEXT("%s %.*s%.*s : packoffset(c%d%s);\n"),
+						bDescriptorRange ? TEXT("FDescriptorRange") : TEXT("uint"),
 						SVARG(Prefix),
 						SVARG(ParsedParameter->ParsedName),
 						ConstantRegister,
@@ -1316,9 +1343,12 @@ void FShaderParameterParser::ValidateShaderParameterType(
 	bool bPlatformSupportsPrecisionModifier,
 	FShaderCompilerOutput& CompilerOutput) const
 {
-	FString BindingName(ShaderBindingName);
+	FStringView UnprefixedBindingName = ShaderBindingName;
+	const EShaderParameterType PrefixType = ParseAndRemoveBindlessParameterPrefix(UnprefixedBindingName);
+	const FString BindingName(UnprefixedBindingName);
 
-	const bool bBindlessHack = RemoveBindlessParameterPrefix(BindingName);
+	// Bindless indices don't match the C++ member type. Descriptor ranges do, so they are still validated.
+	const bool bBindlessHack = IsParameterBindless(PrefixType);
 
 	const FShaderParameterParser::FParsedShaderParameter& ParsedParameter = FindParameterInfos(BindingName);
 

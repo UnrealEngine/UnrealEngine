@@ -20,6 +20,14 @@ void FillFromTextures(uint3 GroupID : SV_GroupID)
 	OutputUAV[ResourceIndex] = Tex.Load(uint3(0, 0, 0)).xyzw;
 }
 
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
+void FillFromBuffers(uint3 GroupID : SV_GroupID)
+{
+	uint ResourceIndex = GroupID.x;
+	Buffer<float4> Buf = GetDescriptorRangeSRV(Buffer<float4>, DescriptorRange, ResourceIndex);
+	OutputUAV[ResourceIndex] = Buf[0];
+}
+
 StructuredBuffer<float4> InputSRV;
 
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]

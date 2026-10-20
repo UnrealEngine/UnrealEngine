@@ -187,8 +187,8 @@ public:
 	void GarbageCollect();
 	void Recycle(FD3D12DescriptorHeap* DescriptorHeap);
 
-	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View);
-	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View);
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor);
+	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor);
 
 	void FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
 
@@ -299,6 +299,10 @@ public:
 	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState);
 	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View);
 	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* SourceView);
+
+	// The contents of the source descriptor are copied during the call, so it can be reused afterwards.
+	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor);
+	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12OfflineDescriptor SourceDescriptor);
 
 	void FinalizeContext(FD3D12CommandContext& Context);
 

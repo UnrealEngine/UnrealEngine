@@ -134,6 +134,8 @@ public:
 
     void IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV);
     void IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV);
+    void IRMakeSRVResident(EMetalShaderStages const Frequency, const FMetalResourceViewBase& SRV);
+    void IRMakeUAVResident(EMetalShaderStages const Frequency, const FMetalResourceViewBase& UAV);
     void IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture);
     
     void IRBindUniformBuffer(EMetalShaderStages const Frequency, int32 Index, FMetalUniformBuffer* UB);

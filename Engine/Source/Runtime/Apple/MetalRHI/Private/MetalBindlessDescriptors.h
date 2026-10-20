@@ -60,6 +60,10 @@ struct FMetalDescriptorHeap
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType, IRDescriptorTableEntry DescriptorData);
 	void                 FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 
+	// Contiguous allocation; fails when the heap is exhausted or too fragmented.
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(uint32 NumDescriptors);
+	void                                FreeDescriptors(FRHIDescriptorAllocation Allocation);
+
 	void UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData);
 	template<typename TEnc> void BindToEncoder(TEnc* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex)
 	{
@@ -115,6 +119,10 @@ public:
 	FRHIDescriptorHandle AllocateDescriptor(MTL::SamplerState* SamplerState);
 
 	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
+
+	// Descriptor ranges only hold resource descriptors, so they always come from the standard heap.
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorTypeMask TypeMask, uint32 NumDescriptors);
+	void                                FreeDescriptors(FRHIDescriptorAllocation Allocation);
 
 	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry Descriptor, EMetalDescriptorUpdateType UpdateType);
 	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType);

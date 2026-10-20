@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "D3D12RHIPrivate.h"
+#include "D3D12ViewUtils.h"
 #include "ClearReplacementShaders.h"
 
 FD3D12UnorderedAccessView::FD3D12UnorderedAccessView(FD3D12Device* InDevice, FD3D12UnorderedAccessView* FirstLinkedObject, ERHIDescriptorType InDescriptorType)
@@ -78,130 +79,8 @@ void FD3D12UnorderedAccessView::ResourceRenamed(FD3D12ContextArray const& Contex
 
 void FD3D12UnorderedAccessView::UpdateDescriptor()
 {
-	ID3D12Resource* Resource = ResourceInfo.Resource->GetResource();
-
-	ID3D12Resource* Counter = CounterResource
-		? CounterResource->GetResource()
-		: nullptr;
-
-#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	const D3D12_RESOURCE_DESC* AliasResourceDesc =
-		ResourceInfo.Resource->GetUAVAccessResourceDesc();
-
-	if (AliasResourceDesc)
-	{
-		GetParentDevice()->CreateUnorderedAccessViewAlias(
-			Resource,
-			Counter,
-			*AliasResourceDesc,
-			D3DViewDesc,
-			OfflineCpuHandle);
-	}
-	else
-#endif
-	{
-		GetParentDevice()->GetDevice()->CreateUnorderedAccessView(
-			Resource, 
-			Counter, 
-			&D3DViewDesc,
-			OfflineCpuHandle
-		);
-	}
-
+	UE::D3D12ViewUtils::WriteViewDescriptor(GetParentDevice(), ResourceInfo.Resource, CounterResource, D3DViewDesc, OfflineCpuHandle);
 	OfflineCpuHandle.IncrementVersion();
-}
-
-static FD3D12UnorderedAccessView::EFlags TranslateDesc(D3D12_UNORDERED_ACCESS_VIEW_DESC& UAVDesc, FD3D12Buffer* Buffer, const FRHIViewDesc::FBufferUAV::FViewInfo& Info)
-{
-	FD3D12UnorderedAccessView::EFlags Flags = FD3D12UnorderedAccessView::EFlags::None;
-	if (!Info.bNullView)
-	{
-		if (Info.bAppendBuffer || Info.bAtomicCounter)
-		{
-			Flags = FD3D12UnorderedAccessView::EFlags::NeedsCounter;
-		}
-
-		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-		UAVDesc.Format = UE::DXGIUtilities::FindUnorderedAccessFormat(DXGI_FORMAT(GPixelFormats[Info.Format].PlatformFormat));
-		UAVDesc.Buffer.FirstElement = (Info.OffsetInBytes + Buffer->ResourceLocation.GetOffsetFromBaseOfResource()) / Info.StrideInBytes;
-		UAVDesc.Buffer.NumElements = Info.NumElements;
-
-		switch (Info.BufferType)
-		{
-		case FRHIViewDesc::EBufferType::Raw:
-			UAVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
-			UAVDesc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-			break;
-
-		case FRHIViewDesc::EBufferType::Structured:
-			UAVDesc.Buffer.StructureByteStride = Info.StrideInBytes;
-			break;
-
-		case FRHIViewDesc::EBufferType::Typed:
-			// Nothing more to specify
-			break;
-
-		default:
-			checkNoEntry(); // unsupported / unimplemented
-			break;
-		}
-	}
-
-	return Flags;
-}
-
-static FD3D12UnorderedAccessView::EFlags TranslateDesc(D3D12_UNORDERED_ACCESS_VIEW_DESC& UAVDesc, FD3D12Texture* Texture, const FRHIViewDesc::FTextureUAV::FViewInfo& Info)
-{
-	const FRHITextureDesc& TextureDesc = Texture->GetDesc();
-	check(TextureDesc.NumSamples == 1);
-
-	DXGI_FORMAT const ViewFormat = UE::DXGIUtilities::FindUnorderedAccessFormat(DXGI_FORMAT(GPixelFormats[Info.Format].PlatformFormat));
-	DXGI_FORMAT const BaseFormat = UE::DXGIUtilities::GetPlatformTextureResourceFormat(DXGI_FORMAT(GPixelFormats[TextureDesc.Format].PlatformFormat), TextureDesc.Flags);
-
-	UAVDesc.Format = ViewFormat;
-
-	uint32 const PlaneSlice = UE::DXGIUtilities::GetPlaneSliceFromViewFormat(BaseFormat, ViewFormat);
-	FRHIRange8 const PlaneRange(PlaneSlice, 1);
-
-	FRHIViewDesc::EDimension ViewDimension = UE::RHICore::AdjustViewInfoDimensionForNarrowing(Info, TextureDesc);
-	switch (ViewDimension)
-	{
-	case FRHIViewDesc::EDimension::Texture2D:
-		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-		UAVDesc.Texture2D.MipSlice = Info.MipLevel;
-		UAVDesc.Texture2D.PlaneSlice = PlaneSlice;
-		break;
-
-	case FRHIViewDesc::EDimension::TextureCube:
-	case FRHIViewDesc::EDimension::TextureCubeArray:
-		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
-		UAVDesc.Texture2DArray.FirstArraySlice = Info.ArrayRange.First * 6;
-		UAVDesc.Texture2DArray.ArraySize = Info.ArrayRange.Num * 6;
-		UAVDesc.Texture2DArray.MipSlice = Info.MipLevel;
-		UAVDesc.Texture2DArray.PlaneSlice = PlaneSlice;
-		break;
-
-	case FRHIViewDesc::EDimension::Texture2DArray:
-		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
-		UAVDesc.Texture2DArray.FirstArraySlice = Info.ArrayRange.First;
-		UAVDesc.Texture2DArray.ArraySize = Info.ArrayRange.Num;
-		UAVDesc.Texture2DArray.MipSlice = Info.MipLevel;
-		UAVDesc.Texture2DArray.PlaneSlice = PlaneSlice;
-		break;
-
-	case FRHIViewDesc::EDimension::Texture3D:
-		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
-		UAVDesc.Texture3D.FirstWSlice = 0;
-		UAVDesc.Texture3D.WSize = FMath::Max(TextureDesc.Depth >> Info.MipLevel, 1);
-		UAVDesc.Texture3D.MipSlice = Info.MipLevel;
-		break;
-
-	default:
-		checkNoEntry();
-		break;
-	}
-
-	return FD3D12UnorderedAccessView::EFlags::None;
 }
 
 void FD3D12UnorderedAccessView_RHI::CreateView()
@@ -211,7 +90,7 @@ void FD3D12UnorderedAccessView_RHI::CreateView()
 		FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(GetBuffer());
 
 		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
-		const EFlags CreateFlags = TranslateDesc(UAVDesc, Buffer, ViewDesc.Buffer.UAV.GetViewInfo(Buffer));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(UAVDesc, Buffer, ViewDesc.Buffer.UAV.GetViewInfo(Buffer));
 
 		FD3D12UnorderedAccessView::CreateView(Buffer, UAVDesc, CreateFlags);
 	}
@@ -220,7 +99,7 @@ void FD3D12UnorderedAccessView_RHI::CreateView()
 		FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(GetTexture());
 
 		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
-		const EFlags CreateFlags = TranslateDesc(UAVDesc, Texture, ViewDesc.Texture.UAV.GetViewInfo(Texture));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(UAVDesc, Texture, ViewDesc.Texture.UAV.GetViewInfo(Texture));
 
 		FD3D12UnorderedAccessView::CreateView(Texture, UAVDesc, CreateFlags);
 	}
@@ -233,7 +112,7 @@ void FD3D12UnorderedAccessView_RHI::UpdateView(FD3D12ContextArray const& Context
 		FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(GetBuffer());
 
 		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
-		const EFlags CreateFlags = TranslateDesc(UAVDesc, Buffer, ViewDesc.Buffer.UAV.GetViewInfo(Buffer));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(UAVDesc, Buffer, ViewDesc.Buffer.UAV.GetViewInfo(Buffer));
 
 		FD3D12UnorderedAccessView::UpdateView(Contexts, Buffer, UAVDesc, CreateFlags);
 	}
@@ -242,7 +121,7 @@ void FD3D12UnorderedAccessView_RHI::UpdateView(FD3D12ContextArray const& Context
 		FD3D12Texture* Texture = FD3D12DynamicRHI::ResourceCast(GetTexture());
 
 		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
-		const EFlags CreateFlags = TranslateDesc(UAVDesc, Texture, ViewDesc.Texture.UAV.GetViewInfo(Texture));
+		const EFlags CreateFlags = UE::D3D12ViewUtils::TranslateDesc(UAVDesc, Texture, ViewDesc.Texture.UAV.GetViewInfo(Texture));
 
 		FD3D12UnorderedAccessView::UpdateView(Contexts, Texture, UAVDesc, CreateFlags);
 	}

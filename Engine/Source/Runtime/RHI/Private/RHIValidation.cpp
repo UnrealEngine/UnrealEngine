@@ -346,6 +346,15 @@ namespace RHIValidation
 				}
 			}
 		}
+
+		for (const FRangeUAV& RangeUAV : RangeUAVs)
+		{
+			if (!UniqueIdentities.Contains(RangeUAV.Identity))
+			{
+				UniqueIdentities.Add(RangeUAV.Identity);
+				BarrierTracker->AddOp(FOperation::Assert(RangeUAV.Identity, RequiredState));
+			}
+		}
 	}
 			
 	FRayTracingPipelineState::FRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer)
@@ -1203,26 +1212,6 @@ void FValidationRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, cons
 }
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-inline ERHIDescriptorType GetDescriptorTypeFromDescriptorResource(const FRHIDescriptorResource& InResource)
-{
-	if (InResource.Resource)
-	{
-		switch (InResource.Type)
-		{
-		case FRHIDescriptorResource::EType::None:
-			return ERHIDescriptorType::Invalid;
-		case FRHIDescriptorResource::EType::Texture:
-			return static_cast<const FRHITexture*>(InResource.Resource)->GetDefaultBindlessHandle().GetType();
-		case FRHIDescriptorResource::EType::ResourceView:
-			return static_cast<const FRHIShaderResourceView*>(InResource.Resource)->GetBindlessHandle().GetType();
-		case FRHIDescriptorResource::EType::UnorderedAccessView:
-			return static_cast<const FRHIUnorderedAccessView*>(InResource.Resource)->GetBindlessHandle().GetType();
-		}
-	}
-
-	return ERHIDescriptorType::Invalid;
-}
-
 inline bool ValidateDescriptorGroups(ERHIDescriptorTypeMask TypeMask)
 {
 	for (ERHIDescriptorTypeMask ValidMaskGroup : GRHIGlobals.DescriptorTypeGroups)
@@ -1251,27 +1240,43 @@ inline FString GetAllDescriptorTypeGroupsAsString()
 	return FString(Result);
 }
 
-void FValidationRHI::ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources)
+void FValidationRHI::ValidateDescriptorRangeResources(const FRHIDescriptorRangeDesc& RangeDesc, uint32 FirstSlot, TConstArrayView<FRHIDescriptorResource> Resources)
 {
 	RHI_VALIDATION_CHECK(ValidateDescriptorGroups(RangeDesc.TypeMask),
 		*FString::Printf(TEXT("Invalid descriptor type mask \"%s\" overlaps type groups: %s"), *GetDescriptorMaskString(RangeDesc.TypeMask), *GetAllDescriptorTypeGroupsAsString()));
 
-	RHI_VALIDATION_CHECK(Resources.Num() <= (int32)RangeDesc.Count,
-		*FString::Printf(TEXT("Resources count (%d) exceeds descriptor range capacity (%d)."), Resources.Num(), (int32)RangeDesc.Count));
+	RHI_VALIDATION_CHECK((uint64)FirstSlot + Resources.Num() <= RangeDesc.Count,
+		*FString::Printf(TEXT("Writing %d descriptor range slots starting at slot %u exceeds the range capacity (%u)."), Resources.Num(), FirstSlot, RangeDesc.Count));
 
-	for (const FRHIDescriptorResource& Resource : Resources)
+	for (int32 Index = 0; Index < Resources.Num(); Index++)
 	{
-		RHI_VALIDATION_CHECK(Resource.Type == FRHIDescriptorResource::EType::None || Resource.Resource != nullptr,
-			TEXT("Descriptor resource has a type set but a null resource pointer."));
-
-		if (Resource.Resource && Resource.Type != FRHIDescriptorResource::EType::None)
+		const FRHIDescriptorResource& DescriptorResource = Resources[Index];
+		if (!DescriptorResource.Resource)
 		{
-			const ERHIDescriptorType DescriptorType = GetDescriptorTypeFromDescriptorResource(Resource);
-
-			RHI_VALIDATION_CHECK(DescriptorType != ERHIDescriptorType::Invalid, TEXT("Invalid descriptor type found."));
-			RHI_VALIDATION_CHECK(EnumHasAllFlags(RangeDesc.TypeMask, RHIDescriptorTypeMaskFromType(DescriptorType)),
-				*FString::Printf(TEXT("Unexpected descriptor type found: %s With expected type mask: %s"), GetDescriptorTypeString(DescriptorType), *GetDescriptorMaskString(RangeDesc.TypeMask)));
+			continue;
 		}
+
+		const uint32 Slot = FirstSlot + Index;
+		const FRHIViewDesc& ViewDesc = DescriptorResource.ViewDesc;
+		const ERHIResourceType ResourceType = DescriptorResource.Resource->GetType();
+
+		RHI_VALIDATION_CHECK(ResourceType != RRT_TextureReference,
+			*FString::Printf(TEXT("Descriptor range slot %u: texture references are not supported."), Slot));
+		RHI_VALIDATION_CHECK(ViewDesc.IsBuffer() ? ResourceType == RRT_Buffer : ResourceType == RRT_Texture,
+			*FString::Printf(TEXT("Descriptor range slot %u: the view description does not match the resource type."), Slot));
+
+		if (ViewDesc.IsBuffer())
+		{
+			RHI_VALIDATION_CHECK(ViewDesc.Buffer.SRV.BufferType != FRHIViewDesc::EBufferType::AccelerationStructure,
+				*FString::Printf(TEXT("Descriptor range slot %u: acceleration structures are not supported."), Slot));
+			RHI_VALIDATION_CHECK(ViewDesc.IsSRV() || (!ViewDesc.Buffer.UAV.bAtomicCounter && !ViewDesc.Buffer.UAV.bAppendBuffer),
+				*FString::Printf(TEXT("Descriptor range slot %u: UAV counters are not supported."), Slot));
+		}
+
+		const ERHIDescriptorType DescriptorType = RHIDescriptorTypeFromViewDesc(ViewDesc);
+		RHI_VALIDATION_CHECK(EnumHasAllFlags(RangeDesc.TypeMask, RHIDescriptorTypeMaskFromType(DescriptorType)),
+			*FString::Printf(TEXT("Descriptor range slot %u: descriptor type %s is not part of the range type mask %s."),
+				Slot, GetDescriptorTypeString(DescriptorType), *GetDescriptorMaskString(RangeDesc.TypeMask)));
 	}
 }
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -3860,36 +3865,28 @@ void ValidateShaderParameters(FRHIShader* RHIShader, RHIValidation::FTracker* Tr
 						TEXT("Descriptor range bound to shader is not valid. Allocation may have failed."));
 				}
 
+				TArray<RHIValidation::FResourceIdentity, TInlineAllocator<16>> UAVIdentities;
+
 				for (int32 ResourceIndex = 0; ResourceIndex < DescriptorRange->GetNumResources(); ResourceIndex++)
 				{
 					const FRHIDescriptorResource Resource = DescriptorRange->GetResource(ResourceIndex);
-					switch (Resource.Type)
+					if (!Resource.Resource)
 					{
-					case FRHIDescriptorResource::EType::None:
-						break;
-					case FRHIDescriptorResource::EType::Texture:
-						if (FRHITexture* Texture = static_cast<FRHITexture*>(Resource.Resource))
-						{
-							Tracker->Assert(Texture->GetWholeResourceIdentitySRV(), InRequiredAccess);
-						}
-						break;
-					case FRHIDescriptorResource::EType::ResourceView:
-						if (FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resource.Resource))
-						{
-							Tracker->Assert(SRV->GetViewIdentity(), InRequiredAccess);
-						}
-						break;
-					case FRHIDescriptorResource::EType::UnorderedAccessView:
-						if (FRHIUnorderedAccessView* UAV = static_cast<FRHIUnorderedAccessView*>(Resource.Resource))
-						{
-							Tracker->AssertUAV(UAV, InRequiredUAVMode, Parameter.Index);
-						}
-						break;
-					default:
-						checkf(false, TEXT("Unhandled DescriptorRange resource type: %d"), static_cast<int32>(Resource.Type));
-						break;
+						continue;
+					}
+
+					const RHIValidation::FViewIdentity Identity(Resource.Resource, Resource.ViewDesc);
+					if (Resource.ViewDesc.IsSRV())
+					{
+						Tracker->Assert(Identity, InRequiredAccess);
+					}
+					else
+					{
+						UAVIdentities.Add(Identity);
 					}
 				}
+
+				Tracker->AssertDescriptorRangeUAVs(UAVIdentities, InRequiredUAVMode, Parameter.Index);
 			}
 			break;
 		default:
