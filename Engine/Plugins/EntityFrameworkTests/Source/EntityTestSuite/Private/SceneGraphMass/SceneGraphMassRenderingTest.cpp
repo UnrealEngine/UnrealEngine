@@ -242,8 +242,8 @@ bool FSceneGraphMassISMMaterialUsageOptOutTest::RunTest(const FString& Parameter
 	UTEST_TRUE(TEXT("The unflagged mesh enters the scene as an ISM candidate"), UE::SceneGraphAPI::Mass::GetEntityView(UnflaggedChild).HasTag<FMassRenderISMCandidateTag>());
 	UTEST_TRUE(TEXT("The flagged mesh enters the scene as an ISM candidate"), UE::SceneGraphAPI::Mass::GetEntityView(FlaggedChild).HasTag<FMassRenderISMCandidateTag>());
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
-	UMassProcessor* PerMeshSetupProcessor = CreateRenderStateProcessor(*this, Fixture, SetupProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* PerMeshSetupProcessor = CreateProcessorByPath(*this, Fixture, SetupProcessorClassPath);
 	if (!BatchingProcessor || !PerMeshSetupProcessor)
 	{
 		return false;
@@ -251,8 +251,8 @@ bool FSceneGraphMassISMMaterialUsageOptOutTest::RunTest(const FString& Parameter
 
 	// One batching pass decides both fates; the per-mesh setup pass then picks up whatever lost its candidacy,
 	// mirroring the SetupRenderState group order in the world pipeline.
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
-	RunRenderStateProcessor(Fixture, PerMeshSetupProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, PerMeshSetupProcessor);
 
 	const FMassEntityView UnflaggedView = UE::SceneGraphAPI::Mass::GetEntityView(UnflaggedChild);
 	UTEST_TRUE(TEXT("The unflagged mesh child's Mass entity is still valid"), UnflaggedView.IsValid());
@@ -290,12 +290,12 @@ bool FSceneGraphMassISMMaterialUsageKillSwitchTest::RunTest(const FString& Param
 	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 	MeshComponent->SetMaterial(CreateWrappedSlotMaterial(false), 0);
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
 	if (!BatchingProcessor)
 	{
 		return false;
 	}
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 
 	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), View.IsValid());
@@ -338,24 +338,24 @@ bool FSceneGraphMassISMVisualChangeRekeyTest::RunTest(const FString& Parameters)
 	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
 	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
 	if (!BatchingProcessor)
 	{
 		return false;
 	}
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 
 	// Swaps the visualization shared fragment and raises MeshVisualPropertyChanged on the entity.
 	MeshComponent->SetCastShadow(!MeshComponent->GetCastShadow());
 
-	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	RunProcessor(Fixture, DirtyProcessor);
 	const FMassEntityView RekeyedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), RekeyedView.IsValid());
 	UTEST_NULL(TEXT("The visual change unlinks the instance from its stale group"), RekeyedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 	UTEST_TRUE(TEXT("The unlinked mesh keeps its ISM candidacy"), RekeyedView.HasTag<FMassRenderISMCandidateTag>());
 
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The mesh re-batches into a group keyed on the new values"),
 		UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 	return true;
@@ -393,13 +393,13 @@ bool FSceneGraphMassISMDeterminantFlipRekeyTest::RunTest(const FString& Paramete
 	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
 	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
 	if (!BatchingProcessor)
 	{
 		return false;
 	}
 	// Created with a positive-determinant transform, so it batches into the non-mirrored group.
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The unmirrored mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 
 	// Flip the instance transform to a negative determinant and raise only TransformChanged, exactly the pure-transform fast-path input.
@@ -407,13 +407,13 @@ bool FSceneGraphMassISMDeterminantFlipRekeyTest::RunTest(const FString& Paramete
 	UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().SetTransform(MirroredTransform);
 	UE::SceneGraphAPI::Mass::Signal(Child, UE::Mass::Signals::TransformChanged);
 
-	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	RunProcessor(Fixture, DirtyProcessor);
 	const FMassEntityView RekeyedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
 	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), RekeyedView.IsValid());
 	UTEST_NULL(TEXT("The sign flip unlinks the instance from its unmirrored group"), RekeyedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 	UTEST_TRUE(TEXT("The unlinked mesh keeps its ISM candidacy"), RekeyedView.HasTag<FMassRenderISMCandidateTag>());
 
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The mirrored mesh re-batches into the reverse-culled sibling group"),
 		UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 	return true;
@@ -451,12 +451,12 @@ bool FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest::RunTest(const FString& Par
 	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
 	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
 	if (!BatchingProcessor)
 	{
 		return false;
 	}
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	const FMassRenderISMInstanceFragment* BatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The two-sided mesh batches into an ISM group"), BatchedInstance);
 	const int32 InstanceIndexBeforeFlip = BatchedInstance->InstanceIndex;
@@ -466,7 +466,7 @@ bool FSceneGraphMassISMTwoSidedFlipKeepsFastPathTest::RunTest(const FString& Par
 	UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentData<FTransformFragment>().SetTransform(MirroredTransform);
 	UE::SceneGraphAPI::Mass::Signal(Child, UE::Mass::Signals::TransformChanged);
 
-	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	RunProcessor(Fixture, DirtyProcessor);
 	const FMassRenderISMInstanceFragment* AfterFlip = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The two-sided instance stays in its group across a sign flip"), AfterFlip);
 	UTEST_EQUAL(TEXT("The two-sided instance keeps its slot rather than re-keying"), AfterFlip->InstanceIndex, InstanceIndexBeforeFlip);
@@ -499,12 +499,12 @@ bool FSceneGraphMassVisibilityFlipTest::RunTest(const FString& Parameters)
 	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 	UTEST_TRUE(TEXT("The visible mesh is an ISM candidate on creation"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassRenderISMCandidateTag>());
 
-	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
 	if (!BatchingProcessor)
 	{
 		return false;
 	}
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	UTEST_NOT_NULL(TEXT("The visible mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 
 	MeshComponent->SetIsVisible(Eaccessor{}, false);
@@ -519,7 +519,7 @@ bool FSceneGraphMassVisibilityFlipTest::RunTest(const FString& Parameters)
 	MeshComponent->SetIsVisible(Eaccessor{}, true);
 	UTEST_TRUE(TEXT("The mesh turning visible regains its ISM candidacy"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassRenderISMCandidateTag>());
 
-	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunProcessor(Fixture, BatchingProcessor);
 	const FMassRenderISMInstanceFragment* RebatchedInstance = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>();
 	UTEST_NOT_NULL(TEXT("The mesh turning visible batches again"), RebatchedInstance);
 	UTEST_NOT_EQUAL(TEXT("The re-batched mesh owns a live ISM instance"), RebatchedInstance->InstanceIndex, static_cast<int32>(INDEX_NONE));
@@ -880,6 +880,56 @@ bool FSceneGraphMassMaterialOverrideSurvivesReAddTest::RunTest(const FString& Pa
 	return true;
 }
 
+//-----------------------------------------------------------------------------
+// Two meshes with equal render settings batch into two groups, one per mesh, and those groups share one chunk.
+// The batching processor registers the group's shared values by value, so equal settings never open a chunk per group.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMGroupChunkSharingTest, TEST_NAME_ROOT ".ISMBatching.GroupsWithEqualSettingsShareAChunk", WorldTestFlags)
+bool FSceneGraphMassISMGroupChunkSharingTest::RunTest(const FString& Parameters)
+{
+	using SceneGraphTestFixtures::BindStaticMesh;
+	using SceneGraphTestFixtures::DoEntitiesShareAChunk;
+	using SceneGraphTestFixtures::SphereMeshAssetPath;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* CubeChild = nullptr;
+	verse::mesh_component* CubeMesh = Fixture.CreateDetachedMeshChild(*this, CubeChild);
+	verse::entity* SphereChild = nullptr;
+	verse::mesh_component* SphereMesh = Fixture.CreateDetachedChildWith<verse::mesh_component>(*this, SphereChild);
+	if (!CubeMesh || !SphereMesh || !BindStaticMesh(*this, SphereMesh, SphereMeshAssetPath))
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding both mesh children outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ CubeChild, SphereChild }));
+	// The same material on both keeps the usage flag requirement out of the picture and gives both groups equal override values.
+	verse::material* Material = CreateWrappedSlotMaterial(true);
+	CubeMesh->SetMaterial(Material, 0);
+	SphereMesh->SetMaterial(Material, 0);
+
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	RunProcessor(Fixture, BatchingProcessor);
+
+	const FMassRenderISMLinkFragment* CubeLink = UE::SceneGraphAPI::Mass::GetEntityView(CubeChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	const FMassRenderISMLinkFragment* SphereLink = UE::SceneGraphAPI::Mass::GetEntityView(SphereChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	UTEST_NOT_NULL(TEXT("The cube batches into an ISM group"), CubeLink);
+	UTEST_NOT_NULL(TEXT("The sphere batches into an ISM group"), SphereLink);
+	UTEST_TRUE(TEXT("Different meshes batch into different groups"), CubeLink->LinkedEntityHandle != SphereLink->LinkedEntityHandle);
+	UTEST_TRUE(TEXT("The two groups share a chunk"), DoEntitiesShareAChunk(*Fixture.EntityManager, CubeLink->LinkedEntityHandle, SphereLink->LinkedEntityHandle));
+	return true;
+}
 
 } // namespace SceneGraphMassTests::Rendering
 

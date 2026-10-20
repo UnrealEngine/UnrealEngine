@@ -160,31 +160,26 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
 	EntityQuery.AddConstSharedRequirement<FMassISMGroupingFragment>(EMassFragmentPresence::Optional);
 
-	ISMEntityComposition.Add<FTransformFragment>();
-	ISMEntityComposition.Add<FMassVisualizationMeshFragment>();
-	ISMEntityComposition.Add<FMassPrimitiveRenderStateFragment>();
-	ISMEntityComposition.Add<FMassRenderPrimitiveFragment>();
-	ISMEntityComposition.Add<FMassRenderISMFragment>();
-	ISMEntityArchetype = EntityManager->CreateArchetype(ISMEntityComposition, FMassArchetypeCreationParams{"RenderISM"});
+	using UE::MassEngine::Mesh::CreateISMGroupArchetype;
+	using UE::MassEngine::Mesh::MakeISMGroupComposition;
+
+	ISMEntityComposition = MakeISMGroupComposition(/*bWithMaterialOverrides*/false, /*bWithEditorMesh*/false);
+	ISMEntityArchetype = CreateISMGroupArchetype(*EntityManager, /*bWithMaterialOverrides*/false, /*bWithEditorMesh*/false);
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityComposition);
 
-	ISMEntityCompositionWithMaterialOverrides = ISMEntityComposition;
-	ISMEntityCompositionWithMaterialOverrides.Add<FMassOverrideMaterialsFragment>();
-	ISMEntityArchetypeWithMaterialOverrides = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverrides, FMassArchetypeCreationParams{"RenderISMwMaterialOverrides"});
+	ISMEntityCompositionWithMaterialOverrides = MakeISMGroupComposition(/*bWithMaterialOverrides*/true, /*bWithEditorMesh*/false);
+	ISMEntityArchetypeWithMaterialOverrides = CreateISMGroupArchetype(*EntityManager, /*bWithMaterialOverrides*/true, /*bWithEditorMesh*/false);
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithMaterialOverrides);
 
 #if WITH_EDITOR
-	ISMEntityCompositionWithEditorMesh = ISMEntityComposition;
-	ISMEntityCompositionWithEditorMesh.Add<FMassEditorVisualizationFragment>();
-	ISMEntityArchetypeWithEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithEditorMesh, FMassArchetypeCreationParams{"RenderISMwEditorMesh"});
+	ISMEntityCompositionWithEditorMesh = MakeISMGroupComposition(/*bWithMaterialOverrides*/false, /*bWithEditorMesh*/true);
+	ISMEntityArchetypeWithEditorMesh = CreateISMGroupArchetype(*EntityManager, /*bWithMaterialOverrides*/false, /*bWithEditorMesh*/true);
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithEditorMesh);
 
-	ISMEntityCompositionWithMaterialOverridesAndEditorMesh = ISMEntityCompositionWithMaterialOverrides;
-	ISMEntityCompositionWithMaterialOverridesAndEditorMesh.Add<FMassEditorVisualizationFragment>();
-	ISMEntityArchetypeWithMaterialOverridesAndEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh, FMassArchetypeCreationParams{"RenderISMwMaterialOverridesAndEditorMesh"});
+	ISMEntityCompositionWithMaterialOverridesAndEditorMesh = MakeISMGroupComposition(/*bWithMaterialOverrides*/true, /*bWithEditorMesh*/true);
+	ISMEntityArchetypeWithMaterialOverridesAndEditorMesh = CreateISMGroupArchetype(*EntityManager, /*bWithMaterialOverrides*/true, /*bWithEditorMesh*/true);
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh);
 #endif // WITH_EDITOR
-
 }
 
 void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
@@ -330,6 +325,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 
 	//////////////////////////////////////////////////////////////////////////////
 	// Batch create the mass entities
+	// Chunks group entities by shared fragment instance, so the values go through the manager's value-keyed registry and equal settings share a chunk.
 	for (FISMEntityBatch& Batch : ISMEntityBatches)
 	{
 		FMassArchetypeHandle ArchetypeHandle;
@@ -340,19 +336,19 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		}
 		else if (Batch.OverrideMaterialsFragment && !Batch.EditorMeshFragment)
 		{
-			SharedFragmentValues.Add(FConstSharedStruct::Make(*Batch.OverrideMaterialsFragment));
+			SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(*Batch.OverrideMaterialsFragment));
 			ArchetypeHandle = ISMEntityArchetypeWithMaterialOverrides;
 		}
 #if WITH_EDITOR
 		else if (!Batch.OverrideMaterialsFragment && Batch.EditorMeshFragment)
 		{
-			SharedFragmentValues.Add(FConstSharedStruct::Make(*Batch.EditorMeshFragment));
+			SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(*Batch.EditorMeshFragment));
 			ArchetypeHandle = ISMEntityArchetypeWithEditorMesh;
 		}
 		else if (Batch.OverrideMaterialsFragment && Batch.EditorMeshFragment)
 		{
-			SharedFragmentValues.Add(FConstSharedStruct::Make(*Batch.OverrideMaterialsFragment));
-			SharedFragmentValues.Add(FConstSharedStruct::Make(*Batch.EditorMeshFragment));
+			SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(*Batch.OverrideMaterialsFragment));
+			SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(*Batch.EditorMeshFragment));
 			ArchetypeHandle = ISMEntityArchetypeWithMaterialOverridesAndEditorMesh;
 		}
 #endif // WITH_EDITOR
@@ -360,7 +356,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 		for (const FISMEntityInfo& EntityInfo : Batch.EntitiesInfo)
 		{
 			FMassArchetypeSharedFragmentValues EntitySharedFragmentValues(SharedFragmentValues);
-			EntitySharedFragmentValues.Add(FConstSharedStruct::Make(EntityInfo.MeshFragment));
+			EntitySharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(EntityInfo.MeshFragment));
 			EntitySharedFragmentValues.Sort();
 			Batch.CreatedEntities.Add(ExecutionContext.CreateEntity(ArchetypeHandle, EntitySharedFragmentValues));
 		}

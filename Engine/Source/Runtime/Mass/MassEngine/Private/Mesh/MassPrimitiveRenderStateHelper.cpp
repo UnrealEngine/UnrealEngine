@@ -137,8 +137,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 
 	SceneDesc.RenderMatrix = GetRenderMatrix();
 	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
-	// Published as they stand: for an ISM group these are only as fresh as the last proxy build or instance refresh, since no caller refreshes here.
-	// Nothing writes a group's root transform today, so this cannot go stale in tree; see UE-389924.
+	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which ApplyChanges runs first.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = GetBounds();
 

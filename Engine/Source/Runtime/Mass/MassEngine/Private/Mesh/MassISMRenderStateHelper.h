@@ -5,8 +5,31 @@
 #include "MassStaticMeshRenderStateHelper.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "InstanceDataSceneProxy.h"
+#include "Mass/ArchetypeTypes.h"
+#include "Mass/Element.h"
 
+struct FMassEntityManager;
 struct FMassRenderISMFragment;
+
+namespace UE::MassEngine::Mesh
+{
+	/**
+	 * Chunk memory size of the archetypes holding ISM group entities.
+	 * A group entity stands for a whole instance batch, so its archetype holds tens of entities where an instance archetype holds thousands.
+	 * Entities land in a chunk only when their shared fragment values match, so every distinct value set costs at least one chunk.
+	 */
+	constexpr int32 ISMGroupArchetypeChunkMemorySize = 8 * 1024;
+
+	/** The composition of an ISM group entity, with the material override and editor visualization variants. */
+	FMassElementBitSet MakeISMGroupComposition(bool bWithMaterialOverrides, bool bWithEditorMesh);
+
+	/**
+	 * The archetype of the ISM group entities of the given variant, created on first use.
+	 * FMassEntityManager::CreateArchetype is find-or-add on the composition and only warns on a chunk size mismatch,
+	 * so every producer of group entities goes through here to get the same archetype with the same chunk size.
+	 */
+	FMassArchetypeHandle CreateISMGroupArchetype(FMassEntityManager& EntityManager, bool bWithMaterialOverrides, bool bWithEditorMesh);
+}
 
 /**
  * Subclass of FInstanceDataSceneProxy that exposes the protected InstanceSceneDataBuffers member,
@@ -79,8 +102,8 @@ public:
 	 */
 	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
 	/**
-	 * The group entity itself accepts a move and the sweep, though nothing writes a group's transform today.
-	 * Its instances reach it through UMassDirtyRenderISMInstanceProcessor.
+	 * The group entity itself accepts a move (UE::MassEngine::Mesh::SetISMGroupTransform) and the sweep.
+	 * Its instances reach it through UMassDirtyRenderISMInstanceProcessor instead.
 	 */
 	virtual EMassRenderStateChange GetHandledChanges() const override
 	{
@@ -91,12 +114,11 @@ public:
 protected:
 	//~ Begin FMassPrimitiveRenderStateHelper interface
 	/**
-	 * Nothing authored on the group entity moves through signals:
-	 * its instances refresh it through UMassDirtyRenderISMInstanceProcessor.
+	 * A group move rebuilds the bounds and re-uploads the instance buffer.
+	 * The slots are stored relative to the group, and the GPU buffer bakes the group's LocalToWorld into them.
+	 * Everything else authored on a group arrives through its instances, via UMassDirtyRenderISMInstanceProcessor.
 	 */
-	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override
-	{
-	}
+	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;

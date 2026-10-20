@@ -4,11 +4,13 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "SceneTypes.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 #include "MassEngineMeshFragments.generated.h"
 
@@ -36,7 +38,9 @@ struct FMassStaticMeshFragment : public FMassConstSharedFragment
 };
 
 /**
- * Const shared fragment holding all the visualization flags for a mesh
+ * Const shared fragment holding all the visualization flags for a mesh.
+ * The fields mirror the render settings of UPrimitiveComponent and UStaticMeshComponent that FISMComponentDescriptorBase carries, and default to what a scene proxy desc defaults to.
+ * UE::MassEngine::Mesh::FMassISMGroupCreationParams::InitializeFromDescriptor copies them from a descriptor one to one.
  */
 USTRUCT()
 struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
@@ -49,6 +53,30 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	int32 TranslucencySortPriority = 0;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	FLightingChannels LightingChannels;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	TEnumAsByte<EComponentMobility::Type> Mobility = EComponentMobility::Movable;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	ELightmapType LightmapType = ELightmapType::Default;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	ERuntimeVirtualTextureMainPassType VirtualTextureRenderPassType = ERuntimeVirtualTextureMainPassType::Exclusive;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	ERayTracingGroupCullingPriority RayTracingGroupCullingPriority = ERayTracingGroupCullingPriority::CP_4_DEFAULT;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	ERendererStencilMask CustomDepthStencilWriteMask = ERendererStencilMask::ERSM_Default;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Auto;
+	/** FPrimitiveSceneProxy::InvalidRayTracingGroupId unless the producer groups its primitives for ray tracing. */
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	int32 RayTracingGroupId = -1;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	int32 VirtualTextureCullMips = 0;
+	/** Zero leaves the light map resolution to the mesh, as a component without an override does. */
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	int32 StaticLightMapResolution = 0;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	int32 WorldPositionOffsetDisableDistance = 0;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	float NanitePixelProgrammableDistance = 0.0f;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 HiddenInGame : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
@@ -70,13 +98,35 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 CastInsetShadow : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
-	uint8 CastContactShadow : 1 = false;
+	uint8 CastContactShadow : 1 = true;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 RenderCustomDepth : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 VisibleInReflections : 1 = true;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 VisibleInRayTracing : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 EmissiveLightSource : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 AffectDistanceFieldLighting : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 CastDynamicShadow : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 CastStaticShadow : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 CastVolumetricTranslucentShadow : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 SelfShadowOnly : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 CastCinematicShadow : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 UseAsOccluder : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 RenderInMainPass : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 RenderInDepthPass : 1 = true;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 EvaluateWorldPositionOffset : 1 = true;
 };
 
 /**
@@ -277,6 +327,10 @@ struct FMassRenderISMFragment : public FMassFragment
 	// while FMassRenderISMInstanceFragment::InstanceIndex stores the slot index.
 	// Never RemoveAt; removed slots are tombstoned in place (UE::MassEngine::Mesh::GetTombstoneMatrix) and this count tracks the live remainder.
 	int32 NumLiveInstances = 0;
+
+	// Set when the producer handed over the group-local bounds with its instances, so the proxy build takes FMassRenderPrimitiveFragment::LocalBounds as they stand instead of walking the slots.
+	// Only a group whose slot set never changes after creation may carry it.
+	bool bBoundsAuthored = false;
 };
 
 template<>

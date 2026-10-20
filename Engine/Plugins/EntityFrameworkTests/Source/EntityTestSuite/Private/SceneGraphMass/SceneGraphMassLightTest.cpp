@@ -487,12 +487,12 @@ bool FSceneGraphMassLightEditorWorldCleanupReleasesRenderStateTest::RunTest(cons
 
 	// Driven through the executor rather than world ticks, as the mesh tests do.
 	// The setup pass builds the light and sprite render state, the create pass adds both proxies to the scene.
-	UMassProcessor* SetupProcessor = CreateRenderStateProcessor(*this, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
-	UMassProcessor* CreateProcessor = CreateRenderStateProcessor(*this, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
+	UMassProcessor* SetupProcessor = CreateProcessorByPath(*this, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
+	UMassProcessor* CreateProcessor = CreateProcessorByPath(*this, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
 	UTEST_NOT_NULL(TEXT("Setup pass processor"), SetupProcessor);
 	UTEST_NOT_NULL(TEXT("Create pass processor"), CreateProcessor);
-	RunRenderStateProcessor(Fixture, SetupProcessor);
-	RunRenderStateProcessor(Fixture, CreateProcessor);
+	RunProcessor(Fixture, SetupProcessor);
+	RunProcessor(Fixture, CreateProcessor);
 	UTEST_TRUE(TEXT("The light's create pass ran"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
 	// The sprite is the entity's only primitive, so it is the one FScene's destructor check below can catch.
 	UTEST_TRUE(TEXT("The sprite's create pass ran"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassEditorSpriteSceneProxyCreatedTag>());

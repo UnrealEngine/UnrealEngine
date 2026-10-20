@@ -6,12 +6,53 @@
 #include "InstancedStaticMeshComponentHelper.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "MassEngineTypes.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "NaniteSceneProxy.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "StaticMeshComponentLODInfo.h"
+
+namespace UE::MassEngine::Mesh
+{
+	FMassElementBitSet MakeISMGroupComposition(const bool bWithMaterialOverrides, const bool bWithEditorMesh)
+	{
+		FMassElementBitSet Composition;
+		Composition.Add<FTransformFragment>();
+		Composition.Add<FMassVisualizationMeshFragment>();
+		Composition.Add<FMassPrimitiveRenderStateFragment>();
+		Composition.Add<FMassRenderPrimitiveFragment>();
+		Composition.Add<FMassRenderISMFragment>();
+		if (bWithMaterialOverrides)
+		{
+			Composition.Add<FMassOverrideMaterialsFragment>();
+		}
+#if WITH_EDITOR
+		if (bWithEditorMesh)
+		{
+			Composition.Add<FMassEditorVisualizationFragment>();
+		}
+#else
+		ensureMsgf(!bWithEditorMesh, TEXT("The editor visualization variant of the ISM group archetype exists in editor builds only"));
+#endif // WITH_EDITOR
+		return Composition;
+	}
+
+	FMassArchetypeHandle CreateISMGroupArchetype(FMassEntityManager& EntityManager, const bool bWithMaterialOverrides, const bool bWithEditorMesh)
+	{
+		static const FName DebugNames[] =
+			{
+				"RenderISM",
+				"RenderISMwMaterialOverrides",
+				"RenderISMwEditorMesh",
+				"RenderISMwMaterialOverridesAndEditorMesh",
+			};
+		FMassArchetypeCreationParams CreationParams(DebugNames[(bWithMaterialOverrides ? 1 : 0) + (bWithEditorMesh ? 2 : 0)]);
+		CreationParams.ChunkMemorySize = ISMGroupArchetypeChunkMemorySize;
+		return EntityManager.CreateArchetype(MakeISMGroupComposition(bWithMaterialOverrides, bWithEditorMesh), CreationParams);
+	}
+}
 
 FMassISMRenderStateHelper::FMassISMRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment, OverrideMaterialsFragment)
@@ -241,12 +282,9 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::TryCreateRenderState(FMa
 
 	// This covers proxy creation only.
 	// UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
-	// UpdateTransform is owned by nobody:
-	// it publishes LocalBounds and GetBounds() as they stand, and no caller refreshes first,
-	// so a group whose root transform moves would republish stale bounds.
-	// Nothing writes a group's transform.
+	// A group move refreshes in RefreshFromFragments before the base publishes the transform.
 	const bool bAboutToCreate = !IsRenderStateCreated() && !(IsRenderStateDelayed() && IsPSOPrecaching()) && ShouldCreateRenderState();
-	if (bAboutToCreate)
+	if (bAboutToCreate && !RenderISMFragment.bBoundsAuthored)
 	{
 		const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
 		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
@@ -255,6 +293,34 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::TryCreateRenderState(FMa
 	}
 
 	return Super::TryCreateRenderState(Context);
+}
+
+void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)
+{
+	if (!EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
+	{
+		return;
+	}
+
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
+	if (RenderISMFragment.NumLiveInstances == 0)
+	{
+		// An emptied group has its destroy queued, so its bounds no longer matter.
+		return;
+	}
+
+	// Refreshed before UpdateInstances and the base's UpdateTransform, which both publish the bounds from the primitive fragment.
+	// A move leaves the group-local bounds alone, so the world bounds are the local ones carried over rather than a walk of every instance.
+	const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
+	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+	RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragment.GetTransform());
+
+	// Skipped without a live proxy, as in the base UpdateTransform.
+	// The next create pass builds one from the fragments as they stand.
+	if (IsRenderStateCreated())
+	{
+		UpdateInstances();
+	}
 }
 
 void FMassISMRenderStateHelper::InitializeSceneProxyDescDynamicProperties()

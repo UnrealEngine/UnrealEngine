@@ -201,6 +201,33 @@ namespace UE::MassEngine::Mesh
 		StaticMeshSceneProxyDesc.LightingChannels = MeshFragment.LightingChannels;
 		StaticMeshSceneProxyDesc.bVisibleInReflections = MeshFragment.VisibleInReflections;
 		StaticMeshSceneProxyDesc.bVisibleInRayTracing = MeshFragment.VisibleInRayTracing;
+		StaticMeshSceneProxyDesc.Mobility = MeshFragment.Mobility;
+		// FStaticMeshSceneProxyDesc::LightmapType hides the FPrimitiveSceneProxyDesc field FPrimitiveSceneProxy reads, so both are written as the component path does.
+		StaticMeshSceneProxyDesc.LightmapType = MeshFragment.LightmapType;
+		StaticMeshSceneProxyDesc.FPrimitiveSceneProxyDesc::LightmapType = MeshFragment.LightmapType;
+		StaticMeshSceneProxyDesc.VirtualTextureRenderPassType = MeshFragment.VirtualTextureRenderPassType;
+		StaticMeshSceneProxyDesc.RayTracingGroupCullingPriority = MeshFragment.RayTracingGroupCullingPriority;
+		StaticMeshSceneProxyDesc.CustomDepthStencilWriteMask = MeshFragment.CustomDepthStencilWriteMask;
+		StaticMeshSceneProxyDesc.ShadowCacheInvalidationBehavior = MeshFragment.ShadowCacheInvalidationBehavior;
+		StaticMeshSceneProxyDesc.RayTracingGroupId = MeshFragment.RayTracingGroupId;
+		StaticMeshSceneProxyDesc.VirtualTextureCullMips = MeshFragment.VirtualTextureCullMips;
+		// Zero means no override, which falls back to the mesh resolution as UStaticMeshComponent::GetLightMapResolution does.
+		StaticMeshSceneProxyDesc.StaticLightMapResolution = MeshFragment.StaticLightMapResolution > 0 || StaticMeshSceneProxyDesc.StaticMesh == nullptr
+			? MeshFragment.StaticLightMapResolution
+			: StaticMeshSceneProxyDesc.StaticMesh->GetLightMapResolution();
+		StaticMeshSceneProxyDesc.WorldPositionOffsetDisableDistance = MeshFragment.WorldPositionOffsetDisableDistance;
+		StaticMeshSceneProxyDesc.NanitePixelProgrammableDistance = MeshFragment.NanitePixelProgrammableDistance;
+		StaticMeshSceneProxyDesc.bEmissiveLightSource = MeshFragment.EmissiveLightSource;
+		StaticMeshSceneProxyDesc.bAffectDistanceFieldLighting = MeshFragment.AffectDistanceFieldLighting;
+		StaticMeshSceneProxyDesc.bCastDynamicShadow = MeshFragment.CastDynamicShadow;
+		StaticMeshSceneProxyDesc.bCastStaticShadow = MeshFragment.CastStaticShadow;
+		StaticMeshSceneProxyDesc.bCastVolumetricTranslucentShadow = MeshFragment.CastVolumetricTranslucentShadow;
+		StaticMeshSceneProxyDesc.bSelfShadowOnly = MeshFragment.SelfShadowOnly;
+		StaticMeshSceneProxyDesc.bCastCinematicShadow = MeshFragment.CastCinematicShadow;
+		StaticMeshSceneProxyDesc.bUseAsOccluder = MeshFragment.UseAsOccluder;
+		StaticMeshSceneProxyDesc.bRenderInMainPass = MeshFragment.RenderInMainPass;
+		StaticMeshSceneProxyDesc.bRenderInDepthPass = MeshFragment.RenderInDepthPass;
+		StaticMeshSceneProxyDesc.bEvaluateWorldPositionOffset = MeshFragment.EvaluateWorldPositionOffset;
 		// bIsHidden rather than bIsVisible: FPrimitiveSceneProxy applies it to DrawInGame alone,
 		// so editor views keep drawing a hidden-in-game mesh as they do for a component.
 		StaticMeshSceneProxyDesc.bIsHidden = MeshFragment.HiddenInGame;

@@ -72,8 +72,8 @@ namespace SceneGraphMassSceneRecreateTests
 			}
 
 			// Driven through the executor rather than world ticks: the test world does not tick.
-			SetupProcessor = CreateRenderStateProcessor(Test, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
-			CreateProcessor = CreateRenderStateProcessor(Test, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
+			SetupProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
+			CreateProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
 			if (SetupProcessor == nullptr || CreateProcessor == nullptr)
 			{
 				return false;
@@ -94,8 +94,8 @@ namespace SceneGraphMassSceneRecreateTests
 
 		void RunCreatePasses()
 		{
-			RunRenderStateProcessor(Fixture, SetupProcessor);
-			RunRenderStateProcessor(Fixture, CreateProcessor);
+			RunProcessor(Fixture, SetupProcessor);
+			RunProcessor(Fixture, CreateProcessor);
 		}
 
 		/** light_component skips the editor sprite when the interactive tool framework draws the light icon itself. */

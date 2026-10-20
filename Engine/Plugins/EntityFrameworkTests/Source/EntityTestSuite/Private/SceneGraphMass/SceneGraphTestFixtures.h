@@ -6,6 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
 #include "Assets/AssetTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -14,6 +15,7 @@
 #include "EntityMassHelper.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
+#include "Mass/ArchetypeTypes.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/Executor.h"
@@ -40,26 +42,51 @@ constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags_Application
 /** Only the editor context can produce an editor-type world. */
 constexpr EAutomationTestFlags EditorWorldTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
-/** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
+/** Prebuilt engine assets, resolving to real UStaticMesh objects so a mesh_component picks the static mesh implementation. */
 constexpr const TCHAR* CubeMeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+constexpr const TCHAR* SphereMeshAssetPath = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 
 /**
- * Binds the engine cube to a mesh_component, so it picks the static mesh implementation at scene entry.
+ * Binds a static mesh asset to a mesh_component, so it picks the static mesh implementation at scene entry.
  * Returns false, after reporting, when the asset does not resolve to a static mesh.
  */
-inline bool BindCubeMesh(FAutomationTestBase& Test, const TNotNull<verse::mesh_component*> MeshComponent)
+inline bool BindStaticMesh(FAutomationTestBase& Test, const TNotNull<verse::mesh_component*> MeshComponent, const TCHAR* MeshAssetPath)
 {
 	verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
-	MeshAsset->SetAssetPath(CubeMeshAssetPath);
+	MeshAsset->SetAssetPath(MeshAssetPath);
 	MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
 
 	// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
 	if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
 	{
-		Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), CubeMeshAssetPath));
+		Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), MeshAssetPath));
 		return false;
 	}
 	return true;
+}
+
+/** BindStaticMesh with the engine cube. */
+inline bool BindCubeMesh(FAutomationTestBase& Test, const TNotNull<verse::mesh_component*> MeshComponent)
+{
+	return BindStaticMesh(Test, MeshComponent, CubeMeshAssetPath);
+}
+
+/**
+ * True when both entities sit in the same chunk of the same archetype.
+ * Entities share a chunk only when their shared fragment values are the same instances.
+ */
+inline bool DoEntitiesShareAChunk(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityA, const FMassEntityHandle EntityB)
+{
+	const FMassArchetypeHandle Archetype = EntityManager.GetArchetypeForEntity(EntityA);
+	if (Archetype != EntityManager.GetArchetypeForEntity(EntityB))
+	{
+		return false;
+	}
+	const FMassEntityHandle Entities[] = {EntityA, EntityB};
+	const FMassArchetypeEntityCollection Collection(Archetype, Entities, FMassArchetypeEntityCollection::NoDuplicates);
+	const FMassArchetypeEntityCollection::FConstEntityRangeArrayView Ranges = Collection.GetRanges();
+	return !Ranges.IsEmpty()
+		&& Algo::AllOf(Ranges, [FirstChunkIndex = Ranges[0].ChunkIndex](const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range) { return Range.ChunkIndex == FirstChunkIndex; });
 }
 
 /**
@@ -244,12 +271,12 @@ struct FSceneGraphGameWorldFixture
 };
 
 /**
- * Instantiates and initializes one of the Mass render-state processors by class path.
+ * Instantiates and initializes a Mass processor by class path.
  * A test can drive it deterministically through UE::Mass::Executor instead of depending on world phase ticking.
- * Resolved by path because the processor classes are not API-exported outside MassEngine.
+ * Resolved by path because the MassEngine processor classes are not API-exported.
  * Returns nullptr, after reporting, when the class is missing.
  */
-inline UMassProcessor* CreateRenderStateProcessor(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const TCHAR* ClassPath)
+inline UMassProcessor* CreateProcessorByPath(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const TCHAR* ClassPath)
 {
 	UClass* ProcessorClass = FindObject<UClass>(nullptr, ClassPath);
 	if (!ProcessorClass)
@@ -263,7 +290,7 @@ inline UMassProcessor* CreateRenderStateProcessor(FAutomationTestBase& Test, FSc
 }
 
 /** Runs one processor over the fixture's entity manager and flushes its deferred commands. */
-inline void RunRenderStateProcessor(FSceneGraphGameWorldFixture& Fixture, TNotNull<UMassProcessor*> Processor)
+inline void RunProcessor(FSceneGraphGameWorldFixture& Fixture, TNotNull<UMassProcessor*> Processor)
 {
 	UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
 	UMassProcessor* Processors[] = {Processor};
