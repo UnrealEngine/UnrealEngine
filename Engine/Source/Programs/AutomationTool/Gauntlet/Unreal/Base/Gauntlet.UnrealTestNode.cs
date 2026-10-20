@@ -474,23 +474,6 @@ namespace Gauntlet
 		protected DateTime LastActiveHeartbeatTime = DateTime.MinValue;
 		private DateTime LastHeartbeatLogTime = DateTime.MinValue;
 
-		// Constrained-state tracking for CheckConstrainedDevices()
-		private Dictionary<IAppInstance, DateTime> ConstrainedSinceTime = new Dictionary<IAppInstance, DateTime>();
-		private HashSet<IAppInstance> AttemptedUnconstrainRecovery = new HashSet<IAppInstance>();
-		// IsConstrained() can block on a live device query - polled off the shared tick thread so a slow
-		// query can't stall every other running test's tick.
-		private Dictionary<IAppInstance, Task<bool?>> ConstrainedPollTasks = new Dictionary<IAppInstance, Task<bool?>>();
-		private Dictionary<IAppInstance, bool> LastKnownConstrained = new Dictionary<IAppInstance, bool>();
-
-		// Each pass/restart launches new IAppInstances, so entries keyed on old ones would otherwise leak.
-		private void ResetConstrainedDeviceTracking()
-		{
-			ConstrainedSinceTime.Clear();
-			AttemptedUnconstrainRecovery.Clear();
-			ConstrainedPollTasks.Clear();
-			LastKnownConstrained.Clear();
-		}
-
 		// End  UnrealTestNode properties and members
 
 		// artifact paths that have been used in this run
@@ -690,12 +673,23 @@ namespace Gauntlet
 			return TestInstance.RunningRoles.Where(R => R.AppInstance.HasExited);
 		}
 
+		// The verdict of a platform watch that ended the role's application (IWithAppMonitor), or null.
+		private static AppMonitorVerdict GetMonitorVerdict(IAppInstance Instance)
+		{
+			return (Instance as IWithAppMonitor)?.Verdict;
+		}
+
 		protected virtual bool TryRestoreAllMissingRoles(IEnumerable<UnrealSessionInstance.RoleInstance> MissingRoles)
 		{
 			// We want to make sure we don't start respawning some processses if vital ones are missing
 			foreach (UnrealSessionInstance.RoleInstance RoleInstance in MissingRoles)
 			{
 				if (!RoleInstance.Role.RespawnProcessOnUnexpectedExit)
+				{
+					return false;
+				}
+				// A platform watch ended this one on purpose (IWithAppMonitor); a respawn would hide its verdict.
+				if (GetMonitorVerdict(RoleInstance.AppInstance) != null)
 				{
 					return false;
 				}
@@ -739,6 +733,12 @@ namespace Gauntlet
 
 			MissingRoles = MissingRoles.Where(R => !R.Role.IsCookOnTheFlySupportRole).ToList();
 			int RelevantRoleCount = TestInstance.RunningRoles.Count(R => !R.Role.IsCookOnTheFlySupportRole);
+
+			// A missing role its platform's watch ended (IWithAppMonitor) is a verdict on the test: it ends now, whatever AllRolesExit or a respawn setting would otherwise do.
+			if (MissingRoles.Any(R => GetMonitorVerdict(R.AppInstance) != null))
+			{
+				return false;
+			}
 
 			if (MissingRoles.Count == 0)
 			{
@@ -1114,7 +1114,6 @@ namespace Gauntlet
 			NumPasses = InNumPasses;
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
-			ResetConstrainedDeviceTracking();
 			Phases.Clear();
 
 			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
@@ -1482,7 +1481,6 @@ namespace Gauntlet
 
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
-			ResetConstrainedDeviceTracking();
 
 			//Reset phases
 			Phases.Clear();
@@ -1514,8 +1512,6 @@ namespace Gauntlet
 
 			// Detect missed heartbeats and fail the test
 			CheckHeartbeat();
-
-			CheckConstrainedDevices(InInstance);
 		}
 
 		/// <summary>
@@ -1534,6 +1530,11 @@ namespace Gauntlet
 			if (GetTestStatus() == TestStatus.InProgress && IsTestRunning() == false)
 			{
 				MarkTestComplete();
+				// A role its platform's watch ended (IWithAppMonitor) is recorded as a timeout now, so a failed artifact collection cannot lose the stall; StopTest refines it once the role results exist.
+				if (UnrealTestResult == TestResult.Invalid && TestInstance.RunningRoles.Any(R => R.AppInstance.HasExited && GetMonitorVerdict(R.AppInstance) != null))
+				{
+					SetUnrealTestResult(TestResult.TimedOut);
+				}
 			}
 		}
 
@@ -1599,6 +1600,19 @@ namespace Gauntlet
 
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
+
+			// A platform watch's verdict names the stall on a role the classifier left as a timeout (a fatal error in its log outranks the verdict); set ahead of the generic timeout below, which would otherwise take the step.
+			AppMonitorVerdict WatchVerdict = RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Select(R => GetMonitorVerdict(R.Artifacts.AppInstance)).FirstOrDefault(V => V != null);
+			if (WatchVerdict != null)
+			{
+				Horde.UpdateStepMessage(WatchVerdict.StepMessage);
+			}
+			// TickTest recorded TimedOut when the watch ended a role (Shutdown above derived the result before these role results existed); with the role results in hand it becomes Failed if any role failed outright.
+			if (RoleResults.Any(R => GetMonitorVerdict(R.Artifacts.AppInstance) != null) && (GetTestResult() == TestResult.Passed || GetTestResult() == TestResult.TimedOut))
+			{
+				bool bARoleFailed = RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TestFailure || R.ProcessResult == UnrealProcessResult.EncounteredFatalError);
+				SetTestResult(bARoleFailed ? TestResult.Failed : TestResult.TimedOut);
+			}
 
 			// Checked ahead of InitializationFailure - UpdateStepMessage is first-wins, and these are more accurate.
 			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.WorkerDiscoveryTimeout))
@@ -2496,6 +2510,15 @@ namespace Gauntlet
 				return UnrealProcessResult.EncounteredFatalError;
 			}
 
+			// The platform's own watch ended the application (IWithAppMonitor); its verdict is the reason, ahead of what the log says about init or the kill.
+			AppMonitorVerdict Verdict = GetMonitorVerdict(InArtifacts.AppInstance);
+			if (Verdict != null)
+			{
+				ExitReason = Verdict.Summary;
+				ExitCode = -1;
+				return UnrealProcessResult.TimeOut;
+			}
+
 			// Catch failed engine init. Say whether the role exited on its own or was killed by Gauntlet first, so the
 			// reader knows which role to look at. A killed role stays an init failure: it may have been hung.
 			if (InLog.EngineInitialized == false)
@@ -2866,82 +2889,6 @@ namespace Gauntlet
 					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Time} seconds have passed without detecting any Gauntlet heartbeats.", HeartbeatOptions.TimeoutBetweenAnyHeartbeats);
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.TimedOut);
-				}
-			}
-		}
-
-		// Ends the test early if a role's device stays Constrained past ConstrainedDeviceTimeoutSeconds,
-		// attempting one Unconstrain() recovery partway through.
-		private void CheckConstrainedDevices(UnrealSessionInstance InInstance)
-		{
-			if (CachedConfig == null
-				|| CachedConfig.ConstrainedDeviceTimeoutSeconds <= 0
-				|| GetTestStatus() != TestStatus.InProgress)
-			{
-				return;
-			}
-
-			foreach (RoleInstance Role in InInstance.RunningRoles)
-			{
-				IWithPLMConstrain ConstrainableInstance = Role.AppInstance as IWithPLMConstrain;
-				if (ConstrainableInstance == null)
-				{
-					continue;
-				}
-
-				// IsConstrained() may shell out to query the device - never call it inline here, it would
-				// block every other running test's tick. Poll in the background and use the last result.
-				if (!ConstrainedPollTasks.TryGetValue(Role.AppInstance, out Task<bool?> PollTask) || PollTask.IsCompleted)
-				{
-					if (PollTask != null && PollTask.Status == TaskStatus.RanToCompletion && PollTask.Result.HasValue)
-					{
-						LastKnownConstrained[Role.AppInstance] = PollTask.Result.Value;
-					}
-					ConstrainedPollTasks[Role.AppInstance] = Task.Run(() =>
-					{
-						try
-						{
-							return (bool?)ConstrainableInstance.IsConstrained();
-						}
-						catch (Exception Ex)
-						{
-							Log.Verbose("Failed to query Constrained state for Role {Role}: {Exception}", Role, Ex.Message);
-							return (bool?)null;
-						}
-					});
-				}
-
-				bool bIsConstrained = LastKnownConstrained.TryGetValue(Role.AppInstance, out bool bLastKnown) && bLastKnown;
-
-				if (!bIsConstrained)
-				{
-					ConstrainedSinceTime.Remove(Role.AppInstance);
-					AttemptedUnconstrainRecovery.Remove(Role.AppInstance);
-					continue;
-				}
-
-				if (!ConstrainedSinceTime.TryGetValue(Role.AppInstance, out DateTime FirstSeenConstrained))
-				{
-					ConstrainedSinceTime[Role.AppInstance] = DateTime.Now;
-					continue;
-				}
-
-				double SecondsConstrained = DateTime.Now.Subtract(FirstSeenConstrained).TotalSeconds;
-
-				// Attempt one recovery partway through the window before giving up.
-				if (SecondsConstrained > CachedConfig.ConstrainedDeviceTimeoutSeconds / 2.0 && AttemptedUnconstrainRecovery.Add(Role.AppInstance))
-				{
-					Log.Warning("Role {Role} has been Constrained for {Seconds:0}s. Attempting to unconstrain before giving up.", Role, SecondsConstrained);
-					Task.Run(() => ConstrainableInstance.Unconstrain());
-				}
-
-				if (SecondsConstrained > CachedConfig.ConstrainedDeviceTimeoutSeconds)
-				{
-					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.DeviceConstrained);
-					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "Role {Role}'s device has been stuck in a Constrained PLM state for {Seconds:0}s. Ending test.", Role, SecondsConstrained);
-					MarkTestComplete();
-					SetUnrealTestResult(TestResult.TimedOut);
-					return;
 				}
 			}
 		}
@@ -3491,6 +3438,11 @@ namespace Gauntlet
 					Log.Info("Failing test because {Role} exited with {ExitCode}. ({Result})", Role.Artifacts.SessionRole, Role.ExitCode, Role.Summary);
 				}
 				ExitCode = FailedRoles.FirstOrDefault().ExitCode;
+			}
+			// A role its platform's watch ended (IWithAppMonitor) and the classifier left as a timeout is a timeout, not an interrupt: the verdict names the cause.
+			else if (RoleResults != null && RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut && GetMonitorVerdict(R.Artifacts.AppInstance) != null))
+			{
+				return TestResult.TimedOut;
 			}
 			else if (InterruptRoles.Any())
             {

@@ -83,6 +83,7 @@ namespace Gauntlet
 			public static HordeStepMessage EngineInitFailure = new HordeStepMessage("EngineInitFailure", JobStepMessageLevels.Error);
 			public static HordeStepMessage WorkerDiscoveryTimeout = new HordeStepMessage("WorkerDiscoveryTimeout", JobStepMessageLevels.Error);
 			public static HordeStepMessage DeviceConstrained = new HordeStepMessage("DeviceConstrained", JobStepMessageLevels.Error);
+			public static HordeStepMessage DeviceSuspended = new HordeStepMessage("DeviceSuspended", JobStepMessageLevels.Error);
 
 			// UEFN multi-module workflow failures (source-content swap + external-content add/remove).
 			public static HordeStepMessage OpenSourceContentFailure = new HordeStepMessage("OpenSourceContentFailure", JobStepMessageLevels.Error);

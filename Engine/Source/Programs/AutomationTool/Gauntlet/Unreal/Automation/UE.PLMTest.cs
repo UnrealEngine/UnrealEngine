@@ -269,6 +269,15 @@ namespace UE
 			return true;
 		}
 
+		// This test drives PLM itself, so a platform's own stall watch over its roles (IWithAppMonitor) is turned off. Every tick, so a role respawned mid-run is covered too.
+		private void DisablePlatformStallWatch()
+		{
+			foreach (IWithAppMonitor Monitored in TestInstance.RunningRoles.Select(R => R.AppInstance).OfType<IWithAppMonitor>())
+			{
+				Monitored.IsMonitorEnabled = false;
+			}
+		}
+
 		/// <summary>
 		/// String that we search for to be considered "Booted"
 		/// </summary>
@@ -285,6 +294,8 @@ namespace UE
 		{
 			// run the base class tick;
 			base.TickTest();
+
+			DisablePlatformStallWatch();
 
 			if (!bHasEngineInit)
 			{
