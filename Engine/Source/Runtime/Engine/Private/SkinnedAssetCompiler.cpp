@@ -134,22 +134,27 @@ void FSkinnedAssetCompilingManager::Shutdown()
 
 			auto CancelAndCollect = [&PendingSkinnedAssets](TSet<TWeakObjectPtr<USkinnedAsset>>& Set)
 			{
-				for (TWeakObjectPtr<USkinnedAsset>& WeakSkinnedAsset : Set)
+				for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
 				{
-					if (WeakSkinnedAsset.IsValid())
+					if (USkinnedAsset* SkinnedAsset = Iterator->Get())
 					{
-						USkinnedAsset* SkinnedAsset = WeakSkinnedAsset.Get();
-						if (!SkinnedAsset->IsAsyncTaskComplete())
+						// Tasks that were never started (still waiting on dependencies) must be canceled too. They report as
+						// complete, so FinishCompilation would otherwise finalize them without their work ever having executed.
+						if (SkinnedAsset->AsyncTask &&
+							(SkinnedAsset->AsyncTask->IsIdle() || (!SkinnedAsset->IsAsyncTaskComplete() && SkinnedAsset->AsyncTask->Cancel())))
 						{
-							if (SkinnedAsset->AsyncTask->Cancel())
-							{
-								SkinnedAsset->AsyncTask.Reset();
-							}
+							SkinnedAsset->AsyncTask.Reset();
 						}
 
 						if (SkinnedAsset->AsyncTask)
 						{
 							PendingSkinnedAssets.Add(SkinnedAsset);
+						}
+						else
+						{
+							// Canceled assets must stop being tracked, or finishing the remaining assets below could try to
+							// schedule a canceled asset with pending dependencies.
+							Iterator.RemoveCurrent();
 						}
 					}
 				}
