@@ -269,7 +269,8 @@ FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode,
 				Alignment = InByteCode.GetOperandAlignment();
 				if (Alignment > 0)
 				{
-					while (!IsAligned(&InByteCode[OperandByteIndex + OperandAlignment], Alignment))
+					// Test the address without indexing, because an op whose bytes end the byte code puts the index one past its end.
+					while (!IsAligned(InByteCode.GetByteCode().GetData() + OperandByteIndex + OperandAlignment, Alignment))
 					{
 						OperandAlignment++;
 					}
@@ -1212,7 +1213,8 @@ int32 FRigVMByteCode::GetOpNumBytesAt(int32 InByteCodeIndex, bool bIncludeOperan
 					static const uint64 OperandAlignment = GetOperandAlignment();
 					if (OperandAlignment > 0)
 					{
-						while (!IsAligned(&ByteCode[InByteCodeIndex + NumBytes], OperandAlignment))
+						// Test the address without indexing, because an op whose bytes end the byte code puts the index one past its end.
+						while (!IsAligned(ByteCode.GetData() + InByteCodeIndex + NumBytes, OperandAlignment))
 						{
 							NumBytes++;
 						}
@@ -2222,7 +2224,7 @@ void FRigVMByteCode::AlignByteCode()
 
 		if (OpAlignment > 0)
 		{
-			while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OpAlignment))
+			while (!IsAligned(AlignedByteCode.GetData() + AlignedByteCodeIndex, OpAlignment))
 			{
 				AlignedByteCode[AlignedByteCodeIndex] = static_cast<uint8>(Instruction.OpCode);
 				AlignedByteCodeIndex++;
@@ -2244,7 +2246,8 @@ void FRigVMByteCode::AlignByteCode()
 			static const int32 OperandAlignment = GetOperandAlignment();
 			if (OperandAlignment > 0)
 			{
-				while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OperandAlignment))
+				// Test the address without indexing, because an op whose bytes end the array puts the index one past its end.
+				while (!IsAligned(AlignedByteCode.GetData() + AlignedByteCodeIndex, OperandAlignment))
 				{
 					AlignedByteCodeIndex++;
 					ShiftedBytes++;
