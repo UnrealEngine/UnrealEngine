@@ -2,7 +2,15 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Math/Color.h"
+#include "Math/IntPoint.h"
+#include "Math/Vector2D.h"
+#include "Misc/DateTime.h"
+#include "Misc/OutputDevice.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "InputCoreTypes.h"
@@ -316,9 +324,9 @@ class UConsole
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnConsoleActivationStateChanged, bool);
 	static ENGINE_API FOnConsoleActivationStateChanged OnConsoleActivationStateChanged;
 
-private:
+protected:
 
-	bool InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent Event, float AmountDepressed = 1.f, bool bGamepad = false);
+	ENGINE_API virtual bool InputKey_InputLine(FInputDeviceId DeviceId, FKey Key, EInputEvent Event, float AmountDepressed = 1.f, bool bGamepad = false);
 
 	// interface FOutputDevice
 	ENGINE_API virtual void Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category ) override;
@@ -331,13 +339,13 @@ private:
 	 */
 	void OutputTextLine(const FString& Text);
 
-	void PostRender_InputLine(class UCanvas* Canvas, FIntPoint UserInputLinePos);
+	ENGINE_API virtual void PostRender_InputLine(class UCanvas* Canvas, FIntPoint UserInputLinePos);
 
-	void SetAutoCompleteFromHistory();
+	ENGINE_API virtual void SetAutoCompleteFromHistory();
 
-	void SetInputLineFromAutoComplete();
+	ENGINE_API virtual void SetInputLineFromAutoComplete();
 
-	void UpdatePrecompletedInputLine();
+	ENGINE_API virtual void UpdatePrecompletedInputLine();
 
 	void NormalizeHistoryBuffer();
 

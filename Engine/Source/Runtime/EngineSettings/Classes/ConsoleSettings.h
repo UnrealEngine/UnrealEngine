@@ -2,11 +2,27 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "Math/Color.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "ConsoleSettings.generated.h"
 
+#if !UE_BUILD_SHIPPING
+class UFunction;
+/* Client/server destination classification attached to an autocomplete entry. */
+enum class EConsoleCommandExecutionTarget : uint8
+{
+	Legacy,
+	Client,
+	Server,
+	Both
+};
+#endif
 
 /**
  * Structure for auto-complete commands and their descriptions.
@@ -24,6 +40,37 @@ struct FAutoCompleteCommand
 
 	FColor Color = FColor(180, 180, 180);
 
+#if !UE_BUILD_SHIPPING
+	/* Command text used for searching and display, without the execution prefix. */
+	FString SearchCommand;
+
+	/* True when this entry is run through the Cheat routing prefix. */
+	bool bUsesCheatPrefix = false;
+
+	/* True for a registered console variable; enables value validation and current-value display. */
+	bool bIsConsoleVariable = false;
+
+	/* True for a recalled history entry, regardless of the text in its description. */
+	bool bIsHistoryEntry = false;
+
+	/* Argument placeholders inserted by completion, such as <WeaponName:String> and <Count:Int>. */
+	TArray<FString> ParameterHints;
+
+	/* Reflected exec function used to read parameter names and types and validate entered arguments. */
+	TWeakObjectPtr<UFunction> ExecFunction;
+
+	/* Allowed destination: Client, Server, or Both; Legacy means no destination restriction was supplied. */
+	EConsoleCommandExecutionTarget AllowedExecutionTargets = EConsoleCommandExecutionTarget::Legacy;
+#endif
+
+#if !UE_BUILD_SHIPPING
+	/* Text prepended when running this entry, such as "Cheat " for a server command. */
+	FStringView GetExecutionPrefix() const
+	{
+		return bUsesCheatPrefix ? FStringView(TEXT("Cheat ")) : FStringView();
+	}
+#endif
+
 	bool operator<(const FAutoCompleteCommand& rhs) const
 	{
 		return Command < rhs.Command;
@@ -32,18 +79,36 @@ struct FAutoCompleteCommand
 	// for game console 
 	const FString& GetLeft() const
 	{
+#if !UE_BUILD_SHIPPING
+		if (bIsHistoryEntry)
+		{
+			return Command;
+		}
+#endif
 		return IsHistory() ? Desc : Command;
 	}
 
 	// for game console 
 	const FString& GetRight() const
 	{
+#if !UE_BUILD_SHIPPING
+		if (bIsHistoryEntry)
+		{
+			return Desc;
+		}
+#endif
 		return IsHistory() ? Command : Desc;
 	}
 
 	// @return true:history, false: autocompletion
 	bool IsHistory() const
 	{
+#if !UE_BUILD_SHIPPING
+		if (bIsHistoryEntry)
+		{
+			return true;
+		}
+#endif
 		return Desc == TEXT(">");
 	}
 	void SetHistory()
