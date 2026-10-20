@@ -54,6 +54,8 @@ protected:
 	static UE_API float CalculateVertexWeight(bool bIsInside, float DistanceFromSpline, const FWaterBodyWeightmapSettings& WeightmapSettings);
 	// helper to register water weightmaps
 	static UE_API void RegisterWaterWeightmaps(const TMap<FName, FWaterBodyWeightmapSettings>& WeightMaps, FInstanceInfo& Instance);
+	/** @return Max horizontal distance outside the water shape affected by the height or weightmap falloffs */
+	UE_API double GetMaxFalloffDistance(const UWaterBodyComponent& WaterBodyComponent) const;
 
 	/** Utilities functions to retrieve water components from the parent water body actor */
 	UE_API AWaterBody* GetWaterBodyActor() const;
@@ -64,6 +66,13 @@ protected:
 	/* The maximum vertical distance this modifier will affect the terrain */
 	UPROPERTY(EditAnywhere, Category = Terrain)
 	double MaxZDistance = 10000.;
+
+	UPROPERTY(EditAnywhere, Category = Terrain, meta = (InlineEditConditionToggle))
+	bool bWarnOnLargeAngleFalloffBounds = true;
+
+	/* Map check warns when angle falloff expands the bounds by more than this multiple of the water body's size */
+	UPROPERTY(EditAnywhere, Category = Terrain, meta = (EditCondition = "bWarnOnLargeAngleFalloffBounds", ClampMin = "0"))
+	float AngleFalloffBoundsWarningScale = 1.f;
 
 	/* Name of the weight channel used to pass height blend info between overlapping water modifiers */
 	static UE_API FName InternalWaterWeightChannelName;

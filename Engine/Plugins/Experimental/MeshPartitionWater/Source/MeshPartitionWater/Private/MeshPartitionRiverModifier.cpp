@@ -123,14 +123,12 @@ TArray<FBox> URiverModifier::ComputeBounds() const
 		{
 			if (const UWaterSplineMetadata* WaterSplineMetadata = WaterBodyComponent->GetWaterSplineMetadata())
 			{
-				const FWaterBodyHeightmapSettings& HeightmapSettings = WaterBodyComponent->GetWaterHeightmapSettings();
-				const float Falloff = HeightmapSettings.FalloffSettings.FalloffWidth;
-				const float EdgeOffset = HeightmapSettings.FalloffSettings.EdgeOffset;
+				const float MaxFalloffDistance = static_cast<float>(GetMaxFalloffDistance(*WaterBodyComponent));
 
-				auto GetWidthForDistanceAlongSpline = [&](float DistanceAlongSpline)
+				auto GetWidthForDistanceAlongSpline = [SplineComp, WaterSplineMetadata, MaxFalloffDistance](float DistanceAlongSpline)
 				{
 					const float Key = SplineComp->GetInputKeyValueAtDistanceAlongSpline(DistanceAlongSpline);
-					const float HalfWidth = Falloff + EdgeOffset + WaterSplineMetadata->RiverWidth.Eval(Key);
+					const float HalfWidth = MaxFalloffDistance + WaterSplineMetadata->RiverWidth.Eval(Key);
 					return HalfWidth;
 				};
 

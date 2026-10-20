@@ -10,7 +10,10 @@
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "WaterTerrainComponent.h"
+#include "ScopedTransaction.h"
+#include "Engine/World.h"
 #include "Logging/MessageLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "Misc/UObjectToken.h"
 
 #define LOCTEXT_NAMESPACE "MegaMeshWaterModifier"
@@ -19,6 +22,30 @@ namespace UE::MeshPartition
 {
 
 FName UWaterModifier::InternalWaterWeightChannelName("Water_InternalBlendChannel");
+
+namespace MeshPartitionWaterModifierLocals
+{
+	float GetFalloffAngleSlope(const FWaterFalloffSettings& FalloffSettings)
+	{
+		// Angles must be >= 1 degree, to bound falloff (and to match landscape limits)
+		const float AngleDegrees = FMath::Clamp(FalloffSettings.FalloffAngle, 1.f, 90.f);
+		return FMath::Abs(FMath::Tan(FMath::DegreesToRadians(AngleDegrees)));
+	}
+
+	double GetAngleFalloffWidth(const FWaterFalloffSettings& FalloffSettings, double MaxZDistance)
+	{
+		// Approximate the angle falloff range by its reach at the MaxZDistance height difference; falloff for deeper terrain can be clipped
+		return MaxZDistance / GetFalloffAngleSlope(FalloffSettings);
+	}
+
+	void SwitchToWidthFalloff(UWaterBodyComponent& WaterBodyComponent)
+	{
+		WaterBodyComponent.Modify();
+		WaterBodyComponent.WaterHeightmapSettings.FalloffSettings.FalloffMode = EWaterBrushFalloffMode::Width;
+		FPropertyChangedEvent PropertyChangedEvent(FindFProperty<FProperty>(UWaterBodyComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UWaterBodyComponent, WaterHeightmapSettings)));
+		WaterBodyComponent.PostEditChangeProperty(PropertyChangedEvent);
+	}
+}
 
 UWaterModifier::UWaterModifier()
 {
@@ -64,20 +91,30 @@ TArray<FBox> UWaterModifier::ComputeBounds() const
 
 	if (const UWaterBodyComponent* WaterBodyComponent = GetWaterBodyComponent())
 	{
-		float FalloffDistance = 0.f;
-		const FWaterBodyHeightmapSettings& HeightmapSettings = WaterBodyComponent->GetWaterHeightmapSettings();
-		if (HeightmapSettings.FalloffSettings.FalloffMode == EWaterBrushFalloffMode::Width)
-		{
-			FalloffDistance = HeightmapSettings.FalloffSettings.FalloffWidth + HeightmapSettings.FalloffSettings.EdgeOffset;
-		}
-		for (const TPair<FName, FWaterBodyWeightmapSettings>& WeightmapSetting : WaterBodyComponent->GetLayerWeightmapSettings())
-		{
-			FalloffDistance = FMath::Max(FalloffDistance, WeightmapSetting.Value.FalloffWidth + WeightmapSetting.Value.EdgeOffset);
-		}
-		FBox AffectedBounds = WaterBodyComponent->CalcBounds(WaterBodyComponent->GetComponentTransform()).GetBox().ExpandBy(FalloffDistance);
+		FBox AffectedBounds = WaterBodyComponent->CalcBounds(WaterBodyComponent->GetComponentTransform()).GetBox().ExpandBy(GetMaxFalloffDistance(*WaterBodyComponent));
 		Box = AffectedBounds.ExpandBy(FVector(0.f, 0.f, MaxZDistance));
 	}
 	return { Box }; 
+}
+
+double UWaterModifier::GetMaxFalloffDistance(const UWaterBodyComponent& WaterBodyComponent) const
+{
+	const FWaterFalloffSettings& FalloffSettings = WaterBodyComponent.GetWaterHeightmapSettings().FalloffSettings;
+	const double ShapeFalloffWidth = FalloffSettings.FalloffMode == EWaterBrushFalloffMode::Angle
+		? MeshPartitionWaterModifierLocals::GetAngleFalloffWidth(FalloffSettings, MaxZDistance)
+		: FalloffSettings.FalloffWidth;
+
+	double FalloffDistance = FalloffSettings.EdgeOffset + ShapeFalloffWidth;
+	for (const TPair<FName, FWaterBodyWeightmapSettings>& WeightmapSetting : WaterBodyComponent.GetLayerWeightmapSettings())
+	{
+		// Unnamed weightmaps are skipped by the modifier ops
+		if (!WeightmapSetting.Key.IsNone())
+		{
+			FalloffDistance = FMath::Max(FalloffDistance, WeightmapSetting.Value.FalloffWidth + WeightmapSetting.Value.EdgeOffset);
+		}
+	}
+	// Negative edge offsets can pull the falloff inside the shape, but the shape itself is still modified
+	return FMath::Max(FalloffDistance, 0.);
 }
 
 void UWaterModifier::PostProcessSection(AActor* InSection)
@@ -99,12 +136,40 @@ bool UWaterModifier::IsEnabled() const
 
 void UWaterModifier::CheckForErrors()
 {
-	const UWaterBodyComponent* WaterBodyComponent = GetWaterBodyComponent();
+	UWaterBodyComponent* WaterBodyComponent = GetWaterBodyComponent();
+	const UWorld* World = GetWorld();
 	if (WaterBodyComponent == nullptr)
 	{
 		FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_MegaMeshWaterModifier_MissingComponent", "Mega Mesh Water Modifier could not find the affecting Water Body Component!")));
+	}
+	else if (bWarnOnLargeAngleFalloffBounds && World && World->WorldType == EWorldType::Editor && IsEnabled()
+		&& WaterBodyComponent->GetWaterHeightmapSettings().FalloffSettings.FalloffMode == EWaterBrushFalloffMode::Angle)
+	{
+		// Angle falloff bounds are only approximate, so flag when they extend far past the water body itself
+		const FVector WaterBodySize = WaterBodyComponent->CalcBounds(WaterBodyComponent->GetComponentTransform()).GetBox().GetSize();
+		const FWaterFalloffSettings& FalloffSettings = WaterBodyComponent->GetWaterHeightmapSettings().FalloffSettings;
+		const double AngleFalloffDistance = FalloffSettings.EdgeOffset + MeshPartitionWaterModifierLocals::GetAngleFalloffWidth(FalloffSettings, MaxZDistance);
+		if (AngleFalloffDistance > AngleFalloffBoundsWarningScale * FMath::Max(WaterBodySize.X, WaterBodySize.Y))
+		{
+			FMessageLog("MapCheck").Warning()
+				->AddToken(FUObjectToken::Create(this))
+				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_MeshPartitionWaterModifier_AngleFalloff",
+					"Water body's Angle falloff expands the modifier bounds by {0} units, which is large relative to the water body. Reduce Max Z Distance, use a steeper falloff angle, or switch to Width falloff. This warning can be adjusted or disabled with the modifier's Angle Falloff Bounds Warning Scale."),
+					FText::AsNumber(FMath::RoundToInt(AngleFalloffDistance)))))
+				->AddToken(FActionToken::Create(
+					LOCTEXT("MapCheck_MeshPartitionWaterModifier_SwitchToWidth", "Switch to Width falloff"),
+					LOCTEXT("MapCheck_MeshPartitionWaterModifier_SwitchToWidthTooltip", "Set the water body's falloff mode to Width"),
+					FOnActionTokenExecuted::CreateLambda([WeakWaterBodyComponent = TWeakObjectPtr<UWaterBodyComponent>(WaterBodyComponent)]()
+					{
+						if (UWaterBodyComponent* PinnedWaterBodyComponent = WeakWaterBodyComponent.Get())
+						{
+							const FScopedTransaction Transaction(LOCTEXT("SwitchToWidthFalloffTransaction", "Switch Water Body to Width Falloff"));
+							MeshPartitionWaterModifierLocals::SwitchToWidthFalloff(*PinnedWaterBodyComponent);
+						}
+					})));
+		}
 	}
 
 	Super::CheckForErrors();
@@ -170,7 +235,7 @@ float UWaterModifier::CalculateVertexFalloffHeight(float& InOutInternalBlendWeig
 		float FalloffDistance = 0.f;
 		if (HeightmapSettings.FalloffSettings.FalloffMode == EWaterBrushFalloffMode::Angle)
 		{
-			FalloffDistance = FMath::Abs((WaterHeight - MeshZ) / FMath::Tan(FMath::DegreesToRadians(HeightmapSettings.FalloffSettings.FalloffAngle)));
+			FalloffDistance = FMath::Abs(WaterHeight - MeshZ) / MeshPartitionWaterModifierLocals::GetFalloffAngleSlope(HeightmapSettings.FalloffSettings);
 		}
 		else
 		{

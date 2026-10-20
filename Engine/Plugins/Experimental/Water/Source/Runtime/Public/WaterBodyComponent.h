@@ -127,6 +127,8 @@ public:
 	WATER_API void UpdateAll(const FOnWaterBodyChangedParams& InParams);
 
 #if WITH_EDITOR
+	WATER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
 	const FWaterCurveSettings& GetWaterCurveSettings() const { return CurveSettings; }
 	const FWaterBodyHeightmapSettings& GetWaterHeightmapSettings() const { return WaterHeightmapSettings; }
 	const TMap<FName, FWaterBodyWeightmapSettings>& GetLayerWeightmapSettings() const { return LayerWeightmapSettings; }
@@ -550,7 +552,6 @@ protected:
 	WATER_API virtual void PreEditUndo() override;
 	WATER_API virtual void PostEditUndo() override;
 	WATER_API virtual void PostEditImport() override;
-	WATER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	WATER_API void OnWaterSplineDataChanged(const FOnWaterSplineDataChangedParams& InParams);
 	WATER_API void RegisterOnUpdateWavesData(UWaterWavesBase* InWaterWaves, bool bRegister);
 	WATER_API void OnWavesDataUpdated(UWaterWavesBase* InWaterWaves, EPropertyChangeType::Type InChangeType);
