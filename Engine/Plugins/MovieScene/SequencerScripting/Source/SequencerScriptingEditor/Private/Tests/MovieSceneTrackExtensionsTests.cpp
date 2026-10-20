@@ -50,6 +50,11 @@ EMovieSceneChannelProxyType UMovieSceneDuplicateChannelNameSection::CacheChannel
 #include "Sections/MovieSceneEventTriggerSection.h"
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "Tracks/MovieSceneByteTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
+#include "Tracks/MovieSceneCameraCutTrack.h"
+#include "Systems/MovieScenePiecewiseBoolBlenderSystem.h"
+#include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
+#include "Systems/MovieSceneQuaternionBlenderSystem.h"
 #include "Tracks/MovieSceneEventTrack.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
@@ -127,23 +132,28 @@ void FMovieSceneTrackExtensionsSpec::Define()
 	{
 		UClass* LibraryClass = UMovieSceneTrackExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
-		const TArray<FString> ReadNames = { TEXT("GetSections"), TEXT("GetDisplayName"), TEXT("GetSectionToKey"), TEXT("IsDeactivated"), TEXT("IsRowDeactivated") };
-		const TArray<FString> WriteNames = { TEXT("AddSection"), TEXT("RemoveSection"), TEXT("SetDisplayName") };
+		const TSet<FName> ReadNames = { "GetSections", "GetDisplayName", "GetSectionToKey", "IsDeactivated", "IsRowDeactivated",
+			"GetCameraCutCanBlend", "GetCameraCutAutoArrangeSections", "GetBlenderSystem", "GetSupportedBlenderSystems" };
+		const TSet<FName> WriteNames = { "AddSection", "RemoveSection", "SetDisplayName", "SetCameraCutCanBlend", "SetCameraCutAutoArrangeSections", "SetBlenderSystem" };
+		const TSet<FName> PythonOnlyNames = { "GetCameraCutCanBlend", "SetCameraCutCanBlend", "GetCameraCutAutoArrangeSections", "SetCameraCutAutoArrangeSections",
+			"GetBlenderSystem", "SetBlenderSystem", "GetSupportedBlenderSystems" };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
 			if (Function->HasMetaData("AICallable"))
 			{
 				++ToolCount;
-				const bool bRead = ReadNames.Contains(Function->GetName());
-				TestTrue(TEXT("Selected track method only"), bRead || WriteNames.Contains(Function->GetName()));
+				const FName Name = Function->GetFName();
+				const bool bRead = ReadNames.Contains(Name);
+				const bool bPythonOnly = PythonOnlyNames.Contains(Name);
+				TestTrue(TEXT("Selected track method only"), bRead || WriteNames.Contains(Name));
 				TestTrue(TEXT("Static"), Function->HasAnyFunctionFlags(FUNC_Static));
-				TestTrue(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
-				TestTrue(TEXT("Script method"), Function->HasMetaData("ScriptMethod"));
+				TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
+				TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 8);
+		TestEqual(TEXT("Tool count"), ToolCount, 15);
 	});
 
 	It("reports track and row deactivation from the saved eval flags", [this]()
@@ -471,6 +481,197 @@ void FMovieSceneTrackExtensionsSpec::Define()
 		TestTrue(TEXT("Removal undone"), Track->HasSection(*Section.Get()));
 		TestTrue(TEXT("Redo remove"), GEditor->RedoTransaction());
 		TestTrue(TEXT("Removal redone"), Track->GetAllSections().IsEmpty());
+	});
+
+	It("reads and writes camera cut blending and removes overlaps when it is disabled", [this]()
+	{
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		TestFalse(TEXT("Blending starts disabled"), UMovieSceneTrackExtensions::GetCameraCutCanBlend(CameraCutTrack));
+		UMovieSceneTrackExtensions::SetCameraCutCanBlend(CameraCutTrack, true);
+		TestTrue(TEXT("Blending enabled"), UMovieSceneTrackExtensions::GetCameraCutCanBlend(CameraCutTrack));
+
+		UMovieSceneSection* First = CameraCutTrack->CreateNewSection();
+		UMovieSceneSection* Second = CameraCutTrack->CreateNewSection();
+		First->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(2000)));
+		Second->SetRange(TRange<FFrameNumber>(FFrameNumber(1000), FFrameNumber(3000)));
+		CameraCutTrack->AddSection(*First);
+		CameraCutTrack->AddSection(*Second);
+		TestTrue(TEXT("Sections overlap while blending"), First->GetRange().Overlaps(Second->GetRange()));
+
+		UMovieSceneTrackExtensions::SetCameraCutCanBlend(CameraCutTrack, false);
+		TestFalse(TEXT("Blending disabled"), UMovieSceneTrackExtensions::GetCameraCutCanBlend(CameraCutTrack));
+		TestFalse(TEXT("Overlap removed"), First->GetRange().Overlaps(Second->GetRange()));
+
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([]()
+		{
+			UMovieSceneTrackExtensions::GetCameraCutCanBlend(nullptr);
+			UMovieSceneTrackExtensions::SetCameraCutCanBlend(nullptr, true);
+		});
+		TestEqual(TEXT("One error per null call"), Errors.Num(), 2);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null track")));
+	});
+
+	It("undoes the easing and overlaps that disabling camera cut blending removes", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		CameraCutTrack->bCanBlend = true;
+		UMovieSceneSection* First = CameraCutTrack->CreateNewSection();
+		UMovieSceneSection* Second = CameraCutTrack->CreateNewSection();
+		First->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(2000)));
+		Second->SetRange(TRange<FFrameNumber>(FFrameNumber(1000), FFrameNumber(3000)));
+		CameraCutTrack->AddSection(*First);
+		CameraCutTrack->AddSection(*Second);
+		First->Easing.bManualEaseIn = true;
+		First->Easing.ManualEaseInDuration = 500;
+		Second->Easing.bManualEaseOut = true;
+		Second->Easing.ManualEaseOutDuration = 400;
+
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneTrackExtensionsTests", "DisableBlend", "Disable blending"));
+			UMovieSceneTrackExtensions::SetCameraCutCanBlend(CameraCutTrack, false);
+		}
+		TestEqual(TEXT("Ease in cleared"), First->Easing.ManualEaseInDuration, 0);
+		TestEqual(TEXT("Ease out cleared"), Second->Easing.ManualEaseOutDuration, 0);
+		TestFalse(TEXT("Overlap removed"), First->GetRange().Overlaps(Second->GetRange()));
+
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Blending restored"), CameraCutTrack->bCanBlend);
+		TestEqual(TEXT("Ease in restored"), First->Easing.ManualEaseInDuration, 500);
+		TestEqual(TEXT("Ease out restored"), Second->Easing.ManualEaseOutDuration, 400);
+		TestTrue(TEXT("Overlap restored"), First->GetRange().Overlaps(Second->GetRange()));
+	});
+
+	It("reads and writes camera cut auto-arrange and closes gaps when it is enabled", [this]()
+	{
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		TestTrue(TEXT("Auto-arrange starts enabled"), UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(CameraCutTrack));
+		UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, false);
+		TestFalse(TEXT("Auto-arrange disabled"), UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(CameraCutTrack));
+
+		UMovieSceneSection* First = CameraCutTrack->CreateNewSection();
+		UMovieSceneSection* Second = CameraCutTrack->CreateNewSection();
+		First->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(1000)));
+		Second->SetRange(TRange<FFrameNumber>(FFrameNumber(2000), FFrameNumber(3000)));
+		CameraCutTrack->AddSection(*First);
+		CameraCutTrack->AddSection(*Second);
+		TestTrue(TEXT("Gap kept while disabled"), First->GetRange().GetUpperBoundValue() < Second->GetRange().GetLowerBoundValue());
+
+		UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, true);
+		TestTrue(TEXT("Auto-arrange enabled"), UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(CameraCutTrack));
+		TestEqual(TEXT("Gap closed"), First->GetRange().GetUpperBoundValue(), Second->GetRange().GetLowerBoundValue());
+
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([]()
+		{
+			UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(nullptr);
+			UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(nullptr, true);
+		});
+		TestEqual(TEXT("One error per null call"), Errors.Num(), 2);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null track")));
+	});
+
+	It("reports camera cut auto-arrange as enabled on a multi-row track and leaves its sections alone", [this]()
+	{
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, false);
+		UMovieSceneSection* First = CameraCutTrack->CreateNewSection();
+		UMovieSceneSection* Second = CameraCutTrack->CreateNewSection();
+		First->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(1000)));
+		Second->SetRange(TRange<FFrameNumber>(FFrameNumber(2000), FFrameNumber(3000)));
+		Second->SetRowIndex(1);
+		CameraCutTrack->AddSection(*First);
+		CameraCutTrack->AddSection(*Second);
+
+		UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, true);
+		TestTrue(TEXT("Enabled although suspended"), UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(CameraCutTrack));
+		TestFalse(TEXT("Track is not auto-managing"), CameraCutTrack->IsAutoManagingSections());
+		TestEqual(TEXT("First section unchanged"), First->GetRange().GetUpperBoundValue(), FFrameNumber(1000));
+		TestEqual(TEXT("Second section unchanged"), Second->GetRange().GetLowerBoundValue(), FFrameNumber(2000));
+
+		UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, false);
+		TestFalse(TEXT("Can be disabled on a multi-row track"), UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(CameraCutTrack));
+	});
+
+	It("records camera cut auto-arrange and the gaps it closes in the caller's transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		CameraCutTrack->SetIsAutoManagingSections(false);
+		UMovieSceneSection* First = CameraCutTrack->CreateNewSection();
+		UMovieSceneSection* Second = CameraCutTrack->CreateNewSection();
+		First->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(1000)));
+		Second->SetRange(TRange<FFrameNumber>(FFrameNumber(2000), FFrameNumber(3000)));
+		CameraCutTrack->AddSection(*First);
+		CameraCutTrack->AddSection(*Second);
+
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneTrackExtensionsTests", "EnableAutoArrange", "Enable auto-arrange"));
+			UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(CameraCutTrack, true);
+		}
+		TestEqual(TEXT("Gap closed"), First->GetRange().GetUpperBoundValue(), Second->GetRange().GetLowerBoundValue());
+
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestFalse(TEXT("Auto-arrange restored"), CameraCutTrack->IsAutoArrangeSectionsEnabled());
+		TestEqual(TEXT("First range restored"), First->GetRange().GetUpperBoundValue(), FFrameNumber(1000));
+		TestEqual(TEXT("Second range restored"), Second->GetRange().GetLowerBoundValue(), FFrameNumber(2000));
+	});
+
+	It("lists, reads and writes a transform track's blender system", [this]()
+	{
+		UMovieScene3DTransformTrack* TransformTrack = Sequence->GetMovieScene()->AddTrack<UMovieScene3DTransformTrack>();
+		const TArray<TSubclassOf<UMovieSceneBlenderSystem>> Supported = UMovieSceneTrackExtensions::GetSupportedBlenderSystems(TransformTrack);
+		TestTrue(TEXT("Quaternion blender supported"), Supported.Contains(UMovieSceneQuaternionBlenderSystem::StaticClass()));
+		TestTrue(TEXT("Per-channel blender supported"), Supported.Contains(UMovieScenePiecewiseDoubleBlenderSystem::StaticClass()));
+		TestEqual(TEXT("Per-channel by default"), UMovieSceneTrackExtensions::GetBlenderSystem(TransformTrack).Get(),
+			UMovieScenePiecewiseDoubleBlenderSystem::StaticClass());
+
+		UMovieSceneTrackExtensions::SetBlenderSystem(TransformTrack, UMovieSceneQuaternionBlenderSystem::StaticClass());
+		TestEqual(TEXT("Quaternion blender set"), UMovieSceneTrackExtensions::GetBlenderSystem(TransformTrack).Get(),
+			UMovieSceneQuaternionBlenderSystem::StaticClass());
+
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([TransformTrack]()
+		{
+			UMovieSceneTrackExtensions::SetBlenderSystem(TransformTrack, UMovieScenePiecewiseBoolBlenderSystem::StaticClass());
+			UMovieSceneTrackExtensions::SetBlenderSystem(TransformTrack, nullptr);
+		});
+		TestEqual(TEXT("Unsupported blenders rejected"), Errors.Num(), 2);
+		TestTrue(TEXT("Unsupported errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("is not a supported blender system")));
+		TestEqual(TEXT("Blender unchanged"), UMovieSceneTrackExtensions::GetBlenderSystem(TransformTrack).Get(),
+			UMovieSceneQuaternionBlenderSystem::StaticClass());
+
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneTrackExtensions::GetBlenderSystem(Track.Get());
+			UMovieSceneTrackExtensions::SetBlenderSystem(Track.Get(), UMovieSceneQuaternionBlenderSystem::StaticClass());
+			UMovieSceneTrackExtensions::GetSupportedBlenderSystems(Track.Get());
+		});
+		TestEqual(TEXT("Track without a blender choice rejected"), Errors.Num(), 3);
+		TestTrue(TEXT("No blender choice errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("has no choice of blender system")));
+
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([]()
+		{
+			UMovieSceneTrackExtensions::GetBlenderSystem(nullptr);
+			UMovieSceneTrackExtensions::SetBlenderSystem(nullptr, UMovieSceneQuaternionBlenderSystem::StaticClass());
+			UMovieSceneTrackExtensions::GetSupportedBlenderSystems(nullptr);
+		});
+		TestEqual(TEXT("One error per null call"), Errors.Num(), 3);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null track")));
 	});
 }
 

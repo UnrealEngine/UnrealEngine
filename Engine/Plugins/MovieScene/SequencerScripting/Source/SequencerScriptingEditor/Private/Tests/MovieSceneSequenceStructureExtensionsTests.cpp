@@ -128,11 +128,11 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			"GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "IsPlaybackRangeLocked",
 			"FindBindingByTag", "FindBindingsByTag", "GetViewRangeStart", "GetViewRangeEnd",
 			"GetWorkRangeStart", "GetWorkRangeEnd",
-			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource" };
+			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource", "GetSequenceFlags" };
 		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
 			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetPlaybackRangeLocked",
 			"SetViewRange", "SetWorkRange",
-			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource" };
+			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource", "SetSequenceFlag" };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
@@ -146,7 +146,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestTrue(TEXT("Static dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
 			const bool bPythonOnly = Name == "FindBindingByTag" || Name == "FindBindingsByTag"
 				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
-				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource";
+				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource"
+				|| Name == "GetSequenceFlags" || Name == "SetSequenceFlag";
 			TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 			TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
 			if (Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange")
@@ -156,7 +157,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Selected tool count"), ToolCount, 40);
+		TestEqual(TEXT("Selected tool count"), ToolCount, 42);
 		TestTrue(TEXT("Root folder getter remains pure"), LibraryClass->FindFunctionByName("GetRootFoldersInSequence")->HasAnyFunctionFlags(FUNC_BlueprintPure));
 	});
 
@@ -924,6 +925,40 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		TestEqual(TEXT("Moved object diagnostic"), Error, FString(TEXT("The owning asset is not visible in this editor")));
 	});
 
+
+	It("lists and toggles single sequence flags", [this]()
+	{
+		Sequence->SetSequenceFlags(EMovieSceneSequenceFlags::None);
+		TestTrue(TEXT("No flags"), UMovieSceneSequenceExtensions::GetSequenceFlags(Sequence.Get()).IsEmpty());
+
+		UMovieSceneSequenceExtensions::SetSequenceFlag(Sequence.Get(), EMovieSceneSequenceFlags::Volatile, true);
+		UMovieSceneSequenceExtensions::SetSequenceFlag(Sequence.Get(), EMovieSceneSequenceFlags::LoopCuts, true);
+		TestTrue(TEXT("Native flags"), Sequence->GetFlags() == (EMovieSceneSequenceFlags::Volatile | EMovieSceneSequenceFlags::LoopCuts));
+		const TArray<EMovieSceneSequenceFlags> Flags = UMovieSceneSequenceExtensions::GetSequenceFlags(Sequence.Get());
+		TestEqual(TEXT("One entry per flag"), Flags.Num(), 2);
+		TestTrue(TEXT("Volatile listed"), Flags.Contains(EMovieSceneSequenceFlags::Volatile));
+		TestTrue(TEXT("Loop cuts listed"), Flags.Contains(EMovieSceneSequenceFlags::LoopCuts));
+
+		UMovieSceneSequenceExtensions::SetSequenceFlag(Sequence.Get(), EMovieSceneSequenceFlags::Volatile, false);
+		TestTrue(TEXT("Volatile cleared alone"), Sequence->GetFlags() == EMovieSceneSequenceFlags::LoopCuts);
+
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSequenceExtensions::SetSequenceFlag(Sequence.Get(), EMovieSceneSequenceFlags::None, true);
+			UMovieSceneSequenceExtensions::SetSequenceFlag(Sequence.Get(), EMovieSceneSequenceFlags::Volatile | EMovieSceneSequenceFlags::DynamicWeighting, true);
+		});
+		TestEqual(TEXT("Empty and combined flags rejected"), Errors.Num(), 2);
+		TestTrue(TEXT("Single flag errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("must be a single sequence flag")));
+		TestTrue(TEXT("Flags unchanged"), Sequence->GetFlags() == EMovieSceneSequenceFlags::LoopCuts);
+
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([]()
+		{
+			UMovieSceneSequenceExtensions::GetSequenceFlags(nullptr);
+			UMovieSceneSequenceExtensions::SetSequenceFlag(nullptr, EMovieSceneSequenceFlags::Volatile, true);
+		});
+		TestEqual(TEXT("One error per null call"), Errors.Num(), 2);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null sequence")));
+	});
 }
 
 #endif

@@ -160,7 +160,7 @@ void FCameraCutTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMo
 		FUIAction(
 			FExecuteAction::CreateSP(this, &FCameraCutTrackEditor::HandleToggleAutoArrangeSectionsExecute, CameraCutTrack),
 			FCanExecuteAction::CreateLambda([=]() { return CameraCutTrack != nullptr; }),
-			FIsActionChecked::CreateLambda([=]() { return CameraCutTrack->IsAutoManagingSections(); })
+			FIsActionChecked::CreateLambda([=]() { return CameraCutTrack->IsAutoArrangeSectionsEnabled(); })
 			),
 		"Edit",
 		EUserInterfaceActionType::ToggleButton
@@ -187,7 +187,7 @@ void FCameraCutTrackEditor::HandleToggleAutoArrangeSectionsExecute(UMovieSceneCa
 
 	CameraCutTrack->Modify();
 
-	CameraCutTrack->SetIsAutoManagingSections(!CameraCutTrack->IsAutoManagingSections());
+	CameraCutTrack->SetIsAutoManagingSections(!CameraCutTrack->IsAutoArrangeSectionsEnabled());
 
 	if (CameraCutTrack->IsAutoManagingSections())
 	{

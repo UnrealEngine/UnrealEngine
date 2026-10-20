@@ -3,12 +3,15 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Templates/SubclassOf.h"
 #include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieSceneTrackExtensions.generated.h"
 
 class FText;
 
+class UMovieSceneBlenderSystem;
+class UMovieSceneCameraCutTrack;
 class UMovieSceneTrack;
 class UMovieSceneSection;
 
@@ -166,6 +169,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API bool IsRowDeactivated(UMovieSceneTrack* Track, int32 RowIndex);
 
+	/** Whether overlapping camera cut sections blend between their cameras. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool GetCameraCutCanBlend(UMovieSceneCameraCutTrack* Track);
+
+	/** Set whether overlapping camera cut sections blend. Disabling it removes section overlaps and easing, as the editor does. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetCameraCutCanBlend(UMovieSceneCameraCutTrack* Track, bool bCanBlend);
+
+	/** Whether camera cut sections auto-arrange to fill gaps. Stays true on a track with more than one row, where auto-arrange is suspended. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool GetCameraCutAutoArrangeSections(UMovieSceneCameraCutTrack* Track);
+
+	/** Set whether camera cut sections auto-arrange. Enabling it on a single-row track closes gaps between sections, as the editor does. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetCameraCutAutoArrangeSections(UMovieSceneCameraCutTrack* Track, bool bAutoArrangeSections);
+
+	/** Get the system that blends the track's overlapping sections. Raises for a track without a choice of blender. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TSubclassOf<UMovieSceneBlenderSystem> GetBlenderSystem(UMovieSceneTrack* Track);
+
+	/** Set the system that blends the track's overlapping sections. Must be one of GetSupportedBlenderSystems. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetBlenderSystem(UMovieSceneTrack* Track, TSubclassOf<UMovieSceneBlenderSystem> BlenderSystem);
+
+	/** List the blender systems the track can use. Raises for a track without a choice of blender. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<TSubclassOf<UMovieSceneBlenderSystem>> GetSupportedBlenderSystems(UMovieSceneTrack* Track);
 };
 
 #undef UE_API

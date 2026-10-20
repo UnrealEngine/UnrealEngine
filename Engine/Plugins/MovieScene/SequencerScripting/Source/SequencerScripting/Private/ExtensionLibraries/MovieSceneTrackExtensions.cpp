@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneTrackExtensions.h"
+#include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
+#include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "Tracks/MovieSceneVectorTrack.h"
 #include "SequencerScriptingAccess.h"
+#include "Tracks/MovieSceneCameraCutTrack.h"
 #include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTrackExtensions)
@@ -249,6 +252,62 @@ bool UMovieSceneTrackExtensions::IsDeactivated(UMovieSceneTrack* Track)
 	return Track->IsEvalDisabled(/*bInCheckLocal=*/false);
 }
 
+bool UMovieSceneTrackExtensions::GetCameraCutCanBlend(UMovieSceneCameraCutTrack* Track)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetCameraCutCanBlend on a null track")))
+	{
+		return false;
+	}
+	return Track->bCanBlend;
+}
+
+void UMovieSceneTrackExtensions::SetCameraCutCanBlend(UMovieSceneCameraCutTrack* Track, bool bCanBlend)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetCameraCutCanBlend on a null track")))
+	{
+		return;
+	}
+	if (Track->bCanBlend == bCanBlend)
+	{
+		return;
+	}
+
+	Track->Modify();
+	Track->bCanBlend = bCanBlend;
+	if (!bCanBlend)
+	{
+		Track->RearrangeAllSections();
+	}
+}
+
+bool UMovieSceneTrackExtensions::GetCameraCutAutoArrangeSections(UMovieSceneCameraCutTrack* Track)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetCameraCutAutoArrangeSections on a null track")))
+	{
+		return false;
+	}
+	return Track->IsAutoArrangeSectionsEnabled();
+}
+
+void UMovieSceneTrackExtensions::SetCameraCutAutoArrangeSections(UMovieSceneCameraCutTrack* Track, bool bAutoArrangeSections)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetCameraCutAutoArrangeSections on a null track")))
+	{
+		return;
+	}
+	if (Track->IsAutoArrangeSectionsEnabled() == bAutoArrangeSections)
+	{
+		return;
+	}
+
+	Track->Modify();
+	Track->SetIsAutoManagingSections(bAutoArrangeSections);
+	if (Track->IsAutoManagingSections())
+	{
+		Track->RearrangeAllSections();
+	}
+}
+
 bool UMovieSceneTrackExtensions::IsRowDeactivated(UMovieSceneTrack* Track, int32 RowIndex)
 {
 	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call IsRowDeactivated on a null track")))
@@ -263,4 +322,56 @@ bool UMovieSceneTrackExtensions::IsRowDeactivated(UMovieSceneTrack* Track, int32
 	}
 
 	return Track->IsRowEvalDisabled(RowIndex, /*bInCheckLocal=*/false);
+}
+
+namespace
+{
+	IMovieSceneBlenderSystemSupport* GetBlenderSystemSupport(UMovieSceneTrack* Track, bool bRequireWritable, const TCHAR* NullMessage)
+	{
+		if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, bRequireWritable, NullMessage))
+		{
+			return nullptr;
+		}
+		IMovieSceneBlenderSystemSupport* BlenderSystemSupport = Cast<IMovieSceneBlenderSystemSupport>(Track);
+		if (!BlenderSystemSupport)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s has no choice of blender system"), *Track->GetClass()->GetName()));
+		}
+		return BlenderSystemSupport;
+	}
+}
+
+TSubclassOf<UMovieSceneBlenderSystem> UMovieSceneTrackExtensions::GetBlenderSystem(UMovieSceneTrack* Track)
+{
+	IMovieSceneBlenderSystemSupport* BlenderSystemSupport = GetBlenderSystemSupport(Track, false, TEXT("Cannot call GetBlenderSystem on a null track"));
+	return BlenderSystemSupport ? BlenderSystemSupport->GetBlenderSystem() : nullptr;
+}
+
+void UMovieSceneTrackExtensions::SetBlenderSystem(UMovieSceneTrack* Track, TSubclassOf<UMovieSceneBlenderSystem> BlenderSystem)
+{
+	IMovieSceneBlenderSystemSupport* BlenderSystemSupport = GetBlenderSystemSupport(Track, true, TEXT("Cannot call SetBlenderSystem on a null track"));
+	if (!BlenderSystemSupport)
+	{
+		return;
+	}
+	TArray<TSubclassOf<UMovieSceneBlenderSystem>> SupportedSystems;
+	BlenderSystemSupport->GetSupportedBlenderSystems(SupportedSystems);
+	if (!BlenderSystem || !SupportedSystems.Contains(BlenderSystem))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s is not a supported blender system for this track"), *GetNameSafe(BlenderSystem.Get())));
+		return;
+	}
+
+	Track->Modify();
+	BlenderSystemSupport->SetBlenderSystem(BlenderSystem);
+}
+
+TArray<TSubclassOf<UMovieSceneBlenderSystem>> UMovieSceneTrackExtensions::GetSupportedBlenderSystems(UMovieSceneTrack* Track)
+{
+	TArray<TSubclassOf<UMovieSceneBlenderSystem>> SupportedSystems;
+	if (IMovieSceneBlenderSystemSupport* BlenderSystemSupport = GetBlenderSystemSupport(Track, false, TEXT("Cannot call GetSupportedBlenderSystems on a null track")))
+	{
+		BlenderSystemSupport->GetSupportedBlenderSystems(SupportedSystems);
+	}
+	return SupportedSystems;
 }

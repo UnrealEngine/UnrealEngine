@@ -93,7 +93,7 @@ enum class EUpdateClockSource : uint8
 /**
  * Bitfield flags that define special behavior for any UMovieSceneSequence.
  */
-UENUM(Flags)
+UENUM(Flags, meta=(PythonType))
 enum class EMovieSceneSequenceFlags : uint8
 {
 	/** Symbolic entry for no flags */

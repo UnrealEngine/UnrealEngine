@@ -79,6 +79,9 @@ public:
 	/** Sets whether camera cut sections should automatically resize to fill gaps */
 	MOVIESCENETRACKS_API void SetIsAutoManagingSections(bool bInAutoArrangeSections);
 
+	/** @return Whether auto-arrange is turned on, even when it is suspended because the track has more than one row */
+	MOVIESCENETRACKS_API bool IsAutoArrangeSectionsEnabled() const;
+
 #if WITH_EDITOR
 	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
 #endif

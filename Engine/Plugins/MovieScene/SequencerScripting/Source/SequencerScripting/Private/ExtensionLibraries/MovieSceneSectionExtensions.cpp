@@ -30,6 +30,12 @@
 #include "MovieSceneBindingProxy.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Sections/MovieScene3DTransformSection.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
+#include "Tracks/MovieSceneCommonAnimationTrack.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "MovieSceneCommonHelpers.h"
 #include "Trace/Trace.inl"
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
@@ -802,6 +808,248 @@ bool UMovieSceneSectionExtensions::IsDeactivated(UMovieSceneSection* Section)
 	}
 
 	return false;
+}
+
+namespace
+{
+	FMovieSceneScriptingTransformChannels MakeScriptingTransformChannels(EMovieSceneTransformChannel Channels)
+	{
+		FMovieSceneScriptingTransformChannels Result;
+		Result.bTranslationX = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::TranslationX);
+		Result.bTranslationY = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::TranslationY);
+		Result.bTranslationZ = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::TranslationZ);
+		Result.bRotationX = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::RotationX);
+		Result.bRotationY = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::RotationY);
+		Result.bRotationZ = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::RotationZ);
+		Result.bScaleX = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::ScaleX);
+		Result.bScaleY = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::ScaleY);
+		Result.bScaleZ = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::ScaleZ);
+		Result.bWeight = EnumHasAnyFlags(Channels, EMovieSceneTransformChannel::Weight);
+		return Result;
+	}
+
+	EMovieSceneTransformChannel MakeTransformChannelFlags(const FMovieSceneScriptingTransformChannels& Channels)
+	{
+		EMovieSceneTransformChannel Result = EMovieSceneTransformChannel::None;
+		Result |= Channels.bTranslationX ? EMovieSceneTransformChannel::TranslationX : EMovieSceneTransformChannel::None;
+		Result |= Channels.bTranslationY ? EMovieSceneTransformChannel::TranslationY : EMovieSceneTransformChannel::None;
+		Result |= Channels.bTranslationZ ? EMovieSceneTransformChannel::TranslationZ : EMovieSceneTransformChannel::None;
+		Result |= Channels.bRotationX ? EMovieSceneTransformChannel::RotationX : EMovieSceneTransformChannel::None;
+		Result |= Channels.bRotationY ? EMovieSceneTransformChannel::RotationY : EMovieSceneTransformChannel::None;
+		Result |= Channels.bRotationZ ? EMovieSceneTransformChannel::RotationZ : EMovieSceneTransformChannel::None;
+		Result |= Channels.bScaleX ? EMovieSceneTransformChannel::ScaleX : EMovieSceneTransformChannel::None;
+		Result |= Channels.bScaleY ? EMovieSceneTransformChannel::ScaleY : EMovieSceneTransformChannel::None;
+		Result |= Channels.bScaleZ ? EMovieSceneTransformChannel::ScaleZ : EMovieSceneTransformChannel::None;
+		Result |= Channels.bWeight ? EMovieSceneTransformChannel::Weight : EMovieSceneTransformChannel::None;
+		return Result;
+	}
+
+	/** Returns the section before or after Section in the order the track matches root motion in, or null at either end. */
+	UMovieSceneSkeletalAnimationSection* FindNeighboringAnimationSection(const UMovieSceneCommonAnimationTrack& Track, const UMovieSceneSkeletalAnimationSection& Section, bool bPrevious)
+	{
+		TArray<UMovieSceneSection*> SortedSections(ObjectPtrDecay(Track.AnimationSections));
+		MovieSceneHelpers::SortConsecutiveSections(SortedSections);
+		const int32 Index = SortedSections.IndexOfByKey(&Section);
+		const int32 NeighborIndex = bPrevious ? Index - 1 : Index + 1;
+		return Index != INDEX_NONE && SortedSections.IsValidIndex(NeighborIndex) ? Cast<UMovieSceneSkeletalAnimationSection>(SortedSections[NeighborIndex]) : nullptr;
+	}
+
+	/** Matching and clearing rewrite the offsets of neighboring sections too, so every section is modified for undo. */
+	void ModifyAnimationSections(UMovieSceneCommonAnimationTrack& Track)
+	{
+		for (UMovieSceneSection* Section : Track.AnimationSections)
+		{
+			if (Section)
+			{
+				Section->Modify();
+			}
+		}
+	}
+}
+
+FMovieSceneSkeletalAnimationMatchSettings UMovieSceneSectionExtensions::GetSkeletalAnimationMatchSettings(UMovieSceneSkeletalAnimationSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot get match settings on a null section")))
+	{
+		return FMovieSceneSkeletalAnimationMatchSettings();
+	}
+
+	FMovieSceneSkeletalAnimationMatchSettings Settings;
+	Settings.BoneName = Section->MatchedBoneName;
+	Settings.bMatchWithPrevious = Section->bMatchWithPrevious;
+	Settings.bMatchTranslation = Section->bMatchTranslation;
+	Settings.bMatchIncludeZHeight = Section->bMatchIncludeZHeight;
+	Settings.bMatchRotationYaw = Section->bMatchRotationYaw;
+	Settings.bMatchRotationPitch = Section->bMatchRotationPitch;
+	Settings.bMatchRotationRoll = Section->bMatchRotationRoll;
+	return Settings;
+}
+
+void UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(UMovieSceneSkeletalAnimationSection* Section, const FMovieSceneSkeletalAnimationMatchSettings& Settings, int32 Frame)
+{
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot match a null section"));
+	if (!MovieScene)
+	{
+		return;
+	}
+	if (Settings.BoneName.IsNone())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Bone name is empty"));
+		return;
+	}
+	UMovieSceneCommonAnimationTrack* Track = Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
+	if (!Track)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not belong to an animation track"));
+		return;
+	}
+	UMovieSceneSkeletalAnimationSection* Neighbor = FindNeighboringAnimationSection(*Track, *Section, Settings.bMatchWithPrevious);
+	if (!Neighbor)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(Settings.bMatchWithPrevious
+			? TEXT("Section has no previous section to match with")
+			: TEXT("Section has no next section to match with"));
+		return;
+	}
+	const UAnimSequence* Animation = Cast<UAnimSequence>(Section->Params.Animation);
+	const UAnimSequence* NeighborAnimation = Cast<UAnimSequence>(Neighbor->Params.Animation);
+	if (!Animation || !NeighborAnimation)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Both sections must use an animation sequence"));
+		return;
+	}
+	for (const UAnimSequence* MatchedAnimation : { Animation, NeighborAnimation })
+	{
+		const USkeleton* Skeleton = MatchedAnimation->GetSkeleton();
+		if (!Skeleton || Skeleton->GetReferenceSkeleton().FindBoneIndex(Settings.BoneName) == INDEX_NONE)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Bone %s is not in the skeleton of %s"), *Settings.BoneName.ToString(), *MatchedAnimation->GetName()));
+			return;
+		}
+	}
+	FFrameNumber FrameTick;
+	if (!UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(Frame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution(), FrameTick))
+	{
+		return;
+	}
+
+	ModifyAnimationSections(*Track);
+	Section->bMatchWithPrevious = Settings.bMatchWithPrevious;
+	Section->bMatchTranslation = Settings.bMatchTranslation;
+	Section->bMatchIncludeZHeight = Settings.bMatchIncludeZHeight;
+	Section->bMatchRotationYaw = Settings.bMatchRotationYaw;
+	Section->bMatchRotationPitch = Settings.bMatchRotationPitch;
+	Section->bMatchRotationRoll = Settings.bMatchRotationRoll;
+	// The mesh component is not used when sampling bone transforms, so no binding or open editor is needed.
+	Section->MatchSectionByBoneTransform(nullptr, FFrameTime(FrameTick), MovieScene->GetTickResolution(), Settings.BoneName);
+}
+
+void UMovieSceneSectionExtensions::ClearSkeletalAnimationMatch(UMovieSceneSkeletalAnimationSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot clear the match on a null section")))
+	{
+		return;
+	}
+
+	if (UMovieSceneCommonAnimationTrack* Track = Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>())
+	{
+		ModifyAnimationSections(*Track);
+	}
+	else
+	{
+		Section->Modify();
+	}
+	Section->ClearMatchedOffsetTransforms();
+}
+
+FMovieSceneScriptingTransformChannels UMovieSceneSectionExtensions::GetTransformMask(UMovieScene3DTransformSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot get the transform mask on a null section")))
+	{
+		return FMovieSceneScriptingTransformChannels();
+	}
+	return MakeScriptingTransformChannels(Section->GetMask().GetChannels());
+}
+
+void UMovieSceneSectionExtensions::SetTransformMask(UMovieScene3DTransformSection* Section, const FMovieSceneScriptingTransformChannels& Channels)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot set the transform mask on a null section")))
+	{
+		return;
+	}
+	Section->Modify();
+	Section->SetMask(MakeTransformChannelFlags(Channels));
+}
+
+FMovieSceneScriptingTransformChannels UMovieSceneSectionExtensions::GetOriginOverrideMask(UMovieSceneSubSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot get the origin override mask on a null section")))
+	{
+		return FMovieSceneScriptingTransformChannels();
+	}
+	return MakeScriptingTransformChannels(Section->GetMask().GetChannels());
+}
+
+void UMovieSceneSectionExtensions::SetOriginOverrideMask(UMovieSceneSubSection* Section, const FMovieSceneScriptingTransformChannels& Channels)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot set the origin override mask on a null section")))
+	{
+		return;
+	}
+	const EMovieSceneTransformChannel Flags = MakeTransformChannelFlags(Channels);
+	if (EnumHasAnyFlags(Flags, EMovieSceneTransformChannel::Scale | EMovieSceneTransformChannel::Weight))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("An origin override only supports translation and rotation channels"));
+		return;
+	}
+	Section->Modify();
+	Section->SetMask(Flags);
+}
+
+float UMovieSceneSectionExtensions::GetThumbnailReferenceOffset(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot get the thumbnail offset on a null section")))
+	{
+		return 0.f;
+	}
+#if WITH_EDITORONLY_DATA
+	if (const UMovieSceneCameraCutSection* CameraCutSection = Cast<UMovieSceneCameraCutSection>(Section))
+	{
+		return CameraCutSection->GetThumbnailReferenceOffset();
+	}
+	if (const UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(Section))
+	{
+		return ShotSection->GetThumbnailReferenceOffset();
+	}
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Only camera cut and cinematic shot sections have a thumbnail offset"));
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Thumbnail offsets are only available in the editor"));
+#endif
+	return 0.f;
+}
+
+void UMovieSceneSectionExtensions::SetThumbnailReferenceOffset(UMovieSceneSection* Section, float OffsetSeconds)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot set the thumbnail offset on a null section")))
+	{
+		return;
+	}
+#if WITH_EDITORONLY_DATA
+	// Both setters call Modify themselves.
+	if (UMovieSceneCameraCutSection* CameraCutSection = Cast<UMovieSceneCameraCutSection>(Section))
+	{
+		CameraCutSection->SetThumbnailReferenceOffset(OffsetSeconds);
+		return;
+	}
+	if (UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(Section))
+	{
+		ShotSection->SetThumbnailReferenceOffset(OffsetSeconds);
+		return;
+	}
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Only camera cut and cinematic shot sections have a thumbnail offset"));
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Thumbnail offsets are only available in the editor"));
+#endif
 }
 
 template<>

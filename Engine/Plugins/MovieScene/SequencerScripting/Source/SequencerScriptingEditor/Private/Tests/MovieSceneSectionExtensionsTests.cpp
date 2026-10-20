@@ -5,7 +5,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -33,7 +35,9 @@
 #include "MovieSceneSection.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneBoolSection.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Sections/MovieSceneCameraCutSection.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "SequencerScriptingAccess.h"
@@ -42,7 +46,9 @@
 #include "Templates/UnrealTemplate.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Tracks/MovieSceneBoolTrack.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
@@ -58,6 +64,63 @@
 
 namespace UE::SequencerScripting::Tests
 {
+	/** A one-second transient animation on Skeleton that holds its Root bone at RootLocation. */
+	UAnimSequence* MakeRootAnimation(USkeleton* Skeleton, const FVector& RootLocation)
+	{
+		UAnimSequence* Animation = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		Animation->SetSkeleton(Skeleton);
+		IAnimationDataController& Controller = Animation->GetController();
+		Controller.OpenBracket(NSLOCTEXT("MovieSceneSectionExtensionsTests", "CreateAnimation", "Create animation"), /*bShouldTransact=*/false);
+		Controller.InitializeModel();
+		Controller.SetFrameRate(FFrameRate(30, 1), /*bShouldTransact=*/false);
+		Controller.SetNumberOfFrames(FFrameNumber(30), /*bShouldTransact=*/false);
+		Controller.AddBoneCurve(TEXT("Root"), /*bShouldTransact=*/false);
+		TArray<FVector> Locations;
+		Locations.Init(RootLocation, 31);
+		TArray<FQuat> Rotations;
+		Rotations.Init(FQuat::Identity, 31);
+		TArray<FVector> Scales;
+		Scales.Init(FVector::OneVector, 31);
+		Controller.SetBoneTrackKeys(TEXT("Root"), Locations, Rotations, Scales, /*bShouldTransact=*/false);
+		Controller.NotifyPopulated();
+		Controller.CloseBracket(/*bShouldTransact=*/false);
+		// Root motion matching samples compressed data, so it has to exist before the test matches.
+		Animation->CacheDerivedDataForCurrentPlatform();
+		Animation->WaitOnExistingCompression();
+		return Animation;
+	}
+
+	/** Two back-to-back skeletal animation sections whose Root bones are 100 units apart in X. */
+	struct FRootMotionMatchFixture
+	{
+		explicit FRootMotionMatchFixture(UMovieScene* MovieScene)
+		{
+			Skeleton.Reset(NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient));
+			{
+				FReferenceSkeletonModifier SkeletonModifier(Skeleton.Get());
+				SkeletonModifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
+			}
+			FirstAnimation.Reset(MakeRootAnimation(Skeleton.Get(), FVector(100.0, 0.0, 0.0)));
+			SecondAnimation.Reset(MakeRootAnimation(Skeleton.Get(), FVector::ZeroVector));
+
+			Track = MovieScene->AddTrack<UMovieSceneSkeletalAnimationTrack>();
+			First = CastChecked<UMovieSceneSkeletalAnimationSection>(Track->CreateNewSection());
+			Second = CastChecked<UMovieSceneSkeletalAnimationSection>(Track->CreateNewSection());
+			First->Params.Animation = FirstAnimation.Get();
+			Second->Params.Animation = SecondAnimation.Get();
+			Track->AddSection(*First);
+			Track->AddSection(*Second);
+			UMovieSceneSectionExtensions::SetRange(First, 0, 24);
+			UMovieSceneSectionExtensions::SetRange(Second, 24, 48);
+		}
+
+		TStrongObjectPtr<USkeleton> Skeleton;
+		TStrongObjectPtr<UAnimSequence> FirstAnimation;
+		TStrongObjectPtr<UAnimSequence> SecondAnimation;
+		UMovieSceneSkeletalAnimationTrack* Track = nullptr;
+		UMovieSceneSkeletalAnimationSection* First = nullptr;
+		UMovieSceneSkeletalAnimationSection* Second = nullptr;
+	};
 
 	struct FSectionAssetFixture
 	{
@@ -203,15 +266,19 @@ void FMovieSceneSectionExtensionsSpec::Define()
 			TEXT("GetStartFrame"), TEXT("GetEndFrame"), TEXT("HasStartFrame"), TEXT("HasEndFrame"),
 			TEXT("GetPreRollFrames"), TEXT("GetPostRollFrames"), TEXT("GetBlendType"), TEXT("GetCompletionMode"), TEXT("GetSectionRowIndex"),
 			TEXT("GetNumericChannels"), TEXT("GetKeys"), TEXT("GetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"),
-			TEXT("IsDeactivated") };
+			TEXT("IsDeactivated"),
+			TEXT("GetSkeletalAnimationMatchSettings"), TEXT("GetTransformMask"), TEXT("GetOriginOverrideMask"), TEXT("GetThumbnailReferenceOffset") };
 		const TArray<FString> WriteNames = { TEXT("SetCameraCutBinding"), TEXT("RemoveChannelKeyAtFrame"), TEXT("SetRange"), TEXT("SetStartFrameBounded"), TEXT("SetEndFrameBounded"),
 			TEXT("SetPreRollFrames"), TEXT("SetPostRollFrames"), TEXT("SetBlendType"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
-			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey") };
+			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"),
+			TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("SetTransformMask"), TEXT("SetOriginOverrideMask"), TEXT("SetThumbnailReferenceOffset") };
 		const TArray<FString> PythonOnlyNames = { TEXT("SetCameraCutBinding"), TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"), TEXT("RemoveChannelKeyAtFrame"), TEXT("GetPreRollFrames"), TEXT("SetPreRollFrames"), TEXT("GetPostRollFrames"),
 			TEXT("SetPostRollFrames"), TEXT("GetBlendType"), TEXT("SetBlendType"), TEXT("GetCompletionMode"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("GetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
-			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey") };
+			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"),
+			TEXT("GetSkeletalAnimationMatchSettings"), TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("GetTransformMask"), TEXT("SetTransformMask"),
+			TEXT("GetOriginOverrideMask"), TEXT("SetOriginOverrideMask"), TEXT("GetThumbnailReferenceOffset"), TEXT("SetThumbnailReferenceOffset") };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
@@ -227,7 +294,7 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 45);
+		TestEqual(TEXT("Tool count"), ToolCount, 54);
 	});
 
 	It("reports a section as deactivated through its own flag, its row or its track", [this]()
@@ -973,6 +1040,197 @@ void FMovieSceneSectionExtensionsSpec::Define()
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestFalse(TEXT("Redo start open"), Section->HasStartFrame());
 		TestFalse(TEXT("Redo end open"), Section->HasEndFrame());
+	});
+
+	It("reads and writes the channels a transform section animates", [this]()
+	{
+		UMovieScene3DTransformTrack* TransformTrack = Sequence->GetMovieScene()->AddTrack<UMovieScene3DTransformTrack>();
+		UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
+		TransformTrack->AddSection(*TransformSection);
+		const FMovieSceneScriptingTransformChannels Default = UMovieSceneSectionExtensions::GetTransformMask(TransformSection);
+		TestTrue(TEXT("New section animates translation"), Default.bTranslationX && Default.bTranslationY && Default.bTranslationZ);
+		TestTrue(TEXT("New section animates scale"), Default.bScaleX && Default.bScaleY && Default.bScaleZ);
+
+		FMovieSceneScriptingTransformChannels Channels;
+		Channels.bTranslationZ = true;
+		Channels.bRotationY = true;
+		Channels.bWeight = true;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([TransformSection, &Channels]()
+		{
+			UMovieSceneSectionExtensions::SetTransformMask(TransformSection, Channels);
+		});
+		TestTrue(TEXT("No errors"), Errors.IsEmpty());
+		TestTrue(TEXT("Native mask"), TransformSection->GetMask().GetChannels()
+			== (EMovieSceneTransformChannel::TranslationZ | EMovieSceneTransformChannel::RotationY | EMovieSceneTransformChannel::Weight));
+		const FMovieSceneScriptingTransformChannels ReadBack = UMovieSceneSectionExtensions::GetTransformMask(TransformSection);
+		TestTrue(TEXT("Enabled channels read back"), ReadBack.bTranslationZ && ReadBack.bRotationY && ReadBack.bWeight);
+		TestFalse(TEXT("Disabled channels read back"), ReadBack.bTranslationX || ReadBack.bRotationX || ReadBack.bScaleX);
+	});
+
+	It("reads and writes a sub-section origin override and rejects scale and weight", [this]()
+	{
+		UMovieSceneSubTrack* SubTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneSubTrack>();
+		UMovieSceneSubSection* SubSection = CastChecked<UMovieSceneSubSection>(SubTrack->CreateNewSection());
+		SubTrack->AddSection(*SubSection);
+		FMovieSceneScriptingTransformChannels Channels;
+		Channels.bTranslationX = true;
+		Channels.bRotationZ = true;
+		UMovieSceneSectionExtensions::SetOriginOverrideMask(SubSection, Channels);
+		const EMovieSceneTransformChannel Expected = EMovieSceneTransformChannel::TranslationX | EMovieSceneTransformChannel::RotationZ;
+		TestTrue(TEXT("Native mask"), SubSection->GetMask().GetChannels() == Expected);
+		const FMovieSceneScriptingTransformChannels ReadBack = UMovieSceneSectionExtensions::GetOriginOverrideMask(SubSection);
+		TestTrue(TEXT("Enabled channels read back"), ReadBack.bTranslationX && ReadBack.bRotationZ);
+		TestFalse(TEXT("Disabled channel reads back"), ReadBack.bTranslationY);
+
+		for (const bool bUseWeight : { false, true })
+		{
+			FMovieSceneScriptingTransformChannels Unsupported = Channels;
+			Unsupported.bScaleX = !bUseWeight;
+			Unsupported.bWeight = bUseWeight;
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([SubSection, &Unsupported]()
+			{
+				UMovieSceneSectionExtensions::SetOriginOverrideMask(SubSection, Unsupported);
+			});
+			TestTrue(TEXT("Unsupported channel rejected"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("only supports translation and rotation")));
+			TestTrue(TEXT("Mask unchanged"), SubSection->GetMask().GetChannels() == Expected);
+		}
+	});
+
+	It("reads and writes thumbnail offsets on camera cut and shot sections only", [this]()
+	{
+		UMovieSceneCameraCutTrack* CameraCutTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraCutTrack>();
+		UMovieSceneSection* CameraCutSection = CameraCutTrack->CreateNewSection();
+		CameraCutTrack->AddSection(*CameraCutSection);
+		UMovieSceneCinematicShotTrack* ShotTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneCinematicShotTrack>();
+		UMovieSceneSection* ShotSection = ShotTrack->CreateNewSection();
+		ShotTrack->AddSection(*ShotSection);
+
+		UMovieSceneSectionExtensions::SetThumbnailReferenceOffset(CameraCutSection, 1.5f);
+		UMovieSceneSectionExtensions::SetThumbnailReferenceOffset(ShotSection, 2.25f);
+		TestEqual(TEXT("Camera cut offset"), UMovieSceneSectionExtensions::GetThumbnailReferenceOffset(CameraCutSection), 1.5f);
+		TestEqual(TEXT("Shot offset"), UMovieSceneSectionExtensions::GetThumbnailReferenceOffset(ShotSection), 2.25f);
+
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetThumbnailReferenceOffset(Section.Get(), 1.f);
+		});
+		TestTrue(TEXT("Set rejects other sections"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Only camera cut and cinematic shot sections")));
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::GetThumbnailReferenceOffset(Section.Get());
+		});
+		TestTrue(TEXT("Get rejects other sections"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Only camera cut and cinematic shot sections")));
+	});
+
+	It("matches a skeletal animation section's root to the previous section and clears it", [this]()
+	{
+		UE::SequencerScripting::Tests::FRootMotionMatchFixture Fixture(Sequence->GetMovieScene());
+		FMovieSceneSkeletalAnimationMatchSettings Settings;
+		Settings.BoneName = TEXT("Root");
+		Settings.bMatchWithPrevious = true;
+		Settings.bMatchIncludeZHeight = true;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 24);
+		});
+		TestTrue(TEXT("No errors"), Errors.IsEmpty());
+		TestEqual(TEXT("Offset closes the root gap"), Fixture.Second->MatchedLocationOffset, FVector(100.0, 0.0, 0.0), 0.01f);
+		const FMovieSceneSkeletalAnimationMatchSettings ReadBack = UMovieSceneSectionExtensions::GetSkeletalAnimationMatchSettings(Fixture.Second);
+		TestEqual(TEXT("Bone read back"), ReadBack.BoneName, FName(TEXT("Root")));
+		TestTrue(TEXT("Direction read back"), ReadBack.bMatchWithPrevious);
+		TestTrue(TEXT("Z height read back"), ReadBack.bMatchIncludeZHeight);
+
+		UMovieSceneSectionExtensions::ClearSkeletalAnimationMatch(Fixture.Second);
+		TestTrue(TEXT("Offset cleared"), Fixture.Second->MatchedLocationOffset.IsNearlyZero());
+		TestTrue(TEXT("Bone cleared"), UMovieSceneSectionExtensions::GetSkeletalAnimationMatchSettings(Fixture.Second).BoneName.IsNone());
+	});
+
+	It("rejects a root motion match without a neighbor, bone or animation sequence", [this]()
+	{
+		UE::SequencerScripting::Tests::FRootMotionMatchFixture Fixture(Sequence->GetMovieScene());
+		FMovieSceneSkeletalAnimationMatchSettings Settings;
+		Settings.BoneName = TEXT("Root");
+
+		Settings.bMatchWithPrevious = true;
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.First, Settings, 0);
+		});
+		TestTrue(TEXT("No previous section"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("no previous section")));
+
+		Settings.bMatchWithPrevious = false;
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 48);
+		});
+		TestTrue(TEXT("No next section"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("no next section")));
+
+		Settings.bMatchWithPrevious = true;
+		Settings.BoneName = NAME_None;
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 24);
+		});
+		TestTrue(TEXT("Empty bone"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Bone name is empty")));
+
+		Settings.BoneName = TEXT("Pelvis");
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 24);
+		});
+		TestTrue(TEXT("Missing bone"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Bone Pelvis is not in the skeleton")));
+
+		Settings.BoneName = TEXT("Root");
+		Fixture.First->Params.Animation = nullptr;
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Fixture, &Settings]()
+		{
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 24);
+		});
+		TestTrue(TEXT("Neighbor without an animation sequence"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("must use an animation sequence")));
+		TestTrue(TEXT("No offset after rejections"), Fixture.Second->MatchedLocationOffset.IsNearlyZero());
+		TestTrue(TEXT("No bone after rejections"), Fixture.Second->MatchedBoneName.IsNone());
+	});
+
+	It("raises for null sections in the transform, origin, thumbnail and match accessors", [this]()
+	{
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([]()
+		{
+			UMovieSceneSectionExtensions::GetTransformMask(nullptr);
+			UMovieSceneSectionExtensions::SetTransformMask(nullptr, FMovieSceneScriptingTransformChannels());
+			UMovieSceneSectionExtensions::GetOriginOverrideMask(nullptr);
+			UMovieSceneSectionExtensions::SetOriginOverrideMask(nullptr, FMovieSceneScriptingTransformChannels());
+			UMovieSceneSectionExtensions::GetThumbnailReferenceOffset(nullptr);
+			UMovieSceneSectionExtensions::SetThumbnailReferenceOffset(nullptr, 0.f);
+			UMovieSceneSectionExtensions::GetSkeletalAnimationMatchSettings(nullptr);
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(nullptr, FMovieSceneSkeletalAnimationMatchSettings(), 0);
+			UMovieSceneSectionExtensions::ClearSkeletalAnimationMatch(nullptr);
+		});
+		TestEqual(TEXT("One error per call"), Errors.Num(), 9);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null section")));
+	});
+
+	It("records a root motion match in the caller's transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UE::SequencerScripting::Tests::FRootMotionMatchFixture Fixture(Sequence->GetMovieScene());
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		FMovieSceneSkeletalAnimationMatchSettings Settings;
+		Settings.BoneName = TEXT("Root");
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSectionExtensionsTests", "MatchSection", "Match section"));
+			UMovieSceneSectionExtensions::MatchSkeletalAnimationSection(Fixture.Second, Settings, 24);
+		}
+		TestFalse(TEXT("Matched"), Fixture.Second->MatchedBoneName.IsNone());
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Match undone"), Fixture.Second->MatchedBoneName.IsNone());
+		TestTrue(TEXT("Offset undone"), Fixture.Second->MatchedLocationOffset.IsNearlyZero());
 	});
 }
 

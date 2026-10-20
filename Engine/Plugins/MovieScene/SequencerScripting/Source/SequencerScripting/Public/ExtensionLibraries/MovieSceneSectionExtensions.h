@@ -8,6 +8,7 @@
 #include "Misc/FrameTime.h"
 #include "MovieSceneTimeUnit.h"
 #include "ExtensionLibraries/MovieSceneNumericChannelTypes.h"
+#include "ExtensionLibraries/MovieSceneSectionScriptingTypes.h"
 #include "ToolsetCore/ToolsetProvider.h"
 
 #include "Channels/MovieSceneChannelProxy.h"
@@ -24,6 +25,7 @@ struct FMovieSceneChannel;
 class UMovieSceneSection;
 class UMovieSceneSkeletalAnimationSection;
 class UMovieSceneCameraCutSection;
+class UMovieScene3DTransformSection;
 struct FMovieSceneBindingProxy;
 
 #define UE_API SEQUENCERSCRIPTING_API
@@ -390,6 +392,10 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void SetSkeletalAnimation(UMovieSceneSkeletalAnimationSection* Section, const FString& AnimationAssetPath);
 
+	/** Get the settings the section was last matched with. BoneName is None when the section is not matched. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FMovieSceneSkeletalAnimationMatchSettings GetSkeletalAnimationMatchSettings(UMovieSceneSkeletalAnimationSection* Section);
+
 	/**
 	 * Get whether this section is skipped during evaluation because it is inactive, or because its track row or track has been deactivated. Local mute and solo are not included.
 	 *
@@ -398,6 +404,42 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API bool IsDeactivated(UMovieSceneSection* Section);
+
+	/**
+	 * Offset the section's root motion so Settings.BoneName lines up with the previous or next section on the track at Frame.
+	 * Frame is in display-rate frames; to match with the previous section, use a frame where both sections overlap or
+	 * the section's start frame. Replaces any earlier match. Both sections must use animation sequences.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void MatchSkeletalAnimationSection(UMovieSceneSkeletalAnimationSection* Section, const FMovieSceneSkeletalAnimationMatchSettings& Settings, int32 Frame);
+
+	/** Remove the section's match offsets and reset its match bone. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void ClearSkeletalAnimationMatch(UMovieSceneSkeletalAnimationSection* Section);
+
+	/** Get the channels a 3D transform section animates. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FMovieSceneScriptingTransformChannels GetTransformMask(UMovieScene3DTransformSection* Section);
+
+	/** Set the channels a 3D transform section animates. Disabled channels keep their keys. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetTransformMask(UMovieScene3DTransformSection* Section, const FMovieSceneScriptingTransformChannels& Channels);
+
+	/** Get the transform channels a shot or subsequence section's origin override animates. Scale and weight are always false. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FMovieSceneScriptingTransformChannels GetOriginOverrideMask(UMovieSceneSubSection* Section);
+
+	/** Set the transform channels a shot or subsequence section's origin override animates. Only translation and rotation are supported. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetOriginOverrideMask(UMovieSceneSubSection* Section, const FMovieSceneScriptingTransformChannels& Channels);
+
+	/** Get the time of a camera cut or cinematic shot section's thumbnail, in seconds from the section start. Editor only. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API float GetThumbnailReferenceOffset(UMovieSceneSection* Section);
+
+	/** Set the time of a camera cut or cinematic shot section's thumbnail, in seconds from the section start. Editor only. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetThumbnailReferenceOffset(UMovieSceneSection* Section, float OffsetSeconds);
 
 	/**
 	* Find all channels that belong to the specified UMovieSceneSection. Some sections have many channels (such as

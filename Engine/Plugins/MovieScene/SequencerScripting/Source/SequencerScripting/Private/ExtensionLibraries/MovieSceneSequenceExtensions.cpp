@@ -1815,3 +1815,53 @@ bool UMovieSceneSequenceExtensions::AreMarkedFramesLocked(UMovieSceneSequence* S
 	return false;
 }
 
+
+TArray<EMovieSceneSequenceFlags> UMovieSceneSequenceExtensions::GetSequenceFlags(UMovieSceneSequence* Sequence)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Sequence, false, TEXT("Cannot call GetSequenceFlags on a null sequence")))
+	{
+		return {};
+	}
+
+	const UEnum* FlagsEnum = StaticEnum<EMovieSceneSequenceFlags>();
+	const EMovieSceneSequenceFlags SequenceFlags = Sequence->GetFlags();
+	TArray<EMovieSceneSequenceFlags> Result;
+	for (uint32 Bit = 1; Bit <= MAX_uint8; Bit <<= 1)
+	{
+		const EMovieSceneSequenceFlags Flag = static_cast<EMovieSceneSequenceFlags>(Bit);
+		if (EnumHasAnyFlags(SequenceFlags, Flag) && FlagsEnum->IsValidEnumValue(Bit))
+		{
+			Result.Add(Flag);
+		}
+	}
+	return Result;
+}
+
+void UMovieSceneSequenceExtensions::SetSequenceFlag(UMovieSceneSequence* Sequence, EMovieSceneSequenceFlags Flag, bool bEnabled)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Sequence, true, TEXT("Cannot call SetSequenceFlag on a null sequence")))
+	{
+		return;
+	}
+	const uint8 FlagValue = static_cast<uint8>(Flag);
+	if (FlagValue == 0 || !FMath::IsPowerOfTwo(FlagValue) || !StaticEnum<EMovieSceneSequenceFlags>()->IsValidEnumValue(FlagValue))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Flag must be a single sequence flag"));
+		return;
+	}
+
+	EMovieSceneSequenceFlags NewFlags = Sequence->GetFlags();
+	if (bEnabled)
+	{
+		EnumAddFlags(NewFlags, Flag);
+	}
+	else
+	{
+		EnumRemoveFlags(NewFlags, Flag);
+	}
+	if (NewFlags != Sequence->GetFlags())
+	{
+		Sequence->Modify();
+		Sequence->SetSequenceFlags(NewFlags);
+	}
+}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneMarkedFrame.h"
 #include "MovieSceneObjectBindingID.h" // for EMovieSceneObjectBindingSpace
 #include "MovieSceneTrack.h"
@@ -811,6 +812,14 @@ public:
 	/** Copy all binding IDs stored under a tag. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FMovieSceneObjectBindingID> FindBindingsByTag(UMovieSceneSequence* Sequence, FName TagName);
+
+	/** List the evaluation flags set on the sequence, one entry per flag. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<EMovieSceneSequenceFlags> GetSequenceFlags(UMovieSceneSequence* Sequence);
+
+	/** Set or clear one evaluation flag. Set Volatile on any sequence that will be changed procedurally at runtime. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetSequenceFlag(UMovieSceneSequence* Sequence, EMovieSceneSequenceFlags Flag, bool bEnabled);
 
 	/*
 	 * Set marks and mark ranges locked
