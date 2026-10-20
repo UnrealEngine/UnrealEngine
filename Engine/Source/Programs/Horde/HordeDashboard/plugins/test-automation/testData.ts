@@ -1637,6 +1637,37 @@ export class TestDataHandler {
         return testStreamRef.getAllTestMetaValues(key)?.sort((a, b) => a.localeCompare(b)) ?? [];
     }
 
+    /// Lowercase teams with no results in current stream
+    get streamTeamsWithoutResults(): Set<string> {
+
+        const state = this.filterState;
+        const testStreamRef = state.stream ? this.testStreams.get(state.stream) : undefined;
+        if (!testStreamRef) {
+            return new Set();
+        }
+
+        // assume results until the stream status is loaded
+        const status = this.testStatus.get(state.stream!);
+        if (!status || this.queryLoading || this.subQueryLoading || this.testDataQueryLoading) {
+            return new Set();
+        }
+
+        const tested = status.tests;
+        const teams = new Set<string>();
+        const withResults = new Set<string>();
+        for (const test of testStreamRef.tests) {
+            if (!test.team) {
+                continue;
+            }
+            const team = test.team.toLowerCase();
+            teams.add(team);
+            if (tested?.has(test)) {
+                withResults.add(team);
+            }
+        }
+        return teams.difference(withResults);
+    }
+
     /// Tests that match current filters
     get filteredTests(): TestNameRef[] {
 

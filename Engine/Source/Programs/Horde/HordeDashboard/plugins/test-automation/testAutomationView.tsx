@@ -317,9 +317,15 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     const missingTeams = selectedTeams.filter(t => isNone(t) ? !hasNoTeamTests : !lowerTeams.has(t.toLowerCase()));
     const isMissing = (team: string) => missingTeams.some(t => t.toLowerCase() === team.toLowerCase());
     const findSelected = (team: string) => selectedTeams.find(t => t.toLowerCase() === team.toLowerCase());
-    const allTeams = teams.concat(missingTeams.filter(t => !isNone(t))).sort((a, b) => a.localeCompare(b));
+    // missing teams first, teams without results in this stream last
+    const noResultTeams = handler.streamTeamsWithoutResults;
+    const isDemoted = (t: string) => !isMissing(t) && noResultTeams.has(t.toLowerCase());
+    const rank = (t: string) => isMissing(t) ? 0 : isDemoted(t) ? 2 : 1;
+    const allTeams = teams.concat(missingTeams.filter(t => !isNone(t))).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     if (hasNoTeamTests || selectedTeams.some(isNone)) {
-        allTeams.push(NoMetaValue);
+        const noTeamRank = isMissing(NoMetaValue) ? 0 : 1;
+        const index = allTeams.findIndex(t => rank(t) > noTeamRank);
+        allTeams.splice(index < 0 ? allTeams.length : index, 0, NoMetaValue);
     }
     const teamLabel = (team: string) => team === NoMetaValue ? "No team" : team;
 
@@ -354,7 +360,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                 <Stack grow style={{ minHeight: 0, overflowY: "auto" }}>
                 {allTeams.map(team => <TooltipHost key={`team_${team}`} content={isMissing(team) ? "meta key or value(s) missing in this stream" : undefined} directionalHint={DirectionalHint.rightCenter}>
                     <DefaultButton text={isMissing(team) ? `! ${teamLabel(team)}` : teamLabel(team)} title={isMissing(team) ? undefined : teamLabel(team)}
-                    styles={{ root: { width: "100%", textAlign: "left", backgroundColor: "transparent", borderRadius: 6, border: isMissing(team) ? `1px solid ${getStatusColors().get(StatusColor.Failure)}` : "none", borderLeft: !!findSelected(team) && !isMissing(team) ? `4px solid ${theme.palette.themePrimary}` : undefined }, rootHovered: { backgroundColor: "rgba(128, 128, 128, 0.3)" }, rootChecked: { backgroundColor: "rgba(128, 128, 128, 0.5)" }, rootCheckedHovered: { backgroundColor: "rgba(128, 128, 128, 0.55)" } }}
+                    styles={{ root: { width: "100%", textAlign: "left", backgroundColor: "transparent", borderRadius: 6, opacity: isDemoted(team) ? 0.55 : undefined, color: isDemoted(team) ? theme.palette.neutralTertiary : undefined, border: isMissing(team) ? `1px solid ${getStatusColors().get(StatusColor.Failure)}` : "none", borderLeft: !!findSelected(team) && !isMissing(team) ? `4px solid ${theme.palette.themePrimary}` : undefined }, rootHovered: { backgroundColor: "rgba(128, 128, 128, 0.3)" }, rootChecked: { backgroundColor: "rgba(128, 128, 128, 0.5)" }, rootCheckedHovered: { backgroundColor: "rgba(128, 128, 128, 0.55)" } }}
                     checked={!!findSelected(team)} onClick={() => toggleTeam(team)} onDoubleClick={() => selectOnlyTeam(team)} />
                 </TooltipHost>)}
                 </Stack>
