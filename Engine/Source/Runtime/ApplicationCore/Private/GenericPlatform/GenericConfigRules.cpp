@@ -3,7 +3,6 @@
 #include "GenericPlatform/GenericConfigRules.h"
 #include "Containers/StringConv.h"
 #include "String/ParseLines.h"
-#include "String/ParseTokens.h"
 #include "String/RemoveFrom.h"
 #include "Containers/StringConv.h"
 #include "Internationalization/Regex.h"
@@ -88,15 +87,18 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 
 			case EConfRuleState::ExecTrue:
 			{
-				if (Command.Equals(TEXT("else")))
+				if (Command.Equals(TEXT("else")) || Command.Equals(TEXT("elseif")))
 				{
 					CurrentState = EConfRuleState::FindEnd;
+					return;
 				}
-				else if (Command.Equals(TEXT("endif")))
+				if (Command.Equals(TEXT("endif")))
 				{
 					CurrentState = StateStack.Pop();
+					return;
 				}
-				return;
+				// fall through so commands inside the taken branch execute
+				break;
 			}
 
 			case EConfRuleState::FindElse:
@@ -128,8 +130,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 				{
 					CurrentState = EConfRuleState::FindEnd;
 
-					TArray<FStringView> Conditions;
-					UE::String::ParseTokensMultiple(line, TConstArrayView<TCHAR>({ ',','(',')' }), Conditions);
+					TArray<FStringView> Conditions = ConfigRulesUtil::ParseSegments(ConfigRulesUtil::RemoveSurrounds(line, TEXT("("), TEXT(")")), TEXT(","), TEXT("(\""), TEXT(")\""));
 					if (Conditions.Num() > 0)
 					{
 						bool bConditionTrue = ConfigRulesUtil::EvaluateConditions(ConfigRuleVars, Conditions);
@@ -143,12 +144,15 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 				if (Command.Equals(TEXT("endif")))
 				{
 					CurrentState = StateStack.Pop();
+					return;
 				}
 				if (Command.Equals(TEXT("else")) || Command.Equals(TEXT("elseif")))
 				{
 					UE_LOGF(LogConfigRules, Error, "ConfigRules: unexpected %ls while handling false condition!", *FString(Command));
+					return;
 				}
-				return;
+				// fall through so commands inside the else branch execute
+				break;
 			}
 			case EConfRuleState::FindEnd:
 			{
@@ -218,17 +222,17 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			}
 			else if (Command.Equals(TEXT("if")))
 			{
-				// if:(SourceType=SRC_DeviceMake,CompareType=CMP_Equal,MatchString="samsung")
+				// if:((SourceType=SRC_DeviceMake,CompareType=CMP_Equal,MatchString="samsung")[,(SourceType=,CompareType=,MatchString=),...])
 				// ... commands for true for all conditions
-				// elseif:(SourceType=SRC_DeviceMake,CompareType=CMP_Equal,MatchString="Google")
+				// elseif:((SourceType=SRC_DeviceMake,CompareType=CMP_Equal,MatchString="Google"))
 				// ... commands for true for all conditions
 				// else:
 				// ... commands for false for any condition
-				// end:
+				// endif:
 				StateStack.Push(CurrentState);
 				CurrentState = EConfRuleState::FindEnd;
 
-				TArray<FStringView> Conditions = ConfigRulesUtil::ParseSegments(Line, TEXT(","), TEXT("(\""), TEXT(")\""));
+				TArray<FStringView> Conditions = ConfigRulesUtil::ParseSegments(ConfigRulesUtil::RemoveSurrounds(line, TEXT("("), TEXT(")")), TEXT(","), TEXT("(\""), TEXT(")\""));
 				if (!Conditions.IsEmpty())
 				{
 					const bool bConditionTrue = ConfigRulesUtil::EvaluateConditions(ConfigRuleVars, Conditions);
@@ -476,7 +480,10 @@ static bool ConfigRulesUtil::EvaluateConditions(TMap<FString, FString>& Variable
 		}
 		else if (SourceType.Equals(TEXT("SRC_CommandLine")))
 		{
-			checkNoEntry();
+			// not supported here.
+			UE_LOGF(LogConfigRules, Error, "ConfigRules: SRC_CommandLine is not supported, condition evaluates false");
+			bConditionTrue = false;
+			break;
 		}
 		else if (FString* Found = Variables.Find(SourceType))
 		{
@@ -488,6 +495,10 @@ static bool ConfigRulesUtil::EvaluateConditions(TMap<FString, FString>& Variable
 		}
 		else
 		{
+			if (SourceType.IsEmpty())
+			{
+				UE_LOGF(LogConfigRules, Error, "ConfigRules: condition missing SourceType: %ls", *FString(Condition));
+			}
 			bConditionTrue = false;
 			break;
 		}
@@ -611,6 +622,7 @@ static bool ConfigRulesUtil::EvaluateConditions(TMap<FString, FString>& Variable
 			}
 			else
 			{
+				UE_LOGF(LogConfigRules, Warning, "ConfigRules: unknown CompareType '%ls' in condition: %ls", *CompareType, *FString(Condition));
 				bConditionTrue = false;
 				break;
 			}
