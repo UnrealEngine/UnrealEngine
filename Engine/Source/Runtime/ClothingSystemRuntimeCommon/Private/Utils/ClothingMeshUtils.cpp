@@ -4,6 +4,7 @@
 
 #include "ClothPhysicalMeshData.h"
 
+#include "Algo/Heapify.h"
 #include "Math/UnrealMathUtility.h"
 #include "Logging/LogMacros.h"
 #include "Async/ParallelFor.h"
