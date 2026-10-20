@@ -54,6 +54,7 @@ class FReadSchemaRegistry
 	static constexpr uint32 Capacity = 1 << 16;
 	std::atomic<const FSchemaBatch*> Slots[Capacity]{};
 	std::atomic<uint32> Counter{};
+	std::atomic<uint32> NumMounted{};
 
 public:
 	FReadSchemaRegistry()
@@ -71,6 +72,8 @@ public:
 			if (Slots[Idx].load(std::memory_order_relaxed) == nullptr &&
 				Slots[Idx].compare_exchange_strong(Null, Batch, std::memory_order_acq_rel))
 			{
+				NumMounted.fetch_add(1, std::memory_order_acq_rel);
+
 				FSchemaBatchId Out;
 				Out.Idx = static_cast<uint16>(Idx);
 				return Out;
@@ -85,8 +88,11 @@ public:
 	{
 		const FSchemaBatch* Batch = &Get(Id);
 		verify(Slots[Id.Idx].compare_exchange_strong(Batch, nullptr, std::memory_order_acq_rel));
+		NumMounted.fetch_sub(1, std::memory_order_release);
 		return Batch;
 	}
+
+	uint32 GetNumMounted() const { return NumMounted.load(std::memory_order_acquire); }
 
 	const FSchemaBatch& Get(FSchemaBatchId Id) const
 	{
@@ -112,6 +118,11 @@ FSchemaBatchId MountReadSchemas(const FSchemaBatch* Batch)
 const FSchemaBatch* UnmountReadSchemas(FSchemaBatchId Id)
 {
 	return GReadSchemas.Unmount(Id);
+}
+
+uint32 NumMountedReadSchemas()
+{
+	return GReadSchemas.GetNumMounted();
 }
 
 uint32 NumStructSchemas(FSchemaBatchId Batch)

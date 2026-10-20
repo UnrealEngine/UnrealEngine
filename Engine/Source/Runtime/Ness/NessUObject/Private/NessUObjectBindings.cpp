@@ -309,6 +309,14 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
+void DrainBindings()
+{
+	if (GUE.Factories)
+	{
+		GUE.Factories->ExpiredBindings.Drain();
+	}
+}
+
 void DropStruct(FBindId Id, const UStruct* Struct)
 {
 	// Todo: Drop Defaults, Drop non native inner ids

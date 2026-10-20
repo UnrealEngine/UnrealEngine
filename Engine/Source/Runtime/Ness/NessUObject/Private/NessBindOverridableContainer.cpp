@@ -3,6 +3,7 @@
 #include "NessBindOverridableContainer.h"
 #include "NessBindArray.h"
 #include "NessBindContainerHelper.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
@@ -536,9 +537,8 @@ void FOverridableArrayBindings::Unbind(FBindId Id, FArrayProperty*)
 	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		// Todo: leak, load plans
-		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
+		GUE.Factories->ExpiredBindings.Push(MoveTemp(Cached));
 		Bindings.Remove(Id);
 	}
 }

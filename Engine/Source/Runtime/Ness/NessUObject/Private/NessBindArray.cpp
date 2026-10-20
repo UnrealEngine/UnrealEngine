@@ -233,10 +233,9 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 	if (!Info.IsTrivial())
 	{
 		// Non Trivials are unique and not shared, so there is no refcount to drop
-		// Todo: leak, load plans reference the binding directly and blueprint regeneration
-		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		//IItemRangeBinding* Binding = const_cast<IItemRangeBinding*>(&RangeMember.RangeBindings[0].AsItemBinding());
-		//FMemory::Free(Binding);
+		const IItemRangeBinding& Binding = RangeMember.RangeBindings[0].AsItemBinding();
+		GUE.Factories->ExpiredBindings.Push(TUniquePtr<FRefCountedItemRangeBinding>(
+			const_cast<FRefCountedItemRangeBinding*>(static_cast<const FRefCountedItemRangeBinding*>(&Binding))));
 	}
 	// Shared leaf bindings are factory members and never released
 	else if (!HasAny<LeafMask>(Inner->GetCastFlags()))
@@ -244,9 +243,7 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 		TUniquePtr<FRefCountedItemRangeBinding>& Cached = Trivials.FindChecked(Info);
 		if (--Cached->RefCount == 0)
 		{
-			// Todo: leak, load plans reference the binding directly and blueprint regeneration
-			// drops mid-load, corrupting live batches. Leak it until load plans are handled
-			(void)Cached.Release();
+			GUE.Factories->ExpiredBindings.Push(MoveTemp(Cached));
 			Trivials.Remove(Info);
 		}
 	}
@@ -254,6 +251,9 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 
 void FArrayPropertyBindings::UnbindStaticArray(FBindId StaticArrayId, uint32 ArrayDim, uint32 ElementSize)
 {
+	// The wrapper schema is dropped first, its footer references the range binding
+	GUE.Schemas.DropStruct(StaticArrayId);
+
 	// if the array dim is bigger than the max member declaration
 	// then the static array will be bound as a struct with one range binding
 	// otherwise it will be bound a regular struct with members which simply needs to be dropped
@@ -262,7 +262,6 @@ void FArrayPropertyBindings::UnbindStaticArray(FBindId StaticArrayId, uint32 Arr
 		uint64 Key = static_cast<uint64>(ArrayDim) << 32 | ElementSize;
 		RangeUnbindLargeStaticArray(Key);
 	}
-	GUE.Schemas.DropStruct(StaticArrayId);
 }
 
 void FArrayPropertyBindings::RangeUnbindLargeStaticArray(uint64 Key)
@@ -270,9 +269,7 @@ void FArrayPropertyBindings::RangeUnbindLargeStaticArray(uint64 Key)
 	TUniquePtr<FRefCountedItemRangeBinding>& Cached = LargeStaticArrays.FindChecked(Key);
 	if (--Cached->RefCount == 0)
 	{
-		// Todo: leak, load plans reference the binding directly and blueprint regeneration
-		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		(void)Cached.Release();
+		GUE.Factories->ExpiredBindings.Push(MoveTemp(Cached));
 		LargeStaticArrays.Remove(Key);
 	}
 }

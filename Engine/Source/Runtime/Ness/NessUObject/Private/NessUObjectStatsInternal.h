@@ -32,6 +32,15 @@ struct FUObjectLoadStats
 	std::atomic<uint32> NumBoundMetaSchemas = 0;
 	// UpdateLoadPlans calls, needed once newly bound schemas must be loadable.
 	std::atomic<uint32> NumUpdatedLoadPlans = 0;
+	// Dropped bindings handed to the drain queue.
+	std::atomic<uint32> NumFreedBindings = 0;
+	// Freed bindings destroyed at once because no read schemas were mounted.
+	std::atomic<uint32> NumImmediateBindingFrees = 0;
+	// Freed bindings parked because live load plans could still reference them.
+	std::atomic<uint32> NumParkedBindings = 0;
+	// Parked bindings destroyed once no read schemas were mounted.
+	std::atomic<uint32> NumDrainedBindings = 0;
+	std::atomic<uint32> PeakParkedBindings = 0;
 };
 
 FUObjectLoadStats& GetUObjectLoadStats();

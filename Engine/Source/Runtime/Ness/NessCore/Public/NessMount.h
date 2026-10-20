@@ -18,6 +18,8 @@ UE_API const FSchemaBatch*		ValidateSchemas(FMemoryView Schemas);
 UE_API FSchemaBatchId			MountReadSchemas(const FSchemaBatch* Schemas);
 UE_API const FSchemaBatch*		UnmountReadSchemas(FSchemaBatchId Batch);
 
+UE_INTERNAL UE_API uint32		NumMountedReadSchemas();
+
 UE_API uint32					NumStructSchemas(FSchemaBatchId Batch);
 UE_API const FStructSchema&		ResolveStructSchema(FSchemaBatchId Batch, FStructSchemaId Id);
 UE_API const FEnumSchema&		ResolveEnumSchema(FSchemaBatchId Batch, FEnumSchemaId Id);

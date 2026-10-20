@@ -7,6 +7,7 @@
 #include "NessMount.h"
 #include "NessParse.h"
 #include "NessPrint.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessSpecify.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDiffInternal.h"
@@ -1024,6 +1025,7 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 void FLinkerSandbox::ClearLoadedNessPackages()
 {
 	LoadingNessPackages.Empty();
+	DrainBindings();
 }
 
 TArray<UPackage*> FLinkerSandbox::LoadPackages(const TCHAR* Kind)
@@ -2005,6 +2007,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", GetUObjectLoadStats().NumLoadedPropertyBags.load());
 	UE_LOGFMT(LogNessUObject, Display, "Bound meta schemas:   {NumMetaBound}", GetUObjectLoadStats().NumBoundMetaSchemas.load());
 	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", GetUObjectLoadStats().NumUpdatedLoadPlans.load());
+	UE_LOGFMT(LogNessUObject, Display, "Freed bindings:       {NumFreed} ({NumImmediate} immediate, {NumParked} parked, {NumDrained} drained, {NumLeft} still parked, peak {Peak} parked)",
+		GetUObjectLoadStats().NumFreedBindings.load(), GetUObjectLoadStats().NumImmediateBindingFrees.load(), GetUObjectLoadStats().NumParkedBindings.load(),
+		GetUObjectLoadStats().NumDrainedBindings.load(), GUE.Factories->ExpiredBindings.Num(), GetUObjectLoadStats().PeakParkedBindings.load());
 	UE_LOGFMT(LogNessUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Override diffs:       {NumOverrideDiffs}", NumOverrideDiffs);

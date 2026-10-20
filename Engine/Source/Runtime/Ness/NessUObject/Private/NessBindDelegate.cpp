@@ -2,6 +2,7 @@
 
 #include "NessBindDelegate.h"
 #include "NessBindContainerHelper.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectRuntime.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "UObject/UnrealType.h"
@@ -383,9 +384,8 @@ void FSparseDelegateBindings::Unbind(FBindId Id)
 	TUniquePtr<FRefCountedCustomBinding>& Cached = Bindings.FindChecked(Id);
 	if (--Cached->RefCount == 0)
 	{
-		// Todo: leak, load plans
-		(void)Cached.Release();
 		GUE.Customs.DropStruct(Id);
+		GUE.Factories->ExpiredBindings.Push(MoveTemp(Cached));
 		Bindings.Remove(Id);
 	}
 }

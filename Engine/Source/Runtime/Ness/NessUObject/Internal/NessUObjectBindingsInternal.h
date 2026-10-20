@@ -64,6 +64,9 @@ bool			BindStructSchema(FBindId Id, const UStruct* Struct);
 void			BindStructDefaults(FBindId Id, const UStruct* Struct);
 void			DropStruct(FBindId Id, const UStruct* Struct);
 
+// Destroys bindings dropped while read schemas were mounted, once none are, temporary API
+void			DrainBindings();
+
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);
 void			DropEnum(FEnumId Id, const UEnum* Enum);
 

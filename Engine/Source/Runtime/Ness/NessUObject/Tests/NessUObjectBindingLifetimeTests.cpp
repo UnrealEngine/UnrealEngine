@@ -3,11 +3,16 @@
 #if WITH_TESTS
 
 #include "Math/Vector.h"
+#include "NessDrainBinding.h"
 #include "NessBindMap.h"
 #include "NessBindOverridableContainer.h"
+#include "NessMount.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectStatsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"
+#include "Logging/StructuredLog.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/Function.h"
 #include "Tests/TestHarnessAdapter.h"
@@ -606,6 +611,214 @@ TEST_CASE_NAMED(FNessUObjectStaticArrayLifetimeTest, "System::Core::Serializatio
 		CHECK(GUE.Customs.FindStruct(Baseline.MemberId) != nullptr);
 		DropStruct(IdA2, StructA);
 		CHECK(Baseline.IsExternalState());
+	}
+}
+
+namespace
+{
+
+struct FTrackedBinding final : FRefCountedCustomBinding
+{
+	explicit FTrackedBinding(int32& InNumAlive) : NumAlive(InNumAlive) { ++NumAlive; }
+	virtual ~FTrackedBinding() override { --NumAlive; }
+
+	using ICustomBinding::DiffCustom;
+	virtual void SaveCustom(FMemberBuilder&, const void*, FBaseline, const FSaveContext&) override {}
+	virtual void LoadCustom(void*, FStructLoadView, ECustomLoadMethod) const override {}
+	virtual bool DiffCustom(const void*, const void*, const FBindContext&) const override { return false; }
+
+	int32& NumAlive;
+};
+
+// Mounting only stores the pointer, a placeholder is enough to hold the mounted count above zero
+struct FScopedFakeMount
+{
+	FScopedFakeMount() : Batch(MountReadSchemas(reinterpret_cast<const FSchemaBatch*>(&Placeholder))) {}
+	~FScopedFakeMount() { Unmount(); }
+
+	FScopedFakeMount(const FScopedFakeMount&) = delete;
+	FScopedFakeMount& operator=(const FScopedFakeMount&) = delete;
+
+	void Unmount()
+	{
+		if (bMounted)
+		{
+			UnmountReadSchemas(Batch);
+			bMounted = false;
+		}
+	}
+
+	uint8			Placeholder = 0;
+	FSchemaBatchId	Batch;
+	bool			bMounted = true;
+};
+
+} // namespace
+
+TEST_CASE_NAMED(FNessUObjectLoadPlanLifetimeTest, "System::Core::Serialization::Ness::UObject::LoadPlanLifetime", "[Core][Ness]")
+{
+	if (NumMountedReadSchemas() != 0)
+	{
+		UE_LOGFMT(LogNessUObject, Warning, "Skipping LoadPlanLifetime, {Num} read schemas are mounted by the host", NumMountedReadSchemas());
+		return;
+	}
+
+	SECTION("QueueDefersUntilUnmountedAndDrained")
+	{
+		int32 NumAlive = 0;
+		FBindingDrainQueue ExpiredBindings;
+
+		{
+			FScopedFakeMount Mount;
+			CHECK(NumMountedReadSchemas() >= 1);
+
+			ExpiredBindings.Push(TUniquePtr<FRefCountedCustomBinding>(new FTrackedBinding(NumAlive)));
+			CHECK(NumAlive == 1);
+			CHECK(ExpiredBindings.Num() == 1);
+
+			// Draining while mounted frees nothing
+			ExpiredBindings.Drain();
+			CHECK(NumAlive == 1);
+
+			// Unmounting alone frees nothing, the owner of the mount drains
+			Mount.Unmount();
+			CHECK(NumAlive == 1);
+		}
+
+		ExpiredBindings.Drain();
+		CHECK(NumAlive == 0);
+		CHECK(ExpiredBindings.Num() == 0);
+
+		// Nothing mounted, freed at once
+		ExpiredBindings.Push(TUniquePtr<FRefCountedCustomBinding>(new FTrackedBinding(NumAlive)));
+		CHECK(NumAlive == 0);
+		CHECK(ExpiredBindings.Num() == 0);
+	}
+
+	SECTION("FreeDrainsEarlierParkedBindings")
+	{
+		int32 NumAlive = 0;
+		FBindingDrainQueue ExpiredBindings;
+
+		{
+			FScopedFakeMount Mount;
+			ExpiredBindings.Push(TUniquePtr<FRefCountedCustomBinding>(new FTrackedBinding(NumAlive)));
+			CHECK(NumAlive == 1);
+		}
+
+		// Unmounted: this free also reclaims what was parked while mounted
+		ExpiredBindings.Push(TUniquePtr<FRefCountedCustomBinding>(new FTrackedBinding(NumAlive)));
+		CHECK(NumAlive == 0);
+		CHECK(ExpiredBindings.Num() == 0);
+	}
+
+	SECTION("SetBindingParkedWhileMounted")
+	{
+		FPropertyBagPropertyDesc SetDescA(MakeUniqueMemberName(TEXT("SetInt")), EPropertyBagContainerType::Set, EPropertyBagPropertyType::Int64);
+		FPropertyBagPropertyDesc SetDescB(MakeUniqueMemberName(TEXT("SetInt")), EPropertyBagContainerType::Set, EPropertyBagPropertyType::Int64);
+		FPropertyBagPropertyDesc PadDescB(MakeUniqueMemberName(TEXT("Pad")), EPropertyBagPropertyType::Int64);
+		const UPropertyBag* BagA = UPropertyBag::GetOrCreateFromDescs({SetDescA});
+		const UPropertyBag* BagB = UPropertyBag::GetOrCreateFromDescs({SetDescB, PadDescB});
+
+		FCustomShapeBaseline Baseline(BagA);
+		CHECK(Baseline.IsExternalState());
+
+		FBindingDrainQueue& ExpiredBindings = GUE.Factories->ExpiredBindings;
+		const uint32 NumParkedBefore = ExpiredBindings.Num();
+		// An external same-shaped binding keeps the shared one alive, nothing to park
+		const uint32 ExpectedParked = Baseline.External ? 0 : 1;
+
+		FBindId IdA = BindTransientStruct(BagA);
+		FBindId IdB = BindTransientStruct(BagB);
+		const ICustomBinding* Dropped = GUE.Customs.FindStruct(Baseline.MemberId);
+		CHECK(Dropped != nullptr);
+
+		{
+			FScopedFakeMount Mount;
+
+			// The registry entries go at once, only the destruction is deferred
+			DropStruct(IdA, BagA);
+			DropStruct(IdB, BagB);
+			CHECK(Baseline.IsExternalState());
+			CHECK(ExpiredBindings.Num() == NumParkedBefore + ExpectedParked);
+
+			// A rebind during the mount builds a fresh binding while the parked one still holds its memory
+			FBindId IdA2 = BindTransientStruct(BagA);
+			const ICustomBinding* Rebound = GUE.Customs.FindStruct(Baseline.MemberId);
+			CHECK(Rebound != nullptr);
+			if (!Baseline.External)
+			{
+				CHECK(Rebound != Dropped);
+			}
+			DropStruct(IdA2, BagA);
+			CHECK(ExpiredBindings.Num() == NumParkedBefore + 2 * ExpectedParked);
+		}
+
+		ExpiredBindings.Drain();
+		CHECK(ExpiredBindings.Num() == 0);
+		CHECK(Baseline.IsExternalState());
+	}
+}
+
+TEST_CASE_NAMED(FNessUObjectNonTrivialArrayLifetimeTest, "System::Core::Serialization::Ness::UObject::NonTrivialArrayLifetime", "[Core][Ness]")
+{
+	if (NumMountedReadSchemas() != 0)
+	{
+		UE_LOGFMT(LogNessUObject, Warning, "Skipping NonTrivialArrayLifetime, {Num} read schemas are mounted by the host", NumMountedReadSchemas());
+		return;
+	}
+
+	FBindingDrainQueue& ExpiredBindings = GUE.Factories->ExpiredBindings;
+	// Flush anything parked by earlier tests so the drained counts below are exact
+	ExpiredBindings.Drain();
+
+	// Non trivial array bindings are unique per property and unbound through the member's own
+	// range binding, a wrong element would double free or leak the nested ones
+	auto CheckDropFreesOncePerRange = [&ExpiredBindings](const UPropertyBag* Bag, uint32 NumRanges)
+	{
+		FBindId Id = BindTransientStruct(Bag);
+		const IItemRangeBinding* Bound = GetFirstRangeBindingInstance(Id);
+		CHECK(Bound != nullptr);
+
+		const FUObjectLoadStats& Stats = GetUObjectLoadStats();
+		const uint32 NumFreedBefore = Stats.NumFreedBindings.load();
+		const uint32 NumParkedStatBefore = Stats.NumParkedBindings.load();
+		const uint32 NumDrainedBefore = Stats.NumDrainedBindings.load();
+		const uint32 NumParkedBefore = ExpiredBindings.Num();
+		FBindId Rebound = FBindId();
+		{
+			FScopedFakeMount Mount;
+			DropStruct(Id, Bag);
+			CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
+
+			// Every range binding was handed to the queue and none destroyed while mounted
+			CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + NumRanges);
+			CHECK(Stats.NumParkedBindings.load() == NumParkedStatBefore + NumRanges);
+			CHECK(ExpiredBindings.Num() == NumParkedBefore + NumRanges);
+
+			// A rebind builds fresh bindings while the parked ones still hold their memory
+			Rebound = BindTransientStruct(Bag);
+			CHECK(Rebound == Id);
+			CHECK(GetFirstRangeBindingInstance(Rebound) != Bound);
+			DropStruct(Rebound, Bag);
+			CHECK(ExpiredBindings.Num() == NumParkedBefore + 2 * NumRanges);
+		}
+
+		ExpiredBindings.Drain();
+		CHECK(ExpiredBindings.Num() == 0);
+		CHECK(Stats.NumDrainedBindings.load() == NumDrainedBefore + 2 * NumRanges);
+	};
+
+	SECTION("SingleRange")
+	{
+		FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(TEXT("StrArray")), EPropertyBagContainerType::Array, EPropertyBagPropertyType::String);
+		CheckDropFreesOncePerRange(UPropertyBag::GetOrCreateFromDescs({Desc}), 1);
+	}
+
+	SECTION("NestedRanges")
+	{
+		FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(TEXT("StrArrayArray")), FPropertyBagContainerTypes({EPropertyBagContainerType::Array, EPropertyBagContainerType::Array}), EPropertyBagPropertyType::String, nullptr);
+		CheckDropFreesOncePerRange(UPropertyBag::GetOrCreateFromDescs({Desc}), 2);
 	}
 }
 

@@ -222,8 +222,7 @@ void FOptionalBindings::Unbind(FRangeMemberBinding Member, FProperty* Inner)
 	TUniquePtr<FRefCountedItemRangeBinding>* Cached = Bindings.Find(FParameterBinding(Key));
 	if (Cached && --(*Cached)->RefCount == 0)
 	{
-		// Todo: Leak
-		(void)Cached->Release();
+		GUE.Factories->ExpiredBindings.Push(MoveTemp(*Cached));
 		Bindings.Remove(FParameterBinding(Key));
 	}
 }

@@ -131,7 +131,9 @@ static void EndHooks(UPTRINT Key)
 		FScopeLock Lock(&GHooksMapLock);
 		GHooksMap.RemoveAndCopyValue(Key, Hooks);
 	}
+	// The hooks own the batch loader and its mount, bindings dropped during the load can only be destroyed after it
 	delete Hooks;
+	DrainBindings();
 }
 
 void HooksSystemInit()

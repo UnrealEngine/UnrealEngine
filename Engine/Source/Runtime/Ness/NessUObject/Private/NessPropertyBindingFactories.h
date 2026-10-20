@@ -10,6 +10,7 @@
 // NessBindContainerHelper.h (never on this file), which is what lets FPropertyBindingFactories
 // aggregate them below regardless of which of these headers a translation unit includes first.
 #include "NessBindArray.h"
+#include "NessDrainBinding.h"
 #include "NessBindOverridableContainer.h"
 #include "NessBindSet.h"
 #include "NessBindMap.h"
@@ -118,6 +119,8 @@ struct FPropertyBindingFactories
 	FRangeBindingAllocator				PersistentRanges;
 	// Scratch for range arrays that only live for one bind batch, reset by the batch drivers
 	FRangeBindingAllocator				BindScratch;
+	// Declared before the factories so it is destroyed after them, their dtors may still park bindings
+	FBindingDrainQueue					ExpiredBindings;
 
 	FArrayPropertyBindings				Arrays;
 	FOverridableArrayBindings			OverridableArrays;

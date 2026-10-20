@@ -2,6 +2,7 @@
 
 #include "NessBindMap.h"
 #include "NessBindOverridableContainer.h"
+#include "NessPropertyBindingFactories.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Ness
@@ -71,14 +72,12 @@ FBindId UnbindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FBindId Cus
 	FBindId PairId = Cached.PairId;
 	if (--Cached.Binding->RefCount == 0)
 	{
-		// Todo: leak, load plans reference the binding directly and blueprint regeneration
-		// drops mid-load, corrupting live batches. Leak it until load plans are handled
-		(void)Cached.Binding.Release();
 		GUE.Customs.DropStruct(CustomId);
 		if (Cached.bBoundDefault)
 		{
 			GUE.Defaults.Drop(CustomId);
 		}
+		GUE.Factories->ExpiredBindings.Push(MoveTemp(Cached.Binding));
 		Cache.Remove(CustomId);
 	}
 	return PairId;
