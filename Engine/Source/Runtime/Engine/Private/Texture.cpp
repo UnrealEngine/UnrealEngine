@@ -780,8 +780,15 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 #endif // #if WITH_EDITORONLY_DATA
 
 	// check TC_ CompressionSettings that should have SRGB off
-	const bool bPreventSRGB = CompressionSettings == TC_Alpha || CompressionSettings == TC_Normalmap || CompressionSettings == TC_Masks || 
+	bool bPreventSRGB = CompressionSettings == TC_Alpha || CompressionSettings == TC_Normalmap || CompressionSettings == TC_Masks || 
 		UE::TextureDefines::IsHDR(CompressionSettings);
+#if WITH_EDITORONLY_DATA
+	// Grayscale and Displacementmap with a G16 source output G16, which has no sRGB format
+	if ((CompressionSettings == TC_Grayscale || CompressionSettings == TC_Displacementmap) && Source.IsValid() && Source.GetFormat() == TSF_G16)
+	{
+		bPreventSRGB = true;
+	}
+#endif
 	if (bPreventSRGB && SRGB == true)
 	{
 		SRGB = false;
@@ -4505,6 +4512,12 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 		TextureFormatName = NameBGRA8;
 	}
 	
+	// sRGB only exists for 8 bit and BC formats, RHIs read G16 as linear
+	if ((TextureFormatName == NameG16) && FormatSettings.SRGB)
+	{
+		UE_LOGF(LogTexture, Warning, "SRGB is not supported for G16, texture will be sampled as linear. Needs resave with SRGB off : %ls", *Texture->GetPathName());
+	}
+
 	// remap 32F to 16F if not supported :
 	if ( !bSupportFilteredFloat32Textures &&
 		( TextureFormatName == NameR32F || TextureFormatName == NameRGBA32F ) )
