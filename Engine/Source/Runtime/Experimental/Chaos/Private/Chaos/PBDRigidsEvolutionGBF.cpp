@@ -1315,7 +1315,11 @@ void FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier(FReal Dt)
 {
 	if (MidPhaseModifiers != nullptr && !MidPhaseModifiers->IsEmpty())
 	{
-		UE::Tasks::Wait(CollisionDetector.GetBroadPhase().GetBroadToNarrowTasks());
+		const TArray<UE::Tasks::FTask>& BroadToNarrowTasks = CollisionDetector.GetBroadPhase().GetBroadToNarrowTasks();
+		if (!AreTasksCompleted(BroadToNarrowTasks))
+		{
+			UE::Tasks::Wait(BroadToNarrowTasks);
+		}
 
 		// Consolidate midphases from parallel threads into the main lists held by the allocator.
 		// This makes them accessible to MidPhaseModifiers.

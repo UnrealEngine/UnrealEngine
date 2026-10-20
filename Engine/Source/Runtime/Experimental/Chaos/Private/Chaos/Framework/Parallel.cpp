@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Framework/Parallel.h"
+#include "Algo/AllOf.h"
 #include "Async/ParallelFor.h"
+#include "Tasks/Task.h"
 #include "Framework/Threading.h"
 #include "ChaosDebugDraw/ChaosDDContext.h"
 
@@ -218,6 +220,11 @@ bool Chaos::ShouldExecuteTasks(int32 InInstanceNum)
 		return true;
 	}
 	return false;
+}
+
+bool Chaos::AreTasksCompleted(const TArray<UE::Tasks::FTask>& Tasks)
+{
+	return Algo::AllOf(Tasks, [](const UE::Tasks::FTask& Task) { return Task.IsCompleted(); });
 }
 
 

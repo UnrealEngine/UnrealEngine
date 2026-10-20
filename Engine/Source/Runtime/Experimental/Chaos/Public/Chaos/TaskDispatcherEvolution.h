@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/Framework/Parallel.h"
 #include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/PendingSpatialData.h"
 #include "HAL/Event.h"
@@ -315,11 +316,14 @@ public:
 	// We never know what a callback is going to use.
 	void WaitIntegrationComplete()
 	{
-		TArray<UE::Tasks::FTask> Tasks = { UpdateViewTask };
-		Tasks.Reserve(IntegrationPendingTasks.Num() + KinematicPendingTasks.Num() + 1);
-		Tasks.Append(IntegrationPendingTasks);
-		Tasks.Append(KinematicPendingTasks);
-		UE::Tasks::Wait(Tasks);
+		if (!UpdateViewTask.IsCompleted() || !Chaos::AreTasksCompleted(IntegrationPendingTasks) || !Chaos::AreTasksCompleted(KinematicPendingTasks))
+		{
+			TArray<UE::Tasks::FTask> Tasks = { UpdateViewTask };
+			Tasks.Reserve(IntegrationPendingTasks.Num() + KinematicPendingTasks.Num() + 1);
+			Tasks.Append(IntegrationPendingTasks);
+			Tasks.Append(KinematicPendingTasks);
+			UE::Tasks::Wait(Tasks);
+		}
 		UpdateViewTask = UE::Tasks::FTask();
 		IntegrationPendingTasks.Reset();
 		KinematicPendingTasks.Reset();

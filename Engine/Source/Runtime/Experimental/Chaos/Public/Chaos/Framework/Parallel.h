@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
+#include "Tasks/TaskFwd.h"
 #include "Templates/Function.h"
 
 namespace Chaos
@@ -19,6 +21,12 @@ namespace Chaos
 	 * @param InInstanceNum The total number of instance that should be spread through the tasks.  It will be compared to GlobalSmallBatchSize.
 	 */
 	bool CHAOS_API ShouldExecuteTasks(int32 InInstanceNum);
+
+	/**
+	 * Returns true if every task is completed (empty handles count as completed).
+	 * Check this before waiting on a task collection: UE::Tasks::Wait launches a task even when there is nothing to wait for.
+	 */
+	bool CHAOS_API AreTasksCompleted(const TArray<UE::Tasks::FTask>& Tasks);
 
 	CHAOS_API extern bool bSingleWorkerPhysics;
 	CHAOS_API extern int32 MaxNumWorkers;
