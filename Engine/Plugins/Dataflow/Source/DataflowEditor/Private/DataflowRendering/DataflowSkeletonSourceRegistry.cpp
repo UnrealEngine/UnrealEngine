@@ -13,17 +13,18 @@ namespace UE::Dataflow
 		return Instance;
 	}
 
-	void FSkeletonSourceRegistry::Register(const FName& ConnectionType, FHasReferenceSkeletonFunc HasReferenceSkeletonFunc, FReadReferenceSkeletonFunc ReadReferenceSkeletonFunc)
+	void FSkeletonSourceRegistry::Register(const FName& ConnectionType, const FName& SourceName,
+		FHasReferenceSkeletonFunc HasReferenceSkeletonFunc, FReadReferenceSkeletonFunc ReadReferenceSkeletonFunc)
 	{
-		if (!ensure(!ConnectionType.IsNone() && HasReferenceSkeletonFunc && ReadReferenceSkeletonFunc))
+		if (!ensure(!ConnectionType.IsNone() && !SourceName.IsNone() && HasReferenceSkeletonFunc && ReadReferenceSkeletonFunc))
 		{
 			return;
 		}
 
-		FSkeletonSource SkeletonSource{ ConnectionType, MoveTemp(HasReferenceSkeletonFunc), MoveTemp(ReadReferenceSkeletonFunc) };
-		if (FSkeletonSource* const ExistingSkeletonSource = SkeletonSources.FindByPredicate([&ConnectionType](const FSkeletonSource& Source)
+		FSkeletonSource SkeletonSource{ ConnectionType, SourceName, MoveTemp(HasReferenceSkeletonFunc), MoveTemp(ReadReferenceSkeletonFunc) };
+		if (FSkeletonSource* const ExistingSkeletonSource = SkeletonSources.FindByPredicate([&ConnectionType, &SourceName](const FSkeletonSource& Source)
 			{
-				return Source.ConnectionType == ConnectionType;
+				return Source.ConnectionType == ConnectionType && Source.SourceName == SourceName;
 			}))
 		{
 			*ExistingSkeletonSource = MoveTemp(SkeletonSource);
@@ -34,36 +35,36 @@ namespace UE::Dataflow
 		}
 	}
 
-	void FSkeletonSourceRegistry::Unregister(const FName& ConnectionType)
+	void FSkeletonSourceRegistry::Unregister(const FName& ConnectionType, const FName& SourceName)
 	{
-		SkeletonSources.RemoveAll([&ConnectionType](const FSkeletonSource& Source)
+		SkeletonSources.RemoveAll([&ConnectionType, &SourceName](const FSkeletonSource& Source)
 		{
-			return Source.ConnectionType == ConnectionType;
-		});
-	}
-
-	const FSkeletonSourceRegistry::FSkeletonSource* FSkeletonSourceRegistry::FindSkeletonSource(const FName& ConnectionType) const
-	{
-		return SkeletonSources.FindByPredicate([&ConnectionType](const FSkeletonSource& Source)
-		{
-			return Source.ConnectionType == ConnectionType;
+			return Source.ConnectionType == ConnectionType && Source.SourceName == SourceName;
 		});
 	}
 
 	bool FSkeletonSourceRegistry::HasReferenceSkeleton(const FDataflowOutput& Output, FContext& Context) const
 	{
-		if (const FSkeletonSource* const SkeletonSource = FindSkeletonSource(Output.GetType()))
+		const FName ConnectionType = Output.GetType();
+		for (const FSkeletonSource& SkeletonSource : SkeletonSources)
 		{
-			return SkeletonSource->HasReferenceSkeletonFunc(Output, Context);
+			if (SkeletonSource.ConnectionType == ConnectionType && SkeletonSource.HasReferenceSkeletonFunc(Output, Context))
+			{
+				return true;
+			}
 		}
 		return false;
 	}
 
 	bool FSkeletonSourceRegistry::ReadReferenceSkeleton(const FDataflowOutput& Output, FContext& Context, FReferenceSkeleton& OutReferenceSkeleton) const
 	{
-		if (const FSkeletonSource* const SkeletonSource = FindSkeletonSource(Output.GetType()))
+		const FName ConnectionType = Output.GetType();
+		for (const FSkeletonSource& SkeletonSource : SkeletonSources)
 		{
-			return SkeletonSource->ReadReferenceSkeletonFunc(Output, Context, OutReferenceSkeleton);
+			if (SkeletonSource.ConnectionType == ConnectionType && SkeletonSource.ReadReferenceSkeletonFunc(Output, Context, OutReferenceSkeleton))
+			{
+				return true;
+			}
 		}
 		return false;
 	}

@@ -34,6 +34,11 @@ namespace UE::Dataflow::Private
 {
 	namespace
 	{
+		const FName SkeletalMeshSourceName("SkeletalMesh");
+		const FName SkeletonSourceName("Skeleton");
+		const FName DataflowMeshSourceName("DataflowMesh");
+		const FName GeometryCollectionSourceName("GeometryCollection");
+
 		template<typename T>
 		const T* ReadObjectOutput(const FDataflowOutput& Output, FContext& Context)
 		{
@@ -356,19 +361,19 @@ namespace UE::Dataflow::Private
 	void RegisterBuiltInSkeletonSources()
 	{
 		FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
-		Registry.Register<TObjectPtr<USkeletalMesh>>(&HasSkeletalMeshReferenceSkeleton, &ReadSkeletalMeshReferenceSkeleton);
-		Registry.Register<TObjectPtr<USkeleton>>(&HasSkeletonReferenceSkeleton, &ReadSkeletonReferenceSkeleton);
-		Registry.Register<TObjectPtr<UDataflowMesh>>(&HasDataflowMeshReferenceSkeleton, &ReadDataflowMeshReferenceSkeleton);
-		Registry.Register<FManagedArrayCollection>(&HasCollectionReferenceSkeleton, &ReadCollectionReferenceSkeleton);
+		Registry.Register<TObjectPtr<USkeletalMesh>>(SkeletalMeshSourceName, &HasSkeletalMeshReferenceSkeleton, &ReadSkeletalMeshReferenceSkeleton);
+		Registry.Register<TObjectPtr<USkeleton>>(SkeletonSourceName, &HasSkeletonReferenceSkeleton, &ReadSkeletonReferenceSkeleton);
+		Registry.Register<TObjectPtr<UDataflowMesh>>(DataflowMeshSourceName, &HasDataflowMeshReferenceSkeleton, &ReadDataflowMeshReferenceSkeleton);
+		Registry.Register<FManagedArrayCollection>(GeometryCollectionSourceName, &HasCollectionReferenceSkeleton, &ReadCollectionReferenceSkeleton);
 	}
 
 	void UnregisterBuiltInSkeletonSources()
 	{
 		FSkeletonSourceRegistry& Registry = FSkeletonSourceRegistry::GetInstance();
-		Registry.Unregister<TObjectPtr<USkeletalMesh>>();
-		Registry.Unregister<TObjectPtr<USkeleton>>();
-		Registry.Unregister<TObjectPtr<UDataflowMesh>>();
-		Registry.Unregister<FManagedArrayCollection>();
+		Registry.Unregister<TObjectPtr<USkeletalMesh>>(SkeletalMeshSourceName);
+		Registry.Unregister<TObjectPtr<USkeleton>>(SkeletonSourceName);
+		Registry.Unregister<TObjectPtr<UDataflowMesh>>(DataflowMeshSourceName);
+		Registry.Unregister<FManagedArrayCollection>(GeometryCollectionSourceName);
 	}
 
 	const FName FDataflowSkeletonOutputVisualizer::SkipVisualizationMetaData = TEXT("DataflowSkipVisualization");
