@@ -3394,37 +3394,41 @@ void BuildOrCopyClothingData(
 		{
 			continue;
 		}
-		
-		TArray<FClothBufferIndexMapping> Mappings;
-
+	
 		constexpr int32 Stride = sizeof(FMeshToMeshVertData);
-		
-		int32 NumVertices = 0; // Upper bound
-			
+
 		const int32 NumSections = LOD->Mesh->Surfaces.Num();
+
+		TArray<FClothBufferIndexMapping> Mappings;
+		Mappings.SetNumZeroed(NumSections);
+
+		int32 NumClothVertices = 0; // Upper bound
+
 		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
+			const UE::Mutable::Private::FCloth& Cloth = LOD->Mesh->ClothSections[SectionIndex];
+			if (!Cloth.IsValid())
+			{
+				continue;
+			}
+
 			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
 					
 			FClothBufferIndexMapping Mapping;
 			Mapping.BaseVertexIndex = RenderSection.BaseVertexIndex;
-			Mapping.MappingOffset = NumVertices;
+			Mapping.MappingOffset = NumClothVertices;
 			Mapping.LODBiasStride = RenderSection.NumVertices;
 					
-			Mappings.Add(Mapping);
-						
-			NumVertices += RenderSection.NumVertices;
+			Mappings[SectionIndex] = Mapping;
+
+			NumClothVertices += RenderSection.NumVertices;
 			
 			// Cloth hack. Initialize to something dummy (size is an upper bound). During streaming this data will be set correctly.
-			const UE::Mutable::Private::FCloth& Cloth = LOD->Mesh->ClothSections[SectionIndex];
-			if (Cloth.IsValid())
-			{
-				RenderSection.ClothMappingDataLODs.SetNum(1);
-				RenderSection.ClothMappingDataLODs[0].SetNumUninitialized(RenderSection.NumVertices);
-			}
+			RenderSection.ClothMappingDataLODs.SetNum(1);
+			RenderSection.ClothMappingDataLODs[0].SetNumUninitialized(RenderSection.NumVertices);
 		}
 			
-		RenderLOD.ClothVertexBuffer.SetMetadata(Mappings, Stride, NumVertices);
+		RenderLOD.ClothVertexBuffer.SetMetadata(Mappings, Stride, NumClothVertices);
 	}
 	
 	// Residents

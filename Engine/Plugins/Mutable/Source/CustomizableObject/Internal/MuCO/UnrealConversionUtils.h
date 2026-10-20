@@ -195,7 +195,8 @@ namespace UnrealConversionUtils
 	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	
 	
-	void ClothVertexBuffers(
+	/** @return True if the cloth layout changed with respect to the previous buffers, so the render state needs to be recreated. */
+	bool ClothVertexBuffers(
 			FSkeletalMeshLODRenderData& LODResource, 
 			const UE::Mutable::Private::FMesh& MutableMesh,
 			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
