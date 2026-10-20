@@ -3,7 +3,7 @@
 #include "AnimNextWorkspaceSchema.h"
 
 #include "AnimNextEditorModule.h"
-#include "AnimNextWorkspaceEditorMode.h"
+#include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "AssetEditorModeManager.h"
 #include "IWorkspaceEditor.h"
 #include "Engine/PreviewMeshCollection.h"

@@ -12,11 +12,15 @@ namespace UE::UAF::Editor
 	void SDebugObjectSelector::Construct(const FArguments& InArgs)
 	{
 		GetDebugObjectsDelegate = InArgs._GetDebugObjects;
-		
+		ClearDebugObjectItem = MakeShared<FDebugObjectIdentifier>();
+
 		ChildSlot
 		[
-			SNew(SComboBox<TSharedPtr<FBlueprintDebugObjectInstance>>)
+			SNew(SComboBox<TSharedPtr<FDebugObjectIdentifier>>)
 			.OptionsSource(&DebugObjects)
+			// The combo's own selection can go stale when the selection is set externally, so picking an item it
+			// already considers selected (e.g. the clear item) must still be honored
+			.ReselectionTriggersOnSelectionChanged(true)
 			.OnComboBoxOpening(this, &SDebugObjectSelector::ComboBox_OnComboBoxOpening)
 			.OnSelectionChanged(this, &SDebugObjectSelector::ComboBox_OnSelectionChanged)
 			.OnGenerateWidget(this, &SDebugObjectSelector::ComboBox_OnGenerateWidget)
@@ -26,22 +30,28 @@ namespace UE::UAF::Editor
 				.Text_Lambda([this]()
 				{
 					return Selected.IsValid()
-						? FText::FromString(Selected->ObjectLabel)
+						? FText::FromString(Selected->Label)
 						: LOCTEXT("NoDebugObjectSelected", "No debug object selected");
 				})
 			]
 		];
 	}
 
-	TSharedRef<SWidget> SDebugObjectSelector::ComboBox_OnGenerateWidget(TSharedPtr<FBlueprintDebugObjectInstance> InItem)
+	TSharedRef<SWidget> SDebugObjectSelector::ComboBox_OnGenerateWidget(TSharedPtr<FDebugObjectIdentifier> InItem)
 	{
+		if (InItem == ClearDebugObjectItem)
+		{
+			return SNew(STextBlock)
+				.Text(LOCTEXT("ClearDebugTarget", "<clear debug target>"));
+		}
+
 		FString ItemString;
 		FString ItemTooltip;
 
 		if (InItem.IsValid())
 		{
-			ItemString = InItem->ObjectLabel;
-			ItemTooltip = InItem->ObjectPath;
+			ItemString = InItem->Label;
+			ItemTooltip = InItem->FullPath;
 		}
 
 		return SNew(STextBlock)
@@ -49,10 +59,10 @@ namespace UE::UAF::Editor
 			.ToolTipText(FText::FromString(*ItemTooltip));
 	}
 
-	void SDebugObjectSelector::ComboBox_OnSelectionChanged(TSharedPtr<FBlueprintDebugObjectInstance> NewSelection, ESelectInfo::Type SelectInfo)
+	void SDebugObjectSelector::ComboBox_OnSelectionChanged(TSharedPtr<FDebugObjectIdentifier> NewSelection, ESelectInfo::Type SelectInfo)
 	{
-		Selected = NewSelection;
-		OnDebugObjectChangedDelegate.Broadcast(Selected ? Selected->ObjectPtr : TWeakObjectPtr<UObject>());
+		Selected = NewSelection == ClearDebugObjectItem ? TSharedPtr<FDebugObjectIdentifier>() : NewSelection;
+		OnDebugObjectChangedDelegate.Broadcast();
 	}
 	
 	void SDebugObjectSelector::ComboBox_OnComboBoxOpening()
@@ -62,19 +72,105 @@ namespace UE::UAF::Editor
 	
 	void SDebugObjectSelector::RegenerateDebugObjects()
 	{
-		TArray<UObject*> DebugObjectPtrs;
-		GetDebugObjectsDelegate.ExecuteIfBound(DebugObjectPtrs);
+		TArray<FDebugObjectIdentifier> NewDebugObjects;
+		GetDebugObjectsDelegate.ExecuteIfBound(NewDebugObjects);
 		
 		DebugObjects.Empty();
-		for (UObject* DebugObject : DebugObjectPtrs)
+
+		// SComboBox tracks its selection by shared pointer identity, so the entry standing for the current selection
+		// has to be the retained one rather than a fresh copy of it - otherwise the combo loses its selection.
+		auto IsSelected = [this](const FDebugObjectIdentifier& DebugObject)
 		{
-			DebugObjects.Add(MakeShared<FBlueprintDebugObjectInstance>(DebugObject, DebugObject->GetFullName()));
+			if (!Selected.IsValid())
+			{
+				return false;
+			}
+
+			if (DebugObject.TraceId != 0 || Selected->TraceId != 0)
+			{
+				return DebugObject.TraceId == Selected->TraceId;
+			}
+
+			return DebugObject.Object.IsValid() && DebugObject.Object == Selected->Object;
+		};
+		
+		const FDebugObjectIdentifier* SelectedId = nullptr;
+		
+		// try to find current selection in list:
+		if (Selected)
+		{
+			// first match by object pointer
+			for (const FDebugObjectIdentifier& DebugObject : NewDebugObjects)
+			{
+				if (Selected->Object.IsValid())
+				{
+					if (DebugObject.Object == Selected->Object)
+					{
+						SelectedId = &DebugObject;
+						break;
+					}
+				}
+			}
+		
+			if (SelectedId == nullptr)
+			{
+				// next match by trace id (objects are always null when debugging a loaded trace file)
+				for (const FDebugObjectIdentifier& DebugObject : NewDebugObjects)
+				{
+					if (Selected->TraceId != 0)
+					{
+						if (DebugObject.TraceId == Selected->TraceId)
+						{
+							SelectedId = &DebugObject;
+							break;
+						}
+					}
+				}
+			
+				if (SelectedId == nullptr)
+				{
+					// then match by Label  (when you stop and restart pie, selection will be retained by name)
+					for (const FDebugObjectIdentifier& DebugObject : NewDebugObjects)
+					{
+						if (!Selected->Label.IsEmpty())
+						{
+							if (DebugObject.Label == Selected->Label)
+							{
+								SelectedId = &DebugObject;
+								break;
+							}
+						}
+					}			
+				}
+			}
+		}
+		
+		if (SelectedId)
+		{
+			// if we found a selection copy over it
+			*Selected = *SelectedId;
+		}
+
+		DebugObjects.Add(ClearDebugObjectItem);
+		for (const FDebugObjectIdentifier& DebugObject : NewDebugObjects)
+		{
+			DebugObjects.Add(&DebugObject == SelectedId ? Selected : MakeShared<FDebugObjectIdentifier>(DebugObject));
 		}
 	}
 	
-	TWeakObjectPtr<UObject> SDebugObjectSelector::GetDebugObject() const
+	FDebugObjectIdentifier SDebugObjectSelector::GetDebugObject() const
 	{
-		return Selected.IsValid() ? Selected->ObjectPtr : nullptr;
+		return Selected.IsValid() ? *Selected : FDebugObjectIdentifier();
+	}
+
+	void SDebugObjectSelector::SetDebugObject(const FDebugObjectIdentifier& InDebugObject)
+	{
+		const bool bIsEmpty = !InDebugObject.Object.IsValid() && InDebugObject.TraceId == 0 && InDebugObject.Label.IsEmpty();
+		Selected = bIsEmpty ? TSharedPtr<FDebugObjectIdentifier>() : MakeShared<FDebugObjectIdentifier>(InDebugObject);
+
+		// Re-resolve against the current candidates so the combo list holds the new selection's shared pointer
+		RegenerateDebugObjects();
+		OnDebugObjectChangedDelegate.Broadcast();
 	}
 
 	FDelegateHandle SDebugObjectSelector::RegisterOnDebugObjectChanged(FOnDebugObjectChanged::FDelegate InDelegate)

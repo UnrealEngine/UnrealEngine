@@ -28,6 +28,8 @@
 #include "ToolMenus.h"
 #include "AnimNode/UAFProxyPlayerNode.h"
 #include "UAFAnimNodeEditor/Public/UAFAnimNodeDescFactory.h"
+#include "UAF/Workspace/IDebugObjectSelector.h"
+#include "Workspace/AnimNextWorkspaceEditorMode.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
 
@@ -108,7 +110,7 @@ void FModule::StartupModule()
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 	
 	Workspace::FObjectDocumentArgs ChooserDocumentArgs(
-    		Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext)-> TSharedRef<SWidget>
+    		Workspace::FOnMakeDocumentWidget::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext)-> TSharedRef<SWidget>
     		{
     			UObject* Object = InContext.Document.Object;
     			if(const FUAFChooserOutlinerItemData* ItemData = InContext.Document.Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
@@ -148,6 +150,32 @@ void FModule::StartupModule()
 
 					TSharedPtr<SWidget> ChooserTableView = ChooserEditorModule.CreateChooserTableView(Model, InContext.WorkspaceEditor->GetToolkitCommands());
 
+					if (UAnimNextWorkspaceEditorMode* WorkspaceEditorMode = Cast<UAnimNextWorkspaceEditorMode>(InContext.WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace)))
+					{
+						if (TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> DebugObjectSelector = WorkspaceEditorMode->GetDebugObjectSelector())
+						{
+							// The chooser reads its debug target from the root table, so nested choosers follow too
+							UChooserTable* RootChooser = Chooser->GetRootChooser();
+							RootChooser->SetDebugTarget(DebugObjectSelector->GetDebugObject().Label);
+
+							UnregisterDebugObjectChangedBindings(false);
+
+							// Bound to the view so the binding goes stale when the document tab closes
+							FDelegateHandle Handle = DebugObjectSelector->RegisterOnDebugObjectChanged(UE::UAF::Editor::IDebugObjectSelector::FOnDebugObjectChanged::FDelegate::CreateSPLambda(ChooserTableView.ToSharedRef(),
+								[WeakRootChooser = TWeakObjectPtr<UChooserTable>(RootChooser), WeakDebugObjectSelector = DebugObjectSelector.ToWeakPtr()]()
+								{
+									UChooserTable* PinnedRootChooser = WeakRootChooser.Get();
+									TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> PinnedDebugObjectSelector = WeakDebugObjectSelector.Pin();
+									if (PinnedRootChooser && PinnedDebugObjectSelector)
+									{
+										PinnedRootChooser->SetDebugTarget(PinnedDebugObjectSelector->GetDebugObject().Label);
+									}
+								}));
+
+							DebugObjectChangedBindings.Add({ DebugObjectSelector, ChooserTableView, Handle });
+						}
+					}
+
     				Model->RegisterMenus(InContext.WorkspaceEditor->GetToolkitCommands());
     				
     				TSharedPtr<IDetailsView> DetailsView = InContext.WorkspaceEditor->GetDetailsView();
@@ -170,15 +198,7 @@ void FModule::StartupModule()
                     
 					MenuContext.AppendCommandList(InContext.WorkspaceEditor->GetToolkitCommands());
 
-    				return SNew(SVerticalBox)
-    				+ SVerticalBox::Slot().AutoHeight()
-    				[
-						UToolMenus::Get()->GenerateWidget(UE::ChooserEditor::IChooserTableViewModel::ChooserToolbarName, MenuContext)
-    				]
-    				+ SVerticalBox::Slot()
-    				[
-    					ChooserTableView.ToSharedRef()
-    				];
+    				return ChooserTableView.ToSharedRef();
     			}	
     				
     			return SNullWidget::NullWidget;
@@ -249,8 +269,30 @@ void FModule::StartupModule()
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FUAFChooserOutlinerItemData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(ChooserItemDetails));	
 }
 
+void FModule::UnregisterDebugObjectChangedBindings(bool bRemoveAll)
+{
+	DebugObjectChangedBindings.RemoveAllSwap([bRemoveAll](const FDebugObjectChangedBinding& Binding)
+	{
+		TSharedPtr<Editor::IDebugObjectSelector> DebugObjectSelector = Binding.DebugObjectSelector.Pin();
+		if (!DebugObjectSelector.IsValid())
+		{
+			return true;
+		}
+
+		if (bRemoveAll || !Binding.ChooserTableView.IsValid())
+		{
+			DebugObjectSelector->UnregisterOnDebugObjectChanged(Binding.Handle);
+			return true;
+		}
+
+		return false;
+	});
+}
+
 void FModule::ShutdownModule()
 {
+	UnregisterDebugObjectChangedBindings(true);
+
 	FUAFAnimNodeDataFactory::UnregisterAsset(ChooserClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(ProxyClassPath);
 

@@ -24,7 +24,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
-#include "UAFEditor/Private/Workspace/AnimNextWorkspaceEditorMode.h"
+#include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"

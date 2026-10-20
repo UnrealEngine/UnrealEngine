@@ -52,7 +52,7 @@ namespace UE::UAF::Editor
 		void OnDebugInstanceChanged();
 
 		void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument);
-		void HandleWorkspaceDebugObjectChanged(TWeakObjectPtr<UObject> InObject);
+		void HandleWorkspaceDebugObjectChanged();
 
 		void InstanceTreeView_OnGetChildren(FDebugInstanceTreeItemPtr InItem, TArray<FDebugInstanceTreeItemPtr>& OutChildren);
 		TSharedRef<ITableRow> InstanceTreeView_OnGenerateRow(FDebugInstanceTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
