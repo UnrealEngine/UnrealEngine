@@ -769,23 +769,6 @@ class PhaseFiltersContext {
 }
 export const phaseFiltersContext = new PhaseFiltersContext();
 
-class UserNavData {
-    constructor() {
-        this._userNavData = new Map();
-    }
-
-    getData(key: string) {
-        return this._userNavData.get(key);
-    }
-
-    setData(key: string, data: any) {
-        this._userNavData.set(key, data);
-    }
-
-    private _userNavData: Map<string, any>;
-}
-export const userNavData = new UserNavData();
-
 export const CheckListOption: React.FC<{options: ICheckListOption[], onChange: (items: ICheckListOption[]) => void}> = ({options, onChange}) => {
     const [items, setItems] = useState<ICheckListOption[]>([]);
     const [update, setUpdate] = useState<number>(0);

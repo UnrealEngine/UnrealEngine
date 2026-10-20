@@ -9,6 +9,7 @@ import { GetArtifactResponse } from 'horde/backend/Api';
 import { EventEntry } from './testEventsModel';
 import { IPhaseFilter } from './testAutomationCommon';
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from './testIssue';
+import { StoreKey, userStorage } from './testAutomationUserStorage';
 
 export const defaultQueryWeeks = 2;
 // volume safety net for the Test Health list's whole-stream fetch, not a statistical sample size
@@ -309,7 +310,7 @@ export type MetadataFilter = Map<string, string[]>;
 export const NoMetaValue = "_none_";
 
 // query states
-type TestDataState = {
+export type TestDataState = {
     stream?: string;
     tests?: string[];
     tags?: string[];
@@ -1283,9 +1284,15 @@ export class TestDataHandler {
     }
 
     async initialize(search: string, searchCallback?: (search: string, replace?: boolean) => void) {
+        const original = search;
+        search = this.applySavedFilter(search);
         this.filterState = this.filterFromSearch(search);
         this.searchCallback = searchCallback;
-        this.checkSearchCallback(search);
+        this.filterRestored = search !== original;
+        if (this.filterRestored) {
+            this.queueHistoryReplace();
+        }
+        this.checkSearchCallback(original);
         await this.load();
     }
 
@@ -1736,6 +1743,36 @@ export class TestDataHandler {
     private updateFilter() {
         if (this.checkUpdateFilter()) {
             this.onSearchUpdated();
+        }
+        // not before load, clear() resets the state
+        if (this.loaded) {
+            userStorage.setItem(StoreKey.HubFilterState, this.filterState);
+        }
+    }
+
+    // seed the filters from user storage unless the url already carries some
+    private applySavedFilter(search: string): string {
+        const params = new TestDataFilterSearchParams(search);
+        const hasFilter = ["stream", "tests", "tags", "weeks"].some(k => params.has(k)) || params.getGroup("meta")!.size > 0 || params.getGroup("tmeta")!.size > 0;
+        const saved = userStorage.getItem(StoreKey.HubFilterState);
+        // a deep link names its own context
+        const hasDeepLink = ["session", "grid", "job", "step"].some(k => params.has(k));
+        if (hasFilter || hasDeepLink || !saved) {
+            return search;
+        }
+        try {
+            saved.weeks && params.set("weeks", null, saved.weeks.toString());
+            params.set("stream", null, saved.stream);
+            params.set("tests", null, saved.tests);
+            params.set("tags", null, saved.tags);
+            saved.metadata?.forEach((values, key) => params.set("meta", key, values));
+            saved.testmeta?.forEach((values, key) => params.set("tmeta", key, values));
+            return params.toString();
+        } catch (reason) {
+            // malformed saved state must never block the hub from opening
+            console.error(reason);
+            userStorage.setItem(StoreKey.HubFilterState, undefined);
+            return search;
         }
     }
 
@@ -2284,8 +2321,36 @@ export class TestDataHandler {
 
         if (!this.loaded) {
             this.loaded = true;
+            // a restored stream may have lost its tests since it was saved
+            if (this.filterRestored && this.filterState.stream && !this.testStreams.has(this.filterState.stream)) {
+                this.filterState.stream = undefined;
+                this.setFilterUpdated();
+            }
+            // nothing from the url or user storage, land on the first stream of the top bar
+            if (!this.filterState.stream) {
+                const defaultStream = this.getDefaultStream();
+                if (defaultStream) {
+                    this.filterState.stream = defaultStream;
+                    this.queueHistoryReplace();
+                    this.setFilterUpdated();
+                }
+            }
             this.query(this.filterState.stream);
         }
+    }
+
+    // first stream with tests following the Horde projects top bar order
+    private getDefaultStream(): StreamId | undefined {
+        const projects = [...projectStore.projects].sort((a, b) => a.order - b.order);
+        for (const project of projects) {
+            const navStreams = (project.categories ?? []).filter(c => c.showOnNavMenu).flatMap(c => c.streams);
+            const candidates = navStreams.length ? navStreams : (project.streams ?? []).map(s => s.id);
+            const found = candidates.find(id => this.testStreams.has(id));
+            if (found) {
+                return found;
+            }
+        }
+        return undefined;
     }
 
     @action
@@ -2457,6 +2522,7 @@ export class TestDataHandler {
     }
 
     private searchCallback?: (search: string, replace?: boolean) => void;
+    private filterRestored = false;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
 

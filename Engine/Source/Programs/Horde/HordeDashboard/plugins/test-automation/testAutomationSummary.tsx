@@ -56,10 +56,16 @@ export const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: strin
             </Stack>
 }
 
+// the saved compare stream, only if it still has this test
+export const getRestoredCompareStream = (handler: TestDataHandler, test: TestNameRef, current: string): string | undefined => {
+    const saved = userStorage.getItem(StoreKey.HistoryToCompare, () => undefined);
+    return !!saved && saved !== current && handler.getStreamsWithTest(test).includes(saved) ? saved : undefined;
+}
+
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
     const { hordeClasses } = getHordeStyling();
-    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: userStorage.getItem(StoreKey.HistoryToCompare, () => undefined)});
+    const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!, toCompare: getRestoredCompareStream(handler, test, handler.stream!)});
     const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
@@ -68,6 +74,13 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     useEffect(() => {
         handler.queryTestSessions(test, streams.current, true).catch((reason) => console.error(reason));
     }, [test, streams.current]);
+
+    // load the compare stream restored from user storage
+    useEffect(() => {
+        if (!!streams.toCompare && streams.toCompare !== streams.current) {
+            handler.queryTestSessions(test, streams.toCompare, true).catch((reason) => console.error(reason));
+        }
+    }, [test]);
 
     const onClickStream = useCallback((targetStream: string) => {
         setStreams(prev => ({...prev, toCompare: undefined}));
@@ -262,10 +275,11 @@ const SUMMARY_BAR_WIDTH = 240;
 const SUMMARY_BAR_HEIGHT = 10;
 
 const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = observer(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
-    const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test) ?? false);
+    const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test.id) ?? false);
 
     const expandCard = useCallback((bExpand) => {
-        userStorage.getItem(StoreKey.SummaryExpandedCards).set(test, bExpand);
+        userStorage.getItem(StoreKey.SummaryExpandedCards).set(test.id, bExpand);
+        userStorage.save(StoreKey.SummaryExpandedCards);
         setExpanded(bExpand);
     }, [test]);
  

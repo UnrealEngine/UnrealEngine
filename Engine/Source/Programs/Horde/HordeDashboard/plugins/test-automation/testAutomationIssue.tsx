@@ -4,8 +4,8 @@ import { IconButton, Modal, Stack, Text } from "@fluentui/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { TestDataHandler, TestMetaStatus } from "./testData";
 import { TestIssueType } from "./testIssue";
-import { userNavData } from "./testAutomationCommon";
-import { TestIssueContext, IssueNavInfo, issueNavInfoKey } from "./testAutomationIssueContext";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
+import { TestIssueContext } from "./testAutomationIssueContext";
 import { TestIssuesView, NavigateToIssueFn } from "./testAutomationIssueList";
 import { TestIssueDetailsPanel } from "./testAutomationIssueDetails";
 import { getHordeTheme } from "horde/styles/theme";
@@ -14,18 +14,17 @@ import { useWindowSize } from "horde/base/utilities/hooks";
 const defaultDetailsHeightRatio = 0.6;
 const minDetailsHeight = 200;
 const minListHeight = 200;
-const issueDetailsHeightKey = 'issueDetailsHeight';
 
 export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, heightStorageKey: string, onDismiss?: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, heightStorageKey, onDismiss, onFilterChange }) => {
     // each embedding context (modal, pivot tab, ...) persists its own pane height
-    const detailsHeightStorageKey = `${issueDetailsHeightKey}-${heightStorageKey}`;
+    const detailsHeightStorageKey = StoreKey.IssueDetailsHeight(heightStorageKey);
     const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
     const selectedStateRef = useRef(selectedState);
     // navigate exposed by the list view, used by the detail panel to select/open a related issue
     const navigateRef = useRef<NavigateToIssueFn>();
     const { height: windowHeight } = useWindowSize();
     const [detailsHeight, setDetailsHeight] = useState<number>(() => {
-        const savedHeight = userNavData.getData(detailsHeightStorageKey) as number | undefined;
+        const savedHeight = userStorage.getItem(detailsHeightStorageKey);
         return savedHeight ?? Math.max(minDetailsHeight, Math.round(windowHeight * defaultDetailsHeightRatio));
     });
     const detailsHeightRef = useRef(detailsHeight);
@@ -71,11 +70,11 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
             stopDragRef.current?.();
             if (selectedStateRef.current.issue) {
                 // save the selected issue to focus when the component is mounted again
-                const info = (userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined) ?? {};
-                userNavData.setData(issueNavInfoKey, { ...info, issueKey: selectedStateRef.current.issue.key });
+                const info = userStorage.getItem(StoreKey.IssueNavInfo) ?? {};
+                userStorage.setItem(StoreKey.IssueNavInfo, { ...info, issueKey: selectedStateRef.current.issue.key });
             }
             // save user's details pane height over to the next mount
-            userNavData.setData(detailsHeightStorageKey, detailsHeightRef.current);
+            userStorage.setItem(detailsHeightStorageKey, detailsHeightRef.current);
         }
     }, []);
 

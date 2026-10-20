@@ -5,7 +5,8 @@ import { action, makeObservable, observable } from "mobx";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard from "horde/backend/Dashboard";
-import { DomainNameColors, TestPhaseOutcomeResult, userNavData } from "./testAutomationCommon";
+import { DomainNameColors, TestPhaseOutcomeResult } from "./testAutomationCommon";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { TestPhaseOutcome } from "./api";
 import { projectStore } from "horde/backend/ProjectStore";
 import { EventLevel } from "./testEventsModel";
@@ -157,12 +158,6 @@ export const getCustomClasses = () => {
    return customClasses;
 }
 
-export type IssueNavInfo = { issueKey?: string, selectedKeys?: string[] };
-export const issueNavInfoKey = 'issueNavInfo';
-
-// global (not per-test), sticky across mounts, never auto-cleared
-type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string>, showResolved?: boolean };
-export const issueFilterStateKey = 'issueFilterState';
 const maxSummaryAttempts = 3;
 
 // single registry driving filter state, matching and UI; add new filters here only
@@ -214,7 +209,7 @@ export class TestIssueContext extends PollBase {
         this._unAcknowlegeIssues = [];
         this._cached_summary = new Map();
         this._projectStreamColors = new DomainNameColors();
-        const saved = userNavData.getData(issueFilterStateKey) as IssueFilterState | undefined;
+        const saved = userStorage.getItem(StoreKey.IssueFilterState);
         this._filterValues = new Map(Array.from(saved?.values ?? [], ([id, values]) => [id, new Set(values)]));
         this._filterText = new Map(saved?.text ?? []);
         this._showResolved = !!saved?.showResolved;
@@ -912,7 +907,7 @@ export class TestIssueContext extends PollBase {
     // in-memory only: kept across navigation, lost on full refresh
     private saveFilterState() {
         const values = new Map(Array.from(this._filterValues, ([id, v]) => [id, new Set(v)] as [string, Set<string>]));
-        userNavData.setData(issueFilterStateKey, { values, text: new Map(this._filterText), showResolved: this._showResolved });
+        userStorage.setItem(StoreKey.IssueFilterState, { values, text: new Map(this._filterText), showResolved: this._showResolved });
     }
     get hasActiveFilters() {
         return this._showResolved || this._filterValues.values().some(s => s.size > 0) || this._filterText.values().some(t => !!t.trim());

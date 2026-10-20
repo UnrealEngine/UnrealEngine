@@ -5,14 +5,13 @@ import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from "
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, MetadataRef, PhaseSessionResult } from "./testData";
 import dashboard from "horde/backend/Dashboard";
-import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType, userNavData } from "./testAutomationCommon";
+import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { getEventStyling } from "./testAutomationEvents";
 import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid";
 import { TestIssuesModal } from "./testAutomationIssue";
 import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
-
-type PhaseNavInfo = { key: string, testId: string };
 
 const metaWidth = 20;
 const phaseRowHeight = 44;
@@ -721,10 +720,10 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         metaSelectorContext.setSelectedMetaById(metaParam);
 
         // check if there is a phase nav info and if it is, force select the phase to focus
-        const phaseNavInfo = userNavData.getData('phaseNavInfo') as PhaseNavInfo | undefined;
+        const phaseNavInfo = userStorage.getItem(StoreKey.PhaseNavInfo);
         if (!!phaseNavInfo) {
             if (phaseNavInfo.testId === metaSelectorContext.test?.id) {
-                userNavData.setData('phaseNavInfo', undefined);
+                userStorage.setItem(StoreKey.PhaseNavInfo, undefined);
                 onPhaseSelected(phaseNavInfo.key);
             }
         }
@@ -735,7 +734,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         return () => {
             if (contextRef.current?.selectedPhase) {
                 // save the selected phase to focus when the component is mounted again
-                userNavData.setData('phaseNavInfo', { key: contextRef.current.selectedPhase, testId: contextRef.current.test?.id ?? '' });
+                userStorage.setItem(StoreKey.PhaseNavInfo, { key: contextRef.current.selectedPhase, testId: contextRef.current.test?.id ?? '' });
             }
         }
     }, []);

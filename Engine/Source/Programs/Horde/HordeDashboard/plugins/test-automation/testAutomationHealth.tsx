@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
 import { DomainNameColors, EditableTextField, getTestUniqueMetaIdentifiers, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
-import { TestHistoryGraphWidget } from "./testAutomationSummary";
+import { TestHistoryGraphWidget, getRestoredCompareStream } from "./testAutomationSummary";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
@@ -677,9 +677,9 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     const [streams, setStreams] = useState<{current: string, toCompare?: string}>(
         {
             current: handler.stream!,
-            toCompare: userStorage.getItem(StoreKey.HistoryToCompare, () => undefined)
+            toCompare: getRestoredCompareStream(handler, test.nameRef, handler.stream!)
         });
-    const [testHealthToCompare, setTestHealthToCompare] = useState<TestHealthItem | undefined>(getTestHealthItems(handler, userStorage.getItem(StoreKey.HistoryToCompare), test.nameRef).at(0));
+    const [testHealthToCompare, setTestHealthToCompare] = useState<TestHealthItem | undefined>(getTestHealthItems(handler, streams.toCompare, test.nameRef).at(0));
     const [userPicker, setUserPicker] = useState<{target?: UserType, defaultUser?: GetUserResponse}>({});
     const [deepLinkState, setDeepLinkState] = useState<DeepLinkState>({directMessage: {}, notification: {}});
 
@@ -714,6 +714,16 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     useEffect(() => {
         handler.queryTestSessions(test.nameRef, streams.current, true).catch((reason) => console.error(reason));
     }, [test, streams.current]);
+
+    // load the compare stream restored from user storage
+    useEffect(() => {
+        if (!!streams.toCompare && streams.toCompare !== streams.current) {
+            const toCompare = streams.toCompare;
+            handler.queryTestSessions(test.nameRef, toCompare, true)
+                .catch((reason) => console.error(reason))
+                .finally(() => setTestHealthToCompare(getTestHealthItems(handler, toCompare, test.nameRef).at(0)));
+        }
+    }, [test]);
 
     handler.subscribeToAuditsLoading();
     handler.subscribeToRecipesLoading();

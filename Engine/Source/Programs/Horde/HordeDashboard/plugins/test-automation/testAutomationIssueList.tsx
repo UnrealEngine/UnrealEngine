@@ -8,14 +8,15 @@ import { MapSet, TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } fr
 import { TestPhaseOutcome } from "./api";
 import backend from "horde/backend";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { getPhaseOutcomeColor, getStatusColors, userNavData, TestPhaseOutcomeResult } from "./testAutomationCommon";
+import { getPhaseOutcomeColor, getStatusColors, TestPhaseOutcomeResult } from "./testAutomationCommon";
+import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import { CreateExternalIssueResponse, GetExternalIssueProjectResponse, StreamData } from "horde/backend/Api";
 import { Markdown } from "horde/base/components/Markdown";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
 import { msecToElapsed } from "horde/base/utilities/timeUtils";
-import { TestIssueContext, IssueNavInfo, issueNavInfoKey, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime, issueFilterDefs, IssueFilterDef } from "./testAutomationIssueContext";
+import { TestIssueContext, issueStyles, getCustomClasses, issueListHeaderHeight, maxDays, testIssueRefreshTime, issueFilterDefs, IssueFilterDef } from "./testAutomationIssueContext";
 
 const onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
     if (!props || !defaultRender) {
@@ -439,7 +440,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
     useEffect(() => {
         if (statusContext.knownIssues !== undefined) {
             // check if there is an issue nav info and if it is, force select the issue to focus
-            const issueNavInfo = userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined;
+            const issueNavInfo = userStorage.getItem(StoreKey.IssueNavInfo);
             if (!!issueNavInfo) {
                 const findIssue = (key?: string) => statusContext.knownIssues!.find(i => i.key === key) ?? statusContext.unAcknowlegeIssues.find(i => i.key === key);
                 // restore the rest of the selection first, the focused issue anchors it below
@@ -452,7 +453,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                     scrollToIssue(issue);
                     selection.setKeySelected(issueNavInfo.issueKey!, true, true);
                 }
-                userNavData.setData(issueNavInfoKey, undefined);
+                userStorage.setItem(StoreKey.IssueNavInfo, undefined);
             }
         }
     }, [statusContext, statusContext.updated, onSelect, scrollToIssue]);
@@ -588,8 +589,8 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         return () => {
             const selectedKeys = selection.getSelection().map(i => i.key);
             if (!selectedKeys.length) return;
-            const info = (userNavData.getData(issueNavInfoKey) as IssueNavInfo | undefined) ?? {};
-            userNavData.setData(issueNavInfoKey, { ...info, selectedKeys: selectedKeys });
+            const info = userStorage.getItem(StoreKey.IssueNavInfo) ?? {};
+            userStorage.setItem(StoreKey.IssueNavInfo, { ...info, selectedKeys: selectedKeys });
         };
     }, [selection]);
 
