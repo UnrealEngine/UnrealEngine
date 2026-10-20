@@ -209,8 +209,8 @@ private:
 	{
 		/** Align texel centres with Landscape vertices. Vertex i is at WindowOriginCm + i * SpacingCm. */
 		FVector2D WindowOriginCm = FVector2D::ZeroVector;
-		/** Last captured view position, used to measure camera movement without texture snapping affecting it. */
-		FVector2D LastViewXY = FVector2D::ZeroVector;
+		/** Camera area at the last capture, used to measure camera movement without texture snapping affecting it. */
+		FBox2D LastViewsXY = FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
 		double SpacingCm = 0.0;
 		int32 WindowTexels = 0;
 		/** Height range the texture is normalized against, valid while bPublished. */
@@ -253,18 +253,18 @@ private:
 	bool IsLandscapeSupported(const ALandscapeProxy& Proxy);
 	TArray<const ULandscapeHeightfieldCollisionComponent*> GatherLandscapeCollision();
 	TArray<const ULandscapeComponent*> GatherLandscapeComponents();
-	void RefillLandscapeFeed(const FVector2D& ViewXY);
+	void RefillLandscapeFeed(const FBox2D& ViewsXY);
 	/** Send the current height window to the proxy, or clear it when no terrain is available. */
 	void PublishLandscapeFeed(bool bHasTerrain);
-	/** Camera position in XY, for the height window and unbounded axes. */
-	FVector2D GetViewLocationXY() const;
+	/** XY box around every local player's camera, a single point with one player. Feeds the height window and unbounded axes. */
+	FBox2D GetViewAreaXY() const;
 	/** Half the grid width in cm, using the larger of the authored and quality-scaled resolution. */
 	double GetGridHalfExtentCm() const;
 	bool HasUnboundedAxis() const { return PlaneHalfExtentCm.X <= 0.0 || PlaneHalfExtentCm.Y <= 0.0; }
-	/** XY area the grass can occupy, grown by PaddingCm. Unbounded axes cover the grid around FollowCenterXY until the camera moves on. */
+	/** XY area the grass can occupy, grown by PaddingCm. Unbounded axes cover the grid around FollowAreaXY until a camera moves on. */
 	FBox2D GetGrassAreaXY(const FVector2D& ComponentXY, double PaddingCm) const;
-	/** Where unbounded axes are centred, moved once the camera has travelled half the grid. */
-	FVector2D FollowCenterXY = FVector2D::ZeroVector;
+	/** Camera area unbounded axes are centred on, moved once a camera has travelled half the grid past it. */
+	FBox2D FollowAreaXY = FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
 	void WarnSkippedLandscape(const ALandscapeProxy& Proxy, const TCHAR* Reason);
 #if WITH_EDITOR
 	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */

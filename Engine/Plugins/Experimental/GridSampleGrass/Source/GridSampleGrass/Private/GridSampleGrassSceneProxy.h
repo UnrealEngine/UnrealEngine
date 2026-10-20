@@ -11,6 +11,7 @@
 #include "Math/Vector2DHalf.h"
 #include "Misc/Optional.h"
 #include "GridSampleGrassVertexFactory.h"
+#include "GridSampleGrassView.h"
 #include "PrimitiveSceneProxy.h"
 #include "RHIFwd.h"
 #include "RHIShaderPlatform.h"
@@ -32,15 +33,6 @@ struct FGridSampleGrassBinInfo
 	uint32 TypeIndex = 0;
 	/** uint32, not bool: this goes into a StructuredBuffer and must match the shader layout. */
 	uint32 bIsCard = 0;
-};
-
-/** Drawn heights the expansion read last, kept while the window and the section LODs stay put. Render thread only. */
-struct FGridSampleGrassHeightCache
-{
-	TRefCountPtr<IPooledRenderTarget> DrawnHeightsRT;
-	TArray<float> DrawnLandscapeLodTable;
-	FTextureRHIRef SourceWindow;
-	uint32 SourceRevision = 0;
 };
 
 namespace GridSampleGrassExpansion
@@ -139,38 +131,6 @@ namespace GridSampleGrassExpansion
 	FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTexture, FRDGTextureRef DeformationTexture, FRDGTextureRef CoverageTexture, const FConfig& Config, uint32 TotalInstanceCapacity);
 }
 struct FGridSampleGrassInteractor;
-
-/** Persistent (cross-frame) gridmap GPU state. Render thread only. */
-struct FGridSampleGrassGridmapState
-{
-	TRefCountPtr<IPooledRenderTarget> SeedRT;
-	TRefCountPtr<IPooledRenderTarget> DeformationRT[2];
-	/** Index of the deformation texture written last frame. */
-	int32 DeformationWriteIndex = 0;
-	FIntPoint OriginCell = FIntPoint::ZeroValue;
-	bool bResourcesValid = false;
-	/** Exclusion coverage pair, allocated when exclusions first reach the window. Cells still in the window copy from the last one. */
-	TRefCountPtr<IPooledRenderTarget> CoverageRT[2];
-	/** Index of the coverage texture written last. */
-	int32 CoverageWriteIndex = 0;
-	/** True when the last seed regeneration wrote coverage. */
-	bool bCoverageValid = false;
-	/** True when the last coverage dropped shapes for the budget, so its cells cannot be reused after a move. */
-	bool bCoverageOverBudget = false;
-	/** Warn once per field when exclusions exceed the budget, without repeating the warning as the camera or props move. */
-	bool bCoverageBudgetWarned = false;
-
-	void Release()
-	{
-		SeedRT.SafeRelease();
-		DeformationRT[0].SafeRelease();
-		DeformationRT[1].SafeRelease();
-		CoverageRT[0].SafeRelease();
-		CoverageRT[1].SafeRelease();
-		bResourcesValid = false;
-		bCoverageValid = false;
-	}
-};
 
 namespace GridSampleGrassGridmap
 {
@@ -402,7 +362,8 @@ public:
 	void SetHeightWindow_Concurrent(const FGridSampleGrassHeightWindow& Window, uint32 Revision);
 	void SetExclusions_GameThread(const GridSampleGrassExclusion::FPackedShapes& Shapes);
 
-	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture) const;
+	/** Textures behind the grass drawn in this view. */
+	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View) const;
 
 	/** Game-thread snapshot of everything the render thread needs. */
 	struct FConfig
@@ -464,7 +425,6 @@ private:
 	FVector4f HeightTransform = FVector4f::Zero();
 	FVector3f HeightDecode = FVector3f::ZeroVector;
 	uint32 HeightRevision = 0;
-	uint32 LastExpandHeightRevision = MAX_uint32;
 	/** Packed coarse Landscape LODs from the height feed, null for other height sources. */
 	FTextureReferenceRHIRef LandscapeLodPackedTextureReference;
 	/** A texture reference only follows a new texture once the RHI thread catches up. The resource's texture covers those frames, or a refill blinks the grass. */
@@ -472,18 +432,14 @@ private:
 	FTextureRHIRef LandscapeLodPackedTextureRHI;
 	FGridSampleGrassLandscapeLodPackedLayout LandscapeLodLayout;
 	TRefCountPtr<IPooledRenderTarget> LandscapeLodPackedRT;
-	FGridSampleGrassHeightCache HeightCache;
 	/** Render system key and render coord of the first tile for each Landscape under the tiles. Found from section positions because LOD groups renumber sections. */
 	TArray<TPair<uint32, FIntPoint>, TInlineAllocator<2>> LandscapeLodSystems;
 	/** Registered Landscapes and their section counts at the last search, so streaming triggers a new search and a quiet frame does not. */
 	TOptional<uint32> LandscapeLodSearchedSignature;
-	/** LOD each tile's section draws for this view, and the table the instances were expanded with. */
+	/** LOD each tile's section draws for the view being updated. */
 	TArray<float> LandscapeLodTable;
-	TArray<float> LastExpandLandscapeLodTable;
 	/** Render-thread copy of the field's exclusion shapes. */
 	GridSampleGrassExclusion::FPackedShapes Exclusions;
-	/** Exclusion shapes near the last expanded window, see HashExclusionsNearWindow. */
-	uint32 LastExpandExclusionHash = 0;
 	TRefCountPtr<IPooledRenderTarget> HeightTextureRT;
 	/** Mesh slot each ring draws with, unused for card rings. */
 	int32 RingMeshSlots[GridSampleGrassMaxRings] = { GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture };
@@ -498,42 +454,23 @@ private:
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
 	FVector3f SplineEdgeParams = FVector3f(0.0f, 0.0f, 1.0f);
-	FGridSampleGrassGridmapState GridmapState;
 	TArray<FGridSampleGrassBinInfo> BinTable;
 	uint32 TotalInstanceCapacity = 0;
-	uint64 LastUpdateFrame = MAX_uint64;
-
-	FVector LastExpandViewOrigin = FVector(TNumericLimits<double>::Max());
-	FVector LastExpandViewDir = FVector::ZeroVector;
-	FIntPoint LastExpandOriginCell = FIntPoint::ZeroValue;
-	uint32 LastExpandRings = 0;
-	int32 LastExpandForceRing = -1;
-	int32 LastExpandForceType = -1;
-	float LastExpandDensityScale = 1.0f;
-	float SmoothedDynamicDensityScale = 1.0f;
-	FVector LastDynamicDensityViewOrigin = FVector::ZeroVector;
-	double LastDynamicDensityTimeSeconds = -1.0;
-	bool bLoggedMultiViewWarning = false;
+	FGridSampleGrassViews GrassViews;
 	double LastDeformationActivitySeconds = 0.0;
-	float DeformationDeltaAccum = 0.0f;
 	TArray<FVector2f> LastInteractorPositions;
 	/** Atlas tile edge in px, derived from the component's RT (quality-scaled at creation). */
 	int32 AtlasTileSizePx = 256;
 
-	void UpdateFrameUniformBuffers(FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode);
-	void UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder);
-	float UpdateDynamicDensityScale(const FSceneView& View);
+	void InitGrassView(FRHICommandListBase& RHICmdList, FGridSampleGrassView& GrassView);
+	/** Points the view's draw state at its instances and the shared hulls, after an expansion or a reuse. */
+	void BindGrassView(FRDGBuilder& GraphBuilder, FGridSampleGrassView& GrassView, EGridSampleGrassDebugMode DebugMode, bool bManualVertexFetch);
+	void UpdateFrameUniformBuffers(FGridSampleGrassView& GrassView, FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode);
+	void UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder, FGridSampleGrassView& GrassView);
+	float UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View);
 
 	/** Clump mesh buffers indexed [Type * GridSampleGrassMeshSlotsPerType + mesh slot]. */
 	TArray<FGridSampleGrassClumpBuffers> ClumpBuffers;
-	/** Same order as BinTable; each bakes its bin's buffer offsets into its stream offsets. */
-	TIndirectArray<FGridSampleGrassVertexFactory> VertexFactories;
-	FShaderResourceViewRHIRef FetchInstanceSRV;
-	FBufferRHIRef FetchHullPositionBuffer;
-	FBufferRHIRef FetchHullUVBuffer;
-	/** Points at this frame's pooled instance buffer RHI. */
-	FVertexBuffer InstanceBufferWrapper;
-	FGridSampleGrassVFUniformBufferRef FrameUniformBuffer;
 
 	/** Impostor rendering: captured atlas plus the compute-written hull buffers. */
 	FGridSampleGrassImpostorState ImpostorState;
@@ -542,8 +479,4 @@ private:
 	FVertexBuffer ImpostorNormalBuffer;
 	FVertexBuffer ImpostorColorBuffer;
 	FIndexBuffer ImpostorIndexBuffer;
-
-	/** Persist this frame's compute outputs so mesh batches can reference the RHI buffers. */
-	TRefCountPtr<FRDGPooledBuffer> InstancePooled;
-	TRefCountPtr<FRDGPooledBuffer> ArgsPooled;
 };

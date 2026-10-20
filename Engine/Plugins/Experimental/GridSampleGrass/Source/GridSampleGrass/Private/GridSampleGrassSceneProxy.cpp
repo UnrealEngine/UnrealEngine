@@ -720,8 +720,11 @@ uint32 FGridSampleGrassSceneProxy::GetMemoryFootprint() const
 	return sizeof(*this) + GetAllocatedSize();
 }
 
-TRefCountPtr<IPooledRenderTarget> FGridSampleGrassSceneProxy::GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture) const
+TRefCountPtr<IPooledRenderTarget> FGridSampleGrassSceneProxy::GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View) const
 {
+	static const FGridSampleGrassGridmapState NoGridmap;
+	const FGridSampleGrassView* GrassView = GrassViews.FindForDraw(View);
+	const FGridSampleGrassGridmapState& GridmapState = GrassView ? GrassView->GridmapState : NoGridmap;
 	switch (DebugTexture)
 	{
 	case EGridSampleGrassDebugTexture::Seed:
@@ -756,7 +759,6 @@ FPrimitiveViewRelevance FGridSampleGrassSceneProxy::GetViewRelevance(const FScen
 
 void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
-	InstanceBufferWrapper.InitResource(RHICmdList);
 	const bool bManualVertexFetch = FGridSampleGrassVertexFactory::UsesManualVertexFetch(GetScene().GetShaderPlatform());
 
 	ClumpBuffers.SetNum((int32)Config.NumTypes * GridSampleGrassMeshSlotsPerType);
@@ -808,7 +810,11 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		ImpostorColorBuffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray<FColor>(RHICmdList, TEXT("GridSampleGrass.ImpostorColors"), MakeConstArrayView(Colors));
 		ImpostorIndexBuffer.IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray<uint16>(RHICmdList, TEXT("GridSampleGrass.ImpostorFan"), MakeConstArrayView(FanIndices));
 	}
+}
 
+void FGridSampleGrassSceneProxy::InitGrassView(FRHICommandListBase& RHICmdList, FGridSampleGrassView& GrassView)
+{
+	GrassView.InstanceBufferWrapper.InitResource(RHICmdList);
 	// Base instance must be zero, GLES reserves it, so offsets live in stream offsets.
 	for (int32 BinIndex = 0; BinIndex < BinTable.Num(); ++BinIndex)
 	{
@@ -835,24 +841,17 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 			Data.ColorComponent = FVertexStreamComponent(&Buffers.ColorBuffer, 0, sizeof(FColor), VET_Color);
 			Data.TexCoordComponent = FVertexStreamComponent(&Buffers.UVBuffer, 0, sizeof(FVector2DHalf), VET_Half2);
 		}
-		Data.InstanceBuffer = &InstanceBufferWrapper;
+		Data.InstanceBuffer = &GrassView.InstanceBufferWrapper;
 		Data.InstanceStreamOffset = Bin.BaseInstance * GridSampleGrassInstanceRecordBytes;
 		VertexFactory->SetData(RHICmdList, Data);
 		VertexFactory->InitResource(RHICmdList);
-		VertexFactories.Add(VertexFactory);
+		GrassView.VertexFactories.Add(VertexFactory);
 	}
 }
 
 void FGridSampleGrassSceneProxy::DestroyRenderThreadResources()
 {
-	for (FGridSampleGrassVertexFactory& VertexFactory : VertexFactories)
-	{
-		VertexFactory.ReleaseResource();
-	}
-	VertexFactories.Empty();
-	FetchInstanceSRV.SafeRelease();
-	FetchHullPositionBuffer.SafeRelease();
-	FetchHullUVBuffer.SafeRelease();
+	GrassViews.Release();
 	for (FGridSampleGrassClumpBuffers& Buffers : ClumpBuffers)
 	{
 		Buffers.Release();
@@ -864,11 +863,6 @@ void FGridSampleGrassSceneProxy::DestroyRenderThreadResources()
 	ImpostorColorBuffer.ReleaseResource();
 	ImpostorIndexBuffer.ReleaseResource();
 	ImpostorState.Release();
-	InstanceBufferWrapper.ReleaseResource();
-	FrameUniformBuffer.SafeRelease();
-	InstancePooled.SafeRelease();
-	ArgsPooled.SafeRelease();
-	GridmapState.Release();
 }
 
 void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
@@ -917,7 +911,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	}
 #endif
 
-	if (!InstancePooled.IsValid() || !ArgsPooled.IsValid() || VertexFactories.Num() != BinTable.Num() || !GridSampleGrassCVars::IsEnabled())
+	if (!GridSampleGrassCVars::IsEnabled())
 	{
 		return;
 	}
@@ -933,6 +927,11 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+		const FGridSampleGrassView* GrassView = GrassViews.FindForDraw(*Views[ViewIndex]);
+		if (!GrassView || !GrassView->InstancePooled.IsValid())
 		{
 			continue;
 		}
@@ -958,7 +957,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 			const FGridSampleGrassClumpBuffers& Buffers = ClumpBuffers[(int32)Bin.TypeIndex * GridSampleGrassMeshSlotsPerType + GetBinMeshSlot(Bin)];
 
 			FMeshBatch& Mesh = Collector.AllocateMesh();
-			Mesh.VertexFactory = &VertexFactories[BinIndex];
+			Mesh.VertexFactory = &GrassView->VertexFactories[BinIndex];
 			Mesh.MaterialRenderProxy = bImpostorBin ? ViewImpMaterialProxy : ViewGeoMaterialProxy;
 			Mesh.Type = PT_TriangleList;
 			Mesh.DepthPriorityGroup = SDPG_World;
@@ -974,7 +973,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 			BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
 			BatchElement.FirstIndex = 0;
 			BatchElement.NumPrimitives = 0; // Must be 0 to enable IndirectArgsBuffer.
-			BatchElement.IndirectArgsBuffer = ArgsPooled->GetRHI();
+			BatchElement.IndirectArgsBuffer = GrassView->ArgsPooled->GetRHI();
 			BatchElement.IndirectArgsOffset = (uint32)BinIndex * GridSampleGrassIndirectArgsDwords * sizeof(uint32);
 			BatchElement.MinVertexIndex = 0;
 			// Stream offsets are already bin-relative, so the vertex range is too.
@@ -985,27 +984,27 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	}
 }
 
-float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(const FSceneView& View)
+float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View)
 {
 	const FGridSampleGrassDynamicDensityTuning& Tuning = Config.Tuning.DynamicDensity;
 	if (!Tuning.bEnabled)
 	{
-		SmoothedDynamicDensityScale = 1.0f;
-		LastDynamicDensityTimeSeconds = -1.0;
-		return SmoothedDynamicDensityScale;
+		GrassView.SmoothedDynamicDensityScale = 1.0f;
+		GrassView.LastDynamicDensityTimeSeconds = -1.0;
+		return GrassView.SmoothedDynamicDensityScale;
 	}
 
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	// Use the view's clock so render-thread scheduling and world time dilation do not change the measured speed.
 	const double NowSeconds = View.Family->Time.GetRealTimeSeconds();
-	const double DeltaSeconds = NowSeconds - LastDynamicDensityTimeSeconds;
-	const bool bHasPreviousSample = LastDynamicDensityTimeSeconds >= 0.0;
-	const FVector PreviousViewOrigin = LastDynamicDensityViewOrigin;
-	LastDynamicDensityViewOrigin = ViewOrigin;
-	LastDynamicDensityTimeSeconds = NowSeconds;
+	const double DeltaSeconds = NowSeconds - GrassView.LastDynamicDensityTimeSeconds;
+	const bool bHasPreviousSample = GrassView.LastDynamicDensityTimeSeconds >= 0.0;
+	const FVector PreviousViewOrigin = GrassView.LastDynamicDensityViewOrigin;
+	GrassView.LastDynamicDensityViewOrigin = ViewOrigin;
+	GrassView.LastDynamicDensityTimeSeconds = NowSeconds;
 	if (!bHasPreviousSample || View.bCameraCut || DeltaSeconds <= 0.0)
 	{
-		return SmoothedDynamicDensityScale;
+		return GrassView.SmoothedDynamicDensityScale;
 	}
 
 	const double SpeedCmPerSec = FVector::Dist(ViewOrigin, PreviousViewOrigin) / DeltaSeconds;
@@ -1014,11 +1013,11 @@ float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(const FSceneView& Vi
 		? (float)FMath::Clamp((SpeedCmPerSec - Tuning.StartSpeed) / SpeedRange, 0.0, 1.0)
 		: (SpeedCmPerSec > Tuning.StartSpeed ? 1.0f : 0.0f);
 	const float TargetDensityScale = FMath::Lerp(1.0f, Tuning.MinDensityScale, SpeedAlpha);
-	const float RampSeconds = TargetDensityScale < SmoothedDynamicDensityScale ? Tuning.RampDownSeconds : Tuning.RampUpSeconds;
-	SmoothedDynamicDensityScale = RampSeconds > 0.0f
-		? FMath::FInterpConstantTo(SmoothedDynamicDensityScale, TargetDensityScale, (float)DeltaSeconds, (1.0f - Tuning.MinDensityScale) / RampSeconds)
+	const float RampSeconds = TargetDensityScale < GrassView.SmoothedDynamicDensityScale ? Tuning.RampDownSeconds : Tuning.RampUpSeconds;
+	GrassView.SmoothedDynamicDensityScale = RampSeconds > 0.0f
+		? FMath::FInterpConstantTo(GrassView.SmoothedDynamicDensityScale, TargetDensityScale, (float)DeltaSeconds, (1.0f - Tuning.MinDensityScale) / RampSeconds)
 		: TargetDensityScale;
-	return FMath::Clamp(SmoothedDynamicDensityScale, Tuning.MinDensityScale, 1.0f);
+	return FMath::Clamp(GrassView.SmoothedDynamicDensityScale, Tuning.MinDensityScale, 1.0f);
 }
 
 namespace
@@ -1145,13 +1144,23 @@ void FGridSampleGrassSceneProxy::UpdateLandscapeLodTable(const FSceneView& View,
 
 void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, TConstArrayView<FGridSampleGrassInteractor> Interactors, float DeltaSeconds)
 {
-	// Once per frame even with several views, the decay must not double-tick.
-	const uint64 FrameNumber = (uint64)View.Family->FrameNumber;
-	if (LastUpdateFrame == FrameNumber)
+	// The proxy registers before its render resources exist, and a view's vertex factories need the clump meshes.
+	if (ClumpBuffers.IsEmpty())
 	{
 		return;
 	}
-	LastUpdateFrame = FrameNumber;
+	const uint64 FrameNumber = (uint64)View.Family->FrameNumber;
+	FGridSampleGrassView& GrassView = GrassViews.FindOrAdd(View, FrameNumber);
+	if (!GrassView.InstanceBufferWrapper.IsInitialized())
+	{
+		InitGrassView(GraphBuilder.RHICmdList, GrassView);
+	}
+	// Once per frame for each view, the decay must not double-tick.
+	if (GrassView.LastUpdateFrame == FrameNumber)
+	{
+		return;
+	}
+	GrassView.LastUpdateFrame = FrameNumber;
 
 	// Resolve through stable texture references so initialization lag never captures into the fallback texture.
 	auto ResolveTexture = [](const FTextureReferenceRHIRef& Reference, FRHITexture* Fallback) -> FTextureRHIRef
@@ -1163,7 +1172,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	const FTextureRHIRef HeightTexture = bUseHeight ? ResolveTexture(HeightTextureReference, HeightTextureRHI) : nullptr;
 	FRHITexture* ResolvedHeightTexture = HeightTexture ? HeightTexture.GetReference() : GBlackTexture->TextureRHI.GetReference();
 	const bool bHeightTextureChanged = !HeightTextureRT || HeightTextureRT->GetRHI() != ResolvedHeightTexture;
-	const bool bHeightChanged = bUseHeight && (HeightRevision != LastExpandHeightRevision || bHeightTextureChanged);
+	const bool bHeightChanged = bUseHeight && (HeightRevision != GrassView.LastExpandHeightRevision || GrassView.LastExpandHeightTexture.GetReference() != ResolvedHeightTexture);
 	const FTextureRHIRef LodPackedTexture = (HeightTexture && LandscapeLodLayout.IsValid()) ? ResolveTexture(LandscapeLodPackedTextureReference, LandscapeLodPackedTextureRHI) : nullptr;
 	if (LodPackedTexture)
 	{
@@ -1173,7 +1182,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	{
 		LandscapeLodTable.Reset();
 	}
-	const bool bLandscapeLodChanged = !IsLandscapeLodTableNear(LandscapeLodTable, LastExpandLandscapeLodTable);
+	const bool bLandscapeLodChanged = !IsLandscapeLodTableNear(LandscapeLodTable, GrassView.LastExpandLandscapeLodTable);
 	bool bAtlasChanged = false;
 #if WITH_EDITOR
 	// Preview switches can replace FTextureResources after recreating the scene.
@@ -1188,10 +1197,9 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	const bool bNeedsAtlasCapture = Config.bAnyCardRing && AtlasTexture.IsValid() && !ImpostorState.bValid;
 
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
-	const FVector ViewDir = View.GetViewDirection();
 	const EGridSampleGrassDebugMode DebugMode = GridSampleGrassCVars::GetDebugMode();
 	const double NowSeconds = FPlatformTime::Seconds();
-	DeformationDeltaAccum += DeltaSeconds;
+	GrassView.DeformationDeltaAccum += DeltaSeconds;
 
 	bool bInteractorsQuiet = Interactors.Num() == LastInteractorPositions.Num();
 	for (int32 Index = 0; bInteractorsQuiet && Index < Interactors.Num(); ++Index)
@@ -1222,31 +1230,35 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	const int32 ForceRing = GridSampleGrassCVars::GetForceRing();
 	const int32 ForceType = GridSampleGrassCVars::GetForceType();
 	const float GlobalDensityScale = GridSampleGrassCVars::GetDensityScale();
-	const float DynamicDensityScale = UpdateDynamicDensityScale(View);
+	const float DynamicDensityScale = UpdateDynamicDensityScale(GrassView, View);
 	const float DensityScale = FMath::Clamp(GlobalDensityScale * DynamicDensityScale, 0.0f, 1.0f);
 	// Ignore sub-percent ramp changes, but always finish restoring density or turning it off.
 	const bool bDensityStateUnchanged = (DynamicDensityScale == 1.0f || DensityScale == 0.0f)
-		? DensityScale == LastExpandDensityScale
-		: FMath::IsNearlyEqual(DensityScale, LastExpandDensityScale, 0.01f);
+		? DensityScale == GrassView.LastExpandDensityScale
+		: FMath::IsNearlyEqual(DensityScale, GrassView.LastExpandDensityScale, 0.01f);
 	const bool bForceGridmapUpdate = GridSampleGrassCVars::IsGridmapUpdateForced();
-	const bool bCVarStateUnchanged = ForceRing == LastExpandForceRing && ForceType == LastExpandForceType && bDensityStateUnchanged;
+	const bool bCVarStateUnchanged = ForceRing == GrassView.LastExpandForceRing && ForceType == GrassView.LastExpandForceType && bDensityStateUnchanged;
 	// Only shapes near the last window matter, so a prop moving elsewhere in a large field keeps the seed, coverage and instances.
-	const bool bExclusionsChanged = HashExclusionsNearWindow(Exclusions, LastExpandOriginCell, Config.CellSizeCm, Config.GridResolution) != LastExpandExclusionHash;
+	const bool bExclusionsChanged = HashExclusionsNearWindow(Exclusions, GrassView.LastExpandOriginCell, Config.CellSizeCm, Config.GridResolution) != GrassView.LastExpandExclusionHash;
 	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && !bAtlasChanged && !bNeedsAtlasCapture && !bHeightChanged && !bLandscapeLodChanged && !bExclusionsChanged && bCVarStateUnchanged;
-	const bool bCameraStatic = FVector::Dist(ViewOrigin, LastExpandViewOrigin) < 10.0 && (ViewDir | LastExpandViewDir) > 0.99966;
-	if (bCameraStatic && bDeformationSettled && bReuseAllowed && LastExpandRings == ResolveNumTotalRings() && InstancePooled.IsValid() && ArgsPooled.IsValid() && GridmapState.bResourcesValid)
+	const uint32 NumCullPlanes = (DebugMode == EGridSampleGrassDebugMode::DisableCull) ? 0 : (uint32)FMath::Min(View.ViewFrustum.Planes.Num(), (int32)UE_ARRAY_COUNT(GrassView.LastExpandCullPlanes));
+	// Instances are only kept inside the frustum they were expanded for, so any cull plane change at a still camera, even an orthographic zoom, has to expand again.
+	bool bFrustumStatic = NumCullPlanes == GrassView.LastExpandNumCullPlanes;
+	for (uint32 PlaneIndex = 0; bFrustumStatic && PlaneIndex < NumCullPlanes; ++PlaneIndex)
 	{
-		InstanceBufferWrapper.VertexBufferRHI = InstancePooled->GetRHI();
-		if (ImpostorState.bValid)
-		{
-			HullPositionsWrapper.VertexBufferRHI = ImpostorState.HullPositionsPooled->GetRHI();
-			HullUVsWrapper.VertexBufferRHI = ImpostorState.HullUVsPooled->GetRHI();
-		}
-		UpdateFrameUniformBuffers(LastExpandOriginCell, DebugMode);
+		const FPlane& Plane = View.ViewFrustum.Planes[PlaneIndex];
+		const FPlane& LastPlane = GrassView.LastExpandCullPlanes[PlaneIndex];
+		bFrustumStatic = FVector::DotProduct(Plane, LastPlane) > 0.99966 && FMath::Abs(Plane.W - LastPlane.W) < 10.0;
+	}
+	const bool bCameraStatic = bFrustumStatic && FVector::Dist(ViewOrigin, GrassView.LastExpandViewOrigin) < 10.0;
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+	const bool bManualVertexFetch = FGridSampleGrassVertexFactory::UsesManualVertexFetch(ShaderPlatform);
+	if (bCameraStatic && bDeformationSettled && bReuseAllowed && GrassView.LastExpandRings == ResolveNumTotalRings() && GrassView.InstancePooled.IsValid() && GrassView.GridmapState.bResourcesValid)
+	{
+		BindGrassView(GraphBuilder, GrassView, DebugMode, bManualVertexFetch);
 		return;
 	}
 
-	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	GridSampleGrassGridmap::FUpdateArgs GridArgs;
 	GridArgs.ShaderPlatform = ShaderPlatform;
 	GridArgs.NewOriginCell = FIntPoint(FMath::FloorToInt32(ViewOrigin.X / Config.CellSizeCm) - Config.GridResolution / 2, FMath::FloorToInt32(ViewOrigin.Y / Config.CellSizeCm) - Config.GridResolution / 2);
@@ -1265,12 +1277,12 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	GridArgs.bDeformationNeutral = !bDeformationEnabled || (Interactors.Num() == 0 && bDeformationSettled);
 	// Hold the decay clock until the step clears the 16F write-back quantum, or a long recovery rounds away each tick and the dent never heals. Stamps keep their normal cadence.
 	constexpr float MinDecayStep = 1.0f / 1024.0f;
-	const bool bDecayStepUsable = DeformationDeltaAccum >= MinDecayStep * EffectiveRecoverySeconds;
-	GridArgs.DeltaSeconds = bDecayStepUsable ? DeformationDeltaAccum : 0.0f;
-	const GridSampleGrassGridmap::FUpdateOutputs GridOutputs = GridSampleGrassGridmap::AddUpdatePasses(GraphBuilder, GridmapState, GridArgs);
+	const bool bDecayStepUsable = GrassView.DeformationDeltaAccum >= MinDecayStep * EffectiveRecoverySeconds;
+	GridArgs.DeltaSeconds = bDecayStepUsable ? GrassView.DeformationDeltaAccum : 0.0f;
+	const GridSampleGrassGridmap::FUpdateOutputs GridOutputs = GridSampleGrassGridmap::AddUpdatePasses(GraphBuilder, GrassView.GridmapState, GridArgs);
 	if (GridOutputs.bConsumedDeltaSeconds && bDecayStepUsable)
 	{
-		DeformationDeltaAccum = 0.0f;
+		GrassView.DeformationDeltaAccum = 0.0f;
 	}
 
 	// No card ring means no atlas, no dilate and no hull fit: the whole capture chain is skipped.
@@ -1299,11 +1311,6 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 		CaptureArgs.TileSizePx = AtlasTileSizePx;
 		CaptureArgs.OpacityMaskClipValue = AtlasOpacityMaskClipValue;
 		GridSampleGrassImpostor::AddCapturePasses(GraphBuilder, ImpostorState, CaptureArgs, Atlas);
-	}
-	if (ImpostorState.bValid)
-	{
-		HullPositionsWrapper.VertexBufferRHI = ImpostorState.HullPositionsPooled->GetRHI();
-		HullUVsWrapper.VertexBufferRHI = ImpostorState.HullUVsPooled->GetRHI();
 	}
 
 	GridSampleGrassExpansion::FConfig ExpandConfig;
@@ -1363,7 +1370,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 		ExpandConfig.HeightTexture = HeightTextureRT;
 		ExpandConfig.HeightTransform = HeightTransform;
 		ExpandConfig.HeightRevision = HeightRevision;
-		ExpandConfig.HeightCache = &HeightCache;
+		ExpandConfig.HeightCache = &GrassView.HeightCache;
 		ExpandConfig.HeightDecode = HeightDecode;
 		ExpandConfig.HeightDecode.Z *= HeightTexture.IsValid() ? 1.0f : 0.0f;
 		if (LodPackedTexture && !LandscapeLodTable.IsEmpty())
@@ -1381,60 +1388,56 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.MaxBladeRadiusCm = Config.MaxBladeRadiusCm;
 	ExpandConfig.BinTable = BinTable;
 
-	// The view's own culling frustum, as VirtualHeightfieldMesh does.
-	const int32 NumPlanes = FMath::Min(View.ViewFrustum.Planes.Num(), 4);
-	for (int32 PlaneIndex = 0; PlaneIndex < NumPlanes; ++PlaneIndex)
+	// The view's own culling frustum, as VirtualHeightfieldMesh does. Scene captures borrow the first view's grass, so they only see what survived its cull.
+	for (uint32 PlaneIndex = 0; PlaneIndex < NumCullPlanes; ++PlaneIndex)
 	{
 		const FPlane& Plane = View.ViewFrustum.Planes[PlaneIndex];
 		ExpandConfig.FrustumPlanes[PlaneIndex] = FVector4f((float)Plane.X, (float)Plane.Y, (float)Plane.Z, (float)Plane.W);
+		GrassView.LastExpandCullPlanes[PlaneIndex] = Plane;
 	}
-	ExpandConfig.NumFrustumPlanes = (uint32)NumPlanes;
-	if (DebugMode == EGridSampleGrassDebugMode::DisableCull)
-	{
-		ExpandConfig.NumFrustumPlanes = 0;
-	}
-	// Every view draws the first view's instances, so culling to that frustum would hole the others.
-	if (View.Family->Views.Num() > 1)
-	{
-		ExpandConfig.NumFrustumPlanes = 0;
-		if (!bLoggedMultiViewWarning)
-		{
-			bLoggedMultiViewWarning = true;
-			UE_LOGF(LogGridSampleGrass, Warning, "%d views in one family: grass is placed for the first view only, so a second viewpoint further than the clipmap reach of %.0f cm sees none. Frustum culling is off while this holds, which raises bin load - watch for flicker from bin overflow.",
-				View.Family->Views.Num(), 0.5f * Config.GridResolution * Config.CellSizeCm);
-		}
-	}
+	ExpandConfig.NumFrustumPlanes = NumCullPlanes;
 
 	ExpandConfig.bUseDeformationMap = GridOutputs.bDeformationValid;
 	const GridSampleGrassExpansion::FOutputs Outputs = GridSampleGrassExpansion::AddExpansionPasses(GraphBuilder, GridOutputs.SeedTexture, GridOutputs.DeformationTexture, GridOutputs.CoverageTexture, ExpandConfig, TotalInstanceCapacity);
 
-	LastExpandViewOrigin = ViewOrigin;
-	LastExpandViewDir = ViewDir;
-	LastExpandOriginCell = GridArgs.NewOriginCell;
-	LastExpandRings = ExpandConfig.NumTotalRings;
-	LastExpandForceRing = ForceRing;
-	LastExpandForceType = ForceType;
-	LastExpandDensityScale = DensityScale;
-	LastExpandHeightRevision = HeightRevision;
-	LastExpandLandscapeLodTable = LandscapeLodTable;
-	LastExpandExclusionHash = HashExclusionsNearWindow(Exclusions, GridArgs.NewOriginCell, Config.CellSizeCm, Config.GridResolution);
+	GrassView.LastExpandViewOrigin = ViewOrigin;
+	GrassView.LastExpandNumCullPlanes = NumCullPlanes;
+	GrassView.LastExpandOriginCell = GridArgs.NewOriginCell;
+	GrassView.LastExpandRings = ExpandConfig.NumTotalRings;
+	GrassView.LastExpandForceRing = ForceRing;
+	GrassView.LastExpandForceType = ForceType;
+	GrassView.LastExpandDensityScale = DensityScale;
+	GrassView.LastExpandHeightRevision = HeightRevision;
+	GrassView.LastExpandHeightTexture = ResolvedHeightTexture;
+	GrassView.LastExpandLandscapeLodTable = LandscapeLodTable;
+	GrassView.LastExpandExclusionHash = HashExclusionsNearWindow(Exclusions, GridArgs.NewOriginCell, Config.CellSizeCm, Config.GridResolution);
 
-	InstancePooled = GraphBuilder.ConvertToExternalBuffer(Outputs.InstanceBuffer);
-	ArgsPooled = GraphBuilder.ConvertToExternalBuffer(Outputs.IndirectArgsBuffer);
-	const bool bManualVertexFetch = FGridSampleGrassVertexFactory::UsesManualVertexFetch(ShaderPlatform);
+	GrassView.InstancePooled = GraphBuilder.ConvertToExternalBuffer(Outputs.InstanceBuffer);
+	GrassView.ArgsPooled = GraphBuilder.ConvertToExternalBuffer(Outputs.IndirectArgsBuffer);
 	const ERHIAccess InstanceAccess = bManualVertexFetch ? ERHIAccess::SRVGraphicsNonPixel : ERHIAccess::VertexOrIndexBuffer;
 	GraphBuilder.UseExternalAccessMode(Outputs.InstanceBuffer, InstanceAccess);
 	GraphBuilder.UseExternalAccessMode(Outputs.IndirectArgsBuffer, ERHIAccess::IndirectArgs);
 
-	InstanceBufferWrapper.VertexBufferRHI = InstancePooled->GetRHI();
-	UpdateFrameUniformBuffers(GridArgs.NewOriginCell, DebugMode);
+	BindGrassView(GraphBuilder, GrassView, DebugMode, bManualVertexFetch);
+}
+
+void FGridSampleGrassSceneProxy::BindGrassView(FRDGBuilder& GraphBuilder, FGridSampleGrassView& GrassView, EGridSampleGrassDebugMode DebugMode, bool bManualVertexFetch)
+{
+	// Reused instances still need this, another view may have recaptured the shared hulls since.
+	GrassView.InstanceBufferWrapper.VertexBufferRHI = GrassView.InstancePooled->GetRHI();
+	if (ImpostorState.bValid)
+	{
+		HullPositionsWrapper.VertexBufferRHI = ImpostorState.HullPositionsPooled->GetRHI();
+		HullUVsWrapper.VertexBufferRHI = ImpostorState.HullUVsPooled->GetRHI();
+	}
+	UpdateFrameUniformBuffers(GrassView, GrassView.LastExpandOriginCell, DebugMode);
 	if (bManualVertexFetch)
 	{
-		UpdateManualFetchBuffers(GraphBuilder);
+		UpdateManualFetchBuffers(GraphBuilder, GrassView);
 	}
 }
 
-void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode)
+void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FGridSampleGrassView& GrassView, FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode)
 {
 	FGridSampleGrassVFUniformParameters UniformParameters;
 	// Terrain instances store world Z and plane instances store 0. The vertex factory adds the plane Z set here.
@@ -1444,15 +1447,15 @@ void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FIntPoint OriginCell,
 	UniformParameters.BladeParams = FVector4f(Config.MaxBladeHeightCm, Deformation.BendReach * DeformationScale, Deformation.HeightLoss * DeformationScale, Config.Tuning.ClumpTintVariation);
 	UniformParameters.ScaleParams = FVector4f(Config.Tuning.Lod.InstanceScaleRange.X, Config.Tuning.Lod.InstanceScaleRange.Y, Config.Tuning.Lod.InstanceHeightScaleRange.X, Config.Tuning.Lod.InstanceHeightScaleRange.Y);
 	UniformParameters.DebugParams = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	FrameUniformBuffer = TUniformBufferRef<FGridSampleGrassVFUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
+	GrassView.FrameUniformBuffer = TUniformBufferRef<FGridSampleGrassVFUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
 
 	// Only the LOD tint needs per-bin buffers, since its color comes from the bin's ring content.
 	const bool bLodTint = DebugMode == EGridSampleGrassDebugMode::LodTint;
-	for (int32 BinIndex = 0; BinIndex < VertexFactories.Num(); ++BinIndex)
+	for (int32 BinIndex = 0; BinIndex < GrassView.VertexFactories.Num(); ++BinIndex)
 	{
 		if (!bLodTint)
 		{
-			VertexFactories[BinIndex].SetUniformBuffer(FrameUniformBuffer);
+			GrassView.VertexFactories[BinIndex].SetUniformBuffer(GrassView.FrameUniformBuffer);
 			continue;
 		}
 
@@ -1466,29 +1469,29 @@ void FGridSampleGrassSceneProxy::UpdateFrameUniformBuffers(FIntPoint OriginCell,
 		// Dim with distance so two rings sharing a content still read apart.
 		const FVector3f Tint = ContentTints[FMath::Clamp(ContentIndex, 0, 2)] * (1.0f - 0.2f * (float)FMath::Min(RingIndex, (uint32)GridSampleGrassMaxRings - 1u));
 		UniformParameters.DebugParams = FVector4f(1.0f, Tint.X, Tint.Y, Tint.Z);
-		VertexFactories[BinIndex].SetUniformBuffer(TUniformBufferRef<FGridSampleGrassVFUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame));
+		GrassView.VertexFactories[BinIndex].SetUniformBuffer(TUniformBufferRef<FGridSampleGrassVFUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame));
 	}
 }
 
-void FGridSampleGrassSceneProxy::UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder)
+void FGridSampleGrassSceneProxy::UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder, FGridSampleGrassView& GrassView)
 {
-	const bool bInstanceUnchanged = FetchInstanceSRV && FetchInstanceSRV->GetBuffer() == InstancePooled->GetRHI();
+	const bool bInstanceUnchanged = GrassView.FetchInstanceSRV && GrassView.FetchInstanceSRV->GetBuffer() == GrassView.InstancePooled->GetRHI();
 	const FBufferRHIRef HullPositions = ImpostorState.bValid ? ImpostorState.HullPositionsPooled->GetRHI() : nullptr;
 	const FBufferRHIRef HullUVs = ImpostorState.bValid ? ImpostorState.HullUVsPooled->GetRHI() : nullptr;
-	if (bInstanceUnchanged && FetchHullPositionBuffer == HullPositions && FetchHullUVBuffer == HullUVs)
+	if (bInstanceUnchanged && GrassView.FetchHullPositionBuffer == HullPositions && GrassView.FetchHullUVBuffer == HullUVs)
 	{
 		return;
 	}
 	if (!bInstanceUnchanged)
 	{
 		// The pooled view cache forces raw views; manual fetch uses a typed uint4 view.
-		FetchInstanceSRV = GraphBuilder.RHICmdList.CreateShaderResourceView(InstancePooled->GetRHI(), FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32G32B32A32_UINT));
+		GrassView.FetchInstanceSRV = GraphBuilder.RHICmdList.CreateShaderResourceView(GrassView.InstancePooled->GetRHI(), FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32G32B32A32_UINT));
 	}
-	FetchHullPositionBuffer = HullPositions;
-	FetchHullUVBuffer = HullUVs;
+	GrassView.FetchHullPositionBuffer = HullPositions;
+	GrassView.FetchHullUVBuffer = HullUVs;
 	FGridSampleGrassManualFetchVFUniformParameters Parameters;
-	Parameters.Instances = FetchInstanceSRV;
-	for (int32 BinIndex = 0; BinIndex < VertexFactories.Num(); ++BinIndex)
+	Parameters.Instances = GrassView.FetchInstanceSRV;
+	for (int32 BinIndex = 0; BinIndex < GrassView.VertexFactories.Num(); ++BinIndex)
 	{
 		const FGridSampleGrassBinInfo& Bin = BinTable[BinIndex];
 		if (Bin.Capacity == 0u || (Bin.bIsCard && !ImpostorState.bValid))
@@ -1502,7 +1505,7 @@ void FGridSampleGrassSceneProxy::UpdateManualFetchBuffers(FRDGBuilder& GraphBuil
 		Parameters.UVs = Bin.bIsCard ? ImpostorState.HullUVsPooled->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_R32_UINT)) : Buffers.UVBuffer.ShaderResourceViewRHI.GetReference();
 		Parameters.Normals = Bin.bIsCard ? GNullColorVertexBuffer.VertexBufferSRV : Buffers.NormalBuffer.ShaderResourceViewRHI;
 		Parameters.Colors = Bin.bIsCard ? GNullColorVertexBuffer.VertexBufferSRV : Buffers.ColorBuffer.ShaderResourceViewRHI;
-		VertexFactories[BinIndex].SetFetchUniformBuffer(TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame));
+		GrassView.VertexFactories[BinIndex].SetFetchUniformBuffer(TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame));
 	}
 }
 

@@ -159,7 +159,7 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 		int32 SlotIndex = 0;
 		for (const EGridSampleGrassDebugTexture DebugTexture : OverlayTextures)
 		{
-			TRefCountPtr<IPooledRenderTarget> Pooled = Proxy->GetDebugTexture(DebugTexture);
+			TRefCountPtr<IPooledRenderTarget> Pooled = Proxy->GetDebugTexture(DebugTexture, View);
 			if (!Pooled.IsValid())
 			{
 				continue;

@@ -13,6 +13,8 @@
 #include "Components/MeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -1116,12 +1118,23 @@ void UGridSampleGrassComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		}
 		return;
 	}
-	const FVector2D ViewXY = GetViewLocationXY();
-	const FVector2D FollowOffset = (ViewXY - FollowCenterXY).GetAbs();
+	const FBox2D ViewsXY = GetViewAreaXY();
 	const double FollowMarginCm = FollowMarginFraction * GetGridHalfExtentCm();
-	if ((PlaneHalfExtentCm.X <= 0.0 && FollowOffset.X > FollowMarginCm) || (PlaneHalfExtentCm.Y <= 0.0 && FollowOffset.Y > FollowMarginCm))
+	const FBox2D AllowedXY = FollowAreaXY.ExpandBy(FollowMarginCm);
+	bool bRecentre = false;
+	for (int32 Axis = 0; Axis < 2; ++Axis)
 	{
-		FollowCenterXY = ViewXY;
+		if (PlaneHalfExtentCm[Axis] > 0.0)
+		{
+			continue;
+		}
+		// A camera left the margin, or the cameras drew together and the area is larger than they need.
+		const bool bLeft = ViewsXY.Min[Axis] < AllowedXY.Min[Axis] || ViewsXY.Max[Axis] > AllowedXY.Max[Axis];
+		bRecentre |= bLeft || FollowAreaXY.GetSize()[Axis] > ViewsXY.GetSize()[Axis] + 2.0 * FollowMarginCm;
+	}
+	if (bRecentre)
+	{
+		FollowAreaXY = ViewsXY;
 		UpdateBounds();
 		MarkRenderTransformDirty();
 		// Keep only the exclusions that can reach the grass around the new centre.
@@ -1138,7 +1151,7 @@ void UGridSampleGrassComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 		LandscapeFeed.bContentChanged = true;
 	}
 	LandscapeFeed.SecondsSinceRefill += DeltaTime;
-	const bool bMoved = FVector2D::Distance(ViewXY, LandscapeFeed.LastViewXY) >= FMath::Max(CVarGridSampleGrassHeightRecaptureDistance.GetValueOnGameThread(), MinLandscapeRecaptureDistanceCm);
+	const bool bMoved = FMath::Max(FVector2D::Distance(ViewsXY.Min, LandscapeFeed.LastViewsXY.Min), FVector2D::Distance(ViewsXY.Max, LandscapeFeed.LastViewsXY.Max)) >= FMath::Max(CVarGridSampleGrassHeightRecaptureDistance.GetValueOnGameThread(), MinLandscapeRecaptureDistanceCm);
 	const float IntervalSeconds = CVarGridSampleGrassHeightRefreshInterval.GetValueOnGameThread();
 	const bool bPeriodic = IntervalSeconds > 0.0f && LandscapeFeed.SecondsSinceRefill >= IntervalSeconds;
 	// Refill if a larger recapture distance needs more margin than this window has.
@@ -1149,7 +1162,7 @@ void UGridSampleGrassComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	if (bRequested || bMoved || bPeriodic || bMarginChanged)
 	{
 		LandscapeFeed.bContentChanged |= bPeriodic;
-		RefillLandscapeFeed(ViewXY);
+		RefillLandscapeFeed(ViewsXY);
 	}
 }
 
@@ -1350,7 +1363,7 @@ void UGridSampleGrassComponent::UpdateLandscapeFeed()
 	const bool bFollowCamera = HasUnboundedAxis() && IsRegistered() && CanWorldRender();
 	if (bFollowCamera)
 	{
-		FollowCenterXY = GetViewLocationXY();
+		FollowAreaXY = GetViewAreaXY();
 		UpdateBounds();
 	}
 	SetComponentTickEnabled(bActive || bFollowCamera);
@@ -1393,15 +1406,14 @@ FBox2D UGridSampleGrassComponent::GetGrassAreaXY(const FVector2D& ComponentXY, d
 	for (int32 Axis = 0; Axis < 2; ++Axis)
 	{
 		const bool bBounded = PlaneHalfExtentCm[Axis] > 0.0;
-		const double CenterCm = bBounded ? ComponentXY[Axis] : FollowCenterXY[Axis];
 		const double HalfCm = (bBounded ? PlaneHalfExtentCm[Axis] : FollowHalfCm) + PaddingCm;
-		Min[Axis] = CenterCm - HalfCm;
-		Max[Axis] = CenterCm + HalfCm;
+		Min[Axis] = (bBounded ? ComponentXY[Axis] : FollowAreaXY.Min[Axis]) - HalfCm;
+		Max[Axis] = (bBounded ? ComponentXY[Axis] : FollowAreaXY.Max[Axis]) + HalfCm;
 	}
 	return FBox2D(Min, Max);
 }
 
-FVector2D UGridSampleGrassComponent::GetViewLocationXY() const
+FBox2D UGridSampleGrassComponent::GetViewAreaXY() const
 {
 	const UWorld* World = GetWorld();
 #if WITH_EDITOR
@@ -1410,16 +1422,29 @@ FVector2D UGridSampleGrassComponent::GetViewLocationXY() const
 #else
 	constexpr bool bPlayerDrivesView = true;
 #endif
-	// Cameras have updated before this tick. The local player also tracks the debug camera.
-	// A map still loading as an asset has no world context yet, and the player lookup asserts without one.
-	const APlayerController* Player = (bPlayerDrivesView && World && GEngine && GEngine->GetWorldContextFromWorld(World)) ? GEngine->GetFirstLocalPlayerController(World) : nullptr;
-	if (Player && Player->PlayerCameraManager)
+	// Cameras have updated before this tick. Each local player also tracks its debug camera.
+	FBox2D CamerasXY(ForceInit);
+	const UGameInstance* GameInstance = (bPlayerDrivesView && World) ? World->GetGameInstance() : nullptr;
+	if (GameInstance)
 	{
-		return FVector2D(Player->PlayerCameraManager->GetCameraLocation());
+		for (const ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
+		{
+			const APlayerController* Player = LocalPlayer ? LocalPlayer->PlayerController.Get() : nullptr;
+			if (Player && Player->GetWorld() == World && Player->PlayerCameraManager)
+			{
+				CamerasXY += FVector2D(Player->PlayerCameraManager->GetCameraLocation());
+			}
+		}
 	}
+	if (CamerasXY.bIsValid)
+	{
+		return CamerasXY;
+	}
+	const auto PointXY = [](const FVector& Location) { return FBox2D(FVector2D(Location), FVector2D(Location)); };
+	// Only the first viewport drawn, the current editing one. The whole list changes whenever Slate skips drawing, which would keep refilling the height window.
 	if (World && !World->ViewLocationsRenderedLastFrame.IsEmpty())
 	{
-		return FVector2D(World->ViewLocationsRenderedLastFrame[0]);
+		return PointXY(World->ViewLocationsRenderedLastFrame[0]);
 	}
 #if WITH_EDITOR
 	if (World && World->WorldType == EWorldType::Editor)
@@ -1430,12 +1455,12 @@ FVector2D UGridSampleGrassComponent::GetViewLocationXY() const
 			FRotator ViewRotation;
 			if (ViewportProvider->GetActiveViewportViewTransform(ViewLocation, ViewRotation))
 			{
-				return FVector2D(ViewLocation);
+				return PointXY(ViewLocation);
 			}
 		}
 	}
 #endif
-	return FVector2D(GetComponentLocation());
+	return PointXY(GetComponentLocation());
 }
 
 void UGridSampleGrassComponent::WarnSkippedLandscape(const ALandscapeProxy& Proxy, const TCHAR* Reason)
@@ -1502,12 +1527,14 @@ TArray<const ULandscapeComponent*> UGridSampleGrassComponent::GatherLandscapeCom
 	return Candidates;
 }
 
-void UGridSampleGrassComponent::RefillLandscapeFeed(const FVector2D& ViewXY)
+void UGridSampleGrassComponent::RefillLandscapeFeed(const FBox2D& ViewsXY)
 {
 	FLandscapeFeedState& Feed = LandscapeFeed;
 	Feed.bRefillRequested = false;
 	Feed.SecondsSinceRefill = 0.0f;
-	Feed.LastViewXY = ViewXY;
+	Feed.LastViewsXY = ViewsXY;
+	// One window covers every local camera, so split screen players all get heights.
+	const FVector2D ViewXY = ViewsXY.GetCenter();
 	Feed.MarginCm = GetLandscapeWindowMarginCm();
 	// Re-test ground-gated exclusions once per paced refill instead of on every refresh request.
 	if (Feed.bContentChanged && bHasGroundTestedExclusions)
@@ -1537,7 +1564,10 @@ void UGridSampleGrassComponent::RefillLandscapeFeed(const FVector2D& ViewXY)
 	const double VertexSpacingCm = SpacingCm(*Reference);
 	const FVector2D GridAnchorCm((*Reference)->GetComponentLocation());
 
-	const double HalfExtentCm = GetGridHalfExtentCm() + Feed.MarginCm;
+	// Grow by the camera spread in whole steps, so split screen players drifting apart keep the same texture size between refills.
+	const double SpreadStepCm = 64.0 * VertexSpacingCm;
+	const double SpreadCm = FMath::CeilToDouble(ViewsXY.GetExtent().GetMax() / SpreadStepCm) * SpreadStepCm;
+	const double HalfExtentCm = GetGridHalfExtentCm() + Feed.MarginCm + SpreadCm;
 	// Increase the sample spacing by whole vertex steps to fit the texture limit without shrinking the covered area.
 	// Leave room for the first vertex and for snapping the origin to the vertex grid.
 	const int32 SampleStride = FMath::Max(1, FMath::CeilToInt32(2.0 * HalfExtentCm / ((MaxWindowTexels - 2) * VertexSpacingCm)));
