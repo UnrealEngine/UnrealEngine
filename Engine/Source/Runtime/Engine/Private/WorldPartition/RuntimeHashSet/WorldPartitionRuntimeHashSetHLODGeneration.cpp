@@ -91,11 +91,11 @@ namespace PrivateUtils
 			FWorldPartitionHelpers::FakeEngineTick(InWorld);
 		}
 	}
-	static void SavePackage(UPackage* Package, ISourceControlHelper* SourceControlHelper)
+	static bool SavePackage(UPackage* Package, ISourceControlHelper* SourceControlHelper)
 	{
 		if (SourceControlHelper)
 		{
-			SourceControlHelper->Save(Package);
+			return SourceControlHelper->Save(Package);
 		}
 		else
 		{
@@ -109,22 +109,26 @@ namespace PrivateUtils
 			{
 				UE_LOGF(LogWorldPartition, Error, "Error saving package %ls.", *Package->GetName());
 				check(0);
+				return false;
 			}
+			return true;
 		}
 	}
 
-	static void SavePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
+	static bool SavePackages(const TArray<UPackage*>& Packages, ISourceControlHelper* SourceControlHelper)
 	{
 		if (SourceControlHelper)
 		{
-			SourceControlHelper->Save(Packages);
+			return SourceControlHelper->Save(Packages);
 		}
 		else
 		{
+			bool bSaved = true;
 			for (UPackage* Package : Packages)
 			{
-				SavePackage(Package, SourceControlHelper);
+				bSaved &= SavePackage(Package, SourceControlHelper);
 			}
+			return bSaved;
 		}
 	}
 
@@ -563,7 +567,12 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 		if (PackagesToSave.Num() > 0)
 		{
-			PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper);
+			// A failed save leaves new HLOD actors without descriptors, so stop before the next level and the deletion pass
+			if (!PrivateUtils::SavePackages(PackagesToSave, Params.SourceControlHelper))
+			{
+				UE_LOGF(LogWorldPartition, Error, "Failed to save HLOD actors at HLOD level %d, stopping HLOD setup for this collection", HLODLevel);
+				return false;
+			}
 			PackagesToSave.Empty();
 		}
 		ActorsToSaveReferences.Empty();
