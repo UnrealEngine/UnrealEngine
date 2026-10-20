@@ -28,6 +28,7 @@
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "SkinnedAssetCompiler.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAsset)
@@ -433,6 +434,12 @@ void UChaosClothAsset::Build(
 {
 	using namespace UE::Chaos::ClothAsset;
 
+#if WITH_EDITOR
+	// Finish any pending async build before touching the asset.
+	// Its post load can still read the cloth collections under a read lock, which the access below does not wait on.
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
+
 	// Reset the asset's collection
 	TArray<TSharedRef<const FManagedArrayCollection>>& OutClothCollections = GetClothCollectionsInternal();
 	OutClothCollections.Reset(InClothCollections.Num());
@@ -580,6 +587,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)
 {
 	using namespace UE::Chaos::ClothAsset;
+
+#if WITH_EDITOR
+	// Finish any pending async build before touching the asset.
+	// The build scope below stops property access from waiting on it.
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
 
 	// Unregister dependent components, the context will reregister them at the end of the scope
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());

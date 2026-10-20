@@ -19,6 +19,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkinnedAssetCompiler.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAsset)
@@ -87,6 +88,12 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 		// Verbose: this fires from the constructor's empty-placeholder init for every loaded outfit asset; logging at Display would spam every load.
 		UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] Build start: empty placeholder.", *GetName());
 	}
+
+#if WITH_EDITOR
+	// Finish any pending async build before touching the asset.
+	// Its post load would otherwise init the render data that this build deletes.
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
 
 	// Unregister dependent components, the context will reregister them at the end of the scope
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
