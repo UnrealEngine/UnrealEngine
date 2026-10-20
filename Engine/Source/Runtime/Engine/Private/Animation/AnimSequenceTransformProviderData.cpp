@@ -25,6 +25,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Misc/DataValidation.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeRWLock.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimBank.h"
@@ -1217,15 +1218,7 @@ void UAnimSequenceTransformProviderData::Serialize(FArchive& Ar)
 	#if WITH_EDITOR
 			if (Ar.IsCooking())
 			{
-				if (FAnimSequenceTransformProviderCachedData* DataPtr = CacheDerivedData(Ar.CookingTarget()))
-				{
-					Ar << *DataPtr;
-				}
-				else
-				{
-					FAnimSequenceTransformProviderCachedData EmptyData;
-					Ar << EmptyData;
-				}
+				SerializeCookedData(Ar);
 			}
 			else
 	#endif
@@ -1243,6 +1236,38 @@ void UAnimSequenceTransformProviderData::Serialize(FArchive& Ar)
 		}
 	}
 }
+
+#if WITH_EDITOR
+void UAnimSequenceTransformProviderData::SerializeCookedData(FArchive& Ar)
+{
+	const FAnimSequenceTransformProviderCachedData* CookedData = nullptr;
+	{
+		FReadScopeLock ReadLock(CookedDataLock);
+		CookedData = CookedDataByPlatform.FindRef(Ar.CookingTarget());
+	}
+
+	if (!CookedData && IsInGameThread())
+	{
+		// Nothing is published for objects the cooker never polled, such as objects created during another
+		// object's PreSave. Saves on the game thread build the data synchronously.
+		static const FAnimSequenceTransformProviderCachedData EmptyData{};
+		CookedData = CacheDerivedData(Ar.CookingTarget());
+		CookedData = CookedData ? CookedData : &EmptyData;
+	}
+
+	if (CookedData)
+	{
+		// A saving archive does not write to the data.
+		Ar << const_cast<FAnimSequenceTransformProviderCachedData&>(*CookedData);
+	}
+	else
+	{
+		UE_LOGF(LogAnimation, Error, "AnimSequenceTransformProvider: provider '%ls' (%ls) has no cooked data for %ls; it was saved off the game thread before IsCachedCookedPlatformDataLoaded succeeded.",
+			*GetPathName(), *GetClass()->GetName(), *Ar.CookingTarget()->PlatformName());
+		Ar.SetError();
+	}
+}
+#endif
 
 void UAnimSequenceTransformProviderData::PostLoad()
 {

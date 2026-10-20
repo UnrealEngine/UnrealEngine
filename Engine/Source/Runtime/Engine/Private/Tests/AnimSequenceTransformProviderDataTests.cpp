@@ -13,6 +13,13 @@
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/UObjectGlobals.h"
+#if WITH_EDITOR
+#include "Async/Async.h"
+#include "HAL/PlatformProcess.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/App.h"
+#include "Serialization/ArchiveSavePackageDataBuffer.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1049,5 +1056,75 @@ bool FAnimSequenceTransformProviderBoundsMatrixTest::RunTest(const FString& Para
 	TestEqual(TEXT("Every matrix case ran"), NumCases, 8 * static_cast<int32>(EEvent::Num));
 	return true;
 }
+
+#if WITH_EDITOR
+namespace UE::AnimSequenceTransformProviderData::CookedDataTests
+{
+	/** Cook-saves Provider for the running platform on a worker thread, as a multithreaded cook save does. Returns false if the save failed. */
+	static bool CookSaveOnWorkerThread(UAnimSequenceTransformProviderData* Provider)
+	{
+		const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		return Async(EAsyncExecution::TaskGraph, [Provider, TargetPlatform]()
+		{
+			FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
+			TArray<uint8> Bytes;
+			FObjectWriter Writer(Bytes);
+			Writer.SetFilterEditorOnly(true);
+			Writer.SetSavePackageData(&SavePackageData);
+			Provider->Serialize(Writer);
+			return !Writer.IsError();
+		}).Get();
+	}
+}
+
+// Not EngineFilter: EngineFilter tests run at boot and must not start threads.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTransformProviderWorkerSaveUnpublishedTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.WorkerCookSaveWithoutPublishedDataFails",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAnimSequenceTransformProviderWorkerSaveUnpublishedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimSequenceTransformProviderData::CookedDataTests;
+	// Without worker threads the task runs inline on the game thread, where a save is allowed to build.
+	if (!FPlatformProcess::SupportsMultithreading() || !FApp::ShouldUseThreadingForPerformance())
+	{
+		AddInfo(TEXT("Skipped: needs a worker thread."));
+		return true;
+	}
+
+	UAnimSequenceTransformProviderData* Provider = NewObject<UAnimSequenceTransformProviderData>();
+
+	AddExpectedErrorPlain(TEXT("has no cooked data"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("A cook save off the game thread fails instead of building data the game thread has not published"), CookSaveOnWorkerThread(Provider));
+	return true;
+}
+
+// Not EngineFilter: EngineFilter tests run at boot and must not start threads.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTransformProviderClearPlatformUnpublishesTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.ClearingPlatformUnpublishesItsData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAnimSequenceTransformProviderClearPlatformUnpublishesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimSequenceTransformProviderData::CookedDataTests;
+	if (!FPlatformProcess::SupportsMultithreading() || !FApp::ShouldUseThreadingForPerformance())
+	{
+		AddInfo(TEXT("Skipped: needs a worker thread."));
+		return true;
+	}
+
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	UAnimSequenceTransformProviderData* Provider = NewObject<UAnimSequenceTransformProviderData>();
+	Provider->BeginCacheForCookedPlatformData(TargetPlatform);
+	Provider->IsCachedCookedPlatformDataLoaded(TargetPlatform);
+	Provider->ClearCachedCookedPlatformData(TargetPlatform);
+
+	AddExpectedErrorPlain(TEXT("has no cooked data"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("After its platform is cleared, a cook save off the game thread no longer reads the published data"), CookSaveOnWorkerThread(Provider));
+	return true;
+}
+#endif
 
 #endif

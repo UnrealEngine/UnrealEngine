@@ -26,6 +26,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Serialization/MemoryHasher.h"
+#include "Misc/ScopeRWLock.h"
 
 #define LOCTEXT_NAMESPACE "AnimSequenceTransformProviderCompiler"
 
@@ -914,16 +915,26 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return KeyHash;
 	}
 
-	CachedData = {};
+	// Published data must not change while cook saves may read it, so a new key builds into its own entry instead.
+	// Only the game thread writes CookedDataByPlatform.
+	const bool bCachedDataPublished = CookedDataByPlatform.FindKey(&CachedData) != nullptr;
+	if (!bCachedDataPublished)
+	{
+		CachedData = {};
+	}
 
 	FAnimSequenceTransformProviderCachedData* TargetData = nullptr;
-	if (TargetPlatform->IsRunningPlatform())
+	if (TargetPlatform->IsRunningPlatform() && !bCachedDataPublished)
 	{
 		DataKeyHash = KeyHash;
 		TargetData = &CachedData;
 	}
 	else
 	{
+		if (TargetPlatform->IsRunningPlatform())
+		{
+			DivertedRunningPlatformKeyHash = KeyHash;
+		}
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimSequenceTransformProviderCachedData>()).Get();
 	}
 
@@ -1007,6 +1018,31 @@ void UAnimSequenceTransformProviderData::FinishCacheDerivedData()
 	}
 }
 
+void UAnimSequenceTransformProviderData::PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash)
+{
+	// Resolves the key the way CacheDerivedData does. A zero key that is not the main data's key has empty data.
+	static const FAnimSequenceTransformProviderCachedData EmptyCookedData{};
+	const FAnimSequenceTransformProviderCachedData* CookedData = KeyHash.IsZero() ? &EmptyCookedData : nullptr;
+	if (DataKeyHash == KeyHash)
+	{
+		CookedData = &CachedData;
+	}
+	else if (const TUniquePtr<FAnimSequenceTransformProviderCachedData>* PlatformData = DataByPlatformKeyHash.Find(KeyHash))
+	{
+		CookedData = PlatformData->Get();
+	}
+
+	FWriteScopeLock WriteLock(CookedDataLock);
+	if (CookedData)
+	{
+		CookedDataByPlatform.Add(TargetPlatform, CookedData);
+	}
+	else
+	{
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+}
+
 void UAnimSequenceTransformProviderData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
@@ -1015,25 +1051,54 @@ void UAnimSequenceTransformProviderData::BeginCacheForCookedPlatformData(const I
 
 bool UAnimSequenceTransformProviderData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash* CookedKeyHash = CookedPlatformKeyHashes.Find(TargetPlatform);
-	const FIoHash KeyHash = CookedKeyHash ? *CookedKeyHash : CreateDerivedDataKeyHash(TargetPlatform);
-	if (KeyHash.IsZero())
+	// Edits reset the key recorded by BeginCacheForCookedPlatformData; the build for the current key then starts here, so
+	// the data published below is the data a save would build.
+	FIoHash KeyHash;
+	if (const FIoHash* CookedKeyHash = CookedPlatformKeyHashes.Find(TargetPlatform))
 	{
-		return true;
+		KeyHash = *CookedKeyHash;
+	}
+	else
+	{
+		KeyHash = BeginCacheDerivedData(TargetPlatform);
+		CookedPlatformKeyHashes.Add(TargetPlatform, KeyHash);
 	}
 
-	if (PollCacheDerivedData(KeyHash))
+	if (!KeyHash.IsZero())
 	{
+		if (!PollCacheDerivedData(KeyHash))
+		{
+			return false;
+		}
+
 		EndCacheDerivedData(KeyHash);
-		return true;
 	}
 
-	return false;
+	// BeginCacheDerivedData builds nothing for these, so CacheDerivedData resolves them with a zero key.
+	const bool bBuildsDerivedData = IsValid(SkinnedAsset) && !IsA<UAnimSequenceTransformProviderDataInstance>();
+	PublishCookedData(TargetPlatform, bBuildsDerivedData ? KeyHash : FIoHash());
+	return true;
+}
+
+void UAnimSequenceTransformProviderData::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::ClearCachedCookedPlatformData(TargetPlatform);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+	RebuildDivertedRunningPlatformData();
 }
 
 void UAnimSequenceTransformProviderData::ClearAllCachedCookedPlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimSequenceTransformProviderData::ClearAllCachedCookedPlatformData);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Empty();
+	}
 
 	if (!TryCancelAsyncTasks())
 	{
@@ -1049,6 +1114,29 @@ void UAnimSequenceTransformProviderData::ClearAllCachedCookedPlatformData()
 
 	DataByPlatformKeyHash.Empty();
 	Super::ClearAllCachedCookedPlatformData();
+	RebuildDivertedRunningPlatformData();
+}
+
+void UAnimSequenceTransformProviderData::RebuildDivertedRunningPlatformData()
+{
+	if (DivertedRunningPlatformKeyHash.IsZero() || CookedDataByPlatform.FindKey(&CachedData) != nullptr)
+	{
+		return;
+	}
+
+	const FIoHash KeyHash = DivertedRunningPlatformKeyHash;
+	const TUniquePtr<FAnimSequenceTransformProviderCachedData>* RunningPlatformData = DataByPlatformKeyHash.Find(KeyHash);
+	if (RunningPlatformData && CookedDataByPlatform.FindKey(RunningPlatformData->Get()) != nullptr)
+	{
+		// Another platform with the same key still publishes it; retried when that platform is cleared.
+		return;
+	}
+
+	// Only the game thread writes CookedDataByPlatform, so nothing reads CachedData or the entry now.
+	DivertedRunningPlatformKeyHash = FIoHash();
+	EndCacheDerivedData(KeyHash);
+	DataByPlatformKeyHash.Remove(KeyHash);
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 }
 
 bool UAnimSequenceTransformProviderData::TryCancelAsyncTasks()

@@ -10,6 +10,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "AnimTrackPool.h"
 #include "Engine/DataAsset.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/PimplPtr.h"
 
 #include "IO/IoHash.h"
@@ -1582,6 +1583,7 @@ public:
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual void ClearAllCachedCookedPlatformData() override;
 
 	/** Try to cancel any pending async tasks. Returns true if there is no more async tasks pending, false otherwise. */
@@ -1767,6 +1769,19 @@ private:
 	TMap<FIoHash, TUniquePtr<FAnimSequenceTransformProviderCachedData>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask>> CacheTasksByKeyHash;
 	TMap<const ITargetPlatform*, FIoHash> CookedPlatformKeyHashes;
+
+	/**
+	 * Cooked data per platform, published on the game thread when IsCachedCookedPlatformDataLoaded succeeds. Cook saves,
+	 * which may run on worker threads, only read it. Published data is never rebuilt or freed until its platform is cleared.
+	 */
+	TMap<const ITargetPlatform*, const FAnimSequenceTransformProviderCachedData*> CookedDataByPlatform;
+	FRWLock CookedDataLock;
+	void PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash);
+	/** Writes the published cooked data for the archive's cooking target. Without published data, builds it on the game thread and fails the archive elsewhere. */
+	void SerializeCookedData(FArchive& Ar);
+	/** Key of a running platform build that went into DataByPlatformKeyHash because CachedData was published, leaving CachedData stale. */
+	FIoHash DivertedRunningPlatformKeyHash;
+	void RebuildDivertedRunningPlatformData();
 #endif
 
 	friend class UAnimSequenceTransformProviderDataInstance;
