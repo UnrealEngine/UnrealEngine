@@ -7,6 +7,7 @@
 #include "Experimental/Async/MultiUniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageSegment.h"
 #include "Misc/ScopeLock.h"
@@ -803,7 +804,11 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 				// Suppress the warning by default for now. Once we have eliminated all sources of duplication, turn it back on, but allow
 				// projects to suppress the warning even then because they might not be able to resave packages during an integration
 				bool bSuppressWarning = true; 
-				GConfig->GetBool(TEXT("CookSettings"), TEXT("BulkDataRegistrySuppressDuplicateWarning"), bSuppressWarning, GEditorIni);
+				{
+					// Read only by whichever colliding package loads second; the cook hashes it as a global dependency.
+					UE::ConfigAccessTracking::FIgnoreScope IgnoreConfigTracking;
+					GConfig->GetBool(TEXT("CookSettings"), TEXT("BulkDataRegistrySuppressDuplicateWarning"), bSuppressWarning, GEditorIni);
+				}
 				FString LogMessage = FString::Printf(TEXT("%s updated BulkData %s on load because it collided with an ID in package %s.%s"),
 					*OwnerPathName, *FailedBulkDataId.ToString(), *OtherOwnerPackageName, *SilenceWarningMessage);
 				if (bSuppressWarning)

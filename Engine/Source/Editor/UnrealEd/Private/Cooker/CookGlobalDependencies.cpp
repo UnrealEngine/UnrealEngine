@@ -60,6 +60,18 @@ namespace UE::Cook
 		}
 
 		{
+			// FEditorBulkData reads this only on load-order-dependent BulkData ID collisions, so it is a global input.
+			// Hashed only when non-default, so the default keeps existing incremental cooks valid.
+			bool bSuppressWarning = true;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("BulkDataRegistrySuppressDuplicateWarning"), bSuppressWarning, GEditorIni);
+			if (!bSuppressWarning)
+			{
+				Hasher.Update(&bSuppressWarning, sizeof(bSuppressWarning));
+			}
+			UE_LOGF(LogCook, Display, "\t[Editor]:CookSettings.BulkDataRegistrySuppressDuplicateWarning = %ls", bSuppressWarning ? TEXT("True") : TEXT("False"));
+		}
+
+		{
 			// The metadata a package commits in FPackageArtifacts::GetRuntimeDependencies depends on this setting
 			ERequiredReachability Value = COTFS.RequiredReachability;
 			Hasher.Update(&Value, sizeof(Value));
