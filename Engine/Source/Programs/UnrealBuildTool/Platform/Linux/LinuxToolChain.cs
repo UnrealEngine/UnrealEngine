@@ -539,11 +539,10 @@ namespace UnrealBuildTool
 				// glibc/ld.so limit (DTV_SURPLUS) for number of dlopen()'ed DSOs with static TLS (see e.g. https://www.cygwin.com/ml/libc-help/2013-11/msg00033.html)
 				Arguments.Add("-ftls-model=local-dynamic");
 			}
-			else
-			{
-				Arguments.Add("-ffunction-sections");
-				Arguments.Add("-fdata-sections");
-			}
+
+			// Lets --gc-sections drop unreferenced code and data
+			Arguments.Add("-ffunction-sections");
+			Arguments.Add("-fdata-sections");
 
 			// only suppress if happen to be using a system compiler and we have not explicitly requested pie
 			if (!CompileEnvironment.IsBuildingDLL)
@@ -830,10 +829,12 @@ namespace UnrealBuildTool
 
 			// This apparently can help LLDB speed up symbol lookups
 			Arguments.Add("-Wl,--build-id");
+
+			// Shared libraries too: exported symbols and init/fini arrays are roots, so anything reachable from another module is kept
+			Arguments.Add("-Wl,--gc-sections");
+
 			if (!LinkEnvironment.IsBuildingDLL)
 			{
-				Arguments.Add("-Wl,--gc-sections");
-
 				if (LinkEnvironment.UsePIE)
 				{
 					Arguments.Add("-pie");
