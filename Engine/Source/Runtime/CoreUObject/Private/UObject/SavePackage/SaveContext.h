@@ -538,7 +538,7 @@ struct FHarvestedRealm
 		TextFormatTempFilename = MoveTemp(InTemp);
 	}
 
-	/** Package structured metadata harvested for this realm's file (see UObject::GetPackageStructuredMetadata); null when it has none. */
+	/** Package structured metadata harvested for this realm; null when there is none. */
 	UE::PackageStructuredMetadata::FBuilder* GetPackageStructuredMetadata() const
 	{
 		return PackageStructuredMetadata.Get();
@@ -564,7 +564,6 @@ private:
 	TOptional<FString> TempFilename;
 	TOptional<FString> TextFormatTempFilename;
 
-	/** Package structured metadata harvested for this realm, written into its header by SavePackageStructuredMetadata. */
 	TUniquePtr<UE::PackageStructuredMetadata::FBuilder> PackageStructuredMetadata;
 
 	/** Result of ConditionallyExcludeObjectForRealm on objects that have been tested. */
@@ -1166,7 +1165,7 @@ public:
 		CustomVersions = MoveTemp(InCustomVersions);
 	}
 
-	/** Package structured metadata of the current realm (see FHarvestedRealm::GetPackageStructuredMetadata). */
+	/** Package structured metadata of the current realm. */
 	UE::PackageStructuredMetadata::FBuilder* GetPackageStructuredMetadata() const
 	{
 		return GetHarvestedRealm().GetPackageStructuredMetadata();

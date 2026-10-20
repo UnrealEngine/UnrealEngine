@@ -438,19 +438,8 @@ public:
 	 */
 	static COREUOBJECT_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
 	/**
-	 * Called through UClass::CallGetPackageStructuredMetadata by SavePackage for every export of an editor package, during the harvest pass,
-	 * after PreSave, with the object in its as-saved state. Not called when cooking, when filtering editor-only data, or when the save
-	 * does not write the package offset table that locates the section (text format, saving through a package writer, WITH_OFFSET_TABLE
-	 * off, or save.PackageOffsetTableEnabled off). Like the other static
-	 * functions above, a class opts in by declaring its own GetPackageStructuredMetadata; the export is Context.GetObject(). Add native UStruct
-	 * instances (no user-defined structs, no native Serialize) to the Context; they are stored in the package's structured metadata and can be read back WITHOUT loading the package
-	 * (see UE::PackageStructuredMetadata::FReader in UObject/PackageStructuredMetadata.h).
-	 *
-	 * The table is regenerated from scratch on every save; nothing is carried over from the previous file. A struct may only use custom
-	 * versions the package's exports already use, and its hard object references (TObjectPtr, UObject*) must point at objects the
-	 * package already saves as imports or exports; a struct that breaks either rule is left out with an ensure, and the save goes on.
-	 * Soft and weak references have no such restriction; a weak reference to an object in the transient package is saved as null.
-	 * Keep payloads small: the whole package header is read on every editor load.
+	 * Adds structs to this export's package structured metadata (see FPackageStructuredMetadataContext). Called by editor saves after
+	 * PreSave, possibly on a worker thread: only read the export's state. Call Super to keep the parent's entries.
 	 */
 	static COREUOBJECT_API void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
 #endif

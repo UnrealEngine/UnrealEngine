@@ -653,7 +653,6 @@ void FPackageFileSummary::SetPackageFlags(uint32 InPackageFlags)
 
 bool FPackageFileSummary::ReadOffsetTable(FArchive& Ar, FPackageOffsetTable& OutTable) const
 {
-	// FPackageOffsetTable::Read replaces the table's contents; without a table OutTable is left as passed in
 	if (!HasOffsetTable())
 	{
 		return true;

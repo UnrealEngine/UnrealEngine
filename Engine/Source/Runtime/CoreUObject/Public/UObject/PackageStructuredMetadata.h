@@ -13,6 +13,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/SoftObjectPath.h"
 
 class FArchive;
 class FLinkerLoad;
@@ -20,95 +21,77 @@ class UObject;
 class UPackage;
 class UScriptStruct;
 
-/**
- * Editor-only package structured metadata: plain UStruct instances contributed by exports through UObject::GetPackageStructuredMetadata,
- * which documents what a payload may contain. SavePackage writes the section into the package header; FReader reads it back from the
- * package file without a linker and without loading any object.
- * The on-disk format is internal (UObject/PackageStructuredMetadataFormat.h).
- */
+/** Editor-only structs that exports add to their package header at save (UObject::GetPackageStructuredMetadata), read back by FReader. */
 namespace UE::PackageStructuredMetadata
 {
 
 class FBuilder;
+struct FEntry;
 struct FIndex;
 struct FPackageSource;
 
 /**
- * Controls how object references inside a payload are resolved. By default a reference whose object is not already in memory reads
- * back as null, so reading a payload never loads anything.
- */
-struct FReadPayloadOptions
-{
-	/** Load referenced objects that are not in memory instead of leaving the reference null. */
-	bool bLoadReferencedObjects = false;
-
-	/** When set, receives the path of every object reference left null because its object was not in memory or failed to load. */
-	TArray<FString>* OutUnresolvedObjectPaths = nullptr;
-};
-
-/**
- * Reads the structured metadata of a package by object path and struct type. Open it from an FLinkerLoad, or from an FPackageReader
- * with UE::PackageStructuredMetadata::OpenReader (AssetRegistry/PackageStructuredMetadataReader.h).
+ * Reads a package's structured metadata without loading anything; references to objects not in memory read as null. Open from an
+ * FLinkerLoad or with OpenReader (AssetRegistry/PackageStructuredMetadataReader.h). Use from one thread at a time, on an archive
+ * that is not in error.
  */
 class FReader
 {
 public:
 	struct FEntryInfo
 	{
-		/** Path of the contributing export relative to its package, as UObject::GetPathName(Package) writes it, e.g. "MyAsset:SubObject". */
-		FString ObjectPath;
-		/** Path of the payload's struct, e.g. "/Script/Engine.Transform". */
-		FString StructPath;
-		/** The payload's struct, after redirects; null if it no longer exists. */
+		/** Full path of the contributing export. */
+		FSoftObjectPath ObjectPath;
+		/** The payload's struct as saved. */
+		FTopLevelAssetPath StructPath;
+		/** StructPath after redirects; null if it no longer exists. */
 		const UScriptStruct* Struct = nullptr;
 	};
 
-	COREUOBJECT_API explicit FReader(const FReadPayloadOptions& InOptions = FReadPayloadOptions());
+	COREUOBJECT_API FReader();
 	COREUOBJECT_API ~FReader();
 	UE_NONCOPYABLE(FReader);
 
-	/**
-	 * Reads the structured metadata of the package Linker loads, through the linker's loader and tables; nothing is loaded. The linker
-	 * must outlive this reader and not be loading while it reads. False if the data is corrupt; true with no entries when there is none.
-	 */
+	/** Opens the package Linker loads. The linker must outlive the reader and be idle while it reads. False if the data is corrupt. */
 	COREUOBJECT_API bool Open(FLinkerLoad& Linker);
 
-	/** Same, from the parts of an opened package. FPackageSource is internal (UObject/PackageStructuredMetadataFormat.h). */
+	/** Opens from the parts of an opened package (FPackageSource is internal). False if the data is corrupt or the package name is unknown. */
 	COREUOBJECT_API bool Open(const FPackageSource& Source);
 
-	/** The entries, grouped by object in export order. */
+	/** The entries, in export order. */
 	TConstArrayView<FEntryInfo> GetEntries() const
 	{
 		return Entries;
 	}
 
-	/**
-	 * Reads the payload Struct added for ObjectPath (see FEntryInfo) into a new instance of Struct, resolving object references per the
-	 * options given at construction. False if there is none or the data is corrupt. GetEntries lists what can be read.
-	 */
-	COREUOBJECT_API bool Read(FStringView ObjectPath, const UScriptStruct* Struct, FInstancedStruct& OutStruct) const;
-	/** Same, into existing memory of exactly Struct. */
-	COREUOBJECT_API bool Read(FStringView ObjectPath, const UScriptStruct* Struct, void* OutMemory) const;
+	/** Reads the Struct payload of the object at ObjectPath; false if absent or corrupt. OutUnresolvedObjectPaths gets references left null. */
+	COREUOBJECT_API bool Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, FInstancedStruct& OutStruct,
+		TArray<FSoftObjectPath>* OutUnresolvedObjectPaths = nullptr) const;
+	/** Reads into OutMemory, an instance of Struct; properties the payload lacks keep their values. */
+	COREUOBJECT_API bool Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, void* OutMemory,
+		TArray<FSoftObjectPath>* OutUnresolvedObjectPaths = nullptr) const;
 
 	template <typename T>
-	bool Read(FStringView ObjectPath, T& OutValue) const
+	bool Read(const FSoftObjectPath& ObjectPath, T& OutValue, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths = nullptr) const
 	{
-		return Read(ObjectPath, TBaseStructure<T>::Get(), &OutValue);
+		return Read(ObjectPath, TBaseStructure<T>::Get(), &OutValue, OutUnresolvedObjectPaths);
 	}
 
 private:
-	FReadPayloadOptions Options;
+	const FEntry* FindEntry(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const;
+
 	FArchive* Archive = nullptr;
 	TUniquePtr<FIndex> Index;
 	TArray<FEntryInfo> Entries;
-	/** The name map as FNames when opened from a linker, whose name map holds FNameEntryIds. */
+	/** The linker's name map as FNames. */
 	TArray<FName> LinkerNames;
 };
 
 } // namespace UE::PackageStructuredMetadata
 
 /**
- * Passed to UObject::GetPackageStructuredMetadata. Structs added here are copied into the package structured metadata, keyed by the object being saved.
+ * Passed to UObject::GetPackageStructuredMetadata. A struct is left out if it hard-references an object the package does not save
+ * or uses a custom version the exports do not; lazy object pointers are not supported. Keep structs small: every editor load reads them.
  */
 class FPackageStructuredMetadataContext
 {
@@ -127,11 +110,7 @@ public:
 		return Package;
 	}
 
-	/**
-	 * Adds a struct instance for GetObject(), once per struct type. The struct must be native, without a native Serialize: the typed
-	 * overload rejects a native Serialize at compile time. Returns false, with an ensure, for a struct that breaks these rules, and
-	 * without one for a null struct or memory; nothing is added then.
-	 */
+	/** Adds a copy of a native struct without a native Serialize, once per struct type. False if rejected. */
 	COREUOBJECT_API bool Add(FConstStructView Struct);
 	COREUOBJECT_API bool Add(const UScriptStruct* Struct, const void* Memory);
 

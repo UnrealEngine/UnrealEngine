@@ -1698,15 +1698,13 @@ void SaveThumbnails(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::
 #if WITH_EDITORONLY_DATA
 namespace Private
 {
-	/**
-	 * Collects the objects, soft paths and names a package structured metadata payload references, so they can be checked against
-	 * and harvested into what the package saves. Set up like the archive FBuilder::Build writes the payload with, so a struct
-	 * serializes the same references in both passes.
-	 */
+	/** Collects what a payload references, set up like FBuilder::Build's writer so both see the same references. */
 	class FStructuredMetadataReferenceGatherer final : public FArchiveUObject
 	{
 	public:
-		FStructuredMetadataReferenceGatherer()
+		FStructuredMetadataReferenceGatherer(const UPackage* InPackage, const UE::PackageStructuredMetadata::FBuilder::FPending& InPending)
+			: Package(InPackage)
+			, Pending(InPending)
 		{
 			SetIsSaving(true);
 			SetIsPersistent(true);
@@ -1721,33 +1719,40 @@ namespace Private
 			return *this;
 		}
 
-		/** Soft references (TSoftObjectPtr and TSoftClassPtr come here too) go into the soft object path table, not the imports. */
 		virtual FArchive& operator<<(FSoftObjectPath& Value) override
 		{
 			AddSoftObjectPath(UE::PackageStructuredMetadata::FBuilder::GetSavedPath(Value));
 			return *this;
 		}
 
-		/** Weak references are stored as the object's soft path; the object needs no import or export. */
 		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
 		{
 			AddSoftObjectPath(UE::PackageStructuredMetadata::FBuilder::GetSavedPath(Value));
 			return *this;
 		}
 
-		/** Names, including property tag names, go into the name map. */
 		virtual FArchive& operator<<(FName& Value) override
 		{
 			Harvested.Names.AddUnique(Value);
 			return *this;
 		}
 
-		/** Hard references, checked against what the package saves; the payload harvests none of them. */
+		virtual FArchive& operator<<(FLazyObjectPtr& Value) override
+		{
+			checkf(false, TEXT("%s: package structured metadata %s of %s holds a lazy object pointer, which is not supported"),
+				*Package->GetName(), *Pending.Struct->GetPathName(), *GetPathNameSafe(Pending.Object));
+			return *this;
+		}
+
+		/** Hard references; checked, never harvested. */
 		TArray<UObject*> Objects;
 		/** The soft paths and names; the caller sets the struct. */
 		FPackageHarvester::FPackageStructuredMetadataReferences Harvested;
 
 	private:
+		const UPackage* Package;
+		const UE::PackageStructuredMetadata::FBuilder::FPending& Pending;
+
 		void AddSoftObjectPath(const FSoftObjectPath& Path)
 		{
 			if (!Path.IsNull())
@@ -1762,11 +1767,7 @@ namespace Private
 #if WITH_EDITORONLY_DATA
 namespace Private
 {
-	/**
-	 * Whether this save writes the package offset table that locates the section. Mirrors the conditions under which
-	 * WritePackageHeader writes it, so the harvest never adds imports, custom versions or save errors for a section that
-	 * SavePackageStructuredMetadata would then drop.
-	 */
+	/** Whether this save writes the package offset table; mirrors WritePackageHeader, so nothing is harvested for a dropped section. */
 	static bool WillWritePackageOffsetTable(const FSaveContext& SaveContext)
 	{
 #if WITH_OFFSET_TABLE
@@ -1789,8 +1790,7 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 
 	const UPackage* Package = SaveContext.GetPackage();
 
-	// Harvest order does not matter: FBuilder::Build orders the entries by export index once BuildLinker has built the export map.
-	// FBuilder::Add has already rejected unsupported and duplicate structs.
+	// Build orders the entries by export later
 	TUniquePtr<UE::PackageStructuredMetadata::FBuilder> Builder = MakeUnique<UE::PackageStructuredMetadata::FBuilder>();
 	for (const TPair<TObjectPtr<UObject>, FExportData>& Pair : SaveContext.GetExports())
 	{
@@ -1805,25 +1805,25 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 		return;
 	}
 
-	// The metadata describes what the package saves and must never widen it, and a payload that breaks a rule is left out with an
-	// ensure and a warning, before anything of it is harvested; the save goes on. A payload may only use custom versions the exports
-	// already use, and may only hard-reference objects that are already imports or exports because some export references them
-	// (not the package itself, which is neither). Only its struct type is harvested, as an import. Soft and weak references are added
-	// to the soft object path table and names to the name map, as header names. Header patching reaches payload names only through the
-	// name map, as it does export names (see PackageStructuredMetadataFormat.h). All of it is editor-only.
+	// Payloads must not widen what the package saves: one that breaks a rule is left out before any of it is harvested. Only the
+	// struct type becomes an import; soft paths and names are added to their tables. All of it is editor-only.
 	const FCustomVersionContainer& PackageCustomVersions = Harvester.GetCustomVersions();
 	for (int32 PendingIndex = Builder->Num() - 1; PendingIndex >= 0; --PendingIndex)
 	{
 		UE::PackageStructuredMetadata::FBuilder::FPending& Pending = Builder->GetPending()[PendingIndex];
 
-		Private::FStructuredMetadataReferenceGatherer Gatherer;
+		Private::FStructuredMetadataReferenceGatherer Gatherer(Package, Pending);
 		Pending.Struct->SerializeItem(Gatherer, Pending.Value.GetMutableMemory(), /*Defaults*/ nullptr);
+		// A custom version the exports do not use is a code bug and ensures; a hard reference to an object the package no longer
+		// saves comes from content and only warns
 		TArray<FString> Failures;
+		bool bCodeFailure = false;
 		for (const FCustomVersion& Version : Gatherer.GetCustomVersions().GetAllVersions())
 		{
 			if (!PackageCustomVersions.GetVersion(Version.Key))
 			{
 				Failures.Add(FString::Printf(TEXT("uses custom version %s, which the package's exports do not use"), *Version.GetFriendlyName().ToString()));
+				bCodeFailure = true;
 			}
 		}
 		for (UObject* Object : Gatherer.Objects)
@@ -1837,7 +1837,7 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 		{
 			const FString Message = FString::Printf(TEXT("%s: package structured metadata %s of %s is left out, it %s"),
 				*Package->GetName(), *Pending.Struct->GetPathName(), *GetPathNameSafe(Pending.Object), *FString::Join(Failures, TEXT("; it ")));
-			ensureMsgf(false, TEXT("%s"), *Message);
+			ensureMsgf(!bCodeFailure, TEXT("%s"), *Message);
 			UE_LOGF(LogSavePackage, Warning, "%ls", *Message);
 			Builder->RemovePending(PendingIndex);
 			continue;
@@ -1865,7 +1865,7 @@ void SavePackageStructuredMetadata(FSaveContext& SaveContext)
 		return;
 	}
 
-	// The section is only reachable through its offset table row, so it is not written when the table is not
+	// The offset table row is the only way to find the section
 	if (!Linker->Summary.HasOffsetTable())
 	{
 		UE_LOGF(LogSavePackage, Verbose,
@@ -1874,9 +1874,7 @@ void SavePackageStructuredMetadata(FSaveContext& SaveContext)
 		return;
 	}
 
-	// The linker's tables exist now: entries and payload references become package indices. The builder and the linker belong
-	// to the same realm, so every entry's object is one of its exports. The harvest checked the payloads against the same tables
-	// and custom versions; Build drops, with an ensure, a payload that serializes differently now.
+	// The linker's tables exist now: map entries and references to package indices
 	const int32 NumBuilt = Builder->Build([Linker](const UObject* Object)
 	{
 		return Linker->MapObject(Object);

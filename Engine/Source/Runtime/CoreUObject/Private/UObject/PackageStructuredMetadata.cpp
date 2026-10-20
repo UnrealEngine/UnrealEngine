@@ -14,13 +14,16 @@
 #include "UObject/Class.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/PackageFileSummary.h"
 #include "UObject/PackageOffsetTable.h"
 #include "UObject/PackageStructuredMetadataFormat.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY(LogPackageStructuredMetadata);
 
@@ -29,9 +32,9 @@ namespace UE::PackageStructuredMetadata
 
 namespace Private
 {
-	// Two FPackageIndex, int64 offset, int32 size: every entry serializes to exactly this.
+	// Two package indices, offset, size
 	constexpr int64 EntrySerializedSize = sizeof(int32) + sizeof(int32) + sizeof(int64) + sizeof(int32);
-	// TotalSize (int64), Version (int32) and Count (int32) precede the entries.
+	// TotalSize, Version, Count
 	constexpr int64 IndexHeaderSerializedSize = sizeof(int64) + sizeof(int32) + sizeof(int32);
 
 	static void ApplySummaryVersions(FArchive& Ar, const FPackageFileSummary* Summary)
@@ -45,14 +48,12 @@ namespace Private
 		}
 	}
 
-	/**
-	 * Names of a table entry and its outers, outermost first. For an export the outermost name is the top-level export (the
-	 * package is implied); for an import it is the package import. False for a null or invalid index or a broken outer chain.
-	 */
+	/** Names of a table entry and its outers, package first. */
 	static bool CollectNames(const FIndex& SectionIndex, FPackageIndex Index, TArray<FName, TInlineAllocator<8>>& OutNamesOuterFirst)
 	{
 		const int32 MaxDepth = SectionIndex.ImportMap.Num() + SectionIndex.ExportMap.Num();
 		TArray<FName, TInlineAllocator<8>> NamesInnerFirst;
+		bool bRootIsExport = false;
 		while (!Index.IsNull())
 		{
 			if (NamesInnerFirst.Num() > MaxDepth)
@@ -73,11 +74,21 @@ namespace Private
 				return false;
 			}
 			NamesInnerFirst.Add(Resource->ObjectName);
+			bRootIsExport = Index.IsExport();
 			Index = Resource->OuterIndex;
 		}
 		if (NamesInnerFirst.IsEmpty())
 		{
 			return false;
+		}
+		// A chain ending on an export is under this package; one ending on an import starts with its package import
+		if (bRootIsExport)
+		{
+			if (SectionIndex.PackageName.IsNone())
+			{
+				return false;
+			}
+			NamesInnerFirst.Add(SectionIndex.PackageName);
 		}
 		OutNamesOuterFirst.Reset(NamesInnerFirst.Num());
 		for (int32 NameIndex = NamesInnerFirst.Num() - 1; NameIndex >= 0; --NameIndex)
@@ -87,7 +98,14 @@ namespace Private
 		return true;
 	}
 
-	/** Joins names the way UObject::GetPathName does: Package.TopLevel:SubObject.SubSubObject. Names[0] is the package. */
+	/** FindObject that waits out GC off the game thread. */
+	static UObject* FindObjectForRead(UClass* Class, FStringView Path)
+	{
+		FGCScopeGuard GCGuard;
+		return StaticFindObject(Class, nullptr, Path);
+	}
+
+	/** Joins names as UObject::GetPathName does; Names[0] is the package. */
 	static FString JoinPathName(TConstArrayView<FName> NamesWithPackageFirst)
 	{
 		TStringBuilder<256> Builder;
@@ -110,10 +128,7 @@ namespace Private
 		return Builder.ToString();
 	}
 
-	/**
-	 * Payload writer: names, object references and soft references as the table indices the caller's mappings assign. Records the
-	 * first one the mappings do not have, for Build to drop the payload.
-	 */
+	/** Writes names and references as the indices the mappings assign; records the first one they lack. */
 	class FPayloadWriterArchive final : public FArchiveProxy
 	{
 	public:
@@ -126,7 +141,6 @@ namespace Private
 		{
 		}
 
-		/** Names are a name map index and an instance number, as in exports. */
 		virtual FArchive& operator<<(FName& Value) override
 		{
 			int32 NameIndex = MapName(Value);
@@ -150,7 +164,6 @@ namespace Private
 			return *this;
 		}
 
-		/** Soft references are indices into the package's soft object path table, so header patching covers them. */
 		virtual FArchive& operator<<(FSoftObjectPath& Value) override
 		{
 			const FSoftObjectPath Path = FBuilder::GetSavedPath(Value);
@@ -163,18 +176,23 @@ namespace Private
 			return *this;
 		}
 
-		/** A weak reference means "resolve if loaded": it is stored as the object's soft path and needs no import or export. */
+		/** Stored as the object's soft path. */
 		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
 		{
 			FSoftObjectPath Path = FBuilder::GetSavedPath(Value);
 			return *this << Path;
 		}
 
+		virtual FArchive& operator<<(FLazyObjectPtr& Value) override
+		{
+			checkf(false, TEXT("Package structured metadata does not support lazy object pointers"));
+			return *this;
+		}
+
 		virtual FArchive& operator<<(FObjectPtr& Value) override { return FArchiveUObject::SerializeObjectPtr(*this, Value); }
-		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return FArchiveUObject::SerializeLazyObjectPtr(*this, Value); }
 		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 
-		/** Why the payload cannot be saved; empty if it can. */
+		/** Empty if the payload can be saved. */
 		const FString& GetFailure() const
 		{
 			return Failure;
@@ -195,21 +213,17 @@ namespace Private
 		FString Failure;
 	};
 
-	/**
-	 * Payload reader: names, object references and soft references resolved through the index's tables, object references per
-	 * FReadPayloadOptions. A name outside the name map makes the payload corrupt.
-	 */
+	/** Reads names and references through the index's tables without loading; an index out of range makes the payload corrupt. */
 	class FPayloadReaderArchive final : public FArchiveProxy
 	{
 	public:
-		FPayloadReaderArchive(FArchive& InInnerArchive, const FIndex& InIndex, const FReadPayloadOptions& InOptions)
+		FPayloadReaderArchive(FArchive& InInnerArchive, const FIndex& InIndex, TArray<FSoftObjectPath>* InOutUnresolvedObjectPaths)
 			: FArchiveProxy(InInnerArchive)
 			, Index(InIndex)
-			, Options(InOptions)
+			, OutUnresolvedObjectPaths(InOutUnresolvedObjectPaths)
 		{
 		}
 
-		/** Names are a name map index and an instance number, as in exports. */
 		virtual FArchive& operator<<(FName& Value) override
 		{
 			int32 NameIndex = INDEX_NONE;
@@ -225,13 +239,12 @@ namespace Private
 			return *this;
 		}
 
-		/** Hard references are package indices, resolved through the index's tables. */
 		virtual FArchive& operator<<(UObject*& Obj) override
 		{
 			FPackageIndex PackageIndex;
 			InnerArchive << PackageIndex;
 			Obj = nullptr;
-			if (PackageIndex.IsNull())
+			if (PackageIndex.IsNull() || !Index.HasTables())
 			{
 				return *this;
 			}
@@ -239,39 +252,37 @@ namespace Private
 			FString Path = Index.GetObjectPathName(PackageIndex);
 			if (Path.IsEmpty())
 			{
-				Path = FString::Printf(TEXT("<%s package index %d>"), Index.HasTables() ? TEXT("invalid") : TEXT("unresolvable"), PackageIndex.ForDebugging());
-				ReportUnresolved(MoveTemp(Path));
+				SetError();
 				return *this;
 			}
-			Obj = ResolvePath(MoveTemp(Path));
+			Obj = FindInMemory(Path);
 			return *this;
 		}
 
-		/** Soft references are indices into the package's soft object path table. */
 		virtual FArchive& operator<<(FSoftObjectPath& Value) override
 		{
 			int32 SoftIndex = INDEX_NONE;
 			InnerArchive << SoftIndex;
 			Value.Reset();
-			if (SoftIndex == INDEX_NONE)
+			if (SoftIndex == INDEX_NONE || !Index.HasTables())
 			{
 				return *this;
 			}
 			if (!Index.SoftObjectPaths.IsValidIndex(SoftIndex))
 			{
-				ReportUnresolved(FString::Printf(TEXT("<%s soft object path index %d>"), Index.SoftObjectPaths.IsEmpty() ? TEXT("unresolvable") : TEXT("invalid"), SoftIndex));
+				SetError();
 				return *this;
 			}
-			Value = Index.SoftObjectPaths[SoftIndex];
+			// Redirected like export soft paths on load; no PostLoadPath, which would record the path in the redirect collector
+			Value = FBuilder::GetSavedPath(Index.SoftObjectPaths[SoftIndex]);
 			return *this;
 		}
 
-		/** Weak references are the object's soft path (see the format header), resolved if the object is loaded. */
 		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
 		{
 			FSoftObjectPath Path;
 			*this << Path;
-			Value = Path.IsNull() ? nullptr : ResolvePath(Path.ToString());
+			Value = Path.IsNull() ? nullptr : FindInMemory(Path.ToString());
 			return *this;
 		}
 
@@ -280,34 +291,47 @@ namespace Private
 		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 
 	private:
-		/** Finds the object at Path, loading it when the options allow; reports it as unresolved otherwise. */
-		UObject* ResolvePath(FString&& Path)
+		/** The object at Path, through redirectors, if in memory and accepted by the property being read; otherwise reports Path. */
+		UObject* FindInMemory(const FString& Path)
 		{
-			UObject* Object = FindObject<UObject>(nullptr, *Path);
-			if (!Object && Options.bLoadReferencedObjects)
+			UObject* Object = FindObjectForRead(UObject::StaticClass(), Path);
+			// The UObjectRedirector overload: null on a cycle, where the UObject one returns the redirector
+			if (const UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
 			{
-				Object = LoadObject<UObject>(nullptr, *Path);
+				Object = UObjectRedirector::ResolveDestination(Redirector);
 			}
-			if (!Object)
+			if (Object && !IsAcceptedBySerializedProperty(Object))
 			{
-				ReportUnresolved(MoveTemp(Path));
+				Object = nullptr;
+			}
+			if (!Object && OutUnresolvedObjectPaths)
+			{
+				OutUnresolvedObjectPaths->Emplace(Path);
 			}
 			return Object;
 		}
 
-		void ReportUnresolved(FString&& Path)
+		/** Whether the object property being read, if known, can hold Object. */
+		bool IsAcceptedBySerializedProperty(const UObject* Object) const
 		{
-			if (Options.OutUnresolvedObjectPaths)
+			const FObjectPropertyBase* Property = CastField<FObjectPropertyBase>(GetSerializedProperty());
+			if (!Property)
 			{
-				Options.OutUnresolvedObjectPaths->Add(MoveTemp(Path));
+				return true;
 			}
+			if (Property->PropertyClass && !Object->IsA(Property->PropertyClass))
+			{
+				return false;
+			}
+			const FClassProperty* ClassProperty = CastField<FClassProperty>(Property);
+			return !ClassProperty || !ClassProperty->MetaClass || CastChecked<UClass>(Object)->IsChildOf(ClassProperty->MetaClass);
 		}
 
 		const FIndex& Index;
-		const FReadPayloadOptions& Options;
+		TArray<FSoftObjectPath>* OutUnresolvedObjectPaths;
 	};
 
-	static bool ReadPayloadInto(FArchive& Ar, const FIndex& Index, const FEntry& Entry, UScriptStruct* Struct, void* OutMemory, const FReadPayloadOptions& Options)
+	static bool ReadPayloadInto(FArchive& Ar, const FIndex& Index, const FEntry& Entry, UScriptStruct* Struct, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths)
 	{
 		if (Entry.PayloadSize < 0)
 		{
@@ -320,17 +344,21 @@ namespace Private
 		Ar.Serialize(Bytes.GetData(), Entry.PayloadSize);
 		if (Ar.IsError())
 		{
-			UE_LOGF(LogPackageStructuredMetadata, Warning, "Failed to read package structured metadata payload for %ls (%ls)", *Index.GetObjectPathWithoutPackageName(Entry), *Index.GetStructPath(Entry));
+			UE_LOGF(LogPackageStructuredMetadata, Warning, "Failed to read package structured metadata payload for %ls (%ls)", *Index.GetObjectPathName(Entry.ObjectIndex), *Index.GetStructPath(Entry));
 			return false;
 		}
 
 		FMemoryReader MemAr(Bytes, /*bIsPersistent*/ true);
 		ApplySummaryVersions(MemAr, Index.Summary);
-		FPayloadReaderArchive Proxy(MemAr, Index, Options);
-		Struct->SerializeItem(Proxy, OutMemory, /*Defaults*/ nullptr);
+		FPayloadReaderArchive Proxy(MemAr, Index, OutUnresolvedObjectPaths);
+		{
+			// Off the game thread, GC waits until every found object is checked and stored
+			FGCScopeGuard GCGuard;
+			Struct->SerializeItem(Proxy, OutMemory, /*Defaults*/ nullptr);
+		}
 		if (MemAr.IsError() || Proxy.IsError())
 		{
-			UE_LOGF(LogPackageStructuredMetadata, Warning, "Corrupt package structured metadata payload for %ls (%ls)", *Index.GetObjectPathWithoutPackageName(Entry), *Index.GetStructPath(Entry));
+			UE_LOGF(LogPackageStructuredMetadata, Warning, "Corrupt package structured metadata payload for %ls (%ls)", *Index.GetObjectPathName(Entry.ObjectIndex), *Index.GetStructPath(Entry));
 			return false;
 		}
 		return true;
@@ -344,74 +372,12 @@ FString FIndex::GetObjectPathName(FPackageIndex PackageIndex) const
 	{
 		return FString();
 	}
-	if (PackageIndex.IsExport())
-	{
-		PathNames.Insert(PackageName, 0);
-	}
 	return Private::JoinPathName(PathNames);
-}
-
-FString FIndex::GetObjectPathWithoutPackageName(const FEntry& Entry) const
-{
-	TArray<FName, TInlineAllocator<8>> PathNames;
-	if (!HasTables() || !Private::CollectNames(*this, Entry.ObjectIndex, PathNames))
-	{
-		return FString();
-	}
-	if (Entry.ObjectIndex.IsImport())
-	{
-		// Not an export: the full path is the only meaningful answer
-		return Private::JoinPathName(PathNames);
-	}
-	// Same joining rule with the implied package dropped: TopLevel:SubObject.SubSubObject
-	TStringBuilder<256> Builder;
-	for (int32 NameIndex = 0; NameIndex < PathNames.Num(); ++NameIndex)
-	{
-		if (NameIndex == 1)
-		{
-			Builder << SUBOBJECT_DELIMITER_CHAR;
-		}
-		else if (NameIndex > 1)
-		{
-			Builder << TEXT('.');
-		}
-		Builder << PathNames[NameIndex];
-	}
-	return Builder.ToString();
 }
 
 FString FIndex::GetStructPath(const FEntry& Entry) const
 {
 	return GetObjectPathName(Entry.StructIndex);
-}
-
-const FEntry* FIndex::Find(FStringView InObjectPathWithoutPackageName, const UScriptStruct* Struct) const
-{
-	if (!Struct || !HasTables())
-	{
-		return nullptr;
-	}
-	const FString StructPath = Struct->GetStructPathName().ToString();
-	for (const FEntry& Entry : Entries)
-	{
-		if (GetStructPath(Entry) == StructPath && GetObjectPathWithoutPackageName(Entry) == InObjectPathWithoutPackageName)
-		{
-			return &Entry;
-		}
-	}
-	return nullptr;
-}
-
-const FEntry* FIndex::Find(FPackageIndex ObjectIndex, FPackageIndex StructIndex) const
-{
-	for (const FEntry& Entry : Entries)
-	{
-		if (Entry.ObjectIndex == ObjectIndex && Entry.StructIndex == StructIndex)
-		{
-			return &Entry;
-		}
-	}
-	return nullptr;
 }
 
 FSoftObjectPath FBuilder::GetSavedPath(const FSoftObjectPath& Path)
@@ -423,7 +389,7 @@ FSoftObjectPath FBuilder::GetSavedPath(const FSoftObjectPath& Path)
 
 FSoftObjectPath FBuilder::GetSavedPath(const FWeakObjectPtr& WeakObject)
 {
-	// A transient object cannot be loaded from any package, and its path would add a soft reference to the transient package
+	// A transient object has no loadable path
 	const UObject* Object = WeakObject.Get(/*bEvenIfPendingKill*/ true);
 	if (!Object || Object->GetPackage() == GetTransientPackage())
 	{
@@ -434,14 +400,14 @@ FSoftObjectPath FBuilder::GetSavedPath(const FWeakObjectPtr& WeakObject)
 
 bool FBuilder::Add(const UObject* Object, FConstStructView Struct)
 {
-	// FArchive serialization takes non-const objects, so the struct type is stored non-const once here
+	// Non-const for serialization
 	UScriptStruct* ScriptStruct = const_cast<UScriptStruct*>(Struct.GetScriptStruct());
 	if (!ScriptStruct || !Struct.GetMemory())
 	{
 		return false;
 	}
 
-	// Payload structs are native, so their import never needs loading, and serialize as tagged properties, so they convert directly
+	// Native, so the import never needs loading; no native Serialize, so payloads convert like exports
 	if (!ensureMsgf((ScriptStruct->StructFlags & STRUCT_Native) && !(ScriptStruct->StructFlags & STRUCT_SerializeNative),
 		TEXT("Package structured metadata of %s: %s must be a native struct without a native Serialize"),
 		*GetPathNameSafe(Object), *ScriptStruct->GetPathName()))
@@ -474,7 +440,7 @@ int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath
 	PayloadBuffer.Reset();
 	PayloadCustomVersions.Empty();
 
-	// Entries follow the export map whatever order they were added in; one export's entries keep the order they were added
+	// Export order; an export's entries keep the order they were added in
 	struct FMapped
 	{
 		FPending* Entry;
@@ -494,7 +460,7 @@ int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath
 	}
 	Algo::StableSortBy(Mapped, [](const FMapped& Item) { return Item.ObjectIndex.ToExport(); });
 
-	// Each payload is serialized on its own, so one that cannot be saved is dropped whole
+	// One at a time, so a failing payload is dropped whole
 	TArray<uint8> PayloadBytes;
 	for (const FMapped& Item : Mapped)
 	{
@@ -562,7 +528,7 @@ void WriteIndex(FArchive& Ar, const FIndex& Index)
 	Ar << TotalSize;
 	Ar << Version;
 	Ar << Count;
-	// FArchive::operator<< takes non-const references; copy the fields so the index stays untouched
+	// Copies: operator<< takes non-const references
 	for (const FEntry& Entry : Index.Entries)
 	{
 		FPackageIndex ObjectIndex = Entry.ObjectIndex;
@@ -587,6 +553,7 @@ bool ReadIndexAt(FArchive& Ar, int64 SectionOffset, FIndex& OutIndex)
 	OutIndex.Entries.Reset();
 	OutIndex.BlobStart = 0;
 
+
 	const int64 ArchiveSize = Ar.TotalSize();
 	if (SectionOffset <= 0 || SectionOffset >= ArchiveSize)
 	{
@@ -604,7 +571,7 @@ bool ReadIndexAt(FArchive& Ar, int64 SectionOffset, FIndex& OutIndex)
 		return false;
 	}
 
-	// Sizes and offsets below come from the file: every bound is checked by subtraction so a huge value cannot overflow past it
+	// Bounds are checked by subtraction so values from the file cannot overflow
 	if (OutIndex.TotalSize > ArchiveSize - SectionOffset)
 	{
 		return false;
@@ -661,37 +628,34 @@ UScriptStruct* ResolveStruct(const FString& StructPath)
 		return nullptr;
 	}
 
-	// Payload structs are native and always registered, so a miss means the struct no longer exists
+	// Payload structs are native: a miss means the struct no longer exists
 	const FCoreRedirectObjectName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Struct, FCoreRedirectObjectName(StructPath));
-	return FindObject<UScriptStruct>(nullptr, *RedirectedName.ToString());
+	return Cast<UScriptStruct>(Private::FindObjectForRead(UScriptStruct::StaticClass(), RedirectedName.ToString()));
 }
 
-bool ReadPayload(FArchive& Ar, const FIndex& Index, const FEntry& Entry, FInstancedStruct& OutStruct, const FReadPayloadOptions& Options)
+bool ReadPayload(FArchive& Ar, const FIndex& Index, const FEntry& Entry, FInstancedStruct& OutStruct, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths)
 {
 	UScriptStruct* Struct = ResolveStruct(Index.GetStructPath(Entry));
 	if (!Struct)
 	{
-		UE_LOGF(LogPackageStructuredMetadata, Verbose, "Skipping package structured metadata payload for %ls: unknown struct %ls", *Index.GetObjectPathWithoutPackageName(Entry), *Index.GetStructPath(Entry));
+		UE_LOGF(LogPackageStructuredMetadata, Verbose, "Skipping package structured metadata payload for %ls: unknown struct %ls", *Index.GetObjectPathName(Entry.ObjectIndex), *Index.GetStructPath(Entry));
 		return false;
 	}
 	OutStruct.InitializeAs(Struct);
-	return Private::ReadPayloadInto(Ar, Index, Entry, Struct, OutStruct.GetMutableMemory(), Options);
+	return Private::ReadPayloadInto(Ar, Index, Entry, Struct, OutStruct.GetMutableMemory(), OutUnresolvedObjectPaths);
 }
 
-bool ReadPayload(FArchive& Ar, const FIndex& Index, const FEntry& Entry, const UScriptStruct* ExpectedStruct, void* OutMemory, const FReadPayloadOptions& Options)
+bool ReadPayload(FArchive& Ar, const FIndex& Index, const FEntry& Entry, const UScriptStruct* ExpectedStruct, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths)
 {
 	UScriptStruct* Struct = ResolveStruct(Index.GetStructPath(Entry));
 	if (!Struct || Struct != ExpectedStruct || !OutMemory)
 	{
 		return false;
 	}
-	return Private::ReadPayloadInto(Ar, Index, Entry, Struct, OutMemory, Options);
+	return Private::ReadPayloadInto(Ar, Index, Entry, Struct, OutMemory, OutUnresolvedObjectPaths);
 }
 
-FReader::FReader(const FReadPayloadOptions& InOptions)
-	: Options(InOptions)
-{
-}
+FReader::FReader() = default;
 
 FReader::~FReader() = default;
 
@@ -716,7 +680,7 @@ bool FReader::Open(FLinkerLoad& Linker)
 	{
 		return false;
 	}
-	// The index views the names, so they move into this reader; moving a TArray keeps its allocation
+	// The index views the names; moving keeps their allocation
 	LinkerNames = MoveTemp(Names);
 	return true;
 }
@@ -736,6 +700,12 @@ bool FReader::Open(const FPackageSource& Source)
 	{
 		return false;
 	}
+	// Without it, export paths cannot be built
+	if (!NewIndex->Entries.IsEmpty() && Source.PackageName.IsNone())
+	{
+		UE_LOGF(LogPackageStructuredMetadata, Warning, "Cannot read package structured metadata without the package name");
+		return false;
+	}
 	NewIndex->ImportMap = Source.ImportMap;
 	NewIndex->ExportMap = Source.ExportMap;
 	NewIndex->SoftObjectPaths = Source.SoftObjectPaths;
@@ -747,23 +717,40 @@ bool FReader::Open(const FPackageSource& Source)
 	{
 		FString StructPath = NewIndex->GetStructPath(Entry);
 		const UScriptStruct* Struct = ResolveStruct(StructPath);
-		Entries.Add({ NewIndex->GetObjectPathWithoutPackageName(Entry), MoveTemp(StructPath), Struct });
+		Entries.Add({ FSoftObjectPath(NewIndex->GetObjectPathName(Entry.ObjectIndex)), FTopLevelAssetPath(StructPath), Struct });
 	}
 	Archive = Source.Archive;
 	Index = MoveTemp(NewIndex);
 	return true;
 }
 
-bool FReader::Read(FStringView ObjectPath, const UScriptStruct* Struct, FInstancedStruct& OutStruct) const
+const FEntry* FReader::FindEntry(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const
 {
-	const FEntry* Entry = Index ? Index->Find(ObjectPath, Struct) : nullptr;
-	return Entry && ReadPayload(*Archive, *Index, *Entry, OutStruct, Options);
+	// Entries match the index's one to one
+	for (int32 EntryIndex = 0; Struct && EntryIndex < Entries.Num(); ++EntryIndex)
+	{
+		if (Entries[EntryIndex].Struct == Struct && Entries[EntryIndex].ObjectPath == ObjectPath)
+		{
+			return &Index->Entries[EntryIndex];
+		}
+	}
+	return nullptr;
 }
 
-bool FReader::Read(FStringView ObjectPath, const UScriptStruct* Struct, void* OutMemory) const
+bool FReader::Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, FInstancedStruct& OutStruct, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
 {
-	const FEntry* Entry = Index ? Index->Find(ObjectPath, Struct) : nullptr;
-	return Entry && ReadPayload(*Archive, *Index, *Entry, Struct, OutMemory, Options);
+	if (!FindEntry(ObjectPath, Struct))
+	{
+		return false;
+	}
+	OutStruct.InitializeAs(Struct);
+	return Read(ObjectPath, Struct, OutStruct.GetMutableMemory(), OutUnresolvedObjectPaths);
+}
+
+bool FReader::Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
+{
+	const FEntry* Entry = OutMemory ? FindEntry(ObjectPath, Struct) : nullptr;
+	return Entry && Private::ReadPayloadInto(*Archive, *Index, *Entry, const_cast<UScriptStruct*>(Struct), OutMemory, OutUnresolvedObjectPaths);
 }
 
 } // namespace UE::PackageStructuredMetadata

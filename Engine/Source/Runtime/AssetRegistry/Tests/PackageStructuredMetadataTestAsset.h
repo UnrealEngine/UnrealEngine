@@ -19,7 +19,7 @@
 
 class FPackageStructuredMetadataContext;
 
-/** Native serializer that registers a custom version. Nested in Desc to verify the version ends up in the package summary, and used as UnsupportedStruct to verify Add rejects it. It borrows FAutomationObjectVersion, a stream version nothing else here uses, without branching on it. */
+/** Native Serialize that registers a custom version (borrows FAutomationObjectVersion): allowed as a member, rejected as a payload. */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetVersionedDesc
 {
@@ -40,13 +40,13 @@ struct TStructOpsTypeTraits<FPackageStructuredMetadataTestAssetVersionedDesc> : 
 	};
 };
 
-/** A custom version nothing but this test uses, so no export records it unless the test makes one serialize it. */
+/** A custom version only this test uses. */
 struct FPackageStructuredMetadataTestAssetCustomVersion
 {
 	static const FGuid GUID;
 };
 
-/** Native serializer that registers FPackageStructuredMetadataTestAssetCustomVersion. */
+/** Registers FPackageStructuredMetadataTestAssetCustomVersion. */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetOwnVersion
 {
@@ -67,7 +67,7 @@ struct TStructOpsTypeTraits<FPackageStructuredMetadataTestAssetOwnVersion> : pub
 	};
 };
 
-/** Payload whose member uses a custom version the asset's export does not, contributed when bAddUnrecordedVersion is set. */
+/** Uses a custom version the export does not (bAddUnrecordedVersion). */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetUnrecordedVersion
 {
@@ -77,7 +77,6 @@ struct FPackageStructuredMetadataTestAssetUnrecordedVersion
 	FPackageStructuredMetadataTestAssetOwnVersion Nested;
 };
 
-/** Plain data the test asset stores as package structured metadata. */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetDesc
 {
@@ -95,14 +94,13 @@ struct FPackageStructuredMetadataTestAssetDesc
 	UPROPERTY()
 	TArray<FName> Names;
 
-	/** Weak references take a different harvester path than hard ones; both must round-trip through the tables. */
 	UPROPERTY()
 	TWeakObjectPtr<UObject> WeakRef;
 
 	UPROPERTY()
 	TObjectPtr<UObject> HardRef;
 
-	/** A member may have a native serializer; only the payload struct itself may not. */
+	/** A member may have a native Serialize. */
 	UPROPERTY()
 	FPackageStructuredMetadataTestAssetVersionedDesc Versioned;
 
@@ -113,7 +111,7 @@ struct FPackageStructuredMetadataTestAssetDesc
 	}
 };
 
-/** Second payload struct, so each object contributes more than one entry. */
+/** Second payload, so objects have several entries. */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetExtra
 {
@@ -123,7 +121,7 @@ struct FPackageStructuredMetadataTestAssetExtra
 	int32 Value = 0;
 };
 
-/** Soft, weak and hard references, including inside containers, contributed when bAddReferences is set. */
+/** References of every kind (bAddReferences). */
 USTRUCT()
 struct FPackageStructuredMetadataTestAssetReferences
 {
@@ -148,11 +146,7 @@ struct FPackageStructuredMetadataTestAssetReferences
 	TArray<TObjectPtr<UObject>> HardRefs;
 };
 
-/**
- * The asset the PackageStructuredMetadata save test saves. Contributes Desc and Extra to the package structured metadata unless bAddNothing is set.
- * Add must reject what the other switches add: Desc a second time, or a default instance of UnsupportedStruct; SavePackage must leave
- * out what bAddUnrecordedVersion adds.
- */
+/** Saved by the PackageStructuredMetadata save test: adds Desc and Extra, plus what the switches select. */
 UCLASS()
 class UPackageStructuredMetadataTestAsset : public UObject
 {
@@ -165,7 +159,7 @@ public:
 	UPROPERTY()
 	FPackageStructuredMetadataTestAssetExtra Extra;
 
-	/** Not a property, so only the metadata references its targets: the export itself must not serialize the weak reference. */
+	/** Not a property: only the metadata references its targets. */
 	FPackageStructuredMetadataTestAssetReferences References;
 
 	UPROPERTY()
@@ -180,10 +174,10 @@ public:
 	UPROPERTY()
 	bool bAddUnrecordedVersion = false;
 
-	/** Not a property, so the save never sees the struct as a reference of the asset. */
+	/** Not a property: the save never sees it. */
 	const UScriptStruct* UnsupportedStruct = nullptr;
 
-	/** How many of the Adds bAddDescTwice and UnsupportedStruct make Add has rejected. */
+	/** Adds rejected for bAddDescTwice and UnsupportedStruct. */
 	mutable int32 NumRejectedAdds = 0;
 
 #if WITH_EDITORONLY_DATA

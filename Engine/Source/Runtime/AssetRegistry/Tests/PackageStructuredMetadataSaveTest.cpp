@@ -38,7 +38,7 @@
 #include "UObject/UObjectThreadContext.h"
 
 #if WITH_OFFSET_TABLE
-/** Whether Text appears in Bytes as a narrow string, the way FString and inline names write ANSI text. */
+/** Whether Bytes contains Text as an ANSI string. */
 static bool BytesContain(TConstArrayView<uint8> Bytes, const ANSICHAR* Text)
 {
 	const int32 Length = FCStringAnsi::Strlen(Text);
@@ -54,10 +54,8 @@ static bool BytesContain(TConstArrayView<uint8> Bytes, const ANSICHAR* Text)
 #endif
 
 /**
- * Saves a package whose asset contributes package structured metadata, then reads the section back from the file without loading the
- * package: its on-disk format, and through the consumer API (FReader over FPackageReader). Sections run separately in the low
- * level harness but one after the other in the automation framework, so each one restores what it changes. Without the offset
- * table (UE_WITH_NESS) there is nothing to test: the low level harness reports a skip, the automation framework a plain success.
+ * Saves a package with structured metadata and reads it back from the file. Sections run one after the other in the automation
+ * framework, so each restores what it changes. Skipped without the offset table (UE_WITH_NESS).
  */
 TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReader::PackageStructuredMetadata", "[AssetRegistry][PackageStructuredMetadata][EngineFilter]")
 {
@@ -66,7 +64,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 #if !WITH_OFFSET_TABLE
 	SKIP("The package offset table that locates the section is not compiled into this target (UE_WITH_NESS)");
 #else
-	// The section is only written when the offset table is; make sure it is on for the saves below
+	// The section needs the offset table
 	IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
 	REQUIRE(TableCVar);
 	const bool bTableWasEnabled = TableCVar->GetBool();
@@ -88,14 +86,14 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 	UPackageStructuredMetadataTestAsset* SubObject = NewObject<UPackageStructuredMetadataTestAsset>(Asset, TEXT("Sub"), RF_Public);
 	SubObject->Desc.Int = 99;
 
-	// An import (a native class) through the weak path and an export (the sub-object) through the hard path
+	// An import through the weak reference, an export through the hard one
 	Asset->Desc.WeakRef = UPackageStructuredMetadataTestAsset::StaticClass();
 	Asset->Desc.HardRef = SubObject;
 	SubObject->Extra.Value = 1;
 
 	Package->MarkAsFullyLoaded();
 
-	// -KeepPackageStructuredMetadataTestPackage leaves the saved file on disk so it can be inspected, e.g. with -run=PkgInfo -structuredmetadata
+	// -KeepPackageStructuredMetadataTestPackage keeps the file for inspection (-run=PkgInfo -structuredmetadata)
 	const bool bKeepPackage = FParse::Param(FCommandLine::Get(), TEXT("KeepPackageStructuredMetadataTestPackage"));
 	ON_SCOPE_EXIT
 	{
@@ -129,7 +127,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(PackageReader.OpenPackageFile(Filename));
 		const FPackageFileSummary& Summary = PackageReader.GetPackageFileSummary();
 
-		// The section has an offset table row inside the header, and the row size matches the index
+		// A row inside the header, sized like the index
 		const FPackageOffsetTable::FSpan Span = PackageReader.GetOffsetTable().Find(SpotName);
 		REQUIRE(bool(Span));
 		CHECK(Span.Offset > 0);
@@ -138,7 +136,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(ReadIndex(PackageReader, Summary, PackageReader.GetOffsetTable(), Index));
 		CHECK(Span.Size == Index.TotalSize);
 		REQUIRE(Index.Entries.Num() == ExpectedEntryCount);
-		// Every entry is an export with a native struct import, grouped by object
+		// Exports with struct imports
 		for (const FEntry& Entry : Index.Entries)
 		{
 			CHECK(Entry.ObjectIndex.IsExport());
@@ -148,8 +146,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		CHECK(Index.Entries[2].ObjectIndex == Index.Entries[3].ObjectIndex);
 		CHECK(Index.Entries[0].ObjectIndex != Index.Entries[2].ObjectIndex);
 
-		// The custom version of a payload member's native serializer is in the package summary because the export, which also
-		// serializes Desc, uses it: the metadata never adds custom versions
+		// In the summary because the export uses it too
 		CHECK(Summary.GetCustomVersionContainer().GetVersion(FAutomationObjectVersion::GUID) != nullptr);
 	}
 
@@ -162,37 +159,37 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(Section.GetEntries().Num() == ExpectedEntryCount);
 
 		// Entries are named by path, in export order
-		CHECK(Section.GetEntries()[0].ObjectPath == TEXT("TestAsset"));
-		CHECK(Section.GetEntries()[0].StructPath == FPackageStructuredMetadataTestAssetDesc::StaticStruct()->GetStructPathName().ToString());
-		CHECK(Section.GetEntries()[ExpectedEntryCount - 1].ObjectPath == TEXT("TestAsset:Sub"));
+		CHECK(Section.GetEntries()[0].ObjectPath == FSoftObjectPath(Asset));
+		CHECK(Section.GetEntries()[0].StructPath == FPackageStructuredMetadataTestAssetDesc::StaticStruct()->GetStructPathName());
+		CHECK(Section.GetEntries()[ExpectedEntryCount - 1].ObjectPath == FSoftObjectPath(SubObject));
 
 		FInstancedStruct Payload;
-		REQUIRE(Section.Read(TEXT("TestAsset"), FPackageStructuredMetadataTestAssetDesc::StaticStruct(), Payload));
+		REQUIRE(Section.Read(FSoftObjectPath(Asset), FPackageStructuredMetadataTestAssetDesc::StaticStruct(), Payload));
 		REQUIRE(Payload.GetScriptStruct() == FPackageStructuredMetadataTestAssetDesc::StaticStruct());
 		CHECK(Payload.Get<FPackageStructuredMetadataTestAssetDesc>() == Asset->Desc);
 
 		// Typed overload, straight into the struct
 		FPackageStructuredMetadataTestAssetDesc ReadSubDesc;
-		REQUIRE(Section.Read(TEXT("TestAsset:Sub"), ReadSubDesc));
+		REQUIRE(Section.Read(FSoftObjectPath(SubObject), ReadSubDesc));
 		CHECK(ReadSubDesc.Int == 99);
 
 		FPackageStructuredMetadataTestAssetExtra ReadExtra;
-		REQUIRE(Section.Read(TEXT("TestAsset"), ReadExtra));
+		REQUIRE(Section.Read(FSoftObjectPath(Asset), ReadExtra));
 		CHECK(ReadExtra.Value == 7);
 
-		// Every entry, as a tool listing the metadata would: each one names its struct
+		// Every entry names its struct
 		for (const FReader::FEntryInfo& Entry : Section.GetEntries())
 		{
 			REQUIRE(Entry.Struct != nullptr);
-			CHECK(Entry.Struct->GetStructPathName().ToString() == Entry.StructPath);
+			CHECK(Entry.Struct->GetStructPathName() == Entry.StructPath);
 			REQUIRE(Section.Read(Entry.ObjectPath, Entry.Struct, Payload));
 			CHECK(Payload.GetScriptStruct() == Entry.Struct);
 		}
 
 		// Absent object or struct
-		CHECK_FALSE(Section.Read(TEXT("Missing"), ReadExtra));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(TEXT("/Temp/Missing.Missing")), ReadExtra));
 		FPackageStructuredMetadataTestAssetVersionedDesc NotAdded;
-		CHECK_FALSE(Section.Read(TEXT("TestAsset"), NotAdded));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(Asset), NotAdded));
 	}
 
 	SECTION("Names are in the package's name map, not in the metadata")
@@ -204,7 +201,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		CHECK(PackageNames.Contains(FName(TEXT("Alpha"))));
 		CHECK(PackageNames.Contains(FName(TEXT("Beta"))));
 
-		// The metadata's bytes hold name map indices: neither the names nor the property tag names appear in them
+		// Names and property tags are name map indices
 		const FPackageOffsetTable::FSpan Span = PackageReader.GetOffsetTable().Find(SpotName);
 		REQUIRE(bool(Span));
 		TArray<uint8> FileBytes;
@@ -212,7 +209,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(Span.Offset + Span.Size <= FileBytes.Num());
 		const TConstArrayView<uint8> MetadataBytes(FileBytes.GetData() + Span.Offset, IntCastChecked<int32>(Span.Size));
 		CHECK_FALSE(BytesContain(MetadataBytes, "Alpha"));
-		// String data stays text, as in exports
+		// Strings stay text
 		CHECK(BytesContain(MetadataBytes, "Hello"));
 		CHECK_FALSE(BytesContain(MetadataBytes, "Names"));
 		CHECK_FALSE(BytesContain(MetadataBytes, "Versioned"));
@@ -220,7 +217,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("A package whose offset table cannot be read still opens, without the table")
 	{
-		// Corrupt the table's magic in a copy of the package: the asset registry must still read the package, only the table is lost
+		// A corrupt table in a copy: the package still opens, without the table
 		uint32 OffsetTableOffset = 0;
 		{
 			FPackageReader PackageReader;
@@ -236,7 +233,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(FFileHelper::SaveArrayToFile(FileBytes, *CorruptFilename));
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*CorruptFilename, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true); };
 
-		// The reader's warning about the unreadable table is expected here
+		// The warning is expected
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogAssetRegistry, ELogVerbosity::Error);
 		FPackageReader PackageReader;
 		REQUIRE(PackageReader.OpenPackageFile(CorruptFilename));
@@ -252,7 +249,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("Consumer API through a linker")
 	{
-		// As PkgInfo does: a linker over the saved file for a separate package, so the in-memory package is left alone
+		// As PkgInfo does: a linker for a separate package
 		UPackage* LinkerPackage = CreatePackage(*(PackageName + TEXT("_Linker")));
 		TRefCountPtr<FUObjectSerializeContext> LoadContext(FUObjectThreadContext::Get().GetSerializeContext());
 		BeginLoad(LoadContext);
@@ -261,17 +258,20 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(Linker != nullptr);
 		ON_SCOPE_EXIT { ResetLoaders(LinkerPackage); };
 
+		// Paths are under the package the linker loads
+		const FSoftObjectPath LinkerAssetPath(LinkerPackage->GetName() + TEXT(".TestAsset"));
+		const FSoftObjectPath LinkerSubObjectPath(LinkerPackage->GetName() + TEXT(".TestAsset:Sub"));
 		FReader Section;
 		REQUIRE(Section.Open(*Linker));
 		REQUIRE(Section.GetEntries().Num() == ExpectedEntryCount);
-		CHECK(Section.GetEntries()[0].ObjectPath == TEXT("TestAsset"));
+		CHECK(Section.GetEntries()[0].ObjectPath == LinkerAssetPath);
 		FPackageStructuredMetadataTestAssetDesc ReadDesc;
-		REQUIRE(Section.Read(TEXT("TestAsset"), ReadDesc));
+		REQUIRE(Section.Read(LinkerAssetPath, ReadDesc));
 		CHECK(ReadDesc.Int == 42);
 		CHECK(ReadDesc.Str == TEXT("Hello"));
 		CHECK(ReadDesc.Path == Asset->Desc.Path);
 		FPackageStructuredMetadataTestAssetExtra ReadExtra;
-		REQUIRE(Section.Read(TEXT("TestAsset:Sub"), ReadExtra));
+		REQUIRE(Section.Read(LinkerSubObjectPath, ReadExtra));
 		CHECK(ReadExtra.Value == 1);
 	}
 
@@ -280,7 +280,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		const FSoftObjectPath SoftPath(TEXT("/Engine/Test/StructuredMetadataSoftTarget.StructuredMetadataSoftTarget"));
 		const FSoftObjectPath SoftPtrPath(TEXT("/Engine/Test/StructuredMetadataSoftPtrTarget.StructuredMetadataSoftPtrTarget"));
 		const FSoftObjectPath ArrayPath(TEXT("/Engine/Test/StructuredMetadataArrayTarget.StructuredMetadataArrayTarget"));
-		// A weak reference may point at an object the package does not save: it needs no import
+		// A weak reference needs no import
 		UPackage* WeakTargetPackage = CreatePackage(*(PackageName + TEXT("_WeakTarget")));
 		UObject* WeakTarget = NewObject<UPackageStructuredMetadataTestAsset>(WeakTargetPackage, TEXT("PackageStructuredMetadataWeakTarget"));
 		Asset->References.SoftPath = SoftPath;
@@ -288,7 +288,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		Asset->References.SoftClass = UPackageStructuredMetadataTestAsset::StaticClass();
 		Asset->References.SoftPaths = { ArrayPath };
 #if WITH_EDITOR
-		// A redirected soft path is saved as its redirection, as in exports
+		// Saved redirected, as in exports
 		const FSoftObjectPath RedirectedPath(TEXT("/Engine/Test/StructuredMetadataRedirected.StructuredMetadataRedirected"));
 		const FSoftObjectPath RedirectionPath(TEXT("/Engine/Test/StructuredMetadataRedirection.StructuredMetadataRedirection"));
 		GRedirectCollector.AddAssetPathRedirection(RedirectedPath, RedirectionPath);
@@ -320,7 +320,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		FReader Section;
 		REQUIRE(OpenReader(PackageReader, Section));
 		FPackageStructuredMetadataTestAssetReferences Read;
-		REQUIRE(Section.Read(TEXT("TestAsset"), Read));
+		REQUIRE(Section.Read(FSoftObjectPath(Asset), Read));
 		CHECK(Read.SoftPath == SoftPath);
 		CHECK(Read.SoftPtr.ToSoftObjectPath() == SoftPtrPath);
 		CHECK(Read.SoftClass.ToSoftObjectPath() == FSoftObjectPath(UPackageStructuredMetadataTestAsset::StaticClass()));
@@ -338,7 +338,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("A weak reference to an object in the transient package is saved as null")
 	{
-		// The object cannot be loaded from any package; its path would add a soft reference to the transient package
+		// A transient object has no loadable path
 		UObject* TransientTarget = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataTransientWeakTarget"));
 		Asset->References.WeakRef = TransientTarget;
 		Asset->bAddReferences = true;
@@ -358,19 +358,18 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		FReader Section;
 		REQUIRE(OpenReader(PackageReader, Section));
 		FPackageStructuredMetadataTestAssetReferences Read;
-		REQUIRE(Section.Read(TEXT("TestAsset"), Read));
+		REQUIRE(Section.Read(FSoftObjectPath(Asset), Read));
 		CHECK(!Read.WeakRef.IsValid());
 	}
 
-	SECTION("A payload hard-referencing an object the package does not save is left out with an ensure, and the save succeeds")
+	SECTION("A payload hard-referencing an object the package does not save is left out with a warning, and the save succeeds")
 	{
-		// Only the metadata references these: References is not a property, so the export does not serialize it. The package itself
-		// is neither an import nor an export either.
+		// Only the metadata references these; the package itself is neither an import nor an export
 		UObject* Unsaved = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataUnsavedReference"));
 		for (UObject* Referenced : { Unsaved, static_cast<UObject*>(Package) })
 		{
+			// Content state: a warning, no ensure
 			FEnsureScope EnsureScope;
-			// The warning that comes with the ensure is expected here
 			LOG_SCOPE_VERBOSITY_OVERRIDE(LogSavePackage, ELogVerbosity::Error);
 			Asset->References.HardRefs = { Referenced };
 			Asset->bAddReferences = true;
@@ -378,6 +377,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 			Asset->bAddReferences = false;
 			Asset->References = FPackageStructuredMetadataTestAssetReferences();
 			REQUIRE(bSaved);
+			CHECK(EnsureScope.GetCount() == 0);
 
 			FPackageReader PackageReader;
 			REQUIRE(PackageReader.OpenPackageFile(Filename));
@@ -385,11 +385,11 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 			REQUIRE(OpenReader(PackageReader, Section));
 			CHECK(Section.GetEntries().Num() == ExpectedEntryCount);
 			FPackageStructuredMetadataTestAssetReferences NotAdded;
-			CHECK_FALSE(Section.Read(TEXT("TestAsset"), NotAdded));
+			CHECK_FALSE(Section.Read(FSoftObjectPath(Asset), NotAdded));
 		}
 	}
 
-	// Add rejects the structs of the next three sections with an ensure: they are left out and the save still succeeds
+	// Add rejects the next three with an ensure; the save succeeds
 	SECTION("An export adding the same struct type twice keeps the first")
 	{
 		FEnsureScope EnsureScope;
@@ -406,7 +406,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(OpenReader(PackageReader, Section));
 		CHECK(Section.GetEntries().Num() == ExpectedEntryCount);
 		FPackageStructuredMetadataTestAssetDesc ReadDesc;
-		REQUIRE(Section.Read(TEXT("TestAsset"), ReadDesc));
+		REQUIRE(Section.Read(FSoftObjectPath(Asset), ReadDesc));
 		CHECK(ReadDesc == Asset->Desc);
 	}
 
@@ -426,13 +426,12 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(OpenReader(PackageReader, Section));
 		CHECK(Section.GetEntries().Num() == ExpectedEntryCount);
 		FPackageStructuredMetadataTestAssetVersionedDesc NotAdded;
-		CHECK_FALSE(Section.Read(TEXT("TestAsset"), NotAdded));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(Asset), NotAdded));
 	}
 
 	SECTION("A payload struct that is not native is left out")
 	{
-		// Stands in for a user-defined struct asset: a struct built at runtime has no STRUCT_Native. Build would drop it as well (it
-		// cannot be an import), so the check is that Add rejected it.
+		// Like a user-defined struct: not native
 		UScriptStruct* NonNativeStruct = NewObject<UScriptStruct>(GetTransientPackage(), TEXT("PackageStructuredMetadataNonNativeStruct"));
 		NonNativeStruct->StaticLink(/*bRelinkExistingProperties*/ true);
 		REQUIRE(!(NonNativeStruct->StructFlags & STRUCT_Native));
@@ -453,7 +452,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("A payload using a custom version the exports do not use is left out")
 	{
-		// Add accepts it; the harvest drops it, with an ensure and a warning, which is expected here
+		// Add accepts it; the harvest drops it (the ensure and warning are expected)
 		FEnsureScope EnsureScope;
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogSavePackage, ELogVerbosity::Error);
 		Asset->bAddUnrecordedVersion = true;
@@ -468,7 +467,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		REQUIRE(OpenReader(PackageReader, Section));
 		CHECK(Section.GetEntries().Num() == ExpectedEntryCount);
 		FPackageStructuredMetadataTestAssetUnrecordedVersion NotAdded;
-		CHECK_FALSE(Section.Read(TEXT("TestAsset"), NotAdded));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(Asset), NotAdded));
 	}
 
 	SECTION("A resave regenerates the section instead of accumulating entries")

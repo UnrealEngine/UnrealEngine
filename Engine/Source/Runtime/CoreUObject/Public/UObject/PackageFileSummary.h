@@ -377,10 +377,7 @@ public:
 		return OffsetTableOffset > 0;
 	}
 
-	/**
-	 * Reads the package offset table at OffsetTableOffset into OutTable. Returns true and leaves OutTable untouched when the package has
-	 * none, so pass an empty table; false when the offset is outside the archive or the table is corrupt.
-	 */
+	/** Reads the package offset table into OutTable, left untouched when there is none. False if the table is corrupt. */
 	COREUOBJECT_API bool ReadOffsetTable(FArchive& Ar, FPackageOffsetTable& OutTable) const;
 
 	/** Set the summary package flags while stripping out temporary flags (i.e. NewlyCreated, IsSaving) */

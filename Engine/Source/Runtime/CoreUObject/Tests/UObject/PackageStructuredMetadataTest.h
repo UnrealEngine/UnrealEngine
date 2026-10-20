@@ -64,7 +64,7 @@ struct FPackageStructuredMetadataTestStructB
 	FTransform Transform;
 };
 
-/** Native serializer that registers a custom version, nested in FPackageStructuredMetadataTestStructC to verify payload custom versions reach the writer. It borrows FAutomationObjectVersion, a stream version nothing else here uses, without branching on it. */
+/** Member with a native Serialize that registers a custom version (borrows FAutomationObjectVersion). */
 USTRUCT()
 struct FPackageStructuredMetadataTestVersionedStruct
 {
@@ -85,7 +85,7 @@ struct TStructOpsTypeTraits<FPackageStructuredMetadataTestVersionedStruct> : pub
 	};
 };
 
-/** The kinds of reference a payload can hold, including references inside a container (TLazyObjectPtr is deprecated). */
+/** Every kind of reference a payload can hold. */
 USTRUCT()
 struct FPackageStructuredMetadataTestReferences
 {
@@ -109,15 +109,19 @@ struct FPackageStructuredMetadataTestReferences
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> HardRefs;
 
-	/** Names, one with an instance number, and an asset path made of names: all go through the name map. */
+	/** Go through the name map, like the asset path's names. */
 	UPROPERTY()
 	TArray<FName> Names;
 
 	UPROPERTY()
 	FTopLevelAssetPath AssetPath;
+
+	/** Accepts only one class. */
+	UPROPERTY()
+	TObjectPtr<class UPackageStructuredMetadataTestObject> TypedRef;
 };
 
-/** A payload struct may not have a native Serialize, but its members may. */
+/** Its member has a native Serialize, which is allowed. */
 USTRUCT()
 struct FPackageStructuredMetadataTestStructC
 {

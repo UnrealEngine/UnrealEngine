@@ -17,6 +17,8 @@
 #include "Tests/EnsureScope.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "UObject/AutomationObjectVersion.h"
+#include "UObject/CoreRedirects.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/PackageFileSummary.h"
@@ -58,28 +60,23 @@ static FPackageFileSummary MakeCurrentSummary()
 	return Summary;
 }
 
-/**
- * Import and export tables built from live objects, for writing and reading a section outside SavePackage (tests, tools).
- * Objects inside the export package become exports, everything else imports; outers are added on demand.
- */
+/** Tables built from live objects, like SavePackage's: objects in the export package become exports, others imports. */
 class FStandaloneTables : public FLinkerTables
 {
 public:
 	explicit FStandaloneTables(const UPackage* InExportPackage);
 
-	/** Index of Object, adding it and its outers to the tables on first use. Null for null and for the export package itself. */
+	/** Adds Object and its outers on first use; null for null and the export package. */
 	FPackageIndex MapObject(const UObject* Object);
 
-	/** Index of Path in SoftObjectPaths, adding it on first use. */
+	/** Adds Path on first use. */
 	int32 MapSoftObjectPath(const FSoftObjectPath& Path);
 
-	/** The soft object path table MapSoftObjectPath builds, standing in for the package's. */
 	TArray<FSoftObjectPath> SoftObjectPaths;
 
-	/** Index of Name in Names, adding it on first use. The instance number is not part of the name map. */
+	/** Adds Name, without its number, on first use. */
 	int32 MapName(FName Name);
 
-	/** The name map MapName builds, standing in for the package's. */
 	TArray<FName> Names;
 
 	FName GetPackageName() const;
@@ -105,7 +102,7 @@ FPackageIndex FStandaloneTables::MapObject(const UObject* Object)
 		return *Found;
 	}
 
-	// Outers first so their indices exist; an import chain ends at its package import, an export chain at the top-level export
+	// Outers first
 	const FPackageIndex OuterIndex = MapObject(Object->GetOuter());
 
 	FPackageIndex Result;
@@ -144,7 +141,7 @@ FName FStandaloneTables::GetPackageName() const
 	return ExportPackage ? ExportPackage->GetFName() : NAME_None;
 }
 
-/** Reads the index at a known offset with the versions and tables of a package, as ReadIndex does once the offset table has located it. */
+/** ReadIndexAt with a package's summary and tables, as ReadIndex sets them. */
 static bool ReadIndexForTest(FArchive& Ar, int64 SectionOffset, const FPackageFileSummary& Summary, const FStandaloneTables& Tables, FIndex& OutIndex)
 {
 	OutIndex = FIndex();
@@ -156,7 +153,18 @@ static bool ReadIndexForTest(FArchive& Ar, int64 SectionOffset, const FPackageFi
 	return ReadIndexAt(Ar, SectionOffset, OutIndex);
 }
 
-/** Whether Text appears in Bytes as a narrow string, the way FString writes an ANSI string. */
+/** The entry Object added for Struct, by path. */
+static const FEntry* FindEntry(const FIndex& Index, const UObject* Object, const UScriptStruct* Struct)
+{
+	const FString ObjectPath = Object->GetPathName();
+	const FString StructPath = Struct->GetStructPathName().ToString();
+	return Index.Entries.FindByPredicate([&Index, &ObjectPath, &StructPath](const FEntry& Entry)
+	{
+		return Index.GetObjectPathName(Entry.ObjectIndex) == ObjectPath && Index.GetStructPath(Entry) == StructPath;
+	});
+}
+
+/** Whether Bytes contains Text as an ANSI string. */
 static bool BytesContain(TConstArrayView<uint8> Bytes, const ANSICHAR* Text)
 {
 	const int32 Length = FCStringAnsi::Strlen(Text);
@@ -185,7 +193,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 	FPackageStructuredMetadataTestStructC C;
 	C.Versioned.Value = 7;
 
-	// The package being "saved": its objects become exports, everything else imports, like SavePackage's tables
+	// The package being "saved"
 	UPackage* Package = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/RoundTrip"));
 	Package->SetFlags(RF_Transient);
 	UObject* ObjA = NewObject<UPackageStructuredMetadataTestObject>(Package, TEXT("ObjA"));
@@ -197,10 +205,9 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 	const auto MapSoftObjectPath = [&Tables](const FSoftObjectPath& Path) { return Tables.MapSoftObjectPath(Path); };
 	const auto MapName = [&Tables](FName Name) { return Tables.MapName(Name); };
 
-	// A summary standing in for the one a reader parses from the package file
 	FPackageFileSummary Summary = MakeCurrentSummary();
 
-	// Write a dummy preamble so the section does not start at offset 0, then the section
+	// A preamble, so the section does not start at 0
 	TArray<uint8> Bytes;
 	int64 SectionOffset = 0;
 	{
@@ -219,7 +226,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		CHECK(Builder.GetPayloadBytes() > 0);
 		CHECK(Builder.GetCustomVersions().GetVersion(FAutomationObjectVersion::GUID) != nullptr);
 
-		// SavePackage records the payload custom versions in the summary through its harvester; mimic that here
+		// As SavePackage's harvest does
 		Summary.SetCustomVersionContainer(Builder.GetCustomVersions());
 
 		SectionOffset = Builder.WriteTo(Ar);
@@ -237,41 +244,39 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		CHECK(SectionOffset + Index.TotalSize == Bytes.Num());
 		CHECK(Index.BlobStart > SectionOffset);
 
-		// Entries point into the tables: exports for the objects, imports for the native structs
+		// Exports for the objects, imports for the structs
 		CHECK(Index.Entries[0].ObjectIndex == Tables.MapObject(ObjA));
 		CHECK(Index.Entries[1].ObjectIndex == Tables.MapObject(ObjBSub));
 		CHECK(Index.Entries[0].StructIndex.IsImport());
-		CHECK(Index.GetObjectPathWithoutPackageName(Index.Entries[0]) == TEXT("ObjA"));
-		CHECK(Index.GetObjectPathWithoutPackageName(Index.Entries[1]) == TEXT("ObjB:Sub"));
+		CHECK(Index.GetObjectPathName(Index.Entries[0].ObjectIndex) == ObjA->GetPathName());
 		CHECK(Index.GetObjectPathName(Index.Entries[1].ObjectIndex) == ObjBSub->GetPathName());
 		CHECK(Index.GetStructPath(Index.Entries[0]) == FPackageStructuredMetadataTestStructA::StaticStruct()->GetStructPathName().ToString());
 
-		const FEntry* EntryA = Index.Find(TEXT("ObjA"), FPackageStructuredMetadataTestStructA::StaticStruct());
+		const FEntry* EntryA = FindEntry(Index, ObjA, FPackageStructuredMetadataTestStructA::StaticStruct());
 		REQUIRE(EntryA != nullptr);
-		CHECK(EntryA == Index.Find(Tables.MapObject(ObjA), Tables.MapObject(FPackageStructuredMetadataTestStructA::StaticStruct())));
 		FPackageStructuredMetadataTestStructA ReadA;
 		REQUIRE(ReadPayload(Ar, Index, *EntryA, ReadA));
 		CHECK(ReadA == A);
 
-		const FEntry* EntrySubA = Index.Find(TEXT("ObjB:Sub"), FPackageStructuredMetadataTestStructA::StaticStruct());
+		const FEntry* EntrySubA = FindEntry(Index, ObjBSub, FPackageStructuredMetadataTestStructA::StaticStruct());
 		REQUIRE(EntrySubA != nullptr);
 		CHECK(EntrySubA != EntryA);
 
-		const FEntry* EntrySubB = Index.Find(TEXT("ObjB:Sub"), FPackageStructuredMetadataTestStructB::StaticStruct());
+		const FEntry* EntrySubB = FindEntry(Index, ObjBSub, FPackageStructuredMetadataTestStructB::StaticStruct());
 		REQUIRE(EntrySubB != nullptr);
 		FInstancedStruct ReadB;
 		REQUIRE(ReadPayload(Ar, Index, *EntrySubB, ReadB));
 		REQUIRE(ReadB.GetScriptStruct() == FPackageStructuredMetadataTestStructB::StaticStruct());
 		CHECK(ReadB.Get<FPackageStructuredMetadataTestStructB>().Transform.Equals(B.Transform));
 
-		const FEntry* EntryC = Index.Find(TEXT("ObjC"), FPackageStructuredMetadataTestStructC::StaticStruct());
+		const FEntry* EntryC = FindEntry(Index, ObjC, FPackageStructuredMetadataTestStructC::StaticStruct());
 		REQUIRE(EntryC != nullptr);
 		FPackageStructuredMetadataTestStructC ReadC;
 		REQUIRE(ReadPayload(Ar, Index, *EntryC, ReadC));
 		CHECK(ReadC.Versioned.Value == 7);
 
-		CHECK(Index.Find(TEXT("ObjA"), FPackageStructuredMetadataTestStructB::StaticStruct()) == nullptr);
-		CHECK(Index.Find(TEXT("Missing"), FPackageStructuredMetadataTestStructA::StaticStruct()) == nullptr);
+		CHECK(FindEntry(Index, ObjA, FPackageStructuredMetadataTestStructB::StaticStruct()) == nullptr);
+		CHECK(FindEntry(Index, ObjC, FPackageStructuredMetadataTestStructA::StaticStruct()) == nullptr);
 	}
 
 	SECTION("Unknown struct is skipped and other entries still read")
@@ -281,7 +286,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		REQUIRE(ReadIndexForTest(Ar, SectionOffset, Summary, Tables, Index));
 		REQUIRE(Index.Entries.Num() == 4);
 
-		// Point the first entry's struct at an import the tables do not have
+		// A struct import the tables do not have
 		Index.Entries[0].StructIndex = FPackageIndex::FromImport(9999);
 		FInstancedStruct Unknown;
 		CHECK_FALSE(ReadPayload(Ar, Index, Index.Entries[0], Unknown));
@@ -298,15 +303,14 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		Index.Summary = &Summary;
 		REQUIRE(ReadIndexAt(Ar, SectionOffset, Index));
 		REQUIRE(Index.Entries.Num() == 4);
-		CHECK(Index.GetObjectPathWithoutPackageName(Index.Entries[0]).IsEmpty());
-		CHECK(Index.Find(TEXT("ObjA"), FPackageStructuredMetadataTestStructA::StaticStruct()) == nullptr);
+		CHECK(Index.GetObjectPathName(Index.Entries[0].ObjectIndex).IsEmpty());
 		FPackageStructuredMetadataTestStructA ReadA;
 		CHECK_FALSE(ReadPayload(Ar, Index, Index.Entries[0], ReadA));
 	}
 
 	SECTION("No section reads as success with no entries")
 	{
-		// An offset table without the section row is how a package saved without structured metadata looks to ReadIndex
+		// A package saved without structured metadata
 		FPackageOffsetTable NoSectionTable;
 		FMemoryReader Ar(Bytes, /*bIsPersistent*/ true);
 		FIndex Index;
@@ -319,7 +323,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 	{
 		FIndex Index;
 
-		// Index header layout: TotalSize (int64), Version (int32), Count (int32), then the entries
+		// Header: TotalSize (int64), Version (int32), Count (int32)
 		const int64 VersionPos = SectionOffset + sizeof(int64);
 		const int64 CountPos = VersionPos + sizeof(int32);
 		const int64 FirstEntryPos = CountPos + sizeof(int32);
@@ -385,7 +389,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK_FALSE(ReadIndexForTest(Ar, SectionOffset, Summary, Tables, Index));
 		}
 
-		// A payload offset so large that PayloadOffset + PayloadSize would overflow and pass a naive bounds check
+		// PayloadOffset + PayloadSize would overflow
 		{
 			TArray<uint8> HugeOffset = Bytes;
 			const int64 HugePayloadOffset = MAX_int64 - 1;
@@ -398,7 +402,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Object references go through the tables and are reported when unresolved")
 	{
-		// Reference an object outside the package (an import) and one inside it (an export)
+		// An import and an export
 		UObject* Referenced = NewObject<UPackageStructuredMetadataTestObject>(GetTransientPackage(), TEXT("PackageStructuredMetadataReferencedObject"));
 		const FString ReferencedPath = Referenced->GetPathName();
 
@@ -417,7 +421,6 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 2);
 		const int64 Offset = Builder.WriteTo(Ar);
 
-		// The referenced objects are now in the tables
 		CHECK(Tables.MapObject(Referenced).IsImport());
 		CHECK(Tables.MapObject(ObjBSub).IsExport());
 
@@ -429,31 +432,27 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 		// In memory: both resolve, nothing reported
 		{
-			TArray<FString> Unresolved;
-			FReadPayloadOptions Options;
-			Options.OutUnresolvedObjectPaths = &Unresolved;
+			TArray<FSoftObjectPath> Unresolved;
 			FPackageStructuredMetadataTestStructA Read;
-			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
 			CHECK(Read.ObjectRef == Referenced);
-			REQUIRE(ReadPayload(Reader, Index, Index.Entries[1], Read, Options));
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[1], Read, &Unresolved));
 			CHECK(Read.ObjectRef == ObjBSub);
 			CHECK(Unresolved.IsEmpty());
 		}
 
-		// Gone from that path: null, and the path the tables describe is reported
+		// Gone from that path: null and reported
 		Referenced->Rename(TEXT("PackageStructuredMetadataReferencedObjectRenamed"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
 		{
-			TArray<FString> Unresolved;
-			FReadPayloadOptions Options;
-			Options.OutUnresolvedObjectPaths = &Unresolved;
+			TArray<FSoftObjectPath> Unresolved;
 			FPackageStructuredMetadataTestStructA Read;
-			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
 			CHECK(Read.ObjectRef == nullptr);
 			REQUIRE(Unresolved.Num() == 1);
-			CHECK(Unresolved[0] == ReferencedPath);
+			CHECK(Unresolved[0].ToString() == ReferencedPath);
 		}
 
-		// Without the option nothing is reported and the reference is still null
+		// Still null without an output
 		{
 			FPackageStructuredMetadataTestStructA Read;
 			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read));
@@ -463,7 +462,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Weak references go through the soft object path table and add no import")
 	{
-		// Outside the transient package, whose objects are saved as null weak references
+		// Not in the transient package, whose objects save as null
 		UPackage* WeakTargetPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/WeakTarget"));
 		WeakTargetPackage->SetFlags(RF_Transient);
 		UObject* WeaklyReferenced = NewObject<UPackageStructuredMetadataTestObject>(WeakTargetPackage, TEXT("PackageStructuredMetadataWeaklyReferencedObject"));
@@ -496,17 +495,15 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK(Read.WeakRef.Get() == WeaklyReferenced);
 		}
 
-		// Gone from that path: null, and the stored path is reported
+		// Gone from that path: null and reported
 		WeaklyReferenced->Rename(TEXT("PackageStructuredMetadataWeaklyReferencedObjectRenamed"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
 		{
-			TArray<FString> Unresolved;
-			FReadPayloadOptions Options;
-			Options.OutUnresolvedObjectPaths = &Unresolved;
+			TArray<FSoftObjectPath> Unresolved;
 			FPackageStructuredMetadataTestStructA Read;
-			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
 			CHECK(!Read.WeakRef.IsValid());
 			REQUIRE(Unresolved.Num() == 1);
-			CHECK(Unresolved[0] == WeaklyReferencedPath);
+			CHECK(Unresolved[0].ToString() == WeaklyReferencedPath);
 		}
 	}
 
@@ -531,11 +528,9 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		FIndex Index;
 		REQUIRE(ReadIndexForTest(Reader, Offset, WeakSummary, Tables, Index));
 		REQUIRE(Index.Entries.Num() == 1);
-		TArray<FString> Unresolved;
-		FReadPayloadOptions Options;
-		Options.OutUnresolvedObjectPaths = &Unresolved;
+		TArray<FSoftObjectPath> Unresolved;
 		FPackageStructuredMetadataTestStructA Read;
-		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
+		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
 		CHECK(!Read.WeakRef.IsValid());
 		CHECK(Unresolved.IsEmpty());
 	}
@@ -564,7 +559,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
 		const int64 Offset = Builder.WriteTo(Ar);
 
-		// Every soft and weak reference is in the soft object path table, the hard ones in the import/export tables
+		// Soft and weak references in the soft object path table, hard ones in the import and export tables
 		CHECK(Tables.SoftObjectPaths.Contains(SoftPath));
 		CHECK(Tables.SoftObjectPaths.Contains(SoftPtrPath));
 		CHECK(Tables.SoftObjectPaths.Contains(FSoftObjectPath(UPackageStructuredMetadataTestObject::StaticClass())));
@@ -573,13 +568,13 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		CHECK(Tables.MapObject(ObjA).IsExport());
 		CHECK(Tables.MapObject(ObjBSub).IsExport());
 
-		// Names, including property tag names, are in the name map; the instance number is not part of it
+		// Names, including property tags, in the name map without their number
 		CHECK(Tables.Names.Contains(FName(TEXT("PackageStructuredMetadataNameValue"))));
 		CHECK(Tables.Names.Contains(FName(TEXT("PackageStructuredMetadataNumbered"))));
 		CHECK(Tables.Names.Contains(FName(TEXT("AssetPathTarget"))));
 		CHECK(Tables.Names.Contains(FName(TEXT("HardRefs"))));
 
-		// The payload holds table indices, not paths or names, so a tool patching the package's tables patches these too
+		// The payload holds indices, not strings
 		CHECK_FALSE(BytesContain(RefBytes, "SoftTarget"));
 		CHECK_FALSE(BytesContain(RefBytes, "SoftPtrTarget"));
 		CHECK_FALSE(BytesContain(RefBytes, "ArrayTarget"));
@@ -606,7 +601,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK(Read.AssetPath == Refs.AssetPath);
 		}
 
-		// A name outside the name map makes the payload corrupt; the reader's warning about it is expected here
+		// A name outside the name map: corrupt (the warning is expected)
 		{
 			LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
 			FIndex WithoutNames = Index;
@@ -615,28 +610,193 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK_FALSE(ReadPayload(Reader, WithoutNames, WithoutNames.Entries[0], Read));
 		}
 
-		// Without the soft object path table, soft references read as null and are reported
-		Index.SoftObjectPaths = TConstArrayView<FSoftObjectPath>();
+		// A soft path index outside the table: corrupt (the warning is expected)
 		{
-			TArray<FString> Unresolved;
-			FReadPayloadOptions Options;
-			Options.OutUnresolvedObjectPaths = &Unresolved;
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
+			FIndex TruncatedSoftPaths = Index;
+			TruncatedSoftPaths.SoftObjectPaths = TruncatedSoftPaths.SoftObjectPaths.Left(1);
 			FPackageStructuredMetadataTestReferences Read;
-			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
-			CHECK(Read.SoftPath.IsNull());
-			CHECK(Read.SoftPaths.Num() == 2);
-			CHECK(Read.SoftPaths[0].IsNull());
-			CHECK(!Read.WeakRef.IsValid());
-			CHECK(!Unresolved.IsEmpty());
+			CHECK_FALSE(ReadPayload(Reader, TruncatedSoftPaths, TruncatedSoftPaths.Entries[0], Read));
 		}
+
+		// An empty soft path table with the other tables: corrupt too (the warning is expected)
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
+			FIndex WithoutSoftPaths = Index;
+			WithoutSoftPaths.SoftObjectPaths = TConstArrayView<FSoftObjectPath>();
+			FPackageStructuredMetadataTestReferences Read;
+			CHECK_FALSE(ReadPayload(Reader, WithoutSoftPaths, WithoutSoftPaths.Entries[0], Read));
+		}
+	}
+
+	SECTION("Object references follow redirectors and report an object of a class the property does not accept")
+	{
+		UPackage* RedirectorPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/Redirector"));
+		RedirectorPackage->SetFlags(RF_Transient);
+		UObjectRedirector* Redirector = NewObject<UObjectRedirector>(RedirectorPackage, TEXT("Redirector"));
+		Redirector->DestinationObject = ObjC;
+		FPackageStructuredMetadataTestReferences Refs;
+		Refs.HardRefs = { Redirector };
+		Refs.TypedRef = CastChecked<UPackageStructuredMetadataTestObject>(ObjA);
+
+		TArray<uint8> RefBytes;
+		FMemoryWriter Ar(RefBytes, /*bIsPersistent*/ true);
+		int32 Preamble = 0;
+		Ar << Preamble;
+		FBuilder Builder;
+		REQUIRE(Builder.Add(ObjA, FConstStructView::Make(Refs)));
+		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
+		const int64 Offset = Builder.WriteTo(Ar);
+
+		FPackageFileSummary RefSummary = MakeCurrentSummary();
+		FMemoryReader Reader(RefBytes, /*bIsPersistent*/ true);
+		FIndex Index;
+		REQUIRE(ReadIndexForTest(Reader, Offset, RefSummary, Tables, Index));
+		REQUIRE(Index.Entries.Num() == 1);
+		{
+			TArray<FSoftObjectPath> Unresolved;
+			FPackageStructuredMetadataTestReferences Read;
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
+			REQUIRE(Read.HardRefs.Num() == 1);
+			CHECK(Read.HardRefs[0] == ObjC);
+			CHECK(Read.TypedRef == ObjA);
+			CHECK(Unresolved.IsEmpty());
+		}
+
+		// A chain of redirectors resolves however long it is
+		{
+			UObject* ChainEnd = ObjC;
+			for (int32 Link = 0; Link < 12; ++Link)
+			{
+				UObjectRedirector* ChainLink = NewObject<UObjectRedirector>(RedirectorPackage, MakeUniqueObjectName(RedirectorPackage, UObjectRedirector::StaticClass(), TEXT("ChainLink")));
+				ChainLink->DestinationObject = ChainEnd;
+				ChainEnd = ChainLink;
+			}
+			Redirector->DestinationObject = ChainEnd;
+			TArray<FSoftObjectPath> Unresolved;
+			FPackageStructuredMetadataTestReferences Read;
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
+			REQUIRE(Read.HardRefs.Num() == 1);
+			CHECK(Read.HardRefs[0] == ObjC);
+			CHECK(Unresolved.IsEmpty());
+		}
+
+		// A cycle: null and reported
+		Redirector->DestinationObject = Redirector;
+		{
+			TArray<FSoftObjectPath> Unresolved;
+			FPackageStructuredMetadataTestReferences Read;
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
+			REQUIRE(Read.HardRefs.Num() == 1);
+			CHECK(Read.HardRefs[0] == nullptr);
+			REQUIRE(Unresolved.Num() == 1);
+			CHECK(Unresolved[0] == FSoftObjectPath(Redirector));
+		}
+		Redirector->DestinationObject = ObjC;
+
+		// Another class at the typed reference's path: null and reported. ObjA is restored for the sections that follow
+		const FSoftObjectPath ObjAPath(ObjA);
+		ObjA->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+		UObject* OtherClassObject = NewObject<UScriptStruct>(Package, TEXT("ObjA"));
+		ON_SCOPE_EXIT
+		{
+			OtherClassObject->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+			ObjA->Rename(TEXT("ObjA"), Package, REN_DontCreateRedirectors | REN_NonTransactional);
+		};
+		{
+			TArray<FSoftObjectPath> Unresolved;
+			FPackageStructuredMetadataTestReferences Read;
+			REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, &Unresolved));
+			CHECK(Read.TypedRef == nullptr);
+			REQUIRE(Unresolved.Num() == 1);
+			CHECK(Unresolved[0] == ObjAPath);
+		}
+	}
+
+	SECTION("Soft references read back redirected, as export soft paths are")
+	{
+		FPackageStructuredMetadataTestStructA WithPath = A;
+		TArray<uint8> PathBytes;
+		FMemoryWriter Ar(PathBytes, /*bIsPersistent*/ true);
+		int32 Preamble = 0;
+		Ar << Preamble;
+		FBuilder Builder;
+		REQUIRE(Builder.Add(ObjA, FConstStructView::Make(WithPath)));
+		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
+		const int64 Offset = Builder.WriteTo(Ar);
+
+		// The package moved after the save
+		const FCoreRedirect Redirect(ECoreRedirectFlags::Type_Package, A.Path.GetLongPackageName(), TEXT("/Engine/Test/PackageStructuredMetadataMoved"));
+		REQUIRE(FCoreRedirects::AddRedirectList(MakeArrayView(&Redirect, 1), TEXT("PackageStructuredMetadataTest")));
+		ON_SCOPE_EXIT { FCoreRedirects::RemoveRedirectList(MakeArrayView(&Redirect, 1), TEXT("PackageStructuredMetadataTest")); };
+
+		FPackageFileSummary PathSummary = MakeCurrentSummary();
+		FMemoryReader Reader(PathBytes, /*bIsPersistent*/ true);
+		FIndex Index;
+		REQUIRE(ReadIndexForTest(Reader, Offset, PathSummary, Tables, Index));
+		FPackageStructuredMetadataTestStructA Read;
+		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read));
+		CHECK(Read.Path == FSoftObjectPath(TEXT("/Engine/Test/PackageStructuredMetadataMoved.PackageStructuredMetadata")));
+	}
+
+	SECTION("Paths follow outer chains that cross between the export and import tables")
+	{
+		// An external object: an export outered to another package's object, like an external actor to its level
+		UPackage* MapPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/Map"));
+		MapPackage->SetFlags(RF_Transient);
+		UObject* World = NewObject<UPackageStructuredMetadataTestObject>(MapPackage, TEXT("Map"));
+		UObject* PersistentLevel = NewObject<UPackageStructuredMetadataTestObject>(World, TEXT("PersistentLevel"));
+		UObject* ExternalObject = NewObject<UPackageStructuredMetadataTestObject>(PersistentLevel, TEXT("ExternalObject"));
+		ExternalObject->SetExternalPackage(Package);
+		UObject* ExternalObjectSub = NewObject<UPackageStructuredMetadataTestObject>(ExternalObject, TEXT("Sub"));
+
+		// An import outered to one of this package's exports
+		UPackage* OtherExternalPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/OtherExternal"));
+		OtherExternalPackage->SetFlags(RF_Transient);
+		UObject* ImportUnderExport = NewObject<UPackageStructuredMetadataTestObject>(ObjB, TEXT("ExternalUnderObjB"));
+		ImportUnderExport->SetExternalPackage(OtherExternalPackage);
+
+		FPackageStructuredMetadataTestStructA WithRef = A;
+		WithRef.ObjectRef = ImportUnderExport;
+
+		TArray<uint8> CrossBytes;
+		FMemoryWriter Ar(CrossBytes, /*bIsPersistent*/ true);
+		int32 Preamble = 0;
+		Ar << Preamble;
+		FBuilder Builder;
+		Builder.Add(ExternalObject, FConstStructView::Make(A));
+		Builder.Add(ExternalObjectSub, FConstStructView::Make(WithRef));
+		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 2);
+		const int64 Offset = Builder.WriteTo(Ar);
+		REQUIRE(Tables.MapObject(ExternalObject).IsExport());
+		REQUIRE(Tables.MapObject(PersistentLevel).IsImport());
+		REQUIRE(Tables.MapObject(ImportUnderExport).IsImport());
+
+		FPackageFileSummary CrossSummary = MakeCurrentSummary();
+		FMemoryReader Reader(CrossBytes, /*bIsPersistent*/ true);
+		FIndex Index;
+		REQUIRE(ReadIndexForTest(Reader, Offset, CrossSummary, Tables, Index));
+		REQUIRE(Index.Entries.Num() == 2);
+
+		// Full paths, not under this package's name
+		CHECK(Index.GetObjectPathName(Index.Entries[0].ObjectIndex) == FString(TEXT("/Temp/PackageStructuredMetadataTest/Map.Map:PersistentLevel.ExternalObject")));
+		CHECK(Index.GetObjectPathName(Index.Entries[0].ObjectIndex) == ExternalObject->GetPathName());
+		CHECK(Index.GetObjectPathName(Index.Entries[1].ObjectIndex) == ExternalObjectSub->GetPathName());
+		CHECK(Index.GetObjectPathName(Tables.MapObject(ImportUnderExport)) == ImportUnderExport->GetPathName());
+
+		const FEntry* SubEntry = FindEntry(Index, ExternalObjectSub, FPackageStructuredMetadataTestStructA::StaticStruct());
+		REQUIRE(SubEntry != nullptr);
+		FPackageStructuredMetadataTestStructA Read;
+		REQUIRE(ReadPayload(Reader, Index, *SubEntry, Read));
+		CHECK(Read.ObjectRef == ImportUnderExport);
 	}
 
 	SECTION("A payload with a reference, name or custom version the package does not have is dropped with an ensure")
 	{
-		// The warning that comes with each ensure is expected here
+		// The warnings are expected
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
 
-		// The tables map the package itself to null, as SavePackage's do
+		// The tables map the package itself to null
 		FPackageStructuredMetadataTestStructA WithPackageRef = A;
 		WithPackageRef.ObjectRef = Package;
 		{
@@ -699,7 +859,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Entries whose object is not an export are dropped")
 	{
-		// Objects outside the package map to imports, a null object to nothing: neither can own an entry
+		// Imports and null cannot own an entry
 		FBuilder Builder;
 		Builder.Add(ObjA, FConstStructView::Make(A));
 		Builder.Add(GetTransientPackage(), FConstStructView::Make(B));
@@ -721,8 +881,8 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		FIndex Index;
 		REQUIRE(ReadIndexForTest(Reader, Offset, FilteredSummary, Tables, Index));
 		REQUIRE(Index.Entries.Num() == 2);
-		CHECK(Index.GetObjectPathWithoutPackageName(Index.Entries[0]) == TEXT("ObjA"));
-		CHECK(Index.GetObjectPathWithoutPackageName(Index.Entries[1]) == TEXT("ObjA"));
+		CHECK(Index.GetObjectPathName(Index.Entries[0].ObjectIndex) == ObjA->GetPathName());
+		CHECK(Index.GetObjectPathName(Index.Entries[1].ObjectIndex) == ObjA->GetPathName());
 
 		FPackageStructuredMetadataTestStructA ReadA;
 		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], ReadA));
@@ -734,7 +894,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Add rejects a struct type added twice for the same object, and unsupported structs")
 	{
-		// One entry per object and struct type keeps lookups unambiguous; payload structs must be native without a native Serialize
+		// One entry per object and struct type; native structs without a native Serialize only
 		FPackageStructuredMetadataTestStructA SecondA = A;
 		SecondA.Int = A.Int + 1;
 		FPackageStructuredMetadataTestVersionedStruct NativeSerializer;
@@ -760,19 +920,18 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		REQUIRE(ReadIndexForTest(Reader, Offset, DeduplicatedSummary, Tables, Index));
 		REQUIRE(Index.Entries.Num() == 2);
 
-		const FEntry* EntryA = Index.Find(TEXT("ObjA"), FPackageStructuredMetadataTestStructA::StaticStruct());
+		const FEntry* EntryA = FindEntry(Index, ObjA, FPackageStructuredMetadataTestStructA::StaticStruct());
 		REQUIRE(EntryA != nullptr);
 		FPackageStructuredMetadataTestStructA ReadA;
 		REQUIRE(ReadPayload(Reader, Index, *EntryA, ReadA));
 		CHECK(ReadA == A);
-		CHECK(Index.Find(TEXT("ObjB:Sub"), FPackageStructuredMetadataTestStructA::StaticStruct()) != nullptr);
+		CHECK(FindEntry(Index, ObjBSub, FPackageStructuredMetadataTestStructA::StaticStruct()) != nullptr);
 	}
 
 #if WITH_OFFSET_TABLE
 	SECTION("Section is located through the package offset table")
 	{
-		// SavePackage records the section as a span of the offset table. Mimic its layout: a table reserved after a preamble,
-		// spans opened while writing, then the table rewritten in place once the spans are known.
+		// As SavePackage writes it: a table reserved after a preamble, spans opened while writing, then the table rewritten
 		IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
 		REQUIRE(TableCVar != nullptr);
 		const bool bTableWasEnabled = TableCVar->GetBool();
@@ -825,7 +984,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], ReadA));
 		CHECK(ReadA == A);
 
-		// The consumer API reads the same section by path
+		// FReader reads the same section
 		FPackageSource Source;
 		Source.Archive = &Reader;
 		Source.Summary = &TableSummary;
@@ -838,18 +997,51 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 		FReader Section;
 		REQUIRE(Section.Open(Source));
 		REQUIRE(Section.GetEntries().Num() == 1);
-		CHECK(Section.GetEntries()[0].ObjectPath == TEXT("ObjA"));
-		CHECK(Section.GetEntries()[0].StructPath == FPackageStructuredMetadataTestStructA::StaticStruct()->GetStructPathName().ToString());
+		CHECK(Section.GetEntries()[0].ObjectPath == FSoftObjectPath(ObjA));
+		CHECK(Section.GetEntries()[0].StructPath == FPackageStructuredMetadataTestStructA::StaticStruct()->GetStructPathName());
 		FPackageStructuredMetadataTestStructA ReaderA;
-		REQUIRE(Section.Read(TEXT("ObjA"), ReaderA));
+		REQUIRE(Section.Read(FSoftObjectPath(ObjA), ReaderA));
 		CHECK(ReaderA == A);
-		CHECK_FALSE(Section.Read(TEXT("ObjB:Sub"), ReaderA));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(ObjBSub), ReaderA));
 		CHECK(Section.GetEntries()[0].Struct == FPackageStructuredMetadataTestStructA::StaticStruct());
 		FInstancedStruct NoStruct;
-		CHECK_FALSE(Section.Read(TEXT("ObjA"), nullptr, NoStruct));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(ObjA), nullptr, NoStruct));
 
-		// A row whose size disagrees with the index is rejected. The section's row is the table's only row, right after the
-		// 16-byte header; its SizeLow is the last 4 bytes of the row.
+		// Export paths need the package name (the warning is expected)
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
+			FPackageSource Unnamed = Source;
+			Unnamed.PackageName = NAME_None;
+			FReader UnnamedSection;
+			CHECK_FALSE(UnnamedSection.Open(Unnamed));
+			FIndex UnnamedIndex = Index;
+			UnnamedIndex.PackageName = NAME_None;
+			CHECK(UnnamedIndex.GetObjectPathName(UnnamedIndex.Entries[0].ObjectIndex).IsEmpty());
+		}
+
+		// A struct renamed since the save is found under its new name
+		{
+			const UScriptStruct* StructA = FPackageStructuredMetadataTestStructA::StaticStruct();
+			const FPackageIndex StructImport = Tables.MapObject(StructA);
+			REQUIRE(StructImport.IsImport());
+			Tables.ImportMap[StructImport.ToImport()].ObjectName = TEXT("PackageStructuredMetadataTestStructARenamed");
+			const FString OldStructPath = FString::Printf(TEXT("%s.PackageStructuredMetadataTestStructARenamed"), *StructA->GetOutermost()->GetName());
+			const FCoreRedirect Redirect(ECoreRedirectFlags::Type_Struct, OldStructPath, StructA->GetPathName());
+			REQUIRE(FCoreRedirects::AddRedirectList(MakeArrayView(&Redirect, 1), TEXT("PackageStructuredMetadataTest")));
+			ON_SCOPE_EXIT { FCoreRedirects::RemoveRedirectList(MakeArrayView(&Redirect, 1), TEXT("PackageStructuredMetadataTest")); };
+
+			Source.ImportMap = Tables.ImportMap;
+			FReader Renamed;
+			REQUIRE(Renamed.Open(Source));
+			REQUIRE(Renamed.GetEntries().Num() == 1);
+			CHECK(Renamed.GetEntries()[0].StructPath == FTopLevelAssetPath(OldStructPath));
+			CHECK(Renamed.GetEntries()[0].Struct == StructA);
+			FPackageStructuredMetadataTestStructA RenamedA;
+			REQUIRE(Renamed.Read(FSoftObjectPath(ObjA), RenamedA));
+			CHECK(RenamedA == A);
+		}
+
+		// A row whose size disagrees with the index is rejected; SizeLow is the row's last 4 bytes, after the 16-byte header
 		{
 			TArray<uint8> BadRowBytes = TableBytes;
 			const int64 SizeLowPos = TableOffset + 16 + 12;

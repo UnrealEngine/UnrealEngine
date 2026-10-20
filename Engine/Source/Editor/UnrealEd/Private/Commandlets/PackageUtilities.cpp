@@ -1452,7 +1452,6 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 		Out.Logf(ELogVerbosity::Display, TEXT("Package Structured Metadata"));
 		Out.Logf(ELogVerbosity::Display, TEXT("=========="));
 
-		// Read straight from the file like the asset registry block above; nothing needs to be loaded
 		FArchive& Loader = *Linker->GetLoader_Unsafe();
 		UE::PackageStructuredMetadata::FIndex Index;
 		const FPackageOffsetTable::FSpan SectionSpan = Linker->OffsetTable.Find(UE::PackageStructuredMetadata::SpotName);
@@ -1466,7 +1465,6 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 		}
 		else
 		{
-			// Entries and payload references are indices into the linker's tables, which the linker has already read
 			Index.SetTables(*Linker);
 			Index.SoftObjectPaths = Linker->SoftObjectPathList;
 			TArray<FName> Names;
@@ -1482,7 +1480,7 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 			{
 				Out.Logf(ELogVerbosity::Display, TEXT("\t\tOffset: %" INT64_FMT ", Size: %" INT64_FMT), SectionSpan.Offset, Index.TotalSize);
 			}
-			// Entries are written grouped by object, so an object's payloads are consecutive: group them under one header per object
+			// An object's entries are consecutive
 			int32 ObjectCount = 0;
 			for (int32 EntryIdx = 0; EntryIdx < Index.Entries.Num(); ++EntryIdx)
 			{
@@ -1500,18 +1498,15 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 				if (PreviousObjectIndex.IsNull() || PreviousObjectIndex != Entry.ObjectIndex)
 				{
 					Out.Logf(ELogVerbosity::Display, TEXT("\t\t%d) %s (export %d)"),
-						ObjectIdx++, *Index.GetObjectPathWithoutPackageName(Entry), Entry.ObjectIndex.ToExport());
+						ObjectIdx++, *Index.GetObjectPathName(Entry.ObjectIndex), Entry.ObjectIndex.ToExport());
 					PreviousObjectIndex = Entry.ObjectIndex;
 				}
 
-				// Nothing is loaded: object references resolve only when already in memory; unresolved references are listed by path
-				TArray<FString> UnresolvedObjectPaths;
-				UE::PackageStructuredMetadata::FReadPayloadOptions ReadOptions;
-				ReadOptions.OutUnresolvedObjectPaths = &UnresolvedObjectPaths;
+				TArray<FSoftObjectPath> UnresolvedObjectPaths;
 
 				FString PayloadText;
 				FInstancedStruct Payload;
-				if (UE::PackageStructuredMetadata::ReadPayload(Loader, Index, Entry, Payload, ReadOptions))
+				if (UE::PackageStructuredMetadata::ReadPayload(Loader, Index, Entry, Payload, &UnresolvedObjectPaths))
 				{
 					Payload.GetScriptStruct()->ExportText(PayloadText, Payload.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
 				}
@@ -1531,9 +1526,9 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 						*Index.GetStructPath(Entry), Entry.PayloadSize, Index.BlobStart + Entry.PayloadOffset, *PayloadText);
 				}
 
-				for (const FString& UnresolvedObjectPath : UnresolvedObjectPaths)
+				for (const FSoftObjectPath& UnresolvedObjectPath : UnresolvedObjectPaths)
 				{
-					Out.Logf(ELogVerbosity::Display, TEXT("\t\t\t\tUnresolved object reference (not loaded): %s"), *UnresolvedObjectPath);
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t\t\tUnresolved object reference (not loaded): %s"), *UnresolvedObjectPath.ToString());
 				}
 			}
 		}

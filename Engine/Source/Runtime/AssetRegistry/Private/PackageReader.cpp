@@ -262,8 +262,7 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		// else ECustomVersionDifference::Older, which is not a problem
 	}
 
-	// The package offset table locates the sections the summary has no field for. Nothing else the reader provides depends on it, so a
-	// table that cannot be read is left empty (FPackageOffsetTable::Read empties it on failure) instead of making the package unloadable.
+	// Nothing else depends on the offset table: an unreadable one is left empty instead of failing the package
 	if (OutErrorCode == EOpenPackageResult::Success)
 	{
 		const int64 PositionAfterSummary = Tell();

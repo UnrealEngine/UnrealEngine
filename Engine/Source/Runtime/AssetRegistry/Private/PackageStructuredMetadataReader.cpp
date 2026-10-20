@@ -14,6 +14,11 @@ bool OpenReader(FPackageReader& PackageReader, FReader& OutReader)
 	Source.Archive = &PackageReader;
 	Source.Summary = &PackageReader.GetPackageFileSummary();
 	Source.OffsetTable = &PackageReader.GetOffsetTable();
+	if (!Source.OffsetTable->Find(SpotName))
+	{
+		// No section: skip reading the tables
+		return OutReader.Open(Source);
+	}
 	FString LongPackageName;
 	if (PackageReader.TryGetLongPackageName(LongPackageName))
 	{

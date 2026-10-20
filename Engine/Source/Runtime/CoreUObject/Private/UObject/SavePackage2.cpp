@@ -607,9 +607,7 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 			Harvester.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 		}
 
-		// Gather the editor-only package structured metadata now that every export is harvested and every custom version recorded, so
-		// payload references and versions can be checked against what the package saves, while the root scope's realms let the payload
-		// structs be imported (UObject::GetPackageStructuredMetadata)
+		// After every export and custom version is harvested, so payloads can be checked against them
 		UE::SavePackageUtilities::HarvestPackageStructuredMetadata(SaveContext, Harvester);
 	}
 
@@ -2687,7 +2685,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 		SCOPED_SAVETIMER(UPackage_Save_SaveThumbnails);
 		UE::SavePackageUtilities::SaveThumbnails(SaveContext.GetPackage(), Linker, StructuredArchiveRoot.EnterField(TEXT("Thumbnails")));
 	}
-	// Save the editor-only package structured metadata gathered during harvest
+	// Package structured metadata
 	{
 		SCOPED_SAVETIMER(UPackage_Save_SavePackageStructuredMetadata);
 		UE::SavePackageUtilities::SavePackageStructuredMetadata(SaveContext);

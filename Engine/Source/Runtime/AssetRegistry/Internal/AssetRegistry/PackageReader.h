@@ -75,19 +75,19 @@ public:
 
 	/** Returns the Summary that was ready by OpenPackageFile. */
 	ASSETREGISTRY_API const FPackageFileSummary& GetPackageFileSummary() const;
-	/** Returns the package offset table read by OpenPackageFile, empty when the package has none. Its rows locate sections by offset and size. */
+	/** The package offset table; empty when the package has none. */
 	ASSETREGISTRY_API const FPackageOffsetTable& GetOffsetTable() const;
 	/** Reads Names if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetNames(TArray<FName>& OutNames);
-	/** Reads Names if not already read and returns a view of them, valid as long as this reader. */
+	/** Reads Names if not already read and returns a view of them. */
 	ASSETREGISTRY_API bool GetNamesView(TConstArrayView<FName>& OutNames);
 	/** Reads Imports if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetImports(TArray<FObjectImport>& OutImportMap);
 	/** Reads Exports if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetExports(TArray<FObjectExport>& OutExportMap);
-	/** Reads Imports if not already read and returns a view of them, valid as long as this reader. */
+	/** Reads Imports if not already read and returns a view of them. */
 	ASSETREGISTRY_API bool GetImportsView(TConstArrayView<FObjectImport>& OutImportMap);
-	/** Reads Exports if not already read and returns a view of them, valid as long as this reader. */
+	/** Reads Exports if not already read and returns a view of them. */
 	ASSETREGISTRY_API bool GetExportsView(TConstArrayView<FObjectExport>& OutExportMap);
 	/** Reads DependsMap if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetDependsMap(TArray<TArray<FPackageIndex>>& OutDependsMap);
@@ -95,7 +95,7 @@ public:
 	ASSETREGISTRY_API bool GetSoftPackageReferenceList(TArray<FName>& OutSoftPackageReferenceList);
 	/** Reads the list of SoftObjectPaths if not already read and returns a copy. */
 	ASSETREGISTRY_API bool GetSoftObjectPaths(TArray<FSoftObjectPath>& OutSoftObjectPaths);
-	/** Reads the list of SoftObjectPaths if not already read and returns a view of them, valid as long as this reader. */
+	/** Reads SoftObjectPaths if not already read and returns a view of them. */
 	ASSETREGISTRY_API bool GetSoftObjectPathsView(TConstArrayView<FSoftObjectPath>& OutSoftObjectPaths);
 	/** Reads the EditorOnly flags for Imports and Exports and returns them. not cached, reparsed each call. */
 	ASSETREGISTRY_API bool ReadEditorOnlyFlags(TBitArray<>& OutImportUsedInGame, TBitArray<>& OutSoftPackageUsedInGame);
