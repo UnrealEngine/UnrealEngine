@@ -3,11 +3,18 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 [FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class MetalShaderFormat : ModuleRules
 {
 	public MetalShaderFormat(ReadOnlyTargetRules Target) : base(Target)
 	{
+		if (!Target.bBuildWithEditorOnlyData)
+		{
+			throw new BuildException($"Unable to instantiate {Name} module for non-editor-only-data targets.");
+		}
+
 		bRequiresPlatformSDK = true;
 		
 		PrivateIncludePathModuleNames.Add("TargetPlatform");

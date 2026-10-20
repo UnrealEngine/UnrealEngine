@@ -2,11 +2,18 @@
 
 using UnrealBuildTool;
 
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 [FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp")]
 public class VulkanShaderFormat : ModuleRules
 {
 	public VulkanShaderFormat(ReadOnlyTargetRules Target) : base(Target)
 	{
+		if (!Target.bBuildWithEditorOnlyData)
+		{
+			throw new BuildException($"Unable to instantiate {Name} module for non-editor-only-data targets.");
+		}
+
 		PrivateIncludePathModuleNames.Add("TargetPlatform");
 
 		// Do not link the module (as that would require the vulkan dll), only the include paths
