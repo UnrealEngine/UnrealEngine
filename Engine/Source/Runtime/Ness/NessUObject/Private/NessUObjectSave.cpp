@@ -4,6 +4,7 @@
 #include "NessDeclareMember.h"
 #include "NessLinker.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
@@ -12,6 +13,7 @@
 #include "NessBindUECore.h"
 #include "NessVisitDeclaration.h"
 #include "NessWrite.h"
+#include "Algo/AnyOf.h"
 #include "Serialization/BufferWriter.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/LinkerSave.h"
@@ -108,8 +110,12 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 FBatchSaver::~FBatchSaver() = default;
 
 FBatchSaver::FBatchSaver(const FCustomBindings& Customs, int32 NumReserve)
-: FlatCtx{FDefaultRuntime::MakeBindContext(Customs), Scratch, nullptr}
-, DeltaCtx{FDefaultRuntime::MakeBindContext(Customs), Scratch, &GUE.Defaults}
+: FBatchSaver(Customs, GetUEDynamicIds(), NumReserve)
+{}
+
+FBatchSaver::FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& DynamicIds, int32 NumReserve)
+: FlatCtx{FBindContext{GUE.Schemas, Customs, DynamicIds}, Scratch, nullptr}
+, DeltaCtx{FBindContext{GUE.Schemas, Customs, DynamicIds}, Scratch, &GUE.Defaults}
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
@@ -361,6 +367,54 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 }
 
+// Wraps the runtime's dynamic ids and records the runtime typed structs resolved while saving an export
+class FRecordingDynamicIds final : public IDynamicIds
+{
+public:
+	explicit FRecordingDynamicIds(const IDynamicIds& InInner) : Inner(InInner) {}
+
+	virtual FDualStructId GetStruct(const void* Struct) const override
+	{
+		const FDualStructId Id = Inner.GetStruct(Struct);
+		Structs.Add(FBindId(Id));
+		return Id;
+	}
+
+	virtual FEnumId GetEnum(const void* Enum) const override
+	{
+		return Inner.GetEnum(Enum);
+	}
+
+	void Reset()
+	{
+		Structs.Reset();
+	}
+
+	const TSet<FBindId>& GetStructs() const
+	{
+		return Structs;
+	}
+
+private:
+	const IDynamicIds&		Inner;
+	mutable TSet<FBindId>	Structs;
+};
+
+static bool IsIncomplete(FBindId Id, FUnsupportedStructCache& Cache, const TSet<FBindId>& DynamicStructs)
+{
+	return Cache.IsUnsupported(Id) || Algo::AnyOf(DynamicStructs, [&Cache](FBindId Struct) { return Cache.IsUnsupported(Struct); });
+}
+
+static TSet<FBindId> CollectUnsupportedStructs(FBindId Id, FUnsupportedStructCache& Cache, const TSet<FBindId>& DynamicStructs)
+{
+	TSet<FBindId> UnsupportedStructs = Cache.GetUnsupportedStructs(Id);
+	for (FBindId DynamicStruct : DynamicStructs)
+	{
+		UnsupportedStructs.Append(Cache.GetUnsupportedStructs(DynamicStruct));
+	}
+	return UnsupportedStructs;
+}
+
 FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketReport* OutReport)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SaveUObjectPacket);
@@ -368,12 +422,15 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 	SchemaBindPendingDataDefinedTypes();
 
 	FLinkerPropertyBindings BatchCustoms(GUE.Customs, LinkerSave);
-	FBatchSaver BatchSaver(BatchCustoms.Overlay, LinkerSave.ExportMap.Num());
+	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
+	FBatchSaver BatchSaver(BatchCustoms.Overlay, DynamicIds, LinkerSave.ExportMap.Num());
 	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchCustoms.Overlay, GUE.Schemas);
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveExport);
+
+		DynamicIds.Reset();
 
 		if (UField* Field = Cast<UField>(Export.Object))
 		{
@@ -390,6 +447,10 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			{
 				BatchSaver.SaveEnumMeta(Id, CastChecked<UEnum>(Field));
 			}
+
+			// There are no known cases of incomplete meta types so consider it as an error
+			const TSet<FBindId>& DynamicStructs = DynamicIds.GetStructs();
+			check(!IsIncomplete(Id, Cache, DynamicStructs));
 			continue;
 		}
 
@@ -411,12 +472,13 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype())
 			: BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
 
-		if (Cache.IsUnsupported(Id))
+		const TSet<FBindId>& DynamicStructs = DynamicIds.GetStructs();
+		if (IsIncomplete(Id, Cache, DynamicStructs))
 		{
 			BatchSaver.MarkIncomplete(ExportIndex);
 			if (OutReport)
 			{
-				OutReport->AddIncomplete(Cache.GetUnsupportedStructs(Id), Export.Object);
+				OutReport->AddIncomplete(CollectUnsupportedStructs(Id, Cache, DynamicStructs), Export.Object);
 			}
 		}
 	}

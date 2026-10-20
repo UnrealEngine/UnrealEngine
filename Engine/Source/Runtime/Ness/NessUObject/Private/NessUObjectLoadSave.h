@@ -103,6 +103,7 @@ class FBatchSaver
 public:
 	~FBatchSaver();
 	FBatchSaver(const FCustomBindings& Customs, int32 NumReserve);
+	FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& DynamicIds, int32 NumReserve);
 	int32 Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
 	void SaveStructMeta(FBindId Id, const UStruct* Struct);
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);

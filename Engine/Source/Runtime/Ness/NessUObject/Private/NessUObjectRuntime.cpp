@@ -221,6 +221,8 @@ FEnumId			DropDynamicEnum(const UEnum* Enum) { return GUEDynamicIds.DropEnum(Enu
 void			AddDynamicStruct(const UStruct* Struct, FBindId Id) { GUEDynamicIds.AddStruct(Struct, Id); }
 FDualStructId	DropDynamicStruct(const UStruct* Struct) { return GUEDynamicIds.DropStruct(Struct); }
 
+const IDynamicIds& GetUEDynamicIds() { return GUEDynamicIds; }
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGlobals::FGlobals(const FGlobalIds& Ids)
