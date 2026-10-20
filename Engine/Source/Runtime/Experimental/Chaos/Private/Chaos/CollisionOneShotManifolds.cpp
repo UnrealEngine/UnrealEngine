@@ -77,6 +77,9 @@ namespace Chaos
 	bool bChaos_Manifold_EnableGjkWarmStart = true;
 	FAutoConsoleVariableRef CVarChaos_Manifold_EnableGjkWarmStart(TEXT("p.Chaos.Collision.Manifold.EnableGjkWarmStart"), bChaos_Manifold_EnableGjkWarmStart, TEXT(""));
 
+	bool bChaos_Collision_BoxBoxMarginAware = true;
+	FAutoConsoleVariableRef CVarChaos_Collision_BoxBoxMarginAware(TEXT("p.Chaos.Collision.BoxBoxMarginAware"), bChaos_Collision_BoxBoxMarginAware, TEXT("Whether box/box collision accounts for collision margins (rounded box corners). When false, boxes collide at their sharp full extents (margins ignored). Default on."));
+
 	// See GJKContactPointMargin for comments on why these matter
 	// LWC_TODO: These needs to be a larger values for float builds (1.e-3f)
 	FRealSingle Chaos_Collision_GJKEpsilon = 1.e-6f;
@@ -643,7 +646,15 @@ namespace Chaos
 			const bool bCached = Constraint.GetUseManifoldCache();
 			const int32 NumCachedPoints = bCached ? Constraint.NumManifoldPoints() : 0;
 
-			ConstructConvexConvexOneShotManifold(Box1, Box1Transform, Box2, Box2Transform, Dt, Constraint);
+			if (bChaos_Collision_BoxBoxMarginAware)
+			{
+				ConstructConvexConvexOneShotManifold(Box1, Box1Transform, Box2, Box2Transform, Dt, Constraint);
+			}
+			else
+			{
+				// Collide the sharp full-extent boxes: zero margin for both
+				ConstructConvexConvexOneShotManifold(Box1, Box1Transform, FReal(0), Box2, Box2Transform, FReal(0), Dt, Constraint);
+			}
 
 			if (bChaos_Collision_Manifold_PersistentPointSemantics && Constraint.NumManifoldPoints() > 1)
 			{
@@ -1225,6 +1236,23 @@ namespace Chaos
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint)
 		{
+			ConstructConvexConvexOneShotManifold(
+				Convex1, Convex1Transform, Constraint.GetCollisionMargin0(),
+				Convex2, Convex2Transform, Constraint.GetCollisionMargin1(),
+				Dt, Constraint);
+		}
+
+		template <typename ConvexImplicitType1, typename ConvexImplicitType2>
+		void ConstructConvexConvexOneShotManifold(
+			const ConvexImplicitType1& Convex1,
+			const FRigidTransform3& Convex1Transform, //world
+			const FReal Margin1,
+			const ConvexImplicitType2& Convex2,
+			const FRigidTransform3& Convex2Transform, //world
+			const FReal Margin2,
+			const FReal Dt,
+			FPBDCollisionConstraint& Constraint)
+		{
 			SCOPE_CYCLE_COUNTER_MANIFOLD();
 
 			const uint32 SpaceDimension = 3;
@@ -1236,9 +1264,6 @@ namespace Chaos
 			ensure(Convex1Transform.GetScale3D() == FVec3(1.0f, 1.0f, 1.0f));
 			ensure(Convex2Transform.GetScale3D() == FVec3(1.0f, 1.0f, 1.0f));
 
-			// Get the adjusted margins for each convex
-			const FReal Margin1 = Constraint.GetCollisionMargin0();
-			const FReal Margin2 = Constraint.GetCollisionMargin1();
 			const FRigidTransform3 Convex2ToConvex1Transform = Convex2Transform.GetRelativeTransformNoScale(Convex1Transform);
 
 			if (!bChaos_Manifold_EnableGjkWarmStart)
@@ -1920,6 +1945,17 @@ namespace Chaos
 			const FRigidTransform3& Convex1Transform, //world
 			const FImplicitBox3& Implicit2,
 			const FRigidTransform3& Convex2Transform, //world
+			const FReal Dt,
+			FPBDCollisionConstraint& Constraint);
+
+		template
+		void ConstructConvexConvexOneShotManifold<FImplicitBox3, FImplicitBox3>(
+			const FImplicitBox3& Implicit1,
+			const FRigidTransform3& Convex1Transform, //world
+			const FReal Margin1,
+			const FImplicitBox3& Implicit2,
+			const FRigidTransform3& Convex2Transform, //world
+			const FReal Margin2,
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint);
 

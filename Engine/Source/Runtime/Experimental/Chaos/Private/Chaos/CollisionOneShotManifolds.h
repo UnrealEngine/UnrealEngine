@@ -33,6 +33,17 @@ namespace Chaos
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint);
 
+		template <typename ConvexImplicitType1, typename ConvexImplicitType2>
+		void ConstructConvexConvexOneShotManifold(
+			const ConvexImplicitType1& Implicit1,
+			const FRigidTransform3& Convex1Transform, //world
+			const FReal Margin1,
+			const ConvexImplicitType2& Implicit2,
+			const FRigidTransform3& Convex2Transform, //world
+			const FReal Margin2,
+			const FReal Dt,
+			FPBDCollisionConstraint& Constraint);
+
 		template <typename ConvexType>
 		void ConstructCapsuleConvexOneShotManifold(
 			const FImplicitCapsule3& Capsule,
