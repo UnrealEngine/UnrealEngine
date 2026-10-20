@@ -981,7 +981,14 @@ bool FMetaHumanCollectionUndoCoordinationTest::RunTest(const FString& InParams)
 	Collection->Build(FInstancedStruct(), UMetaHumanCollection::FOnBuildComplete());
 	TestTrue(TEXT("Undo fixture starts Production-built without a session"), Collection->IsBuilt());
 	UMetaHumanCharacterTestGeneratedAsset* FirstOutput = UMetaHumanCharacterTestEditorPipeline::GetGeneratedTestAsset(Collection);
-	if (!TestTrue(TEXT("Referenced build output is saveable"), FirstOutput && !FirstOutput->HasAnyFlags(RF_Transient)))
+	// Check for null explicitly instead of using TestNotNull or folding the check into TestTrue. Static analysis
+	// can't tell that those return false for a null pointer, so it reports the later dereferences (C6011).
+	if (FirstOutput == nullptr)
+	{
+		AddError(TEXT("Build produced no generated test asset"));
+		return false;
+	}
+	if (!TestFalse(TEXT("Referenced build output is saveable"), FirstOutput->HasAnyFlags(RF_Transient)))
 	{
 		return false;
 	}
@@ -1002,7 +1009,13 @@ bool FMetaHumanCollectionUndoCoordinationTest::RunTest(const FString& InParams)
 	}
 	TestTrue(TEXT("Rebuilding releases the previous build output"), FirstOutput->HasAnyFlags(RF_Transient) && !FirstOutput->HasAnyFlags(RF_Public | RF_Standalone));
 	UMetaHumanCharacterTestGeneratedAsset* LatestOutput = UMetaHumanCharacterTestEditorPipeline::GetGeneratedTestAsset(Collection);
-	if (!TestTrue(TEXT("The latest build output stays saveable"), LatestOutput && LatestOutput != FirstOutput && !LatestOutput->HasAnyFlags(RF_Transient)))
+	// See the comment on FirstOutput above for why this isn't TestNotNull.
+	if (LatestOutput == nullptr)
+	{
+		AddError(TEXT("Rebuild produced no generated test asset"));
+		return false;
+	}
+	if (!TestTrue(TEXT("The latest build output stays saveable"), LatestOutput != FirstOutput && !LatestOutput->HasAnyFlags(RF_Transient)))
 	{
 		return false;
 	}
@@ -1792,7 +1805,6 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 	UMetaHumanCollectionSessionHandle* AddedCollectionHandles[2] = {};
 	int32 CollectionNotifications = 0;
 	bool bCollectionDiscardSucceeded = false;
-	bool bOpenedReplacementCollections = false;
 	const FDelegateHandle CollectionListener = RetainedCollectionSession->OnSessionChanged.AddLambda([&]()
 	{
 		++CollectionNotifications;
@@ -1808,7 +1820,6 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 			AddedCollectionHandles[Index] = Subsystem->OpenCollectionSession(AddedCollections[Index], FString::Printf(TEXT("PropertyDispatchAddedCollection%d"), Index));
 			NewCollections.Add(AddedCollections[Index]);
 		}
-		bOpenedReplacementCollections = AddedCollectionHandles[0] && AddedCollectionHandles[1];
 	});
 	const int32 CollectionSessionCountBeforeEdit = Subsystem->GetActiveCollectionSessions().Num();
 	const FPropertyAccess::Result CollectionEditResult = CollectionProperty->SetValue(17);
@@ -1817,7 +1828,9 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 	TestEqual(TEXT("The Collection property dispatch reaches its one-shot listener"), CollectionNotifications, 1);
 	TestTrue(TEXT("The Collection callback resolves the last script handle"), bCollectionDiscardSucceeded && !CollectionHandle->IsOpen());
 	TestNull(TEXT("Resolving the callback's last handle removes the original Collection session"), Subsystem->FindCollectionSession(Collection));
-	TestTrue(TEXT("The callback opens two replacement Collection sessions"), bOpenedReplacementCollections
+	// Test the handles for null in the same expression as the dereferences. Static analysis can't see that a flag
+	// set inside the callback implies the handles are valid (C6011).
+	TestTrue(TEXT("The callback opens two replacement Collection sessions"), AddedCollectionHandles[0] != nullptr && AddedCollectionHandles[1] != nullptr
 		&& Subsystem->FindCollectionSession(AddedCollections[0]) == AddedCollectionHandles[0]->GetSession()
 		&& Subsystem->FindCollectionSession(AddedCollections[1]) == AddedCollectionHandles[1]->GetSession());
 	TestEqual(TEXT("The Collection registry reflects both callback additions after removing one entry"),
@@ -1856,7 +1869,6 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 	UMetaHumanInstanceSessionHandle* AddedInstanceHandles[2] = {};
 	int32 InstanceNotifications = 0;
 	bool bInstanceDiscardSucceeded = false;
-	bool bOpenedReplacementInstances = false;
 	const FDelegateHandle InstanceListener = RetainedInstanceSession->OnSessionChanged.AddLambda([&]()
 	{
 		++InstanceNotifications;
@@ -1873,7 +1885,6 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 			AddedInstanceHandles[Index] = Subsystem->OpenInstanceSession(AddedInstances[Index], FString::Printf(TEXT("PropertyDispatchAddedInstance%d"), Index));
 			NewInstances.Add(AddedInstances[Index]);
 		}
-		bOpenedReplacementInstances = AddedInstanceHandles[0] && AddedInstanceHandles[1];
 	});
 	const int32 InstanceSessionCountBeforeEdit = Subsystem->GetActiveInstanceSessions().Num();
 	const FPropertyAccess::Result InstanceEditResult = InstanceProperty->SetValue(static_cast<uint8>(EMetaHumanInstanceCookBehavior::No));
@@ -1882,7 +1893,7 @@ bool FMetaHumanPropertyDispatchRegistryMutationTest::RunTest(const FString& InPa
 	TestEqual(TEXT("The standalone property dispatch reaches its one-shot listener"), InstanceNotifications, 1);
 	TestTrue(TEXT("The standalone callback resolves the last script handle"), bInstanceDiscardSucceeded && !InstanceHandle->IsOpen());
 	TestNull(TEXT("Resolving the callback's last handle removes the original standalone session"), Subsystem->FindInstanceSession(Instance));
-	TestTrue(TEXT("The callback opens two replacement standalone sessions"), bOpenedReplacementInstances
+	TestTrue(TEXT("The callback opens two replacement standalone sessions"), AddedInstanceHandles[0] != nullptr && AddedInstanceHandles[1] != nullptr
 		&& Subsystem->FindInstanceSession(AddedInstances[0]) == AddedInstanceHandles[0]->GetSession()
 		&& Subsystem->FindInstanceSession(AddedInstances[1]) == AddedInstanceHandles[1]->GetSession());
 	TestEqual(TEXT("The standalone registry reflects both callback additions after removing one entry"),
