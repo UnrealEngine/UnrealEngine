@@ -53,4 +53,12 @@ namespace UE::SequencerScripting
 	 * Raises on failure.
 	 */
 	SEQUENCERSCRIPTING_API bool CheckScriptingChannelAccess(const UMovieSceneSequence* Sequence, const UMovieSceneSection* Section, bool bRequireWritable);
+
+	/**
+	 * Checks that a script may make ReferencingObject point at ReferencedObject, as the editor's asset pickers would allow:
+	 * the asset ReferencedObject belongs to must be allowed and visible, and pass the asset reference filter for the asset
+	 * ReferencingObject belongs to (e.g. UEFN refuses content of another project). Null, native and transient objects pass.
+	 * Raises on failure.
+	 */
+	SEQUENCERSCRIPTING_API bool CheckAssetReferenceForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject);
 }

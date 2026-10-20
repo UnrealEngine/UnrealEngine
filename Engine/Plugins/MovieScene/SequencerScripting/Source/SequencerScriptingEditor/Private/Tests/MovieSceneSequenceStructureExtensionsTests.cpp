@@ -128,11 +128,11 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			"GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "IsPlaybackRangeLocked",
 			"FindBindingByTag", "FindBindingsByTag", "GetViewRangeStart", "GetViewRangeEnd",
 			"GetWorkRangeStart", "GetWorkRangeEnd",
-			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource" };
+			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource" };
 		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
 			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetPlaybackRangeLocked",
 			"SetViewRange", "SetWorkRange",
-			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource" };
+			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource" };
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 		{
@@ -145,7 +145,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestTrue(TEXT("Only reviewed methods are exposed"), ReadNames.Contains(Name) || WriteNames.Contains(Name));
 			TestTrue(TEXT("Static dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
 			const bool bPythonOnly = Name == "FindBindingByTag" || Name == "FindBindingsByTag"
-				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange";
+				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
+				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource";
 			TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 			TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
 			if (Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange")
@@ -155,7 +156,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Selected tool count"), ToolCount, 38);
+		TestEqual(TEXT("Selected tool count"), ToolCount, 40);
 		TestTrue(TEXT("Root folder getter remains pure"), LibraryClass->FindFunctionByName("GetRootFoldersInSequence")->HasAnyFunctionFlags(FUNC_BlueprintPure));
 	});
 

@@ -9,6 +9,7 @@
 #include "UObject/Stack.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
 #include "AssetScriptingUtils.h"
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
@@ -290,6 +291,44 @@ namespace UE::SequencerScripting
 		if (MovieScene && MovieScene->IsReadOnly())
 		{
 			OutError = TEXT("The owning movie scene is read-only");
+			return false;
+		}
+#endif
+		return true;
+	}
+
+	bool CheckAssetReferenceForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject)
+	{
+#if WITH_EDITOR
+		const UObject* ReferencedAsset = AssetScriptingUtils::GetOwningAsset(ReferencedObject);
+		if (!ReferencedAsset)
+		{
+			return true;
+		}
+
+		switch (AssetScriptingUtils::GetAssetAccess(*ReferencedAsset, /* bRequireWritable */ false))
+		{
+		case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
+			RaiseScriptingChannelError(FString::Printf(TEXT("The path of %s is not allowed in this editor"), *ReferencedAsset->GetName()));
+			return false;
+		case AssetScriptingUtils::EAssetAccess::NotVisible:
+			RaiseScriptingChannelError(FString::Printf(TEXT("%s is not visible in this editor"), *ReferencedAsset->GetName()));
+			return false;
+		default:
+			break;
+		}
+
+		const UObject* ReferencingAsset = AssetScriptingUtils::GetOwningAsset(ReferencingObject);
+		if (ReferencingAsset && ReferencingAsset->GetPackage() == ReferencedAsset->GetPackage())
+		{
+			return true;
+		}
+		FText FailureReason;
+		if (!AssetScriptingUtils::PassesAssetReferenceFilter(ReferencingAsset, FAssetData(ReferencedAsset), &FailureReason))
+		{
+			RaiseScriptingChannelError(FailureReason.IsEmpty()
+				? FString::Printf(TEXT("A reference to %s is not allowed"), *ReferencedAsset->GetName())
+				: FailureReason.ToString());
 			return false;
 		}
 #endif

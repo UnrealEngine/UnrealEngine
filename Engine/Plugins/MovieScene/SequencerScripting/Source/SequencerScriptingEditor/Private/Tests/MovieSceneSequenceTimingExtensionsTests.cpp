@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "MovieSceneSequenceTimingExtensionsTests.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -18,6 +19,12 @@
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "MovieScene.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/ScopeExit.h"
+#include "MovieSceneClock.h"
 #include "MovieSceneFwd.h"
 #include "ScopedTransaction.h"
 #include "SequencerScriptingRange.h"
@@ -38,6 +45,19 @@
 
 namespace UE::SequencerScripting::Tests
 {
+	class FRejectClockSourceReferenceFilter final : public IAssetReferenceFilter
+	{
+	public:
+		virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override
+		{
+			if (OutOptionalFailureReason)
+			{
+				*OutOptionalFailureReason = FText::FromString(TEXT("Rejected for clock source test"));
+			}
+			return false;
+		}
+	};
+
 	struct FSequenceTimingAssetFixture
 	{
 		FSequenceTimingAssetFixture()
@@ -88,10 +108,10 @@ void FMovieSceneSequenceTimingSpec::Define()
 		UClass* TimingClass = UMovieSceneSequenceExtensions::StaticClass();
 		TestTrue(TEXT("Timing provider interface"), TimingClass->ImplementsInterface(UToolsetProvider::StaticClass()));
 		const TSet<FName> ReadNames = { "GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd",
-			"GetEvaluationType", "GetClockSource", "GetViewRangeStart", "GetViewRangeEnd", "GetWorkRangeStart", "GetWorkRangeEnd" };
+			"GetEvaluationType", "GetClockSource", "GetViewRangeStart", "GetViewRangeEnd", "GetWorkRangeStart", "GetWorkRangeEnd", "GetCustomClockSource" };
 		const TSet<FName> WriteNames = { "SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd",
-			"SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetViewRange", "SetWorkRange" };
-		const TSet<FName> PythonOnlyNames = { "SetPlaybackRange", "SetViewRange", "SetWorkRange" };
+			"SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetViewRange", "SetWorkRange", "SetCustomClockSource" };
+		const TSet<FName> PythonOnlyNames = { "SetPlaybackRange", "SetViewRange", "SetWorkRange", "SetCustomClockSource", "GetCustomClockSource" };
 		int32 ToolCount = 0;
 		TSet<FName> ExpectedNames = ReadNames;
 		ExpectedNames.Append(WriteNames);
@@ -111,7 +131,7 @@ void FMovieSceneSequenceTimingSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Selected tool count"), ToolCount, 19);
+		TestEqual(TEXT("Selected tool count"), ToolCount, 21);
 		// Any other AI tool that reads or writes timing must be reviewed and added to the sets above.
 		const TSet<FName> StructureNames = { "IsPlaybackRangeLocked", "SetPlaybackRangeLocked" };
 		for (TFieldIterator<UFunction> Function(TimingClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
@@ -513,6 +533,163 @@ void FMovieSceneSequenceTimingSpec::Define()
 		TestEqual(TEXT("Direct change does not migrate native end"), Scene->GetPlaybackRange().GetUpperBoundValue().Value, 72000);
 	});
 
+	It("points the custom clock at a clock source and assigns a new clock when the source changes", [this]()
+	{
+		UMovieSceneTestCustomClockSource* FirstSource = NewObject<UMovieSceneTestCustomClockSource>(GetTransientPackage());
+		UMovieSceneTestCustomClockSource* SecondSource = NewObject<UMovieSceneTestCustomClockSource>(GetTransientPackage());
+		TestNull(TEXT("No source initially"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()));
+
+		UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), FirstSource);
+		TestEqual(TEXT("Clock source is custom"), UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get()), EUpdateClockSource::Custom);
+		const UMovieSceneExternalClock* Clock = Cast<UMovieSceneExternalClock>(UMovieSceneSequenceExtensions::GetCustomClock(Sequence.Get()));
+		TestNotNull(TEXT("External clock"), Clock);
+		TestEqual(TEXT("First source"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()), static_cast<UObject*>(FirstSource));
+
+		UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), SecondSource);
+		TestEqual(TEXT("Second source"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()), static_cast<UObject*>(SecondSource));
+		// A new clock goes through UMovieScene::SetCustomClock, which broadcasts the change to playback.
+		TestTrue(TEXT("New clock assigned"), Cast<UMovieSceneExternalClock>(UMovieSceneSequenceExtensions::GetCustomClock(Sequence.Get())) != Clock);
+
+		UMovieSceneSequenceExtensions::SetClockSource(Sequence.Get(), EUpdateClockSource::Tick);
+		TestNull(TEXT("No source once the clock is not custom"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()));
+	});
+
+	It("accepts an actor whose clock source is one of its components, as the picker does", [this]()
+	{
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!TestNotNull(TEXT("Editor world"), World))
+		{
+			return;
+		}
+		AActor* Actor = World->SpawnActor<AActor>();
+		NewObject<UMovieSceneTestCustomClockSourceComponent>(Actor);
+		ON_SCOPE_EXIT
+		{
+			World->DestroyActor(Actor);
+		};
+
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, Actor]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Actor);
+		});
+		TestTrue(TEXT("No errors"), Errors.IsEmpty());
+		TestEqual(TEXT("Actor is the source"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()), static_cast<UObject*>(Actor));
+
+		AActor* PlainActor = World->SpawnActor<AActor>();
+		ON_SCOPE_EXIT
+		{
+			World->DestroyActor(PlainActor);
+		};
+		const TArray<FString> PlainErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, PlainActor]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), PlainActor);
+		});
+		TestTrue(TEXT("Actor without a clock component rejected"), UE::SequencerScripting::Tests::IsSingleError(PlainErrors, TEXT("does not implement MovieSceneCustomClockSource")));
+	});
+
+	It("rejects clock sources that do not implement the interface, null arguments and read-only sequences", [this]()
+	{
+		UMovieSceneTestCustomClockSource* Source = NewObject<UMovieSceneTestCustomClockSource>(GetTransientPackage());
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Sequence.Get());
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), nullptr);
+		});
+		TestEqual(TEXT("Both rejected"), Errors.Num(), 2);
+		TestTrue(TEXT("Interface errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("does not implement MovieSceneCustomClockSource")));
+		TestNotEqual(TEXT("Clock source unchanged"), UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get()), EUpdateClockSource::Custom);
+
+		Sequence->GetMovieScene()->SetReadOnly(true);
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, Source]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Source);
+		});
+		Sequence->GetMovieScene()->SetReadOnly(false);
+		TestEqual(TEXT("Read-only sequence rejected"), Errors.Num(), 1);
+		TestNull(TEXT("No source after rejection"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()));
+
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([Source]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(nullptr, Source);
+			UMovieSceneSequenceExtensions::GetCustomClockSource(nullptr);
+		});
+		TestEqual(TEXT("One error per null sequence"), Errors.Num(), 2);
+		TestTrue(TEXT("Null errors"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("null sequence")));
+	});
+
+	It("only lets a script use a clock source asset the editor's pickers would offer", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		const FName Owner(*FGuid::NewGuid().ToString());
+		const FString FolderPath = FString::Printf(TEXT("/Game/Automation/ClockSourcePermissions/%s"), *Owner.ToString());
+		const TStrongObjectPtr<UPackage> Package(CreatePackage(*(FolderPath + TEXT("/ClockSource"))));
+		const TStrongObjectPtr<UMovieSceneTestCustomClockSourceAsset> Source(NewObject<UMovieSceneTestCustomClockSourceAsset>(Package.Get(), TEXT("ClockSource"), RF_Public | RF_Standalone));
+		const UEditorEngine::FOnMakeAssetReferenceFilter OriginalFilter = GEditor->OnMakeAssetReferenceFilter();
+		ON_SCOPE_EXIT
+		{
+			GEditor->OnMakeAssetReferenceFilter() = OriginalFilter;
+			IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+			Source->ClearFlags(RF_Public | RF_Standalone);
+			Package->SetDirtyFlag(false);
+		};
+
+		TArray<FString> Errors = CaptureScriptErrors([this, &Source]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Source.Get());
+		});
+		TestTrue(TEXT("Visible source accepted"), Errors.IsEmpty());
+		TestEqual(TEXT("Source set"), UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get()), static_cast<UObject*>(Source.Get()));
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Owner, FolderPath);
+		UObject* HiddenRead = nullptr;
+		Errors = CaptureScriptErrors([this, &Source, &HiddenRead]()
+		{
+			HiddenRead = UMovieSceneSequenceExtensions::GetCustomClockSource(Sequence.Get());
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Source.Get());
+		});
+		if (TestEqual(TEXT("One error per call"), Errors.Num(), 2))
+		{
+			TestTrue(TEXT("Hidden source not read"), Errors[0].Contains(TEXT("The custom clock source is not visible in this editor")));
+			TestTrue(TEXT("Hidden source not set"), Errors[1].Contains(TEXT("is not visible in this editor")));
+		}
+		TestNull(TEXT("Hidden source not returned"), HiddenRead);
+		IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+
+		UMovieSceneSequenceExtensions::SetClockSource(Sequence.Get(), EUpdateClockSource::Tick);
+		GEditor->OnMakeAssetReferenceFilter().BindLambda([](const FAssetReferenceFilterContext&) -> TSharedPtr<IAssetReferenceFilter>
+		{
+			return MakeShared<FRejectClockSourceReferenceFilter>();
+		});
+		Errors = CaptureScriptErrors([this, &Source]()
+		{
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Source.Get());
+		});
+		GEditor->OnMakeAssetReferenceFilter() = OriginalFilter;
+		TestTrue(TEXT("Refused reference rejected"), IsSingleError(Errors, TEXT("Rejected for clock source test")));
+		TestNotEqual(TEXT("Clock not made custom by the refused reference"), UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get()), EUpdateClockSource::Custom);
+	});
+
+	It("records a custom clock source in the caller's transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UMovieSceneTestCustomClockSource* Source = NewObject<UMovieSceneTestCustomClockSource>(GetTransientPackage());
+		const EUpdateClockSource OriginalClockSource = UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get());
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSequenceTimingTests", "SetCustomClockSource", "Set custom clock source"));
+			UMovieSceneSequenceExtensions::SetCustomClockSource(Sequence.Get(), Source);
+		}
+		TestEqual(TEXT("Custom after set"), UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get()), EUpdateClockSource::Custom);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Clock source restored"), UMovieSceneSequenceExtensions::GetClockSource(Sequence.Get()), OriginalClockSource);
+	});
 }
 
 #endif
