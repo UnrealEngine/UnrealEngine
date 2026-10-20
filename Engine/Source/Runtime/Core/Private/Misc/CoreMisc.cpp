@@ -20,9 +20,12 @@
 #include "Misc/ConfigCacheIni.h"
 
 #include "Modules/ModuleManager.h"
-#include "DerivedDataCacheModule.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCacheModule.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogSHA);
 DEFINE_LOG_CATEGORY(LogStats);
@@ -123,14 +126,17 @@ bool FStaticSelfRegisteringExec_Editor::Exec_Editor(UWorld* InWorld, const TCHAR
 	Module singletons.
 -----------------------------------------------------------------------------*/
 
+#if WITH_EDITORONLY_DATA
 static FName GetDerivedDataCacheModuleName()
 {
 	static const FName ModuleName = "DerivedDataCache";
 	return ModuleName;
 }
+#endif
 
 static FDerivedDataCacheInterface* GetOrCreateDerivedDataCache(bool bEvenOnExit)
 {
+#if WITH_EDITORONLY_DATA
 	static std::atomic<FDerivedDataCacheInterface* const*> Cache;
 	if (FDerivedDataCacheInterface* const* LocalCache = Cache.load(std::memory_order_acquire))
 	{
@@ -151,6 +157,7 @@ static FDerivedDataCacheInterface* GetOrCreateDerivedDataCache(bool bEvenOnExit)
 			return *LocalCache;
 		}
 	}
+#endif
 	return nullptr;
 }
 
@@ -168,10 +175,12 @@ FDerivedDataCacheInterface& GetDerivedDataCacheRef()
 
 FDerivedDataCacheInterface* TryGetDerivedDataCache()
 {
+#if WITH_EDITORONLY_DATA
 	if (IDerivedDataCacheModule* Module = FModuleManager::GetModulePtr<IDerivedDataCacheModule>(GetDerivedDataCacheModuleName()))
 	{
 		return *Module->GetCache();
 	}
+#endif
 	return nullptr;
 }
 

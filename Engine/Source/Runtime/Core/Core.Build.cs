@@ -53,11 +53,15 @@ public class Core : ModuleRules
 		PublicDependencyModuleNames.Add("AtomicQueue");
 
 		PrivateIncludePathModuleNames.AddRange([
-				"DerivedDataCache",
 				"TargetPlatform",
 				"Json",
 				"RSA"
 			]);
+
+		if (Target.bBuildWithEditorOnlyData)
+		{
+			PrivateIncludePathModuleNames.Add("DerivedDataCache");
+		}
 
 		PublicIncludePathModuleNames.AddRange([
 				"AutoRTFM",
