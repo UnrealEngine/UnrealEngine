@@ -156,8 +156,8 @@ bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOut
  * @param InDisplayRate The display frame rate used to interpret the display frame.
  * @param InTickResolution The tick resolution frame rate to which the display frame is transformed.
  * 
- * @return The tick range in terms of frame numbers at the specified tick resolution, spanning from
- *         the inclusive start of the target frame to the exclusive end of the next frame.
+ * @return The tick range in terms of frame numbers at the specified tick resolution, from the first
+ *         tick of the target frame to the last tick before the next frame, both inclusive.
  */
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution);

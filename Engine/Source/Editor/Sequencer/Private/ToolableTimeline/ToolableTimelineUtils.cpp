@@ -351,12 +351,14 @@ TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayF
 	const FFrameTime StartTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame)
 		, InDisplayRate, InTickResolution);
 
-	const FFrameTime EndExclusiveTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame + 1)
+	const FFrameTime NextFrameStartTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame + 1)
 		, InDisplayRate, InTickResolution);
 
+	// Both bounds are closed because FMovieSceneChannelData::GetKeys reads an exclusive upper bound as
+	// inclusive, which pulled in the key on the first tick of the next frame
 	return TRange<FFrameNumber>(
 		TRangeBound<FFrameNumber>::Inclusive(StartTick.FloorToFrame()),
-		TRangeBound<FFrameNumber>::Exclusive(EndExclusiveTick.CeilToFrame())
+		TRangeBound<FFrameNumber>::Inclusive(NextFrameStartTick.FloorToFrame() - 1)
 	);
 }
 
