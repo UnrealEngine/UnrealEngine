@@ -56,3 +56,9 @@ UDataflowAttachment* FDataflowAttachmentFactory::FDataflowAttachmentFactory::Cre
 	return nullptr;
 }
 
+bool FDataflowAttachmentFactory::CanCreate(const UClass* OwnerClass) const
+{
+	const FCreateAttachmentFunction* Function = OwnerClass ? CreateFunctionsByName.Find(OwnerClass->GetFName()) : nullptr;
+	return Function && Function->IsSet();
+}
+

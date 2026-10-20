@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/UObjectIterator.h"
 #include "Interfaces/Interface_AssetUserData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInstance)
@@ -108,6 +109,34 @@ namespace UE::Dataflow::InstanceUtils
 	const UDataflow* GetDataflowAssetFromObject(const UObject* Obj)
 	{
 		return GetDataflowAssetFromObjectTemplate<const UDataflow, const UObject>(Obj);
+	}
+
+	EDataflowSupport GetDataflowSupport(const UClass* Class)
+	{
+		// An attachment implements the interface for the asset holding it, it is not an asset of its own
+		if (!Class || Class->IsChildOf(UDataflowAttachment::StaticClass()))
+		{
+			return EDataflowSupport::None;
+		}
+		if (Class->ImplementsInterface(UDataflowInstanceInterface::StaticClass()))
+		{
+			return EDataflowSupport::Native;
+		}
+		return FDataflowAttachmentFactory::Get().CanCreate(Class) ? EDataflowSupport::Attachment : EDataflowSupport::None;
+	}
+
+	TArray<UClass*> GetClassesSupportingDataflow()
+	{
+		TArray<UClass*> Classes;
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			if (!It->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Interface)
+				&& GetDataflowSupport(*It) != EDataflowSupport::None)
+			{
+				Classes.Add(*It);
+			}
+		}
+		return Classes;
 	}
 
 	bool SetDataflowAssetOnObject(UDataflow* DataflowAsset, UObject* Obj)
@@ -395,6 +424,33 @@ bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, FStr
 		if (Variables.SetValueString(*Desc, Value) == EPropertyBagResult::Success)
 		{
 			SetVariableOverrideAndNotify(Desc->ID, true);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableFromString(FName VariableName, const FString& Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueSerializedString(VariableName, Value) == EPropertyBagResult::Success)
+		{
+			SetVariableOverrideAndNotify(Desc->ID, true);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::ClearVariableOverride(FName VariableName)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (OverriddenVariableGuids.Contains(Desc->ID))
+		{
+			SetVariableOverrideAndNotify(Desc->ID, false);
+			SyncVariables();
 			return true;
 		}
 	}

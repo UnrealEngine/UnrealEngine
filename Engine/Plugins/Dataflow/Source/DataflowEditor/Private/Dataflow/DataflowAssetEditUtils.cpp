@@ -128,6 +128,17 @@ namespace UE::Dataflow
 		/** Generate a Dataflow child object unique name from a BaseName ( Node or Subgraph for example ) */
 		static FName GenerateUniqueObjectName(UDataflow* Dataflow, const FName InBaseName)
 		{
+			// Keep a free name as is, so that a "_dd" suffix is not stripped from it (e.g. by scripts recreating a graph)
+			bool bIsBaseNameUnique = ::IsUniqueObjectName(InBaseName, Dataflow);
+			for (const TObjectPtr<UDataflowSubGraph>& SubGraph : Dataflow->GetSubGraphs())
+			{
+				bIsBaseNameUnique = bIsBaseNameUnique && ::IsUniqueObjectName(InBaseName, SubGraph);
+			}
+			if (bIsBaseNameUnique)
+			{
+				return InBaseName;
+			}
+
 			FString Left, Right;
 			int32 NameIndex = 1;
 

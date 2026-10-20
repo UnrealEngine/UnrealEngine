@@ -2,44 +2,29 @@
 
 #include "DataflowAgentToolset.h"
 
-#include "Dataflow/AssetDefinition_DataflowAsset.h"
-#include "Dataflow/DataflowAssetEditUtils.h"
-#include "Dataflow/DataflowConnection.h"
-#include "Dataflow/DataflowEdNode.h"
-#include "Dataflow/DataflowEditorCommands.h"
-#include "Dataflow/DataflowFunctionProperty.h"
-#include "Dataflow/DataflowGraph.h"
-#include "Dataflow/DataflowInputOutput.h"
-#include "Dataflow/DataflowInstance.h"
-#include "Dataflow/DataflowNode.h"
-#include "Dataflow/DataflowNodeFactory.h"
-#include "Dataflow/DataflowObject.h"
-#include "Dataflow/DataflowObjectInterface.h"
-#include "Dataflow/DataflowTemplateRegistry.h"
-#include "Dataflow/DataflowVariableNodes.h"
-
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowInputOutput.h"
+#include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowScriptingSubsystem.h"
+#include "Dataflow/DataflowSubGraph.h"
+#include "Dataflow/DataflowVariableNodes.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
-#include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
-#include "EditConditionEvaluator.h"
 #include "IAssetTools.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
-#include "ScopedTransaction.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "ToolsetRegistry/ToolsetLibrary.h"
-#include "UObject/Package.h"
-#include "UObject/UnrealType.h"
 #include "UObject/Class.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
 
 // ---------------------------------------------------------------------------
@@ -98,107 +83,6 @@ namespace DataflowAgentToolset
 		return nullptr;
 	}
 
-	/** Build a JSON array describing the pins of a DataflowNode */
-	static TArray<TSharedPtr<FJsonValue>> GetNodePinsJson(const FDataflowNode* Node, UE::Dataflow::FPin::EDirection Direction)
-	{
-		TArray<TSharedPtr<FJsonValue>> Result;
-		if (!Node) return Result;
-
-		for (const UE::Dataflow::FPin& Pin : Node->GetPins())
-		{
-			if (Pin.Direction != Direction) continue;
-			TSharedPtr<FJsonObject> PinObj = MakeShared<FJsonObject>();
-			PinObj->SetStringField(TEXT("name"), Pin.Name.ToString());
-			PinObj->SetStringField(TEXT("type"), Pin.Type.ToString());
-			Result.Add(MakeShared<FJsonValueObject>(PinObj));
-		}
-		return Result;
-	}
-
-	/** Build a JSON object describing a node's editable UPROPERTY fields */
-	static TArray<TSharedPtr<FJsonValue>> GetNodePropertiesJson(const FDataflowNode* Node, UScriptStruct* NodeStruct)
-	{
-		TArray<TSharedPtr<FJsonValue>> Result;
-		if (!Node || !NodeStruct) return Result;
-
-		// Walk up the struct hierarchy to collect all properties
-		for (TFieldIterator<FProperty> PropIt(NodeStruct, EFieldIteratorFlags::IncludeSuper); PropIt; ++PropIt)
-		{
-			const FProperty* Prop = *PropIt;
-			if (!Prop->HasAnyPropertyFlags(CPF_Edit)) continue;
-
-			// Skip the built-in base FDataflowNode properties (bOverrideColor, OverrideColor)
-			if (Prop->GetOwnerStruct() == FDataflowNode::StaticStruct()) continue;
-
-			TSharedPtr<FJsonObject> PropObj = MakeShared<FJsonObject>();
-			PropObj->SetStringField(TEXT("name"), Prop->GetName());
-			PropObj->SetStringField(TEXT("type"), Prop->GetCPPType());
-
-			FString DefaultValue;
-			Prop->ExportTextItem_Direct(DefaultValue, Prop->ContainerPtrToValuePtr<void>(Node), nullptr, nullptr, PPF_None);
-			PropObj->SetStringField(TEXT("default"), DefaultValue);
-
-			Result.Add(MakeShared<FJsonValueObject>(PropObj));
-		}
-		return Result;
-	}
-
-	/**
-	 * Apply JSON properties to a DataflowNode using UScriptStruct reflection.
-	 * Returns true if all specified properties were set successfully.
-	 */
-	static bool ApplyJsonToNode(FDataflowNode* Node, UScriptStruct* NodeStruct, const TSharedPtr<FJsonObject>& JsonParams)
-	{
-		if (!Node || !NodeStruct || !JsonParams.IsValid()) return false;
-
-		bool bAllSucceeded = true;
-		for (const auto& Pair : JsonParams->Values)
-		{
-			FProperty* Property = NodeStruct->FindPropertyByName(FName(*Pair.Key));
-			if (!Property)
-			{
-				// Search in parent structs
-				for (TFieldIterator<FProperty> PropIt(NodeStruct, EFieldIteratorFlags::IncludeSuper); PropIt; ++PropIt)
-				{
-					if ((*PropIt)->GetName().Equals(*Pair.Key, ESearchCase::IgnoreCase))
-					{
-						Property = *PropIt;
-						break;
-					}
-				}
-			}
-
-			if (!Property)
-			{
-				UE_LOGF(LogTemp, Warning, "DataflowAgentToolset: Property '%ls' not found on node type", *Pair.Key);
-				bAllSucceeded = false;
-				continue;
-			}
-
-			void* PropertyValue = Property->ContainerPtrToValuePtr<void>(Node);
-			if (!FJsonObjectConverter::JsonValueToUProperty(Pair.Value, Property, PropertyValue, 0, 0, false, nullptr))
-			{
-				UE_LOGF(LogTemp, Error, "DataflowAgentToolset : Failed to convert Json to property: %ls", *Pair.Key);
-				return false;
-			}
-
-			//FString ValueStr;
-			//if (Pair.Value->TryGetString(ValueStr))
-			//{
-			//	Property->ImportText_Direct(*ValueStr, Prop->ContainerPtrToValuePtr<void>(Node), nullptr, PPF_None);
-			//}
-			//else
-			//{
-			//	// For non-string JSON values, serialize to string first
-			//	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-			//		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ValueStr);
-			//	FJsonSerializer::Serialize({ Pair.Value.ToSharedRef() }, Writer);
-			//	Property->ImportText_Direct(*ValueStr, Property->ContainerPtrToValuePtr<void>(Node), nullptr, PPF_None);
-			//}
-		}
-		return bAllSucceeded;
-	}
-
 	/**
 	 * Find a UClass from a name like "StaticMesh", "UStaticMesh", or "AMyActor".
 	 * UClasses are registered without the leading "U" or "A".
@@ -228,32 +112,209 @@ namespace DataflowAgentToolset
 		return UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph());
 	}
 
-	/** Find a node function property by name, or collect the names of all the node functions when none matches */
-	static FStructProperty* FindFunctionProperty(const FDataflowNode& Node, const FName FunctionName, TArray<FString>& OutFunctionNames)
+	static UDataflowScriptingSubsystem* GetScripting()
 	{
-		if (const UScriptStruct* const NodeStruct = Node.TypedScriptStruct())
+		UDataflowScriptingSubsystem* Scripting = GEditor ? GEditor->GetEditorSubsystem<UDataflowScriptingSubsystem>() : nullptr;
+		if (!Scripting)
 		{
-			for (TFieldIterator<FStructProperty> PropertyIterator(NodeStruct); PropertyIterator; ++PropertyIterator)
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Error: The Dataflow scripting subsystem is not available"));
+		}
+		return Scripting;
+	}
+
+	/** The path of a graph in UDataflowScriptingSubsystem: empty for the main graph, the sub-graph name otherwise */
+	static FString GetGraphPath(const UEdGraph* EdGraph)
+	{
+		const UDataflowSubGraph* SubGraph = Cast<UDataflowSubGraph>(EdGraph);
+		return SubGraph ? SubGraph->GetName() : FString();
+	}
+
+	/** The path of a node in UDataflowScriptingSubsystem: "NodeName", or "SubGraphName/NodeName" in a sub-graph */
+	static FString GetNodePath(const UEdGraphNode* EdNode)
+	{
+		FString Name = EdNode->GetName();
+		if (const UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+		{
+			if (const TSharedPtr<const FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
 			{
-				FStructProperty* const Property = *PropertyIterator;
-				if (Property->HasAnyPropertyFlags(CPF_Edit) && Property->Struct->IsChildOf(FDataflowFunctionProperty::StaticStruct()))  // Only the details panel buttons
+				Name = DataflowNode->GetName().ToString();
+			}
+		}
+		const FString GraphPath = GetGraphPath(EdNode->GetGraph());
+		return GraphPath.IsEmpty() ? Name : GraphPath / Name;
+	}
+
+	/** The EdNode a UDataflowScriptingSubsystem node info describes */
+	static UEdGraphNode* FindEdNode(UDataflow* Graph, const FDataflowNodeInfo& Info)
+	{
+		const UEdGraph* EdGraph = Info.GraphPath.IsEmpty() ? static_cast<UEdGraph*>(Graph) : Graph->FindSubGraphByName(FName(*Info.GraphPath));
+		if (EdGraph)
+		{
+			for (UEdGraphNode* EdNode : EdGraph->Nodes)
+			{
+				if (EdNode && GetNodePath(EdNode) == Info.Path)
 				{
-					if (Property->GetFName() == FunctionName)
-					{
-						return Property;
-					}
-					OutFunctionNames.Add(Property->GetName());
+					return EdNode;
 				}
 			}
 		}
 		return nullptr;
 	}
 
+	static TArray<TSharedPtr<FJsonValue>> GetPinsJson(const TArray<FDataflowPinInfo>& Pins, const TCHAR* Direction)
+	{
+		TArray<TSharedPtr<FJsonValue>> Result;
+		for (const FDataflowPinInfo& Pin : Pins)
+		{
+			if (Pin.Direction == Direction)
+			{
+				TSharedPtr<FJsonObject> PinObj = MakeShared<FJsonObject>();
+				PinObj->SetStringField(TEXT("name"), Pin.Name);
+				PinObj->SetStringField(TEXT("type"), Pin.DataType);
+				Result.Add(MakeShared<FJsonValueObject>(PinObj));
+			}
+		}
+		return Result;
+	}
+
 	/**
-	 * Resolve a Dataflow-compatible asset UClass from a user-supplied name.
+	 * Convert the JSON property overrides of a node to the export text UDataflowScriptingSubsystem::SetNodeProperties takes.
+	 * Property names are matched case-insensitively; JSON objects and arrays go through FJsonObjectConverter.
+	 * Raises and returns false on invalid JSON, or on a value that cannot be converted.
+	 */
+	static bool JsonParamsToProperties(const FString& JsonParams, const UScriptStruct* NodeStruct, TMap<FString, FString>& OutProperties)
+	{
+		if (JsonParams.IsEmpty())
+		{
+			return true;
+		}
+		const TSharedPtr<FJsonObject> ParamsObj = ParseJsonObject(JsonParams);
+		if (!ParamsObj.IsValid())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Failed to parse JsonParams"));
+			return false;
+		}
+
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : ParamsObj->Values)
+		{
+			// The key type depends on how FJsonObject stores its keys.
+			const FString Key(Pair.Key);
+			const FProperty* Property = nullptr;
+			if (NodeStruct)
+			{
+				for (TFieldIterator<const FProperty> PropIt(NodeStruct, EFieldIteratorFlags::IncludeSuper); PropIt; ++PropIt)
+				{
+					if ((*PropIt)->GetName().Equals(Key, ESearchCase::IgnoreCase))
+					{
+						Property = *PropIt;
+						break;
+					}
+				}
+			}
+			// An unknown property is passed on, so that the subsystem reports it along with the valid names
+			const FString Name = Property ? Property->GetName() : Key;
+
+			FString Text;
+			switch (Pair.Value->Type)
+			{
+			case EJson::String:
+				Text = Pair.Value->AsString();
+				break;
+			case EJson::Boolean:
+				Text = Pair.Value->AsBool() ? TEXT("True") : TEXT("False");
+				break;
+			case EJson::Number:
+			{
+				const double Number = Pair.Value->AsNumber();
+				const double Rounded = FMath::RoundToDouble(Number);
+				if (Number == Rounded && FMath::Abs(Number) < 1e15)
+				{
+					Text = FString::Printf(TEXT("%lld"), static_cast<int64>(Rounded));
+				}
+				else
+				{
+					// SanitizeFloat keeps six decimals, which would turn e.g. 1e-7 into 0
+					Text = FString::SanitizeFloat(Number);
+					if (FCString::Atod(*Text) != Number)
+					{
+						Text = FString::Printf(TEXT("%.17g"), Number);
+					}
+				}
+				break;
+			}
+			case EJson::Null:
+				Text = TEXT("None");
+				break;
+			default:
+			{
+				// Objects and arrays: convert to a value of the property, then export it
+				if (!Property)
+				{
+					UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: Property '%s' not found on node type"), *Key));
+					return false;
+				}
+				void* Value = FMemory::Malloc(Property->GetSize(), Property->GetMinAlignment());
+				Property->InitializeValue(Value);
+				const bool bIsConverted = FJsonObjectConverter::JsonValueToUProperty(Pair.Value, const_cast<FProperty*>(Property), Value, 0, 0, false, nullptr);
+				if (bIsConverted)
+				{
+					Property->ExportTextItem_Direct(Text, Value, nullptr, nullptr, PPF_None);
+				}
+				Property->DestroyValue(Value);
+				FMemory::Free(Value);
+				if (!bIsConverted)
+				{
+					UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: Failed to convert Json to property: %s"), *Key));
+					return false;
+				}
+				break;
+			}
+			}
+			OutProperties.Add(Name, Text);
+		}
+		return true;
+	}
+
+	/** The Dataflow type name for the variable types AddVariable has always accepted (e.g. "Float", "Vector", "Object:StaticMesh") */
+	static FString ToDataflowType(const FString& Type)
+	{
+		static const TMap<FString, FString> PrimitiveTypes =
+		{
+			{ TEXT("Bool"),   TEXT("bool")    },
+			{ TEXT("Int32"),  TEXT("int32")   },
+			{ TEXT("Int64"),  TEXT("int64")   },
+			{ TEXT("Float"),  TEXT("float")   },
+			{ TEXT("Double"), TEXT("double")  },
+			{ TEXT("Name"),   TEXT("FName")   },
+			{ TEXT("String"), TEXT("FString") },
+		};
+		if (const FString* Primitive = PrimitiveTypes.Find(Type))
+		{
+			return *Primitive;
+		}
+		if (Type.StartsWith(TEXT("Object:")))
+		{
+			if (const UClass* Class = FindClass(FName(*Type.RightChop(7))))
+			{
+				return FString::Printf(TEXT("TObjectPtr<%s%s>"), Class->GetPrefixCPP(), *Class->GetName());
+			}
+			return Type;
+		}
+		if (!Type.Contains(TEXT("<")))
+		{
+			if (const UScriptStruct* Struct = FindNodeStruct(FName(*Type)))
+			{
+				return TEXT("F") + Struct->GetName();
+			}
+		}
+		// Already a Dataflow type name, e.g. "float" or "TArray<int32>"
+		return Type;
+	}
+
+	/**
+	 * Resolve a UClass from a user-supplied name.
 	 * Accepts short names ("ChaosClothAsset"), prefixed names ("UChaosClothAsset"),
 	 * or full path names ("/Script/ChaosClothAssetEngine.ChaosClothAsset").
-	 * Validates the class implements IDataflowInstanceInterface and is not abstract/deprecated.
 	 * Returns nullptr (and raises a script error) on failure.
 	 */
 	static UClass* ResolveDataflowCompatibleClass(const FString& ClassName)
@@ -276,25 +337,18 @@ namespace DataflowAgentToolset
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("Unknown class '%s'"), *ClassName));
-			return nullptr;
 		}
-
-		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Class '%s' is abstract or deprecated"), *ClassName));
-			return nullptr;
-		}
-
-		if (!Class->ImplementsInterface(UDataflowInstanceInterface::StaticClass()))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Class '%s' is not Dataflow-compatible (does not implement IDataflowInstanceInterface)"),
-				*ClassName));
-			return nullptr;
-		}
-
 		return Class;
+	}
+
+	/** A free package name for a new asset, made unique as the content browser does */
+	static FString MakeUniquePackageName(const FString& Name, const FString& Path)
+	{
+		const FString TargetPath = Path.IsEmpty() ? TEXT("/Game") : Path;
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		FAssetToolsModule::GetModule().Get().CreateUniqueAssetName(TargetPath / Name, FString(), UniquePackageName, UniqueAssetName);
+		return UniquePackageName;
 	}
 }
 
@@ -309,123 +363,96 @@ FString UDataflowAgentToolset::CreateGraph(const FString& Name, const FString& P
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Name parameter must be provided"));
 		return {};
 	}
-
-	const FString TargetPath = Path.IsEmpty() ? TEXT("/Game") : Path;
-	const FString FullPath = TargetPath / Name;
-
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	FString UniqueAssetName;
-	FString PackageNameToUse;
-	AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), PackageNameToUse, UniqueAssetName);
-	const FString PackagePath = FPackageName::GetLongPackagePath(PackageNameToUse);
-
-	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
-	{
-		return {};
-	}
-
-	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(UniqueAssetName, PackagePath, UDataflow::StaticClass(), nullptr);
-	UDataflow* Graph = Cast<UDataflow>(NewAsset);
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Could not create Dataflow asset"));
-		return {};
-	}
-
-	Graph->MarkPackageDirty();
-	return Graph->GetPathName();
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	const UDataflow* Graph = Scripting ? Scripting->CreateDataflow(DataflowAgentToolset::MakeUniquePackageName(Name, Path)) : nullptr;
+	return Graph ? Graph->GetPathName() : FString();
 }
 
 FString UDataflowAgentToolset::GetGraphStructure(const UDataflow* Graph)
 {
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
+	{
+		return {};
+	}
 	if (!Graph)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
 		return {};
 	}
-
-	TSharedPtr<const UE::Dataflow::FGraph> DataflowGraph = Graph->GetDataflow();
-	if (!DataflowGraph.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Dataflow asset has no internal graph"));
-		return {};
-	}
+	UDataflow* MutableGraph = const_cast<UDataflow*>(Graph);
 
 	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("name"), Graph->GetFName().ToString());
 
-	// Nodes
 	TArray<TSharedPtr<FJsonValue>> NodesJson;
-	for (const TSharedPtr<FDataflowNode>& Node : DataflowGraph->GetNodes())
+	TArray<TSharedPtr<FJsonValue>> ConnectionsJson;
+	for (const FDataflowGraphSummary& Summary : Scripting->GetDataflowInfo(MutableGraph).Graphs)
 	{
-		if (!Node.IsValid()) continue;
-		TSharedPtr<FJsonObject> NodeObj = MakeShared<FJsonObject>();
-		NodeObj->SetStringField(TEXT("name"), Node->GetName().ToString());
-		NodeObj->SetStringField(TEXT("type"), Node->GetType().ToString());
-		NodeObj->SetStringField(TEXT("guid"), Node->GetGuid().ToString());
+		const FDataflowGraphInfo GraphInfo = Scripting->GetGraphInfo(MutableGraph, Summary.Path);
 
-		// Position from the corresponding EdNode
-		if (TObjectPtr<const UDataflowEdNode> EdNode = Graph->FindEdNodeByDataflowNodeGuid(Node->GetGuid()))
+		// Node name, pin and pin GUID by pin path and direction (pass-through pins share a path), to describe the links
+		TMap<FString, TPair<FString, FString>> PinsByKey;
+		TMap<FString, FGuid> PinGuids;
+		for (const FDataflowNodeInfo& Node : GraphInfo.Nodes)
 		{
-			NodeObj->SetNumberField(TEXT("posX"), EdNode->NodePosX);
-			NodeObj->SetNumberField(TEXT("posY"), EdNode->NodePosY);
+			if (Node.bIsComment)
+			{
+				continue;
+			}
+			const UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(DataflowAgentToolset::FindEdNode(MutableGraph, Node));
+			const TSharedPtr<const FDataflowNode> DataflowNode = EdNode ? EdNode->GetDataflowNode() : nullptr;
+
+			TSharedPtr<FJsonObject> NodeObj = MakeShared<FJsonObject>();
+			NodeObj->SetStringField(TEXT("name"), Node.Name);
+			NodeObj->SetStringField(TEXT("type"), DataflowNode ? DataflowNode->GetType().ToString() : Node.NodeType);
+			NodeObj->SetStringField(TEXT("guid"), DataflowNode ? DataflowNode->GetGuid().ToString() : FString());
+			NodeObj->SetNumberField(TEXT("posX"), Node.Position.X);
+			NodeObj->SetNumberField(TEXT("posY"), Node.Position.Y);
+			if (!Node.GraphPath.IsEmpty())
+			{
+				NodeObj->SetStringField(TEXT("subGraph"), Node.GraphPath);
+			}
+			NodeObj->SetArrayField(TEXT("inputPins"), DataflowAgentToolset::GetPinsJson(Node.Pins, TEXT("Input")));
+			NodeObj->SetArrayField(TEXT("outputPins"), DataflowAgentToolset::GetPinsJson(Node.Pins, TEXT("Output")));
+			NodesJson.Add(MakeShared<FJsonValueObject>(NodeObj));
+
+			for (const FDataflowPinInfo& Pin : Node.Pins)
+			{
+				const FString Key = Pin.Path + TEXT("|") + Pin.Direction;
+				PinsByKey.Add(Key, { Node.Name, Pin.Name });
+				const bool bIsInput = Pin.Direction == TEXT("Input");
+				const FDataflowConnection* Connection = !DataflowNode ? nullptr
+					: bIsInput ? static_cast<const FDataflowConnection*>(DataflowNode->FindInput(FName(*Pin.Name)))
+					: static_cast<const FDataflowConnection*>(DataflowNode->FindOutput(FName(*Pin.Name)));
+				if (Connection)
+				{
+					PinGuids.Add(Key, Connection->GetGuid());
+				}
+			}
 		}
 
-		// Pins
-		NodeObj->SetArrayField(TEXT("inputPins"),
-			DataflowAgentToolset::GetNodePinsJson(Node.Get(), UE::Dataflow::FPin::EDirection::INPUT));
-		NodeObj->SetArrayField(TEXT("outputPins"),
-			DataflowAgentToolset::GetNodePinsJson(Node.Get(), UE::Dataflow::FPin::EDirection::OUTPUT));
-
-		NodesJson.Add(MakeShared<FJsonValueObject>(NodeObj));
+		for (const FDataflowLinkInfo& Link : GraphInfo.Links)
+		{
+			const FString OutputKey = Link.OutputPinPath + TEXT("|Output");
+			const FString InputKey = Link.InputPinPath + TEXT("|Input");
+			const TPair<FString, FString>* Output = PinsByKey.Find(OutputKey);
+			const TPair<FString, FString>* Input = PinsByKey.Find(InputKey);
+			if (!Output || !Input)
+			{
+				continue;
+			}
+			TSharedPtr<FJsonObject> LinkObj = MakeShared<FJsonObject>();
+			LinkObj->SetStringField(TEXT("fromNode"), Output->Key);
+			LinkObj->SetStringField(TEXT("fromPin"), Output->Value);
+			LinkObj->SetStringField(TEXT("fromPinGuid"), PinGuids.FindRef(OutputKey).ToString());
+			LinkObj->SetStringField(TEXT("toNode"), Input->Key);
+			LinkObj->SetStringField(TEXT("toPin"), Input->Value);
+			LinkObj->SetStringField(TEXT("toPinGuid"), PinGuids.FindRef(InputKey).ToString());
+			ConnectionsJson.Add(MakeShared<FJsonValueObject>(LinkObj));
+		}
 	}
 	Root->SetArrayField(TEXT("nodes"), NodesJson);
-
-	// Connections
-	TArray<TSharedPtr<FJsonValue>> ConnectionsJson;
-	for (const UE::Dataflow::FLink& Link : DataflowGraph->GetConnections())
-	{
-		TSharedPtr<FJsonObject> LinkObj = MakeShared<FJsonObject>();
-
-		// Resolve node guids to names where possible
-		if (TSharedPtr<const FDataflowNode> FromNode = DataflowGraph->FindBaseNode(Link.OutputNode))
-		{
-			LinkObj->SetStringField(TEXT("fromNode"), FromNode->GetName().ToString());
-		}
-		else
-		{
-			LinkObj->SetStringField(TEXT("fromNodeGuid"), Link.OutputNode.ToString());
-		}
-		LinkObj->SetStringField(TEXT("fromPinGuid"), Link.Output.ToString());
-
-		if (TSharedPtr<const FDataflowNode> ToNode = DataflowGraph->FindBaseNode(Link.InputNode))
-		{
-			LinkObj->SetStringField(TEXT("toNode"), ToNode->GetName().ToString());
-		}
-		else
-		{
-			LinkObj->SetStringField(TEXT("toNodeGuid"), Link.InputNode.ToString());
-		}
-		LinkObj->SetStringField(TEXT("toPinGuid"), Link.Input.ToString());
-
-		// Resolve pin names from the connection objects
-		if (TSharedPtr<const FDataflowNode> FromNode = DataflowGraph->FindBaseNode(Link.OutputNode))
-		{
-			if (const FDataflowOutput* Output = FromNode->FindOutput(Link.Output))
-			{
-				LinkObj->SetStringField(TEXT("fromPin"), Output->GetName().ToString());
-			}
-		}
-		if (TSharedPtr<const FDataflowNode> ToNode = DataflowGraph->FindBaseNode(Link.InputNode))
-		{
-			if (const FDataflowInput* Input = ToNode->FindInput(Link.Input))
-			{
-				LinkObj->SetStringField(TEXT("toPin"), Input->GetName().ToString());
-			}
-		}
-
-		ConnectionsJson.Add(MakeShared<FJsonValueObject>(LinkObj));
-	}
 	Root->SetArrayField(TEXT("connections"), ConnectionsJson);
 
 	return DataflowAgentToolset::JsonObjectToString(Root);
@@ -437,79 +464,65 @@ FString UDataflowAgentToolset::GetGraphStructure(const UDataflow* Graph)
 
 FString UDataflowAgentToolset::ListNodeTypes(const bool bCommonOnly)
 {
-	UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance();
-	if (!Factory)
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Dataflow NodeFactory not available"));
 		return {};
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Result;
-	for (const UE::Dataflow::FFactoryParameters& Params : Factory->RegisteredParameters())
+	for (const FDataflowNodeTypeInfo& NodeType : Scripting->ListNodeTypes(nullptr, FString()))
 	{
-		if (!Params.IsValid()) continue;
-		if (bCommonOnly && (Params.IsDeprecated() || Params.IsExperimental())) continue;
+		if (bCommonOnly && (NodeType.bIsDeprecated || NodeType.bIsExperimental)) continue;
 
 		TSharedPtr<FJsonObject> NodeObj = MakeShared<FJsonObject>();
-		NodeObj->SetStringField(TEXT("typeName"),    Params.TypeName.ToString());
-		NodeObj->SetStringField(TEXT("displayName"), Params.DisplayName.ToString());
-		NodeObj->SetStringField(TEXT("category"),    Params.Category.ToString());
-		if (!Params.ToolTip.IsEmpty())
+		NodeObj->SetStringField(TEXT("typeName"),    NodeType.NodeType);
+		NodeObj->SetStringField(TEXT("displayName"), NodeType.DisplayName);
+		NodeObj->SetStringField(TEXT("category"),    NodeType.Category);
+		if (!NodeType.ToolTip.IsEmpty())
 		{
-			NodeObj->SetStringField(TEXT("tooltip"), Params.ToolTip);
+			NodeObj->SetStringField(TEXT("tooltip"), NodeType.ToolTip);
 		}
-		NodeObj->SetBoolField(TEXT("isDeprecated"), Params.bIsDeprecated);
-		NodeObj->SetBoolField(TEXT("isExperimental"), Params.bIsExperimental);
-
+		NodeObj->SetBoolField(TEXT("isDeprecated"), NodeType.bIsDeprecated);
+		NodeObj->SetBoolField(TEXT("isExperimental"), NodeType.bIsExperimental);
 		Result.Add(MakeShared<FJsonValueObject>(NodeObj));
 	}
-
 	return DataflowAgentToolset::JsonArrayToString(Result);
 }
 
 FString UDataflowAgentToolset::GetNodeTypeSchema(const FString& TypeName)
 {
-	if (TypeName.IsEmpty())
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: TypeName must be provided"));
 		return {};
 	}
-
-	UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance();
-	if (!Factory)
+	const FDataflowNodeTypeInfo NodeType = Scripting->GetNodeTypeInfo(TypeName);
+	if (NodeType.NodeType.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Dataflow NodeFactory not available"));
-		return {};
-	}
-
-	const UE::Dataflow::FFactoryParameters& Params = Factory->GetParameters(FName(*TypeName));
-	if (!Params.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: Node type '%s' not found"), *TypeName));
 		return {};
 	}
 
 	TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
-	Schema->SetStringField(TEXT("typeName"),    Params.TypeName.ToString());
-	Schema->SetStringField(TEXT("displayName"), Params.DisplayName.ToString());
-	Schema->SetStringField(TEXT("category"),    Params.Category.ToString());
-	Schema->SetStringField(TEXT("tooltip"),     Params.ToolTip);
-	Schema->SetBoolField(TEXT("isDeprecated"), Params.bIsDeprecated);
-	Schema->SetBoolField(TEXT("isExperimental"), Params.bIsExperimental);
+	Schema->SetStringField(TEXT("typeName"),    NodeType.NodeType);
+	Schema->SetStringField(TEXT("displayName"), NodeType.DisplayName);
+	Schema->SetStringField(TEXT("category"),    NodeType.Category);
+	Schema->SetStringField(TEXT("tooltip"),     NodeType.ToolTip);
+	Schema->SetBoolField(TEXT("isDeprecated"), NodeType.bIsDeprecated);
+	Schema->SetBoolField(TEXT("isExperimental"), NodeType.bIsExperimental);
+	Schema->SetArrayField(TEXT("inputPins"), DataflowAgentToolset::GetPinsJson(NodeType.Pins, TEXT("Input")));
+	Schema->SetArrayField(TEXT("outputPins"), DataflowAgentToolset::GetPinsJson(NodeType.Pins, TEXT("Output")));
 
-	const FDataflowNode* DefaultNode = Params.DefaultNodeObject.Get();
-	Schema->SetArrayField(TEXT("inputPins"),
-		DataflowAgentToolset::GetNodePinsJson(DefaultNode, UE::Dataflow::FPin::EDirection::INPUT));
-	Schema->SetArrayField(TEXT("outputPins"),
-		DataflowAgentToolset::GetNodePinsJson(DefaultNode, UE::Dataflow::FPin::EDirection::OUTPUT));
-
-	// Editable properties
-	UScriptStruct* NodeStruct = DataflowAgentToolset::FindNodeStruct(Params.TypeName);
-	if (NodeStruct && DefaultNode)
+	TArray<TSharedPtr<FJsonValue>> Properties;
+	for (const FDataflowPropertyInfo& Property : NodeType.Properties)
 	{
-		Schema->SetArrayField(TEXT("properties"),
-			DataflowAgentToolset::GetNodePropertiesJson(DefaultNode, NodeStruct));
+		TSharedPtr<FJsonObject> PropObj = MakeShared<FJsonObject>();
+		PropObj->SetStringField(TEXT("name"), Property.Name);
+		PropObj->SetStringField(TEXT("type"), Property.Type);
+		PropObj->SetStringField(TEXT("default"), Property.Value);
+		Properties.Add(MakeShared<FJsonValueObject>(PropObj));
 	}
+	Schema->SetArrayField(TEXT("properties"), Properties);
 
 	return DataflowAgentToolset::JsonObjectToString(Schema);
 }
@@ -526,78 +539,37 @@ UDataflowEdNode* UDataflowAgentToolset::AddNode(
 	const int32 X,
 	const int32 Y)
 {
-	if (!Graph)
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
-		return nullptr;
-	}
-	if (TypeName.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: TypeName must be provided"));
-		return nullptr;
-	}
-	if (NodeName.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: NodeName must be provided"));
 		return nullptr;
 	}
 
-	UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance();
-	if (!Factory)
+	TMap<FString, FString> Properties;
+	if (!DataflowAgentToolset::JsonParamsToProperties(JsonParams, DataflowAgentToolset::FindNodeStruct(FName(*TypeName)), Properties))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Dataflow NodeFactory not available"));
 		return nullptr;
 	}
 
-	if (!Factory->GetParameters(FName(*TypeName)).IsValid())
+	// A variable node is made for its variable, which UDataflowScriptingSubsystem takes in the node type
+	FString NodeType = TypeName;
+	FString VariableName;
+	if (TypeName == FGetDataflowVariableNode::StaticType().ToString() && Properties.RemoveAndCopyValue(TEXT("VariableName"), VariableName))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: Node type '%s' not found"), *TypeName));
+		NodeType = TEXT("Variable/") + VariableName;
+	}
+
+	const FDataflowNodeInfo Node = Scripting->AddNode(Graph, FString(), NodeType, NodeName, FVector2D(X, Y));
+	if (Node.Path.IsEmpty())
+	{
 		return nullptr;
 	}
-
-	FScopedTransaction Transaction(INVTEXT("AddDataflowNodeToolCall"));
-
-	UDataflowEdNode* NewEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(
-		Graph, FVector2D(X, Y), FName(*NodeName), FName(*TypeName), /*FromPin=*/nullptr);
-
-	if (!NewEdNode)
+	if (!Properties.IsEmpty() && Scripting->SetNodeProperties(Graph, Node.Path, Properties).Path.IsEmpty())
 	{
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Failed to create node of type '%s'"), *TypeName));
+		Scripting->RemoveNodes(Graph, { Node.Path });
 		return nullptr;
 	}
-
-	// Apply JSON parameters if provided
-	if (!JsonParams.IsEmpty())
-	{
-		TSharedPtr<FJsonObject> ParamsObj = DataflowAgentToolset::ParseJsonObject(JsonParams);
-		if (!ParamsObj.IsValid())
-		{
-			Transaction.Cancel();
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Failed to parse JsonParams"));
-			return nullptr;
-		}
-
-		TSharedPtr<FDataflowNode> DataflowNode = NewEdNode->GetDataflowNode();
-		UScriptStruct* NodeStruct = DataflowAgentToolset::FindNodeStruct(FName(*TypeName));
-		if (NodeStruct && DataflowNode.IsValid())
-		{
-			DataflowAgentToolset::ApplyJsonToNode(DataflowNode.Get(), NodeStruct, ParamsObj);
-		}
-	}
-
-	// Special case for variables nodes as we need to refresh the node to properly connect to the existing variable
-	if (TSharedPtr<FDataflowNode> DataflowNode = NewEdNode->GetDataflowNode())
-	{
-		if (FGetDataflowVariableNode* VariableNode = DataflowNode->AsType<FGetDataflowVariableNode>())
-		{
-			VariableNode->SetVariable(Graph, VariableNode->GetVariableName());
-		}
-	}
-
-	Graph->MarkPackageDirty();
-	return NewEdNode;
+	return Cast<UDataflowEdNode>(DataflowAgentToolset::FindEdNode(Graph, Node));
 }
 
 void UDataflowAgentToolset::UpdateNode(UDataflowEdNode* Node, const FString& JsonParams)
@@ -607,49 +579,13 @@ void UDataflowAgentToolset::UpdateNode(UDataflowEdNode* Node, const FString& Jso
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
 		return;
 	}
-	if (JsonParams.IsEmpty())
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	const TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode();
+	TMap<FString, FString> Properties;
+	if (Scripting && DataflowNode &&
+		DataflowAgentToolset::JsonParamsToProperties(JsonParams, DataflowNode->TypedScriptStruct(), Properties) && !Properties.IsEmpty())
 	{
-		return;
-	}
-
-	TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode();
-	if (!DataflowNode.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: EdNode has no associated Dataflow node"));
-		return;
-	}
-
-	TSharedPtr<FJsonObject> ParamsObj = DataflowAgentToolset::ParseJsonObject(JsonParams);
-	if (!ParamsObj.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Failed to parse JsonParams"));
-		return;
-	}
-
-	UScriptStruct* NodeStruct = DataflowAgentToolset::FindNodeStruct(DataflowNode->GetType());
-	if (!NodeStruct)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Could not find UScriptStruct for node type '%s'"),
-			*DataflowNode->GetType().ToString()));
-		return;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("UpdateDataflowNodeToolCall"));
-	Node->Modify();
-
-	if (!DataflowAgentToolset::ApplyJsonToNode(DataflowNode.Get(), NodeStruct, ParamsObj))
-	{
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: One or more properties could not be set"));
-		return;
-	}
-
-	UDataflow* DataflowAsset = DataflowAgentToolset::GetDataflowFromEdNode(Node);
-	if (DataflowAsset)
-	{
-		DataflowAsset->RefreshEdNode(Node);
-		DataflowAsset->MarkPackageDirty();
+		Scripting->SetNodeProperties(DataflowAgentToolset::GetDataflowFromEdNode(Node), DataflowAgentToolset::GetNodePath(Node), Properties);
 	}
 }
 
@@ -660,44 +596,35 @@ FString UDataflowAgentToolset::GetNodeInfo(UDataflowEdNode* Node)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
 		return {};
 	}
-
-	TSharedPtr<const FDataflowNode> DataflowNode = Node->GetDataflowNode();
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
+	{
+		return {};
+	}
+	const FDataflowNodeInfo NodeInfo = Scripting->GetNodeInfo(DataflowAgentToolset::GetDataflowFromEdNode(Node), DataflowAgentToolset::GetNodePath(Node));
+	if (NodeInfo.Path.IsEmpty())
+	{
+		return {};
+	}
+	const TSharedPtr<const FDataflowNode> DataflowNode = Node->GetDataflowNode();
 
 	TSharedPtr<FJsonObject> Info = MakeShared<FJsonObject>();
-	Info->SetStringField(TEXT("name"),    Node->GetName());
+	Info->SetStringField(TEXT("name"),    NodeInfo.Name);
 	Info->SetStringField(TEXT("guid"),    Node->GetDataflowNodeGuid().ToString());
-	Info->SetNumberField(TEXT("posX"),    Node->NodePosX);
-	Info->SetNumberField(TEXT("posY"),    Node->NodePosY);
+	Info->SetNumberField(TEXT("posX"),    NodeInfo.Position.X);
+	Info->SetNumberField(TEXT("posY"),    NodeInfo.Position.Y);
+	Info->SetStringField(TEXT("type"),        DataflowNode ? DataflowNode->GetType().ToString() : NodeInfo.NodeType);
+	Info->SetStringField(TEXT("displayName"), NodeInfo.DisplayName);
+	Info->SetStringField(TEXT("category"),    NodeInfo.Category);
+	Info->SetArrayField(TEXT("inputPins"), DataflowAgentToolset::GetPinsJson(NodeInfo.Pins, TEXT("Input")));
+	Info->SetArrayField(TEXT("outputPins"), DataflowAgentToolset::GetPinsJson(NodeInfo.Pins, TEXT("Output")));
 
-	if (DataflowNode.IsValid())
+	TSharedPtr<FJsonObject> Props = MakeShared<FJsonObject>();
+	for (const FDataflowPropertyInfo& Property : NodeInfo.Properties)
 	{
-		Info->SetStringField(TEXT("type"),        DataflowNode->GetType().ToString());
-		Info->SetStringField(TEXT("displayName"), DataflowNode->GetDisplayName().ToString());
-		Info->SetStringField(TEXT("category"),    DataflowNode->GetCategory().ToString());
-
-		Info->SetArrayField(TEXT("inputPins"),
-			DataflowAgentToolset::GetNodePinsJson(DataflowNode.Get(), UE::Dataflow::FPin::EDirection::INPUT));
-		Info->SetArrayField(TEXT("outputPins"),
-			DataflowAgentToolset::GetNodePinsJson(DataflowNode.Get(), UE::Dataflow::FPin::EDirection::OUTPUT));
-
-		// Current property values
-		UScriptStruct* NodeStruct = DataflowAgentToolset::FindNodeStruct(DataflowNode->GetType());
-		if (NodeStruct)
-		{
-			TSharedPtr<FJsonObject> Props = MakeShared<FJsonObject>();
-			for (TFieldIterator<FProperty> PropIt(NodeStruct, EFieldIteratorFlags::IncludeSuper); PropIt; ++PropIt)
-			{
-				const FProperty* Prop = *PropIt;
-				if (!Prop->HasAnyPropertyFlags(CPF_Edit)) continue;
-				if (Prop->GetOwnerStruct() == FDataflowNode::StaticStruct()) continue;
-
-				FString Value;
-				Prop->ExportTextItem_Direct(Value, Prop->ContainerPtrToValuePtr<void>(DataflowNode.Get()), nullptr, nullptr, PPF_None);
-				Props->SetStringField(Prop->GetName(), Value);
-			}
-			Info->SetObjectField(TEXT("properties"), Props);
-		}
+		Props->SetStringField(Property.Name, Property.Value);
 	}
+	Info->SetObjectField(TEXT("properties"), Props);
 
 	return DataflowAgentToolset::JsonObjectToString(Info);
 }
@@ -709,16 +636,9 @@ void UDataflowAgentToolset::RepositionNode(UDataflowEdNode* Node, const int32 X,
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
 		return;
 	}
-
-	FScopedTransaction Transaction(INVTEXT("RepositionDataflowNodeToolCall"));
-	Node->Modify();
-	Node->NodePosX = X;
-	Node->NodePosY = Y;
-
-	UDataflow* DataflowAsset = DataflowAgentToolset::GetDataflowFromEdNode(Node);
-	if (DataflowAsset)
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		DataflowAsset->MarkPackageDirty();
+		Scripting->SetNodePosition(DataflowAgentToolset::GetDataflowFromEdNode(Node), DataflowAgentToolset::GetNodePath(Node), FVector2D(X, Y));
 	}
 }
 
@@ -734,16 +654,15 @@ void UDataflowAgentToolset::RemoveNode(UDataflow* Graph, UDataflowEdNode* Node)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
 		return;
 	}
-
-	// Verify the node belongs to this graph
-	if (UDataflow::GetDataflowAssetFromEdGraph(Node->GetGraph()) != Graph)
+	if (DataflowAgentToolset::GetDataflowFromEdNode(Node) != Graph)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Node does not belong to the provided graph"));
 		return;
 	}
-
-	TArray<UEdGraphNode*> NodesToDelete = { Node };
-	UE::Dataflow::FEditAssetUtils::DeleteNodes(Graph, NodesToDelete);
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
+	{
+		Scripting->RemoveNodes(Graph, { DataflowAgentToolset::GetNodePath(Node) });
+	}
 }
 
 void UDataflowAgentToolset::ExecuteNodeFunction(UDataflowEdNode* Node, const FString& FunctionName)
@@ -753,73 +672,9 @@ void UDataflowAgentToolset::ExecuteNodeFunction(UDataflowEdNode* Node, const FSt
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No EdNode provided"));
 		return;
 	}
-
-	const TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode();
-	if (!DataflowNode.IsValid())
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: EdNode has no associated Dataflow node"));
-		return;
-	}
-
-	UDataflow* const Graph = DataflowAgentToolset::GetDataflowFromEdNode(Node);
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: EdNode does not belong to a Dataflow graph"));
-		return;
-	}
-
-	TArray<FString> ValidFunctionNames;
-	FStructProperty* const FunctionProperty = DataflowAgentToolset::FindFunctionProperty(*DataflowNode, FName(*FunctionName), ValidFunctionNames);
-	if (!FunctionProperty)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Function '%s' not found on node '%s'. Valid functions: [%s]"),
-			*FunctionName, *DataflowNode->GetName().ToString(), *FString::Join(ValidFunctionNames, TEXT(", "))));
-		return;
-	}
-
-	// The details panel disables the button when it is read only or its edit condition fails
-	if (FunctionProperty->HasAnyPropertyFlags(CPF_EditConst) ||
-		!EditConditionEvaluator::IsPropertyEditable(FunctionProperty, DataflowNode->TypedScriptStruct(), DataflowNode.Get()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Function '%s' is disabled on node '%s'"),
-			*FunctionName, *DataflowNode->GetName().ToString()));
-		return;
-	}
-
-	// An embedded graph's outer is its host asset, which holds the per-instance overrides
-	UObject* const GraphOuter = Graph->GetOuter();
-	UObject* const Owner = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(GraphOuter) ? GraphOuter : Graph;
-	TSharedPtr<UE::Dataflow::FEngineContext> Context = MakeShared<UE::Dataflow::FEngineContext>(Owner);
-
-	// A fresh context has no other listener, collect its errors to raise them
-	TArray<FString> Errors;
-	const FDelegateHandle OnContextLogHandle = Context->GetOnContextLogMulticast().AddLambda(
-		[&Errors](const UE::Dataflow::FContext::FLogMessage& Message)
-		{
-			if (Message.Severity == EMessageSeverity::Error)
-			{
-				Errors.Add(Message.Text.ToString());
-			}
-		});
-
-	// Notify through the same handler as the details panel
-	UE::Dataflow::FTimestamp LastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
-	FDataflowEditorCommands::ExecuteFunctionProperty(*Node, *FunctionProperty, *Context,
-		[Graph, Node, FunctionProperty, &Context, &LastNodeTimestamp]()
-		{
-			FDataflowEditorCommands::OnPropertyValueChanged(Graph, Context, LastNodeTimestamp, FPropertyChangedEvent(FunctionProperty, EPropertyChangeType::ValueSet), TSet<TObjectPtr<UDataflowEdNode>>{ Node });
-		});
-
-	Context->GetOnContextLogMulticast().Remove(OnContextLogHandle);
-
-	Graph->RefreshEdNode(Node);
-	Graph->MarkPackageDirty();
-
-	if (!Errors.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: %s"), *FString::Join(Errors, TEXT("\n"))));
+		Scripting->ExecuteNodeFunction(DataflowAgentToolset::GetDataflowFromEdNode(Node), DataflowAgentToolset::GetNodePath(Node), FunctionName);
 	}
 }
 
@@ -827,155 +682,46 @@ void UDataflowAgentToolset::ExecuteNodeFunction(UDataflowEdNode* Node, const FSt
 // Connections
 // ---------------------------------------------------------------------------
 
-bool UDataflowAgentToolset::ConnectNodePins(
+void UDataflowAgentToolset::ConnectNodePins(
 	UDataflowEdNode* FromNode, const FString& FromPin,
 	UDataflowEdNode* ToNode,   const FString& ToPin)
 {
-	if (!FromNode)
+	if (!FromNode || !ToNode)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: FromNode is null"));
-		return false;
+		UKismetSystemLibrary::RaiseScriptError(!FromNode ? TEXT("Error: FromNode is null") : TEXT("Error: ToNode is null"));
+		return;
 	}
-	if (!ToNode)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ToNode is null"));
-		return false;
-	}
-
-	UDataflow* FromAsset = DataflowAgentToolset::GetDataflowFromEdNode(FromNode);
-	UDataflow* ToAsset   = DataflowAgentToolset::GetDataflowFromEdNode(ToNode);
-	if (!FromAsset || FromAsset != ToAsset)
+	if (DataflowAgentToolset::GetDataflowFromEdNode(FromNode) != DataflowAgentToolset::GetDataflowFromEdNode(ToNode))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Both nodes must belong to the same Dataflow graph"));
-		return false;
+		return;
 	}
-
-	TSharedPtr<FDataflowNode> SourceDFNode = FromNode->GetDataflowNode();
-	TSharedPtr<FDataflowNode> TargetDFNode = ToNode->GetDataflowNode();
-	if (!SourceDFNode.IsValid() || !TargetDFNode.IsValid())
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Could not retrieve internal Dataflow nodes"));
-		return false;
+		Scripting->AddLink(DataflowAgentToolset::GetDataflowFromEdNode(FromNode),
+			DataflowAgentToolset::GetNodePath(FromNode) + TEXT(".") + FromPin, DataflowAgentToolset::GetNodePath(ToNode) + TEXT(".") + ToPin);
 	}
-
-	FDataflowOutput* Output = SourceDFNode->FindOutput(FName(*FromPin));
-	if (!Output)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Node '%s' has no output pin named '%s'"),
-			*FromNode->GetName(), *FromPin));
-		return false;
-	}
-
-	FDataflowInput* Input = TargetDFNode->FindInput(FName(*ToPin));
-	if (!Input)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Node '%s' has no input pin named '%s'"),
-			*ToNode->GetName(), *ToPin));
-		return false;
-	}
-
-	TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = FromAsset->GetDataflow();
-	if (!DataflowGraph.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Dataflow graph is invalid"));
-		return false;
-	}
-
-	if (!DataflowGraph->CanConnect(*Output, *Input))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Cannot connect pin '%s' on '%s' to pin '%s' on '%s' (type incompatibility)"),
-			*FromPin, *FromNode->GetName(), *ToPin, *ToNode->GetName()));
-		return false;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("ConnectDataflowPinsToolCall"));
-	FromAsset->Modify();
-
-	const bool bConnected = DataflowGraph->Connect(*Output, *Input);
-	if (!bConnected)
-	{
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Failed to connect '%s'.'%s' -> '%s'.'%s'"),
-			*FromNode->GetName(), *FromPin, *ToNode->GetName(), *ToPin));
-		return false;
-	}
-
-	// Sync the visual EdGraph pins
-	FromAsset->RefreshEdNode(FromNode);
-	FromAsset->RefreshEdNode(ToNode);
-	FromAsset->MarkPackageDirty();
-
-	return true;
 }
 
 void UDataflowAgentToolset::DisconnectNodePins(
 	UDataflowEdNode* FromNode, const FString& FromPin,
 	UDataflowEdNode* ToNode,   const FString& ToPin)
 {
-	if (!FromNode)
+	if (!FromNode || !ToNode)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: FromNode is null"));
+		UKismetSystemLibrary::RaiseScriptError(!FromNode ? TEXT("Error: FromNode is null") : TEXT("Error: ToNode is null"));
 		return;
 	}
-	if (!ToNode)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ToNode is null"));
-		return;
-	}
-
-	UDataflow* FromAsset = DataflowAgentToolset::GetDataflowFromEdNode(FromNode);
-	UDataflow* ToAsset   = DataflowAgentToolset::GetDataflowFromEdNode(ToNode);
-	if (!FromAsset || FromAsset != ToAsset)
+	if (DataflowAgentToolset::GetDataflowFromEdNode(FromNode) != DataflowAgentToolset::GetDataflowFromEdNode(ToNode))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Both nodes must belong to the same Dataflow graph"));
 		return;
 	}
-
-	TSharedPtr<FDataflowNode> SourceDFNode = FromNode->GetDataflowNode();
-	TSharedPtr<FDataflowNode> TargetDFNode = ToNode->GetDataflowNode();
-	if (!SourceDFNode.IsValid() || !TargetDFNode.IsValid())
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Could not retrieve internal Dataflow nodes"));
-		return;
+		Scripting->RemoveLink(DataflowAgentToolset::GetDataflowFromEdNode(FromNode),
+			DataflowAgentToolset::GetNodePath(FromNode) + TEXT(".") + FromPin, DataflowAgentToolset::GetNodePath(ToNode) + TEXT(".") + ToPin);
 	}
-
-	FDataflowOutput* Output = SourceDFNode->FindOutput(FName(*FromPin));
-	if (!Output)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Node '%s' has no output pin named '%s'"),
-			*FromNode->GetName(), *FromPin));
-		return;
-	}
-
-	FDataflowInput* Input = TargetDFNode->FindInput(FName(*ToPin));
-	if (!Input)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Node '%s' has no input pin named '%s'"),
-			*ToNode->GetName(), *ToPin));
-		return;
-	}
-
-	TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = FromAsset->GetDataflow();
-	if (!DataflowGraph.IsValid())
-	{
-		return;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("DisconnectDataflowPinsToolCall"));
-	FromAsset->Modify();
-
-	DataflowGraph->Disconnect(Output, Input);
-
-	// Sync the visual EdGraph pins
-	FromAsset->RefreshEdNode(FromNode);
-	FromAsset->RefreshEdNode(ToNode);
-	FromAsset->MarkPackageDirty();
 }
 
 // ---------------------------------------------------------------------------
@@ -984,189 +730,54 @@ void UDataflowAgentToolset::DisconnectNodePins(
 
 FString UDataflowAgentToolset::ListVariables(const UDataflow* Graph)
 {
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
+	{
+		return {};
+	}
 	if (!Graph)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
 		return {};
 	}
 
-	const UPropertyBag* BagStruct = Graph->Variables.GetPropertyBagStruct();
-	if (!BagStruct)
-	{
-		return DataflowAgentToolset::JsonArrayToString({});
-	}
-
 	TArray<TSharedPtr<FJsonValue>> Result;
-	for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+	for (const FDataflowVariableInfo& Variable : Scripting->GetDataflowInfo(const_cast<UDataflow*>(Graph)).Variables)
 	{
 		TSharedPtr<FJsonObject> VarObj = MakeShared<FJsonObject>();
-		VarObj->SetStringField(TEXT("name"), Desc.Name.ToString());
-
-		const UEnum* TypeEnum = StaticEnum<EPropertyBagPropertyType>();
-		VarObj->SetStringField(TEXT("type"), TypeEnum ? TypeEnum->GetNameStringByValue(static_cast<int64>(Desc.ValueType)) : FString::FromInt(static_cast<int32>(Desc.ValueType)));
-
-		if (Desc.ValueTypeObject)
-		{
-			VarObj->SetStringField(TEXT("valueTypeName"), Desc.ValueTypeObject->GetName());
-		}
-
-		TValueOrError<FString, EPropertyBagResult> ValueResult = Graph->Variables.GetValueSerializedString(Desc.Name);
-		if (ValueResult.HasValue())
-		{
-			VarObj->SetStringField(TEXT("value"), ValueResult.GetValue());
-		}
-
+		VarObj->SetStringField(TEXT("name"), Variable.Name);
+		VarObj->SetStringField(TEXT("type"), Variable.DataType);
+		VarObj->SetStringField(TEXT("value"), Variable.DefaultValue);
 		Result.Add(MakeShared<FJsonValueObject>(VarObj));
 	}
-
 	return DataflowAgentToolset::JsonArrayToString(Result);
 }
 
-bool UDataflowAgentToolset::AddVariable(UDataflow* Graph, const FString& Name, const FString& Type)
+FString UDataflowAgentToolset::AddVariable(UDataflow* Graph, const FString& Name, const FString& Type)
 {
-	if (!Graph)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
-		return false;
-	}
-	if (Name.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Name must be provided"));
-		return false;
-	}
 	if (Type.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Type must be provided"));
-		return false;
+		return {};
 	}
-
-	static const TMap<FString, EPropertyBagPropertyType> PrimitiveTypeMap =
-	{
-		{ TEXT("Bool"),   EPropertyBagPropertyType::Bool   },
-		{ TEXT("Int32"),  EPropertyBagPropertyType::Int32  },
-		{ TEXT("Int64"),  EPropertyBagPropertyType::Int64  },
-		{ TEXT("Float"),  EPropertyBagPropertyType::Float  },
-		{ TEXT("Double"), EPropertyBagPropertyType::Double },
-		{ TEXT("Name"),   EPropertyBagPropertyType::Name   },
-		{ TEXT("String"), EPropertyBagPropertyType::String },
-	};
-
-	EPropertyBagPropertyType BagType  = EPropertyBagPropertyType::None;
-	const UObject*           TypeObj  = nullptr;
-
-	if (const EPropertyBagPropertyType* Primitive = PrimitiveTypeMap.Find(Type))
-	{
-		BagType = *Primitive;
-	}
-	else if (Type.StartsWith(TEXT("Object:")))
-	{
-		// "Object:ClassName" or "Object:UMyClass"
-		const FString ClassName = Type.RightChop(7); // strip "Object:"
-		UClass* FoundClass = DataflowAgentToolset::FindClass(FName(*ClassName));
-		if (!FoundClass)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Error: Could not find UClass '%s'"), *ClassName));
-			return false;
-		}
-		BagType = EPropertyBagPropertyType::Object;
-		TypeObj = FoundClass;
-	}
-	else
-	{
-		// Treat as UScriptStruct name (e.g. "Vector", "FVector", "Transform", "FTransform")
-		UScriptStruct* FoundStruct = DataflowAgentToolset::FindNodeStruct(FName(*Type));
-		if (!FoundStruct)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Error: Unknown type '%s'. For primitives use: Bool, Int32, Int64, Float, Double, Name, String. ")
-				TEXT("For structs pass the struct name (e.g. Vector, Transform, Rotator). ")
-				TEXT("For objects use 'Object:ClassName'."), *Type));
-			return false;
-		}
-		BagType = EPropertyBagPropertyType::Struct;
-		TypeObj = FoundStruct;
-	}
-
-	const FName VarName(*Name);
-	if (Graph->Variables.FindPropertyDescByName(VarName) != nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Variable '%s' already exists on this graph"), *Name));
-		return false;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("AddDataflowVariableToolCall"));
-	Graph->Modify();
-
-	Graph->Variables.AddProperties({ FPropertyBagPropertyDesc(VarName, BagType, TypeObj) });
-	Graph->MarkPackageDirty();
-	return true;
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	return Scripting ? Scripting->AddVariable(Graph, Name, DataflowAgentToolset::ToDataflowType(Type), FString()) : FString();
 }
 
 void UDataflowAgentToolset::RemoveVariable(UDataflow* Graph, const FString& Name)
 {
-	if (!Graph)
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
-		return;
+		Scripting->RemoveVariable(Graph, Name);
 	}
-	if (Name.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Name must be provided"));
-		return;
-	}
-
-	const FName VarName(*Name);
-	if (Graph->Variables.FindPropertyDescByName(VarName) == nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Variable '%s' not found on this graph"), *Name));
-		return;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("RemoveDataflowVariableToolCall"));
-	Graph->Modify();
-
-	Graph->Variables.RemovePropertyByName(VarName);
-	Graph->MarkPackageDirty();
 }
 
-bool UDataflowAgentToolset::SetVariable(UDataflow* Graph, const FString& Name, const FString& Value)
+void UDataflowAgentToolset::SetVariable(UDataflow* Graph, const FString& Name, const FString& Value)
 {
-	if (!Graph)
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: No Dataflow asset provided"));
-		return false;
+		Scripting->SetVariableDefaultValue(Graph, Name, Value);
 	}
-	if (Name.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Name must be provided"));
-		return false;
-	}
-
-	const FName VarName(*Name);
-	if (Graph->Variables.FindPropertyDescByName(VarName) == nullptr)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Variable '%s' not found on this graph"), *Name));
-		return false;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("SetDataflowVariableToolCall"));
-	Graph->Modify();
-
-	const EPropertyBagResult SetResult = Graph->Variables.SetValueSerializedString(VarName, Value);
-	if (SetResult != EPropertyBagResult::Success)
-	{
-		Transaction.Cancel();
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: Failed to set variable '%s' to '%s'"), *Name, *Value));
-		return false;
-	}
-
-	Graph->MarkPackageDirty();
-	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1192,6 +803,7 @@ FString UDataflowAgentToolset::AddCommentBox(
 
 	// Compute bounding box around provided nodes
 	int32 MinX = INT_MAX, MinY = INT_MAX, MaxX = INT_MIN, MaxY = INT_MIN;
+	const UEdGraph* EdGraph = nullptr;
 	for (const UDataflowEdNode* Node : Nodes)
 	{
 		if (!Node) continue;
@@ -1201,6 +813,7 @@ FString UDataflowAgentToolset::AddCommentBox(
 		MinY = FMath::Min(MinY, Node->NodePosY);
 		MaxX = FMath::Max(MaxX, Node->NodePosX + NodeW);
 		MaxY = FMath::Max(MaxY, Node->NodePosY + NodeH);
+		EdGraph = EdGraph ? EdGraph : Node->GetGraph();
 	}
 	if (MinX > MaxX || MinY > MaxY)
 	{
@@ -1212,23 +825,15 @@ FString UDataflowAgentToolset::AddCommentBox(
 	MinX -= Padding; MinY -= Padding;
 	MaxX += Padding; MaxY += Padding;
 
-	FScopedTransaction Transaction(INVTEXT("AddDataflowCommentBoxToolCall"));
-
-	UEdGraphNode* CommentBase = UE::Dataflow::FEditAssetUtils::AddNewComment(
-		Graph, FVector2D(MinX, MinY), FVector2D(MaxX - MinX, MaxY - MinY));
-
-	if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(CommentBase))
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
 	{
-		CommentNode->Modify();
-		CommentNode->NodeComment = Comment;
-		CommentNode->CommentColor = Color;
-		Graph->MarkPackageDirty();
-		return CommentNode->NodeGuid.ToString();
+		return {};
 	}
-
-	Transaction.Cancel();
-	UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Failed to create comment node"));
-	return {};
+	const FDataflowNodeInfo CommentInfo = Scripting->AddComment(Graph, DataflowAgentToolset::GetGraphPath(EdGraph), Comment,
+		FVector2D(MinX, MinY), FVector2D(MaxX - MinX, MaxY - MinY), Color);
+	const UEdGraphNode* CommentNode = CommentInfo.Path.IsEmpty() ? nullptr : DataflowAgentToolset::FindEdNode(Graph, CommentInfo);
+	return CommentNode ? CommentNode->NodeGuid.ToString() : FString();
 }
 
 void UDataflowAgentToolset::RemoveCommentBox(UDataflow* Graph, const FString& CommentId)
@@ -1244,31 +849,31 @@ void UDataflowAgentToolset::RemoveCommentBox(UDataflow* Graph, const FString& Co
 		return;
 	}
 
-	// Find the comment node by GUID
-	UEdGraphNode_Comment* FoundComment = nullptr;
-	for (UEdGraphNode* Node : Graph->Nodes)
+	// Find the comment node by GUID, in the main graph and the sub-graphs
+	TArray<const UEdGraph*> EdGraphs = { Graph };
+	for (const TObjectPtr<UDataflowSubGraph>& SubGraph : Graph->GetSubGraphs())
 	{
-		if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
+		if (SubGraph)
 		{
-			if (Comment->NodeGuid.ToString() == CommentId)
+			EdGraphs.Add(SubGraph);
+		}
+	}
+	for (const UEdGraph* EdGraph : EdGraphs)
+	{
+		for (const UEdGraphNode* Node : EdGraph->Nodes)
+		{
+			if (Cast<UEdGraphNode_Comment>(Node) && Node->NodeGuid.ToString() == CommentId)
 			{
-				FoundComment = Comment;
-				break;
+				if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
+				{
+					Scripting->RemoveNodes(Graph, { DataflowAgentToolset::GetNodePath(Node) });
+				}
+				return;
 			}
 		}
 	}
-
-	if (!FoundComment)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Error: No comment node found with ID '%s'"), *CommentId));
-		return;
-	}
-
-	FScopedTransaction Transaction(INVTEXT("RemoveDataflowCommentBoxToolCall"));
-	Graph->Modify();
-	Graph->RemoveNode(FoundComment, /*bBreakLinks=*/false);
-	Graph->MarkPackageDirty();
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		TEXT("Error: No comment node found with ID '%s'"), *CommentId));
 }
 
 // ---------------------------------------------------------------------------
@@ -1277,100 +882,47 @@ void UDataflowAgentToolset::RemoveCommentBox(UDataflow* Graph, const FString& Co
 
 FString UDataflowAgentToolset::ListDataflowCompatibleAssetTypes()
 {
-	TArray<TSharedPtr<FJsonValue>> Result;
-	const UClass* const Interface = UDataflowInstanceInterface::StaticClass();
-
-	for (TObjectIterator<UClass> It; It; ++It)
+	UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting();
+	if (!Scripting)
 	{
-		UClass* const Class = *It;
-		if (Class == Interface) continue;
-		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Interface)) continue;
-		if (!Class->ImplementsInterface(Interface)) continue;
+		return {};
+	}
 
+	TArray<TSharedPtr<FJsonValue>> Result;
+	for (const FDataflowAssetClassInfo& ClassInfo : Scripting->ListDataflowAssetClasses())
+	{
+		if (!ClassInfo.bCanCreate)
+		{
+			continue;
+		}
+		const UClass* Class = ClassInfo.Class;
 		TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
 		Entry->SetStringField(TEXT("className"), Class->GetName());
 		Entry->SetStringField(TEXT("displayName"), Class->GetDisplayNameText().ToString());
 		Entry->SetStringField(TEXT("modulePath"), Class->GetPathName());
 		Result.Add(MakeShared<FJsonValueObject>(Entry));
 	}
-
 	return DataflowAgentToolset::JsonArrayToString(Result);
 }
 
 namespace DataflowAgentToolset
 {
-	/**
-	 * Shared implementation for CreateDataflowCompatibleAsset and
-	 * CreateDataflowCompatibleAssetFromTemplate. Pass nullptr for TemplatePath when
-	 * no template is desired (the embedded graph is still created, empty).
-	 */
+	/** Shared implementation for CreateDataflowCompatibleAsset and CreateDataflowCompatibleAssetFromTemplate */
 	static FString CreateDataflowCompatibleAssetImpl(
 		const FString& ClassName,
 		const FString& Name,
 		const FString& Path,
-		const FString* TemplatePath)
+		const FString& TemplateId)
 	{
 		if (Name.IsEmpty())
 		{
 			UKismetSystemLibrary::RaiseScriptError(TEXT("Name parameter must be provided"));
 			return {};
 		}
-
 		UClass* const Class = ResolveDataflowCompatibleClass(ClassName);
-		if (!Class)
-		{
-			return {};
-		}
-
-		const FString TargetPath = Path.IsEmpty() ? TEXT("/Game") : Path;
-		const FString FullPath = TargetPath / Name;
-
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		FString UniquePackageName;
-		FString UniqueAssetName;
-		AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), UniquePackageName, UniqueAssetName);
-		const FString PackagePath = FPackageName::GetLongPackagePath(UniquePackageName);
-
-		if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
-		{
-			return {};
-		}
-
-		UPackage* const Package = CreatePackage(*UniquePackageName);
-		if (!Package)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Could not create package '%s'"), *UniquePackageName));
-			return {};
-		}
-
-		// FactoryCreateNew requires a non-null TemplatePath pointer to take the
-		// embedded-Dataflow path (see AssetDefinition_DataflowAsset.cpp:650). An
-		// empty string falls through to a fresh empty graph; a non-empty string
-		// loads and duplicates the template.
-		const FString EmptyTemplatePath;
-		const FString* const PathToUse = TemplatePath ? TemplatePath : &EmptyTemplatePath;
-		constexpr EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
-
-		UObject* const NewAsset = UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(
-			Class,
-			Package,
-			FName(*UniqueAssetName),
-			Flags,
-			PathToUse,
-			/*bEmbedDataflow=*/true,
-			/*AssetPrefix=*/nullptr);
-
-		if (!NewAsset)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Could not create asset '%s' of class '%s'"), *UniqueAssetName, *ClassName));
-			return {};
-		}
-
-		FAssetRegistryModule::AssetCreated(NewAsset);
-		NewAsset->MarkPackageDirty();
-		return NewAsset->GetPathName();
+		UDataflowScriptingSubsystem* Scripting = Class ? GetScripting() : nullptr;
+		const UObject* Asset = Scripting ? Scripting->CreateAssetWithDataflow(Class, MakeUniquePackageName(Name, Path), TemplateId) : nullptr;
+		return Asset ? Asset->GetPathName() : FString();
 	}
 }
 
@@ -1379,7 +931,7 @@ FString UDataflowAgentToolset::CreateDataflowCompatibleAsset(
 	const FString& Name,
 	const FString& Path)
 {
-	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, /*TemplatePath=*/nullptr);
+	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, FString());
 }
 
 FString UDataflowAgentToolset::CreateDataflowCompatibleAssetFromTemplate(
@@ -1388,7 +940,7 @@ FString UDataflowAgentToolset::CreateDataflowCompatibleAssetFromTemplate(
 	const FString& Path,
 	const FString& TemplateId)
 {
-	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, &TemplateId);
+	return DataflowAgentToolset::CreateDataflowCompatibleAssetImpl(ClassName, Name, Path, TemplateId);
 }
 
 // ---------------------------------------------------------------------------
@@ -1400,88 +952,39 @@ FString UDataflowAgentToolset::ListDataflowTemplatesForAssetClass(
 	const bool bIncludeBlank)
 {
 	UClass* const Class = DataflowAgentToolset::ResolveDataflowCompatibleClass(ClassName);
-	if (!Class)
+	UDataflowScriptingSubsystem* Scripting = Class ? DataflowAgentToolset::GetScripting() : nullptr;
+	if (!Scripting)
 	{
 		return {};
 	}
 
-	const TArray<FDataflowTemplateOption> Options =
-		FDataflowTemplateRegistry::Get().GetTemplateOptions(Class, bIncludeBlank);
-
 	TArray<TSharedPtr<FJsonValue>> Result;
-	Result.Reserve(Options.Num());
-	for (const FDataflowTemplateOption& Option : Options)
+	auto AddEntry = [&Result](const FString& TemplateId, const FString& DisplayName, const FString& ToolTip)
 	{
 		TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
-		Entry->SetStringField(TEXT("templateId"), Option.TemplateId.ToString());
-		Entry->SetStringField(TEXT("displayName"), Option.DisplayName.ToString());
-		Entry->SetStringField(TEXT("tooltip"), Option.Tooltip.ToString());
+		Entry->SetStringField(TEXT("templateId"), TemplateId);
+		Entry->SetStringField(TEXT("displayName"), DisplayName);
+		Entry->SetStringField(TEXT("tooltip"), ToolTip);
 		Result.Add(MakeShared<FJsonValueObject>(Entry));
+	};
+	if (bIncludeBlank)
+	{
+		// An empty id gives an empty graph, in AssignDataflowTemplate and CreateDataflowCompatibleAssetFromTemplate
+		AddEntry(FString(), TEXT("Blank"), TEXT("An empty Dataflow graph"));
 	}
-
+	for (const FDataflowTemplateInfo& Template : Scripting->ListDataflowTemplates(Class))
+	{
+		AddEntry(Template.TemplatePath, Template.DisplayName, Template.ToolTip);
+	}
 	return DataflowAgentToolset::JsonArrayToString(Result);
 }
 
-bool UDataflowAgentToolset::AssignDataflowTemplate(UObject* Asset, const FString& TemplateId)
+void UDataflowAgentToolset::AssignDataflowTemplate(UObject* Asset, const FString& TemplateId)
 {
-	if (!Asset)
+	if (UDataflowScriptingSubsystem* Scripting = DataflowAgentToolset::GetScripting())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset parameter must be provided"));
-		return false;
+		Scripting->SetDataflowFromTemplate(Asset, TemplateId);
 	}
-
-	if (!Asset->GetClass()->ImplementsInterface(UDataflowInstanceInterface::StaticClass()))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Asset '%s' is not Dataflow-compatible (does not implement IDataflowInstanceInterface)"),
-			*Asset->GetName()));
-		return false;
-	}
-
-	// Load the template if a non-empty id was supplied. An empty id means "blank graph",
-	// matching the picker's NAME_None convention (AssetDefinition_DataflowAsset.cpp:255).
-	UDataflow* Source = nullptr;
-	if (!TemplateId.IsEmpty())
-	{
-		Source = LoadObject<UDataflow>(nullptr, *TemplateId);
-		if (!Source)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Could not load Dataflow template '%s'"), *TemplateId));
-			return false;
-		}
-	}
-
-	FScopedTransaction Transaction(INVTEXT("AssignDataflowTemplateToolCall"));
-	Asset->Modify();
-
-	// Mirror AssetDefinition_DataflowAsset.cpp:259-273: duplicate the template into the
-	// asset (or create a fresh empty graph), strip standalone flags, set transactional,
-	// and wire it up via the InstanceUtils helper.
-	UDataflow* const Embedded = Source
-		? DuplicateObject<UDataflow>(Source, Asset, TEXT("EmbeddedDataflow"))
-		: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), TEXT("EmbeddedDataflow"), RF_Transactional);
-
-	if (!Embedded)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to create embedded Dataflow"));
-		return false;
-	}
-
-	if (Source)
-	{
-		Embedded->ClearFlags(RF_Public | RF_Standalone);
-		Embedded->SetFlags(RF_Transactional);
-	}
-
-	if (!UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(Embedded, Asset))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to assign embedded Dataflow to asset"));
-		return false;
-	}
-
-	Asset->MarkPackageDirty();
-	return true;
 }
 
 bool UDataflowAgentToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const

@@ -8,56 +8,73 @@
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowInstance.h"
+#include "Dataflow/DataflowScriptingSubsystem.h"
+#include "Dataflow/DataflowSubGraph.h"
+#include "Editor.h"
 
 #include "HAL/PlatformApplicationMisc.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
-#include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorBlueprintLibrary)
 
+namespace UE::Dataflow::EditorBlueprintLibrary::Private
+{
+	UDataflowScriptingSubsystem* GetScripting()
+	{
+		return GEditor ? GEditor->GetEditorSubsystem<UDataflowScriptingSubsystem>() : nullptr;
+	}
+
+	/** The path UDataflowScriptingSubsystem takes for a node: its name, prefixed with its sub-graph's if it is in one */
+	FString GetNodePath(const UDataflow* Dataflow, FName NodeName)
+	{
+		const TSharedPtr<const UE::Dataflow::FGraph> Graph = Dataflow->GetDataflow();
+		const TSharedPtr<const FDataflowNode> Node = Graph ? Graph->FindBaseNode(NodeName) : nullptr;
+		const UDataflowEdNode* EdNode = Node ? Dataflow->FindEdNodeByDataflowNodeGuid(Node->GetGuid()).Get() : nullptr;
+		const UDataflowSubGraph* SubGraph = EdNode ? Cast<UDataflowSubGraph>(EdNode->GetGraph()) : nullptr;
+		return SubGraph ? SubGraph->GetName() / NodeName.ToString() : NodeName.ToString();
+	}
+}
+
 FName UDataflowEditorBlueprintLibrary::AddDataflowNode(UDataflow* Dataflow, FName NodeTypeName, FName BaseName, FVector2D Location)
 {
-	FName NewNodeName;
-	if (Dataflow)
+	using namespace UE::Dataflow::EditorBlueprintLibrary::Private;
+
+	UDataflowScriptingSubsystem* Scripting = GetScripting();
+	if (!Dataflow || !Scripting)
 	{
-		UDataflowEdNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Dataflow, Location, BaseName, NodeTypeName, /*FromPin*/ nullptr);
-		if (NewNode)
-		{
-			NewNodeName = NewNode->GetFName();
-		}
+		return NAME_None;
 	}
-	return NewNodeName;
+	const FDataflowNodeInfo Node = Scripting->AddNode(Dataflow, FString(), NodeTypeName.ToString(), BaseName.IsNone() ? FString() : BaseName.ToString(), Location);
+	return Node.Path.IsEmpty() ? NAME_None : FName(*Node.Name);
 }
 
 bool UDataflowEditorBlueprintLibrary::ConnectDataflowNodes(UDataflow* Dataflow, FName FromNodeName, FName OutputName, FName ToNodeName, FName InputName)
 {
-	bool bSuccess = false;
-	if (Dataflow)
+	using namespace UE::Dataflow::EditorBlueprintLibrary::Private;
+
+	UDataflowScriptingSubsystem* Scripting = GetScripting();
+	if (!Dataflow || !Scripting)
 	{
-		if (TSharedPtr<UE::Dataflow::FGraph> Graph = Dataflow->GetDataflow())
-		{
-			TSharedPtr<FDataflowNode> FromNode = Graph->FindBaseNode(FromNodeName);
-			TSharedPtr<FDataflowNode> ToNode = Graph->FindBaseNode(ToNodeName);
-			if (FromNode && ToNode)
-			{
-				FDataflowOutput* Output = FromNode->FindOutput(OutputName);
-				FDataflowInput* Input = ToNode->FindInput(InputName);
-				if (Output && Input)
-				{
-					Dataflow->Modify();
-					if (Graph->Connect(*Output, *Input))
-					{
-						Dataflow->RefreshEdNodeByGuid(FromNode->GetGuid());
-						Dataflow->RefreshEdNodeByGuid(ToNode->GetGuid());
-						bSuccess = true;
-					}
-				}
-			}
-		}
+		return false;
 	}
-	return bSuccess;
+	const FString ToNodePath = GetNodePath(Dataflow, ToNodeName);
+	const FString OutputPinPath = GetNodePath(Dataflow, FromNodeName) + TEXT(".") + OutputName.ToString();
+	const FString InputPinPath = ToNodePath + TEXT(".") + InputName.ToString();
+	auto GetInputLinks = [Scripting, Dataflow, &ToNodePath, &InputPinPath]()
+	{
+		const TArray<FDataflowPinInfo> Pins = Scripting->GetNodeInfo(Dataflow, ToNodePath).Pins;
+		const FDataflowPinInfo* InputPin = Pins.FindByPredicate([&InputPinPath](const FDataflowPinInfo& Pin) { return Pin.Path == InputPinPath && Pin.Direction == TEXT("Input"); });
+		return InputPin ? InputPin->LinkedPinPaths : TArray<FString>();
+	};
+
+	// A failed link leaves the input's previous link, if any, in place.
+	const TArray<FString> LinksBefore = GetInputLinks();
+	Scripting->AddLink(Dataflow, OutputPinPath, InputPinPath);
+	const TArray<FString> LinksAfter = GetInputLinks();
+
+	// Linked directly, or through the conversion node the link can add
+	return LinksAfter.Contains(OutputPinPath) || (!LinksAfter.IsEmpty() && LinksAfter != LinksBefore);
 }
 
 bool UDataflowEditorBlueprintLibrary::AddDataflowFromClipboardContent(UDataflow* Dataflow, const FString& ClipboardContent, FVector2D Location)
@@ -75,26 +92,20 @@ bool UDataflowEditorBlueprintLibrary::AddDataflowFromClipboardContent(UDataflow*
 
 bool UDataflowEditorBlueprintLibrary::SetDataflowNodeProperty(UDataflow* Dataflow, FName NodeName, FName PropertyName, FString Propertyvalue)
 {
-	bool bSuccess = false;
-	if (Dataflow)
+	using namespace UE::Dataflow::EditorBlueprintLibrary::Private;
+
+	UDataflowScriptingSubsystem* Scripting = GetScripting();
+	if (!Dataflow || !Scripting)
 	{
-		if (TSharedPtr<UE::Dataflow::FGraph> Graph = Dataflow->GetDataflow())
-		{
-			if (TSharedPtr<FDataflowNode> Node = Graph->FindBaseNode(NodeName))
-			{
-				if (const FProperty* Property = Node->TypedScriptStruct()->FindPropertyByName(PropertyName))
-				{
-					TUniquePtr<FStructOnScope> StructOnScope(Node->NewStructOnScope());
-					bSuccess = FBlueprintEditorUtils::PropertyValueFromString(Property, Propertyvalue, StructOnScope->GetStructMemory());
-				}
-			}
-		}
+		return false;
 	}
-	return bSuccess;
+	return !Scripting->SetNodeProperties(Dataflow, GetNodePath(Dataflow, NodeName), { { PropertyName.ToString(), Propertyvalue } }).Path.IsEmpty();
 }
 
 bool UDataflowEditorBlueprintLibrary::SetDataflowFromTemplate(UDataflow* DataflowTemplate, UObject* Asset)
 {
+	using namespace UE::Dataflow::EditorBlueprintLibrary::Private;
+
 	if (!Asset)
 	{
 		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Asset is null");
@@ -105,41 +116,8 @@ bool UDataflowEditorBlueprintLibrary::SetDataflowFromTemplate(UDataflow* Dataflo
 		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : DataflowTemplate is null");
 		return false;
 	}
-
-	FScopedTransaction Transaction(INVTEXT("SetDataflowFromTemplate"));
-	Asset->Modify();
-
-	// Generate a unique name
-	const FName DesiredName = TEXT("EmbeddedDataflow");
-	const FName EmbedName = StaticFindObjectFast(UDataflow::StaticClass(), Asset, DesiredName) != nullptr
-		? MakeUniqueObjectName(Asset, UDataflow::StaticClass(), DesiredName)
-		: DesiredName;
-
-	// Duplicate the template 
-	UDataflow* const EmbeddedDataflow = DuplicateObject<UDataflow>(DataflowTemplate, Asset, EmbedName);
-	if (!EmbeddedDataflow)
-	{
-		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Failed to create a Eembedded Dataflow from the template [%ls]", *DataflowTemplate->GetFName().ToString());
-		Transaction.Cancel();
-		return false;
-	}
-
-	// Clear corresponding flags if duplication happened
-	if (DataflowTemplate)
-	{
-		EmbeddedDataflow->ClearFlags(RF_Public | RF_Standalone);
-		EmbeddedDataflow->SetFlags(RF_Transactional);
-	}
-
-	if (!UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(EmbeddedDataflow, Asset))
-	{
-		UE_LOGF(LogDataflowEditor, Warning, "UDataflowEditorBlueprintLibrary::AddDataflowFromTemplate : Failed to add Dataflow from temnplate [%ls] to asset [%ls]", *DataflowTemplate->GetFName().ToString(), *Asset->GetFName().ToString());
-		Transaction.Cancel();
-		return false;
-	}
-
-	Asset->MarkPackageDirty();
-	return true;
+	UDataflowScriptingSubsystem* Scripting = GetScripting();
+	return Scripting && Scripting->SetDataflowFromTemplate(Asset, DataflowTemplate->GetPathName());
 }
 
 UObject* UDataflowEditorBlueprintLibrary::CreateDataflowDerivedAsset(UObject* SourceAsset, const FString& DestinationPackagePath)

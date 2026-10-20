@@ -71,6 +71,9 @@ public:
 
 	UE_API UDataflowAttachment* Create(UObject* Owner);
 
+	/** Whether Create makes an attachment for an owner of this class (registered by name: subclasses are not included). */
+	UE_API bool CanCreate(const UClass* OwnerClass) const;
+
 private:
 	TMap<FName, FCreateAttachmentFunction> CreateFunctionsByName;
 };
