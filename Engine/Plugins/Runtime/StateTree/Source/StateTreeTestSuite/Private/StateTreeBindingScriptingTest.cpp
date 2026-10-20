@@ -2,9 +2,9 @@
 
 #include "StateTreeTest.h"
 #include "StateTreeTestBase.h"
+#include "StateTreeTestScriptErrors.h"
 #include "StateTreeTestTypes.h"
 
-#include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Misc/ScopeExit.h"
@@ -26,14 +26,6 @@ namespace UE::StateTree::Tests
 
 namespace Private
 {
-	/** Runs Call inside a script frame, as Python does, so RaiseScriptError reaches the capture. @return the raised errors, empty when none. */
-	FString CaptureScriptErrors(TFunction<void()>&& Call)
-	{
-		FScopedScriptExceptionCapture Capture;
-		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
-		return Capture.GetCapturedMessage();
-	}
-
 	FString SetBinding(UStateTreeEditorData& EditorData, const FPropertyBindingPath& Target, const FPropertyBindingPath& Source,
 		const TOptional<ETaskCompletionCondition> CompletionCondition = {})
 	{

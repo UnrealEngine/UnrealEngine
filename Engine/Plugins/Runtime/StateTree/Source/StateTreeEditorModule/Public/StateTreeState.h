@@ -261,11 +261,14 @@ public:
 	UE_API void UpdateParametersFromLinkedSubtree();
 	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
+	/** @return The top state of this state's subtree: this state, if it has no parent. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API const UStateTreeState* GetRootState() const;
 	UE_API UStateTreeState* GetNextSiblingState() const;
 	UE_API UStateTreeState* GetNextSelectableSiblingState() const;
 
-	/** @return the path of the state as string. */
+	/** @return The names of the states from the root state down to this one, separated by '/', e.g. "Root/Combat/Attack". For display: names are not escaped and need not be unique. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API FString GetPath() const;
 	
 	/** @return true if the property of specified ID is overridden. */
@@ -302,7 +305,7 @@ public:
 	UE_API bool K2_MoveChildState(UStateTreeState* ChildState, int32 Index);
 
 	/**
-	 * Removes a child state.
+	 * Removes a child state. The removed state no longer has a parent.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Child State", ScriptName = "RemoveChildState"))
@@ -610,7 +613,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	bool bEnabled = true;
 
-	UPROPERTY(meta = (ExcludeFromHash))
+	/** The state this state is a child of. None for a subtree's root state. */
+	UPROPERTY(meta = (ExcludeFromHash, PythonReadOnly))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
 
 private:

@@ -15,6 +15,8 @@
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeNodeClassCache.h"
+#include "StateTreeNodeRulesPrivate.h"
+#include "StateTreePropertyBindings.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeTaskBase.h"
@@ -481,6 +483,11 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 
 UStateTreeState* UStateTreeEditorData::K2_AddSubTree(FName Name, EStateTreeStateType StateType)
 {
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfStateTypeRefused(this, StateType))
+	{
+		return nullptr;
+	}
+
 	return &AddSubTree(Name, StateType);
 }
 
@@ -521,7 +528,7 @@ bool UStateTreeEditorData::K2_RemoveSubTree(UStateTreeState* StateTree)
 
 FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask)
 {
-	if (GlobalTask == nullptr)
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(this, EStateTreeBindableStructSource::GlobalTask, GlobalTask))
 	{
 		return FGuid();
 	}
@@ -535,7 +542,7 @@ FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTask
 
 FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
 {
-	if (GlobalTask == nullptr || !GlobalTask->IsChildOf(FStateTreeTaskBase::StaticStruct()))
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(this, EStateTreeBindableStructSource::GlobalTask, GlobalTask))
 	{
 		return FGuid();
 	}
@@ -547,7 +554,7 @@ FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
 
 FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvaluatorBlueprintBase> Evaluator)
 {
-	if (Evaluator == nullptr)
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(this, EStateTreeBindableStructSource::Evaluator, Evaluator))
 	{
 		return FGuid();
 	}
@@ -561,7 +568,7 @@ FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvalu
 
 FGuid UStateTreeEditorData::K2_AddEvaluator(UScriptStruct* Evaluator)
 {
-	if (Evaluator == nullptr || !Evaluator->IsChildOf(FStateTreeEvaluatorBase::StaticStruct()))
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(this, EStateTreeBindableStructSource::Evaluator, Evaluator))
 	{
 		return FGuid();
 	}

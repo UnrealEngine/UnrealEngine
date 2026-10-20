@@ -8,6 +8,8 @@
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelegates.h"
+#include "StateTreeNodeRulesPrivate.h"
+#include "StateTreePropertyBindings.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeViewModel.h"
 
@@ -687,6 +689,11 @@ UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const ESt
 
 UStateTreeState* UStateTreeState::K2_AddChildState(FName ChildName, EStateTreeStateType StateType)
 {
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfStateTypeRefused(GetTypedOuter<UStateTreeEditorData>(), StateType))
+	{
+		return nullptr;
+	}
+
 	return &AddChildState(ChildName, StateType);
 }
 
@@ -722,6 +729,7 @@ bool UStateTreeState::K2_RemoveChildState(UStateTreeState* ChildState)
 	}
 
 	Children.RemoveAt(Index);
+	ChildState->Parent = nullptr;
 	return true;
 }
 
@@ -746,7 +754,7 @@ void UStateTreeState::AddTransitionImpl(FStateTreeTransition& Transition)
 
 FGuid UStateTreeState::K2_AddEnterCondition(UScriptStruct* EnterCondition)
 {
-	if (EnterCondition  == nullptr || !EnterCondition->IsChildOf(FStateTreeConditionBase::StaticStruct()))
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Condition, EnterCondition))
 	{
 		return FGuid();
 	}
@@ -758,7 +766,7 @@ FGuid UStateTreeState::K2_AddEnterCondition(UScriptStruct* EnterCondition)
 
 FGuid UStateTreeState::K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeConditionBlueprintBase> EnterCondition)
 {
-	if (EnterCondition == nullptr)
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Condition, EnterCondition))
 	{
 		return FGuid();
 	}
@@ -806,7 +814,7 @@ bool UStateTreeState::K2_RemoveEnterCondition(FGuid EnterCondition)
 
 FGuid UStateTreeState::K2_AddTask(UScriptStruct* Task)
 {
-	if (Task == nullptr || !Task->IsChildOf(FStateTreeTaskBase::StaticStruct()))
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Task, Task))
 	{
 		return FGuid();
 	}
@@ -818,7 +826,7 @@ FGuid UStateTreeState::K2_AddTask(UScriptStruct* Task)
 
 FGuid UStateTreeState::K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBase> Task)
 {
-	if (Task == nullptr)
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Task, Task))
 	{
 		return FGuid();
 	}
@@ -866,7 +874,7 @@ bool UStateTreeState::K2_RemoveTask(FGuid Task)
 
 FGuid UStateTreeState::K2_AddConsideration(UScriptStruct* Consideration)
 {
-	if (Consideration == nullptr || !Consideration->IsChildOf(FStateTreeConsiderationBase::StaticStruct()))
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Consideration, Consideration))
 	{
 		return FGuid();
 	}
@@ -878,7 +886,7 @@ FGuid UStateTreeState::K2_AddConsideration(UScriptStruct* Consideration)
 
 FGuid UStateTreeState::K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsiderationBlueprintBase> Consideration)
 {
-	if (Consideration == nullptr)
+	if (UE::StateTree::Editor::Private::RaiseScriptErrorIfBlueprintNodeRefused(GetTypedOuter<UStateTreeEditorData>(), EStateTreeBindableStructSource::Consideration, Consideration))
 	{
 		return FGuid();
 	}

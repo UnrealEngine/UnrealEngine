@@ -51,18 +51,21 @@ public:
 	}
 
 	/** @return True if the execution context can sleep or the next tick delayed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool IsScheduledTickAllowed() const
 	{
 		return false;
 	}
 
 	/** @return True if the state selection behavior is supported. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool IsStateSelectionAllowed(EStateTreeStateSelectionBehavior InBehavior) const
 	{
 		return true;
 	}
 
 	/** @return True if the state type is supported. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool IsStateTypeAllowed(EStateTreeStateType InStateType) const
 	{
 		return true;
@@ -95,36 +98,42 @@ public:
 
 #if WITH_EDITOR
 	/** @return True if enter conditions are allowed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowEnterConditions() const
 	{
 		return true;
 	}
 
 	/** @return True if utility considerations are allowed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowUtilityConsiderations() const
 	{
 		return true;
 	}
 
 	/** @return True if evaluators are allowed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowEvaluators() const
 	{
 		return true;
 	}
 
 	/** @return True if multiple tasks are allowed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowMultipleTasks() const
 	{
 		return true;
 	}
 
 	/** @return True if global parameters for the State Tree are allowed. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowGlobalParameters() const
 	{
 		return true;
 	}
 
 	/** @return True if modifying the tasks completion is allowed. If not allowed, "any" will be used.*/
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
 	virtual bool AllowTasksCompletion() const
 	{
 		return true;
@@ -135,6 +144,25 @@ public:
 	{
 		return true;
 	}
+
+	// IsStructAllowed, IsClassAllowed, IsExternalItemAllowed and GetContextDataDescs cannot be reflected as declared (overrides
+	// dereference the pointer, and a reference or array view cannot be a UFUNCTION parameter or return), so script calls these instead.
+
+	/** @return True if a node (task, condition, evaluator, consideration or property function) of this struct can be added to a tree using this schema. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
+	UE_API bool IsNodeStructAllowed(const UScriptStruct* NodeStruct) const;
+
+	/** @return True if a Blueprint node of this class can be added to a tree using this schema. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
+	UE_API bool IsNodeClassAllowed(const UClass* NodeClass) const;
+
+	/** @return True if nodes can require external data of this struct or class. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
+	UE_API bool IsExternalDataTypeAllowed(const UStruct* DataType) const;
+
+	/** @return The context data the code running a tree with this schema provides, each with whether it is required. */
+	UFUNCTION(Category = "StateTree|Schema", meta = (PythonCallable))
+	UE_API TArray<FStateTreeExternalDataDesc> GetContextDataDescriptors() const;
 #endif // WITH_EDITOR
 };
 

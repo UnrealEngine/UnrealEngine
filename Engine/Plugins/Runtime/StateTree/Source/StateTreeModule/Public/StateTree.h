@@ -443,8 +443,8 @@ private:
 
 	// Data created during compilation, source data in EditorData.
 	
-	/** Schema used to compile the StateTree. */
-	UPROPERTY(Instanced)
+	/** Copy of the editor data's schema made by the last successful compile; None otherwise. Change the editor data's schema and compile: edits to this copy do not reach the editor data and are lost on the next compile. */
+	UPROPERTY(Instanced, meta = (PythonReadOnly))
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
 	/** Runtime frames */
