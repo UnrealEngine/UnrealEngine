@@ -269,12 +269,29 @@ namespace UE::UAF
 		IsBlendingOutStackTop = *IsBlendingOutStackTop.PrevStackEntry;
 	}
 
-	void FUAFAnimGraphUpdateContext::PushWeight(float ChildWeight)
+	void FUAFAnimGraphUpdateContext::PushAbsoluteWeight(float TotalWeight)
 	{
 		// Save the current accumulated weight and push it onto the stack
 		WeightStackTop.PrevStackEntry = new(StackAllocator) FWeightStackEntry(WeightStackTop);
 
 #if DO_CHECK
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPreUpdating(), TEXT("A total weight can only be pushed during PreUpdate or outside of the update traversal."));
+
+		WeightStackTop.Owner = CurrentActiveNode;
+#endif
+
+		// Replace the accumulated weight. The descendants multiply their edge weights into this value
+		WeightStackTop.Weight = TotalWeight;
+	}
+
+	void FUAFAnimGraphUpdateContext::PushRelativeWeight(float ChildWeight)
+	{
+		// Save the current accumulated weight and push it onto the stack
+		WeightStackTop.PrevStackEntry = new(StackAllocator) FWeightStackEntry(WeightStackTop);
+
+#if DO_CHECK
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPreUpdating(), TEXT("A relative weight can only be pushed during PreUpdate or outside of the update traversal."));
+
 		WeightStackTop.Owner = CurrentActiveNode;
 #endif
 
@@ -287,6 +304,7 @@ namespace UE::UAF
 #if DO_CHECK
 		checkf(WeightStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a node weight when none was pushed."));
 		checkf(WeightStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a node weight when the active node isn't the one that pushed it."));
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPostUpdating(), TEXT("A node weight can only be popped during PostUpdate or outside of the update traversal."));
 #endif
 
 		// Restore the parent's accumulated weight
@@ -350,6 +368,7 @@ namespace UE::UAF
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr || PlayRateStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a play rate that it did not pop during its PostUpdate."));
 		checkf(IsBlendingOutStackTop.PrevStackEntry == nullptr || IsBlendingOutStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed the blending out flag that it did not pop during its PostUpdate."));
+		checkf(WeightStackTop.PrevStackEntry == nullptr || WeightStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a weight that it did not pop during its PostUpdate."));
 		checkf(DeltaTimeStackTop.PrevStackEntry == nullptr || DeltaTimeStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a delta time that it did not pop during its PostUpdate."));
 	}
 
@@ -458,7 +477,7 @@ namespace UE::UAF
 				// Note: Per child edge, so if we have a 100 long chain, then an end branch into two separate 100 long chains. This fires 2x.
 				if (Entry->bNeedPushChildEdgeWeight)
 				{
-					Context.PushWeight(Entry->ChildEdgeWeight);
+					Context.PushRelativeWeight(Entry->ChildEdgeWeight);
 				}
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
@@ -550,6 +569,13 @@ namespace UE::UAF
 				UAF_TRACE_TIMELINE_STATE(Context, CurrentNode);
 				UAF_TRACE_ANIMNODE(Context, CurrentNode);
 
+				// If we did a push, then pop to balance PreUpdate as the subtree unwinds
+				// Pop while the node is still post-updating, PopWeight checks this
+				if (Entry->bNeedPushChildEdgeWeight)
+				{
+					Context.PopWeight();
+				}
+
 #if DO_CHECK
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
 				CurrentNode->PostUpdateCounter = Context.GetUpdateCounter();
@@ -579,12 +605,6 @@ namespace UE::UAF
 				}
 #endif
 #endif
-
-				// If we did a push, then pop to balance PreUpdate as the subtree unwinds
-				if (Entry->bNeedPushChildEdgeWeight)
-				{
-					Context.PopWeight();
-				}
 
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;

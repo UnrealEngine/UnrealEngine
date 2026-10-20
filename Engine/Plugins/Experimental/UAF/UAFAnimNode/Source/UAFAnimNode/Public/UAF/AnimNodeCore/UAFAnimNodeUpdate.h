@@ -130,6 +130,22 @@ namespace UE::UAF
 		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopDeltaTime();
 
+		// Pushes a new weight on top of the stack, multiplied with the prior total weight. Read it with GetTotalWeight.
+		// The update traversal pushes the edge weight of every node (see FUAFAnimNode::GetChildBlendWeight)
+		// automatically, so a node does not push its own edge weight.
+		// Nodes must only push during their PreUpdate but the context owner can push at any time
+		UE_API void PushRelativeWeight(float ChildWeight);
+
+		// Pushes a new weight on top of the stack, replacing the prior total weight. Read it with GetTotalWeight.
+		// Use this when a node knows the weight its descendants reach the output with better than the product of
+		// the edge weights. The descendants multiply their own edge weights into this value.
+		// Nodes must only push during their PreUpdate but the context owner can push at any time
+		UE_API void PushAbsoluteWeight(float TotalWeight);
+
+		// Pops the most recent relative or absolute weight from the top of the stack
+		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
+		UE_API void PopWeight();
+
 		// Returns the number of AnimOps the traversal has appended so far, or 0 outside of a traversal
 		// During its PreUpdate, a node reads the index its PreAnimOp is appended at; during its PostUpdate, the
 		// index of its PostAnimOp. A node that runs a FUAFSkipAnimOp computes the jump with this. Only true for a
@@ -224,14 +240,6 @@ namespace UE::UAF
 #endif
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
-
-		// Push weight onto weight stack, multiplicative with prior weight. Access via GetTotalWeight.
-		// Private as only the update pass (friended) should be able to push weights.
-		UE_API void PushWeight(float ChildWeight);
-
-		// Pop weight from weight stack
-		// Private as only the update pass (friended) should be able to pop weights.
-		UE_API void PopWeight();
 
 		struct FScopedTypeStackEntry
 		{
