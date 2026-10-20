@@ -118,13 +118,17 @@ TEST_CASE_NAMED(FTaggedPropertySerializationTest, "CoreUObject::Serialization::T
 			Struct.DeclinedArray[0].Value = 4;
 			Struct.DeclinedArray[1].Value = 5;
 			Struct.Int32Value = 6;
+			Struct.Hybrid.Value = 7;
+			Struct.HybridArray.AddDefaulted(2);
+			Struct.HybridArray[0].Value = 8;
+			Struct.HybridArray[1].Value = 9;
 
 			FMemoryWriter Ar(Data, /*bIsPersistent*/ true);
 			FTestTaggedPropertySerializationSerializeTypes::StaticStruct()->SerializeItem(Ar, &Struct, nullptr);
 		}
 
 		const TMap<FName, EPropertyTagSerializeType> SerializeTypeByName = ReadTagSerializeTypes(Data);
-		REQUIRE(SerializeTypeByName.Num() == 6);
+		REQUIRE(SerializeTypeByName.Num() == 8);
 
 		// A native serializer that declined to serialize wrote tagged properties, so the tag must say so.
 		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Declined"))) == EPropertyTagSerializeType::Property);
@@ -134,6 +138,11 @@ TEST_CASE_NAMED(FTaggedPropertySerializationTest, "CoreUObject::Serialization::T
 		// declining struct of its own while doing so.
 		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Accepted"))) == EPropertyTagSerializeType::BinaryOrNative);
 		CHECK(SerializeTypeByName.FindRef(FName(TEXT("AcceptedNestingDeclined"))) == EPropertyTagSerializeType::BinaryOrNative);
+
+		// A native serializer that wrote data before declining has native data ahead of its tagged properties, so it
+		// must keep the pessimistic format.
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Hybrid"))) == EPropertyTagSerializeType::BinaryOrNative);
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("HybridArray"))) == EPropertyTagSerializeType::BinaryOrNative);
 
 		// An empty container serializes no element, so there is nothing to observe and the predicted format stands.
 		CHECK(SerializeTypeByName.FindRef(FName(TEXT("EmptyDeclinedArray"))) == EPropertyTagSerializeType::BinaryOrNative);
@@ -157,6 +166,10 @@ TEST_CASE_NAMED(FTaggedPropertySerializationTest, "CoreUObject::Serialization::T
 			CHECK(Struct.DeclinedArray[1].Value == 5);
 			CHECK(Struct.EmptyDeclinedArray.IsEmpty());
 			CHECK(Struct.Int32Value == 6);
+			CHECK(Struct.Hybrid.Value == 7);
+			REQUIRE(Struct.HybridArray.Num() == 2);
+			CHECK(Struct.HybridArray[0].Value == 8);
+			CHECK(Struct.HybridArray[1].Value == 9);
 		}
 	}
 }

@@ -96,6 +96,30 @@ struct TStructOpsTypeTraits<FTestTaggedPropertySerializationAcceptedNestingDecli
 	enum { WithSerializer = true };
 };
 
+/** A native serializer that writes data and then declines, appending tagged properties after its own data. */
+USTRUCT()
+struct FTestTaggedPropertySerializationHybrid
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+
+	bool Serialize(FArchive& Ar)
+	{
+		int32 Version = 1;
+		Ar << Version;
+		return false;
+	}
+};
+
+template <>
+struct TStructOpsTypeTraits<FTestTaggedPropertySerializationHybrid> : public TStructOpsTypeTraitsBase2<FTestTaggedPropertySerializationHybrid>
+{
+	enum { WithSerializer = true };
+};
+
 USTRUCT()
 struct FTestTaggedPropertySerializationSerializeTypes
 {
@@ -116,6 +140,12 @@ public:
 
 	UPROPERTY()
 	TArray<FTestTaggedPropertySerializationDeclined> EmptyDeclinedArray;
+
+	UPROPERTY()
+	FTestTaggedPropertySerializationHybrid Hybrid;
+
+	UPROPERTY()
+	TArray<FTestTaggedPropertySerializationHybrid> HybridArray;
 
 	UPROPERTY()
 	int32 Int32Value = 0;

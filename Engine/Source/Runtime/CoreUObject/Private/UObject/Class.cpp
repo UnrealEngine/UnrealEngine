@@ -3477,7 +3477,10 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 		UnderlyingArchive.Preload(this);
 	}
 
+	const bool bTrackSerializeType = UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsTextFormat();
+
 	bool bItemSerialized = false;
+	bool bNativeSerializedData = false;
 	if (bUseNativeSerialization)
 	{
 		// Native serialization is not compatible with custom property lists.
@@ -3485,6 +3488,8 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 
 		UScriptStruct::ICppStructOps* TheCppStructOps = GetCppStructOps();
 		check(TheCppStructOps); // else should not have STRUCT_SerializeNative
+
+		const int64 NativeStartOffset = bTrackSerializeType ? UnderlyingArchive.Tell() : INDEX_NONE;
 
 		if (TheCppStructOps->HasStructuredSerializer())
 		{
@@ -3516,6 +3521,8 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 				}
 			}
 		}
+
+		bNativeSerializedData = bTrackSerializeType && UnderlyingArchive.Tell() != NativeStartOffset;
 	}
 
 	if (!bItemSerialized)
@@ -3538,10 +3545,11 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 		}
 	}
 
-	if (UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsTextFormat())
+	if (bTrackSerializeType)
 	{
 		FPropertyTagScope::NotifySerializeType(UnderlyingArchive,
-			(bItemSerialized || bUseBinarySerialization) ? EPropertyTagSerializeType::BinaryOrNative : EPropertyTagSerializeType::Property);
+			(bItemSerialized || bNativeSerializedData || bUseBinarySerialization)
+				? EPropertyTagSerializeType::BinaryOrNative : EPropertyTagSerializeType::Property);
 	}
 
 	if (StructFlags & STRUCT_PostSerializeNative)
