@@ -51,8 +51,9 @@ public class TraceInsights : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"ContentBrowser",
 					"AssetDefinition",
+					"AssetTools",
+					"ContentBrowser",
 					"Engine",
 					"UnrealEd",
 					"WorkspaceMenuStructure",

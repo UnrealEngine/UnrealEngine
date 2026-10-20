@@ -63,10 +63,12 @@ public:
 	UE_API virtual const FSlateBrush* GetThumbnail(const FAssetData& InAssetData, const FName InClassName) const override;
 
 	UE_API virtual bool GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const override;
+	UE_API virtual bool GetAssetToBrowseTo(const FObjectNode& InObjectNode, FAssetData& OutAsset, FText& OutReason) const override;
 	UE_API virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const override;
 	UE_API virtual TMap<FName, TSharedRef<FActorSet>> MatchNamesToActors(const TArray<FName>& PackageNames) const override;
 
 	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
+	virtual bool SupportsBrowsingToAssets() const override { return true; }
 	UE_API virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const override;
 	UE_API virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const override;
 
@@ -80,6 +82,9 @@ protected:
 	UE_API virtual void ConvertRuntimePathToEditorPath(FString& ObjectPath) const override;
 
 private:
+	bool GetPackageMainAsset(const FString& InObjectPath, FAssetData& OutAsset) const;
+	bool CanBrowseToAsset(const FAssetData& InAssetData, FText& OutReason) const;
+
 	FAssetRegistryModule& AssetRegistryModule;
 	mutable TArray<FEditorAssetInfoCategory> Categories;
 	FEditorAssetInfoCategory DefaultCategory;

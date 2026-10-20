@@ -8,32 +8,37 @@
 
 // CoreUObject
 #include "AssetRegistry/AssetData.h"
+#include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
 
 // AssetDefinition
-#include "Misc/AssetCategoryPath.h"
 #include "AssetDefinitionRegistry.h"
+#include "Misc/AssetCategoryPath.h"
 
 // AssetRegistry
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+
+// AssetTools
+#include "IAssetTools.h"
 
 // ContentBrowser
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 
 // Editor
-#include "UnrealEdGlobals.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
+#include "UnrealEdGlobals.h"
 extern UNREALED_API class UEditorEngine* GEditor;
 
 // TraceInsights
-
 #include "Insights/ObjectProfiler/Common/ObjectToActorResolver.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
+
+#define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::EditorAssetInfoProvider"
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -209,6 +214,63 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FEditorAssetInfoProvider::GetAssetToBrowseTo(const FObjectNode& InObjectNode, FAssetData& OutAsset, FText& OutReason) const
+{
+	OutReason = LOCTEXT("BrowseToAssetNoAsset", "This object has no source asset.");
+
+	FAssetData PackageAsset;
+	const bool bHasPackageAsset = GetPackageMainAsset(InObjectNode.GetObjectPath(), PackageAsset);
+	if (bHasPackageAsset && CanBrowseToAsset(PackageAsset, OutReason))
+	{
+		OutAsset = PackageAsset;
+		return true;
+	}
+
+	const TSharedPtr<FObjectNode> ClassNode = InObjectNode.GetClass();
+	FAssetData ClassAsset;
+	if (ClassNode.IsValid() && GetPackageMainAsset(ClassNode->GetObjectPath(), ClassAsset))
+	{
+		FText ClassReason;
+		if (CanBrowseToAsset(ClassAsset, ClassReason))
+		{
+			OutAsset = ClassAsset;
+			return true;
+		}
+		if (!bHasPackageAsset)
+		{
+			OutReason = ClassReason;
+		}
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FEditorAssetInfoProvider::GetPackageMainAsset(const FString& InObjectPath, FAssetData& OutAsset) const
+{
+	const FString PackageName = FPackageName::ObjectPathToPackageName(InObjectPath);
+
+	TArray<FAssetData> PackageAssets;
+	AssetRegistryModule.Get().GetAssetsByPackageName(FName(PackageName), PackageAssets, true, false);
+
+	TArray<const FAssetData*, TInlineAllocator<4>> PackageAssetPtrs;
+	for (const FAssetData& PackageAsset : PackageAssets)
+	{
+		PackageAssetPtrs.Add(&PackageAsset);
+	}
+
+	const FAssetData* MainAsset = UE::AssetRegistry::GetMostImportantAsset(PackageAssetPtrs, UE::AssetRegistry::EGetMostImportantAssetFlags::RequireOneTopLevelAsset);
+	if (!MainAsset)
+	{
+		return false;
+	}
+	OutAsset = *MainAsset;
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FEditorAssetInfoProvider::FindMatchedAsset(const TArray<FTableTreeNodePtr>& InSelectedNodes, FAssetData& OutAsset) const
 {
 	for (const FTableTreeNodePtr& SelectedNode : InSelectedNodes)
@@ -247,6 +309,24 @@ bool FEditorAssetInfoProvider::GetActors(const FAssetData& InAssetData, TArray<F
 	return !OutActors.IsEmpty();
 }
 #endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FEditorAssetInfoProvider::CanBrowseToAsset(const FAssetData& InAssetData, FText& OutReason) const
+{
+	if (ShouldMaskAssetIdentity(InAssetData))
+	{
+		OutReason = LOCTEXT("BrowseToAssetMasked", "This asset is internal to Fortnite.");
+		return false;
+	}
+	if (!IAssetTools::Get().IsAssetVisible(InAssetData) ||
+		!IContentBrowserSingleton::Get().IsAssetAccessible(FIsAssetAccessibleParams(InAssetData)))
+	{
+		OutReason = LOCTEXT("BrowseToAssetNotVisible", "This asset is not visible in the Content Browser.");
+		return false;
+	}
+	return true;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -340,5 +420,7 @@ void FEditorAssetInfoProvider::ConvertRuntimePathToEditorPath(FString& ObjectPat
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::ObjectProfiler
+
+#undef LOCTEXT_NAMESPACE
 
 #endif // UE_INSIGHTS_WITH_EDITOR_ASSET_INFO

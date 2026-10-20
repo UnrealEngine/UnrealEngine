@@ -89,22 +89,6 @@ public:
 						.ToolTipText(this, &SObjectDetailsViewRow::GetAssetTooltipText)
 					]
 
-					//+ SHorizontalBox::Slot()
-					//.AutoWidth()
-					//.VAlign(VAlign_Center)
-					//.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-					//[
-					//	SNew(SButton)
-					//	.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					//	.ToolTipText(LOCTEXT("BrowseToAssetTooltip", "Browse to asset in Content Browser"))
-					//	.OnClicked(this, &SObjectDetailsViewRow::OnBrowseToAssetClicked)
-					//	.IsEnabled(this, &SObjectDetailsViewRow::IsBrowseToAssetEnabled)
-					//	[
-					//		SNew(SImage)
-					//		.Image(FAppStyle::Get().GetBrush("Icons.BrowseContent"))
-					//	]
-					//]
-
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
@@ -178,26 +162,6 @@ private:
 			? ActorPath.GetAssetPathString()
 			: ActorPath.GetAssetPathString() + TEXT(".") + SubPath;
 		return FText::FromString(Path);
-	}
-
-	bool IsBrowseToAssetEnabled() const
-	{
-		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		return Item.IsValid() && Item->AssetData.IsValid();
-	}
-
-	FReply OnBrowseToAssetClicked()
-	{
-		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
-		if (AssetInfoProvider)
-		{
-			TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-			if (Item)
-			{
-				AssetInfoProvider->BrowseToAsset(*Item);
-			}
-		}
-		return FReply::Handled();
 	}
 
 	bool IsBrowseToActorEnabled() const
@@ -340,6 +304,23 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 					.Text(this, &SObjectDetailsView::GetSubTitleText)
 					.ToolTipText(this, &SObjectDetailsView::GetSubTitleToolTipText)
 					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SButton)
+				.Visibility(this, &SObjectDetailsView::GetBrowseToAssetVisibility)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(this, &SObjectDetailsView::GetBrowseToAssetToolTipText)
+				.OnClicked(this, &SObjectDetailsView::OnBrowseToAssetClicked)
+				.IsEnabled(this, &SObjectDetailsView::IsBrowseToAssetEnabled)
+				[
+					SNew(SImage)
+					.Image(this, &SObjectDetailsView::GetBrowseToAssetIcon)
 				]
 			]
 		]
@@ -628,6 +609,53 @@ const FSlateBrush* SObjectDetailsView::GetThumbnail() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+EVisibility SObjectDetailsView::GetBrowseToAssetVisibility() const
+{
+	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+	return SelectedObjectNode.IsValid() && AssetInfoProvider && AssetInfoProvider->SupportsBrowsingToAssets() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SObjectDetailsView::IsBrowseToAssetEnabled() const
+{
+	return bCanBrowseToSelectedAsset;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetBrowseToAssetToolTipText() const
+{
+	if (bCanBrowseToSelectedAsset)
+	{
+		return FText::Format(LOCTEXT("BrowseToAssetTooltip", "Browse to {0} in Content Browser"), FText::FromName(AssetToBrowseTo.AssetName));
+	}
+	return BrowseToAssetUnavailableReason;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* SObjectDetailsView::GetBrowseToAssetIcon() const
+{
+	return FAppStyle::Get().GetBrush("SystemWideCommands.FindInContentBrowser.Small");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FReply SObjectDetailsView::OnBrowseToAssetClicked()
+{
+	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+	if (AssetInfoProvider && bCanBrowseToSelectedAsset)
+	{
+		FAssetInfoNode AssetInfo;
+		AssetInfo.AssetData = AssetToBrowseTo;
+		AssetInfoProvider->BrowseToAsset(AssetInfo);
+	}
+	return FReply::Handled();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 EVisibility SObjectDetailsView::GetActorsVisibility() const
 {
 	return AssetEntries.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
@@ -648,6 +676,9 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 	SelectedObjectNode = nullptr;
 	SelectedAssetData = FAssetData();
 	SelectedAssetClassName = NAME_None;
+	AssetToBrowseTo = FAssetData();
+	bCanBrowseToSelectedAsset = false;
+	BrowseToAssetUnavailableReason = FText::GetEmpty();
 	AssetEntries.Reset();
 
 	UniqueActorSets.Reset();
@@ -717,6 +748,8 @@ void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode
 		if (AssetInfoProvider)
 		{
 			AssetInfoProvider->GetAssetData(*SelectedObjectNode, SelectedAssetData);
+
+			bCanBrowseToSelectedAsset = AssetInfoProvider->GetAssetToBrowseTo(*SelectedObjectNode, AssetToBrowseTo, BrowseToAssetUnavailableReason);
 		}
 
 		TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass();

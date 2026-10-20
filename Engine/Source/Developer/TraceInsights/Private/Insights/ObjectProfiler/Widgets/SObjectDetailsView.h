@@ -79,6 +79,12 @@ private:
 	FText GetThumbnailToolTipText() const;
 	const FSlateBrush* GetThumbnail() const;
 
+	EVisibility GetBrowseToAssetVisibility() const;
+	bool IsBrowseToAssetEnabled() const;
+	FText GetBrowseToAssetToolTipText() const;
+	const FSlateBrush* GetBrowseToAssetIcon() const;
+	FReply OnBrowseToAssetClicked();
+
 	EVisibility GetActorsVisibility() const;
 
 	void GatherObjectNodesRec(const TSharedPtr<FBaseTreeNode>& Node);
@@ -94,6 +100,9 @@ private:
 	TSharedPtr<FObjectNode> SelectedObjectNode;
 	FAssetData SelectedAssetData;
 	FName SelectedAssetClassName;
+	FAssetData AssetToBrowseTo;
+	bool bCanBrowseToSelectedAsset = false;
+	FText BrowseToAssetUnavailableReason;
 
 	TSet<const FActorSet*> UniqueActorSets;
 

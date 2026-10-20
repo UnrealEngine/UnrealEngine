@@ -108,6 +108,7 @@ public:
 	virtual const FSlateBrush* GetThumbnail(const FAssetData& InAssetData, const FName InClassName) const = 0;
 
 	virtual bool GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const { return false; }
+	virtual bool GetAssetToBrowseTo(const FObjectNode& InObjectNode, FAssetData& OutAsset, FText& OutReason) const { return false; }
 	virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const { return false; }
 
 	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
@@ -115,6 +116,7 @@ public:
 
 	virtual void GetValidationIssues(const FAssetData& InAssetData, TArray<FText>& OutIssues) const {}
 
+	virtual bool SupportsBrowsingToAssets() const { return false; }
 	virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const { return false; }
 	virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const { return false; }
 
