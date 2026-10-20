@@ -115,11 +115,16 @@ namespace ODSCPrivate
 	}
 }
 
-void FODSCClientData::FlushClientPersistentData(const void* ConnectionPtr)
+void FODSCClientData::FlushClientPersistentData(const void* ConnectionPtr, const bool bInResetLoaders)
 {
 	FScopeLock PollablesScopeLock(&ODSCClientPersistentDataLock);
 	int32 NumMapsToDelete = (GODSCNumShaderMapsBeforeGC >= 0) ? ODSCClientPersistentData.MaterialShaderMapsKeptAlive.Num() - GODSCNumShaderMapsBeforeGC : 0;
 	PurgeMaterialShaderMaps(GODSCShaderMapsLifetime, NumMapsToDelete, ODSCClientPersistentData.MaterialShaderMapsKeptAlive);
+
+	if (!bInResetLoaders)
+	{
+		return;
+	}
 
 	// The editor sends a reset before it saves, and a save fails while this server holds the file open.
 	// Release the material files, they are reopened on demand.
@@ -443,7 +448,14 @@ UMaterialInterface* FODSCClientData::TryFindWorldPartitionMaterial(const FSoftOb
 	if (!DynamicMaterialData->PackagePtr)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FODSCClientData_LoadPackage %s"), *DynamicMaterialData->PackageName));
-		DynamicMaterialData->PackagePtr = TStrongObjectPtr<UPackage>(LoadPackage(nullptr, *DynamicMaterialData->PackageName, LOAD_None));
+
+		// Hosted in an editor, the package can be one the editor has open with unsaved edits, which the cleanup must not unload.
+		const bool bOpenInEditor = GIsEditor && !IsRunningCommandlet() && FindPackage(nullptr, *DynamicMaterialData->PackageName) != nullptr;
+		UPackage* const Package = LoadPackage(nullptr, *DynamicMaterialData->PackageName, LOAD_None);
+		if (!bOpenInEditor)
+		{
+			DynamicMaterialData->PackagePtr = TStrongObjectPtr<UPackage>(Package);
+		}
 	}
 
 	TArray<FString> MaterialPathsToTry;

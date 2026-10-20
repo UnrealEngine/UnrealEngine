@@ -6842,8 +6842,16 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		ResourceArray.Add(MaterialResource);
 	}
 
-	// Wait until all compilation is finished and all of the gathered FMaterialResources have their GameThreadShaderMap up to date
-	GShaderCompilingManager->FinishAllCompilation();
+	// Wait for the shader maps of the gathered FMaterialResources only. Waiting for all compilation would also wait for whatever else
+	// is compiling, which in an editor can be a long backlog, for example every material that uses a material function that was just edited.
+	{
+		TArray<FMaterial*> ResourcesToFinish;
+		for (const TPair<FString, TArray<FMaterialResource*>>& CompilingPair : CompilingResources)
+		{
+			ResourcesToFinish.Append(CompilingPair.Value);
+		}
+		FMaterial::FinishCompilation(TEXT("ODSC request"), ResourcesToFinish);
+	}
 
 	// This is heavy handed, but wait until we've set the render thread shader map before proceeding to delete the FMaterialResource below.
 	// This is code that should be run on the cooker so shouldn't be a big deal.

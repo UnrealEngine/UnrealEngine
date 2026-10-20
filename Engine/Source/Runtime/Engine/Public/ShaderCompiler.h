@@ -1716,6 +1716,12 @@ struct FShaderRecompileData
 	/** Optional Array of the loaded materials  */
 	TArray<TStrongObjectPtr<UMaterialInterface>>* LoadedMaterialsToRecompile = nullptr;
 
+	/**
+	 * Skips closing the file handles of the packages of the materials that were compiled and skips requesting a garbage collection.
+	 * Set it when the process also edits those materials, where either would disturb open assets and unsaved changes.
+	 */
+	bool bPreserveLoadedState = false;
+
 #if WITH_EDITOR
 	TFunction<UMaterialInterface*(const FString&)> ODSCCustomLoadMaterial;
 #endif

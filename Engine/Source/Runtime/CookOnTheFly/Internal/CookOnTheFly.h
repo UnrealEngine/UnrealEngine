@@ -49,7 +49,9 @@ enum class ECookOnTheFlyMessage : uint32
 	/* Legacy message for NetworkPlatformFile */
 	NetworkPlatformFile	= 0x80,
 	/* Request for a list of on-disk packages, which may or may not be cooked or cookable for a given platform */
-	GetAllOnDiskPackages = 0x90
+	GetAllOnDiskPackages = 0x90,
+	/* One way message from an ODSC server telling clients that shaders changed. The body is a RecompileShaders command for the client to run (Global, Changed or All, or empty), followed by an array of object paths of the materials and instances that changed. */
+	ODSCShadersChanged = 0xA0
 };
 ENUM_CLASS_FLAGS(ECookOnTheFlyMessage);
 
@@ -78,6 +80,8 @@ inline const TCHAR* LexToString(ECookOnTheFlyMessage Message)
 			return TEXT("RecookPackages");
 		case ECookOnTheFlyMessage::NetworkPlatformFile:
 			return TEXT("NetworkPlatformFile");
+		case ECookOnTheFlyMessage::ODSCShadersChanged:
+			return TEXT("ODSCShadersChanged");
 		default:
 			return TEXT("Unknown");
 	};

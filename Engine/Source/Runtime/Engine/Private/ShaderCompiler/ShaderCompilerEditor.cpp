@@ -237,13 +237,14 @@ static void CompileGlobalShaderMapForRemote(
 	const TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, 
 	const EShaderPlatform ShaderPlatform, 
 	const ITargetPlatform* TargetPlatform,
+	const ITargetPlatform* GlobalShaderMapTargetPlatform,
 	TArray<uint8>* OutArray,
 	const FShaderCompilerFlags& InExtraCompilerFlags = {})
 {
 	UE_LOGF(LogShaders, Display, "Recompiling global shaders.");
 
 	// Kick off global shader recompiles
-	BeginRecompileGlobalShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, InExtraCompilerFlags);
+	BeginRecompileGlobalShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, GlobalShaderMapTargetPlatform, InExtraCompilerFlags);
 
 	// Block on global shaders
 	FinishRecompileGlobalShaders();
@@ -402,7 +403,10 @@ void RecompileShadersForRemote(
 
 					if (MaterialInterface)
 					{
-						ResetLoaders(MaterialInterface->GetPackage());
+						if (!Args.bPreserveLoadedState)
+						{
+							ResetLoaders(MaterialInterface->GetPackage());
+						}
 						Args.LoadedMaterialsToRecompile->Add(MaterialInterface);
 					}
 					else
@@ -424,6 +428,11 @@ void RecompileShadersForRemote(
 			// Only compile for the desired platform if requested
 			if (ShaderPlatform == Args.ShaderPlatform || Args.ShaderPlatform == SP_NumPlatforms)
 			{
+				// A global shader map is rebuilt when it is asked for with another target platform than it was built for.
+				// Hosted in an editor the map the editor renders with is kept, so it is asked for with its own target platform, which is none.
+				const bool bKeepGlobalShaderMap = Args.bPreserveLoadedState && GGlobalShaderMap[ShaderPlatform] != nullptr;
+				const ITargetPlatform* const GlobalShaderMapTargetPlatform = bKeepGlobalShaderMap ? GGlobalShaderTargetPlatform[ShaderPlatform] : TargetPlatform;
+
 				if (Args.CommandType == ODSCRecompileCommand::SingleShader &&
 					Args.ShaderTypesToLoad.Len() > 0)
 				{
@@ -438,7 +447,7 @@ void RecompileShadersForRemote(
 
 					UpdateReferencedUniformBufferNames(ShaderTypes, {}, ShaderPipelineTypes);
 
-					CompileGlobalShaderMapForRemote(ShaderTypes, ShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
+					CompileGlobalShaderMapForRemote(ShaderTypes, ShaderPipelineTypes, ShaderPlatform, TargetPlatform, GlobalShaderMapTargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
 				}
 				else if (Args.CommandType == ODSCRecompileCommand::Global ||
 						 Args.CommandType == ODSCRecompileCommand::Changed)
@@ -459,7 +468,7 @@ void RecompileShadersForRemote(
 
 					UpdateReferencedUniformBufferNames(OutdatedShaderTypes, OutdatedFactoryTypes, OutdatedShaderPipelineTypes);
 
-					CompileGlobalShaderMapForRemote(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
+					CompileGlobalShaderMapForRemote(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, GlobalShaderMapTargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
 				}
 
 				// we only want to actually compile mesh shaders if a client directly requested it
@@ -492,14 +501,17 @@ void RecompileShadersForRemote(
 		}
 	}
 
-	for (UMaterialInterface* MaterialInterface : MaterialsToCompile)
+	if (!Args.bPreserveLoadedState)
 	{
-		if (MaterialInterface)
+		for (UMaterialInterface* MaterialInterface : MaterialsToCompile)
 		{
-			ResetLoaders(MaterialInterface->GetPackage());
+			if (MaterialInterface)
+			{
+				ResetLoaders(MaterialInterface->GetPackage());
+			}
 		}
+		GEngine->ForceGarbageCollection(true);
 	}
-	GEngine->ForceGarbageCollection(true);
 
 	UE_LOGF(LogShaders, Display, "");
 	UE_LOGF(LogShaders, Display, "Compiled %u shaders in %.2f seconds.", GShaderCompilerStats->GetTotalShadersCompiled() - StartTotalShadersCompiled, FPlatformTime::Seconds() - StartTime);

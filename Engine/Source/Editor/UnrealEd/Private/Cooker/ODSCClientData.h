@@ -17,7 +17,8 @@ public:
 	void OnClientConnected(const void* ConnectionPtr);
 	void OnClientDisconnected(const void* ConnectionPtr); 
 	void KeepClientPersistentData(const void* ConnectionPtr, const TArray<TStrongObjectPtr<UMaterialInterface>>& LoadedMaterialsToRecompile);
-	void FlushClientPersistentData(const void* ConnectionPtr);
+	/** bInResetLoaders is false for a server hosted in an editor, where closing the material files would disturb open assets. */
+	void FlushClientPersistentData(const void* ConnectionPtr, const bool bInResetLoaders = true);
 
 	static UMaterialInterface* FindMaterial(const FString& MaterialKey);
 

@@ -202,8 +202,13 @@ FODSCThread::FODSCThread(const FString& HostIP)
 {
 	UE_LOGF(LogODSC, Log, "ODSC Thread active.");
 
-	bHasDefaultConnection = (FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")).GetDefaultServerConnection() != nullptr);
-	if (!bHasDefaultConnection)
+	const TSharedPtr<UE::Cook::ICookOnTheFlyServerConnection> DefaultConnection = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")).GetDefaultServerConnection();
+	bHasDefaultConnection = (DefaultConnection != nullptr);
+	if (bHasDefaultConnection)
+	{
+		ListenToServerMessages(*DefaultConnection);
+	}
+	else
 	{
 		ConnectToODSCHost();
 	}
@@ -212,6 +217,9 @@ FODSCThread::FODSCThread(const FString& HostIP)
 FODSCThread::~FODSCThread()
 {
 	StopThread();
+
+	// Joins the receive thread of the connection this object owns before the rest of the object goes away.
+	CookOnTheFlyServerConnection.Reset();
 
 	// Requests abandoned by an exiting thread are pushed back onto the pending lists, so they are only freed here.
 	FODSCMessageHandler* QueuedHandler = nullptr;
@@ -251,7 +259,59 @@ bool FODSCThread::ConnectToODSCHost()
 		UE_LOGF(LogODSC, Warning, "Failed to connect to cook on the fly server.");
 		return false;
 	}
+	ListenToServerMessages(*CookOnTheFlyServerConnection);
 	return CookOnTheFlyServerConnection != nullptr && CookOnTheFlyServerConnection->IsConnected();
+}
+
+void FODSCThread::ListenToServerMessages(UE::Cook::ICookOnTheFlyServerConnection& Connection)
+{
+	// This runs on the receive thread of the connection. The callback is not removed from a connection this object does not own, since
+	// changing the callbacks of another thread's connection while it broadcasts would race. It stays bound and does nothing once the sink is gone.
+	Connection.OnMessage().AddLambda([WeakSink = ServerMessageSink.ToWeakPtr()](const UE::Cook::FCookOnTheFlyMessage& Message)
+		{
+			if (Message.GetMessageType() != UE::Cook::ECookOnTheFlyMessage::ODSCShadersChanged)
+			{
+				return;
+			}
+
+			const TSharedPtr<FServerMessageSink, ESPMode::ThreadSafe> Sink = WeakSink.Pin();
+			if (!Sink.IsValid())
+			{
+				return;
+			}
+
+			FString Command;
+			TArray<FString> ObjectPaths;
+			{
+				TUniquePtr<FArchive> Ar = Message.ReadBody();
+				*Ar << Command;
+				*Ar << ObjectPaths;
+			}
+
+			if (!Command.IsEmpty())
+			{
+				Sink->Commands.Enqueue(MoveTemp(Command));
+			}
+			for (FString& ObjectPath : ObjectPaths)
+			{
+				Sink->ObjectPaths.Enqueue(MoveTemp(ObjectPath));
+			}
+		});
+}
+
+void FODSCThread::GetChangedShaders(TArray<FString>& OutCommands, TArray<FString>& OutObjectPaths)
+{
+	FString Command;
+	while (ServerMessageSink->Commands.Dequeue(Command))
+	{
+		OutCommands.AddUnique(MoveTemp(Command));
+	}
+
+	FString ObjectPath;
+	while (ServerMessageSink->ObjectPaths.Dequeue(ObjectPath))
+	{
+		OutObjectPaths.AddUnique(MoveTemp(ObjectPath));
+	}
 }
 
 bool FODSCThread::CheckODSCConnection()
@@ -322,6 +382,34 @@ void FODSCThread::ResetMaterialsODSCData(EShaderPlatform InShaderPlatform)
 				UpdateContext.AddMaterialInterface(Material);
 			}
 		}
+	}
+#endif
+}
+
+void FODSCThread::ResetMaterialsODSCData(EShaderPlatform InShaderPlatform, TConstArrayView<UMaterialInterface*> InMaterials)
+{
+#if WITH_ODSC
+	FlushRenderingCommands();
+
+	FWriteScopeLock WriteLock(RequestHashesRWLock);
+
+	// This will stop the rendering thread, and reattach only the components that use these materials, in the destructor.
+	FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::Default);
+	for (UMaterialInterface* Material : InMaterials)
+	{
+		const FMaterialResource* MaterialResource = Material->GetMaterialResource(InShaderPlatform);
+		if (MaterialResource)
+		{
+			RequestHashes.Remove(FName(MaterialResource->GetFullPath()));
+			if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
+			{
+				ShaderMap->SetIsFromODSC(false);
+			}
+
+			// Marked directly because the material name the last console command recompiled is not this one.
+			MaterialResource->SetODSCMetaData((uint8)EODSCMetaDataType::IsDependentOnMaterialName);
+		}
+		UpdateContext.AddMaterialInterface(Material);
 	}
 #endif
 }

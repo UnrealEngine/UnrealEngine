@@ -19,6 +19,9 @@
 #include "Engine/Console.h"
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "RHIShaderPlatform.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY(LogODSC);
 
@@ -30,6 +33,14 @@ static TAutoConsoleVariable<int32> CVarODSCRecompileMode(
 	TEXT("Highly experimental - Changes how recompileshaders behaves in cooked build\n")
 	TEXT("0 (legacy): Gathers all visible materials in a single frame and compiles all permutations for them\n")
 	TEXT("1 (default): Compile only the permutations that are requested by the renderer. Faster iteration but more prone to hitching because of MDC recaching\n")
+	);
+
+static TAutoConsoleVariable<int32> CVarODSCAcceptServerSend(
+	TEXT("ODSC.AcceptServerSend"),
+	1,
+	TEXT("Whether this client recompiles the materials an ODSC server says were edited, which is what the Send buttons of the editor do.\n")
+	TEXT("0 ignores them, which is useful while measuring so a send does not disturb a capture.\n")
+	TEXT("1 (default) recompiles the edited materials and the instances that depend on them\n")
 	);
 
 static int32 GODSCUseDefaultMaterialOnRecompile = 0;
@@ -66,7 +77,102 @@ public:
 		}
 #endif
 	}
+
+	static void RequestMaterialsRecompile(FODSCManager& InManager, TConstArrayView<FString> InObjectPaths);
+	static void RunServerCommand(FODSCManager& InManager, FString const& InCommand);
 };
+
+// Recompiles the materials at these object paths and every instance that depends on them, because a server said they were edited.
+// Only these materials are reset, unlike the RecompileShaders Material console command which resets all of them.
+void FODSCManagerAccess::RequestMaterialsRecompile(FODSCManager& InManager, TConstArrayView<FString> InObjectPaths)
+{
+#if WITH_ODSC
+	if (!InManager.IsHandlingRequests() || CVarODSCAcceptServerSend.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+
+	TSet<UMaterialInterface*> Targets;
+	for (FString const& ObjectPath : InObjectPaths)
+	{
+		if (UMaterialInterface* Material = FindObject<UMaterialInterface>(nullptr, *ObjectPath))
+		{
+			Targets.Add(Material);
+		}
+	}
+	if (Targets.IsEmpty())
+	{
+		UE_LOGF(LogODSC, Display, "Server sent %d edited material(s), none of them is loaded here", InObjectPaths.Num());
+		return;
+	}
+
+	// An instance of an edited material, or of an edited instance, compiles different shaders now too.
+	const TArray<UMaterialInterface*> EditedMaterials = Targets.Array();
+	for (TObjectIterator<UMaterialInstance> It; It; ++It)
+	{
+		UMaterialInstance* Instance = *It;
+		if (Targets.Contains(Instance))
+		{
+			continue;
+		}
+		for (UMaterialInterface* EditedMaterial : EditedMaterials)
+		{
+			if (Instance->IsDependent(EditedMaterial))
+			{
+				Targets.Add(Instance);
+				break;
+			}
+		}
+	}
+
+	const EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
+	const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
+	const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+	const TArray<UMaterialInterface*> TargetMaterials = Targets.Array();
+
+	UE_LOGF(LogODSC, Display, "Server sent %d edited material(s), recompiling %d with their instances", EditedMaterials.Num(), TargetMaterials.Num());
+
+	InManager.ClearErrorMessage();
+	InManager.Thread->AddRequest(TArray<FString>(), FString(), ShaderPlatform, FeatureLevel, QualityLevel, ODSCRecompileCommand::ResetMaterialCache);
+
+	if (CVarODSCRecompileMode.GetValueOnAnyThread() > 0)
+	{
+		InManager.Thread->ResetMaterialsODSCData(ShaderPlatform, TargetMaterials);
+	}
+	else
+	{
+		TArray<FString> MaterialsToCompile;
+		for (UMaterialInterface const* Material : TargetMaterials)
+		{
+			MaterialsToCompile.Add(Material->GetPathName());
+		}
+		InManager.Thread->AddRequest(MaterialsToCompile, FString(), ShaderPlatform, FeatureLevel, QualityLevel, ODSCRecompileCommand::Material);
+	}
+#endif
+}
+
+// Runs a RecompileShaders command because a server asked for it. Only Global, Changed and All are accepted.
+void FODSCManagerAccess::RunServerCommand(FODSCManager& InManager, FString const& InCommand)
+{
+#if WITH_ODSC
+	if (!InManager.IsHandlingRequests() || CVarODSCAcceptServerSend.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+
+	// A server is not allowed to run any command, only the ones that refresh shaders without taking an argument.
+	if (!InCommand.Equals(TEXT("Global"), ESearchCase::IgnoreCase)
+		&& !InCommand.Equals(TEXT("Changed"), ESearchCase::IgnoreCase)
+		&& !InCommand.Equals(TEXT("All"), ESearchCase::IgnoreCase))
+	{
+		UE_LOGF(LogODSC, Warning, "Ignoring the command '%ls' from the server, only Global, Changed and All are accepted", *InCommand);
+		return;
+	}
+
+	UE_LOGF(LogODSC, Display, "Server asked for RecompileShaders %ls", *InCommand);
+	RecompileShaders(*InCommand, *GLog);
+#endif
+}
 
 static FAutoConsoleCommand ODSCLogMissedMaterialsCmd(
 	TEXT("odsc.logmissedmaterials"),
@@ -213,6 +319,19 @@ bool FODSCManager::Tick(float DeltaSeconds)
 			ProcessCookOnTheFlyShaders(false, CompletedRequest->GetMeshMaterialMaps(), CompletedRequest->GetMaterialsToLoad(), CompletedRequest->GetGlobalShaderMap(), CompletedRequest->GetShaderPlatform());
 			delete CompletedRequest;
 		}
+
+		TArray<FString> ServerCommands;
+		TArray<FString> ChangedMaterialPaths;
+		Thread->GetChangedShaders(ServerCommands, ChangedMaterialPaths);
+		for (FString const& ServerCommand : ServerCommands)
+		{
+			FODSCManagerAccess::RunServerCommand(*this, ServerCommand);
+		}
+		if (!ChangedMaterialPaths.IsEmpty())
+		{
+			FODSCManagerAccess::RequestMaterialsRecompile(*this, ChangedMaterialPaths);
+		}
+
 		// keep ticking
 		return true;
 	}
@@ -363,6 +482,13 @@ bool FODSCManager::ShouldForceRecompileInternal(const FMaterialShaderMap* Materi
 	if (Material->IsDefaultMaterial() && !Material->IsLightFunction())
 	{
 		return false;
+	}
+
+	// A material a server said was edited is marked directly, whatever the last RecompileShaders Material command named.
+	// This has to come before the cook on the fly check below, which otherwise keeps the cooked shaders of a client that never ran such a command.
+	if ((EODSCMetaDataType)Material->GetODSCMetaData() == EODSCMetaDataType::IsDependentOnMaterialName)
+	{
+		return true;
 	}
 
 	if (!MaterialNameToRecompile.IsNone())

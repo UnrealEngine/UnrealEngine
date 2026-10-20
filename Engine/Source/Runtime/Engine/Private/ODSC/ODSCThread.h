@@ -15,6 +15,7 @@ class FRunnableThread;
 class FMaterialShaderMap;
 class FMaterialShaderMapId;
 class FPrimitiveSceneInfo;
+class UMaterialInterface;
 
 namespace UE
 {
@@ -192,6 +193,15 @@ public:
 
 	void ResetMaterialsODSCData(EShaderPlatform InShaderPlatform);
 
+	/**
+	 * Same as above for only these materials, so a material the server says was edited does not reset the state of every other material.
+	 * Their next draw requests its permutations again. Game thread only.
+	 */
+	void ResetMaterialsODSCData(EShaderPlatform InShaderPlatform, TConstArrayView<UMaterialInterface*> InMaterials);
+
+	/** Takes what a server asked this client to update since the last call: RecompileShaders commands to run, and materials by object path. Game thread only. */
+	void GetChangedShaders(TArray<FString>& OutCommands, TArray<FString>& OutObjectPaths);
+
 	bool CheckIfRequestAlreadySent(const TArray<FShaderId>& RequestShaderIds, const FMaterial* Material) const;
 	const FString& GetODSCHostIP() const { return ODSCHostIP; };
 
@@ -223,6 +233,9 @@ private:
 
 	bool ConnectToODSCHost();
 	bool CheckODSCConnection();
+
+	/** Queues what a server sends on this connection, which the game thread acts on. */
+	void ListenToServerMessages(UE::Cook::ICookOnTheFlyServerConnection& Connection);
 
 	/**
 	 * Threaded requests that are waiting to be processed on the ODSC thread.
@@ -312,6 +325,21 @@ private:
 
 	TArray<FODSCMessageHandler*> PendingRequestsMaterialAndGlobal;
 	TArray<FODSCMessageHandler*> PendingRequestsPipeline;
+
+	/**
+	 * What servers asked this client to update, queued by the receive thread of a connection and taken by the game thread. The message
+	 * callbacks hold it weakly. The default connection is shared and outlives this object, and a callback that is running when this
+	 * object is destroyed keeps the sink alive until it returns, then later callbacks find it gone and do nothing.
+	 */
+	struct FServerMessageSink
+	{
+		/** RecompileShaders commands to run. */
+		TQueue<FString, EQueueMode::Mpsc> Commands;
+
+		/** Object paths of the materials that were edited. */
+		TQueue<FString, EQueueMode::Mpsc> ObjectPaths;
+	};
+	TSharedRef<FServerMessageSink, ESPMode::ThreadSafe> ServerMessageSink = MakeShared<FServerMessageSink, ESPMode::ThreadSafe>();
 
 	/** Special connection to the cooking server.  This is only used to send recompileshaders commands on. */
 	TUniquePtr<UE::Cook::ICookOnTheFlyServerConnection> CookOnTheFlyServerConnection;
