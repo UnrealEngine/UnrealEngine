@@ -675,6 +675,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 #endif
 
+	// Flip geometry normal towards the ray on back face hits, matching MaterialParameters.WorldNormal which is flipped by TwoSidedSign
+	if (!IsFrontFaceHit())
+	{
+		GeoNormal = -GeoNormal;
+	}
+
 	float Dither = 0.5f;
 	bool bIsLumenPayload = PackedPayload.IsLumenPayload();
 	uint GPUSceneInstanceId = 0;

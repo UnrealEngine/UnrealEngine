@@ -910,19 +910,11 @@ float3 CalculateLightingAtHit(
 	}
 	else
 	{
-		float3 RayHitGeometryWorldNormal = Payload.GetGeometryNormal();
-
-		// Reverse surface cache lookup normal to match non hit lighting path (usually surface cache is only valid on front faces)
-		if (Payload.IsTwoSided() && !Payload.IsFrontFace())
-		{
-			RayHitGeometryWorldNormal = -RayHitGeometryWorldNormal;
-		}
-
 		FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
 			Ray,
 			Context,
 			RayHitTranslatedWorldPosition,
-			RayHitGeometryWorldNormal,
+			Payload.GetGeometryNormal(),
 			Payload.HitT,
 			Payload.GetSceneInstanceIndex());
 

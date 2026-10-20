@@ -322,12 +322,6 @@ bool IsValidHit(FPackedMaterialClosestHitPayload Payload)
 	return Payload.IsHit() && (Payload.IsFrontFace() || Payload.IsTwoSided());
 }
 
-float3 GetHitGeometryNormal(FPackedMaterialClosestHitPayload Payload)
-{
-	// Payload doesn't automatically flip it on two-sided hits
-	return Payload.IsFrontFace() ? Payload.GetGeometryNormal() : -Payload.GetGeometryNormal();
-}
-
 // Radiance arriving along a material ray, read from the cache at its hit point
 float3 GetMaterialRayRadiance(FRayDesc Ray, FPackedMaterialClosestHitPayload Payload)
 {
@@ -337,7 +331,7 @@ float3 GetMaterialRayRadiance(FRayDesc Ray, FPackedMaterialClosestHitPayload Pay
 	{
 		if (IsValidHit(Payload))
 		{
-			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, GetHitGeometryNormal(Payload), /*Random*/ 0.5f);
+			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, Payload.GetGeometryNormal(), /*Random*/ 0.5f);
 			RayRadiance = WorldCacheSample.Lighting;
 		}
 	}
@@ -514,7 +508,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	if (IsValidHit(Payload))
 	{
 		const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-		const float3 HitGeometryNormal = GetHitGeometryNormal(Payload);
+		const float3 HitGeometryNormal = Payload.GetGeometryNormal();
 		const float3 HitNormal = Payload.GetWorldNormal();
 
 		const uint HashTableIndex = InsertWorldCacheEntry(HitTranslatedWorldPosition, HitGeometryNormal);

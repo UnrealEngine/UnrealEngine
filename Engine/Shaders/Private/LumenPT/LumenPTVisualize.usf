@@ -103,7 +103,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTVisualizeHardwareRayTracing)
 				Lighting = float3(0, 0, 0);
 
 				bool bValidRayHit = Payload.IsFrontFace() || Payload.IsTwoSided();
-				float3 HitGeometryWorldNormal = Payload.IsFrontFace() ? Payload.GetGeometryNormal() : -Payload.GetGeometryNormal();
+				float3 HitGeometryWorldNormal = Payload.GetGeometryNormal();
 				float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 
 				if (bValidRayHit)
