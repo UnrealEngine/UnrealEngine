@@ -27,6 +27,22 @@ class IInputDevice;
  * The pump holds a weak reference to the platform application (set via SetApplication) so
  * it can reach the device list without taking a dependency on Slate or relying on a global.
  */
+/**
+ * How FGenericPlatformInputPump::PollAllDevices treats a pass over the input-thread-safe devices already in flight on
+ * another thread. Only matters off the game thread: the game thread never waits (its top-up only tries the lock).
+ */
+enum class EInputDevicePollWait : uint8
+{
+	/** Wait the pass out, then poll. For the primary poller, the input thread, which is off every frame's critical path. */
+	WaitForPass,
+	/**
+	 * Skip this poll if a pass is in flight. For callers on a time-critical thread (the physics step's pre-drain poll): the
+	 * pass in flight enqueues its events to every consumer, so the caller's drain still carries them, and a device call
+	 * that stalls in that pass cannot stall the caller.
+	 */
+	SkipIfPassInFlight,
+};
+
 class FGenericPlatformInputPump
 {
 public:
@@ -88,15 +104,27 @@ public:
 	 * into FMultiThreadedInputMessageHandler, which calls EnqueueToAllConsumers() on this pump.
 	 *
 	 * GameThreadOnly devices are polled only when this is called from the game thread;
-	 * InputThreadSafe devices are polled from any thread. When the input thread is running, a
+	 * InputThreadSafe devices are polled from any thread, but off the game thread only while the
+	 * input thread is running (only then do devices report through the thread-safe proxy), so a
+	 * consumer on another thread can sample devices right before it drains (the physics step's
+	 * pre-drain poll). When the input thread is running, a
 	 * game-thread call also re-polls InputThreadSafe devices (the pre-drain "top-up",
 	 * input.Thread.GameThreadTopUpPoll) so the frame's drain carries device state no older than
-	 * the call itself. Passes over InputThreadSafe devices are serialized under PollPassLock so the
-	 * two threads never poll one at once; the game-thread top-up only TRIES the lock and is skipped
-	 * for the frame if the input thread is mid-pass (that pass already left fresh state), so the game
-	 * thread never blocks. No-ops if no application has been published via SetApplication.
+	 * the call itself. Passes over InputThreadSafe devices are serialized under PollPassLock so no
+	 * two threads poll one at once; the game-thread top-up only TRIES the lock and is skipped
+	 * for the frame if another pass is under way (that pass already left fresh state), so the game
+	 * thread never blocks. Off the game thread, Wait says whether to wait a pass out or skip.
+	 * No-ops if no application has been published via SetApplication.
 	 */
-	APPLICATIONCORE_API void PollAllDevices();
+	APPLICATIONCORE_API void PollAllDevices(EInputDevicePollWait Wait = EInputDevicePollWait::WaitForPass);
+
+	/**
+	 * Waits for any off-game-thread PollAllDevices pass in flight. Once the input thread has stopped, no new one can
+	 * start, and a pass only pins the application under the same lock after seeing the thread running, so after this
+	 * returns device message handlers can be rebound and the application swapped without racing a poll on another thread.
+	 * Game thread only; FInputThread::StopThread calls it.
+	 */
+	APPLICATIONCORE_API void WaitForOffThreadPolls();
 
 	/**
 	 * Fan a single input event into every live registered consumer's queue. Drops

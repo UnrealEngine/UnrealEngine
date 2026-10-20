@@ -2,20 +2,29 @@
 
 #include "HAL/InputThread.h"
 
+#include "Algo/Sort.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputPump.h"
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/InputThreadPollPolicy.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "HAL/UnrealMemory.h"
+#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDevice.h"
 #include "Misc/Parse.h"
+#include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if PLATFORM_WINDOWS
@@ -58,8 +67,87 @@ static TAutoConsoleVariable<float> CVarInputThreadSpinWindowMs(
 	TEXT("0: sleep straight to the tick, so each poll lands as late as the sleep wakes."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarInputThreadPauseAtGameThreadHz(
+	TEXT("input.Thread.PauseAtGameThreadHz"),
+	-1,
+	TEXT("Pauses the input thread's own polling while the game thread runs at or above this many frames per second (the median frame time over 32 frames), ")
+	TEXT("and resumes it below 90% of that. The game thread polls the devices right before every frame's drain, so at that rate the thread's polls only add CPU. ")
+	TEXT("The pipeline stays up while paused, so async input consumers keep receiving input.\n")
+	TEXT("-1 (default): one less than input.Thread.Hz, so the thread pauses once the game thread polls at least as often as it would.\n")
+	TEXT("0: never pause for the frame rate."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarInputThreadForcePollState(
+	TEXT("input.Thread.ForcePollState"),
+	-1,
+	TEXT("Debug override of the input thread's poll pause requests (input.Thread.DumpState and ShowDebug InputThread list who holds them).\n")
+	TEXT("-1 (default): the requests decide.\n")
+	TEXT("0: the thread's polling is paused whatever the requests say.\n")
+	TEXT("1: the thread polls at input.Thread.Hz whatever the requests say."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarInputThreadHitchWatchdog(
+	TEXT("input.Thread.HitchWatchdog"),
+	true,
+	TEXT("While the input thread's polling is paused, poll at input.Thread.Hz in place of the game thread whenever it goes without polling for twice its recent ")
+	TEXT("frame time (at least two input thread ticks, at most 50ms), as in a hitch, so input during the stall is still sampled and timestamped when it happens.\n")
+	TEXT("false: a paused input thread does not poll until the pause ends."),
+	ECVF_Default);
+
+TRACE_DECLARE_INT_COUNTER(InputThreadPollMode, TEXT("InputThread/PollMode"));
+TRACE_DECLARE_INT_COUNTER(InputThreadPauseRequests, TEXT("InputThread/PauseRequests"));
+
+namespace UE::InputThread::PauseReasons
+{
+	const FName GameThreadFrameRate("GameThreadFrameRate");
+}
+
 namespace UE::InputThread::Private
 {
+	// Written by the game thread's polls, read by the paused input thread's hitch watchdog.
+	static std::atomic<double> GLastGameThreadPollSeconds { 0.0 };
+	static std::atomic<double> GGameThreadFrameSeconds { 0.0 };
+
+	// Published by the input thread for FInputThread::GetDebugState.
+	static std::atomic<uint8> GPollMode { uint8(EInputThreadPollMode::Stopped) };
+	static std::atomic<double> GLastInputThreadPollSeconds { 0.0 };
+	static std::atomic<int32> GInputThreadPollsPerSecond { 0 };
+	static std::atomic<int32> GWatchdogPollsPerSecond { 0 };
+
+	static void SetPollMode(EInputThreadPollMode Mode)
+	{
+		GPollMode.store(uint8(Mode), std::memory_order_relaxed);
+		TRACE_COUNTER_SET(InputThreadPollMode, int64(Mode));
+	}
+
+	static EInputThreadForcedPollState GetForcedPollState()
+	{
+		switch (CVarInputThreadForcePollState.GetValueOnAnyThread())
+		{
+		case 0:  return EInputThreadForcedPollState::Paused;
+		case 1:  return EInputThreadForcedPollState::Polling;
+		default: return EInputThreadForcedPollState::None;
+		}
+	}
+
+	// The frame rate at or above which the game thread's polls pause the thread's. input.Thread.Hz is the one source of
+	// truth: by default the pause engages once the game thread polls at least as often as the thread would, less one
+	// frame per second of slack so a game thread capped at the thread's rate still qualifies, and a project that changes
+	// the thread's rate moves the threshold with it. Game thread only (reads game-thread CVar values).
+	static int32 GetPauseThresholdHz(bool* bOutFromTickHz = nullptr)
+	{
+		const int32 Configured = CVarInputThreadPauseAtGameThreadHz.GetValueOnGameThread();
+		const bool bFromTickHz = Configured < 0;
+		if (bOutFromTickHz)
+		{
+			*bOutFromTickHz = bFromTickHz;
+		}
+		return bFromTickHz ? FMath::Max(0, CVarInputThreadHz.GetValueOnGameThread() - 1) : Configured;
+	}
+
+	// How often a paused input thread with the hitch watchdog off wakes, only to notice the watchdog being turned on.
+	static constexpr double PausedRecheckSeconds = 0.1;
+
 	/**
 	 * Sleeps the input thread until each tick's deadline, then spins the rest of the way.
 	 *
@@ -241,20 +329,58 @@ namespace UE::InputThread::Private
 
 		virtual uint32 Run() override
 		{
+			RateWindowStartSeconds = FPlatformTime::Seconds();
+
 			while (!bStopRequested.load(std::memory_order_acquire))
 			{
+				const double TickSeconds = 1.0 / FMath::Max(1.0, double(CVarInputThreadHz.GetValueOnAnyThread()));
+
+				bool bWatchdogPoll = false;
+				if (FInputThread::IsPollingPaused())
+				{
+					const double PausedSeconds = FPlatformTime::Seconds();
+					PublishPollRates(PausedSeconds);
+
+					double WakeSeconds = PausedSeconds + PausedRecheckSeconds;
+					if (CVarInputThreadHitchWatchdog.GetValueOnAnyThread())
+					{
+						const double StallSeconds = GetGameThreadStallSeconds(GGameThreadFrameSeconds.load(std::memory_order_relaxed), TickSeconds);
+						WakeSeconds = GLastGameThreadPollSeconds.load(std::memory_order_relaxed) + StallSeconds;
+						bWatchdogPoll = PausedSeconds >= WakeSeconds;
+					}
+
+					if (!bWatchdogPoll)
+					{
+						SetPollMode(EInputThreadPollMode::Paused);
+						// RemovePollPauseRequest and Stop both wake this. The schedule restarts from then, so the first
+						// polls after a pause do not run back to back to catch up.
+						Sleeper.WaitUntil(WakeSeconds, 0.0, bStopRequested);
+						NextTickSeconds = FPlatformTime::Seconds();
+						continue;
+					}
+				}
+
+				SetPollMode(bWatchdogPoll ? EInputThreadPollMode::WatchdogPolling : EInputThreadPollMode::Polling);
+
 				const double PollStartSeconds = FPlatformTime::Seconds();
 				{
 					// Scope the poll only (not the wait below) so the InputThread track in Unreal
 					// Insights reflects actual work per tick rather than idle time between ticks.
 					TRACE_CPUPROFILER_EVENT_SCOPE(FInputThread::Tick);
+					TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(FInputThread::HitchWatchdogPoll, bWatchdogPoll);
 
 					// Poll all devices, which will place any input events into the consumer's queues
 					FGenericPlatformInputPump::Get().PollAllDevices();
 				}
 
-				const double TickSeconds = 1.0 / FMath::Max(1.0, double(CVarInputThreadHz.GetValueOnAnyThread()));
-				const double NowSeconds  = FPlatformTime::Seconds();
+				const double NowSeconds = FPlatformTime::Seconds();
+				GLastInputThreadPollSeconds.store(NowSeconds, std::memory_order_relaxed);
+				++RateWindowPolls;
+				if (bWatchdogPoll)
+				{
+					++RateWindowWatchdogPolls;
+				}
+				PublishPollRates(NowSeconds);
 
 				// Tracked on every tick so a runtime switch to the rollback pacing starts from a current timestamp.
 				const double ActualDt = NowSeconds - LegacyLastTickSeconds;
@@ -307,10 +433,27 @@ namespace UE::InputThread::Private
 		}
 
 	private:
+		// Publishes the last whole second's poll counts for FInputThread::GetDebugState. Thread only.
+		void PublishPollRates(double NowSeconds)
+		{
+			if (NowSeconds - RateWindowStartSeconds < 1.0)
+			{
+				return;
+			}
+			GInputThreadPollsPerSecond.store(RateWindowPolls, std::memory_order_relaxed);
+			GWatchdogPollsPerSecond.store(RateWindowWatchdogPolls, std::memory_order_relaxed);
+			RateWindowPolls = 0;
+			RateWindowWatchdogPolls = 0;
+			RateWindowStartSeconds = NowSeconds;
+		}
+
 		FRunnableThread*    Thread = nullptr;
 		FInputThreadSleeper Sleeper;
 		std::atomic<bool>   bStopRequested { false };
 		double              NextTickSeconds = 0.0;
+		double              RateWindowStartSeconds = 0.0;
+		int32               RateWindowPolls = 0;
+		int32               RateWindowWatchdogPolls = 0;
 
 		// Only used by the rollback pacing (input.Thread.PreciseTickPacing 0).
 		FEventRef           LegacyWakeEvent;
@@ -320,6 +463,135 @@ namespace UE::InputThread::Private
 	static TUniquePtr<FInputThreadRunnable> GInputThread;
 	
 	static std::atomic<bool> GInputThreadRunning { false };
+
+	// Total of every held request, read by the thread. The per-reason counts are game thread only.
+	static std::atomic<int32> GPollPauseRequests { 0 };
+	static TMap<FName, int32> GPollPauseReasons;
+
+	static FString PollPauseReasonsToString()
+	{
+		TStringBuilder<256> Builder;
+		for (const TPair<FName, int32>& Reason : GPollPauseReasons)
+		{
+			if (Builder.Len() > 0)
+			{
+				Builder << TEXT(", ");
+			}
+			Builder << Reason.Key;
+			if (Reason.Value > 1)
+			{
+				Builder << TEXT(" x") << Reason.Value;
+			}
+		}
+		return Builder.ToString();
+	}
+
+	// Game thread only.
+	static FFrameRatePollPausePolicy GFrameRatePollPause;
+	static bool GHoldsFrameRatePollPause = false;
+	static uint64 GLastPolledFrame = 0;
+	static double GFirstPollOfFrameSeconds = 0.0;
+
+	void FFrameRatePollPausePolicy::AddFrame(double FrameSeconds, double ThresholdHz)
+	{
+		if (ThresholdHz <= 0.0)
+		{
+			bWantsPause = false;
+		}
+
+		WindowFrameSeconds[NumWindowFrames++] = FrameSeconds;
+		if (NumWindowFrames < WindowFrames)
+		{
+			return;
+		}
+		NumWindowFrames = 0;
+
+		double SortedFrameSeconds[WindowFrames];
+		FMemory::Memcpy(SortedFrameSeconds, WindowFrameSeconds, sizeof(SortedFrameSeconds));
+		Algo::Sort(MakeArrayView(SortedFrameSeconds));
+		MedianFrameSeconds = 0.5 * (SortedFrameSeconds[WindowFrames / 2 - 1] + SortedFrameSeconds[WindowFrames / 2]);
+
+		if (ThresholdHz > 0.0)
+		{
+			const double MedianHz = MedianFrameSeconds > 0.0 ? 1.0 / MedianFrameSeconds : TNumericLimits<double>::Max();
+			bWantsPause = MedianHz >= (bWantsPause ? ThresholdHz * ResumeFraction : ThresholdHz);
+		}
+	}
+
+	void FFrameRatePollPausePolicy::Reset()
+	{
+		NumWindowFrames = 0;
+		MedianFrameSeconds = 0.0;
+		bWantsPause = false;
+	}
+
+	double GetGameThreadStallSeconds(double GameThreadFrameSeconds, double InputTickSeconds)
+	{
+		return FMath::Min(FMath::Max(2.0 * GameThreadFrameSeconds, 2.0 * InputTickSeconds), MaxGameThreadStallSeconds);
+	}
+
+	static void SetFrameRatePollPause(bool bPause)
+	{
+		if (bPause == GHoldsFrameRatePollPause)
+		{
+			return;
+		}
+
+		GHoldsFrameRatePollPause = bPause;
+		if (bPause)
+		{
+			FInputThread::AddPollPauseRequest(PauseReasons::GameThreadFrameRate);
+		}
+		else
+		{
+			FInputThread::RemovePollPauseRequest(PauseReasons::GameThreadFrameRate);
+		}
+	}
+
+	static void ResetGameThreadPollTracking()
+	{
+		GFrameRatePollPause.Reset();
+		SetFrameRatePollPause(false);
+		GLastPolledFrame = 0;
+		GFirstPollOfFrameSeconds = 0.0;
+		GGameThreadFrameSeconds.store(0.0, std::memory_order_relaxed);
+	}
+
+	void OnGameThreadPoll()
+	{
+		check(IsInGameThread());
+
+		const double NowSeconds = FPlatformTime::Seconds();
+		GLastGameThreadPollSeconds.store(NowSeconds, std::memory_order_relaxed);
+
+		bool bThresholdFromTickHz = false;
+		const int32 ThresholdHz = GetPauseThresholdHz(&bThresholdFromTickHz);
+		if (ThresholdHz <= 0)
+		{
+			SetFrameRatePollPause(false);
+		}
+
+		// Some frames poll more than once; only the first poll of each frame measures the frame time.
+		if (GFrameCounter == GLastPolledFrame)
+		{
+			return;
+		}
+		if (GFirstPollOfFrameSeconds > 0.0)
+		{
+			GFrameRatePollPause.AddFrame(NowSeconds - GFirstPollOfFrameSeconds, double(ThresholdHz));
+			const double MedianFrameSeconds = GFrameRatePollPause.GetMedianFrameSeconds();
+			GGameThreadFrameSeconds.store(MedianFrameSeconds, std::memory_order_relaxed);
+			if (GFrameRatePollPause.WantsPause() != GHoldsFrameRatePollPause)
+			{
+				UE_LOGF(LogInputThread, Log, "InputThread: the game thread runs at %.0f Hz, %ls the %d Hz pause threshold (%ls).",
+					MedianFrameSeconds > 0.0 ? 1.0 / MedianFrameSeconds : 0.0, GFrameRatePollPause.WantsPause() ? TEXT("at or above") : TEXT("below"), ThresholdHz,
+					bThresholdFromTickHz ? TEXT("input.Thread.Hz - 1") : TEXT("input.Thread.PauseAtGameThreadHz"));
+				SetFrameRatePollPause(GFrameRatePollPause.WantsPause());
+			}
+		}
+		GLastPolledFrame = GFrameCounter;
+		GFirstPollOfFrameSeconds = NowSeconds;
+	}
 
 	// True between FInputThread::Startup and Shutdown. Gates the input.UseInputThread CVar sink
 	// so a runtime toggle before Startup / after Shutdown doesn't spawn a stray thread. Game
@@ -429,6 +701,7 @@ void FInputThread::StartThreadIfWanted()
 	}
 	
 	UE::InputThread::Private::GInputThreadRunning.store(true, std::memory_order_release);
+	UE::InputThread::Private::SetPollMode(EInputThreadPollMode::Polling);
 	UE::InputThread::Private::GInputThread = MakeUnique<UE::InputThread::Private::FInputThreadRunnable>();
 	UE_LOGF(LogInputThread, Log, "InputThread started. Tick rate: %d Hz (CVar input.Thread.Hz).",
 		CVarInputThreadHz.GetValueOnGameThread());
@@ -445,7 +718,15 @@ void FInputThread::StopThread()
 	
 	UE::InputThread::Private::GInputThreadRunning.store(false, std::memory_order_release);
 	UE_LOGF(LogInputThread, Log, "InputThread stopping.");
+	// Other threads also poll devices while the thread runs (the physics step's pre-drain poll); let any pass in flight
+	// finish so callers can rebind device handlers once this returns.
+	FGenericPlatformInputPump::Get().WaitForOffThreadPolls();
 	UE::InputThread::Private::GInputThread.Reset();
+	UE::InputThread::Private::SetPollMode(EInputThreadPollMode::Stopped);
+	UE::InputThread::Private::GInputThreadPollsPerSecond.store(0, std::memory_order_relaxed);
+	UE::InputThread::Private::GWatchdogPollsPerSecond.store(0, std::memory_order_relaxed);
+	// Frame times measured before the stop say nothing about the next start.
+	UE::InputThread::Private::ResetGameThreadPollTracking();
 }
 
 void FInputThread::ReconcileInputPipeline()
@@ -506,7 +787,16 @@ void FInputThread::Startup()
 	
 	CVarUseInputThread.AsVariable()->SetOnChangedCallback(
 		FConsoleVariableDelegate::CreateStatic(&FInputThread::OnUseInputThreadChanged));
-	
+	// A paused thread sleeps until woken, so a forced change must wake it to take effect at once.
+	CVarInputThreadForcePollState.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+	{
+		if (IsInGameThread() && UE::InputThread::Private::GInputThread.IsValid())
+		{
+			UE_LOGF(LogInputThread, Log, "InputThread poll state forced: %ls (input.Thread.ForcePollState).", LexToString(UE::InputThread::Private::GetForcedPollState()));
+			UE::InputThread::Private::GInputThread->TriggerWake();
+		}
+	}));
+
 	ReconcileInputPipeline();
 }
 
@@ -527,6 +817,185 @@ bool FInputThread::IsRunning()
 {
 	return UE::InputThread::Private::GInputThreadRunning.load(std::memory_order_acquire);
 }
+
+void FInputThread::AddPollPauseRequest(FName Reason)
+{
+	using namespace UE::InputThread::Private;
+	check(IsInGameThread());
+	checkf(!Reason.IsNone(), TEXT("FInputThread::AddPollPauseRequest needs a reason, so the debug state can say who holds the pause"));
+
+	++GPollPauseReasons.FindOrAdd(Reason);
+	const int32 Total = GPollPauseRequests.fetch_add(1, std::memory_order_acq_rel) + 1;
+	TRACE_COUNTER_SET(InputThreadPauseRequests, Total);
+
+	UE_LOGF(LogInputThread, Log, "InputThread poll pause requested by %ls; %ls (held: %ls).",
+		*Reason.ToString(), Total == 1 ? TEXT("polling paused") : TEXT("already paused"), *PollPauseReasonsToString());
+}
+
+void FInputThread::RemovePollPauseRequest(FName Reason)
+{
+	using namespace UE::InputThread::Private;
+	check(IsInGameThread());
+
+	int32* Count = GPollPauseReasons.Find(Reason);
+	checkf(Count && *Count > 0, TEXT("FInputThread::RemovePollPauseRequest(%s) without a matching AddPollPauseRequest"), *Reason.ToString());
+	if (--*Count == 0)
+	{
+		GPollPauseReasons.Remove(Reason);
+	}
+
+	const int32 Total = GPollPauseRequests.fetch_sub(1, std::memory_order_acq_rel) - 1;
+	TRACE_COUNTER_SET(InputThreadPauseRequests, Total);
+
+	if (Total == 0)
+	{
+		UE_LOGF(LogInputThread, Log, "InputThread poll pause released by %ls; polling resumed.", *Reason.ToString());
+		if (GInputThread.IsValid())
+		{
+			GInputThread->TriggerWake();
+		}
+	}
+	else
+	{
+		UE_LOGF(LogInputThread, Log, "InputThread poll pause released by %ls; still paused (held: %ls).", *Reason.ToString(), *PollPauseReasonsToString());
+	}
+}
+
+bool FInputThread::IsPollingPaused()
+{
+	switch (UE::InputThread::Private::GetForcedPollState())
+	{
+	case EInputThreadForcedPollState::Paused:  return true;
+	case EInputThreadForcedPollState::Polling: return false;
+	default:                                   return UE::InputThread::Private::GPollPauseRequests.load(std::memory_order_acquire) > 0;
+	}
+}
+
+FInputThreadDebugState FInputThread::GetDebugState()
+{
+	using namespace UE::InputThread::Private;
+	check(IsInGameThread());
+
+	FInputThreadDebugState State;
+	State.bThreadRunning = IsRunning();
+	State.bThreadWanted = IsUsingInputThread();
+	State.TickHz = CVarInputThreadHz.GetValueOnGameThread();
+
+	State.PollMode = EInputThreadPollMode(GPollMode.load(std::memory_order_relaxed));
+	State.ForcedPollState = GetForcedPollState();
+	State.bPollingPaused = IsPollingPaused();
+	State.PauseRequests.Reserve(GPollPauseReasons.Num());
+	for (const TPair<FName, int32>& Reason : GPollPauseReasons)
+	{
+		State.PauseRequests.Add({ Reason.Key, Reason.Value });
+	}
+
+	State.PauseAtGameThreadHz = GetPauseThresholdHz(&State.bPauseThresholdFromTickHz);
+	State.ResumeBelowGameThreadHz = FMath::RoundToInt32(State.PauseAtGameThreadHz * FFrameRatePollPausePolicy::ResumeFraction);
+	const double MedianFrameSeconds = GFrameRatePollPause.GetMedianFrameSeconds();
+	State.GameThreadMedianHz = MedianFrameSeconds > 0.0 ? 1.0 / MedianFrameSeconds : 0.0;
+
+	const double NowSeconds = FPlatformTime::Seconds();
+	const double LastGameThreadPoll = GLastGameThreadPollSeconds.load(std::memory_order_relaxed);
+	const double LastInputThreadPoll = GLastInputThreadPollSeconds.load(std::memory_order_relaxed);
+	State.LastGameThreadPollAgeSeconds = LastGameThreadPoll > 0.0 ? NowSeconds - LastGameThreadPoll : -1.0;
+	State.LastInputThreadPollAgeSeconds = LastInputThreadPoll > 0.0 ? NowSeconds - LastInputThreadPoll : -1.0;
+	State.InputThreadPollsPerSecond = GInputThreadPollsPerSecond.load(std::memory_order_relaxed);
+	State.WatchdogPollsPerSecond = GWatchdogPollsPerSecond.load(std::memory_order_relaxed);
+
+	State.bHitchWatchdogEnabled = CVarInputThreadHitchWatchdog.GetValueOnGameThread();
+	State.HitchWatchdogGraceSeconds = GetGameThreadStallSeconds(GGameThreadFrameSeconds.load(std::memory_order_relaxed), 1.0 / FMath::Max(1, State.TickHz));
+	return State;
+}
+
+FString FInputThreadDebugState::ToString() const
+{
+	TStringBuilder<512> Builder;
+	if (bThreadRunning)
+	{
+		Builder.Appendf(TEXT("InputThread running at %d Hz, %s"), TickHz, LexToString(PollMode));
+	}
+	else
+	{
+		Builder.Appendf(TEXT("InputThread stopped (%s)"), bThreadWanted ? TEXT("input.UseInputThread is on but this process does not allow the thread") : TEXT("input.UseInputThread 0"));
+	}
+
+	Builder.Appendf(TEXT("; polling %s"), bPollingPaused ? TEXT("paused") : TEXT("not paused"));
+	if (ForcedPollState != EInputThreadForcedPollState::None)
+	{
+		Builder.Appendf(TEXT(" (FORCED %s by input.Thread.ForcePollState)"), LexToString(ForcedPollState));
+	}
+	Builder.Appendf(TEXT("; %d pause request(s)"), PauseRequests.Num());
+	if (!PauseRequests.IsEmpty())
+	{
+		Builder << TEXT(": ");
+		for (int32 Index = 0; Index < PauseRequests.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				Builder << TEXT(", ");
+			}
+			Builder << PauseRequests[Index].Reason;
+			if (PauseRequests[Index].Count > 1)
+			{
+				Builder << TEXT(" x") << PauseRequests[Index].Count;
+			}
+		}
+	}
+
+	if (PauseAtGameThreadHz > 0)
+	{
+		Builder.Appendf(TEXT("; game thread %.1f Hz median, pauses at %d Hz (%s), resumes below %d Hz"),
+			GameThreadMedianHz, PauseAtGameThreadHz, bPauseThresholdFromTickHz ? TEXT("input.Thread.Hz - 1") : TEXT("input.Thread.PauseAtGameThreadHz"), ResumeBelowGameThreadHz);
+	}
+	else
+	{
+		Builder.Appendf(TEXT("; game thread %.1f Hz median, frame-rate pause off"), GameThreadMedianHz);
+	}
+
+	Builder.Appendf(TEXT("; last game thread poll %.1f ms ago, last input thread poll %.1f ms ago; input thread polls/s %d (watchdog %d); hitch watchdog %s, grace %.1f ms"),
+		LastGameThreadPollAgeSeconds * 1000.0, LastInputThreadPollAgeSeconds * 1000.0, InputThreadPollsPerSecond, WatchdogPollsPerSecond,
+		bHitchWatchdogEnabled ? TEXT("on") : TEXT("off"), HitchWatchdogGraceSeconds * 1000.0);
+	return Builder.ToString();
+}
+
+const TCHAR* LexToString(EInputThreadPollMode Mode)
+{
+	switch (Mode)
+	{
+	case EInputThreadPollMode::Stopped:         return TEXT("Stopped");
+	case EInputThreadPollMode::Polling:         return TEXT("Polling");
+	case EInputThreadPollMode::Paused:          return TEXT("Paused");
+	case EInputThreadPollMode::WatchdogPolling: return TEXT("WatchdogPolling");
+	default:                                    return TEXT("Unknown");
+	}
+}
+
+const TCHAR* LexToString(EInputThreadForcedPollState State)
+{
+	switch (State)
+	{
+	case EInputThreadForcedPollState::None:    return TEXT("None");
+	case EInputThreadForcedPollState::Paused:  return TEXT("Paused");
+	case EInputThreadForcedPollState::Polling: return TEXT("Polling");
+	default:                                   return TEXT("Unknown");
+	}
+}
+
+static FAutoConsoleCommandWithOutputDevice GInputThreadDumpStateCommand(
+	TEXT("input.Thread.DumpState"),
+	TEXT("Logs the input thread's state: whether it runs, whether and why its polling is paused, the game thread's frame rate against the pause threshold, and the poll rates."),
+	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Ar)
+	{
+		if (!IsInGameThread())
+		{
+			Ar.Logf(TEXT("input.Thread.DumpState must run on the game thread."));
+			return;
+		}
+		const FString State = FInputThread::GetDebugState().ToString();
+		Ar.Logf(TEXT("%s"), *State);
+		UE_LOGF(LogInputThread, Display, "%ls", *State);
+	}));
 
 FInputThread::FScopedSuspend::FScopedSuspend()
 {

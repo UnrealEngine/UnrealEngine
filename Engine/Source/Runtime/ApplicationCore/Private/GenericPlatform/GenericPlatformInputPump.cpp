@@ -8,6 +8,7 @@
 #include "GenericPlatform/GenericPlatformInputEvent.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/InputThread.h"
+#include "HAL/InputThreadPollPolicy.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "IInputDevice.h"
@@ -165,53 +166,40 @@ FGenericPlatformInputPump::FScopedInputChannel::~FScopedInputChannel()
 	GInputPumpCurrentChannel = PreviousChannel;
 }
 
-void FGenericPlatformInputPump::PollAllDevices()
+void FGenericPlatformInputPump::PollAllDevices(EInputDevicePollWait Wait)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::PollAllDevices);
 
-	TSharedPtr<GenericApplication> App;
-	{
-		FScopeLock Lock(&ApplicationLock);
-		App = WeakApplication.Pin();
-	}
-	
-	if (!App.IsValid())
-	{
-		return;
-	}
-	
-	const bool bGameThread         = IsInGameThread();
-	const bool bInputThreadRunning = FInputThread::IsRunning();
+	const bool bGameThread = IsInGameThread();
 
-	// When the input thread is running, the game thread normally leaves InputThreadSafe devices to it.
-	// But the thread free-runs against the frame: an edge arriving between its last poll and this frame's
-	// drain would sit unsampled in the device until the NEXT thread poll and be consumed a frame late.
-	// The top-up re-polls those devices synchronously here — the game-thread call runs just before the
-	// frame's drain — so the drain always carries device state no older than the call itself.
-	bool bTopUpPoll = bGameThread && bInputThreadRunning && (CVarInputThreadGameThreadTopUpPoll.GetValueOnGameThread() != 0);
-
-	// PollPassLock serializes passes that poll InputThreadSafe devices so the input thread's free-running
-	// pass and the game thread's top-up never poll one at once (a device is safe to poll from either thread,
-	// but not from two at once — its previous-state tracking is unsynchronized). The two callers acquire it
-	// differently:
+	// PollPassLock serializes passes that poll InputThreadSafe devices so no two threads poll one at once (a device is
+	// safe to poll from any thread, but not from two at once: its previous-state tracking is unsynchronized). The
+	// callers acquire it differently:
 	//
 	//  - Input thread: the primary poller, off the frame's critical path, so it WAITS for any pass in
 	//    flight (blocking lock).
+	//  - Other threads (the physics step's pre-drain poll) choose with Wait; a time-critical caller skips.
 	//  - Game thread: this runs immediately before the frame's input drain (ahead of GEngine->Tick), so it
-	//    must never block the frame waiting on an in-flight poll on the other thread. It only TRIES the
-	//    lock; if the input thread owns the pass, it drops the top-up for this frame — nothing is lost,
-	//    because that pass just left fresh state which the drain right after this call carries. GameThreadOnly
-	//    devices are polled regardless: the input thread never touches them, so they never contend here.
+	//    must never block the frame waiting on an in-flight poll on another thread. It only TRIES the
+	//    lock; if another pass is under way, it drops the top-up for this frame. Nothing is lost, because
+	//    that pass enqueues its events for the drain right after this call, or the next frame's. GameThreadOnly
+	//    devices are polled regardless: other threads never touch them, so they never contend here.
 	bool bHoldingPollPassLock = false;
 	if (!bGameThread)
 	{
-		PollPassLock.Lock();
-		bHoldingPollPassLock = true;
-	}
-	else if (bTopUpPoll)
-	{
-		bHoldingPollPassLock = PollPassLock.TryLock();
-		bTopUpPoll           = bHoldingPollPassLock;
+		if (Wait == EInputDevicePollWait::WaitForPass)
+		{
+			PollPassLock.Lock();
+			bHoldingPollPassLock = true;
+		}
+		else if (!PollPassLock.TryLock())
+		{
+			return;
+		}
+		else
+		{
+			bHoldingPollPassLock = true;
+		}
 	}
 	ON_SCOPE_EXIT
 	{
@@ -220,6 +208,47 @@ void FGenericPlatformInputPump::PollAllDevices()
 			PollPassLock.Unlock();
 		}
 	};
+
+	// Off the game thread, devices may only be polled while the input thread runs: only then does every device report
+	// through the thread-safe proxy rather than straight to Slate. Checked under the pass lock, and the application is
+	// pinned under it below, so FInputThread::StopThread (running flag off, then WaitForOffThreadPolls) fences both: a
+	// pass that waited out the stop sees it, and a pass cannot carry an application pinned before a stop and swap.
+	if (!bGameThread && !FInputThread::IsRunning())
+	{
+		return;
+	}
+
+	TSharedPtr<GenericApplication> App;
+	{
+		FScopeLock Lock(&ApplicationLock);
+		App = WeakApplication.Pin();
+	}
+	if (!App.IsValid())
+	{
+		return;
+	}
+
+	const bool bInputThreadRunning = FInputThread::IsRunning();
+
+	if (bGameThread && bInputThreadRunning)
+	{
+		// Before the top-up decision below, so a frame-rate pause taken here already applies to this poll.
+		UE::InputThread::Private::OnGameThreadPoll();
+	}
+
+	// When the input thread is running, the game thread normally leaves InputThreadSafe devices to it.
+	// But the thread free-runs against the frame: an edge arriving between its last poll and this frame's
+	// drain would sit unsampled in the device until the NEXT thread poll and be consumed a frame late.
+	// The top-up re-polls those devices synchronously here, right before the frame's drain, so the drain
+	// always carries device state no older than the call itself.
+	// While the thread's own polling is paused the game thread is the regular poller of those devices, so it always polls them.
+	bool bTopUpPoll = bGameThread && bInputThreadRunning
+		&& (CVarInputThreadGameThreadTopUpPoll.GetValueOnGameThread() != 0 || FInputThread::IsPollingPaused());
+	if (bTopUpPoll)
+	{
+		bHoldingPollPassLock = PollPassLock.TryLock();
+		bTopUpPoll           = bHoldingPollPassLock;
+	}
 
 	// Sampled after the pass lock is settled (i.e. after any wait) so device deltas measure from when the
 	// pass actually ran, not from call entry.
@@ -278,6 +307,14 @@ void FGenericPlatformInputPump::PollAllDevices()
 	});
 }
 
+void FGenericPlatformInputPump::WaitForOffThreadPolls()
+{
+	check(IsInGameThread());
+
+	// Off-game-thread passes check FInputThread::IsRunning and pin the application under the pass lock, so with the
+	// thread stopped, holding the lock once outlasts the last pass that saw it running.
+	FScopeLock Lock(&PollPassLock);
+}
 
 double FGenericPlatformInputPump::ComputeDeviceDelta(IInputDevice* Device, uint64 NowCycles)
 {
