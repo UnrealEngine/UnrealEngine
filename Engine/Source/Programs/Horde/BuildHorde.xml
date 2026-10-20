@@ -242,7 +242,7 @@
 		</Node>
 	</Agent>
 
-	<Agent Name="UnrealToolbox Mac" Type="TestMacArm64">
+	<Agent Name="UnrealToolbox Mac" Type="MacUE6;TestMacArm64">
 		<!-- This agent runs ARM64 macOS even when BuildGraph setup runs on another platform. -->
 		<Property Name="ToolboxMacDotNetPath" Value="$(DotNetRootPath)/mac-arm64/dotnet"/>
 		<Property Name="ToolboxDir" Value="$(RootDir)/Engine/Source/Programs/UnrealToolbox"/>
