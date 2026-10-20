@@ -393,18 +393,6 @@ public:
 	static UE_API UMovieSceneClock* GetCustomClock(UMovieSceneSequence* InSequence);
 
 	/**
-	 * Drive the sequence's playback from ClockSource, as the Custom clock source picker does: an asset or actor that
-	 * implements MovieSceneCustomClockSource, or an actor with a component that does. Sets the clock source to Custom.
-	 * Raises if the source is hidden in this editor or may not be referenced from this sequence.
-	 */
-	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
-	static UE_API void SetCustomClockSource(UMovieSceneSequence* Sequence, UObject* ClockSource);
-
-	/** Get the actor or asset driving the sequence's custom clock, or None when the sequence does not use one or it is not loaded. Raises if the source is hidden in this editor. */
-	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
-	static UE_API UObject* GetCustomClockSource(UMovieSceneSequence* Sequence);
-
-	/**
 	 * Find a binding by its exact internal possessable or spawnable name, which
 	 * can differ from the binding's display name. Returns an invalid proxy on a
 	 * miss; an empty name is an error.

@@ -6,9 +6,6 @@
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "MovieScenePossessable.h"
 #include "MovieSceneSequence.h"
-#include "MovieSceneClock.h"
-#include "Evaluation/IMovieSceneCustomClockSource.h"
-#include "GameFramework/Actor.h"
 #include "MovieScene.h"
 #include "Math/UnrealMathUtility.h"
 #include "MovieSceneFolder.h"
@@ -783,49 +780,6 @@ EUpdateClockSource UMovieSceneSequenceExtensions::GetClockSource(UMovieSceneSequ
 	}
 
 	return EUpdateClockSource::Tick;
-}
-
-void UMovieSceneSequenceExtensions::SetCustomClockSource(UMovieSceneSequence* Sequence, UObject* ClockSource)
-{
-	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
-	if (!MovieScene)
-	{
-		return;
-	}
-	// The runtime resolves an actor to its first component implementing the interface, as the picker allows.
-	const AActor* ClockSourceActor = Cast<AActor>(ClockSource);
-	const bool bIsClockSource = ClockSource && (ClockSource->GetClass()->ImplementsInterface(UMovieSceneCustomClockSource::StaticClass())
-		|| (ClockSourceActor && !ClockSourceActor->GetComponentsByInterface(UMovieSceneCustomClockSource::StaticClass()).IsEmpty()));
-	if (!bIsClockSource)
-	{
-		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s does not implement MovieSceneCustomClockSource"), *GetNameSafe(ClockSource)));
-		return;
-	}
-	if (!UE::SequencerScripting::CheckAssetReferenceForScripting(Sequence, ClockSource))
-	{
-		return;
-	}
-
-	// A new clock is assigned every time, rather than repointing the current one, so the clock change is broadcast and
-	// playback that already built a time controller from the old source picks up the new one.
-	MovieScene->Modify();
-	UMovieSceneExternalClock* ExternalClock = NewObject<UMovieSceneExternalClock>(MovieScene, NAME_None, RF_Transactional);
-	ExternalClock->CustomClockSourcePath = ClockSource;
-	MovieScene->SetCustomClock(ExternalClock);
-}
-
-UObject* UMovieSceneSequenceExtensions::GetCustomClockSource(UMovieSceneSequence* Sequence)
-{
-	const UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
-	const UMovieSceneExternalClock* ExternalClock = MovieScene ? MovieScene->GetCustomClockAs<UMovieSceneExternalClock>() : nullptr;
-	UObject* ClockSource = ExternalClock ? ExternalClock->CustomClockSourcePath.ResolveObject() : nullptr;
-	FString AccessError;
-	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(ClockSource, false, AccessError))
-	{
-		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The custom clock source is not visible in this editor"));
-		return nullptr;
-	}
-	return ClockSource;
 }
 
 UMovieSceneClock* UMovieSceneSequenceExtensions::GetCustomClock(UMovieSceneSequence* InSequence)

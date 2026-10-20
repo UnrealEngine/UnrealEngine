@@ -90,16 +90,6 @@ void FSequenceModel::InitializeExtensions()
 	PostInitializeExtensions();
 }
 
-void FSequenceModel::OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock)
-{
-	// A time controller captures its clock when it is made, so a clock changed outside the playback rate menu (for example
-	// from script) only takes effect once the controller is rebuilt.
-	if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
-	{
-		Sequencer->ResetTimeController();
-	}
-}
-
 void FSequenceModel::OnDecorationAdded(UObject* AddedDecoration)
 {
 	static ISequencerCoreModule& SequencerCore = FModuleManager::Get().LoadModuleChecked<ISequencerCoreModule>("SequencerCore");
