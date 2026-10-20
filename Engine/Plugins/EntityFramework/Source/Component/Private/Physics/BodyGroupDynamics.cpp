@@ -148,4 +148,30 @@ namespace verse::BodyGroupDynamics
 				Body.WorldInertia * GroupAngularChange };
 		}
 	}
+
+	void DistributeLinearAtPosition(
+		TConstArrayView<FBodyState> Bodies, const FGroupState& Group, const FVector& Value, const FVector& Position,
+		TArrayView<FBodyLinearAngular> OutPerBody)
+	{
+		check(OutPerBody.Num() == Bodies.Num());
+		// The angular impulse or torque that Value causes about the combined center of mass, and the angular velocity
+		// change or angular acceleration that this gives the group
+		const FVector AngularValue = FVector::CrossProduct(Position - Group.CenterOfMass, Value);
+		const FVector GroupAngularChange = Group.InverseInertia * AngularValue;
+		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+		{
+			// The share of the linear value (as in DistributeLinear), plus the share of the angular value (as in
+			// DistributeAngular)
+			const FBodyState& Body = Bodies[BodyIndex];
+			const FVector Offset = Body.CenterOfMass - Group.CenterOfMass;
+			OutPerBody[BodyIndex] = {
+				Value * (Body.Mass / Group.TotalMass) + Body.Mass * FVector::CrossProduct(GroupAngularChange, Offset),
+				Body.WorldInertia * GroupAngularChange };
+		}
+	}
+
+	FVector CalculateVelocityAtPosition(const FGroupState& Group, const FVector& Position)
+	{
+		return Group.LinearVelocity + FVector::CrossProduct(Group.AngularVelocity, Position - Group.CenterOfMass);
+	}
 }

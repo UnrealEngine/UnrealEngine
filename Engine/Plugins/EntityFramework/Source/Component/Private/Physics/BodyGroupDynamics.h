@@ -135,4 +135,21 @@ namespace verse::BodyGroupDynamics
 	void DistributeAngular(
 		TConstArrayView<FBodyState> Bodies, const FGroupState& Group, const FVector& Value,
 		TArrayView<FBodyLinearAngular> OutPerBody);
+
+	/**
+	 * Divides a linear impulse or force that acts at Position between the bodies. This is the same as the value acting
+	 * at the combined center of mass (see DistributeLinear), plus the angular impulse or torque that it causes about the
+	 * combined center of mass (see DistributeAngular). Position can be anywhere, and does not have to be on a body.
+	 * Requires Group.bHasValidInertia. OutPerBody must have one element for each body.
+	 */
+	void DistributeLinearAtPosition(
+		TConstArrayView<FBodyState> Bodies, const FGroupState& Group, const FVector& Value, const FVector& Position,
+		TArrayView<FBodyLinearAngular> OutPerBody);
+
+	/**
+	 * Returns the velocity of the point of the aggregate body that is at Position. This is the linear velocity of the
+	 * group, plus the velocity that the angular velocity of the group gives to that point.
+	 * Requires Group.bHasValidInertia.
+	 */
+	FVector CalculateVelocityAtPosition(const FGroupState& Group, const FVector& Position);
 }

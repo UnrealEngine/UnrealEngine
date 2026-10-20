@@ -27,8 +27,8 @@
 // motion of the aggregate body (see BodyGroupDynamics.h).
 // Kinematic bodies are part of the aggregate body, with the mass and inertia that they would have if they were dynamic.
 // The functions that change motion calculate the change for the whole aggregate body, but they change only the dynamic
-// bodies: the body instance ignores impulses, forces and torques on a kinematic body, and the velocity setters do not
-// write to kinematic bodies. So kinematic bodies keep their own motion.
+// bodies. They skip kinematic bodies when they apply impulses, forces and torques, and when they set velocities. So
+// kinematic bodies keep their own motion.
 
 namespace verse
 {
@@ -55,13 +55,19 @@ namespace verse
 			return FMath::IsFinite(Vector.X) && FMath::IsFinite(Vector.Y) && FMath::IsFinite(Vector.Z);
 		}
 
+		bool IsFiniteVector(const FVVector3& Vector)
+		{
+			return FMath::IsFinite(Vector.Left) && FMath::IsFinite(Vector.Up) && FMath::IsFinite(Vector.Forward);
+		}
+
 		using FAssociatedBodies = TArray<FVerseRigidBody*, TInlineAllocator<InlineBodyCount>>;
 
 		// Returns the physics bodies that are associated with Part
 		FAssociatedBodies GetAssociatedBodies(const TObjectPtr<mesh_part>& Part)
 		{
 			FAssociatedBodies Bodies;
-			for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Part))
+			for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody :
+				FMeshPartPhysicsAssociation::GetBodies(Part))
 			{
 				if (PerRigidBody.bBodyAssociated && PerRigidBody.RigidBody)
 				{
@@ -255,13 +261,15 @@ namespace verse
 			MeshComponent->UpdateIsDynamic(In);
 		}
 
-		// Gather the first frame of replicated movement. Otherwise, it'll be deferred one frame when physics_replication_component::Tick next runs
+		// Gather the first frame of replicated movement. Otherwise, it'll be deferred one frame when
+		// physics_replication_component::Tick next runs
 		// By this point, we should have a physics_replication_component from UpdateIsDynamic
 		if (const mesh_component* MeshComponent = Owner->GetOwner())
 		{
 			if (IsValid(MeshComponent->Entity))
 			{
-				if (TObjectPtr<verse::physics_replication_component> RepComp = MeshComponent->Entity->GetComponentByType<physics_replication_component>())
+				if (TObjectPtr<verse::physics_replication_component> RepComp =
+					MeshComponent->Entity->GetComponentByType<physics_replication_component>())
 				{
 					RepComp->GatherCurrentMovement();
 				}
@@ -286,7 +294,8 @@ namespace verse
 			return;
 		}
 
-		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
+		for (const FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody :
+			FMeshPartPhysicsAssociation::GetBodies(Owner))
 		{
 			if (!PerRigidBody.bBodyAssociated)
 			{
@@ -302,24 +311,30 @@ namespace verse
 
 	void has_dynamics_impl::ApplyLinearImpulseImpl(::FVVector3 const& LinearImpulse)
 	{
-		if (!PhysicsInputValidation::ValidateFinite(GetOwner(), TEXT("ApplyLinearImpulse"), TEXT("LinearImpulse"), LinearImpulse))
+		if (!PhysicsInputValidation::ValidateFinite(
+			GetOwner(), TEXT("ApplyLinearImpulse"), TEXT("LinearImpulse"), LinearImpulse))
 		{
 			return;
 		}
 
 		// There's no FUnitConversion for N*s to kg*cm/s, but m to cm is equivalent (*100)
 		// N*s = (kg*m/s^2)*s = kg*m/s. *100 to become kg*cm/s
-		const FVector Impulse = VerseSpatialMath::ToFVector(LinearImpulse) * FUnitConversion::Convert(1.0f, EUnit::Meters, EUnit::Centimeters);
-		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("ApplyLinearImpulse"), Impulse))
+		const FVector EngineLinearImpulse = VerseSpatialMath::ToFVector(LinearImpulse)
+			* FUnitConversion::Convert(1.0f, EUnit::Meters, EUnit::Centimeters);
+		if (!PhysicsInputValidation::ValidateCalculatedFinite(
+			GetOwner(), TEXT("ApplyLinearImpulse"), EngineLinearImpulse))
 		{
 			return;
 		}
 
-		// The body instance ignores an impulse on a body that is not dynamic
+		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
 		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
 		if (Bodies.Num() == 1)
 		{
-			Bodies[0]->AddLinearImpulse(Impulse);
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->AddLinearImpulse(EngineLinearImpulse);
+			}
 			return;
 		}
 
@@ -332,37 +347,47 @@ namespace verse
 
 		FPerBodyValues Impulses;
 		Impulses.SetNum(Bodies.Num());
-		BodyGroupDynamics::DistributeLinear(Group.BodyStates, Group.State, Impulse, Impulses);
+		BodyGroupDynamics::DistributeLinear(Group.BodyStates, Group.State, EngineLinearImpulse, Impulses);
 		if (!ValidateCalculatedPerBodyValues(GetOwner(), TEXT("ApplyLinearImpulse"), Impulses))
 		{
 			return;
 		}
+		// Kinematic bodies are part of the calculation, but are skipped
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
-			Bodies[BodyIndex]->AddLinearImpulse(Impulses[BodyIndex].Linear);
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				Bodies[BodyIndex]->AddLinearImpulse(Impulses[BodyIndex].Linear);
+			}
 		}
 	}
 
 	void has_dynamics_impl::ApplyAngularImpulseImpl(::FVVector3 const& AngularImpulse)
 	{
-		if (!PhysicsInputValidation::ValidateFinite(GetOwner(), TEXT("ApplyAngularImpulse"), TEXT("AngularImpulse"), AngularImpulse))
+		if (!PhysicsInputValidation::ValidateFinite(
+			GetOwner(), TEXT("ApplyAngularImpulse"), TEXT("AngularImpulse"), AngularImpulse))
 		{
 			return;
 		}
 
 		// There's no FUnitConversion for N*m*s to kg*cm^2/s, but N*m to kg*cm^2/s^2 is equivalent (*10000)
 		// N*m*s = (kg*m/s^2) * m * s = kg*m^2/s. *10000 to become kg*cm^2/s
-		const FVector Impulse = VerseSpatialMath::ToAxisFVector(AngularImpulse) * FUnitConversion::Convert(1.0f, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared);
-		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("ApplyAngularImpulse"), Impulse))
+		const FVector EngineAngularImpulse = VerseSpatialMath::ToAxisFVector(AngularImpulse)
+			* FUnitConversion::Convert(1.0f, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared);
+		if (!PhysicsInputValidation::ValidateCalculatedFinite(
+			GetOwner(), TEXT("ApplyAngularImpulse"), EngineAngularImpulse))
 		{
 			return;
 		}
 
-		// The body instance ignores an impulse on a body that is not dynamic
+		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
 		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
 		if (Bodies.Num() == 1)
 		{
-			Bodies[0]->AddAngularImpulse(Impulse);
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->AddAngularImpulse(EngineAngularImpulse);
+			}
 			return;
 		}
 
@@ -375,15 +400,19 @@ namespace verse
 
 		FPerBodyValues Impulses;
 		Impulses.SetNum(Bodies.Num());
-		BodyGroupDynamics::DistributeAngular(Group.BodyStates, Group.State, Impulse, Impulses);
+		BodyGroupDynamics::DistributeAngular(Group.BodyStates, Group.State, EngineAngularImpulse, Impulses);
 		if (!ValidateCalculatedPerBodyValues(GetOwner(), TEXT("ApplyAngularImpulse"), Impulses))
 		{
 			return;
 		}
+		// Kinematic bodies are part of the calculation, but are skipped
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
-			Bodies[BodyIndex]->AddLinearImpulse(Impulses[BodyIndex].Linear);
-			Bodies[BodyIndex]->AddAngularImpulse(Impulses[BodyIndex].Angular);
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				Bodies[BodyIndex]->AddLinearImpulse(Impulses[BodyIndex].Linear);
+				Bodies[BodyIndex]->AddAngularImpulse(Impulses[BodyIndex].Angular);
+			}
 		}
 	}
 
@@ -414,18 +443,22 @@ namespace verse
 			return;
 		}
 
-		Out = VerseSpatialMath::FromFVector(Velocity.GetValue() * FUnitConversion::Convert(1.0f, EUnit::CentimetersPerSecond, EUnit::MetersPerSecond));
+		Out = VerseSpatialMath::FromFVector(Velocity.GetValue()
+			* FUnitConversion::Convert(1.0f, EUnit::CentimetersPerSecond, EUnit::MetersPerSecond));
 	}
 
 	void has_dynamics_impl::SetLinearVelocityImpl(::FVVector3 const& LinearVelocity)
 	{
-		if (!PhysicsInputValidation::ValidateFinite(GetOwner(), TEXT("SetLinearVelocity"), TEXT("LinearVelocity"), LinearVelocity))
+		if (!PhysicsInputValidation::ValidateFinite(
+			GetOwner(), TEXT("SetLinearVelocity"), TEXT("LinearVelocity"), LinearVelocity))
 		{
 			return;
 		}
 
-		const FVector Velocity = VerseSpatialMath::ToFVector(LinearVelocity) * FUnitConversion::Convert(1.0f, EUnit::MetersPerSecond, EUnit::CentimetersPerSecond);
-		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("SetLinearVelocity"), Velocity))
+		const FVector EngineLinearVelocity = VerseSpatialMath::ToFVector(LinearVelocity)
+			* FUnitConversion::Convert(1.0f, EUnit::MetersPerSecond, EUnit::CentimetersPerSecond);
+		if (!PhysicsInputValidation::ValidateCalculatedFinite(
+			GetOwner(), TEXT("SetLinearVelocity"), EngineLinearVelocity))
 		{
 			return;
 		}
@@ -435,7 +468,7 @@ namespace verse
 		{
 			if (Bodies[0]->GetIsDynamic())
 			{
-				Bodies[0]->SetLinearVelocity(Velocity);
+				Bodies[0]->SetLinearVelocity(EngineLinearVelocity);
 			}
 			return;
 		}
@@ -450,7 +483,8 @@ namespace verse
 		// Calculate the velocity changes, then add them to the current velocities. Only the linear velocities change.
 		FPerBodyValues NewVelocities;
 		NewVelocities.SetNum(Bodies.Num());
-		BodyGroupDynamics::CalculateSetLinearVelocity(Group.BodyStates, Group.State, Velocity, NewVelocities);
+		BodyGroupDynamics::CalculateSetLinearVelocity(
+			Group.BodyStates, Group.State, EngineLinearVelocity, NewVelocities);
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
 			NewVelocities[BodyIndex].Linear += Group.BodyStates[BodyIndex].LinearVelocity;
@@ -501,21 +535,22 @@ namespace verse
 
 	void has_dynamics_impl::SetAngularVelocityImpl(::FVVector3 const& AngularVelocity)
 	{
-		if (!PhysicsInputValidation::ValidateFinite(GetOwner(), TEXT("SetAngularVelocity"), TEXT("AngularVelocity"), AngularVelocity))
+		if (!PhysicsInputValidation::ValidateFinite(
+			GetOwner(), TEXT("SetAngularVelocity"), TEXT("AngularVelocity"), AngularVelocity))
 		{
 			return;
 		}
 
 		// The conversion to engine units only reorders and negates components, so it cannot make a value non-finite.
 		// The input check above is enough for the single body case.
-		const FVector NewAngularVelocity = VerseSpatialMath::ToAxisFVector(AngularVelocity);
+		const FVector EngineAngularVelocity = VerseSpatialMath::ToAxisFVector(AngularVelocity);
 
 		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
 		if (Bodies.Num() == 1)
 		{
 			if (Bodies[0]->GetIsDynamic())
 			{
-				Bodies[0]->SetAngularVelocity(NewAngularVelocity);
+				Bodies[0]->SetAngularVelocity(EngineAngularVelocity);
 			}
 			return;
 		}
@@ -531,7 +566,7 @@ namespace verse
 		FPerBodyValues NewVelocities;
 		NewVelocities.SetNum(Bodies.Num());
 		BodyGroupDynamics::CalculateSetAngularVelocity(
-			Group.BodyStates, Group.State, NewAngularVelocity, NewVelocities);
+			Group.BodyStates, Group.State, EngineAngularVelocity, NewVelocities);
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
 			const BodyGroupDynamics::FBodyState& BodyState = Group.BodyStates[BodyIndex];
@@ -560,17 +595,21 @@ namespace verse
 			return;
 		}
 
-		const FVector EngineForce = VerseSpatialMath::ToFVector(Force) * FUnitConversion::Convert(1.0f, EUnit::Newtons, EUnit::KilogramCentimetersPerSecondSquared);
+		const FVector EngineForce = VerseSpatialMath::ToFVector(Force)
+			* FUnitConversion::Convert(1.0f, EUnit::Newtons, EUnit::KilogramCentimetersPerSecondSquared);
 		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("ApplyForce"), EngineForce))
 		{
 			return;
 		}
 
-		// The body instance ignores a force on a body that is not dynamic
+		// Kinematic bodies are skipped. The body instance would ignore a force on them, but the check is clearer.
 		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
 		if (Bodies.Num() == 1)
 		{
-			Bodies[0]->GetBodyInstance().AddForce(EngineForce);
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->GetBodyInstance().AddForce(EngineForce);
+			}
 			return;
 		}
 
@@ -588,9 +627,13 @@ namespace verse
 		{
 			return;
 		}
+		// Kinematic bodies are part of the calculation, but are skipped
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
-			Bodies[BodyIndex]->GetBodyInstance().AddForce(Forces[BodyIndex].Linear);
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				Bodies[BodyIndex]->GetBodyInstance().AddForce(Forces[BodyIndex].Linear);
+			}
 		}
 	}
 
@@ -601,17 +644,21 @@ namespace verse
 			return;
 		}
 
-		const FVector EngineTorque = VerseSpatialMath::ToAxisFVector(Torque) * FUnitConversion::Convert(1.0f, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared);
+		const FVector EngineTorque = VerseSpatialMath::ToAxisFVector(Torque)
+			* FUnitConversion::Convert(1.0f, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared);
 		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("ApplyTorque"), EngineTorque))
 		{
 			return;
 		}
 
-		// The body instance ignores a torque on a body that is not dynamic
+		// Kinematic bodies are skipped. The body instance would ignore a torque on them, but the check is clearer.
 		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
 		if (Bodies.Num() == 1)
 		{
-			Bodies[0]->GetBodyInstance().AddTorqueInRadians(EngineTorque);
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->GetBodyInstance().AddTorqueInRadians(EngineTorque);
+			}
 			return;
 		}
 
@@ -630,12 +677,178 @@ namespace verse
 		{
 			return;
 		}
+		// Kinematic bodies are part of the calculation, but are skipped
 		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
 		{
-			FBodyInstance& BodyInstance = Bodies[BodyIndex]->GetBodyInstance();
-			BodyInstance.AddForce(ForcesAndTorques[BodyIndex].Linear);
-			BodyInstance.AddTorqueInRadians(ForcesAndTorques[BodyIndex].Angular);
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				FBodyInstance& BodyInstance = Bodies[BodyIndex]->GetBodyInstance();
+				BodyInstance.AddForce(ForcesAndTorques[BodyIndex].Linear);
+				BodyInstance.AddTorqueInRadians(ForcesAndTorques[BodyIndex].Angular);
+			}
 		}
+	}
+
+	void has_dynamics_impl::ApplyLinearImpulseAtPositionImpl(
+		::FVVector3 const& LinearImpulse, ::FVVector3 const& Position)
+	{
+		if (!PhysicsInputValidation::ValidateFinite(
+				GetOwner(), TEXT("ApplyLinearImpulseAtPosition"), TEXT("LinearImpulse"), LinearImpulse)
+			|| !PhysicsInputValidation::ValidateFinite(
+				GetOwner(), TEXT("ApplyLinearImpulseAtPosition"), TEXT("Position"), Position))
+		{
+			return;
+		}
+
+		// There's no FUnitConversion for N*s to kg*cm/s, but m to cm is equivalent (*100)
+		// N*s = (kg*m/s^2)*s = kg*m/s. *100 to become kg*cm/s
+		const FVector EngineLinearImpulse = VerseSpatialMath::ToFVector(LinearImpulse)
+			* FUnitConversion::Convert(1.0f, EUnit::Meters, EUnit::Centimeters);
+		if (!PhysicsInputValidation::ValidateCalculatedFinite(
+			GetOwner(), TEXT("ApplyLinearImpulseAtPosition"), EngineLinearImpulse))
+		{
+			return;
+		}
+
+		// Position is already in centimeters. The conversion only reorders and negates components, so it cannot make a
+		// value non-finite, and the input check above is enough.
+		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
+
+		// Kinematic bodies are skipped. The body instance would ignore an impulse on them, but the check is clearer.
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		if (Bodies.Num() == 1)
+		{
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->GetBodyInstance().AddImpulseAtPosition(EngineLinearImpulse, EnginePosition);
+			}
+			return;
+		}
+
+		FBodyGroup Group;
+		if (!GatherValidatedBodyGroup(
+			GetOwner(), TEXT("ApplyLinearImpulseAtPosition"), Bodies, ERequiredGroupState::LinearAndAngular, Group))
+		{
+			return;
+		}
+
+		// Each body gets a linear and an angular impulse
+		FPerBodyValues Impulses;
+		Impulses.SetNum(Bodies.Num());
+		BodyGroupDynamics::DistributeLinearAtPosition(
+			Group.BodyStates, Group.State, EngineLinearImpulse, EnginePosition, Impulses);
+		if (!ValidateCalculatedPerBodyValues(GetOwner(), TEXT("ApplyLinearImpulseAtPosition"), Impulses))
+		{
+			return;
+		}
+		// Kinematic bodies are part of the calculation, but are skipped
+		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+		{
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				Bodies[BodyIndex]->AddLinearImpulse(Impulses[BodyIndex].Linear);
+				Bodies[BodyIndex]->AddAngularImpulse(Impulses[BodyIndex].Angular);
+			}
+		}
+	}
+
+	void has_dynamics_impl::ApplyForceAtPositionImpl(::FVVector3 const& Force, ::FVVector3 const& Position)
+	{
+		if (!PhysicsInputValidation::ValidateFinite(GetOwner(), TEXT("ApplyForceAtPosition"), TEXT("Force"), Force)
+			|| !PhysicsInputValidation::ValidateFinite(
+				GetOwner(), TEXT("ApplyForceAtPosition"), TEXT("Position"), Position))
+		{
+			return;
+		}
+
+		const FVector EngineForce = VerseSpatialMath::ToFVector(Force)
+			* FUnitConversion::Convert(1.0f, EUnit::Newtons, EUnit::KilogramCentimetersPerSecondSquared);
+		if (!PhysicsInputValidation::ValidateCalculatedFinite(GetOwner(), TEXT("ApplyForceAtPosition"), EngineForce))
+		{
+			return;
+		}
+
+		// Position is already in centimeters. The conversion only reorders and negates components, so it cannot make a
+		// value non-finite, and the input check above is enough.
+		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
+
+		// Kinematic bodies are skipped. The body instance would ignore a force on them, but the check is clearer.
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		if (Bodies.Num() == 1)
+		{
+			if (Bodies[0]->GetIsDynamic())
+			{
+				Bodies[0]->GetBodyInstance().AddForceAtPosition(EngineForce, EnginePosition);
+			}
+			return;
+		}
+
+		FBodyGroup Group;
+		if (!GatherValidatedBodyGroup(
+			GetOwner(), TEXT("ApplyForceAtPosition"), Bodies, ERequiredGroupState::LinearAndAngular, Group))
+		{
+			return;
+		}
+
+		// Each body gets a force and a torque
+		FPerBodyValues ForcesAndTorques;
+		ForcesAndTorques.SetNum(Bodies.Num());
+		BodyGroupDynamics::DistributeLinearAtPosition(
+			Group.BodyStates, Group.State, EngineForce, EnginePosition, ForcesAndTorques);
+		if (!ValidateCalculatedPerBodyValues(GetOwner(), TEXT("ApplyForceAtPosition"), ForcesAndTorques))
+		{
+			return;
+		}
+		// Kinematic bodies are part of the calculation, but are skipped
+		for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+		{
+			if (Bodies[BodyIndex]->GetIsDynamic())
+			{
+				FBodyInstance& BodyInstance = Bodies[BodyIndex]->GetBodyInstance();
+				BodyInstance.AddForce(ForcesAndTorques[BodyIndex].Linear);
+				BodyInstance.AddTorqueInRadians(ForcesAndTorques[BodyIndex].Angular);
+			}
+		}
+	}
+
+	void has_dynamics_impl::GetVelocityAtPositionImpl(::FVVector3 const& Position, ::FVVector3& Out) const
+	{
+		// Check Position before it is converted to an FVector, because the NaN diagnostic in FVector reports NaN as an
+		// error. Getters do not report invalid input.
+		if (!IsFiniteVector(Position))
+		{
+			Out = MakeGetterFailureVector();
+			return;
+		}
+		const FVector EnginePosition = VerseSpatialMath::ToFVector(Position);
+
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+
+		// With no bodies, the velocity stays unset. An unset value is used instead of an FVector that contains NaN,
+		// because the NaN diagnostic in FVector reports that as an error.
+		TOptional<FVector> Velocity;
+		if (Bodies.Num() == 1)
+		{
+			Velocity = Bodies[0]->GetBodyInstance().GetUnrealWorldVelocityAtPoint(EnginePosition);
+		}
+		else if (Bodies.Num() > 1)
+		{
+			FBodyGroup Group;
+			GatherBodyGroup(Bodies, ERequiredGroupState::LinearAndAngular, Group);
+			if (Group.State.bHasValidInertia)
+			{
+				Velocity = BodyGroupDynamics::CalculateVelocityAtPosition(Group.State, EnginePosition);
+			}
+		}
+
+		if (!Velocity.IsSet() || !IsFiniteVector(Velocity.GetValue()))
+		{
+			Out = MakeGetterFailureVector();
+			return;
+		}
+
+		Out = VerseSpatialMath::FromFVector(Velocity.GetValue()
+			* FUnitConversion::Convert(1.0f, EUnit::CentimetersPerSecond, EUnit::MetersPerSecond));
 	}
 
 	double has_dynamics_impl::GetMassImpl() const

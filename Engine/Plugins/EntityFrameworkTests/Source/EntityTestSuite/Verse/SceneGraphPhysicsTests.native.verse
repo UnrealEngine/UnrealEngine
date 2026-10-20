@@ -53,6 +53,10 @@ TestPhysicsHook<epic_internal> := module:
     # UE-397945: long enough for an applied impulse, force or torque to show in the velocity read on the game thread.
     NonFiniteApplyWaitSeconds:float = 0.2
 
+    # UE-397166: tolerance for velocities that come from two different ways of applying the same impulse or force.
+    # The two ways do the calculation in a different order, so rounding error can make the results different.
+    AtPositionVelocityTolerance:float = 0.001
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -107,6 +111,11 @@ TestPhysicsHook<epic_internal> := module:
         Test_Getters_NoBody
         Test_Getters_SingleBody
         Test_KinematicBodyIgnoresMotionChanges
+        Test_ApplyLinearImpulseAtPosition
+        Test_ApplyForceAtPosition
+        Test_GetVelocityAtPosition
+        Test_ApplyLinearImpulseAtPosition_NonFinite
+        Test_ApplyForceAtPosition_NonFinite
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -161,6 +170,11 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_Getters_NoBody => "Test_Getters_NoBody"
             physics_test.Test_Getters_SingleBody => "Test_Getters_SingleBody"
             physics_test.Test_KinematicBodyIgnoresMotionChanges => "Test_KinematicBodyIgnoresMotionChanges"
+            physics_test.Test_ApplyLinearImpulseAtPosition => "Test_ApplyLinearImpulseAtPosition"
+            physics_test.Test_ApplyForceAtPosition => "Test_ApplyForceAtPosition"
+            physics_test.Test_GetVelocityAtPosition => "Test_GetVelocityAtPosition"
+            physics_test.Test_ApplyLinearImpulseAtPosition_NonFinite => "Test_ApplyLinearImpulseAtPosition_NonFinite"
+            physics_test.Test_ApplyForceAtPosition_NonFinite => "Test_ApplyForceAtPosition_NonFinite"
         if:
             String := Mapping[In]
         then:
@@ -635,6 +649,16 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_Getters_SingleBody()
                 physics_test.Test_KinematicBodyIgnoresMotionChanges =>
                     set Result = Test_KinematicBodyIgnoresMotionChanges()
+                physics_test.Test_ApplyLinearImpulseAtPosition =>
+                    set Result = Test_ApplyLinearImpulseAtPosition()
+                physics_test.Test_ApplyForceAtPosition =>
+                    set Result = Test_ApplyForceAtPosition()
+                physics_test.Test_GetVelocityAtPosition =>
+                    set Result = Test_GetVelocityAtPosition()
+                physics_test.Test_ApplyLinearImpulseAtPosition_NonFinite =>
+                    set Result = Test_ApplyLinearImpulseAtPosition_NonFinite()
+                physics_test.Test_ApplyForceAtPosition_NonFinite =>
+                    set Result = Test_ApplyForceAtPosition_NonFinite()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -943,9 +967,10 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         # UE-397945: spawns a dynamic sphere with gravity disabled, so its velocity changes only through the test.
+        # LeftOffset moves the sphere along Left, so that a test can spawn more than one sphere.
         @experimental
-        Init_DynamicSphereWithoutGravity<epic_internal>(Sim:entity):test_physics_sphere_mesh_component =
-            SphereMesh := Init_Sphere(Sim, vector3{Left:=0.0,Up:=150.0,Forward:=0.0} + LocationOffset)
+        Init_DynamicSphereWithoutGravity<epic_internal>(Sim:entity, ?LeftOffset:float = 0.0):test_physics_sphere_mesh_component =
+            SphereMesh := Init_Sphere(Sim, vector3{Left:=LeftOffset,Up:=150.0,Forward:=0.0} + LocationOffset)
             SphereMesh.Body.SetDynamic(true)
             SphereMesh.Body.SetGravityEnabled(false)
             return SphereMesh
@@ -1147,6 +1172,11 @@ TestPhysicsHook<epic_internal> := module:
                     BodiesAngularVelocity:vector3 = BodiesDyn.GetAngularVelocity()
                     if (not BodiesAngularVelocity.IsFinite[]) then return Fail("GetAngularVelocity on a mesh part with a body returned {BodiesAngularVelocity}. Expected a finite value")
 
+                    ShapesVelocityAtPosition:vector3 = ShapesDyn.GetVelocityAtPosition(LocationOffset)
+                    if (ShapesVelocityAtPosition.Left.IsFinite[] or ShapesVelocityAtPosition.Up.IsFinite[] or ShapesVelocityAtPosition.Forward.IsFinite[]) then return Fail("GetVelocityAtPosition on a mesh part without a body returned {ShapesVelocityAtPosition}. Expected NaN in all components")
+                    BodiesVelocityAtPosition:vector3 = BodiesDyn.GetVelocityAtPosition(LocationOffset)
+                    if (not BodiesVelocityAtPosition.IsFinite[]) then return Fail("GetVelocityAtPosition on a mesh part with a body returned {BodiesVelocityAtPosition}. Expected a finite value")
+
                     return Succeed()
                 return Fail("Mesh.Shapes or Mesh.Bodies doesn't implement has_dynamics")
             return Fail("Failed to find simulation entity")
@@ -1205,6 +1235,217 @@ TestPhysicsHook<epic_internal> := module:
                 Sleep(NonFiniteApplyWaitSeconds)
                 LinearVelocityAfterImpulse:vector3 = SphereMesh.Body.GetLinearVelocity()
                 if (not IsFiniteAndAlmostEqual[LinearVelocityAfterImpulse, StartLinearVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulse changed the velocity of a kinematic body from {StartLinearVelocity} to {LinearVelocityAfterImpulse}")
+
+                # The position is away from the center of the sphere, so a dynamic body would also start to rotate
+                OffCenterPosition:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation + vector3{Left:=0.0,Up:=0.0,Forward:=40.0}
+                SphereMesh.Body.ApplyLinearImpulseAtPosition(vector3{Left:=0.0,Up:=100.0,Forward:=0.0}, OffCenterPosition)
+                Sleep(NonFiniteApplyWaitSeconds)
+                LinearVelocityAfterImpulseAtPosition:vector3 = SphereMesh.Body.GetLinearVelocity()
+                AngularVelocityAfterImpulseAtPosition:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (not (IsFiniteAndAlmostEqual[LinearVelocityAfterImpulseAtPosition, StartLinearVelocity, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[AngularVelocityAfterImpulseAtPosition, StartAngularVelocity, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyLinearImpulseAtPosition changed the motion of a kinematic body. Velocity {LinearVelocityAfterImpulseAtPosition}, angular velocity {AngularVelocityAfterImpulseAtPosition}")
+
+                SphereMesh.Body.ApplyForceAtPosition(vector3{Left:=0.0,Up:=10000.0,Forward:=0.0}, OffCenterPosition)
+                Sleep(NonFiniteApplyWaitSeconds)
+                LinearVelocityAfterForceAtPosition:vector3 = SphereMesh.Body.GetLinearVelocity()
+                AngularVelocityAfterForceAtPosition:vector3 = SphereMesh.Body.GetAngularVelocity()
+                if (not (IsFiniteAndAlmostEqual[LinearVelocityAfterForceAtPosition, StartLinearVelocity, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[AngularVelocityAfterForceAtPosition, StartAngularVelocity, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyForceAtPosition changed the motion of a kinematic body. Velocity {LinearVelocityAfterForceAtPosition}, angular velocity {AngularVelocityAfterForceAtPosition}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397166: ApplyLinearImpulseAtPosition must have the same effect as ApplyLinearImpulse plus the
+        # ApplyAngularImpulse that the impulse causes about the center of mass. An impulse at the center of mass must not
+        # cause rotation. The test uses the origin of the sphere entity as the center of mass of the sphere.
+        @experimental
+        Test_ApplyLinearImpulseAtPosition<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                # The impulse has no Left component, so the spheres do not move toward each other
+                SphereAtPosition := Init_DynamicSphereWithoutGravity(Sim)
+                SphereReference := Init_DynamicSphereWithoutGravity(Sim, ?LeftOffset := 2.0 * DynamicSphereRowPitch)
+                SphereAtCenter := Init_DynamicSphereWithoutGravity(Sim, ?LeftOffset := 4.0 * DynamicSphereRowPitch)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                Impulse:vector3 = vector3{Left:=0.0,Up:=100.0,Forward:=30.0}
+                # The position of the impulse relative to the center of mass, in centimeters
+                Offset:vector3 = vector3{Left:=20.0,Up:=0.0,Forward:=40.0}
+                # Run
+                SphereAtPosition.Body.ApplyLinearImpulseAtPosition(Impulse, SphereAtPosition.Entity.GetGlobalTransform().Translation + Offset)
+                SphereReference.Body.ApplyLinearImpulse(Impulse)
+                # The angular impulse is in kg m^2/s, so the offset is converted to meters
+                SphereReference.Body.ApplyAngularImpulse(CrossProduct(Offset / 100.0, Impulse))
+                SphereAtCenter.Body.ApplyLinearImpulseAtPosition(Impulse, SphereAtCenter.Entity.GetGlobalTransform().Translation)
+                Sleep(NonFiniteApplyWaitSeconds)
+
+                ExpectedLinearVelocity:vector3 = SphereReference.Body.GetLinearVelocity()
+                ExpectedAngularVelocity:vector3 = SphereReference.Body.GetAngularVelocity()
+                if (ExpectedAngularVelocity.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyAngularImpulse didn't change the angular velocity of the reference sphere")
+
+                LinearVelocity:vector3 = SphereAtPosition.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[LinearVelocity, ExpectedLinearVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyLinearImpulseAtPosition gave the velocity {LinearVelocity}. Expected {ExpectedLinearVelocity}")
+                AngularVelocity:vector3 = SphereAtPosition.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[AngularVelocity, ExpectedAngularVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyLinearImpulseAtPosition gave the angular velocity {AngularVelocity}. Expected {ExpectedAngularVelocity}")
+
+                CenterLinearVelocity:vector3 = SphereAtCenter.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[CenterLinearVelocity, ExpectedLinearVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyLinearImpulseAtPosition at the center of mass gave the velocity {CenterLinearVelocity}. Expected {ExpectedLinearVelocity}")
+                CenterAngularVelocity:vector3 = SphereAtCenter.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[CenterAngularVelocity, ZeroVector, AtPositionVelocityTolerance]) then return Fail("ApplyLinearImpulseAtPosition at the center of mass gave the angular velocity {CenterAngularVelocity}. Expected {ZeroVector}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397166: ApplyForceAtPosition must have the same effect as ApplyForce plus the ApplyTorque that the force
+        # causes about the center of mass. A force at the center of mass must not cause rotation. The test uses the
+        # origin of the sphere entity as the center of mass of the sphere.
+        @experimental
+        Test_ApplyForceAtPosition<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                # The force has no Left component, so the spheres do not move toward each other
+                SphereAtPosition := Init_DynamicSphereWithoutGravity(Sim)
+                SphereReference := Init_DynamicSphereWithoutGravity(Sim, ?LeftOffset := 2.0 * DynamicSphereRowPitch)
+                SphereAtCenter := Init_DynamicSphereWithoutGravity(Sim, ?LeftOffset := 4.0 * DynamicSphereRowPitch)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                Force:vector3 = vector3{Left:=0.0,Up:=1000.0,Forward:=300.0}
+                # The position of the force relative to the center of mass, in centimeters
+                Offset:vector3 = vector3{Left:=20.0,Up:=0.0,Forward:=40.0}
+                # Run
+                SphereAtPosition.Body.ApplyForceAtPosition(Force, SphereAtPosition.Entity.GetGlobalTransform().Translation + Offset)
+                SphereReference.Body.ApplyForce(Force)
+                # The torque is in N m, so the offset is converted to meters
+                SphereReference.Body.ApplyTorque(CrossProduct(Offset / 100.0, Force))
+                SphereAtCenter.Body.ApplyForceAtPosition(Force, SphereAtCenter.Entity.GetGlobalTransform().Translation)
+                Sleep(NonFiniteApplyWaitSeconds)
+
+                ExpectedLinearVelocity:vector3 = SphereReference.Body.GetLinearVelocity()
+                ExpectedAngularVelocity:vector3 = SphereReference.Body.GetAngularVelocity()
+                if (ExpectedAngularVelocity.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyTorque didn't change the angular velocity of the reference sphere")
+
+                LinearVelocity:vector3 = SphereAtPosition.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[LinearVelocity, ExpectedLinearVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyForceAtPosition gave the velocity {LinearVelocity}. Expected {ExpectedLinearVelocity}")
+                AngularVelocity:vector3 = SphereAtPosition.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[AngularVelocity, ExpectedAngularVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyForceAtPosition gave the angular velocity {AngularVelocity}. Expected {ExpectedAngularVelocity}")
+
+                CenterLinearVelocity:vector3 = SphereAtCenter.Body.GetLinearVelocity()
+                if (not IsFiniteAndAlmostEqual[CenterLinearVelocity, ExpectedLinearVelocity, AtPositionVelocityTolerance]) then return Fail("ApplyForceAtPosition at the center of mass gave the velocity {CenterLinearVelocity}. Expected {ExpectedLinearVelocity}")
+                CenterAngularVelocity:vector3 = SphereAtCenter.Body.GetAngularVelocity()
+                if (not IsFiniteAndAlmostEqual[CenterAngularVelocity, ZeroVector, AtPositionVelocityTolerance]) then return Fail("ApplyForceAtPosition at the center of mass gave the angular velocity {CenterAngularVelocity}. Expected {ZeroVector}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397166: GetVelocityAtPosition must return the velocity of the point of the body that is at Position, and
+        # NaN if Position is not finite. The test uses the origin of the sphere entity as the center of mass of the
+        # sphere.
+        @experimental
+        Test_GetVelocityAtPosition<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                LinearVelocity:vector3 = vector3{Left:=1.0,Up:=2.0,Forward:=3.0}
+                AngularVelocity:vector3 = vector3{Left:=0.5,Up:=-1.0,Forward:=1.5}
+                # A position relative to the center of mass, in centimeters
+                Offset:vector3 = vector3{Left:=20.0,Up:=-10.0,Forward:=40.0}
+                # Run
+                # All reads are in the same frame as the sets, so the solver does not change the values first
+                SphereMesh.Body.SetLinearVelocity(LinearVelocity)
+                SphereMesh.Body.SetAngularVelocity(AngularVelocity)
+                Center:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation
+
+                CenterResult:vector3 = SphereMesh.Body.GetVelocityAtPosition(Center)
+                if (not IsFiniteAndAlmostEqual[CenterResult, LinearVelocity, UE_KINDA_SMALL_NUMBER]) then return Fail("GetVelocityAtPosition at the center of mass returned {CenterResult}. Expected {LinearVelocity}")
+
+                # The velocity is in meters per second, so the offset is converted to meters
+                ExpectedOffsetResult:vector3 = LinearVelocity + CrossProduct(AngularVelocity, Offset / 100.0)
+                OffsetResult:vector3 = SphereMesh.Body.GetVelocityAtPosition(Center + Offset)
+                if (not IsFiniteAndAlmostEqual[OffsetResult, ExpectedOffsetResult, UE_KINDA_SMALL_NUMBER]) then return Fail("GetVelocityAtPosition away from the center of mass returned {OffsetResult}. Expected {ExpectedOffsetResult}")
+
+                for (InvalidPosition : NonFiniteTestVectors):
+                    Result:vector3 = SphereMesh.Body.GetVelocityAtPosition(InvalidPosition)
+                    if (Result.Left.IsFinite[] or Result.Up.IsFinite[] or Result.Forward.IsFinite[]) then return Fail("GetVelocityAtPosition({InvalidPosition}) returned {Result}. Expected NaN in all components")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397166: ApplyLinearImpulseAtPosition must ignore a NaN or Inf impulse or position.
+        # The sphere starts at rest each time, so any change in its motion shows that the impulse was applied.
+        @experimental
+        Test_ApplyLinearImpulseAtPosition_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                ValidImpulse:vector3 = vector3{Left:=0.0,Up:=100.0,Forward:=0.0}
+                ValidPosition:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation + vector3{Left:=0.0,Up:=0.0,Forward:=40.0}
+                # Run
+                # A valid impulse must change the velocity. Otherwise the checks below cannot detect an applied impulse.
+                SphereMesh.Body.ApplyLinearImpulseAtPosition(ValidImpulse, ValidPosition)
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulseAtPosition with a valid impulse didn't change the velocity")
+
+                for (InvalidVector : NonFiniteTestVectors):
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyLinearImpulseAtPosition(InvalidVector, ValidPosition)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    InvalidImpulseLinearResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    InvalidImpulseAngularResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not (IsFiniteAndAlmostEqual[InvalidImpulseLinearResult, ZeroVector, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[InvalidImpulseAngularResult, ZeroVector, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyLinearImpulseAtPosition({InvalidVector}, {ValidPosition}) changed the motion. Velocity {InvalidImpulseLinearResult}, angular velocity {InvalidImpulseAngularResult}")
+
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyLinearImpulseAtPosition(ValidImpulse, InvalidVector)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    InvalidPositionLinearResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    InvalidPositionAngularResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not (IsFiniteAndAlmostEqual[InvalidPositionLinearResult, ZeroVector, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[InvalidPositionAngularResult, ZeroVector, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyLinearImpulseAtPosition({ValidImpulse}, {InvalidVector}) changed the motion. Velocity {InvalidPositionLinearResult}, angular velocity {InvalidPositionAngularResult}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-397166: ApplyForceAtPosition must ignore a NaN or Inf force or position.
+        # The sphere starts at rest each time, so any change in its motion shows that the force was applied.
+        @experimental
+        Test_ApplyForceAtPosition_NonFinite<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ZeroVector:vector3 = vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
+                ValidForce:vector3 = vector3{Left:=0.0,Up:=10000.0,Forward:=0.0}
+                ValidPosition:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation + vector3{Left:=0.0,Up:=0.0,Forward:=40.0}
+                # Run
+                # A valid force must change the velocity. Otherwise the checks below cannot detect an applied force.
+                SphereMesh.Body.ApplyForceAtPosition(ValidForce, ValidPosition)
+                Sleep(NonFiniteApplyWaitSeconds)
+                ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyForceAtPosition with a valid force didn't change the velocity")
+
+                for (InvalidVector : NonFiniteTestVectors):
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyForceAtPosition(InvalidVector, ValidPosition)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    InvalidForceLinearResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    InvalidForceAngularResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not (IsFiniteAndAlmostEqual[InvalidForceLinearResult, ZeroVector, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[InvalidForceAngularResult, ZeroVector, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyForceAtPosition({InvalidVector}, {ValidPosition}) changed the motion. Velocity {InvalidForceLinearResult}, angular velocity {InvalidForceAngularResult}")
+
+                    SphereMesh.Body.SetLinearVelocity(ZeroVector)
+                    SphereMesh.Body.SetAngularVelocity(ZeroVector)
+                    SphereMesh.Body.ApplyForceAtPosition(ValidForce, InvalidVector)
+                    Sleep(NonFiniteApplyWaitSeconds)
+                    InvalidPositionLinearResult:vector3 = SphereMesh.Body.GetLinearVelocity()
+                    InvalidPositionAngularResult:vector3 = SphereMesh.Body.GetAngularVelocity()
+                    if (not (IsFiniteAndAlmostEqual[InvalidPositionLinearResult, ZeroVector, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[InvalidPositionAngularResult, ZeroVector, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyForceAtPosition({ValidForce}, {InvalidVector}) changed the motion. Velocity {InvalidPositionLinearResult}, angular velocity {InvalidPositionAngularResult}")
 
                 return Succeed()
             return Fail("Failed to find simulation entity")

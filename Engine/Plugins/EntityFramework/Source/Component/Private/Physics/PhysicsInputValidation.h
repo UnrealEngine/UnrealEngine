@@ -14,8 +14,7 @@ class UObject;
  *  - The state of the physics bodies does not allow the call, even though the input values are valid. For example,
  *    the combined inertia of the bodies of a mesh part is too close to singular to invert accurately.
  * A function that rejects a call reports it with ReportRejectedInput and makes no change.
- * The report is a warning in LogPhysics. If SceneGraph.Physics.RejectedInputIsRuntimeError is true, the report is
- * a Verse runtime error for both reasons, so the caller can get a runtime error for valid input values.
+ * The report is a warning in LogPhysics.
  */
 namespace verse::PhysicsInputValidation
 {

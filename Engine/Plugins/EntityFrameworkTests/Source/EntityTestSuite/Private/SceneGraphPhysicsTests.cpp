@@ -1420,6 +1420,56 @@ namespace FEntityTest
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_KinematicBodyIgnoresMotionChanges, true, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 2.0f);
 					});
+
+				It("ApplyLinearImpulseAtPosition", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyLinearImpulseAtPosition, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("ApplyForceAtPosition", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyForceAtPosition, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("GetVelocityAtPosition", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_GetVelocityAtPosition, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("ApplyLinearImpulseAtPosition_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// Two warnings for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse: one
+						// with the entry as the impulse, and one with the entry as the position
+						AddExpectedMessage(TEXT("ApplyLinearImpulseAtPosition on '.*' rejected the input"),
+							ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 12);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyLinearImpulseAtPosition_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 10.0f);
+					});
+
+				It("ApplyForceAtPosition_NonFinite", [this]()
+					{
+						SERVER_SCOPE();
+
+						// Two warnings for each entry of NonFiniteTestVectors in SceneGraphPhysicsTests.native.verse: one
+						// with the entry as the force, and one with the entry as the position
+						AddExpectedMessage(TEXT("ApplyForceAtPosition on '.*' rejected the input"),
+							ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 12);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyForceAtPosition_NonFinite, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 10.0f);
+					});
 			});
 
 		Describe("has_collision", [this]()

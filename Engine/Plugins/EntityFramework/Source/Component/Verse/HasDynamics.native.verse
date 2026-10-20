@@ -34,7 +34,6 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * The change in velocity is visible after the next simulation step.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `LinearImpulse` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call applies no impulse, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     ApplyLinearImpulse<epic_internal><final><native_callable>(LinearImpulse:vector3):void = 
         if: 
@@ -48,7 +47,6 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * The change in angular velocity is visible after the next simulation step.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `AngularImpulse` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no impulse, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     ApplyAngularImpulse<epic_internal><final><native_callable>(AngularImpulse:vector3):void = 
         if: 
@@ -72,7 +70,6 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * Wakes the bodies if they are asleep.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `LinearVelocity` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call does not change the velocity, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     SetLinearVelocity<epic_internal><final><native_callable>(LinearVelocity:vector3):void = 
         if: 
@@ -98,7 +95,6 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * Wakes the bodies if they are asleep.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `AngularVelocity` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call does not change the angular velocity, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     SetAngularVelocity<epic_internal><final><native_callable>(AngularVelocity:vector3):void = 
         if: 
@@ -111,7 +107,6 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * The change in velocity is visible after the next simulation step.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `Force` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the values calculated for the physics bodies are not finite. A rejected call applies no force, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     ApplyForce<epic_internal><final><native_callable>(Force:vector3):void = 
         if: 
@@ -126,13 +121,49 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
          }  * The forces and torques on the bodies depend only on `Torque`, and not on the existing motion of the bodies.\n{
          }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
          }  * Rejects the call if any component of `Torque` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no torque, and logs a warning.\n{
-         }    If the console variable `SceneGraph.Physics.RejectedInputIsRuntimeError` is true, a rejected call triggers a runtime error.\n{
          }  * Has no effect if the mesh part has no associated physics body.")
     ApplyTorque<epic_internal><final><native_callable>(Torque:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyTorqueImpl(Torque)
+
+    @doc("Applies a linear impulse at a position, in newton-seconds. `Position` is in world space, in centimeters.\n{
+         }  * The impulse acts as if `Position` were a point of the mesh part. `Position` does not have to be on a physics body. An impulse that does not act through the center of mass also makes the mesh part start to rotate.\n{
+         }  * If the mesh part has more than one physics body, gives each body the change in motion that it would have as part of the aggregate body.\n{
+         }  * The change in velocity is visible after the next simulation step.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `LinearImpulse` or `Position` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no impulse, and logs a warning.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
+    ApplyLinearImpulseAtPosition<epic_internal><final><native_callable>(LinearImpulse:vector3, Position:vector3):void =
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasDynamicsImpl.ApplyLinearImpulseAtPositionImpl(LinearImpulse, Position)
+
+    @doc("Applies a force at a position, in newtons. `Position` is in world space, in centimeters.\n{
+         }  * The force acts as if `Position` were a point of the mesh part. `Position` does not have to be on a physics body. A force that does not act through the center of mass also makes the mesh part start to rotate.\n{
+         }  * If the mesh part has more than one physics body, gives each body the force and torque that give it the acceleration it would have as part of the aggregate body.\n{
+         }  * The change in velocity is visible after the next simulation step.\n{
+         }  * Has no effect on kinematic bodies. They are still part of the calculation.\n{
+         }  * Rejects the call if any component of `Force` or `Position` is `NaN`, `Inf` or `-Inf`, or if the mesh part has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the values calculated for the physics bodies are not finite. A rejected call applies no force, and logs a warning.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
+    ApplyForceAtPosition<epic_internal><final><native_callable>(Force:vector3, Position:vector3):void =
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasDynamicsImpl.ApplyForceAtPositionImpl(Force, Position)
+
+    @doc("Returns the velocity of the point of this mesh part that is at `Position`, in meters per second. `Position` is in world space, in centimeters.\n{
+         }  * The result is the linear velocity of the mesh part, plus the velocity that its rotation gives to that point. `Position` does not have to be on a physics body.\n{
+         }  * If the mesh part has more than one physics body, uses the linear and angular velocity of the aggregate body.\n{
+         }  * Returns `NaN` in all components if any component of `Position` is not finite, if the mesh part has no associated physics body, if it has more than one body and their total mass is too small for the physics engine to combine their mass properties or their combined inertia tensor is too close to singular to invert accurately, or if the result is not finite.")
+    GetVelocityAtPosition<epic_internal><final><native_callable>(Position:vector3):vector3 =
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasDynamicsImpl.GetVelocityAtPositionImpl(Position)
+        return vector3{Left:=NaN,Up:=NaN,Forward:=NaN}
 
     @doc("Returns the total mass of this mesh part's physics bodies, in kilograms.\n{
          }  * Returns `NaN` if the mesh part has no associated physics body, or if the total mass is not finite.")
@@ -156,6 +187,9 @@ has_dynamics_impl<epic_internal><native> := class<final><epic_internal>():
     SetAngularVelocityImpl<epic_internal><native>(AngularVelocity:vector3):void
     ApplyForceImpl<epic_internal><native>(Force:vector3):void
     ApplyTorqueImpl<epic_internal><native>(Torque:vector3):void
+    ApplyLinearImpulseAtPositionImpl<epic_internal><native>(LinearImpulse:vector3, Position:vector3):void
+    ApplyForceAtPositionImpl<epic_internal><native>(Force:vector3, Position:vector3):void
+    GetVelocityAtPositionImpl<epic_internal><native>(Position:vector3):vector3
     GetMassImpl<epic_internal><native>():float
 
     @replicated("RepNotify")

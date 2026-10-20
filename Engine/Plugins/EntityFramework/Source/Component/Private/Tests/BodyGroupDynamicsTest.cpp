@@ -335,6 +335,121 @@ bool FBodyGroupDynamicsDistributeAngularTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBodyGroupDynamicsDistributeLinearAtPositionTest, UE_BODY_GROUP_DYNAMICS_TEST_ROOT ".DistributeLinearAtPosition", BodyGroupDynamicsTests::TestFlags)
+bool FBodyGroupDynamicsDistributeLinearAtPositionTest::RunTest(const FString& Parameters)
+{
+	using namespace BodyGroupDynamicsTests;
+
+	// The linear values must add up to the value, and the total about the combined center of mass must equal the
+	// angular value that the value causes at Position
+	TArray<FBodyState> Bodies = MakeIndependentPair();
+	const FGroupState Before = CalculateGroupState(Bodies, ERequiredGroupState::LinearAndAngular);
+
+	const FVector Impulse(12.0, -7.0, 3.0);
+	const FVector Position(40.0, 25.0, -10.0);
+	const FVector ExpectedAngularImpulse = FVector::CrossProduct(Position - Before.CenterOfMass, Impulse);
+	TArray<FBodyLinearAngular> Impulses;
+	Impulses.SetNum(Bodies.Num());
+	DistributeLinearAtPosition(Bodies, Before, Impulse, Position, Impulses);
+
+	FVector LinearSum = FVector::ZeroVector;
+	FVector AngularSum = FVector::ZeroVector;
+	for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+	{
+		const FVector Offset = Bodies[BodyIndex].CenterOfMass - Before.CenterOfMass;
+		LinearSum += Impulses[BodyIndex].Linear;
+		AngularSum += Impulses[BodyIndex].Angular + FVector::CrossProduct(Offset, Impulses[BodyIndex].Linear);
+	}
+	UTEST_TRUE("Linear impulses add up to the impulse", LinearSum.Equals(Impulse, Tolerance));
+	UTEST_TRUE("Angular impulses add up to the angular impulse at the position",
+		AngularSum.Equals(ExpectedAngularImpulse, Tolerance));
+
+	ApplyImpulses(Bodies, Impulses);
+	const FGroupState After = CalculateGroupState(Bodies, ERequiredGroupState::LinearAndAngular);
+	UTEST_TRUE("Linear velocity",
+		After.LinearVelocity.Equals(Before.LinearVelocity + Impulse / Before.TotalMass, Tolerance));
+	UTEST_TRUE("Angular velocity", After.AngularVelocity.Equals(
+		Before.AngularVelocity + Before.InverseInertia * ExpectedAngularImpulse, Tolerance));
+
+	// At the combined center of mass, the result must be the same as DistributeLinear
+	TArray<FBodyLinearAngular> AtCenter;
+	AtCenter.SetNum(Bodies.Num());
+	DistributeLinearAtPosition(Bodies, After, Impulse, After.CenterOfMass, AtCenter);
+	TArray<FBodyLinearAngular> Linear;
+	Linear.SetNum(Bodies.Num());
+	DistributeLinear(Bodies, After, Impulse, Linear);
+	for (int32 BodyIndex = 0; BodyIndex < Bodies.Num(); ++BodyIndex)
+	{
+		UTEST_TRUE("At the center, linear value",
+			AtCenter[BodyIndex].Linear.Equals(Linear[BodyIndex].Linear, Tolerance));
+		UTEST_TRUE("At the center, no angular value",
+			AtCenter[BodyIndex].Angular.Equals(FVector::ZeroVector, Tolerance));
+	}
+
+	// For bodies that move as one rigid body, the result must also be a rigid motion
+	const FVector GroupCenter(0.0, 0.0, 50.0);
+	const FVector GroupVelocity(2.0, 0.0, 0.0);
+	const FVector GroupAngularVelocity(0.0, 0.0, 1.0);
+	TArray<FBodyState> RigidBodies = MakeRigidPair(GroupCenter, GroupVelocity, GroupAngularVelocity);
+	const FGroupState RigidBefore = CalculateGroupState(RigidBodies, ERequiredGroupState::LinearAndAngular);
+	Impulses.SetNum(RigidBodies.Num());
+	DistributeLinearAtPosition(RigidBodies, RigidBefore, Impulse, Position, Impulses);
+	ApplyImpulses(RigidBodies, Impulses);
+	const FVector RigidAngularImpulse = FVector::CrossProduct(Position - GroupCenter, Impulse);
+	const TArray<FBodyState> Expected = MakeRigidPair(GroupCenter, GroupVelocity + Impulse / RigidBefore.TotalMass,
+		GroupAngularVelocity + RigidBefore.InverseInertia * RigidAngularImpulse);
+	for (int32 BodyIndex = 0; BodyIndex < RigidBodies.Num(); ++BodyIndex)
+	{
+		UTEST_TRUE("Rigid body linear velocity",
+			RigidBodies[BodyIndex].LinearVelocity.Equals(Expected[BodyIndex].LinearVelocity, Tolerance));
+		UTEST_TRUE("Rigid body angular velocity",
+			RigidBodies[BodyIndex].AngularVelocity.Equals(Expected[BodyIndex].AngularVelocity, Tolerance));
+	}
+
+	// For one body, the result must be the value at the center of mass, plus the angular value at Position
+	const TArray<FBodyState> SingleBody = { Bodies[0] };
+	const FGroupState SingleGroup = CalculateGroupState(SingleBody, ERequiredGroupState::LinearAndAngular);
+	TArray<FBodyLinearAngular> SingleResult;
+	SingleResult.SetNum(1);
+	DistributeLinearAtPosition(SingleBody, SingleGroup, Impulse, Position, SingleResult);
+	UTEST_TRUE("Single body linear value", SingleResult[0].Linear.Equals(Impulse, Tolerance));
+	UTEST_TRUE("Single body angular value", SingleResult[0].Angular.Equals(
+		FVector::CrossProduct(Position - SingleBody[0].CenterOfMass, Impulse), Tolerance));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBodyGroupDynamicsVelocityAtPositionTest, UE_BODY_GROUP_DYNAMICS_TEST_ROOT ".VelocityAtPosition", BodyGroupDynamicsTests::TestFlags)
+bool FBodyGroupDynamicsVelocityAtPositionTest::RunTest(const FString& Parameters)
+{
+	using namespace BodyGroupDynamicsTests;
+
+	// For bodies that move as one rigid body, the velocity at the center of mass of each body must be the velocity
+	// of that body
+	const FVector GroupCenter(100.0, -50.0, 20.0);
+	const FVector GroupVelocity(5.0, 1.0, -2.0);
+	const FVector GroupAngularVelocity(0.4, -0.7, 2.0);
+	const TArray<FBodyState> Bodies = MakeRigidPair(GroupCenter, GroupVelocity, GroupAngularVelocity);
+	const FGroupState Group = CalculateGroupState(Bodies, ERequiredGroupState::LinearAndAngular);
+	UTEST_TRUE("Valid inertia", Group.bHasValidInertia);
+	for (const FBodyState& Body : Bodies)
+	{
+		UTEST_TRUE("Velocity at body center of mass",
+			CalculateVelocityAtPosition(Group, Body.CenterOfMass).Equals(Body.LinearVelocity, Tolerance));
+	}
+
+	UTEST_TRUE("Velocity at group center of mass",
+		CalculateVelocityAtPosition(Group, GroupCenter).Equals(GroupVelocity, Tolerance));
+
+	// A position that is not on a body moves with the aggregate body
+	const FVector Offset(-80.0, 35.0, 60.0);
+	const FVector ExpectedVelocity = GroupVelocity + FVector::CrossProduct(GroupAngularVelocity, Offset);
+	UTEST_TRUE("Velocity at a position away from the bodies",
+		CalculateVelocityAtPosition(Group, GroupCenter + Offset).Equals(ExpectedVelocity, Tolerance));
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBodyGroupDynamicsInvalidStateTest, UE_BODY_GROUP_DYNAMICS_TEST_ROOT ".InvalidState", BodyGroupDynamicsTests::TestFlags)
 bool FBodyGroupDynamicsInvalidStateTest::RunTest(const FString& Parameters)
 {

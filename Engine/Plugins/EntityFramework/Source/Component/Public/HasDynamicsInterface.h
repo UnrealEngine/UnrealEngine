@@ -40,6 +40,9 @@ namespace verse
 		void UE_API SetAngularVelocityImpl(::FVVector3 const& AngularVelocity);
 		void UE_API ApplyForceImpl(::FVVector3 const& Force);
 		void UE_API ApplyTorqueImpl(::FVVector3 const& Torque);
+		void UE_API ApplyLinearImpulseAtPositionImpl(::FVVector3 const& LinearImpulse, ::FVVector3 const& Position);
+		void UE_API ApplyForceAtPositionImpl(::FVVector3 const& Force, ::FVVector3 const& Position);
+		void UE_API GetVelocityAtPositionImpl(::FVVector3 const& Position, ::FVVector3& Out) const;
 		double UE_API GetMassImpl() const;
 
 		TObjectPtr<mesh_part> GetOwner();
