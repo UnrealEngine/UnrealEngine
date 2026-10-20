@@ -673,7 +673,11 @@ void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher, const F
 	{
 		Hasher.BeginObject(TEXT("RIG"));
 
-		if (!GAnimDataModelUseSignatureStateHash)
+		// A MovieScene created during cook (legacy upgrade) has a path-derived signature that signature-change suppression
+		// keeps fixed while it is populated, so it does not reflect the content; hash its channels instead.
+		const bool bUseSignatureStateHash = GAnimDataModelUseSignatureStateHash
+			&& !(IsRunningCookCommandlet() && MovieScene && !MovieScene->HasAnyFlags(RF_WasLoaded));
+		if (!bUseSignatureStateHash)
 		{
 			// Legacy per-channel iteration.
 			UpdateWithChannel(RigSection->Weight, TEXT("W"));

@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowEdNode.h"
 
+#include "CoreGlobals.h"
 #include "Dataflow/DataflowArchive.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowCore.h"
@@ -13,6 +14,8 @@
 #include "Textures/SlateIcon.h"
 #include "Styling/AppStyle.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
+#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEdNode)
 
@@ -142,6 +145,24 @@ UEdGraphPin* UDataflowEdNode::CreateEdPin(const UE::Dataflow::FPin& Pin)
 {
 	UEdGraphPin* const EdPin = CreatePin(UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction), Pin.Type, Pin.Name);
 	EdPin->bHidden = Pin.bHidden;
+
+	// Pins created while loading (the Dataflow node gained inputs/outputs since the asset was saved) get an Id derived from
+	// the node and the pin instead of a random one, so that every load of the asset yields the same Id. A cook does the same
+	// for pins created outside PostLoad, so the cooked Ids do not depend on when they were created.
+	if ((FUObjectThreadContext::Get().IsRoutingPostLoad || IsRunningCookCommandlet()) && NodeGuid.IsValid())
+	{
+		TStringBuilder<256> Seed;
+		Seed << NodeGuid << TEXT("|EdPin|") << static_cast<int32>(EdPin->Direction) << TEXT('|') << Pin.Name.ToString().ToLower();
+
+		uint64 Salt = 0;
+		FGuid PinId = FGuid::NewDeterministicGuid(Seed, Salt);
+		while (Pins.ContainsByPredicate([EdPin, &PinId](const UEdGraphPin* ExistingPin) { return ExistingPin && ExistingPin != EdPin && ExistingPin->PinId == PinId; }))
+		{
+			PinId = FGuid::NewDeterministicGuid(Seed, ++Salt);
+		}
+		EdPin->PinId = PinId;
+	}
+
 	if (FDataflowArrayTypePolicy::SupportsTypeStatic(Pin.Type))
 	{
 		EdPin->PinType.ContainerType = EPinContainerType::Array;

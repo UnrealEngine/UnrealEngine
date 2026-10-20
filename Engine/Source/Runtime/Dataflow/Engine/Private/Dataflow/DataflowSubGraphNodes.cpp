@@ -5,12 +5,16 @@
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEngineUtil.h"
+#include "Dataflow/DataflowGraph.h"
+#include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowTypePolicy.h"
 #include "Dataflow/DataflowNodeFactory.h"
+#include "Containers/Set.h"
 #include "GraphEditAction.h"
+#include "Misc/Optional.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "DataflowSubGraphNodes"
@@ -184,6 +188,39 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		FContext& ParentContext;
 		const UE::Dataflow::ISubGraphContextCallback& SubGraphCallback;
 	};
+
+	/** (Connection Guid, linked connection Guid) for each link of the node, plus (Connection Guid, invalid Guid) for each of its connections. */
+	static TSet<TPair<FGuid, FGuid>> GetConnectionLinks(const FDataflowNode& Node)
+	{
+		TSet<TPair<FGuid, FGuid>> Links;
+		TArray<FDataflowConnection*> LinkedConnections;
+		auto AddConnectionLinks = [&Links, &LinkedConnections](const FDataflowConnection* Connection)
+			{
+				if (Connection)
+				{
+					Links.Add(TPair<FGuid, FGuid>(Connection->GetGuid(), FGuid()));
+					LinkedConnections.Reset();
+					Connection->GetConnections(LinkedConnections);
+					for (const FDataflowConnection* LinkedConnection : LinkedConnections)
+					{
+						if (LinkedConnection)
+						{
+							Links.Add(TPair<FGuid, FGuid>(Connection->GetGuid(), LinkedConnection->GetGuid()));
+						}
+					}
+				}
+			};
+
+		for (const FDataflowInput* Input : Node.GetInputs())
+		{
+			AddConnectionLinks(Input);
+		}
+		for (const FDataflowOutput* Output : Node.GetOutputs())
+		{
+			AddConnectionLinks(Output);
+		}
+		return Links;
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -510,7 +547,27 @@ void FDataflowCallSubGraphNode::OnSubGraphLoaded(const UDataflowSubGraph& InSubG
 	{
 		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
 		{
+			// Re-syncing with the loaded subgraph rebuilds the dynamic connections the graph was saved with, which must
+			// not count as a topology change (the topology Guid is saved with the graph) unless the node's links changed.
+			TSharedPtr<UE::Dataflow::FGraph, ESPMode::ThreadSafe> DataflowGraph;
+			if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+			{
+				DataflowGraph = DataflowAsset->GetDataflow();
+			}
+			TOptional<UE::Dataflow::FGraph::FRestoreGraphTopologyGuidScope> RestoreGraphTopologyGuidScope;
+			if (DataflowGraph)
+			{
+				RestoreGraphTopologyGuidScope.Emplace(*DataflowGraph);
+			}
+			const TSet<TPair<FGuid, FGuid>> PreviousLinks = UE::Dataflow::SubGraphNodes::Private::GetConnectionLinks(*this);
+
 			SetSubGraphGuid(SubGraphGuid);
+
+			const TSet<TPair<FGuid, FGuid>> NewLinks = UE::Dataflow::SubGraphNodes::Private::GetConnectionLinks(*this);
+			if (RestoreGraphTopologyGuidScope.IsSet() && (NewLinks.Num() != PreviousLinks.Num() || !NewLinks.Includes(PreviousLinks)))
+			{
+				RestoreGraphTopologyGuidScope->KeepCurrentGuid();
+			}
 		}
 	}
 }

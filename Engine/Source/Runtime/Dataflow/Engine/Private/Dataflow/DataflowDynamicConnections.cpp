@@ -4,6 +4,8 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowObject.h"
+#include "CoreGlobals.h"
+#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDynamicConnections)
 
@@ -64,6 +66,12 @@ void FDataflowDynamicConnections::Refresh()
 	TMap<FGuid, FRemoteConnections> RemoteConnectionsByPropertyId;
 
 	TMap<FName, FGuid> PreviousConnectionNameToPropertyId;
+
+	// Refreshing while loading recreates the connections the graph was just loaded with; keep their Guids (by name) and derive
+	// the Guid of any new one from the node, so that every load of the asset yields the same Guids. A cook does the same for a
+	// refresh outside PostLoad (a deferred tick or PreSave), so the cooked Guids do not depend on when it ran.
+	const bool bKeepGuids = FUObjectThreadContext::Get().IsRoutingPostLoad || IsRunningCookCommandlet();
+	TMap<FName, FGuid> PreviousConnectionNameToGuid;
 	{
 		UE::Dataflow::FDataflowNodePauseInvalidationScope PauseInvalidationScope(OwnerNode);
 
@@ -74,6 +82,10 @@ void FDataflowDynamicConnections::Refresh()
 				const FGuid* PropertyId = ConnectionNameToPropertyId.Find(DynamicConnection->GetName());
 				if (PropertyId)
 				{
+					if (bKeepGuids)
+					{
+						PreviousConnectionNameToGuid.Add(DynamicConnection->GetName(), DynamicConnection->GetGuid());
+					}
 					FRemoteConnections& RemoteConnections = RemoteConnectionsByPropertyId.Emplace(*PropertyId);
 					DynamicConnection->GetConnections(RemoteConnections);
 					DataflowGraph->ClearConnections(DynamicConnection);
@@ -99,6 +111,25 @@ void FDataflowDynamicConnections::Refresh()
 				const FName CppType = GetCppTypeFromPropertyDesc(PropertyDesc);
 				if (FDataflowConnection* NewConnection = AddNewConnectionFromPropertyDesc(PropertyDesc))
 				{
+					if (bKeepGuids)
+					{
+						if (const FGuid* PreviousGuid = PreviousConnectionNameToGuid.Find(NewConnection->GetName()))
+						{
+							NewConnection->SetGuid(*PreviousGuid);
+						}
+						else
+						{
+							const FDataflowNode* const ConstOwnerNode = OwnerNode;
+							NewConnection->SetLoadTimeGuid([ConstOwnerNode, NewConnection](const FGuid& Guid)
+								{
+									const FDataflowConnection* ExistingConnection = (NewConnection->GetDirection() == FPin::EDirection::INPUT)
+										? static_cast<const FDataflowConnection*>(ConstOwnerNode->FindInput(Guid))
+										: static_cast<const FDataflowConnection*>(ConstOwnerNode->FindOutput(Guid));
+									return ExistingConnection && ExistingConnection != NewConnection;
+								});
+						}
+					}
+
 					FRemoteConnections* RemoteConnections = RemoteConnectionsByPropertyId.Find(PropertyDesc.ID);
 					if (!RemoteConnections)
 					{

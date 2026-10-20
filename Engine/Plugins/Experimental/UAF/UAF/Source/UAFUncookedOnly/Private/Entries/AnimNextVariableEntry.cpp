@@ -5,6 +5,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/StringBuilder.h"
 #include "Module/AnimNextModule.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
@@ -307,9 +308,11 @@ void UAnimNextVariableEntry::Serialize(FArchive& Ar)
 			}
 		}
 
-		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
+		if (!Ar.IsTransacting() && GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFVariablesGuid)
 		{
-			Guid = FGuid::NewGuid();
+			// Seeded from the entry path: the Guid becomes the compiled variable bag property ID, and a random
+			// value would change the asset's saved bytes on every load until it is resaved.
+			Guid = FGuid::NewDeterministicGuid(WriteToString<256>(GetPathName(), TEXTVIEW("|UAFVariableGuid")));
 		}
 
 		// Older assets stored bindings on any scope: a real binding promotes the variable to

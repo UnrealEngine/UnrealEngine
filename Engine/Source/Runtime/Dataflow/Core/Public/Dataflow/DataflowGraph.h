@@ -201,6 +201,39 @@ namespace UE::Dataflow
 
 		const FGuid& GetGraphTopologyGuid() const { return GraphTopologyGuid; }
 
+		/**
+		* Restores GraphTopologyGuid when leaving scope. For load-time fix-ups that rebuild connections into the state
+		* the graph was saved in, which should not count as a topology change.
+		*/
+		class FRestoreGraphTopologyGuidScope
+		{
+		public:
+			explicit FRestoreGraphTopologyGuidScope(FGraph& InGraph)
+				: Graph(InGraph)
+				, SavedGraphTopologyGuid(InGraph.GraphTopologyGuid)
+			{
+			}
+
+			~FRestoreGraphTopologyGuidScope()
+			{
+				if (bRestore)
+				{
+					Graph.GraphTopologyGuid = SavedGraphTopologyGuid;
+				}
+			}
+
+			/** Keep the current GraphTopologyGuid on leaving scope, for when the fix-up did change the topology. */
+			void KeepCurrentGuid()
+			{
+				bRestore = false;
+			}
+
+		private:
+			FGraph& Graph;
+			FGuid SavedGraphTopologyGuid;
+			bool bRestore = true;
+		};
+
 	private:
 		void Reset();
 		void OnChangeGraphTopology();

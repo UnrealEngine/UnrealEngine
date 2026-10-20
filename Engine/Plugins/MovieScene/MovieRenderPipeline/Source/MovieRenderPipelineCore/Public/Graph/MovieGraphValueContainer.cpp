@@ -20,7 +20,13 @@ UMovieGraphValueContainer::UMovieGraphValueContainer()
 		// Add a default double property if one does not exist already
 		if (MultiValueContainer->Values.GetNumPropertiesInBag() == 0)
 		{
-			MultiValueContainer->Values.AddProperty(PropertyName, EPropertyBagPropertyType::Double);
+			// A zero ID would be replaced by a random one when the bag struct is first created in the process, and every
+			// container shares that struct; use a fixed ID instead so that saving a container gives the same bytes in every process.
+			static const FGuid DefaultPropertyId = FGuid::NewDeterministicGuid(TEXTVIEW("UMovieGraphValueContainer|Value"));
+
+			FPropertyBagPropertyDesc DefaultPropertyDesc(PropertyName, EPropertyBagPropertyType::Double);
+			DefaultPropertyDesc.ID = DefaultPropertyId;
+			MultiValueContainer->Values.AddProperties({ DefaultPropertyDesc });
 		}
 	}
 }

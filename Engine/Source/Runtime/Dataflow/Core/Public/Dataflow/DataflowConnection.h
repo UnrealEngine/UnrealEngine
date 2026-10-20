@@ -8,6 +8,7 @@
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Guid.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
@@ -244,7 +245,14 @@ public:
 
 	FGuid GetGuid() const { return Guid; }
 	void SetGuid(FGuid InGuid) { Guid = InGuid; }
-	
+
+	/**
+	* Set a Guid derived from the owning node Guid, the direction and the lowercased name, for connections created at load time
+	* that have no serialized Guid, so every load of the same asset produces the same value.
+	* @param IsGuidInUse returns true for Guids already taken in the graph; a salted variant is used instead
+	*/
+	DATAFLOWCORE_API void SetLoadTimeGuid(TFunctionRef<bool(const FGuid&)> IsGuidInUse);
+
 	FName GetName() const { return Name; }
 	void SetName(FName InName) { Name = InName; }
 

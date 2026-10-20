@@ -6,8 +6,13 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Animation/MirrorDataTable.h"
+#include "Misc/Char.h"
+#include "Misc/Guid.h"
+#include "Misc/StringBuilder.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "UObject/AnimObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
+#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimTypes)
 
@@ -173,12 +178,46 @@ FName FAnimNotifyEvent::GetNotifyEventName(const UMirrorDataTable* MirrorDataTab
 ////////////////////////////
 
 #if WITH_EDITORONLY_DATA
+namespace UE::Anim::Private
+{
+	/**
+	 * Guid for a sync marker that was loaded without one (legacy data, or markers saved without a Guid such as
+	 * montage marker data). It must be a pure function of the loaded bytes so repeated loads and cooks agree.
+	 * SerialOffset keeps otherwise identical markers in the same owner distinct; the owner path keeps identical
+	 * markers in different assets distinct.
+	 */
+	static FGuid MakeLoadedSyncMarkerGuid(const FAnimSyncMarker& Marker, int64 SerialOffset)
+	{
+		TStringBuilder<256> Seed;
+		if (const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext())
+		{
+			if (SerializeContext->SerializedObject)
+			{
+				SerializeContext->SerializedObject->GetPathName(nullptr, Seed);
+			}
+		}
+		Seed << TEXT("|SyncMarker|");
+		Marker.MarkerName.AppendString(Seed);
+		Seed << TEXT('|') << BitCast<uint32>(Marker.Time) << TEXT('|') << Marker.TrackIndex;
+
+		// FName comparisons are case-insensitive, so casing must not change the Guid.
+		for (TCHAR& Char : Seed)
+		{
+			Char = FChar::ToLower(Char);
+		}
+
+		return FGuid::NewDeterministicGuid(Seed.ToView(), static_cast<uint64>(SerialOffset));
+	}
+}
+
 bool FAnimSyncMarker::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
 	
 	UScriptStruct* Struct = FAnimSyncMarker::StaticStruct();
 	
+	const int64 SerialOffset = Ar.IsLoading() ? Ar.Tell() : INDEX_NONE;
+
 	if (Ar.IsLoading() || Ar.IsSaving())
 	{
 		Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
@@ -188,8 +227,7 @@ bool FAnimSyncMarker::Serialize(FArchive& Ar)
 	{
 		if(!Guid.IsValid())
 		{
-			// Create a new Guid if this one is invalid
-			Guid = FGuid::NewGuid();
+			Guid = UE::Anim::Private::MakeLoadedSyncMarkerGuid(*this, SerialOffset);
 		}
 	}
 

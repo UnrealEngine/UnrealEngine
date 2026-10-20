@@ -6,6 +6,7 @@
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "UObject/Package.h"
 #include "CoreGlobals.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSignedObject)
 
@@ -137,7 +138,20 @@ void UMovieSceneSignedObject::PostInitProperties()
 	// (CDO and archetypes always have a zero GUID)
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_LoadCompleted) && Signature == GetDefault<UMovieSceneSignedObject>()->Signature)
 	{
-		Signature = FGuid::NewGuid();
+		// Objects created while cooking (e.g. the sequencer data model an AnimSequence builds in PostLoad on
+		// legacy assets) are saved into the cooked package, so a random seed would differ on every cook.
+		// MarkAsChanged is suppressed in cook, so the signature never changes after this point.
+		if (GMovieSceneSuppressSignatureChangeInCook && IsRunningCookCommandlet() && GetOutermost() != GetTransientPackage())
+		{
+			TStringBuilder<256> SignatureSeed;
+			GetPathName(nullptr, SignatureSeed);
+			SignatureSeed << TEXTVIEW("|MovieSceneSignature");
+			Signature = FGuid::NewDeterministicGuid(SignatureSeed);
+		}
+		else
+		{
+			Signature = FGuid::NewGuid();
+		}
 	}
 }
 

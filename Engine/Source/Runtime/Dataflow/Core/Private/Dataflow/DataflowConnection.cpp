@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowConnection)
 
@@ -68,6 +69,30 @@ bool FDataflowConnection::IsOwningNodeEnabled() const
 FGuid FDataflowConnection::GetOwningNodeGuid() const
 {
 	return OwningNode ? OwningNode->GetGuid() : FGuid();
+}
+
+void FDataflowConnection::SetLoadTimeGuid(TFunctionRef<bool(const FGuid&)> IsGuidInUse)
+{
+	const TCHAR* DirectionName = TEXT("None");
+	if (Direction == UE::Dataflow::FPin::EDirection::INPUT)
+	{
+		DirectionName = TEXT("Input");
+	}
+	else if (Direction == UE::Dataflow::FPin::EDirection::OUTPUT)
+	{
+		DirectionName = TEXT("Output");
+	}
+
+	TStringBuilder<256> Seed;
+	Seed << GetOwningNodeGuid() << TEXT('|') << DirectionName << TEXT('|') << Name.ToString().ToLower();
+
+	uint64 Salt = 0;
+	FGuid NewGuid = FGuid::NewDeterministicGuid(Seed, Salt);
+	while (IsGuidInUse(NewGuid))
+	{
+		NewGuid = FGuid::NewDeterministicGuid(Seed, ++Salt);
+	}
+	Guid = NewGuid;
 }
 
 UE::Dataflow::FTimestamp FDataflowConnection::GetOwningNodeTimestamp() const

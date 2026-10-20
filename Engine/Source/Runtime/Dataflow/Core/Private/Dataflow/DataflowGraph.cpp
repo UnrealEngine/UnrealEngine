@@ -6,10 +6,12 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Logging/LogMacros.h"
+#include "Misc/StringBuilder.h"
 #include "Dataflow/DataflowArchive.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/Object.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowGraph)
 
@@ -546,7 +548,11 @@ namespace UE::Dataflow
 		}
 		else
 		{
-			InGraph->GraphTopologyGuid = FGuid::NewGuid();
+			// Seeded from the owner so that every load of the same legacy asset (and every cook that re-saves it)
+			// produces the same value. The topology Guid is only compared against the owner's transient last-compiled Guid.
+			InGraph->GraphTopologyGuid = OwningObject
+				? FGuid::NewDeterministicGuid(WriteToString<256>(OwningObject->GetPathName(), TEXTVIEW("|GraphTopology")))
+				: FGuid::NewGuid();
 		}
 
 		// Adding and connecting the nodes below calls OnChangeGraphTopology, which causes 
@@ -761,6 +767,37 @@ namespace UE::Dataflow
 				}
 			}
 			DATAFLOW_OPTIONAL_BLOCK_READ_END();
+		}
+
+		// Connections without a serialized Guid (e.g. added to the node type after the asset was saved) still hold the random
+		// Guid from their constructor; derive one from the node instead so that every load of the asset yields the same Guid.
+		// No saved link can reference these connections, so this does not affect the reconnection below.
+		{
+			TSet<FGuid> LoadTimeGuids;
+			auto IsGuidInUse = [&ConnectionGuidMap, &LoadTimeGuids](const FGuid& Guid)
+				{
+					return ConnectionGuidMap.Contains(Guid) || LoadTimeGuids.Contains(Guid);
+				};
+			auto AssignLoadTimeGuid = [&ConnectionGuidMap, &LoadTimeGuids, &IsGuidInUse](FDataflowConnection* Connection)
+				{
+					if (Connection && ConnectionGuidMap.FindRef(Connection->GetGuid()) != Connection)
+					{
+						Connection->SetLoadTimeGuid(IsGuidInUse);
+						LoadTimeGuids.Add(Connection->GetGuid());
+					}
+				};
+
+			for (const TPair<FGuid, TSharedPtr<FDataflowNode>>& GuidAndNode : NodeGuidMap)
+			{
+				for (FDataflowOutput* Output : GuidAndNode.Value->GetOutputs())
+				{
+					AssignLoadTimeGuid(Output);
+				}
+				for (FDataflowInput* Input : GuidAndNode.Value->GetInputs())
+				{
+					AssignLoadTimeGuid(Input);
+				}
+			}
 		}
 
 		TArray< FLink > LocalConnections;

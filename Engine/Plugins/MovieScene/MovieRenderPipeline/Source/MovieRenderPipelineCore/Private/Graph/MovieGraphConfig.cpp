@@ -21,6 +21,7 @@
 #include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/MovieGraphUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/StringBuilder.h"
 #include "MovieGraphUtils.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineUtils.h"
@@ -692,6 +693,21 @@ T* UMovieGraphConfig::AddGlobalVariable()
 
 void UMovieGraphConfig::AddDefaultMembers()
 {
+	// Members added to an already-constructed graph (from PostLoad) get Guids derived from the graph's path and the
+	// member's role, so every load of a graph saved without them (and every cook that re-saves it) yields the same Guids.
+	// A graph holds at most one member per role, which keeps these Guids unique within the graph.
+	const bool bIsLoadedGraph = !HasAnyFlags(RF_NeedInitialization);
+	auto SetLoadedMemberGuid = [this, bIsLoadedGraph](UMovieGraphMember* Member, FStringView MemberRole)
+	{
+		if (bIsLoadedGraph)
+		{
+			TStringBuilder<512> Seed;
+			GetPathName(nullptr, Seed);
+			Seed << TEXT('|') << MemberRole;
+			Member->SetGuid(FGuid::NewDeterministicGuid(Seed));
+		}
+	};
+
 	const bool InputGlobalsExists = Inputs.ContainsByPredicate([](const UMovieGraphMember* Member)
 	{
 		return Member && (Member->GetMemberName() == UMovieGraphNode::GlobalsPinNameString);
@@ -709,6 +725,7 @@ void UMovieGraphConfig::AddDefaultMembers()
 
 		// Don't call SetMemberName() here, because that will reject setting the name to Globals
 		NewInput->Name = UMovieGraphNode::GlobalsPinNameString;
+		SetLoadedMemberGuid(NewInput, TEXTVIEW("Input|Globals"));
 
 		InputNode->UpdatePins();
 	}
@@ -720,14 +737,26 @@ void UMovieGraphConfig::AddDefaultMembers()
 
 		// Don't call SetMemberName() here, because that will reject setting the name to Globals
 		NewOutput->Name = UMovieGraphNode::GlobalsPinNameString;
+		SetLoadedMemberGuid(NewOutput, TEXTVIEW("Output|Globals"));
 
 		OutputNode->UpdatePins();
 	}
 
-	AddGlobalVariable<UMovieGraphGlobalVariable_CameraName>();
-	AddGlobalVariable<UMovieGraphGlobalVariable_FrameNumber>();
-	AddGlobalVariable<UMovieGraphGlobalVariable_SequenceName>();
-	AddGlobalVariable<UMovieGraphGlobalVariable_ShotName>();
+	UMovieGraphGlobalVariable* const NewGlobalVariables[] =
+	{
+		AddGlobalVariable<UMovieGraphGlobalVariable_CameraName>(),
+		AddGlobalVariable<UMovieGraphGlobalVariable_FrameNumber>(),
+		AddGlobalVariable<UMovieGraphGlobalVariable_SequenceName>(),
+		AddGlobalVariable<UMovieGraphGlobalVariable_ShotName>()
+	};
+
+	for (UMovieGraphGlobalVariable* NewGlobalVariable : NewGlobalVariables)
+	{
+		if (NewGlobalVariable)
+		{
+			SetLoadedMemberGuid(NewGlobalVariable, NewGlobalVariable->GetClass()->GetPathName());
+		}
+	}
 }
 
 bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinLabel, UMovieGraphNode* ToNode, const FName& ToPinLabel)
