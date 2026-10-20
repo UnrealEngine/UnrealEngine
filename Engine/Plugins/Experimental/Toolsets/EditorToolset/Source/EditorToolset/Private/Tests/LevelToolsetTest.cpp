@@ -12,7 +12,6 @@
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
 #include "EditorLevelUtils.h"
-#include "EditorValidatorSubsystem.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Level.h"
 #include "Engine/PointLight.h"
@@ -113,10 +112,6 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 	| EAutomationTestFlags::CriticalPriority)
 
 	TUniquePtr<FLevelToolsetTestSandbox> Sandbox;
-
-	// Saved sandbox packages live under a mount point no asset reference domain covers, so letting
-	// validate-on-save run on them while a test is still in flight trips an ensure.
-	TUniquePtr<FScopedDisableValidateOnSave> DisableValidateOnSave;
 
 	// The level open when the Spec started. Every test restores it in AfterEach so a test that
 	// creates/loads a level never leaks that change into a later, unrelated test.
@@ -684,13 +679,11 @@ void FLevelToolsetSpec::Define()
 	BeforeAll([this]()
 	{
 		Sandbox = MakeUnique<FLevelToolsetTestSandbox>();
-		DisableValidateOnSave = MakeUnique<FScopedDisableValidateOnSave>();
 	});
 
 	AfterAll([this]()
 	{
 		Sandbox.Reset();
-		DisableValidateOnSave.Reset();
 	});
 
 	Describe(TEXT("GetActorAssetPath"), [this]()
