@@ -1391,6 +1391,14 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 
 	const SMegaMeshSettingsWidgetLocals::FLevelSelection LevelSelection = SMegaMeshSettingsWidgetLocals::GatherLevelSelection();
 
+	// Selecting a modifier component also selects its owning actor. Skip the actor-to-all-modifiers
+	// fanout for these actors so sibling modifiers don't get selected along with the chosen one.
+	TSet<const AActor*> ActorsWithSelectedModifiers;
+	for (const UModifierComponent* const Modifier : LevelSelection.Modifiers)
+	{
+		ActorsWithSelectedModifiers.Add(Modifier->GetOwner());
+	}
+
 	if (Outliner.IsValid())
 	{
 		if (DataStorage)
@@ -1425,6 +1433,11 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 
 			for (AActor* Actor : LevelSelection.Actors)
 			{
+				if (ActorsWithSelectedModifiers.Contains(Actor))
+				{
+					continue;
+				}
+
 				TInlineComponentArray< UModifierComponent*, 10> OwnedModifiers;
 				Actor->GetComponents<UModifierComponent>(OwnedModifiers, false);
 
@@ -1460,6 +1473,11 @@ void SMegaMeshSettingsWidget::OnLevelSelectionChanged(UObject* InObject)
 
 		for (AActor* Actor : LevelSelection.Actors)
 		{
+			if (ActorsWithSelectedModifiers.Contains(Actor))
+			{
+				continue;
+			}
+
 			TInlineComponentArray< UModifierComponent*, 10> OwnedModifiers;
 			Actor->GetComponents<UModifierComponent>(OwnedModifiers, false);
 
