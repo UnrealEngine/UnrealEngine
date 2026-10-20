@@ -186,18 +186,19 @@ void UVerseAssetPtr::UpdateSoftObjectPtr()
 	}
 
 	// Otherwise the resolved path is the current one. A replicated copy gets the path in ResolvedAssetPath before
-	// OnRep_AssetPathName moves it into AssetForEditor, and PostNetReceive reads it in between: a sync from AssetForEditor there
-	// would replace the server's path with the stale local one.
+	// OnRep_AssetPathName, and reads in between (PostNetReceive, other objects' callbacks) adopt it: a sync from AssetForEditor
+	// there would replace the server's path with the stale local one.
 	const FString ResolvedPathString = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
 	const FSoftObjectPath ResolvedPath(ResolvedPathString);
-	if (SoftObjectPtr.ToSoftObjectPath() != ResolvedPath)
+	if (AssetForEditor.ToSoftObjectPath() != ResolvedPath)
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
-		// The replicated value is already in ResolvedAssetPath; the soft pointer still names the previous path.
-		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), ResolvedPathString);
+		// The replicated value is already in ResolvedAssetPath; AssetForEditor still names the previous path.
+		ReportPathChangeUnderSnapshotConsumers(AssetForEditor.ToString(), ResolvedPathString);
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
-		SoftObjectPtr = TSoftObjectPtr<UObject>(ResolvedPath);
+		AssetForEditor = TSoftObjectPtr<UObject>(ResolvedPath);
+		SyncedAssetForEditorPath = ResolvedPath;
 		Object = nullptr;
 	}
 }
@@ -228,10 +229,6 @@ bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FStrin
 		Object = nullptr;
 	}
 
-	if (SoftObjectPtr.ToSoftObjectPath() != Path)
-	{
-		SoftObjectPtr = AssetForEditor;
-	}
 	SyncedAssetForEditorPath = Path;
 	return bChanged;
 }
@@ -239,7 +236,6 @@ bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FStrin
 void UVerseAssetPtr::InitializeDefaultAssetPath(const FString& InAssetPath)
 {
 	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
-	SoftObjectPtr = AssetForEditor;
 	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
 	ResolvedAssetPath = InAssetPath.IsEmpty() ? NAME_None : FName(*InAssetPath);
 }
@@ -249,7 +245,7 @@ UObject* UVerseAssetPtr::Load()
 	UpdateSoftObjectPtr();
 
 	// First, lookup if the object is already loaded before triggering a load request.
-	Object = SoftObjectPtr.Get();
+	Object = AssetForEditor.Get();
 	if (Object && GUObjectArray.IsDisregardForGC(this))
 	{
 		Object->AddToRoot();
@@ -268,13 +264,13 @@ UObject* UVerseAssetPtr::Load()
 		{
 			if (World->IsGameWorld() && World->HasBegunPlay())
 			{
-				UE_LOGF(LogVerseAssets, Warning, "Sync loading Verse asset '%ls' during gameplay", *SoftObjectPtr.ToString());
+				UE_LOGF(LogVerseAssets, Warning, "Sync loading Verse asset '%ls' during gameplay", *AssetForEditor.ToString());
 			}
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
 
-	Object = SoftObjectPtr.LoadSynchronous();
+	Object = AssetForEditor.LoadSynchronous();
 	if (Object && GUObjectArray.IsDisregardForGC(this))
 	{
 		Object->AddToRoot();
@@ -288,12 +284,12 @@ TSharedPtr<FStreamableHandle> UVerseAssetPtr::AsyncLoad(FStreamableDelegate Dele
 	UpdateSoftObjectPtr();
 	TWeakObjectPtr<UVerseAssetPtr> WeakThis(this);
 	return UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		SoftObjectPtr.ToSoftObjectPath(),
+		AssetForEditor.ToSoftObjectPath(),
 		[WeakThis, DelegateToCall]()
 		{
 			if (UVerseAssetPtr* StrongThis = WeakThis.Get())
 			{
-				StrongThis->Object = StrongThis->SoftObjectPtr.Get();
+				StrongThis->Object = StrongThis->AssetForEditor.Get();
 				if (StrongThis->Object && GUObjectArray.IsDisregardForGC(StrongThis))
 				{
 					StrongThis->Object->AddToRoot();
@@ -336,25 +332,24 @@ void UVerseAssetPtr::UpdateAssetForEditor()
 const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
 {
 	UpdateSoftObjectPtr();
-	return SoftObjectPtr;
+	return AssetForEditor;
 }
 
 void UVerseAssetPtr::OnRep_AssetPathName()
 {
 	const FString ReplicatedPath = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
 	// The soft pointer splits package and asset names, and either can lose its casing on builds that do not preserve name case
-	if (!ReplicatedPath.Equals(SoftObjectPtr.ToString(), ESearchCase::IgnoreCase))
+	if (!ReplicatedPath.Equals(AssetForEditor.ToString(), ESearchCase::IgnoreCase))
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
-		// The replicated value is already in ResolvedAssetPath; the soft pointer still names the previous path.
-		ReportPathChangeUnderSnapshotConsumers(SoftObjectPtr.ToString(), ReplicatedPath);
+		// The replicated value is already in ResolvedAssetPath; AssetForEditor still names the previous path.
+		ReportPathChangeUnderSnapshotConsumers(AssetForEditor.ToString(), ReplicatedPath);
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 		Object = nullptr;
 	}
 
 	// The server's path is authoritative: AssetForEditor follows it, so the next sync keeps it
 	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(ReplicatedPath));
-	SoftObjectPtr = AssetForEditor;
 	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
 
 	PostSetAssetPath();
@@ -819,18 +814,18 @@ void verse::material::PostSetAssetPath()
 	// Use this for now since AsyncLoad is not thread-safe
 	UpdateSoftObjectPtr();
 
-	if ((CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender()) && !SoftObjectPtr.IsNull())
+	if ((CVar_VerseMaterial_InitMIDOnServer || FApp::CanEverRender()) && !AssetForEditor.IsNull())
 	{
-		if (CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded && SoftObjectPtr.Get() != nullptr)
+		if (CVar_VerseMaterial_SkipAsyncLoadCallbackIfLoaded && AssetForEditor.Get() != nullptr)
 		{
-			// If already loaded just call InitializeMID directly. SoftObjectPtr.LoadAsync always delays by a frame.
+			// If already loaded just call InitializeMID directly. LoadAsync always delays by a frame.
 			InitializeMID();
 		}
 		else
 		{
-			SoftObjectPtr.LoadAsync(
+			AssetForEditor.LoadAsync(
 				FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(this,
-					[this, SoftObjectPathSnapshot = SoftObjectPtr.ToSoftObjectPath()](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+					[this, SoftObjectPathSnapshot = AssetForEditor.ToSoftObjectPath()](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 					{
 						// Only overwrite Object if nothing changed since we issued the load
 						if (SoftObjectPathSnapshot == InSoftObjectPath)

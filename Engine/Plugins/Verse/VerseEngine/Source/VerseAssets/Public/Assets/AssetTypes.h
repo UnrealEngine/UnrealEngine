@@ -71,8 +71,8 @@ public:
 	/**
 	 * The path AssetForEditor names, as one combined name: with the casing of the string it was last assigned from when that
 	 * names the same path, since FSoftObjectPath splits package and asset names and either can lose its casing on builds that
-	 * do not preserve name case. On a replicated copy it is the server's path, which can be ahead of AssetForEditor until
-	 * OnRep_AssetPathName. A direct write of AssetForEditor only shows here after the next read (Get, Load, GetSoftObjectPtr).
+	 * do not preserve name case. On a replicated copy it is the server's path, which can be ahead of AssetForEditor until the
+	 * next read or OnRep_AssetPathName. A direct write of AssetForEditor only shows here after the next read (Get, Load, GetSoftObjectPtr).
 	 */
 	FName GetAssetPath() const { return ResolvedAssetPath; }
 
@@ -84,7 +84,7 @@ public:
 	virtual void PostSetAssetPath() {}
 
 	/**
-	 * Brings the resolved path and soft pointer in line with AssetForEditor. For the editor and the server only: on a replicated
+	 * Brings the resolved path in line with AssetForEditor. For the editor and the server only: on a replicated
 	 * copy it would replace a received path with AssetForEditor before OnRep_AssetPathName.
 	 */
 	UE_API void UpdateAssetForEditor();
@@ -156,13 +156,13 @@ public:
 protected:
 
 	/**
-	 * For reads: syncs from AssetForEditor only when it was written since the last sync, and otherwise points SoftObjectPtr at
+	 * For reads: syncs from AssetForEditor only when it was written since the last sync, and otherwise moves AssetForEditor to
 	 * ResolvedAssetPath without changing it, since on a replicated copy it can be ahead of AssetForEditor.
 	 */
 	UE_API void UpdateSoftObjectPtr();
 
 	/**
-	 * Rebuilds ResolvedAssetPath and SoftObjectPtr from AssetForEditor, dropping the resolved object when the path changed.
+	 * Rebuilds ResolvedAssetPath from AssetForEditor, dropping the resolved object when the path changed.
 	 * Returns whether the path changed. Snapshot consumers are not told when the values arrived wholesale (construction, load,
 	 * duplication, copy, undo): the cache only catches up with them, as the saved path used to arrive with them.
 	 * AuthoredPath, when it names the same path, is kept as the resolved path with its casing (see GetAssetPath).
@@ -202,8 +202,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
-
-	TSoftObjectPtr<UObject> SoftObjectPtr;
 
 	/** AssetForEditor's path as of the last sync, to tell a direct write of AssetForEditor from a replicated path. */
 	FSoftObjectPath SyncedAssetForEditorPath;
