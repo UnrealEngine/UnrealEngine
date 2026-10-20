@@ -37,6 +37,14 @@ struct FCharacterMaterialEditTarget
 
 	UPROPERTY()
 	TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+
+	/** False when the slot holds an override that does not inherit parameters; edits must not write to it. */
+	UPROPERTY()
+	bool bAcceptsEdits = true;
+
+	/** Parameters edits must not write to this slot. */
+	UPROPERTY()
+	TArray<FName> SkippedParameters;
 };
 
 /**
@@ -51,8 +59,11 @@ struct FCharacterMaterialEditApplyContext
 	/** Concrete MIDs addressed by reference-mesh key and slot name. */
 	TConstArrayView<FCharacterMaterialEditTarget> TargetMaterials;
 
-	/** Resolves the MID at InSlot; null when absent or expired. */
+	/** Resolves the MID at InSlot; null when absent, expired, or the slot does not accept edits. */
 	UE_API UMaterialInstanceDynamic* ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const;
+
+	/** Whether edits may write InParameterName on InSlot's MID; check before each write to a resolved slot. */
+	UE_API bool CanWriteParameter(const FCharacterMaterialMeshSlot& InSlot, FName InParameterName) const;
 
 	/** Reads a dot-path property as float (bool -> 0/1, double -> float). False when unresolved or non-scalar. */
 	UE_API bool TryReadScalar(FName InName, float& OutValue) const;

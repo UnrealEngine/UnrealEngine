@@ -199,13 +199,15 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 		{
 			.ActiveAppearanceName = EffectiveAppearance
 		},
+		.InitialMaterialOverrideState = InInput.MaterialOverrideState,
 	};
 
 	PreviewMaterialTool->Initialize(PreviewMaterialInitParams);
 
 	// Attaching the meshes is what applies: every slot the appearance names gets a dynamic instance of its
-	// authored material.
+	// authored material, and slots with an applicable override get an instance of the override material.
 	PreviewMaterialTool->SetTargetMeshes(MeshesByName);
+	const TArray<FCharacterMaterialSlotRestriction>& OverrideRestrictions = PreviewMaterialTool->GetOverrideRestrictions();
 
 	// Slots the appearance did not replace may still hold shared MIDs. Keep
 	// their copies transient; the exporter also excludes preexisting mesh-owned MIDs from saving.
@@ -259,7 +261,7 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 		MaterialEditTool->Initialize(MaterialEditInitParams);
 
 		// Attaching applies, as above.
-		MaterialEditTool->SetTargetMeshes(MeshesByName);
+		MaterialEditTool->SetTargetMeshes(MeshesByName, OverrideRestrictions);
 	}
 
 	// Slots can now hold tool-owned or transient copied dynamic instances. Freeze each one into a
@@ -267,6 +269,7 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 	const bool bMaterialsConverted = ConvertRemainingDynamicMaterials();
 
 	const bool bSucceeded = (InAppearanceKey.IsNone() || EffectiveAppearance == InAppearanceKey)
+		&& PreviewMaterialTool->DidMaterialOverridesApplySuccessfully()
 		&& bMaterialsIsolated && bSavedMaterialEditsApplied && bMaterialsConverted;
 	if (bSucceeded)
 	{

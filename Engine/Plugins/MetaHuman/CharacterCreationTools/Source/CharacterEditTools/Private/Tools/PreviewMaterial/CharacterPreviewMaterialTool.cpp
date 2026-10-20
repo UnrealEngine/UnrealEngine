@@ -2,32 +2,96 @@
 
 #include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
 
-// Core
 #include "Algo/Find.h"
-
-// Engine
+#include "CharacterEditToolsLog.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Templates/Tuple.h"
+#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #endif
 
-// CharacterEditTools
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
-#include "CharacterEditToolsLog.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterPreviewMaterialTool)
 
 #define LOCTEXT_NAMESPACE "CharacterPreviewMaterialTool"
+
+namespace
+{
+bool AreMaterialOverrideStatesEqual(const FCharacterMaterialOverrideState& Left, const FCharacterMaterialOverrideState& Right)
+{
+	if (Left.Overrides.Num() != Right.Overrides.Num())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Left.Overrides.Num(); ++Index)
+	{
+		const FCharacterMaterialOverride& LeftOverride = Left.Overrides[Index];
+		const FCharacterMaterialOverride& RightOverride = Right.Overrides[Index];
+		if (LeftOverride.Slot.MeshName != RightOverride.Slot.MeshName
+			|| LeftOverride.Slot.MaterialSlotName != RightOverride.Slot.MaterialSlotName
+			|| LeftOverride.Material != RightOverride.Material
+			|| LeftOverride.bEnabled != RightOverride.bEnabled
+			|| LeftOverride.bInheritParameters != RightOverride.bInheritParameters)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/** Copies the values InSource's instance chain overrides onto the parameters InTarget's parent also defines. */
+void InheritMaterialParameters(const UMaterialInterface& InSource, UMaterialInstanceDynamic& InTarget, const TArray<FName>& InSkippedParameters)
+{
+	const bool bOverriddenOnly = true;
+
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
+	InTarget.GetAllParametersOfType(EMaterialParameterType::Scalar, Parameters);
+	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+	{
+		float Value = 0.0f;
+		if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetScalarParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+		{
+			InTarget.SetScalarParameterValueByInfo(Pair.Key, Value);
+		}
+	}
+
+	Parameters.Reset();
+	InTarget.GetAllParametersOfType(EMaterialParameterType::Vector, Parameters);
+	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+	{
+		FLinearColor Value;
+		if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetVectorParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+		{
+			InTarget.SetVectorParameterValueByInfo(Pair.Key, Value);
+		}
+	}
+
+	Parameters.Reset();
+	InTarget.GetAllParametersOfType(EMaterialParameterType::Texture, Parameters);
+	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+	{
+		UTexture* Value = nullptr;
+		if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetTextureParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+		{
+			InTarget.SetTextureParameterValueByInfo(Pair.Key, Value);
+		}
+	}
+}
+}
 
 void UCharacterPreviewMaterialTool::Initialize(const FInitParams& InParams)
 {
 	// Seed the catalog + selection; application is deferred until targets are attached.
 	ConfigSet = InParams.ConfigSet;
 	State = InParams.InitialState;
+	MaterialOverrideState = InParams.InitialMaterialOverrideState;
+	WorkingMaterialOverrideState = InParams.InitialMaterialOverrideState;
 	ToolName = InParams.ToolName;
 
 	// No seeded appearance (unconfigured asset): fall back to the config-set default so the tool reports a
@@ -75,7 +139,7 @@ void UCharacterPreviewMaterialTool::SetActiveAppearance(FName InAppearanceName)
 {
 	ParameterAppearance = NAME_None;
 	PreviewAppearance = NAME_None;
-	// Transact only State; reconcile paths (bSuppressCommit) open no transaction.
+	// Transact the appearance State only; reconcile paths (bSuppressCommit) open no transaction.
 	{
 #if WITH_EDITOR
 		FScopedTransaction Transaction(LOCTEXT("SetActiveAppearance", "Set Preview Material"), !bSuppressCommit);
@@ -178,6 +242,7 @@ bool UCharacterPreviewMaterialTool::RestorePreviewMaterials()
 	}
 	PreviewMaterialBackups.Reset();
 	PreviewMaterialInstances.Reset();
+	OverrideRestrictions.Reset();
 	return bRestored;
 }
 
@@ -250,12 +315,100 @@ void UCharacterPreviewMaterialTool::SetState(const FCharacterPreviewMaterialStat
 
 }
 
+TArray<FCharacterMaterialOverrideSlotInfo> UCharacterPreviewMaterialTool::GetMaterialOverrideSlots() const
+{
+	TArray<FCharacterMaterialOverrideSlotInfo> Slots;
+	if (!IsValid(ConfigSet))
+	{
+		return Slots;
+	}
+
+	for (const TPair<FName, TObjectPtr<UCharacterMaterialEditOverrideConfig>>& OverridePair : ConfigSet->MaterialOverrides)
+	{
+		const UCharacterMaterialEditOverrideConfig* OverrideConfig = OverridePair.Value;
+		if (!IsValid(OverrideConfig) || !ConfigSet->ReferenceMeshes.Contains(OverridePair.Key))
+		{
+			continue;
+		}
+
+		for (const FCharacterMaterialEditOverride& Override : OverrideConfig->Overrides)
+		{
+			if (!Override.bAllowOverride || Override.MaterialSlot.IsNone())
+			{
+				continue;
+			}
+
+			const FCharacterMaterialOverrideSlotInfo* ExistingSlot = Algo::FindBy(Slots, MakeTuple(OverridePair.Key, Override.MaterialSlot),
+				[](const FCharacterMaterialOverrideSlotInfo& Info)
+				{
+					return MakeTuple(Info.Slot.MeshName, Info.Slot.MaterialSlotName);
+				});
+			if (ExistingSlot)
+			{
+				continue;
+			}
+
+			FCharacterMaterialOverrideSlotInfo& Info = Slots.AddDefaulted_GetRef();
+			Info.Slot.MeshName = OverridePair.Key;
+			Info.Slot.MaterialSlotName = Override.MaterialSlot;
+			Info.Label = Override.Label.IsEmpty()
+				? FText::FromName(Override.MaterialSlot)
+				: FText::Format(LOCTEXT("OverrideSlotLabel", "{0} ({1})"), Override.Label, FText::FromName(Override.MaterialSlot));
+		}
+	}
+
+	return Slots;
+}
+
+const TArray<FCharacterMaterialSlotRestriction>& UCharacterPreviewMaterialTool::GetOverrideRestrictions() const
+{
+	return OverrideRestrictions;
+}
+
+const FCharacterMaterialOverrideState& UCharacterPreviewMaterialTool::GetMaterialOverrideState() const
+{
+	return WorkingMaterialOverrideState;
+}
+
+void UCharacterPreviewMaterialTool::PreviewMaterialOverrides(const FCharacterMaterialOverrideState& InState)
+{
+	WorkingMaterialOverrideState = InState;
+	ApplyToTargets();
+}
+
+void UCharacterPreviewMaterialTool::CommitMaterialOverrides()
+{
+	if (bSuppressCommit || AreMaterialOverrideStatesEqual(WorkingMaterialOverrideState, MaterialOverrideState))
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("CommitMaterialOverrides", "Edit Material Overrides"));
+	Modify();
+#endif
+
+	MaterialOverrideState = WorkingMaterialOverrideState;
+	NotifyChanged();
+	OnMaterialOverridesCommitted.Broadcast();
+}
+
+void UCharacterPreviewMaterialTool::SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState)
+{
+	MaterialOverrideState = InState;
+	WorkingMaterialOverrideState = InState;
+
+	// ApplyToTargets() broadcasts OnChanged on every path.
+	ApplyToTargets();
+}
+
 void UCharacterPreviewMaterialTool::ApplyToTargets()
 {
 	RestorePreviewMaterials();
 	const UCharacterPreviewMaterialConfig* Config = GetActiveConfig();
 	if (!IsValid(Config) || TargetMeshesByName.IsEmpty())
 	{
+		ApplyMaterialOverrides();
 		NotifyChanged();
 		return;
 	}
@@ -314,13 +467,112 @@ void UCharacterPreviewMaterialTool::ApplyToTargets()
 			}
 		}
 	}
+
+	ApplyMaterialOverrides();
 	NotifyChanged();
+}
+
+const FCharacterMaterialEditOverride* UCharacterPreviewMaterialTool::FindMaterialOverrideConfig(const FCharacterMaterialMeshSlot& InSlot) const
+{
+	if (!IsValid(ConfigSet))
+	{
+		return nullptr;
+	}
+
+	const TObjectPtr<UCharacterMaterialEditOverrideConfig>* OverrideConfig = ConfigSet->MaterialOverrides.Find(InSlot.MeshName);
+	if (!OverrideConfig || !IsValid(*OverrideConfig))
+	{
+		return nullptr;
+	}
+
+	return Algo::FindBy((*OverrideConfig)->Overrides, InSlot.MaterialSlotName, &FCharacterMaterialEditOverride::MaterialSlot);
+}
+
+bool UCharacterPreviewMaterialTool::DidMaterialOverridesApplySuccessfully() const
+{
+	return bMaterialOverridesAppliedSuccessfully;
+}
+
+void UCharacterPreviewMaterialTool::ApplyMaterialOverrides()
+{
+	bMaterialOverridesAppliedSuccessfully = true;
+	const FName Appearance = GetEffectiveAppearance();
+	for (const FCharacterMaterialOverride& Override : WorkingMaterialOverrideState.Overrides)
+	{
+		if (!Override.bEnabled || Override.Material.IsNull())
+		{
+			continue;
+		}
+
+		const FCharacterMaterialEditOverride* OverrideConfig = FindMaterialOverrideConfig(Override.Slot);
+		if (!OverrideConfig || !OverrideConfig->bAllowOverride)
+		{
+			continue;
+		}
+
+		if (!OverrideConfig->AllowedAppearances.IsEmpty() && !OverrideConfig->AllowedAppearances.Contains(Appearance))
+		{
+			continue;
+		}
+
+		const TWeakObjectPtr<USkeletalMesh>* FoundMesh = TargetMeshesByName.Find(Override.Slot.MeshName);
+		USkeletalMesh* Mesh = FoundMesh ? FoundMesh->Get() : nullptr;
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+
+		FSkeletalMaterial* MaterialSlot = Algo::FindBy(Mesh->GetMaterials(), Override.Slot.MaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
+		if (!MaterialSlot)
+		{
+			continue;
+		}
+
+		UMaterialInterface* ParentMaterial = Override.Material.LoadSynchronous();
+		if (!ParentMaterial)
+		{
+			UE_LOGF(LogCharacterEditTools, Warning,
+				"Preview material tool: skipping override for slot '%ls' of '%ls': material '%ls' could not be loaded",
+				*Override.Slot.MaterialSlotName.ToString(), *Override.Slot.MeshName.ToString(), *Override.Material.ToString());
+			bMaterialOverridesAppliedSuccessfully = false;
+			continue;
+		}
+
+		UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
+		if (!DynamicMaterial)
+		{
+			bMaterialOverridesAppliedSuccessfully = false;
+			continue;
+		}
+
+		if (Override.bInheritParameters && MaterialSlot->MaterialInterface)
+		{
+			InheritMaterialParameters(*MaterialSlot->MaterialInterface, *DynamicMaterial, OverrideConfig->SkipInheritanceParameters);
+		}
+
+		// Always back up: the slot may hold a material no appearance wrote, and removing the override must restore it.
+		FCharacterPreviewMaterialSlotBackup& Backup = PreviewMaterialBackups.AddDefaulted_GetRef();
+		Backup.Mesh = Mesh;
+		Backup.SlotName = Override.Slot.MaterialSlotName;
+		Backup.Material = MaterialSlot->MaterialInterface;
+		MaterialSlot->MaterialInterface = DynamicMaterial;
+
+		// Edit tools write the override like any slot MID, unless it opts out of inheriting their parameters.
+		FCharacterMaterialSlotRestriction& Restriction = OverrideRestrictions.AddDefaulted_GetRef();
+		Restriction.Slot = Override.Slot;
+		Restriction.bAcceptsEdits = Override.bInheritParameters;
+		Restriction.SkippedParameters = OverrideConfig->SkipInheritanceParameters;
+	}
 }
 
 void UCharacterPreviewMaterialTool::ReconcileAfterUndo()
 {
-	// Base wrapped us in the suppress guard and fires OnCommitted after (asset mirror is stale). Re-apply + repaint.
+	WorkingMaterialOverrideState = MaterialOverrideState;
 	ApplyToTargets();
+
+	// A live preview may already match the restored value while the host still holds the previous commit.
+	// Always let the host reconcile its persisted overrides; it skips writes when they are unchanged.
+	OnMaterialOverridesCommitted.Broadcast();
 }
 
 const UCharacterPreviewMaterialConfig* UCharacterPreviewMaterialTool::GetActiveConfig() const

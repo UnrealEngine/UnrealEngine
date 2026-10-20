@@ -1,20 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// CoreUObject
+#include "MaterialEdit/Customization/CharacterMaterialEditToolCustomization.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "Tools/CharacterMaterialEditInteractiveTool.h"
+#include "Tools/CharacterMaterialOverridesInteractiveTool.h"
+#include "Tools/CharacterMaterialOverridesToolCustomization.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectBase.h"
-
-// PropertyEditor
-#include "PropertyEditorModule.h"
-
-// Modules
-#include "Modules/ModuleManager.h"
-
-// CharacterEditToolsEditor
-#include "MaterialEdit/Customization/CharacterMaterialEditToolCustomization.h"
-
-// CharacterEditInteractiveTools
-#include "Tools/CharacterMaterialEditInteractiveTool.h"
 
 /**
  * Hosts the MetaHuman Character interactive (Interactive Tools Framework) tools shared across editors. Binds
@@ -25,12 +18,16 @@
 class FCharacterEditInteractiveToolsModule : public IModuleInterface
 {
 public:
+	//~Begin IModuleInterface interface
 	virtual void StartupModule() override
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout(
 			UCharacterMaterialEditInteractiveToolProperties::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FCharacterMaterialEditToolCustomization::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(
+			UCharacterMaterialOverridesInteractiveToolProperties::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FCharacterMaterialOverridesToolCustomization::MakeInstance));
 	}
 
 	virtual void ShutdownModule() override
@@ -42,9 +39,11 @@ public:
 			if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 			{
 				PropertyModule->UnregisterCustomClassLayout(UCharacterMaterialEditInteractiveToolProperties::StaticClass()->GetFName());
+				PropertyModule->UnregisterCustomClassLayout(UCharacterMaterialOverridesInteractiveToolProperties::StaticClass()->GetFName());
 			}
 		}
 	}
+	//~End IModuleInterface interface
 };
 
 IMPLEMENT_MODULE(FCharacterEditInteractiveToolsModule, CharacterEditInteractiveTools);

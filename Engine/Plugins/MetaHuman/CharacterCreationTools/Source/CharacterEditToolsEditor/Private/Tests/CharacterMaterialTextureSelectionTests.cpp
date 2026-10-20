@@ -1248,4 +1248,73 @@ bool FCharacterMaterialTextureSelectionCustomModePresetCleanupTest::RunTest(cons
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialTextureSelectionSkippedParametersTest,
+	"CharacterEditTools.MaterialTextureSelection.SkippedParameters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCharacterMaterialTextureSelectionSkippedParametersTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::CharacterMaterialTextureSelectionTests::Private;
+
+	const FName SelectionProperty(TEXT("Selection"));
+	const FName WrittenParameter(TEXT("WrittenParameter"));
+	const FName SkippedParameter(TEXT("SkippedParameter"));
+	const FName SkippedSwitch(TEXT("SkippedSwitch"));
+	const FCharacterMaterialMeshSlot Slot = MakeTestSlot(TEXT("Mesh"), TEXT("Slot"));
+	const TArray<FName> ParameterNames{ WrittenParameter, SkippedParameter };
+	const TArray<FCharacterMaterialMeshSlot> Slots{ Slot };
+
+	FCharacterMaterialEditTextureSelectionState SelectionState;
+	SelectionState.Selection = 1;
+	SelectionState.bAllowCustomTextures = true;
+	const TStrongObjectPtr<UTexture2D> CustomTexture = MakeTestTexture();
+	FCharacterMaterialEditCustomTexture& Custom = SelectionState.CustomTextures.AddDefaulted_GetRef();
+	Custom.TextureName = TEXT("Custom");
+	Custom.DefaultTexture = TSoftObjectPtr<UTexture>(CustomTexture.Get());
+
+	FInstancedPropertyBag State;
+	TestTrue(TEXT("Add texture-selection state"), State.AddProperty(SelectionProperty, EPropertyBagPropertyType::Struct,
+		FCharacterMaterialEditTextureSelectionState::StaticStruct()) == EPropertyBagAlterationResult::Success);
+	TestTrue(TEXT("Set preset-mode state"), State.SetValueStruct(SelectionProperty, SelectionState) == EPropertyBagResult::Success);
+
+	const TStrongObjectPtr<UTexture2D> OverrideTexture = MakeTestTexture();
+	const TStrongObjectPtr<UTexture2D> PresetWrittenTexture = MakeTestTexture();
+	const TStrongObjectPtr<UTexture2D> PresetSkippedTexture = MakeTestTexture();
+	const TStrongObjectPtr<UMaterialInstanceDynamic> Material = MakeTestMaterial();
+	Material->SetTextureParameterValue(SkippedParameter, OverrideTexture.Get());
+	Material->SetScalarParameterValue(SkippedSwitch, 0.5f);
+
+	FCharacterMaterialEditTarget Target = MakeTestTarget(Slot, Material.Get());
+	Target.SkippedParameters = { SkippedParameter, SkippedSwitch };
+	const TArray<FCharacterMaterialEditTarget> Targets{ Target };
+
+	const TStrongObjectPtr<UCharacterMaterialEditTextureSelectionMappings> MappingGroup(
+		NewObject<UCharacterMaterialEditTextureSelectionMappings>(GetTransientPackage()));
+	FCharacterMaterialEditTextureSelectionMapping& Mapping = MappingGroup->Mappings.AddDefaulted_GetRef();
+	AddTextureSelectionMapping(Mapping, SelectionProperty, ParameterNames, Slots);
+	FCharacterMaterialCustomTextureBinding& Binding = Mapping.CustomTextureBindings.AddDefaulted_GetRef();
+	Binding.TextureName = TEXT("Custom");
+	Binding.MaterialParameter = SkippedParameter;
+	Binding.CustomTextureSwitchParameter = SkippedSwitch;
+	FCharacterMaterialTextureSelection& Preset = Mapping.TextureSelections.AddDefaulted_GetRef();
+	Preset.PropertyValue = 1;
+	Preset.MaterialParameterValues.Add(TSoftObjectPtr<UTexture2D>(PresetWrittenTexture.Get()));
+	Preset.MaterialParameterValues.Add(TSoftObjectPtr<UTexture2D>(PresetSkippedTexture.Get()));
+
+	const UCharacterMaterialEditMapping* MappingBase = MappingGroup.Get();
+	const FCharacterMaterialEditApplyContext Context{ State.GetValue(), Targets };
+	MappingBase->Apply(Context);
+	TestTrue(TEXT("Preset writes unskipped parameters"), Material->K2_GetTextureParameterValue(WrittenParameter) == PresetWrittenTexture.Get());
+	TestTrue(TEXT("Preset leaves skipped parameters untouched"), Material->K2_GetTextureParameterValue(SkippedParameter) == OverrideTexture.Get());
+	TestEqual(TEXT("Binding reset leaves skipped switches untouched"), Material->K2_GetScalarParameterValue(SkippedSwitch), 0.5f);
+
+	SelectionState.bUseCustomTextures = true;
+	TestTrue(TEXT("Set custom-mode state"), State.SetValueStruct(SelectionProperty, SelectionState) == EPropertyBagResult::Success);
+	MappingBase->Apply(Context);
+	TestTrue(TEXT("Custom bindings leave skipped parameters untouched"), Material->K2_GetTextureParameterValue(SkippedParameter) == OverrideTexture.Get());
+	TestEqual(TEXT("Custom bindings leave skipped switches untouched"), Material->K2_GetScalarParameterValue(SkippedSwitch), 0.5f);
+	TestTrue(TEXT("Custom-mode cleanup restores unskipped preset parameters"), Material->K2_GetTextureParameterValue(WrittenParameter) != PresetWrittenTexture.Get());
+	return true;
+}
+
 #endif

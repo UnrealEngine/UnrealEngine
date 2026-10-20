@@ -6,11 +6,15 @@
 
 #include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
 #include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ScopedTransaction.h"
 
@@ -130,6 +134,302 @@ bool FCharacterPreviewMaterialToolTest::RunTest(const FString& Parameters)
 	Tool->OnChanged.Clear();
 	Tool->OnCommitted.Clear();
 	TestTransaction.Cancel();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterPreviewMaterialOverrideCatalogTest,
+	"CharacterCreationTools.PreviewMaterial.OverrideCatalog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterPreviewMaterialOverrideCatalogTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> Catalog(NewObject<UCharacterPreviewMaterialsConfig>());
+	Catalog->ReferenceMeshes.Add(TEXT("Face"), TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Unloaded/Face.Face"))));
+	Catalog->ReferenceMeshes.Add(TEXT("Body"), TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Unloaded/Body.Body"))));
+
+	auto AddOverrides = [&Catalog](FName MeshName, std::initializer_list<FCharacterMaterialEditOverride> Entries)
+	{
+		UCharacterMaterialEditOverrideConfig* OverrideConfig = NewObject<UCharacterMaterialEditOverrideConfig>(Catalog.Get());
+		OverrideConfig->Overrides = TArray<FCharacterMaterialEditOverride>(Entries);
+		Catalog->MaterialOverrides.Add(MeshName, OverrideConfig);
+	};
+
+	FCharacterMaterialEditOverride Skin;
+	Skin.MaterialSlot = TEXT("Skin");
+	Skin.Label = FText::FromString(TEXT("Face Skin"));
+	FCharacterMaterialEditOverride Eyes;
+	Eyes.MaterialSlot = TEXT("Eyes");
+	FCharacterMaterialEditOverride Brows;
+	Brows.MaterialSlot = TEXT("Brows");
+	Brows.bAllowOverride = false;
+	FCharacterMaterialEditOverride DuplicateSkin = Skin;
+	DuplicateSkin.Label = FText::FromString(TEXT("Ignored duplicate"));
+	FCharacterMaterialEditOverride Unassigned;
+	FCharacterMaterialEditOverride Cloth;
+	Cloth.MaterialSlot = TEXT("Cloth");
+	AddOverrides(TEXT("Face"), { Skin, Eyes, Brows, DuplicateSkin, Unassigned });
+	AddOverrides(TEXT("Body"), { Cloth });
+	AddOverrides(TEXT("Unknown"), { Skin });
+	Catalog->MaterialOverrides.Add(TEXT("NullConfig"), nullptr);
+
+	TStrongObjectPtr<UCharacterPreviewMaterialTool> Tool(NewObject<UCharacterPreviewMaterialTool>());
+	UCharacterPreviewMaterialTool::FInitParams Init{ .ConfigSet = Catalog.Get() };
+	Tool->Initialize(Init);
+
+	const TArray<FCharacterMaterialOverrideSlotInfo> Slots = Tool->GetMaterialOverrideSlots();
+	TestEqual(TEXT("Only allowed, named, known-mesh slots are offered once"), Slots.Num(), 3);
+
+	// Meshes come from a TMap, so only the order within a mesh is defined.
+	TArray<const FCharacterMaterialOverrideSlotInfo*> FaceSlots;
+	TArray<const FCharacterMaterialOverrideSlotInfo*> BodySlots;
+	for (const FCharacterMaterialOverrideSlotInfo& SlotInfo : Slots)
+	{
+		(SlotInfo.Slot.MeshName == TEXT("Face") ? FaceSlots : BodySlots).Add(&SlotInfo);
+	}
+	TestEqual(TEXT("Disallowed slots are skipped"), FaceSlots.Num(), 2);
+	TestEqual(TEXT("Other meshes are included"), BodySlots.Num(), 1);
+	if (FaceSlots.Num() == 2 && BodySlots.Num() == 1)
+	{
+		TestEqual(TEXT("Configured slot order is preserved"), FaceSlots[0]->Slot.MaterialSlotName, FName(TEXT("Skin")));
+		TestEqual(TEXT("Authored label is followed by the slot name"), FaceSlots[0]->Label.ToString(), FString(TEXT("Face Skin (Skin)")));
+		TestEqual(TEXT("Slot name is the label fallback"), FaceSlots[1]->Label.ToString(), FString(TEXT("Eyes")));
+		TestEqual(TEXT("Other meshes keep their slots"), BodySlots[0]->Slot.MaterialSlotName, FName(TEXT("Cloth")));
+	}
+	TestFalse(TEXT("Catalog does not load reference meshes"), Catalog->ReferenceMeshes.FindRef(TEXT("Face")).IsLoaded());
+	TestFalse(TEXT("Catalog does not load other reference meshes"), Catalog->ReferenceMeshes.FindRef(TEXT("Body")).IsLoaded());
+	Tool->Shutdown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterPreviewMaterialOverrideApplicationTest,
+	"CharacterCreationTools.PreviewMaterial.OverrideApplication",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterPreviewMaterialOverrideApplicationTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> Catalog(NewObject<UCharacterPreviewMaterialsConfig>());
+	UCharacterPreviewMaterialConfig* Normal = NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get());
+	UCharacterPreviewMaterialConfig* Gray = NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get());
+	Catalog->Configs.Add(TEXT("Normal"), Normal);
+	Catalog->Configs.Add(TEXT("Gray"), Gray);
+	Catalog->DefaultAppearance = TEXT("Normal");
+	Catalog->ReferenceMeshes.Add(TEXT("Face"), TSoftObjectPtr<USkeletalMesh>());
+
+	FCharacterMaterialEditOverride Skin;
+	Skin.MaterialSlot = TEXT("Skin");
+	Skin.AllowedAppearances = { TEXT("Normal") };
+	FCharacterMaterialEditOverride Eyes;
+	Eyes.MaterialSlot = TEXT("Eyes");
+	FCharacterMaterialEditOverride Brows;
+	Brows.MaterialSlot = TEXT("Brows");
+	Brows.bAllowOverride = false;
+	UCharacterMaterialEditOverrideConfig* OverrideConfig = NewObject<UCharacterMaterialEditOverrideConfig>(Catalog.Get());
+	OverrideConfig->Overrides = { Skin, Eyes, Brows };
+	Catalog->MaterialOverrides.Add(TEXT("Face"), OverrideConfig);
+
+	UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	TStrongObjectPtr<UMaterial> OverrideMaterial(NewObject<UMaterial>(GetTransientPackage()));
+	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
+	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes"), TEXT("Brows") })
+	{
+		Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(SlotName)));
+	}
+
+	auto MakeOverride = [&OverrideMaterial](FName SlotName)
+	{
+		FCharacterMaterialOverride Override;
+		Override.Slot.MeshName = TEXT("Face");
+		Override.Slot.MaterialSlotName = SlotName;
+		Override.Material = OverrideMaterial.Get();
+		return Override;
+	};
+	auto GetSlotMaterial = [&Mesh](int32 SlotIndex)
+	{
+		return Mesh->GetMaterials()[SlotIndex].MaterialInterface.Get();
+	};
+	auto IsOverrideInstance = [&OverrideMaterial](const UMaterialInterface* Material)
+	{
+		const UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Material);
+		return Instance && Instance->Parent == OverrideMaterial.Get();
+	};
+
+	TStrongObjectPtr<UCharacterPreviewMaterialTool> Tool(NewObject<UCharacterPreviewMaterialTool>());
+	UCharacterPreviewMaterialTool::FInitParams Init{ .ConfigSet = Catalog.Get() };
+	Tool->Initialize(Init);
+	Tool->SetTargetMeshes({{TEXT("Face"), Mesh.Get()}});
+
+	FCharacterMaterialOverrideState State;
+	State.Overrides = { MakeOverride(TEXT("Skin")), MakeOverride(TEXT("Eyes")), MakeOverride(TEXT("Brows")), MakeOverride(TEXT("Unlisted")) };
+	Tool->PreviewMaterialOverrides(State);
+	TestTrue(TEXT("Allowed override replaces the slot"), IsOverrideInstance(GetSlotMaterial(0)));
+	TestTrue(TEXT("Unrestricted override replaces the slot"), IsOverrideInstance(GetSlotMaterial(1)));
+	TestTrue(TEXT("Slots with overrides disallowed are untouched"), GetSlotMaterial(2) == DefaultMaterial);
+
+	Tool->SetPreviewAppearance(TEXT("Gray"));
+	TestTrue(TEXT("Appearance outside AllowedAppearances is not overridden"), GetSlotMaterial(0) == DefaultMaterial);
+	TestTrue(TEXT("Overrides without a restriction apply in every appearance"), IsOverrideInstance(GetSlotMaterial(1)));
+	Tool->ClearPreviewAppearance();
+	TestTrue(TEXT("Leaving the appearance re-applies the override"), IsOverrideInstance(GetSlotMaterial(0)));
+
+	State.Overrides[1].bEnabled = false;
+	Tool->PreviewMaterialOverrides(State);
+	TestTrue(TEXT("Disabling an override restores the slot"), GetSlotMaterial(1) == DefaultMaterial);
+	TestTrue(TEXT("Other overrides stay applied"), IsOverrideInstance(GetSlotMaterial(0)));
+
+	Tool->PreviewMaterialOverrides(FCharacterMaterialOverrideState());
+	TestTrue(TEXT("Clearing overrides restores every slot"), GetSlotMaterial(0) == DefaultMaterial && GetSlotMaterial(1) == DefaultMaterial);
+
+	Tool->PreviewMaterialOverrides(State);
+	Tool->Shutdown();
+	TestTrue(TEXT("Shutdown restores overridden slots"), GetSlotMaterial(0) == DefaultMaterial);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterPreviewMaterialOverrideRestrictionsTest,
+	"CharacterCreationTools.PreviewMaterial.OverrideRestrictions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterPreviewMaterialOverrideRestrictionsTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> Catalog(NewObject<UCharacterPreviewMaterialsConfig>());
+	UCharacterPreviewMaterialConfig* Normal = NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get());
+	Catalog->Configs.Add(TEXT("Normal"), Normal);
+	Catalog->DefaultAppearance = TEXT("Normal");
+	Catalog->ReferenceMeshes.Add(TEXT("Face"), TSoftObjectPtr<USkeletalMesh>());
+
+	FCharacterMaterialEditOverride Skin;
+	Skin.MaterialSlot = TEXT("Skin");
+	Skin.SkipInheritanceParameters = { TEXT("Gloss") };
+	FCharacterMaterialEditOverride Eyes;
+	Eyes.MaterialSlot = TEXT("Eyes");
+	UCharacterMaterialEditOverrideConfig* OverrideConfig = NewObject<UCharacterMaterialEditOverrideConfig>(Catalog.Get());
+	OverrideConfig->Overrides = { Skin, Eyes };
+	Catalog->MaterialOverrides.Add(TEXT("Face"), OverrideConfig);
+
+	UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
+	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Skin"))));
+	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Eyes"))));
+
+	TStrongObjectPtr<UCharacterPreviewMaterialTool> Tool(NewObject<UCharacterPreviewMaterialTool>());
+	UCharacterPreviewMaterialTool::FInitParams Init{ .ConfigSet = Catalog.Get() };
+	Tool->Initialize(Init);
+	Tool->SetTargetMeshes({{TEXT("Face"), Mesh.Get()}});
+
+	FCharacterMaterialOverrideState State;
+	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes") })
+	{
+		FCharacterMaterialOverride& Override = State.Overrides.AddDefaulted_GetRef();
+		Override.Slot.MeshName = TEXT("Face");
+		Override.Slot.MaterialSlotName = SlotName;
+		Override.Material = DefaultMaterial;
+	}
+	State.Overrides[0].bInheritParameters = true;
+	Tool->PreviewMaterialOverrides(State);
+
+	const TArray<FCharacterMaterialSlotRestriction>& Restrictions = Tool->GetOverrideRestrictions();
+	TestEqual(TEXT("Every applied override is restricted"), Restrictions.Num(), 2);
+	if (Restrictions.Num() != 2)
+	{
+		Tool->Shutdown();
+		return false;
+	}
+	TestTrue(TEXT("Inheriting overrides accept edits"), Restrictions[0].bAcceptsEdits);
+	TestTrue(TEXT("Inheriting overrides carry the skipped parameters"), Restrictions[0].SkippedParameters.Contains(TEXT("Gloss")));
+	TestFalse(TEXT("Non-inheriting overrides reject edits"), Restrictions[1].bAcceptsEdits);
+
+	// Edit tools write through the context, which must honor the restrictions copied onto their targets.
+	TArray<FCharacterMaterialEditTarget> Targets;
+	for (const FCharacterMaterialSlotRestriction& Restriction : Restrictions)
+	{
+		FCharacterMaterialEditTarget& Target = Targets.AddDefaulted_GetRef();
+		Target.Slot = Restriction.Slot;
+		Target.Material = UMaterialInstanceDynamic::Create(DefaultMaterial, Tool.Get());
+		Target.bAcceptsEdits = Restriction.bAcceptsEdits;
+		Target.SkippedParameters = Restriction.SkippedParameters;
+	}
+	FCharacterMaterialEditApplyContext Context;
+	Context.TargetMaterials = Targets;
+	TestNotNull(TEXT("Inheriting slot resolves"), Context.ResolveSlotMaterial(Restrictions[0].Slot));
+	TestNull(TEXT("Non-inheriting slot does not resolve"), Context.ResolveSlotMaterial(Restrictions[1].Slot));
+	TestTrue(TEXT("Unlisted parameters are written"), Context.CanWriteParameter(Restrictions[0].Slot, TEXT("Roughness")));
+	TestFalse(TEXT("Skipped parameters are not written"), Context.CanWriteParameter(Restrictions[0].Slot, TEXT("Gloss")));
+	TestFalse(TEXT("Non-inheriting slots write nothing"), Context.CanWriteParameter(Restrictions[1].Slot, TEXT("Roughness")));
+
+	Tool->PreviewMaterialOverrides(FCharacterMaterialOverrideState());
+	TestEqual(TEXT("Clearing overrides clears restrictions"), Tool->GetOverrideRestrictions().Num(), 0);
+	Tool->Shutdown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterPreviewMaterialOverrideInheritanceTest,
+	"CharacterCreationTools.PreviewMaterial.OverrideInheritance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterPreviewMaterialOverrideInheritanceTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> Catalog(NewObject<UCharacterPreviewMaterialsConfig>());
+	UCharacterPreviewMaterialConfig* Normal = NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get());
+	Catalog->Configs.Add(TEXT("Normal"), Normal);
+	Catalog->DefaultAppearance = TEXT("Normal");
+	Catalog->ReferenceMeshes.Add(TEXT("Face"), TSoftObjectPtr<USkeletalMesh>());
+
+	FCharacterMaterialEditOverride Skin;
+	Skin.MaterialSlot = TEXT("Skin");
+	Skin.SkipInheritanceParameters = { TEXT("Skipped") };
+	FCharacterMaterialEditOverride Eyes;
+	Eyes.MaterialSlot = TEXT("Eyes");
+	UCharacterMaterialEditOverrideConfig* OverrideConfig = NewObject<UCharacterMaterialEditOverrideConfig>(Catalog.Get());
+	OverrideConfig->Overrides = { Skin, Eyes };
+	Catalog->MaterialOverrides.Add(TEXT("Face"), OverrideConfig);
+
+	// One material both the slot and the overrides are built from, with parameters to carry over.
+	TStrongObjectPtr<UMaterial> BaseMaterial(NewObject<UMaterial>(GetTransientPackage()));
+	for (const TCHAR* ParameterName : { TEXT("Gloss"), TEXT("Skipped") })
+	{
+		UMaterialExpressionScalarParameter* Expression = NewObject<UMaterialExpressionScalarParameter>(BaseMaterial.Get());
+		Expression->ParameterName = ParameterName;
+		Expression->DefaultValue = 0.1f;
+		BaseMaterial->GetExpressionCollection().AddExpression(Expression);
+	}
+	BaseMaterial->PostEditChange();
+
+	UMaterialInstanceDynamic* SourceMaterial = UMaterialInstanceDynamic::Create(BaseMaterial.Get(), GetTransientPackage());
+	SourceMaterial->SetScalarParameterValue(TEXT("Gloss"), 0.7f);
+	SourceMaterial->SetScalarParameterValue(TEXT("Skipped"), 0.9f);
+	TStrongObjectPtr<UMaterialInstanceDynamic> SourceHolder(SourceMaterial);
+
+	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
+	Mesh->GetMaterials().Add(FSkeletalMaterial(SourceMaterial, FName(TEXT("Skin"))));
+	Mesh->GetMaterials().Add(FSkeletalMaterial(SourceMaterial, FName(TEXT("Eyes"))));
+
+	TStrongObjectPtr<UCharacterPreviewMaterialTool> Tool(NewObject<UCharacterPreviewMaterialTool>());
+	UCharacterPreviewMaterialTool::FInitParams Init{ .ConfigSet = Catalog.Get() };
+	Tool->Initialize(Init);
+	Tool->SetTargetMeshes({{TEXT("Face"), Mesh.Get()}});
+
+	FCharacterMaterialOverrideState State;
+	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes") })
+	{
+		FCharacterMaterialOverride& Override = State.Overrides.AddDefaulted_GetRef();
+		Override.Slot.MeshName = TEXT("Face");
+		Override.Slot.MaterialSlotName = SlotName;
+		Override.Material = BaseMaterial.Get();
+	}
+	State.Overrides[0].bInheritParameters = true;
+	Tool->PreviewMaterialOverrides(State);
+
+	auto GetScalar = [&Mesh](int32 SlotIndex, FName ParameterName)
+	{
+		float Value = 0.0f;
+		Mesh->GetMaterials()[SlotIndex].MaterialInterface->GetScalarParameterValue(FHashedMaterialParameterInfo(ParameterName), Value);
+		return Value;
+	};
+	TestEqual(TEXT("Inheriting override takes the slot material's value"), GetScalar(0, TEXT("Gloss")), 0.7f);
+	TestEqual(TEXT("Skipped parameters keep the override material's value"), GetScalar(0, TEXT("Skipped")), 0.1f);
+	TestEqual(TEXT("Non-inheriting override keeps the override material's value"), GetScalar(1, TEXT("Gloss")), 0.1f);
+
+	Tool->Shutdown();
 	return true;
 }
 

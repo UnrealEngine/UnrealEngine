@@ -2,22 +2,13 @@
 
 #pragma once
 
-// Core
-#include "Internationalization/Text.h"
-#include "Templates/SharedPointer.h"
-
-// CoreUObject
-#include "UObject/NameTypes.h"
-
-// Slate
 #include "Framework/Commands/UICommandInfo.h"
-#include "Textures/SlateIcon.h"
-
-// InteractiveToolsFramework
-#include "Tools/InteractiveToolsCommands.h"
-
-// CharacterEditTools
+#include "Internationalization/Text.h"
 #include "Style/CharacterEditToolsEditorStyle.h"
+#include "Templates/SharedPointer.h"
+#include "Textures/SlateIcon.h"
+#include "Tools/InteractiveToolsCommands.h"
+#include "UObject/NameTypes.h"
 
 /**
  * Registers one shared command (like UI_COMMAND, but takes its icon from the shared style set via the
@@ -56,6 +47,9 @@ public:
 	/** Activates the Skin tool. */
 	TSharedPtr<FUICommandInfo> BeginSkinTool;
 
+	/** Activates the Material Overrides tool. */
+	TSharedPtr<FUICommandInfo> BeginMaterialOverridesTool;
+
 	/** Loads the Import palette. */
 	TSharedPtr<FUICommandInfo> LoadImportTools;
 
@@ -93,6 +87,8 @@ protected:
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginMakeupTool, "Makeup", "Customize the character's makeup.", "Makeup", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginSkinTool, "Skin", "Customize the look of the character's skin.", "Skin", ToggleButton);
+
+		REGISTER_CHARACTER_TOOL_COMMAND(BeginMaterialOverridesTool, "Material Overrides", "Assign custom materials to the character's configured material slots.", "Materials", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(LoadImportTools, "Import", "Import external mesh or data to drive your character's head and body shape.", "Import", RadioButton);
 

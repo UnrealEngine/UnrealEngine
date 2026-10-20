@@ -36,7 +36,7 @@ void UCharacterMaterialEditDirectMappings::Apply(const FCharacterMaterialEditApp
 			{
 				for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
 				{
-					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material))
+					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material) && InContext.CanWriteParameter(Slot, Mapping.MaterialParameter))
 					{
 						Material->SetScalarParameterValue(Mapping.MaterialParameter, ScalarValue);
 					}
@@ -52,7 +52,7 @@ void UCharacterMaterialEditDirectMappings::Apply(const FCharacterMaterialEditApp
 			{
 				for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
 				{
-					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material))
+					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material) && InContext.CanWriteParameter(Slot, Mapping.MaterialParameter))
 					{
 						Material->SetVectorParameterValue(Mapping.MaterialParameter, ColorValue);
 					}
@@ -68,7 +68,7 @@ void UCharacterMaterialEditDirectMappings::Apply(const FCharacterMaterialEditApp
 			{
 				for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
 				{
-					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material))
+					if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material) && InContext.CanWriteParameter(Slot, Mapping.MaterialParameter))
 					{
 						Material->SetTextureParameterValue(Mapping.MaterialParameter, TextureValue);
 					}

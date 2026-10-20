@@ -42,11 +42,11 @@ void UCharacterMaterialEditUVMappings::Apply(const FCharacterMaterialEditApplyCo
 				continue;
 			}
 
-			if (bHasU)
+			if (bHasU && InContext.CanWriteParameter(Slot, Mapping.ParameterU))
 			{
 				Material->SetScalarParameterValue(Mapping.ParameterU, UValue);
 			}
-			if (bHasV)
+			if (bHasV && InContext.CanWriteParameter(Slot, Mapping.ParameterV))
 			{
 				Material->SetScalarParameterValue(Mapping.ParameterV, VValue);
 			}

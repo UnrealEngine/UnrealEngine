@@ -4,6 +4,7 @@
 
 #include "MetaHumanSkelMeshToolEditState.h"
 #include "Tools/CharacterEditToolBase.h"
+#include "Tools/MaterialEditing/CharacterMaterialOverrideState.h"
 #include "StructUtils/PropertyBag.h"
 #include "MetaHumanGeometryExportTool.generated.h"
 
@@ -47,6 +48,9 @@ struct FMetaHumanGeometryExportInput
 
 	UPROPERTY()
 	TArray<FMetaHumanGeometryExportMaterialState> MaterialStates;
+
+	UPROPERTY()
+	FCharacterMaterialOverrideState MaterialOverrideState;
 
 	UPROPERTY()
 	FString CharacterName;
@@ -95,6 +99,9 @@ public:
 
 	/** Updates a committed material snapshot, including changes restored by undo/redo. */
 	UE_API void SetMaterialState(FName InToolName, const FInstancedPropertyBag& InState);
+
+	/** Updates the committed material overrides, including changes restored by undo/redo. */
+	UE_API void SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState);
 
 	UE_API static bool ValidateDestination(const FMetaHumanGeometryExportParams& InParams, FText& OutReason);
 	UE_API TArray<FString> GetAppearanceNames() const;

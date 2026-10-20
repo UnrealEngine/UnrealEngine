@@ -222,6 +222,11 @@ void UMetaHumanGeometryExportTool::SetMaterialState(FName InToolName, const FIns
 	}
 }
 
+void UMetaHumanGeometryExportTool::SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState)
+{
+	CachedInput.MaterialOverrideState = InState;
+}
+
 TArray<FString> UMetaHumanGeometryExportTool::GetAppearanceNames() const
 {
 	TArray<FString> Names;

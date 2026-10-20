@@ -94,7 +94,8 @@ const UCharacterMaterialEditConfig* UCharacterMaterialEditTool::GetConfig() cons
 	return Config;
 }
 
-void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName)
+void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName,
+	const TArray<FCharacterMaterialSlotRestriction>& InRestrictions)
 {
 	TArray<FCharacterMaterialEditTarget> Targets;
 	for (const TPair<FName, TObjectPtr<USkeletalMesh>>& MeshPair : InMeshesByName)
@@ -110,6 +111,17 @@ void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, TObjectPtr<US
 			Target.Slot.MeshName = MeshPair.Key;
 			Target.Slot.MaterialSlotName = Slot.MaterialSlotName;
 			Target.Material = Cast<UMaterialInstanceDynamic>(Slot.MaterialInterface);
+
+			const FCharacterMaterialSlotRestriction* Restriction = InRestrictions.FindByPredicate(
+				[&Target](const FCharacterMaterialSlotRestriction& Entry)
+				{
+					return Entry.Slot.MeshName == Target.Slot.MeshName && Entry.Slot.MaterialSlotName == Target.Slot.MaterialSlotName;
+				});
+			if (Restriction)
+			{
+				Target.bAcceptsEdits = Restriction->bAcceptsEdits;
+				Target.SkippedParameters = Restriction->SkippedParameters;
+			}
 		}
 	}
 

@@ -2,25 +2,20 @@
 
 #pragma once
 
-// Core
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
-#include "Misc/NotNull.h"
 #include "Math/Color.h"
-
-// CoreUObject
+#include "Misc/NotNull.h"
+#include "PreviewMaterials/CharacterPreviewMaterialState.h"
+#include "Tools/CharacterEditToolBase.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialOverrideState.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
-
-// CharacterEditState
-#include "PreviewMaterials/CharacterPreviewMaterialState.h"
-
-// CharacterEditTools
-#include "Tools/CharacterEditToolBase.h"
 
 #include "CharacterPreviewMaterialTool.generated.h"
 
@@ -31,6 +26,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCharacterPreviewMaterialConfig;
 class UCharacterPreviewMaterialsConfig;
+struct FCharacterMaterialEditOverride;
 
 USTRUCT()
 struct FCharacterPreviewMaterialSlotBackup
@@ -51,7 +47,7 @@ struct FCharacterPreviewMaterialSlotBackup
  * Applies a selected appearance's per-slot materials onto the host's target meshes. Target-optional:
  * Initialize() seeds the catalog + state without applying; the host attaches meshes later via
  * SetTargetMeshes() (empty map detaches), so selection can be read/mutated/persisted with no targets.
- * A UObject so it scripts and its committed State rides the transaction buffer (only State is transactional).
+ * A UObject so it scripts and its committed appearance and override states ride the transaction buffer.
  */
 UCLASS(MinimalAPI, Transient)
 class UCharacterPreviewMaterialTool : public UCharacterEditToolBase
@@ -80,7 +76,13 @@ public:
 
 		/** Host-assigned identifier to disambiguate tool instances. */
 		FName ToolName;
+
+		/** Initial override state, if persisted by the host. */
+		FCharacterMaterialOverrideState InitialMaterialOverrideState;
 	};
+
+	/** Fired when committed override state changes and should be persisted; separate from appearance commits. */
+	FSimpleMulticastDelegate OnMaterialOverridesCommitted;
 
 	/** Seeds the catalog + initial state. Call once; applies nothing until targets are attached. */
 	UE_API void Initialize(const FInitParams& InParams);
@@ -123,13 +125,34 @@ public:
 	/** The catalog's selectable appearances, for the picker. */
 	UE_API TArray<FAppearanceEntry> GetAppearances() const;
 
-	/** Current edit-state; the host persists it on OnCommitted. */
+	/** Current appearance edit-state; the host persists it on OnCommitted. */
 	UE_API const FCharacterPreviewMaterialState& GetState() const;
 
 	/** Restores a host-held value (restore-on-open); re-applies without firing OnCommitted. */
 	UE_API void SetState(const FCharacterPreviewMaterialState& InState);
 
-	/** Applies the active appearance's per-slot materials onto the attached meshes (matched by slot name). */
+	/** Slots the config allows overriding, with labels, in authored order. Independent of the active appearance. */
+	UE_API TArray<FCharacterMaterialOverrideSlotInfo> GetMaterialOverrideSlots() const;
+
+	/** Current working material-override state. */
+	UE_API const FCharacterMaterialOverrideState& GetMaterialOverrideState() const;
+
+	/** What the Material Edit tools may write to the slots currently holding an override; pass to their SetTargetMeshes(). */
+	UE_API const TArray<FCharacterMaterialSlotRestriction>& GetOverrideRestrictions() const;
+
+	/** Whether applicable overrides loaded and created their instances during the last application. */
+	UE_API bool DidMaterialOverridesApplySuccessfully() const;
+
+	/** Live edit of overrides; broadcasts OnChanged only and opens no transaction. */
+	UE_API void PreviewMaterialOverrides(const FCharacterMaterialOverrideState& InState);
+
+	/** Commits the working override state under a transaction and fires OnMaterialOverridesCommitted. */
+	UE_API void CommitMaterialOverrides();
+
+	/** Restores committed and working override state; broadcasts OnChanged without committing. */
+	UE_API void SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState);
+
+	/** Applies the active appearance's per-slot materials, then the working material overrides, onto the attached meshes (matched by slot name). */
 	UE_API void ApplyToTargets();
 
 protected:
@@ -144,9 +167,23 @@ private:
 	bool RestorePreviewMaterials();
 	void ApplyPreviewParameters(UMaterialInstanceDynamic* InMaterial);
 
-	/** Committed edit-state; transactional so undo/redo snapshots it. */
+	/** Config entry for a slot, or null when the config does not list it. */
+	const FCharacterMaterialEditOverride* FindMaterialOverrideConfig(const FCharacterMaterialMeshSlot& InSlot) const;
+
+	/** Writes the working overrides that the config allows in the effective appearance onto the targets. */
+	void ApplyMaterialOverrides();
+
+	/** Committed appearance edit-state; transactional so undo/redo snapshots it. */
 	UPROPERTY(VisibleAnywhere, Category = "State")
 	FCharacterPreviewMaterialState State;
+
+	/** Committed material overrides; transactional so undo/redo snapshots them. */
+	UPROPERTY(VisibleAnywhere, Category = "State")
+	FCharacterMaterialOverrideState MaterialOverrideState;
+
+	/** Live override edit-state. NonTransactional; reconcile restores it from MaterialOverrideState. */
+	UPROPERTY(VisibleAnywhere, Category = "State", Transient, NonTransactional)
+	FCharacterMaterialOverrideState WorkingMaterialOverrideState;
 
 	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
 	FName PreviewAppearance;
@@ -156,6 +193,13 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
 	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> PreviewMaterialInstances;
+
+	/** Restrictions for the overrides applied by the last ApplyToTargets(). */
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	TArray<FCharacterMaterialSlotRestriction> OverrideRestrictions;
+
+	UPROPERTY(Transient, NonTransactional)
+	bool bMaterialOverridesAppliedSuccessfully = true;
 
 	FName ParameterAppearance;
 	FLinearColor PreviewColor = FLinearColor::White;

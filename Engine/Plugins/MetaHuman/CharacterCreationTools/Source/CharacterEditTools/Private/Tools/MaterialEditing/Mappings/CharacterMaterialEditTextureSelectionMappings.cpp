@@ -72,12 +72,16 @@ void UCharacterMaterialEditTextureSelectionMappings::Apply(const FCharacterMater
 				{
 					continue;
 				}
-				if (!Binding.CustomTextureSwitchParameter.IsNone())
+				const bool bCanWriteSwitch = !Binding.CustomTextureSwitchParameter.IsNone()
+					&& InContext.CanWriteParameter(BindingSlot, Binding.CustomTextureSwitchParameter);
+				if (bCanWriteSwitch)
 				{
 					// Reset the switch even when there is no matching preset to restore below.
 					Material->SetScalarParameterValue(Binding.CustomTextureSwitchParameter, bUseCustomTextures ? 1.0f : 0.0f);
 				}
-				if (!Binding.MaterialParameter.IsNone())
+				const bool bCanWriteTexture = !Binding.MaterialParameter.IsNone()
+					&& InContext.CanWriteParameter(BindingSlot, Binding.MaterialParameter);
+				if (bCanWriteTexture)
 				{
 					const FCharacterMaterialEditCustomTexture* CustomTexture = bUseCustomTextures
 						? Algo::FindBy(SelectionState->CustomTextures, Binding.TextureName, &FCharacterMaterialEditCustomTexture::TextureName)
@@ -102,7 +106,7 @@ void UCharacterMaterialEditTextureSelectionMappings::Apply(const FCharacterMater
 
 				for (const FName ParameterName : Mapping.MaterialParameterNames)
 				{
-					if (ParameterName.IsNone())
+					if (ParameterName.IsNone() || !InContext.CanWriteParameter(Slot, ParameterName))
 					{
 						continue;
 					}
@@ -149,7 +153,10 @@ void UCharacterMaterialEditTextureSelectionMappings::Apply(const FCharacterMater
 			for (int32 ParameterIndex = 0; ParameterIndex < Textures.Num(); ++ParameterIndex)
 			{
 				const FName ParameterName = Mapping.MaterialParameterNames[ParameterIndex];
-				ApplyTexture(Material, ParameterName, Textures[ParameterIndex].Get());
+				if (InContext.CanWriteParameter(Slot, ParameterName))
+				{
+					ApplyTexture(Material, ParameterName, Textures[ParameterIndex].Get());
+				}
 			}
 		}
 	}

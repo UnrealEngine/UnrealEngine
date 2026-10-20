@@ -73,10 +73,22 @@ UMaterialInstanceDynamic* FCharacterMaterialEditApplyContext::ResolveSlotMateria
 	{
 		if (Target.Slot.MeshName == InSlot.MeshName && Target.Slot.MaterialSlotName == InSlot.MaterialSlotName)
 		{
-			return Target.Material.Get();
+			return Target.bAcceptsEdits ? Target.Material.Get() : nullptr;
 		}
 	}
 	return nullptr;
+}
+
+bool FCharacterMaterialEditApplyContext::CanWriteParameter(const FCharacterMaterialMeshSlot& InSlot, FName InParameterName) const
+{
+	for (const FCharacterMaterialEditTarget& Target : TargetMaterials)
+	{
+		if (Target.Slot.MeshName == InSlot.MeshName && Target.Slot.MaterialSlotName == InSlot.MaterialSlotName)
+		{
+			return Target.bAcceptsEdits && !Target.SkippedParameters.Contains(InParameterName);
+		}
+	}
+	return false;
 }
 
 bool FCharacterMaterialEditApplyContext::TryReadScalar(FName InName, float& OutValue) const

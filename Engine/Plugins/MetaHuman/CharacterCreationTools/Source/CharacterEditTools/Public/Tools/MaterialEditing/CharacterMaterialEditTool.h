@@ -14,6 +14,7 @@
 
 // CharacterEditTools
 #include "Tools/CharacterEditToolBase.h"
+#include "Tools/MaterialEditing/CharacterMaterialOverrideState.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 
 #include "CharacterMaterialEditTool.generated.h"
@@ -76,8 +77,12 @@ public:
 	/** Commits WorkingState into State under a transaction, fires OnCommitted. No-op if unchanged. */
 	UE_API void Commit();
 
-	/** Snapshots the meshes' current slot MIDs; rebind after material swaps. Applies through SetTargetMaterials. */
-	UE_API void SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName);
+	/**
+	 * Snapshots the meshes' current slot MIDs; rebind after material swaps. Applies through SetTargetMaterials.
+	 * InRestrictions limits what edits may write to slots that hold an applied override.
+	 */
+	UE_API void SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName,
+		const TArray<FCharacterMaterialSlotRestriction>& InRestrictions = {});
 
 	/** Replaces concrete material targets (empty = detach); held weakly. Applies immediately. */
 	UE_API void SetTargetMaterials(TConstArrayView<FCharacterMaterialEditTarget> InTargets);
