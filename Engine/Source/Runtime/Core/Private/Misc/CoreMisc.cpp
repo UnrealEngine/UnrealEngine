@@ -170,7 +170,7 @@ FDerivedDataCacheInterface& GetDerivedDataCacheRef()
 {
 	FDerivedDataCacheInterface* Cache = GetOrCreateDerivedDataCache(/*bEvenOnExit*/ true);
 	UE_CLOGFMT(!Cache, LogInit, Fatal, "Derived Data Cache was requested, but not available.");
-	return *Cache;
+	return *Cache; //-V522
 }
 
 FDerivedDataCacheInterface* TryGetDerivedDataCache()
