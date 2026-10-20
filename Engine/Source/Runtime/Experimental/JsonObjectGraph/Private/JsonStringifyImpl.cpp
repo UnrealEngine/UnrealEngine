@@ -562,6 +562,25 @@ FUtf8String FJsonStringifyImpl::WriteFieldReference(const FField* Value) const
 	return FUtf8String(Reference);
 }
 
+/** Classes configured per user or per machine: UCLASS(globaluserconfig), UCLASS(projectuserconfig), and the user settings config files. */
+static bool IsUserConfigClass(const UClass* Class)
+{
+	if (!Class || !Class->HasAnyClassFlags(CLASS_Config))
+	{
+		return false;
+	}
+	if (Class->HasAnyClassFlags(CLASS_GlobalUserConfig | CLASS_ProjectUserConfig))
+	{
+		return true;
+	}
+	static const FName NAME_EditorPerProjectUserSettings("EditorPerProjectUserSettings");
+	return Class->ClassConfigName == NAME_GameUserSettings
+		|| Class->ClassConfigName == NAME_EditorPerProjectUserSettings
+		|| Class->ClassConfigName == NAME_EditorSettings
+		|| Class->ClassConfigName == NAME_EditorKeyBindings
+		|| Class->ClassConfigName == NAME_EditorLayout;
+}
+
 void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, const void* DefaultContainer, const FProperty* Property)
 {
 	if (!Property->ShouldSerializeValue(MemoryWriter))
@@ -569,16 +588,21 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 		return;
 	}
 
-#if WITH_EDITORONLY_DATA
 	if (!!(WriteOptions.Flags & EJsonStringifyFlags::FilterUnstableMemberInitialization))
 	{
+#if WITH_EDITORONLY_DATA
 		static const FName NAME_IgnoreForMemberInitializationTest(TEXT("IgnoreForMemberInitializationTest"));
 		if (Property->HasMetaData(NAME_IgnoreForMemberInitializationTest))
 		{
 			return;
 		}
-	}
 #endif
+		// A user config value loads from the Saved layer of the machine, so it is as unstable as a tagged member.
+		if (Property->HasAnyPropertyFlags(CPF_Config | CPF_GlobalConfig) && IsUserConfigClass(Property->GetOwnerClass()))
+		{
+			return;
+		}
+	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// FVCellProperty (as opposed to FVRestValueProperty) is only used by UVerseClass/UVerseStruct,
