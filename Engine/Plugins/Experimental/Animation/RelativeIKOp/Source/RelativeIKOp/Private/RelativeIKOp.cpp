@@ -349,8 +349,12 @@ void FIKRetargetRelativeIKOp::Run(
 			SolveLocations.Add(SolvePos);
 		}
 		
-		// Apply pushout (stores in pose overlay)
-		IntersectPushOut(GraphData, FloorResults, TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+		// Only skip intersect (not dead-blend) if intersection scale turned to 0
+		if (!FMath::IsNearlyZero(Settings.IntersectOffsetScale))
+		{
+			// Apply pushout (stores in pose overlay)
+			IntersectPushOut(GraphData, FloorResults, TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+		}
 		
 		if (!Settings.bDryRun || !Settings.bDebugDraw)
 		{
@@ -967,7 +971,7 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 		int32 TargetBoneIdx = PinData.TargetBoneIndex;
 		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
 		FTransform PinTransform = ComputePinBoneTransform(PinData, SourcePinScale, Processor, SourcePose, OutPoseOverlay.GetBasePose());
-        // We update all pins now in preupdate pins			
+		// We update all pins now in preupdate pins			
 		// TODO: Should we separately handle scale later (or put this in general computation)?
 		if (!Settings.bDryRun)
 		{
@@ -1543,9 +1547,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 			}
 		}
 	}
-
-	const TArray<FRelativeBodyNodeData>& GraphNodes = GraphData.Nodes;
-	const TArray<FRelativeBodyPairData>& GraphEdges = GraphData.Edges;
+	
 	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
 	
 	FTransform FloorTfm;
@@ -1559,6 +1561,11 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 		FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, 1.0);
 		FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
 	}
+	
+	const float NonFloorOffsetScale = Settings.BodyPropIntersectOffsetScale;
+	const float BodyOffsetBlend = NonFloorOffsetScale * Settings.BodyIntersectOffsetBlend;
+	const float PropOffsetBlend = NonFloorOffsetScale * Settings.PropIntersectOffsetBlend;
+	const float FloorOffsetBlend = Settings.PropFloorIntersectOffsetBlend;
 	
 	TArray<FVector> GluedBodyDelta;
 	TArray<FVector> TargetBodyDeltas;
@@ -1610,7 +1617,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					
 					const bool bBakedWithoutPA = bUseBakedData && !PinBoneData[PinPropIdx].bPhysAssetVolume;
 					const bool bEnablePropBodyPush = Settings.bEnablePropCollision && !bBakedWithoutPA;
-					if (bEnablePropBodyPush)
+					if (bEnablePropBodyPush && !FMath::IsNearlyZero(PropOffsetBlend))
 					{
 						for (const FRelativeBodyVolumeShape& PinVol : PinShapes)
 						{
@@ -1633,14 +1640,15 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 									if (Dist > 0.0)
 									{
 										// TODO: This blend multiple is probably not great if iters>1
-										UpdateDelta += Settings.PropIntersectOffsetBlend * Dist * DeltaDir;
+										UpdateDelta += PropOffsetBlend * Dist * DeltaDir;
 									}
 								}
 							}
 						}
 					}
 					
-					if (bApplyPropFloorPushout) // Prop Floor PushOut
+					// Prop Floor PushOut
+					if (bApplyPropFloorPushout && !FMath::IsNearlyZero(FloorOffsetBlend))
 					{
 						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta);
 						const FNodeFloorResult& NodeFloor = FloorResults[TargetNodeIdx];
@@ -1681,23 +1689,25 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 						
 						if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
 						{
-							UpdateDelta += (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
+							UpdateDelta += FloorOffsetBlend * (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
 						}
 						else if (TargetFloorDist > 0.0) // Floor pushout part
 						{
-							UpdateDelta += TargetFloorDist* FloorNormal;
+							UpdateDelta += FloorOffsetBlend * TargetFloorDist * FloorNormal;
 						}
 					}
 				}
 				else if (TargetShapes.Num() > 0)
 				{
-					FTransform UpdateTfm = CollisionProxyTfm;
+					if (FMath::IsNearlyZero(BodyOffsetBlend))
+					{
+						continue;
+					}
+					
 					for (const FRelativeBodyVolumeShape& TargetVol : TargetShapes)
 					{
 						for (int32 BodyIdx = 0; BodyIdx < Settings.IntersectBodies.Num(); ++BodyIdx)
 						{
-							const FName BodyName = Settings.IntersectBodies[BodyIdx];
-							
 							int32 BodyPoseIdx = IntersectBodySkelIdx[BodyIdx];
 							if (BodyPoseIdx == INDEX_NONE)
 							{
@@ -1757,7 +1767,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 									}
 								}
 								
-								UpdateDelta += Dist * DeltaDir;
+								UpdateDelta += BodyOffsetBlend * Dist * DeltaDir;
 							}
 						}
 					}

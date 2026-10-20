@@ -254,19 +254,32 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Max distance to glue bodies (very close to a body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
-	double GlueThreshold = 5;
+	float GlueThreshold = 5;
 	
 	// Distance from glue threshold to blend glue bodies (pretty close to a body)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
-	double GlueBlendBandwidth = 15;
+	float GlueBlendBandwidth = 15;
 	
 	// Total intersect offset blend weight (0 - no intersect offset, 1 - full deintersection offset)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
-	double IntersectOffsetScale = 1;
+	float IntersectOffsetScale = 1;
 	
-	// Blend weight for prop intersections (0 - no prop intersect offset, 1 - full prop deintersect) 
+	// Blend weight for BOTH prop-body AND body-body intersections (0 - no intersect offset, 1 - full deintersect)
+	// NOTE: Setting to 0 will allow only prop-floor intersection pushout
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
-	double PropIntersectOffsetBlend = 1;
+	float BodyPropIntersectOffsetScale = 1;
+	
+	// Blend weight for Body-Body intersections (0 - no body intersect offset, 1 - full body deintersect)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	float BodyIntersectOffsetBlend = 1;
+	
+	// Blend weight for Prop-Body intersections (0 - no prop intersect offset, 1 - full prop deintersect)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	float PropIntersectOffsetBlend = 1;
+	
+	// Blend weight for Prop-Floor intersections (0 - no prop-floor intersect offset, 1 - full prop-floor deintersect)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	float PropFloorIntersectOffsetBlend = 1;
 	
 	// Exponential dead-blend smoothing against prediction
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.05", ClampMax = "1"))
