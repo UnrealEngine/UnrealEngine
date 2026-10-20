@@ -11,6 +11,7 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
+using HordeServer.Artifacts;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Templates;
 using HordeServer.Logs;
@@ -18,6 +19,9 @@ using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
+using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace HordeServer.Tests.Jobs
 {
@@ -119,6 +123,167 @@ namespace HordeServer.Tests.Jobs
 				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { CommitTag = CommitTag.Content, Condition = "tag.content == 1" }, new List<CommitTag> { CommitTag.Code }, commits, CancellationToken.None);
 				Assert.IsNull(change);
 			}
+		}
+
+		[TestMethod]
+		public async Task ChangeQueryMultipleTemplatesTestAsync()
+		{
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId1 = new TemplateId("template1");
+			TemplateId templateRefId2 = new TemplateId("template2");
+			TemplateId templateRefId3 = new TemplateId("template3");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId1, Name = "Test Template 1" });
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId2, Name = "Test Template 2" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId1, templateRefId2 } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			async Task<IJob> CreateRunningJobAsync(TemplateRefConfig templateRef, int change)
+			{
+				ITemplate template = await TemplateCollection.GetOrAddAsync(templateRef);
+				IGraph graph = await GraphCollection.AddAsync(template);
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRef.Id, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(change), CommitIdWithOrder.FromPerforceChange(change), new CreateJobOptions());
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				return Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+			}
+
+			async Task CreateCompletedJobAsync(TemplateRefConfig templateRef, int change)
+			{
+				IJob job = await CreateRunningJobAsync(templateRef, change);
+				Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+			}
+
+			await CreateCompletedJobAsync(streamConfig.Templates[1], 1010);
+			for (int change = 1000; change <= 1005; change++)
+			{
+				await CreateCompletedJobAsync(streamConfig.Templates[0], change);
+			}
+			await CreateRunningJobAsync(streamConfig.Templates[0], 1011);
+
+			ICommitCollection commits = PerforceService.GetCommits(streamConfig);
+
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId1 }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1005, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId1 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1005, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId1, templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId1, TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId3 } }, null, commits, CancellationToken.None);
+				Assert.IsNull(change);
+			}
+			{
+				ChangeQueryMessage message = new ChangeQueryMessage(new ChangeQueryConfig { TemplateId = templateRefId1, TemplateIds = new List<TemplateId> { templateRefId2 } });
+				CollectionAssert.AreEqual(new List<TemplateId> { templateRefId2 }, message.TemplateIds);
+
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, message, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId2, TemplateIds = new List<TemplateId> { templateRefId1 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+
+			IMongoCollection<BsonDocument> jobsCollection = MongoService.GetCollection<BsonDocument>("Jobs");
+			UpdateResult result = await jobsCollection.UpdateManyAsync(Builders<BsonDocument>.Filter.Eq("TemplateId", templateRefId2.ToString()) & Builders<BsonDocument>.Filter.Eq("Change", 1010), Builders<BsonDocument>.Update.Set("CreateTimeUtc", DateTime.UtcNow - TimeSpan.FromDays(4.0)));
+			Assert.AreEqual(1, result.ModifiedCount);
+
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId2 }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId1, TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1005, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.IsNull(change);
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId2, TemplateIds = new List<TemplateId> { templateRefId1 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1005, change!.GetPerforceChange());
+			}
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId2, TemplateIds = new List<TemplateId>() }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ChangeQueryTemplateIdsMaxAgeDays = 5);
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ChangeQueryTemplateIdsMaxAgeDays = 1);
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.IsNull(change);
+			}
+
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ChangeQueryTemplateIdsMaxAgeDays = 0);
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ChangeQueryTemplateIdsMaxAgeDays = 1000000);
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1010, change!.GetPerforceChange());
+			}
+
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ChangeQueryMaxTemplates = 1);
+			{
+				CommitIdWithOrder? change = await JobService.EvaluateChangeQueryAsync(streamId, new ChangeQueryConfig { TemplateId = templateRefId1, TemplateIds = new List<TemplateId> { templateRefId2 } }, null, commits, CancellationToken.None);
+				Assert.AreEqual(1005, change!.GetPerforceChange());
+			}
+		}
+
+		sealed class RecordingLogger : ILogger
+		{
+			public List<LogLevel> Entries { get; } = [];
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel logLevel) => true;
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Entries.Add(logLevel);
+		}
+
+		[TestMethod]
+		public void ChangeQueryTemplateIdsWithoutTemplateIdWarns()
+		{
+			StreamConfig streamConfig = new StreamConfig();
+#pragma warning disable CS0618 // Type or member is obsolete
+			streamConfig.DefaultPreflight = new DefaultPreflightConfig { Change = new ChangeQueryConfig { TemplateIds = new List<TemplateId> { new TemplateId("template2") } } };
+#pragma warning restore CS0618 // Type or member is obsolete
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = new TemplateId("template1"), DefaultChange = new List<ChangeQueryConfig> { new ChangeQueryConfig { TemplateId = new TemplateId("template1"), TemplateIds = new List<TemplateId> { new TemplateId("template2") } } } });
+
+			RecordingLogger logger = new RecordingLogger();
+			streamConfig.PostLoad(new StreamId("ue5-main"), new ProjectConfig(), Array.Empty<ArtifactTypeConfig>(), logger);
+			Assert.AreEqual(1, logger.Entries.Count(x => x == LogLevel.Warning));
 		}
 
 		[TestMethod]

@@ -81,6 +81,18 @@ namespace HordeServer
 		public int ScheduleTriggerTimeoutSeconds { get; set; } = 300;
 
 		/// <summary>
+		/// Maximum age in days of jobs considered by change queries that list any TemplateIds.
+		/// Defaults to 3; zero disables the limit. Clamped to 0-3650.
+		/// </summary>
+		public int ChangeQueryTemplateIdsMaxAgeDays { get; set; } = 3;
+
+		/// <summary>
+		/// Maximum number of templates a change query searches, counting TemplateId and TemplateIds.
+		/// Templates past the limit are ignored. Defaults to 4. Clamped to 1-16.
+		/// </summary>
+		public int ChangeQueryMaxTemplates { get; set; } = 4;
+
+		/// <summary>
 		/// RoboMerge branchmap file configuration for the merge graph service.
 		/// When null or empty, the service is inert (no Perforce connections, no API data).
 		/// </summary>

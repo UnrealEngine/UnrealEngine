@@ -446,19 +446,50 @@ namespace HordeServer.Jobs
 				}
 
 				// Find the job with the given result
-				if (query.TemplateId != null)
+				TemplateId[] templateIds = GetChangeQueryTemplateIds(query);
+				if (templateIds.Length > 0)
 				{
+					int maxTemplates = Math.Clamp(_buildConfig.CurrentValue.ChangeQueryMaxTemplates, 1, 16);
+					if (templateIds.Length > maxTemplates)
+					{
+						_logger.LogWarning("Change query in stream {StreamId} lists {Count} templates; only searching the first {MaxTemplates}", streamId, templateIds.Length, maxTemplates);
+						templateIds = templateIds[..maxTemplates];
+					}
+
 					IReadOnlyList<JobStepOutcome> outcomes = query.Outcomes ?? new List<JobStepOutcome> { JobStepOutcome.Success };
 
-					IReadOnlyList<IJob> jobs = await FindJobsAsync(new FindJobOptions(StreamId: streamId, Templates: new[] { query.TemplateId.Value }, Target: query.Target, State: new[] { JobStepState.Completed }, Outcome: outcomes.ToArray(), ExcludeUserJobs: true, ExcludeCancelled: true), count: 1, cancellationToken: cancellationToken);
-					if (jobs.Count > 0)
+					// Only search recent jobs when using TemplateIds
+					int maxAgeDays = Math.Clamp(_buildConfig.CurrentValue.ChangeQueryTemplateIdsMaxAgeDays, 0, 3650);
+					DateTimeOffset? minCreateTime = (query.TemplateIds != null && query.TemplateIds.Count > 0 && maxAgeDays > 0) ? DateTimeOffset.UtcNow - TimeSpan.FromDays(maxAgeDays) : null;
+
+					// Query each template separately, since combined queries sort by creation time
+					IJob? latestJob = null;
+					foreach (TemplateId templateId in templateIds)
 					{
-						_logger.LogInformation("Last successful build of {TemplateId} target {Target} was job {JobId} at change {Change}", query.TemplateId, query.Target, jobs[0].Id, jobs[0].CommitId);
-						return jobs[0].CommitId;
+						IReadOnlyList<IJob> jobs = await FindJobsAsync(new FindJobOptions(StreamId: streamId, Templates: new[] { templateId }, MinCreateTime: minCreateTime, Target: query.Target, State: new[] { JobStepState.Completed }, Outcome: outcomes.ToArray(), ExcludeUserJobs: true, ExcludeCancelled: true), count: 1, cancellationToken: cancellationToken);
+						if (jobs.Count > 0 && (latestJob == null || jobs[0].CommitId.CompareTo(latestJob.CommitId) > 0))
+						{
+							latestJob = jobs[0];
+						}
+					}
+					if (latestJob != null)
+					{
+						_logger.LogInformation("Last successful build of {TemplateId} target {Target} was job {JobId} at change {Change}", latestJob.TemplateId, query.Target, latestJob.Id, latestJob.CommitId);
+						return latestJob.CommitId;
 					}
 				}
 			}
 			return null;
+		}
+
+		static TemplateId[] GetChangeQueryTemplateIds(IChangeQuery query)
+		{
+			IEnumerable<TemplateId> templateIds = query.TemplateIds ?? Enumerable.Empty<TemplateId>();
+			if (query.TemplateId != null)
+			{
+				templateIds = templateIds.Prepend(query.TemplateId.Value);
+			}
+			return templateIds.Distinct().ToArray();
 		}
 
 		static IEnumerable<string> GetTagPropertyValues(string propertyName, List<CommitTag>? commitTags)

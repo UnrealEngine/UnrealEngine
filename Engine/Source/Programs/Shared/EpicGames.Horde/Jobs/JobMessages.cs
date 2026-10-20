@@ -200,6 +200,10 @@ namespace EpicGames.Horde.Jobs
 		/// <inheritdoc/>
 		public TemplateId? TemplateId { get; set; }
 
+		/// <inheritdoc cref="IChangeQuery.TemplateIds"/>
+		public List<TemplateId>? TemplateIds { get; set; }
+		IReadOnlyList<TemplateId>? IChangeQuery.TemplateIds => TemplateIds;
+
 		/// <inheritdoc/>
 		public string? Target { get; set; }
 
@@ -227,6 +231,7 @@ namespace EpicGames.Horde.Jobs
 			Name = other.Name;
 			Condition = other.Condition;
 			TemplateId = other.TemplateId;
+			TemplateIds = other.TemplateIds?.ToList();
 			Target = other.Target;
 			Outcomes = other.Outcomes?.ToList();
 			CommitTag = other.CommitTag;

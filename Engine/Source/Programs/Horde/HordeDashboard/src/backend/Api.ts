@@ -2461,6 +2461,9 @@ export type ChangeQueryConfig = {
 	/// The template id to query
 	templateId?: string;
 
+	/// Additional template ids to query, each searched like TemplateId, up to ChangeQueryMaxTemplates in total. The highest change found wins, ignoring jobs older than ChangeQueryTemplateIdsMaxAgeDays.
+	templateIds?: string[];
+
 	/// The target to query
 	target?: string;
 

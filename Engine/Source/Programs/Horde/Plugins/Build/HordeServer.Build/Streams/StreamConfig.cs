@@ -392,6 +392,21 @@ namespace HordeServer.Streams
 				}
 			}
 
+			IEnumerable<ChangeQueryConfig> changeQueries = Templates.SelectMany(x => x.DefaultChange ?? Enumerable.Empty<ChangeQueryConfig>());
+#pragma warning disable CS0618 // Type or member is obsolete
+			if (DefaultPreflight?.Change != null)
+			{
+				changeQueries = changeQueries.Append(DefaultPreflight.Change);
+			}
+#pragma warning restore CS0618 // Type or member is obsolete
+			foreach (ChangeQueryConfig changeQuery in changeQueries.Distinct())
+			{
+				if (changeQuery.TemplateId == null && changeQuery.TemplateIds != null && changeQuery.TemplateIds.Count > 0)
+				{
+					logger?.LogWarning("Change query '{Name}' in stream {StreamId} sets templateIds without templateId, which older servers ignore", changeQuery.Name, Id);
+				}
+			}
+
 			Dictionary<string, string> scheduleConditionPropertyLookup = new();
 			foreach (StreamTag streamTag in StreamTags)
 			{

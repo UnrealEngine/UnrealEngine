@@ -120,6 +120,10 @@ namespace HordeServer.Jobs.Templates
 		/// <inheritdoc/>
 		public TemplateId? TemplateId { get; set; }
 
+		/// <inheritdoc cref="IChangeQuery.TemplateIds"/>
+		public List<TemplateId>? TemplateIds { get; set; }
+		IReadOnlyList<TemplateId>? IChangeQuery.TemplateIds => TemplateIds;
+
 		/// <inheritdoc/>
 		public string? Target { get; set; }
 

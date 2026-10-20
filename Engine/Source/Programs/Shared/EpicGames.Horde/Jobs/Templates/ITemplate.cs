@@ -349,6 +349,11 @@ namespace EpicGames.Horde.Jobs.Templates
 		TemplateId? TemplateId { get; }
 
 		/// <summary>
+		/// Additional template ids to query, each searched like TemplateId, up to ChangeQueryMaxTemplates in total. The highest change found wins, ignoring jobs older than ChangeQueryTemplateIdsMaxAgeDays.
+		/// </summary>
+		IReadOnlyList<TemplateId>? TemplateIds => null;
+
+		/// <summary>
 		/// The target to query
 		/// </summary>
 		string? Target { get; }

@@ -239,10 +239,11 @@ class BuildOptions {
          const defaultChange = this.stream?.defaultPreflight?.change;
 
          if (defaultChange) {
-            if (!defaultChange.name && defaultChange.templateId) {
-               const defaultTemplate = this.allTemplates.find(t => t.id === defaultChange.templateId);
-               if (defaultTemplate) {
-                  defaultChange.name = "Latest Success - " + defaultTemplate.name;
+            if (!defaultChange.name) {
+               const changeTemplateIds = [defaultChange.templateId, ...(defaultChange.templateIds ?? [])];
+               const changeTemplateNames = this.allTemplates.filter(t => changeTemplateIds.includes(t.id)).map(t => t.name);
+               if (changeTemplateNames.length) {
+                  defaultChange.name = "Latest Success - " + changeTemplateNames.join(" / ");
                }
             }
 

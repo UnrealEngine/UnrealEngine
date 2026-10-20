@@ -114,6 +114,7 @@ Name | Description
 `name` | `string`<br>Name of this query, for display on the dashboard.
 `condition` | `string`<br>Condition to evaluate before deciding to use this query. May query tags in a preflight.
 `templateId` | `string`<br>The template id to query
+`templateIds` | `string[]`<br>Additional template ids to query, each searched like TemplateId, up to ChangeQueryMaxTemplates in total. The highest change found wins, ignoring jobs older than ChangeQueryTemplateIdsMaxAgeDays.
 `target` | `string`<br>The target to query
 `outcomes` | [JobStepOutcome](#jobstepoutcome-enum)`[]`<br>Whether to match a job that produced warnings
 `commitTag` | `string`<br>Finds the last commit with this tag

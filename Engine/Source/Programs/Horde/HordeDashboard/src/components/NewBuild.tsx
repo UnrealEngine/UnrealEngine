@@ -863,10 +863,11 @@ export const NewBuild: React.FC<{ streamId: string; show: boolean; onClose: (new
       const defaultChange = stream?.defaultPreflight?.change;
 
       if (defaultChange) {
-         if (!defaultChange.name && defaultChange.templateId) {
-            const defaultTemplate = templateData.templates.find(t => t.id === defaultChange.templateId);
-            if (defaultTemplate) {
-               defaultChange.name = "Latest Success - " + defaultTemplate.name;
+         if (!defaultChange.name) {
+            const changeTemplateIds = [defaultChange.templateId, ...(defaultChange.templateIds ?? [])];
+            const changeTemplateNames = templateData.templates.filter(t => changeTemplateIds.includes(t.id)).map(t => t.name);
+            if (changeTemplateNames.length) {
+               defaultChange.name = "Latest Success - " + changeTemplateNames.join(" / ");
             }
          }
 
