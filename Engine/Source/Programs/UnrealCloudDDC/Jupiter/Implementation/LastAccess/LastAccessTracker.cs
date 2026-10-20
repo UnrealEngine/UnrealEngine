@@ -3,35 +3,29 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation
 {
-	public class LastAccessRecord
-	{
-		public LastAccessRecord(NamespaceId ns, BucketId bucket, RefId key)
-		{
-			Namespace = ns;
-			Bucket = bucket;
-			Key = key;
-		}
-
-		public NamespaceId Namespace { get; set; }
-		public BucketId Bucket { get; set; }
-		public RefId Key { get; set; }
-	}
+	public readonly record struct LastAccessRecord(NamespaceId Namespace, BucketId Bucket, RefId Key);
 
 	public class LastAccessTrackerReference : LastAccessTracker<LastAccessRecord>
 	{
-		public LastAccessTrackerReference(IOptionsMonitor<UnrealCloudDDCSettings> settings, Tracer tracer, ILogger<LastAccessTrackerReference> logger) : base(settings, tracer, logger)
+		private readonly LastAccessPolicy _policy;
+
+		public LastAccessTrackerReference(IOptionsMonitor<UnrealCloudDDCSettings> settings, ILogger<LastAccessTrackerReference> logger, LastAccessPolicy policy, Meter meter) : base(settings, logger)
 		{
+			_policy = policy;
+			meter.CreateObservableGauge("last_access.cached_keys", () => CachedKeyCount);
 		}
+
+		protected override bool ShouldTrack(LastAccessRecord record) => _policy.ShouldTrack(record.Namespace);
 
 		protected override string BuildCacheKey(LastAccessRecord record)
 		{
@@ -42,7 +36,6 @@ namespace Jupiter.Implementation
 	public abstract class LastAccessTracker<T> : ILastAccessTracker<T>, ILastAccessCache<T>
 	{
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _settings;
-		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 
 		private ConcurrentDictionary<string, LastAccessRecord> _cache = new ConcurrentDictionary<string, LastAccessRecord>();
@@ -50,81 +43,80 @@ namespace Jupiter.Implementation
 		// we will exchange the refs dictionary when fetching the records and use a rw lock to make sure no-one is trying to add things at the same time
 		private readonly ReaderWriterLock _rwLock = new ReaderWriterLock();
 
-		protected LastAccessTracker(IOptionsMonitor<UnrealCloudDDCSettings> settings, Tracer tracer, ILogger logger)
+		protected LastAccessTracker(IOptionsMonitor<UnrealCloudDDCSettings> settings, ILogger logger)
 		{
 			_settings = settings;
-			_tracer = tracer;
 			_logger = logger;
 		}
 
+		public int CachedKeyCount => Volatile.Read(ref _cache).Count;
+
 		protected abstract string BuildCacheKey(T record);
 
-		public Task TrackUsed(T record)
+		protected abstract bool ShouldTrack(T record);
+
+		public bool TryTrackUsed(T record)
 		{
-			if (!_settings.CurrentValue.EnableLastAccessTracking)
+			if (!_settings.CurrentValue.EnableLastAccessTracking || !ShouldTrack(record))
 			{
-				return Task.CompletedTask;
+				return false;
 			}
 
-			return Task.Run(() =>
+			long observedTicks = DateTime.UtcNow.Ticks;
+			try
 			{
-				using TelemetrySpan _ = _tracer.StartActiveSpan("lastAccessTracker.track").SetAttribute("operation.name", "lastAccessTracker.track");
-				try
+				_rwLock.AcquireReaderLock(-1);
+				string cacheKey = BuildCacheKey(record);
+				if (!_cache.TryGetValue(cacheKey, out LastAccessRecord? cached))
 				{
-					_rwLock.AcquireReaderLock(-1);
-
-					string cacheKey = BuildCacheKey(record);
-					_logger.LogDebug("Last Access time updated for {RefRecordCacheKey}", cacheKey);
-
-					_cache.AddOrUpdate(cacheKey, _ => new LastAccessRecord(record, DateTime.Now),
-						(_, cacheRecord) =>
-						{
-							cacheRecord.LastAccessTime = DateTime.Now;
-							return cacheRecord;
-						});
+					cached = _cache.GetOrAdd(cacheKey, static (_, state) => new LastAccessRecord(state.Record, state.ObservedTicks), (Record: record, ObservedTicks: observedTicks));
 				}
-				finally
-				{
-					_rwLock.ReleaseLock();
-				}
-			});
+				cached.UpdateLastAccessTime(observedTicks);
+				return true;
+			}
+			finally
+			{
+				_rwLock.ReleaseLock();
+			}
 		}
 
 		public async Task<List<(T, DateTime)>> GetLastAccessedRecords()
 		{
 			return await Task.Run(() =>
 			{
+				ConcurrentDictionary<string, LastAccessRecord> localReference;
 				try
 				{
 					_rwLock.AcquireWriterLock(-1);
-
-					_logger.LogDebug("Last Access Records collected");
-					ConcurrentDictionary<string, LastAccessRecord> localReference = _cache;
-
+					localReference = _cache;
 					_cache = new ConcurrentDictionary<string, LastAccessRecord>();
-
-					// ToArray is important here to make sure this is thread safe as just using linq queries on a concurrent dict is not thead safe
-					// http://blog.i3arnon.com/2018/01/16/concurrent-dictionary-tolist/
-					return localReference.ToArray().Select(pair => (pair.Value.Record, pair.Value.LastAccessTime))
-						.ToList();
 				}
 				finally
 				{
 					_rwLock.ReleaseWriterLock();
 				}
+
+				// The detached dictionary has no writers. Materialize outside the admission lock.
+				_logger.LogDebug("Last Access Records collected");
+				return localReference.Select(pair => (pair.Value.Record, pair.Value.LastAccessTime)).ToList();
 			});
 		}
 
 		private class LastAccessRecord
 		{
-			public T Record { get; }
-			public DateTime LastAccessTime { get; set; }
+			private long _lastAccessTicks;
 
-			public LastAccessRecord(T record, in DateTime lastAccessTime)
+			public T Record { get; }
+			public DateTime LastAccessTime => new DateTime(Volatile.Read(ref _lastAccessTicks), DateTimeKind.Utc).ToLocalTime();
+
+			public LastAccessRecord(T record, long lastAccessTicks)
 			{
 				Record = record;
-				LastAccessTime = lastAccessTime;
+				_lastAccessTicks = lastAccessTicks;
 			}
+
+			// Racing touches may overwrite a slightly newer observation; best-effort tracking does not require a local maximum.
+			public void UpdateLastAccessTime(long observedTicks) => Interlocked.Exchange(ref _lastAccessTicks, observedTicks);
 		}
 	}
 }

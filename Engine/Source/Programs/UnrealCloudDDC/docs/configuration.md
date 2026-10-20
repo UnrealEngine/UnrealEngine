@@ -91,7 +91,10 @@ The top-level service section that selects which backend implementations to use 
 |---|---|---|
 | `EnableOnDemandReplication` | `true` | Global gate for remote fetches on local misses. Keep the namespace-level opt-in disabled for DDC; it may be enabled for builds. |
 | `EnableLastAccessTracking` | `true` | Record when refs are read (required for `LastAccess` GC). |
-| `LastAccessRollupFrequencySeconds` | `900` | How often (15 minutes) batched last-access timestamps are flushed to the metadata store. |
+| `UseLastAccessBackgroundService` | `true` | Use the serialized background worker; `false` selects the legacy timer service. Requires restart. |
+| `LastAccessRollupFrequencySeconds` | `900` | Rollup interval, 1–86,400 seconds. The background worker waits for the previous rollup to complete before starting another. |
+| `LastAccessWriteDelayMs` | `1` | Background worker: base pause after each attempted last-access write, 1–1,000 ms. |
+| `LastAccessMaxWriteDelayMs` | `10` | Background worker: maximum pause after database failures, 1–1,000 ms and at least the base delay. |
 | `EnableInlineSmallBlobs` | `true` | Store small blobs inline with the ref instead of in the blob store. |
 | `InlineBlobMaxSize` | `32768` | Max size in bytes (32 KB) of a blob that is inlined with the ref. |
 | `MaxSingleBlobSize` | *(unset)* | When set, blobs larger than this are partitioned; unset disables partitioning. |
@@ -111,6 +114,22 @@ UnrealCloudDDC:
   BuildStoreImplementation: Scylla
   LeaderElectionImplementation: Kubernetes
 ```
+
+### Best-effort last-access tracking
+
+Reference reads coalesce observations in the existing in-memory dictionary. They never wait for a database update. Admission and dispatch both require global tracking, namespace `LastAccessTracking`, and an effective `LastAccess` GC policy; an unset namespace `GcMethod` uses `GC.DefaultGCPolicy`. `doLastAccessTracking=false` still suppresses tracking.
+
+By default (`UseLastAccessBackgroundService=true`), one background worker swaps and processes one dictionary snapshot at a time. Rollups never overlap, even when processing exceeds the configured interval; the next snapshot starts immediately after a slow rollup completes. Touches received during processing go into the active dictionary for the next rollup. There is no pending-key cap, overflow dropping, lease state, or application retry. A failed or missing-reference update does not prevent the rest of the snapshot from progressing.
+
+Each attempted write is followed by a configurable pause, initially 1 ms. Cassandra/Scylla driver errors and backend timeouts (including wrapped errors) double the pause up to the configured maximum, initially 10 ms. Each successful write reduces it by 1 ms toward the base. Missing references and unrelated errors leave the delay unchanged; skipped namespaces do not incur a write delay. Setting the base and maximum equal disables adaptation. These are inter-record pauses, so actual throughput also depends on database latency and timer scheduling; a 1 ms pause permits roughly 1,000 logical attempts/s per pod before those costs. Driver retries and optional legacy-field writes can generate additional database traffic. Settings take effect at startup.
+
+When using the background worker, queued work is abandoned on shutdown without a final flush or extra grace period. An issued operation may finish after shutdown if its backend ignores cancellation. Observation timestamps are captured as atomic UTC ticks and converted to local `DateTime` at the existing store boundary for cleanup and serialization compatibility. Racing local writers may overwrite each other's observations; setters also remain non-monotonic across pods.
+
+Set `UseLastAccessBackgroundService=false` and restart to fall back to the legacy timer service. It retains its fixed 10 ms pause after successful writes and final shutdown flush; the adaptive delay settings do not apply. Its timer callbacks can overlap when processing exceeds the rollup interval. The flag is retained while the background worker is being exercised. Both services use the same tracker and eligibility policy.
+
+Metrics use the `last_access` prefix: `cached_keys` (distinct keys awaiting the next snapshot), `processing_records` (remaining snapshot records, including the current attempt/delay), `coordinators`, `active_operations` (logical store calls), `write_delay` (ms), `attempts`, `writes` (success/missing/failure/skipped/abandoned), and `write_lag`, `backend_duration`, `processing_duration` (seconds). `cached_keys` is available with either service; the remaining metrics and rate-limited error summaries belong to the background worker. A key touched during processing can appear in both key/record gauges. Derive attempted and successful write rates from the counters. Error summaries are limited to one per minute. Monitor backlog, write lag, process memory and Scylla health together: caching is unbounded and the delay adapts to errors, not backlog size.
+
+Compare database traffic, API latency, backlog and memory over representative rollup windows when tuning the delay across pods.
 
 ## Auth
 

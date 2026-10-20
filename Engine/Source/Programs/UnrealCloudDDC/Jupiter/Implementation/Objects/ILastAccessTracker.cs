@@ -8,7 +8,12 @@ namespace Jupiter.Implementation
 {
 	public interface ILastAccessTracker<T>
 	{
-		Task TrackUsed(T record);
+		bool TryTrackUsed(T record);
+	}
+
+	public interface ILastAccessServiceStatus
+	{
+		bool Running { get; }
 	}
 
 	public interface ILastAccessCache<T>

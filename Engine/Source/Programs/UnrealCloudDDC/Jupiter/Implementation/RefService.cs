@@ -10,7 +10,6 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Implementation.Blob;
 using Jupiter.Utils;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -26,13 +25,11 @@ namespace Jupiter.Implementation
 		private readonly IReferenceResolver _referenceResolver;
 		private readonly IReplicationLog _replicationLog;
 		private readonly IBlobIndex _blobIndex;
-		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly ILastAccessTracker<LastAccessRecord> _lastAccessTracker;
 		private readonly Tracer _tracer;
-		private readonly ILogger _logger;
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
-		public ObjectService(RequestTiming requestTiming, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, INamespacePolicyResolver namespacePolicyResolver, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, ILogger<ObjectService> logger, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings, Meter meter)
+		public ObjectService(RequestTiming requestTiming, IReferencesStore referencesStore, IBlobService blobService, IReferenceResolver referenceResolver, IReplicationLog replicationLog, IBlobIndex blobIndex, ILastAccessTracker<LastAccessRecord> lastAccessTracker, Tracer tracer, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings, Meter meter)
 		{
 			_refOutcomes = meter.CreateCounter<long>("refs.outcomes");
 			_storeName = referencesStore.GetType().Name;
@@ -42,10 +39,8 @@ namespace Jupiter.Implementation
 			_referenceResolver = referenceResolver;
 			_replicationLog = replicationLog;
 			_blobIndex = blobIndex;
-			_namespacePolicyResolver = namespacePolicyResolver;
 			_lastAccessTracker = lastAccessTracker;
 			_tracer = tracer;
-			_logger = logger;
 			_cloudDDCSettings = cloudDDCSettings;
 		}
 
@@ -118,18 +113,7 @@ namespace Jupiter.Implementation
 
 			if (doLastAccessTracking)
 			{
-				NamespacePolicy.StoragePoolGCMethod gcPolicy = _namespacePolicyResolver.GetPoliciesForNs(ns).GcMethod ?? NamespacePolicy.StoragePoolGCMethod.LastAccess;
-				if (gcPolicy == NamespacePolicy.StoragePoolGCMethod.LastAccess)
-				{
-					// we do not wait for the last access tracking as it does not matter when it completes
-					Task lastAccessTask = _lastAccessTracker.TrackUsed(new LastAccessRecord(ns, bucket, key)).ContinueWith((task, _) =>
-					{
-						if (task.Exception != null)
-						{
-							_logger.LogError(task.Exception, "Exception when tracking last access record");
-						}
-					}, null, TaskScheduler.Current);
-				}
+				_lastAccessTracker.TryTrackUsed(new LastAccessRecord(ns, bucket, key));
 			}
 
 			BlobContents? blobContents = null;

@@ -147,6 +147,13 @@ namespace Jupiter
 
 		public int? MaxSingleBlobSize { get; set; } = null; // disable blob partitioning
 
+		[Range(1, 1000)]
+		public int LastAccessWriteDelayMs { get; set; } = 1;
+
+		[Range(1, 1000)]
+		public int LastAccessMaxWriteDelayMs { get; set; } = 10;
+
+		[Range(1, 86400)]
 		public int LastAccessRollupFrequencySeconds { get; set; } = 900; // 15 minutes
 		public bool EnableLastAccessTracking { get; set; } = true;
 		public bool EnableOnDemandReplication { get; set; } = true;
@@ -167,9 +174,9 @@ namespace Jupiter
 		public int RefFinalizeResolveMaxParallel { get; set; } = Environment.ProcessorCount;
 
 		/// <summary>
-		/// Set to enable using the new last access service which is registered as a background service
+		/// Use the serialized background worker; set to false to use the legacy timer service. Requires restart.
 		/// </summary>
-		public bool UseLastAccessBackgroundService { get; set; } = false;
+		public bool UseLastAccessBackgroundService { get; set; } = true;
 
 		/// <summary>
 		/// Remove the incoming blob references when the blob is deleted

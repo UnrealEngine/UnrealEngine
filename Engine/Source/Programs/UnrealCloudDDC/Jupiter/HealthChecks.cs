@@ -71,9 +71,9 @@ namespace Jupiter
 
 	public class LastAccessServiceCheck : IHealthCheck
 	{
-		private readonly LastAccessServiceReferences _lastAccessService;
+		private readonly ILastAccessServiceStatus _lastAccessService;
 
-		public LastAccessServiceCheck(LastAccessServiceReferences lastAccessService)
+		public LastAccessServiceCheck(ILastAccessServiceStatus lastAccessService)
 		{
 			_lastAccessService = lastAccessService;
 		}

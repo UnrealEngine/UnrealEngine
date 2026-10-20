@@ -202,9 +202,7 @@ namespace Jupiter
 
 			services.AddSingleton(serviceType: typeof(IReplicationLog), ReplicationLogFactory);
 
-			services.AddSingleton<LastAccessTrackerReference>();
-			services.AddSingleton(serviceType: typeof(ILastAccessCache<LastAccessRecord>), p => p.GetService<LastAccessTrackerReference>()!);
-			services.AddSingleton(serviceType: typeof(ILastAccessTracker<LastAccessRecord>), p => p.GetService<LastAccessTrackerReference>()!);
+			services.AddSingleton<LastAccessPolicy>();
 
 			services.AddSingleton(serviceType: typeof(ILeaderElection), CreateLeaderElection);
 
@@ -264,15 +262,20 @@ namespace Jupiter
 				services.AddHostedService<KubernetesLeaderElection>(p => p.GetService<KubernetesLeaderElection>()!);
 			}
 
+			services.AddSingleton<LastAccessTrackerReference>();
+			services.AddSingleton<ILastAccessCache<LastAccessRecord>>(p => p.GetRequiredService<LastAccessTrackerReference>());
+			services.AddSingleton<ILastAccessTracker<LastAccessRecord>>(p => p.GetRequiredService<LastAccessTrackerReference>());
 			if (settings.UseLastAccessBackgroundService)
 			{
 				services.AddSingleton<LastAccessBackgroundService>();
-				services.AddHostedService<LastAccessBackgroundService>(p => p.GetService<LastAccessBackgroundService>()!);
+				services.AddSingleton<ILastAccessServiceStatus>(p => p.GetRequiredService<LastAccessBackgroundService>());
+				services.AddHostedService<LastAccessBackgroundService>(p => p.GetRequiredService<LastAccessBackgroundService>());
 			}
 			else
 			{
 				services.AddSingleton<LastAccessServiceReferences>();
-				services.AddHostedService<LastAccessServiceReferences>(p => p.GetService<LastAccessServiceReferences>()!);
+				services.AddSingleton<ILastAccessServiceStatus>(p => p.GetRequiredService<LastAccessServiceReferences>());
+				services.AddHostedService<LastAccessServiceReferences>(p => p.GetRequiredService<LastAccessServiceReferences>());
 			}
 
 			services.AddSingleton<BlobStoreConsistencyCheckService>();

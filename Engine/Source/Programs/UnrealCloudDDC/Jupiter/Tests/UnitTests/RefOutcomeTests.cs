@@ -611,7 +611,7 @@ public class RefOutcomeTests
 
 	private static ObjectService Service(IReferencesStore store, Meter meter, IBlobIndex? index = null) => new ObjectService(
 		new RequestTiming(), store, Mock.Of<IBlobService>(), Mock.Of<IReferenceResolver>(), Mock.Of<IReplicationLog>(), index ?? Mock.Of<IBlobIndex>(),
-		Policies(), Mock.Of<ILastAccessTracker<LastAccessRecord>>(), s_tracer, NullLogger<ObjectService>.Instance, Options(new UnrealCloudDDCSettings()), meter);
+		Mock.Of<ILastAccessTracker<LastAccessRecord>>(), s_tracer, Options(new UnrealCloudDDCSettings()), meter);
 
 	private static RefLastAccessCleanup Cleanup(IReferencesStore store, IRefService service, IBlobIndex index, IReplicationLog replication, Meter meter, bool stats, bool replicate) => new RefLastAccessCleanup(
 		Options(new GCSettings { WriteDeleteToReplicationLog = replicate }), Options(new UnrealCloudDDCSettings { EnableBucketStatsTracking = stats }),
