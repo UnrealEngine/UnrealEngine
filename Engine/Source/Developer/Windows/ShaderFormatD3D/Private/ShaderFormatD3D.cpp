@@ -262,18 +262,14 @@ class FShaderFormatD3DModule : public IShaderFormatModule, public FDxcModuleWrap
 public:
 	virtual ~FShaderFormatD3DModule()
 	{
-#if WITH_EDITORONLY_DATA
 		BuildFunctions.Unregister();
-#endif
 		delete Singleton;
 		Singleton = nullptr;
 	}
 
 	virtual void StartupModule() override
 	{
-#if WITH_EDITORONLY_DATA
 		BuildFunctions.Register(GetShaderFormat(), UE_SHADER_PCD3D_BUILD_VER);
-#endif
 	}
 
 	virtual IShaderFormat* GetShaderFormat()
@@ -285,10 +281,8 @@ public:
 		return Singleton;
 	}
 
-#if WITH_EDITORONLY_DATA
 private:
 	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
-#endif
 };
 
 IMPLEMENT_MODULE( FShaderFormatD3DModule, ShaderFormatD3D);

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_LOW_LEVEL_TESTS && WITH_EDITORONLY_DATA
+#if WITH_LOW_LEVEL_TESTS
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -364,4 +364,4 @@ TEST_CASE("Shaders::ShaderBuild::ParameterStructures", "[ShaderBuild]")
 
 } // UE::ShaderBuild::Private
 
-#endif // WITH_LOW_LEVEL_TESTS && WITH_EDITORONLY_DATA
+#endif // WITH_LOW_LEVEL_TESTS
