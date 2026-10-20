@@ -152,7 +152,8 @@ TEST_CASE("Net::TrafficControl::Review::CongestionNotificationEmptyFlight", "[Ne
 
 		Controller.OnNak(FPacketId(BurstPackets + 1), NextTick);
 		REQUIRE(Util::IsInRecovery(Controller));
-		CHECK(Util::Window(Controller) == static_cast<uint32>(9.0 * SegmentBytes * Util::NonCongestiveBeta));
+		// Nothing measured yet, so the reduction is from the initial window rather than the nine in flight.
+		CHECK(Util::Window(Controller) == static_cast<uint32>(static_cast<double>(Util::InitialWindow) * Util::NonCongestiveBeta));
 	}
 }
 
@@ -336,9 +337,10 @@ TEST_CASE("Net::TrafficControl::Review::RecurringPeerReports", "[Net][TrafficCon
 		{
 			Controller.OnSend(FPacketId(PacketId), SegmentBytes, /*bContainsData*/ true, Now);
 		}
-		const uint32 FlightAfterLossBytes = Util::BytesInFlight(Controller) - SegmentBytes;
+		// The window was left unused until this burst, so the reduction is from the larger of the flight and the initial window; the point here is beta.
+		const uint32 ReduceFromBytes = FMath::Max(Util::BytesInFlight(Controller) - SegmentBytes, Util::InitialWindow);
 		Controller.OnNak(FPacketId(PacketId - 10), Now + 0.01);
-		CHECK(Util::SlowStartThreshold(Controller) == static_cast<uint32>(static_cast<double>(FlightAfterLossBytes) * Util::Beta));
+		CHECK(Util::SlowStartThreshold(Controller) == static_cast<uint32>(static_cast<double>(ReduceFromBytes) * Util::Beta));
 	}
 }
 

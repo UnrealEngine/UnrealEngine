@@ -52,6 +52,20 @@ namespace
 		float ProbeGain = 1.25f;   // net.CongestionControl.ProbeGain
 	};
 
+	// A join: light traffic, at most one stray loss, then a backlog. Null for continuous demand.
+	struct FDemand
+	{
+		double QuietSeconds;         // the light phase
+		double QuietIntervalSeconds; // one packet per this during it
+		double LoneLossAtSeconds;    // the first packet dequeued after this is dropped, once; negative for none
+		uint32 BurstBytes;           // offered at QuietSeconds
+		uint32 InitialBurstBytes = 0; // offered at the start, before the quiet phase
+		// The receiver's frame runs long on a schedule once the burst is offered; packets arriving during it are read, and acknowledged, when it ends.
+		double HitchEverySeconds = 0.0;
+		double HitchSeconds = 0.0;
+		double HitchOffsetSeconds = 0.0; // the first hitch begins this long after the burst is offered
+	};
+
 	struct FPacket
 	{
 		uint64 Id;
@@ -75,6 +89,11 @@ namespace
 		// The controller's own view at the end of the run.
 		double MinRTTMs = 0.0, SRTTMs = 0.0, RateBytesPerSecond = 0.0, CapMeanBytes = 0.0, CruiseInFlightMeanBytes = 0.0;
 		int32 ProbeTicks = 0;
+		double CapMaxBytes = 0.0;
+		// With a demand schedule: whether startup was in force when the burst was offered, and the time from the offer until every packet of the
+		// burst was acknowledged or reported lost.
+		bool bStartupAtBurst = false;
+		double BurstDrainSeconds = -1.0;
 	};
 
 	struct FCoDel // RFC 8289 § 5.5's reference dequeue logic
@@ -168,7 +187,8 @@ namespace
 		}
 	}
 
-	static FResult Simulate(const FPipe& Pipe, const FSender& Sender, const double DurationSeconds, const double WarmupSeconds, const bool bTrace = false)
+	static FResult Simulate(const FPipe& Pipe, const FSender& Sender, const double DurationSeconds, const double WarmupSeconds, const bool bTrace = false,
+		const FDemand* Demand = nullptr)
 	{
 		double NextTrace = 0.0;
 		// TC_SIM_TRACE may carry the stride in seconds.
@@ -200,6 +220,13 @@ namespace
 		double NextPacedSend = 0.0;
 		double OracleBudgetBytes = 0.0;
 		int32 PacedSentThisTick = 0;
+		double NextQuietSend = 0.0;
+		uint32 BurstRemainingBytes = Demand ? Demand->BurstBytes : 0;
+		uint32 InitialRemainingBytes = Demand ? Demand->InitialBurstBytes : 0;
+		uint64 BurstFirstId = 0, BurstLastId = 0;
+		int32 BurstOutstanding = 0; // backlog packets sent and not yet acknowledged or reported lost
+		bool bLoneLossPending = Demand && Demand->LoneLossAtSeconds >= 0.0;
+		bool bBurstJudged = false;
 
 		for (double T = 0.0; T < DurationSeconds; T += StepSeconds)
 		{
@@ -234,6 +261,18 @@ namespace
 					}
 					Controller.OnAck(FPacketId(Ack.Id), Now);
 				}
+				if (Demand && BurstFirstId != 0)
+				{
+					for (const uint64 Nak : Ack.Naks)
+					{
+						if (Nak >= BurstFirstId && Nak <= BurstLastId) { --BurstOutstanding; }
+					}
+					if (Ack.Id >= BurstFirstId && Ack.Id <= BurstLastId) { --BurstOutstanding; }
+					if (BurstRemainingBytes < PacketBytes && BurstOutstanding == 0 && Result.BurstDrainSeconds < 0.0)
+					{
+						Result.BurstDrainSeconds = T - Demand->QuietSeconds; // the backlog sent and answered, acknowledged or reported lost
+					}
+				}
 				Acks.pop_front();
 			}
 			if (bTrace && Sender.bController && Util::IntervalStart(Controller) != LastIntervalStart)
@@ -253,7 +292,15 @@ namespace
 				InTransit.pop_front();
 				FAck Ack;
 				// Read at the next frame's start, acknowledged at that frame's end.
-				const double ReceiverFrameEnd = StartTime + (FMath::CeilToDouble(T / ReceiverFrameSeconds) + 1.0) * ReceiverFrameSeconds;
+				double ReceiverFrameEnd = StartTime + (FMath::CeilToDouble(T / ReceiverFrameSeconds) + 1.0) * ReceiverFrameSeconds;
+				if (Demand && Demand->HitchEverySeconds > 0.0 && T >= Demand->QuietSeconds + Demand->HitchOffsetSeconds)
+				{
+					const double Phase = FMath::Fmod(T - Demand->QuietSeconds - Demand->HitchOffsetSeconds, Demand->HitchEverySeconds);
+					if (Phase < Demand->HitchSeconds)
+					{
+						ReceiverFrameEnd = FMath::Max(ReceiverFrameEnd, Now - Phase + Demand->HitchSeconds);
+					}
+				}
 				Ack.ArrivesAt = ReceiverFrameEnd + Pipe.OneWayDelaySeconds;
 				Ack.Id = Packet.Id;
 				for (uint64 Missing = ReceiverNextExpected; Missing < Packet.Id; ++Missing)
@@ -279,6 +326,11 @@ namespace
 
 				const double Sojourn = Now - Packet.EnqueuedAt;
 				bool bDrop = Pipe.RandomLoss > 0.0 && Random.FRand() < Pipe.RandomLoss;
+				if (bLoneLossPending && T >= Demand->LoneLossAtSeconds)
+				{
+					bDrop = true; // the join's one stray loss
+					bLoneLossPending = false;
+				}
 				if (Pipe.bCoDel && CoDel.ShouldDrop(Now, Sojourn, QueueBytes))
 				{
 					bDrop = true;
@@ -311,7 +363,32 @@ namespace
 				{
 					return false;
 				}
+				bool bBurstPacket = false;
+				if (Demand)
+				{
+					if (T < Demand->QuietSeconds && InitialRemainingBytes >= PacketBytes)
+					{
+						InitialRemainingBytes -= PacketBytes;
+					}
+					else if (T < Demand->QuietSeconds || BurstRemainingBytes < PacketBytes)
+					{
+						// Light traffic before the backlog, and after it so a dropped tail is reported.
+						if (T < NextQuietSend) { return false; }
+						NextQuietSend = T + Demand->QuietIntervalSeconds;
+					}
+					else
+					{
+						BurstRemainingBytes -= PacketBytes;
+						bBurstPacket = true;
+					}
+				}
 				const FPacket Packet{NextId++, Now};
+				if (bBurstPacket)
+				{
+					if (BurstFirstId == 0) { BurstFirstId = Packet.Id; }
+					BurstLastId = Packet.Id;
+					++BurstOutstanding;
+				}
 				if (Sender.bController)
 				{
 					Controller.OnSend(FPacketId(Packet.Id), PacketBytes, /*bContainsData*/ true, Now);
@@ -354,6 +431,11 @@ namespace
 			if (T >= NextTick)
 			{
 				NextTick += TickSeconds;
+				if (Demand && !bBurstJudged && T >= Demand->QuietSeconds)
+				{
+					bBurstJudged = true;
+					Result.bStartupAtBurst = Sender.bController && Util::InStartup(Controller);
+				}
 				PacedSentThisTick = 0;
 				if (!Sender.bOracle)
 				{
@@ -371,6 +453,7 @@ namespace
 						++Result.LimiterTicks.FindOrAdd(LimiterChar(Controller.GetSendAllowance(Now).Limiter));
 						Result.ProbeTicks += Util::ProbingBandwidth(Controller) ? 1 : 0;
 						Result.CapMeanBytes += Util::BDPCap(Controller).Get(0);
+						Result.CapMaxBytes = FMath::Max(Result.CapMaxBytes, static_cast<double>(Util::BDPCap(Controller).Get(0)));
 						if (!Util::ProbingBandwidth(Controller))
 						{
 							Result.CruiseInFlightMeanBytes += static_cast<double>(InFlightPackets()) * PacketBytes;
@@ -480,5 +563,80 @@ TEST_CASE("Net::TrafficControl::Simulation", "[Net][TrafficControl][Sim]")
 			}
 		}
 		std::printf("\n");
+	}
+}
+
+TEST_CASE("Net::TrafficControl::SimulationJoin", "[Net][TrafficControl][Sim]")
+{
+	// A connection quiet after connecting, then offered a backlog. Startup used to be over by then, ended by a stray loss or by flat intervals at
+	// the floor, and the backlog ran on the cruise climb. 1 Mbit/s at 100 ms one way: MinRTT 200 ms, BDP 25 kB.
+	const FPipe Pipe{"1 Mbit/s 100 ms, deep", 125000.0, 0.1, 1048576, false, 0.0};
+	constexpr double Quiet = 20.0;
+	constexpr uint32 Burst = 300 * PacketBytes;
+	const FDemand Clean{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst};
+	const FDemand StrayLoss{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ 10.0, Burst};
+	// A burst, then quiet past the held estimate's five minutes, then a burst: startup begins again with the estimate's expiry.
+	const FDemand LongQuiet{330.0, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, /*InitialBurstBytes*/ Burst};
+	// A client hitching while it loads: a 300 ms frame every 1, 2 or 3 s through the burst.
+	const FDemand Hitching1{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, 0, /*HitchEverySeconds*/ 1.0, /*HitchSeconds*/ 0.3};
+	const FDemand Hitching2{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, 0, /*HitchEverySeconds*/ 2.0, /*HitchSeconds*/ 0.3};
+	const FDemand Hitching3{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, 0, /*HitchEverySeconds*/ 3.0, /*HitchSeconds*/ 0.3};
+	// A run of long frames: 300 ms every 600 ms from a second into the burst, as the weakest clients load.
+	const FDemand HitchRun{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, 0, /*HitchEverySeconds*/ 0.6, /*HitchSeconds*/ 0.3, /*HitchOffsetSeconds*/ 1.0};
+	// A single long run: the receiver reads nothing for 3 s, starting a second into the burst.
+	const FDemand Stall{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst, 0, /*HitchEverySeconds*/ 1000.0, /*HitchSeconds*/ 3.0, /*HitchOffsetSeconds*/ 1.0};
+
+	std::printf("\n%-30s %-24s %4s %8s %8s %8s %8s\n", "sender", "join", "/tick", "drain s", "startup", "cap max", "q p99");
+	for (const int32 PacketsPerTick : {8, 3})
+	{
+		const FSender Reference{"no controller", false, 0.0f, PacketsPerTick};
+		const FSender Capped{"CUBIC + cap 1.2 / probe 1.25", true, 1.2f, PacketsPerTick};
+		auto Run = [&](const FSender& Sender, const FDemand& Demand, const char* Join)
+		{
+			const FResult R = Simulate(Pipe, Sender, Demand.QuietSeconds + 20.0, Demand.QuietSeconds, false, &Demand);
+			std::printf("%-30s %-24s %4d %8.2f %8s %8.1f %8.0f\n", Sender.Name, Join, PacketsPerTick, R.BurstDrainSeconds, R.bStartupAtBurst ? "yes" : "no",
+				R.CapMaxBytes / 1000.0, R.QueueP99Ms);
+			REQUIRE(R.BurstDrainSeconds > 0.0);
+			return R;
+		};
+
+		// A quiet join leaves startup in force, and the ramp from the floor costs the burst little against an uncontrolled sender.
+		const FResult Uncontrolled = Run(Reference, Clean, "clean");
+		const FResult R = Run(Capped, Clean, "clean");
+		CHECK(R.bStartupAtBurst);
+		CHECK(R.BurstDrainSeconds <= 1.3 * Uncontrolled.BurstDrainSeconds);
+
+		// One stray loss in the quiet phase collapses the window, which CUBIC regrows on its own schedule, but it must not end startup: once the
+		// window passes the cap again the cap doubles past the cruise cap of 1.2 x BDP within the burst. Ended by the loss, it crawls to about the BDP.
+		const FResult Lossy = Run(Capped, StrayLoss, "one stray loss");
+		CHECK(Lossy.bStartupAtBurst);
+		CHECK(Lossy.CapMaxBytes >= 1.3 * Pipe.RateBytesPerSecond * 2.0 * Pipe.OneWayDelaySeconds);
+
+		if (PacketsPerTick == 8)
+		{
+			// A hitching client holds its acknowledgements; the uncontrolled sender does not notice, and the capped one must stay within a third of it
+			// whatever the spacing, by sending through each silence on the strength of the last. The first silence is always paid for.
+			const FResult UncontrolledHitching = Run(Reference, Hitching2, "hitching client, 2 s");
+			for (const FDemand* Hitching : {&Hitching1, &Hitching2, &Hitching3})
+			{
+				const char* Label = Hitching == &Hitching1 ? "hitching client, 1 s" : (Hitching == &Hitching2 ? "hitching client, 2 s" : "hitching client, 3 s");
+				const FResult Hitched = Run(Capped, *Hitching, Label);
+				CHECK(Hitched.BurstDrainSeconds <= 1.3 * UncontrolledHitching.BurstDrainSeconds);
+			}
+
+			// A multi-second stall holds the whole flight unacknowledged; the controller waits it out and finishes the backlog within a third of the
+			// uncontrolled sender's time plus the stall, without the stall's flat interval ending startup before the path has been measured.
+			const FResult Stalled = Run(Capped, Stall, "3 s stall at 1 s");
+			CHECK(Stalled.BurstDrainSeconds <= 1.3 * (Uncontrolled.BurstDrainSeconds + 3.0));
+
+			// A run of long frames halves the receiver's reading time for the rest of the burst; the controller stays within a third of the uncontrolled
+			// sender under the same run, as for the single hitches.
+			const FResult UncontrolledInRun = Run(Reference, HitchRun, "run: 300 ms every 600 ms");
+			const FResult InRun = Run(Capped, HitchRun, "run: 300 ms every 600 ms");
+			CHECK(InRun.BurstDrainSeconds <= 1.3 * UncontrolledInRun.BurstDrainSeconds);
+			const FResult Expired = Run(Capped, LongQuiet, "burst, 5 min quiet");
+			CHECK(Expired.bStartupAtBurst);
+			CHECK(Expired.BurstDrainSeconds <= 1.3 * Uncontrolled.BurstDrainSeconds);
+		}
 	}
 }

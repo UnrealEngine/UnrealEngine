@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "CoreMinimal.h"
+#include "Misc/ScopeExit.h"
 #include "Net/TrafficControl.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -282,6 +284,7 @@ TEST_CASE("Net::TrafficControl::PersistentCongestion", "[Net][TrafficControl]")
 
 		CHECK(Util::Window(Controller) == 2 * SegmentBytes);
 		CHECK(Util::State(Controller) == Util::EState::SlowStart);
+		CHECK_FALSE(Util::InStartup(Controller)); // nothing left to grow from
 
 		// Otherwise UpdateWindow's Max() restores the pre-outage window on this very ack.
 		CHECK(Util::RenoWindowEstimate(Controller) == 2 * SegmentBytes);
@@ -359,6 +362,7 @@ TEST_CASE("Net::TrafficControl::PersistentCongestion", "[Net][TrafficControl]")
 		CHECK(Util::State(Controller) == Util::EState::RecoveryPeriod);
 		CHECK(Util::Window(Controller) == static_cast<uint32>(21.0 * SegmentBytes * Util::NonCongestiveBeta));
 		CHECK(Util::WindowMax(Controller) > 2 * SegmentBytes); // the watermark survives, unlike a slow-start reset
+		CHECK(Util::InStartup(Controller));                     // the receiver's own stall says nothing about the path
 	}
 
 	SECTION("The peer's attribution is disbelieved while the path shows queueing")
@@ -1611,6 +1615,74 @@ TEST_CASE("Net::TrafficControl::WindowReductionInvariants", "[Net][TrafficContro
 {
 	// Ways a reduction has gone wrong.
 
+	SECTION("Before anything is measured, a loss at a small flight reduces from the initial window")
+	{
+		// RFC 6928 lets the initial window go out unmeasured, so a lost packet from a flight of one says nothing a collapse to two segments would.
+		FCongestionController Controller = Util::Make();
+		REQUIRE_FALSE(Util::DeliveryRate(Controller).GetBytesDeliveredPerRTT().IsSet());
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+
+		const uint32 Expected = static_cast<uint32>(static_cast<double>(Util::InitialWindow) * Util::Beta);
+		CHECK(Util::Window(Controller) == Expected);
+		CHECK(Util::SlowStartThreshold(Controller) == Expected);
+	}
+
+	SECTION("A window in use before the first sample reduces from its flight, so repeated losses still shrink it")
+	{
+		// Floored at the initial window on every loss, an unmeasured window in use would settle at Beta x the initial window however often it lost.
+		FCongestionController Controller = Util::Make();
+		REQUIRE_FALSE(Util::DeliveryRate(Controller).GetBytesDeliveredPerRTT().IsSet());
+		REQUIRE(Util::Window(Controller) == Util::InitialWindow);
+		for (uint64 Id = 1; Id <= 10; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds); // the whole initial window
+		}
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		const uint32 FirstReduction = static_cast<uint32>(static_cast<double>(9 * SegmentBytes) * Util::Beta); // from the nine still in flight
+		CHECK(Util::Window(Controller) == FirstReduction);
+		for (uint64 Id = 2; Id <= 10; ++Id)
+		{
+			Controller.OnAck(FPacketId(Id), StartSeconds + 0.2); // the rest of the flight arrives; the tracked packet was the lost one, so no interval closes
+		}
+		REQUIRE(Util::IsInRecovery(Controller));
+
+		// A loss of a packet sent in that period is a new congestion event (RFC 9002 § B.6), still before any delivery sample.
+		for (uint64 Id = 11; Id <= 16; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.25); // the reduced window, in use again
+		}
+		Controller.OnNak(FPacketId(11), StartSeconds + 0.45);
+		REQUIRE_FALSE(Util::DeliveryRate(Controller).GetBytesDeliveredPerRTT().IsSet());
+		REQUIRE(Util::BytesInFlight(Controller) == 5 * SegmentBytes);
+		CHECK(Util::Window(Controller) == static_cast<uint32>(static_cast<double>(5 * SegmentBytes) * Util::Beta)); // from the five, below Beta x IW
+	}
+
+	SECTION("A window left unused reduces from at least the initial window, whatever little was measured")
+	{
+		// RFC 7661 § 4.4.1's max(pipeACK, flight), floored at the initial window while the window is not validated.
+		FCongestionController Controller = Util::Make();
+		Util::DeliveryRate(Controller).AddBytes(2 * SegmentBytes);
+		Util::DeliveryRate(Controller).OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds);
+		REQUIRE_FALSE(Util::IsWindowValidated(Controller));
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+
+		CHECK(Util::Window(Controller) == static_cast<uint32>(static_cast<double>(Util::InitialWindow) * Util::Beta));
+	}
+
+	SECTION("A validated window reduces from its flight")
+	{
+		FCongestionController Controller = Util::Make();
+		Util::DeliveryRate(Controller).AddBytes(8 * SegmentBytes); // at least half the window: validated
+		Util::DeliveryRate(Controller).OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds);
+		REQUIRE(Util::IsWindowValidated(Controller));
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+
+		CHECK(Util::Window(Controller) == 2 * SegmentBytes); // the flight of one, at the two-segment floor
+	}
+
 	SECTION("Fast convergence lowers the watermark when the window never reached it")
 	{
 		// RFC 9438 § 4.7.
@@ -2264,6 +2336,7 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 	{
 		// A period that can send nothing has no packet to end itself on. RFC 9937 § 6.2.
 		FCongestionController Controller = MakeSaturatedFlow();
+		Util::InStartup(Controller) = false;
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
 
 		Util::SeedDelivery(Controller, 10 * SegmentBytes); // a cap above the initial-window floor, yet tighter than the window and the flight size
@@ -2289,6 +2362,7 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 		// PRR replaces the window term, not the cap. Staged so the allowance exceeds the cap's headroom after the period has sent something, or the
 		// exemption above returns the same number either way.
 		FCongestionController Controller = Util::MakeFlowInCongestionAvoidance(30, /*FlightSegments*/ 20, MinRTT);
+		Util::InStartup(Controller) = false; // the cap at its cruise gain, which the staging below assumes
 		for (uint64 PacketId = 1; PacketId <= 12; ++PacketId)
 		{
 			Controller.OnSend(FPacketId(PacketId), SegmentBytes, /*bContainsData*/ true, StartSeconds);
@@ -2304,6 +2378,7 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 		}
 
 		Controller.OnSend(FPacketId(13), SegmentBytes, /*bContainsData*/ true, Now); // takes the forced fast retransmit out of the comparison
+		Util::ClearExtraAcked(Controller, Now);                                           // the acks above arrived as one batch; the cap alone is under test
 
 		const TOptional<uint32> Cap = Util::BDPCap(Controller);
 		REQUIRE(Cap.IsSet());
@@ -2322,6 +2397,7 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 	{
 		// The flow above with the cap loosened past the allowance.
 		FCongestionController Controller = Util::MakeFlowInCongestionAvoidance(30, /*FlightSegments*/ 20, MinRTT);
+		Util::InStartup(Controller) = false;
 		for (uint64 PacketId = 1; PacketId <= 12; ++PacketId)
 		{
 			Controller.OnSend(FPacketId(PacketId), SegmentBytes, /*bContainsData*/ true, StartSeconds);
@@ -2384,6 +2460,347 @@ TEST_CASE("Net::TrafficControl::RecoveryOutput", "[Net][TrafficControl]")
 		Allowance = Controller.GetSendAllowance(StartSeconds + 0.002);
 		CHECK(Allowance.Bytes == CapBytes - SegmentBytes);
 		CHECK(Allowance.Limiter == FCongestionController::ELimiter::CUBICWindow);
+	}
+}
+
+TEST_CASE("Net::TrafficControl::ExtraAcked", "[Net][TrafficControl]")
+{
+	// draft-ietf-ccwg-bbr § 5.5.9: acknowledgements arriving in a batch after a silence, beyond what the rate predicts, widen the cap by the batch.
+	// A sender at 4 packets a tick against a receiver that acknowledges a round trip later. Each tick runs as the connection does: the tick's
+	// acknowledgements, the flush end, then the sends. A silence holds the acknowledgements and releases them together, as a receiver's long frame does.
+	const FTimespan MinRTT = FTimespan::FromMilliseconds(200);
+	constexpr double Tick = 1.0 / 30.0;
+	constexpr int32 PacketsPerTick = 4;
+	struct FHarness
+	{
+		FCongestionController Controller;
+		TArray<TPair<uint64, double>> Unacknowledged; // packet, send time
+		uint64 NextId = 1;
+		FHarness() : Controller(Util::Make()) {}
+	};
+	auto Make = [&]() -> TUniquePtr<FHarness>
+	{
+		TUniquePtr<FHarness> H = MakeUnique<FHarness>();
+		Util::RTT(H->Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Util::InStartup(H->Controller) = false;
+		Util::Window(H->Controller) = 400 * SegmentBytes;
+		Util::SeedDelivery(H->Controller, 25000, StartSeconds); // 125 kB/s: a BDP of 25 kB, a cruise cap of 30 kB
+		return H;
+	};
+	// Acknowledgements due this tick arrive in one inbound packet, or one per held tick when the silence was the sender's own frame.
+	auto Step = [&](FHarness& H, const int32 TickIndex, const bool bReceiverSilent, const bool bOneInboundPacketPerHeldTick = false)
+	{
+		const double Now = StartSeconds + TickIndex * Tick;
+		if (!bReceiverSilent)
+		{
+			int32 Index = 0;
+			while (H.Unacknowledged.Num() > 0 && H.Unacknowledged[0].Value + MinRTT.GetTotalSeconds() <= Now + 1e-9)
+			{
+				const double ArrivedAt = bOneInboundPacketPerHeldTick ? Now + 1e-6 * (Index++ / PacketsPerTick) : Now;
+				H.Controller.OnAck(FPacketId(H.Unacknowledged[0].Key), ArrivedAt);
+				H.Unacknowledged.RemoveAt(0);
+			}
+		}
+		H.Controller.OnFlushEnd(Now);
+		for (int32 Index = 0; Index < PacketsPerTick; ++Index)
+		{
+			H.Controller.OnSend(FPacketId(H.NextId), SegmentBytes, /*bContainsData*/ true, Now);
+			H.Unacknowledged.Emplace(H.NextId++, Now);
+		}
+	};
+	auto Run = [&](FHarness& H, const int32 FromTick, const int32 ToTick, const int32 SilentFromTick = -1, const int32 SilentToTick = -1)
+	{
+		for (int32 TickIndex = FromTick; TickIndex < ToTick; ++TickIndex)
+		{
+			Step(H, TickIndex, TickIndex >= SilentFromTick && TickIndex < SilentToTick);
+		}
+	};
+
+	SECTION("Acknowledgements keeping pace with the rate add about one tick's worth")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 60);
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("A batch after a silence widens the cap by the batch, and is gone within two windows")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		const uint32 CapBefore = Util::BDPCap(H->Controller).Get(0);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39); // a 300 ms frame: nine ticks of acknowledgements held back
+		Run(*H, 39, 40);                                          // released together
+		const uint32 Batch = Util::ExtraAcked(H->Controller);
+		CHECK(Batch >= 9 * PacketsPerTick * SegmentBytes);
+		// The rate term moves a little with the batch's own interval; the cap rose by the batch within that.
+		CHECK(FMath::Abs(static_cast<double>(Util::BDPCap(H->Controller).Get(0)) - Batch - CapBefore) <= 0.1 * CapBefore);
+
+		Run(*H, 40, 100); // two seconds on, inside the window of 3 s: still remembered, as acknowledgements keep pace
+		CHECK(Util::ExtraAcked(H->Controller) == Batch);
+
+		Run(*H, 100, 260); // the episode ends at the window's age and the sample ages out of the next window: gone within 6 s
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+		CHECK(Util::BDPCap(H->Controller).Get(0) <= CapBefore + PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("Batches the sender's own frames keep making still age the allowance")
+	{
+		// A sender overrunning every tick records no batch, but the one it holds from before must still expire with the window.
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 40, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		REQUIRE(Util::ExtraAcked(H->Controller) >= 9 * PacketsPerTick * SegmentBytes);
+		for (int32 TickIndex = 40; TickIndex < 260; ++TickIndex)
+		{
+			H->Controller.OnLocalFrameOverran(StartSeconds + TickIndex * Tick, /*ExcessSeconds*/ 0.05); // every tick's batch is the sender's own
+			Step(*H, TickIndex, /*bReceiverSilent*/ false);
+		}
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("An idle ages the allowance out, acknowledgements or not")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 40, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		REQUIRE(Util::ExtraAcked(H->Controller) >= 9 * PacketsPerTick * SegmentBytes);
+
+		H->Controller.OnFlushEnd(StartSeconds + 250 * Tick); // a tick's flush end after eight seconds with nothing sent or acknowledged
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("On a short round trip the memory is still seconds long")
+	{
+		// Ten round trips of 30 ms would forget a batch in a third of a second, before the next hitch of a run; the sampling period's 3 s floors it.
+		const FTimespan ShortRTT = FTimespan::FromMilliseconds(30);
+		TUniquePtr<FHarness> H = Make();
+		Util::RTT(H->Controller).AddSample(ShortRTT, /*bIsCleanSample*/ true, StartSeconds); // SRTT and MinRTT at 30 ms from here on
+		for (int32 Index = 0; Index < 8; ++Index)
+		{
+			Util::RTT(H->Controller).AddSample(ShortRTT, /*bIsCleanSample*/ true, StartSeconds + Index * Tick);
+		}
+		Run(*H, 10, 30);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		Run(*H, 39, 40);
+		const uint32 Batch = Util::ExtraAcked(H->Controller);
+		REQUIRE(Batch >= 9 * PacketsPerTick * SegmentBytes);
+
+		Run(*H, 40, 100); // two seconds on: still remembered
+		CHECK(Util::ExtraAcked(H->Controller) == Batch);
+	}
+
+	SECTION("In startup the memory is one round trip")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Util::InStartup(H->Controller) = true;
+		Run(*H, 1, 30);
+		Run(*H, 30, 40, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		REQUIRE(Util::ExtraAcked(H->Controller) >= 9 * PacketsPerTick * SegmentBytes);
+		Run(*H, 40, 60); // two round trips later, gone
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("A batch the sender's own long frame piled up is not aggregation, however many inbound packets carry it")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39); // held unread for 300 ms, as the sender's long frame leaves them
+		H->Controller.OnLocalFrameOverran(StartSeconds + 39 * Tick, /*ExcessSeconds*/ 0.27); // as UIpNetDriver::TickDispatch reports it, before the tick's packets
+		Step(*H, 39, /*bReceiverSilent*/ false, /*bOneInboundPacketPerHeldTick*/ true); // nine inbound packets, each with its own receive time
+		CHECK(Util::ExtraAcked(H->Controller) <= PacketsPerTick * SegmentBytes);
+
+		// The skip ends with the tick: a receiver's silence afterwards is recorded as usual.
+		Run(*H, 40, 70);
+		Run(*H, 70, 79, /*SilentFromTick*/ 70, /*SilentToTick*/ 79);
+		Run(*H, 79, 80);
+		CHECK(Util::ExtraAcked(H->Controller) >= 9 * PacketsPerTick * SegmentBytes);
+	}
+
+	SECTION("The sample is bounded by the window")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Util::State(H->Controller) = Util::EState::CongestionAvoidance; // held near ten segments: CUBIC adds little in a second
+		Util::Window(H->Controller) = 10 * SegmentBytes;
+		Util::WindowMax(H->Controller) = 10 * SegmentBytes;
+		Util::WindowPrior(H->Controller) = 10 * SegmentBytes;
+		Util::RenoWindowEstimate(H->Controller) = 10 * SegmentBytes;
+		Util::TimeEpoch(H->Controller) = StartSeconds;
+		Run(*H, 1, 30);
+		Run(*H, 30, 40, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		CHECK(Util::ExtraAcked(H->Controller) < 9 * PacketsPerTick * SegmentBytes);
+		CHECK(Util::ExtraAcked(H->Controller) <= Util::Window(H->Controller)); // about twice the ten segments after a second of CUBIC growth
+	}
+}
+
+TEST_CASE("Net::TrafficControl::ReceiverPause", "[Net][TrafficControl]")
+{
+	// A receiver's long frame silences the acknowledgements, and the one ending the silence is for a packet older than the probe timeout; a queue
+	// this sender builds delays them smoothly. A sender at 10 packets a tick against a receiver that acknowledges a round trip later.
+	const FTimespan MinRTT = FTimespan::FromMilliseconds(200);
+	constexpr double Tick = 1.0 / 30.0;
+	constexpr int32 PacketsPerTick = 10;
+	struct FHarness
+	{
+		FCongestionController Controller;
+		TArray<TPair<uint64, double>> Unacknowledged; // packet, send time
+		uint64 NextId = 1;
+		FHarness() : Controller(Util::Make()) {}
+	};
+	auto Make = [&]() -> TUniquePtr<FHarness>
+	{
+		TUniquePtr<FHarness> H = MakeUnique<FHarness>();
+		Util::RTT(H->Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Util::InStartup(H->Controller) = false;
+		Util::Window(H->Controller) = 400 * SegmentBytes;
+		Util::SeedDelivery(H->Controller, 25000, StartSeconds); // 125 kB/s
+		return H;
+	};
+	// A tick: the acknowledgements due, delayed by ExtraDelay on the way back, then the flush end, then the sends. A silent receiver holds them.
+	auto Step = [&](FHarness& H, const int32 TickIndex, const bool bReceiverSilent, const double ExtraDelay = 0.0)
+	{
+		const double Now = StartSeconds + TickIndex * Tick;
+		if (!bReceiverSilent)
+		{
+			while (H.Unacknowledged.Num() > 0 && H.Unacknowledged[0].Value + MinRTT.GetTotalSeconds() + ExtraDelay <= Now + 1e-9)
+			{
+				H.Controller.OnAck(FPacketId(H.Unacknowledged[0].Key), Now);
+				H.Unacknowledged.RemoveAt(0);
+			}
+		}
+		H.Controller.OnFlushEnd(Now);
+		for (int32 Index = 0; Index < PacketsPerTick; ++Index)
+		{
+			H.Controller.OnSend(FPacketId(H.NextId), SegmentBytes, /*bContainsData*/ true, Now);
+			H.Unacknowledged.Emplace(H.NextId++, Now);
+		}
+	};
+	auto Run = [&](FHarness& H, const int32 FromTick, const int32 ToTick, const int32 SilentFromTick = -1, const int32 SilentToTick = -1)
+	{
+		for (int32 TickIndex = FromTick; TickIndex < ToTick; ++TickIndex)
+		{
+			Step(H, TickIndex, TickIndex >= SilentFromTick && TickIndex < SilentToTick);
+		}
+	};
+	// The batch's first acknowledgement, which is the one that sees the gap.
+	auto FirstOfBatch = [&](FHarness& H, const int32 TickIndex)
+	{
+		H.Controller.OnAck(FPacketId(H.Unacknowledged[0].Key), StartSeconds + TickIndex * Tick);
+		H.Unacknowledged.RemoveAt(0);
+	};
+
+	SECTION("A silence of three missing acknowledgements ended by a jump is the receiver's pause; one of two is not")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 32, /*SilentFromTick*/ 30, /*SilentToTick*/ 32); // two acknowledgements missing: 100 ms since the last
+		FirstOfBatch(*H, 32);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+		Run(*H, 32, 40);
+		Run(*H, 40, 43, /*SilentFromTick*/ 40, /*SilentToTick*/ 43); // three: 133 ms
+		FirstOfBatch(*H, 43);
+		CHECK(Util::ReceiverPaused(H->Controller));
+	}
+
+	SECTION("Detection can be switched off")
+	{
+		IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("net.CongestionControl.ReceiverPauseDetection"));
+		REQUIRE(Var != nullptr);
+		const bool bPrevious = Var->GetBool();
+		Var->Set(false, ECVF_SetByCode);
+		ON_SCOPE_EXIT { Var->Set(bPrevious, ECVF_SetByCode); };
+		REQUIRE_FALSE(Var->GetBool()); // set at a higher priority, it would not take
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		FirstOfBatch(*H, 39);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+	}
+
+	SECTION("A silence the sender's own long frame made is not the receiver's")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		H->Controller.OnLocalFrameOverran(StartSeconds + 39 * Tick, /*ExcessSeconds*/ 0.27);
+		FirstOfBatch(*H, 39);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+	}
+
+	SECTION("A silence with loss across it is a loss episode, not a pause")
+	{
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		Util::LossesSinceLastAck(H->Controller) = 2;
+		FirstOfBatch(*H, 39);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+	}
+
+	SECTION("A queue growing under the sender delays acknowledgements smoothly: never a pause")
+	{
+		// Ten milliseconds more delay each tick, a queue fed about a third faster than it drains: every tick still brings acknowledgements.
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		const FTimespan Before = Util::RTT(H->Controller).GetSmoothedRoundTripTime();
+		for (int32 TickIndex = 30; TickIndex < 90; ++TickIndex)
+		{
+			Step(*H, TickIndex, /*bReceiverSilent*/ false, /*ExtraDelay*/ 0.01 * (TickIndex - 30));
+			CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+		}
+		CHECK((Util::RTT(H->Controller).GetSmoothedRoundTripTime() - Before).GetTotalMilliseconds() > 100.0); // and the samples were admitted
+	}
+
+	SECTION("Jitter the path already shows is not a pause")
+	{
+		// The path's delay swings slowly between 0 and 150 ms over 20 ticks, so acknowledgements keep arriving every tick while the variance learns the
+		// swing; a silence of three acknowledgements whose ending packet is 100 ms older than the propagation delay allows is then within the probe
+		// timeout's four variances, where on a steady path it would be the receiver's pause.
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		for (int32 TickIndex = 30; TickIndex < 90; ++TickIndex)
+		{
+			const double Phase = ((TickIndex - 30) % 20) / 20.0;
+			Step(*H, TickIndex, /*bReceiverSilent*/ false, /*ExtraDelay*/ 0.15 * (Phase < 0.5 ? 2.0 * Phase : 2.0 - 2.0 * Phase));
+		}
+		REQUIRE(Util::RTT(H->Controller).GetVariance().GetTotalMilliseconds() > 25.0);
+		Run(*H, 90, 93, /*SilentFromTick*/ 90, /*SilentToTick*/ 93); // three ticks without acknowledgements, at the swing's bottom
+		Util::ReceiverPaused(H->Controller) = false;
+		FirstOfBatch(*H, 93);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
+	}
+
+	SECTION("A step in delay with a silence across it reads as a pause, by design")
+	{
+		// A hold on the path releases everything together, as a receiver's long frame does; the sender cannot tell them apart and takes the receiver's
+		// reading as the price of not learning from its hitches.
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		for (int32 TickIndex = 30; TickIndex < 33; ++TickIndex)
+		{
+			Step(*H, TickIndex, /*bReceiverSilent*/ false, /*ExtraDelay*/ 0.1); // nothing is due for three ticks
+		}
+		REQUIRE_FALSE(Util::ReceiverPaused(H->Controller));
+		FirstOfBatch(*H, 33);
+		CHECK(Util::ReceiverPaused(H->Controller)); // the first delayed batch reads as a pause
+		Step(*H, 33, /*bReceiverSilent*/ false, /*ExtraDelay*/ 0.1); // its remainder; the interval may close in the same tick
+		Util::ReceiverPaused(H->Controller) = false;
+		FirstOfBatch(*H, 34);
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller)); // the step is over: acknowledgements every tick again
+	}
+
+	SECTION("A pause seen during recovery does not mark the first interval after it")
+	{
+		// Recovery takes no sample, so the mark describes nothing that will be judged; kept, it would read the next ordinary interval as paused.
+		TUniquePtr<FHarness> H = Make();
+		Run(*H, 1, 30);
+		Util::StartRecovery(H->Controller, StartSeconds + 30 * Tick);
+		Run(*H, 30, 39, /*SilentFromTick*/ 30, /*SilentToTick*/ 39);
+		FirstOfBatch(*H, 39); // a packet from before the period
+		REQUIRE(Util::IsInRecovery(H->Controller));
+		REQUIRE(Util::ReceiverPaused(H->Controller));
+		Step(*H, 39, /*bReceiverSilent*/ false); // the batch's remainder acknowledges sends from the period, ending it
+		REQUIRE_FALSE(Util::IsInRecovery(H->Controller));
+		CHECK_FALSE(Util::ReceiverPaused(H->Controller));
 	}
 }
 
@@ -2675,6 +3092,12 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		Util::InStartup(Controller) = true;
 		Now = StartSeconds;
 		Util::EndPipeACKSamplePeriod(Controller, Now);
+		// Cap-bound with the window well clear of the cap, so the samples measure the path and growth is judged.
+		Util::Window(Controller) = 400 * SegmentBytes;
+		Util::MeasuredPathLastInterval(Controller) = true;
+		Util::MeasuredPathThisInterval(Controller) = true;
+		Util::AtFloorLastInterval(Controller) = false;
+		Util::AtFloorThisInterval(Controller) = false;
 		REQUIRE(Util::InStartup(Controller));
 		REQUIRE_FALSE(Util::ProbingBandwidth(Controller));
 	};
@@ -2758,6 +3181,257 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		CHECK_FALSE(Util::InStartup(Controller));
 	}
 
+	SECTION("Startup does not end while the cap is at the initial window floor")
+	{
+		// Nothing above the initial window has been measured there, so a flat reading says nothing about the path.
+		FCongestionController Controller = MakeBound();
+		double Now;
+		MakeStartup(Controller, Now);
+
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			StartupInterval(Controller, Now, 1000); // 5 kB/s: 2 kB at startup's gain, under the floor
+		}
+		REQUIRE(Util::BDPCap(Controller).Get(0) == Util::InitialWindow);
+		CHECK(Util::InStartup(Controller));
+
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			StartupInterval(Controller, Now, 25000); // 125 kB/s: 50 kB at startup's gain. Two intervals still classified at the floor, then three flat
+		}
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("A first loss keeps startup; loss persisting into the recovery round ends it")
+	{
+		// draft-ietf-ccwg-bbr § 5.3.1.3: one lost burst is noise; loss a round trip later says the bottleneck was full.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Util::SeedDelivery(Controller, 25000, StartSeconds); // 125 kB/s
+		REQUIRE(Util::InStartup(Controller));
+		REQUIRE(FMath::IsNearlyEqual(static_cast<double>(Util::BDPCap(Controller).Get(0)), 50000.0, 2.0)); // at startup's gain
+
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		REQUIRE(Util::IsInRecovery(Controller));
+		CHECK(Util::InStartup(Controller));
+
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2); // the recovery period's first packet
+		Controller.OnSend(FPacketId(4), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.21);                                      // sent before it began: the same event
+		CHECK(Util::InStartup(Controller));
+
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.4); // one of the round's two: not yet a rate
+		CHECK(Util::InStartup(Controller));
+		Controller.OnNak(FPacketId(4), StartSeconds + 0.4);
+		CHECK_FALSE(Util::InStartup(Controller));
+		CHECK(FMath::IsNearlyEqual(static_cast<double>(Util::BDPCap(Controller).Get(0)), 30000.0, 2.0)); // the cruise gain
+		CHECK(Util::IsInRecovery(Controller));
+		CHECK(Util::TimeEpoch(Controller) == StartSeconds + 0.4); // a new period, as RFC 9002 § B.6 has it
+	}
+
+	SECTION("A recovery-round loss reported after the period ended still ends startup")
+	{
+		// Acknowledgements and losses arrive in packet order: the acknowledgement of packet 3 ends the period before packet 4's loss is reported.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(4), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(5), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnAck(FPacketId(3), StartSeconds + 0.4);
+		REQUIRE_FALSE(Util::IsInRecovery(Controller));
+		REQUIRE(Util::InStartup(Controller));
+
+		Controller.OnNak(FPacketId(4), StartSeconds + 0.4); // one of the round's three
+		CHECK(Util::InStartup(Controller));
+		CHECK(Util::IsInRecovery(Controller));
+		Controller.OnNak(FPacketId(5), StartSeconds + 0.4); // two: sent in the last period, reported in the new one
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("A loss after the period ended, of a packet sent after it, is a first loss again")
+	{
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnAck(FPacketId(2), StartSeconds + 0.4);
+		REQUIRE_FALSE(Util::IsInRecovery(Controller));
+
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.4);
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.6);
+		CHECK(Util::InStartup(Controller));
+		CHECK(Util::IsInRecovery(Controller));
+	}
+
+	SECTION("Below the 2% loss rate, a recovery-round loss keeps startup")
+	{
+		// A round of a hundred packets: one loss is 1%, two are the threshold. draft-ietf-ccwg-bbr § 5.3.1.3's BBR.LossThresh.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Util::Window(Controller) = 400 * SegmentBytes;
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		for (uint64 Id = 2; Id <= 101; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		}
+
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.4); // 1 of 100: a new period, startup kept
+		CHECK(Util::InStartup(Controller));
+		CHECK(Util::IsInRecovery(Controller));
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.4); // sent in the last period: 2 of 100
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("Keep-alives in the recovery round do not dilute its loss rate")
+	{
+		// Two data packets and two hundred keep-alives sent in the period, both data packets lost: 2 of 2, not 2 of 202.
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		REQUIRE(Util::IsInRecovery(Controller));
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		for (uint64 Id = 4; Id <= 203; ++Id)
+		{
+			Controller.OnSend(FPacketId(Id), 41, /*bContainsData*/ false, StartSeconds + 0.2);
+		}
+
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
+		CHECK(Util::InStartup(Controller));
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.4);
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("A lost keep-alive in the recovery round does not end startup")
+	{
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		REQUIRE(Util::IsInRecovery(Controller));
+
+		Controller.OnSend(FPacketId(2), 41, /*bContainsData*/ false, StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
+		CHECK(Util::InStartup(Controller));
+	}
+
+	SECTION("The loss exit leaves the next probe a full period out")
+	{
+		FCongestionController Controller = Util::Make();
+		Util::RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartSeconds);
+		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
+		Controller.OnNak(FPacketId(1), StartSeconds + 0.2);
+		REQUIRE(Util::InStartup(Controller)); // the first loss: startup stays, the probe machinery is reset as before
+		CHECK_FALSE(Util::ProbingBandwidth(Controller));
+		CHECK_FALSE(Util::ProbeSentLastInterval(Controller));
+		CHECK(Util::NextBandwidthProbe(Controller) > Util::BoundClock(Controller, StartSeconds + 0.2));
+
+		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.2);
+		Controller.OnNak(FPacketId(2), StartSeconds + 0.4);
+		Controller.OnNak(FPacketId(3), StartSeconds + 0.4);
+		REQUIRE_FALSE(Util::InStartup(Controller));
+
+		Util::EndPipeACKSamplePeriod(Controller, StartSeconds + 0.6);
+		CHECK_FALSE(Util::ProbingBandwidth(Controller));
+		CHECK_FALSE(Util::ProbeSentLastInterval(Controller));
+		CHECK(Util::NextBandwidthProbe(Controller) > Util::BoundClock(Controller, StartSeconds + 0.6));
+	}
+
+	SECTION("A receiver-stalled interval does not count toward startup's three")
+	{
+		// Its flat reading measures the receiver's frame, not the path.
+		FCongestionController Controller = MakeBound();
+		double Now;
+		MakeStartup(Controller, Now);
+		StartupInterval(Controller, Now, 25000); // 125 kB/s: the best so far
+		StartupInterval(Controller, Now, 25000); // flat: one
+		REQUIRE(Util::StartupFlatIntervals(Controller) == 1);
+
+		Util::ReceiverPaused(Controller) = true;
+		StartupInterval(Controller, Now, 25000); // flat, but the receiver's: not counted, and the mark is spent
+		CHECK(Util::StartupFlatIntervals(Controller) == 1);
+		CHECK_FALSE(Util::ReceiverPaused(Controller));
+
+		StartupInterval(Controller, Now, 25000); // two
+		CHECK(Util::InStartup(Controller));
+		StartupInterval(Controller, Now, 25000); // three
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("Empty intervals keep startup")
+	{
+		FCongestionController Controller = MakeBound();
+		double Now;
+		MakeStartup(Controller, Now);
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			StartupInterval(Controller, Now, 0);
+		}
+		REQUIRE(Util::BDPCap(Controller).Get(0) <= Util::InitialWindow);
+		CHECK(Util::InStartup(Controller));
+	}
+
+	SECTION("Window-bound intervals do not count toward startup's three")
+	{
+		// The rate then measures the window, and the cap the gain sets is not what binds.
+		FCongestionController Controller = MakeBound();
+		double Now;
+		MakeStartup(Controller, Now);
+		StartupInterval(Controller, Now, 25000); // 125 kB/s: the best so far
+
+		Util::Window(Controller) = 5 * SegmentBytes; // under the 50 kB cap
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			StartupInterval(Controller, Now, 25000); // flat; judged only until the classification catches up, two intervals on
+		}
+		CHECK(Util::InStartup(Controller));
+
+		Util::Window(Controller) = 400 * SegmentBytes;
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			StartupInterval(Controller, Now, 25000);
+		}
+		CHECK_FALSE(Util::InStartup(Controller));
+	}
+
+	SECTION("A held estimate's expiry returns the cap to startup")
+	{
+		// RFC 7661 § 4.4.3 returns the window to slow start when the non-validated period ends; the cap follows.
+		FCongestionController Controller = MakeBound();
+		Util::SeedDelivery(Controller, 25000, StartSeconds);
+		Util::IsRetainingPipeACK(Controller) = true;
+		Util::PipeACKRetainedSince(Controller) = StartSeconds;
+		REQUIRE_FALSE(Util::InStartup(Controller));
+
+		Util::UpdatePipeACKRetention(Controller, StartSeconds + 1.0); // still held
+		CHECK(Util::IsRetainingPipeACK(Controller));
+		CHECK_FALSE(Util::InStartup(Controller));
+
+		Util::UpdatePipeACKRetention(Controller, StartSeconds + Util::NonValidatedLimitSeconds() + 1.0);
+		CHECK_FALSE(Util::IsRetainingPipeACK(Controller));
+		CHECK(Util::InStartup(Controller));
+	}
+
+	SECTION("The traced phase follows the flags, startup first")
+	{
+		FCongestionController Controller = MakeBound();
+		CHECK(Util::Phase(Controller) == UE::Net::FCongestionController::EPhase::Cruise);
+		Util::ProbeSentLastInterval(Controller) = true;
+		CHECK(Util::Phase(Controller) == UE::Net::FCongestionController::EPhase::Cruise);
+		Util::ProbingBandwidth(Controller) = true;
+		CHECK(Util::Phase(Controller) == UE::Net::FCongestionController::EPhase::Probe);
+		Util::InStartup(Controller) = true;
+		CHECK(Util::Phase(Controller) == UE::Net::FCongestionController::EPhase::Startup);
+	}
+
 	SECTION("A recovery that reduced from pipeACK discards pipeACK, and keeps the rate")
 	{
 		// RFC 7661 § 4.4.1 discards the measurement the reduction was taken from; the rate took no part in it.
@@ -2777,14 +3451,6 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 
 		CHECK_FALSE(Rate.GetBytesDeliveredPerRTT().IsSet());
 		CHECK(FMath::IsNearlyEqual(Rate.GetBytesPerSecond().GetValue(), 125000.0, 1.0));
-	}
-
-	SECTION("A loss ends startup")
-	{
-		FCongestionController Controller = MakeBound();
-		Util::InStartup(Controller) = true;
-		Util::StartRecovery(Controller, StartSeconds + 0.1);
-		CHECK_FALSE(Util::InStartup(Controller));
 	}
 
 	SECTION("A loss ends the probe, and the next waits a full period")

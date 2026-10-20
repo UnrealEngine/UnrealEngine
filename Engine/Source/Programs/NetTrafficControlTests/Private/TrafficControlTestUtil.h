@@ -29,6 +29,10 @@ struct FCongestionControllerTestUtil
 	static uint8& PTOCount(FCongestionController& C) { return C.PTOCount; }
 	static uint32& LossesSinceLastAck(FCongestionController& C) { return C.NumLossesSinceLastAck; }
 	static FTimespan ProbeTimeout(const FCongestionController& C) { return C.CalculateProbeTimeout(); }
+	static uint32 ExtraAcked(const FCongestionController& C) { return C.ExtraAckedFilter.Get().Get(0u); }
+	static bool& ReceiverPaused(FCongestionController& C) { return C.bReceiverPausedThisInterval; }
+	static uint8 StartupFlatIntervals(const FCongestionController& C) { return C.StartupIntervalsWithoutGrowth; }
+	static void ClearExtraAcked(FCongestionController& C, const double Now) { C.ExtraAckedFilter.Empty(Now); }
 	static bool& IsCwndBound(FCongestionController& C) { return C.bIsCwndBound; }
 	static bool& IsAppLimited(FCongestionController& C) { return C.bIsAppLimited; }
 	static double& TotalAppLimited(FCongestionController& C) { return C.AppLimited.ClosedDuration; }
@@ -46,6 +50,11 @@ struct FCongestionControllerTestUtil
 	}
 	static double IntervalStart(const FCongestionController& C) { return C.DeliveryRateTracker.IntervalStartSeconds; }
 	static bool SendingMeasuredPathLastInterval(const FCongestionController& C) { return C.bSendingMeasuredPathLastInterval; }
+	static bool& MeasuredPathLastInterval(FCongestionController& C) { return C.bSendingMeasuredPathLastInterval; }
+	static bool& MeasuredPathThisInterval(FCongestionController& C) { return C.bSendingMeasuredPathThisInterval; }
+	static bool& AtFloorLastInterval(FCongestionController& C) { return C.bSendingAtFloorLastInterval; }
+	static bool& AtFloorThisInterval(FCongestionController& C) { return C.bSendingAtFloorThisInterval; }
+	static FCongestionController::EPhase Phase(const FCongestionController& C) { return C.GetPhase(); }
 
 	static uint32 CalculateWindow(const FCongestionController& C, double TargetTime, double Now)
 	{

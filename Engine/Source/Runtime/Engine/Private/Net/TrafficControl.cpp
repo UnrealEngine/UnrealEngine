@@ -285,6 +285,18 @@ namespace UE::Net
 		return Gain >= 1.0f ? Gain : 1.0f; // A probe below the cruise cap would close it; NaN lands here too.
 	}
 
+	static TAutoConsoleVariable<bool> CVarReceiverPauseDetection(
+		TEXT("net.CongestionControl.ReceiverPauseDetection"),
+		true,
+		TEXT("Whether an interval whose acknowledgements fall silent and resume with one for a packet older than the probe timeout is taken as the "
+			 "receiver's pause and "
+			 "excluded from startup's exit test, probe judgement and the rate estimate's retirement."));
+
+	/* static */ bool FCongestionController::IsReceiverPauseDetectionEnabled()
+	{
+		return CVarReceiverPauseDetection.GetValueOnAnyThread();
+	}
+
 	// Above RFC 7661 § 4.2's 1 second, so a single hitch cannot empty the window and define the measured capacity.
 	/* static */ const FTimespan FCongestionController::PipeACKSamplingPeriodFloor = FTimespan::FromSeconds(3);
 	/* static */ const FTimespan FCongestionController::NonValidatedPhaseLimit = FTimespan::FromMinutes(5);
@@ -422,7 +434,9 @@ namespace UE::Net
 		const double RateTimesMinRTT = RateBytesPerSecond.GetValue() * RTTTracker.GetMinRTT().GetTotalSeconds();
 		const double Gain = bInStartup ? StartupGain : (bProbingBandwidth ? CruiseGain * GetProbeGain() : CruiseGain);
 		return static_cast<uint32>(FMath::Clamp<double>(
-			Gain * RateTimesMinRTT, InitialWindowBytes, static_cast<double>(std::numeric_limits<uint32>::max()))); // The gain is unbounded configuration.
+			Gain * RateTimesMinRTT + ExtraAckedFilter.Get().Get(0u),
+			InitialWindowBytes,
+			static_cast<double>(std::numeric_limits<uint32>::max()))); // The gain is unbounded configuration.
 	}
 
 	void FCongestionController::BeginDeliveryInterval(const double Now)
@@ -431,6 +445,17 @@ namespace UE::Net
 		bDeliveryIntervalCloseDue = false;
 		bSendingMeasuredPathThisInterval = false;
 		bSendingMeasuredPathLastInterval = false;
+		bSendingAtFloorThisInterval = false;
+		bSendingAtFloorLastInterval = false;
+		// The pause mark is kept: a restart in the acknowledgement that detected it would otherwise lose it before the sample it describes is judged.
+	}
+
+	void FCongestionController::BeginUnsampledDeliveryInterval(const double Now)
+	{
+		// For an interval that will not be sampled: one in recovery, or the one open across a recovery period's end. A pause mark set during it
+		// describes nothing that will be judged, and kept it would read the next ordinary interval as paused.
+		BeginDeliveryInterval(Now);
+		bReceiverPausedThisInterval = false;
 	}
 
 	void FCongestionController::EndPipeACKSamplePeriod(const double Now)
@@ -440,7 +465,7 @@ namespace UE::Net
 		// one before.
 		const bool bQueueStanding =
 			RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds() - RTTTracker.GetMinRTT().GetTotalSeconds() > MaxAckDelaySeconds;
-		const bool bMayRetire = bSendingMeasuredPathLastInterval && bQueueStanding;
+		const bool bMayRetire = bSendingMeasuredPathLastInterval && bQueueStanding && !bReceiverPausedThisInterval;
 		const double BoundNow = GetBoundClockSeconds(Now);
 		DeliveryRateTracker.OnSamplePeriodEnd(GetPipeACKSamplingPeriod(), BoundNow, bMayRetire, /*WallNowSeconds*/ Now);
 
@@ -450,6 +475,9 @@ namespace UE::Net
 		const TOptional<uint32> CapNow = GetBDPCap();
 		bSendingMeasuredPathLastInterval = bSendingMeasuredPathThisInterval;
 		bSendingMeasuredPathThisInterval = CapNow.IsSet() && CapNow.GetValue() < WindowBytes;
+		bSendingAtFloorLastInterval = bSendingAtFloorThisInterval;
+		bSendingAtFloorThisInterval = !CapNow.IsSet() || CapNow.GetValue() <= InitialWindowBytes;
+		bReceiverPausedThisInterval = false;
 	}
 
 	void FCongestionController::CloseDeliveryInterval(const double Now)
@@ -470,7 +498,7 @@ namespace UE::Net
 				DeliveryRateTracker.OnSamplePeriodEnd(GetPipeACKSamplingPeriod(), GetBoundClockSeconds(Now), /*bMayRetire*/ false, Now);
 			}
 			bFirstIntervalInRecovery = false;
-			BeginDeliveryInterval(Now);
+			BeginUnsampledDeliveryInterval(Now);
 		}
 	}
 
@@ -491,10 +519,15 @@ namespace UE::Net
 		}
 		else if (bProbeSentLastInterval)
 		{
-			// The probe's acknowledgements land in this interval. More than an eighth above the estimate it set out from (half of what it added, since a
-			// tick-quantized interval need not deliver the whole quarter) is followed at once.
+			// The probe's acknowledgements land in this interval. More than half of what the probe added (an eighth above the estimate it set out from, at
+			// the default gain) is followed at once: a tick-quantized interval need not deliver the whole addition.
 			bProbeSentLastInterval = false;
-			if (!bIsAppLimited && Rate > 1.125 * RateBeforeProbeBytesPerSecond)
+			const double FollowThreshold = 1.0 + (GetProbeGain() - 1.0) / 2.0;
+			if (bReceiverPausedThisInterval)
+			{
+				// Answered across the receiver's pause: inconclusive, and eligible again as soon as no queue stands.
+			}
+			else if (!bIsAppLimited && Rate > FollowThreshold * RateBeforeProbeBytesPerSecond)
 			{
 				BeginBandwidthProbe(Rate);
 			}
@@ -516,6 +549,13 @@ namespace UE::Net
 		if (bIsAppLimited)
 		{
 			return; // Measures demand, not the path.
+		}
+		// The interval this sample measures, as classified when it was sent. Window bound, as after a survived loss, the rate measures the window; at
+		// the floor, nothing above the initial window. Either way the cap the gain sets is not what bound, so a flat reading says nothing about the
+		// path; nor does one taken across the receiver's pause.
+		if (!bSendingMeasuredPathLastInterval || bSendingAtFloorLastInterval || bReceiverPausedThisInterval)
+		{
+			return;
 		}
 		if (Rate >= 1.25 * StartupBestRateBytesPerSecond)
 		{
@@ -546,6 +586,7 @@ namespace UE::Net
 
 		// The tick's acknowledgements are all in by the time it sends.
 		CommitPendingRTTSample(Now);
+		bExtraAckedSkipBatch = false;
 		if (bDeliveryIntervalCloseDue)
 		{
 			CloseDeliveryInterval(Now);
@@ -563,6 +604,7 @@ namespace UE::Net
 		ensure(Packets.Num() == MapSize + 1);
 		const bool bHadBytesInFlight = BytesInFlight > 0;
 		BytesInFlight += FlightBytes;
+		LastSentPacketId = PacketId;
 		RateLimitedIncrease.OnFlightSizeUpdated(BytesInFlight);
 
 		if (BytesInFlight > WindowBytes) [[unlikely]]
@@ -584,6 +626,7 @@ namespace UE::Net
 			if (FlightBytes > 0) // Only a transmission clears the SafeACK bound.
 			{
 				ProportionalRateReduction.OnSend(FlightBytes); // RFC 9937 § 6.3
+				++RecoveryPeriodDataSends;
 			}
 		}
 
@@ -602,6 +645,13 @@ namespace UE::Net
 	void FCongestionController::OnFlushEnd(const double Now)
 	{
 		CommitPendingRTTSample(Now);
+		bExtraAckedSkipBatch = false;
+		// An idle longer than the window retires the allowance, since it brings no acknowledgement to do so; a silence within the window, a hitch, keeps
+		// it, as the draft's round-counted filter would.
+		if (LastAckReceivedTimeSeconds.IsSet() && Now - LastAckReceivedTimeSeconds.GetValue() > GetExtraAckedWindowSeconds())
+		{
+			ExtraAckedFilter.Empty(Now);
+		}
 		if (bDeliveryIntervalCloseDue)
 		{
 			CloseDeliveryInterval(Now);
@@ -644,6 +694,7 @@ namespace UE::Net
 					EndRecoveryPeriod(Now);
 				}
 
+				bInStartup = false; // A collapse leaves startup nothing to grow from.
 				StartSlowStartPeriod(Now);
 			}
 			else if (!IsInRecoveryPeriod())
@@ -651,6 +702,13 @@ namespace UE::Net
 				StartRecoveryPeriod(Now, "PeerStall", /*bAttributedToPeer*/ true);
 			}
 		}
+
+		if (NumBytes > 0 && IsReceiverPause(Packet.SendTimeSeconds, bLossAcrossGap, Now))
+		{
+			bReceiverPausedThisInterval = true; // The batch's first acknowledgement sees the gap; the rest see none.
+		}
+
+		UpdateExtraAcked(NumBytes, Now); // Before the excess below is brought up to date: it tells a batch the sender's own frame made.
 
 		LastAckReceivedTimeSeconds = Now;
 		LocalOverrunExcessAtLastAckSeconds = LocalOverrunExcessTotalSeconds;
@@ -833,6 +891,10 @@ namespace UE::Net
 			static_cast<uint32>(Allowance.Limiter), ENetTraceVerbosity::Verbose);
 		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.State,
 			static_cast<uint32>(State), ENetTraceVerbosity::Verbose);
+		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.Phase,
+			static_cast<uint32>(GetPhase()), ENetTraceVerbosity::Verbose);
+		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.ExtraAckedBytes,
+			ExtraAckedFilter.Get().Get(0u), ENetTraceVerbosity::Verbose);
 		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.PTOCount,
 			PTOCount, ENetTraceVerbosity::Verbose);
 #endif
@@ -937,6 +999,8 @@ namespace UE::Net
 
 		RateLimitedIncrease.OnFlightSizeUpdated(BytesInFlight);
 
+		JudgeStartupLoss(PacketId);
+
 		if (!IsInRecoveryPeriod())
 		{
 			StartRecoveryPeriod(Now, "Nak");
@@ -961,11 +1025,115 @@ namespace UE::Net
 		PeerProcessingCongestionSeconds = Now;
 	}
 
+	void FCongestionController::JudgeStartupLoss(const FPacketId PacketId)
+	{
+		// draft-ietf-ccwg-bbr § 5.3.1.3: a full round in recovery, and the loss rate over that round above BBR.LossThresh. The round is the recovery
+		// period's own sends, whether the loss is reported during the period or after the acknowledgement that ended it, since acknowledgements
+		// and losses arrive in packet order. At 3 packets a tick and 200 ms a round carries about 18 packets, so two losses are 11% and the exit is in
+		// practice two losses in the recovery round; the 256-packet acknowledgement window bounds a round at 256, where 2% is six. The draft's third
+		// criterion, six discontiguous lost ranges in the round, is for rounds of thousands of packets; two stands in for it, since one loss is not a
+		// rate. A lone loss keeps the gain.
+		if (!bInStartup)
+		{
+			return;
+		}
+
+		uint64 SentPackets = 0;
+		uint32 LostPackets = 0;
+		if (FirstPacketIdDuringRecoveryPeriod.IsSet() && PacketId >= FirstPacketIdDuringRecoveryPeriod.GetValue())
+		{
+			SentPackets = RecoveryPeriodDataSends;
+			LostPackets = ++RecoveryPeriodLostPackets;
+		}
+		else if (LastRecoveryPeriodSends.IsSet() && PacketId >= LastRecoveryPeriodSends->Key && PacketId <= LastRecoveryPeriodSends->Value)
+		{
+			SentPackets = LastRecoveryPeriodDataSends;
+			LostPackets = ++LastRecoveryPeriodLostPackets;
+		}
+		else
+		{
+			return; // Not a recovery round's packet: a first loss.
+		}
+
+		if (LostPackets >= StartupLossMinimumPackets && static_cast<uint64>(LostPackets) * 100 >= SentPackets * StartupLossThresholdPercent)
+		{
+			bInStartup = false;
+		}
+	}
+
+	void FCongestionController::UpdateExtraAcked(const uint32 AckedBytes, const double Now)
+	{
+		// draft-ietf-ccwg-bbr § 5.5.9's UpdateACKAggregation. An episode begins whenever acknowledgements fall behind the rate; what arrives beyond the
+		// rate's prediction from then on is batching. A receiver's catch-up batch rides in one inbound packet, so it reads as a step at zero interval.
+		if (LocalOverrunExcessTotalSeconds > LocalOverrunExcessAtLastAckSeconds)
+		{
+			bExtraAckedSkipBatch = true; // The tick's acknowledgements, over however many inbound packets, piled up during the sender's own long frame.
+		}
+		const TOptional<double> RateBytesPerSecond = DeliveryRateTracker.GetBytesPerSecond();
+		const double WindowSeconds = GetExtraAckedWindowSeconds();
+		if (bExtraAckedSkipBatch || !RateBytesPerSecond.IsSet())
+		{
+			ExtraAckedDeliveredBytes = 0;
+			ExtraAckedIntervalStartSeconds = Now;
+			ExtraAckedFilter.Update(0u, FTimespan::FromSeconds(WindowSeconds), Now); // Time passes for the allowance even when the batch is not a sample.
+			return;
+		}
+		if (Now - ExtraAckedIntervalStartSeconds > WindowSeconds)
+		{
+			ExtraAckedDeliveredBytes = 0; // Older than the window: a batch is carried for at most two.
+			ExtraAckedIntervalStartSeconds = Now;
+		}
+
+		double ExpectedBytes = RateBytesPerSecond.GetValue() * (Now - ExtraAckedIntervalStartSeconds);
+		if (static_cast<double>(ExtraAckedDeliveredBytes) <= ExpectedBytes)
+		{
+			ExtraAckedDeliveredBytes = 0;
+			ExtraAckedIntervalStartSeconds = Now;
+			ExpectedBytes = 0.0;
+		}
+		ExtraAckedDeliveredBytes += AckedBytes;
+
+		const double ExtraBytes = FMath::Min(static_cast<double>(ExtraAckedDeliveredBytes) - ExpectedBytes, static_cast<double>(WindowBytes));
+		ExtraAckedFilter.Update(static_cast<uint32>(FMath::Max(0.0, ExtraBytes)), FTimespan::FromSeconds(WindowSeconds), Now);
+	}
+
+	double FCongestionController::GetExtraAckedWindowSeconds() const
+	{
+		const double RoundSeconds = RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds();
+		return bInStartup
+			? FMath::Max(RoundSeconds, 0.1)
+			: FMath::Max(ExtraAckedFilterRounds * RoundSeconds, PipeACKSamplingPeriodFloor.GetTotalSeconds()); // Spans pauses recurring within seconds at any round trip.
+	}
+
+	bool FCongestionController::IsReceiverPause(const double SendTimeSeconds, const bool bLossAcrossGap, const double Now) const
+	{
+		// A silence in the acknowledgements beyond the receiver's cadence, ended by an acknowledgement of a packet older than the probe timeout (RFC 9002 § 6.2.1:
+		// the smoothed round trip, four variances and the receiver's delay, so the path's own jitter is allowed), without a loss episode across it (two or
+		// more losses, the count the peer-stall classification shares; one is tolerated, or a paused receiver's own drop would turn its pause into a path
+		// sample) and not during this sender's own long frame, as far as the overrun threshold reports one. A queue this sender builds delays
+		// acknowledgements smoothly, and a slow sender spaces them without a jump; a pause in the network path itself is indistinguishable from a
+		// receiver pause and is treated the same way.
+		if (!IsReceiverPauseDetectionEnabled() || bLossAcrossGap || !LastAckReceivedTimeSeconds.IsSet())
+		{
+			return false;
+		}
+		const bool bSilence = Now - LastAckReceivedTimeSeconds.GetValue() > ReceiverPauseGapSeconds;
+		const bool bJump = Now - SendTimeSeconds > CalculateBaseProbeTimeout().GetTotalSeconds();
+		const bool bOwnFrame = LocalOverrunExcessTotalSeconds > LocalOverrunExcessAtLastAckSeconds;
+		return bSilence && bJump && !bOwnFrame;
+	}
+
 	void FCongestionController::EndRecoveryPeriod(const double Now)
 	{
 		if (bDeliveryIntervalCloseDue)
 		{
 			CloseDeliveryInterval(Now); // The acknowledgement ending the period may also end the first interval; its raise-only sample is taken first.
+		}
+		if (FirstPacketIdDuringRecoveryPeriod.IsSet() && LastSentPacketId.IsSet())
+		{
+			LastRecoveryPeriodSends.Emplace(FirstPacketIdDuringRecoveryPeriod.GetValue(), LastSentPacketId.GetValue());
+			LastRecoveryPeriodDataSends = RecoveryPeriodDataSends;
+			LastRecoveryPeriodLostPackets = RecoveryPeriodLostPackets;
 		}
 		FirstPacketIdDuringRecoveryPeriod.Reset();
 
@@ -975,7 +1143,7 @@ namespace UE::Net
 			bReducedFromPipeACK = false;
 		}
 		// The interval open across the period counted delivery under the reduced window, so it cannot be the next sample.
-		BeginDeliveryInterval(Now);
+		BeginUnsampledDeliveryInterval(Now);
 		DeliveryIntervalEndPacketId.Reset();
 	}
 
@@ -1025,6 +1193,8 @@ namespace UE::Net
 
 		State = EState::RecoveryPeriod;
 		FirstPacketIdDuringRecoveryPeriod.Reset();
+		RecoveryPeriodDataSends = 0;
+		RecoveryPeriodLostPackets = 0;
 
 		// Loss is evidence that the retained capacity may no longer exist.
 		bIsRetainingPipeACK = false;
@@ -1038,10 +1208,15 @@ namespace UE::Net
 		WindowMaxBytes = (WindowBytes < WindowMaxBytes) ? static_cast<uint32>(static_cast<double>(WindowBytes) * ((1.0 + Beta) / 2.0)) : WindowBytes;
 
 		// A rate-limited sender's flight size reflects how little it was sending rather than what the path carried. RFC 9438 § 4.6, RFC 7661 § 4.4.1.
-		bReducedFromPipeACK = !IsWindowValidated();
-		const uint32 ReduceFromBytes = bReducedFromPipeACK
-			? FMath::Max(DeliveryRateTracker.GetBytesDeliveredPerRTT().Get(0), BytesInFlight)
-			: BytesInFlight;
+		// The initial window floors that measurement: RFC 6928 lets it be sent unmeasured, so a loss from a flight of one packet while the window went
+		// unused says nothing a collapse to two segments would. A window in use reduces from its flight as usual. Before the first delivery sample,
+		// use is judged by the flight against the window as RFC 7661 § 4.4 judges it by pipeACK, so repeated losses on a window in use still shrink it.
+		// That flight is a point sample: a loss reported after the round's earlier acknowledgements reads as unused and takes the floor, which errs
+		// toward reducing less, never toward raising the window.
+		const TOptional<uint32> DeliveredPerRTT = DeliveryRateTracker.GetBytesDeliveredPerRTT();
+		bReducedFromPipeACK = DeliveredPerRTT.IsSet() ? !IsWindowValidated() : BytesInFlight < WindowBytes / 2;
+		const uint32 ReduceFromBytes =
+			bReducedFromPipeACK ? FMath::Max3(DeliveredPerRTT.Get(0), InitialWindowBytes, BytesInFlight) : BytesInFlight;
 		SlowStartThresholdBytes = static_cast<uint32>(static_cast<double>(ReduceFromBytes) * Reduction);
 		WindowPriorBytes = WindowBytes;
 		// A decrease must not increase the window: pipeACK can outlive the window it was taken against.
@@ -1054,7 +1229,6 @@ namespace UE::Net
 		// Ends the probe; the next waits a full period rather than following into a path that just entered recovery.
 		bProbingBandwidth = false;
 		bProbeSentLastInterval = false;
-		bInStartup = false;
 		bFirstIntervalInRecovery = true;
 		NextBandwidthProbeBoundSeconds = GetBoundClockSeconds(Now) + GetPipeACKSamplingPeriod().GetTotalSeconds();
 
@@ -1389,7 +1563,16 @@ namespace UE::Net
 
 		// Timed from the hold itself, since a held estimate keeps the window validated and the non-validated phase closed. RFC 7661 § 4.4's 5 minutes
 		// is borrowed: an estimate may be preserved as long as the RFC allows an unjustified window to persist.
+		const bool bWasRetaining = bIsRetainingPipeACK;
 		bIsRetainingPipeACK = (Now - PipeACKRetainedSinceSeconds.GetValue()) < NonValidatedPhaseLimit.GetTotalSeconds();
+		if (bWasRetaining && !bIsRetainingPipeACK)
+		{
+			// As RFC 7661 § 4.4.3 returns the window to slow start when that period ends, the cap returns to startup: what demand comes next is
+			// measured afresh at the startup gain rather than ratcheted from a stale cruise cap.
+			bInStartup = true;
+			StartupBestRateBytesPerSecond = 0.0;
+			StartupIntervalsWithoutGrowth = 0;
+		}
 	}
 
 	bool FCongestionController::HasRecentPeerProcessingCongestion(const double Now) const

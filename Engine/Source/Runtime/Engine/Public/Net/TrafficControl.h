@@ -445,10 +445,12 @@ namespace UE::Net
 	};
 
 	/**
-	 * Congestion controller based on CUBIC, RFC 9438.
+	 * Congestion controller: CUBIC, RFC 9438, bounds the bytes in flight by loss, and a cap modelled on BBR's bandwidth-delay product bounds them by
+	 * queueing delay; the smaller applies. On a path that drops before it queues, this is CUBIC. On one that queues first, the cap binds and the
+	 * controller cruises at the measured delivery rate, probing above it periodically, much as BBR does.
 	 *
-	 * In-flight bytes are bounded chiefly by the smaller of the CUBIC window, which reacts to loss, and the BDP cap, which reacts to queueing delay.
-	 * The cap is what bounds latency; the window is what bounds loss.
+	 * The cap bounds queueing delay and the window reacts to loss, with low latency prioritized: detecting a standing queue and holding the data
+	 * in flight near the bandwidth-delay product limits bufferbloat latency at bottlenecks without active queue management.
 	 *
 	 * Based on the following standards:
 	 *
@@ -457,20 +459,15 @@ namespace UE::Net
 	 *   two-segment minimum window, SRTT, RTTVAR.
 	 * - RFC 9937, Proportional Rate Reduction: sends in proportion to delivery during recovery instead of stalling until the flight size drains.
 	 * - RFC 7661, Updating TCP to Support Rate-Limited Traffic: pipeACK kept across quiet periods.
-	 * - draft-ietf-ccwg-bbr, BBR Congestion Control: the in-flight bound from the bandwidth-delay product, Startup's gain and exit test, ProbeBW_UP's
-	 *   probe. Without the pacer, so the bound is a window rather than a rate, and without ProbeBW's cadence; the full-period deferral after a probe
-	 *   cut short by recovery is this controller's rule.
-	 * - draft-ietf-ccwg-ratelimited-increase, Increase of the Congestion Window when the Sender Is Rate-Limited. Its limit() is defined generically
-	 *   and worked only for Reno, so the form used for CUBIC's two regions is derived here from that definition. See
-	 *   FRateLimitedIncrease::GetCongestionAvoidanceLimitBytes().
+	 * - draft-ietf-ccwg-bbr, BBR Congestion Control: the in-flight bound from the bandwidth-delay product, Startup's gain and its two exit tests,
+	 *   ProbeBW_UP's probe, and § 5.5.9's extra_acked, acknowledgement batching added to the bound. Without the pacer, so the bound is a window
+	 *   rather than a rate, and without ProbeBW's cadence.
+	 * - draft-ietf-ccwg-ratelimited-increase, Increase of the Congestion Window when the Sender Is Rate-Limited.
 	 * - RFC 8511, TCP Alternative Backoff with ECN: smaller reduction when loss is receive-side overload rather than path congestion.
 	 * - RFC 6928, Increasing TCP's Initial Window: ten-segment initial window.
 	 * - RFC 6298, Computing TCP's Retransmission Timer: SRTT and RTTVAR smoothing constants.
 	 *
-	 * Round trips are sampled once per tick, from the largest packet the tick acknowledged (RFC 9002 § 5.1); acknowledgements are read once per
-	 * tick, so a sample carries up to a tick of quantization and queueing delay under one tick (MaxAckDelaySeconds) is not held against the path.
-	 *
-	 * Departures from the above, beyond the ratelimited-increase one noted inline:
+	 * Departures:
 	 *
 	 * - RFC 7661 § 4.2's Sampling Period is wall-clock and floored at 1 second. Here it is floored at 3 seconds, and samples age out only across
 	 *   intervals that measured the path (cap-limited, acknowledged with a queue standing), so idle time cannot expire the estimate and a sender
@@ -488,6 +485,22 @@ namespace UE::Net
 	 * - RFC 9937 § 6.1's RecoverFS counts lost packets, which TCP retransmits and delivers; UE never does, so the opening loss is excluded.
 	 * - RFC 9937 § 6.2 returns on an acknowledgement that delivered nothing. Its forced fast retransmit still applies to one here, since a period
 	 *   whose whole flight was lost may be acknowledged nothing but ACK-only packets, and would otherwise wait for the probe timeout.
+	 * - draft-ietf-ccwg-bbr probes again on ProbeBW's cadence; here a probe cut short by recovery defers the next a full period, since judging it
+	 *   across the recovery would measure the reduction rather than the path.
+	 * - draft-ietf-ccwg-bbr § 5.5.9 filters extra_acked over ten rounds; here the window is also floored, at 100 ms in startup and 3 s after, so
+	 *   the allowance spans receiver pauses that recur within seconds at any round trip (GetExtraAckedWindowSeconds()).
+	 * - draft-ietf-ccwg-ratelimited-increase defines limit() generically, but the definition works only for Reno; the form for CUBIC's two regions
+	 *   is derived here from it (FRateLimitedIncrease::GetCongestionAvoidanceLimitBytes()).
+	 * - Receiver pauses, this controller's rule: an interval whose acknowledgements fall silent beyond the receiver's cadence and resume with one
+	 *   for a packet older than the probe timeout, without a loss episode across it, measured the receiver rather than the path, so it neither judges
+	 *   startup or a probe nor retires the rate estimate (IsReceiverPause(), net.CongestionControl.ReceiverPauseDetection).
+	 *
+	 * No pacer is necessary: both ends run on ticks, so data leaves in tick-sized bursts clocked by acknowledgements, which fits the game engine's
+	 * timing model, and one layered on the send path would leave the controller unchanged. Spreading a tick's burst across the tick would gain
+	 * little when the receiver processes it all at its next frame anyway; a pacer would still spare a shallow bottleneck buffer that a burst within
+	 * the bandwidth-delay product can overflow, which is left to CUBIC's loss response. Round trips are sampled once per tick from the largest
+	 * packet acknowledged (RFC 9002 § 5.1), queueing delay under a tick (MaxAckDelaySeconds) is not attributed to the path, and extra_acked keeps
+	 * the bound open through acknowledgement batching.
 	 *
 	 * Terminology: the flow is "window bound" while BytesInFlight is at or near the congestion window, and "unbound" otherwise. "Application
 	 * limited" is narrower: pushing on neither the window nor the BDP cap, so a flow held at the cap is unbound but not application limited. RFC
@@ -514,6 +527,15 @@ namespace UE::Net
 			PTOProbe,
 			ProportionalRateReduction, // Replaces the CUBIC window for a recovery period; the BDP cap still applies.
 		};
+
+		// The BDP cap's phase, traced as CongestionControl.Phase: 0 startup, 1 cruise, 2 probe.
+		enum class EPhase : uint8
+		{
+			Startup,
+			Cruise,
+			Probe,
+		};
+		[[nodiscard]] EPhase GetPhase() const { return bInStartup ? EPhase::Startup : (bProbingBandwidth ? EPhase::Probe : EPhase::Cruise); }
 
 		struct FSendAllowance
 		{
@@ -575,6 +597,7 @@ namespace UE::Net
 		void BeginBandwidthProbe(const double Rate);
 		// Discards the interval in progress.
 		void BeginDeliveryInterval(const double Now);
+		void BeginUnsampledDeliveryInterval(const double Now); // As above, for an interval that will not be sampled: the pause mark goes too.
 
 		[[nodiscard]] bool IsProportionalRateReductionActive() const;
 
@@ -660,6 +683,7 @@ namespace UE::Net
 
 		[[nodiscard]] static float GetCruiseGain(); // net.CongestionControl.CruiseGain
 		[[nodiscard]] static float GetProbeGain(); // net.CongestionControl.ProbeGain
+		[[nodiscard]] static bool IsReceiverPauseDetectionEnabled(); // net.CongestionControl.ReceiverPauseDetection
 
 		static const FTimespan PipeACKSamplingPeriodFloor; // Raised above RFC 7661 § 4.2's 1 second; see the definition.
 		[[nodiscard]] FTimespan GetPipeACKSamplingPeriod() const; // Max(3*RTT, floor). RFC 7661 § 4.2.
@@ -698,6 +722,18 @@ namespace UE::Net
 
 		// The period ends when this is acknowledged; losing it or a later packet is a new congestion event. RFC 9002 § 7.3.2, § B.6.
 		TOptional<FPacketId> FirstPacketIdDuringRecoveryPeriod;
+		// What the last period sent, [first, last]: its loss is reported in the same batch as the acknowledgement that ended the period, or later.
+		TOptional<TPair<FPacketId, FPacketId>> LastRecoveryPeriodSends;
+		TOptional<FPacketId> LastSentPacketId;
+		// Data packets sent in the current and the last period, and losses among them, for startup's loss-rate exit. Data only on both sides: a
+		// packet that carried nothing was never in flight, and its loss is not counted either.
+		uint32 RecoveryPeriodDataSends = 0;
+		uint32 LastRecoveryPeriodDataSends = 0;
+		uint32 RecoveryPeriodLostPackets = 0;
+		uint32 LastRecoveryPeriodLostPackets = 0;
+		static constexpr uint32 StartupLossThresholdPercent = 2; // BBR.LossThresh, draft-ietf-ccwg-bbr § 2.7.
+		static constexpr uint32 StartupLossMinimumPackets = 2;   // One loss is not a rate. The draft's count is six, for rounds of thousands.
+		void JudgeStartupLoss(const FPacketId PacketId);
 
 		FProportionalRateReduction ProportionalRateReduction; // RFC 9937.
 
@@ -714,8 +750,10 @@ namespace UE::Net
 		double NextBandwidthProbeBoundSeconds = 0.0;
 		double RateBeforeProbeBytesPerSecond = 0.0;
 
-		// Startup doubles the cap with the rate each round trip, and ends after three pushing intervals without a quarter's growth, or on a
-		// recovery start. draft-ietf-ccwg-bbr's Startup, with its cwnd gain and full_bw_count.
+		// Startup doubles the cap with the rate each round trip, and ends after three cap-bound intervals without a quarter's growth, or when
+		// a recovery round loses 2% of its sends, two at least, or on persistent congestion. Growth is not judged while the window binds or the cap sits at the
+		// initial window floor. It begins again when a held estimate expires. draft-ietf-ccwg-bbr's Startup, with its cwnd gain, full_bw_count
+		// and loss exit.
 		static constexpr float StartupGain = 2.0f;
 		bool bInStartup = true;
 		double StartupBestRateBytesPerSecond = 0.0;
@@ -725,6 +763,15 @@ namespace UE::Net
 		// an interval's end is judged by the interval before it.
 		bool bSendingMeasuredPathThisInterval = false;
 		bool bSendingMeasuredPathLastInterval = false;
+		// Likewise whether the cap sat at the initial window floor, or was off: bound there, the flow measured nothing above the floor.
+		bool bSendingAtFloorThisInterval = false;
+		bool bSendingAtFloorLastInterval = false;
+		// Whether the receiver paused in the interval, by IsReceiverPause(): its sample then measures the receiver, not the path, and neither judges
+		// startup or a probe nor retires the estimate. Distinct from the stall persistent congestion attributes to the peer, which is silence past
+		// three probe timeouts.
+		bool bReceiverPausedThisInterval = false;
+		static constexpr double ReceiverPauseGapSeconds = 3.5 * MaxAckDelaySeconds; // Three of the receiver's acknowledgements missing, at its nominal cadence.
+		[[nodiscard]] bool IsReceiverPause(const double SendTimeSeconds, const bool bLossAcrossGap, const double Now) const;
 
 		// The first interval to end in recovery acknowledges what was sent before the loss, which the loss says saturated the path: sampled, to
 		// raise only. Without it a loss in slow start leaves the estimate two intervals behind.
@@ -750,6 +797,19 @@ namespace UE::Net
 		// judged by, as RFC 9002 § 5.3 subtracts a reported acknowledgement delay.
 		double LocalOverrunExcessTotalSeconds = 0.0;
 		double LocalOverrunExcessAtLastAckSeconds = 0.0;
+
+		// Data acknowledged beyond what the rate predicts since acknowledgements last fell behind it: the receiver's batching, here its tick and its
+		// long frames. The largest batch of the last ten round trips, or of the sampling period's 3 s if longer, is added to the cap, so the sender
+		// keeps sending through a silence of the size recently seen: a receiver's hitches come in runs on their own timescale, not the path's. One
+		// round trip in startup, where the rate's own doubling reads as a batch. An episode is ended at the window's age, since without a pacer
+		// delivery at the rate would keep one, and its batch, alive indefinitely. draft-ietf-ccwg-bbr § 5.5.9.
+		double ExtraAckedIntervalStartSeconds = 0.0;
+		uint64 ExtraAckedDeliveredBytes = 0;
+		bool bExtraAckedSkipBatch = false; // The tick's acknowledgements piled up during the sender's own long frame; cleared at its first send or flush end.
+		TWindowedMax<uint32, 5> ExtraAckedFilter;
+		static constexpr double ExtraAckedFilterRounds = 10.0; // BBR.ExtraAckedFilterLen.
+		void UpdateExtraAcked(const uint32 AckedBytes, const double Now);
+		[[nodiscard]] double GetExtraAckedWindowSeconds() const;
 
 		double PTODeadlineTimeSeconds; // RFC 9002 § 6.2.
 		uint8 PTOCount = 0; // Probes sent, unacknowledged.
