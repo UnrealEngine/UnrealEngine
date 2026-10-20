@@ -9,6 +9,7 @@
 #include "Misc/ScopeExit.h"
 #include "PyGIL.h"
 #include "PyPtr.h"
+#include "PyReferenceCollector.h"
 #include "PyTest.h"
 #include "PyUtil.h"
 #include "PyWrapperObject.h"
@@ -101,14 +102,17 @@ bool FPythonWrappedValueOwnerLifetimeTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// The GC worker threads acquire the GIL to collect Python references, so it can't be held here
+	// Forcibly purge the owner as a forced delete does, which clears the Python references to it without relying on the GC
+	// eliminating references to garbage (which projects can disable). The GC worker threads acquire the GIL to collect Python
+	// references, so it can't be held here.
+	FPyReferenceCollector::Get().PurgeUnrealObjectReferences(Owner, /*bIncludeInnerObjects*/true);
 	Owner->MarkAsGarbage();
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge*/true);
 
 	{
 		FPyScopedGIL GIL;
 
-		if (!TestNull(TEXT("Owner wrapper was cleared by GC"), ((FPyWrapperObject*)PyOwner.Get())->ObjectInstance.Get()))
+		if (!TestNull(TEXT("Owner wrapper was cleared by the purge"), ((FPyWrapperObject*)PyOwner.Get())->ObjectInstance.Get()))
 		{
 			return false;
 		}
