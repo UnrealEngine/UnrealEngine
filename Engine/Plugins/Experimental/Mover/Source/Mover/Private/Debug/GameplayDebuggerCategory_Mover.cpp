@@ -110,6 +110,7 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 	DataPack.MoveIntent = FVector::ZeroVector;
 	DataPack.ActiveLayeredMoves.Empty();
 	DataPack.ActiveModifiers.Empty();
+	DataPack.ActiveInstancedModifiers.Empty();
 	DataPack.SyncStateDataTypes.Empty();
 	DataPack.ModeMap.Empty();
 	DataPack.MoveInputType = 0;
@@ -156,6 +157,14 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 		for (auto It = SyncState.MovementModifiers.GetActiveModifiersIterator(); It; ++It)
 		{
 			DataPack.ActiveModifiers.Add(*It->Get()->ToSimpleString());
+		}
+
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : SyncState.InstancedMovementModifiers.GetActiveModifiers())
+		{
+			if (Modifier.IsValid())
+			{
+				DataPack.ActiveInstancedModifiers.Add(GetNameSafe(Modifier->GetLogicClass()));
+			}
 		}
 
 		for (auto It = SyncState.SyncStateCollection.GetDataArray().CreateConstIterator(); It; ++It)
@@ -208,9 +217,10 @@ void FGameplayDebuggerCategory_Mover::DrawData(APlayerController* OwnerPC, FGame
 		);
 	}
 
-	CanvasContext.Printf(TEXT("{yellow}Active Moves: {white}\n%s\n{yellow}Active Modifiers: {white}\n%s\n{yellow}Mode Map: \n{white}%s\n{yellow}Active Transitions: {white}\n%s\n{yellow}SyncStateTypes: {white}%s"),
+	CanvasContext.Printf(TEXT("{yellow}Active Moves: {white}\n%s\n{yellow}Active Modifiers: {white}\n%s\n{yellow}Active Instanced Modifiers: {white}\n%s\n{yellow}Mode Map: \n{white}%s\n{yellow}Active Transitions: {white}\n%s\n{yellow}SyncStateTypes: {white}%s"),
 		*FString::JoinBy(DataPack.ActiveLayeredMoves, TEXT("\n"), [](FString MoveAsString) { return MoveAsString; }),
 		*FString::JoinBy(DataPack.ActiveModifiers, TEXT("\n"), [](FString ModifierAsString) { return ModifierAsString; }),
+		*FString::JoinBy(DataPack.ActiveInstancedModifiers, TEXT("\n"), [](FString ModifierAsString) { return ModifierAsString; }),
 		*FString::JoinBy(DataPack.ModeMap, TEXT("\n"), [](FString ModeMappingAsString) { return ModeMappingAsString; }),
 		*FString::JoinBy(DataPack.ActiveTransitions, TEXT("\n"), [](FString TransitionAsString) { return TransitionAsString; }),
 		*FString::JoinBy(DataPack.SyncStateDataTypes, TEXT("  "), [](FString SyncStateTypeAsString) { return SyncStateTypeAsString; })
@@ -352,6 +362,7 @@ void FGameplayDebuggerCategory_Mover::FRepData::Serialize(FArchive& Ar)
 	Ar << MoveIntent;
 	Ar << ActiveLayeredMoves;
 	Ar << ActiveModifiers;
+	Ar << ActiveInstancedModifiers;
 	Ar << SyncStateDataTypes;
 	Ar << ModeMap;
 	Ar << ActiveTransitions;

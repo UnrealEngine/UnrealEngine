@@ -187,6 +187,7 @@ void UMoverComponent::UninitializeComponent()
 {
 	// Before the backend is destroyed, while its simulation is certainly intact.
 	SaveRegisteredMovesForNextSimulation();
+	SaveRegisteredModifierLogicForNextSimulation();
 
 	if (ShouldCreateBackend())
 	{
@@ -344,6 +345,7 @@ void UMoverComponent::BeginPlay()
 void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	SaveRegisteredMovesForNextSimulation();
+	SaveRegisteredModifierLogicForNextSimulation();
 	Simulation = nullptr;
 	SimBlackboard = nullptr;
 
@@ -562,6 +564,14 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 	for (TSharedPtr<FMovementModifierBase> Modifier : ModifiersToEnd)
 	{
 		Modifier->OnDeactivated(DeactivationParams);
+	}
+
+	// Instanced modifiers likewise only reach this proxy through replicated state, so their activation callbacks fire here.
+	const bool bHasInstancedModifiers = !CachedSyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty() || !SyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty();
+	if (Simulation && bHasInstancedModifiers)
+	{
+		FMovementModifierInstanceGroup::ApplyActivationChanges(CachedSyncState.InstancedMovementModifiers, SyncState.InstancedMovementModifiers,
+			Simulation->CopyRegisteredModifierLogicObjects(), ProxySimContext, TimeStep, SyncState, AuxState);
 	}
 
 	// Emit events when movement mode changes for sim proxies. Interpolated sim proxies don't run the movement 
@@ -1043,6 +1053,39 @@ void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 	}
 
 	MovesAwaitingSimulation.Reset();
+
+	// Instanced modifier logic is carried over the same way, for the same reason.
+	if (PreviousSimulation && PreviousSimulation != Simulation)
+	{
+		Simulation->RegisterMissingModifierLogicObjects(PreviousSimulation->CopyRegisteredModifierLogicObjects());
+	}
+
+	Simulation->RegisterMissingModifierLogicObjects(ModifierLogicAwaitingSimulation);
+	ModifierLogicAwaitingSimulation.Reset();
+}
+
+void UMoverComponent::SaveRegisteredModifierLogicForNextSimulation()
+{
+	if (!Simulation)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<UMovementModifierLogic>& LogicObject : Simulation->CopyRegisteredModifierLogicObjects())
+	{
+		if (!IsModifierLogicAwaitingSimulation(LogicObject->GetClass()))
+		{
+			ModifierLogicAwaitingSimulation.Add(LogicObject);
+		}
+	}
+}
+
+bool UMoverComponent::IsModifierLogicAwaitingSimulation(const UClass* LogicClass) const
+{
+	return ModifierLogicAwaitingSimulation.ContainsByPredicate([LogicClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+		{
+			return LogicObject && (LogicObject->GetClass() == LogicClass);
+		});
 }
 
 void UMoverComponent::SaveRegisteredMovesForNextSimulation()
@@ -1652,6 +1695,61 @@ void UMoverComponent::K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass
 	}
 }
 
+void UMoverComponent::K2_RegisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	if (!LogicClass)
+	{
+		return;
+	}
+
+	// NewObject can't create these: abstract classes assert, and deprecated or replaced (stale Blueprint) classes mustn't be used.
+	if (LogicClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE_LOGF(LogMover, Error, "%ls: instanced movement modifier logic %ls is abstract or out of date and can't be registered.",
+			*GetNameSafe(GetOwner()),
+			*LogicClass->GetName());
+
+		return;
+	}
+
+	const bool bIsAlreadyRegistered = Simulation ? Simulation->IsModifierLogicClassRegistered(LogicClass) : IsModifierLogicAwaitingSimulation(LogicClass);
+	if (bIsAlreadyRegistered)
+	{
+		UE_LOGF(LogMover, Verbose, "%ls: instanced movement modifier logic %ls is already registered. The duplicate registration is ignored.",
+			*GetNameSafe(GetOwner()),
+			*LogicClass->GetName());
+
+		return;
+	}
+
+	// Created here because the simulation may tick on a thread that can't create UObjects.
+	UMovementModifierLogic* LogicObject = NewObject<UMovementModifierLogic>(this, LogicClass);
+
+	if (Simulation)
+	{
+		Simulation->RegisterModifierLogicObject(LogicObject);
+	}
+	else
+	{
+		ModifierLogicAwaitingSimulation.Add(LogicObject);
+	}
+}
+
+void UMoverComponent::K2_UnregisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	if (Simulation)
+	{
+		Simulation->UnregisterModifierLogicClass(LogicClass);
+	}
+	else
+	{
+		ModifierLogicAwaitingSimulation.RemoveAll([&LogicClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+			{
+				return !LogicObject || (LogicObject->GetClass() == LogicClass);
+			});
+	}
+}
+
 bool UMoverComponent::K2_QueueLayeredMoveActivationWithContext(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, const int32& MoveAsRawData)
 {
 	// This will never be called, the exec version below will be hit instead
@@ -1819,6 +1917,34 @@ FMovementModifierHandle UMoverComponent::QueueModifier(const FQueueModifierParam
 	}
 
 	return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
+}
+
+FMoverInstanceHandle UMoverComponent::QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params)
+{
+	if (Simulation)
+	{
+		return Simulation->QueueInstancedMovementModifier(Params);
+	}
+
+	return FMoverInstanceHandle();
+}
+
+void UMoverComponent::CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle)
+{
+	if (Simulation)
+	{
+		Simulation->CancelInstancedMovementModifier(Handle);
+	}
+}
+
+const FMovementModifierInstance* UMoverComponent::FindInstancedMovementModifier(const FMoverInstanceHandle& Handle) const
+{
+	return GetSyncState().InstancedMovementModifiers.FindActiveModifier(Handle);
+}
+
+const FMovementModifierInstance* UMoverComponent::FindInstancedMovementModifierByLogicClass(const UClass* LogicClass) const
+{
+	return GetSyncState().InstancedMovementModifiers.FindActiveModifierByLogicClass(LogicClass);
 }
 
 FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)

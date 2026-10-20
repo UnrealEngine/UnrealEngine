@@ -32,7 +32,8 @@ namespace UE::Mover
 			}
 		}
 
-		return SyncState.LayeredMoveInstances.HasActiveMoveWithTag(TagToFind, bExactMatch);
+		return SyncState.LayeredMoveInstances.HasActiveMoveWithTag(TagToFind, bExactMatch)
+			|| SyncState.InstancedMovementModifiers.HasActiveModifierWithTag(TagToFind, bExactMatch);
 	}
 
 	void CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, const UBaseMovementMode* ActiveMode, FGameplayTagContainer& OutTags)
@@ -60,5 +61,6 @@ namespace UE::Mover
 		}
 
 		SyncState.LayeredMoveInstances.GetActiveMoveTags(OutTags);
+		SyncState.InstancedMovementModifiers.GetActiveModifierTags(OutTags);
 	}
 }

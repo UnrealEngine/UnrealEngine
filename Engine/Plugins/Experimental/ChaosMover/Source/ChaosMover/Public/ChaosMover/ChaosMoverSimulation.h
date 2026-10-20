@@ -104,6 +104,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 
+	/**
+	* Queue an instanced movement modifier from inside the simulation (movement modes, transitions), to start at the next substep.
+	* Unlike QueueInstancedMovementModifier, which takes game thread requests, this goes straight to the state machine and is rolled
+	* back with the simulation. Physics thread only. Returns an invalid handle if the request is rejected.
+	*/
+	CHAOSMOVER_API FMoverInstanceHandle QueueInstancedMovementModifier_Internal(const FQueueInstancedMovementModifierParams& Params);
+
+	/** Cancel an instanced movement modifier from inside the simulation. Physics thread only. */
+	CHAOSMOVER_API void CancelInstancedMovementModifier_Internal(const FMoverInstanceHandle& Handle);
+
+	/** Cancel instanced movement modifiers reporting the tag, from inside the simulation. Physics thread only. */
+	CHAOSMOVER_API void CancelInstancedMovementModifiersWithTag_Internal(FGameplayTag TagToCancel, bool bRequireExactMatch = false);
+
 	UFUNCTION(BlueprintPure, Category = Mover, meta = (Keywords = "HasTag"))
 	CHAOSMOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
@@ -181,6 +194,10 @@ protected:
 
 	CHAOSMOVER_API virtual void OnInit();
 	CHAOSMOVER_API virtual void OnDeinit();
+
+	/** The simulation ticks on the physics thread, so it only runs modifier logic that supports async execution. */
+	CHAOSMOVER_API virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const override;
+
 	CHAOSMOVER_API virtual void OnPreSimulationTick(FChaosMoverPreSimContext& Context);
 	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API virtual void OnPostSimulationTick(FChaosMoverPostSimContext& Context);

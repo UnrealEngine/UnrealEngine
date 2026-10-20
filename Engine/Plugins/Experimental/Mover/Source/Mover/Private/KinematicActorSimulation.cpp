@@ -54,6 +54,9 @@ void UKinematicActorSimulation::Uninit()
 		ModeFSM->Uninit();
 	}
 
+	// Pairs every OnRegistered this simulation fired with an OnUnregistered, like the state machine does for movement modes.
+	UnregisterAllModifierLogic();
+
 	MoverComp = nullptr;
 	ModeFSM = nullptr;
 }

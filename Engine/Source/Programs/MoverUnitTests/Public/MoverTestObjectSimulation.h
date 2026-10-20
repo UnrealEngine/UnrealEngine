@@ -36,6 +36,21 @@ public:
 	/** Cancel a movement modifier through the ModeFSM. */
 	virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override;
 
+	/** Check and cancel movement features by tag through the ModeFSM. Mirrors UKinematicActorSimulation. */
+	virtual bool HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const override;
+	virtual void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch = false) override;
+
+	/** If true, the simulation only accepts modifier logic that supports async execution, the way one ticking off the game thread would. */
+	bool bRequireAsyncModifierLogic = false;
+
+	/**
+	 * Handed out with the next drain of queued cancellations, as if the game thread cancelled them after the activations were drained
+	 * but before the cancellations were.
+	 */
+	TArray<FMoverInstanceHandle> CancellationsToInjectOnNextDrain;
+
+	virtual TArray<FMoverInstanceHandle> ConsumeQueuedInstancedModifierCancellations() override;
+
 	struct FInitParams
 	{
 		UWorld* World = nullptr;
@@ -51,6 +66,7 @@ public:
 protected:
 	/** Run one simulation tick. Mirrors UKinematicActorSimulation::DoSimulationTick. */
 	virtual void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData) override;
+	virtual bool CanRunModifierLogic(const UMovementModifierLogic& Logic) const override;
 
 	void RegisterMovementModes(const TMap<FName, TObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
 

@@ -4,6 +4,7 @@
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTestTypes.h"
+#include "MoverTestInstancedModifiers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoveForwardMode)
 
@@ -22,7 +23,10 @@ void UMoveForwardMode::GenerateMove_Implementation(const FMoverSimContext& SimCo
 	// Forward direction from the current orientation
 	const FVector Forward = StartingSyncState->GetOrientation_WorldSpace().Vector();
 
-	OutProposedMove.LinearVelocity = Forward * Speed * InputScale;
+	// Active speed modifiers add to the max speed.
+	const float MaxSpeed = Speed + UTestSpeedModifier::SumMaxSpeedBonus(StartState.SyncState.InstancedMovementModifiers);
+
+	OutProposedMove.LinearVelocity = Forward * MaxSpeed * InputScale;
 
 	if (!FMath::IsNearlyZero(InputScale))
 	{

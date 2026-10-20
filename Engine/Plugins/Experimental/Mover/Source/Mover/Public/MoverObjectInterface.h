@@ -7,6 +7,7 @@
 #include "Math/Rotator.h"
 #include "Math/Quat.h"
 #include "MovementModifier.h"
+#include "MoverTypes.h"
 #include "MoverObjectInterface.generated.h"
 
 struct FMoverSyncState;
@@ -15,6 +16,7 @@ struct FModeChangeParams;
 struct FQueueModifierParams;
 struct FQueueInstantMovementEffectParams;
 struct FQueueLayeredMoveParams;
+struct FQueueInstancedMovementModifierParams;
 struct FMoverSimulationEventData;
 
 class UBaseMovementMode;
@@ -76,5 +78,11 @@ public:
 
 	/** Returns the movement mode registered under ModeName, or null if there isn't one. */ 
 	virtual const UBaseMovementMode* FindMovementModeByName(FName ModeName) const { return nullptr; }
+
+	/** Queue an instanced movement modifier activation for the next simulation tick. Returns an invalid handle if the request is rejected. */
+	virtual FMoverInstanceHandle QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) { return FMoverInstanceHandle(); }
+
+	/** Cancel a queued or active instanced movement modifier by its activation handle. If active, it deactivates at the next substep boundary. */
+	virtual void CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle) {}
 
 };

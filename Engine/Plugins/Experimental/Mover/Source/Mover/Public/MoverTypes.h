@@ -24,6 +24,49 @@ MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipAnimRootMotion);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_SkipVerticalAnimRootMotion);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_DisableLanding);
 
+/**
+ * Identifies a single activation of an instanced Mover feature, such as an instanced movement modifier.
+ *
+ * Instanced features live in the sync state, which is deep-copied for prediction and rollback, so pointer
+ * identity is useless for referring to an activation that has already been snapshotted. The handle is copied
+ * along with the activation instead, which is what makes a cancel request issued at queue time still resolve
+ * after the simulation has rewound and replayed.
+ *
+ * Handles are local to one client or server process: they are not replicated, and they are deliberately not
+ * part of any activation's equality comparison, since a locally minted id would otherwise read as a state
+ * divergence from the authority and provoke a needless correction.
+ */
+USTRUCT(BlueprintType)
+struct FMoverInstanceHandle
+{
+	GENERATED_BODY()
+
+	FMoverInstanceHandle() = default;
+
+	/**
+	 * Mints a new handle unique within this process. Ids come from a 64-bit counter, so a repeat would take centuries of
+	 * continuous activations. Safe to call from any thread.
+	 */
+	static UE_API FMoverInstanceHandle Generate();
+
+	bool IsValid() const { return Id != InvalidId; }
+	void Invalidate() { Id = InvalidId; }
+
+	bool operator==(const FMoverInstanceHandle& Other) const { return Id == Other.Id; }
+	bool operator!=(const FMoverInstanceHandle& Other) const { return !(*this == Other); }
+
+	FString ToString() const { return FString::Printf(TEXT("%llu"), Id); }
+
+	friend uint32 GetTypeHash(const FMoverInstanceHandle& Handle) { return ::GetTypeHash(Handle.Id); }
+
+private:
+	/** Reserved to mean "no activation", so a default-constructed handle never matches a real one. */
+	static constexpr uint64 InvalidId = 0;
+
+	UPROPERTY()
+	uint64 Id = InvalidId;
+};
+
 /** List of Mover tick phases where different parts of work are being performed */
 UENUM(BlueprintType)
 enum class EMoverTickPhase : uint8

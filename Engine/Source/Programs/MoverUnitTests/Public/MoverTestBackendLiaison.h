@@ -40,6 +40,15 @@ public:
 	/** The bound mover object, if any. */
 	IMoverObjectInterface* GetMoverObject() const;
 
+	/** The sync state that seeds the next tick. */
+	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
+
+	/** Replaces the sync state that seeds the next tick, the way a backend applying a correction from the authority would. */
+	void SetCurrentSyncState(const FMoverSyncState& InSyncState) { CurrentSyncState = InSyncState; }
+
+	/** Marks the following ticks as resimulating (or not), the way a backend replaying frames after a correction would. */
+	void SetResimulating(bool bIsResimulating) { CurrentTimeStep.bIsResimulating = bIsResimulating; }
+
 private:
 	/** The bound object's UObject, kept alive for GC purposes. */
 	UPROPERTY(Transient)

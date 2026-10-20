@@ -12,7 +12,7 @@ class UBaseMovementMode;
 namespace UE::Mover
 {
 	/**
-	 * Check a sync state for a gameplay tag: its movement mode, and its active movement modifiers, layered moves, and layered move instances.
+	 * Check a sync state for a gameplay tag: its movement mode, and its active movement features
 	 *
 	 * @param SyncState			The state to search
 	 * @param ActiveMode		The mode registered for SyncState.MovementMode, or null if it couldn't be resolved. The caller must keep it alive for the duration of the call.
@@ -24,7 +24,7 @@ namespace UE::Mover
 	UE_API bool HasGameplayTagInSyncState(const FMoverSyncState& SyncState, const UBaseMovementMode* ActiveMode, FGameplayTag TagToFind, bool bExactMatch);
 
 	/**
-	 * Adds the gameplay tags of a sync state's movement mode, and of its active movement modifiers, layered moves, and layered move instances, to OutTags.
+	 * Adds the gameplay tags of a sync state's movement mode, and of its active movement features, to OutTags.
 	 *
 	 * @param SyncState			The state to collect tags from
 	 * @param ActiveMode		The mode registered for SyncState.MovementMode, or null if it couldn't be resolved. The caller must keep it alive for the duration of the call.

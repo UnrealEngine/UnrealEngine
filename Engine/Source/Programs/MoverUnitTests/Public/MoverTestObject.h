@@ -96,6 +96,24 @@ public:
 		}
 	}
 
+	virtual FMoverInstanceHandle QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			return Sim->QueueInstancedMovementModifier(Params);
+		}
+
+		return FMoverInstanceHandle();
+	}
+
+	virtual void CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			Sim->CancelInstancedMovementModifier(Handle);
+		}
+	}
+
 	// ── end IMoverObjectInterface ───────────────────────────────
 
 

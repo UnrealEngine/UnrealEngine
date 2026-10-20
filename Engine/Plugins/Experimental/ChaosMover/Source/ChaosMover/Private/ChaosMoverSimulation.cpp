@@ -264,6 +264,10 @@ void UChaosMoverSimulation::Deinit()
 	bInitialized = false;
 
 	OnDeinit();
+
+	// Pairs every OnRegistered this simulation fired with an OnUnregistered, as UKinematicActorSimulation::Uninit does. Done here
+	// rather than in OnDeinit so overrides of it can't skip it.
+	UnregisterAllModifierLogic();
 }
 
 void UChaosMoverSimulation::BackupState(FChaosMoverPredictionStateBackup& Out) const
@@ -482,6 +486,11 @@ void UChaosMoverSimulation::OnInit()
 		HistorySize = ((Solver && Solver->GetRewindData()) ? Solver->GetRewindData()->Capacity() : 64) + 2;
 	}
 	LocalSimStateHistory.Reset(HistorySize);
+}
+
+bool UChaosMoverSimulation::CanRunModifierLogic(const UMovementModifierLogic& Logic) const
+{
+	return Logic.SupportsAsync();
 }
 
 void UChaosMoverSimulation::OnDeinit()
@@ -1555,6 +1564,38 @@ FMovementModifierHandle UChaosMoverSimulation::QueueMovementModifier(TSharedPtr<
 void UChaosMoverSimulation::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
 {
 	StateMachine.CancelModifierFromHandle(ModifierHandle);
+}
+
+FMoverInstanceHandle UChaosMoverSimulation::QueueInstancedMovementModifier_Internal(const FQueueInstancedMovementModifierParams& Params)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	const TSharedPtr<FMovementModifierInstance> Modifier = MakeInstancedMovementModifier(Params);
+	if (!Modifier.IsValid())
+	{
+		return FMoverInstanceHandle();
+	}
+
+	// The state machine drops activations it can't run (logic not registered, or not async-safe), and a dropped activation's
+	// handle must not be handed out.
+	if (!StateMachine.QueueInstancedModifier(Modifier))
+	{
+		return FMoverInstanceHandle();
+	}
+
+	return Modifier->GetHandle();
+}
+
+void UChaosMoverSimulation::CancelInstancedMovementModifier_Internal(const FMoverInstanceHandle& Handle)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+	StateMachine.CancelInstancedModifier(Handle);
+}
+
+void UChaosMoverSimulation::CancelInstancedMovementModifiersWithTag_Internal(FGameplayTag TagToCancel, bool bRequireExactMatch)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+	StateMachine.CancelInstancedModifiersWithTag(TagToCancel, bRequireExactMatch);
 }
 
 bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const

@@ -548,6 +548,8 @@ namespace UE::ChaosMover
 		{
 			ReceiveLayeredMoveInstances(TimeStep, LocalInstanceMovesQueue);
 		}
+		// Instanced movement modifiers aren't networked: they come straight from the simulation's intake queue.
+		ReceiveInstancedModifiers(TimeStep);
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		CaptureUnprocessedSimCommandsForCVD();
@@ -607,6 +609,60 @@ namespace UE::ChaosMover
 
 			FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
 			OutputState.SyncState.MovementModifiers = WorkingSubstepStartData.SyncState.MovementModifiers;
+
+			// Bind logic to instanced modifiers that lack it (received through replication), dropping those whose logic isn't
+			// registered or can't run on this thread, for the same reason as the layered move instances above.
+			FMovementModifierInstanceGroup& WorkingInstancedModifiers = WorkingSubstepStartData.SyncState.InstancedMovementModifiers;
+			if (const UChaosMoverSimulation* OwningSimulation = Simulation.Get())
+			{
+				OwningSimulation->ReadRegisteredModifierLogicObjects([&WorkingInstancedModifiers](const TArray<TObjectPtr<UMovementModifierLogic>>& RegisteredLogic)
+					{
+						WorkingInstancedModifiers.ResolveMissingLogicObjects(RegisteredLogic);
+					});
+			}
+			WorkingInstancedModifiers.RemoveModifiersWithoutAsyncSupport();
+			OutputState.SyncState.InstancedMovementModifiers = WorkingInstancedModifiers;
+			FMovementModifierInstanceGroup& CurrentInstancedModifiers = OutputState.SyncState.InstancedMovementModifiers;
+
+			// Cancel, retire and start instanced modifiers on the output state, so the callbacks see it current, and the starting
+			// state as it was at the start of the substep. Cancel and retire before starting new ones, so a modifier started this
+			// substep is never immediately eligible for the finished check against its own start time.
+			// Each queue is moved out before its callbacks run: logic can queue or cancel from inside them (the _Internal functions),
+			// which would change the array being iterated. Requests made that way wait in the emptied queues for the next substep.
+			const TArray<FMoverInstanceHandle> CancellationsToApply = MoveTemp(QueuedInstancedModifierCancellations);
+			QueuedInstancedModifierCancellations.Reset();
+			if (!CancellationsToApply.IsEmpty())
+			{
+				// A cancellation can be drained in the same tick as the activation it targets: the game thread cancels after the activation
+				// left its intake queue but before the cancellations were drained. Dropping the pending activation here keeps it from
+				// starting; otherwise the cancellation would find nothing active and be discarded.
+				QueuedInstancedModifiers.RemoveAll([&CancellationsToApply](const TSharedPtr<FMovementModifierInstance>& Modifier)
+					{
+						return Modifier.IsValid() && CancellationsToApply.Contains(Modifier->GetHandle());
+					});
+				CurrentInstancedModifiers.CancelModifiers(CancellationsToApply, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+			}
+
+			const TArray<TPair<FGameplayTag, bool>> TagCancellationsToApply = MoveTemp(QueuedInstancedModifierTagCancellations);
+			QueuedInstancedModifierTagCancellations.Reset();
+			for (const TPair<FGameplayTag, bool>& TagCancellation : TagCancellationsToApply)
+			{
+				CurrentInstancedModifiers.CancelModifiersWithTag(TagCancellation.Key, TagCancellation.Value, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+			}
+
+			CurrentInstancedModifiers.DeactivateFinishedModifiers(SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+
+			const TArray<TSharedPtr<FMovementModifierInstance>> ModifiersToActivate = MoveTemp(QueuedInstancedModifiers);
+			QueuedInstancedModifiers.Reset();
+			CurrentInstancedModifiers.ActivateModifiers(ModifiersToActivate, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+
+			const FInstancedMovementModifierPreMovementParams InstancedPreMovementParams{ SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState };
+			CurrentInstancedModifiers.OnPreMovement(InstancedPreMovementParams);
+
+			// Copy the result back to the working start state, so the movement mode, transitions and tag queries on the start state
+			// see this substep's set: a modifier takes effect on the substep it starts, and stops taking effect on the substep it ends.
+			// The copy clones each activation, carrying over data the callbacks above wrote.
+			WorkingInstancedModifiers = CurrentInstancedModifiers;
 
 			bool bModeSetFromInstantEffect = false;
 			// Apply any instant effects that were queued up between ticks
@@ -858,6 +914,9 @@ namespace UE::ChaosMover
 				Modifier->OnPostMovement_Async(ModifierParams);
 			}
 
+			const FInstancedMovementModifierPostMovementParams InstancedPostMovementParams{ SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState };
+			OutputState.SyncState.InstancedMovementModifiers.OnPostMovement(InstancedPostMovementParams);
+
 			// Collect all tags from active mode, modifiers, and layered moves, then emit events for any changes
 			{
 				FGameplayTagContainer NewSimTags;
@@ -945,6 +1004,9 @@ namespace UE::ChaosMover
 		RollBackQueuedLayeredMoves(NewTimeStep.ServerFrame);
 		RollBackQueuedLayeredMoveInstances(NewTimeStep.ServerFrame);
 		QueuedMovementModifiers.Empty();
+		QueuedInstancedModifiers.Reset();
+		QueuedInstancedModifierCancellations.Reset();
+		QueuedInstancedModifierTagCancellations.Reset();
 		RollBackQueuedInstantMovementEffects(NewTimeStep.ServerFrame);
 		InstantMovementEffectsIDHistory.Rollback(NewTimeStep.ServerFrame);
 		LayeredMovesIDHistory.Rollback(NewTimeStep.ServerFrame);
@@ -995,6 +1057,17 @@ namespace UE::ChaosMover
 				UE_LOGF(LogChaosMover, Log, "Modifier(%ls) was ended after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString());
 				ModifierFromCacheIt->Get()->OnEnd_Async(ModifierParams);
 			}
+		}
+
+		// Instanced modifiers the overriding state starts or ends never pass through the tick's activation. This covers sim proxies
+		// too, whose state is overridden by the network every frame. Binding logic here also lets the tag collection below see them.
+		// The rollback carries no aux state, so callbacks get a default one.
+		const bool bHasInstancedModifiers = !InvalidSyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty() || !NewSyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty();
+		UChaosMoverSimulation* OwningSimulation = Simulation.Get();
+		if (OwningSimulation && bHasInstancedModifiers)
+		{
+			FMovementModifierInstanceGroup::ApplyActivationChanges(InvalidSyncState.InstancedMovementModifiers, NewSyncState.InstancedMovementModifiers,
+				OwningSimulation->CopyRegisteredModifierLogicObjects(), GetSimContext(), NewTimeStep, NewSyncState, FMoverAuxStateContext(), /*bAsyncOnly*/ true);
 		}
 
 		// Collect tags from the rolled-back state and emit corrective tag events
@@ -1092,6 +1165,97 @@ namespace UE::ChaosMover
 				MoveIndex++;
 			}
 		}
+	}
+
+	void FMoverStateMachine::ReceiveInstancedModifiers(const FMoverTimeStep& TimeStep)
+	{
+		UChaosMoverSimulation* OwningSimulation = Simulation.Get();
+
+		// Requests are game thread intake, not rewindable state: leave them queued while resimulating past frames, for the next
+		// tick of a new frame to take. Applied requests aren't replayed by rollback, by design; see the intake notes in
+		// MoverSimulation.h. Also leave them on a zero-length tick, which runs no substep to apply them: drained, they
+		// would wait here and could be applied by a following resimulated tick.
+		if (!OwningSimulation || TimeStep.bIsResimulating || TimeStep.StepMs <= 0.0f)
+		{
+			return;
+		}
+
+		TArray<TSharedPtr<FMovementModifierInstance>> DrainedModifiers = OwningSimulation->ConsumeQueuedInstancedMovementModifiers();
+		QueuedInstancedModifierCancellations.Append(OwningSimulation->ConsumeQueuedInstancedModifierCancellations());
+
+		if (DrainedModifiers.IsEmpty())
+		{
+			return;
+		}
+
+		// The game thread stages a registration before queuing an activation that uses it. Applying staged registrations after
+		// draining guarantees every drained activation's logic is in.
+		OwningSimulation->ProcessPendingRegistrations();
+
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : DrainedModifiers)
+		{
+			QueueInstancedModifier(Modifier);
+		}
+	}
+
+	bool FMoverStateMachine::QueueInstancedModifier(const TSharedPtr<FMovementModifierInstance>& Modifier)
+	{
+		const UChaosMoverSimulation* OwningSimulation = Simulation.Get();
+		if (!OwningSimulation || !Modifier.IsValid())
+		{
+			return false;
+		}
+
+		// Requested by logic class, so bind to this simulation's registered logic. Unregistered logic is dropped with a warning from
+		// ResolveMissingLogicObjects; logic that can't run on this thread is dropped here.
+		bool bIsBound = false;
+		OwningSimulation->ReadRegisteredModifierLogicObjects([&Modifier, &bIsBound](const TArray<TObjectPtr<UMovementModifierLogic>>& RegisteredLogic)
+			{
+				bIsBound = Modifier->ResolveMissingLogicObjects(RegisteredLogic);
+			});
+
+		if (!bIsBound)
+		{
+			return false;
+		}
+
+		if (!Modifier->GetLogicObject()->SupportsAsync())
+		{
+			UE_LOGF(LogChaosMover, Warning, "Movement modifier logic %ls doesn't support async execution, so it can't run in ChaosMover. The activation is dropped.",
+				*Modifier->GetLogicObject()->GetClass()->GetName());
+			return false;
+		}
+
+		QueuedInstancedModifiers.Add(Modifier);
+		return true;
+	}
+
+	void FMoverStateMachine::CancelInstancedModifier(const FMoverInstanceHandle& Handle)
+	{
+		if (!Handle.IsValid())
+		{
+			return;
+		}
+
+		const int32 NumRemoved = QueuedInstancedModifiers.RemoveAll([&Handle](const TSharedPtr<FMovementModifierInstance>& Modifier)
+			{
+				return Modifier.IsValid() && Modifier->GetHandle() == Handle;
+			});
+
+		if (NumRemoved == 0)
+		{
+			QueuedInstancedModifierCancellations.AddUnique(Handle);
+		}
+	}
+
+	void FMoverStateMachine::CancelInstancedModifiersWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
+	{
+		QueuedInstancedModifiers.RemoveAll([TagToCancel, bRequireExactMatch](const TSharedPtr<FMovementModifierInstance>& Modifier)
+			{
+				return Modifier.IsValid() && Modifier->HasGameplayTag(TagToCancel, bRequireExactMatch);
+			});
+
+		QueuedInstancedModifierTagCancellations.Add(TPair<FGameplayTag, bool>(TagToCancel, bRequireExactMatch));
 	}
 
 	FMoverSimContext FMoverStateMachine::GetSimContext() const

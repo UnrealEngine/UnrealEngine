@@ -11,6 +11,7 @@
 #include "LayeredMove.h"
 #include "LayeredMoveGroup.h"
 #include "MovementModifier.h"
+#include "MovementModifierLogic.h"
 #include "MoverDataModelTypes.h"
 #include "InstantMovementEffect.h"
 #include "UObject/Interface.h"
@@ -264,6 +265,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
 	FMovementModifierGroup MovementModifiers;
 
+	// Active instanced modifiers influencing our simulation. Queued activations are held by the simulation, not here.
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
+	FMovementModifierInstanceGroup InstancedMovementModifiers;
+
 	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	FMoverDataCollection SyncStateCollection;
 
@@ -278,6 +283,7 @@ public:
 			LayeredMoves.HasSameContents(Other.LayeredMoves) &&
 			LayeredMoveInstances.HasSameContents(Other.LayeredMoveInstances) &&
 			MovementModifiers.HasSameContents(Other.MovementModifiers) &&
+			InstancedMovementModifiers.HasSameContents(Other.InstancedMovementModifiers) &&
 			SyncStateCollection.HasSameContents(Other.SyncStateCollection);
 	}
 
@@ -290,6 +296,7 @@ public:
 		LayeredMoves.NetSerialize(P.Ar);
 		LayeredMoveInstances.NetSerialize(P.Ar);
 		MovementModifiers.NetSerialize(P.Ar);
+		InstancedMovementModifiers.NetSerialize(P.Ar);
 
 		bool bIgnoredResult(false);
 		SyncStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
@@ -310,6 +317,7 @@ public:
 		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoves.ToSimpleString()));
 		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoveInstances.ToSimpleString()));
 		Out.Appendf("Movement Modifiers: %s\n", TCHAR_TO_ANSI(*MovementModifiers.ToSimpleString()));
+		Out.Appendf("Instanced Movement Modifiers: %s\n", TCHAR_TO_ANSI(*InstancedMovementModifiers.ToSimpleString()));
 		SyncStateCollection.ToString(Out);
 	}
 
@@ -317,7 +325,8 @@ public:
 	{
 		return (MovementMode != AuthorityState.MovementMode) || 
 			   SyncStateCollection.ShouldReconcile(AuthorityState.SyncStateCollection) ||
-			   MovementModifiers.ShouldReconcile(AuthorityState.MovementModifiers);
+			   MovementModifiers.ShouldReconcile(AuthorityState.MovementModifiers) ||
+			   InstancedMovementModifiers.ShouldReconcile(AuthorityState.InstancedMovementModifiers);
 	}
 
 	void Interpolate(const FMoverSyncState* From, const FMoverSyncState* To, float Pct)
@@ -326,6 +335,7 @@ public:
 		LayeredMoves = To->LayeredMoves;
 		LayeredMoveInstances = To->LayeredMoveInstances;
 		MovementModifiers = To->MovementModifiers;
+		InstancedMovementModifiers = To->InstancedMovementModifiers;
 
 		SyncStateCollection.Interpolate(From->SyncStateCollection, To->SyncStateCollection, Pct);
 	}
@@ -339,6 +349,7 @@ public:
 		LayeredMoves.Reset();
 		LayeredMoveInstances.Reset();
 		MovementModifiers.Reset();
+		InstancedMovementModifiers.Reset();
 	}
 };
 
@@ -1134,6 +1145,26 @@ struct FQueueLayeredMoveParams
 
 	/** The layered move to activate on the next simulation tick. */
 	TSharedPtr<FLayeredMoveBase> Move;
+};
+
+/** Parameters used when queueing an instanced movement modifier through IMoverObjectInterface. */
+struct FQueueInstancedMovementModifierParams
+{
+	FQueueInstancedMovementModifierParams() = default;
+	explicit FQueueInstancedMovementModifierParams(TSubclassOf<UMovementModifierLogic> InLogicClass, TSharedPtr<FMovementModifierInstancedData> InInstanceData = nullptr)
+		: LogicClass(InLogicClass)
+		, InstanceData(MoveTemp(InInstanceData))
+	{
+	}
+
+	/**
+	 * Required. The activation is bound to the simulation's registered logic of this class, or of the first registered
+	 * subclass, so logic of that class must be registered with the simulation first.
+	 */
+	TSubclassOf<UMovementModifierLogic> LogicClass;
+
+	/** Optional per-activation state. When omitted, the simulation creates the registered logic's data type. */
+	TSharedPtr<FMovementModifierInstancedData> InstanceData;
 };
 
 

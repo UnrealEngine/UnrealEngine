@@ -13,6 +13,7 @@
 #include "MoveLibrary/ConstrainedMoveUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModifier.h"
+#include "MovementModifierLogic.h"
 #include "Backends/MoverBackendLiaison.h"
 #include "GameFramework/MovementInterface.h"
 #include "MoverObjectInterface.h"
@@ -241,6 +242,28 @@ public:
 	/** Unregisters layered move logic */
 	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Unregister Move")
 	void K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass);
+
+	/** Registers instanced movement modifier logic, so activations of that class can be queued. */
+	template <typename LogicT UE_REQUIRES(std::is_base_of_v<UMovementModifierLogic, LogicT>)>
+	void RegisterModifier(TSubclassOf<LogicT> LogicClass = LogicT::StaticClass())
+	{
+		K2_RegisterModifier(LogicClass);
+	}
+
+	/** Registers instanced movement modifier logic, so activations of that class can be queued. */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Register Modifier", meta = (AllowAbstract = "false"))
+	MOVER_API void K2_RegisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass);
+
+	/** Unregisters instanced movement modifier logic. Active modifiers keep running on it; new activations are rejected. */
+	template <typename LogicT UE_REQUIRES(std::is_base_of_v<UMovementModifierLogic, LogicT>)>
+	void UnregisterModifier(TSubclassOf<LogicT> LogicClass = LogicT::StaticClass())
+	{
+		K2_UnregisterModifier(LogicClass);
+	}
+
+	/** Unregisters instanced movement modifier logic. Active modifiers keep running on it; new activations are rejected. */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Unregister Modifier")
+	MOVER_API void K2_UnregisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass);
 	
 	template <typename MoveT, typename ActivationParamsT UE_REQUIRES(std::is_base_of_v<ULayeredMoveLogic, MoveT> && std::is_base_of_v<typename MoveT::MoveDataType::ActivationParamsType, ActivationParamsT>)>
 	bool QueueLayeredMoveActivationWithContext(const ActivationParamsT& ActivationParams, TSubclassOf<MoveT> MoveClass = MoveT::StaticClass())
@@ -318,6 +341,23 @@ public:
 	MOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 	// Queue a Movement Modifier to start during the next simulation frame.
 	MOVER_API virtual FMovementModifierHandle QueueModifier(const FQueueModifierParams& Params) override;
+
+	/** Queue an instanced movement modifier to start during the next simulation frame. Its logic must be registered with the simulation. */
+	MOVER_API virtual FMoverInstanceHandle QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) override;
+	MOVER_API virtual void CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle) override;
+
+	/** Find the active instanced movement modifier with this handle in the current sync state. Returns null if there is none. */
+	MOVER_API const FMovementModifierInstance* FindInstancedMovementModifier(const FMoverInstanceHandle& Handle) const;
+
+	/** Find the first active instanced movement modifier whose logic is of LogicClass or a subclass, in the current sync state. Returns null if there is none. */
+	MOVER_API const FMovementModifierInstance* FindInstancedMovementModifierByLogicClass(const UClass* LogicClass) const;
+
+	/** Find the first active instanced movement modifier whose logic is a LogicT, in the current sync state. Returns null if there is none. */
+	template <typename LogicT UE_REQUIRES(std::is_base_of_v<UMovementModifierLogic, LogicT>)>
+	const FMovementModifierInstance* FindInstancedMovementModifierByLogicClass() const
+	{
+		return FindInstancedMovementModifierByLogicClass(LogicT::StaticClass());
+	}
 
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (DeprecatedFunction, DeprecationMessage = "Use CancelModifier instead."))
 	UE_DEPRECATED(6.0, "Use CancelModifier instead.")
@@ -887,6 +927,16 @@ protected:
 
 	/** Returns true if MovesAwaitingSimulation has logic of exactly this class. */
 	bool IsMoveAwaitingSimulation(const UClass* MoveClass) const;
+
+	/** Instanced movement modifier logic registered while this component has no simulation. Same lifecycle as MovesAwaitingSimulation. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMovementModifierLogic>> ModifierLogicAwaitingSimulation;
+
+	/** Copies the simulation's registered modifier logic into ModifierLogicAwaitingSimulation, before the component lets go of the simulation. */
+	void SaveRegisteredModifierLogicForNextSimulation();
+
+	/** Returns true if ModifierLogicAwaitingSimulation has logic of exactly this class. */
+	bool IsModifierLogicAwaitingSimulation(const UClass* LogicClass) const;
 	
 	/** Helper function for making Queueing and making Layered Moves */
 	bool MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams);

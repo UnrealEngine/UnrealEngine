@@ -38,6 +38,7 @@ protected:
 		TArray<FString> ModeMap;
 		TArray<FString> ActiveTransitions;
 		TArray<FString> ActiveModifiers;
+		TArray<FString> ActiveInstancedModifiers;
 		TArray<FString> SyncStateDataTypes;
 
 		// Last input

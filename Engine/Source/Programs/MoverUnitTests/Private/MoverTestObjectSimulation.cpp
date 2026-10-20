@@ -99,12 +99,28 @@ void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSt
 	LastMovementMode = ModeFSM->GetCurrentModeName();
 }
 
+TArray<FMoverInstanceHandle> UMoverTestObjectSimulation::ConsumeQueuedInstancedModifierCancellations()
+{
+	TArray<FMoverInstanceHandle> Cancellations = Super::ConsumeQueuedInstancedModifierCancellations();
+	Cancellations.Append(MoveTemp(CancellationsToInjectOnNextDrain));
+	CancellationsToInjectOnNextDrain.Reset();
+	return Cancellations;
+}
+
+bool UMoverTestObjectSimulation::CanRunModifierLogic(const UMovementModifierLogic& Logic) const
+{
+	return !bRequireAsyncModifierLogic || Logic.SupportsAsync();
+}
+
 void UMoverTestObjectSimulation::Uninit()
 {
 	if (ModeFSM)
 	{
 		ModeFSM->Uninit();
 	}
+
+	// Mirrors UKinematicActorSimulation::Uninit.
+	UnregisterAllModifierLogic();
 
 	ModeFSM = nullptr;
 	InitParams = FInitParams();
@@ -120,6 +136,19 @@ void UMoverTestObjectSimulation::CancelModifierFromHandle(FMovementModifierHandl
 	if (ModeFSM)
 	{
 		ModeFSM->CancelModifierFromHandle(ModifierHandle);
+	}
+}
+
+bool UMoverTestObjectSimulation::HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch) const
+{
+	return ModeFSM ? ModeFSM->HasFeaturesWithTag(TagToMatch, bRequireExactMatch) : false;
+}
+
+void UMoverTestObjectSimulation::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
+{
+	if (ModeFSM)
+	{
+		ModeFSM->CancelFeaturesWithTag(TagToCancel, bRequireExactMatch);
 	}
 }
 

@@ -2,6 +2,7 @@
 
 #include "MoverSimulation.h"
 
+#include "MovementModifierLogic.h"
 #include "LayeredMoveBase.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
@@ -34,6 +35,27 @@ void UMoverSimulation::AddReferencedObjects(UObject* InThis, FReferenceCollector
 		{
 			Collector.AddReferencedObject(PendingRegistration.MoveLogicObject, This);
 			Collector.AddReferencedObject(PendingRegistration.MoveLogicClass, This);
+		}
+
+		Collector.AddReferencedObjects(This->RegisteredModifierLogic, This);
+
+		for (FPendingModifierRegistration& PendingRegistration : This->PendingModifierRegistrations)
+		{
+			Collector.AddReferencedObject(PendingRegistration.LogicObject, This);
+			Collector.AddReferencedObject(PendingRegistration.LogicClass, This);
+		}
+	}
+
+	{
+		// Queued modifier activations aren't in any sync state yet, so nothing else reports their class or data references.
+		UE::TRWScopeLock Lock(This->SimQueueLock, SLT_Write);
+
+		for (const TSharedPtr<FMovementModifierInstance>& QueuedModifier : This->QueuedInstancedMovementModifiers)
+		{
+			if (QueuedModifier.IsValid())
+			{
+				QueuedModifier->AddReferencedObjects(Collector);
+			}
 		}
 	}
 
@@ -73,8 +95,74 @@ void UMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const FMov
 
 void UMoverSimulation::ProcessPendingRegistrations()
 {
-	UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+	TArray<TObjectPtr<UMovementModifierLogic>> RegisteredModifierLogicObjects;
+	TArray<TObjectPtr<UMovementModifierLogic>> UnregisteredModifierLogicObjects;
 
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+		ApplyPendingMoveRegistrations();
+		ApplyPendingModifierRegistrations(RegisteredModifierLogicObjects, UnregisteredModifierLogicObjects);
+	}
+
+	NotifyModifierRegistrationChanges(RegisteredModifierLogicObjects, UnregisteredModifierLogicObjects);
+}
+
+void UMoverSimulation::UnregisterAllModifierLogic()
+{
+	TArray<TObjectPtr<UMovementModifierLogic>> UnregisteredModifierLogicObjects;
+
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+
+		// Staged registrations never took effect, so they never got OnRegistered and get no OnUnregistered either.
+		PendingModifierRegistrations.Reset();
+
+		for (const TObjectPtr<UMovementModifierLogic>& RegisteredLogic : RegisteredModifierLogic)
+		{
+			if (RegisteredLogic)
+			{
+				UnregisteredModifierLogicObjects.Add(RegisteredLogic);
+			}
+		}
+
+		RegisteredModifierLogic.Reset();
+	}
+
+	NotifyModifierRegistrationChanges({}, UnregisteredModifierLogicObjects);
+}
+
+void UMoverSimulation::NotifyModifierRegistrationChanges(TConstArrayView<TObjectPtr<UMovementModifierLogic>> RegisteredLogicObjects, TConstArrayView<TObjectPtr<UMovementModifierLogic>> UnregisteredLogicObjects)
+{
+	if (RegisteredLogicObjects.IsEmpty() && UnregisteredLogicObjects.IsEmpty())
+	{
+		return;
+	}
+
+	// Callbacks run outside the lock: the lock isn't reentrant, and logic may query the registry from them.
+	// TODO: An unregistered object is referenced only by the caller's local array now. On an async simulation, GC could collect
+	// it during its callback; see the TODO in FLayeredMoveInstance::AddReferencedObjects about guarding async ticks from GC.
+	FMoverSimContext SimContext;
+	SimContext.Simulation = this;
+	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
+	const FInstancedMovementModifierRegistrationParams RegistrationParams{ SimContext };
+
+	for (const TObjectPtr<UMovementModifierLogic>& UnregisteredLogic : UnregisteredLogicObjects)
+	{
+		// Teardown can run from BeginDestroy, when logic destroyed in the same GC pass is already unreachable.
+		if (UnregisteredLogic && !UnregisteredLogic->IsUnreachable())
+		{
+			UnregisteredLogic->OnUnregistered(RegistrationParams);
+		}
+	}
+
+	for (const TObjectPtr<UMovementModifierLogic>& RegisteredLogic : RegisteredLogicObjects)
+	{
+		RegisteredLogic->OnRegistered(RegistrationParams);
+	}
+}
+
+void UMoverSimulation::ApplyPendingMoveRegistrations()
+{
 	if (PendingMoveRegistrations.IsEmpty())
 	{
 		return;
@@ -129,6 +217,71 @@ void UMoverSimulation::ProcessPendingRegistrations()
 	PendingMoveRegistrations.Reset();
 }
 
+void UMoverSimulation::ApplyPendingModifierRegistrations(TArray<TObjectPtr<UMovementModifierLogic>>& OutRegistered, TArray<TObjectPtr<UMovementModifierLogic>>& OutUnregistered)
+{
+	if (PendingModifierRegistrations.IsEmpty())
+	{
+		return;
+	}
+
+	// Null entries are logic that GC has cleared, so prune them while we're here.
+	RegisteredModifierLogic.RemoveAll([](const TObjectPtr<UMovementModifierLogic>& RegisteredLogic)
+		{
+			return RegisteredLogic == nullptr;
+		});
+
+	for (const FPendingModifierRegistration& PendingRegistration : PendingModifierRegistrations)
+	{
+		const UClass* PendingClass = PendingRegistration.LogicClass.Get();
+		const int32 ExistingIndex = RegisteredModifierLogic.IndexOfByPredicate([PendingClass](const TObjectPtr<UMovementModifierLogic>& RegisteredLogic)
+			{
+				return RegisteredLogic->GetClass() == PendingClass;
+			});
+
+		if (!PendingRegistration.bIsRegistration)
+		{
+			if (ExistingIndex != INDEX_NONE)
+			{
+				// TODO: Same history hazard as layered move logic; see ApplyPendingMoveRegistrations.
+				UMovementModifierLogic* RemovedLogic = RegisteredModifierLogic[ExistingIndex];
+				RegisteredModifierLogic.RemoveAt(ExistingIndex);
+
+				// A registration and unregistration staged in the same batch cancel out, so neither callback fires.
+				if (OutRegistered.Remove(RemovedLogic) == 0)
+				{
+					OutUnregistered.Add(RemovedLogic);
+				}
+			}
+
+			continue;
+		}
+
+		if (!PendingRegistration.LogicObject)
+		{
+			UE_LOGF(LogMover, Warning, "%ls: instanced movement modifier logic %ls was destroyed before its registration was processed. The registration is ignored.",
+				*GetNameSafe(GetOuter()),
+				*GetNameSafe(PendingClass));
+
+			continue;
+		}
+
+		// Keep the existing logic: active modifiers and sync state history may already point at it.
+		if (ExistingIndex != INDEX_NONE)
+		{
+			UE_LOGF(LogMover, Warning, "%ls: instanced movement modifier logic %ls was registered while logic of that class was already registered. The duplicate registration is ignored.",
+				*GetNameSafe(GetOuter()),
+				*GetNameSafe(PendingClass));
+
+			continue;
+		}
+
+		RegisteredModifierLogic.Add(PendingRegistration.LogicObject);
+		OutRegistered.Add(PendingRegistration.LogicObject);
+	}
+
+	PendingModifierRegistrations.Reset();
+}
+
 // -----------------------------------------------------------------------------
 // Simulation-level locked queue implementations
 // -----------------------------------------------------------------------------
@@ -167,6 +320,194 @@ TArray<TSharedPtr<FLayeredMoveInstance>> UMoverSimulation::ConsumeQueuedLayeredM
 {
 	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
 	return MoveTemp(QueuedLayeredMoveInstances);
+}
+
+FMoverInstanceHandle UMoverSimulation::QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params)
+{
+	const TSharedPtr<FMovementModifierInstance> Modifier = MakeInstancedMovementModifier(Params);
+	if (!Modifier.IsValid())
+	{
+		return FMoverInstanceHandle();
+	}
+
+	const FMoverInstanceHandle NewHandle = Modifier->GetHandle();
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	QueuedInstancedMovementModifiers.Add(Modifier);
+	return NewHandle;
+}
+
+TSharedPtr<FMovementModifierInstance> UMoverSimulation::MakeInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) const
+{
+	// Reachable from gameplay code, so a malformed request is rejected with a logged error rather than an assert.
+	if (!Params.LogicClass)
+	{
+		UE_LOGF(LogMover, Error, "%ls: an instanced movement modifier request requires a logic class. Request rejected.", *GetNameSafe(GetOuter()));
+		return nullptr;
+	}
+
+	// The simulation binds the activation to this same object, so its data type (which may differ from its class default
+	// object's) decides the data to validate or create.
+	const UMovementModifierLogic* FoundLogic = FindRegisteredModifierLogicObject(Params.LogicClass);
+	if (!FoundLogic)
+	{
+		UE_LOGF(LogMover, Error, "%ls: instanced movement modifier logic %ls is not registered. Request rejected.",
+			*GetNameSafe(GetOuter()),
+			*Params.LogicClass->GetName());
+
+		return nullptr;
+	}
+
+	if (!CanRunModifierLogic(*FoundLogic))
+	{
+		UE_LOGF(LogMover, Error, "%ls: this simulation can't run instanced movement modifier logic %ls (for example, it ticks off the game thread and the logic doesn't support async execution). Request rejected.",
+			*GetNameSafe(GetOuter()),
+			*FoundLogic->GetClass()->GetName());
+
+		return nullptr;
+	}
+
+	const UScriptStruct* ExpectedDataType = FoundLogic->GetInstancedDataType();
+	TSharedPtr<FMovementModifierInstancedData> InstanceData;
+	if (Params.InstanceData.IsValid())
+	{
+		// Cloned so the caller can't mutate data the simulation thread will own. Validated after cloning, since a subtype
+		// that doesn't override Clone produces its parent type.
+		InstanceData = MakeShareable(Params.InstanceData->Clone());
+		if (!InstanceData.IsValid())
+		{
+			UE_LOGF(LogMover, Error, "%ls: Clone() of instance data (%ls) returned null. Request rejected.",
+				*GetNameSafe(GetOuter()),
+				*GetNameSafe(Params.InstanceData->GetScriptStruct()));
+
+			return nullptr;
+		}
+
+		const UScriptStruct* SuppliedDataType = InstanceData->GetScriptStruct();
+		if (!FoundLogic->IsCompatibleDataType(SuppliedDataType))
+		{
+			UE_LOGF(LogMover, Error, "%ls: instance data (%ls) is not compatible with the data type (%ls) expected by modifier logic %ls. Request rejected.",
+				*GetNameSafe(GetOuter()),
+				*GetNameSafe(SuppliedDataType),
+				*GetNameSafe(ExpectedDataType),
+				*FoundLogic->GetClass()->GetName());
+
+			return nullptr;
+		}
+	}
+	else
+	{
+		InstanceData = FMovementModifierInstancedData::MakeDefaultInstance(ExpectedDataType);
+		if (!InstanceData.IsValid())
+		{
+			UE_LOGF(LogMover, Error, "%ls: could not create default instance data of type (%ls) for modifier logic %ls. Request rejected.",
+				*GetNameSafe(GetOuter()),
+				*GetNameSafe(ExpectedDataType),
+				*FoundLogic->GetClass()->GetName());
+
+			return nullptr;
+		}
+	}
+
+	// By class: the simulation binds the activation to its registered logic when it takes the request.
+	const TSharedPtr<FMovementModifierInstance> Modifier = MakeShared<FMovementModifierInstance>(InstanceData.ToSharedRef(), FoundLogic->GetClass());
+	Modifier->SetHandle(FMoverInstanceHandle::Generate());
+	return Modifier;
+}
+
+TArray<TSharedPtr<FMovementModifierInstance>> UMoverSimulation::ConsumeQueuedInstancedMovementModifiers()
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedInstancedMovementModifiers);
+}
+
+void UMoverSimulation::CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle)
+{
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	const int32 NumRemoved = QueuedInstancedMovementModifiers.RemoveAll([&Handle](const TSharedPtr<FMovementModifierInstance>& Modifier)
+		{
+			return Modifier.IsValid() && Modifier->GetHandle() == Handle;
+		});
+
+	if (NumRemoved == 0)
+	{
+		QueuedInstancedModifierCancellations.AddUnique(Handle);
+	}
+}
+
+TArray<FMoverInstanceHandle> UMoverSimulation::ConsumeQueuedInstancedModifierCancellations()
+{
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	return MoveTemp(QueuedInstancedModifierCancellations);
+}
+
+bool UMoverSimulation::HasQueuedInstancedMovementModifierWithTag(FGameplayTag TagToMatch, bool bExactMatch) const
+{
+	return !FindQueuedInstancedModifiersWithTag(TagToMatch, bExactMatch).IsEmpty();
+}
+
+void UMoverSimulation::CancelQueuedInstancedMovementModifiersWithTag(FGameplayTag TagToCancel, bool bExactMatch)
+{
+	const TArray<TSharedPtr<FMovementModifierInstance>> MatchingModifiers = FindQueuedInstancedModifiersWithTag(TagToCancel, bExactMatch);
+	if (MatchingModifiers.IsEmpty())
+	{
+		return;
+	}
+
+	// Removed by identity: anything the simulation drained since the search is no longer queued, and is left to the
+	// simulation's tag cancellation of active features.
+	UE::TRWScopeLock Lock(SimQueueLock, SLT_Write);
+	QueuedInstancedMovementModifiers.RemoveAll([&MatchingModifiers](const TSharedPtr<FMovementModifierInstance>& Modifier)
+		{
+			return MatchingModifiers.Contains(Modifier);
+		});
+}
+
+TArray<TSharedPtr<FMovementModifierInstance>> UMoverSimulation::FindQueuedInstancedModifiersWithTag(FGameplayTag TagToMatch, bool bExactMatch) const
+{
+	TArray<TSharedPtr<FMovementModifierInstance>> QueuedModifiers;
+	{
+		UE::TRWScopeLock Lock(SimQueueLock, SLT_ReadOnly);
+		QueuedModifiers = QueuedInstancedMovementModifiers;
+	}
+
+	// Pair each activation with the logic it will be bound to. The tag queries run after the lock is released, since they
+	// call into logic code.
+	// TODO: Known limitation: once SimQueueLock is released, a simulation ticking on another thread can drain these activations
+	// and bind or activate them (writing their logic and data) while the reads below run. Fix by snapshotting each activation's
+	// logic class and a Clone() of its data under the lock and querying the snapshots, returning the originals only as identities.
+	// Holding the lock across the queries instead would run logic code under it and risk deadlock.
+	TArray<TPair<TSharedPtr<FMovementModifierInstance>, const UMovementModifierLogic*>> ModifiersWithLogic;
+	{
+		UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : QueuedModifiers)
+		{
+			if (Modifier.IsValid())
+			{
+				if (const UMovementModifierLogic* Logic = FindRegisteredModifierObjectOfExactClass(Modifier->GetLogicClass()))
+				{
+					ModifiersWithLogic.Emplace(Modifier, Logic);
+				}
+			}
+		}
+	}
+
+	TArray<TSharedPtr<FMovementModifierInstance>> MatchingModifiers;
+	for (const TPair<TSharedPtr<FMovementModifierInstance>, const UMovementModifierLogic*>& ModifierWithLogic : ModifiersWithLogic)
+	{
+		const FMovementModifierInstancedData* Data = ModifierWithLogic.Key->GetData();
+		const UMovementModifierLogic* Logic = ModifierWithLogic.Value;
+		if (Data && Logic->IsCompatibleDataType(Data->GetScriptStruct()) && Logic->HasGameplayTag(*Data, TagToMatch, bExactMatch))
+		{
+			MatchingModifiers.Add(ModifierWithLogic.Key);
+		}
+	}
+
+	return MatchingModifiers;
 }
 
 // -----------------------------------------------------------------------------
@@ -342,6 +683,158 @@ void UMoverSimulation::CollectRegisteredMoveLogicClasses(TArray<TSubclassOf<ULay
 	for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : RegisteredObjects)
 	{
 		OutMoveLogicClasses.Add(MoveLogicObject->GetClass());
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Instanced movement modifier logic registry
+// -----------------------------------------------------------------------------
+
+void UMoverSimulation::RegisterModifierLogicObject(UMovementModifierLogic* LogicObject)
+{
+	if (!ensure(LogicObject))
+	{
+		return;
+	}
+
+	// Registration callbacks run on the simulation thread, so logic the simulation can't run mustn't be registered either.
+	if (!CanRunModifierLogic(*LogicObject))
+	{
+		UE_LOGF(LogMover, Warning, "%ls: this simulation can't run instanced movement modifier logic %ls (for example, it ticks off the game thread and the logic doesn't support async execution). Registration ignored.",
+			*GetNameSafe(GetOuter()),
+			*LogicObject->GetClass()->GetName());
+
+		return;
+	}
+
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+	PendingModifierRegistrations.Add({ LogicObject, LogicObject->GetClass(), /*bIsRegistration*/ true });
+}
+
+void UMoverSimulation::UnregisterModifierLogicClass(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	if (!LogicClass)
+	{
+		return;
+	}
+
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+	PendingModifierRegistrations.Add({ nullptr, LogicClass.Get(), /*bIsRegistration*/ false });
+}
+
+void UMoverSimulation::ReadRegisteredModifierLogicObjects(TFunctionRef<void(const TArray<TObjectPtr<UMovementModifierLogic>>&)> Func) const
+{
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
+	Func(RegisteredModifierLogic);
+}
+
+bool UMoverSimulation::IsModifierLogicClassRegistered(TSubclassOf<UMovementModifierLogic> LogicClass) const
+{
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
+	return FindRegisteredModifierObjectOfExactClass(LogicClass) != nullptr;
+}
+
+const UMovementModifierLogic* UMoverSimulation::FindRegisteredModifierLogicObject(TSubclassOf<UMovementModifierLogic> RequestedClass) const
+{
+	if (!RequestedClass)
+	{
+		return nullptr;
+	}
+
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
+
+	// Same search order as FindRegisteredMoveLogicObject: registered logic that survives staged changes, then staged
+	// registrations that take effect, in the order they were made.
+	TArray<TObjectPtr<UMovementModifierLogic>> EffectiveLogicObjects;
+	CollectRegisteredModifierLogicObjects(EffectiveLogicObjects);
+
+	const TObjectPtr<UMovementModifierLogic>* Found = EffectiveLogicObjects.FindByPredicate([&RequestedClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+		{
+			return LogicObject->GetClass()->IsChildOf(RequestedClass);
+		});
+
+	return Found ? Found->Get() : nullptr;
+}
+
+void UMoverSimulation::RegisterMissingModifierLogicObjects(TConstArrayView<TObjectPtr<UMovementModifierLogic>> LogicObjects)
+{
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_Write);
+
+	for (const TObjectPtr<UMovementModifierLogic>& LogicObject : LogicObjects)
+	{
+		if (!LogicObject || FindRegisteredModifierObjectOfExactClass(LogicObject->GetClass()))
+		{
+			continue;
+		}
+
+		if (!CanRunModifierLogic(*LogicObject))
+		{
+			UE_LOGF(LogMover, Warning, "%ls: this simulation can't run instanced movement modifier logic %ls, so it isn't carried over.",
+				*GetNameSafe(GetOuter()),
+				*LogicObject->GetClass()->GetName());
+
+			continue;
+		}
+
+		PendingModifierRegistrations.Add({ LogicObject, LogicObject->GetClass(), /*bIsRegistration*/ true });
+	}
+}
+
+TArray<TObjectPtr<UMovementModifierLogic>> UMoverSimulation::CopyRegisteredModifierLogicObjects() const
+{
+	UE::TRWScopeLock Lock(RegistrationLock, SLT_ReadOnly);
+
+	TArray<TObjectPtr<UMovementModifierLogic>> RegisteredObjects;
+	CollectRegisteredModifierLogicObjects(RegisteredObjects);
+	return RegisteredObjects;
+}
+
+UMovementModifierLogic* UMoverSimulation::FindRegisteredModifierObjectOfExactClass(const UClass* LogicClass) const
+{
+	TArray<TObjectPtr<UMovementModifierLogic>> EffectiveLogicObjects;
+	CollectRegisteredModifierLogicObjects(EffectiveLogicObjects);
+
+	const TObjectPtr<UMovementModifierLogic>* Found = EffectiveLogicObjects.FindByPredicate([LogicClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+		{
+			return LogicObject->GetClass() == LogicClass;
+		});
+
+	return Found ? Found->Get() : nullptr;
+}
+
+void UMoverSimulation::CollectRegisteredModifierLogicObjects(TArray<TObjectPtr<UMovementModifierLogic>>& OutLogicObjects) const
+{
+	OutLogicObjects.Reset();
+
+	for (const TObjectPtr<UMovementModifierLogic>& RegisteredLogic : RegisteredModifierLogic)
+	{
+		if (RegisteredLogic)
+		{
+			OutLogicObjects.Add(RegisteredLogic);
+		}
+	}
+
+	// Apply staged changes the same way ApplyPendingModifierRegistrations will: duplicates and destroyed objects are ignored,
+	// removals take effect in order.
+	for (const FPendingModifierRegistration& PendingRegistration : PendingModifierRegistrations)
+	{
+		const UClass* PendingClass = PendingRegistration.LogicClass.Get();
+		const int32 ExistingIndex = OutLogicObjects.IndexOfByPredicate([PendingClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+			{
+				return LogicObject->GetClass() == PendingClass;
+			});
+
+		if (PendingRegistration.bIsRegistration)
+		{
+			if (PendingRegistration.LogicObject && ExistingIndex == INDEX_NONE)
+			{
+				OutLogicObjects.Add(PendingRegistration.LogicObject);
+			}
+		}
+		else if (ExistingIndex != INDEX_NONE)
+		{
+			OutLogicObjects.RemoveAt(ExistingIndex);
+		}
 	}
 }
 
