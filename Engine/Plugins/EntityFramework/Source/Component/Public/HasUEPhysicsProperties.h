@@ -86,10 +86,14 @@ namespace verse
 		bool bPendingUECollisionMaterialRep = false;
 		bool bPendingUseCCDRep = false;
 
-		bool bPendingSleepTypePhysicsActor = false;
+		bool bPendingCollisionProfileNamePhysicsActor = false;
+		bool bPendingGravityEnabledPhysicsActor = false;
+		bool bPendingGravityGroupIndexPhysicsActor = false;
 		bool bPendingLinearEtherDragPhysicsActor = false;
-		bool bPendingUpdateMassPropertiesPhysicsActor = false;
+		bool bPendingMaxAngularVelocityDegsPhysicsActor = false;
+		bool bPendingSleepTypePhysicsActor = false;
 		bool bPendingUECollisionMaterialPhysicsActor = false;
+		bool bPendingUpdateMassPropertiesPhysicsActor = false;
 
 		bool bPendingUpdateMassProperties = false;
 

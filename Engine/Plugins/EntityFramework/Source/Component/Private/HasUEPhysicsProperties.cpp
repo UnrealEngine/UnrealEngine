@@ -124,16 +124,40 @@ namespace verse
 	{
 		// The physics actor should be valid by now, so we need to set some values before the gets.
 		// Safe in closed: physics scene lock is FPhysSceneLockTransactionallySafe (Engine/Source/Runtime/Experimental/Chaos/Public/Framework/Threading.h)
-		if (bPendingSleepTypePhysicsActor)
+		if (bPendingCollisionProfileNamePhysicsActor)
 		{
-			bPendingSleepTypePhysicsActor = false;
-			OnRep_SleepTypeInternal();
+			bPendingCollisionProfileNamePhysicsActor = false;
+			OnRep_CollisionProfileNameInternal();
+		}
+
+		if (bPendingGravityEnabledPhysicsActor)
+		{
+			bPendingGravityEnabledPhysicsActor = false;
+			OnRep_GravityEnabledInternal();
+		}
+
+		if (bPendingGravityGroupIndexPhysicsActor)
+		{
+			bPendingGravityGroupIndexPhysicsActor = false;
+			OnRep_GravityGroupIndexInternal();
 		}
 
 		if (bPendingLinearEtherDragPhysicsActor)
 		{
 			bPendingLinearEtherDragPhysicsActor = false;
 			OnRep_LinearEtherDragInternal();
+		}
+
+		if (bPendingMaxAngularVelocityDegsPhysicsActor)
+		{
+			bPendingMaxAngularVelocityDegsPhysicsActor = false;
+			OnRep_MaxAngularVelocityDegsInternal();
+		}
+
+		if (bPendingSleepTypePhysicsActor)
+		{
+			bPendingSleepTypePhysicsActor = false;
+			OnRep_SleepTypeInternal();
 		}
 
 		if (bPendingUECollisionMaterialPhysicsActor)
@@ -219,8 +243,15 @@ namespace verse
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
-				FBodyInstance& BodyInstance = Body->GetBodyInstance();
-				BodyInstance.SetEnableGravity(GravityEnabledInternal.Get());
+				if (Body->GetPhysicsActor())
+				{
+					FBodyInstance& BodyInstance = Body->GetBodyInstance();
+					BodyInstance.SetEnableGravity(GravityEnabledInternal.Get());
+				}
+				else
+				{
+					bPendingGravityEnabledPhysicsActor = true;
+				}
 			}
 		}
 	}
@@ -267,7 +298,14 @@ namespace verse
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
-				Body->SetGravityGroupIndex(static_cast<uint8>(GravityGroupIndexInternal.Get()));
+				if (Body->GetPhysicsActor())
+				{
+					Body->SetGravityGroupIndex(static_cast<uint8>(GravityGroupIndexInternal.Get()));
+				}
+				else
+				{
+					bPendingGravityGroupIndexPhysicsActor = true;
+				}
 			}
 		}
 	}
@@ -310,8 +348,15 @@ namespace verse
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
-				FBodyInstance& BodyInstance = Body->GetBodyInstance();
-				BodyInstance.SetCollisionProfileName(*VerseStringToFString(CollisionProfileNameInternal.Get()));
+				if (Body->GetPhysicsActor())
+				{
+					FBodyInstance& BodyInstance = Body->GetBodyInstance();
+					BodyInstance.SetCollisionProfileName(*VerseStringToFString(CollisionProfileNameInternal.Get()));
+				}
+				else
+				{
+					bPendingCollisionProfileNamePhysicsActor = true;
+				}
 			}
 		}
 	}
@@ -559,7 +604,14 @@ namespace verse
 		{
 			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
 			{
-				Body->SetMaxAngularVelocityInRadians(FMath::DegreesToRadians(MaxAngularVelocityDegsInternal.Get()));
+				if (Body->GetPhysicsActor())
+				{
+					Body->SetMaxAngularVelocityInRadians(FMath::DegreesToRadians(MaxAngularVelocityDegsInternal.Get()));
+				}
+				else
+				{
+					bPendingMaxAngularVelocityDegsPhysicsActor = true;
+				}
 			}
 		}
 	}
