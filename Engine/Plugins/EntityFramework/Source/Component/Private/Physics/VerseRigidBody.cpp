@@ -184,6 +184,7 @@ namespace verse
 
 	void FVerseRigidBody::AddReferencedObjects(UObject* InOwner, FReferenceCollector& Collector)
 	{
+		Collector.AddReferencedObject(BodySetup, InOwner);
 		if (FBodyInstance* BodyInstance = SharedBodyInstance.Get())
 		{
 			Collector.AddPropertyReferences(FBodyInstance::StaticStruct(), BodyInstance, InOwner);
@@ -206,37 +207,37 @@ namespace verse
 		}
 	}
 
-	FVerseRigidBodySharedPtr FVerseRigidBody::Make(TNotNull<component*> InOwner, TWeakObjectPtr<UBodySetup> BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
+	FVerseRigidBodySharedPtr FVerseRigidBody::Make(TNotNull<component*> InOwner, UBodySetup* BodySetup, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 	{
 		FVerseRigidBody* Body = nullptr;
-		if (ensure(BodySetup.IsValid()) && ensure(BodyInstanceOwner != nullptr))
+		if (ensure(BodySetup != nullptr) && ensure(BodyInstanceOwner != nullptr))
 		{
-			Body = new FVerseRigidBody(InOwner, MoveTemp(BodySetup), BodyInstanceOwner);
+			Body = new FVerseRigidBody(InOwner, BodySetup, BodyInstanceOwner);
 		}
 		return FVerseRigidBodySharedPtr(Body);
 	}
 
-	FVerseRigidBody::FVerseRigidBody(TNotNull<component*> InOwner, TWeakObjectPtr<UBodySetup> InBodySetup, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
+	FVerseRigidBody::FVerseRigidBody(TNotNull<component*> InOwner, UBodySetup* InBodySetup, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 		: Owner(InOwner)
 		, PhysicsScene()
 		, SharedBodyInstance(MakeShared<FBodyInstance>())
-		, BodySetup(MoveTemp(InBodySetup))
+		, BodySetup(InBodySetup)
 		, BodyInstanceOwner(InBodyInstanceOwner)
 		, ChaosUserData(MakeShared<FEntityComponentChaosData>(InOwner))
 	{
 		FBodyInstance& BodyInstance = GetBodyInstance();
 
 		// The initial collision profile comes from the settings in the mesh editor, stored on DefaultInstance
-		if (const UBodySetup* ResolvedBodySetup = BodySetup.Get())
+		if (BodySetup != nullptr)
 		{
-			if (ResolvedBodySetup->DefaultInstance.GetCollisionProfileName() != UCollisionProfile::CustomCollisionProfileName)
+			if (BodySetup->DefaultInstance.GetCollisionProfileName() != UCollisionProfile::CustomCollisionProfileName)
 			{
-				BodyInstance.SetCollisionProfileName(ResolvedBodySetup->DefaultInstance.GetCollisionProfileName());
+				BodyInstance.SetCollisionProfileName(BodySetup->DefaultInstance.GetCollisionProfileName());
 			}
 			else
 			{
-				BodyInstance.SetResponseToChannels(ResolvedBodySetup->DefaultInstance.GetResponseToChannels());
-				BodyInstance.SetObjectType(ResolvedBodySetup->DefaultInstance.GetObjectType());
+				BodyInstance.SetResponseToChannels(BodySetup->DefaultInstance.GetResponseToChannels());
+				BodyInstance.SetObjectType(BodySetup->DefaultInstance.GetObjectType());
 			}
 		}
 
@@ -390,15 +391,14 @@ namespace verse
 			return;
 		}
 
-		UBodySetup* ResolvedBodySetup = BodySetup.Get();
-		if (!IsValid(ResolvedBodySetup))
+		if (!IsValid(BodySetup))
 		{
 			return;
 		}
 
 		// Initialization may be deferred to Mass so assigning the values now since
 		// external calls must be able to access the BodySetup (e.g., GetCollidable from has_collision interface)
-		BodyInstance.BodySetup = ResolvedBodySetup;
+		BodyInstance.BodySetup = BodySetup;
 
 		ApplyInteractionTraceResponse();
 
@@ -433,7 +433,7 @@ namespace verse
 			false,		// bStaticPhysics
 			false);		// bPhysicsTypeDeterminesSimulation
 
-		BodyInstance.InitBody(ResolvedBodySetup, ValidatedBodyTransform,
+		BodyInstance.InitBody(BodySetup, ValidatedBodyTransform,
 			nullptr,	// PrimitiveComponent 
 			Owner,		// SourceObject
 			PhysicsScene->GetFPhysScene(),
@@ -764,9 +764,9 @@ namespace verse
 		return GetBodyInstance().GetPhysicsActor();
 	}
 
-	const UBodySetup* FVerseRigidBody::GetBodySetup() const
+	TObjectPtr<const UBodySetup> FVerseRigidBody::GetBodySetup() const
 	{
-		return BodySetup.Get();
+		return BodySetup;
 	}
 
 	void FVerseRigidBody::VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor)
