@@ -325,9 +325,15 @@ TArray<UObject*> URigVMBlueprint::GetArchetypeInstances(bool bIncludeCDO, bool b
 
 FRigVMDebugInfo& URigVMBlueprint::GetDebugInfo()
 {
-	URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
-	URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false));
-	return CDO->GetDebugInfo();
+	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
+	{
+		if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false)))
+		{
+			return CDO->GetDebugInfo();
+		}
+	}
+	static FRigVMDebugInfo Empty = FRigVMDebugInfo();
+	return Empty;
 }
 
 URigVMHost* URigVMBlueprint::CreateRigVMHostSuper(UObject* InOuter, FName InName, EObjectFlags InFlags)
@@ -422,7 +428,7 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedStructGuidToPathN
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
 		const bool bCreateCDO = !IsAsyncLoading();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
+		URigVMHost* CDO = RigClass ? Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)) : nullptr;
 		if (CDO)
 		{
 			return CDO->UserDefinedStructGuidToPathName;
@@ -437,7 +443,7 @@ TMap<FString, FSoftObjectPath>& URigVMBlueprint::GetUserDefinedEnumToPathName(bo
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
 		const bool bCreateCDO = !IsAsyncLoading();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
+		URigVMHost* CDO = RigClass ? Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)) : nullptr;
 		if (CDO)
 		{
 			return CDO->UserDefinedEnumToPathName;
@@ -452,7 +458,7 @@ TSet<TObjectPtr<UObject>>& URigVMBlueprint::GetUserDefinedTypesInUse(bool bFromC
 	{
 		URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass();
 		const bool bCreateCDO = !IsAsyncLoading();
-		URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */));
+		URigVMHost* CDO = RigClass ? Cast<URigVMHost>(RigClass->GetDefaultObject(bCreateCDO /* create if needed */)) : nullptr;
 		if (CDO)
 		{
 			return CDO->UserDefinedTypesInUse;
