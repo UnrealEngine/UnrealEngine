@@ -39,6 +39,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/Crc.h"
 #include "Windows/WindowsD3D.h"
 
 #pragma comment(lib, "wininet.lib")
@@ -409,6 +410,15 @@ void FWindowsConfigRules::SetStandardPredefinedVars()
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_TotalVirtualGB"), TotalVirtualGB);
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsHandheld"), FWindowsPlatformMisc::IsDeviceGamingHandheld() ? TEXT("1") : TEXT("0"));
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_IsWine"), FWindowsPlatformMisc::IsWine() ? TEXT("1") : TEXT("0"));
+
+	// Stable per-device bucket in [0..9999] for percentage rollouts, e.g. CMP_Less "500" = first 5% of devices.
+	// Unset when no persistent machine id is available so bucket conditions fail closed.
+	const FString LoginId = FPlatformMisc::GetLoginId();
+	if (!LoginId.IsEmpty())
+	{
+		PredefinedConfigRuleVars.Emplace(TEXT("SRC_DeviceBucket"), FString::FromInt(FCrc::StrCrc32(*LoginId) % 10000));
+	}
+
 
 	const FWindowsGPUInfo GPUInfo = FWindowsD3D::GetExpectedGPUInfo();
 	PredefinedConfigRuleVars.Emplace(TEXT("SRC_ExpectedGPUVendorId"), FString::Printf(TEXT("%u"), GPUInfo.VendorId));
