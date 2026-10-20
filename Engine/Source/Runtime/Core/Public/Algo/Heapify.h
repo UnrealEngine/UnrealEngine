@@ -41,7 +41,7 @@ namespace Algo
 	 * @param Range			The range to heapify.
 	 * @param Projection	The projection to apply to the elements.
 	 */
-	template <typename RangeType, typename ProjectionType, typename PredicateType>
+	template <typename RangeType, typename ProjectionType>
 	UE_REWRITE void HeapifyBy(RangeType&& Range, ProjectionType Projection)
 	{
 		AlgoImpl::HeapifyInternal(GetData(Range), GetNum(Range), Projection, TLess<>());
