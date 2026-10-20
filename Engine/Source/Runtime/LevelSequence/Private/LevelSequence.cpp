@@ -873,6 +873,12 @@ FGuid ULevelSequence::FindOrAddBinding(UObject* InObject)
 		return FGuid();
 	}
 
+	if (!MovieScene)
+	{
+		UE_LOGF(LogLevelSequence, Error, "Unable to possess object '%ls' because sequence '%ls' has no movie scene.", *InObject->GetName(), *GetName());
+		return FGuid();
+	}
+
 	AActor* Actor = Cast<AActor>(InObject);
 	if (Actor && Actor->ActorHasTag("SequencerActor"))
 	{
