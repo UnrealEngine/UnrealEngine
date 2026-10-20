@@ -5215,7 +5215,7 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 		TArray<const UNiagaraScript*> CompiledScripts;
 		
 		FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(OwningSystem, *OuterInputNode, EmitterHandle, CompiledScripts);
-		if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for data interface input node. System(%s) Interface(%s)"), *OwningSystem.GetName(), *EditorDataInterfaceInstance.GetFullName()))
+		if (CompiledScripts.Num() > 0)
 		{
 			for (const UNiagaraScript* CompiledScript : CompiledScripts)
 			{
@@ -5236,6 +5236,11 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 					}
 				}
 			}
+		}
+		else
+		{
+			// Duplicated, transient and disconnected input nodes have no compiled script behind them, so callers are expected to handle the failure.
+			UE_LOGF(LogNiagaraEditor, Verbose, "Could not find compiled scripts for data interface input node. System(%ls) Interface(%ls)", *OwningSystem.GetName(), *EditorDataInterfaceInstance.GetFullName());
 		}
 	}
 	UNiagaraNodeFunctionCall* OuterFunctionCall = EditorDataInterfaceInstance.GetTypedOuter<UNiagaraNodeFunctionCall>();
