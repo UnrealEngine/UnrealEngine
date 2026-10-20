@@ -177,7 +177,7 @@ FString GetBindingLabel(const FUAFPropertyBinding& Binding)
 {
 	if (Binding.SourceType == EUAFBindingSourceType::Function)
 	{
-		return Binding.SourceFunction.GetDebugName();
+		return Binding.FunctionCall.GetDebugName();
 	}
 
 	FString Label = GetVariableLeafName(Binding.SourceVariable);
@@ -217,7 +217,7 @@ void GetBindableContainerName(const FBindableValueBase& Bindable, FText& OutName
 	if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
 	{
 		SourceObject = Binding->SourceType == EUAFBindingSourceType::Function
-			? Binding->SourceFunction.GetObject().Get()
+			? Binding->FunctionCall.GetObject().Get()
 			: Binding->SourceVariable.GetObject().Get();
 	}
 

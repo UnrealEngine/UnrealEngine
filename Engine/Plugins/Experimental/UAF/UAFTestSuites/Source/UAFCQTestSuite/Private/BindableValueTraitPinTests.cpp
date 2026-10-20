@@ -455,7 +455,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(StaleHeader, FunctionAsset);
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(StaleHeader, FunctionAsset));
 
 				FBindableBool Bound(true);
 				Bound.SetBinding(MoveTemp(Binding));
@@ -532,6 +532,47 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
 				ASSERT_THAT(IsNotNull(Value.GetBinding()));
 				ASSERT_THAT(IsTrue(Value.GetBinding()->SourceVariable.GetName() == FName("LegacyVar")));
+			});
+	}
+
+	// A trait pin default saved before a binding's function source became an FUAFFunctionCall still loads its function.
+	TEST_METHOD(FBindableBool_OldFunctionReferenceTextInPinDefault_LoadsFunction)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
+			{
+				CreateAnimNextAnimationGraph();
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait"), [&]()
+			{
+				AddTestTrait();
+			})
+			.Then(TEXT("Write a binding with an old function reference into the pin default and read it back"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				FRigVMGraphFunctionHeader Header;
+				Header.Name = TEXT("OldFunction");
+				Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+				const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+
+				FString ReferenceText;
+				FAnimNextFunctionReference::StaticStruct()->ExportText(ReferenceText, &Reference, nullptr, nullptr, PPF_None, nullptr);
+				const FString OldText = FString::Printf(TEXT("(ConstantValue=True,Binding=%s(SourceFunction=%s,SourceType=Function))"),
+					*FUAFPropertyBinding::StaticStruct()->GetPathName(), *ReferenceText);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), OldText)));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsNotNull(Value.GetBinding()));
+				ASSERT_THAT(IsTrue(Value.GetBinding()->SourceType == EUAFBindingSourceType::Function));
+				ASSERT_THAT(IsTrue(Value.GetBinding()->FunctionCall.GetFunction() == Reference));
 			});
 	}
 
@@ -658,7 +699,7 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(StaleHeader, AnimNextAnimationGraph);
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(StaleHeader, AnimNextAnimationGraph));
 
 				FBindableBool Bound(true);
 				Bound.SetBinding(MoveTemp(Binding));

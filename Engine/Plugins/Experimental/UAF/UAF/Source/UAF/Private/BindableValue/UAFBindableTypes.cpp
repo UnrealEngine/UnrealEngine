@@ -184,11 +184,11 @@ namespace UE::UAF::Private
 		FUAFScriptComponent* ScriptComponent = Instance.TryGetComponent<FUAFScriptComponent>();
 		if (ScriptComponent == nullptr)
 		{
-			UE_LOGF(LogAnimation, Warning, "TryResolveFunctionBinding: instance has no script component to dispatch '%ls'.", *Binding.SourceFunction.GetDebugName());
+			UE_LOGF(LogAnimation, Warning, "TryResolveFunctionBinding: instance has no script component to dispatch '%ls'.", *Binding.FunctionCall.GetDebugName());
 			return false;
 		}
 
-		return ScriptComponent->CallFunction(FFunctionCall::ReturnValueFunctionCall(Binding.SourceFunction, ReturnValue));
+		return Binding.FunctionCall.Call(Instance, *ScriptComponent, MakeArrayView(&ReturnValue, 1));
 	}
 
 	/**
@@ -241,7 +241,7 @@ namespace UE::UAF::Private
 			}
 		case EUAFBindingSourceType::Function:
 			{
-				if (Binding->SourceFunction.IsNone())
+				if (Binding->FunctionCall.IsNone())
 				{
 					return ConstantValue;
 				}
@@ -395,7 +395,7 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 		}
 	case EUAFBindingSourceType::Function:
 		{
-			if (ResolvedBinding.SourceFunction.IsNone())
+			if (ResolvedBinding.FunctionCall.IsNone())
 			{
 				return ConstantValue;
 			}
@@ -437,7 +437,7 @@ void FBindableStruct::GetValueToMem(
 				&& UE::UAF::Private::ResolveSubStructPropertyToMem(*OptBinding, ExpectedStruct, OutMem, *Instance);
 			break;
 		case EUAFBindingSourceType::Function:
-			bResolved = !OptBinding->SourceFunction.IsNone()
+			bResolved = !OptBinding->FunctionCall.IsNone()
 				&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::StructReturnValue(ExpectedStruct, OutMem));
 			break;
 		default:
@@ -517,7 +517,7 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 		}
 	case EUAFBindingSourceType::Function:
 		{
-			if (OptBinding->SourceFunction.IsNone())
+			if (OptBinding->FunctionCall.IsNone())
 			{
 				return ConstantValue;
 			}
@@ -726,7 +726,7 @@ void FBindableContainer::GetValueToMem(FUAFAssetInstance* Instance, void* OutMem
 				&& UE::UAF::Private::ResolveSubPropertyToMem(*OptBinding, ValueProperty, OutMem, *Instance);
 			break;
 		case EUAFBindingSourceType::Function:
-			bResolved = !OptBinding->SourceFunction.IsNone()
+			bResolved = !OptBinding->FunctionCall.IsNone()
 				&& UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(ValueProperty, OutMem));
 			break;
 		default:
@@ -1021,7 +1021,7 @@ static void ImportLegacyBindingText(const FString& BindingText, TInstancedStruct
 	}
 
 	FUAFPropertyBinding& ImportedBinding = OutBinding.InitializeAs();
-	FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText, &ImportedBinding, nullptr, PortFlags, ErrorText != nullptr ? ErrorText : GLog, TEXT("FUAFPropertyBinding"), /*bAllowNativeOverride=*/false);
+	FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText, &ImportedBinding, nullptr, PortFlags, ErrorText != nullptr ? ErrorText : GLog, TEXT("FUAFPropertyBinding"));
 }
 
 /** Advances Buffer past the outermost (...) struct text. */

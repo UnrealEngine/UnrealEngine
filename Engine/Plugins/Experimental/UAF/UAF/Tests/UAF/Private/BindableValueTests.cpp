@@ -91,7 +91,7 @@ namespace
 		FRigVMGraphFunctionHeader DummyHeader;
 		DummyHeader.Name = TEXT("TestFunction");
 		DummyHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
-		Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr);
+		Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr));
 		return Binding;
 	}
 
@@ -826,7 +826,7 @@ TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", 
 {
 	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
 
-	// When a Function binding has a valid (non-None) SourceFunction but resolution fails
+	// When a Function binding has a valid (non-None) FunctionCall but resolution fails
 	// (e.g. no RigVM component), the result must be ConstantValue — not zero.
 	// This catches the bug where zero-init of Out leaked through on failed resolution.
 	FBindableFloat Field;
@@ -841,7 +841,7 @@ TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", 
 	FRigVMGraphFunctionHeader FakeHeader;
 	FakeHeader.Name = TEXT("FakeFunction");
 	FakeHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
-	FuncBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr);
+	FuncBinding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr));
 	Field.SetBinding(MoveTemp(FuncBinding));
 
 	REQUIRE(Field.HasBinding());
@@ -860,7 +860,7 @@ TEST_CASE("FBindableBool.FunctionBindingWithNoneRefFallsBack", "[UAF][unit][Must
 	// Function binding with an IsNone reference
 	FUAFPropertyBinding EmptyFunctionBinding;
 	EmptyFunctionBinding.SourceType = EUAFBindingSourceType::Function;
-	// SourceFunction intentionally default-constructed (IsNone() == true)
+	// FunctionCall intentionally default-constructed (IsNone() == true)
 	Field.SetBinding(MoveTemp(EmptyFunctionBinding));
 
 	REQUIRE(Field.HasBinding());

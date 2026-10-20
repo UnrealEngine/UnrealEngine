@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAFAssetInstance.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UObject/PropertyPortFlags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFCallFunctionNode)
 
@@ -32,23 +33,24 @@ namespace UE::UAF
 			return nullptr;
 		}
 		
-		static bool CallFunction(FUAFAnimGraphUpdateContext& Context, const FAnimNextFunctionReference& FunctionReference, bool bEnableWarnings)
+		static bool CallFunction(FUAFAnimGraphUpdateContext& Context, const FUAFFunctionCall& FunctionCall, bool bEnableWarnings)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_AnimNext_CallFunction);
 
-			FUAFScriptComponent* ScriptComponent = Private::FindCallFunctionScriptComponent(Context.GetVariablesOwner());
+			FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+			FUAFScriptComponent* ScriptComponent = Private::FindCallFunctionScriptComponent(VariablesOwner);
 			if (ScriptComponent == nullptr)
 			{
 				// PreUpdate and PostUpdate run every frame, so warn once rather than once per frame
 				if (bEnableWarnings)
 				{
-					UE_LOGF(LogAnimation, Warning, "FUAFCallFunctionNode: no script component is reachable to dispatch '%ls'.", *FunctionReference.GetDebugName());
+					UE_LOGF(LogAnimation, Warning, "FUAFCallFunctionNode: no script component is reachable to dispatch '%ls'.", *FunctionCall.GetDebugName());
 				}
 				return false;
 			}
 
 			// Fire and forget: no input args, no return value consumption
-			ScriptComponent->CallFunction(FFunctionCall::VoidFunctionCall(FunctionReference));
+			FunctionCall.Call(*VariablesOwner, *ScriptComponent, {});
 			return true;
 		}
 	}
@@ -74,12 +76,12 @@ namespace UE::UAF
 
 	void FUAFCallFunctionNode::CallFunctionForMatchingSite(FUAFAnimGraphUpdateContext& Context, EUAFCallFunctionSite InCallSite)
 	{
-		if (Desc.CallSite != InCallSite || Desc.FunctionReference.IsNone())
+		if (Desc.CallSite != InCallSite || Desc.FunctionCall.IsNone())
 		{
 			return;
 		}
 		
-		bool bSuccess = Private::CallFunction(Context, Desc.FunctionReference, !bHasWarnedMissingScriptComponent);
+		bool bSuccess = Private::CallFunction(Context, Desc.FunctionCall, !bHasWarnedMissingScriptComponent);
 		
 		// disable warnings in following calls once we've fail once.
 		bHasWarnedMissingScriptComponent = !bSuccess;
@@ -105,9 +107,9 @@ namespace UE::UAF
 	{
 		if (CallSite == EUAFCallFunctionSite::OnCreate)
 		{
-			if (!FunctionReference.IsNone())
+			if (!FunctionCall.IsNone())
 			{
-				Private::CallFunction(Context, FunctionReference, true);
+				Private::CallFunction(Context, FunctionCall, true);
 			}
 
 			// The call is already done, so the branch collapses onto its input rather than keeping
@@ -117,4 +119,37 @@ namespace UE::UAF
 
 		return MakeAnimNode<FUAFCallFunctionNode>(Context, *this);
 	}
+
+#if WITH_EDITORONLY_DATA
+	void FUAFCallFunctionNodeDesc::PostSerialize(const FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			UpgradeDeprecatedFunction();
+		}
+	}
+
+	bool FUAFCallFunctionNodeDesc::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+	{
+		// Skip the native callback to avoid recursion.
+		const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags | PPF_UseDeprecatedProperties, ErrorText, StaticStruct()->GetName(), /*bAllowNativeOverride*/ false);
+		if (Result == nullptr)
+		{
+			return false;
+		}
+
+		Buffer = Result;
+		UpgradeDeprecatedFunction();
+		return true;
+	}
+
+	void FUAFCallFunctionNodeDesc::UpgradeDeprecatedFunction()
+	{
+		if (!FunctionReference_DEPRECATED.IsNone())
+		{
+			FunctionCall = FUAFFunctionCall(FunctionReference_DEPRECATED);
+			FunctionReference_DEPRECATED.Reset();
+		}
+	}
+#endif
 }

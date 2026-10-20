@@ -1472,13 +1472,34 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		}
 	});
 
-	// Backwards compat for standalone function calls (trait CallFunction, StateTree-task/condition)
-	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportBindingDiagnostic, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	// Function calls outside a binding, such as the anim tree call function node.
+	ForEachBindingProperty<FUAFFunctionCall>([&ReportBindingDiagnostic, ThisAsset](const FUAFFunctionCall& InCall, const FUAFBindingSite& InSite)
 	{
 		// A binding's function source is validated with its binding above
 		const FProperty* SiteProperty = InSite.GetProperty();
 		const bool bIsBindingSource = SiteProperty != nullptr && SiteProperty->GetOwnerStruct() == FUAFPropertyBinding::StaticStruct();
-		if (bIsBindingSource || InReference.IsNone())
+		if (bIsBindingSource || InCall.IsNone())
+		{
+			return;
+		}
+
+		FName ResolvedFunctionName;
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionReference(InCall.GetFunction(), ThisAsset, &ResolvedFunctionName);
+		if (ValidationResult != EBindingValidationResult::Valid)
+		{
+			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InCall.GetDebugName() : ResolvedFunctionName.ToString();
+			const FText MessageText = FText::Format(LOCTEXT("FunctionCallInvalid", "Function call '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			ReportBindingDiagnostic(InSite, MessageText);
+		}
+	});
+
+	// Backwards compat for standalone function references (trait CallFunction, StateTree RigVM task/condition)
+	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportBindingDiagnostic, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	{
+		// A function call's reference is validated with its call or binding above
+		const FProperty* SiteProperty = InSite.GetProperty();
+		const bool bIsInFunctionCall = SiteProperty != nullptr && SiteProperty->GetOwnerStruct() == FUAFFunctionCall::StaticStruct();
+		if (bIsInFunctionCall || InReference.IsNone())
 		{
 			return;
 		}

@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextFunctionReference.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
+#include "UAF/AnimNodes/UAFCallFunctionNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 
@@ -240,6 +242,24 @@ namespace UE::UAF
 			return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
 		}
 #endif
+	};
+
+	/**
+	 * FUAFLegacyCallFunctionTestNodeDesc
+	 *
+	 * The layout FUAFCallFunctionNodeDesc had before its function reference became an FUAFFunctionCall, so a test can
+	 * write data the way an older asset stored it.
+	 */
+	USTRUCT(meta = (Hidden))
+	struct FUAFLegacyCallFunctionTestNodeDesc : public FUAFModifierAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		FAnimNextFunctionReference FunctionReference;
+
+		UPROPERTY()
+		EUAFCallFunctionSite CallSite = EUAFCallFunctionSite::OnCreate;
 	};
 
 	/**

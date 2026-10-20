@@ -51,7 +51,7 @@ FUAFPropertyBinding MakeFunctionBinding(FName InFunctionName, const UUAFRigVMAss
 {
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset));
 	return Binding;
 }
 
@@ -64,7 +64,7 @@ FUAFPropertyBinding MakeFunctionBindingWithGuid(FName InFunctionName, const UUAF
 	FRigVMGraphFunctionHeader TempHeader;
 	TempHeader.Name = InFunctionName;
 	TempHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), UUAFTestBlueprintLibrary::GetFunctionGuid(InAsset, InFunctionName));
-	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(TempHeader, InAsset);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(TempHeader, InAsset));
 
 	return Binding;
 }
@@ -184,7 +184,7 @@ TEST_CLASS(FBindableValueValidationTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("NonExistentFunction")), Asset);
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("NonExistentFunction")), Asset));
 
 				const EValidation Result = FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<float>(), Asset);
 

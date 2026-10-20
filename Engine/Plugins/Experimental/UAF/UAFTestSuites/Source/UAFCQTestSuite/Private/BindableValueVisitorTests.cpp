@@ -71,7 +71,7 @@ FUAFPropertyBinding MakeFunctionBinding()
 
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, nullptr));
 	return Binding;
 }
 
@@ -82,10 +82,10 @@ FUAFPropertyBinding MakeVariableBinding()
 	return Binding;
 }
 
-bool IsBindingMember(const FVisitedNode& InNode)
+bool IsMemberOf(const FVisitedNode& InNode, const UStruct* InOwnerStruct)
 {
 	const FProperty* Property = InNode.Site.GetProperty();
-	return Property != nullptr && Property->GetOwnerStruct() == FUAFPropertyBinding::StaticStruct();
+	return Property != nullptr && Property->GetOwnerStruct() == InOwnerStruct;
 }
 
 } // anonymous namespace
@@ -140,14 +140,24 @@ TEST_CLASS(FBindableValueVisitorTests, "Animation.UAF.Functional")
 					ASSERT_THAT(IsNotNull(FindSingleNode(Bindings, Alpha->GetBinding())));
 				}
 
-				// Function references: every binding holds one, reported once as a member of its binding
+				// Function calls: every binding holds one, reported once as a member of its binding
+				const TArray<FVisitedNode> Calls = VisitNodes(Root, FUAFFunctionCall::StaticStruct());
+				ASSERT_THAT(AreEqual(2, Calls.Num()));
+				for (const FBindableFloat* Alpha : Alphas)
+				{
+					const FVisitedNode* Node = FindSingleNode(Calls, &Alpha->GetBinding()->FunctionCall);
+					ASSERT_THAT(IsNotNull(Node));
+					ASSERT_THAT(IsTrue(IsMemberOf(*Node, FUAFPropertyBinding::StaticStruct())));
+				}
+
+				// Function references: every call holds one, reported once as a member of its call
 				const TArray<FVisitedNode> References = VisitNodes(Root, FAnimNextFunctionReference::StaticStruct());
 				ASSERT_THAT(AreEqual(2, References.Num()));
 				for (const FBindableFloat* Alpha : Alphas)
 				{
-					const FVisitedNode* Node = FindSingleNode(References, &Alpha->GetBinding()->SourceFunction);
+					const FVisitedNode* Node = FindSingleNode(References, &Alpha->GetBinding()->FunctionCall.GetFunction());
 					ASSERT_THAT(IsNotNull(Node));
-					ASSERT_THAT(IsTrue(IsBindingMember(*Node)));
+					ASSERT_THAT(IsTrue(IsMemberOf(*Node, FUAFFunctionCall::StaticStruct())));
 				}
 			});
 	}

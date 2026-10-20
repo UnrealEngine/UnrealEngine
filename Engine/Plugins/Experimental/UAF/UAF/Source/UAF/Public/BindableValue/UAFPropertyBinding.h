@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AnimNextFunctionReference.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "PropertyBindingPath.h"
 #include "Variables/AnimNextVariableReference.h"
 
@@ -53,11 +53,21 @@ struct FUAFPropertyBinding
 	 * Used only when SourceType is Function.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Binding")
-	FAnimNextFunctionReference SourceFunction;
+	FUAFFunctionCall FunctionCall;
 
 	/** How to source the bound value. */
 	UPROPERTY(EditAnywhere, Category = "Binding")
 	EUAFBindingSourceType SourceType = EUAFBindingSourceType::Variable;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (SkipBindingTraversal))
+	FAnimNextFunctionReference SourceFunction_DEPRECATED;
+
+	void PostSerialize(const FArchive& Ar);
+
+	// Imports with deprecated properties included, so text saved before FunctionCall existed still loads its function.
+	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
 
 #if WITH_EDITOR
 	bool operator==(const FUAFPropertyBinding& Other) const
@@ -71,7 +81,7 @@ struct FUAFPropertyBinding
 			case EUAFBindingSourceType::SubProperty:
 				return SourceVariable == Other.SourceVariable && SubPropertyPath == Other.SubPropertyPath;
 			case EUAFBindingSourceType::Function:
-				return SourceFunction == Other.SourceFunction;
+				return FunctionCall == Other.FunctionCall;
 			}
 		}
 	
@@ -83,7 +93,7 @@ struct FUAFPropertyBinding
 	{
 		if (SourceType == EUAFBindingSourceType::Function)
 		{
-			return SourceFunction.GetDebugName();
+			return FunctionCall.GetDebugName();
 		}
 
 		FString Label = SourceVariable.GetName().ToString();
@@ -102,7 +112,7 @@ struct FUAFPropertyBinding
 		{
 		case EUAFBindingSourceType::Function:
 			{
-				return SourceFunction.GetObject().Get();
+				return FunctionCall.GetObject().Get();
 			}
 		case EUAFBindingSourceType::Variable:
 		case EUAFBindingSourceType::SubProperty:
@@ -114,4 +124,21 @@ struct FUAFPropertyBinding
 		return nullptr;
 	}
 #endif
+
+private:
+#if WITH_EDITORONLY_DATA
+	void UpgradeDeprecatedFunction();
+#endif
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FUAFPropertyBinding> : public TStructOpsTypeTraitsBase2<FUAFPropertyBinding>
+{
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+};
+#endif

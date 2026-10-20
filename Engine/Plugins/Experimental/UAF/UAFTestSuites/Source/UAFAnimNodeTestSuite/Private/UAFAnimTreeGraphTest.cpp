@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AnimNextFunctionReference.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
@@ -30,6 +31,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/UAFApplyAdditiveNode.h"
 #include "UAF/AnimNodes/UAFAssetPlayerNode.h"
+#include "UAF/AnimNodes/UAFCallFunctionNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
@@ -1273,6 +1275,71 @@ namespace UE::UAF::AnimNode::Tests
 				FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFDeprecatedChildTestNodeDesc>(Old), {}), /*bWriteDeprecated*/ true);
 
 			TestTrue(TEXT("A child in a deprecated member is asked"), GetMovedChild(Loaded) == FUAFUpgradedTestNodeDesc::StaticStruct());
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_CallFunctionLoadsOldData, "Animation.AnimNext.Editor.AnimTree.CallFunctionLoadsOldData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_CallFunctionLoadsOldData::RunTest(const FString& InParameters)
+	{
+		const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromEventName(FName("OldFunction"), nullptr);
+
+		FUAFLegacyCallFunctionTestNodeDesc OldDesc;
+		OldDesc.FunctionReference = Reference;
+		OldDesc.CallSite = EUAFCallFunctionSite::PreUpdate;
+		OldDesc.Input = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
+
+		auto IsLoadedFromOldDesc = [&Reference](const FUAFCallFunctionNodeDesc* Desc)
+			{
+				return Desc != nullptr
+					&& Desc->FunctionCall.GetFunction() == Reference
+					&& Desc->CallSite == EUAFCallFunctionSite::PreUpdate
+					&& Desc->Input.GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct();
+			};
+
+		// Tagged binary data, which is how an asset stores its tree
+		{
+			TArray<uint8> Bytes;
+			{
+				FMemoryWriter Writer(Bytes);
+				FObjectAndNameAsStringProxyArchive SaveProxy(Writer, /*bInLoadIfFindFails*/ false);
+				FUAFLegacyCallFunctionTestNodeDesc::StaticStruct()->SerializeItem(SaveProxy, &OldDesc, nullptr);
+			}
+
+			// SerializeItem rather than SerializeTaggedProperties, because only SerializeItem runs PostSerialize
+			FUAFCallFunctionNodeDesc Loaded;
+			FMemoryReader Reader(Bytes);
+			FObjectAndNameAsStringProxyArchive LoadProxy(Reader, /*bInLoadIfFindFails*/ false);
+			FUAFCallFunctionNodeDesc::StaticStruct()->SerializeItem(LoadProxy, &Loaded, nullptr);
+
+			TestTrue(TEXT("Binary data keeps the function, the call site and the input"), IsLoadedFromOldDesc(&Loaded));
+		}
+
+		// Text is the load path for a Run Anim Node pin default and for pasted nodes
+		{
+			FUAFAnimNodeDescEx Source;
+			Source.SetBase(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFLegacyCallFunctionTestNodeDesc>(OldDesc));
+
+			FString Text;
+			FUAFAnimNodeDescEx::StaticStruct()->ExportText(Text, &Source, &Source, nullptr, PPF_None, nullptr);
+
+			// The old type wrote the same fields under its own name
+			const FString LegacyPath = FUAFLegacyCallFunctionTestNodeDesc::StaticStruct()->GetPathName();
+			if (!TestTrue(TEXT("The text holds the old layout"), Text.Contains(LegacyPath)))
+			{
+				return false;
+			}
+			Text.ReplaceInline(*LegacyPath, *FUAFCallFunctionNodeDesc::StaticStruct()->GetPathName());
+
+			FUAFAnimNodeDescEx Imported;
+			const TCHAR* Buffer = *Text;
+			FStringOutputDevice ImportErrors;
+			TestTrue(TEXT("The old text imports"), Imported.ImportTextItem(Buffer, PPF_None, nullptr, &ImportErrors));
+			TestTrue(TEXT("The old text imports without error"), ImportErrors.IsEmpty());
+			TestTrue(TEXT("Text import keeps the stored node"), IsLoadedFromOldDesc(Imported.GetBase().GetPtr<FUAFCallFunctionNodeDesc>()));
+			TestTrue(TEXT("Text import keeps the baked node"), IsLoadedFromOldDesc(Imported.Get().GetPtr<FUAFCallFunctionNodeDesc>()));
 		}
 
 		return true;

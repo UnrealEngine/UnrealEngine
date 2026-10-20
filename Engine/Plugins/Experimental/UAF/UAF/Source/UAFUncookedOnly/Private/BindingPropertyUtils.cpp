@@ -169,6 +169,7 @@ void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, co
 	const bool bIsBindable = InStructType->IsChildOf(FBindableValueBase::StaticStruct());
 	const bool bIsBindingType = bIsBindable
 		|| InStructType == FAnimNextFunctionReference::StaticStruct()
+		|| InStructType == FUAFFunctionCall::StaticStruct()
 		|| InStructType == FUAFPropertyBinding::StaticStruct()
 		|| InStructType == FUAFOutputPropertyBinding::StaticStruct();
 	if (!bIsBindingType || !InStructType->IsChildOf(InMatchType))
@@ -519,7 +520,7 @@ FAnimNextParamType BindingPropertyUtils::Validation::GetBindingValueType(const F
 	    }
 	case EUAFBindingSourceType::Function:
 	    {
-		    return GetFunctionReturnType(FUtils::ResolveFunctionHeader(InBinding.SourceFunction));
+		    return GetFunctionReturnType(FUtils::ResolveFunctionHeader(InBinding.FunctionCall.GetFunction()));
 	    }
 	}
 
@@ -778,7 +779,7 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 	    }
 	case EUAFBindingSourceType::Function:
 	    {
-		    return ValidateFunctionBinding(InBinding.SourceFunction, InTargetType, InUsingAsset, OutResolvedFunctionName, OutSourceType);
+		    return ValidateFunctionBinding(InBinding.FunctionCall.GetFunction(), InTargetType, InUsingAsset, OutResolvedFunctionName, OutSourceType);
 	    }
 	}
 

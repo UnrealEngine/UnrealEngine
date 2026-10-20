@@ -104,6 +104,7 @@
 #include "BindableValue/UAFBindableValueCustomization.h"
 #include "BindableValue/UAFBindableOutputCustomization.h"
 #include "BindableValue/UAFBindableOutputTypes.h"
+#include "BindableValue/UAFFunctionCallCustomization.h"
 #include "UAF/AbstractSkeleton/LabelBindingCustomization.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "Editor.h"
@@ -305,7 +306,12 @@ void FAnimNextEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"UAFBoneTransformLabelBinding",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFLabelBindingCustomization>(); }));
-	
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFFunctionCall",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[] { return MakeShared<UE::UAF::Editor::FUAFFunctionCallCustomization>(); }));
+
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
@@ -770,6 +776,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFTransformLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFQuaternionLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFBoneTransformLabelBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFunctionCall");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
