@@ -8,16 +8,15 @@
 
 #include "Common.ush"
 
+#if SHADING_PATH_MOBILE
+// MobileSceneTextures was removed, keep the re-routing for compatibility with Custom HLSL expressions
+#define MobileSceneTextures SceneTexturesStruct
+#endif
+
 // Return far plane when scene textures are disabled in order not to break depthfade
 #define SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE 1e6
 
-// Only reference SceneTexturesStruct uniform buffer if SHADING_PATH_DEFERRED
-#if SHADING_PATH_DEFERRED
-
-#if !SUPPORTS_INDEPENDENT_SAMPLERS
-	#error The deferred shading path only supports independent samplers.
-#endif
-
+#if SUPPORTS_INDEPENDENT_SAMPLERS
 #define SceneTexturesStruct_SceneColorTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_SceneDepthTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_ScenePartialDepthTextureSampler SceneTexturesStruct.PointClampSampler
@@ -31,6 +30,25 @@
 #define SceneTexturesStruct_GBufferVelocityTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_ScreenSpaceAOTextureSampler SceneTexturesStruct.PointClampSampler
 #define SceneTexturesStruct_SGGXTextureSampler SceneTexturesStruct.PointClampSampler
+#define SceneTexturesStruct_SceneDepthAuxTextureSampler SceneTexturesStruct.PointClampSampler
+#else
+#define SceneTexturesStruct_SceneColorTextureSampler SceneTexturesStruct.SceneColorTextureSampler
+#define SceneTexturesStruct_SceneDepthTextureSampler SceneTexturesStruct.SceneDepthTextureSampler
+#define SceneTexturesStruct_ScenePartialDepthTextureSampler SceneTexturesStruct.ScenePartialDepthTextureSampler
+#define SceneTexturesStruct_CustomDepthTextureSampler SceneTexturesStruct.CustomDepthTextureSampler
+#define SceneTexturesStruct_GBufferATextureSampler SceneTexturesStruct.GBufferATextureSampler
+#define SceneTexturesStruct_GBufferBTextureSampler SceneTexturesStruct.GBufferBTextureSampler
+#define SceneTexturesStruct_GBufferCTextureSampler SceneTexturesStruct.GBufferCTextureSampler
+#define SceneTexturesStruct_GBufferDTextureSampler SceneTexturesStruct.GBufferDTextureSampler
+#define SceneTexturesStruct_GBufferVelocityTextureSampler SceneTexturesStruct.GBufferVelocityTextureSampler
+#define SceneTexturesStruct_SceneDepthAuxTextureSampler SceneTexturesStruct.SceneDepthAuxTextureSampler
+#endif
+
+#if SHADING_PATH_DEFERRED
+
+#if !SUPPORTS_INDEPENDENT_SAMPLERS
+	#error The deferred shading path only supports independent samplers.
+#endif
 
 float3 CalcSceneColor(float2 ScreenUV)
 {
@@ -156,7 +174,6 @@ float CalcSceneAO(float2 ScreenUV)
 
 #endif // SHADING_PATH_DEFERRED
 
-// Only reference MobileSceneTextures uniform buffer if SHADING_PATH_MOBILE
 #if SHADING_PATH_MOBILE
 
 float3 CalcSceneColor(float2 ScreenUV)
@@ -164,7 +181,7 @@ float3 CalcSceneColor(float2 ScreenUV)
 #if SCENE_TEXTURES_DISABLED
 	return float3(0.0f, 0.0f, 0.0f);
 #else
-	return Texture2DSampleLevel(MobileSceneTextures.SceneColorTexture, MobileSceneTextures.SceneColorTextureSampler, ScreenUV, 0).rgb;
+	return Texture2DSampleLevel(SceneTexturesStruct.SceneColorTexture, SceneTexturesStruct_SceneColorTextureSampler, ScreenUV, 0).rgb;
 #endif
 }
 
@@ -174,7 +191,7 @@ float4 CalcFullSceneColor(float2 ScreenUV)
 #if SCENE_TEXTURES_DISABLED
 	return float4(0.0f, 0.0f, 0.0f, FarDepthValue);
 #else
-	return Texture2DSample(MobileSceneTextures.SceneColorTexture, MobileSceneTextures.SceneColorTextureSampler,ScreenUV);
+	return Texture2DSample(SceneTexturesStruct.SceneColorTexture, SceneTexturesStruct_SceneColorTextureSampler,ScreenUV);
 #endif
 }
 
@@ -212,9 +229,9 @@ float LookupDeviceZ( float2 ScreenUV, float ArrayIndex )
 #elif FORCE_DEPTH_TEXTURE_READS || PLATFORM_NEEDS_DEPTH_TEXTURE_READS
 	// native Depth buffer lookup
 	#if MOBILE_MULTI_VIEW
-		return MobileSceneTextures.SceneDepthTextureArray.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex), 0).r;
+		return SceneTexturesStruct.SceneDepthTextureArray.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex), 0).r;
 	#else
-		return MobileSceneTextures.SceneDepthTexture.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV, 0).r;
+		return SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV, 0).r;
 	#endif
 #elif MOBILE_DEPTHFECTH && COMPILER_GLSL_ES3_1
 	return DepthbufferFetchES2();
@@ -226,16 +243,16 @@ float LookupDeviceZ( float2 ScreenUV, float ArrayIndex )
 	// SceneDepth texture is discarded after BasePass (with forward shading) 
 	// instead fetch DeviceZ from SceneDepthAuxTexture
 	#if MOBILE_MULTI_VIEW
-		return MobileSceneTextures.SceneDepthAuxTextureArray.SampleLevel(MobileSceneTextures.SceneDepthAuxTextureSampler, float3(ScreenUV.xy,ArrayIndex), 0).r;
+		return SceneTexturesStruct.SceneDepthAuxTextureArray.SampleLevel(SceneTexturesStruct_SceneDepthAuxTextureSampler, float3(ScreenUV.xy,ArrayIndex), 0).r;
 	#else
-		return MobileSceneTextures.SceneDepthAuxTexture.SampleLevel(MobileSceneTextures.SceneDepthAuxTextureSampler, ScreenUV, 0).r;
+		return SceneTexturesStruct.SceneDepthAuxTexture.SampleLevel(SceneTexturesStruct_SceneDepthAuxTextureSampler, ScreenUV, 0).r;
 	#endif
 #else
 	// native Depth buffer lookup
 	#if MOBILE_MULTI_VIEW
-		return MobileSceneTextures.SceneDepthTextureArray.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy, ArrayIndex), 0).r;
+		return SceneTexturesStruct.SceneDepthTextureArray.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, float3(ScreenUV.xy, ArrayIndex), 0).r;
 	#else
-		return MobileSceneTextures.SceneDepthTexture.SampleLevel(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV, 0).r;
+		return SceneTexturesStruct.SceneDepthTexture.SampleLevel(SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV, 0).r;
 	#endif
 #endif
 }
@@ -256,7 +273,7 @@ float LookupDeviceZ(uint2 PixelPos)
 #if SCENE_TEXTURES_DISABLED
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #else
-	return MobileSceneTextures.SceneDepthTexture.Load(int3(PixelPos, 0)).r;
+	return SceneTexturesStruct.SceneDepthTexture.Load(int3(PixelPos, 0)).r;
 #endif
 }
 
@@ -267,14 +284,14 @@ float4 GatherDeviceZ( float2 ScreenUV )
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #elif FORCE_DEPTH_TEXTURE_READS || PLATFORM_NEEDS_DEPTH_TEXTURE_READS
 	// native Depth buffer lookup
-	return MobileSceneTextures.SceneDepthTexture.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV);
+	return SceneTexturesStruct.SceneDepthTexture.GatherRed(SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV);
 #elif (USE_SCENE_DEPTH_AUX && !MOBILE_DEFERRED_SHADING)
 	// SceneDepth texture is discarded after BasePass (with forward shading) 
 	// instead fetch DeviceZ from SceneDepthAuxTexture
-	return MobileSceneTextures.SceneDepthAuxTexture.GatherRed(MobileSceneTextures.SceneDepthAuxTextureSampler, ScreenUV);
+	return SceneTexturesStruct.SceneDepthAuxTexture.GatherRed(SceneTexturesStruct_SceneDepthAuxTextureSampler, ScreenUV);
 #else
 	// native Depth buffer lookup
-	return MobileSceneTextures.SceneDepthTexture.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV);
+	return SceneTexturesStruct.SceneDepthTexture.GatherRed(SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV);
 #endif
 }
 

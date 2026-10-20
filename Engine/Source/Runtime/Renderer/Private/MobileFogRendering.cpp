@@ -4,7 +4,10 @@
 	MobileTranslucentRendering.cpp: translucent rendering implementation.
 =============================================================================*/
 
+#include "MobileFogRendering.h"
+
 #include "CoreMinimal.h"
+#include "GlobalRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "RHI.h"
@@ -14,13 +17,29 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "FogRendering.h"
+#include "PipelineStateCache.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
-#include "MobileBasePassRendering.h"
+#include "RenderGraphBuilder.h"
+#include "RHIStaticStates.h"
+#include "SceneRenderTargetParameters.h"
+#include "ShaderParameterStruct.h"
 #include "SkyAtmosphereRendering.h"
 #include "LocalFogVolumeRendering.h"
 
 DECLARE_GPU_STAT(MobileFog);
+
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MobileFog);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileFogUniformParameters, "MobileFog", MobileFog);
+
+TRDGUniformBufferRef<FMobileFogUniformParameters> CreateMobileFogUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, ESceneTextureSetupMode SetupMode)
+{
+	FMobileFogUniformParameters* Parameters = GraphBuilder.AllocParameters<FMobileFogUniformParameters>();
+	SetupFogUniformParameters(GraphBuilder, View, Parameters->Fog);
+	SetupMode &= ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux;
+	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.GetFeatureLevel(), SetupMode, Parameters->SceneTextures);
+	return GraphBuilder.CreateUniformBuffer(Parameters);
+}
 
 static TAutoConsoleVariable<int32> CVarPixelFogDepthTest(
 	TEXT("r.Mobile.PixelFogDepthTest"),

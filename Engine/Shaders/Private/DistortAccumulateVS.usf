@@ -8,7 +8,7 @@
 
 // Reroute distortion pass uniform buffer.
 #if SHADING_PATH_MOBILE
-	#define MobileSceneTextures MobileDistortionPass.SceneTextures
+	#define SceneTexturesStruct MobileDistortionPass.SceneTextures
 	#define DistortionParams MobileDistortionPass.DistortionParams
 #else
 	#define SceneTexturesStruct DistortionPass.SceneTextures

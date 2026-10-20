@@ -15,7 +15,6 @@ struct FSceneTextures;
 class FSceneTextureUniformParameters;
 class FSceneView;
 class FViewInfo;
-class FMobileSceneTextureUniformParameters;
 class FSceneTextureShaderParameters;
 
 enum class ESceneTexture
@@ -52,8 +51,9 @@ enum class ESceneTextureSetupMode : uint32
 	SSAO			= 1 << 9,
 	CustomDepth		= 1 << 10,
 	SGGX			= 1 << 11,
+	SceneDepthAux = 1 << 12,
 	GBuffers		= GBufferA | GBufferB | GBufferC | GBufferD | GBufferE | GBufferF | SGGX,
-	All				= SceneColor | SceneDepth | SceneVelocity | GBuffers | SSAO | CustomDepth
+	All = SceneColor | SceneDepth | SceneVelocity | GBuffers | SSAO | CustomDepth | SceneDepthAux
 };
 ENUM_CLASS_FLAGS(ESceneTextureSetupMode);
 
@@ -78,50 +78,20 @@ extern RENDERER_API TRDGUniformBufferRef<FSceneTextureUniformParameters> CreateS
 	const FSceneView& View,
 	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All);
 
-enum class EMobileSceneTextureSetupMode : uint32
-{
-	None			= 0,
-	SceneColor		= 1 << 0,
-	SceneDepth		= 1 << 1,
-	CustomDepth		= 1 << 2,
-	GBufferA		= 1 << 3,
-	GBufferB		= 1 << 4,
-	GBufferC		= 1 << 5,
-	GBufferD		= 1 << 6,
-	SceneDepthAux	= 1 << 7,
-	SceneVelocity	= 1 << 8,
-	GBuffers		= GBufferA | GBufferB | GBufferC | GBufferD | SceneDepthAux,
-	All				= SceneColor | SceneDepth | CustomDepth | GBuffers | SceneVelocity
-};
-ENUM_CLASS_FLAGS(EMobileSceneTextureSetupMode);
-
-/** Fills the scene texture uniform buffer struct. */
-extern RENDERER_API void SetupMobileSceneTextureUniformParameters(
+/** Requires SceneTextures; use the explicit feature-level overload for null fallback textures. */
+extern RENDERER_API TRDGUniformBufferRef<FSceneTextureUniformParameters> CreateSceneTextureUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures* SceneTextures,
-	EMobileSceneTextureSetupMode SetupMode,
-	FMobileSceneTextureUniformParameters& SceneTextureParameters);
+	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All);
 
-/** Creates the RDG mobile scene texture uniform buffer. */
-extern RENDERER_API TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> CreateMobileSceneTextureUniformBuffer(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextures* SceneTextures,
-	EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::All);
-
-/** Creates the RDG mobile scene texture uniform buffer. */
-extern RENDERER_API TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> CreateMobileSceneTextureUniformBuffer(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::All);
-
-/** Returns scene texture shader parameters containing the RDG uniform buffer for either mobile or deferred shading. */
+/** Returns scene texture shader parameters. Mobile SceneDepth requests also bind SceneDepthAux. */
 extern RENDERER_API FSceneTextureShaderParameters CreateSceneTextureShaderParameters(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures* SceneTextures,
 	ERHIFeatureLevel::Type FeatureLevel,
 	ESceneTextureSetupMode SetupMode = ESceneTextureSetupMode::All);
 
-/** Returns scene texture shader parameters containing the RDG uniform buffer for either mobile or deferred shading. */
+/** Returns scene texture shader parameters. Mobile SceneDepth requests also bind SceneDepthAux. */
 extern RENDERER_API FSceneTextureShaderParameters CreateSceneTextureShaderParameters(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
@@ -131,7 +101,6 @@ extern RENDERER_API FSceneTextureShaderParameters GetSceneTextureShaderParameter
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSceneTextureExtractsParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FSceneTextureUniformParameters, SceneTextures)
-	SHADER_PARAMETER_STRUCT_REF(FMobileSceneTextureUniformParameters, MobileSceneTextures)
 END_SHADER_PARAMETER_STRUCT()
 
 /** Struct containing references to extracted RHI resources after RDG execution. All textures are
@@ -143,7 +112,7 @@ class FSceneTextureExtracts : public FRenderResource
 public:
 	FRHIUniformBuffer* GetUniformBuffer() const
 	{
-		return UniformBuffer.IsValid() ? UniformBuffer.GetReference() : MobileUniformBuffer.GetReference();
+		return UniformBuffer.GetReference();
 	}
 
 	TUniformBufferRef<FSceneTextureUniformParameters> GetUniformBufferRef() const
@@ -151,16 +120,10 @@ public:
 		return UniformBuffer;
 	}
 
-	TUniformBufferRef<FMobileSceneTextureUniformParameters> GetMobileUniformBufferRef() const
-	{
-		return MobileUniformBuffer;
-	}
-
 	FSceneTextureExtractsParameters GetShaderParameters() const
 	{
 		FSceneTextureExtractsParameters Parameters;
 		Parameters.SceneTextures = UniformBuffer;
-		Parameters.MobileSceneTextures = MobileUniformBuffer;
 		return Parameters;
 	}
 
@@ -183,7 +146,6 @@ private:
 
 	// Contains RHI scene texture uniform buffers referencing the extracted textures.
 	TUniformBufferRef<FSceneTextureUniformParameters> UniformBuffer;
-	TUniformBufferRef<FMobileSceneTextureUniformParameters> MobileUniformBuffer;
 };
 
 /** Returns the global scene texture extracts struct. */

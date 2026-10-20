@@ -322,7 +322,7 @@ public:
 	void EndOcclusionScope(FRDGBuilder& GraphBuilder);
 
 	/** Renders the current batch and resets the batch state. */
-	void SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View);
+	void SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View, FRDGBufferUAVRef OcclusionFeedback);
 
 	void ReadbackResults(FRHICommandListImmediate& RHICmdList);
 	void AdvanceFrame(uint32 OcclusionFrameCounter);

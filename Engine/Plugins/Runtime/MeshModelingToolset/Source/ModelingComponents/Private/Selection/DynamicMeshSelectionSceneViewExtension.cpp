@@ -170,7 +170,7 @@ void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPassMobile_RenderThr
 		return;
 	}
 
-	const FMobileSceneTextureUniformParameters& SceneTextures = *InPostProcessInputs.SceneTextures->GetContents();
+	const FSceneTextureUniformParameters& SceneTextures = *InPostProcessInputs.SceneTextures->GetContents();
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(InOutGraphBuilder);
 	FRDGTextureRef SceneDepth = SceneTextures.SceneDepthTexture;
 	if (SceneDepth == SystemTextures.DepthDummy)

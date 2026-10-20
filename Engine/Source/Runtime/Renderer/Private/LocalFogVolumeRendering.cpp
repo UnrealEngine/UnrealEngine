@@ -1,12 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LocalFogVolumeRendering.h"
+#include "GlobalShader.h"
+#include "PipelineStateCache.h"
+#include "RenderGraphUtils.h"
+#include "RenderUtils.h"
+#include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "ShaderParameterStruct.h"
+#include "SystemTextures.h"
 #include "RendererUtils.h"
 #include "ScreenPass.h"
 #include "LocalFogVolumeSceneProxy.h"
-#include "MobileBasePassRendering.h"
+#include "MobileFogRendering.h"
 #include "PixelShaderUtils.h"
+#include "Engine/Engine.h"
 
 
 // The runtime ON/OFF toggle
@@ -1092,7 +1102,7 @@ class FMobileLocalFogVolumeTiledRenderPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
 		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1126,8 +1136,7 @@ class FMobileLocalFogVolumeTiledRenderHalfResPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
-		//SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileFogUniformParameters, MobileFog)
 		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -1219,7 +1228,7 @@ void RenderLocalFogVolumeMobile(
 	PSParameters.View = View.GetShaderParameters();
 	PSParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
 	PSParameters.LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
-	// PSParameters.MobileBasePass filled up by the RDG pass parameters.
+	// MobileFog is bound by the enclosing RDG pass.
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
 	RHICmdList.SetStreamSource(0, nullptr, 0);
@@ -1236,14 +1245,10 @@ void RenderLocalFogVolumeHalfResMobile(
 	}
 	FMobileLocalFogVolumeTiledRenderHalfResPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileLocalFogVolumeTiledRenderHalfResPS::FParameters>();
 
-	// When rendering the half resolution LFV texture, we are right after the depth prepass so it should not be bound (the texture is going to be generated now).
-	// That is why we notify that we are still in the prepass stage.
-	const EMobileBasePass BasePass = EMobileBasePass::DepthPrePass;
-
 	PassParameters->View = View.GetShaderParameters();
 	PassParameters->LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
 	PassParameters->LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
-	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, BasePass, EMobileSceneTextureSetupMode::SceneDepth);
+	PassParameters->MobileFog = CreateMobileFogUniformBuffer(GraphBuilder, View, ESceneTextureSetupMode::SceneDepth);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeView, ERenderTargetLoadAction::ENoAction);
 	PassParameters->RenderTargets[1] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepth, ERenderTargetLoadAction::ENoAction);
 

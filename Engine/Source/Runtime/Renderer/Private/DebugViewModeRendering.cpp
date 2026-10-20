@@ -426,21 +426,16 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
 	}
 
-	auto* UniformBufferParameters = GraphBuilder.AllocParameters<FDebugViewModePassUniformParameters>();
+	if (!SampledTexturesReadbackBuffer)
+	{
+		SampledTexturesReadbackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDVMSampledTexturesReadback::NumBufferWords), TEXT("DummySampledTexturesBuffer"));
+	}
+
+	FDebugViewModePassUniformParameters* UniformBufferParameters = GraphBuilder.AllocParameters<FDebugViewModePassUniformParameters>();
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, ESceneTextureSetupMode::None, UniformBufferParameters->SceneTextures);
 	SetupDebugViewModePassUniformBufferConstants(View, UniformBufferParameters->DebugViewMode);
 	UniformBufferParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
-
-	// DVSM_SampledTextures: always bind the record UAV (a dummy when the mode is inactive) so the slot is valid.
-	{
-		FRDGBufferRef UsedSampledTexturesReadbackBuffer = SampledTexturesReadbackBuffer;
-		if (!UsedSampledTexturesReadbackBuffer)
-		{
-			UsedSampledTexturesReadbackBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FDVMSampledTexturesReadback::NumBufferWords), TEXT("DummySampledTexturesBuffer"));
-		}
-		UniformBufferParameters->RWSampledTexturesFeedback = GraphBuilder.CreateUAV(UsedSampledTexturesReadbackBuffer);
-	}
-
+	UniformBufferParameters->RWSampledTexturesFeedback = GraphBuilder.CreateUAV(SampledTexturesReadbackBuffer);
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
@@ -592,14 +587,7 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			if (DebugViewMode == DVSM_SampledTextures)
-			{
-				PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, ViewIndex == 0 ? FeedbackBuffer : nullptr);
-			}
-			else
-			{
-				PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, FeedbackBuffer);
-			}
+			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, ViewIndex == 0 ? FeedbackBuffer : nullptr);
 			PassParameters->RenderTargets = DebugRenderTargets;
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();

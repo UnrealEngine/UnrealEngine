@@ -155,6 +155,9 @@ class FDistanceFieldCulledObjectBufferParameters;
 class FTileIntersectionParameters;
 class FDistanceFieldAOParameters;
 struct FMobileBasePassTextures;
+struct FMobileDebugViewPassInputs;
+struct FMobileDeferredPassSetup;
+struct FMobileDeferredBasePassInputs;
 struct FDBufferTextures;
 class FFXSystemInterface;
 struct FPrimitiveViewRelevance;
@@ -2958,13 +2961,17 @@ protected:
 		FViewInfo& View,
 		FSceneTextures& SceneTextures,
 		FInstanceCullingManager& InstanceCullingManager,
-		const class FMobileRenderPassParameters& BasePassParameters);
+		const FMobileDebugViewPassInputs& Inputs);
 
 	/** Render modulated shadow projections in to the scene, loops over any unrendered shadows until all are processed.*/
 	void RenderModulatedShadowProjections(FRHICommandList& RHICmdList, int32 ViewIndex, const FViewInfo& View);
 
 	/** Issues occlusion queries */
-	void RenderOcclusion(FRHICommandList& RHICmdList, FViewInfo& View, const struct FViewOcclusionQueries& ViewOcclusionQueries);
+	void RenderOcclusion(
+		FRHICommandList& RHICmdList,
+		FViewInfo& View,
+		const struct FViewOcclusionQueries& ViewOcclusionQueries,
+		FRDGBufferUAVRef OcclusionFeedback);
 
 	bool ShouldRenderHZB(TArrayView<FViewInfo> InViews);
 
@@ -3006,6 +3013,27 @@ protected:
 	
 	void RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
 	void RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
+	void RenderDeferredMultiPassBasePass(
+		FRDGBuilder& GraphBuilder,
+		FSceneTextures& SceneTextures,
+		FInstanceCullingManager& InstanceCullingManager,
+		const FMobileDeferredBasePassInputs& Inputs);
+	void RenderDeferredMultiPassTranslucency(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		FSceneTextures& SceneTextures,
+		const FMobileDeferredPassSetup& PassSetup,
+		FRDGTextureRef SceneDepthCopyTexture,
+		bool bRenderSingleLayerWater,
+		bool bIsCameraUnderWater);
+	void RenderDeferredMultiPassSingleLayerWater(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		FSceneTextures& SceneTextures,
+		FMobileBasePassTextures& BasePassTextures,
+		FInstanceCullingManager& InstanceCullingManager,
+		const FMobileDeferredPassSetup& PassSetup,
+		FRDGTextureRef SceneDepthCopyTexture);
 	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, int32 DecalViewOffset, uint32 ViewIndex, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 
 	void RenderDistortion(FRDGBuilder& GraphBuilder,

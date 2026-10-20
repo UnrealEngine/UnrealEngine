@@ -112,7 +112,7 @@ struct FPostProcessMaterialInputs
 			check(OutputFormat == PF_Unknown);
 		}
 
-		check(SceneTextures.SceneTextures || SceneTextures.MobileSceneTextures);
+		check(SceneTextures.SceneTextures);
 	}
 
 	inline void ValidateInputExists(EPostProcessMaterialInput Input) const

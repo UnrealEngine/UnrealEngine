@@ -783,7 +783,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								PassParameters->View = CubeView.GetShaderParameters();
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 								const EMobileBasePass BasePass = EMobileBasePass::Opaque;
-								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, EMobileSceneTextureSetupMode::SceneDepth, {}, true);
+								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, ESceneTextureSetupMode::None, {}, true);
 					
 								if (bUseDepthBuffer)
 								{

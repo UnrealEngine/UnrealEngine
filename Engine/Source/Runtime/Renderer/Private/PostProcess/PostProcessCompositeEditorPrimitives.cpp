@@ -358,7 +358,11 @@ static void AddEditorTranslucentPrimitivesPass(
 	}
 	else
 	{
-		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, EditorView, EMobileBasePass::Translucent, EMobileSceneTextureSetupMode::None);
+		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(
+			GraphBuilder,
+			EditorView,
+			EMobileBasePass::Translucent,
+			ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
 	}
 
 	GraphBuilder.AddPass(
@@ -457,7 +461,11 @@ void AddEditorPrimitivePass(
 
 			if (ShadingPath != EShadingPath::Deferred)
 			{
-				PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, *EditorView, EMobileBasePass::Translucent, EMobileSceneTextureSetupMode::None);
+				PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(
+					GraphBuilder,
+					*EditorView,
+					EMobileBasePass::Translucent,
+					ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
 			}
 			else if (bTranslucent)
 			{

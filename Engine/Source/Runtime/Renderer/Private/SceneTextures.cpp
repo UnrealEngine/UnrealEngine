@@ -555,14 +555,7 @@ void FMinimalSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FVie
 FSceneTextureShaderParameters FMinimalSceneTextures::GetSceneTextureShaderParameters(ERHIFeatureLevel::Type FeatureLevel) const
 {
 	FSceneTextureShaderParameters OutSceneTextureShaderParameters;
-	if (FeatureLevel >= ERHIFeatureLevel::SM5)
-	{
-		OutSceneTextureShaderParameters.SceneTextures = UniformBuffer;
-	}
-	else
-	{
-		OutSceneTextureShaderParameters.MobileSceneTextures = MobileUniformBuffer;
-	}
+	OutSceneTextureShaderParameters.SceneTextures = UniformBuffer;
 	return OutSceneTextureShaderParameters;
 }
 
@@ -1068,16 +1061,9 @@ void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FS
 	const ERDGPassFlags PassFlags = ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull;
 
 	GraphBuilder.AddPass(RDG_EVENT_NAME("ExtractUniformBuffer"), PassParameters, PassFlags,
-		[this, PassParameters, ShadingPath = SceneTextures.Config.ShadingPath](FRHICommandList&)
+		[this, PassParameters](FRHICommandList&)
 	{
-		if (ShadingPath == EShadingPath::Deferred)
-		{
-			UniformBuffer = PassParameters->SceneTextures->GetRHIRef();
-		}
-		else
-		{
-			MobileUniformBuffer = PassParameters->MobileSceneTextures->GetRHIRef();
-		}
+		UniformBuffer = PassParameters->SceneTextures->GetRHIRef();
 	});
 }
 
@@ -1087,7 +1073,6 @@ void FSceneTextureExtracts::Release()
 	PartialDepth = {};
 	CustomDepth = {};
 	UniformBuffer = {};
-	MobileUniformBuffer = {};
 }
 
 static TGlobalResource<FSceneTextureExtracts> GSceneTextureExtracts;
@@ -1133,8 +1118,19 @@ void SetupSceneTextureUniformParameters(
 	FSceneTextureUniformParameters& SceneTextureParameters)
 {
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+	const bool bIsMobile = GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile;
 
 	SceneTextureParameters.PointClampSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	SceneTextureParameters.SceneColorTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.SceneDepthTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.ScenePartialDepthTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.CustomDepthTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.GBufferVelocityTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.GBufferATextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.GBufferBTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.GBufferCTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.GBufferDTextureSampler = SceneTextureParameters.PointClampSampler;
+	SceneTextureParameters.SceneDepthAuxTextureSampler = SceneTextureParameters.PointClampSampler;
 	SceneTextureParameters.SceneColorTexture = SystemTextures.Black;
 	SceneTextureParameters.SceneDepthTexture = SystemTextures.DepthDummy;
 	SceneTextureParameters.ScenePartialDepthTexture = SystemTextures.DepthDummy;
@@ -1147,68 +1143,93 @@ void SetupSceneTextureUniformParameters(
 	SceneTextureParameters.GBufferVelocityTexture = SystemTextures.Black;
 	SceneTextureParameters.GBufferSGGXTexture = SystemTextures.Black;
 	SceneTextureParameters.ScreenSpaceAOTexture = GetScreenSpaceAOFallback(SystemTextures);
-	SceneTextureParameters.CustomDepthTexture = SystemTextures.DepthDummy;
+	SceneTextureParameters.CustomDepthTexture = bIsMobile ? SystemTextures.Black : SystemTextures.DepthDummy;
 	SceneTextureParameters.CustomStencilTexture = SystemTextures.StencilDummySRV;
+	SceneTextureParameters.SceneDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_B8G8R8A8, FClearValueBinding::Black);
+	SceneTextureParameters.SceneDepthAuxTexture = SystemTextures.Black;
+	SceneTextureParameters.SceneDepthAuxTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_B8G8R8A8, FClearValueBinding::Black);
+	SceneTextureParameters.CustomDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_DepthStencil, FClearValueBinding::Black);
+	SceneTextureParameters.CustomStencilTextureArray = SystemTextures.StencilDummySRV;
 
 	if (SceneTextures)
 	{
-		const EShaderPlatform ShaderPlatform = SceneTextures->Config.ShaderPlatform;
+		const auto CanBindTexture = [](FRDGTextureRef Texture)
+		{
+			return Texture && !EnumHasAnyFlags(Texture->Desc.Flags, TexCreate_Memoryless);
+		};
 
-		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneColor))
+		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneColor) && CanBindTexture(SceneTextures->Color.Resolve))
 		{
 			SceneTextureParameters.SceneColorTexture = SceneTextures->Color.Resolve;
 		}
 
 		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneDepth))
 		{
-			SceneTextureParameters.SceneDepthTexture = SceneTextures->Depth.Resolve;
-			SceneTextureParameters.ScenePartialDepthTexture = SceneTextures->PartialDepth.Resolve;
+			if (CanBindTexture(SceneTextures->Depth.Resolve))
+			{
+				SceneTextureParameters.SceneDepthTexture = SceneTextures->Depth.Resolve;
+				if (bIsMobile)
+				{
+					SceneTextureParameters.SceneDepthTextureArray = SceneTextures->Depth.Resolve;
+				}
+			}
+
+			if (CanBindTexture(SceneTextures->PartialDepth.Resolve))
+			{
+				SceneTextureParameters.ScenePartialDepthTexture = SceneTextures->PartialDepth.Resolve;
+			}
 		}
 
-		if (IsUsingGBuffers(ShaderPlatform))
+		if (SceneTextures->Config.bIsUsingGBuffers)
 		{
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferA) && HasBeenProduced(SceneTextures->GBufferA))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferA) && HasBeenProduced(SceneTextures->GBufferA) && CanBindTexture(SceneTextures->GBufferA))
 			{
 				SceneTextureParameters.GBufferATexture = SceneTextures->GBufferA;
 			}
 
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferB) && HasBeenProduced(SceneTextures->GBufferB))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferB) && HasBeenProduced(SceneTextures->GBufferB) && CanBindTexture(SceneTextures->GBufferB))
 			{
 				SceneTextureParameters.GBufferBTexture = SceneTextures->GBufferB;
 			}
 
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferC) && HasBeenProduced(SceneTextures->GBufferC))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferC) && HasBeenProduced(SceneTextures->GBufferC) && CanBindTexture(SceneTextures->GBufferC))
 			{
 				SceneTextureParameters.GBufferCTexture = SceneTextures->GBufferC;
 			}
 
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferD) && HasBeenProduced(SceneTextures->GBufferD))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferD) && HasBeenProduced(SceneTextures->GBufferD) && CanBindTexture(SceneTextures->GBufferD))
 			{
 				SceneTextureParameters.GBufferDTexture = SceneTextures->GBufferD;
 			}
 
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferE) && HasBeenProduced(SceneTextures->GBufferE))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferE) && HasBeenProduced(SceneTextures->GBufferE) && CanBindTexture(SceneTextures->GBufferE))
 			{
 				SceneTextureParameters.GBufferETexture = SceneTextures->GBufferE;
 			}
 
-			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferF) && HasBeenProduced(SceneTextures->GBufferF))
+			if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::GBufferF) && HasBeenProduced(SceneTextures->GBufferF) && CanBindTexture(SceneTextures->GBufferF))
 			{
 				SceneTextureParameters.GBufferFTexture = SceneTextures->GBufferF;
 			}
 		}
 
-		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneVelocity) && HasBeenProduced(SceneTextures->Velocity))
+		if (bIsMobile && EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneDepthAux) && CanBindTexture(SceneTextures->DepthAux.Resolve))
+		{
+			SceneTextureParameters.SceneDepthAuxTexture = SceneTextures->DepthAux.Resolve;
+			SceneTextureParameters.SceneDepthAuxTextureArray = SceneTextures->DepthAux.Resolve;
+		}
+
+		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneVelocity) && HasBeenProduced(SceneTextures->Velocity) && CanBindTexture(SceneTextures->Velocity))
 		{
 			SceneTextureParameters.GBufferVelocityTexture = SceneTextures->Velocity;
 		}
 
-		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SSAO) && HasBeenProduced(SceneTextures->ScreenSpaceAO))
+		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SSAO) && HasBeenProduced(SceneTextures->ScreenSpaceAO) && CanBindTexture(SceneTextures->ScreenSpaceAO))
 		{
 			SceneTextureParameters.ScreenSpaceAOTexture = SceneTextures->ScreenSpaceAO;
 		}
 
-		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SGGX) && HasBeenProduced(SceneTextures->GBufferSGGX))
+		if (EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SGGX) && HasBeenProduced(SceneTextures->GBufferSGGX) && CanBindTexture(SceneTextures->GBufferSGGX))
 		{
 			SceneTextureParameters.GBufferSGGXTexture = SceneTextures->GBufferSGGX;
 		}
@@ -1217,10 +1238,13 @@ void SetupSceneTextureUniformParameters(
 		{
 			const FCustomDepthTextures& CustomDepthTextures = SceneTextures->CustomDepth;
 
-			if (HasBeenProduced(CustomDepthTextures.Depth))
+			const bool bCustomDepthAvailable = HasBeenProduced(CustomDepthTextures.Depth) && CanBindTexture(CustomDepthTextures.Depth);
+			SceneTextureParameters.CustomDepthTexture = bCustomDepthAvailable ? CustomDepthTextures.Depth : SystemTextures.DepthDummy;
+			SceneTextureParameters.CustomStencilTexture = bCustomDepthAvailable ? CustomDepthTextures.Stencil : SystemTextures.StencilDummySRV;
+			if (bIsMobile)
 			{
-				SceneTextureParameters.CustomDepthTexture = CustomDepthTextures.Depth;
-				SceneTextureParameters.CustomStencilTexture = CustomDepthTextures.Stencil;
+				SceneTextureParameters.CustomDepthTextureArray = SceneTextureParameters.CustomDepthTexture;
+				SceneTextureParameters.CustomStencilTextureArray = SceneTextureParameters.CustomStencilTexture;
 			}
 		}
 	}
@@ -1250,156 +1274,13 @@ TRDGUniformBufferRef<FSceneTextureUniformParameters> CreateSceneTextureUniformBu
 	return nullptr;
 }
 
-EMobileSceneTextureSetupMode Translate(ESceneTextureSetupMode InSetupMode)
-{
-	EMobileSceneTextureSetupMode OutSetupMode = EMobileSceneTextureSetupMode::None;
-	if (EnumHasAnyFlags(InSetupMode, ESceneTextureSetupMode::GBuffers))
-	{
-		OutSetupMode |= EMobileSceneTextureSetupMode::SceneColor;
-	}
-	if (EnumHasAnyFlags(InSetupMode, ESceneTextureSetupMode::CustomDepth))
-	{
-		OutSetupMode |= EMobileSceneTextureSetupMode::CustomDepth;
-	}
-	return OutSetupMode;
-}
-
-void SetupMobileSceneTextureUniformParameters(
+TRDGUniformBufferRef<FSceneTextureUniformParameters> CreateSceneTextureUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures* SceneTextures,
-	EMobileSceneTextureSetupMode SetupMode,
-	FMobileSceneTextureUniformParameters& SceneTextureParameters)
+	ESceneTextureSetupMode SetupMode)
 {
-	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
-
-	SceneTextureParameters.SceneColorTexture = SystemTextures.Black;
-	SceneTextureParameters.SceneColorTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.SceneDepthTexture = SystemTextures.DepthDummy;
-	SceneTextureParameters.SceneDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::Black);
-	SceneTextureParameters.SceneDepthTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.ScenePartialDepthTexture = SystemTextures.DepthDummy;
-	SceneTextureParameters.ScenePartialDepthTextureSampler = TStaticSamplerState<>::GetRHI();
-	// CustomDepthTexture is a color texture on mobile, with DeviceZ values
-	SceneTextureParameters.CustomDepthTexture = SystemTextures.Black;
-	SceneTextureParameters.CustomDepthTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_DepthStencil, FClearValueBinding::Black);
-	SceneTextureParameters.CustomDepthTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.CustomStencilTexture = SystemTextures.StencilDummySRV;
-	SceneTextureParameters.CustomStencilTextureArray = SystemTextures.StencilDummySRV;
-	SceneTextureParameters.SceneVelocityTexture = SystemTextures.Black;
-	SceneTextureParameters.SceneVelocityTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.GBufferATexture = SystemTextures.Black;
-	SceneTextureParameters.GBufferBTexture = SystemTextures.Black;
-	SceneTextureParameters.GBufferCTexture = SystemTextures.Black;
-	SceneTextureParameters.GBufferDTexture = SystemTextures.Black;
-	// SceneDepthAuxTexture is a color texture on mobile, with DeviceZ values
-	SceneTextureParameters.SceneDepthAuxTexture = SystemTextures.Black;
-	SceneTextureParameters.SceneDepthAuxTextureArray = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::Black);
-	SceneTextureParameters.LocalLightTextureA = SystemTextures.Black;
-	SceneTextureParameters.LocalLightTextureB = SystemTextures.Black;
-	SceneTextureParameters.GBufferATextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.GBufferBTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.GBufferCTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.GBufferDTextureSampler = TStaticSamplerState<>::GetRHI();
-	SceneTextureParameters.SceneDepthAuxTextureSampler = TStaticSamplerState<>::GetRHI();
-
-	if (SceneTextures)
-	{
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneColor) && HasBeenProduced(SceneTextures->Color.Resolve))
-		{
-			SceneTextureParameters.SceneColorTexture = SceneTextures->Color.Resolve;
-		}
-
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneDepth) && 
-			HasBeenProduced(SceneTextures->Depth.Resolve) && 
-			!EnumHasAnyFlags(SceneTextures->Depth.Resolve->Desc.Flags, TexCreate_Memoryless))
-		{
-			SceneTextureParameters.SceneDepthTexture = SceneTextures->Depth.Resolve;
-			SceneTextureParameters.SceneDepthTextureArray = SceneTextures->Depth.Resolve;
-		}
-
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneDepth) &&
-			HasBeenProduced(SceneTextures->PartialDepth.Resolve) &&
-			!EnumHasAnyFlags(SceneTextures->PartialDepth.Resolve->Desc.Flags, TexCreate_Memoryless))
-		{
-			SceneTextureParameters.ScenePartialDepthTexture = SceneTextures->PartialDepth.Resolve;
-		}
-
-		if (SceneTextures->Config.bIsUsingGBuffers)
-		{
-			if (HasBeenProduced(SceneTextures->GBufferA) &&
-				!EnumHasAnyFlags(SceneTextures->GBufferA->Desc.Flags, TexCreate_Memoryless))
-			{
-				SceneTextureParameters.GBufferATexture = SceneTextures->GBufferA;
-			}
-
-			if (HasBeenProduced(SceneTextures->GBufferB) &&
-				!EnumHasAnyFlags(SceneTextures->GBufferB->Desc.Flags, TexCreate_Memoryless))
-			{
-				SceneTextureParameters.GBufferBTexture = SceneTextures->GBufferB;
-			}
-
-			if (HasBeenProduced(SceneTextures->GBufferC) &&
-				!EnumHasAnyFlags(SceneTextures->GBufferC->Desc.Flags, TexCreate_Memoryless))
-			{
-				SceneTextureParameters.GBufferCTexture = SceneTextures->GBufferC;
-			}
-
-			if (HasBeenProduced(SceneTextures->GBufferD) &&
-				!EnumHasAnyFlags(SceneTextures->GBufferD->Desc.Flags, TexCreate_Memoryless))
-			{
-				SceneTextureParameters.GBufferDTexture = SceneTextures->GBufferD;
-			}
-		}
-
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneDepthAux))
-		{
-			if (HasBeenProduced(SceneTextures->DepthAux.Resolve) &&
-				!EnumHasAnyFlags(SceneTextures->DepthAux.Resolve->Desc.Flags, TexCreate_Memoryless))
-			{
-				SceneTextureParameters.SceneDepthAuxTexture = SceneTextures->DepthAux.Resolve;
-				SceneTextureParameters.SceneDepthAuxTextureArray = SceneTextures->DepthAux.Resolve;
-			}
-		}
-
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::CustomDepth))
-		{
-			const FCustomDepthTextures& CustomDepthTextures = SceneTextures->CustomDepth;
-
-			bool bCustomDepthProduced = HasBeenProduced(CustomDepthTextures.Depth);
-			SceneTextureParameters.CustomDepthTexture = bCustomDepthProduced ? CustomDepthTextures.Depth : SystemTextures.DepthDummy;
-			SceneTextureParameters.CustomDepthTextureArray = bCustomDepthProduced ? CustomDepthTextures.Depth : SystemTextures.DepthDummy;
-			SceneTextureParameters.CustomStencilTexture = bCustomDepthProduced ? CustomDepthTextures.Stencil : SystemTextures.StencilDummySRV;
-			SceneTextureParameters.CustomStencilTextureArray = bCustomDepthProduced ? CustomDepthTextures.Stencil : SystemTextures.StencilDummySRV;
-		}
-
-		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneVelocity))
-		{
-			if (HasBeenProduced(SceneTextures->Velocity))
-			{
-				SceneTextureParameters.SceneVelocityTexture = SceneTextures->Velocity;
-			}
-		}
-	}
-}
-
-TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> CreateMobileSceneTextureUniformBuffer(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextures* SceneTextures,
-	EMobileSceneTextureSetupMode SetupMode)
-{
-	FMobileSceneTextureUniformParameters* SceneTexturesParameters = GraphBuilder.AllocParameters<FMobileSceneTextureUniformParameters>();
-	SetupMobileSceneTextureUniformParameters(GraphBuilder, SceneTextures, SetupMode, *SceneTexturesParameters);
-	return GraphBuilder.CreateUniformBuffer(SceneTexturesParameters);
-}
-
-TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> CreateMobileSceneTextureUniformBuffer(FRDGBuilder& GraphBuilder, const FSceneView& View, EMobileSceneTextureSetupMode SetupMode)
-{
-	if (View.bIsViewInfo)
-	{
-		return CreateMobileSceneTextureUniformBuffer(GraphBuilder, ((const FViewInfo&)View).GetSceneTexturesChecked(), SetupMode);
-	}
-
-	return nullptr;
+	check(SceneTextures);
+	return CreateSceneTextureUniformBuffer(GraphBuilder, SceneTextures, SceneTextures->Config.FeatureLevel, SetupMode);
 }
 
 FSceneTextureShaderParameters CreateSceneTextureShaderParameters(
@@ -1409,29 +1290,22 @@ FSceneTextureShaderParameters CreateSceneTextureShaderParameters(
 	ESceneTextureSetupMode SetupMode)
 {
 	FSceneTextureShaderParameters Parameters;
-	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
+	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile && EnumHasAnyFlags(SetupMode, ESceneTextureSetupMode::SceneDepth))
 	{
-		Parameters.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, SceneTextures, FeatureLevel, SetupMode);
+		SetupMode |= ESceneTextureSetupMode::SceneDepthAux;
 	}
-	else if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile)
-	{
-		Parameters.MobileSceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, SceneTextures, Translate(SetupMode));
-	}
+	Parameters.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, SceneTextures, FeatureLevel, SetupMode);
 	return Parameters;
 }
 
 FSceneTextureShaderParameters CreateSceneTextureShaderParameters(FRDGBuilder& GraphBuilder, const FSceneView& View, ESceneTextureSetupMode SetupMode)
 {
-	FSceneTextureShaderParameters Parameters;
-	if (GetFeatureLevelShadingPath(View.FeatureLevel) == EShadingPath::Deferred)
+	if (View.bIsViewInfo)
 	{
-		Parameters.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, View, SetupMode);
+		return CreateSceneTextureShaderParameters(GraphBuilder, static_cast<const FViewInfo&>(View).GetSceneTexturesChecked(), View.GetFeatureLevel(), SetupMode);
 	}
-	else if (GetFeatureLevelShadingPath(View.FeatureLevel) == EShadingPath::Mobile)
-	{
-		Parameters.MobileSceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, View, Translate(SetupMode));
-	}
-	return Parameters;
+
+	return GetSceneTextureShaderParameters(nullptr);
 }
 
 FSceneTextureShaderParameters GetSceneTextureShaderParameters(const FSceneView& View)

@@ -2,7 +2,7 @@
 #include "../Common.ush"
 
 #if SHADING_PATH_MOBILE
-#define MobileSceneTextures MobileBasePass.SceneTextures 
+#define SceneTexturesStruct MobileFog.SceneTextures
 #endif
 
 #include "../SceneTexturesCommon.ush"

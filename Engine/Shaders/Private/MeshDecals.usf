@@ -7,8 +7,8 @@
 #include "Common.ush"
 
 #if SHADING_PATH_MOBILE
-	// Reroute MobileSceneTextures uniform buffer references to the base pass uniform buffer 
-	#define MobileSceneTextures MobileBasePass.SceneTextures
+	// Reroute SceneTexturesStruct uniform buffer references to the base pass uniform buffer
+	#define SceneTexturesStruct MobileBasePass.SceneTextures
 	#define EyeAdaptationStruct MobileBasePass
 	#define SubstrateStruct MobileBasePass.SubstratePublic
 #else

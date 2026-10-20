@@ -82,22 +82,9 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FDeferredDecalPassTextures PassTextures;
 
 	auto* Parameters = GraphBuilder.AllocParameters<FDecalPassUniformParameters>(); //
-
-
-	const bool bIsMobile = (View.GetFeatureLevel() == ERHIFeatureLevel::ES3_1);
-	ESceneTextureSetupMode TextureReadAccess = ESceneTextureSetupMode::None;
-	EMobileSceneTextureSetupMode MobileTextureReadAccess = EMobileSceneTextureSetupMode::None;
-	if (bIsMobile)
-	{
-		MobileTextureReadAccess = EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::CustomDepth;
-	}
-	else
-	{
-		TextureReadAccess = ESceneTextureSetupMode::GBufferA | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::CustomDepth;
-	}
+	ESceneTextureSetupMode TextureReadAccess = ESceneTextureSetupMode::GBufferA | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::CustomDepth;
 
 	SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, TextureReadAccess, Parameters->SceneTextures);
-	SetupMobileSceneTextureUniformParameters(GraphBuilder, &SceneTextures, MobileTextureReadAccess, Parameters->MobileSceneTextures);
 	Parameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 
 	// When using SubstrateDbufferPass, the DBuffer are rendered after the BasePass. In this case, the toplayer data can be piped to the DBuffer base pass for normal reading.
@@ -115,7 +102,7 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	PassTextures.Color = SceneTextures.Color.Target;
 
 	// Mobile deferred renderer does not use dbuffer 
-	if (!bIsMobile)
+	if (View.GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
 	{
 		PassTextures.GBufferA = SceneTextures.GBufferA;
 		PassTextures.GBufferB = SceneTextures.GBufferB;

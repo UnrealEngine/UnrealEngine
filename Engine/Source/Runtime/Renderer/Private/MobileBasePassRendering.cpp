@@ -274,7 +274,7 @@ void SetupMobileBasePassUniformParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View, 
 	EMobileBasePass BasePass,
-	EMobileSceneTextureSetupMode SetupMode,
+	ESceneTextureSetupMode SetupMode,
 	FMobileBasePassUniformParameters& BasePassParameters,
 	const FMobileBasePassTextures& MobileBasePassTextures,
 	bool bForRealtimeSkyCapture,
@@ -306,7 +306,7 @@ void SetupMobileBasePassUniformParameters(
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	const FSceneTextures* SceneTextures = View.GetSceneTexturesChecked();
 
-	SetupMobileSceneTextureUniformParameters(GraphBuilder, SceneTextures, SetupMode, BasePassParameters.SceneTextures);
+	SetupSceneTextureUniformParameters(GraphBuilder, SceneTextures, View.GetFeatureLevel(), SetupMode, BasePassParameters.SceneTextures);
 
 	BasePassParameters.PreIntegratedGFTexture = GSystemTextures.PreintegratedGF->GetRHI();
 	BasePassParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -375,48 +375,13 @@ void SetupMobileBasePassUniformParameters(
 	BasePassParameters.SceneDepthCopyTexture = SystemTextures.DepthDummy;
 	BasePassParameters.SceneDepthCopySampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	SetupDistortionParams(BasePassParameters.DistortionParams, View);
-
-#if WITH_DEBUG_VIEW_MODES
-	if (View.Family->UseDebugViewPS())
-	{
-		SetupDebugViewModePassUniformBufferConstants(View, BasePassParameters.DebugViewMode);
-	}
-#endif
-	
-	// We need some kind of "Dummy" type resource here, to be fully correct.
-	// Otherwise UAVs break RDG pass auto-merging
-	if (BasePass <= EMobileBasePass::Opaque || GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1)
-	{
-		// QuadOverdraw is a UAV so it needs to be initialized even if not used
-		FRDGTextureRef QuadOverdrawTexture = nullptr;
-		EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
-		if ((DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures)
-		{
-			QuadOverdrawTexture = SceneTextures->DebugAux;
-		}
-
-		if (!QuadOverdrawTexture)
-		{
-			QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
-		}
-		BasePassParameters.QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
-
-		// Occlussion Feedback
-		FRDGBuffer* OcclusionBuffer = View.ViewState ? View.ViewState->OcclusionFeedback.GetGPUFeedbackBuffer() : nullptr;
-		if (!OcclusionBuffer)
-		{
-			OcclusionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("OcclusionBufferFallback"));
-
-		}
-		BasePassParameters.RWOcclusionBufferUAV = GraphBuilder.CreateUAV(OcclusionBuffer);
-	}
 }
 
 TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	EMobileBasePass BasePass,
-	EMobileSceneTextureSetupMode SetupMode,
+	ESceneTextureSetupMode SetupMode,
 	const FMobileBasePassTextures& MobileBasePassTextures,
 	bool bForRealtimeSkyCapture,
 	bool bIsRenderingDeferredBasepass)

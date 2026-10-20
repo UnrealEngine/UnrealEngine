@@ -118,7 +118,7 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 struct FMobileSunMaskInputs
 {
 	FScreenPassTexture SceneColor;
-	TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> SceneTextures = nullptr;
+	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures = nullptr;
 
 	bool bUseSun = false;
 	bool bUseDof = false;

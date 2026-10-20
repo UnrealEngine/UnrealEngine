@@ -20,7 +20,6 @@
 #include "VisualizeTexture.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderCore.h"
-#include "MobileBasePassRendering.h"
 #include "Misc/Compression.h"
 #include "SceneViewState.h"
 
@@ -941,7 +940,8 @@ static void BeginOcclusionTests(
 	const FViewOcclusionQueries& ViewQuery,
 	ERHIFeatureLevel::Type FeatureLevel, 
 	uint32 DownsampleFactor,
-	FGraphicsPipelineStateInitializer* InGraphicsPSOInit = nullptr)
+	FGraphicsPipelineStateInitializer* InGraphicsPSOInit = nullptr,
+	FRDGBufferUAVRef OcclusionFeedback = nullptr)
 {
 	check(RHICmdList.IsInsideRenderPass());
 
@@ -1112,7 +1112,7 @@ static void BeginOcclusionTests(
 			View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
 		{
 			SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
-			View.ViewState->OcclusionFeedback.SubmitOcclusionDraws(RHICmdList, View);
+			View.ViewState->OcclusionFeedback.SubmitOcclusionDraws(RHICmdList, View, OcclusionFeedback);
 		}
 	}
 }
@@ -1255,10 +1255,14 @@ void FDeferredShadingSceneRenderer::RenderOcclusion(
 	}
 }
 
-void FMobileSceneRenderer::RenderOcclusion(FRHICommandList& RHICmdList, FViewInfo& View, const FViewOcclusionQueries& ViewOcclusionQueries)
+void FMobileSceneRenderer::RenderOcclusion(
+	FRHICommandList& RHICmdList,
+	FViewInfo& View,
+	const FViewOcclusionQueries& ViewOcclusionQueries,
+	FRDGBufferUAVRef OcclusionFeedback)
 {
 	SCOPED_NAMED_EVENT(FMobileSceneRenderer_BeginOcclusionTests, FColor::Emerald);
-	BeginOcclusionTests(RHICmdList, View, ViewOcclusionQueries, View.GetFeatureLevel(), 1.0f);
+	BeginOcclusionTests(RHICmdList, View, ViewOcclusionQueries, View.GetFeatureLevel(), 1, nullptr, OcclusionFeedback);
 }
 
 DECLARE_CYCLE_STAT(TEXT("OcclusionSubmittedFence Dispatch"), STAT_OcclusionSubmittedFence_Dispatch, STATGROUP_SceneRendering);
@@ -1570,7 +1574,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FPixelDiscard>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OcclusionFeedback)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -1587,12 +1591,13 @@ static FAutoConsoleVariableRef CVarOcclusionFeeback_Blending(
 	ECVF_RenderThreadSafe
 );
 
-void FOcclusionFeedback::SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View)
+void FOcclusionFeedback::SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View, FRDGBufferUAVRef OcclusionFeedback)
 {
 	if (BatchOcclusionQueries.Num() == 0)
 	{
 		return;
 	}
+	check(OcclusionFeedback);
 
 	FRHIBuffer* CubeIndexBuffer = GetUnitCubeIndexBuffer();
 	FRHIBuffer* CubeVertexBuffer = GetUnitCubeVertexBuffer();
@@ -1635,6 +1640,10 @@ void FOcclusionFeedback::SubmitOcclusionDraws(FRHICommandList& RHICmdList, FView
 	// We only need to render the front-faces of the culling geometry (this halves the amount of pixels we touch)
 	GraphicsPSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+	FOcclusionFeedbackPS::FParameters PSParameters;
+	PSParameters.OcclusionFeedback = OcclusionFeedback;
+	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
 	RHICmdList.SetStreamSource(0, CubeVertexBuffer, 0);
 
