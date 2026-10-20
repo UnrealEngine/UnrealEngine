@@ -365,6 +365,9 @@ public:
 	 */
 	UNREALED_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 
+	/** Retrieves the stored mode without a temporary override, for saving and restoring it. */
+	UE::Widget::EWidgetMode GetWidgetModeWithoutOverride() const { return WidgetMode; }
+
 
 	/**
 	* Set Scale On The Widget

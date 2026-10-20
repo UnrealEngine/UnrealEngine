@@ -11,6 +11,8 @@
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Math/Rotator.h"
+#include "Math/Transform.h"
+#include "Templates/SubclassOf.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
@@ -23,6 +25,108 @@
 
 class UWorld;
 class AActor;
+
+/**
+ * One labeled actor in a viewport capture's annotation overlay.
+ *
+ * Name is the canonical object name (unique within the level and stable across captures);
+ * Label is the human-readable text drawn on the image (actor label + position).
+ * Use Name when referring back to a specific actor, Label for display.
+ */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FViewportLabel
+{
+	GENERATED_BODY()
+
+	/** Canonical, level-unique name of the actor (AActor::GetName). Use this to reference the actor later. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	FString Name;
+
+	/** Display label that was drawn on the image (actor label + position in meters). Not guaranteed unique. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	FString Label;
+
+	/** Class of the actor. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	TSubclassOf<AActor> Class;
+
+	/** Actor origin in returned-image pixel coordinates; it may lie outside the image bounds. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	FIntPoint ScreenPosition = FIntPoint(0, 0);
+
+	/** World-space location of the actor origin. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	FVector WorldLocation = FVector::ZeroVector;
+
+	/** Distance from the camera to the actor origin. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	float DistanceCm = 0.f;
+};
+
+/** Grid parameters echoed back from an annotated viewport capture for round-tripping / reporting. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FViewportGrid
+{
+	GENERATED_BODY()
+
+	/** World-space distance between grid lines. Zero if the grid was disabled. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	float SpacingCm = 0.f;
+
+	/** How far the grid extends from the origin in each axis. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	float ExtentCm = 0.f;
+
+	/** Height of the ground-plane grid in world space. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneCaptureToolset")
+	float Height = 0.f;
+};
+
+/**
+ * Annotation overlay configuration for CaptureEditorViewport.
+ */
+USTRUCT(MinimalAPI)
+struct FViewportAnnotationConfig
+{
+	GENERATED_BODY()
+
+	/** World-space distance between grid lines. Pass 0 to disable the grid overlay while still drawing actor labels. */
+	UPROPERTY()
+	float GridSpacing = 500.f;
+
+	/** How far the grid extends from the origin in each axis. */
+	UPROPERTY()
+	float GridExtent = 5000.f;
+
+	/** Height of the ground-plane grid in world space. */
+	UPROPERTY()
+	float GridHeight = 0.f;
+
+	/** Maximum distance for labeling actors and grid coordinates. Pass 0 to disable actor labels while still drawing the grid. */
+	UPROPERTY()
+	float MaxLabelDistance = 5000.f;
+
+	/** If non-null, only actors of this class (or a subclass) are labeled. */
+	UPROPERTY()
+	TSubclassOf<AActor> ClassFilter = nullptr;
+
+	/** Maximum number of actor labels to draw. Nearest-to-camera wins. Don't draw too many or the image becomes incoherent. */
+	UPROPERTY()
+	int32 MaxLabels = 12;
+};
+
+/** Annotation metadata present only when a viewport capture requested annotations. */
+USTRUCT()
+struct FViewportAnnotations
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FViewportGrid Grid;
+
+	UPROPERTY()
+	TArray<FViewportLabel> LabeledActors;
+};
 
 /** Discovery group for a capture mode. */
 UENUM()
@@ -37,8 +141,8 @@ enum class ESceneCaptureModeGroup : uint8
 };
 
 /**
- * Camera snapshot for an offscreen capture. Does not include post-process settings.
- * Pass the Camera returned by ListViews directly to Capture, or construct a view.
+ * Camera parameters for an offscreen capture or an observed rendered viewport view.
+ * Does not include post-process settings. Pass ListViews Camera directly to Capture, or construct a view.
  * Location, rotation and active lens/clip values must be finite.
  */
 USTRUCT()
@@ -259,6 +363,7 @@ enum class ESceneCapturePath : uint8
 	Unknown,
 	Offscreen,
 	GameViewport,
+	EditorViewport,
 };
 
 /** Provenance of a successful capture. Request timestamps do not identify the viewport's originating GPU frame. */
@@ -273,25 +378,36 @@ struct FSceneCaptureMetadata
 	UPROPERTY()
 	FSceneCaptureWorldInfo World;
 
-	/** Camera parameters actually supplied to the offscreen render. Unset for framebuffer readback. */
+	/** Supplied offscreen camera or the actual observed rendered viewport camera. Unset when unknown. */
 	UPROPERTY()
 	TOptional<FSceneCaptureCamera> Camera;
 
-	/** Camera source description. Empty for framebuffer readback. */
+	/** Camera source description. Empty when unknown. */
 	UPROPERTY()
 	FString ViewSource;
 
-	/** Canonical offscreen mode name. Empty for framebuffer readback. */
+	/** Canonical offscreen mode name. Empty for viewport readback. */
 	UPROPERTY()
 	FString Mode;
 
-	/** Resolved sub-mode. Empty for modes without sub-modes and for framebuffer readback. */
+	/** Resolved sub-mode. Empty for modes without sub-modes and for viewport readback. */
 	UPROPERTY()
 	FString VisualizationSubMode;
 
-	/** Resolution fraction configured for the offscreen renderer. Unset for framebuffer readback. */
+	/** Resolution fraction configured for the offscreen renderer. Unset for viewport readback. */
 	UPROPERTY()
 	TOptional<float> ScreenPercentage;
+
+	/** Source framebuffer dimensions when known; zero otherwise. */
+	UPROPERTY()
+	FIntPoint SourceDimensions = FIntPoint::ZeroValue;
+
+	/** Effective camera rectangle in source framebuffer coordinates. */
+	UPROPERTY()
+	FIntPoint ViewRectMin = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	FIntPoint ViewRectMax = FIntPoint::ZeroValue;
 
 	/** Game-thread frame counter at submission/readback, not a GPU frame or profiling correlation ID. */
 	UPROPERTY()
@@ -326,6 +442,10 @@ struct FSceneCaptureResult
 	UPROPERTY()
 	FSceneCaptureMetadata Metadata;
 
+	/** Optional grid and actor-label metadata for annotated viewport captures. */
+	UPROPERTY()
+	TOptional<FViewportAnnotations> Annotations;
+
 	/** Adjustments such as resolution clamps. Empty on failure along with the rest of the result. */
 	UPROPERTY()
 	TArray<FString> Warnings;
@@ -333,8 +453,8 @@ struct FSceneCaptureResult
 
 /**
  * Offscreen scene diagnostics from an explicit world and camera, Game/PIE framebuffer capture,
- * and world, camera and diagnostic-mode discovery. Editor builds also support offscreen capture
- * and camera snapshots from the active editor level viewport, without changing the viewport.
+ * and world, camera and diagnostic-mode discovery. Editor builds also support offscreen capture,
+ * viewport screenshots and camera snapshots from the active editor level viewport.
  * Direct C++ calls without a script frame log errors and return empty/default results.
  */
 UCLASS(MinimalAPI)
@@ -423,6 +543,24 @@ public:
 	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureCameraInfo> ListViews(UWorld* World);
 
 #if WITH_EDITOR
+	/**
+	 * Redraws and captures the active level editor viewport with its view and post-process state.
+	 * Restores camera and show flags on return; temporal history may advance or be affected by camera overrides.
+	 * Asymmetric projections return the image with a warning and no camera snapshot or image FOV.
+	 * Raises a script error for an unavailable/unreadable viewport or unsupported HDR encoding.
+	 *
+	 * @param CaptureTransform  Optional temporary view pose. Axis-aligned orthographic views retain their fixed orientation.
+	 * @param Annotations       Optional world grid and actor labels, with matching metadata.
+	 * @param bShowUI           False suppresses transform widgets and selection overlays; true preserves current flags.
+	 * @return Image, dimensions, observed camera, annotation metadata and warnings. Empty Image.Data on failure.
+	 *         Opaque PNG; PQ/scRGB HDR is converted to sRGB8 with out-of-range channels clipped.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureEditorViewport(
+		TOptional<FTransform> CaptureTransform,
+		TOptional<FViewportAnnotationConfig> Annotations,
+		bool bShowUI = false);
+
 	/**
 	 * Snapshots the active editor level viewport's world, camera and clipping planes.
 	 * Pass World and Camera to Capture. Match SourceDimensions' aspect ratio to retain framing;

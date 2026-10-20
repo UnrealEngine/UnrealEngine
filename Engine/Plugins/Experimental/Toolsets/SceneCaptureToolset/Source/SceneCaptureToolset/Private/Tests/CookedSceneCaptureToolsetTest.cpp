@@ -26,10 +26,12 @@ bool FSceneCaptureCookedEditorCallsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("RuntimeToolsetRegistered"), UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
 	TestNull(TEXT("EditorSnapshot_NotCompiled"), ToolsetClass->FindFunctionByName("GetActiveEditorView"));
 	TestNull(TEXT("EditorCapture_NotCompiled"), ToolsetClass->FindFunctionByName("CaptureActiveEditorView"));
+	TestNull(TEXT("EditorFramebuffer_NotCompiled"), ToolsetClass->FindFunctionByName("CaptureEditorViewport"));
 	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(ToolsetClass);
 	TestTrue(TEXT("RuntimeCapture_StillAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.Capture")));
 	TestFalse(TEXT("EditorSnapshot_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.GetActiveEditorView")));
 	TestFalse(TEXT("EditorCapture_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.CaptureActiveEditorView")));
+	TestFalse(TEXT("EditorFramebuffer_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.CaptureEditorViewport")));
 	return true;
 }
 
@@ -250,6 +252,10 @@ void FCookedSceneCaptureToolsetSpec::Define()
 		TestEqual(TEXT("ViewportProvenance"), Result.Metadata.Path, ESceneCapturePath::GameViewport);
 		TestEqual(TEXT("ViewportWorld"), Result.Metadata.World.World.Get(), World);
 		TestFalse(TEXT("NoInventedCamera"), Result.Metadata.Camera.IsSet());
+		TestFalse(TEXT("NoInventedImageCameraPosition"), Result.Image.CameraPosition.IsSet());
+		TestFalse(TEXT("NoInventedImageCameraRotation"), Result.Image.CameraRotation.IsSet());
+		TestFalse(TEXT("NoInventedImageFOV"), Result.Image.FOVDegrees.IsSet());
+		TestFalse(TEXT("NoAnnotationsForPassiveReadback"), Result.Annotations.IsSet());
 		TestFalse(TEXT("NoInventedResolutionFraction"), Result.Metadata.ScreenPercentage.IsSet());
 		TestTrue(TEXT("NoInventedMode"), Result.Metadata.Mode.IsEmpty());
 

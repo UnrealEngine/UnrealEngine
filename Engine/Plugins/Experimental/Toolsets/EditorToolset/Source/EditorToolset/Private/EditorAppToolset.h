@@ -6,7 +6,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
-#include "Templates/SubclassOf.h"
 
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -80,130 +79,6 @@ struct FPIESessionOptions
 	 */
 	UPROPERTY()
 	float WarmupSeconds = 2.f;
-};
-
-/**
- * One labeled actor in a viewport capture's annotation overlay.
- *
- * Name is the canonical object name (unique within the level and stable across captures);
- * Label is the human-readable text drawn on the image (actor label + position).
- * Use Name when referring back to a specific actor, Label for display.
- */
-USTRUCT(BlueprintType)
-struct FViewportLabel
-{
-	GENERATED_BODY()
-
-	/** Canonical, level-unique name of the actor (AActor::GetName). Use this to reference the actor later. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FString Name;
-
-	/** Display label that was drawn on the image (actor label + position in meters). Not guaranteed unique. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FString Label;
-
-	/** Class of the actor. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	TSubclassOf<AActor> Class;
-
-	/** Screen-space pixel position of the actor origin in the returned image. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FIntPoint ScreenPosition = FIntPoint(0, 0);
-
-	/** World-space location of the actor origin. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FVector WorldLocation = FVector::ZeroVector;
-
-	/** Distance from the camera to the actor origin. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	float DistanceCm = 0.f;
-};
-
-/** Grid parameters echoed back from an annotated viewport capture for round-tripping / reporting. */
-USTRUCT(BlueprintType)
-struct FViewportGrid
-{
-	GENERATED_BODY()
-
-	/** World-space distance between grid lines. Zero if the grid was disabled. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	float SpacingCm = 0.f;
-
-	/** How far the grid extends from the origin in each axis. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	float ExtentCm = 0.f;
-
-	/** Height of the ground-plane grid in world space. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	float Height = 0.f;
-};
-
-/**
- * Annotation overlay configuration for CaptureViewport.
- */
-USTRUCT()
-struct FViewportAnnotationConfig
-{
-	GENERATED_BODY()
-
-	/** World-space distance between grid lines. Pass 0 to disable the grid overlay while still drawing actor labels. */
-	UPROPERTY()
-	float GridSpacing = 500.f;
-
-	/** How far the grid extends from the origin in each axis. */
-	UPROPERTY()
-	float GridExtent = 5000.f;
-
-	/** Height of the ground-plane grid in world space. */
-	UPROPERTY()
-	float GridHeight = 0.f;
-
-	/** Maximum distance for labeling actors and grid coordinates. Pass 0 to disable actor labels while still drawing the grid. */
-	UPROPERTY()
-	float MaxLabelDistance = 5000.f;
-
-	/** If non-null, only actors of this class (or a subclass) are labeled. */
-	UPROPERTY()
-	TSubclassOf<AActor> ClassFilter = nullptr;
-
-	/** Maximum number of actor labels to draw. Nearest-to-camera wins. Don't draw too many or the image becomes incoherent. */
-	UPROPERTY()
-	int32 MaxLabels = 12;
-};
-
-/**
- * Describes the results of a viewport capture. Includes a screenshot of the level viewport plus structured metadata describing the
- * camera. When annotations are enabled, the associated metadata will be populated and the image will include a projected world-space
- * grid and per-actor labels.
- */
-USTRUCT(BlueprintType)
-struct FViewportCapture
-{
-	GENERATED_BODY()
-
-	/** The captured screenshot (PNG encoded as base64). Empty on failure. Pixel dimensions are available via FToolsetImage. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FToolsetImage Image;
-
-	/** Level viewport camera location (world space, cm). */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FVector CameraLocation = FVector::ZeroVector;
-
-	/** Level viewport camera rotation (world space). */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FRotator CameraRotation = FRotator::ZeroRotator;
-
-	/** Level viewport camera field of view, in degrees. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	float CameraFOV = 0.f;
-
-	/** Grid parameters used for the annotation. SpacingCm is zero when the grid was disabled. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	FViewportGrid Grid;
-
-	/** One entry per labeled actor in the image. */
-	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
-	TArray<FViewportLabel> LabeledActors;
 };
 
 /** Identifies a collection in the content browser. */
@@ -350,32 +225,6 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FToolsetImage CaptureEditorImage();
-
-	/*
-	 * Captures the level viewport with optional annotations.
-	 * 
-	 * Annotations rendering overlays a projected 3D world-space grid plus
-	 * name + position labels on visible actors. The grid is drawn at a configurable
-	 * ground-plane Z and projected through the camera, with coordinate numbers at
-	 * intersections (shown in meters). Each labeled actor gets a crosshair at its
-	 * projected screen position with a leader-line callout placed to avoid overlap. This
-	 * gives a vision-capable agent spatial awareness: it can reference grid
-	 * coordinates to direct placement and identify scene contents by label.
-	 *
-	 * @param CaptureTransform Optional pose to capture from. If unset, uses the viewport's
-	 *   current camera.
-	 * @param Annotations Optional annotation overlay configuration. Only use this when
-	 *   you need the information in order to perform spatial actions.
-	 * @param bShowUI If false (default), editor UI overlays such as transform gizmos and
-	 *   selection outlines are hidden in the captured image. Set true to capture exactly
-	 *   what's on screen, gizmos and all.
-	 * @return The captured image and associated metadata.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EditorAppToolset")
-	static FViewportCapture CaptureViewport(
-		TOptional<FTransform> CaptureTransform,
-		TOptional<FViewportAnnotationConfig> Annotations,
-		bool bShowUI = false);
 
 	/*
 	 * Gets the currently selected actors in the level editor.

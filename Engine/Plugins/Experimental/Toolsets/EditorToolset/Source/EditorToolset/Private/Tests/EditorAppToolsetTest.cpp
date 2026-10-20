@@ -181,8 +181,8 @@ void FEditorAppToolsetSpec::Define()
 		// Error is set synchronously: levels are not supported by CaptureAssetImage.
 		TestTrue("Complete", Result->bIsComplete);
 		TestTrue(
-			FString::Printf(TEXT("Error mentions CaptureViewport: '%s'"), *Result->Error),
-			Result->Error.Contains(TEXT("CaptureViewport")));
+			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("CaptureEditorViewport")));
 	});
 
 	// GetAssetThumbnails tests
@@ -337,85 +337,6 @@ void FEditorAppToolsetSpec::Define()
 		FToolsetImage Result = UEditorAppToolset::CaptureEditorImage();
 		TestFalse("Has image data", Result.Data.IsEmpty());
 		TestEqual("MIME type", Result.MimeType, FString(TEXT("image/png")));
-	});
-
-	It(TEXT("CaptureViewport returns a PNG with no annotations when no config is provided"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport({}, {});
-
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("MIME type", Result.Image.MimeType, FString(TEXT("image/png")));
-		TestTrue("Camera FOV populated", Result.CameraFOV > 0.f);
-		// Annotation fields stay at their defaults when no config was provided.
-		TestEqual("Grid spacing default", Result.Grid.SpacingCm, 0.f);
-		TestEqual("Grid extent default", Result.Grid.ExtentCm, 0.f);
-		TestEqual("LabeledActors empty", Result.LabeledActors.Num(), 0);
-	});
-
-	It(TEXT("CaptureViewport echoes grid metadata when annotations are configured"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		FViewportAnnotationConfig Config;
-		Config.GridSpacing = 500.f;
-		Config.GridExtent = 5000.f;
-		Config.GridHeight = 0.f;
-		Config.MaxLabelDistance = 5000.f;
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport({}, Config);
-
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("MIME type", Result.Image.MimeType, FString(TEXT("image/png")));
-		// Grid parameters are echoed back unchanged.
-		TestEqual("Grid spacing echoed", Result.Grid.SpacingCm, 500.f);
-		TestEqual("Grid extent echoed", Result.Grid.ExtentCm, 5000.f);
-		TestEqual("Grid Height echoed", Result.Grid.Height, 0.f);
-	});
-
-	It(TEXT("CaptureViewport with CaptureTransform reflects the requested pose and restores the viewport camera"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		const FVector OriginalLocation = GCurrentLevelEditingViewportClient->GetViewLocation();
-		const FRotator OriginalRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
-
-		const FVector RequestedLocation(1234.5f, -678.9f, 250.f);
-		const FRotator RequestedRotation(-15.f, 45.f, 0.f);
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport(
-			FTransform(RequestedRotation, RequestedLocation), {});
-
-		// The captured image reports the requested pose, not the original viewport pose.
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("CameraLocation reflects requested pose", Result.CameraLocation, RequestedLocation);
-		TestEqual("CameraRotation pitch reflects requested pose", Result.CameraRotation.Pitch, RequestedRotation.Pitch);
-		TestEqual("CameraRotation yaw reflects requested pose", Result.CameraRotation.Yaw, RequestedRotation.Yaw);
-
-		// The live viewport camera is restored on the way out.
-		TestEqual("Live ViewLocation restored", GCurrentLevelEditingViewportClient->GetViewLocation(), OriginalLocation);
-		const FRotator RestoredRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
-		TestEqual("Live ViewRotation pitch restored", RestoredRotation.Pitch, OriginalRotation.Pitch);
-		TestEqual("Live ViewRotation yaw restored", RestoredRotation.Yaw, OriginalRotation.Yaw);
 	});
 
 	// Actor selection tests
