@@ -15,6 +15,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IAssetTools.h"
 #include "IModelContextProtocolModule.h"
+#include "ModelContextProtocolServer.h"
 #include "Misc/ObjectThumbnail.h"
 #include "ObjectTools.h"
 #include "Interfaces/IPv4/IPv4Address.h"
@@ -1073,7 +1074,22 @@ int FUnrealConsole::Run()
 		int32 McpPort = 8000;
 		FParse::Value(*CommandLine, TEXT("-mcp-port="), McpPort);
 
-		IModelContextProtocolModule::GetChecked().StartServer((uint32)McpPort, TEXT("/mcp"));
+		IModelContextProtocolModule& McpModule = IModelContextProtocolModule::GetChecked();
+		McpModule.StartServer((uint32)McpPort, TEXT("/mcp"));
+
+		// StartServer reports a bind failure only through the log, and a failed restart keeps serving the
+		// port the config-driven auto-start already bound, so READY needs a server running on McpPort.
+		// Nothing would be served, so exit rather than leave a process that callers wait on forever.
+		const FModelContextProtocolServer* McpServer = McpModule.GetServer();
+		if (!McpServer || !McpServer->IsRunning() || McpServer->GetPort() != (uint32)McpPort)
+		{
+			UE_LOGF(LogUnrealConsole, Error,
+				"UNREALCONSOLE_MCP_FAILED port=%d: the MCP listener did not start; the LogHttpListener error above gives the reason. Pass -mcp-port=<N> to use another port.",
+				McpPort);
+			FPlatformMisc::LocalPrint(*FString::Printf(TEXT("UNREALCONSOLE_MCP_FAILED port=%d\n"), McpPort));
+			return 1;
+		}
+
 		UE_LOGF(LogUnrealConsole, Display,
 			"UNREALCONSOLE_MCP_READY port=%d url=http://127.0.0.1:%d/mcp pid=%u",
 			McpPort, McpPort, FPlatformProcess::GetCurrentProcessId());
