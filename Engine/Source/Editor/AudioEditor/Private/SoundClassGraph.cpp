@@ -138,6 +138,10 @@ void USoundClassGraph::LinkSoundClasses()
 
 void USoundClassGraph::RefreshGraphLinks()
 {
+	// Every graph is refreshed after any class's links change, and the graph isn't saved, so keep it from dirtying its package
+	UPackage* Package = GetOutermost();
+	const bool bIsDirty = Package->IsDirty();
+
 	Modify();
 
 	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); NodeIndex++)
@@ -179,6 +183,8 @@ void USoundClassGraph::RefreshGraphLinks()
 	}
 
 	NotifyGraphChanged();
+
+	Package->SetDirtyFlag(bIsDirty);
 }
 
 void USoundClassGraph::RecursivelyRemoveNodes(const TSet<class UObject*> NodesToRemove)
