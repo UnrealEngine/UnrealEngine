@@ -47,6 +47,9 @@ private:
 	virtual void   Stop() override;
 	virtual void   Exit() override  {}
 
+	// Requests SERVER_WRITEABLE for connections with pending sends or closes, lws thread only
+	void LwsThread_RequestPendingWrites();
+
 	static int StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason,
 	                              void* UserData, void* Data, size_t Length);
 
@@ -56,7 +59,7 @@ private:
 	FThreadSafeCounter  ExitRequest;
 	bool                bListening  = false;
 
-	lws_protocols       LwsProtocol[3]; // catch-all ("") + "websocket" + zero terminator
+	lws_protocols       LwsProtocol[4]; // catch-all ("") + "websocket" + "xmpp" + zero terminator
 
 	// Game-thread event queues (MPSC: many lws connections → one game thread)
 	struct FConnectedEvent    { TSharedPtr<FLwsWebSocketClientConnection> Conn; };

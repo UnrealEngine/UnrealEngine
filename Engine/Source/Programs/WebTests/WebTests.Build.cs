@@ -41,6 +41,7 @@ public class WebTests : TestModuleRules
 				"HTTPServer",
 				"Sockets",
 				"WebSockets",
+				"XMPP",
 				"Json"
 			});
 	}

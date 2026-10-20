@@ -5,8 +5,16 @@
 
 #if WITH_WEBSOCKETS
 #include "PlatformWebSocket.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+
+static TAutoConsoleVariable<FString> CVarWebSocketsDefaultProtocols(
+	TEXT("WebSockets.DefaultProtocols"),
+	TEXT("ws,wss"),
+	TEXT("Comma separated protocols the websockets manager supports when [WebSockets] WebSocketsProtocols isn't configured, ")
+	TEXT("e.g. in programs that don't load ini files. Read when the module starts up."),
+	ECVF_Default);
 #endif // #if WITH_WEBSOCKETS
 
 DEFINE_LOG_CATEGORY(LogWebSockets);
@@ -36,8 +44,12 @@ void FWebSocketsModule::StartupModule()
 	GConfig->GetArray(TEXT("WebSockets"), TEXT("WebSocketsProtocols"), Protocols, GEngineIni);
 	if (Protocols.IsEmpty())
 	{
-		Protocols.Add(TEXT("ws"));
-		Protocols.Add(TEXT("wss"));
+		CVarWebSocketsDefaultProtocols.GetValueOnAnyThread().ParseIntoArray(Protocols, TEXT(","));
+		for (FString& Protocol : Protocols)
+		{
+			Protocol.TrimStartAndEndInline();
+		}
+		Protocols.RemoveAll([](const FString& Protocol) { return Protocol.IsEmpty(); });
 	}
 
 	WebSocketsManager = new FPlatformWebSocketsManager;

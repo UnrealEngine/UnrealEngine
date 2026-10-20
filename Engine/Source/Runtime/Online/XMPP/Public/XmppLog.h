@@ -4,4 +4,4 @@
 
 #include "CoreMinimal.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogXmpp, Warning, All);
+XMPP_API DECLARE_LOG_CATEGORY_EXTERN(LogXmpp, Warning, All);

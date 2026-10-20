@@ -4,6 +4,7 @@
 
 #if WITH_WEBSOCKETSERVER
 
+#include "LwsWebSocketServer.h"
 #include "Misc/ScopeLock.h"
 #include "WebSocketServerModule.h"
 
@@ -30,7 +31,9 @@ void FLwsWebSocketClientConnection::SendText(const FString& Message)
 	Frame.Append(reinterpret_cast<const uint8*>(Utf8.Get()), PayloadLen);
 
 	SendQueue.Enqueue(MoveTemp(Frame));
-	lws_callback_on_writable(Wsi);
+	// lws_callback_on_writable isn't thread safe in this lws build, the lws thread requests it for flagged connections
+	bWritePending.Store(true, EMemoryOrder::SequentiallyConsistent);
+	Server->WakeService();
 }
 
 void FLwsWebSocketClientConnection::Close(int32 Code, const FString& Reason)
@@ -42,20 +45,22 @@ void FLwsWebSocketClientConnection::Close(int32 Code, const FString& Reason)
 	}
 
 	// Store close params — lws_close_reason() must be called on the lws thread
-	UE_LOGF(LogWebSocketServer, Display, "WS Close(): storing close request code=%d, calling lws_callback_on_writable", Code);
+	UE_LOGF(LogWebSocketServer, Display, "WS Close(): storing close request code=%d, waking the lws thread", Code);
 	CloseReason = Reason;
 	CloseCode.Store(Code, EMemoryOrder::Relaxed);
 	bCloseRequested.Store(true, EMemoryOrder::SequentiallyConsistent);
 
-	// Schedule SERVER_WRITEABLE on the lws thread so LwsThreadFlushAndCheckClose() is called
-	lws_callback_on_writable(Wsi);
+	// The lws thread then schedules SERVER_WRITEABLE, where LwsThreadFlushAndCheckClose() is called
+	bWritePending.Store(true, EMemoryOrder::SequentiallyConsistent);
+	Server->WakeService();
 }
 
 bool FLwsWebSocketClientConnection::LwsThreadFlushAndCheckClose()
 {
-	// Flush outgoing send queue
+	// lws allows a single write per writeable callback (a second one is dropped as an illegal back-to-back write), so send
+	// one frame and ask for another callback for the remaining frames. The close frame is a write too, so it waits as well.
 	TArray<uint8> Frame;
-	while (SendQueue.Dequeue(Frame))
+	if (SendQueue.Dequeue(Frame))
 	{
 		const int32 PayloadLen = Frame.Num() - LWS_PRE;
 		if (PayloadLen > 0)
@@ -64,6 +69,12 @@ bool FLwsWebSocketClientConnection::LwsThreadFlushAndCheckClose()
 			int32 Written = lws_write(Wsi, Frame.GetData() + LWS_PRE, static_cast<size_t>(PayloadLen), LWS_WRITE_TEXT);
 			UE_LOGF(LogWebSocketServer, Display, "WS lws_write returned: %d", Written);
 		}
+
+		if (!SendQueue.IsEmpty() || bCloseRequested.Load(EMemoryOrder::SequentiallyConsistent))
+		{
+			lws_callback_on_writable(Wsi);
+		}
+		return false;
 	}
 
 	// If a close was requested, initiate it now on the lws thread

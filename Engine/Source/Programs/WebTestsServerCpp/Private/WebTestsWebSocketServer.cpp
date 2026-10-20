@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "WebTestsServer.h"
 #include "IWebSocketClientConnection.h"
 #include "IWebSocketServer.h"
 #include "WebSocketServerModule.h"
@@ -12,13 +13,21 @@ void StartWebSocketServer(uint32 Port)
 	WsServer->OnConnected([](TSharedRef<IWebSocketClientConnection> Conn)
 	{
 		UE_LOGF(LogWebSocketServer, Display, "WS  CONNECT  %ls", *Conn->GetPath());
+		if (IsXmppPath(Conn->GetPath()))
+		{
+			HandleXmppConnected(Conn);
+		}
 	});
 
 	WsServer->OnMessage([](TSharedRef<IWebSocketClientConnection> Conn, const FString& Msg)
 	{
 		const FString Path = Conn->GetPath();
 		UE_LOGF(LogWebSocketServer, Display, "WS  MESSAGE  path='%ls' msg='%ls'", *Path, *Msg);
-		if (Path.EndsWith(TEXT("/echo/")))
+		if (IsXmppPath(Path))
+		{
+			HandleXmppMessage(Conn, Msg);
+		}
+		else if (Path.EndsWith(TEXT("/echo/")))
 		{
 			UE_LOGF(LogWebSocketServer, Display, "WS  ECHO     sending back '%ls'", *Msg);
 			Conn->SendText(Msg);
@@ -33,6 +42,10 @@ void StartWebSocketServer(uint32 Port)
 	WsServer->OnDisconnected([](TSharedRef<IWebSocketClientConnection> Conn)
 	{
 		UE_LOGF(LogWebSocketServer, Display, "WS  DISCONNECT %ls", *Conn->GetPath());
+		if (IsXmppPath(Conn->GetPath()))
+		{
+			HandleXmppDisconnected(Conn);
+		}
 	});
 
 	FWebSocketServerModule::Get().StartAllServers();

@@ -20,4 +20,12 @@ void FlushDeferredResponses();
 
 void StartHttpServer(uint32 Port);
 void StartWebSocketServer(uint32 Port);
+
+class IWebSocketClientConnection;
+
+// XMPP over WebSocket endpoint for the XMPP client tests, see WebTestsXmppServer.cpp
+bool IsXmppPath(const FString& Path);
+void HandleXmppConnected(const TSharedRef<IWebSocketClientConnection>& Connection);
+void HandleXmppMessage(const TSharedRef<IWebSocketClientConnection>& Connection, const FString& Message);
+void HandleXmppDisconnected(const TSharedRef<IWebSocketClientConnection>& Connection);
 int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV);

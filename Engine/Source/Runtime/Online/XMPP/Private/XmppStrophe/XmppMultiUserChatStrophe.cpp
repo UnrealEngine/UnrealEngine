@@ -99,6 +99,13 @@ bool FXmppMultiUserChatStrophe::ReceiveStanza(const FStropheStanza& IncomingStan
 
 			if (StanzaType != Strophe::ST_ERROR)
 			{
+				// Room config replies come from the room. Other results, e.g. resource binding which has no from, aren't room
+				// configs; still consume them, as the handlers after this one would take any result as a pong
+				if (!IncomingStanza.GetFrom().Domain.Equals(ConnectionManager.GetMucDomain(), ESearchCase::CaseSensitive))
+				{
+					UE_LOGF(LogXmpp, VeryVerbose, "MUC: Ignoring IQ result from outside the MUC domain: From=%ls Id=%ls", *IncomingStanza.GetFrom().ToDebugString(), *IncomingStanza.GetId());
+					return true;
+				}
 				return HandleRoomConfigStanza(IncomingStanza);
 			}
 			else

@@ -32,12 +32,14 @@ bool FLwsWebSocketServer::StartListening()
 		return true;
 	}
 
-	// Register two protocols:
-	//   [0] "" — catch-all: accepts clients that send no Sec-WebSocket-Protocol header (e.g. WinHttp)
-	//   [1] "websocket" — accepts clients that explicitly request the "websocket" sub-protocol
-	//   [2] zeroed — required lws terminator
+	// Register the protocols:
+	//   [0] "" - catch-all: accepts clients that send no Sec-WebSocket-Protocol header (e.g. WinHttp)
+	//   [1] "websocket" - accepts clients that explicitly request the "websocket" sub-protocol
+	//   [2] "xmpp" - XMPP over WebSocket (RFC 7395) clients, lws rejects requested sub-protocols it doesn't know
+	//   [3] zeroed - required lws terminator
 	static const char ProtocolNameEmpty[]     = "";
 	static const char ProtocolNameWebSocket[] = "websocket";
+	static const char ProtocolNameXmpp[]      = "xmpp";
 	LwsProtocol[0].name                 = ProtocolNameEmpty;
 	LwsProtocol[0].callback              = &FLwsWebSocketServer::StaticLwsCallback;
 	LwsProtocol[0].per_session_data_size = sizeof(FLwsWebSocketClientConnection*);
@@ -46,7 +48,11 @@ bool FLwsWebSocketServer::StartListening()
 	LwsProtocol[1].callback              = &FLwsWebSocketServer::StaticLwsCallback;
 	LwsProtocol[1].per_session_data_size = sizeof(FLwsWebSocketClientConnection*);
 	LwsProtocol[1].rx_buffer_size        = 65536;
-	// LwsProtocol[2] stays zeroed — required terminator
+	LwsProtocol[2].name                 = ProtocolNameXmpp;
+	LwsProtocol[2].callback              = &FLwsWebSocketServer::StaticLwsCallback;
+	LwsProtocol[2].per_session_data_size = sizeof(FLwsWebSocketClientConnection*);
+	LwsProtocol[2].rx_buffer_size        = 65536;
+	// LwsProtocol[3] stays zeroed - required terminator
 
 	struct lws_context_creation_info Info;
 	FMemory::Memzero(&Info, sizeof(Info));
@@ -123,6 +129,7 @@ uint32 FLwsWebSocketServer::Run()
 		double BeginTime = FPlatformTime::Seconds();
 		if (LwsContext)
 		{
+			LwsThread_RequestPendingWrites();
 			lws_service(LwsContext, 0);
 		}
 		double Elapsed = FPlatformTime::Seconds() - BeginTime;
@@ -139,6 +146,20 @@ void FLwsWebSocketServer::Stop()
 {
 	ExitRequest.Set(1);
 	WakeService();
+}
+
+void FLwsWebSocketServer::LwsThread_RequestPendingWrites()
+{
+	// Connections only flag pending writes since lws_callback_on_writable isn't thread safe in this lws build. Requested
+	// here rather than on LWS_CALLBACK_EVENT_WAIT_CANCELLED alone, which lws_cancel_service doesn't trigger everywhere.
+	FScopeLock Lock(&ActiveConnectionsLock);
+	for (const TPair<lws*, TSharedPtr<FLwsWebSocketClientConnection>>& Pair : ActiveConnections)
+	{
+		if (Pair.Value.IsValid() && Pair.Value->LwsThreadConsumeWritePending())
+		{
+			lws_callback_on_writable(Pair.Key);
+		}
+	}
 }
 
 void FLwsWebSocketServer::WakeService()

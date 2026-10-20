@@ -45,6 +45,9 @@ public:
 	// Called on the lws thread when LWS_CALLBACK_CLOSED / WSI_DESTROY fires
 	void LwsThreadOnClosed();
 
+	// Called on the lws thread: returns true once after SendText or Close, then the lws thread requests SERVER_WRITEABLE
+	bool LwsThreadConsumeWritePending() { return bWritePending.Exchange(false); }
+
 private:
 	FCriticalSection           WsiLock;
 	lws*                       Wsi;          // Nulled on close
@@ -53,6 +56,9 @@ private:
 
 	// SPSC: game/any thread pushes, lws thread pops
 	TQueue<TArray<uint8>, EQueueMode::Spsc> SendQueue;
+
+	// Set from the game thread when there is something to send or close, lws_callback_on_writable isn't thread safe
+	TAtomic<bool>  bWritePending   { false };
 
 	// Close request — set from game thread, read on lws thread
 	TAtomic<bool>  bCloseRequested { false };
