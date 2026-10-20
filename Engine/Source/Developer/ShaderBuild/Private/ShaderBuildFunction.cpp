@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/SharedString.h"
+#include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
 #include "DerivedDataBuildVersion.h"
 #include "DerivedDataCacheKey.h"
@@ -20,6 +22,7 @@
 #include "ShaderBuildSchema.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCompilerJobTypes.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -137,7 +140,7 @@ static bool LoadJobInputs(
 	return true;
 }
 
-FGuid FShaderBuildFunctionBase::ComposeVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)
+static FGuid ComposeVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)
 {
 	DerivedData::FBuildVersionBuilder Builder;
 	Builder << ShaderBuildFunctionVersion;
@@ -150,6 +153,38 @@ FGuid FShaderBuildFunctionBase::ComposeVersion(const FGuid& KindVersion, const F
 	Builder << FormatVersion;
 	return Builder.Build();
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Base of the Compile<Format>Shader and Compile<Format>ShaderPipeline build functions of one shader format.
+ *
+ * The version is composed once, at construction, and tracks only the version of one format.
+ */
+class FShaderBuildFunctionBase : public DerivedData::IBuildFunction
+{
+public:
+	const FUtf8SharedString& GetName() const final
+	{
+		return Name;
+	}
+
+	FGuid GetVersion() const final
+	{
+		return Version;
+	}
+
+protected:
+	FShaderBuildFunctionBase(const IShaderFormat& ShaderFormat, FName Format, EShaderBuildFunction Kind, const FGuid& ModuleVersion);
+	void ConfigureBuild(DerivedData::FBuildConfigContext& Context) const;
+
+	const IShaderFormat& ShaderFormat;
+	const FName Format;
+
+private:
+	const FUtf8SharedString Name;
+	const FGuid Version;
+};
 
 FShaderBuildFunctionBase::FShaderBuildFunctionBase(
 	const IShaderFormat& InShaderFormat,
@@ -175,6 +210,17 @@ void FShaderBuildFunctionBase::ConfigureBuild(DerivedData::FBuildConfigContext& 
 	Context.SetCacheBucket(FCacheBucket(ANSITEXTVIEW("ShaderBuild")));
 	Context.SetCachePolicyMask(~ECachePolicy::Default);
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/** Compiles one preprocessed shader. */
+class FShaderBuildFunction final : public FShaderBuildFunctionBase
+{
+public:
+	FShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
+	void Configure(DerivedData::FBuildConfigContext& Context) const final;
+	void Build(DerivedData::FBuildContext& Context) const final;
+};
 
 FShaderBuildFunction::FShaderBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
 	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Shader, ModuleVersion)
@@ -216,6 +262,17 @@ void FShaderBuildFunction::Build(DerivedData::FBuildContext& Context) const
 	static const FValueId OutputId = FValueId::FromName(OutputKey);
 	Context.AddValue(OutputId, WriteOutput(Job));
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/** Compiles the preprocessed stages of a shader pipeline together. */
+class FShaderPipelineBuildFunction final : public FShaderBuildFunctionBase
+{
+public:
+	FShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
+	void Configure(DerivedData::FBuildConfigContext& Context) const final;
+	void Build(DerivedData::FBuildContext& Context) const final;
+};
 
 FShaderPipelineBuildFunction::FShaderPipelineBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
 	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Pipeline, ModuleVersion)
@@ -260,6 +317,8 @@ void FShaderPipelineBuildFunction::Build(DerivedData::FBuildContext& Context) co
 		Context.AddValue(FValueId::FromName(MakeStageKey(OutputKey, StageIndex)), WriteOutput(*Job->StageJobs[StageIndex]));
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Names of the functions registered by every FShaderBuildFunctions, to reject formats whose names collide after normalization. */
 struct FRegisteredFunctionNames
@@ -333,5 +392,30 @@ void FShaderBuildFunctions::Unregister()
 		Factories.Empty();
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if WITH_LOW_LEVEL_TESTS
+
+// Declared in ShaderBuildTests.cpp, which is the only caller, to keep the function types private to this file.
+
+void TestShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
+{
+	const FShaderBuildFunction Function(ShaderFormat, Format, ModuleVersion);
+	Visitor(Function);
+}
+
+void TestShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
+{
+	const FShaderPipelineBuildFunction Function(ShaderFormat, Format, ModuleVersion);
+	Visitor(Function);
+}
+
+FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)
+{
+	return ComposeVersion(KindVersion, ModuleVersion, Format, FormatVersion);
+}
+
+#endif // WITH_LOW_LEVEL_TESTS
 
 } // UE::ShaderBuild

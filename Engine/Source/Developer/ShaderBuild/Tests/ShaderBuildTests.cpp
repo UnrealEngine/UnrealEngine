@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
 #include "Features/IModularFeatures.h"
 #include "Hash/Blake3.h"
@@ -16,8 +17,27 @@
 #include "ShaderCompilerJobTypes.h"
 #include "ShaderParameterMetadata.h"
 #include "ShaderParameterMetadataBuilder.h"
+#include "Templates/Function.h"
 #include "TestHarness.h"
 #include "Tests/WarnFilterScope.h"
+
+namespace UE::ShaderBuild
+{
+
+// Defined in ShaderBuildFunction.cpp, which keeps the function types private.
+void TestShaderBuildFunction(
+	const IShaderFormat& ShaderFormat,
+	FName Format,
+	const FGuid& ModuleVersion,
+	TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
+void TestShaderPipelineBuildFunction(
+	const IShaderFormat& ShaderFormat,
+	FName Format,
+	const FGuid& ModuleVersion,
+	TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
+FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion);
+
+} // UE::ShaderBuild
 
 namespace UE::ShaderBuild::Private
 {
@@ -54,15 +74,15 @@ TEST_CASE("Shaders::ShaderBuild::ComposeVersion", "[ShaderBuild]")
 	const FGuid KindVersion(1, 1, 1, 1);
 	const FGuid ModuleVersion(2, 2, 2, 2);
 	const FName Format(TEXT("FakeA"));
-	const FGuid Base = FShaderBuildFunctionBase::ComposeVersion(KindVersion, ModuleVersion, Format, 7);
+	const FGuid Base = TestComposeShaderBuildFunctionVersion(KindVersion, ModuleVersion, Format, 7);
 
 	CHECK(Base.IsValid());
-	CHECK(FShaderBuildFunctionBase::ComposeVersion(KindVersion, ModuleVersion, Format, 7) == Base);
+	CHECK(TestComposeShaderBuildFunctionVersion(KindVersion, ModuleVersion, Format, 7) == Base);
 
-	CHECK(FShaderBuildFunctionBase::ComposeVersion(KindVersion, ModuleVersion, Format, 8) != Base);
-	CHECK(FShaderBuildFunctionBase::ComposeVersion(KindVersion, ModuleVersion, FName(TEXT("FakeB")), 7) != Base);
-	CHECK(FShaderBuildFunctionBase::ComposeVersion(KindVersion, FGuid(4, 3, 2, 1), Format, 7) != Base);
-	CHECK(FShaderBuildFunctionBase::ComposeVersion(FGuid(4, 3, 2, 1), ModuleVersion, Format, 7) != Base);
+	CHECK(TestComposeShaderBuildFunctionVersion(KindVersion, ModuleVersion, Format, 8) != Base);
+	CHECK(TestComposeShaderBuildFunctionVersion(KindVersion, ModuleVersion, FName(TEXT("FakeB")), 7) != Base);
+	CHECK(TestComposeShaderBuildFunctionVersion(KindVersion, FGuid(4, 3, 2, 1), Format, 7) != Base);
+	CHECK(TestComposeShaderBuildFunctionVersion(FGuid(4, 3, 2, 1), ModuleVersion, Format, 7) != Base);
 
 }
 
@@ -105,52 +125,71 @@ TEST_CASE("Shaders::ShaderBuild::Version", "[ShaderBuild]")
 	ShaderFormat.Versions.Add(FName(TEXT("FakeB")), 2);
 	const FGuid ModuleVersion(1, 2, 3, 4);
 
-	const FShaderBuildFunction Function(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion);
-	const FGuid Base = Function.GetVersion();
+	auto GetVersion = [&ShaderFormat](FName Format, const FGuid& FunctionModuleVersion)
+	{
+		FGuid Version;
+		TestShaderBuildFunction(ShaderFormat, Format, FunctionModuleVersion,
+			[&Version](const DerivedData::IBuildFunction& Function) { Version = Function.GetVersion(); });
+		return Version;
+	};
 
+	const FGuid Base = GetVersion(FName(TEXT("FakeA")), ModuleVersion);
 	CHECK(Base.IsValid());
-	CHECK(FUtf8StringView(Function.GetName()) == UTF8TEXTVIEW("CompileFakeAShader"));
-	CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion).GetVersion() == Base);
+	CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
+
+	SECTION("Is named for its format")
+	{
+		TestShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [](const DerivedData::IBuildFunction& Function)
+		{
+			CHECK(FUtf8StringView(Function.GetName()) == UTF8TEXTVIEW("CompileFakeAShader"));
+		});
+	}
 
 	SECTION("Differs between the shader and pipeline functions")
 	{
-		const FShaderPipelineBuildFunction PipelineFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion);
-		CHECK(FUtf8StringView(PipelineFunction.GetName()) == UTF8TEXTVIEW("CompileFakeAShaderPipeline"));
-		CHECK(PipelineFunction.GetVersion() != Base);
+		TestShaderPipelineBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [&Base](const DerivedData::IBuildFunction& Function)
+		{
+			CHECK(FUtf8StringView(Function.GetName()) == UTF8TEXTVIEW("CompileFakeAShaderPipeline"));
+			CHECK(Function.GetVersion() != Base);
+		});
 	}
 
 	SECTION("Differs between formats of one module")
 	{
-		CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeB")), ModuleVersion).GetVersion() != Base);
+		CHECK(GetVersion(FName(TEXT("FakeB")), ModuleVersion) != Base);
 	}
 
 	SECTION("Changes with the version of its format")
 	{
 		ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 3);
-		CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion).GetVersion() != Base);
+		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) != Base);
 	}
 
 	SECTION("Does not change with the version of another format")
 	{
 		ShaderFormat.Versions.Add(FName(TEXT("FakeB")), 3);
-		CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion).GetVersion() == Base);
+		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
 	}
 
 	SECTION("Does not change with the formats of the module")
 	{
 		ShaderFormat.Versions.Add(FName(TEXT("FakeC")), 5);
-		CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion).GetVersion() == Base);
+		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
 	}
 
 	SECTION("Changes with the module version")
 	{
-		CHECK(FShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), FGuid(4, 3, 2, 1)).GetVersion() != Base);
+		CHECK(GetVersion(FName(TEXT("FakeA")), FGuid(4, 3, 2, 1)) != Base);
 	}
 
 	SECTION("Is composed once")
 	{
-		ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 3);
-		CHECK(Function.GetVersion() == Base);
+		TestShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [&ShaderFormat, &Base](const DerivedData::IBuildFunction& Function)
+		{
+			CHECK(Function.GetVersion() == Base);
+			ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 3);
+			CHECK(Function.GetVersion() == Base);
+		});
 	}
 }
 

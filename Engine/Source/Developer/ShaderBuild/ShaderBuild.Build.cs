@@ -19,11 +19,11 @@ public class ShaderBuild : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
-			"DerivedDataCache",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"DerivedDataCache",
 			"RenderCore",
 		});
 	}
