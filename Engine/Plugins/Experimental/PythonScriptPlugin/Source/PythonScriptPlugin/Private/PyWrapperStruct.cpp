@@ -17,6 +17,10 @@
 #include "Templates/Casts.h"
 #include "StructUtils/UserDefinedStruct.h"
 
+#if WITH_EDITOR
+#include "PropertyAccessCheck.h"
+#endif	// WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyWrapperStruct)
 
 #if WITH_PYTHON
@@ -945,6 +949,14 @@ int FPyWrapperStruct::Setter_Impl(FPyWrapperStruct* InSelf, PyObject* InValue, v
 		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
 		return -1;
 	}
+
+#if WITH_EDITOR
+	// When editor property access is enforced, 'foo.bar = 5' behaves as 'foo.set_editor_property("bar", 5)'
+	if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	{
+		return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData(), EPropertyAccessChangeNotifyMode::Default, PropertyAccessUtil::EditorReadOnlyFlags);
+	}
+#endif	// WITH_EDITOR
 
 	return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData());
 }

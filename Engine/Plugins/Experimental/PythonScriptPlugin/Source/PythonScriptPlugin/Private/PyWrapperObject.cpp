@@ -22,6 +22,10 @@
 #include "Templates/Casts.h"
 #include "BlueprintActionDatabase.h"
 
+#if WITH_EDITOR
+#include "PropertyAccessCheck.h"
+#endif	// WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyWrapperObject)
 
 #if WITH_PYTHON
@@ -233,6 +237,36 @@ int FPyWrapperObject::SetPropertyValue(FPyWrapperObject* InSelf, PyObject* InVal
 	}
 
 	return PyGenUtil::SetPropertyValue(InSelf->ObjectInstance->GetClass(), InSelf->ObjectInstance, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), InReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
+}
+
+int FPyWrapperObject::SetEditorPropertyValue(FPyWrapperObject* InSelf, PyObject* InValue, const PyGenUtil::FGeneratedWrappedProperty& InPropDef, const char* InPythonAttrName, const EPropertyAccessChangeNotifyMode InNotifyMode)
+{
+	if (!ValidateInternalState(InSelf))
+	{
+		return -1;
+	}
+
+	// If the object is a template, gather instances (including subclass CDOs) inheriting their property value from this template.
+	// Those instances are passed into PyGenUtil::SetPropertyValue so that they will receive the value change as well.
+	TArray<void*> ArchetypeInsts;
+	const bool bIsObjectTemplate = PropertyAccessUtil::IsObjectTemplate(InSelf->ObjectInstance);
+	if (bIsObjectTemplate)
+	{
+		PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(InPropDef.Prop, InSelf->ObjectInstance, ArchetypeInsts);
+	}
+
+	// The property is from 'self' or from the sparse class data, which is created if needed
+	const UStruct* OwnerStruct = PyUtil::GetObjectPropertyOwnerStruct(InSelf->ObjectInstance, InPropDef.Prop);
+	void* OwnerData = PyUtil::GetObjectPropertyContainer(InSelf->ObjectInstance, InPropDef.Prop, /*bInCreate*/true);
+	if (!OwnerStruct || !OwnerData)
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *InSelf->ObjectInstance->GetClass()->GetName()));
+		return -1;
+	}
+
+	// Sparse class data is an extension of the CDO, so the same object gates it.
+	const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, InPropDef.Prop).BuildChangeNotify(InNotifyMode);
+	return PyGenUtil::SetPropertyValue(OwnerStruct, OwnerData, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
 }
 
 PyObject* FPyWrapperObject::CallGetterFunction(FPyWrapperObject* InSelf, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef)
@@ -550,6 +584,16 @@ int FPyWrapperObject::Setter_Impl(FPyWrapperObject* InSelf, PyObject* InValue, v
 		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Property '%s' was invalidated by its type being rebuilt. You must refresh this reference from its original source before using it"), UTF8_TO_TCHAR(Closure->GetSetName.GetData())));
 		return -1;
 	}
+
+#if WITH_EDITOR
+	// When editor property access is enforced, 'foo.bar = 5' behaves as 'foo.set_editor_property("bar", 5)'. That writes the
+	// property directly, as the property editor does, so a setter function of the property is not called (an accessor that
+	// has a setter function but no property has nothing to write, so still calls it).
+	if (Closure->Prop.Prop && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	{
+		return SetEditorPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData(), EPropertyAccessChangeNotifyMode::Default);
+	}
+#endif	// WITH_EDITOR
 
 	return Closure->SetFunc.Func
 		? CallSetterFunction(InSelf, InValue, Closure->SetFunc)
@@ -1034,27 +1078,7 @@ PyTypeObject InitializePyWrapperObjectType()
 				return nullptr;
 			}
 
-			// If the object is a template, gather instances (including subclass CDOs) inheriting their property value from this template.
-			// Those instances are passed into PyGenUtil::SetPropertyValue so that they will receive the value change as well.
-			TArray<void*> ArchetypeInsts;
-			const bool bIsObjectTemplate = PropertyAccessUtil::IsObjectTemplate(InSelf->ObjectInstance);
-			if (bIsObjectTemplate)
-			{
-				PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(WrappedPropDef.Prop, InSelf->ObjectInstance, ArchetypeInsts);
-			}
-
-			// The property is from 'self' or from the sparse class data, which is created if needed
-			const UStruct* OwnerStruct = PyUtil::GetObjectPropertyOwnerStruct(InSelf->ObjectInstance, WrappedPropDef.Prop);
-			void* OwnerData = PyUtil::GetObjectPropertyContainer(InSelf->ObjectInstance, WrappedPropDef.Prop, /*bInCreate*/true);
-			if (!OwnerStruct || !OwnerData)
-			{
-				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *InSelf->ObjectInstance->GetClass()->GetName()));
-				return nullptr;
-			}
-
-			// Sparse class data is an extension of the CDO, so the same object gates it.
-			const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, WrappedPropDef.Prop).BuildChangeNotify(NotifyMode);
-			const int Result = PyGenUtil::SetPropertyValue(OwnerStruct, OwnerData, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), ChangeNotify.Get(), PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
+			const int Result = FPyWrapperObject::SetEditorPropertyValue(InSelf, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), NotifyMode);
 			if (Result != 0)
 			{
 				return nullptr;
