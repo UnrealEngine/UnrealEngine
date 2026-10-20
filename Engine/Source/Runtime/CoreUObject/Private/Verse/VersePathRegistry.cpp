@@ -14,6 +14,7 @@
 #include "Modules/VisualizerDebuggingState.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CustomVersion.h"
+#include "Templates/Casts.h"
 #include "UObject/StrongObjectPtr.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
@@ -633,6 +634,70 @@ FPathHandle FVersePathRegistry::FindPath(const UE::Core::FWeakVersePath VersePat
 {
 	UE::TReadScopeLock _(Lock);
 	return FindPathNoLock(VersePath);
+}
+
+UE::Core::FWeakVersePath FVersePathRegistry::GetPath(const FPathHandle Handle) const
+{
+	UE::TReadScopeLock _(Lock);
+	if (IsValidHandleNoLock(Handle))
+	{
+		return PathDatas[Handle.Index].Path;
+	}
+	return UE::Core::InvalidVersePathHandle;
+}
+
+UE::Core::FWeakVersePath FVersePathStorage::GetWeakVersePath(const UObject* PayloadObject) const
+{
+	if (PathBlobIndex == INDEX_NONE)
+	{
+		return UE::Core::InvalidVersePathHandle;
+	}
+
+	// Resolve the stored blob index to this object's Verse path via the payload it references.
+	if (const UVersePathRegistryPayload* Payload = Cast<UVersePathRegistryPayload>(PayloadObject))
+	{
+		return Payload->GetCommittedPath(PathBlobIndex);
+	}
+
+	return UE::Core::InvalidVersePathHandle;
+}
+
+FPathHandle FVersePathStorage::GetVersePathHandle(const UObject* PayloadObject) const
+{
+	// Look up the live registry handle for this object's Verse path
+	const UE::Core::FWeakVersePath WeakPath = GetWeakVersePath(PayloadObject);
+	if (WeakPath.IsValidHandle())
+	{
+		const FPathHandle Handle = FVersePathRegistry::Get().FindPath(WeakPath);
+		if (!Handle.IsNull())
+		{
+			return Handle;
+		}
+	}
+
+	return FPathHandle::Null;
+}
+
+int32 FVersePathStorage::GetSerializedPathBlobIndex(const UObject* /*PayloadObject*/) const
+{
+	// The blob index is stored directly, so persist it as is. Payload is provided so a future packed
+	// representation can recover the index from potentially a resolved handle before writing.
+	return PathBlobIndex;
+}
+
+void FVersePathStorage::Serialize(FArchive& Ar, const UObject* Payload)
+{
+	if (Ar.IsLoading())
+	{
+		int32 LoadedBlobIndex = INDEX_NONE;
+		Ar << LoadedBlobIndex;
+		SetBlobIndex(LoadedBlobIndex);
+	}
+	else
+	{
+		int32 BlobIndexToSave = GetSerializedPathBlobIndex(Payload);
+		Ar << BlobIndexToSave;
+	}
 }
 
 void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<FRegistryBuilder*> Builders, FPathHandle AddedHandle)
@@ -1842,6 +1907,13 @@ bool FRegistryBuilder::RegisterPath(const FPathDesc& PathDesc)
 	}
 #endif
 	bRebuildHierarchy = true;
+
+	// Track first registration order so serialized blob indices are stable as later paths are appended. 
+	// A re-registration (same path) keeps its original position/index and only overwrites the description.
+	if (!PathDescs.Contains(PathDesc.Path))
+	{
+		RegistrationOrder.Add(PathDesc.Path);
+	}
 	PathDescs.Add(PathDesc);
 	return true;
 }
@@ -2010,6 +2082,78 @@ private:
 	}
 };
 
+// Builds the on-disk descriptor list in registration order, interning each descriptor's own path and its dependency
+// paths (parent, superclass, interfaces, scope paths) into PathBlob. Used only by Serialize(). The published
+// FVersePathStorage index is a path's registration position (see BuildSerializedPaths) and is deliberately independent
+// of this blob layout, whose positions interleave dependencies and shift when a descriptor is overwritten.
+static TArray<FSerializedPathDesc> BuildSerializedPathDescs(TConstArrayView<const FRegistryBuilder::FPathDesc*> OrderedDescs, UE::Core::FVersePathBlob::FBuilder& PathBlob)
+{
+	TArray<FSerializedPathDesc> SerializedPathDescs;
+	SerializedPathDescs.Reserve(OrderedDescs.Num());
+	for (const FRegistryBuilder::FPathDesc* PathDesc : OrderedDescs)
+	{
+		SerializedPathDescs.Emplace(*PathDesc, PathBlob);
+	}
+	return SerializedPathDescs;
+}
+
+TArray<const FRegistryBuilder::FPathDesc*> FRegistryBuilder::GetPathDescsInRegistrationOrder() const
+{
+	TArray<const FPathDesc*> OrderedDescs;
+	OrderedDescs.Reserve(RegistrationOrder.Num());
+
+	// Walk paths in the order they were first registered
+	for (const UE::Core::FStrongVersePath& Path : RegistrationOrder)
+	{
+		const FSetElementId Id = PathDescs.FindId(Path);
+		if (Id.IsValidId())
+		{
+			OrderedDescs.Add(&PathDescs[Id]);
+		}
+	}
+
+	return OrderedDescs;
+}
+
+void FRegistryBuilder::BuildSerializedPaths()
+{
+	const TArray<const FPathDesc*> OrderedDescs = GetPathDescsInRegistrationOrder();
+
+	// The published index is a path's registration position, which is append-only. RegisterPath only grows
+	// RegistrationOrder and re-registering an existing path keeps its slot. The registry is typically built once after
+	// visiting a package's .verse paths but can be appended to _after_ publishing indices to VM objects for serialization.
+	// Thus we must serialize in registration order, but should confirm no remapping of indices has occurred since otherwise
+	// there would be silent mismatching of path indices leading to hard to debug behaviour.
+	const TMap<UE::Core::FWeakVersePath, int32> PreviousIndices = MoveTemp(PathToSerializedIndex);
+
+	PathToSerializedIndex.Reset();
+	PathToSerializedIndex.Reserve(OrderedDescs.Num());
+	CommittedPaths.Reset(OrderedDescs.Num());
+
+	for (int32 Index = 0; Index < OrderedDescs.Num(); ++Index)
+	{
+		const UE::Core::FStrongVersePath& Path = OrderedDescs[Index]->Path;
+
+		if (const int32* PreviousIndex = PreviousIndices.Find(Path.ToWeak()))
+		{
+			UE_CLOGF(*PreviousIndex != Index, LogVersePathRegistry, Fatal,  "VersePathRegistry: a serialized path index changed from %d to %d on rebuild: an already-published index will resolve to the wrong path.", *PreviousIndex, Index);
+		}
+
+		PathToSerializedIndex.Add(Path.ToWeak(), Index);
+		CommittedPaths.Add(Path);
+	}
+}
+
+int32 FRegistryBuilder::GetSerializedPathIndex(const UE::Core::FWeakVersePath Path) const
+{
+	return PathToSerializedIndex.FindRef(Path, INDEX_NONE);
+}
+
+UE::Core::FWeakVersePath FRegistryBuilder::GetCommittedPath(const int32 Index) const
+{
+	return CommittedPaths.IsValidIndex(Index) ? CommittedPaths[Index] : UE::Core::InvalidVersePathHandle;
+}
+
 FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FVersePathRegistrySerializationVersion::GUID);
@@ -2022,11 +2166,7 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 	if (Ar.IsSaving())
 	{
 		UE::Core::FVersePathBlob::FBuilder PathBlobBuilder;
-		SerializedPathDescs.Reserve(PathDescs.Num());
-		for (const FPathDesc& PathDesc : PathDescs)
-		{
-			SerializedPathDescs.Emplace(PathDesc, PathBlobBuilder);
-		}
+		SerializedPathDescs = BuildSerializedPathDescs(GetPathDescsInRegistrationOrder(), PathBlobBuilder);
 		PathBlob = PathBlobBuilder.Build();
 	}
 
@@ -2035,11 +2175,21 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
-		TArray<UE::Core::FStrongVersePath> PathArray = PathBlob.Commit();
+		// The blob is the on-disk dependency table whose indices are only used to rebuild descriptor cross-references.
+		const TArray<UE::Core::FStrongVersePath> BlobPaths = PathBlob.Commit();
+
 		PathDescs.Empty(SerializedPathDescs.Num());
+		// Rebuild RegistrationOrder from the serialized order (which is itself registration order) so a loaded builder can be
+		// re-serialized (editor re-save / incremental cook) without losing paths. CommittedPaths is the registration-ordered 
+		// path table that FVersePathStorage indices address.
+		RegistrationOrder.Empty(SerializedPathDescs.Num());
+		CommittedPaths.Reset(SerializedPathDescs.Num());
 		for (const FSerializedPathDesc& SerializedPathDesc : SerializedPathDescs)
 		{
-			PathDescs.Emplace(SerializedPathDesc.ToPathDesc(PathArray));
+			FPathDesc PathDesc = SerializedPathDesc.ToPathDesc(BlobPaths);
+			RegistrationOrder.Add(PathDesc.Path);
+			CommittedPaths.Add(PathDesc.Path);
+			PathDescs.Add(MoveTemp(PathDesc));
 		}
 		bRebuildHierarchy = true;
 	}
@@ -2057,26 +2207,41 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 		// Verse code from this package can be executed since it may rely on the registry for access checks
 		FVersePathRegistry::Get().RegisterPackagePaths(Builder);
 
-		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can
-		// unregister on unmount. FRegistryBuilder::Empty() intentionally preserves PackageName.
-		Builder.Empty();
+		// Drop the path data now that it is registered, but keep the package name so BeginDestroy can unregister on unmount. 
+		Builder.ResetAfterLoad();
 	}
 }
 
 void UVersePathRegistryPayload::BeginDestroy()
 {
 	// Remove any registered paths that came from the loaded payload now that we are being GC'd.
-	if (HasAnyFlags(RF_WasLoaded) && !Builder.GetPackageName().IsNone())
+	if (HasAnyFlags(RF_WasLoaded))
 	{
 		FVersePathRegistry::Get().UnregisterPackagePaths(Builder.GetPackageName());
 	}
-
 	Super::BeginDestroy();
 }
 
 void UVersePathRegistryPayload::SetBuilder(const UE::VersePathRegistry::FRegistryBuilder& InBuilder)
 {
+	// SetBuilder may be called more than once after visiting a verse package's paths and again after the link step appends new paths. 
+	// A VM object may have serialized out its path index after the first call, so the second build must not move it. 
+	// Carry the already-published indices across the assignment so BuildSerializedPaths can validate none have changed.
+	TMap<UE::Core::FWeakVersePath, int32> PreviouslyPublishedIndices = MoveTemp(Builder.PathToSerializedIndex);
+
 	Builder = InBuilder;
+	Builder.PathToSerializedIndex = MoveTemp(PreviouslyPublishedIndices);
+	Builder.BuildSerializedPaths();
+}
+
+int32 UVersePathRegistryPayload::GetPathIndex(const UE::Core::FWeakVersePath Path) const
+{
+	return Builder.GetSerializedPathIndex(Path);
+}
+
+UE::Core::FWeakVersePath UVersePathRegistryPayload::GetCommittedPath(const int32 Index) const
+{
+	return Builder.GetCommittedPath(Index);
 }
 
 } // namespace VersePathRegistry

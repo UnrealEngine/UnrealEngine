@@ -35,6 +35,11 @@ public:
 	void RunPathKindChangeOnReRegistrationTests();
 	void RunRegisterUnregisterTests();
 	void RunEditorIgnoreAccessSpecifiersTests();
+	void RunSerializedPathIndexTests();
+	void RunSerializedPathStabilityTests();
+	void RunSerializedPathLoadResaveTests();
+	void RunSerializedPathOverwriteStabilityTests();
+	void RunSerializedPathResetClearsCacheTests();
 };
 
 void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
@@ -1864,6 +1869,210 @@ void FVersePathRegistryTestsBase::RunEditorIgnoreAccessSpecifiersTests()
 	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is filtered"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(true)));
 }
 
+// Simulate how a VM object will serialize an index pointing into a registry blob and must be able to 
+// resolve the weak verse path from that index, even after the blob is deserialized+registered+ResetAfterLoad.
+void FVersePathRegistryTestsBase::RunSerializedPathIndexTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	FRegistryBuilder Saved(TEXT("me@fortnite.com-PackageA"));
+	Saved.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+
+	// Build the stable index space the VM objects reference, then capture the function's index.
+	Saved.BuildSerializedPaths();
+	const int32 FunctionIndex = Saved.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Function path has a serialized blob index"), FunctionIndex != INDEX_NONE);
+
+	// The index must resolve on the saving side too (no serialization round-trip), which is the uncooked/live-compile
+	// case where the payload is built but never serialized.
+	TestEqual(TEXT("Committed path resolves after BuildSerializedPaths (live/uncooked case)"), Saved.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+
+	// Round-trip the builder through a memory archive, carrying custom versions the package linker embeds.
+	TArray<uint8> Buffer;
+	FCustomVersionContainer WrittenVersions;
+	{
+		FMemoryWriter Writer(Buffer);
+		Writer << Saved;
+		WrittenVersions = Writer.GetCustomVersions();
+	}
+
+	FRegistryBuilder Loaded;
+	{
+		FMemoryReader Reader(Buffer);
+		Reader.SetCustomVersions(WrittenVersions);
+		Reader << Loaded;
+	}
+
+	// The index recorded on the saving side resolves back to the original path on the loaded side.
+	const FWeakVersePath Resolved = Loaded.GetCommittedPath(FunctionIndex);
+	TestEqual(TEXT("Committed path resolves to the original function path"), Resolved, FunctionPath.ToWeak());
+
+	// A path the builder never registered has no index, which a pathless VM object (anonymous/lambda) records.
+	const FStrongVersePath Unregistered("/me@fortnite.com/DoesNotExist");
+	TestTrue(TEXT("Unregistered path has no serialized index"), Saved.GetSerializedPathIndex(Unregistered) == INDEX_NONE);
+
+	// An invalid / out-of-range index resolves to an invalid (empty) handle rather than crashing.
+	TestFalse(TEXT("INDEX_NONE resolves to an invalid handle"), Loaded.GetCommittedPath(INDEX_NONE).IsValidHandle());
+	TestFalse(TEXT("Out-of-range index resolves to an invalid handle"), Loaded.GetCommittedPath(Loaded.Num() + 100).IsValidHandle());
+
+	// UVersePathRegistryPayload::Serialize calls Builder.ResetAfterLoad() on load after registering its paths. The committed
+	// paths must survive that so a loaded VM object can still resolve the index it recorded at cook time.
+	Loaded.ResetAfterLoad();
+	TestEqual(TEXT("Committed path still resolves after ResetAfterLoad()"), Loaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+}
+
+// Blob indices are assigned in registration order and must stay stable as new paths are appended later (e.g. prefab
+// paths registered during link). An already-assigned index must never move when more paths are added, so a VM object
+// can record its index at creation and have it survive later appends.
+void FVersePathRegistryTestsBase::RunSerializedPathStabilityTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	FRegistryBuilder Builder(TEXT("me@fortnite.com-PackageA"));
+	Builder.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Builder.BuildSerializedPaths();
+
+	const int32 ModuleIndex = Builder.GetSerializedPathIndex(Module);
+	const int32 ClassIndex = Builder.GetSerializedPathIndex(ClassPath);
+	const int32 FunctionIndex = Builder.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Function has an index before the append"), FunctionIndex != INDEX_NONE);
+
+	// Append more paths (simulating prefab paths registered during link) and rebuild.
+	const FStrongVersePath LatePath("/me@fortnite.com/Class/LateData");
+	const FStrongVersePath LateModule("/me@fortnite.com/LateModule");
+	Builder.RegisterPath({ .Path { LatePath }, .Parent { ClassPath }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { LateModule }, .Parent { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Builder.BuildSerializedPaths();
+
+	// The originally-assigned indices must be unchanged by the append.
+	TestEqual(TEXT("Module index stable after append"), Builder.GetSerializedPathIndex(Module), ModuleIndex);
+	TestEqual(TEXT("Class index stable after append"), Builder.GetSerializedPathIndex(ClassPath), ClassIndex);
+	TestEqual(TEXT("Function index stable after append"), Builder.GetSerializedPathIndex(FunctionPath), FunctionIndex);
+
+	// And the originally-indexed paths still resolve to the same paths.
+	TestEqual(TEXT("Function index still resolves to the function path"), Builder.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+}
+
+// Confirms we can roundtrip serialized builders which need to maintain registration order since that is used
+// for path lookups by serialized index,
+void FVersePathRegistryTestsBase::RunSerializedPathLoadResaveTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	// Round-trips a builder through a memory archive, carrying the custom versions the package linker embeds.
+	const auto RoundTrip = [](FRegistryBuilder& In) -> FRegistryBuilder
+	{
+		TArray<uint8> Buffer;
+		FCustomVersionContainer WrittenVersions;
+		{
+			FMemoryWriter Writer(Buffer);
+			Writer << In;
+			WrittenVersions = Writer.GetCustomVersions();
+		}
+
+		FRegistryBuilder Out;
+		FMemoryReader Reader(Buffer);
+		Reader.SetCustomVersions(WrittenVersions);
+		Reader << Out;
+		return Out;
+	};
+
+	FRegistryBuilder Saved(TEXT("me@fortnite.com-PackageA"));
+	Saved.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Saved.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Saved.BuildSerializedPaths();
+	const int32 FunctionIndex = Saved.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Function path has a serialized blob index"), FunctionIndex != INDEX_NONE);
+
+	// First round-trip simulates cook -> load.
+	FRegistryBuilder Loaded = RoundTrip(Saved);
+	TestEqual(TEXT("Loaded builder keeps all paths"), Loaded.Num(), Saved.Num());
+
+	// The loaded builder must report every path in registration order so a re-save does not drop anything.
+	TestEqual(TEXT("Loaded builder rebuilds registration order"), Loaded.GetPathDescsInRegistrationOrder().Num(), Loaded.Num());
+
+	// Re-serializing the loaded builder (editor re-save / incremental cook) must preserve all paths and keep the
+	// originally-assigned blob index resolving to the same path.
+	FRegistryBuilder Reloaded = RoundTrip(Loaded);
+	TestEqual(TEXT("Re-saved loaded builder keeps all paths"), Reloaded.Num(), Saved.Num());
+	TestEqual(TEXT("Function index still resolves after a load->save->load round-trip"), Reloaded.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+}
+
+// Mirror Solaris compilation where we might populate a builder, publish builder indices into VM objects and then append new paths to the builder (e.g. generated prefabs).
+// We want to ensure all published indices for the builder remain valid otherwise we might silently mismatch paths for VM objects.
+void FVersePathRegistryTestsBase::RunSerializedPathOverwriteStabilityTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ClassPath("/me@fortnite.com/Class");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	FRegistryBuilder Builder(TEXT("me@fortnite.com-PackageA"));
+	Builder.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { FunctionPath }, .Parent { ClassPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Builder.BuildSerializedPaths();
+
+	const int32 FunctionIndex = Builder.GetSerializedPathIndex(FunctionPath);
+	TestTrue(TEXT("Function has an index before the overwrite"), FunctionIndex != INDEX_NONE);
+
+	// Register a brand-new superclass, then overwrite the existing class descriptor so it references that superclass.
+	// Before the fix, rebuilding inserted the superclass into the blob ahead of the function and shifted its index.
+	const FStrongVersePath SuperPath("/me@fortnite.com/Super");
+	Builder.RegisterPath({ .Path { SuperPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path { ClassPath }, .Parent { Module }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ClassSuper { SuperPath } });
+	Builder.BuildSerializedPaths();
+
+	// The function's published index must be unchanged and still resolve to the function path.
+	TestEqual(TEXT("Function index stable after overwriting an earlier descriptor"), Builder.GetSerializedPathIndex(FunctionPath), FunctionIndex);
+	TestEqual(TEXT("Function index still resolves to the function path after the overwrite"), Builder.GetCommittedPath(FunctionIndex), FunctionPath.ToWeak());
+}
+
+// Resetting a builder must also clear the serialized-index cache, otherwise GetSerializedPathIndex keeps returning indices for paths that are no longer registered.
+void FVersePathRegistryTestsBase::RunSerializedPathResetClearsCacheTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+	FRegistryBuilder Builder(TEXT("me@fortnite.com-PackageA"));
+	Builder.RegisterPath({ .Path { FunctionPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Builder.BuildSerializedPaths();
+	TestTrue(TEXT("Path has an index after BuildSerializedPaths"), Builder.GetSerializedPathIndex(FunctionPath) != INDEX_NONE);
+
+	Builder.Empty();
+	TestTrue(TEXT("Serialized index cleared after Empty()"), Builder.GetSerializedPathIndex(FunctionPath) == INDEX_NONE);
+
+	// ResetAfterLoad must likewise clear the cache (it keeps CommittedPaths, but not the path->index lookup).
+	Builder.RegisterPath({ .Path { FunctionPath }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Builder.BuildSerializedPaths();
+	Builder.ResetAfterLoad();
+	TestTrue(TEXT("Serialized index cleared after ResetAfterLoad()"), Builder.GetSerializedPathIndex(FunctionPath) == INDEX_NONE);
+}
+
 TEST_CASE("VersePathRegistry::Builder", "[VersePathRegistry]")
 {
 	FVersePathRegistryTestsBase Tests;
@@ -1916,4 +2125,34 @@ TEST_CASE("VersePathRegistry::EditorIgnoreAccessSpecifiers", "[VersePathRegistry
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEditorIgnoreAccessSpecifiersTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathIndex", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathIndexTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathStability", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathStabilityTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathLoadResave", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathLoadResaveTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathOverwriteStability", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathOverwriteStabilityTests();
+}
+
+TEST_CASE("VersePathRegistry::SerializedPathResetClearsCache", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathResetClearsCacheTests();
 }

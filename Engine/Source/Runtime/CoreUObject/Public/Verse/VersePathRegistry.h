@@ -25,7 +25,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
-class FSolarisIde;
+struct FCompiledPackageRegistry;
 struct FVersePathVisitor;
 class FSolarisIde;
 class FVersePathRegistryTestsBase;
@@ -34,7 +34,7 @@ namespace UE::VersePathRegistry
 {
 class FRegistryBuilder;
 
-enum class UE_INTERNAL EPathKind : uint8
+enum class EPathKind : uint8
 {
 	Unknown = 0,
 	Module,
@@ -48,7 +48,7 @@ enum class UE_INTERNAL EPathKind : uint8
 };
 COREUOBJECT_API const TCHAR* LexToString(EPathKind Kind);
 
-enum class UE_INTERNAL EFlags : uint8
+enum class EFlags : uint8
 {
 	None		= 0,
 	Var			= 1 << 0,
@@ -66,7 +66,7 @@ enum class UE_INTERNAL EFlags : uint8
 ENUM_CLASS_FLAGS(EFlags);
 COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
 
-struct UE_INTERNAL FPathHandle
+struct FPathHandle
 {
 	// Todo: Pack path type in the generation
 	static constexpr uint32 GenerationMask = ~0u;
@@ -95,7 +95,7 @@ struct UE_INTERNAL FPathHandle
 // to consider: Partition this data into separate arrays based on Kind[Index] or embed the kind in the handle
 // to consider: If we don't use multiple tables, we can union more of the data here but we will need to handle default constructability for cases like the TArrays
 // to consider: Since handles <-> pathdata are immutable we can likely embed a decent bit of info into the handle and avoid PathDatas queries
-struct UE_INTERNAL FPathData
+struct FPathData
 {
 	UE::Core::FWeakVersePath Path;
 	TArray<FPathHandle> ReadScopeAccessPaths;
@@ -124,7 +124,7 @@ private:
 	uint32 Generation = 0;
 };
 
-struct UE_INTERNAL FRegistryEvents
+struct FRegistryEvents
 {
 	// Maps the old handle removed from the registry to the path string the old handle was registered to
 	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedPaths;
@@ -144,7 +144,6 @@ struct UE_INTERNAL FRegistryEvents
 };
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistryEvents&);
 
-// Todo: determine an appropriate name for this registry
 /**
 * Global registry holding type information for all compiled verse paths.
 * The registry can be used to determine if a path can be read/written/constructed (if appropriate)
@@ -159,7 +158,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistry
 * packages, or the compilation of source verse packages, the registry will be populated with the path information 
 * for those packages.
 */
-class UE_INTERNAL FVersePathRegistry
+class FVersePathRegistry
 {
 	COREUOBJECT_API FVersePathRegistry();
 
@@ -222,6 +221,9 @@ public:
 	/** Returns handle for the provided verse path. Otherwise FPathHandle::Null is returned. */
 	[[nodiscard]] COREUOBJECT_API FPathHandle FindPath(const UE::Core::FWeakVersePath VersePath) const;
 
+	/** Returns the registered verse path for the provided handle, or an invalid path if the handle is not valid. */
+	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetPath(const FPathHandle Handle) const;
+
 	/** Returns whether the provided handle is valid for use in the registry. */
 	[[nodiscard]] bool IsValidHandle(FPathHandle Handle) const;
 
@@ -276,6 +278,7 @@ public:
 	COREUOBJECT_API void ClearCompilationPayloads();
 
 private:
+	friend struct ::FCompiledPackageRegistry;
 	friend struct ::FVersePathVisitor;
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
@@ -459,7 +462,7 @@ private:
 /**
 * Builder allowing for a FVersePathRegistry to be constructed for later appending to the global registry.
 */
-class UE_INTERNAL FRegistryBuilder
+class FRegistryBuilder
 {
 	FRegistryBuilder() = default;
 
@@ -504,6 +507,9 @@ public:
 	/** Removes all registered paths from the builder */
 	void Empty();
 
+	/** Removes all builder state but maintains any commited paths from serialization. */
+	void ResetAfterLoad();
+
 	/** Returns the package name of the registry builder, indicating the source package used to generate the builder paths. */
 	[[nodiscard]] const FName GetPackageName() const;
 
@@ -532,9 +538,24 @@ public:
 		return static_cast<ArchiveT&>(Builder.Serialize(static_cast<FArchive&>(Ar)));
 	}
 
+	/** Returns the serialized blob index for the given path, or INDEX_NONE if the path is not registered or the index space has not been built. */
+	[[nodiscard]] COREUOBJECT_API int32 GetSerializedPathIndex(const UE::Core::FWeakVersePath Path) const;
+
+	/** Returns the committed weak path for an index produced by GetSerializedPathIndex, or an invalid path if the index is out of range. */
+	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetCommittedPath(const int32 Index) const;
+
 private:
 	bool ValidatePath(const FPathDesc& PathDesc);
 	void BuildHierarchy();
+
+	/**
+	* Builds a stable, deterministic blob index space that serialized objects can use to reference their own Verse path when given a Builder.
+	* Indices match the index space produced by Serialize, and are ordered by path string.
+	*/
+	COREUOBJECT_API void BuildSerializedPaths();
+
+	/** Returns the registered path descriptions in registration (insertion) order. Indices derived from this order are stable as new paths are appended. */
+	TArray<const FPathDesc*> GetPathDescsInRegistrationOrder() const;
 
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
@@ -598,9 +619,20 @@ private:
 
 	FName PackageName;
 	TSet<FPathDesc, FPathDescKeyFuncs> PathDescs;
+	// Paths in the order they were first registered. Drives the serialized blob order so indices are stable as new
+	// paths are appended (see GetPathDescsInRegistrationOrder).
+	TArray<UE::Core::FStrongVersePath> RegistrationOrder;
 	TSet<FSetElementId, FSetElementIdFuncs> Roots;
 	TMap<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>, FDefaultSetAllocator, FSetElementIdMapFuncs> ParentToChildren;
 	bool bRebuildHierarchy = false;
+
+	// Maps each registered path to its index in the serialized blob. Populated on the saving/compiling side by
+	// BuildSerializedPaths so VM objects can record the blob index of their own path.
+	TMap<UE::Core::FWeakVersePath, int32> PathToSerializedIndex;
+	// Weak paths committed from the serialized blob on load, indexed by blob index. Retained so that loaded VM
+	// objects can resolve their recorded index back to a path. Weak paths will be held alive by the Registry
+	// which will remain valid for serialized data until the UVersePathRegistryPayload holding this builder is GC'd
+	TArray<UE::Core::FWeakVersePath> CommittedPaths;
 };
 
 UCLASS(MinimalAPI)
@@ -615,8 +647,90 @@ public:
 	COREUOBJECT_API virtual void BeginDestroy() override;
 	COREUOBJECT_API void SetBuilder(const FRegistryBuilder& InBuilder);
 
+	/**
+	* Returns the serialized blob index for Path, or INDEX_NONE if the path is not part of this payload. Used at cook
+	* time to stamp a VM object (VProcedure/VNativeProcedure/UVerseFunction) with the index of its own Verse path.
+	*/
+	[[nodiscard]] COREUOBJECT_API int32 GetPathIndex(const UE::Core::FWeakVersePath Path) const;
+
+	/**
+	* Returns the committed weak path for an index produced by GetPathIndex, or an invalid path if out of range.
+	* Used at runtime to resolve a VM object's recorded index back to a live Verse path. The returned path stays
+	* fresh for at least as long as this payload (which the VM object keeps alive) survives.
+	*/
+	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetCommittedPath(const int32 Index) const;
+
 private:
 	FRegistryBuilder Builder;
+};
+
+/**
+* Storage for a serialized object's Verse path, shared by Verse objects.
+*/
+struct FVersePathStorage
+{
+	constexpr FVersePathStorage()
+		: PathBlobIndex(INDEX_NONE)
+	{
+	}
+
+	/** Records the blob index of this object's Verse path (looked up from the payload at compile/cook time). */
+	void SetBlobIndex(const int32 BlobIndex)
+	{
+		PathBlobIndex = BlobIndex;
+	}
+
+	/** Returns the stored blob index (INDEX_NONE if none was recorded). */
+	[[nodiscard]] int32 GetBlobIndex() const
+	{
+		return PathBlobIndex;
+	}
+
+	/**
+	* Returns the Verse path for this storage using whichever Payload was serialized alongside FVersePathStorage.
+	* Otherwise returns an invalid handle if there is no addressable Verse path.
+	*/
+	[[nodiscard]] COREUOBJECT_API UE::Core::FWeakVersePath GetWeakVersePath(const UObject* Payload) const;
+
+	/**
+	* Returns the path handle from the VersePathRegistry for this storage using whichever Payload was serialized alongside FVersePathStorage.
+	* Otherwise returns an invalid handle if there is no addressable Verse path.
+	*/
+	[[nodiscard]] COREUOBJECT_API FPathHandle GetVersePathHandle(const UObject* Payload) const;
+
+	/**
+	* Serializes this storage to/from a UObject archive (e.g. UVerseClass/UVerseFunction). Payload is the owning object's
+	* UVersePathRegistryPayload (may be null). Payload is consulted only on save and only if the representation needs it to
+	* recover the persisted blob index. Call from the storage owner's Serialize().
+	*/
+	COREUOBJECT_API void Serialize(FArchive& Ar, const UObject* Payload);
+
+	/**
+	* Serializes this storage through a Verse VM structured-archive visitor (e.g. VProcedure/VNativeProcedure/VClass).
+	* Payload has the same meaning as the FArchive overload. Call from the storage owning cell's SerializeImpl.
+	*/
+	template <typename TVisitor>
+	void Serialize(TVisitor& Visitor, const UObject* Payload)
+	{
+		if (Visitor.IsLoading())
+		{
+			int32 LoadedBlobIndex = INDEX_NONE;
+			Visitor.Visit(LoadedBlobIndex, TEXT("PathBlobIndex"));
+			SetBlobIndex(LoadedBlobIndex);
+		}
+		else
+		{
+			int32 BlobIndexToSave = GetSerializedPathBlobIndex(Payload);
+			Visitor.Visit(BlobIndexToSave, TEXT("PathBlobIndex"));
+		}
+	}
+
+private:
+	/** Returns the blob index to persist on save. */
+	[[nodiscard]] COREUOBJECT_API int32 GetSerializedPathBlobIndex(const UObject* Payload) const;
+
+	// Index into the payload's committed path table for this object's Verse path, or INDEX_NONE if it has none.
+	int32 PathBlobIndex;
 };
 
 ///////////////////////////////////////////////////////
@@ -768,9 +882,24 @@ inline int32 FRegistryBuilder::Num() const
 inline void FRegistryBuilder::Empty()
 {
 	PathDescs.Empty();
+	RegistrationOrder.Empty();
 	Roots.Empty();
 	ParentToChildren.Empty();
+	PathToSerializedIndex.Empty();
+	CommittedPaths.Empty();
 	bRebuildHierarchy = false;
+}
+
+inline void FRegistryBuilder::ResetAfterLoad()
+{
+	PathDescs.Empty();
+	RegistrationOrder.Empty();
+	Roots.Empty();
+	ParentToChildren.Empty();
+	PathToSerializedIndex.Empty();
+	bRebuildHierarchy = false;
+	// Note: CommittedPaths is intentionally not cleared. A UVersePathRegistryPayload calls ResetAfterLoad() on load after
+	// registering its paths, but we want payload referencers to still be able to resolve paths via a CommittedPaths index.
 }
 
 inline const FName FRegistryBuilder::GetPackageName() const
