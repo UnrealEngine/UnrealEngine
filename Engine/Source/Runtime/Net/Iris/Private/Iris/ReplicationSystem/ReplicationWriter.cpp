@@ -320,7 +320,8 @@ bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInt
 	}
 	
 	const bool bScheduleUsingOOBChannel = EnumHasAnyFlags(SendFlags, ENetObjectAttachmentSendPolicyFlags::ScheduleAsOOB);
-	if (bScheduleUsingOOBChannel)
+	// An object that is not in scope has no replication info, and uses the out-of-band queue below
+	if (bScheduleUsingOOBChannel && bTargetObjectInScope)
 	{
 		// Route attachments flagged with ScheduleAsOOB through OOB channel only if we have started replicating the target.
 		const EReplicatedObjectState ReplicationState = GetReplicationInfo(TargetIndex).GetState();

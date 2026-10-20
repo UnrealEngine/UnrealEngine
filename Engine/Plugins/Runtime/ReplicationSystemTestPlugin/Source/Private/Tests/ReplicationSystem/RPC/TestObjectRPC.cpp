@@ -146,6 +146,33 @@ namespace UE::Net::Private
 		UE_NET_ASSERT_EQ(ClientObject->NetMulticast_MultiCastRPCCallOrder, 2);
 	}
 
+	// The client's writer does not replicate the server's object, so it has no replication info for the target
+	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestClientSendImmediateServerRPC)
+	{
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		UTestReplicatedObjectWithRPC* ServerObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+		ServerObject->bIsServerObject = true;
+		ServerObject->ReplicationSystem = Server->GetReplicationSystem();
+		Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, 0x01);
+
+		Server->NetUpdate();
+		Server->SendAndDeliverTo(Client, true);
+		Server->PostSendUpdate();
+
+		UTestReplicatedObjectWithRPC* ClientObject = Cast<UTestReplicatedObjectWithRPC>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+		ClientObject->ReplicationSystem = Client->GetReplicationSystem();
+
+		const UFunction* ServerUnreliableRPCFunction = UTestReplicatedObjectWithRPC::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UTestReplicatedObjectWithRPC, ServerUnreliableRPC));
+		UE_NET_ASSERT_TRUE(Client->GetReplicationSystem()->SetRPCSendPolicyFlags(ServerUnreliableRPCFunction, ENetObjectAttachmentSendPolicyFlags::SendImmediate));
+
+		ClientObject->ServerUnreliableRPC();
+		Client->UpdateAndSend(Server);
+
+		UE_NET_ASSERT_TRUE(ServerObject->bServerUnreliableRPCCalled);
+	}
+
 	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestSubObjectRPC)
 	{
 		// Add a client
