@@ -79,7 +79,7 @@ namespace UnrealToolbox
 
 		internal static bool IsLicenseeFacingBuild()
 		{
-			return IsLicenseeFacingBuild(FindBuildVersionFile());
+			return IsLicenseeFacingBuild(FindBuildVersionFile(new DirectoryInfo(AppContext.BaseDirectory)));
 		}
 
 		internal static bool IsLicenseeFacingBuild(FileInfo? buildVersionFile)
@@ -107,9 +107,19 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		static FileInfo? FindBuildVersionFile()
+		internal static FileInfo? FindBuildVersionFile(DirectoryInfo appDirectory)
 		{
-			DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
+			// A macOS app bundle keeps Build.version in Contents/Resources, beside the Contents/MacOS executable directory.
+			if (String.Equals(appDirectory.Name, "MacOS", StringComparison.Ordinal) && appDirectory.Parent != null && String.Equals(appDirectory.Parent.Name, "Contents", StringComparison.Ordinal))
+			{
+				FileInfo bundleBuildVersionFile = new FileInfo(Path.Combine(appDirectory.Parent.FullName, "Resources", "Build.version"));
+				if (bundleBuildVersionFile.Exists)
+				{
+					return bundleBuildVersionFile;
+				}
+			}
+
+			DirectoryInfo? directory = appDirectory;
 			while (directory != null)
 			{
 				FileInfo buildVersionFile = new FileInfo(Path.Combine(directory.FullName, "Build", "Build.version"));

@@ -62,7 +62,7 @@ namespace UnrealToolbox
 			{
 				SentryOptions? options = CreateOptions(settings.Sentry, settings.Telemetry?.BuildChannel,
 					App.GetAppVersion(AppContext.BaseDirectory, null), IsRestrictedBuild,
-					OperatingSystem.IsWindows(), ToolboxTelemetryFactory.IsLicenseeFacingBuild());
+					ToolboxTelemetryFactory.IsLicenseeFacingBuild());
 				return options == null ? Disabled : Initialize(options);
 			}
 			catch (Exception)
@@ -73,9 +73,9 @@ namespace UnrealToolbox
 		}
 
 		internal static SentryOptions? CreateOptions(SentryDeploySettings? settings, string? channel, string release,
-			bool restrictedBuild, bool isWindows, bool licenseeFacing)
+			bool restrictedBuild, bool licenseeFacing)
 		{
-			if (settings == null || !settings.Enabled || !restrictedBuild || !isWindows || licenseeFacing)
+			if (settings == null || !settings.Enabled || !restrictedBuild || licenseeFacing)
 			{
 				return null;
 			}

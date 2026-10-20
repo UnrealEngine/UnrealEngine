@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -74,6 +75,51 @@ namespace UnrealToolbox.Tests
 		public void MissingBuildVersionFailsClosedForLicenseeSafeCheck()
 		{
 			Assert.True(ToolboxTelemetryFactory.IsLicenseeFacingBuild(null));
+		}
+
+		[Fact]
+		public void MacAppBundleBuildVersionAllowsInternalTelemetry()
+		{
+			DirectoryInfo tempRoot = Directory.CreateTempSubdirectory("UnrealToolbox-Telemetry-");
+			try
+			{
+				DirectoryInfo contents = tempRoot.CreateSubdirectory(Path.Combine("LaunchIt.app", "Contents"));
+				DirectoryInfo macOS = contents.CreateSubdirectory("MacOS");
+				DirectoryInfo resources = contents.CreateSubdirectory("Resources");
+				File.WriteAllText(Path.Combine(resources.FullName, "Build.version"), "{ \"IsLicenseeVersion\": 0 }");
+
+				FileInfo? buildVersionFile = ToolboxTelemetryFactory.FindBuildVersionFile(macOS);
+
+				Assert.NotNull(buildVersionFile);
+				Assert.Equal(Path.Combine(resources.FullName, "Build.version"), buildVersionFile.FullName);
+				Assert.False(ToolboxTelemetryFactory.IsLicenseeFacingBuild(buildVersionFile));
+			}
+			finally
+			{
+				tempRoot.Delete(recursive: true);
+			}
+		}
+
+		[Fact]
+		public void ResourcesBuildVersionOutsideMacAppBundleFailsClosed()
+		{
+			DirectoryInfo tempRoot = Directory.CreateTempSubdirectory("UnrealToolbox-Telemetry-");
+			try
+			{
+				DirectoryInfo payload = tempRoot.CreateSubdirectory("Payload");
+				DirectoryInfo macOS = payload.CreateSubdirectory("MacOS");
+				DirectoryInfo resources = payload.CreateSubdirectory("Resources");
+				File.WriteAllText(Path.Combine(resources.FullName, "Build.version"), "{ \"IsLicenseeVersion\": 0 }");
+
+				FileInfo? buildVersionFile = ToolboxTelemetryFactory.FindBuildVersionFile(macOS);
+
+				Assert.Null(buildVersionFile);
+				Assert.True(ToolboxTelemetryFactory.IsLicenseeFacingBuild(buildVersionFile));
+			}
+			finally
+			{
+				tempRoot.Delete(recursive: true);
+			}
 		}
 
 		[Fact]

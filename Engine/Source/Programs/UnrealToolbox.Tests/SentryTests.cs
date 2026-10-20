@@ -40,7 +40,7 @@ namespace UnrealToolbox.Tests
 				TracingEnabled = tracingEnabled,
 				TracesSampleRate = sampleRate,
 				LogsEnabled = logsEnabled,
-			}, "test", "test-version", true, true, false)!;
+			}, "test", "test-version", true, false)!;
 			Options.Transport = Transport;
 			Options.DisableAppDomainUnhandledExceptionCapture();
 			Options.DisableUnobservedTaskExceptionCapture();
@@ -363,15 +363,14 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData(false, true, true, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(true, true, true, true)]
-		public void CopiedInternalSettingsCannotBypassDeploymentGates(bool enabled, bool restricted, bool windows, bool licensee)
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, true)]
+		public void CopiedInternalSettingsCannotBypassDeploymentGates(bool enabled, bool restricted, bool licensee)
 		{
 			SentryDeploySettings settings = new SentryDeploySettings { Enabled = enabled, Dsn = "https://key@sentry.invalid/1" };
-			Assert.Null(ToolboxSentry.CreateOptions(settings, "test", "1", restricted, windows, licensee));
-			Assert.Null(ToolboxSentry.CreateOptions(null, "test", "1", true, true, false));
+			Assert.Null(ToolboxSentry.CreateOptions(settings, "test", "1", restricted, licensee));
+			Assert.Null(ToolboxSentry.CreateOptions(null, "test", "1", true, false));
 		}
 
 		[Theory]
@@ -384,7 +383,7 @@ namespace UnrealToolbox.Tests
 		public void InvalidDsnFailsClosedWithoutConsultingEnvironment(string dsn)
 		{
 			Assert.Null(ToolboxSentry.CreateOptions(new SentryDeploySettings { Enabled = true, Dsn = dsn },
-				"test", "1", true, true, false));
+				"test", "1", true, false));
 		}
 
 		[Theory]
@@ -559,7 +558,7 @@ namespace UnrealToolbox.Tests
 				LogsEnabled = true,
 				TracingEnabled = true,
 				TracesSampleRate = 1,
-			}, "test", "1", true, true, false)!;
+			}, "test", "1", true, false)!;
 			Assert.NotNull(options.Transport);
 			options.DisableAppDomainUnhandledExceptionCapture();
 			options.DisableUnobservedTaskExceptionCapture();
