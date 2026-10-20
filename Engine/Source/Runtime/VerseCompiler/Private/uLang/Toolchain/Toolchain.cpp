@@ -652,7 +652,7 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
         {
             OutProgram = SemanticAnalyzer->ProcessVst(*Vst, static_cast<ESemanticPass>(SemaPass));
             SemaInjectionArgs._InjectionPass = static_cast<ESemanticPass>(SemaPass);
-            if (InvokeApiInjections(_Params.LayerInjections._IntraSemAnalysisInjections, BuildContext._AddedInjections._IntraSemAnalysisInjections, BuildContext, SemaInjectionArgs, ProgramContext))
+            if (!BuildContext._Diagnostics->HasErrors() && InvokeApiInjections(_Params.LayerInjections._IntraSemAnalysisInjections, BuildContext._AddedInjections._IntraSemAnalysisInjections, BuildContext, SemaInjectionArgs, ProgramContext))
             {
                 Result |= ECompilerResult::Compile_SkippedByInjection;
                 break;
