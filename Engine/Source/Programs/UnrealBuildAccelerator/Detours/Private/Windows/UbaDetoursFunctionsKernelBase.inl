@@ -490,6 +490,8 @@ BOOL Detoured_GetDiskFreeSpaceExW(LPCWSTR lpDirectoryName, PULARGE_INTEGER lpFre
 	{
 		if (g_runningRemote)
 		{
+			if (wcsncmp(lpDirectoryName, L"\\\\?\\", 4) == 0)
+				lpDirectoryName += 4;
 			UBA_ASSERT(lpDirectoryName[1] == ':');
 			if (ToLower(lpDirectoryName[0]) == ToLower(g_virtualWorkingDir[0]))
 			{
