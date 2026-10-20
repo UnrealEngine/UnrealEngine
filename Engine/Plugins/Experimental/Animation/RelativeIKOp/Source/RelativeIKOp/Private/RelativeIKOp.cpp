@@ -1548,6 +1548,55 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 		}
 	}
 	
+	// Per-glue-body: does this cluster contain a prop (attach-bone) target? Also stable-partition
+	// each cluster's own targets so prop targets are processed after body targets within a cluster.
+	TArray<bool> GlueBodyContainsProp;
+	GlueBodyContainsProp.Init(false, GluedBodies.Num());
+	for (int32 GlueBodyIdx = 0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
+	{
+		TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
+
+		TArray<int32> ReorderedTargets;
+		ReorderedTargets.Reserve(GluedTargets.Num());
+		for (int32 GlueTargetIdx : GluedTargets)
+		{
+			const int32 GlueTargetNodeIdx = NodeTargetContainer.GetNodeIndex(GlueTargetIdx);
+			if (!GraphData.Nodes[GlueTargetNodeIdx].bAttachBone)
+			{
+				ReorderedTargets.Add(GlueTargetIdx);
+			}
+		}
+		for (int32 GlueTargetIdx : GluedTargets)
+		{
+			const int32 GlueTargetNodeIdx = NodeTargetContainer.GetNodeIndex(GlueTargetIdx);
+			if (GraphData.Nodes[GlueTargetNodeIdx].bAttachBone)
+			{
+				ReorderedTargets.Add(GlueTargetIdx);
+				GlueBodyContainsProp[GlueBodyIdx] = true;
+			}
+		}
+		GluedTargets = MoveTemp(ReorderedTargets);
+	}
+
+	// Stable partition: body-only clusters first, prop-containing clusters last, so prop pushout
+	// is computed using this iteration's already-updated body deltas instead of last iteration's.
+	TArray<int32> GluedBodiesOrder;
+	GluedBodiesOrder.Reserve(GluedBodies.Num());
+	for (int32 GlueBodyIdx = 0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
+	{
+		if (!GlueBodyContainsProp[GlueBodyIdx])
+		{
+			GluedBodiesOrder.Add(GlueBodyIdx);
+		}
+	}
+	for (int32 GlueBodyIdx = 0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
+	{
+		if (GlueBodyContainsProp[GlueBodyIdx])
+		{
+			GluedBodiesOrder.Add(GlueBodyIdx);
+		}
+	}
+	
 	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
 	
 	FTransform FloorTfm;
@@ -1573,8 +1622,9 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	TargetBodyDeltas.SetNumZeroed(NodeTargetContainer.NumTargets());
 	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
 	{
-		for (int32 GlueBodyIdx=0; GlueBodyIdx < GluedBodies.Num(); ++GlueBodyIdx)
+		for (int32 OrderIdx=0; OrderIdx < GluedBodiesOrder.Num(); ++OrderIdx)
 		{
+			const int32 GlueBodyIdx = GluedBodiesOrder[OrderIdx];
 			const TArray<int32>& GluedTargets = GluedBodies[GlueBodyIdx];
 			
 			FVector& GlueDelta = GluedBodyDelta[GlueBodyIdx];
