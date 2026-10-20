@@ -28,7 +28,7 @@ public:
 	TArray<FVector> InitialClusterCenters;
 
 	/** Number of clusters requested, if Initial Cluster Centers is empty. Actual clusters generated may be smaller, e.g. if there are fewer points */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "1"))
 	int TargetNumClusters = 3;
 
 	/** Method to initialize the cluster centers, if Initial Cluster Centers is empty */
@@ -40,7 +40,7 @@ public:
 	int32 RandomSeed = 0;
 
 	/** Maximum iterations to run the clustering process. Will stop earlier if/when clustering converges. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "1", ClampMax = "10000"))
 	int32 MaxIterations = 500;
 };
 
