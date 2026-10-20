@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.1.11312.151 d18.0
+VisualStudioVersion = 18.1.11312.151
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Jupiter", "Jupiter", "{7CB4F4A9-C599-4356-8F79-C6F51F68C2FA}"
 EndProject
@@ -36,6 +36,10 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.AspNet", "..\Shared\EpicGames.AspNet\EpicGames.AspNet.csproj", "{C3EF59E0-F023-42A0-876E-1F386D0DF9FE}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.Oodle", "..\Shared\EpicGames.Oodle\EpicGames.Oodle.csproj", "{46AF27D2-AC50-42BB-AAC7-CCB26841EF81}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.SourceGenerators.Annotations", "..\Shared\EpicGames.SourceGenerators.Annotations\EpicGames.SourceGenerators.Annotations.csproj", "{C54D1758-E75B-5531-2CD2-FC0FB990894E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.SourceGenerators", "..\Shared\EpicGames.SourceGenerators\EpicGames.SourceGenerators.csproj", "{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -125,6 +129,22 @@ Global
 		{46AF27D2-AC50-42BB-AAC7-CCB26841EF81}.Development|Any CPU.Build.0 = Development|Any CPU
 		{46AF27D2-AC50-42BB-AAC7-CCB26841EF81}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{46AF27D2-AC50-42BB-AAC7-CCB26841EF81}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Development|Any CPU.Build.0 = Development|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Development|Any CPU.Build.0 = Development|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -140,6 +160,8 @@ Global
 		{699D19DD-F666-4EC2-B36E-E8E142A46A3F} = {70ADC06D-FF15-4AF8-92B3-4EC6DD4AFEF0}
 		{C3EF59E0-F023-42A0-876E-1F386D0DF9FE} = {70ADC06D-FF15-4AF8-92B3-4EC6DD4AFEF0}
 		{46AF27D2-AC50-42BB-AAC7-CCB26841EF81} = {70ADC06D-FF15-4AF8-92B3-4EC6DD4AFEF0}
+		{C54D1758-E75B-5531-2CD2-FC0FB990894E} = {70ADC06D-FF15-4AF8-92B3-4EC6DD4AFEF0}
+		{E058B38F-0B8C-4F08-6EAD-D0D6E423E67E} = {70ADC06D-FF15-4AF8-92B3-4EC6DD4AFEF0}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {EFA381F3-6D2E-4D48-AD62-B69D91AD1E10}
