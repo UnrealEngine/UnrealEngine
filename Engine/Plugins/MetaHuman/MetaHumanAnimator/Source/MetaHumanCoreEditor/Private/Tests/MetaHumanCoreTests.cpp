@@ -49,8 +49,8 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 		// Test that fails if any dependency of the MetaHuman plugin is not a plugin or engine dependency, or were created with incompatible engine version
 		// This can be used to make sure we don't depend on assets that will not be available with the Marketplace build of the plugin
 
-		// This is the latest 5.8.0 release CL
-		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(5, 8, 0, 52308457); // TODO this is not a product version of UE 5.8.0 yet as still in development
+		// This is the latest 6.0.0 release CL
+		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(6, 0, 0, 59431958); // TODO this is not a product version of UE 6.0.0 yet as still in 
 
 		for (const FAssetData& AssetData : AssetDataList)
 		{
@@ -68,7 +68,8 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 
 				FEngineVersionBase EngineVersionOfAsset = LinkerLoad->EngineVer();
 
-				const bool bIsEngineVersionOfAssetOK = (EngineVersionOfAsset.GetMajor() == EngineVersionPluginTargets.GetMajor() && EngineVersionOfAsset.GetMinor() <= EngineVersionPluginTargets.GetMinor() && EngineVersionOfAsset.GetPatch() == EngineVersionPluginTargets.GetPatch() && EngineVersionOfAsset.GetChangelist() <= EngineVersionPluginTargets.GetChangelist());
+				EVersionComponent VersionComponent;
+				const bool bIsEngineVersionOfAssetOK = FEngineVersionBase::GetNewest(EngineVersionPluginTargets, EngineVersionOfAsset, &VersionComponent) != EVersionComparison::Second;
 				if (!bIsEngineVersionOfAssetOK)
 				{
 					UE_LOGF(LogMetaHumanCoreTest, Error, "Asset '%ls' was serialized by engine %i.%i.%i (CL=%i). This stream of the plugin is currently set to target %i.%i.%i (CL=%i) and so Marketplace releases will be broken.", *AssetData.PackageName.ToString(), EngineVersionOfAsset.GetMajor(), EngineVersionOfAsset.GetMinor(), EngineVersionOfAsset.GetPatch(), EngineVersionOfAsset.GetChangelist(), EngineVersionPluginTargets.GetMajor(), EngineVersionPluginTargets.GetMinor(), EngineVersionPluginTargets.GetPatch(), EngineVersionPluginTargets.GetChangelist());
