@@ -9,7 +9,7 @@
 
 #include "NiagaraStatelessModule_AddVelocity.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_VelocityType : uint8
 {
 	Linear,			// Velocity Min / Max -> Velocity Speed Scale
@@ -17,7 +17,7 @@ enum class ENSM_VelocityType : uint8
 	InCone,			// Max, Min, Cone| Cone Axis, Cone Angle, Inner Cone
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_ConeRotationType : uint8
 {
 	Rotation,

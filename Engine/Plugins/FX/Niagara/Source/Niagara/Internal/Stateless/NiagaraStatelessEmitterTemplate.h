@@ -13,7 +13,7 @@
 struct FAssetData;
 class FAssetRegistryTagsContext;
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UNiagaraStatelessEmitterTemplate : public UObject
 {
 	GENERATED_BODY()

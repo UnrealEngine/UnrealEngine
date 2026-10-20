@@ -8,7 +8,7 @@
 
 #include "NiagaraStatelessModule_ShapeLocation.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_ShapePrimitive : uint8
 {
 	Box,
@@ -19,7 +19,7 @@ enum class ENSM_ShapePrimitive : uint8
 	Max UMETA(Hidden)
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSM_SurfaceExpansionMode : uint8
 {
 	Inner,

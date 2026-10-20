@@ -13,7 +13,7 @@
 struct FNiagaraStatelessDrawDebugContext;
 #endif
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraLightweightMaxBouncesReaction : uint8
 {
 	// Apply the remaining motion after the last bounce. May pass through geometry.
@@ -24,7 +24,7 @@ enum class ENiagaraLightweightMaxBouncesReaction : uint8
 	Kill,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraLightweightCollisionSide : uint8
 {
 	// Particles stay inside the box (inward-facing normals).

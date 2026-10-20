@@ -8,7 +8,7 @@
 
 #include "NiagaraStatelessModule_MeshIndex.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENSMMeshIndexSelectionMode
 {
 	// The mesh index comes from the distribution, ranges and arrays select each index with equal probability

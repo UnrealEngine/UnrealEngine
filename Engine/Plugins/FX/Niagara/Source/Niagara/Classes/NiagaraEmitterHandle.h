@@ -13,7 +13,7 @@ class UNiagaraEmitterBase;
 class UNiagaraSystem;
 class UNiagaraStatelessEmitter;
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraEmitterMode : uint8
 {
 	Standard,
