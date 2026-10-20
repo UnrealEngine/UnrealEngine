@@ -429,9 +429,9 @@ void FBoolProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 	Slot << B;
 
 	const uint8 NewByteValue = ((*ByteValue) & ~FieldMask) | (B ? ByteMask : 0);
-	// When saving, skip the store if the value is unchanged: writing to the object would race with other threads reading it
-	// (with multithreaded save, the game thread reads properties of objects that are being saved on worker threads).
-	if (!Slot.GetUnderlyingArchive().IsSaving() || NewByteValue != *ByteValue)
+	// Skip the store if the value is unchanged: saving and counting archives must not write to the object, which can race with
+	// other threads reading or writing neighbouring bits of the same byte (multithreaded save).
+	if (NewByteValue != *ByteValue)
 	{
 		*ByteValue = NewByteValue;
 	}
