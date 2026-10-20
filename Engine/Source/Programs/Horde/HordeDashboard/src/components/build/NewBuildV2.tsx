@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, ContextualMenuItemType, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, IDropdownOption, ITag, Icon, IconButton, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField, TooltipHost, ValidationState } from "@fluentui/react";
+import { Checkbox, ComboBox, ContextualMenuItemType, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, IDropdownOption, ITag, Icon, IconButton, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField, TooltipHost, ValidationState, ITextFieldStyles } from "@fluentui/react";
 import { ITextField } from "@fluentui/react/lib-commonjs/TextField";
 import Markdown from "markdown-to-jsx";
 import { action, makeObservable, observable } from "mobx";
@@ -13,7 +13,7 @@ import dashboard from "../../backend/Dashboard";
 import { ProjectStore } from "../../backend/ProjectStore";
 import templateCache from "../../backend/TemplateCache";
 import { copyToClipboard, copyToClipboardAsync } from "../../base/utilities/clipboard";
-import { getPreflightCL, normalizePreflightRef } from "../../base/utilities/commitUtils";
+import { getPreflightCL, isRevisionSignature, normalizePreflightRef } from "../../base/utilities/commitUtils";
 import { getHordeStyling } from "../../styles/Styles";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
@@ -382,13 +382,32 @@ class BuildOptions {
    }
 
    get preflightFieldLabel(): string {
-      return this.isPerforceStream ? "Shelved Change" : "Commit or Branch";
+      return this.isPerforceStream ? "Shelved Change" : "Preflight Commit";
    }
 
    get preflightFieldToolTip(): string {
       return this.isPerforceStream
          ? "Number of a shelved changelist to preflight."
-         : "A commit hash, or a branch name. A branch preflights the commit at its head when the job is created, and stays pinned to it if the branch moves on.";
+         : "Full 64-character commit hash to run as a preflight. Entering a hash here disables the Commit field. A future version of this dialog will improve this input.";
+   }
+
+   // A Lore commit field holds a full hash or nothing. These drive the red border and the Start Job button.
+   get isLoreCommitInvalid(): boolean {
+      return this.isLoreStream && !!this.changeCommitId && !isRevisionSignature(this.changeCommitId);
+   }
+
+   get isLorePreflightInvalid(): boolean {
+      if (!this.isLoreStream) {
+         return false;
+      }
+      const value = this.preflightChange?.toString() ?? this.preflightCommitId;
+      return !!value && !isRevisionSignature(value);
+   }
+
+   // Lore streams replace the Change drop-down with a hash-only field. A revision number is
+   // per-branch, so it cannot name a commit on its own.
+   get commitFieldToolTip(): string {
+      return "Full 64-character commit hash to build as a normal job. Leave empty to build the latest commit. Entering a hash here disables the Preflight Commit field. A future version of this dialog will improve this input.";
    }
 
    onPreflightChange(preflightCL?: number) {
@@ -581,6 +600,33 @@ class BuildOptions {
             error: `Stream "${this.stream.name}" is a Perforce stream and expects a shelved changelist number`,
             context: "Commit hashes and branch names only apply to streams backed by a content-addressed version control system."
          });
+      }
+
+      // A Lore commit is a full hash and nothing else: a revision number is per-branch and a branch
+      // name is not a commit. The two fields are exclusive, as the dialog disables one when the
+      // other is filled.
+      if (this.isLoreStream) {
+         if (this.changeCommitId && !isRevisionSignature(this.changeCommitId)) {
+            errors.push({
+               paramString: "Commit",
+               value: this.changeCommitId,
+               error: "Expected a full 64-character commit hash"
+            });
+         }
+         if (this.preflightCommitId && !isRevisionSignature(this.preflightCommitId)) {
+            errors.push({
+               paramString: this.preflightFieldLabel,
+               value: this.preflightCommitId,
+               error: "Expected a full 64-character commit hash"
+            });
+         }
+         if (this.changeCommitId && this.preflightCommitId) {
+            errors.push({
+               paramString: this.preflightFieldLabel,
+               value: this.preflightCommitId,
+               error: "Enter either a Commit or a Preflight Commit, not both"
+            });
+         }
       }
 
       this.template.parameters.forEach(p => {
@@ -2079,6 +2125,16 @@ async function buildParametersUrl(template: GetTemplateRefResponse): Promise<boo
    return await copyToClipboardAsync(query.toString());
 }
 
+// Styles for a Lore commit field. The width goes on the root rather than the input, so the disabled
+// background (drawn by the field group) spans the whole field; an invalid value gets a red border.
+const loreCommitFieldStyles = (invalid: boolean): Partial<ITextFieldStyles> => ({
+   root: { width: 640 },
+   fieldGroup: invalid ? {
+      borderColor: "#d13438",
+      selectors: { ":hover": { borderColor: "#d13438" }, "::after": { borderColor: "#d13438" } }
+   } : undefined
+});
+
 const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = observer(({ setUseLegacyDialog }) => {
 
    const [parametersUrlCopied, setParametersUrlCopied] = useState(false);
@@ -2322,12 +2378,31 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
             </Stack>
             <Stack styles={{ root: { paddingLeft: 8, paddingRight: 8, paddingTop: 4 } }}>
                <Stack tokens={{ childrenGap: 8 }}>
-                  <Stack horizontal tokens={{ childrenGap: 18 }} style={{ paddingBottom: 4 }}>
+                  <Stack horizontal={!options.isLoreStream} tokens={{ childrenGap: options.isLoreStream ? 8 : 18 }} style={{ paddingBottom: 4 }}>
                      <Stack verticalAlign="center" verticalFill={true}>
                         <TemplateSelector />
                      </Stack>
                      <Stack>
-                        <ComboBox style={{ width: 204 }} key={`build_change_key_${options.currentRenderKey}`} label="Change" text={changeText} options={changeItems} disabled={options.readOnly} allowFreeform={template?.allowFreeformChange !== false} autoComplete="off" placeholder="Latest Change" defaultValue={"-1"} onChange={(ev, option, index, value) => {
+                        {options.isLoreStream && <TooltipHost content={options.commitFieldToolTip} id="new_build_commit_tooltip" directionalHint={DirectionalHint.bottomCenter}>
+                           <TextField
+                              key={`build_commit_key_${options.currentRenderKey}`}
+                              label="Commit"
+                              styles={loreCommitFieldStyles(options.isLoreCommitInvalid)}
+                              placeholder="Latest Commit"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={options.changeCommitId ?? ""}
+                              disabled={options.readOnly || !!options.preflightCommitId}
+                              onChange={(ev, newValue) => {
+                                 ev.preventDefault();
+                                 options.change = undefined;
+                                 options.changeOption = undefined;
+                                 options.changeCommitId = newValue?.trim().toLowerCase() || undefined;
+                                 options.setChanged();
+                              }}
+                           />
+                        </TooltipHost>}
+                        {!options.isLoreStream && <ComboBox style={{ width: 204 }} key={`build_change_key_${options.currentRenderKey}`} label="Change" text={changeText} options={changeItems} disabled={options.readOnly} allowFreeform={template?.allowFreeformChange !== false} autoComplete="off" placeholder="Latest Change" defaultValue={"-1"} onChange={(ev, option, index, value) => {
                            ev.preventDefault();
                            if (option) {
                               options.change = undefined;
@@ -2339,20 +2414,24 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                                  options.change = undefined;
                                  options.changeCommitId = undefined;
                               } else {
-                                 const nvalue = parseInt(value);
-                                 if (!isNaN(nvalue)) {
-                                    options.change = nvalue;
+                                 // Match the whole string, not parseInt: parseInt("4f3a...") is 4, which would
+                                 // truncate a Lore revision that starts with a digit to a changelist number.
+                                 // The safe-integer check keeps an all-digit revision from becoming a lossy number.
+                                 const trimmed = value.trim();
+                                 const parsed = /^\d+$/.test(trimmed) ? parseInt(trimmed) : NaN;
+                                 if (Number.isSafeInteger(parsed)) {
+                                    options.change = parsed;
                                     options.changeCommitId = undefined;
                                  } else {
                                     options.change = undefined;
-                                    options.changeCommitId = value.trim().toLowerCase();
+                                    options.changeCommitId = trimmed.toLowerCase();
                                  }
                               }
                            }
                            options.setChanged();
 
                         }}
-                        />
+                        />}
                      </Stack>
 
                      <Stack>
@@ -2360,12 +2439,13 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                            <TextField
                               key={`build_preflight_key_${options.currentRenderKey}`}
                               label={options.preflightFieldLabel}
-                              style={{ width: 120 }}
+                              style={options.isLoreStream ? undefined : { width: 120 }}
+                              styles={options.isLoreStream ? loreCommitFieldStyles(options.isLorePreflightInvalid) : undefined}
                               placeholder={!template!.allowPreflights ? "Disabled" : ""}
                               autoComplete="off"
                               spellCheck={false}
                               value={options.preflightChange?.toString() ?? options.preflightCommitId ?? ""}
-                              disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit}
+                              disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit || (options.isLoreStream && !!options.changeCommitId)}
                               onChange={(ev, newValue) => {
                                  ev.preventDefault();
                                  const trimmed = newValue?.trim() ?? "";
@@ -2374,7 +2454,10 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                                     options.onPreflightCommitIdChange(undefined);
                                     return;
                                  }
-                                 if (/^\d+$/.test(trimmed)) {
+                                 if (options.isLoreStream) {
+                                    // Hash only: a number or branch name is rejected by validate() on submit
+                                    options.onPreflightCommitIdChange(normalizePreflightRef(trimmed));
+                                 } else if (/^\d+$/.test(trimmed)) {
                                     options.onPreflightChange(parseInt(trimmed));
                                  } else {
                                     options.onPreflightCommitIdChange(normalizePreflightRef(trimmed));
@@ -2403,7 +2486,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                   }} />
 
                   <Stack grow />
-                  <PrimaryButton text="Start Job" disabled={!template || !template.canRun || options.readOnly || options.preview} onClick={() => { onSubmit(); }} />
+                  <PrimaryButton text="Start Job" disabled={!template || !template.canRun || options.readOnly || options.preview || options.isLoreCommitInvalid || options.isLorePreflightInvalid} onClick={() => { onSubmit(); }} />
                   <DefaultButton text="Cancel" disabled={false} onClick={() => { options.onClose(); }} />
                </Stack>
             </Stack>

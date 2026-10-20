@@ -1,9 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { describe, expect, it } from 'vitest';
-import { getPreflightCL, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
+import { getPreflightCL, isRevisionSignature, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
 
 const signature = 'A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2';
+
+describe('isRevisionSignature', () => {
+
+   it('accepts 64 hex characters in either case', () => {
+      expect(isRevisionSignature(signature)).toBe(true);
+      expect(isRevisionSignature(signature.toLowerCase())).toBe(true);
+   });
+
+   it('accepts a signature that starts with a digit', () => {
+      expect(isRevisionSignature('4' + signature.substring(1))).toBe(true);
+   });
+
+   it('rejects a revision number, a branch name and a truncated hash', () => {
+      expect(isRevisionSignature('12345')).toBe(false);
+      expect(isRevisionSignature('users/AnneDroid/MyFeature')).toBe(false);
+      expect(isRevisionSignature(signature.substring(0, 63))).toBe(false);
+   });
+
+   it('rejects a 64 character string containing a non-hex character', () => {
+      expect(isRevisionSignature('g' + signature.substring(1))).toBe(false);
+   });
+});
 
 describe('normalizePreflightRef', () => {
 

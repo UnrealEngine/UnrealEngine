@@ -3,6 +3,13 @@
 const REVISION_SIGNATURE_REGEX = /^[0-9a-f]{64}$/i;
 
 /**
+ * Whether a string is a full revision signature: 64 hex characters, in either case.
+ */
+export function isRevisionSignature(value: string): boolean {
+	return REVISION_SIGNATURE_REGEX.test(value);
+}
+
+/**
  * Canonicalizes a preflight reference for a stream whose commits are content hashes.
  * Signatures are case-insensitive and fold to lowercase; anything else is a branch name, which
  * the server matches case-sensitively and must reach it verbatim.
