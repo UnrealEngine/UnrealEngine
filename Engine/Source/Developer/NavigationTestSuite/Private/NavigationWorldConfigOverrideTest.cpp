@@ -170,7 +170,8 @@ bool FNavigationWorldConfigOverride_ProgressiveBuildLeavesPropertyUntouched::Run
 
 	const FIntPoint GridOrigin = NavMesh->GetTileGridExtent().Origin;
 	TestTrue(TEXT("ForceEnabled turns progressive build on"), NavMesh->IsProgressiveBuildEnabled());
-	TestFalse(TEXT("The saved property is left untouched"), NavMesh->bEnableProgressiveBuild != 0);
+	// PVS-Studio cannot see that RebuildWithConfig reaches NavMesh through Environment, so it reports this check as always false.
+	TestFalse(TEXT("The saved property is left untouched"), NavMesh->bEnableProgressiveBuild != 0); //-V547
 	TestTrue(TEXT("The tile state grid covers the bounds while the override is on"), NavMesh->IsTileCoordInGrid(GridOrigin));
 	TestNotEqual(TEXT("Tiles have a build state while the override is on")
 		, NavMesh->GetTileBuildState(GridOrigin), ENavMeshTileBuildState::Disabled);
@@ -507,7 +508,7 @@ bool FNavigationWorldConfigOverride_TileStateDrawsFollowOverride::RunTest(const 
 
 	Config->ProgressiveBuildOverride = ENavConfigOverride::ForceEnabled;
 	RebuildWithConfig(Environment, Config);
-	TestFalse(TEXT("The saved property is still false"), NavMesh->bEnableProgressiveBuild != 0);
+	TestFalse(TEXT("The saved property is still false"), NavMesh->bEnableProgressiveBuild != 0); //-V547
 	TestTrue(TEXT("The override makes Draw Tile State Grid editable"), NavMesh->CanEditChange(DrawTileStateGrid));
 	TestTrue(TEXT("The override makes Draw Tile Significance editable"), NavMesh->CanEditChange(DrawTileSignificance));
 
