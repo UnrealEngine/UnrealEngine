@@ -825,6 +825,12 @@ bool UAnimGraphNode_IKRig::NeedsUpdate(UObject* ObjectBeingModified, FPropertyCh
 		return false;
 	}
 	
+	// Filter before resolving RigDefinitionAsset, which the cook would record on whichever package broadcast the change.
+	if (!ObjectBeingModified->IsA<UIKRigDefinition>() && !ObjectBeingModified->IsA<UIKRigEffectorGoal>())
+	{
+		return false;
+	}
+
 	if (!IsValid(Node.RigDefinitionAsset))
 	{
 		return false;
