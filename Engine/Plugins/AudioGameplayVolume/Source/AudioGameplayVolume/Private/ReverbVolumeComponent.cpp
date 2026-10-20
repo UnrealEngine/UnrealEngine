@@ -3,6 +3,7 @@
 #include "ReverbVolumeComponent.h"
 #include "AudioDevice.h"
 #include "AudioGameplayVolumeListener.h"
+#include "Sound/ReverbEffect.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReverbVolumeComponent)
 
@@ -23,13 +24,15 @@ void FProxyMutator_Reverb::Apply(FAudioGameplayVolumeListener& Listener) const
 		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.AGVActivateReverb"), STAT_AGVActivateReverb, STATGROUP_AudioThreadCommands);
 
 		float PriorityAsFloat = static_cast<float>(Priority);
-		FReverbSettings Settings = ReverbSettings;
-		FAudioThread::RunCommandOnGameThread([AudioDeviceHandle, Settings, PriorityAsFloat]() mutable
+		const float Volume = ReverbSettings.Volume;
+		const float FadeTime = ReverbSettings.FadeTime;
+		FAudioThread::RunCommandOnGameThread([AudioDeviceHandle, ReverbEffect = ReverbEffectWeak, Volume, FadeTime, PriorityAsFloat]() mutable
 		{
-			if (AudioDeviceHandle.IsValid())
+			// Do nothing if the reverb effect was garbage collected
+			if (AudioDeviceHandle.IsValid() && !ReverbEffect.IsStale())
 			{
 				static FName NAME_AGVReverb(TEXT("AGVReverb"));
-				AudioDeviceHandle->ActivateReverbEffect(Settings.ReverbEffect, NAME_AGVReverb, PriorityAsFloat, Settings.Volume, Settings.FadeTime);
+				AudioDeviceHandle->ActivateReverbEffect(ReverbEffect.Get(), NAME_AGVReverb, PriorityAsFloat, Volume, FadeTime);
 			}
 		}, GET_STATID(STAT_AGVActivateReverb));
 	}
@@ -79,5 +82,6 @@ void UReverbVolumeComponent::CopyAudioDataToMutator(TSharedPtr<FProxyVolumeMutat
 {
 	TSharedPtr<FProxyMutator_Reverb> ReverbMutator = StaticCastSharedPtr<FProxyMutator_Reverb>(Mutator);
 	ReverbMutator->ReverbSettings = ReverbSettings;
+	ReverbMutator->ReverbEffectWeak = ReverbSettings.ReverbEffect;
 }
 

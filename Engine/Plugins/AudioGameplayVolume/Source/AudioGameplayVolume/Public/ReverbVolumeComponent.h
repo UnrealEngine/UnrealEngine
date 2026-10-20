@@ -20,6 +20,10 @@ public:
 
 	FReverbSettings ReverbSettings;
 
+	// Weak reference to ReverbSettings.ReverbEffect, captured on the game thread.
+	//  Checked for validity before applying.
+	TWeakObjectPtr<UReverbEffect> ReverbEffectWeak;
+
 	virtual void Apply(FAudioGameplayVolumeListener& Listener) const override;
 	virtual void Remove(FAudioGameplayVolumeListener& Listener) const override;
 
