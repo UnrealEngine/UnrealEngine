@@ -8,12 +8,17 @@
 #include "ContentBrowserItem.h"
 #include "CoreGlobals.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "Editor.h"
 #include "EditorScriptingHelpers.h"
+#include "Engine/World.h"
 #include "FileHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "PlatformHttp.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -61,30 +66,50 @@ namespace UE::AIAssistant
 			return Assets;
 		}
 
+		void ShowObjectPath(const FSoftObjectPath& LinkedPath)
+		{
+			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			// A link can name an asset that has since been renamed or moved.
+			const FSoftObjectPath ObjectPath = AssetRegistry.GetRedirectedObjectPath(LinkedPath);
+			const FAssetData Data = AssetRegistry.GetAssetByObjectPath(ObjectPath.GetWithoutSubPath());
+			if (!Data.IsValid())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath.ToString());
+				return;
+			}
+			// Opening a map reloads the level without asking to save it, so a map is only revealed, as a plain asset is.
+			if (ObjectPath.GetSubPathString().IsEmpty() || Data.IsInstanceOf<UWorld>())
+			{
+				// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
+				IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
+				return;
+			}
+			// Opening the editor loads the asset, so the subobject can be resolved.
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ObjectPath);
+			if (const UObject* Subobject = ObjectPath.ResolveObject())
+			{
+				// Focuses a Blueprint graph or node, as a Find in Blueprints result does. Other assets ignore it.
+				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Subobject);
+			}
+			else
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Subobject not found, so only its asset is open: %ls", *ObjectPath.ToString());
+			}
+		}
+
 		void RevealAsset(const FString& AssetPath)
 		{
-			// Accept the short package path and full object path forms that agents emit.
+			// Agents emit short package paths and full object paths, optionally with a subobject such as a Blueprint
+			// graph or node. They percent-encode spaces in names, which a markdown link cannot contain.
 			FString FailureReason;
-			const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
-			if (ObjectPath.IsEmpty())
+			const FSoftObjectPath ObjectPath(EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AssetPath, FailureReason));
+			if (ObjectPath.IsNull())
 			{
 				UE_LOGF(LogAIAssistant, Warning, "Can't reveal asset: %ls", *FailureReason);
 				return;
 			}
-			IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-			if (!AssetRegistry)
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Asset registry unavailable for path: %ls", *ObjectPath);
-				return;
-			}
-			const FAssetData Data = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-			if (!Data.IsValid())
-			{
-				UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath);
-				return;
-			}
-			// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
-			IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
+			// Only the subobject is decoded, after the conversion, which rejects a path that contains a space.
+			ShowObjectPath(FSoftObjectPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString())));
 		}
 	}
 

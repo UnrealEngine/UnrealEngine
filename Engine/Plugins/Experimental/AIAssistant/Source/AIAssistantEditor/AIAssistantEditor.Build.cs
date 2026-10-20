@@ -38,6 +38,7 @@ public class AIAssistantEditor : ModuleRules
 				"Engine",
 				"FileSandboxCore",
 				"GraphEditor",
+				"HTTP",
 				"InputCore",
 				"Json",
 				"JsonUtilities",
