@@ -232,7 +232,8 @@ namespace UE::UAF::Editor
 		UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor.Pin()->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
 		if (EditorMode)
 		{
-			WorkspaceDebugObject = EditorMode->GetDebugObjectSelector()->GetDebugObject().Get();
+			FDebugObjectIdentifier WorkspaceDebugObjectIdentifier = EditorMode->GetDebugObjectSelector()->GetDebugObject();
+			WorkspaceDebugObject = WorkspaceDebugObjectIdentifier.Object.Get();
 		}
 
 		{
@@ -321,7 +322,7 @@ namespace UE::UAF::Editor
 		RegenerateDebugInstances(true);
 	}
 	
-	void SVariableWatch::HandleWorkspaceDebugObjectChanged(TWeakObjectPtr<UObject> InObject)
+	void SVariableWatch::HandleWorkspaceDebugObjectChanged()
 	{
 		RegenerateDebugInstances(true);
 	}

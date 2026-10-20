@@ -5,6 +5,7 @@
 #include "AnimNextWorkspaceState.h"
 #include "EdMode.h"
 #include "IAssetCompilationHandler.h"
+#include "Component/AnimNextComponent.h"
 
 #include "AnimNextWorkspaceEditorMode.generated.h"
 
@@ -12,6 +13,7 @@ class UAnimNextWorkspaceSchema;
 class UUAFRigVMAssetEditorData;
 class URigVM;
 class URigVMGraph;
+class SDockTab;
 struct FRigVMExtendedExecuteContext;
 enum class ERigVMGraphNotifType : uint8;
 
@@ -23,13 +25,15 @@ class IWorkspaceEditor;
 
 namespace UE::UAF::Editor
 {
+	struct FDebugObjectIdentifier;
 	class FAssetWizard;
 	class FCompileResultsStatusBar;
 	class FRewindDebuggerWorkspaceExtension;
 	class IDebugObjectSelector;
+	class SDebugObjectSelector;
 }
 
-UCLASS(Transient)
+UCLASS(MinimalAPI, Transient)
 class UAnimNextWorkspaceEditorMode : public UEdMode
 {
 	GENERATED_BODY()
@@ -47,7 +51,7 @@ public:
 
 	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> GetRewindDebuggerExtension();
 
-	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
+	UAFEDITOR_API TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
 
 	bool IsAutoCompileChecked() const;
 
@@ -79,7 +83,10 @@ private:
 	// Lazily construct an asset compiler for the supplied asset
 	TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
 
-	void GetDebugObjects(TArray<UObject*>& OutObjects);
+	void GetDebugObjects(TArray<UE::UAF::Editor::FDebugObjectIdentifier>& OutObjects);
+
+	// Tracks which workspace the user last interacted with, so workspaces opened from it can inherit its debug target
+	void HandleActiveTabChanged(TSharedPtr<SDockTab> InNewlyActiveTab, TSharedPtr<SDockTab> InPreviouslyActiveTab);
 
 	friend UAnimNextWorkspaceSchema;
 	friend UE::UAF::Editor::FAssetWizard;
@@ -100,7 +107,9 @@ private:
 
 	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
 
-	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> DebugObjectSelector;
+	TSharedPtr<UE::UAF::Editor::SDebugObjectSelector> DebugObjectSelector;
+
+	FDelegateHandle ActiveTabChangedHandle;
 
 	// UAF browser status bar widget, used to store a custom drawer next to the content browser
 	TSharedPtr<SWidget> UAFBrowserStatusbarWidget = nullptr;

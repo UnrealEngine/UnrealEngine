@@ -21,6 +21,39 @@
 DEFINE_LOG_CATEGORY(LogChooser)
 
 
+namespace Chooser::Private
+{
+	// This function is temporarily duplicated in UAnimNextWorkspaceEditorMode
+	static FString GetDebugTargetName(const UObject* Object)
+	{
+		FString DebugName = Object->GetName();
+		if (UObject* Outer = Object->GetTypedOuter(AActor::StaticClass()))
+		{
+			DebugName += " in " + Outer->GetName();					
+		}
+
+		if (UWorld* World = Object->GetWorld())
+		{
+			if (World->IsPreviewWorld())
+			{
+				DebugName += " (Preview)";
+			}
+			else if (World->GetNetMode() == ENetMode::NM_DedicatedServer)
+			{
+				DebugName += " (Server)";
+			}
+			else if (World->GetNetMode() == ENetMode::NM_Client)
+			{
+				DebugName += FString(" (Client ") + FString::FromInt(World->GetOutermost()->GetPIEInstanceID()) + ")";
+			}
+		}
+		
+		return DebugName;
+	}
+}
+
+
+
 #if WITH_EDITOR
 const FName UChooserTable::PropertyNamesTag = "ChooserPropertyNames";
 const FString UChooserTable::PropertyTagDelimiter = TEXT(";");
@@ -516,27 +549,7 @@ void UChooserTable::UpdateDebugging(FChooserEvaluationContext& Context) const
 		{
 			if (UObject* ContextObject = ObjectParam->Object)
 			{
-				FString DebugName = ContextObject->GetName();
-				if (UObject* Outer = ContextObject->GetTypedOuter(AActor::StaticClass()))
-				{
-					DebugName += " in " + Outer->GetName();					
-				}
-
-				if (UWorld* World = ContextObject->GetWorld())
-				{
-					if (World->IsPreviewWorld())
-					{
-						DebugName += " (Preview)";
-					}
-					else if (World->GetNetMode() == ENetMode::NM_DedicatedServer)
-					{
-						DebugName += " (Server)";
-					}
-					else if (World->GetNetMode() == ENetMode::NM_Client)
-					{
-						DebugName += FString(" (Client ") + FString::FromInt(World->GetOutermost()->GetPIEInstanceID()) + ")";
-					}
-				}
+				FString DebugName = Chooser::Private::GetDebugTargetName(ContextObject);
 
 				AddRecentContextObject(DebugName);
 

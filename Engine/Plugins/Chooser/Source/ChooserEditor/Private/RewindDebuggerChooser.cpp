@@ -9,6 +9,53 @@
 #include "IGameplayProvider.h"
 #include "TraceServices/Model/Frames.h"
 
+namespace Chooser::Private
+{
+	// This function is temporarily duplicated in AnimNextWorkspaceEditorMode
+	static FString GetDebugTargetName(uint64 ObjectId)
+	{
+		FString DebugName;
+	
+		if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+		{
+			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
+			{
+				if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+				{
+					TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
+	
+					const FObjectInfo& ContextObjectInfo = GameplayProvider->GetObjectInfo(ObjectId);
+					DebugName = ContextObjectInfo.Name;
+
+					if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, ObjectId))
+					{
+						DebugName += " in " + FString(ActorInfo->Name);
+					}
+
+					if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
+					{
+						const FObjectInfo& WorldObjectInfo = GameplayProvider->GetObjectInfo(WorldInfo->Id);
+						
+						if (WorldInfo->Type == FWorldInfo::EType::EditorPreview)
+						{
+							DebugName += " (Preview)";
+						}
+						else if (WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer)
+						{
+							DebugName += " (Server)";
+						}
+						else if (WorldInfo->NetMode == FWorldInfo::ENetMode::Client)
+						{
+							DebugName += FString(" (Client ") + FString::FromInt(WorldInfo->PIEInstanceId) + ")";
+						}
+					}
+				}
+			}
+		}
+		return DebugName;
+	}
+}
+
 FRewindDebuggerChooser::FRewindDebuggerChooser()
 {
 
@@ -49,31 +96,7 @@ void FRewindDebuggerChooser::Update(float DeltaTime, IRewindDebugger* RewindDebu
 				
 				if (UChooserTable* Chooser = FindObject<UChooserTable>(nullptr, ChooserInfo.PathName))
 				{
-					const FObjectInfo& ContextObjectInfo = GameplayProvider->GetObjectInfo(OwnerId);
-					FString DebugName = ContextObjectInfo.Name;
-
-					if (const FObjectInfo* ActorInfo = RewindDebugger->FindTypedOuterInfo<AActor>(GameplayProvider, OwnerId))
-					{
-						DebugName += " in " + FString(ActorInfo->Name);
-					}
-
-					if (const FWorldInfo* WorldInfo = GameplayProvider->FindWorldInfoFromObject(OwnerId))
-					{
-						const FObjectInfo& WorldObjectInfo = GameplayProvider->GetObjectInfo(WorldInfo->Id);
-						
-						if (WorldInfo->Type == FWorldInfo::EType::EditorPreview)
-						{
-							DebugName += " (Preview)";
-						}
-						else if (WorldInfo->NetMode == FWorldInfo::ENetMode::DedicatedServer)
-						{
-							DebugName += " (Server)";
-						}
-						else if (WorldInfo->NetMode == FWorldInfo::ENetMode::Client)
-						{
-							DebugName += FString(" (Client ") + FString::FromInt(WorldInfo->PIEInstanceId) + ")";
-						}
-					}
+					FString DebugName = Chooser::Private::GetDebugTargetName(OwnerId);
 					
 					// add to recent context objects list, so that this object is selectable as a target in the chooser editor
                  	Chooser->AddRecentContextObject(DebugName);
