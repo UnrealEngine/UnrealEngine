@@ -94,6 +94,11 @@ private:
 	void OnValueColumnWidthChanged(float Width);
 
 	EVisibility GetSearchResultBorderVisibility() const;
+
+	TOptional<FLinearColor> GetRowHighlightColor() const;
+	EVisibility GetRowHighlightVisibility() const;
+	FSlateColor GetRowHighlightBarColor() const;
+	FSlateColor GetRowHighlightFillColor() const;
 	
 	FSlateColor GetInnerBackgroundColor() const;
 

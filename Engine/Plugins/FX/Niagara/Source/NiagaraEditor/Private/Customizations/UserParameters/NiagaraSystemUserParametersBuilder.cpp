@@ -28,8 +28,6 @@
 #include "Widgets/SNiagaraDebugger.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "Widgets/Images/SImage.h"
-#include "Styling/StyleColors.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SNiagaraSystemUserParameters.h"
@@ -126,21 +124,10 @@ void FNiagaraSystemUserParameterBuilder::AddCustomMenuActionsForParameter(FDetai
 	WidgetRow.AddCustomContextMenuAction(DeleteAction, LOCTEXT("DeleteParameterAction", "Delete"), LOCTEXT("DeleteParameterActionTooltip", "Delete this user parameter"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"));
 }
 
-void FNiagaraSystemUserParameterBuilder::SetHighlightedParameter(TAttribute<FName> InHighlightedParameter)
-{
-	HighlightedParameter = MoveTemp(InHighlightedParameter);
-}
-
 bool FNiagaraSystemUserParameterBuilder::IsReadOnly() const
 {
 	TSharedPtr<FNiagaraSystemViewModel> PinnedSystemViewModel = SystemViewModel.Pin();
 	return PinnedSystemViewModel.IsValid() && PinnedSystemViewModel->GetIsReadOnly();
-}
-
-FSlateColor FNiagaraSystemUserParameterBuilder::GetNameHighlightColor(FName ChoppedParameterName) const
-{
-	const bool bIsHighlighted = HighlightedParameter.IsSet() && HighlightedParameter.Get() == ChoppedParameterName;
-	return bIsHighlighted ? FStyleColors::Select.GetSpecifiedColor().CopyWithNewOpacity(0.35f) : FLinearColor::Transparent;
 }
 
 TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAdditionalHeaderWidgets()
@@ -303,7 +290,9 @@ void FNiagaraSystemUserParameterBuilder::GenerateRowForUserParameterInternal(IDe
 			.NewAssetFactories(TArray<UFactory*>())
 			.OwnerAssetDataArray({ FAssetData(SystemAsset) })
 		]
-		.IsValueEnabled(IsReadOnly() == false);
+		.IsValueEnabled(IsReadOnly() == false)
+		// Property rows are named by their unique id; custom rows need a tag for their tree node to carry the parameter name too.
+		.RowTag(ChoppedUserParameter.GetName());
 
 		AddCustomMenuActionsForParameter(DetailWidgetRow, UserParameter);
 	}
@@ -468,15 +457,7 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::CreateUserParameterNameW
 	}
 	ParameterName->SetToolTipText(Tooltip);
 
-	FString ChoppedName = UserParameter.GetName().ToString();
-	ChoppedName.RemoveFromStart(FNiagaraConstants::UserNamespaceString + TEXT("."));
-	return SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-		.BorderBackgroundColor(this, &FNiagaraSystemUserParameterBuilder::GetNameHighlightColor, FName(ChoppedName))
-		.Padding(0.0f)
-		[
-			ParameterName
-		];
+	return ParameterName;
 }
 
 void FNiagaraSystemUserParameterBuilder::SelectAllSection()

@@ -345,6 +345,33 @@ void SNiagaraStackTableRow::SetNameAndValueContent(TSharedRef<SWidget> InNameWid
 		];
 	}
 
+	// Owner supplied highlight, e.g. a diff marking changed rows: a faint tint plus a bar on the left edge. Only stacks with an owner that colours rows pay for it.
+	if (StackViewModel != nullptr && StackViewModel->OnGetRowHighlightColor().IsBound())
+	{
+		RowOverlay->AddSlot()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(this, &SNiagaraStackTableRow::GetRowHighlightFillColor)
+			.Visibility(this, &SNiagaraStackTableRow::GetRowHighlightVisibility)
+		];
+		// Sits beside the execution category accent rather than over it.
+		RowOverlay->AddSlot()
+		.HAlign(HAlign_Left)
+		.Padding(AccentColor.IsSet() ? 4.0f : 0.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(this, &SNiagaraStackTableRow::GetRowHighlightBarColor)
+			.Visibility(this, &SNiagaraStackTableRow::GetRowHighlightVisibility)
+			.Padding(0)
+			[
+				SNew(SBox)
+				.WidthOverride(3)
+			]
+		];
+	}
+
 	// Search result indicator.
 	RowOverlay->AddSlot()
 	[
@@ -638,6 +665,27 @@ void SNiagaraStackTableRow::OnValueColumnWidthChanged(float Width)
 EVisibility SNiagaraStackTableRow::GetSearchResultBorderVisibility() const
 {
 	return StackViewModel->GetCurrentFocusedEntry() == StackEntry ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+TOptional<FLinearColor> SNiagaraStackTableRow::GetRowHighlightColor() const
+{
+	return StackViewModel != nullptr && StackEntry != nullptr ? StackViewModel->GetRowHighlightColor(*StackEntry) : TOptional<FLinearColor>();
+}
+
+EVisibility SNiagaraStackTableRow::GetRowHighlightVisibility() const
+{
+	return GetRowHighlightColor().IsSet() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+FSlateColor SNiagaraStackTableRow::GetRowHighlightBarColor() const
+{
+	return GetRowHighlightColor().Get(FLinearColor::Transparent);
+}
+
+FSlateColor SNiagaraStackTableRow::GetRowHighlightFillColor() const
+{
+	const FLinearColor Color = GetRowHighlightColor().Get(FLinearColor::Transparent);
+	return Color.CopyWithNewOpacity(Color.A * 0.15f);
 }
 
 FSlateColor SNiagaraStackTableRow::GetInnerBackgroundColor() const

@@ -3,6 +3,9 @@
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 
 #include "Customizations/NiagaraComponentDetails.h"
+#include "DetailTreeNode.h"
+#include "Diff/NiagaraDiffTypes.h"
+#include "IDetailTreeNode.h"
 #include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraEditorModule.h"
@@ -28,6 +31,81 @@ namespace SNiagaraSystemDiffStackPanePrivate
 
 	constexpr int32 StackViewIndex = 0;
 	constexpr int32 UserParametersViewIndex = 1;
+
+	// Parents of a changed row get its colour at this strength, so collapsed items still show they contain changes.
+	constexpr float ParentMarkerOpacity = 0.4f;
+
+	TOptional<FLinearColor> GetKindColor(ENiagaraDiffKind Kind, bool bIsOldSide)
+	{
+		switch (Kind)
+		{
+			case ENiagaraDiffKind::Added:	return bIsOldSide ? TOptional<FLinearColor>() : FLinearColor(0.15f, 0.75f, 0.25f);
+			case ENiagaraDiffKind::Removed:	return bIsOldSide ? FLinearColor(0.9f, 0.2f, 0.2f) : TOptional<FLinearColor>();
+			case ENiagaraDiffKind::Changed:	return FLinearColor(1.0f, 0.7f, 0.1f);
+			case ENiagaraDiffKind::Moved:	return FLinearColor(0.25f, 0.55f, 1.0f);
+			default:						return TOptional<FLinearColor>();
+		}
+	}
+
+	// A user parameter that never resolves, e.g. one this side doesn't have, is given up on after this many searches.
+	constexpr int32 MaxUserParameterSearches = 5;
+
+	/** Parameter rows are property rows (values, data interfaces) or childless custom rows (objects); hierarchy categories share the naming but always have children. */
+	bool IsUserParameterRow(const TSharedRef<IDetailTreeNode>& Node, const TSet<FName>& UserParameterNames, TArray<TSharedRef<IDetailTreeNode>>& OutChildren)
+	{
+		Node->GetChildren(OutChildren);
+		return Node->GetNodeType() == EDetailNodeType::Item && UserParameterNames.Contains(Node->GetNodeName()) && (Node->GetRow().IsValid() || OutChildren.IsEmpty());
+	}
+
+	/** Never looks inside a parameter row, whose children are the properties of a data interface or struct and may share the name. */
+	TSharedPtr<IDetailTreeNode> FindUserParameterNode(const TArray<TSharedRef<IDetailTreeNode>>& RootNodes, FName Name, const TSet<FName>& UserParameterNames)
+	{
+		TArray<TSharedRef<IDetailTreeNode>> Pending = RootNodes;
+		for (int32 PendingIndex = 0; PendingIndex < Pending.Num(); ++PendingIndex)
+		{
+			const TSharedRef<IDetailTreeNode> Node = Pending[PendingIndex];
+			TArray<TSharedRef<IDetailTreeNode>> Children;
+			if (IsUserParameterRow(Node, UserParameterNames, Children))
+			{
+				if (Node->GetNodeName() == Name)
+				{
+					return Node;
+				}
+				continue;
+			}
+			Pending.Append(Children);
+		}
+		return nullptr;
+	}
+
+	/** Names as the user parameter panel shows them, without the User namespace. */
+	TSet<FName> GetUserParameterNames(UNiagaraSystem& System)
+	{
+		TArray<FNiagaraVariable> UserParameters;
+		System.GetExposedParameters().GetUserParameters(UserParameters);
+		TSet<FName> Names;
+		for (const FNiagaraVariable& UserParameter : UserParameters)
+		{
+			FString Name = UserParameter.GetName().ToString();
+			Name.RemoveFromStart(TEXT("User."));
+			Names.Add(FName(Name));
+		}
+		return Names;
+	}
+
+	void GatherChangeChains(const FNiagaraDiffEntry& Entry, TArray<const FNiagaraDiffEntry*>& InOutChain, TArray<TArray<const FNiagaraDiffEntry*>>& OutChains)
+	{
+		InOutChain.Add(&Entry);
+		if (Entry.Kind != ENiagaraDiffKind::Container && !Entry.bCosmetic)
+		{
+			OutChains.Add(InOutChain);
+		}
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Entry.Children)
+		{
+			GatherChangeChains(*Child, InOutChain, OutChains);
+		}
+		InOutChain.Pop();
+	}
 }
 
 void SNiagaraSystemDiffStackPane::Construct(const FArguments& InArgs)
@@ -80,9 +158,15 @@ void SNiagaraSystemDiffStackPane::Focus(const FNiagaraDiffStackFocus& InFocus)
 	const bool bShowUserParameters = InFocus.Section == ENiagaraDiffStackSection::UserParameters;
 	ContentSwitcher->SetActiveWidgetIndex(bShowUserParameters ? UserParametersViewIndex : StackViewIndex);
 
+	ClearUserParameterHighlight();
 	HighlightedUserParameter = bShowUserParameters ? FName(InFocus.PropertyName) : NAME_None;
 	if (bShowUserParameters)
 	{
+		UserParameterSearchesLeft = MaxUserParameterSearches;
+		if (!UserParameterHighlightTimer.IsValid())
+		{
+			UserParameterHighlightTimer = RegisterActiveTimer(0.1f, FWidgetActiveTimerDelegate::CreateSP(this, &SNiagaraSystemDiffStackPane::UpdateUserParameterHighlight));
+		}
 		PendingRow.Reset();
 		return;
 	}
@@ -128,6 +212,54 @@ void SNiagaraSystemDiffStackPane::Focus(const FNiagaraDiffStackFocus& InFocus)
 	}
 }
 
+void SNiagaraSystemDiffStackPane::MarkChanges(const FNiagaraDiffEntry& Root, bool bIsOldSide)
+{
+	using namespace SNiagaraSystemDiffStackPanePrivate;
+
+	TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+	TArray<const FNiagaraDiffEntry*> Chain;
+	for (const TSharedRef<FNiagaraDiffEntry>& Child : Root.Children)
+	{
+		GatherChangeChains(*Child, Chain, Chains);
+	}
+
+	ChangeColors.Reset();
+	TMap<TObjectKey<UNiagaraStackEntry>, FLinearColor> ParentColors;
+	for (const TArray<const FNiagaraDiffEntry*>& ChangeChain : Chains)
+	{
+		const TOptional<FLinearColor> Color = GetKindColor(ChangeChain.Last()->Kind, bIsOldSide);
+		const FNiagaraDiffStackFocus ChangeFocus = UE::Niagara::Diff::MakeStackFocus(ChangeChain);
+		// User parameters are shown in their own panel, which highlights the selected one instead.
+		if (!Color.IsSet() || ChangeFocus.Section == ENiagaraDiffStackSection::UserParameters)
+		{
+			continue;
+		}
+		UNiagaraStackEntry* OwnerRoot = UE::Niagara::Diff::FindFocusOwnerRoot(*SystemViewModel, ChangeFocus);
+		UNiagaraStackEntry* Row = OwnerRoot ? UE::Niagara::Diff::FindFocusRow(*OwnerRoot, ChangeFocus) : nullptr;
+		if (Row == nullptr)
+		{
+			continue;
+		}
+		ChangeColors.Add(Row, Color.GetValue());
+		for (UNiagaraStackEntry* Parent = Row->GetTypedOuter<UNiagaraStackEntry>(); Parent != nullptr && Parent != OwnerRoot; Parent = Parent->GetTypedOuter<UNiagaraStackEntry>())
+		{
+			ParentColors.FindOrAdd(Parent, Color.GetValue().CopyWithNewOpacity(ParentMarkerOpacity));
+		}
+	}
+	for (const TPair<TObjectKey<UNiagaraStackEntry>, FLinearColor>& ParentColor : ParentColors)
+	{
+		ChangeColors.FindOrAdd(ParentColor.Key, ParentColor.Value);
+	}
+
+	SystemViewModel->GetSelectionViewModel()->GetSelectionStackViewModel()->OnGetRowHighlightColor().BindSP(this, &SNiagaraSystemDiffStackPane::GetChangeColor);
+}
+
+TOptional<FLinearColor> SNiagaraSystemDiffStackPane::GetChangeColor(const UNiagaraStackEntry& StackEntry) const
+{
+	const FLinearColor* Color = ChangeColors.Find(&StackEntry);
+	return Color ? *Color : TOptional<FLinearColor>();
+}
+
 EActiveTimerReturnType SNiagaraSystemDiffStackPane::SelectPendingRow(double InCurrentTime, float InDeltaTime)
 {
 	if (PendingRowFrameDelay > 0)
@@ -166,20 +298,72 @@ TSharedRef<SWidget> SNiagaraSystemDiffStackPane::MakeUserParametersView(UNiagara
 	DetailsViewArgs.bShowOptions = false;
 	DetailsViewArgs.bShowPropertyMatrixButton = false;
 	TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	DetailsView->RegisterInstancedCustomPropertyLayout(UNiagaraSystem::StaticClass(), FOnGetDetailCustomizationInstance::CreateSP(this, &SNiagaraSystemDiffStackPane::MakeUserParameterDetails));
+	DetailsView->RegisterInstancedCustomPropertyLayout(UNiagaraSystem::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraSystemUserParameterDetails::MakeInstance));
 	DetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateLambda([]() { return false; }));
 	DetailsView->SetObject(&System);
+	UserParametersDetailsView = DetailsView;
 	return DetailsView;
 }
 
-TSharedRef<IDetailCustomization> SNiagaraSystemDiffStackPane::MakeUserParameterDetails()
+EActiveTimerReturnType SNiagaraSystemDiffStackPane::UpdateUserParameterHighlight(double InCurrentTime, float InDeltaTime)
 {
-	return FNiagaraSystemUserParameterDetails::MakeInstanceWithHighlight(TAttribute<FName>::CreateSP(this, &SNiagaraSystemDiffStackPane::GetHighlightedUserParameter));
+	using namespace SNiagaraSystemDiffStackPanePrivate;
+
+	if (HighlightedUserParameter.IsNone() || !UserParametersDetailsView.IsValid())
+	{
+		UserParameterHighlightTimer.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// While the row exists this is only a check; the details view drops the node, and its highlight, whenever it rebuilds.
+	if (const TSharedPtr<FDetailTreeNode> Node = HighlightedUserParameterNode.Pin())
+	{
+		if (!Node->IsHighlighted())
+		{
+			Node->SetIsHighlighted(true);
+		}
+		return EActiveTimerReturnType::Continue;
+	}
+	if (bFoundUserParameterNode)
+	{
+		bFoundUserParameterNode = false;
+		UserParameterSearchesLeft = MaxUserParameterSearches;
+	}
+	if (UserParameterSearchesLeft <= 0)
+	{
+		UserParameterHighlightTimer.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+	--UserParameterSearchesLeft;
+
+	// A parameter this side doesn't have has no row, and searching anyway could land on a same-named child property.
+	const TSet<FName> UserParameterNames = GetUserParameterNames(SystemViewModel->GetSystem());
+	if (!UserParameterNames.Contains(HighlightedUserParameter))
+	{
+		UserParameterHighlightTimer.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// The user parameter builder names each row's node after its parameter, without the User namespace.
+	if (const TSharedPtr<IDetailTreeNode> Found = FindUserParameterNode(UserParametersDetailsView->GetRootTreeNodes(), HighlightedUserParameter, UserParameterNames))
+	{
+		// Every node a details view hands out is an FDetailTreeNode, which is where highlighting lives.
+		const TSharedRef<FDetailTreeNode> FoundNode = StaticCastSharedRef<FDetailTreeNode>(Found.ToSharedRef());
+		FoundNode->SetIsHighlighted(true);
+		HighlightedUserParameterNode = FoundNode;
+		bFoundUserParameterNode = true;
+	}
+	return EActiveTimerReturnType::Continue;
 }
 
-FName SNiagaraSystemDiffStackPane::GetHighlightedUserParameter() const
+void SNiagaraSystemDiffStackPane::ClearUserParameterHighlight()
 {
-	return HighlightedUserParameter;
+	if (const TSharedPtr<FDetailTreeNode> Node = HighlightedUserParameterNode.Pin())
+	{
+		Node->SetIsHighlighted(false);
+	}
+	HighlightedUserParameterNode.Reset();
+	bFoundUserParameterNode = false;
 }
 
 bool SNiagaraSystemDiffStackPane::RevealAdvancedAncestors(UNiagaraStackEntry& Row)

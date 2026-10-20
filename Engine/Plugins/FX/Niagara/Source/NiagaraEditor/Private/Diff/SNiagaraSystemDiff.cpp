@@ -224,6 +224,8 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 		]
 	];
 
+	OldPane->MarkChanges(*Root, true);
+	NewPane->MarkChanges(*Root, false);
 	RefreshTree();
 }
 

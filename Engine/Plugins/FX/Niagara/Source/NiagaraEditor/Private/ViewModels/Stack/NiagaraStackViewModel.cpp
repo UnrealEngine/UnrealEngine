@@ -732,6 +732,16 @@ UNiagaraStackViewModel::FOnStackEntrySelectionRequested& UNiagaraStackViewModel:
 	return OnStackEntrySelectionRequestedDelegate;
 }
 
+UNiagaraStackViewModel::FOnGetRowHighlightColor& UNiagaraStackViewModel::OnGetRowHighlightColor()
+{
+	return OnGetRowHighlightColorDelegate;
+}
+
+TOptional<FLinearColor> UNiagaraStackViewModel::GetRowHighlightColor(const UNiagaraStackEntry& StackEntry) const
+{
+	return OnGetRowHighlightColorDelegate.IsBound() ? OnGetRowHighlightColorDelegate.Execute(StackEntry) : TOptional<FLinearColor>();
+}
+
 bool UNiagaraStackViewModel::GetShowOnlyModified() const
 {
 	for (TSharedRef<FTopLevelViewModel> TopLevelViewModel : TopLevelViewModels)

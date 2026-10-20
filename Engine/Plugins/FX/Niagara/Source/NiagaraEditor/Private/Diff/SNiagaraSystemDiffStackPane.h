@@ -3,12 +3,14 @@
 #pragma once
 
 #include "Diff/NiagaraDiffStackFocus.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FActiveTimerHandle;
+class FDetailTreeNode;
 class FNiagaraSystemViewModel;
-class IDetailCustomization;
+class IDetailsView;
 class SWidgetSwitcher;
 class UNiagaraStackEntry;
 class UNiagaraSystem;
@@ -29,7 +31,12 @@ public:
 	/** Shows the emitter or system the focus belongs to and scrolls to the closest matching row; an empty focus shows everything, and a focus on an emitter this side doesn't have shows nothing. */
 	void Focus(const FNiagaraDiffStackFocus& InFocus);
 
+	/** Colours the rows of every difference that exists on this side, and marks their parents more faintly. */
+	void MarkChanges(const FNiagaraDiffEntry& Root, bool bIsOldSide);
+
 private:
+	TOptional<FLinearColor> GetChangeColor(const UNiagaraStackEntry& StackEntry) const;
+
 	/** The stack widget only rebuilds its tree on tick, so a row in a newly selected emitter can't be scrolled to until then. */
 	EActiveTimerReturnType SelectPendingRow(double InCurrentTime, float InDeltaTime);
 
@@ -38,12 +45,20 @@ private:
 	void SelectAll();
 
 	TSharedRef<SWidget> MakeUserParametersView(UNiagaraSystem& System);
-	TSharedRef<IDetailCustomization> MakeUserParameterDetails();
-	FName GetHighlightedUserParameter() const;
+
+	/** Keeps the focused user parameter's details row highlighted, finding it again when the details view rebuilds its rows. */
+	EActiveTimerReturnType UpdateUserParameterHighlight(double InCurrentTime, float InDeltaTime);
+	void ClearUserParameterHighlight();
 
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
+	TMap<TObjectKey<UNiagaraStackEntry>, FLinearColor> ChangeColors;
 	TSharedPtr<SWidgetSwitcher> ContentSwitcher;
+	TSharedPtr<IDetailsView> UserParametersDetailsView;
 	FName HighlightedUserParameter;
+	TWeakPtr<FDetailTreeNode> HighlightedUserParameterNode;
+	TSharedPtr<FActiveTimerHandle> UserParameterHighlightTimer;
+	int32 UserParameterSearchesLeft = 0;
+	bool bFoundUserParameterNode = false;
 	TWeakObjectPtr<UNiagaraStackEntry> CurrentOwnerRoot;
 	TWeakObjectPtr<UNiagaraStackEntry> PendingRow;
 	int32 PendingRowFrameDelay = 0;

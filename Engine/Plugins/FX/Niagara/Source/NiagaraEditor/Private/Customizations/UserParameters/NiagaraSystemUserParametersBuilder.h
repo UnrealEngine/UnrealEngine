@@ -29,12 +29,8 @@ public:
 	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
 
 	TSharedRef<SWidget> GetAdditionalHeaderWidgets();
-
-	/** Name, without the User namespace, of a parameter whose row is drawn highlighted, e.g. the one selected in a diff. */
-	void SetHighlightedParameter(TAttribute<FName> InHighlightedParameter);
 private:
 	virtual bool IsReadOnly() const override;
-	FSlateColor GetNameHighlightColor(FName ChoppedParameterName) const;
 
 	/** NiagaraUserParameterNodeBuilder Interface */
 	virtual UNiagaraSystem* GetSystem() const override;
@@ -96,7 +92,6 @@ private:
 	TSharedPtr<class SComboButton> AddParameterButton;
 	TSharedPtr<class SNiagaraAddParameterFromPanelMenu> AddParameterMenu;
 	const INiagaraVerseReflectionUtilities* VerseReflectionUtilities = nullptr;
-	TAttribute<FName> HighlightedParameter;
 
 	FDelegateHandle SystemExposedParametersOnChangedHandle;
 	mutable bool bUpdatingSystem = false;

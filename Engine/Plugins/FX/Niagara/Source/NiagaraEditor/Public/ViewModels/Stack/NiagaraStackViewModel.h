@@ -56,6 +56,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnChangeSearchTextExternal, FText)
 	
 	DECLARE_DELEGATE_TwoParams(FOnStackEntrySelectionRequested, UNiagaraStackEntry* StackEntry, FNiagaraStackEntrySelectionConfig SelectionConfig);
+	DECLARE_DELEGATE_RetVal_OneParam(TOptional<FLinearColor>, FOnGetRowHighlightColor, const UNiagaraStackEntry& /** StackEntry */);
 	DECLARE_MULTICAST_DELEGATE(FOnExpansionChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStructureChanged, ENiagaraStructureChangedFlags);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSearchCompleted, const FNiagaraStackSearchConfig& SearchConfig);
@@ -114,6 +115,10 @@ public:
 	NIAGARAEDITOR_API FOnSearchCompleted& OnSearchCompleted();
 	NIAGARAEDITOR_API FOnDataObjectChanged& OnDataObjectChanged();
 	NIAGARAEDITOR_API FOnStackEntrySelectionRequested& OnStackEntrySelectionRequested();
+
+	/** Lets the stack's owner colour rows, e.g. a diff marking changed entries. The color's alpha scales how strongly the row is marked. Bind before the stack generates its rows: rows only add the highlight when they're built with a bound delegate. */
+	NIAGARAEDITOR_API FOnGetRowHighlightColor& OnGetRowHighlightColor();
+	NIAGARAEDITOR_API TOptional<FLinearColor> GetRowHighlightColor(const UNiagaraStackEntry& StackEntry) const;
 
 	NIAGARAEDITOR_API bool GetShowOnlyModified() const;
 	NIAGARAEDITOR_API void SetShowOnlyModified(bool bInShowOnlyModified);
@@ -224,6 +229,7 @@ private:
 	FOnStructureChanged StructureChangedDelegate;
 	FOnDataObjectChanged DataObjectChangedDelegate;
 	FOnStackEntrySelectionRequested OnStackEntrySelectionRequestedDelegate;
+	FOnGetRowHighlightColor OnGetRowHighlightColorDelegate;
 
 	// ~Search stuff
 	TOptional<FNiagaraStackSearchConfig> CurrentSearchConfig;
