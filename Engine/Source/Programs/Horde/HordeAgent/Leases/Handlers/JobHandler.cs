@@ -39,6 +39,11 @@ namespace HordeAgent.Leases.Handlers
 		/// </summary>
 		private readonly TimeSpan _driverCancelGracePeriod = TimeSpan.FromSeconds(30);
 
+		/// <summary>
+		/// How long to wait for the job driver to exit after killing it, before carrying on without it
+		/// </summary>
+		private static readonly TimeSpan s_driverKillTimeout = TimeSpan.FromMinutes(1.0);
+
 		public JobHandler(RpcLease lease, IOptionsMonitor<AgentSettings> settings)
 			: base(lease)
 		{
@@ -209,6 +214,12 @@ namespace HordeAgent.Leases.Handlers
 				try
 				{
 					logger.LogInformation("Unexpected exit of job driver. Initiating job batch cleanup... (exitCode={ExitCode} exception={Exception})", exitCode, exception?.Message);
+
+					// Close the driver's process group first, killing anything still running in it (including the process groups the driver
+					// created), so nothing it started keeps running alongside the cleanup, even if the driver itself is still exiting
+					_driverProcessGroup?.Dispose();
+					_driverProcessGroup = null;
+
 					// Run job batch cleanup. This spawns a fresh driver process and runs on the failure path, so it
 					// must be bounded independently of the lease cap (which has already fired by this point) - an
 					// unbounded wait here could re-introduce the very hang the lease cap guards against. The cap is
@@ -302,18 +313,22 @@ namespace HordeAgent.Leases.Handlers
 			}
 		}
 
-		private async Task<int> WaitForDriverProcessExitAsync(ILogger logger, CancellationToken cancellationToken)
+		private Task<int> WaitForDriverProcessExitAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			if (_driverProcess == null)
 			{
 				throw new InvalidOperationException("Job Driver process not created");
 			}
+			return WaitForDriverProcessExitAsync(_driverProcess, logger, cancellationToken);
+		}
 
+		internal static async Task<int> WaitForDriverProcessExitAsync(ManagedProcess driverProcess, ILogger logger, CancellationToken cancellationToken)
+		{
 			try
 			{
 				for (; ; )
 				{
-					string? line = await _driverProcess.ReadLineAsync(cancellationToken);
+					string? line = await driverProcess.ReadLineAsync(cancellationToken);
 					if (line == null)
 					{
 						break;
@@ -330,24 +345,34 @@ namespace HordeAgent.Leases.Handlers
 					}
 				}
 
-				// Honor the (grace-period) token here too: if the driver closes stdout but never fully exits, an
-				// uncancellable wait would re-introduce the very hang this change guards against. Kill the driver
-				// tree if the wait is cancelled so it cannot be left running.
-				try
-				{
-					await _driverProcess.WaitForExitAsync(cancellationToken);
-				}
-				catch (OperationCanceledException)
-				{
-					_driverProcess.Kill();
-					throw;
-				}
-				return _driverProcess.ExitCode;
+				await driverProcess.WaitForExitAsync(cancellationToken);
+				return driverProcess.ExitCode;
 			}
 			catch (Exception ex)
 			{
+				// The token is cancelled when the driver's grace period expires, or straight away if it couldn't be signalled. Kill the driver
+				// if that or anything else ends the wait while reading its output or waiting for it to exit (it may close stdout but never fully
+				// exit), so it cannot keep running alongside the job batch cleanup that follows.
+				await KillDriverAsync(driverProcess, logger);
 				logger.LogError(ex, "Failed to run process: {Message}", ex.Message);
 				throw;
+			}
+		}
+
+		// Kill() waits for the process to exit, which can take minutes for a process stuck exiting. Stop waiting after the timeout so the
+		// lease can still complete.
+		private static async Task KillDriverAsync(ManagedProcess driverProcess, ILogger logger)
+		{
+			// Start the kill before logging, so a failure to log can't leave the driver running
+			Task killTask = Task.Run(() => driverProcess.Kill());
+			logger.LogInformation("Killing job driver (pid {DriverPid})", driverProcess.Id);
+			try
+			{
+				await killTask.WaitAsync(s_driverKillTimeout);
+			}
+			catch (TimeoutException)
+			{
+				logger.LogWarning("Job driver has not exited {Timeout}s after being killed; continuing", s_driverKillTimeout.TotalSeconds);
 			}
 		}
 
