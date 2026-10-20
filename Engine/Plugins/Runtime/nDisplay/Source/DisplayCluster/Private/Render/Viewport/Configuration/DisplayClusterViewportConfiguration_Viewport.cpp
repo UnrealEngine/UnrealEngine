@@ -46,6 +46,13 @@ void FDisplayClusterViewportConfiguration_Viewport::CreateOrUpdateViewportInstan
 
 			// Store Viewport
 			Viewport = NewViewport->AsShared();
+
+			// Start the projection policy now, even if the scene is not opened yet.
+			// On the first frame ImplUpdateConfiguration() calls HandleStartScene() only after the
+			// ProjectionPolicy, ICVFX and Tile updates, and those need an initialized policy
+			// (e.g. ICVFX target selection). The world is already set at this point, and the
+			// later HandleStartScene() call does nothing for an initialized policy.
+			Viewport->OnHandleStartScene();
 		}
 	}
 

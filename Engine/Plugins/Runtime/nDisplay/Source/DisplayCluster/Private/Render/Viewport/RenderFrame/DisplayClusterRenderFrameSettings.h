@@ -7,6 +7,7 @@
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettingsEnums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_PreviewSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_RenderFeatures.h"
 
 // Settings for render frame builder
 struct FDisplayClusterRenderFrameSettings
@@ -53,8 +54,9 @@ struct FDisplayClusterRenderFrameSettings
 	// Use an full-size FrameTargetable resources for postprocess in this frame.
 	uint8 bUseFullSizeFrameTargetableForPostprocess : 1 = 0;
 
-	// Allow warpblend render
-	uint8 bAllowWarpBlend : 1 = 1;
+	// Configuration enable warpblend rendering.
+	// Updated every frame from FDisplayClusterConfigurationRenderFrame::bAllowWarpBlend.
+	uint8 bConfigurationEnableWarpBlend : 1 = 1;
 
 	// True if alpha channel should be written to all viewport outputs.
 	// Note: Controlled by "DC.EnableAlphaChannelRendering" and "r.PostProcessing.PropagateAlpha".
@@ -118,14 +120,15 @@ public:
 	// Settings for preview rendering
 	FDisplayClusterViewport_PreviewSettings PreviewSettings;
 
+	// Rendering features that can be disabled for this configuration.
+	// Set via IDisplayClusterViewportConfiguration::SetRenderFeatures().
+	FDisplayClusterViewport_RenderFeatures RenderFeatures;
+
 	// [Experimental] Render preview in multi-GPU
 	// Specifies the mGPU index range for rendering the DCRA preview.
 	TOptional<FIntPoint> PreviewMultiGPURendering;
 
 public:
-	/** Returns true if ICVFX rendering can be used. */
-	bool IsICVFXEnabled() const;
-
 	/** Current frame is preview. */
 	bool IsPreviewRendering() const;
 
@@ -140,6 +143,49 @@ public:
 
 	/** returns true if the preview rendering has been updated.If this function returns false, the DCRA preview image should be frozen. */
 	bool IsPreviewFreezeRender() const;
+
+	/** Returns true if MoviePipeline is used for rendering. */
+	bool IsMoviePipelineRendering() const
+	{
+		switch (RenderMode)
+		{
+		case EDisplayClusterRenderFrameMode::MRQ_Mono:
+		case EDisplayClusterRenderFrameMode::MRG_Mono:
+		case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		case EDisplayClusterRenderFrameMode::MRG_Stereo:
+			return true;
+
+		default:
+			break;
+		}
+
+		return false;
+	}
+
+	/**
+	* Returns true if warp blend should be applied to the viewports.
+	* Requires both the render feature (SetRenderFeatures) and the DCRA configuration (bAllowWarpBlend).
+	*/
+	bool IsWarpBlendEnabled() const
+	{
+		return RenderFeatures.bEnableWarpBlend && bConfigurationEnableWarpBlend;
+	}
+
+	/** Returns true if ICVFX viewports should be created. */
+	bool IsICVFXEnabled() const
+	{
+		return RenderFeatures.IsICVFXEnabled();
+	}
+
+	/**
+	* Returns true if ICVFX viewports should be composited into the outer viewports.
+	* When false, ICVFX viewports may still be rendered, but are not composited.
+	*/
+	bool IsICVFXCompositingEnabled() const
+	{
+		// ICVFX compositing requires ICVFX and WarpBlend.
+		return RenderFeatures.IsICVFXComposingEnabled() && bConfigurationEnableWarpBlend;
+	}
 
 	/** [Experimental] Get the GPU range used for rendering preview.
 	* returns nullptr if this rendering function is disabled on mGPU

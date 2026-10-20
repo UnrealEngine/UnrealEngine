@@ -311,6 +311,11 @@ void FMovieGraphDeferredPass::GatherOutputPasses(UMovieGraphEvaluatedConfig* InC
 		OutExpectedPasses.Add(RenderDataIdentifier);
 	}
 
+	if (!ShouldRenderAdditionalPostProcessMaterials())
+	{
+		return;
+	}
+
 	if (const UMovieGraphImagePassBaseNode* ParentNode = GetParentNode(InConfig))
 	{
 		for (const FMoviePipelinePostProcessPass& AdditionalPass : ParentNode->GetAdditionalPostProcessMaterials())
@@ -496,6 +501,8 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 	DefaultRenderer::FRenderTargetInitParams RenderTargetInitParams = GetRenderTargetInitParams(InTimeData, BackbufferResolution);
 
+	const bool bRenderAdditionalPostProcessMaterials = ShouldRenderAdditionalPostProcessMaterials();
+
 	for (int32 TileY = 0; TileY < TileCount.Y; TileY++)
 	{
 		for (int32 TileX = 0; TileX < TileCount.X; TileX++)
@@ -618,7 +625,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;
 
-				if (UMovieGraphImagePassBaseNode* ParentNode = GetParentNode(InFrameTraversalContext.Time.EvaluatedConfig))
+				if (UMovieGraphImagePassBaseNode* ParentNode = bRenderAdditionalPostProcessMaterials ? GetParentNode(InFrameTraversalContext.Time.EvaluatedConfig) : nullptr)
 				{
 					TSet<UMaterialInterface*> HighPrecisionMaterials;
 
@@ -722,6 +729,8 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					{
 						RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::DeleteResources);
 					});
+
+				OnViewFamilySubmitted(SampleState, RenderTargetInitParams, RenderTargetResource, CameraInfo, !bRenderPass);
 
 				// Data may not be something we actually want to read back and write to disk after rendering.
 				const bool bDiscardOutput = !bRenderPass || !bWriteBeautyPassToDisk;
@@ -877,6 +886,19 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 FVector2D FMovieGraphDeferredPass::ComputeProjectionMatrixJitter(const FVector2D& InDefaultJitter, const FIntPoint& InBackbufferResolution) const
 {
 	return InDefaultJitter;
+}
+
+void FMovieGraphDeferredPass::OnViewFamilySubmitted(
+	const UE::MovieGraph::FMovieGraphSampleState& InSampleState,
+	const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InRenderTargetInitParams,
+	FRenderTarget* InRenderTarget,
+	const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo,
+	const bool bInIsOutputDiscarded) const
+{ }
+
+bool FMovieGraphDeferredPass::ShouldRenderAdditionalPostProcessMaterials() const
+{
+	return true;
 }
 
 } // namespace UE::MovieGraph::Rendering

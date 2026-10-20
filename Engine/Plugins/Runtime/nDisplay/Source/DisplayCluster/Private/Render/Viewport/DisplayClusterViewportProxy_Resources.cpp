@@ -319,7 +319,7 @@ bool FDisplayClusterViewportProxy::ImplResolveResources_RenderThread(FRHICommand
 	return true;
 }
 
-void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHICommandListImmediate& RHICmdList, FDisplayClusterViewportProxy const* InDestViewportProxy) const
+void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHICommandListImmediate& RHICmdList, FDisplayClusterViewportProxy const* InDestViewportProxy, const int32 InContextNum) const
 {
 	check(InDestViewportProxy);
 
@@ -401,8 +401,8 @@ void FDisplayClusterViewportProxy::ImplResolveTileResource_RenderThread(FRHIComm
 	TSharedRef<IDisplayClusterShadersTextureUtils> TextureUtils = GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList);
 
 	TextureUtils
-		->SetInput(this, EDisplayClusterViewportResourceType::InternalRenderTargetResource)
-		->SetOutput(InDestViewportProxy, EDisplayClusterViewportResourceType::InternalRenderTargetResource)
+		->SetInput(this, EDisplayClusterViewportResourceType::InternalRenderTargetResource, InContextNum)
+		->SetOutput(InDestViewportProxy, EDisplayClusterViewportResourceType::InternalRenderTargetResource, InContextNum)
 		->ForEachContextByPredicate(
 			EDisplayClusterShaderTextureUtilsFlags::DisableUpdateResourcesRectsForResolve, [&](
 			const FDisplayClusterShadersTextureViewportContext& InputContext,

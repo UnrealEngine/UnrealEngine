@@ -15,6 +15,7 @@ public class DisplayClusterMoviePipeline : ModuleRules
 				"Imath",
 				"UEOpenExr", // Needed for multilayer EXRs
 				"UEOpenExrRTTI", // Needed for EXR metadata
+				"Renderer", // Needed for the OCIO view extension (post-process pass callbacks)
 				"DisplayCluster"
 			}
 		);

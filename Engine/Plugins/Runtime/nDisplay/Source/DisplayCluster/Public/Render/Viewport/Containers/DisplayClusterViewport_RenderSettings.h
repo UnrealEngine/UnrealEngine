@@ -34,6 +34,15 @@ public:
 	// This viewport visible on final frame texture (backbuffer)
 	bool bVisible = true;
 
+	// Exclude this viewport from rendering and from ICVFX composing.
+	// Set late by an external client, after IDisplayClusterViewportManager::BeginNewFrame()/FinalizeNewFrame(), when the
+	// ICVFX shader parameters of the target viewports already reference this viewport (e.g. MRP viewport filtering).
+	// The viewport is not rendered and has no resources (as with bSkipRendering), and ICVFX target viewports drop all
+	// references to it when composing: the camera is removed (even with FrameColor chromakey), chromakey layers are disabled,
+	// and lightcards are not composed.
+	// Not reset by BeginUpdateSettings(): the client that sets it must clear it. Applied on the next viewport proxy update.
+	bool bExcludeFromRenderingAndICVFX = false;
+
 	// Skip rendering for this viewport
 	bool bSkipRendering = false;
 

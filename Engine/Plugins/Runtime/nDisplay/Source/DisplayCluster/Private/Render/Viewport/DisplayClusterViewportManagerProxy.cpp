@@ -301,7 +301,7 @@ void FDisplayClusterViewportManagerProxy::UpdateDeferredResources_RenderThread(F
 	{
 		if (ViewportProxy.IsValid())
 		{
-			ViewportProxy->UpdateDeferredResources(RHICmdList);
+			ViewportProxy->UpdateDeferredResources_RenderThread(RHICmdList);
 		}
 	}
 }

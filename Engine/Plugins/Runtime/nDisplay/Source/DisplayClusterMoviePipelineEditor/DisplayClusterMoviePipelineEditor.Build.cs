@@ -35,6 +35,13 @@ public class DisplayClusterMoviePipelineEditor : ModuleRules
 				"MainFrame",
 				"MediaAssets",
 				"MessageLog",
+
+				"MovieRenderPipelineCore",
+				"MovieRenderPipelineEditor",
+
+				"NamingTokens",
+				"NamingTokensUI",
+
 				"PinnedCommandList",
 				"Projects",
 				"PropertyEditor",

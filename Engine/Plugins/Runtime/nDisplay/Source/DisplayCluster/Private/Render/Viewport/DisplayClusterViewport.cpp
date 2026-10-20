@@ -244,7 +244,6 @@ void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, 
 	switch (RenderSettings.CaptureMode)
 	{
 	case EDisplayClusterViewportCaptureMode::Default:
-	case EDisplayClusterViewportCaptureMode::MoviePipeline:
 		if (InViewport)
 		{
 			FDisplayClusterSceneViewExtensionContext ViewExtensionContext(InViewport, AsShared());
@@ -365,35 +364,46 @@ void FDisplayClusterViewport::SetViewportBufferRatio(const float InBufferRatio)
 
 	RenderSettings.BufferRatio = BufferRatio;
 }
-
-void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
+void FDisplayClusterViewport::SetupSceneViewImpl(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
 {
-	check(IsInGameThread());
-	check(Contexts.IsValidIndex(ContextNum));
-
 	// Configure the capture mode to be used.
 	IDisplayClusterViewportManager::SetupSceneView(RenderSettings.CaptureMode, InOutViewFamily, InOutView);
 
-	// MRQ only uses viewport visibility settings
-	if(RenderSettings.CaptureMode == EDisplayClusterViewportCaptureMode::MoviePipeline)
-	{
-		// Apply visibility settigns to view
-		VisibilitySettings.SetupSceneView(*this, InOutView);
+	// Apply visibility settigns to view
+	VisibilitySettings.SetupSceneView(*this, InOutView);
 
-		return;
-	}
+	// Handle Motion blur parameters
+	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);
+
+	// Handle depth of field parameters
+	CameraDepthOfField.SetupSceneView(InOutView);
 
 	// Always modify rendering parameters if valid OCIO transformation is configured
-	if (OpenColorIO.IsValid() && OpenColorIO->GetConversionSettings().IsValid())
+	if (HasValidOpenColorIO())
 	{
 		OpenColorIO->SetupSceneView(InOutViewFamily, InOutView);
 	}
 	// When capturing with late OCIO enabled, we still need to modify the OCIO related
 	// rendering parameters even though OCIO is not set. The receivers might have valid OCIO
 	// transformations configured therefore should get a proper input texture.
-	else if (RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::CaptureLateOCIO))
+	else if (!Configuration->IsMoviePipelineRendering()
+		&& RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::CaptureLateOCIO))
 	{
 		FOpenColorIORendering::PrepareView(InOutViewFamily, InOutView);
+	}
+}
+
+void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const
+{
+	check(IsInGameThread());
+	check(Contexts.IsValidIndex(ContextNum));
+
+	SetupSceneViewImpl(ContextNum, World, InOutViewFamily, InOutView);
+
+	// Movie Pipeline should skip nDisplay internal features.
+	if(Configuration->IsMoviePipelineRendering())
+	{
+		return;
 	}
 
 	if(Contexts[ContextNum].GPUIndex >= 0)
@@ -409,15 +419,6 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		InOutView.bAllowCrossGPUTransfer = false;
 	}
 
-	// Apply visibility settigns to view
-	VisibilitySettings.SetupSceneView(*this, InOutView);
-
-	// Handle Motion blur parameters
-	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);
-
-	// Handle depth of field parameters
-	CameraDepthOfField.SetupSceneView(InOutView);
-
 	// Handle AutoExposure for this viewport
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{
@@ -432,7 +433,6 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 
 	// Handle upscalers
 	FDisplayClusterUpscaler::SetupSceneView(*this, RenderSettings.UpscalerSettings, InOutViewFamily, InOutView);
-
 
 	if (InOutView.State && World && World->Scene)
 	{
@@ -924,4 +924,9 @@ bool FDisplayClusterViewport::GetOCIOConversionSettings(FOpenColorIOColorConvers
 	}
 
 	return false;
+}
+
+bool FDisplayClusterViewport::HasValidOpenColorIO() const
+{
+	return OpenColorIO.IsValid() && OpenColorIO->GetConversionSettings().IsValid();
 }

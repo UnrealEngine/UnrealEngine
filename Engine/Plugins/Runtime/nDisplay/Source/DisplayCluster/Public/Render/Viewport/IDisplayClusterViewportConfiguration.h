@@ -6,6 +6,7 @@
 #include "Engine/EngineTypes.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_PreviewSettings.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_RenderFeatures.h"
 
 class UWorld;
 class UDisplayClusterConfigurationData;
@@ -56,6 +57,18 @@ public:
 
 	/** Gets the current preview settings. */
 	virtual const FDisplayClusterViewport_PreviewSettings& GetPreviewSettings() const = 0;
+
+	/**
+	 * Assigns the rendering features for this configuration (all features are enabled by default).
+	 *
+	 * @param InRenderFeatures - The new rendering features.
+	 */
+	virtual void SetRenderFeatures(const FDisplayClusterViewport_RenderFeatures& InRenderFeatures) = 0;
+
+	/**
+	 * Gets the rendering features assigned by SetRenderFeatures().
+	 */
+	virtual const FDisplayClusterViewport_RenderFeatures& GetRenderFeatures() const = 0;
 
 	/**
 	 * Enables external overscan, bypassing nDisplay's own overscan settings.
@@ -169,8 +182,10 @@ public:
 	*/
 	virtual bool IsSceneOpened() const = 0;
 
-	/** Returns true if ICVFX rendering can be used. */
-	virtual bool IsICVFXEnabled() const = 0;
+	/** Deprecated. Use GetRenderFeatures().IsICVFXEnabled() instead. */
+	UE_DEPRECATED(6.0, "This function is deprecated. Use GetRenderFeatures() instead.")
+	virtual bool IsICVFXEnabled() const
+	{ return GetRenderFeatures().IsICVFXEnabled(); };
 
 	/**
 	* Returns true if media can be used.

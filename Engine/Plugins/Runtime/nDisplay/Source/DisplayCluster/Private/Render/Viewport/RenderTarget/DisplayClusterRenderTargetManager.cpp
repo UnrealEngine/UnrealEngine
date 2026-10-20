@@ -48,8 +48,14 @@ namespace UE::DisplayCluster::RenderTargetManager
 	}
 
 	/** Return texture format for capture mode. */
-	static EPixelFormat ImplGetCustomFormat(EDisplayClusterViewportCaptureMode CaptureMode)
+	static EPixelFormat ImplGetCustomFormat(const FDisplayClusterViewportConfiguration& InFonfiguration, EDisplayClusterViewportCaptureMode CaptureMode)
 	{
+		// Movie pipeline always use PF_FloatRGBA
+		if (InFonfiguration.IsMoviePipelineRendering())
+		{
+			return PF_FloatRGBA;
+		}
+
 		EPixelFormat OutPixelFormat = EPixelFormat::PF_Unknown;
 
 		// Pre-defined formats for targets:
@@ -58,11 +64,6 @@ namespace UE::DisplayCluster::RenderTargetManager
 		case EDisplayClusterViewportCaptureMode::Chromakey:
 		case EDisplayClusterViewportCaptureMode::Lightcard:
 			// The Chromakey and LightCard always uses PF_FloatRGBA for OCIO support.
-			OutPixelFormat = EPixelFormat::PF_FloatRGBA;
-			break;
-
-		case EDisplayClusterViewportCaptureMode::MoviePipeline:
-			// Movie pipeline always use PF_FloatRGBA
 			OutPixelFormat = EPixelFormat::PF_FloatRGBA;
 			break;
 
@@ -139,7 +140,7 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 			if (FrameRenderTargetIt.bShouldUseRenderTarget)
 			{
 				const EDisplayClusterViewportResourceSettingsFlags CustomFlags = ImplGetCustomFlags(FrameRenderTargetIt.CaptureMode);
-				const EPixelFormat CustomFormat = ImplGetCustomFormat(FrameRenderTargetIt.CaptureMode);
+				const EPixelFormat CustomFormat = ImplGetCustomFormat(Configuration.Get(), FrameRenderTargetIt.CaptureMode);
 
 				// reallocate
 				TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> NewResource = ResourcesPool->AllocateResource(EmptyString, FrameRenderTargetIt.RenderTargetSize, CustomFormat, EDisplayClusterViewportResourceSettingsFlags::RenderTarget | CustomFlags);
@@ -180,7 +181,7 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 				const EDisplayClusterViewportCaptureMode CaptureMode = ViewportIt->GetRenderSettings().CaptureMode;
 
 				const EDisplayClusterViewportResourceSettingsFlags CustomFlags = ImplGetCustomFlags(CaptureMode);
-				const EPixelFormat CustomFormat = ImplGetCustomFormat(CaptureMode);
+				const EPixelFormat CustomFormat = ImplGetCustomFormat(Configuration.Get(), CaptureMode);
 
 				// Allocate all context resources:
 				for (const FDisplayClusterViewport_Context& ContextIt : ViewportIt->GetContexts())

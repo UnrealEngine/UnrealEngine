@@ -183,6 +183,12 @@ public:
 	virtual bool SetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const TArray<FRHITexture*>& InResources, const TArray<FIntRect>* InOptRects = nullptr) const override;
 	virtual bool GetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>* OutOptRects = nullptr) const override;
 
+	virtual void UpdateDeferredResources_RenderThread(FRHICommandListImmediate& RHICmdList, const int32 InContextNum = INDEX_NONE) const override;
+
+	// OCIO pass after the tonemapper
+	virtual bool ShouldApplyOpenColorIOAfterTonemap_RenderThread() const override;
+	virtual FScreenPassTexture AddOpenColorIOPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs) const override;
+
 	// Resolve resource contexts
 	virtual bool ResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const override;
 	virtual bool ResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, IDisplayClusterViewportProxy* InputResourceViewportProxy, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const override;
@@ -190,6 +196,9 @@ public:
 	//~~ END IDisplayClusterViewportProxy
 
 public:
+	/** returns true if resource overriden. */
+	bool IsResourcesOverriden_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const;
+
 	/**
 	* Fill the entire texture with the specified color.
 	* 
@@ -214,14 +223,6 @@ public:
 	 * @return - InRect with applied overscan for RTT
 	 */
 	FIntRect GetResourceRect_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const uint32 InContextNum) const;
-
-	/** Resolve viewport RTT: render OCIO, PP, generate MIPS, etc.
-	 *
-	 * @param RHICmdList - RHI interface
-	 *
-	 * @return - none
-	 */
-	void UpdateDeferredResources(FRHICommandListImmediate& RHICmdList) const;
 
 	/** Called at the end of the frame, after all callbacks.
 	* At the end, some resources may be filled with black, etc.
@@ -357,7 +358,7 @@ private:
 	bool ImplResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, FDisplayClusterViewportProxy const* SourceProxy, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const;
 
 	/** Copy the tile to the target viewport. */
-	void ImplResolveTileResource_RenderThread(FRHICommandListImmediate& RHICmdList, FDisplayClusterViewportProxy const* InDestViewportProxy) const;
+	void ImplResolveTileResource_RenderThread(FRHICommandListImmediate& RHICmdList, FDisplayClusterViewportProxy const* InDestViewportProxy, const int32 InContextNum) const;
 
 	/** Returns true if this viewport requires FXAA to be applied.
 	* 

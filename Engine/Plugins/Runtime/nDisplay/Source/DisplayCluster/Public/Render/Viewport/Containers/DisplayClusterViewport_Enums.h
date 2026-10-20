@@ -106,7 +106,8 @@ enum class EDisplayClusterViewportCaptureMode : uint8
 	Lightcard,
 
 	// Special hi-res mode for movie pipeline
-	MoviePipeline,
+	// Deprecated: use IDisplayClusterViewportConfiguration::IsMoviePipelineRendering() instead.
+	MoviePipeline UE_DEPRECATED(5.9, "EDisplayClusterViewportCaptureMode::MoviePipeline is no longer used. Use IDisplayClusterViewportConfiguration::IsMoviePipelineRendering() instead."),
 };
 
 /**

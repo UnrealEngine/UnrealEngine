@@ -21,17 +21,144 @@
 //////////////////////////////////////////////////////////////////////////
 // FDisplayClusterMoviePipelineViewportManager
 
-FDisplayClusterMoviePipelineViewportManager::FDisplayClusterMoviePipelineViewportManager(const FString& InClusterNodeId, ADisplayClusterRootActor* InRootActor)
+bool FDisplayClusterMoviePipelineViewportManager::OverrideViewportResource_RenderThread( // static function
+	FRHICommandListImmediate& RHICmdList,
+	IDisplayClusterViewportProxy* ViewportProxy,
+	const int32 InContextNum,
+	EDisplayClusterViewportResourceType InViewportResourceType,
+	FRenderTarget* InRenderTarget)
+{
+	check(IsInRenderingThread());
+
+	if (!ViewportProxy || !ViewportProxy->GetContexts_RenderThread().IsValidIndex(InContextNum))
+	{
+		return false;
+	}
+
+	FRHITexture* RenderTargetTexture = InRenderTarget ? InRenderTarget->GetRenderTargetTexture() : nullptr;
+	if (!RenderTargetTexture)
+	{
+		return false;
+	}
+
+	const int32 NumContexts = ViewportProxy->GetContexts_RenderThread().Num();
+	const FDisplayClusterViewport_Context& ViewportContext = ViewportProxy->GetContexts_RenderThread()[InContextNum];
+
+	// One entry per context; only this context's slot is replaced.
+	// Starts from the override published earlier this frame for the other contexts, if any.
+	TArray<FRHITexture*> Resources;
+	TArray<FIntRect>     Rects;
+	ViewportProxy->GetResourcesWithRects_RenderThread(InViewportResourceType, Resources, Rects);
+
+	Resources.SetNum(NumContexts);
+	Rects.SetNum(NumContexts);
+
+	// Override RTT texture & rect
+	Resources[InContextNum] = RenderTargetTexture;
+	Rects[InContextNum] = ViewportContext.GetViewportContentRect();
+
+	// SetResourcesOverride_RenderThread() requires a texture for every context, but MRG publishes one context at a time
+	// and ICVFX viewports have no RTT of their own in MRG. Fill the contexts not published yet with this texture.
+	// Only InContextNum is resolved below, and each placeholder is replaced when its own context is published.
+	for (int32 ContextIt = 0; ContextIt < NumContexts; ContextIt++)
+	{
+		if (!Resources[ContextIt])
+		{
+			Resources[ContextIt] = RenderTargetTexture;
+			Rects[ContextIt] = Rects[InContextNum];
+		}
+	}
+
+	if (ViewportProxy->SetResourcesOverride_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Resources, &Rects))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+/**
+ * Render thread: Copy viewport resource to render target.
+ */
+bool FDisplayClusterMoviePipelineViewportManager::CopyResourceToRenderTarget_RenderThread(  // static function
+	FRHICommandListImmediate& RHICmdList,
+	IDisplayClusterViewportProxy* InViewportProxy,
+	const int32 InContextNum,
+	EDisplayClusterViewportResourceType InViewportResourceType,
+	FRenderTarget* InRenderTarget)
+{
+	check(IsInRenderingThread());
+
+	if (!InViewportProxy->GetContexts_RenderThread().IsValidIndex(InContextNum))
+	{
+		return false;
+	}
+	const FIntRect& ViewportContentRect = InViewportProxy->GetContexts_RenderThread()[InContextNum].GetViewportContentRect();
+
+	FRHITexture* InOutRTT = InRenderTarget ? InRenderTarget->GetRenderTargetTexture() : nullptr;
+	if (!InOutRTT)
+	{
+		return false;
+	}
+
+	// Get viewport resource with rects.
+	TArray<FRHITexture*>  Resources;
+	TArray<FIntRect> ResourceRects;
+	if (!InViewportProxy->GetResourcesWithRects_RenderThread(InViewportResourceType, Resources, ResourceRects)
+		|| !Resources.IsValidIndex(InContextNum) || !ResourceRects.IsValidIndex(InContextNum))
+	{
+		return false;
+	}
+
+	// Resources > copy back > RTT + Add transition for MRP
+	{
+		FRHICopyTextureInfo CopyInfo;
+		CopyInfo.Size = FIntVector(ViewportContentRect.Size().X, ViewportContentRect.Size().Y, 1);
+		CopyInfo.SourcePosition.X = ResourceRects[InContextNum].Min.X;
+		CopyInfo.SourcePosition.Y = ResourceRects[InContextNum].Min.Y;
+		CopyInfo.DestPosition.X = ViewportContentRect.Min.X;
+		CopyInfo.DestPosition.Y = ViewportContentRect.Min.Y;
+
+		TransitionAndCopyTexture(RHICmdList, Resources[InContextNum], InOutRTT, CopyInfo);
+
+		// After the final copy-back, the RTT must be in the state OnRenderTargetReady_RenderThread expects
+		RHICmdList.Transition(FRHITransitionInfo(InOutRTT, ERHIAccess::CopyDest, ERHIAccess::SRVGraphics));
+	}
+
+	return true;
+}
+
+FDisplayClusterMoviePipelineViewportManager::FDisplayClusterMoviePipelineViewportManager(
+	const FString& InClusterNodeId,
+	const TSharedRef<UE::DisplayClusterMoviePipeline::FRenderSettings>& InRenderSettings,
+	ADisplayClusterRootActor* InRootActor)
 	: ClusterNodeId(InClusterNodeId)
+	, RenderSettings(InRenderSettings)
 	, ViewportManagerRef(IDisplayClusterViewportManager::CreateViewportManager())
 {
 	check(InRootActor);
 
+	// Set the owner's DCRA to the newly created viewport manager.
+	ViewportManagerRef->GetConfiguration().SetRootActor(EDisplayClusterRootActorType::Any, InRootActor);
+
 	// Exclusively lock the DCRA for MoviePipeline rendering: disabling preview and PIE rendering.
 	ViewportManagerRef->GetConfiguration().SetExclusiveLockOnRootActors(true);
 
-	// Set the owner's DCRA to the newly created viewport manager.
-	ViewportManagerRef->GetConfiguration().SetRootActor(EDisplayClusterRootActorType::Any, InRootActor);	
+	// Import preview settings from RootActor
+	{
+		// Get preview settings from RootActor properties
+		FDisplayClusterViewport_PreviewSettings NewPreviewSettings = InRootActor->GetPreviewSettings(true);
+		NewPreviewSettings.bPreviewEnable = false;
+
+		// Dont use preview setting on primary RootActor
+		ViewportManagerRef->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
+	}
+
+	// Setup render features
+	ViewportManagerRef->GetConfiguration().SetRenderFeatures(RenderSettings->GetRenderFeatures());
+
+	// Set the resolution scale before building the frame so all viewports are sized correctly.
+	ViewportManagerRef->GetConfiguration().SetRenderResolutionScale(RenderSettings->RenderResolutionScale);
 }
 
 FDisplayClusterMoviePipelineViewportManager::~FDisplayClusterMoviePipelineViewportManager()
@@ -164,85 +291,9 @@ ADisplayClusterRootActor* FDisplayClusterMoviePipelineViewportManager::ResolveRo
 	return AnyRootActor;
 }
 
-void FDisplayClusterMoviePipelineViewportManager::ApplyWarpBlend_RenderThread(FRHICommandListImmediate& RHICmdList, IDisplayClusterViewportProxy* InViewportProxy, const uint32 ContextNum, const FTextureRHIRef& InOutRTT) const
-{
-	if (!InViewportProxy || !InOutRTT.IsValid()
-		|| !InViewportProxy->GetContexts_RenderThread().IsValidIndex(ContextNum)
-		|| !InViewportProxy->GetProjectionPolicy_RenderThread()
-		|| !InViewportProxy->GetProjectionPolicy_RenderThread()->IsWarpBlendSupported_RenderThread(InViewportProxy))
-	{
-		return;
-	}
-
-	/**
-	 * nDisplay WarpBlend PP does :
-	 * RTT > copy > TempIn > WarpShader > TempOut > copy back > RTT + Transition for MRP
-	 *
-	 * RTT     = InOutRTT
-	 * TempIn  = EDisplayClusterViewportResourceType::InputShaderResource
-	 * TempOut = EDisplayClusterViewportResourceType::AdditionalTargetableResource
-	 *
-	 * Note: After the final copy-back, the RTT must be in the state OnRenderTargetReady_RenderThread expects
-	 */
-
-	// @TODO: Replace this with IDisplayClusterViewportProxy::SetResourcesOverride_RenderThread() —
-	// inject TempIn/TempOut as per-frame overrides instead of allocating them through the nDisplay ViewportManager.
-	
-	// Get temp resources for the WarpBlend PP
-	TArray<FRHITexture*>  TempIn, TempOut;
-	TArray<FIntRect> TempInRects, TempOutRects;
-	if (!InViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InputShaderResource, TempIn, TempInRects)
-		|| !InViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::AdditionalTargetableResource, TempOut, TempOutRects)
-		|| !TempIn.IsValidIndex(ContextNum)  || !TempInRects.IsValidIndex(ContextNum)
-		|| !TempOut.IsValidIndex(ContextNum) || !TempOutRects.IsValidIndex(ContextNum))
-	{
-		return;
-	}
-	
-	const FIntRect& ViewportContentRect = InViewportProxy->GetContexts_RenderThread()[ContextNum].GetViewportContentRect();
-	FRHICopyTextureInfo CopyInfo;
-	CopyInfo.Size = FIntVector(ViewportContentRect.Size().X, ViewportContentRect.Size().Y, 1);
-
-	// 1. RTT > copy > TempIn
-	{
-		CopyInfo.SourcePosition.X = ViewportContentRect.Min.X;
-		CopyInfo.SourcePosition.Y = ViewportContentRect.Min.Y;
-		CopyInfo.DestPosition.X = TempInRects[ContextNum].Min.X;
-		CopyInfo.DestPosition.Y = TempInRects[ContextNum].Min.Y;
-
-		TransitionAndCopyTexture(RHICmdList, InOutRTT, TempIn[ContextNum], CopyInfo);
-	}
-
-	// 2. TempIn > WarpShader > TempOut
-	{
-		// Apply Warp: WarpInputTextures->WarpOutputTextures
-		InViewportProxy->GetProjectionPolicy_RenderThread()->ApplyWarpBlend_RenderThread(RHICmdList, InViewportProxy);
-
-		// @TODO: MPCDI/ICVFX projection policies write alpha=1.0 into TempOut, but MRP later inverts the alpha channel,
-		// producing alpha=0 in the final output image. The alpha needs to be corrected after ApplyWarpBlend_RenderThread.
-	}
-
-	// 3. TempOut > copy back > RTT
-	{
-		CopyInfo.SourcePosition.X = TempOutRects[ContextNum].Min.X;
-		CopyInfo.SourcePosition.Y = TempOutRects[ContextNum].Min.Y;
-		CopyInfo.DestPosition.X = ViewportContentRect.Min.X;
-		CopyInfo.DestPosition.Y = ViewportContentRect.Min.Y;
-
-		TransitionAndCopyTexture(RHICmdList, TempOut[ContextNum], InOutRTT, CopyInfo);
-	}
-
-	// 4. RTT > Add transition for MRP
-	{
-		// After the final copy-back, the RTT must be in the state OnRenderTargetReady_RenderThread expects
-		RHICmdList.Transition(FRHITransitionInfo(InOutRTT, ERHIAccess::CopyDest, ERHIAccess::SRVGraphics));
-	}
-}
-
 bool FDisplayClusterMoviePipelineViewportManager::BeginNewFrame(
-	const UE::DisplayClusterMoviePipeline::FRenderSettings& InRenderSettings,
-	UWorld* InWorld,
-	const uint32* InFrameNumberOverride)
+	const UE::DisplayClusterMoviePipeline::FRenderFrameSettings& InRenderFrameSettings,
+	UWorld* InWorld)
 {
 	RenderFrame = FDisplayClusterRenderFrame();
 
@@ -272,23 +323,15 @@ bool FDisplayClusterMoviePipelineViewportManager::BeginNewFrame(
 		}
 	}
 
-	// Get preview settings from RootActor properties
-	FDisplayClusterViewport_PreviewSettings NewPreviewSettings = RootActor->GetPreviewSettings(true);
-	NewPreviewSettings.bPreviewEnable = false;
-
-	// Dont use preview setting on primary RootActor
-	ViewportManagerRef->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
-
-	// Apply the resolution scale before building the frame so all viewports are sized correctly.
-	ViewportManagerRef->GetConfiguration().SetRenderResolutionScale(InRenderSettings.RenderResolutionScale);
-
 	// Apply the external overscan mode and value determined above.
 	ViewportManagerRef->GetConfiguration().SetExternalOverscan(
-		InRenderSettings.ExternalOverscan.bActive,
-		InRenderSettings.ExternalOverscan.Fraction.IsSet() ? &InRenderSettings.ExternalOverscan.Fraction.GetValue() : nullptr);
+		InRenderFrameSettings.ExternalOverscan.bActive,
+		InRenderFrameSettings.ExternalOverscan.Fraction.IsSet() ? &InRenderFrameSettings.ExternalOverscan.Fraction.GetValue() : nullptr);
 
 	// Update local node viewports (update\create\delete) and build new render frame
-	if (ViewportManagerRef->GetConfiguration().UpdateConfigurationForClusterNode(InRenderSettings.RenderMode, CurrentWorld, ClusterNodeId, InFrameNumberOverride))
+	if (ViewportManagerRef->GetConfiguration().UpdateConfigurationForClusterNode(
+		RenderSettings->RenderMode, CurrentWorld, ClusterNodeId,
+		InRenderFrameSettings.FrameNumber.GetPtrOrNull()))
 	{
 		// Override render settings for MRP
 		for (TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManagerRef->GetCurrentRenderFrameViewports())
@@ -302,12 +345,6 @@ bool FDisplayClusterMoviePipelineViewportManager::BeginNewFrame(
 
 			// Preserve Alpha channel in WarpBlend; BeginUpdateSettings() resets this flag each frame.
 			InOutSettings.bWarpBlendRenderAlphaChannel = true;
-
-			if (InRenderSettings.WarpBlendMode == EDisplayClusterMoviePipelineWarpBlendMode::None)
-			{
-				// Skip rendering when warp-blend is disabled; BeginUpdateSettings() resets this flag each frame.
-				InOutSettings.bSkipRendering = true;
-			}
 
 			// Save changes
 			ViewportIt->SetRenderSettings(InOutSettings);

@@ -2,20 +2,8 @@
 
 #include "Graph/Nodes/DisplayClusterMovieGraphPathTracerPassNode.h"
 
-#include "Graph/DisplayClusterMovieGraphRenderCameraSource.h"
-#include "Graph/Renderers/DisplayClusterMovieGraphPathTracerPass.h"
-#include "Render/Viewport/IDisplayClusterViewport.h"
-
-#include "Graph/MovieGraphPipeline.h"
-#include "MoviePipelineTelemetry.h"
-#include "MoviePipelineUtils.h"
-#include "MovieRenderPipelineCoreModule.h"
-
-#include "EngineUtils.h"
-#include "LevelSequence.h"
-#include "LevelSequencePlayer.h"
-#include "MovieScene.h"
-#include "MovieSceneBinding.h"
+#include "Graph/Nodes/DisplayClusterMovieGraphRenderPassNodeHelper.h"
+#include "Graph/Renderers/DisplayClusterMovieGraphPass.h"
 
 
 UDisplayClusterMovieGraphPathTracerRenderPassNode::UDisplayClusterMovieGraphPathTracerRenderPassNode()
@@ -25,48 +13,28 @@ UDisplayClusterMovieGraphPathTracerRenderPassNode::UDisplayClusterMovieGraphPath
 
 UDisplayClusterMovieGraphPathTracerRenderPassNode::~UDisplayClusterMovieGraphPathTracerRenderPassNode() = default;
 
-void UDisplayClusterMovieGraphPathTracerRenderPassNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
+void UDisplayClusterMovieGraphPathTracerRenderPassNode::PostLoad()
 {
-	Super::SetupImpl(InSetupData);
-}
+	Super::PostLoad();
 
-void UDisplayClusterMovieGraphPathTracerRenderPassNode::TeardownImpl()
-{
-	Super::TeardownImpl();
+	FDisplayClusterMovieGraphRenderPassNodeHelper::PostLoad(*this);
 }
 
 TSharedPtr<FMovieGraphRenderCameraSource> UDisplayClusterMovieGraphPathTracerRenderPassNode::CreateRenderCameraSourceImpl(
 	const UMovieGraphPipeline* InMovieGraphPipeline,
 	const UMovieGraphEvaluatedConfig* InEvaluatedConfig)
 {
-	// Camera source is per-instance — the CDO has no shot context to initialize against.
-	if (IsTemplate(RF_ClassDefaultObject))
-	{
-		return nullptr;
-	}
-
-	// Lazy-initialize once per shot. bRenderCameraSourceInitialized guards against
-	// re-initialization if Initialize() fails (RenderCameraSource stays null in that case,
-	// and the renderer falls back to default sequence cameras).
-	if (!bRenderCameraSourceInitialized && InMovieGraphPipeline)
-	{
-		bRenderCameraSourceInitialized = true;
-
-		TSharedPtr<FDisplayClusterMovieGraphRenderCameraSource> NewRenderCameraSource =
-			MakeShared<FDisplayClusterMovieGraphRenderCameraSource>();
-
-		if (NewRenderCameraSource->Initialize(*this, InMovieGraphPipeline, InEvaluatedConfig))
-		{
-			RenderCameraSource = NewRenderCameraSource;
-		}
-	}
-
-	return RenderCameraSource;
+	return FDisplayClusterMovieGraphRenderPassNodeHelper::CreateRenderCameraSource(*this, InMovieGraphPipeline, InEvaluatedConfig);
 }
 
 TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> UDisplayClusterMovieGraphPathTracerRenderPassNode::CreateInstance() const
 {
 	return MakeUnique<UE::MovieGraph::Rendering::FDisplayClusterMovieGraphPathTracerPass>();
+}
+
+bool UDisplayClusterMovieGraphPathTracerRenderPassNode::GetAllowOCIO() const
+{
+	return FDisplayClusterMovieGraphRenderPassNodeHelper::GetAllowOCIO(*this) && Super::GetAllowOCIO();
 }
 
 #if WITH_EDITOR
@@ -77,43 +45,23 @@ FText UDisplayClusterMovieGraphPathTracerRenderPassNode::GetNodeTitle(const bool
 
 void UDisplayClusterMovieGraphPathTracerRenderPassNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName PropMemberName_RootActor = GET_MEMBER_NAME_CHECKED(UDisplayClusterMovieGraphPathTracerRenderPassNode, RootActorRef);
-
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == PropMemberName_RootActor)
-	{
-		if (RootActorRef.IsNull())
-		{
-			RootActorClassRef = nullptr;
-		}
-		else if (RootActorRef.IsLoaded())
-		{
-			RootActorClassRef = RootActorRef->GetClass();      // stores a soft ref to the class
-		}
-		// else: path is set but asset not loaded; preserve existing RootActorClassRef
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::PostEditChangeProperty(*this, PropertyChangedEvent);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
-#endif
+#endif /* WITH_EDITOR */
+
 
 void UDisplayClusterMovieGraphPathTracerRenderPassNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
 {
 	Super::GetFormatResolveArgs(OutMergedFormatArgs, InRenderDataIdentifier);
 
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		// this is the CDO
-		FDisplayClusterMovieGraphRenderCameraSource::GetFormatResolveArgs(InRenderDataIdentifier, OutMergedFormatArgs);
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::GetFormatResolveArgs(*this, OutMergedFormatArgs, InRenderDataIdentifier);
 }
 
 void UDisplayClusterMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	Super::UpdateTelemetry(InTelemetry);
 
-	if (InTelemetry)
-	{
-		InTelemetry->bUsesNDisplay = true;
-	}
+	FDisplayClusterMovieGraphRenderPassNodeHelper::UpdateTelemetry(InTelemetry);
 }

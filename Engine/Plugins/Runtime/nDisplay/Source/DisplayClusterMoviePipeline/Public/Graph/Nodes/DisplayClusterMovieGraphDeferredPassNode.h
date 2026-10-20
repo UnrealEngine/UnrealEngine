@@ -19,6 +19,10 @@ public:
 	UDisplayClusterMovieGraphDeferredRenderPassNode();
 	~UDisplayClusterMovieGraphDeferredRenderPassNode();
 
+	//~ Begin UObject
+	virtual void PostLoad() override;
+	//~ End UObject
+
 #if WITH_EDITOR
 	virtual FText GetNodeTitle(const bool bGetDescriptive = false) const override;
 
@@ -38,7 +42,13 @@ public:
 	uint8 bOverride_OutputResolution : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_WarpBlendMode : 1;
+	uint8 bOverride_bApplyWarpBlend : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeICVFXCameras : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeLightCardsAndChromakey : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_RootActorRef : 1;
@@ -54,6 +64,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_OverscanMode : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeOCIO : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_EXRLayerGrouping : 1;
@@ -83,9 +96,32 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Overscan Mode", EditCondition = "bOverride_OverscanMode"))
 	EDisplayClusterMoviePipelineOverscanMode OverscanMode = EDisplayClusterMoviePipelineOverscanMode::Default;
 
-	/** Controls how warp-blend is applied and composited for this pass. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Warp Blend Mode", EditCondition = "bOverride_WarpBlendMode"))
-	EDisplayClusterMoviePipelineWarpBlendMode WarpBlendMode = EDisplayClusterMoviePipelineWarpBlendMode::WarpBlend;
+	/**
+	 * Applies the OpenColorIO configured in the nDisplay.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Include OCIO", EditCondition = "bOverride_bIncludeOCIO"))
+	bool bIncludeOCIO = false;
+
+	/**
+	 * Controls Warp Blend and ICVFX compositing in the rendered output.
+	 *
+	 * When enabled, Warp Blend is applied and only viewports visible in the final
+	 * backbuffer are included, with ICVFX content composited into the output.
+	 *
+	 * When disabled, viewports are output as separate layers without Warp Blend.
+	 * Light cards and chromakey are rendered only in their dedicated layers,
+	 * excluding them from the outer viewport and inner frustum layers.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay|Warp Blend and ICVFX Content", meta = (DisplayName = "Apply Warp Blend and Composite ICVFX", EditCondition = "bOverride_bApplyWarpBlend"))
+	bool bApplyWarpBlend = true;
+
+	/** Renders the ICVFX cameras (inner frustum). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay|Warp Blend and ICVFX Content", meta = (DisplayName = "Include ICVFX Cameras", EditCondition = "bOverride_bIncludeICVFXCameras"))
+	bool bIncludeICVFXCameras = true;
+
+	/** Renders the ICVFX light cards and chromakey. Light cards render without ICVFX cameras; chromakey requires them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay|Warp Blend and ICVFX Content", meta = (DisplayName = "Include Light Cards and Chromakey", EditCondition = "bOverride_bIncludeLightCardsAndChromakey"))
+	bool bIncludeLightCardsAndChromakey = true;
 
 	/**
 	 * Reference to the DisplayCluster Root Actor to use for this render.
@@ -108,8 +144,6 @@ public:
 
 protected:
 	//~ Begin UMovieGraphRenderPassNode
-	virtual void SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData) override;
-	virtual void TeardownImpl() override;
 	virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
 	virtual void GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const override;
 	virtual TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline, const UMovieGraphEvaluatedConfig* InEvaluatedConfig) override;
@@ -118,12 +152,26 @@ protected:
 
 	//~ Begin UMovieGraphImagePassBaseNode
 	virtual TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase> CreateInstance() const override;
+	virtual bool GetAllowOCIO() const override;
 	//~ End UMovieGraphImagePassBaseNode
 
 private:
+	// Implements the logic shared with UDisplayClusterMovieGraphPathTracerRenderPassNode.
+	friend struct FDisplayClusterMovieGraphRenderPassNodeHelper;
+
 	// Non-CDO only; null on the CDO and valid for the lifetime of the active shot pipeline.
 	TSharedPtr<FMovieGraphRenderCameraSource> RenderCameraSource;
 
 	// Guards CreateRenderCameraSourceImpl() so it runs exactly once per shot.
 	bool bRenderCameraSourceInitialized = false;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by bOverride_bApplyWarpBlend and bApplyWarpBlend. UHT strips the _DEPRECATED suffix from the
+	// reflected name, so these load from the original serialized names and are migrated in PostLoad().
+	UPROPERTY()
+	uint8 bOverride_WarpBlendMode_DEPRECATED : 1;
+
+	UPROPERTY()
+	EDisplayClusterMoviePipelineWarpBlendMode WarpBlendMode_DEPRECATED = EDisplayClusterMoviePipelineWarpBlendMode::WarpBlend;
+#endif
 };

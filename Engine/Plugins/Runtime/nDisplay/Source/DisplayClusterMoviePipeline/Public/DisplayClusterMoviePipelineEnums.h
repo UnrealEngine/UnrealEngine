@@ -53,9 +53,10 @@ enum class EDisplayClusterMoviePipelineStereoMode : uint8
 };
 
 /**
- * Controls how nDisplay warp-blend is composited during Movie Pipeline rendering.
+ * Deprecated: replaced by the bApplyWarpBlend property on the nDisplay Movie Graph render pass nodes.
+ * Kept only so that WarpBlendMode values saved by older assets can be loaded and migrated.
  */
-UENUM(BlueprintType)
+UENUM()
 enum class EDisplayClusterMoviePipelineWarpBlendMode : uint8
 {
 	/** Warp-blend is disabled; the raw render target is passed through unchanged. */

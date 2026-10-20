@@ -843,13 +843,16 @@ namespace UE
 			return CVarMoviePipelineAlphaOutputOverride.GetValueOnAnyThread();
 		}
 
-		void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName)
+		void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName, const bool bLogWarning)
 		{
 			static const FString FrameNumberIdentifiers[] = { TEXT("{frame_number}"), TEXT("{frame_number_shot}"), TEXT("{frame_number_rel}"), TEXT("{frame_number_shot_rel}") };
 
 			if (!InOutFilenameFormatString.Contains(InToken, ESearchCase::IgnoreCase))
 			{
-				UE_LOGF(LogMovieRenderPipeline, Warning, "Missing expected %ls format token on node '%ls' in branch '%ls'. Automatically adding!", InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
+				if (bLogWarning)
+				{
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Missing expected %ls format token on node '%ls' in branch '%ls'. Automatically adding!", InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
+				}
 
 				// Search for a frame number in the output string
 				int32 FrameNumberIndex = INDEX_NONE;

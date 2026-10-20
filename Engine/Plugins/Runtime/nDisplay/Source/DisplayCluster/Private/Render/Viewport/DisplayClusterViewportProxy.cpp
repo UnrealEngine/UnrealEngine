@@ -233,6 +233,16 @@ void FDisplayClusterViewportProxy::ImplViewportRemap_RenderThread(FRHICommandLis
 	}
 }
 
+bool FDisplayClusterViewportProxy::IsResourcesOverriden_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const
+{
+	if (TransientRHIOverrides.Contains(InResourceType))
+	{
+		return true;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterViewportProxy::SetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, const TArray<FRHITexture*>& InResources, const TArray<FIntRect>* InOptRects) const
 {
 	// Empty array means "clear the override" — the normal resource-fetch path resumes next access.
@@ -324,11 +334,11 @@ bool FDisplayClusterViewportProxy::GetResourcesWithRects_RenderThread(const EDis
 	return ImplGetResourcesWithRects_RenderThread(InExtResourceType, OutResources, OutResourceRects, false);
 }
 
-void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmediate& RHICmdList) const
+void FDisplayClusterViewportProxy::UpdateDeferredResources_RenderThread(FRHICommandListImmediate& RHICmdList, const int32 InContextNum) const
 {
 	check(IsInRenderingThread());
 
-	if (RenderSettings.bFreezeRendering || RenderSettings.bSkipRendering)
+	if (RenderSettings.bFreezeRendering || RenderSettings.bSkipRendering || RenderSettings.bExcludeFromRenderingAndICVFX)
 	{
 		// Disable deferred update
 		return;
@@ -342,7 +352,7 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 			if (FDisplayClusterViewportProxy const* SourceViewportProxy = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(RenderSettings.TileSettings.GetSourceViewportId()))
 			{
 				// Copy tile to the source
-				ImplResolveTileResource_RenderThread(RHICmdList, SourceViewportProxy);
+				ImplResolveTileResource_RenderThread(RHICmdList, SourceViewportProxy, InContextNum);
 			}
 		}
 
@@ -372,7 +382,7 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 	EDisplayClusterViewportResourceType SrcResourceType = EDisplayClusterViewportResourceType::InternalRenderTargetResource;
 
 	// pre-Pass 0 (Projection policy):The projection policy can use its own method to resolve 'InternalRenderTargetResource' to 'InputShaderResource'
-	if (ProjectionPolicy.IsValid() && ProjectionPolicy->ResolveInternalRenderTargetResource_RenderThread(RHICmdList, this, &SourceViewportProxy))
+	if (ProjectionPolicy.IsValid() && ProjectionPolicy->ResolveInternalRenderTargetResource_RenderThread(RHICmdList, this, &SourceViewportProxy, InContextNum))
 	{
 		SrcResourceType = EDisplayClusterViewportResourceType::InputShaderResource;
 	}
@@ -384,15 +394,15 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 		OpenColorIO->AddPass_RenderThread(
 			FDisplayClusterShadersTextureUtilsSettings(),
 			GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList)
-				->SetInput(&SourceViewportProxy, SrcResourceType)
-				->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource));
+				->SetInput(&SourceViewportProxy, SrcResourceType, InContextNum)
+				->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource, InContextNum));
 		}
 	else
 	{
 		// Pass 0: Linear gamma
 		GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList)
-			->SetInput(&SourceViewportProxy, SrcResourceType)
-			->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource)
+			->SetInput(&SourceViewportProxy, SrcResourceType, InContextNum)
+			->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource, InContextNum)
 			->Resolve();
 	}
 
@@ -400,7 +410,7 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 	if (PostRenderSettings.PostprocessBlur.IsEnabled())
 	{
 		GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList)
-			->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource)
+			->SetOutput(this, EDisplayClusterViewportResourceType::InputShaderResource, InContextNum)
 			->ForEachContextByPredicate(EDisplayClusterShaderTextureUtilsFlags::UseOutputTextureAsInput,
 				[&](
 					const FDisplayClusterShadersTextureViewportContext& Input,
@@ -414,8 +424,8 @@ void FDisplayClusterViewportProxy::UpdateDeferredResources(FRHICommandListImmedi
 	if (PostRenderSettings.GenerateMips.IsEnabled())
 	{
 		GetShadersAPI().CreateTextureUtils_RenderThread(RHICmdList)
-			->SetInput(&SourceViewportProxy, EDisplayClusterViewportResourceType::InputShaderResource)
-			->SetOutput(this, EDisplayClusterViewportResourceType::MipsShaderResource)
+			->SetInput(&SourceViewportProxy, EDisplayClusterViewportResourceType::InputShaderResource, InContextNum)
+			->SetOutput(this, EDisplayClusterViewportResourceType::MipsShaderResource, InContextNum)
 			->Resolve() // Copy `Input`->`Mips`
 			->ForEachContextByPredicate([&](
 				const FDisplayClusterShadersTextureViewportContext& Input,
@@ -505,7 +515,17 @@ FScreenPassTexture FDisplayClusterViewportProxy::OnPostProcessPassAfterTonemap_R
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostTonemapPass_RenderThread().Broadcast(GraphBuilder, this, View, Inputs, ContextNum);
 
 	// Perform OCIO rendering after the tonemapper
-	if (GetOpenColorIOMode() == EDisplayClusterViewportOpenColorIOMode::PostProcess)
+	return AddOpenColorIOPassAfterTonemap_RenderThread(GraphBuilder, View, Inputs);
+}
+
+bool FDisplayClusterViewportProxy::ShouldApplyOpenColorIOAfterTonemap_RenderThread() const
+{
+	return GetOpenColorIOMode() == EDisplayClusterViewportOpenColorIOMode::PostProcess;
+}
+
+FScreenPassTexture FDisplayClusterViewportProxy::AddOpenColorIOPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs) const
+{
+	if (ShouldApplyOpenColorIOAfterTonemap_RenderThread())
 	{
 		// Add OCIO pass
 		return OpenColorIO->PostProcessPassAfterTonemap_RenderThread(GraphBuilder, GetResourceColorEncoding_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource), View, Inputs);

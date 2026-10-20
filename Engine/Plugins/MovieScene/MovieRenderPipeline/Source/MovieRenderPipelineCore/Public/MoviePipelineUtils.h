@@ -212,7 +212,8 @@ namespace UE
 	{
 		/** Get the value of the MovieRenderPipeline.AlphaOutputOverride console variable. */
 		MOVIERENDERPIPELINECORE_API bool GetAlphaOutputOverride();
-		MOVIERENDERPIPELINECORE_API void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName);
+		/** Injects InToken into the format string (before the frame number, if any) when it is missing. Logs a warning on injection if bLogWarning is set. */
+		MOVIERENDERPIPELINECORE_API void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName, const bool bLogWarning = true);
 		MOVIERENDERPIPELINECORE_API void ValidateOutputFormatString(FString& InOutFilenameFormatString, const bool bTestRenderPass, const bool bTestFrameNumber, const bool bIncludeCameraName = false);
 		MOVIERENDERPIPELINECORE_API void RemoveFrameNumberFormatStrings(FString& InOutFilenameFormatString, const bool bIncludeShots);
 		/** De-duplicates the provided array of strings by appending (1), (2), etc to the end of duplicates. */

@@ -165,8 +165,11 @@ void IDisplayClusterViewportManager::SetupSceneView(const EDisplayClusterViewpor
 	{
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
-
-		InOutView.bAllowRayTracing = false;
+		// Do not disable bAllowRayTracing when PathTracing is used.
+		if (!InOutViewFamily.EngineShowFlags.PathTracing)
+		{
+			InOutView.bAllowRayTracing = false;
+		}
 		break;
 
 	default:
