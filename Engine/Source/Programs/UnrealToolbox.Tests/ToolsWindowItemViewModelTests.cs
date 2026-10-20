@@ -1242,6 +1242,25 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, viewModel.AvatarBackground.Color.A);
 		}
 
+		[AvaloniaFact]
+		public void ToolOwnedApplicationShowsItsExecutableIconOnlyOnceInstalled()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows executables carry an associated icon.");
+			// Toolbox-shipped descriptors cannot reference an icon file, so the observed executable is the only icon source.
+			FakeCatalogItem item = CreateToolOwnedItem(Owned(new ExternalToolObservation(ExternalToolPresence.Absent, Environment.ProcessPath, LastConfirmedPresence: ExternalToolPresence.Absent)));
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.False(viewModel.ShowIcon);
+			Assert.True(viewModel.ShowInitialsAvatar);
+
+			item.ToolOwned = Owned(new ExternalToolObservation(ExternalToolPresence.Present, Environment.ProcessPath, "1.0", LastConfirmedPresence: ExternalToolPresence.Present));
+			item.RaiseChanged();
+
+			Assert.True(viewModel.ShowIcon);
+			Assert.False(viewModel.ShowInitialsAvatar);
+			Assert.Equal(0, viewModel.AvatarBackground.Color.A);
+		}
+
 		// ---------- Derived display properties (Theory tables) ----------
 
 		// DependencyNames serialized as a comma-separated string in [InlineData] because

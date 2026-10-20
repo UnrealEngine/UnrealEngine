@@ -175,7 +175,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		static byte[]? GetAssociatedIconBytes(string fileName)
+		internal static byte[]? GetAssociatedIconBytes(string fileName)
 		{
 			lock (s_lockObject)
 			{

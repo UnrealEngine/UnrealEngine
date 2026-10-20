@@ -1056,7 +1056,7 @@ namespace UnrealToolbox
 		void UpdateIconImage(CurrentToolDeploymentInfo? current, byte[]? marketplaceIcon)
 		{
 			string? iconPath = String.IsNullOrWhiteSpace(_item.LifecycleError) ? ResolveIconPath(current) : null;
-			byte[]? effectiveMarketplaceIcon = current == null ? marketplaceIcon : null;
+			byte[]? effectiveMarketplaceIcon = current == null ? marketplaceIcon ?? GetToolOwnedExecutableIcon() : null;
 			if (String.Equals(iconPath, _iconImagePath, StringComparison.OrdinalIgnoreCase) && ReferenceEquals(effectiveMarketplaceIcon, _marketplaceIcon))
 			{
 				ShowIcon = IconImage != null;
@@ -1097,6 +1097,15 @@ namespace UnrealToolbox
 
 			ShowIcon = IconImage != null;
 			ShowInitialsAvatar = IconImage == null;
+		}
+
+		// Toolbox-shipped descriptors cannot reference an icon file, so an installed application shows the icon from its own executable.
+		byte[]? GetToolOwnedExecutableIcon()
+		{
+			ExternalToolObservation? observation = _item.ToolOwned?.Observation;
+			return observation?.ExecutablePath != null && IsToolOwnedInstalled(observation)
+				? ToolExtensionIconResolver.GetAssociatedIconBytes(observation.ExecutablePath)
+				: null;
 		}
 
 		static string? ResolveIconPath(CurrentToolDeploymentInfo? current)
