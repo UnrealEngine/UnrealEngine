@@ -126,6 +126,8 @@ private:
 	FDelegateHandle PackageDirtyHandle;
 	TArray<FString> ServerPlatformNames;
 
+	double LastHeartbeatTime = 0.0;
+	int32 LastLoggedConnections = 0;
 	bool bSendOnApply = true;
 
 	/**

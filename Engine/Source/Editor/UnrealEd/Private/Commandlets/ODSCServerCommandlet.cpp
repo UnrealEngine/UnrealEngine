@@ -88,8 +88,9 @@ int32 UODSCServerCommandlet::Main(FString const& InParams)
 	FParse::Value(*InParams, TEXT("timeout="), IdleTimeoutSeconds);
 
 	// How often the server logs that it is listening and how many clients are connected. Zero turns the periodic line off.
+	// The same argument name that clients and the editor server use.
 	float HeartbeatSeconds = 30.0f;
-	FParse::Value(*InParams, TEXT("heartbeat="), HeartbeatSeconds);
+	FParse::Value(*InParams, TEXT("odscheartbeat="), HeartbeatSeconds);
 
 	FODSCServerOptions ServerOptions;
 	ServerOptions.Protocol = FParse::Param(*InParams, TEXT("PlatformProtocol")) ? ECookOnTheFlyNetworkServerProtocol::Platform : ECookOnTheFlyNetworkServerProtocol::Tcp;

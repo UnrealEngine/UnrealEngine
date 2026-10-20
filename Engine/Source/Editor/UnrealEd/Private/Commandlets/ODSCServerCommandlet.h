@@ -17,7 +17,7 @@
  *   -platformprotocol
  *   -forceclose: Exit when the last client disconnects, or when no client has connected within -timeout.
  *   -timeout=<seconds>: Idle limit for -forceclose, default 180.
- *   -heartbeat=<seconds>: How often to log that the server state, default 30. 0 disables.
+ *   -odscheartbeat=<seconds>: How often to log the server state, default 30. 0 disables.
  *
  * Run with -RunAsCookCommandlet so that asset registry and material loading use the more efficient cook time behaviors.
  */

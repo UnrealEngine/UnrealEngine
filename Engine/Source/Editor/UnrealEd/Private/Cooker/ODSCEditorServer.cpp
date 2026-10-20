@@ -50,6 +50,14 @@ static TAutoConsoleVariable<FString> CVarServerPlatforms(
 	TEXT("Platforms the editor's ODSC server accepts clients from, separated by + or a comma, for example PS5+Windows. Used when the server is started without platforms, such as from the toolbar. Empty or All accepts every platform, each prepared when its first client connects."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarServerHeartbeatSeconds(
+	TEXT("ODSC.Server.HeartbeatSeconds"),
+	30.0f,
+	TEXT("How often the editor's ODSC server logs where it listens and how many clients are connected.\n")
+	TEXT("0 turns the periodic line off.\n")
+	TEXT("-odscheartbeat=<seconds> on the command line sets it at startup."),
+	ECVF_Default);
+
 static UODSCEditorServerSubsystem* GetSubsystem()
 {
 	return GEditor ? GEditor->GetEditorSubsystem<UODSCEditorServerSubsystem>() : nullptr;
@@ -273,6 +281,12 @@ void UODSCEditorServerSubsystem::Initialize(FSubsystemCollectionBase& InCollecti
 
 	GConfig->GetBool(TEXT("ODSCEditorServer"), TEXT("bSendOnApply"), bSendOnApply, GEditorPerProjectIni);
 
+	float CommandLineHeartbeatSeconds = 0.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("odscheartbeat="), CommandLineHeartbeatSeconds))
+	{
+		UE::Cook::ODSCEditorServer::CVarServerHeartbeatSeconds.AsVariable()->Set(CommandLineHeartbeatSeconds, ECVF_SetByCommandline);
+	}
+
 	if (!IsRunningCommandlet())
 	{
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateUObject(this, &UODSCEditorServerSubsystem::RegisterToolbars));
@@ -374,6 +388,8 @@ bool UODSCEditorServerSubsystem::StartServer(TArray<FString> const& InPlatformNa
 
 	Server = MoveTemp(NewServer);
 	ServerPlatformNames = MoveTemp(StartedPlatformNames);
+	LastHeartbeatTime = FPlatformTime::Seconds();
+	LastLoggedConnections = 0;
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UODSCEditorServerSubsystem::TickServer));
 	BindEditTracking();
 
@@ -560,6 +576,17 @@ bool UODSCEditorServerSubsystem::TickServer(float InDeltaTime)
 	{
 		SendMaterials(PathsToSend.Array());
 		PathsToSend.Reset();
+	}
+
+	// The start line scrolls away, so repeat the status with the client count, and log at once when the count changes.
+	const double HeartbeatNow = FPlatformTime::Seconds();
+	const float HeartbeatSeconds = UE::Cook::ODSCEditorServer::CVarServerHeartbeatSeconds.GetValueOnGameThread();
+	const int32 NumConnections = Server->NumConnections();
+	if (NumConnections != LastLoggedConnections || (HeartbeatSeconds > 0.0f && HeartbeatNow - LastHeartbeatTime >= HeartbeatSeconds))
+	{
+		LogStatus();
+		LastHeartbeatTime = HeartbeatNow;
+		LastLoggedConnections = NumConnections;
 	}
 	return true;
 }
