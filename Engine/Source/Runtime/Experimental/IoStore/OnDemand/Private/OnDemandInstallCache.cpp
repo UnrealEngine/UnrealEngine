@@ -6908,7 +6908,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		const FCasBlockId CurrentBlockId(7);
 		const FCasBlockId DedicatedBlockId(8);
 
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
 		FResult Result = FCasJournal::Create(JournalFile);
@@ -6953,7 +6953,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 	SECTION("OutOfDateJournalIsDetected")
 	{
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
 		// Missing journal is left to the replay error path rather than reported as out of date
@@ -6990,7 +6990,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 		const FCasBlockId ExpectedBlockId(11);
 
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
 		CHECK(FCasJournal::Create(JournalFile).HasValue());
@@ -7229,7 +7229,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 	SECTION("CreateFromJournalWithAllCasTypes")
 	{
 		// Arrange
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 		const int64 Now = FDateTime::UtcNow().GetTicks();
@@ -7283,7 +7283,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 	SECTION("InvalidCasTypeInJournalIsRejected")
 	{
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
 
 		FResult Result = FCasJournal::Create(JournalFile);
@@ -7300,7 +7300,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 	SECTION("InvalidCasTypeInSnapshotIsRejected")
 	{
-		FTmpDirectoryScope _(TestBaseDir);
+		FScopedTemporaryDirectory _(TestBaseDir);
 		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
 
 		FCasSnapshot InvalidSnapshot;
