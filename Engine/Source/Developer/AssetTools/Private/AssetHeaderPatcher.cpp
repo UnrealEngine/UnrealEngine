@@ -5960,7 +5960,7 @@ TEST_CASE_NAMED(FAssetHeaderPatcherOffsetTableTests, "AssetTools.AssetHeaderPatc
 		REQUIRE(UE::PackageStructuredMetadata::OpenReader(PackageReader, Section));
 		REQUIRE(Section.GetEntries().Num() == 1);
 		FAssetHeaderPatcherStructuredMetadataTestPayload Payload;
-		REQUIRE(Section.Read(LoadedMetadata->GetPathName(Loaded), Payload));
+		REQUIRE(Section.Read(FSoftObjectPath(LoadedMetadata), Payload));
 		CHECK(Payload.SoftPath == FSoftObjectPath(LoadedCurve));
 		REQUIRE(Payload.HardRefs.Num() == 2);
 		CHECK(Payload.HardRefs[0] == LoadedCurve);
@@ -6108,20 +6108,19 @@ TEST_CASE_NAMED(FAssetHeaderPatcherStructuredMetadataNamesTests, "AssetTools.Ass
 	// Nothing is loaded: /B/Rock resolves to the object in memory, /A/Boulder is reported by path. The referencer is loaded below,
 	// after this read, as loading it would load /A/Boulder too.
 	REQUIRE(FindPackage(nullptr, *DstRockPackageName) == nullptr);
-	TArray<FString> UnresolvedPaths;
-	UE::PackageStructuredMetadata::FReadPayloadOptions ReadOptions;
-	ReadOptions.OutUnresolvedObjectPaths = &UnresolvedPaths;
-	UE::PackageStructuredMetadata::FReader Section(ReadOptions);
+	UE::PackageStructuredMetadata::FReader Section;
 	REQUIRE(UE::PackageStructuredMetadata::OpenReader(PackageReader, Section));
+	const FSoftObjectPath ReferencerPath(DstReferencerPackageName + TEXT(".") + FPackageName::GetShortName(DstReferencerPackageName));
 	FAssetHeaderPatcherStructuredMetadataTestPayload Payload;
-	REQUIRE(Section.Read(FPackageName::GetShortName(DstReferencerPackageName), Payload));
+	TArray<FSoftObjectPath> UnresolvedPaths;
+	REQUIRE(Section.Read(ReferencerPath, Payload, &UnresolvedPaths));
 
 	// References follow the patched tables
 	const FString DstRockPath = DstRockPackageName + TEXT(".Boulder");
 	CHECK(Payload.SoftPath == FSoftObjectPath(DstRockPath));
 	REQUIRE(Payload.HardRefs.Num() == 2);
 	CHECK(Payload.HardRefs[0] == nullptr);
-	CHECK(UnresolvedPaths == TArray<FString>{ DstRockPath });
+	CHECK(UnresolvedPaths == TArray<FSoftObjectPath>{ FSoftObjectPath(DstRockPath) });
 	CHECK(Payload.HardRefs[1] == OtherRock);
 
 	// The name does not: it indexes the entry the patcher left alone. This pins the limitation documented in
