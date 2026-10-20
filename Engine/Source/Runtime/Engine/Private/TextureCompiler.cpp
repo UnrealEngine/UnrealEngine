@@ -7,11 +7,13 @@
 
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
+#include "Cooker/CookDependency.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "ObjectCacheContext.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineLogs.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "RenderingThread.h"
@@ -244,6 +246,9 @@ bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
 	{
 		return false;
 	}
+
+	// Listeners are not build inputs of the package whose work waited for the compile.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	// Generate an empty property changed event, to force the asset registry tag
 	// to be refreshed now that pixel format and alpha channels are available.
@@ -592,6 +597,9 @@ void FTextureCompilingManager::PostCompilation(TArrayView<UTexture* const> InCom
 	using namespace TextureCompilingManagerImpl;
 	if (InCompiledTextures.Num())
 	{
+		// Refreshing the textures' users is not a build input of the package whose work waited for the compile.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		FObjectCacheContextScope ObjectCacheScope;
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostTextureCompilation);
 		{

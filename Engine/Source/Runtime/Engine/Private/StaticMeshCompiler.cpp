@@ -8,11 +8,13 @@
 #include "AssetCompilingManager.h"
 #include "Algo/NoneOf.h"
 #include "Components/StaticMeshComponent.h"
+#include "Cooker/CookDependency.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "ObjectCacheContext.h"
 #include "EngineLogs.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "GameFramework/Pawn.h"
 #include "Logging/StructuredLog.h"
@@ -306,6 +308,8 @@ void FStaticMeshCompilingManager::PostCompilation(TArrayView<UStaticMesh* const>
 	if (InStaticMeshes.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners and dependent compiles are not build inputs of the package whose work waited for the compile.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(InStaticMeshes.Num());
@@ -424,6 +428,9 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				LocalAsyncTask->GetTask().BuildContext.Reset();
 			}
 		}
+
+		// Refreshing the asset's users is not a build input of the package whose work waited for the compile.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(StaticMesh))
 		{

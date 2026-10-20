@@ -9,7 +9,9 @@
 
 #include "AssetCompilingManager.h"
 #include "AsyncCompilationHelpers.h"
+#include "Cooker/CookDependency.h"
 #include "EngineLogs.h"
+#include "Misc/PackageAccessTracking.h"
 #include "ObjectCacheContext.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
@@ -196,6 +198,8 @@ void FSkinnedAssetCompilingManager::PostCompilation(TArrayView<USkinnedAsset* co
 	if (InSkinnedAssets.Num())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(OnAssetPostCompileEvent);
+		// Listeners and dependent compiles are not build inputs of the package whose work waited for the compile.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		TArray<FAssetCompileData> AssetsData;
 		AssetsData.Reserve(InSkinnedAssets.Num());
@@ -271,6 +275,9 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 				LocalAsyncTask->GetTask().AsyncTaskContext.Reset();
 			}
 		}
+
+		// Refreshing the asset's users is not a build input of the package whose work waited for the compile.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 		for (ISkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetSkinnedMeshComponents(SkinnedAsset))
 		{
