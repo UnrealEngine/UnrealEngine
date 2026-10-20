@@ -145,12 +145,14 @@ DWORD Detoured_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)
 	return DWORD(length);
 }
 
-void Shared_SetCurrentDirectory(const wchar_t* workingDirBuffer)
+bool Shared_SetCurrentDirectory(const wchar_t* workingDirBuffer)
 {
 	u32 charLen = 0;
-	wchar_t temp[256];
-	FixPath2(workingDirBuffer, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, temp, sizeof_array(temp), &charLen);
+	wchar_t temp[MAX_PATH];
+	if (!FixPath2(workingDirBuffer, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, temp, sizeof_array(temp), &charLen))
+		return false;
 	g_virtualWorkingDir.Clear().Append(temp).Append('\\');
+	return true;
 }
 
 
@@ -160,7 +162,12 @@ BOOL Detoured_SetCurrentDirectoryW(LPCWSTR lpPathName)
 
 	if (g_runningRemote)
 	{
-		Shared_SetCurrentDirectory(lpPathName);
+		if (!Shared_SetCurrentDirectory(lpPathName))
+		{
+			DEBUG_LOG_DETOURED(L"SetCurrentDirectoryW", L"%ls -> false (ERROR_FILENAME_EXCED_RANGE)", lpPathName);
+			SetLastError(ERROR_FILENAME_EXCED_RANGE);
+			return false;
+		}
 		DEBUG_LOG_DETOURED(L"SetCurrentDirectoryW", L"%ls -> true (%s)", lpPathName, g_virtualWorkingDir.data);
 		return true;
 	}

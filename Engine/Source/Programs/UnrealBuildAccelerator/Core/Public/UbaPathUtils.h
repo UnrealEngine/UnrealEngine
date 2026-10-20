@@ -19,8 +19,12 @@ namespace uba
 	{
 		UBA_ASSERT(fileName);
 		UBA_ASSERTF(workingDir == nullptr || !*workingDir || workingDir[workingDirCharLen-1] == PathSeparator, TC("WorkingDir needs to end with path separator"));
+		if (outBufferCharLen)
+			*outBufferCharLen = 0;
 		if (fileNameLen == ~0u)
 			fileNameLen = TStrlen(fileName);
+		if (bufferCharCapacity)
+			buffer[0] = 0;
 		if (!fileNameLen || bufferCharCapacity < 2)
 			return false;
 		buffer[1] = 0;
@@ -29,6 +33,8 @@ namespace uba
 
 		const tchar* read = fileName;
 		tchar* write = buffer;
+		const tchar* writeEnd = buffer + bufferCharCapacity;
+		auto TerminateAndFail = [&]() { *(write == writeEnd ? write - 1 : write) = 0; return false; };
 
 		tchar lastLastChar = 0;
 		tchar lastChar = 0;
@@ -64,17 +70,19 @@ namespace uba
 			u32 backslashAfterTilde = tilde.count;
 			bool hasBackslashAfterTilde = tilde.Contains('\\', &backslashAfterTilde);
 
-			fullName.Clear().Append(sv.data, tildePos + backslashAfterTilde);
-			u32 len = Local_GetLongPathNameW(fullName.data, fullName.data, sizeof_array(fullName));
-			if (!len)
-			{
-				if (outBufferCharLen)
-					*outBufferCharLen = 0;
+			if (tildePos + backslashAfterTilde >= fullName.capacity)
 				return false;
-			}
+			fullName.Clear().Append(sv.data, tildePos + backslashAfterTilde);
+			u32 len = Local_GetLongPathNameW(fullName.data, fullName.data, fullName.capacity);
+			if (!len || len >= fullName.capacity)
+				return false;
 			fullName.count = len;
 			if (hasBackslashAfterTilde)
+			{
+				if (len + tilde.count - backslashAfterTilde >= fullName.capacity)
+					return false;
 				fullName.Append(tilde.Skip(backslashAfterTilde));
+			}
 			read = fullName.data;
 			fileNameLen = fullName.count;
 		}
@@ -111,7 +119,7 @@ namespace uba
 			}
 			fileNameLen -= u32(read - prevRead);
 			if (!fileNameLen)
-				return false;
+				return TerminateAndFail();
 			hasDevicePrefix = read != prevRead;
 		}
 
@@ -127,16 +135,13 @@ namespace uba
 			if (c == '/')
 				c = '\\';
 			else if (c == '\"')
-			{
-				*write = 0;
 				break;
-			}
 			else if (c == '.' && lastChar == '.')
 				hasDotDot = true;
 			else if (c == ':')
 			{
 				if ((write - buffer) != 1) // colon must be on position 1
-					return false;
+					return TerminateAndFail();
 				isAbsolute = true;
 			}
 			if (c == '\\')
@@ -150,6 +155,8 @@ namespace uba
 			{
 				seenNonBackslash = true;
 			}
+			if (write == writeEnd)
+				return TerminateAndFail();
 			*write++ = c;
 			lastLastChar = lastChar;
 			lastChar = c;
@@ -163,6 +170,8 @@ namespace uba
 
 		if (lastChar == '\\')
 			--write;
+		if (write == writeEnd)
+			return TerminateAndFail();
 		*write = 0;
 
 		u64 charLen = u64(write - buffer + 1);
@@ -171,7 +180,8 @@ namespace uba
 		if (lastChar == '.' && lastLastChar == 0) // Sometimes path is '.'
 		{
 			UBA_ASSERTF(workingDir && *workingDir, TC("Working dir is null or empty"));
-			UBA_ASSERTF(workingDirCharLen < bufferCharCapacity, TC("%llu < %llu"), workingDirCharLen, bufferCharCapacity);
+			if (!workingDir || !*workingDir || workingDirCharLen > bufferCharCapacity)
+				return false;
 			memcpy(buffer, workingDir, workingDirCharLen*sizeof(tchar));
 			buffer[workingDirCharLen - 1] = 0;
 			charLen = workingDirCharLen;
@@ -211,23 +221,26 @@ namespace uba
 			}
 
 			tchar temp2[1024];
-			UBA_ASSERTF(prefixLen + charLen < sizeof_array(temp2), TC("%llu + %llu < %i"), prefixLen, charLen, sizeof_array(temp2));
+			if (prefixLen + charLen > sizeof_array(temp2) || prefixLen + charLen > bufferCharCapacity)
+				return false;
 			memcpy(temp2, workingDir, prefixLen*sizeof(tchar));
 			memcpy(temp2 + prefixLen, copyFrom, charLen*sizeof(tchar));
 			charLen += prefixLen;
-			UBA_ASSERTF(charLen+1 <= bufferCharCapacity, TC("%llu+1 <= %llu"), charLen, bufferCharCapacity);
-			memcpy(buffer, temp2, (charLen+1)*sizeof(tchar));
+			memcpy(buffer, temp2, charLen*sizeof(tchar));
 			startsWithDoubleBackslash = IsUncPath(buffer);
 		}
 		else if (isDriveRelative) // X:rest expands to <working dir>rest if working dir is on drive X, otherwise X:\rest
 		{
 			tchar temp2[1024];
 			u64 prefixLen = 3;
-			if (workingDir && workingDirCharLen >= 3 && workingDir[1] == ':' && ToLower(workingDir[0]) == ToLower(buffer[0]))
-			{
-				UBA_ASSERTF(workingDirCharLen + charLen < sizeof_array(temp2), TC("%llu + %llu < %i"), workingDirCharLen, charLen, sizeof_array(temp2));
-				memcpy(temp2, workingDir, workingDirCharLen*sizeof(tchar));
+			bool useWorkingDir = workingDir && workingDirCharLen >= 3 && workingDir[1] == ':' && ToLower(workingDir[0]) == ToLower(buffer[0]);
+			if (useWorkingDir)
 				prefixLen = workingDirCharLen;
+			if (prefixLen + charLen - 2 > sizeof_array(temp2) || prefixLen + charLen - 2 > bufferCharCapacity)
+				return false;
+			if (useWorkingDir)
+			{
+				memcpy(temp2, workingDir, workingDirCharLen*sizeof(tchar));
 			}
 			else
 			{
@@ -237,7 +250,6 @@ namespace uba
 			}
 			memcpy(temp2 + prefixLen, buffer + 2, (charLen - 2)*sizeof(tchar));
 			charLen += prefixLen - 2;
-			UBA_ASSERTF(charLen <= bufferCharCapacity, TC("%llu <= %llu"), charLen, bufferCharCapacity);
 			memcpy(buffer, temp2, charLen*sizeof(tchar));
 			if (buffer[charLen - 2] == '.') // X:. becomes <dir>\. which needs the clean up below
 				hasDotBeforeSlash = true;
@@ -279,7 +291,14 @@ namespace uba
 						--write;
 					}
 					else
+					{
+						if (folderCount == sizeof_array(folders))
+						{
+							*write = 0;
+							return false;
+						}
 						folders[folderCount++] = write;
+					}
 					if (c == 0)
 						break;
 				}
@@ -306,6 +325,8 @@ namespace uba
 		}
 		if (charLen == 3 && buffer[1] == ':') // If it is only <drive>:\ we re-add the last backslash
 		{
+			if (charLen == bufferCharCapacity)
+				return false;
 			buffer[2] = '\\';
 			buffer[3] = 0;
 			++charLen;
@@ -329,7 +350,7 @@ namespace uba
 		if (fileName[0] == '~')
 		{
 			const char* homeDir = getenv("HOME");
-			if (!homeDir || !*homeDir)
+			if (!homeDir || !*homeDir || TStrlen(homeDir) + fileNameLen >= tmp.capacity)
 				return false;
 			tmp.Append(homeDir).EnsureEndsWithSlash().Append(fileName + 1, fileNameLen - 1);
 			fileName = tmp.data;
@@ -340,7 +361,8 @@ namespace uba
 		if (fileName[0] != '/')
 		{
 			UBA_ASSERTF(workingDir && *workingDir, "Need workingDir to fix path %s", fileName);
-			UBA_ASSERTF(workingDirCharLen < bufferCharCapacity, TC("Buffer overflow (Capacity %llu, workingDirCharLen %llu) fixing path %s with workingDir %s"), bufferCharCapacity, workingDirCharLen, fileName, workingDir);
+			if (workingDirCharLen >= bufferCharCapacity)
+				return false;
 			if (workingDir)
 			{
 				memcpy(buffer, workingDir, workingDirCharLen);
@@ -356,11 +378,15 @@ namespace uba
 			}
 		}
 		u64 len = fileNameLen;
-		UBA_ASSERTF(memPos + len + 1 <= bufferCharCapacity, TC("Buffer overflow (Capacity %llu, memPos %llu, len %llu) fixing path %s"), bufferCharCapacity, memPos, len, fileName);
+		if (fileName[len - 1] == '\"')
+			--len;
+		if (memPos + len + 1 > bufferCharCapacity)
+		{
+			buffer[memPos] = 0;
+			return false;
+		}
 		memcpy(buffer + memPos, fileName, len);
 		memPos += len;
-		if (buffer[memPos -1] == '\"')
-			--memPos;
 		buffer[memPos] = 0;
 		//printf("PATH: %s\n", buffer);
 		//fflush(stdout);
@@ -396,7 +422,14 @@ namespace uba
 						--write;
 					}
 					else
+					{
+						if (folderCount == sizeof_array(folders))
+						{
+							*write = 0;
+							return false;
+						}
 						folders[folderCount++] = write;
+					}
 					if (c == 0)
 						break;
 				}

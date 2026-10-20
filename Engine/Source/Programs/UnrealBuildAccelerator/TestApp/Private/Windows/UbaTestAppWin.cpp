@@ -270,6 +270,29 @@ static int VRunVerb(const wchar_t* arg)
 		_snwprintf_s(in, 1024, _TRUNCATE, L"%s\\f.txt", v); _snwprintf_s(want, 1024, _TRUNCATE, L"%s\\f.txt", sub); res |= finalPath(in, want);
 		return res;
 	}
+	if (VEq(arg,nL,L"longnames"))
+	{
+		int len = _wtoi(v);
+		wchar_t name[2048], ntName[2048], before[1024], after[1024];
+		if (len < 2 || len > 2000 || !GetCurrentDirectoryW(1024, before)) return VErr(L"longnames %s", v);
+		wmemset(name, L'x', len); name[len] = 0;
+		name[len - 1] = L'*';
+		WIN32_FIND_DATAW fd; HANDLE fh = FindFirstFileW(name, &fd);
+		if (fh != INVALID_HANDLE_VALUE) { FindClose(fh); return VErr(L"longnames FindFirstFileW succeeded"); }
+		name[len - 1] = L'x';
+		WIN32_FILE_ATTRIBUTE_DATA ad;
+		if (GetFileAttributesExW(name, GetFileExInfoStandard, &ad)) return VErr(L"longnames GetFileAttributesExW succeeded");
+		_snwprintf_s(ntName, 2048, _TRUNCATE, L"\\??\\%c:\\%s", before[0], name);
+		UNICODE_STRING us = { USHORT(wcslen(ntName)*sizeof(wchar_t)), USHORT(sizeof(ntName)), ntName };
+		OBJECT_ATTRIBUTES oa = { sizeof(oa), NULL, &us, OBJ_CASE_INSENSITIVE, NULL, NULL };
+		using NtQueryFullAttributesFileFunc = LONG NTAPI(POBJECT_ATTRIBUTES, void*);
+		auto ntQueryFullAttributesFile = (NtQueryFullAttributesFileFunc*)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryFullAttributesFile");
+		LARGE_INTEGER info[8];
+		if (!ntQueryFullAttributesFile || ntQueryFullAttributesFile(&oa, info) >= 0) return VErr(L"longnames NtQueryFullAttributesFile succeeded");
+		if (SetCurrentDirectoryW(name)) return VErr(L"longnames SetCurrentDirectoryW succeeded");
+		if (!GetCurrentDirectoryW(1024, after) || _wcsicmp(before, after) != 0) return VErr(L"longnames cwd changed to %s", after);
+		return 0;
+	}
 	if (VEq(arg,nL,L"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr(L"mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
 	return VErr(L"unknown verb %s", arg);
 }

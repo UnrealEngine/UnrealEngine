@@ -470,6 +470,33 @@ namespace uba
 				return runProcess(info);
 			}, TC("-vfsPathNames"));
 	}
+
+	static bool RunTestAppWithVfs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* localRoot, const tchar* arguments)
+	{
+		StackBinaryWriter<4096> roots;
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Lyra"));
+		roots.WriteString(localRoot);
+		RootsHandle rootsHandle = session.RegisterRoots(roots.GetData(), roots.GetPosition());
+		CHECK_TRUE(rootsHandle);
+		return RunTestApp(logger, workingDir, [&](ProcessStartInfo& info)
+			{
+				info.rootsHandle = rootsHandle;
+				return runProcess(info);
+			}, arguments);
+	}
+
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLocalDriveRoot)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, TC("Q:\\UbaVfsDriveRoot"), TC("isdir=Q:\\"));
+	}
+
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLongNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data, TC("longnames=1100"));
+	}
 #endif
 
 	bool RunSnapshotTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)

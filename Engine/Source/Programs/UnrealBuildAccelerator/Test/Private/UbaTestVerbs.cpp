@@ -48,6 +48,9 @@ namespace uba
 		static uba::TestRegistrar UBA_TEST_CONCAT(Verb##name##RemoteReg, __LINE__){ g_Verb, &UBA_TEST_CONCAT(Verb##name##RemoteNode, __LINE__) };
 
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
+	#if PLATFORM_WINDOWS
+	VN(LongNames,               TC("longnames=1100"))
+	#endif
 	#if PLATFORM_LINUX
 	VN(SessionTagOwner, TC("sessiontagowner=1"))
 	VN(CloneNamespace, TC("clonenamespace=success stat=/etc/hosts"))

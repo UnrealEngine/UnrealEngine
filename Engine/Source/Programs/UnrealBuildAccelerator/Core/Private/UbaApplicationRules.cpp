@@ -423,6 +423,15 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesClangTidyExe : public ApplicationRulesClangPlusPlusExe
+	{
+	public:
+		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
+		{
+			return DependencyCrawlerType_None;
+		}
+	};
+
 	class ApplicationRulesClangClExe : public ApplicationRulesClangPlusPlusExe
 	{
 		using Super = ApplicationRulesClangPlusPlusExe;
@@ -930,6 +939,9 @@ namespace uba
 			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
 			{ ApplicationHash(TC("dumpbin.exe")),				new ApplicationRulesDumpbin() },
+			{ ApplicationHash(TC("clang-tidy.exe")),			new ApplicationRulesClangTidyExe() },
+			{ 1741671757,										new ApplicationRulesClangTidyExe() },
+			{ 1377834792,										new ApplicationRulesClangTidyExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
@@ -947,6 +959,7 @@ namespace uba
 			{ 138829736,										new ApplicationRulesLldExePlatform2() },
 			{ 286314299,										new ApplicationRulesISPCExe() },
 			{ 3836757465,										new ApplicationRulesStageSplitMergeApplication() },
+			{ ApplicationHash(TC("clang-tidy")),				new ApplicationRulesClangTidyExe() },
 #endif
 			{ 0, nullptr }
 		};

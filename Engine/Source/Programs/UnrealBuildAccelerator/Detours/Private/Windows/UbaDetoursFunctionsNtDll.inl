@@ -759,7 +759,11 @@ NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 
 
 	StringBuffer<MaxPath> fixedName;
-	FixPath(fixedName, fileName);
+	if (!FixPath(fixedName, fileName))
+	{
+		DEBUG_LOG_DETOURED(L"NtQueryFullAttributesFile", L"(INVALID) (%.*s) -> STATUS_OBJECT_NAME_INVALID", fileName.count, fileName.data);
+		return STATUS_OBJECT_NAME_INVALID;
+	}
 
 	DevirtualizePath(fixedName);
 

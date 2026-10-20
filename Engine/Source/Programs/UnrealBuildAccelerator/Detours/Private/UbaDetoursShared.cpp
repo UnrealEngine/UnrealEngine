@@ -768,7 +768,7 @@ namespace uba
 
 	bool DevirtualizePath(StringBufferBase& path)
 	{
-		if (!g_vfsEntryCount)
+		if (!g_vfsEntryCount || !path.count)
 			return false;
 
 		SCOPED_READ_LOCK(g_vfsLock, vfsLock);
@@ -1352,6 +1352,19 @@ namespace uba
 
 #endif // !UBA_STUB_BUILD
 
+	#if PLATFORM_WINDOWS
+	static bool IsKnownDrive(tchar drive)
+	{
+		drive = ToLower(drive);
+		if (drive == ToLower(g_virtualWorkingDir[0]) || drive == g_systemRoot[0])
+			return true;
+		for (u32 i = 0; i != g_vfsEntryCount; ++i)
+			if (g_vfsEntries[i].local.count && drive == ToLower(g_vfsEntries[i].local.data[0]))
+				return true;
+		return false;
+	}
+	#endif
+
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool followSymlink, bool checkIfDir)
 	{
 		memset(&outAttr, 0, sizeof(FileAttributes));
@@ -1370,7 +1383,7 @@ namespace uba
 		u64 fileSize = InvalidValue;
 
 		#if PLATFORM_WINDOWS
-		if (fileName[1] == ':' && fileName[3] == 0 && (ToLower(fileName[0]) == ToLower(g_virtualWorkingDir[0]) || ToLower(fileName[0]) == g_systemRoot[0]))
+		if (fileName[1] == ':' && fileName[3] == 0 && IsKnownDrive(fileName[0]))
 		{
 			// This is the root of the drive.. let's just return it as a directory
 			outAttr.exists = true;

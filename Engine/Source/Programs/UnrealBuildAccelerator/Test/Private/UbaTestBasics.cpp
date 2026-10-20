@@ -220,11 +220,79 @@ namespace uba
 
 		auto TestPath = [&](const tchar* path) { return FixPath2(path, ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult); };
 
+		tchar longInput[3000];
+		auto MakeLongInput = [&](const tchar* prefix, u32 length)
+			{
+				u32 prefixLength = u32(TStrlen(prefix));
+				memcpy(longInput, prefix, prefixLength*sizeof(tchar));
+				for (u32 i = prefixLength; i != length; ++i)
+					longInput[i] = i % 32 == 31 ? ',' : 'x';
+				longInput[length] = 0;
+				return longInput;
+			};
+		auto MakeDeepInput = [&](u32 depth)
+			{
+				u32 length = 0;
+				for (u32 i = 0; i != depth; ++i)
+				{
+					longInput[length++] = 'a';
+					longInput[length++] = PathSeparator;
+				}
+				longInput[length++] = '.';
+				longInput[length++] = '.';
+				longInput[length] = 0;
+				return longInput;
+			};
+
 #if PLATFORM_WINDOWS
 		CHECK_TRUEF(FixPath2(TC("\"e:\\temp\""), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
 		CHECK_TRUEF(!(!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10 || TStrlen(buffer) != 10), TC("FixPath2 (2) failed"));
 		CHECK_TRUEF(!(!FixPath2(TC("Z:/UEVFS/Root/Engine/Binaries/Win64/UnrealEditor-InterchangeCore-Win64-Debug.pdb::"), 80, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 80 || TStrlen(buffer) != 80), TC("FixPath2 (2) failed"));
 		CHECK_TRUEF(!FixPath2(TC("'Small vector' optimization: store up to a small number of items on the stack"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (2) failed"));
+
+		{
+			tchar smallBuffer[512 + 1];
+			smallBuffer[512] = 'S';
+			lengthResult = 1;
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 2999), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult), TC("FixPath2 should fail when the input does not fit the buffer"));
+			CHECK_TRUEF(smallBuffer[512] == 'S', TC("FixPath2 wrote past the end of the buffer"));
+			CHECK_TRUEF(smallBuffer[511] == 0 && lengthResult == 0, TC("FixPath2 should leave a terminated buffer and a zero length when it fails"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:\\"), 511), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 511, TC("FixPath2 should fit an absolute path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:\\"), 512), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult), TC("FixPath2 should fail when the terminator does not fit the buffer"));
+			MakeLongInput(TC("c:\\"), 512)[511] = '\\';
+			CHECK_TRUEF(FixPath2(longInput, ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 511, TC("FixPath2 should fit a path when only its trailing backslash does not fit the buffer"));
+			MakeLongInput(TC("c:\\"), 512)[510] = '\\';
+			longInput[511] = '.';
+			CHECK_TRUEF(FixPath2(longInput, ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && lengthResult == 510, TC("FixPath2 should fit a path when only its trailing \\. does not fit the buffer"));
+
+			smallBuffer[0] = 'S';
+			CHECK_TRUEF(!FixPath2(TC("\""), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 512, &lengthResult) && smallBuffer[0] == 0, TC("FixPath2 should leave a terminated buffer when it fails before writing"));
+			CHECK_TRUEF(FixPath2(TC("."), ~0u, workingDir, TStrlen(workingDir), smallBuffer, TStrlen(workingDir), &lengthResult) && lengthResult == TStrlen(workingDir) - 1, TC("FixPath2 should fit . when the working dir fills the buffer"));
+			CHECK_TRUEF(!FixPath2(TC("."), ~0u, workingDir, TStrlen(workingDir), smallBuffer, TStrlen(workingDir) - 1, &lengthResult), TC("FixPath2 should fail when the working dir does not fit the buffer"));
+			smallBuffer[3] = 'S';
+			CHECK_TRUEF(!FixPath2(TC("."), ~0u, TC("C:\\"), 3, smallBuffer, 3, &lengthResult) && smallBuffer[3] == 'S', TC("FixPath2 should fail when the backslash of a drive root working dir does not fit the buffer"));
+			CHECK_TRUEF(!FixPath2(TC("c:\\"), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 3, &lengthResult) && smallBuffer[3] == 'S', TC("FixPath2 should fail when the backslash of a drive root does not fit the buffer"));
+			CHECK_TRUEF(FixPath2(TC("."), ~0u, TC("C:\\"), 3, smallBuffer, 4, &lengthResult) && lengthResult == 3 && Equals(smallBuffer, TC("C:\\")), TC("FixPath2 should fit a drive root working dir that fills the buffer"));
+			CHECK_TRUEF(FixPath2(TC("c:\\"), ~0u, workingDir, TStrlen(workingDir), smallBuffer, 4, &lengthResult) && lengthResult == 3 && Equals(smallBuffer, TC("c:\\")), TC("FixPath2 should fit a drive root that fills the buffer"));
+
+			tchar largeBuffer[2048];
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC(""), 1016), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 1023, TC("FixPath2 should fit a relative path that fills its internal buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 1017), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when the working dir and input exceed its internal buffer"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC(""), 100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, 100 + TStrlen(workingDir) + 1, &lengthResult) && lengthResult == 107, TC("FixPath2 should fit a relative path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC(""), 100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, 100 + TStrlen(workingDir), &lengthResult), TC("FixPath2 should fail when a relative path does not fit the buffer"));
+
+			const tchar* driveWorkingDir = TC("C:\\dev\\");
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:"), 1018), ~0u, driveWorkingDir, 7, largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 1023, TC("FixPath2 should fit a drive relative path that fills its internal buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:"), 1019), ~0u, driveWorkingDir, 7, largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a drive relative path exceeds its internal buffer"));
+			CHECK_TRUEF(FixPath2(MakeLongInput(TC("c:"), 100), ~0u, driveWorkingDir, 7, largeBuffer, 106, &lengthResult) && lengthResult == 105, TC("FixPath2 should fit a drive relative path that fills the buffer"));
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:"), 100), ~0u, driveWorkingDir, 7, largeBuffer, 105, &lengthResult), TC("FixPath2 should fail when a drive relative path does not fit the buffer"));
+
+			CHECK_TRUEF(!FixPath2(MakeLongInput(TC("c:\\x~"), 1500), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a path with ~ exceeds its internal buffer"));
+
+			CHECK_TRUEF(FixPath2(MakeDeepInput(100), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult) && lengthResult == 204, TC("FixPath2 should clean up .. in a deep path"));
+			CHECK_TRUEF(!FixPath2(MakeDeepInput(200), ~0u, workingDir, TStrlen(workingDir), largeBuffer, sizeof_array(largeBuffer), &lengthResult), TC("FixPath2 should fail when a path has more folders than it can clean up"));
+		}
+
 		#if 0
 		const tchar longPath[] = TC("c:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\Entity Framework Tools\\NuGet Packages");
 		tchar shortPath[MAX_PATH];
@@ -245,6 +313,19 @@ namespace uba
 		if (!FixPath2(TC("/usr/bin//clang++"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
 			return logger.Error(TC("FixPath2 should have failed"));
 		UBA_TEST_CHECK(!Contains(buffer, TC("//")), "Should not contain //");
+
+		u32 overflowLength = u32(sizeof_array(buffer) - TStrlen(workingDir));
+		lengthResult = 1;
+		CHECK_TRUEF(!TestPath(MakeLongInput(TC(""), overflowLength)), TC("FixPath2 should fail when the working dir and input do not fit the buffer"));
+		CHECK_TRUEF(TStrlen(buffer) < u64(sizeof_array(buffer)) && lengthResult == 0, TC("FixPath2 should leave a terminated buffer and a zero length when it fails"));
+		CHECK_TRUEF(TestPath(MakeLongInput(TC(""), overflowLength - 1)) && lengthResult == u32(sizeof_array(buffer) - 1), TC("FixPath2 should fit a relative path that fills the buffer"));
+		MakeLongInput(TC(""), overflowLength)[overflowLength - 1] = '\"';
+		CHECK_TRUEF(TestPath(longInput) && lengthResult == u32(sizeof_array(buffer) - 1), TC("FixPath2 should fit a path when only its trailing quote does not fit the buffer"));
+		buffer[0] = 'S';
+		CHECK_TRUEF(!TestPath(TC("\"")) && buffer[0] == 0, TC("FixPath2 should leave a terminated buffer when it fails before writing"));
+		CHECK_TRUEF(!TestPath(MakeLongInput(TC("~/"), 2999)), TC("FixPath2 should fail when the home dir and input exceed its internal buffer"));
+		CHECK_TRUEF(TestPath(MakeDeepInput(100)) && lengthResult == 206, TC("FixPath2 should clean up .. in a deep path"));
+		CHECK_TRUEF(!TestPath(MakeDeepInput(200)), TC("FixPath2 should fail when a path has more folders than it can clean up"));
 #endif
 
 		CHECK_TRUEF(FixPath2(TC("../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
