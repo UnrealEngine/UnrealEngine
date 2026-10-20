@@ -6,8 +6,9 @@
 // Outside WITH_EDITOR since the nodes need it at runtime.
 namespace Metasound::Experimental::ConfigurableTriggerNodes
 {
-	// Shared input ceiling for the configurable trigger nodes. The input tooltips state it, so update them with it.
+	// Shared input/output ceilings for the configurable trigger nodes. The input tooltips state it, so update them with it.
 	constexpr uint32 MaxInputs = 32;
+	constexpr uint32 MaxOutputs = 32;
 }
 
 #if WITH_EDITOR
@@ -71,6 +72,16 @@ namespace Metasound::Experimental
 	}
 
 	namespace ConfigurableTriggerOnValueChangeNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableTriggerSelectNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableTriggerSequenceNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}

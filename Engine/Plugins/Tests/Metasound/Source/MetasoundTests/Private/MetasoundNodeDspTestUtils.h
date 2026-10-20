@@ -312,6 +312,35 @@ namespace MetasoundNodeTestsPrivate
 				Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("In {0}"), TEXT("In"), NumInputs);
 			}
 
+			// Trigger Select and Trigger Sequence shipped "<Name> (N)" v1 for two to eight outputs, onto the configurable node's
+			// Outputs sub-interface. Only the indexed outputs are renamed.
+			constexpr int32 MinTriggerOutputs = 2;
+			constexpr int32 MaxTriggerOutputs = 8;
+
+			for (int32 NumOutputs = MinTriggerOutputs; NumOutputs <= MaxTriggerOutputs; ++NumOutputs)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = FString::Printf(TEXT("TriggerSelect%d"), NumOutputs);
+				Case.OldNode = AtVersion({ "UE", FName{ *FString::Printf(TEXT("Trigger Select (%d)"), NumOutputs) }, "" }, 1, 0);
+				Case.NewNode = AtHighestVersion({ "UE", "Trigger Select", "" });
+				Case.NewNode.SubInterfaceCounts.Add(TEXT("Outputs"), static_cast<uint32>(NumOutputs));
+				Case.VertexRemap.Outputs = MakeIndexedVertexRemap(TEXT("Out {0}"), TEXT("Out"), NumOutputs);
+
+				// A fuzzed Index is almost always out of range, which triggers nothing. The last output is the one a wrong
+				// count or remap loses first.
+				Case.PinnedInputs.Add({ TEXT("Index"), Metasound::FLiteral{ NumOutputs - 1 } });
+			}
+
+			for (int32 NumOutputs = MinTriggerOutputs; NumOutputs <= MaxTriggerOutputs; ++NumOutputs)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = FString::Printf(TEXT("TriggerSequence%d"), NumOutputs);
+				Case.OldNode = AtVersion({ "UE", FName{ *FString::Printf(TEXT("Trigger Sequence (%d)"), NumOutputs) }, "" }, 1, 0);
+				Case.NewNode = AtHighestVersion({ "UE", "Trigger Sequence", "" });
+				Case.NewNode.SubInterfaceCounts.Add(TEXT("Outputs"), static_cast<uint32>(NumOutputs));
+				Case.VertexRemap.Outputs = MakeIndexedVertexRemap(TEXT("Out {0}"), TEXT("Out"), NumOutputs);
+			}
+
 			return Result;
 		}();
 
