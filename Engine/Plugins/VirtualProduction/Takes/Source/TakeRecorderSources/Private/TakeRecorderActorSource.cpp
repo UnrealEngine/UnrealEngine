@@ -39,6 +39,7 @@
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "UObject/UnrealType.h"
 
 #include "TrackRecorders/IMovieSceneTrackRecorderFactory.h"
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
@@ -2035,6 +2036,89 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 	}
 }
 
+namespace UE::TakeRecorderActorSource::Private
+{
+
+static const FName AutoManageAttachmentName("bAutoManageAttachment");
+static const FName AutoAttachParentName("AutoAttachParent");
+static const FName AutoAttachSocketNameName("AutoAttachSocketName");
+
+/**
+ * Whether the component manages its own attachment, detaching while inactive and attaching to its AutoAttachParent on activation.
+ * Particle, Niagara and audio components each declare these properties with no common base, so they are found by reflection.
+ *
+ * @param InComponent	Component to inspect.
+ * @return True if the component has bAutoManageAttachment set.
+ */
+static bool IsAutoManagingAttachment(const USceneComponent& InComponent)
+{
+	const FBoolProperty* const AutoManageAttachmentProperty = FindFProperty<FBoolProperty>(InComponent.GetClass(), AutoManageAttachmentName);
+	return AutoManageAttachmentProperty && AutoManageAttachmentProperty->GetPropertyValue_InContainer(&InComponent);
+}
+
+/**
+ * Get the parent and socket an auto managed component attaches to on activation.
+ *
+ * @param InComponent		Component that manages its own attachment.
+ * @param OutSocketName		Set to the auto attach socket name.
+ * @return The auto attach parent, or nullptr if the component has none.
+ */
+static USceneComponent* GetAutoAttachParent(const USceneComponent& InComponent, FName& OutSocketName)
+{
+	const UClass* const ComponentClass = InComponent.GetClass();
+
+	OutSocketName = NAME_None;
+	if (const FNameProperty* const AutoAttachSocketNameProperty = FindFProperty<FNameProperty>(ComponentClass, AutoAttachSocketNameName))
+	{
+		OutSocketName = AutoAttachSocketNameProperty->GetPropertyValue_InContainer(&InComponent);
+	}
+
+	const FObjectPropertyBase* const AutoAttachParentProperty = FindFProperty<FObjectPropertyBase>(ComponentClass, AutoAttachParentName);
+	return AutoAttachParentProperty ? Cast<USceneComponent>(AutoAttachParentProperty->GetObjectPropertyValue_InContainer(&InComponent)) : nullptr;
+}
+
+/**
+ * Set the parent an auto managed component attaches to on activation.
+ *
+ * @param InComponent	Component that manages its own attachment.
+ * @param InParent		New auto attach parent.
+ */
+static void SetAutoAttachParent(USceneComponent& InComponent, USceneComponent* InParent)
+{
+	if (const FObjectPropertyBase* const AutoAttachParentProperty = FindFProperty<FObjectPropertyBase>(InComponent.GetClass(), AutoAttachParentName))
+	{
+		AutoAttachParentProperty->SetObjectPropertyValue_InContainer(&InComponent, InParent);
+	}
+}
+
+/**
+ * Find the Object Template's counterpart of a component of the recorded actor by comparing relative paths.
+ *
+ * @param InTemplate			Object Template to search.
+ * @param InRecordedActor		Actor being recorded.
+ * @param InRecordedComponent	Component to find the counterpart of.
+ * @return The template component with the same relative path, or nullptr if there is none, e.g. when the component belongs to another actor.
+ */
+static USceneComponent* FindTemplateComponent(const AActor& InTemplate, const AActor& InRecordedActor, const USceneComponent& InRecordedComponent)
+{
+	const FString RecordedRelativePath = InRecordedComponent.GetFullName(&InRecordedActor);
+
+	TInlineComponentArray<USceneComponent*> AllTemplateChildren;
+	InTemplate.GetComponents(AllTemplateChildren);
+
+	for (USceneComponent* Child : AllTemplateChildren)
+	{
+		if (Child && Child->GetFullName(&InTemplate) == RecordedRelativePath)
+		{
+			return Child;
+		}
+	}
+
+	return nullptr;
+}
+
+} // namespace UE::TakeRecorderActorSource::Private
+
 bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent* InComponent, UActorComponent*& OutComponent)
 {
 	check(InComponent);
@@ -2100,35 +2184,30 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	// Now we'll go through the process of duplicating the new component and updating our Object Template with it so that the bindings work after the fact.
 	USceneComponent* TemplateRoot = CachedObjectTemplate->GetRootComponent();
 	USceneComponent* AttachToComponent = nullptr;
+	FName AttachSocketName = NAME_None;
+	USceneComponent* TemplateAutoAttachParent = nullptr;
 
 	// If the new component is a Scene Component then we'll attach it to the correct parent.
 	USceneComponent* SceneComponent = Cast<USceneComponent>(InComponent);
 	if (SceneComponent)
 	{
 		USceneComponent* AttachParent = SceneComponent->GetAttachParent();
+		AttachSocketName = SceneComponent->GetAttachSocketName();
+
+		// Components that auto manage their attachment detach themselves while inactive and only keep their parent as their auto attach parent,
+		// which must also be remapped to the template or it would keep referencing the recorded actor.
+		FName AutoAttachSocketName = NAME_None;
+		USceneComponent* AutoAttachParent = UE::TakeRecorderActorSource::Private::IsAutoManagingAttachment(*SceneComponent)
+			? UE::TakeRecorderActorSource::Private::GetAutoAttachParent(*SceneComponent, AutoAttachSocketName)
+			: nullptr;
+		if (AutoAttachParent)
+		{
+			TemplateAutoAttachParent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AutoAttachParent);
+		}
+
 		if (AttachParent != nullptr)
 		{
-			// Get the path to the parent component so we can find the matching path in the template.
-			FString ParentRelativePath = AttachParent->GetFullName(Target.Get());
-
-			TInlineComponentArray<USceneComponent*> AllTemplateChildren;
-			CachedObjectTemplate->GetComponents(AllTemplateChildren);
-
-			for (USceneComponent* Child : AllTemplateChildren)
-			{
-				if (Child == nullptr)
-				{
-					continue;
-				}
-
-				FString ChildRelativePath = Child->GetFullName(CachedObjectTemplate.Get());
-
-				if (ParentRelativePath == ChildRelativePath)
-				{
-					AttachToComponent = Child;
-					break;
-				}
-			}
+			AttachToComponent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AttachParent);
 
 			if (!AttachToComponent)
 			{
@@ -2137,6 +2216,11 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 				
 				AttachToComponent = CachedObjectTemplate->GetRootComponent();
 			}
+		}
+		else if (TemplateAutoAttachParent)
+		{
+			AttachToComponent = TemplateAutoAttachParent;
+			AttachSocketName = AutoAttachSocketName;
 		}
 	}
 
@@ -2150,7 +2234,15 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	if (SceneComponent && AttachToComponent && OutComponent->IsA<USceneComponent>())
 	{
 		USceneComponent* NewSceneComponent = Cast<USceneComponent>(OutComponent);
-		NewSceneComponent->AttachToComponent(AttachToComponent, FAttachmentTransformRules::KeepRelativeTransform, SceneComponent->GetAttachSocketName());
+		NewSceneComponent->AttachToComponent(AttachToComponent, FAttachmentTransformRules::KeepRelativeTransform, AttachSocketName);
+	}
+
+	if (TemplateAutoAttachParent)
+	{
+		if (USceneComponent* NewSceneComponent = Cast<USceneComponent>(OutComponent))
+		{
+			UE::TakeRecorderActorSource::Private::SetAutoAttachParent(*NewSceneComponent, TemplateAutoAttachParent);
+		}
 	}
 
 	// Update our Object Template with a reference to our component
