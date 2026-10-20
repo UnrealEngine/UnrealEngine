@@ -5,9 +5,11 @@
 #include "Customizations/NiagaraComponentDetails.h"
 #include "DetailTreeNode.h"
 #include "Diff/NiagaraDiffTypes.h"
+#include "EditorViewportClient.h"
 #include "IDetailTreeNode.h"
 #include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
+#include "NiagaraComponent.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraSystem.h"
 #include "PropertyEditorModule.h"
@@ -19,8 +21,12 @@
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "ViewModels/Stack/NiagaraStackItem.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
+#include "UObject/Package.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/SNiagaraSimCacheViewport.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -34,6 +40,8 @@ namespace SNiagaraSystemDiffStackPanePrivate
 
 	// Parents of a changed row get its colour at this strength, so collapsed items still show they contain changes.
 	constexpr float ParentMarkerOpacity = 0.4f;
+
+	constexpr float PreviewCameraDistance = 600.0f;
 
 	TOptional<FLinearColor> GetKindColor(ENiagaraDiffKind Kind, bool bIsOldSide)
 	{
@@ -124,16 +132,24 @@ void SNiagaraSystemDiffStackPane::Construct(const FArguments& InArgs)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.0f)
 		[
-			SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(2.0f)
+			SNew(SSplitter).Orientation(Orient_Vertical)
+			+ SSplitter::Slot().Value(0.4f)
 			[
-				SAssignNew(ContentSwitcher, SWidgetSwitcher)
-				+ SWidgetSwitcher::Slot()
+				SAssignNew(PreviewContainer, SBox).Visibility(EVisibility::Collapsed)
+			]
+			+ SSplitter::Slot().Value(0.6f)
+			[
+				SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder")).Padding(2.0f)
 				[
-					FNiagaraEditorModule::Get().GetWidgetProvider()->CreateStackView(*SelectionStackViewModel)
-				]
-				+ SWidgetSwitcher::Slot()
-				[
-					MakeUserParametersView(*InArgs._System)
+					SAssignNew(ContentSwitcher, SWidgetSwitcher)
+					+ SWidgetSwitcher::Slot()
+					[
+						FNiagaraEditorModule::Get().GetWidgetProvider()->CreateStackView(*SelectionStackViewModel)
+					]
+					+ SWidgetSwitcher::Slot()
+					[
+						MakeUserParametersView(*InArgs._System)
+					]
 				]
 			]
 		]
@@ -144,6 +160,7 @@ void SNiagaraSystemDiffStackPane::Construct(const FArguments& InArgs)
 
 SNiagaraSystemDiffStackPane::~SNiagaraSystemDiffStackPane()
 {
+	SetPreviewEnabled(false);
 	if (SystemViewModel.IsValid())
 	{
 		SystemViewModel->Cleanup();
@@ -252,6 +269,73 @@ void SNiagaraSystemDiffStackPane::MarkChanges(const FNiagaraDiffEntry& Root, boo
 	}
 
 	SystemViewModel->GetSelectionViewModel()->GetSelectionStackViewModel()->OnGetRowHighlightColor().BindSP(this, &SNiagaraSystemDiffStackPane::GetChangeColor);
+}
+
+void SNiagaraSystemDiffStackPane::SetPreviewEnabled(bool bEnabled)
+{
+	using namespace SNiagaraSystemDiffStackPanePrivate;
+
+	if (bEnabled == PreviewViewport.IsValid() || !PreviewContainer.IsValid())
+	{
+		return;
+	}
+
+	if (!bEnabled)
+	{
+		PreviewViewport->SetPreviewComponent(nullptr);
+		if (UNiagaraComponent* Component = PreviewComponent.Get())
+		{
+			Component->DestroyComponent();
+		}
+		PreviewComponent.Reset();
+		PreviewViewport.Reset();
+		PreviewContainer->SetContent(SNullWidget::NullWidget);
+		PreviewContainer->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+
+	// Simulates the pane's isolated copy, never the diffed asset, with the same component setup as the system editor's preview.
+	UNiagaraSystem& System = SystemViewModel->GetSystem();
+	if (!System.IsReadyToRun())
+	{
+		System.RequestCompile(false);
+	}
+	UNiagaraComponent* Component = NewObject<UNiagaraComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	Component->CastShadow = 1;
+	Component->bCastDynamicShadow = 1;
+	Component->SetAllowScalability(false);
+	Component->SetForceSolo(true);
+	Component->SetRandomSeedOffset(0);
+	Component->SetAsset(&System);
+	Component->Activate(true);
+	PreviewComponent = Component;
+
+	PreviewViewport = SNew(SNiagaraSimCacheViewport);
+	PreviewViewport->SetPreviewComponent(Component);
+	PreviewViewport->GetViewportClient()->SetViewLocationForOrbiting(FVector::ZeroVector, PreviewCameraDistance);
+	PreviewContainer->SetContent(PreviewViewport.ToSharedRef());
+	PreviewContainer->SetVisibility(EVisibility::Visible);
+}
+
+void SNiagaraSystemDiffStackPane::SetPreviewPaused(bool bPaused)
+{
+	if (UNiagaraComponent* Component = PreviewComponent.Get())
+	{
+		Component->SetPaused(bPaused);
+	}
+}
+
+void SNiagaraSystemDiffStackPane::RestartPreview()
+{
+	if (UNiagaraComponent* Component = PreviewComponent.Get())
+	{
+		Component->ResetSystem();
+	}
+}
+
+TSharedPtr<FEditorViewportClient> SNiagaraSystemDiffStackPane::GetPreviewViewportClient() const
+{
+	return PreviewViewport.IsValid() ? PreviewViewport->GetViewportClient() : nullptr;
 }
 
 TOptional<FLinearColor> SNiagaraSystemDiffStackPane::GetChangeColor(const UNiagaraStackEntry& StackEntry) const

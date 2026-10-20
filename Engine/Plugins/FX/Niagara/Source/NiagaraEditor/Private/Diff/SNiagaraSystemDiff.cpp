@@ -5,6 +5,7 @@
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
+#include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/PackageName.h"
@@ -343,6 +344,42 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 				SNew(STextBlock).Text(LOCTEXT("ShowCosmetic", "Show cosmetic changes"))
 			]
 		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked(this, &SNiagaraSystemDiff::GetPreviewState)
+			.OnCheckStateChanged(this, &SNiagaraSystemDiff::OnPreviewChanged)
+			.ToolTipText(LOCTEXT("PreviewTooltip", "Play both versions side by side. Off by default because it compiles and simulates both systems.\nBoth use the project's current materials, meshes and other referenced assets, and emitters that aren't deterministic can differ between runs."))
+			[
+				SNew(STextBlock).Text(LOCTEXT("Preview", "Preview"))
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(this, &SNiagaraSystemDiff::GetPausePreviewText)
+			.OnClicked(this, &SNiagaraSystemDiff::TogglePreviewPaused)
+			.Visibility(this, &SNiagaraSystemDiff::GetPreviewControlsVisibility)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("RestartPreview", "Restart"))
+			.ToolTipText(LOCTEXT("RestartPreviewTooltip", "Restart both previews together."))
+			.OnClicked(this, &SNiagaraSystemDiff::RestartPreview)
+			.Visibility(this, &SNiagaraSystemDiff::GetPreviewControlsVisibility)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked(this, &SNiagaraSystemDiff::GetLinkPreviewCamerasState)
+			.OnCheckStateChanged(this, &SNiagaraSystemDiff::OnLinkPreviewCamerasChanged)
+			.Visibility(this, &SNiagaraSystemDiff::GetPreviewControlsVisibility)
+			.ToolTipText(LOCTEXT("LinkPreviewCamerasTooltip", "Move both preview cameras together."))
+			[
+				SNew(STextBlock).Text(LOCTEXT("LinkPreviewCameras", "Link cameras"))
+			]
+		]
 		+ SHorizontalBox::Slot().FillWidth(1.0f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(STextBlock).Text(this, &SNiagaraSystemDiff::GetSummaryText)
@@ -477,6 +514,124 @@ void SNiagaraSystemDiff::OnShowCosmeticChanged(ECheckBoxState NewState)
 {
 	bShowCosmetic = NewState == ECheckBoxState::Checked;
 	RefreshTree();
+}
+
+ECheckBoxState SNiagaraSystemDiff::GetPreviewState() const
+{
+	return bPreviewEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SNiagaraSystemDiff::OnPreviewChanged(ECheckBoxState NewState)
+{
+	bPreviewEnabled = NewState == ECheckBoxState::Checked;
+	bPreviewPaused = false;
+	OldPane->SetPreviewEnabled(bPreviewEnabled);
+	NewPane->SetPreviewEnabled(bPreviewEnabled);
+	StartPreviewCameraSync();
+}
+
+ECheckBoxState SNiagaraSystemDiff::GetLinkPreviewCamerasState() const
+{
+	return bLinkPreviewCameras ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SNiagaraSystemDiff::OnLinkPreviewCamerasChanged(ECheckBoxState NewState)
+{
+	bLinkPreviewCameras = NewState == ECheckBoxState::Checked;
+	StartPreviewCameraSync();
+}
+
+void SNiagaraSystemDiff::StartPreviewCameraSync()
+{
+	if (!bPreviewEnabled || !bLinkPreviewCameras || PreviewCameraSyncTimer.IsValid())
+	{
+		return;
+	}
+	const TSharedPtr<FEditorViewportClient> OldClient = OldPane->GetPreviewViewportClient();
+	const TSharedPtr<FEditorViewportClient> NewClient = NewPane->GetPreviewViewportClient();
+	if (!OldClient.IsValid() || !NewClient.IsValid())
+	{
+		return;
+	}
+
+	// The cameras may have drifted apart while unlinked, so the new side snaps to the old one before following either.
+	LastPreviewCameraLocation = OldClient->GetViewLocation();
+	LastPreviewCameraRotation = OldClient->GetViewRotation();
+	LastPreviewCameraLookAt = OldClient->GetLookAtLocation();
+	NewClient->SetViewLocation(LastPreviewCameraLocation);
+	NewClient->SetViewRotation(LastPreviewCameraRotation);
+	NewClient->SetLookAtLocation(LastPreviewCameraLookAt);
+	NewClient->Invalidate();
+	PreviewCameraSyncTimer = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SNiagaraSystemDiff::SyncPreviewCameras));
+}
+
+EVisibility SNiagaraSystemDiff::GetPreviewControlsVisibility() const
+{
+	return bPreviewEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SNiagaraSystemDiff::GetPausePreviewText() const
+{
+	return bPreviewPaused ? LOCTEXT("ResumePreview", "Resume") : LOCTEXT("PausePreview", "Pause");
+}
+
+FReply SNiagaraSystemDiff::TogglePreviewPaused()
+{
+	bPreviewPaused = !bPreviewPaused;
+	OldPane->SetPreviewPaused(bPreviewPaused);
+	NewPane->SetPreviewPaused(bPreviewPaused);
+	return FReply::Handled();
+}
+
+FReply SNiagaraSystemDiff::RestartPreview()
+{
+	// Resetting a component also unpauses it.
+	bPreviewPaused = false;
+	OldPane->RestartPreview();
+	NewPane->RestartPreview();
+	return FReply::Handled();
+}
+
+bool SNiagaraSystemDiff::HasPreviewCameraMoved(const FEditorViewportClient& ViewportClient) const
+{
+	if (!ViewportClient.GetViewLocation().Equals(LastPreviewCameraLocation))
+	{
+		return true;
+	}
+	if (!ViewportClient.GetViewRotation().Equals(LastPreviewCameraRotation))
+	{
+		return true;
+	}
+	return !ViewportClient.GetLookAtLocation().Equals(LastPreviewCameraLookAt);
+}
+
+EActiveTimerReturnType SNiagaraSystemDiff::SyncPreviewCameras(double InCurrentTime, float InDeltaTime)
+{
+	const TSharedPtr<FEditorViewportClient> OldClient = OldPane->GetPreviewViewportClient();
+	const TSharedPtr<FEditorViewportClient> NewClient = NewPane->GetPreviewViewportClient();
+	if (!bPreviewEnabled || !bLinkPreviewCameras || !OldClient.IsValid() || !NewClient.IsValid())
+	{
+		PreviewCameraSyncTimer.Reset();
+		return EActiveTimerReturnType::Stop;
+	}
+
+	// Whichever camera moved since the last sync leads; the other follows.
+	const bool bOldMoved = HasPreviewCameraMoved(*OldClient);
+	const bool bNewMoved = HasPreviewCameraMoved(*NewClient);
+	if (!bOldMoved && !bNewMoved)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+	const TSharedPtr<FEditorViewportClient> Leader = bOldMoved ? OldClient : NewClient;
+	const TSharedPtr<FEditorViewportClient> Follower = bOldMoved ? NewClient : OldClient;
+	LastPreviewCameraLocation = Leader->GetViewLocation();
+	LastPreviewCameraRotation = Leader->GetViewRotation();
+	LastPreviewCameraLookAt = Leader->GetLookAtLocation();
+	Follower->SetViewLocation(LastPreviewCameraLocation);
+	Follower->SetViewRotation(LastPreviewCameraRotation);
+	Follower->SetLookAtLocation(LastPreviewCameraLookAt);
+	Follower->Invalidate();
+	return EActiveTimerReturnType::Continue;
 }
 
 #undef LOCTEXT_NAMESPACE

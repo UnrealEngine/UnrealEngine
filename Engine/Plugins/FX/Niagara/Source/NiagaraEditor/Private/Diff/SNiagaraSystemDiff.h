@@ -8,6 +8,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
+class FEditorViewportClient;
 class SNiagaraSystemDiffStackPane;
 class UNiagaraSystem;
 
@@ -57,6 +58,19 @@ private:
 	ECheckBoxState GetShowCosmeticState() const;
 	void OnShowCosmeticChanged(ECheckBoxState NewState);
 
+	ECheckBoxState GetPreviewState() const;
+	void OnPreviewChanged(ECheckBoxState NewState);
+	EVisibility GetPreviewControlsVisibility() const;
+	FText GetPausePreviewText() const;
+	FReply TogglePreviewPaused();
+	FReply RestartPreview();
+	ECheckBoxState GetLinkPreviewCamerasState() const;
+	void OnLinkPreviewCamerasChanged(ECheckBoxState NewState);
+	void StartPreviewCameraSync();
+	/** Compares against the camera both previews had at the last sync. */
+	bool HasPreviewCameraMoved(const FEditorViewportClient& ViewportClient) const;
+	EActiveTimerReturnType SyncPreviewCameras(double InCurrentTime, float InDeltaTime);
+
 	TObjectPtr<UNiagaraSystem> OldSystem;
 	TObjectPtr<UNiagaraSystem> NewSystem;
 
@@ -74,5 +88,12 @@ private:
 	TSharedPtr<STreeView<FEntryRef>> TreeView;
 	int32 NumCosmeticDifferences = 0;
 	int32 NumDifferences = 0;
+	TSharedPtr<FActiveTimerHandle> PreviewCameraSyncTimer;
+	FVector LastPreviewCameraLocation = FVector::ZeroVector;
+	FVector LastPreviewCameraLookAt = FVector::ZeroVector;
+	FRotator LastPreviewCameraRotation = FRotator::ZeroRotator;
+	bool bLinkPreviewCameras = true;
+	bool bPreviewEnabled = false;
+	bool bPreviewPaused = false;
 	bool bShowCosmetic = false;
 };

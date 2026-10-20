@@ -5,9 +5,12 @@
 #include "AdvancedPreviewScene.h"
 #include "ViewModels/NiagaraSimCacheViewModel.h"
 #include "SEditorViewportToolBarMenu.h"
-#include "SNiagaraSimCacheViewportToolbar.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEditorCommands.h"
+#include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+
+#define LOCTEXT_NAMESPACE "SNiagaraSimCacheViewport"
 
 //////////////////////////////////////////////////////////////////////////
 // Viewport Client
@@ -115,6 +118,16 @@ void SNiagaraSimCacheViewport::Tick(const FGeometry& AllottedGeometry, const dou
                                     const float InDeltaTime)
 {
 	SEditorViewport::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bIsViewTransitioning && !Client->GetViewTransform().IsPlaying())
+	{
+		if (bShouldActivateOrbitAfterTransitioning)
+		{
+			SimCacheViewportClient->ToggleOrbitCamera(true);
+		}
+		bShouldActivateOrbitAfterTransitioning = false;
+		bIsViewTransitioning = false;
+	}
 }
 
 void SNiagaraSimCacheViewport::SetPreviewComponent(UNiagaraComponent* NewPreviewComponent)
@@ -166,7 +179,46 @@ TSharedRef<FEditorViewportClient> SNiagaraSimCacheViewport::MakeEditorViewportCl
 
 TSharedPtr<SWidget> SNiagaraSimCacheViewport::BuildViewportToolbar()
 {
-	return SNew(SNiagaraSimCacheViewportToolbar, SharedThis(this));
+	// Registered once and shared by every viewport of this type, matching the system editor's viewport toolbar.
+	const FName ViewportToolbarName = "NiagaraSimCacheViewport.ViewportToolbar";
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
+	{
+		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ViewportToolbarMenu->StyleName = "ViewportToolbar";
+		ViewportToolbarMenu->AddSection("Left");
+
+		FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
+		RightSection.Alignment = EToolMenuSectionAlign::Last;
+
+		RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowLensControls()));
+		UToolMenu* const CameraSubmenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera"));
+		CameraSubmenu->AddDynamicSection(
+			"NiagaraCameraExtensionDynamicSection",
+			FNewToolMenuDelegate::CreateLambda(
+				[](UToolMenu* InDynamicMenu)
+				{
+					InDynamicMenu->FindOrAddSection("NavigationOptions", LOCTEXT("NavigationOptionsLabel", "Navigation Options")).AddMenuEntry(FNiagaraEditorCommands::Get().ToggleOrbit);
+				}
+			)
+		);
+
+		// The view modes submenu expects its menu to be registered under the shared view parent first.
+		const FName ViewParentMenuName = "UnrealEd.ViewportToolbar.View";
+		if (!UToolMenus::Get()->IsMenuRegistered(ViewParentMenuName))
+		{
+			UToolMenus::Get()->RegisterMenu(ViewParentMenuName);
+		}
+		UToolMenus::Get()->RegisterMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "ViewModes"), ViewParentMenuName);
+		RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+		RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+	}
+
+	FToolMenuContext ViewportToolbarContext;
+	ViewportToolbarContext.AppendCommandList(GetCommandList());
+	UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
+	ContextObject->Viewport = SharedThis(this);
+	ViewportToolbarContext.AddObject(ContextObject);
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 EVisibility SNiagaraSimCacheViewport::OnGetViewportContentVisibility() const
@@ -199,10 +251,21 @@ void SNiagaraSimCacheViewport::BindCommands()
 
 void SNiagaraSimCacheViewport::OnFocusViewportToSelection()
 {
-	SEditorViewport::OnFocusViewportToSelection();
+	if (PreviewComponent != nullptr)
+	{
+		// A focus during a transition finds orbit already turned off, so keep the state saved by the first.
+		if (!bIsViewTransitioning)
+		{
+			bShouldActivateOrbitAfterTransitioning = SimCacheViewportClient->ShouldOrbitCamera();
+		}
+		Client->FocusViewportOnBox(PreviewComponent->Bounds.GetBox());
+		bIsViewTransitioning = true;
+	}
 }
 
 bool SNiagaraSimCacheViewport::IsVisible() const
 {
 	return SEditorViewport::IsVisible();
 }
+
+#undef LOCTEXT_NAMESPACE

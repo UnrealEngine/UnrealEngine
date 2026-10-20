@@ -9,9 +9,13 @@
 
 class FActiveTimerHandle;
 class FDetailTreeNode;
+class FEditorViewportClient;
 class FNiagaraSystemViewModel;
 class IDetailsView;
+class SBox;
+class SNiagaraSimCacheViewport;
 class SWidgetSwitcher;
+class UNiagaraComponent;
 class UNiagaraStackEntry;
 class UNiagaraSystem;
 
@@ -34,6 +38,13 @@ public:
 	/** Colours the rows of every difference that exists on this side, and marks their parents more faintly. */
 	void MarkChanges(const FNiagaraDiffEntry& Root, bool bIsOldSide);
 
+	/** Simulates this side's copy of the system in a viewport above the stack; nothing is built or run until enabled. */
+	void SetPreviewEnabled(bool bEnabled);
+	void SetPreviewPaused(bool bPaused);
+	void RestartPreview();
+	/** Null while the preview is off. */
+	TSharedPtr<FEditorViewportClient> GetPreviewViewportClient() const;
+
 private:
 	TOptional<FLinearColor> GetChangeColor(const UNiagaraStackEntry& StackEntry) const;
 
@@ -53,6 +64,9 @@ private:
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
 	TMap<TObjectKey<UNiagaraStackEntry>, FLinearColor> ChangeColors;
 	TSharedPtr<SWidgetSwitcher> ContentSwitcher;
+	TSharedPtr<SBox> PreviewContainer;
+	TSharedPtr<SNiagaraSimCacheViewport> PreviewViewport;
+	TWeakObjectPtr<UNiagaraComponent> PreviewComponent;
 	TSharedPtr<IDetailsView> UserParametersDetailsView;
 	FName HighlightedUserParameter;
 	TWeakPtr<FDetailTreeNode> HighlightedUserParameterNode;

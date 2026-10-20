@@ -55,4 +55,8 @@ private:
 	TSharedPtr<class FNiagaraSimCacheViewportClient> SimCacheViewportClient;
 
 	TObjectPtr<UNiagaraComponent> PreviewComponent = nullptr;
+
+	/** Focusing turns orbit off, so it's restored once the camera transition ends. */
+	bool bIsViewTransitioning = false;
+	bool bShouldActivateOrbitAfterTransitioning = false;
 };
