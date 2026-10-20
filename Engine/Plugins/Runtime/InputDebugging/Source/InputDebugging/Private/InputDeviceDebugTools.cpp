@@ -10,6 +10,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/InputDeviceProperties.h"
+#include "HAL/InputThread.h"
 
 #if WITH_EDITOR
 #include "Settings/LevelEditorPlaySettings.h"
@@ -82,6 +83,7 @@ void FInputDeviceDebugTools::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const F
 {
 	static const FName NAME_DeviceProperty("DeviceProperty");
 	static const FName NAME_HardwareDevice("Devices");
+	static const FName NAME_InputThread("InputThread");
 
 	if (Canvas)
 	{
@@ -94,7 +96,109 @@ void FInputDeviceDebugTools::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const F
 		{
 			OnShowDebugHardwareDevices(Canvas);
 		}
+
+		if (HUD->ShouldDisplayDebug(NAME_InputThread))
+		{
+			OnShowDebugInputThread(Canvas);
+		}
 	}
+}
+
+void FInputDeviceDebugTools::OnShowDebugInputThread(UCanvas* Canvas)
+{
+	FDisplayDebugManager& DisplayDebugManager = Canvas->DisplayDebugManager;
+	DisplayDebugManager.SetFont(GEngine->GetMediumFont());
+
+	const FInputThreadDebugState State = FInputThread::GetDebugState();
+
+	DisplayDebugManager.SetDrawColor(FColor::Orange);
+	DisplayDebugManager.DrawString(TEXT("Input Thread"));
+
+	// The thread.
+	if (State.bThreadRunning)
+	{
+		DisplayDebugManager.SetDrawColor(FColor::Green);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Thread: running, input.Thread.Hz %d"), State.TickHz));
+	}
+	else
+	{
+		DisplayDebugManager.SetDrawColor(FColor::Red);
+		DisplayDebugManager.DrawString(State.bThreadWanted
+			? TEXT("Thread: STOPPED (input.UseInputThread is on, but this process does not allow the thread)")
+			: TEXT("Thread: STOPPED (input.UseInputThread 0)"));
+		DisplayDebugManager.SetDrawColor(FColor::Silver);
+		DisplayDebugManager.DrawString(TEXT("The game thread polls every device each frame; async input consumers receive nothing."));
+		return;
+	}
+
+	// What its polling is doing, and why.
+	switch (State.PollMode)
+	{
+	case EInputThreadPollMode::Polling:
+		DisplayDebugManager.SetDrawColor(FColor::Green);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Polling: POLLING at %d Hz (%d polls/s)"), State.TickHz, State.InputThreadPollsPerSecond));
+		break;
+	case EInputThreadPollMode::Paused:
+		DisplayDebugManager.SetDrawColor(FColor::Yellow);
+		DisplayDebugManager.DrawString(TEXT("Polling: PAUSED (the game thread polls the devices before every frame's drain)"));
+		break;
+	case EInputThreadPollMode::WatchdogPolling:
+		DisplayDebugManager.SetDrawColor(FColor::Magenta);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Polling: PAUSED, hitch watchdog polling in place of a stalled game thread (%d watchdog polls/s)"), State.WatchdogPollsPerSecond));
+		break;
+	default:
+		DisplayDebugManager.SetDrawColor(FColor::Red);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Polling: %s"), LexToString(State.PollMode)));
+		break;
+	}
+
+	if (State.ForcedPollState != EInputThreadForcedPollState::None)
+	{
+		DisplayDebugManager.SetDrawColor(FColor::Red);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("	 FORCED %s by input.Thread.ForcePollState; the pause requests below are ignored"), LexToString(State.ForcedPollState)));
+	}
+
+	if (State.PauseRequests.IsEmpty())
+	{
+		DisplayDebugManager.SetDrawColor(FColor::White);
+		DisplayDebugManager.DrawString(TEXT("	 Pause requests: none"));
+	}
+	else
+	{
+		DisplayDebugManager.SetDrawColor(FColor::White);
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("	 Pause requests (%d):"), State.PauseRequests.Num()));
+		for (const FInputThreadPollPauseRequest& Request : State.PauseRequests)
+		{
+			DisplayDebugManager.SetDrawColor(FColor::Yellow);
+			DisplayDebugManager.DrawString(Request.Count > 1
+				? FString::Printf(TEXT("	 	 %s x%d"), *Request.Reason.ToString(), Request.Count)
+				: FString::Printf(TEXT("	 	 %s"), *Request.Reason.ToString()));
+		}
+	}
+
+	// The game thread's polling against the frame-rate pause.
+	DisplayDebugManager.SetDrawColor(FColor::White);
+	if (State.PauseAtGameThreadHz > 0)
+	{
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Game thread: %.1f Hz median; pauses the thread at %d Hz (%s), resumes below %d Hz"),
+			State.GameThreadMedianHz, State.PauseAtGameThreadHz,
+			State.bPauseThresholdFromTickHz ? TEXT("input.Thread.Hz - 1") : TEXT("input.Thread.PauseAtGameThreadHz"),
+			State.ResumeBelowGameThreadHz));
+	}
+	else
+	{
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("Game thread: %.1f Hz median; frame-rate pause off (input.Thread.PauseAtGameThreadHz 0)"), State.GameThreadMedianHz));
+	}
+
+	// Drawn by the game thread, so its own last poll is always this frame's; only the input thread's is informative here.
+	DisplayDebugManager.SetDrawColor(FColor::Silver);
+	DisplayDebugManager.DrawString(State.LastInputThreadPollAgeSeconds >= 0.0
+		? FString::Printf(TEXT("	 Last input thread poll: %.1f ms ago; %d polls/s, %d of them watchdog polls"), State.LastInputThreadPollAgeSeconds * 1000.0, State.InputThreadPollsPerSecond, State.WatchdogPollsPerSecond)
+		: FString(TEXT("	 Last input thread poll: never")));
+
+	DisplayDebugManager.DrawString(State.bHitchWatchdogEnabled
+		? FString::Printf(TEXT("	 Hitch watchdog: on (input.Thread.HitchWatchdog); polls once the game thread goes %.1f ms without a poll"), State.HitchWatchdogGraceSeconds * 1000.0)
+		: FString(TEXT("	 Hitch watchdog: OFF (input.Thread.HitchWatchdog 0); a paused thread never polls")));
 }
 
 void FInputDeviceDebugTools::OnShowDebugDeviceProperties(UCanvas* Canvas)
@@ -110,7 +214,7 @@ void FInputDeviceDebugTools::OnShowDebugDeviceProperties(UCanvas* Canvas)
 	if (!System)
 	{
 		DisplayDebugManager.SetDrawColor(FColor::Red);
-		DisplayDebugManager.DrawString(TEXT("\t\tUInputDeviceSubsystem is not initalized!"));
+		DisplayDebugManager.DrawString(TEXT("\t\tUInputDeviceSubsystem is not initialized!"));
 		return;
 	}
 
@@ -181,7 +285,7 @@ void FInputDeviceDebugTools::OnShowDebugHardwareDevices(UCanvas* Canvas)
 	if (!System)
 	{
 		DisplayDebugManager.SetDrawColor(FColor::Red);
-		DisplayDebugManager.DrawString(TEXT("UInputDeviceSubsystem is not initalized!"));
+		DisplayDebugManager.DrawString(TEXT("UInputDeviceSubsystem is not initialized!"));
 		return;
 	}	
 

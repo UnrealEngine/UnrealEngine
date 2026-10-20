@@ -42,6 +42,9 @@ private:
 
 	static void OnShowDebugHardwareDevices(UCanvas* Canvas);
 
+	/** ShowDebug InputThread: whether the input thread runs, whether and why its polling is paused, and how the game thread's polling compares. */
+	static void OnShowDebugInputThread(UCanvas* Canvas);
+
 	/** Log all the platform's currently available FHardwareDeviceIdentifier  */
 	void ListAllKnownHardwareDeviceIdentifier(const TArray<FString>& Args, UWorld* World);
 
