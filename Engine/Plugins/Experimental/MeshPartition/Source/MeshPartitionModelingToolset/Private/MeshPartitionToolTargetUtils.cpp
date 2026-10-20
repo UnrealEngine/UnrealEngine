@@ -3,6 +3,7 @@
 #include "MeshPartitionToolTargetUtils.h"
 
 #include "Async/ParallelFor.h"
+#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
@@ -13,6 +14,7 @@
 #include "MeshSculptLayersManagerAPI.h" // IMeshSculptLayersManager
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
+#include "Operations/MeshResolveTJunctions.h"
 
 namespace UE::MeshPartition
 {
@@ -24,6 +26,10 @@ namespace MeshPartitionToolTargetUtilsLocals
 		TEXT("MeshPartition.MultiSectionToolTarget.AllowSingleObject"),
 		bAllowForSingleObject,
 		TEXT("Determines whether the multi-object tool targets can be used for a single section / modifier (if not, the single-object tool targets will be preferred)."));
+
+	// How far apart two points coincident by construction may drift in the builder's output, as a multiple of
+	//  single-precision epsilon relative to the mesh's largest coordinate.
+	constexpr double WeldToleranceFloatEpsilonScale = 4.0;
 
 	// A caller that refuses to build a target must not report its objects as usable, or the tool framework thinks
 	//  they were consumed.
@@ -183,6 +189,49 @@ TArray<int32> AssignMeshTrisToClosestBounds(
 	});
 
 	return SectionIDs;
+}
+
+void WeldBuiltMeshSeams(UE::Geometry::FDynamicMesh3& InOutMesh)
+{
+	using namespace UE::Geometry;
+	using namespace MeshPartitionToolTargetUtilsLocals;
+
+	if (InOutMesh.TriangleCount() == 0)
+	{
+		return;
+	}
+
+	// The default tolerances are absolute and far below single precision, which a T-junction vertex (computed by a
+	//  different tessellation than the edge it sits on) is only accurate to. That error grows with distance from origin.
+	const FAxisAlignedBox3d Bounds = InOutMesh.GetBounds();
+	const double MaxCoordinate = FMath::Max(Bounds.Min.GetAbsMax(), Bounds.Max.GetAbsMax());
+	const double WeldTolerance = FMath::Max((double)FMathf::ZeroTolerance, MaxCoordinate * (double)FMathf::Epsilon * WeldToleranceFloatEpsilonScale);
+
+	auto MergeCoincidentEdges = [&InOutMesh, WeldTolerance]()
+	{
+		FMergeCoincidentMeshEdges Merger(&InOutMesh);
+
+		Merger.MergeVertexTolerance = WeldTolerance;
+		Merger.bWeldAttrsOnMergedEdges = false;
+		ensure(Merger.Apply());
+	};
+
+	MergeCoincidentEdges();
+
+	// Run after the first merge, so only the leftover boundary is searched (the resolver is O(boundary edges x vertices)).
+	FMeshResolveTJunctions TJunctionResolver(&InOutMesh);
+
+	TJunctionResolver.DistanceTolerance = WeldTolerance;
+
+	if (!ensure(TJunctionResolver.Apply()) || (TJunctionResolver.NumSplitEdges == 0))
+	{
+		return;
+	}
+
+	UE_LOGF(LogMegaMeshModelingToolset, Verbose, "Split %d edges to close T-junctions in the edit mesh.", TJunctionResolver.NumSplitEdges);
+
+	// The resolver only splits; weld the new vertices onto the ones they were split to meet.
+	MergeCoincidentEdges();
 }
 
 void DestroyPreviewActors(FPreviewCutoutActorMap& InOutPreviewActors)

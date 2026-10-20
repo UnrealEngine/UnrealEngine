@@ -24,8 +24,6 @@
 #include "MeshPartitionToolPreviewActor.h"
 #include "ScopedTransaction.h"
 
-#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
-
 using namespace UE::Geometry;
 
 namespace UE::MeshPartition
@@ -339,6 +337,8 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 		TSharedPtr<const FMeshData> BuiltMesh = TaskHandle.GetTask()->GetMesh();
 
 		BuiltMesh->ConvertToDynamicMesh(OutResultMesh);
+		WeldBuiltMeshSeams(OutResultMesh);
+
 		MeshTransforms::ApplyTransform(OutResultMesh,
 			[&EditorMeshTransform, &ModifierTransform](const FVector3d& Pos) -> FVector3d
 			{
@@ -349,12 +349,6 @@ void UModifierToolTarget::BuildModifiedMeshUpToTarget(FDynamicMesh3& OutResultMe
 				return (FVector3f)ModifierTransform.InverseTransformNormal(EditorMeshTransform.TransformNormal((FVector3d)Normal));
 			}
 		);
-
-		// Merge coincident wedges but do NOT weld attributes. The resulting mesh from the builder will have split vertices to support our different
-		// uv islands. We simply want to merge vertices to avoid seams but keep the split uvs.
-		FMergeCoincidentMeshEdges Merger(&OutResultMesh);
-		Merger.bWeldAttrsOnMergedEdges = false;
-		ensure(Merger.Apply());
 	}
 }
 

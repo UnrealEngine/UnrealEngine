@@ -132,8 +132,8 @@ private:
 	// Where the composed mesh's weight channel values came from.
 	struct FComposedChannelProvenance
 	{
-		// Which modifier's stored value the built result of a channel depends on at one vertex: the last one to compose
-		//  there, mirroring build order.
+		// The modifier a channel edit at one vertex is attributed to, picked among those that composed the channel there by
+		//  the same ownership rank the sculpt edit uses, below the writer's authority.
 		struct FChannelWriter
 		{
 			// Layout slot (build order), matching PerModifierValues. INDEX_NONE where no modifier wrote the channel.
@@ -142,11 +142,18 @@ private:
 			// Reciprocal of the writer's BlendWeight times its projection scale here: how far its stored value must
 			//  move to move the built value by one.
 			float EditScale = 1.f;
+
+			// What a later composer must reach to take the vertex over. Build-time only.
+			int32 Rank = INDEX_NONE;
 		};
 
 		// What each modifier's own PrepareForEdit produced, per channel, indexed by composed vertex ID.
 		//  Parallel to FEditableLayerLayout::Keys.
 		TArray<TMap<FName, TArray<float>>> PerModifierValues;
+
+		// Per layout slot and Set channel, the composed vertices that modifier Set a value at. A Set after the writer lerps
+		//  its input away, so each of these takes the edit too, unscaled, or it would dilute it on the next build.
+		TArray<TMap<FName, TArray<bool>>> PerModifierSetComposition;
 
 		// The base's channel values before any selected modifier composed onto them. PrepareForEdit writes a Set channel
 		//  only where the projection hit, so a value still equal to this one marks a vertex the modifier never touched.
@@ -163,6 +170,8 @@ private:
 		{
 			PerModifierValues.Empty(InNumModifiers);
 			PerModifierValues.SetNum(InNumModifiers);
+			PerModifierSetComposition.Empty(InNumModifiers);
+			PerModifierSetComposition.SetNum(InNumModifiers);
 			ComposedBeforeModifiers.Empty();
 			ComposedAtBuild.Empty();
 			ChannelWriters.Empty();
@@ -172,6 +181,12 @@ private:
 		const TMap<FName, TArray<float>>* FindModifierChannels(int32 InLayoutIndex) const
 		{
 			return PerModifierValues.IsValidIndex(InLayoutIndex) ? &PerModifierValues[InLayoutIndex] : nullptr;
+		}
+
+		// The vertices one layout slot Set InChannelName at, or null if it never Set that channel.
+		const TArray<bool>* FindModifierSetComposition(int32 InLayoutIndex, FName InChannelName) const
+		{
+			return PerModifierSetComposition.IsValidIndex(InLayoutIndex) ? PerModifierSetComposition[InLayoutIndex].Find(InChannelName) : nullptr;
 		}
 
 		// The per-vertex writers of InChannelName, or null if no modifier composed it. Split from the lookup below so a
@@ -205,8 +220,8 @@ private:
 
 	void FinalizeComposedEditStack(Geometry::FDynamicMesh3& InOutComposedMesh, TArray<double>& InOutComposedWeights);
 
-	// Composes one prepared modifier's weight channels onto the shared edit mesh the way the builder applies them 
-	//  inside that modifier's bounds only.
+	// Composes one prepared modifier's weight channels onto the shared edit mesh the way the builder applies them, over
+	//  the patch that modifier's commit keeps, and records who each channel edit will be attributed to.
 	void ComposeModifierChannels(int32 InLayoutIndex, const MeshPartition::UEditableModifierBase& InModifier,
 								 const Geometry::FDynamicMesh3& InRegionMesh,
 								 TConstArrayView<Geometry::FOrientedBox3d> InModifierWorldBounds,
@@ -214,12 +229,13 @@ private:
 								 Geometry::FDynamicMesh3& InOutComposedMesh);
 
 	// Commit counterpart of ComposeModifierChannels: replaces one modifier's copy of the composed union with its own
-	//  values, plus the edit on the vertices whose built value its stored value drives.
+	//  values, plus its share of the edit: all of it where it is the writer, or the spatial owner of an unwritten vertex,
+	//  and the unscaled edit where it Sets the channel after the writer.
 	void RestoreModifierChannelValues(Geometry::FDynamicMesh3& InOutModifierMesh, int32 InLayoutIndex,
 									  int32 InModifierIndex, TConstArrayView<int32> InVertexOwners);
 
 	// CommitDynamicMesh path: give each modifier back { base + its tagged layer block }, and fold the new (untagged)
-	//  edit layer's displacement into the spatially-owning modifier's top layer, trimmed to that modifier's bounds.
+	//  edit layer's displacement into the spatially-owning modifier's top layer, trimmed to that modifier's footprint.
 	void SplitMeshesToModifiers(const Geometry::FDynamicMesh3& InMesh);
 
 	// Undoes SetOwnerVisibility(false) purely from HiddenBases/PreviewActors, so the level is cleaned up even when the

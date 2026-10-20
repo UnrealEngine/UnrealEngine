@@ -9,7 +9,6 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h" // FMeshNormals::QuickRecomputeOverlayNormals
 #include "DynamicMesh/MeshTransforms.h"
-#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "Engine/World.h" // UWorld::DestroyActor
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshPartitionChannel.h" // FChannelMap
@@ -152,11 +151,19 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		return BaseOffset;
 	}
 
+	// Adjacent modifiers' edit bounds often share a face, and a vertex exactly on it must not fall in neither box through
+	//  the target transform's double-precision round-off: owned by its rim only, its delta would miss the other side.
+	constexpr double BoundsContainmentTolerance = UE_KINDA_SMALL_NUMBER;
+
 	bool IsPointInsideWorldBounds(const FVector3d& InWorldPoint, TConstArrayView<Geometry::FOrientedBox3d> InWorldBounds)
 	{
 		for (const Geometry::FOrientedBox3d& Box : InWorldBounds)
 		{
-			if (Box.Contains(InWorldPoint))
+			const FVector3d InFramePoint = Box.Frame.ToFramePoint(InWorldPoint);
+
+			if ((FMath::Abs(InFramePoint.X) <= Box.Extents.X + BoundsContainmentTolerance)
+				&& (FMath::Abs(InFramePoint.Y) <= Box.Extents.Y + BoundsContainmentTolerance)
+				&& (FMath::Abs(InFramePoint.Z) <= Box.Extents.Z + BoundsContainmentTolerance))
 			{
 				return true;
 			}
@@ -165,11 +172,25 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		return false;
 	}
 
-	void ClaimVerticesKeptByWorldBounds(const Geometry::FDynamicMesh3&				InMesh,
-										TConstArrayView<Geometry::FOrientedBox3d>	InWorldBounds,
-										const Geometry::FTransformSRT3d&			InTargetTransform,
-										int32										InModifierIndex,
-										TArray<int32>&								InOutOwners)
+	// Where one modifier's commit reaches on a mesh. The build's channel compose, the commit's edit attribution and its trim
+	//  all read this one answer, tested on BASE positions (sculpt layer 0) so the composed and committed meshes agree on it,
+	//  and a vertex the stroke pushes past its bounds is not claimed by a neighbour.
+	struct FModifierFootprint
+	{
+		// Base position inside the modifier's bounds.
+		TArray<bool> bContainsVertex;
+
+		// Kept by the commit's trim: a contained vertex, or else the centroid, for bounds smaller than the triangle.
+		TArray<bool> bKeepsTriangle;
+
+		// On a kept triangle, i.e. in the patch the modifier commits and projects from on the next build. A contained
+		//  vertex is always kept, with its whole one-ring.
+		TArray<bool> bKeepsVertex;
+	};
+
+	FModifierFootprint ComputeModifierFootprint(const Geometry::FDynamicMesh3&				InMesh,
+												TConstArrayView<Geometry::FOrientedBox3d>	InWorldBounds,
+												const Geometry::FTransformSRT3d&			InTargetTransform)
 	{
 		using namespace Geometry;
 
@@ -186,21 +207,21 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 			return IsPointInsideWorldBounds(InTargetTransform.TransformPosition(InPosition), InWorldBounds);
 		};
 
-		TArray<bool> bVertexInsideBounds;
-		bVertexInsideBounds.Init(false, InMesh.MaxVertexID());
+		FModifierFootprint Footprint;
 
-		ParallelFor(InMesh.MaxVertexID(), [&InMesh, &bVertexInsideBounds, &GetBasePosition, &IsInsideBounds](int32 VertexID)
+		Footprint.bContainsVertex.Init(false, InMesh.MaxVertexID());
+		Footprint.bKeepsTriangle.Init(false, InMesh.MaxTriangleID());
+		Footprint.bKeepsVertex.Init(false, InMesh.MaxVertexID());
+
+		ParallelFor(InMesh.MaxVertexID(), [&InMesh, &Footprint, &GetBasePosition, &IsInsideBounds](int32 VertexID)
 		{
 			if (InMesh.IsVertex(VertexID))
 			{
-				bVertexInsideBounds[VertexID] = IsInsideBounds(GetBasePosition(VertexID));
+				Footprint.bContainsVertex[VertexID] = IsInsideBounds(GetBasePosition(VertexID));
 			}
 		});
 
-		TArray<bool> bTriangleKept;
-		bTriangleKept.Init(false, InMesh.MaxTriangleID());
-
-		ParallelFor(InMesh.MaxTriangleID(), [&InMesh, &bVertexInsideBounds, &bTriangleKept, &GetBasePosition, &IsInsideBounds](int32 TriangleID)
+		ParallelFor(InMesh.MaxTriangleID(), [&InMesh, &Footprint, &GetBasePosition, &IsInsideBounds](int32 TriangleID)
 		{
 			if (!InMesh.IsTriangle(TriangleID))
 			{
@@ -209,50 +230,86 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 
 			const FIndex3i Triangle = InMesh.GetTriangle(TriangleID);
 
-			if (bVertexInsideBounds[Triangle.A] || bVertexInsideBounds[Triangle.B] || bVertexInsideBounds[Triangle.C])
+			if (Footprint.bContainsVertex[Triangle.A] || Footprint.bContainsVertex[Triangle.B] || Footprint.bContainsVertex[Triangle.C])
 			{
-				bTriangleKept[TriangleID] = true;
+				Footprint.bKeepsTriangle[TriangleID] = true;
 				return;
 			}
 
 			const FVector3d Centroid = (GetBasePosition(Triangle.A) + GetBasePosition(Triangle.B) + GetBasePosition(Triangle.C)) / 3.0;
-			bTriangleKept[TriangleID] = IsInsideBounds(Centroid);
+			Footprint.bKeepsTriangle[TriangleID] = IsInsideBounds(Centroid);
 		});
 
-		ParallelFor(InMesh.MaxVertexID(), [&InMesh, &bTriangleKept, InModifierIndex, &InOutOwners](int32 VertexID)
+		// Gathers over each vertex's one-ring rather than scattering from triangles, so every iteration writes only its own slot.
+		ParallelFor(InMesh.MaxVertexID(), [&InMesh, &Footprint](int32 VertexID)
 		{
 			if (!InMesh.IsVertex(VertexID))
 			{
 				return;
 			}
 
-			bool bKeptVertex = false;
+			bool bKeepsVertex = false;
 
-			InMesh.EnumerateVertexTriangles(VertexID, [&bTriangleKept, &bKeptVertex](int32 TriangleID)
+			InMesh.EnumerateVertexTriangles(VertexID, [&Footprint, &bKeepsVertex](int32 TriangleID)
 			{
-				bKeptVertex |= bTriangleKept[TriangleID];
+				bKeepsVertex |= Footprint.bKeepsTriangle[TriangleID];
 			});
 
-			if (bKeptVertex)
-			{
-				InOutOwners[VertexID] = InModifierIndex;
-			}
+			Footprint.bKeepsVertex[VertexID] = bKeepsVertex;
 		});
+
+		return Footprint;
 	}
 
-	// Which modifier owns each vertex's edit: the highest-priority one whose commit keeps a triangle containing it.
-	void ResolveVertexOwners(const Geometry::FDynamicMesh3&		InMesh,
-							 const FOrderedEditableModifiers&	InOrdered,
-							 const Geometry::FTransformSRT3d&	InTargetTransform,
-							 TArray<int32>&						OutOwners)
+	// Which modifier an edit at one vertex is attributed to, shared by the sculpt and the channel paths: among those keeping
+	//  the vertex, the highest-ranked, ties going to the later (higher-priority) one. Containment outranks the rim: owned
+	//  from a patch's rim, the edit is missing from the triangles just inside the containing patch, which any rebuild
+	//  tessellated differently samples -- a crack along the seam.
+	int32 GetSpatialOwnershipRank(const bool bInContainsVertex)
+	{
+		return bInContainsVertex ? 1 : 0;
+	}
+
+	// Candidates are offered in ascending stack order, so taking over on a tie is what gives it to the later one.
+	bool TakesOverEditOwnership(const int32 InCandidateRank, const int32 InOwnerRank)
+	{
+		return InCandidateRank >= InOwnerRank;
+	}
+
+	// The spatial owner of each vertex's edit, by commit-time modifier index; INDEX_NONE where no modifier keeps the vertex.
+	void ResolveVertexOwners(const Geometry::FDynamicMesh3&			InMesh,
+							 TConstArrayView<FModifierFootprint>	InFootprints,
+							 TArray<int32>&							OutOwners)
 	{
 		OutOwners.Init(INDEX_NONE, InMesh.MaxVertexID());
 
-		// Ascending, so a later modifier overwrites an earlier one: the same winner a descending first-hit scan picks.
-		for (int32 ModifierIndex = 0; ModifierIndex < InOrdered.Modifiers.Num(); ++ModifierIndex)
+		ParallelFor(InMesh.MaxVertexID(), [&InMesh, InFootprints, &OutOwners](int32 VertexID)
 		{
-			ClaimVerticesKeptByWorldBounds(InMesh, InOrdered.WorldBounds[ModifierIndex], InTargetTransform, ModifierIndex, OutOwners);
-		}
+			if (!InMesh.IsVertex(VertexID))
+			{
+				return;
+			}
+
+			int32 OwnerRank = INDEX_NONE;
+
+			for (int32 ModifierIndex = 0; ModifierIndex < InFootprints.Num(); ++ModifierIndex)
+			{
+				const FModifierFootprint& Footprint = InFootprints[ModifierIndex];
+
+				if (!Footprint.bKeepsVertex[VertexID])
+				{
+					continue;
+				}
+
+				const int32 CandidateRank = GetSpatialOwnershipRank(Footprint.bContainsVertex[VertexID]);
+
+				if (TakesOverEditOwnership(CandidateRank, OwnerRank))
+				{
+					OutOwners[VertexID] = ModifierIndex;
+					OwnerRank = CandidateRank;
+				}
+			}
+		});
 	}
 
 	// Per-vertex result of the commit's edit-delta pass: the new brush displacement and its owning modifier. Both
@@ -284,11 +341,10 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 	// Commit stage 1: for every vertex recover the NEW brush displacement (committed position minus the existing-data
 	//  surface = base + all block layers below the edit layer) and resolve the single modifier that owns it.
 	//  Returns how many displaced vertices no modifier owns, i.e. how many are in no committed mesh at all.
-	int32 ComputeVertexEditDeltas(const Geometry::FDynamicMesh3&	InMesh,
-								  int32								InExistingLayerEnd,
-								  const FOrderedEditableModifiers&	InOrdered,
-								  const Geometry::FTransformSRT3d&	InTargetTransform,
-								  FVertexEditDeltas&				OutDeltas)
+	int32 ComputeVertexEditDeltas(const Geometry::FDynamicMesh3&		InMesh,
+								  int32									InExistingLayerEnd,
+								  TConstArrayView<FModifierFootprint>	InFootprints,
+								  FVertexEditDeltas&					OutDeltas)
 	{
 		using namespace Geometry;
 
@@ -316,9 +372,7 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 			OutDeltas.Delta[VertexID] = InMesh.GetVertex(VertexID) - ExistingSurface;
 		});
 
-		// Resolved on the BASE positions, like the trim it mirrors: a vertex the stroke pushed past its modifier's
-		//  bounds would otherwise be claimed by a neighbour.
-		ResolveVertexOwners(InMesh, InOrdered, InTargetTransform, OutDeltas.Owner);
+		ResolveVertexOwners(InMesh, InFootprints, OutDeltas.Owner);
 
 		int32 UnownedVertexCount = 0;
 
@@ -418,39 +472,10 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		return FoldLayer != INDEX_NONE;
 	}
 
-	// Commit stage 3: keep every triangle with at least one base-position VERTEX inside InWorldBounds (overlaps are
-	//  intentionally kept on both modifiers). Returns the triangles kept; does NOT compact.
-	//  ClaimVerticesKeptByWorldBounds above mirrors this predicate to resolve ownership; keep the two in step.
-	int32 TrimMeshToWorldBounds(Geometry::FDynamicMesh3&						InOutMesh,
-								TConstArrayView<Geometry::FOrientedBox3d>		InWorldBounds,
-								const Geometry::FTransformSRT3d&				InTargetTransform)
+	// Commit stage 3: remove the triangles InFootprint does not keep (overlaps are intentionally kept on both modifiers).
+	//  InOutMesh must share the topology the footprint was computed on. Returns the triangles kept; does NOT compact.
+	int32 TrimMeshToFootprint(Geometry::FDynamicMesh3& InOutMesh, const FModifierFootprint& InFootprint)
 	{
-		using namespace Geometry;
-
-		const FDynamicMeshSculptLayers* Layers = InOutMesh.HasAttributes() ? InOutMesh.Attributes()->GetSculptLayers() : nullptr;
-		const bool bHasBaseLayer = Layers && (Layers->NumLayers() > 0);
-
-		auto GetBasePosition = [&InOutMesh, Layers, bHasBaseLayer](int32 InVertexID) -> FVector3d
-		{
-			return bHasBaseLayer ? GetBaseLayerPosition(*Layers, InVertexID) : InOutMesh.GetVertex(InVertexID);
-		};
-
-		auto IsInsideBounds = [&InWorldBounds, &InTargetTransform](const FVector3d& InPosition) -> bool
-		{
-			return IsPointInsideWorldBounds(InTargetTransform.TransformPosition(InPosition), InWorldBounds);
-		};
-
-		TArray<bool> bVertexInsideBounds;
-		bVertexInsideBounds.Init(false, InOutMesh.MaxVertexID());
-
-		ParallelFor(InOutMesh.MaxVertexID(), [&InOutMesh, &bVertexInsideBounds, &GetBasePosition, &IsInsideBounds](int32 VertexID)
-		{
-			if (InOutMesh.IsVertex(VertexID))
-			{
-				bVertexInsideBounds[VertexID] = IsInsideBounds(GetBasePosition(VertexID));
-			}
-		});
-
 		int32 KeptTriangleCount = 0;
 
 		for (int32 TriangleID = 0; TriangleID < InOutMesh.MaxTriangleID(); ++TriangleID)
@@ -460,18 +485,7 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 				continue;
 			}
 
-			const FIndex3i Triangle = InOutMesh.GetTriangle(TriangleID);
-			bool bKeepTriangle = bVertexInsideBounds[Triangle.A] || bVertexInsideBounds[Triangle.B] || bVertexInsideBounds[Triangle.C];
-
-			// Bounds smaller than the triangle they sit in (or grazing a corner) contain no vertex at all. Fall back to
-			//  the centroid so such a modifier still keeps something to project from rather than trimming to nothing.
-			if (!bKeepTriangle)
-			{
-				const FVector3d Centroid = (GetBasePosition(Triangle.A) + GetBasePosition(Triangle.B) + GetBasePosition(Triangle.C)) / 3.0;
-				bKeepTriangle = IsInsideBounds(Centroid);
-			}
-
-			if (bKeepTriangle)
+			if (InFootprint.bKeepsTriangle[TriangleID])
 			{
 				++KeptTriangleCount;
 			}
@@ -578,6 +592,7 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		}
 
 		BuiltMesh->ConvertToDynamicMesh(Result);
+		WeldBuiltMeshSeams(Result);
 
 		// The build output is in the editor component owner's space; bring it into the target transform space.
 		const FTransformSRT3d EditorMeshTransform(InContext.EditorComponent->GetOwner()->GetTransform());
@@ -592,11 +607,6 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		{
 			return (FVector3f)TargetSpaceTransform.InverseTransformNormal(EditorMeshTransform.TransformNormal((FVector3d)Normal));
 		});
-
-		// Merge coincident wedges but do NOT weld attributes, to keep the split UV islands.
-		FMergeCoincidentMeshEdges Merger(&Result);
-		Merger.bWeldAttrsOnMergedEdges = false;
-		ensure(Merger.Apply());
 
 		return Result;
 	}
@@ -686,8 +696,16 @@ namespace MeshPartitionMultiModifierToolTargetLocals
 		return NewWeight;
 	}
 
-	// Blend strength a modifier needs before it may outrank an earlier writer of the same channel.
+	// Blend strength a modifier needs before it may outrank a weaker writer of the same channel.
 	constexpr float MinChannelWriterAuthority = 0.05f;
+
+	// Authority ranks above space: a writer below MinChannelWriterAuthority amplifies the edit it carries, so it is only
+	//  picked where nothing stronger composed. Between equally strong writers, the spatial ownership rank decides.
+	int32 GetChannelWriterRank(const bool bInStrongWriter, const bool bInContainsVertex)
+	{
+		constexpr int32 NumSpatialOwnershipRanks = 2;
+		return (bInStrongWriter ? NumSpatialOwnershipRanks : 0) + GetSpatialOwnershipRank(bInContainsVertex);
+	}
 
 	bool IsChannelComposable(const MeshPartition::FEditWeightChannelInfo& InChannelInfo)
 	{
@@ -940,44 +958,8 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 		return;
 	}
 
-	const FDynamicMeshSculptLayers* ComposedLayers = InOutComposedMesh.Attributes()->GetSculptLayers();
-	const FTransformSRT3d WorldTransform = (FTransformSRT3d)TargetTransform;
-	TArray<bool> bVertexInsideBounds;
-
-	bVertexInsideBounds.Init(false, InOutComposedMesh.MaxVertexID());
-
-	ParallelFor(InOutComposedMesh.MaxVertexID(), [&InOutComposedMesh, ComposedLayers, &InModifierWorldBounds, &WorldTransform, &bVertexInsideBounds](int32 VertexID)
-	{
-		if (!InOutComposedMesh.IsVertex(VertexID))
-		{
-			return;
-		}
-
-		const FVector3d VertexWorld = WorldTransform.TransformPosition(GetBaseLayerPosition(*ComposedLayers, VertexID));
-
-		for (const FOrientedBox3d& Box : InModifierWorldBounds)
-		{
-			if (Box.Contains(VertexWorld))
-			{
-				bVertexInsideBounds[VertexID] = true;
-				break;
-			}
-		}
-	});
-
-	TArray<bool> bVertexRetained = bVertexInsideBounds;
-
-	for (int32 TriangleID : InOutComposedMesh.TriangleIndicesItr())
-	{
-		const FIndex3i Triangle = InOutComposedMesh.GetTriangle(TriangleID);
-
-		if (bVertexInsideBounds[Triangle.A] || bVertexInsideBounds[Triangle.B] || bVertexInsideBounds[Triangle.C])
-		{
-			bVertexRetained[Triangle.A] = true;
-			bVertexRetained[Triangle.B] = true;
-			bVertexRetained[Triangle.C] = true;
-		}
-	}
+	// The builder projects the modifier's whole committed patch, rim included, so that is where it composes.
+	const FModifierFootprint Footprint = ComputeModifierFootprint(InOutComposedMesh, InModifierWorldBounds, (FTransformSRT3d)TargetTransform);
 
 	for (const MeshPartition::FEditWeightChannelInfo& ChannelInfo : Channels)
 	{
@@ -996,10 +978,17 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 
 		const bool bAddMethod = (ChannelInfo.Method == MeshPartition::EEditWeightChannelMethod::Add);
 		const bool bHasProjectionScales = !InVertexProjectionScales.IsEmpty();
+		TArray<bool>* bSetComposition = nullptr;
 
-		ParallelFor(InOutComposedMesh.MaxVertexID(), [&bVertexRetained, RegionValues, BaseValues, ComposedWeight, &ChannelWriters, &ChannelInfo, &InVertexProjectionScales, InLayoutIndex, bAddMethod, bHasProjectionScales](int32 VertexID)
+		if (!bAddMethod)
 		{
-			if (!bVertexRetained[VertexID] || !RegionValues->IsValidIndex(VertexID))
+			bSetComposition = &ChannelProvenance.PerModifierSetComposition[InLayoutIndex].Add(ChannelInfo.ChannelName);
+			bSetComposition->Init(false, InOutComposedMesh.MaxVertexID());
+		}
+
+		ParallelFor(InOutComposedMesh.MaxVertexID(), [&Footprint, RegionValues, BaseValues, ComposedWeight, &ChannelWriters, bSetComposition, &ChannelInfo, &InVertexProjectionScales, InLayoutIndex, bAddMethod, bHasProjectionScales](int32 VertexID)
+		{
+			if (!Footprint.bKeepsVertex[VertexID] || !RegionValues->IsValidIndex(VertexID))
 			{
 				return;
 			}
@@ -1019,7 +1008,9 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 
 			if (bAddMethod)
 			{
-				if (RegionValue == 0.f)
+				// Without projection scales, a zero is the only trace of a miss. With them, a hit adding zero still
+				//  makes this modifier able to carry an edit here.
+				if (!bHasProjectionScales && (RegionValue == 0.f))
 				{
 					return;
 				}
@@ -1037,17 +1028,19 @@ void UMultiModifierToolTarget::ComposeModifierChannels(int32										InLayoutIn
 
 				// Matches the builder: scaling a Set channel down lerps towards what is already there.
 				ComposedValue = FMath::Lerp(ComposedValue, RegionValue, BlendWeight);
+				(*bSetComposition)[VertexID] = true;
 			}
 
 			ComposedWeight->SetScalarValue(VertexID, ChannelInfo.bClampRange ? FMath::Clamp(ComposedValue, 0.f, 1.f) : ComposedValue);
 
 			const float WriterAuthority = FMath::Abs(BlendWeight);
+			const int32 WriterRank = GetChannelWriterRank(WriterAuthority >= MinChannelWriterAuthority, Footprint.bContainsVertex[VertexID]);
 
-			if ((WriterAuthority >= MinChannelWriterAuthority) || (ChannelWriters[VertexID].LayoutIndex == INDEX_NONE))
+			if (TakesOverEditOwnership(WriterRank, ChannelWriters[VertexID].Rank))
 			{
 				const float ClampedBlendWeight = FMath::Max(WriterAuthority, MinChannelWriterAuthority) * ((BlendWeight < 0.f) ? -1.f : 1.f);
 
-				ChannelWriters[VertexID] = FComposedChannelProvenance::FChannelWriter{ InLayoutIndex, 1.f / ClampedBlendWeight };
+				ChannelWriters[VertexID] = FComposedChannelProvenance::FChannelWriter{ InLayoutIndex, 1.f / ClampedBlendWeight, WriterRank };
 			}
 		});
 	}
@@ -1077,6 +1070,7 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 
 		const TArray<float>* BuiltValues = ChannelProvenance.ComposedAtBuild.Find(ChannelName);
 		const TArray<FComposedChannelProvenance::FChannelWriter>* VertexWriters = ChannelProvenance.FindChannelWriters(ChannelName);
+		const TArray<bool>* bSetComposition = ChannelProvenance.FindModifierSetComposition(InLayoutIndex, ChannelName);
 
 		if (!OwnValues && !BuiltValues && !VertexWriters)
 		{
@@ -1086,7 +1080,7 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 		TArray<bool> TaskKeptChannel;
 
 		ParallelForWithTaskContext(TaskKeptChannel, InOutModifierMesh.MaxVertexID(),
-			[&InOutModifierMesh, ModifierWeight, VertexWriters, BuiltValues, OwnValues, &InVertexOwners, InLayoutIndex, InModifierIndex](bool& bTaskKeptChannel, int32 VertexID)
+			[&InOutModifierMesh, ModifierWeight, VertexWriters, bSetComposition, BuiltValues, OwnValues, &InVertexOwners, InLayoutIndex, InModifierIndex](bool& bTaskKeptChannel, int32 VertexID)
 		{
 			if (!InOutModifierMesh.IsVertex(VertexID))
 			{
@@ -1094,16 +1088,28 @@ void UMultiModifierToolTarget::RestoreModifierChannelValues(Geometry::FDynamicMe
 			}
 
 			const FComposedChannelProvenance::FChannelWriter* Writer = FComposedChannelProvenance::FindVertexWriter(VertexWriters, VertexID);
-			const bool bTakesEdit = Writer ? (Writer->LayoutIndex == InLayoutIndex)
-										   : (InVertexOwners.IsValidIndex(VertexID) && (InVertexOwners[VertexID] == InModifierIndex));
+			float EditScale = 0.f;
+
+			if (Writer == nullptr)
+			{
+				EditScale = (InVertexOwners.IsValidIndex(VertexID) && (InVertexOwners[VertexID] == InModifierIndex)) ? 1.f : 0.f;
+			}
+			else if (Writer->LayoutIndex == InLayoutIndex)
+			{
+				EditScale = Writer->EditScale;
+			}
+			else if ((InLayoutIndex > Writer->LayoutIndex) && bSetComposition && bSetComposition->IsValidIndex(VertexID) && (*bSetComposition)[VertexID])
+			{
+				// Lerp(Prev + Edit, Stored + Edit, W) == Lerp(Prev, Stored, W) + Edit, whatever W (bClampRange aside).
+				EditScale = 1.f;
+			}
 
 			float CommittedValue = 0.f;
 
 			ModifierWeight->GetValue(VertexID, &CommittedValue);
 
 			const float BuiltValue = (BuiltValues && BuiltValues->IsValidIndex(VertexID)) ? (*BuiltValues)[VertexID] : 0.f;
-			const float EditScale = Writer ? Writer->EditScale : 1.f;
-			const float EditDelta = bTakesEdit ? ((CommittedValue - BuiltValue) * EditScale) : 0.f;
+			const float EditDelta = (CommittedValue - BuiltValue) * EditScale;
 			const float OwnValue = (OwnValues && OwnValues->IsValidIndex(VertexID)) ? (*OwnValues)[VertexID] : 0.f;
 
 			ModifierWeight->SetScalarValue(VertexID, OwnValue + EditDelta);
@@ -1239,8 +1245,18 @@ void UMultiModifierToolTarget::SplitMeshesToModifiers(const Geometry::FDynamicMe
 	//  the tool baked it into the edit layer or (as the mesh sculpt tool does) only moved the vertex positions.
 	const int32 ExistingLayerEnd = EditableLayout.FirstEditLayer;
 
+	// Every per-modifier mesh below is a copy of InMesh, so one footprint each serves both the attribution and the trim.
+	TArray<FModifierFootprint> Footprints;
+
+	Footprints.Reserve(Ordered.Modifiers.Num());
+
+	for (const TArray<FOrientedBox3d>& ModifierWorldBounds : Ordered.WorldBounds)
+	{
+		Footprints.Add(ComputeModifierFootprint(InMesh, ModifierWorldBounds, (FTransformSRT3d)TargetTransform));
+	}
+
 	FVertexEditDeltas VertexDeltas;
-	const int32 UnownedVertexCount = ComputeVertexEditDeltas(InMesh, ExistingLayerEnd, Ordered, (FTransformSRT3d)TargetTransform, VertexDeltas);
+	const int32 UnownedVertexCount = ComputeVertexEditDeltas(InMesh, ExistingLayerEnd, Footprints, VertexDeltas);
 
 	if (UnownedVertexCount > 0)
 	{
@@ -1321,8 +1337,8 @@ void UMultiModifierToolTarget::SplitMeshesToModifiers(const Geometry::FDynamicMe
 					*EditableModifier->GetName());
 		}
 
-		// Trim to this modifier's own bounds; drop the modifier if nothing survives.
-		const int32 KeptTriangleCount = TrimMeshToWorldBounds(ModifierMesh, Ordered.WorldBounds[ModifierIndex], (FTransformSRT3d)TargetTransform);
+		// Trim to this modifier's own footprint; drop the modifier if nothing survives.
+		const int32 KeptTriangleCount = TrimMeshToFootprint(ModifierMesh, Footprints[ModifierIndex]);
 
 		if (KeptTriangleCount == 0)
 		{

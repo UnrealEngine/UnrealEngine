@@ -48,6 +48,14 @@ TArray<int32> AssignMeshTrisToClosestBounds(
 	const TArray<UE::Geometry::FAxisAlignedBox3d>& Bounds,
 	int32 DefaultAssignment = 0);
 
+/**
+ * Welds the builder's output into one connected mesh for editing, keeping its split UV islands (attributes are not
+ *  welded). Also closes the T-junctions where sections tessellated differently meet: left open, they are boundaries the
+ *  sculpt tools' boundary lock pins while the stroke moves the rest.
+ *  Call on the mesh in builder space, before any transform: its single-precision positions set the weld tolerance.
+ */
+void WeldBuiltMeshSeams(UE::Geometry::FDynamicMesh3& InOutMesh);
+
 /** Map of hidden preview sections to their spawned surrounding-context cut-out preview actors. */
 using FPreviewCutoutActorMap = TMap<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>, FDefaultSetAllocator,
 	TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>>>;
