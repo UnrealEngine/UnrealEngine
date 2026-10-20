@@ -250,6 +250,7 @@ FPyTickerDelegateHandle* RegisterTickerCallback(const float InDelay, PyObject* I
 
 			{
 				FPyScopedGIL GIL;
+				TGuardValue<bool> IsRunningUserScriptGuard(UE::Python::Private::GIsRunningUserScript, true);
 
 				FPyObjectPtr PyCallable;
 				if (const FPythonContentModuleTickerCallback* Callback = PythonTickerCallbacks.FindByPredicate([&CallbackId](const FPythonContentModuleTickerCallback& InCallback)
