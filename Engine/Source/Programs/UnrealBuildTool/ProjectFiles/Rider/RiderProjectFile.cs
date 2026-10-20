@@ -634,21 +634,21 @@ namespace UnrealBuildTool
 			{
 				CppStandard = compileEnvironment.CppStandard,
 				Configuration = compileEnvironment.Configuration.ToString(),
-				bEnableExceptions = compileEnvironment.EnableExceptions,
-				bOptimizeCode = compileEnvironment.OptimizeCode,
-				bUseInlining = compileEnvironment.UseInlining,
-				bUseUnity = compileEnvironment.UseUnity,
-				bCreateDebugInfo = compileEnvironment.CreateDebugInfo,
-				bIsBuildingLibrary = compileEnvironment.IsBuildingLibrary,
+				EnableExceptions = compileEnvironment.EnableExceptions,
+				OptimizeCode = compileEnvironment.OptimizeCode,
+				UseInlining = compileEnvironment.UseInlining,
+				UseUnity = compileEnvironment.UseUnity,
+				CreateDebugInfo = compileEnvironment.CreateDebugInfo,
+				IsBuildingLibrary = compileEnvironment.IsBuildingLibrary,
 				MinCpuArchX64 = compileEnvironment.MinCpuArchX64,
-				bIsBuildingDLL = compileEnvironment.IsBuildingDLL,
-				bUseDebugCRT = compileEnvironment.UseDebugCRT,
-				bUseRTTI = compileEnvironment.UseRTTI,
-				bUseStaticCRT = compileEnvironment.UseStaticCRT,
+				IsBuildingDLL = compileEnvironment.IsBuildingDLL,
+				UseDebugCRT = compileEnvironment.UseDebugCRT,
+				UseRTTI = compileEnvironment.UseRTTI,
+				UseStaticCRT = compileEnvironment.UseStaticCRT,
 				PrecompiledHeaderAction = compileEnvironment.PrecompiledHeaderAction.ToString(),
 				PrecompiledHeaderFile = compileEnvironment.PrecompiledHeaderFile?.ToString(),
 				ForceIncludeFiles = [.. compileEnvironment.ForceIncludeFiles.Select(item => item.ToString())],
-				bEnableCoroutines = compileEnvironment.EnableCoroutines
+				EnableCoroutines = compileEnvironment.EnableCoroutines
 			};
 
 			if (compileEnvironment.Architectures.Architectures.Count >= 1)
@@ -660,11 +660,11 @@ namespace UnrealBuildTool
 			{
 				toolchainInfo = toolchainInfo with
 				{
-					bEnableAddressSanitizer = _currentTarget.Rules.WindowsPlatform.bEnableAddressSanitizer,
-					bUpdatedCPPMacro = _currentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro,
+					EnableAddressSanitizer = _currentTarget.Rules.WindowsPlatform.bEnableAddressSanitizer,
+					UpdatedCPPMacro = _currentTarget.Rules.WindowsPlatform.bUpdatedCPPMacro,
 					Compiler = _currentTarget.Rules.WindowsPlatform.Compiler.ToString(),
-					bStrictConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC() && _currentTarget.Rules.WindowsPlatform.bStrictConformanceMode,
-					bStrictPreprocessorConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC(),
+					StrictConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC() && _currentTarget.Rules.WindowsPlatform.bStrictConformanceMode,
+					StrictPreprocessorConformanceMode = _currentTarget.Rules.WindowsPlatform.Compiler.IsMSVC(),
 				};
 			}
 			else

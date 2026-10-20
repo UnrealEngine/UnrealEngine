@@ -11,145 +11,146 @@ namespace UnrealBuildTool;
 internal sealed partial record ToolchainInfo
 {
 	public CppStandardVersion CppStandard { get; init; }
-	public bool bUseRTTI { get; init; }
-	public bool bEnableExceptions { get; init; }
-	public bool bIsBuildingLibrary { get; init; }
-	public bool bIsBuildingDLL { get; init; }
+	public bool UseRTTI { get; init; }
+	public bool EnableExceptions { get; init; }
+	public bool IsBuildingLibrary { get; init; }
+	public bool IsBuildingDLL { get; init; }
 	public string? Architecture { get; init; }
 	public string? Configuration { get; init; }
-	public bool bOptimizeCode { get; init; }
-	public bool bUseInlining { get; init; }
-	public bool bUseUnity { get; init; }
-	public bool bCreateDebugInfo { get; init; }
+	public bool OptimizeCode { get; init; }
+	public bool UseInlining { get; init; }
+	public bool UseUnity { get; init; }
+	public bool CreateDebugInfo { get; init; }
 	public MinimumCpuArchitectureX64 MinCpuArchX64 { get; init; }
-	public bool bUseDebugCRT { get; init; }
-	public bool bUseStaticCRT { get; init; }
+	public bool UseDebugCRT { get; init; }
+	public bool UseStaticCRT { get; init; }
 	public string? PrecompiledHeaderAction { get; init; }
 	public string? PrecompiledHeaderFile { get; init; }
 	[SetEquality]
 	public ImmutableHashSet<string>? ForceIncludeFiles { get; init; }
 	public string? Compiler { get; init; }
-	public bool bStrictConformanceMode { get; init; }
-	public bool bStrictPreprocessorConformanceMode { get; init; }
-	public bool bEnableCoroutines { get; init; }
-	public bool bEnableAddressSanitizer { get; init; }
-	public bool bUpdatedCPPMacro { get; init; }
+	public bool StrictConformanceMode { get; init; }
+	public bool StrictPreprocessorConformanceMode { get; init; }
+	public bool EnableCoroutines { get; init; }
+	public bool EnableAddressSanitizer { get; init; }
+	public bool UpdatedCPPMacro { get; init; }
 
+	// The field names are the keys Rider reads, so they are fixed strings rather than the property names
 	public void WriteDiff(ToolchainInfo? other, JsonWriter writer, ILogger logger)
 	{
 		if (other is null || CppStandard != other.CppStandard)
 		{
-			WriteField(writer, nameof(CppStandard), CppStandard, logger);
+			WriteField(writer, "CppStandard", CppStandard, logger);
 		}
 
-		if (other is null || bUseRTTI != other.bUseRTTI)
+		if (other is null || UseRTTI != other.UseRTTI)
 		{
-			WriteField(writer, nameof(bUseRTTI), bUseRTTI);
+			WriteField(writer, "bUseRTTI", UseRTTI);
 		}
 
-		if (other is null || bEnableExceptions != other.bEnableExceptions)
+		if (other is null || EnableExceptions != other.EnableExceptions)
 		{
-			WriteField(writer, nameof(bEnableExceptions), bEnableExceptions);
+			WriteField(writer, "bEnableExceptions", EnableExceptions);
 		}
 
-		if (other is null || bIsBuildingLibrary != other.bIsBuildingLibrary)
+		if (other is null || IsBuildingLibrary != other.IsBuildingLibrary)
 		{
-			WriteField(writer, nameof(bIsBuildingLibrary), bIsBuildingLibrary);
+			WriteField(writer, "bIsBuildingLibrary", IsBuildingLibrary);
 		}
 
-		if (other is null || bIsBuildingDLL != other.bIsBuildingDLL)
+		if (other is null || IsBuildingDLL != other.IsBuildingDLL)
 		{
-			WriteField(writer, nameof(bIsBuildingDLL), bIsBuildingDLL);
+			WriteField(writer, "bIsBuildingDLL", IsBuildingDLL);
 		}
 
 		if (other is null || Architecture != other.Architecture)
 		{
-			WriteField(writer, nameof(Architecture), Architecture);
+			WriteField(writer, "Architecture", Architecture);
 		}
 
 		if (other is null || Configuration != other.Configuration)
 		{
-			WriteField(writer, nameof(Configuration), Configuration);
+			WriteField(writer, "Configuration", Configuration);
 		}
 
-		if (other is null || bOptimizeCode != other.bOptimizeCode)
+		if (other is null || OptimizeCode != other.OptimizeCode)
 		{
-			WriteField(writer, nameof(bOptimizeCode), bOptimizeCode);
+			WriteField(writer, "bOptimizeCode", OptimizeCode);
 		}
 
-		if (other is null || bUseInlining != other.bUseInlining)
+		if (other is null || UseInlining != other.UseInlining)
 		{
-			WriteField(writer, nameof(bUseInlining), bUseInlining);
+			WriteField(writer, "bUseInlining", UseInlining);
 		}
 
-		if (other is null || bUseUnity != other.bUseUnity)
+		if (other is null || UseUnity != other.UseUnity)
 		{
-			WriteField(writer, nameof(bUseUnity), bUseUnity);
+			WriteField(writer, "bUseUnity", UseUnity);
 		}
 
-		if (other is null || bCreateDebugInfo != other.bCreateDebugInfo)
+		if (other is null || CreateDebugInfo != other.CreateDebugInfo)
 		{
-			WriteField(writer, nameof(bCreateDebugInfo), bCreateDebugInfo);
+			WriteField(writer, "bCreateDebugInfo", CreateDebugInfo);
 		}
 
 		if (other is null || MinCpuArchX64 != other.MinCpuArchX64)
 		{
-			WriteField(writer, nameof(MinCpuArchX64), MinCpuArchX64.ToString());
+			WriteField(writer, "MinCpuArchX64", MinCpuArchX64.ToString());
 		}
 
-		if (other is null || bUseDebugCRT != other.bUseDebugCRT)
+		if (other is null || UseDebugCRT != other.UseDebugCRT)
 		{
-			WriteField(writer, nameof(bUseDebugCRT), bUseDebugCRT);
+			WriteField(writer, "bUseDebugCRT", UseDebugCRT);
 		}
 
-		if (other is null || bUseStaticCRT != other.bUseStaticCRT)
+		if (other is null || UseStaticCRT != other.UseStaticCRT)
 		{
-			WriteField(writer, nameof(bUseStaticCRT), bUseStaticCRT);
+			WriteField(writer, "bUseStaticCRT", UseStaticCRT);
 		}
 
 		if (other is null || PrecompiledHeaderAction != other.PrecompiledHeaderAction)
 		{
-			WriteField(writer, nameof(PrecompiledHeaderAction), PrecompiledHeaderAction);
+			WriteField(writer, "PrecompiledHeaderAction", PrecompiledHeaderAction);
 		}
 
 		if (other is null || PrecompiledHeaderFile != other.PrecompiledHeaderFile)
 		{
-			WriteField(writer, nameof(PrecompiledHeaderFile), PrecompiledHeaderFile);
+			WriteField(writer, "PrecompiledHeaderFile", PrecompiledHeaderFile);
 		}
 
 		if (other is null || !SetEqualityComparer<string>.Default.Equals(ForceIncludeFiles, other.ForceIncludeFiles))
 		{
-			WriteField(writer, nameof(ForceIncludeFiles), ForceIncludeFiles ?? []);
+			WriteField(writer, "ForceIncludeFiles", ForceIncludeFiles ?? []);
 		}
 
 		if (other is null || Compiler != other.Compiler)
 		{
-			WriteField(writer, nameof(Compiler), Compiler);
+			WriteField(writer, "Compiler", Compiler);
 		}
 
-		if (other is null || bStrictConformanceMode != other.bStrictConformanceMode)
+		if (other is null || StrictConformanceMode != other.StrictConformanceMode)
 		{
-			WriteField(writer, nameof(bStrictConformanceMode), bStrictConformanceMode);
+			WriteField(writer, "bStrictConformanceMode", StrictConformanceMode);
 		}
 
-		if (other is null || bStrictPreprocessorConformanceMode != other.bStrictPreprocessorConformanceMode)
+		if (other is null || StrictPreprocessorConformanceMode != other.StrictPreprocessorConformanceMode)
 		{
-			WriteField(writer, nameof(bStrictPreprocessorConformanceMode), bStrictPreprocessorConformanceMode);
+			WriteField(writer, "bStrictPreprocessorConformanceMode", StrictPreprocessorConformanceMode);
 		}
 
-		if (other is null || bEnableCoroutines != other.bEnableCoroutines)
+		if (other is null || EnableCoroutines != other.EnableCoroutines)
 		{
-			WriteField(writer, nameof(bEnableCoroutines), bEnableCoroutines);
+			WriteField(writer, "bEnableCoroutines", EnableCoroutines);
 		}
 
-		if (other is null || bEnableAddressSanitizer != other.bEnableAddressSanitizer)
+		if (other is null || EnableAddressSanitizer != other.EnableAddressSanitizer)
 		{
-			WriteField(writer, nameof(bEnableAddressSanitizer), bEnableAddressSanitizer);
+			WriteField(writer, "bEnableAddressSanitizer", EnableAddressSanitizer);
 		}
 
-		if (other is null || bUpdatedCPPMacro != other.bUpdatedCPPMacro)
+		if (other is null || UpdatedCPPMacro != other.UpdatedCPPMacro)
 		{
-			WriteField(writer, nameof(bUpdatedCPPMacro), bUpdatedCPPMacro);
+			WriteField(writer, "bUpdatedCPPMacro", UpdatedCPPMacro);
 		}
 	}
 
