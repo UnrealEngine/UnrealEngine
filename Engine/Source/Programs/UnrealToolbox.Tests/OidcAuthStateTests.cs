@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Tools;
 using EpicGames.OIDC;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -12,6 +17,43 @@ namespace UnrealToolbox.Tests
 {
 	public class OidcAuthStateTests
 	{
+		sealed class FailingAuthConfig : IOidcAuthStateConfig
+		{
+			int _requestCount;
+
+			public Exception? Failure { get; set; }
+			public int RequestCount => Volatile.Read(ref _requestCount);
+
+			public Task<string> GetOidcProviderAsync(CancellationToken cancellationToken)
+			{
+				Interlocked.Increment(ref _requestCount);
+				return Failure == null ? Task.FromResult("Horde") : Task.FromException<string>(Failure);
+			}
+		}
+
+		sealed class ToolFeedHandler : HttpMessageHandler
+		{
+			public List<string?> RequestedPaths { get; } = new();
+			public List<string?> AccessTokens { get; } = new();
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				RequestedPaths.Add(request.RequestUri?.AbsolutePath);
+				AccessTokens.Add(request.Headers.Authorization?.Parameter);
+				string response = request.RequestUri?.AbsolutePath switch
+				{
+					"/api/v1/tools" => """{"tools":[{"id":"unrealtoolbox","name":"UnrealToolbox"}]}""",
+					"/api/v1/tools/unrealtoolbox" => """
+						{"id":"unrealtoolbox","name":"UnrealToolbox","description":"Toolbox",
+						 "deployments":[{"id":"0123456789abcdef01234567","version":"6.0.0-recovered",
+						 "state":"Complete","progress":1,"duration":"00:00:00","refName":"toolbox","locator":"toolbox"}]}
+						""",
+					_ => throw new InvalidOperationException("Unexpected tool feed request")
+				};
+				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) });
+			}
+		}
+
 		sealed class OverlappingAuthTokenManager : IOidcTokenManager
 		{
 			readonly TaskCompletionSource _firstStatusStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,6 +127,7 @@ namespace UnrealToolbox.Tests
 
 			public IOidcTokenInfo? TokenInfo { get; set; }
 			public OidcStatus Status { get; set; } = OidcStatus.Connected;
+			public Exception? LoginFailure { get; set; }
 			public TaskCompletionSource<IOidcTokenInfo?>? PendingAccessToken { get; set; }
 			public TaskCompletionSource RenewalStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			public int AccessTokenRequestCount => Volatile.Read(ref _accessTokenRequestCount);
@@ -93,6 +136,10 @@ namespace UnrealToolbox.Tests
 			public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
 			{
 				Interlocked.Increment(ref _loginCount);
+				if (LoginFailure != null)
+				{
+					return Task.FromException<IOidcTokenInfo>(LoginFailure);
+				}
 				return Task.FromResult(TokenInfo ?? throw new NotSupportedException());
 			}
 
@@ -112,6 +159,139 @@ namespace UnrealToolbox.Tests
 
 			public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default)
 				=> Task.FromResult(Status);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData(HttpStatusCode.RequestTimeout)]
+		[InlineData(HttpStatusCode.TooManyRequests)]
+		[InlineData(HttpStatusCode.InternalServerError)]
+		[InlineData(HttpStatusCode.BadGateway)]
+		[InlineData(HttpStatusCode.ServiceUnavailable)]
+		[InlineData(HttpStatusCode.GatewayTimeout)]
+		public async Task TransientHttpDiscoveryFailureAllowsLaterCatalogAndUpdateRequests(HttpStatusCode? statusCode)
+		{
+			await AssertCatalogAndUpdateRecoverAsync(new HttpRequestException("Authentication discovery failed", null, statusCode));
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DiscoveryTimeoutAllowsLaterCatalogAndUpdateRequests(bool httpClientTimeout)
+		{
+			Exception failure = httpClientTimeout
+				? new TaskCanceledException("HTTP request timed out", new TimeoutException())
+				: new TimeoutException("Authentication discovery timed out");
+			await AssertCatalogAndUpdateRecoverAsync(failure);
+		}
+
+		static async Task AssertCatalogAndUpdateRecoverAsync(Exception failure)
+		{
+			FailingAuthConfig config = new() { Failure = failure };
+			CachedAuthTokenManager tokenManager = new()
+			{
+				TokenInfo = new OidcTokenInfo
+				{
+					AccessToken = "recovered-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = DateTimeOffset.MaxValue
+				}
+			};
+			await using OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), new StubClock(), config, NullLogger<OidcAuthState>.Instance);
+			using ToolFeedHandler feed = new();
+			using HttpOidcAuthHandler authHandler = new(feed, authState, new HttpOidcAuthHandlerConfig("Horde-AllowInteractiveLogin", AllowInteractiveLogin: false));
+			using HttpClient httpClient = new(authHandler) { BaseAddress = new Uri("https://horde.example.com/") };
+			using HordeHttpClient client = new(httpClient);
+
+			Assert.Same(failure, await Record.ExceptionAsync(() => client.GetToolsAsync().WaitAsync(TimeSpan.FromSeconds(5))));
+			Assert.Equal(1, config.RequestCount);
+			Assert.Empty(feed.RequestedPaths);
+
+			config.Failure = null;
+			GetToolResponse update = await client.GetToolAsync(new ToolId("unrealtoolbox")).WaitAsync(TimeSpan.FromSeconds(5));
+			GetToolsSummaryResponse catalog = await client.GetToolsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal("6.0.0-recovered", Assert.Single(update.Deployments).Version);
+			Assert.Equal(update.Id, Assert.Single(catalog.Tools).Id);
+			Assert.Equal(new[] { "/api/v1/tools/unrealtoolbox", "/api/v1/tools" }, feed.RequestedPaths);
+			Assert.All(feed.AccessTokens, token => Assert.Equal("recovered-access-token", token));
+			Assert.Equal(2, config.RequestCount);
+			Assert.Equal(1, tokenManager.AccessTokenRequestCount);
+			Assert.Equal(0, tokenManager.LoginCount);
+		}
+
+		[Theory]
+		[InlineData(HttpStatusCode.Unauthorized)]
+		[InlineData(HttpStatusCode.Forbidden)]
+		[InlineData(HttpStatusCode.BadRequest)]
+		public async Task RejectedDiscoveryRemainsCachedUntilExplicitReset(HttpStatusCode statusCode)
+		{
+			HttpRequestException failure = new("Authentication discovery rejected", null, statusCode);
+			FailingAuthConfig config = new() { Failure = failure };
+			await using OidcAuthState authState = new(new CachedAuthTokenManager(), new NullStaticAccessTokenProvider(), new StubClock(), config, NullLogger<OidcAuthState>.Instance);
+
+			Assert.Same(failure, await Record.ExceptionAsync(() => authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))));
+			config.Failure = null;
+			Assert.Same(failure, await Record.ExceptionAsync(() => authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))));
+			Assert.Equal(1, config.RequestCount);
+
+			authState.Reset();
+			Assert.Null(await authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(2, config.RequestCount);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task CancelledOrDeniedLoginIsNotAutomaticallyRepeated(bool cancelled)
+		{
+			Exception failure = cancelled ? new OperationCanceledException("Login cancelled") : new LoginFailedException("access_denied", "Login denied");
+			CachedAuthTokenManager tokenManager = new() { Status = OidcStatus.NotLoggedIn, LoginFailure = failure };
+			await using OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), new StubClock(), new OidcAuthStateConfig("Horde"), NullLogger<OidcAuthState>.Instance);
+
+			Assert.Same(failure, await Record.ExceptionAsync(() => authState.GetAccessTokenAsync(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))));
+			tokenManager.LoginFailure = null;
+			Assert.Same(failure, await Record.ExceptionAsync(() => authState.GetAccessTokenAsync(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))));
+			Assert.Same(failure, await Record.ExceptionAsync(() => authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))));
+			Assert.Equal(1, tokenManager.LoginCount);
+		}
+
+		[Fact]
+		public async Task ConcurrentRetriesShareAuthenticationAndCancelledWaiterDoesNotCancelIt()
+		{
+			FailingAuthConfig config = new() { Failure = new HttpRequestException("Authentication discovery failed") };
+			CachedAuthTokenManager tokenManager = new();
+			await using OidcAuthState authState = new(tokenManager, new NullStaticAccessTokenProvider(), new StubClock(), config, NullLogger<OidcAuthState>.Instance);
+			using CancellationTokenSource cancelledWaiter = new();
+
+			try
+			{
+				await Assert.ThrowsAsync<HttpRequestException>(() => authState.GetAccessTokenAsync(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+				config.Failure = null;
+				tokenManager.PendingAccessToken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<string?> firstRequest = authState.GetAccessTokenAsync(false, cancelledWaiter.Token);
+				await tokenManager.RenewalStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task<string?> secondRequest = authState.GetAccessTokenAsync(false, CancellationToken.None);
+
+				cancelledWaiter.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRequest);
+				Assert.False(secondRequest.IsCompleted);
+				Assert.Equal(2, config.RequestCount);
+				Assert.Equal(1, tokenManager.AccessTokenRequestCount);
+
+				tokenManager.PendingAccessToken.TrySetResult(new OidcTokenInfo
+				{
+					AccessToken = "recovered-access-token",
+					RefreshToken = "refresh-token",
+					TokenExpiry = DateTimeOffset.MaxValue
+				});
+				Assert.Equal("recovered-access-token", await secondRequest.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(0, tokenManager.LoginCount);
+			}
+			finally
+			{
+				tokenManager.PendingAccessToken?.TrySetResult(null);
+			}
 		}
 
 		[Fact]

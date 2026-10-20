@@ -2,6 +2,8 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -268,6 +270,19 @@ public sealed class OidcAuthState(
 					{
 						_logger.LogDebug(ex, "Exception while attempting auth: {Message}", ex.Message);
 						stateHasChanged = _currentAuthResult?.TrySetException(ex) ?? false;
+
+						bool transientFailure = ex is HttpRequestException httpException
+							&& (httpException.StatusCode == null
+								|| httpException.StatusCode == HttpStatusCode.RequestTimeout
+								|| httpException.StatusCode == HttpStatusCode.TooManyRequests
+								|| httpException.StatusCode >= HttpStatusCode.InternalServerError)
+							|| ex is TimeoutException
+							|| ex is OperationCanceledException { InnerException: TimeoutException };
+						if (stateHasChanged && transientFailure && !cancellationToken.IsCancellationRequested)
+						{
+							// Let the next request retry without replacing an in-flight authentication task.
+							_authStateResetRequested = true;
+						}
 					}
 				}
 			}
