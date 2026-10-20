@@ -744,7 +744,7 @@ $ FBuildCoordinator : Used to specify the FASTBuild coordinator IP or network na
 
 $ bEnableCaching : Controls whether to use caching at all. CachePath and FASTCacheMode are only relevant if this is enabled.
 
-$ CacheMode : Cache access mode - only relevant if bEnableCaching is true;
+$ CacheMode : Cache access mode - only relevant if  is true;
 
 $ FBuildCachePath : Used to specify the location of the cache. If null, FASTBuild will fall back to checking FASTBUILD_CACHE_PATH
 
