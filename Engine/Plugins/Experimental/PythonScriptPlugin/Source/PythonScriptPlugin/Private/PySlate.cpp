@@ -34,6 +34,7 @@ FPyDelegateHandle* RegisterSlateTickCallback(FSlateApplication::FSlateTickEvent&
 		}
 
 		FPyScopedGIL GIL;
+		TGuardValue<bool> IsRunningUserScriptGuard(UE::Python::Private::GIsRunningUserScript, true);
 
 		FPyObjectPtr PyArgs = FPyObjectPtr::StealReference(PyTuple_New(1));
 		PyTuple_SetItem(PyArgs, 0, PyConversion::Pythonize(InDeltaTime)); // SetItem steals the reference
