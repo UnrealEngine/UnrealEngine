@@ -1648,8 +1648,6 @@ bool FPlatformIoDispatcherBase::ProcessBlocksToDecode()
 
 		// Allocate target memory
 		{
-			LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
-
 			for (FIoEncodedBlockRequest::FScatterTarget& ScatterTarget : EncodedBlockRequest->ScatterTargets)
 			{
 				FIoPlatformReadRequest& Request = *ScatterTarget.Request;
@@ -1666,6 +1664,7 @@ bool FPlatformIoDispatcherBase::ProcessBlocksToDecode()
 						}
 						else
 						{
+							LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 							Request.Dst = FIoBuffer(Request.DstSize);
 						}
 					}
