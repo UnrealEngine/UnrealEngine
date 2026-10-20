@@ -317,6 +317,8 @@ GeodesicSingleTriangleUtils::FTraceResult  GeodesicSingleTriangleUtils::TraceTan
 	if (bHasIntersection == false)
 	{
 		TraceResult.Classification = ETraceClassification::Failed;
+		// A failed trace makes no progress: report zero distance, not the -1 member default
+		TraceResult.TraceDist = 0.;
 		return TraceResult;
 	}
 

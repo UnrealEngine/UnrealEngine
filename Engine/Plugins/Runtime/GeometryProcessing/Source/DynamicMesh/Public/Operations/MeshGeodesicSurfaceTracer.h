@@ -339,7 +339,8 @@ struct GeodesicSingleTriangleUtils::FTraceResult
 bool GeodesicSingleTriangleUtils::IsTerminated(const FTraceResult& Result)
 {
 	return (Result.Classification == ETraceClassification::DistanceTerminated
-		|| Result.Classification == ETraceClassification::BoundaryTerminated);
+		|| Result.Classification == ETraceClassification::BoundaryTerminated
+		|| Result.Classification == ETraceClassification::Failed);
 }
 
 

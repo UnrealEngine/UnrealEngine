@@ -697,10 +697,13 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexArrayTo
 		{
 			for (int32 EID : IndexArray)
 			{
-				Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+				if (Mesh.IsEdge(EID))
 				{
-					GeoSelection.Selection.Add(TriEdgeID.Encoded());
-				});
+					Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+					{
+						GeoSelection.Selection.Add(TriEdgeID.Encoded());
+					});
+				}
 			}
 		});
 		break;
@@ -765,10 +768,13 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSelectionFunctions::ConvertIndexSetToMe
 		{
 			for (int32 EID : IndexSet)
 			{
-				Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+				if (Mesh.IsEdge(EID))
 				{
-					GeoSelection.Selection.Add(TriEdgeID.Encoded());
-				});
+					Mesh.EnumerateTriEdgeIDsFromEdgeID(EID, [&GeoSelection](FMeshTriEdgeID TriEdgeID)
+					{
+						GeoSelection.Selection.Add(TriEdgeID.Encoded());
+					});
+				}
 			}
 		});
 		break;

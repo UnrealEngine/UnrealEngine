@@ -368,14 +368,22 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshIsoCurves(
 	if (!PerVertexValues.List.IsValid())
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshIsoCurves_InvalidInput2", "ApplyMeshIsoCurves: Per Vertex Values list is Null"));
+		return TargetMesh;
+	}
+
+	bool bListLengthMatches = false;
+	TargetMesh->ProcessMesh([&PerVertexValues, &bListLengthMatches](const FDynamicMesh3& ReadMesh)
+	{
+		bListLengthMatches = PerVertexValues.List->Num() == ReadMesh.MaxVertexID();
+	});
+	if (!bListLengthMatches)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshIsoCurves_ListWrongSize", "ApplyMeshIsoCurves: Per Vertex Values list has wrong length -- must match vertices"));
+		return TargetMesh;
 	}
 
 	TargetMesh->EditMesh([&Options, &PerVertexValues, IsoValue, Debug](FDynamicMesh3& EditMesh)
 	{
-		if (PerVertexValues.List->Num() != EditMesh.MaxVertexID())
-		{
-			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshIsoCurves_ListWrongSize", "ApplyMeshIsoCurves: Per Vertex Values list has wrong length -- must match vertices"));
-		}
 		FMeshIsoCurves IsoCurves;
 		IsoCurves.Settings.SnapToExistingVertexTol = Options.SnapToExistingVertexTolerance;
 		IsoCurves.Settings.CurveIsoValueSnapTolerance = Options.CurveIsoValueSnapTolerance;
