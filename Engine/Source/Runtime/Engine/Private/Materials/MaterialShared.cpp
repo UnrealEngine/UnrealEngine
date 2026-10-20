@@ -8,7 +8,9 @@
 #include "MaterialSharedPrivate.h"
 #include "MaterialTracing.h"
 #include "ShaderCompilerCore.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/StatsTrace.h"
 #include "UObject/CoreObjectVersion.h"
@@ -5606,6 +5608,9 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 
 		IF_RENDER_TRACING_ENABLED(TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::StaticDrawLists));
 	}
+
+	// Which instances are resident depends on load history; each declares its inputs in UMaterialInstance::OnCookEvent.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 #if UE_RENDER_TRACING_ENABLED
 	// The materials updated by the context. In StaticDrawLists mode they also select the primitives whose cached draw commands are rebuilt. The
