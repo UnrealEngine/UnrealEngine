@@ -689,8 +689,10 @@ void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer
 					}
 				}
 
-#if UE_MEMORY_TRACE_ENABLED
+#if UE_MEMORY_TRACE_ENABLED && (D3D12RHI_PLATFORM_LOW_LEVEL_RES_TRACK == 0)
 				// This memory trace happens before RenameLDAChain so the old & new GPU addresses are correct
+				// This pairs with the MemoryTrace_Alloc in D3D12BufferStats::UpdateBufferStats, which traces upload heap suballocation VAs (never pooled placed resources) when D3D12RHI_PLATFORM_LOW_LEVEL_RES_TRACK=0
+				// With D3D12RHI_PLATFORM_LOW_LEVEL_RES_TRACK=1 only the backing heap is traced, so the realloc would leave an untraced old VA and a never-freed new one
 				MemoryTrace_ReallocFree(Resource->ResourceLocation.GetGPUVirtualAddress(), EMemoryTraceRootHeap::VideoMemory);
 				MemoryTrace_ReallocAlloc(NewLocation.GetGPUVirtualAddress(), Resource->ResourceLocation.GetSize(), Resource->BufferAlignment, EMemoryTraceRootHeap::VideoMemory);
 #endif
