@@ -23,22 +23,34 @@ FString UNiagaraDiffLibrary::DiffSystems(UNiagaraSystem* OldSystem, UNiagaraSyst
 
 FString UNiagaraDiffLibrary::DiffSystemAgainstFile(const FString& OldFilePath, UNiagaraSystem* System, bool bIncludeCosmetic)
 {
-	UNiagaraSystem* OldSystem = System ? UE::Niagara::Diff::LoadSystemFromFile(OldFilePath) : nullptr;
+	if (System == nullptr)
+	{
+		return FString();
+	}
+
+	UNiagaraSystem* OldSystem = UE::Niagara::Diff::LoadSystemFromFile(OldFilePath);
 	if (OldSystem == nullptr)
 	{
 		return FString();
 	}
+
 	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffSystems(*OldSystem, *System);
 	return UE::Niagara::Diff::BuildTextReport(*Root, OldFilePath, System->GetPathName(), bIncludeCosmetic);
 }
 
 FString UNiagaraDiffLibrary::DiffSystemAgainstSaved(UNiagaraSystem* System, bool bIncludeCosmetic)
 {
-	UNiagaraSystem* SavedSystem = System ? UE::Niagara::Diff::LoadSystemCopy(FSoftObjectPath(System)) : nullptr;
+	if (System == nullptr)
+	{
+		return FString();
+	}
+
+	UNiagaraSystem* SavedSystem = UE::Niagara::Diff::LoadSystemCopy(FSoftObjectPath(System));
 	if (SavedSystem == nullptr)
 	{
 		return FString();
 	}
+
 	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffSystems(*SavedSystem, *System);
 	return UE::Niagara::Diff::BuildTextReport(*Root, FString::Printf(TEXT("%s (saved)"), *System->GetPathName()), System->GetPathName(), bIncludeCosmetic);
 }
