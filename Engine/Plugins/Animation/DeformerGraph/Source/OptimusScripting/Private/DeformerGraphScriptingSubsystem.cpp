@@ -1681,7 +1681,7 @@ FDeformerGraphInfo UDeformerGraphScriptingSubsystem::GetDeformerInfo(UOptimusDef
 		return Info;
 	}
 
-	Info.AssetPath = AssetScriptingUtils::ConvertToVirtualPath(*Deformer);
+	Info.AssetPath = AssetScriptingUtils::ConvertToVirtualPath(*Deformer); //-V522
 	Info.Status = LexDeformerStatus(Deformer->GetStatus());
 	if (const USkeletalMesh* PreviewMesh = Deformer->GetPreviewMesh())
 	{
