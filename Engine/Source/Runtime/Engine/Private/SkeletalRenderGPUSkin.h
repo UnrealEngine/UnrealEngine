@@ -32,6 +32,8 @@ class FSkeletalMeshObjectGPUSkin;
 class FSkeletalMeshUpdatePacketGPUSkin;
 class FVertexOffsetBuffers;
 
+bool UseGPUMorphTargets(ERHIFeatureLevel::Type FeatureLevel);
+
 enum class ESkeletalMeshGPUSkinTechnique : uint8
 {
 	// Skinning is performed inline when the mesh is rendered in the mesh pass.
@@ -392,7 +394,8 @@ public:
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
 	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
-	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
+	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneDeformationInputs* DeformationInputs) const override;
+	virtual void GetDeformationInputs(FDeformationInputs& OutInputs) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;

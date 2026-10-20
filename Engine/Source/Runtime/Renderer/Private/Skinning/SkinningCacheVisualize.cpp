@@ -2,6 +2,7 @@
 
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheTypes.h"
+#include "Skinning/SkinningDeformationInputs.h"
 
 #include "CanvasTypes.h"
 #include "GlobalRenderResources.h"
@@ -14,23 +15,30 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "ScreenPass.h"
+#include "SystemTextures.h"
 #include "UnrealEngine.h"
 
 static int32 GSkinningCacheVisualize = 0;
 static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("r.Skinning.Cache.Visualize"),
 	GSkinningCacheVisualize,
-	TEXT("1: replaces the view with the instances drawing from the instanced skinned mesh skinning cache, drawn from their cache entries. Green: entry\n")
-	TEXT("skinned this frame. Yellow: held (not visible, keeps its last pose). Blue: entry shared with ray tracing. Red: no entry (reference pose).\n")
-	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors)."),
+	TEXT("1: replaces the view with the instances drawing from the skinning cache, drawn from their cache entries. Green: entry skinned this frame.\n")
+	TEXT("Yellow: held (not visible, keeps its last pose). Red: no entry (reference pose). Purple: morphed vertex, white: cloth vertex of a skinned entry.\n")
+	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors).\n")
+	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the drawn entry.\n")
+	TEXT("Orange: ray traced from another entry (ray tracing entries or another LOD). Red: no entry (reference pose)."),
 	ECVF_RenderThreadSafe);
 
 namespace UE::SkinningCache::Private
 {
 	const FColor VisualizeSkinnedColor(40, 220, 60);
+	const FColor VisualizeMorphColor(200, 60, 230);
+	const FColor VisualizeClothColor(235, 235, 235);
 	const FColor VisualizeHeldColor(250, 200, 30);
-	const FColor VisualizeSharedColor(30, 200, 250);
 	const FColor VisualizeReferencePoseColor(250, 50, 50);
+	const FColor VisualizeNotRayTracedColor(140, 140, 140);
+	const FColor VisualizeRayTracedFromEntryColor(30, 200, 250);
+	const FColor VisualizeRayTracedElsewhereColor(250, 130, 30);
 }
 
 class FSkinningCacheVisualizeVS : public FGlobalShader
@@ -54,7 +62,11 @@ class FSkinningCacheVisualizeVS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, Instances)
 		SHADER_PARAMETER_SRV(Buffer<float>, ReferencePositions)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, MorphDeltas)
+		SHADER_PARAMETER(FVector3f, MorphColor)
+		SHADER_PARAMETER(FVector3f, ClothColor)
 		SHADER_PARAMETER(uint32, FirstInstance)
+		SHADER_PARAMETER(uint32, bIsClothSection)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -83,20 +95,24 @@ IMPLEMENT_GLOBAL_SHADER(FSkinningCacheVisualizePS, "/Engine/Private/Skinning/Ski
 
 int32 FSkinningCache::GatherVisualization(
 	TFunctionRef<int32(int32 PrimitiveIndex)> GetInstanceSceneDataOffset,
-	bool bColorByLOD,
+	const FSkinningDeformationInputs* DeformationInputs,
+	UE::SkinningCache::EVisualizeMode Mode,
 	TArray<FVisualizationDraw>& OutDraws,
 	TArray<FUintVector4>& OutInstances) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::GatherVisualization);
 	using namespace UE::SkinningCache::Private;
+	using UE::SkinningCache::EVisualizeMode;
 
 	const TArray<FLinearColor>& LODColors = GEngine->LODColorationColors;
 	const uint32 SkinnedColor = VisualizeSkinnedColor.DWColor();
 	const uint32 HeldColor = VisualizeHeldColor.DWColor();
-#if RHI_RAYTRACING
-	const uint32 SharedColor = VisualizeSharedColor.DWColor();
-#endif
 	const uint32 ReferencePoseColor = VisualizeReferencePoseColor.DWColor();
+	const uint32 NotRayTracedColor = VisualizeNotRayTracedColor.DWColor();
+#if RHI_RAYTRACING
+	const uint32 RayTracedFromEntryColor = VisualizeRayTracedFromEntryColor.DWColor();
+	const uint32 RayTracedElsewhereColor = VisualizeRayTracedElsewhereColor.DWColor();
+#endif
 	int32 NumEntries = 0;
 
 	for (const TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
@@ -111,6 +127,10 @@ int32 FSkinningCache::GatherVisualization(
 		}
 
 		const FSkeletalMeshRenderData& RenderData = Primitive.MeshObject->GetSkeletalMeshRenderData();
+#if RHI_RAYTRACING
+		const bool bIsRayTraced = Primitive.UsesRayTracing();
+		const bool bSharesRasterEntries = bIsRayTraced && Primitive.RayTracing.bSharesRasterEntries;
+#endif
 
 		for (int32 LODIndex = 0; LODIndex <= Primitive.MaxLOD; ++LODIndex)
 		{
@@ -124,6 +144,9 @@ int32 FSkinningCache::GatherVisualization(
 			};
 			TBitArray<SceneRenderingBitArrayAllocator> ReadSlots(false, int32(Primitive.NumSlots));
 
+			const bool bTintsDeformation = (Mode == EVisualizeMode::EntryState) && LODTable && LODTable->bHasDeformationInputs && DeformationInputs;
+			const uint32 MorphDeltaOffset = bTintsDeformation ? DeformationInputs->FindMorphDeltaOffset(Primitive.PrimitiveIndex, LODIndex) : SKINNING_CACHE_NO_MORPH_DELTAS;
+
 			for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstances.Num(); ++InstanceIndex)
 			{
 				if (PrimitiveInstances[InstanceIndex].LODIndex != LODIndex)
@@ -134,33 +157,44 @@ int32 FSkinningCache::GatherVisualization(
 				const uint32 Slot = PrimitiveInstances[InstanceIndex].Slot;
 				uint32 EntryByteOffset = ~0u;
 				uint32 Color = ReferencePoseColor;
+				uint32 Flags = 0;
 
 				if (LODTable && Slot < Primitive.NumSlots && LODTable->RasterEntries[Slot].IsActive())
 				{
 					const UE::SkinningCache::FSlotTable::FEntry& Entry = LODTable->RasterEntries[Slot];
 					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LODTable->NumPoseBytes);
 					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
+					Flags = (bTintsDeformation && Entry.bWasSkinnedLastPlan) ? SKINNING_CACHE_VISUALIZE_DEFORMATION : 0;
 
-#if RHI_RAYTRACING
-					const bool bTracedFromEntry = LODTable->RayTracing
-						&& Primitive.RayTracing.bSharesRasterEntries
-						&& LODTable->RayTracing->Slots[Slot].Geometry != INDEX_NONE;
-
-					if (bTracedFromEntry)
+					if (Mode == EVisualizeMode::RayTracingUse)
 					{
-						Color = SharedColor;
-					}
+						Color = NotRayTracedColor;
+#if RHI_RAYTRACING
+						const bool bIsRayTracedFromEntry = bSharesRasterEntries
+							&& LODTable->RayTracing
+							&& LODTable->RayTracing->Slots[Slot].Geometry != INDEX_NONE;
+
+						if (bIsRayTracedFromEntry)
+						{
+							Color = RayTracedFromEntryColor;
+						}
+						else if (bIsRayTraced)
+						{
+							Color = RayTracedElsewhereColor;
+						}
 #endif
+					}
 					NumEntries += ReadSlots[Slot] ? 0 : 1;
 					ReadSlots[Slot] = true;
 				}
 
-				if (bColorByLOD && !LODColors.IsEmpty())
+				if (Mode == EVisualizeMode::LOD && !LODColors.IsEmpty())
 				{
 					Color = LODColors[FMath::Min(LODIndex, LODColors.Num() - 1)].ToFColor(true).DWColor();
 				}
 
-				OutInstances.Add(FUintVector4(uint32(InstanceSceneDataOffset + InstanceIndex), EntryByteOffset, Color, 0));
+				const uint32 ColorAndFlags = (Color & SKINNING_CACHE_VISUALIZE_COLOR_MASK) | Flags;
+				OutInstances.Add(FUintVector4(uint32(InstanceSceneDataOffset + InstanceIndex), EntryByteOffset, ColorAndFlags, MorphDeltaOffset));
 				++Draw.NumInstances;
 			}
 
@@ -184,6 +218,7 @@ void UE::SkinningCache::AddVisualizationPass(
 	const FViewInfo& View,
 	FRDGTextureRef Output,
 	const FSkinningCache& Cache,
+	const FSkinningDeformationInputs* DeformationInputs,
 	const FScene& Scene)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::AddVisualizationPass);
@@ -192,7 +227,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		return;
 	}
 
-	const bool bColorsLODs = (GSkinningCacheVisualize == 2);
+	const EVisualizeMode Mode = EVisualizeMode(FMath::Clamp(GSkinningCacheVisualize, int32(EVisualizeMode::EntryState), int32(EVisualizeMode::RayTracingUse)));
 
 	TArray<FVisualizationDraw> Draws;
 	TArray<FUintVector4> Instances;
@@ -200,7 +235,7 @@ void UE::SkinningCache::AddVisualizationPass(
 	{
 		const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(SceneData::FPrimitiveId{ PrimitiveIndex });
 		return SceneInfo ? SceneInfo->GetInstanceSceneDataOffset() : INDEX_NONE;
-	}, bColorsLODs, Draws, Instances);
+	}, DeformationInputs, Mode, Draws, Instances);
 	CSV_CUSTOM_STAT(SkinningRasterCache, VisualizedEntries, NumEntries, ECsvCustomStatOp::Set);
 
 	// Only the cache's instances are shown, depth tested among themselves.
@@ -213,7 +248,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		FLinearColor Swatch = FLinearColor::Transparent;
 	};
 	TArray<FLegendLine> Legend;
-	if (bColorsLODs)
+	if (Mode == EVisualizeMode::LOD)
 	{
 		int32 MaxLOD = 0;
 		for (const FVisualizationDraw& Draw : Draws)
@@ -230,17 +265,26 @@ void UE::SkinningCache::AddVisualizationPass(
 
 		Legend.Add({ .Text = TEXT("Colors are LODs here, not cache states.") });
 	}
+	else if (Mode == EVisualizeMode::RayTracingUse)
+	{
+		using namespace Private;
+		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 3): ray tracing use of each instance, %d entries"), NumEntries) });
+		Legend.Add({ .Text = TEXT("Not ray traced from the cache"), .Swatch = VisualizeNotRayTracedColor.ReinterpretAsLinear() });
+#if RHI_RAYTRACING
+		Legend.Add({ .Text = TEXT("Ray traced from the drawn entry"), .Swatch = VisualizeRayTracedFromEntryColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Ray traced from another entry (ray tracing entries or another LOD)"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
+#endif
+		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
+	}
 	else
 	{
 		using namespace Private;
 		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 1): entry state of each instance, %d entries"), NumEntries) });
-		Legend.Add({ .Text = TEXT("Skinned this frame (raster only)"), .Swatch = VisualizeSkinnedColor.ReinterpretAsLinear() });
-#if RHI_RAYTRACING
-		Legend.Add({ .Text = TEXT("Shared with ray tracing: ray tracing uses this entry"), .Swatch = VisualizeSharedColor.ReinterpretAsLinear() });
-#endif
+		Legend.Add({ .Text = TEXT("Skinned this frame"), .Swatch = VisualizeSkinnedColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Morphed vertex of an entry skinned this frame (non-zero morph delta)"), .Swatch = VisualizeMorphColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Cloth vertex of an entry skinned this frame"), .Swatch = VisualizeClothColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Held: not skinned this frame (no view saw the instance), keeps its last pose"), .Swatch = VisualizeHeldColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("Raster-only entries of slots ray traced at another LOD show as skinned or held.") });
 	}
 
 	if (!Draws.IsEmpty())
@@ -256,6 +300,16 @@ void UE::SkinningCache::AddVisualizationPass(
 		PassParameters->VSParameters.View = View.ViewUniformBuffer;
 		PassParameters->VSParameters.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->VSParameters.Instances = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("SkinningCache.VisualizeInstances"), Instances));
+
+		FRDGBufferRef DeformationInputBuffer = DeformationInputs ? DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
+		if (!DeformationInputBuffer)
+		{
+			DeformationInputBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float));
+		}
+
+		PassParameters->VSParameters.MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
+		PassParameters->VSParameters.MorphColor = FVector3f(Private::VisualizeMorphColor.ReinterpretAsLinear());
+		PassParameters->VSParameters.ClothColor = FVector3f(Private::VisualizeClothColor.ReinterpretAsLinear());
 		PassParameters->PSParameters.RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::ELoad);
 		PassParameters->PSParameters.RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
@@ -290,7 +344,6 @@ void UE::SkinningCache::AddVisualizationPass(
 					FSkinningCacheVisualizeVS::FParameters VSParameters = PassParameters->VSParameters;
 					VSParameters.FirstInstance = Draw.FirstInstance;
 					VSParameters.ReferencePositions = Draw.LODData->StaticVertexBuffers.PositionVertexBuffer.GetSRV();
-					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
 
 					for (const FSkelMeshRenderSection& Section : Draw.LODData->RenderSections)
 					{
@@ -299,6 +352,8 @@ void UE::SkinningCache::AddVisualizationPass(
 							continue;
 						}
 
+						VSParameters.bIsClothSection = Section.HasClothingData() ? 1 : 0;
+						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
 						RHICmdList.DrawIndexedPrimitive(IndexBuffer->IndexBufferRHI, 0, 0, Draw.LODData->GetNumVertices(), Section.BaseIndex, Section.NumTriangles, Draw.NumInstances);
 					}
 				}

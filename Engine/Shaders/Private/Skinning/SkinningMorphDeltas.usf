@@ -1,0 +1,167 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/BitPacking.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+#define NUM_BATCH_HEADER_DWORDS		10
+#define INDEX_MAX_BITS				31
+#define POSITION_MAX_BITS			28
+#define TANGENTZ_MAX_BITS			16
+
+RWBuffer<uint> MorphDeltas;
+
+StructuredBuffer<FMorphRangeHeader> Ranges;
+Buffer<uint> RangeGroups;
+uint NumRangeGroups;
+
+StructuredBuffer<FMorphAccumulateHeader> Accumulates;
+Buffer<uint> AccumulateGroups;
+ByteAddressBuffer MorphData;
+float2 Precision;
+uint FirstAccumulateGroup;
+uint NumAccumulateGroups;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ClearMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (GroupIndex >= NumRangeGroups)
+	{
+		return;
+	}
+
+	const FMorphRangeHeader Range = Ranges[RangeGroups[GroupIndex]];
+	const uint VertexIndex = (GroupIndex - Range.FirstGroup) * THREADGROUP_SIZE + GroupThreadIndex;
+	if (VertexIndex >= Range.NumVertices)
+	{
+		return;
+	}
+
+	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+
+	UNROLL
+	for (uint Component = 0; Component < SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS; ++Component)
+	{
+		MorphDeltas[Index + Component] = 0;
+	}
+}
+
+struct FBatchHeader
+{
+	uint DataOffset;
+	uint NumElements;
+	bool bTangents;
+
+	uint IndexBits;
+	uint3 PositionBits;
+	uint3 TangentZBits;
+
+	uint IndexMin;
+	int3 PositionMin;
+	int3 TangentZMin;
+};
+
+FBatchHeader LoadBatchHeader(uint BatchIndex)
+{
+	const uint BaseAddress = BatchIndex * (NUM_BATCH_HEADER_DWORDS * 4);
+	const uint4 Data0 = MorphData.Load4(BaseAddress);
+	const uint2 Data1 = MorphData.Load2(BaseAddress + 16);
+
+	FBatchHeader Header = (FBatchHeader)0;
+	Header.DataOffset = Data0.x;
+	Header.IndexBits = BitFieldExtractU32(Data0.y, 5, 0);
+	Header.PositionBits.x = BitFieldExtractU32(Data0.y, 5, 5);
+	Header.PositionBits.y = BitFieldExtractU32(Data0.y, 5, 10);
+	Header.PositionBits.z = BitFieldExtractU32(Data0.y, 5, 15);
+	Header.bTangents = BitFieldExtractU32(Data0.y, 1, 20) != 0;
+	Header.NumElements = Data0.y >> 21;
+	Header.IndexMin = Data0.z;
+	Header.PositionMin = int3(Data0.w, Data1);
+
+	BRANCH
+	if (Header.bTangents)
+	{
+		const uint4 Data2 = MorphData.Load4(BaseAddress + 24);
+		Header.TangentZBits.x = BitFieldExtractU32(Data2.x, 5, 0);
+		Header.TangentZBits.y = BitFieldExtractU32(Data2.x, 5, 5);
+		Header.TangentZBits.z = BitFieldExtractU32(Data2.x, 5, 10);
+		Header.TangentZMin = int3(Data2.yzw);
+	}
+
+	return Header;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void AccumulateMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (GroupIndex >= NumAccumulateGroups)
+	{
+		return;
+	}
+
+	const FMorphAccumulateHeader Accumulate = Accumulates[AccumulateGroups[FirstAccumulateGroup + GroupIndex]];
+	const FMorphRangeHeader Range = Ranges[Accumulate.RangeIndex];
+	const FBatchHeader Header = LoadBatchHeader(Accumulate.BatchStart + GroupIndex - Accumulate.FirstGroup);
+	if (GroupThreadIndex >= Header.NumElements)
+	{
+		return;
+	}
+
+	const uint NumPositionBits = Header.PositionBits.x + Header.PositionBits.y + Header.PositionBits.z;
+	const uint NumTangentBits = Header.TangentZBits.x + Header.TangentZBits.y + Header.TangentZBits.z;
+	const uint StrideInBits = Header.IndexBits + NumPositionBits + (Header.bTangents ? NumTangentBits : 0);
+	const uint CompileTimeMaxBits = INDEX_MAX_BITS + 3 * POSITION_MAX_BITS + 3 * TANGENTZ_MAX_BITS;
+
+	FBitStreamReaderState InputStream = BitStreamReader_Create_Aligned(Header.DataOffset, GroupThreadIndex * StrideInBits, CompileTimeMaxBits);
+	const uint VertexIndex = BitStreamReader_Read_RO(MorphData, InputStream, Header.IndexBits, INDEX_MAX_BITS) + Header.IndexMin + GroupThreadIndex;
+
+	const int3 LocalPosition = BitStreamReader_Read3_RO(MorphData, InputStream, Header.PositionBits, POSITION_MAX_BITS);
+	const float3 PositionDelta = float3(LocalPosition + Header.PositionMin) * Precision.x;
+	const int3 QuantizedPosition = (int3)round(PositionDelta * Accumulate.Weight * Range.Scale.xyz);
+
+	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+	InterlockedAdd(MorphDeltas[Index + 0], asuint(QuantizedPosition.x));
+	InterlockedAdd(MorphDeltas[Index + 1], asuint(QuantizedPosition.y));
+	InterlockedAdd(MorphDeltas[Index + 2], asuint(QuantizedPosition.z));
+
+	BRANCH
+	if (Header.bTangents)
+	{
+		const int3 LocalTangentZ = BitStreamReader_Read3_RO(MorphData, InputStream, Header.TangentZBits, TANGENTZ_MAX_BITS);
+		const float3 TangentZDelta = float3(LocalTangentZ + Header.TangentZMin) * Precision.y;
+		const int3 QuantizedTangentZ = (int3)round(TangentZDelta * Accumulate.Weight * Range.Scale.w);
+
+		InterlockedAdd(MorphDeltas[Index + 3], asuint(QuantizedTangentZ.x));
+		InterlockedAdd(MorphDeltas[Index + 4], asuint(QuantizedTangentZ.y));
+		InterlockedAdd(MorphDeltas[Index + 5], asuint(QuantizedTangentZ.z));
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void NormalizeMorphDeltasCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (GroupIndex >= NumRangeGroups)
+	{
+		return;
+	}
+
+	const FMorphRangeHeader Range = Ranges[RangeGroups[GroupIndex]];
+	const uint VertexIndex = (GroupIndex - Range.FirstGroup) * THREADGROUP_SIZE + GroupThreadIndex;
+	if (VertexIndex >= Range.NumVertices)
+	{
+		return;
+	}
+
+	const uint Index = Range.Offset + VertexIndex * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+
+	UNROLL
+	for (uint Axis = 0; Axis < 3; ++Axis)
+	{
+		MorphDeltas[Index + Axis] = asuint(float(asint(MorphDeltas[Index + Axis])) * Range.InvScale[Axis]);
+		MorphDeltas[Index + 3 + Axis] = asuint(float(asint(MorphDeltas[Index + 3 + Axis])) * Range.InvScale.w);
+	}
+}

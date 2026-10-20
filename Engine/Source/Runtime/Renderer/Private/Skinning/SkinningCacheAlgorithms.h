@@ -112,6 +112,29 @@ namespace UE::SkinningCache
 	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count and cache use. */
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
 
+	enum class EPoseUpdate : uint8
+	{
+		None,
+		Changed,
+		ResetsHistory,
+	};
+
+	/** The latest pose of a single mesh: Revision counts its bone updates, HistoryResetRevision is the revision of its latest history reset. */
+	struct FSingleMeshPose
+	{
+		uint32 Revision = 0;
+		uint32 HistoryResetRevision = 0;
+		float ScreenRadiusSquared = 0.0f;
+
+		int8 LODIndex = 0;
+	};
+
+	/**
+	 * The pose update of a single mesh whose previous selection saw SelectedRevision (unset before its first selection). More than one
+	 * bone update since then resets history: the cache's previous pose is older than the previous bones.
+	 */
+	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
+
 	enum class EBLASState : uint8
 	{
 		None,
@@ -165,6 +188,8 @@ namespace UE::SkinningCache::Layout
 		uint32 Flags = 0;
 		uint32 EntryOffset = 0;
 		uint32 PrimitiveIndex = 0;
+		uint32 MorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
+		uint32 ClothSections = 0;
 	};
 
 	inline void AppendSlotWrite(TArray<uint32>& SlotWrites, const FSlotWrite& SlotWrite)
@@ -172,6 +197,8 @@ namespace UE::SkinningCache::Layout
 		SlotWrites.Add(SlotWrite.Slot | SlotWrite.Flags);
 		SlotWrites.Add(SlotWrite.EntryOffset / sizeof(uint32));
 		SlotWrites.Add(SlotWrite.PrimitiveIndex);
+		SlotWrites.Add(SlotWrite.MorphDeltaOffset);
+		SlotWrites.Add(SlotWrite.ClothSections);
 	}
 
 	inline FSlotWrite GetSlotWrite(TConstArrayView<uint32> SlotWrites, uint32 SlotWriteIndex)
@@ -185,6 +212,8 @@ namespace UE::SkinningCache::Layout
 			, .Flags = SlotAndFlags & ~SKINNING_CACHE_SLOT_WRITE_SLOT_MASK
 			, .EntryOffset = SlotWrites[FirstWord + 1] * uint32(sizeof(uint32))
 			, .PrimitiveIndex = SlotWrites[FirstWord + 2]
+			, .MorphDeltaOffset = SlotWrites[FirstWord + 3]
+			, .ClothSections = SlotWrites[FirstWord + 4]
 		};
 	}
 

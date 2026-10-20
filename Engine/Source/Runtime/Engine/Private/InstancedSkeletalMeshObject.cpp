@@ -142,7 +142,8 @@ FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtension
 void FInstancedSkeletalMeshObject::UpdateSceneExtensionUniformBuffers(
 	FRHICommandListBase& RHICmdList,
 	const FSkinningHeader& SkinningHeader,
-	FRHIShaderResourceView* TransformDataBufferSRV) const
+	FRHIShaderResourceView* TransformDataBufferSRV,
+	const FGPUSkinSceneDeformationInputs* DeformationInputs) const
 {
 	if (Type == EType::GPUSkin)
 	{

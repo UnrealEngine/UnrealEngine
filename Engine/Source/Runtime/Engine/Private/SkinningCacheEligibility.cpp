@@ -12,6 +12,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderUtils.h"
 #include "RHIGlobals.h"
+#include "SkeletalRenderGPUSkin.h"
 #include "SkeletalRenderPublic.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkinnedMeshSceneProxyDesc.h"
@@ -29,6 +30,16 @@ static FAutoConsoleVariableRef CVarSkinningCacheSkeletalMeshes(
 	GSkinningCacheSkeletalMeshes,
 	TEXT("Skeletal meshes skin into the skinning cache when it can serve them (bones only, unified bone map, bones in the skinning scene extension); ")
 	TEXT("other meshes keep the GPU skin cache or inline skinning."),
+	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GSkinningCacheDeformationInputs = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheDeformationInputs(
+	TEXT("r.Skinning.Cache.DeformationInputs"),
+	GSkinningCacheDeformationInputs,
+	TEXT("Skeletal meshes with morph targets or cloth skin into the skinning cache, with morph deltas and cloth poses produced by the skinning scene extension ")
+	TEXT("instead of the mesh object. 0: such meshes keep the GPU skin cache or inline skinning with the mesh object's morph targets and cloth."),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
 	ECVF_RenderThreadSafe
 );
@@ -145,6 +156,11 @@ namespace UE::SkinningCache
 #endif
 	}
 
+	bool IsDeformationInputsEnabled()
+	{
+		return GSkinningCacheDeformationInputs != 0;
+	}
+
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform)
 	{
 		const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && GSkinningRasterCacheDefaultBehavior != 0);
@@ -190,9 +206,12 @@ namespace UE::SkinningCache
 		return ESkinningCacheMode::Disabled;
 	}
 
-	static bool CanServeSkeletalMesh(const FSkinnedMeshSceneProxyDesc& MeshDesc, const FSkeletalMeshRenderData& RenderData, ERHIFeatureLevel::Type FeatureLevel)
+	static bool CanServeSkeletalMesh(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel,
+		bool bHasDeformationInputs)
 	{
-
 		const bool bServesRenderData = (GSkinningCacheSkeletalMeshes != 0)
 			&& !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
@@ -204,6 +223,10 @@ namespace UE::SkinningCache
 			return false;
 		}
 
+		const bool bServesDeformationInputs = bHasDeformationInputs
+			&& IsDeformationInputsEnabled()
+			&& UseGPUMorphTargets(FeatureLevel);
+
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
@@ -212,12 +235,12 @@ namespace UE::SkinningCache
 				return Section.bRecomputeTangent;
 			});
 
-			const bool bIsBonesOnly = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
-				&& !LODData.HasClothData()
+			const bool bHasDeformation = LODData.HasClothData() || LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() > 0;
+			const bool bIsServed = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
 				&& !bRecomputesTangents
-				&& LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() == 0;
+				&& (!bHasDeformation || bServesDeformationInputs);
 
-			if (!bIsBonesOnly)
+			if (!bIsServed)
 			{
 				return false;
 			}
@@ -244,7 +267,9 @@ namespace UE::SkinningCache
 		static_assert(INSTANCE_LOD_OVERRIDE_MAX_LODS <= 16, "The raster LOD mask holds one bit per LOD.");
 
 		OutRasterLODMask = 0;
-		if (!CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel))
+
+		const bool bHasDeformationInputs = true;
+		if (!CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bHasDeformationInputs))
 		{
 			return ESkinningCacheEligibility::None;
 		}
@@ -267,7 +292,8 @@ namespace UE::SkinningCache
 		const FSkeletalMeshRenderData& RenderData,
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
-		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel) && CanRayTraceSkeletalMesh(RenderData);
+		const bool bHasDeformationInputs = false;
+		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bHasDeformationInputs) && CanRayTraceSkeletalMesh(RenderData);
 		return bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 	}
 

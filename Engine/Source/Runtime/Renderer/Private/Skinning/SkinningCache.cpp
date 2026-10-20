@@ -2,6 +2,7 @@
 
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheTypes.h"
+#include "Skinning/SkinningDeformationInputs.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderGraphBuilder.h"
@@ -204,6 +205,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		AdoptedPrimitive->Raster.bDrawsReadEntries = false;
 		AdoptedPrimitive->Raster.LODMask = Desc.RasterLODMask;
 		AdoptedPrimitive->bAreInstancesDirty = true;
+		AdoptedPrimitive->SelectedPoseRevision.Reset();
 
 		AddPrimitiveRecord(PrimitiveIndex, MoveTemp(AdoptedPrimitive));
 		return;
@@ -527,7 +529,8 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FS
 	const ERDGPassFlags PassFlags = bUsesAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
 	// The plan may still be filling the slot write dispatches and slot writes: the pass reads them when it executes.
-	UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneUniformBuffer, Packet.SlotWriteDispatches, Packet.SlotWrites, StorageBuffer);
+	FRDGBufferRef DeformationInputs = Packet.DeformationInputs ? Packet.DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
+	UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneUniformBuffer, Packet.SlotWriteDispatches, Packet.SlotWrites, Packet.ClothSections, DeformationInputs, StorageBuffer);
 
 #if !UE_BUILD_SHIPPING
 	ValidateHistory(GraphBuilder, Packet, StorageBuffer);

@@ -11,6 +11,7 @@
 #include "Skinning/SkinningTransformProvider.h"
 #include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheScheduler.h"
+#include "Skinning/SkinningDeformationInputs.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -130,6 +131,7 @@ public:
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
 #if !UE_BUILD_SHIPPING
 	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback) override;
+	virtual void RequestDeformationInputReadback(const FSkeletalMeshObject* MeshObject, bool bRayTracing, TFunction<void(UE::DeformationInputs::FReadback&&)>&& OnReadback) override;
 #endif
 	//~ End ISkinningSceneExtension Interface
 
@@ -159,6 +161,7 @@ private:
 		const FSkeletalMeshObject* MeshObject   = nullptr;
 		FGuid ProviderId;
 		FSkinningAssetBatchKey BatchKey;
+		UE::SkinningCache::FSingleMeshPose SingleMeshPose;
 		uint32 UpdateCounter                     = 0;
 		uint32 BoneMapBufferOffset               = INDEX_NONE;
 		uint32 BoneMapBufferCount                = 0;
@@ -321,6 +324,7 @@ private:
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TUniquePtr<FSkinningCacheScheduler> SkinningCacheScheduler;
+	TUniquePtr<FSkinningDeformationInputs> DeformationInputs;
 
 	/** How the skinning cache serves the primitive: eligibility from its header, proxy settings and transform provider. */
 	UE::SkinningCache::FPrimitiveDesc MakePrimitiveDesc(const FHeaderData& Data) const;
@@ -383,7 +387,7 @@ private:
 	TOptional<FSkinningCacheScheduler::FViewSnapshots> RenderViews;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
-	FSkinningCacheScheduler::FMeshObjectUpdates SkinningCacheMeshObjectUpdates;
+	UE::DeformationInputs::FMeshObjectUpdates DeformationInputUpdates;
 
 	/** The skeletal mesh updater's buffer upload (morph target buffers) for this scene update. */
 	UE::Tasks::FTask SkeletalMeshUploadTask;

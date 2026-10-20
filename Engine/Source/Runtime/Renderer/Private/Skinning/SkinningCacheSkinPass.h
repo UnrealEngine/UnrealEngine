@@ -22,6 +22,7 @@ namespace UE::SkinningCache
 		FShaderResourceViewRHIRef Tangents;
 		FShaderResourceViewRHIRef Weights;
 		FShaderResourceViewRHIRef WeightLookup;
+		FShaderResourceViewRHIRef ClothMapping;
 		uint32 NumVertices = 0;
 		uint32 NumPoseBytes = 0;
 		uint32 WeightStride = 0;
@@ -49,5 +50,7 @@ namespace UE::SkinningCache
 		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer,
 		const TArray<FSlotWriteDispatch>& SlotWriteDispatches,
 		const TArray<uint32>& SlotWrites,
+		const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
+		FRDGBufferRef DeformationInputs,
 		FRDGBufferRef Output);
 }

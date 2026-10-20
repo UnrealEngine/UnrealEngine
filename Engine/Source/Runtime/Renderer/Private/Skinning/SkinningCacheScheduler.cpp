@@ -8,6 +8,7 @@
 #include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrivate.h"
 #include "Skinning/SkinningCacheAlgorithms.h"
+#include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinningTransformProvider.h"
 
 /** A plan's data, from LaunchPlan to the frame's first renderer (same graph). */
@@ -33,9 +34,10 @@ UE::Tasks::FTask UE::SkinningCache::GetPlanTask(FRDGBuilder& GraphBuilder)
 	return Packet ? Packet->PlanTask : UE::Tasks::FTask();
 }
 
-FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive)
+FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose)
 	: Scene(InScene)
 	, DescribePrimitive(MoveTemp(InDescribePrimitive))
+	, GetSingleMeshPose(MoveTemp(InGetSingleMeshPose))
 	, Cache(MakeShared<FSkinningCache>(MakeShared<UE::SkinningCache::FStorage>()))
 	, InstanceLODRanges(InScene.PrimitiveData)
 {
@@ -97,7 +99,7 @@ void FSkinningCacheScheduler::InvalidateInstances(int32 ScenePrimitiveId)
 	Cache->MarkInstancesDirty(ScenePrimitiveId);
 }
 
-void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const FMeshObjectUpdates& MeshObjectUpdates, const UE::Tasks::FTask& HeadersReady, bool bRunAsync)
+void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchSelection);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
@@ -143,7 +145,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bRunAsync
 		},
-		[this, &Packet, &MeshObjectUpdates, Views = MoveTemp(Views)]
+		[this, &Packet, Views = MoveTemp(Views)]
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::RegisterPrimitives);
@@ -173,7 +175,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 				return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
 			};
 
-			Packet.StateLayoutBounds = Cache->SelectInstanceLODs(Views, GetInstanceData, MeshObjectUpdates, Packet.PoseUpdates);
+			Packet.StateLayoutBounds = Cache->SelectInstanceLODs(Views, GetInstanceData, GetSingleMeshPose, Packet.PoseUpdates);
 
 			// The LOD ranges relevance reads.
 			{
@@ -215,7 +217,7 @@ TBitArray<SceneRenderingBitArrayAllocator>* FSkinningCacheScheduler::AllocateAct
 	return Bits;
 }
 
-void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder)
+void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinningDeformationInputs* DeformationInputs)
 {
 	UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
 	if (!Packet)
@@ -225,12 +227,13 @@ void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder)
 
 	LastPlanFrame = GFrameCounterRenderThread;
 	Packet->bIsPlanned = true;
+	Packet->DeformationInputs = DeformationInputs;
 
 	Packet->PlanTask = GraphBuilder.AddCommandListSetupTask([this, Packet](FRHICommandList& RHICmdList)
 	{
 		Cache->Plan(RHICmdList, *Packet);
 
-	}, MakeArrayView({ Packet->SelectTask }));
+	}, MakeArrayView({ Packet->SelectTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
 }
 
 bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
@@ -247,6 +250,7 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 
 	if (!Cache->IsAsyncPlanSupported())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::WaitForPlan);
 		Packet->PlanTask.Wait();
 	}
 

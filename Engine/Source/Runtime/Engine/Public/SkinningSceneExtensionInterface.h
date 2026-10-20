@@ -94,6 +94,35 @@ namespace UE::SkinningCache
 		int32 LODIndex = INDEX_NONE;
 	};
 }
+
+namespace UE::DeformationInputs
+{
+	/** One simulated cloth asset's current pose as the skinning scene extension stores it. */
+	struct FClothPoseReadback
+	{
+		TArray<FVector3f> Positions;
+		TArray<FVector3f> Normals;
+		FMatrix44f ClothToLocal = FMatrix44f::Identity;
+		int32 ClothAssetIndex = INDEX_NONE;
+		int32 SimulationLODIndex = INDEX_NONE;
+	};
+
+	/**
+	 * The deformation inputs of a mesh object as the skinning scene extension stores them: the morph deltas of one LOD (empty without morph
+	 * deltas) and the cloth poses of the assets that simulated.
+	 */
+	struct FReadback
+	{
+		TArray<FVector3f> PositionDeltas;
+		TArray<FVector3f> TangentZDeltas;
+		TArray<FVector3f> PreviousPositionDeltas;
+		TArray<FClothPoseReadback> ClothPoses;
+		FVector3f ClothWorldScale = FVector3f::OneVector;
+		float ClothBlendWeight = 0.0f;
+
+		int32 LODIndex = INDEX_NONE;
+	};
+}
 #endif
 
 /**
@@ -185,6 +214,12 @@ public:
 	 * its ray tracing geometry is built from. OnReadback runs on the render thread once the GPU copy completes, a few frames later.
 	 */
 	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback)
+	{
+		OnReadback({});
+	}
+
+	/** [RenderThread] Reads back the morph deltas of the mesh object's drawn (or with bRayTracing, ray traced) LOD after the next deformation input update; OnReadback runs on the render thread. */
+	virtual void RequestDeformationInputReadback(const FSkeletalMeshObject* MeshObject, bool bRayTracing, TFunction<void(UE::DeformationInputs::FReadback&&)>&& OnReadback)
 	{
 		OnReadback({});
 	}

@@ -25,6 +25,9 @@ namespace UE::SkinningCache
 	/** r.Skinning.Cache.RayTracing. */
 	bool IsRayTracingCacheEnabled();
 
+	/** r.Skinning.Cache.DeformationInputs. */
+	bool IsDeformationInputsEnabled();
+
 	/** Instanced skinned meshes with this usage can draw from the skinning cache on the platform (r.Skinning.Cache.Raster.DefaultBehavior for 'Auto'). */
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform);
 
@@ -39,7 +42,8 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel);
 
 	/**
-	 * What the skinning cache serves for a single skeletal mesh: bones only on every LOD, raster for the LODs in OutRasterLODMask
+	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer or recomputed tangents on any LOD,
+	 * morph targets and cloth only with r.Skinning.Cache.DeformationInputs, raster for the LODs in OutRasterLODMask
 	 * (the others draw inline), ray tracing for every LOD.
 	 */
 	ESkinningCacheEligibility GetSkeletalMeshEligibility(
@@ -48,7 +52,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel,
 		uint16& OutRasterLODMask);
 
-	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, under the single mesh conditions. */
+	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, under the single mesh conditions without morph targets or cloth. */
 	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,

@@ -18,6 +18,7 @@
 #endif
 
 class FInstanceSceneDataBuffers;
+class FSkinningDeformationInputs;
 class FRDGBuilder;
 class FScene;
 class FSceneUniformParameters;
@@ -41,6 +42,8 @@ namespace UE::SkinningCache
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
 		TArray<FSlotWriteDispatch> SlotWriteDispatches;
 		TArray<uint32> SlotWrites;
+		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
+		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 
 		bool bIsPlanned = false;
 		bool bIsCommitted = false;
@@ -109,7 +112,7 @@ public:
 	FSkinningCacheInstances::FLayoutBounds SelectInstanceLODs(
 		TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views,
 		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
-		TConstArrayView<UE::SkinningCache::FMeshObjectUpdate> MeshObjectUpdates,
+		TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator>& OutPoseUpdates);
 
 	struct FPrimitiveLODRange
@@ -202,11 +205,13 @@ public:
 
 	/**
 	 * Debug view (r.Skinning.Cache.Visualize): every instance of the primitives drawing from the cache, grouped by LOD, as (GPU scene instance,
-	 * entry byte offset or ~0u for the reference pose, FColor of the entry state). Returns the number of entries the instances read.
+	 * entry byte offset or ~0u for the reference pose, FColor of the Mode's category with SKINNING_CACHE_VISUALIZE_DEFORMATION when deformed
+	 * vertices are tinted, morph delta offset or SKINNING_CACHE_NO_MORPH_DELTAS). Returns the number of entries the instances read.
 	 */
 	int32 GatherVisualization(
 		TFunctionRef<int32(int32 PrimitiveIndex)> GetInstanceSceneDataOffset,
-		bool bColorByLOD,
+		const FSkinningDeformationInputs* DeformationInputs,
+		UE::SkinningCache::EVisualizeMode Mode,
 		TArray<FVisualizationDraw>& OutDraws,
 		TArray<FUintVector4>& OutInstances) const;
 
@@ -400,12 +405,13 @@ namespace UE::SkinningCache
 
 	/**
 	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1) or by
-	 * the LOD they draw (mode 2), with a legend of the colors.
+	 * the LOD they draw (mode 2), with a legend of the colors. In mode 1, morphed and cloth vertices of skinned entries get their own colors.
 	 */
 	void AddVisualizationPass(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
 		FRDGTextureRef Output,
 		const FSkinningCache& Cache,
+		const FSkinningDeformationInputs* DeformationInputs,
 		const FScene& Scene);
 }

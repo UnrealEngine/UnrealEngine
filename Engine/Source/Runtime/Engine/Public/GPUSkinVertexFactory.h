@@ -255,6 +255,34 @@ struct FGPUSkinDataType : public FStaticMeshDataType
 	class FMorphVertexBufferPool* MorphVertexBufferPool = nullptr;
 };
 
+/** Morph deltas produced outside the mesh object: six floats per vertex at an offset (in floats) into View. */
+struct FGPUSkinSceneMorphDeltas
+{
+	FRHIShaderResourceView* View = nullptr;
+	uint32 CurrentOffset = 0;
+	uint32 PreviousOffset = 0;
+	uint32 UpdatedFrameNumber = 0;
+};
+
+/** A cloth section's simulated positions and normals produced outside the mesh object: three float2 per simulated vertex at an offset (in float2) into View. */
+struct FGPUSkinSceneClothPose
+{
+	FRHIShaderResourceView* View = nullptr;
+	FMatrix44f ClothToLocal = FMatrix44f::Identity;
+	FMatrix44f PreviousClothToLocal = FMatrix44f::Identity;
+	FVector3f WorldScale = FVector3f::OneVector;
+	float BlendWeight = 0.0f;
+	uint32 CurrentOffset = 0;
+	uint32 PreviousOffset = 0;
+};
+
+/** Deformation inputs produced outside the mesh object for its current LOD; ClothPoses by section, sections without a view simulate nothing. */
+struct FGPUSkinSceneDeformationInputs
+{
+	FGPUSkinSceneMorphDeltas MorphDeltas;
+	TConstArrayView<FGPUSkinSceneClothPose> ClothPoses;
+};
+
 /** Vertex factory with vertex stream components for GPU skinned vertices */
 class FGPUBaseSkinVertexFactory : public FVertexFactory
 {
@@ -493,7 +521,7 @@ public:
 		return GetPositionsSRV();
 	}
 
-	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV);
+	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneMorphDeltas* SceneMorphDeltas = nullptr, const FGPUSkinSceneClothPose* SceneClothPose = nullptr);
 
 	FRHIUniformBuffer* GetUniformBuffer() const
 	{

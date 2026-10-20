@@ -53,6 +53,10 @@ static FAutoConsoleVariableRef CVarMorphTargetEnable(
 	TEXT("Enables morph target rendering.\n")
 	TEXT(" 0: Disable\n")
 	TEXT(" 1: Enable (default)\n"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe
 	);
 
@@ -127,7 +131,7 @@ static FAutoConsoleVariableRef CVarSkeletalMeshThrottleGPUSkinRayTracingUpdates(
 	TEXT("Throttles the number of GPU Skin ray tracing GPU skin cache updates to N per frame (excluding required updates due to LOD changes)"),
 	ECVF_RenderThreadSafe);
 
-static bool UseGPUMorphTargets(ERHIFeatureLevel::Type FeatureLevel)
+bool UseGPUMorphTargets(ERHIFeatureLevel::Type FeatureLevel)
 {
 	return GUseGPUMorphTargets != 0 && FeatureLevel >= ERHIFeatureLevel::SM5;
 }
@@ -659,6 +663,10 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 		}
 	}
 
+	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = UE::SkinningCache::IsDeformationInputsEnabled()
+		&& BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
+		&& SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
+
 	InitResources(InMeshDesc);
 }
 
@@ -676,6 +684,8 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 	checkf(InMeshDesc.Scene && InMeshDesc.Scene->GetSkeletalMeshUpdater(), TEXT("Scene cannot be null when creating a SkeletalMeshObject."));
 	UpdateHandle = InMeshDesc.Scene->GetSkeletalMeshUpdater()->Create(this);
 	GPUSkinCache = InMeshDesc.Scene->GetGPUSkinCache();
+
+	const bool bRayTracesFromSkinningCache = SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
 
 	for( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
 	{
@@ -709,7 +719,7 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 					VertexAttributeMask |= FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 				}
 			}
-			else if (SkelLOD.GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache || (FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(FeatureLevel) && SkelLOD.SkelMeshRenderData->bSupportRayTracing))
+			else if (SkelLOD.GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache || (FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(FeatureLevel) && SkelLOD.SkelMeshRenderData->bSupportRayTracing && !bRayTracesFromSkinningCache))
 			{
 				VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 			}
@@ -807,7 +817,9 @@ void FSkeletalMeshObjectGPUSkin::Update(
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 
 	// make sure morph data has been initialized for each LOD
-	if((!InActiveMorphTargets.IsEmpty() || !InExternalMorphWeightData.MorphSets.IsEmpty()))
+	const bool bHasSceneDeformationInputs = SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
+	const bool bHasMorphTargets = !InActiveMorphTargets.IsEmpty() || !InExternalMorphWeightData.MorphSets.IsEmpty();
+	if (bHasMorphTargets && !bHasSceneDeformationInputs)
 	{
 		// initialized on-the-fly in order to avoid creating extra vertex streams for each skel mesh instance
 		InitMorphResources();
@@ -987,6 +999,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, E
 
 void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData);
+
 	const int32 LODIndex = DynamicData->GetLODIndex(Mode);
 	const uint32 BoneTransformFrameNumber = DynamicData->BoneTransformFrameNumber;
 	const uint32 CurrentRevisionNumber = DynamicData->RevisionNumber;
@@ -1002,6 +1016,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 
 	const bool bHasWeightedActiveMorphs = DynamicData->NumWeightedActiveMorphTargets > 0;
 	const bool bHasExternalMorphs = DynamicData->ExternalMorphWeightData.HasActiveMorphs() && !DynamicData->ExternalMorphWeightData.MorphSets.IsEmpty();
+	const bool bHasSceneDeformationInputs = SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
 	
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const bool bIsMobile = IsMobilePlatform(ShaderPlatform);
@@ -1016,7 +1031,11 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		PreviousRevisionNumber = bHasPreviousReferenceToLocal ? DynamicData->PreviousRevisionNumber : INDEX_NONE;
 
 		// RayTracing-specific LOD's can't have a separate morph target buffer at the moment because there is only one morph vertex buffer across the entire mesh.
-		if (GEnableMorphTargets && LODData.GetNumVertices() > 0)
+		if (bHasSceneDeformationInputs)
+		{
+			MorphVertexBuffer = nullptr;
+		}
+		else if (GEnableMorphTargets && LODData.GetNumVertices() > 0)
 		{
 			if (bHasWeightedActiveMorphs || bHasExternalMorphs)
 			{
@@ -1159,7 +1178,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 		FGPUBaseSkinAPEXClothVertexFactory* ClothVertexFactory = VertexFactory->GetClothVertexFactory();
 		FGPUBaseSkinAPEXClothVertexFactory::ClothShaderType* ClothShaderData = nullptr;
 
-		const bool bSectionUsingCloth = GEnableCloth && ClothVertexFactory != nullptr;
+		const bool bSectionUsingCloth = GEnableCloth && ClothVertexFactory != nullptr && !bHasSceneDeformationInputs;
 		const bool bSectionUsingMorph = Mode == EGPUSkinCacheEntryMode::Raster && MorphVertexBuffer && !bSectionUsingCloth && (bHasExternalMorphs || (bHasWeightedActiveMorphs && DynamicData->SectionIdsUseByActiveMorphTargets.Contains(SectionIdx)));
 
 		VertexFactory->UpdateMorphState(RHICmdList, bSectionUsingMorph);
@@ -1195,6 +1214,8 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 
 				if (!bGPUSkinCacheEnabled)
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshObjectGPUSkin::UpdateClothSimulationData);
+
 					ClothShaderData->ClothBlendWeight = DynamicData->ClothBlendWeight;
 					ClothShaderData->WorldScale = (FVector3f)WorldScale;
 					ClothShaderData->UpdateClothSimulationData(RHICmdList, ClothSimulationData->Positions, ClothSimulationData->Normals, CurrentRevisionNumber, OwnerName);
@@ -1509,6 +1530,8 @@ static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
 
 void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmdList)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer);
+
 	if (!MorphVertexBuffer)
 	{
 		return;
@@ -2159,19 +2182,71 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(const FSkinningHeade
 	SceneExtensionBoneBuffer.CurrentTransformSlot = SkinningHeader.CurrentTransformSlot;
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
+void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneDeformationInputs* DeformationInputs) const
 {
 	check(DynamicData);
 	const FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->LODIndex];
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
-	for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LOD.GPUSkinVertexFactories.VertexFactories)
+	const FGPUSkinSceneMorphDeltas* MorphDeltas = DeformationInputs ? &DeformationInputs->MorphDeltas : nullptr;
+	const TConstArrayView<FGPUSkinSceneClothPose> ClothPoses = DeformationInputs ? DeformationInputs->ClothPoses : TConstArrayView<FGPUSkinSceneClothPose>();
+
+	for (int32 SectionIndex = 0; SectionIndex < LOD.GPUSkinVertexFactories.VertexFactories.Num(); ++SectionIndex)
 	{
-		if (VertexFactory)
+		const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory = LOD.GPUSkinVertexFactories.VertexFactories[SectionIndex];
+		if (!VertexFactory)
 		{
-			VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV);
+			continue;
+		}
+
+		const bool bHasClothPose = DeformationInputs && VertexFactory->GetClothVertexFactory();
+		const FGPUSkinSceneClothPose NoClothPose;
+		const FGPUSkinSceneClothPose* ClothPose = nullptr;
+		if (bHasClothPose)
+		{
+			ClothPose = ClothPoses.IsValidIndex(SectionIndex) ? &ClothPoses[SectionIndex] : &NoClothPose;
+		}
+
+		const FGPUSkinSceneMorphDeltas* SectionMorphDeltas = bHasClothPose ? nullptr : MorphDeltas;
+		VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV, SectionMorphDeltas, ClothPose);
+	}
+}
+
+void FSkeletalMeshObjectGPUSkin::GetDeformationInputs(FDeformationInputs& OutInputs) const
+{
+	check(DynamicData);
+
+	OutInputs.LODIndex = DynamicData->LODIndex;
+	OutInputs.FrameNumber = DynamicData->BoneTransformFrameNumber;
+	OutInputs.bHasChangedMorphTargets = bMorphNeedsUpdate || (GForceUpdateMorphTargets != 0);
+	OutInputs.MorphTargetWeights = {};
+	OutInputs.ExternalMorphs.Reset();
+
+	if (GEnableMorphTargets)
+	{
+		if (DynamicData->NumWeightedActiveMorphTargets > 0)
+		{
+			OutInputs.MorphTargetWeights = DynamicData->MorphTargetWeights;
+		}
+
+		for (const TPair<int32, TSharedPtr<FExternalMorphSet>>& MorphSet : DynamicData->ExternalMorphSets)
+		{
+			const FExternalMorphSetWeights* WeightData = DynamicData->ExternalMorphWeightData.MorphSets.Find(MorphSet.Key);
+			check(WeightData);
+
+			OutInputs.ExternalMorphs.Emplace(FDeformationInputs::FExternalMorphs
+			{
+				  .MorphSet     = MorphSet.Value
+				, .Weights      = WeightData->Weights
+				, .bIsActive    = IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value)
+			});
 		}
 	}
+
+	const bool bHasCloth = GEnableCloth && !DynamicData->ClothingSimData.IsEmpty();
+	OutInputs.ClothSimulData = bHasCloth ? &DynamicData->ClothingSimData : nullptr;
+	OutInputs.ClothWorldScale = FVector3f(WorldScale);
+	OutInputs.ClothBlendWeight = DynamicData->ClothBlendWeight;
 }
 
 void FSkeletalMeshObjectGPUSkin::RefreshClothingTransforms(const FMatrix& InNewLocalToWorld, uint32 FrameNumber)

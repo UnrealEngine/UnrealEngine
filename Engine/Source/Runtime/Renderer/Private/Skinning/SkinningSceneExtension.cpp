@@ -321,11 +321,17 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 			Buffers = MakeUnique<FBuffers>();
 
 			// The scheduler describes primitives from their headers in its plan's tasks (after the header allocation).
-			SkinningCacheScheduler = MakeUnique<FSkinningCacheScheduler>(InScene, [this](int32 ScenePrimitiveId)
-			{
-				const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
-				return bHasHeader ? TOptional<UE::SkinningCache::FPrimitiveDesc>(MakePrimitiveDesc(HeaderDatas[ScenePrimitiveId])) : TOptional<UE::SkinningCache::FPrimitiveDesc>();
-			});
+			SkinningCacheScheduler = MakeUnique<FSkinningCacheScheduler>(InScene,
+				[this](int32 ScenePrimitiveId)
+				{
+					const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
+					return bHasHeader ? TOptional<UE::SkinningCache::FPrimitiveDesc>(MakePrimitiveDesc(HeaderDatas[ScenePrimitiveId])) : TOptional<UE::SkinningCache::FPrimitiveDesc>();
+				},
+				[this](int32 ScenePrimitiveId)
+				{
+					const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
+					return bHasHeader ? HeaderDatas[ScenePrimitiveId].SingleMeshPose : UE::SkinningCache::FSingleMeshPose();
+				});
 		}
 	}
 }
@@ -493,7 +499,7 @@ void FSkinningSceneExtension::PerformSkinning(
 		// The skinning cache's plan only reads the active slots the providers wrote.
 		if (Phase == ESkinningProviderPhase::SceneUpdate)
 		{
-			SkinningCacheScheduler->LaunchPlan(GraphBuilder);
+			SkinningCacheScheduler->LaunchPlan(GraphBuilder, DeformationInputs.Get());
 		}
 
 		// Vertex factories are updated prior to rendering regardless of whether the skinning is actually executed. They could
@@ -532,12 +538,24 @@ void FSkinningSceneExtension::PerformSkinning(
 			// task keeps the bone and transform uploads from waiting on it.
 			GraphBuilder.AddCommandListSetupTask([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandList& RHICmdList)
 			{
-				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList](FHeaderData& Data)
+				TArray<FGPUSkinSceneClothPose> ClothPoses;
+
+				ForEachVertexFactoryHeader(bFullUpload, TaskVertexFactoryUpdateList, [this, &RHICmdList, &ClothPoses](FHeaderData& Data)
 				{
-					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV);
+					const bool bReadsSceneDeformationInputs = DeformationInputs
+						&& !Data.bIsInstanced
+						&& Data.MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs();
+
+					FGPUSkinSceneDeformationInputs SceneDeformationInputs;
+					if (bReadsSceneDeformationInputs)
+					{
+						SceneDeformationInputs = DeformationInputs->GetVertexFactoryInputs(Data.PrimitiveSceneInfo->GetSceneDataId().Index, ClothPoses);
+					}
+
+					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV, bReadsSceneDeformationInputs ? &SceneDeformationInputs : nullptr);
 					Data.bVertexFactoryDirty = false;
 				});
-			}, MakeArrayView({ SkeletalMeshUploadTask }));
+			}, MakeArrayView({ SkeletalMeshUploadTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
 
 			VertexFactoryUpdateList.Reset();
 		}
@@ -1161,6 +1179,14 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 	SceneData->SkinningCacheScheduler->RemovePrimitives(ChangeSet.RemovedPrimitiveIds);
 
+	for (SceneData::FPrimitiveId ScenePrimitiveId : ChangeSet.RemovedPrimitiveIds)
+	{
+		if (SceneData->DeformationInputs)
+		{
+			SceneData->DeformationInputs->RemovePrimitive(ScenePrimitiveId.Index);
+		}
+	}
+
 	if (HasRenderViews())
 	{
 		SceneData->ApplyVertexFactoryChanges();
@@ -1431,6 +1457,25 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					HeaderData.CurrentTransformSlot = !HeaderData.CurrentTransformSlot;
 				}
 
+				const bool bIsSingleMesh = !HeaderData.bIsInstanced;
+				if (bIsSingleMesh)
+				{
+					const FSkeletalMeshObject* MeshObject = HeaderData.MeshObject;
+					UE::SkinningCache::FSingleMeshPose& Pose = HeaderData.SingleMeshPose;
+					Pose.LODIndex = int8((LODIndex != INDEX_NONE) ? LODIndex : MeshObject->GetLOD());
+					Pose.ScreenRadiusSquared = MeshObject->MaxDistanceFactor;
+
+					if (bFlipTransformSlots)
+					{
+						++Pose.Revision;
+
+						if (MeshObject->GetBoneTransforms().UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+						{
+							Pose.HistoryResetRevision = Pose.Revision;
+						}
+					}
+				}
+
 				const bool bUploadRequested             = LODIndex != INDEX_NONE ? HeaderData.Proxy->SetLOD(LODIndex) : false;
 				const bool bUniqueAnimationCountChanged = HeaderData.UniqueAnimationCount != HeaderData.Proxy->GetUniqueAnimationCount();
 
@@ -1468,20 +1513,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					HeaderData->UpdateCounter = SceneData->UpdateCounter;
 
 					const FSkeletalMeshObject* MeshObject = UpdateEvent.MeshObject;
-					const bool bIsCachedSingleMesh = !HeaderData->bIsInstanced
-						&& MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
-
-					if (bIsCachedSingleMesh)
+					if (MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
 					{
-						SkinningCacheMeshObjectUpdates.Add(
-						{
-							  .PrimitiveIndex = PrimitiveIndex
-							, .LODIndex = (UpdateEvent.LODIndex != INDEX_NONE) ? UpdateEvent.LODIndex : MeshObject->GetLOD()
-							, .ScreenRadiusSquared = MeshObject->MaxDistanceFactor
-							, .PoseUpdate = (MeshObject->GetBoneTransforms().UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
-								? UE::SkinningCache::EPoseUpdate::ResetsHistory
-								: UE::SkinningCache::EPoseUpdate::Changed
-						});
+						DeformationInputUpdates.Add({ .MeshObject = MeshObject, .PrimitiveIndex = PrimitiveIndex });
 					}
 				}
 			}
@@ -1555,7 +1589,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 						// Pull the current LOD from the mesh object. Only primitives that received no updater event
 						// this frame reach here (the UpdateCounter check skips the rest), and SetLOD no-ops when the
 						// LOD is unchanged, so this is cheap. On first update it also seeds a valid LOD.
-						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
+						const int32 LODIndex = HeaderData.MeshObject->GetLOD();
+						UpdateLambda(HeaderData, PrimitiveIndex, LODIndex, bFlipTransformSlots);
 					}
 				}
 			}
@@ -1573,6 +1608,19 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
 	));
+
+	const bool bCreatesDeformationInputs = !SceneData->DeformationInputs
+		&& FSkinningDeformationInputs::IsEnabled()
+		&& UE::SkinningCache::IsSupported(SceneData->Scene.GetShaderPlatform());
+	if (bCreatesDeformationInputs)
+	{
+		SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
+	}
+
+	if (SceneData->DeformationInputs)
+	{
+		SceneData->DeformationInputs->LaunchGather(GraphBuilder, DeformationInputUpdates, TaskHandles[InitUpdateListTask]);
+	}
 
 	// Gets the information needed from the primitive for skinning and allocates the appropriate space in the buffer
 	// for the primitive's bone transforms
@@ -2079,7 +2127,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	// The skinning cache's selection for the render's views, once the headers are allocated (before any render's visibility).
 	if (HasRenderViews())
 	{
-		SceneData->SkinningCacheScheduler->LaunchSelection(GraphBuilder, MoveTemp(*RenderViews), SkinningCacheMeshObjectUpdates, TaskHandles[AllocBufferSpaceTask], bEnableAsync);
+		SceneData->SkinningCacheScheduler->LaunchSelection(GraphBuilder, MoveTemp(*RenderViews), TaskHandles[AllocBufferSpaceTask], bEnableAsync);
 		RenderViews.Reset();
 	}
 }
@@ -2268,7 +2316,7 @@ void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
 		{
 			for (const FViewInfo& View : GetSceneRenderer().Views)
 			{
-				UE::SkinningCache::AddVisualizationPass(GraphBuilder, View, Output, SceneData->SkinningCacheScheduler->GetCache(), SceneData->Scene);
+				UE::SkinningCache::AddVisualizationPass(GraphBuilder, View, Output, SceneData->SkinningCacheScheduler->GetCache(), SceneData->DeformationInputs.Get(), SceneData->Scene);
 			}
 		}
 	}
@@ -2566,7 +2614,18 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 
 	// Providers run only for scene updates that render a view (thumbnails included): an update without one would consume the dirty
 	// transforms and drop the active slots the next render's skinning cache plan needs.
-	if (!SceneData->IsEnabled() || !bRendersViews)
+	if (!SceneData->IsEnabled())
+	{
+		return;
+	}
+
+	const bool bDeformationInputViewsChanged = SceneData->DeformationInputs && SceneData->DeformationInputs->AddPasses(GraphBuilder);
+	if (bDeformationInputViewsChanged)
+	{
+		SceneData->bVertexFactoryFullUpload = true;
+	}
+
+	if (!bRendersViews)
 	{
 		return;
 	}
@@ -2678,6 +2737,22 @@ void FSkinningSceneExtension::RequestPoseReadback(const FSkeletalMeshObject* Mes
 	}
 
 	SkinningCacheScheduler->GetCache().RequestPoseReadback(MeshObject, InstanceIndex, bRayTracing, MoveTemp(OnReadback));
+}
+
+void FSkinningSceneExtension::RequestDeformationInputReadback(const FSkeletalMeshObject* MeshObject, bool bRayTracing, TFunction<void(UE::DeformationInputs::FReadback&&)>&& OnReadback)
+{
+	check(IsInRenderingThread());
+
+	if (!DeformationInputs)
+	{
+		OnReadback({});
+		return;
+	}
+
+	FHeaderData* HeaderData = nullptr;
+	int32 PrimitiveIndex = INDEX_NONE;
+	GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex);
+	DeformationInputs->RequestDeformationInputReadback(PrimitiveIndex, bRayTracing, MoveTemp(OnReadback));
 }
 #endif
 

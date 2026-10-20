@@ -11,6 +11,7 @@
 
 class FRDGBuilder;
 class FScene;
+class FSkinningDeformationInputs;
 
 /**
  * Runs the skinning cache in the frame. Every scene update removes primitives and invalidates descriptors; the scene update of each render
@@ -23,10 +24,10 @@ class FSkinningCacheScheduler
 {
 public:
 	using FViewSnapshots = TArray<UE::SkinningCache::Views::FViewSnapshot, TInlineAllocator<4>>;
-	using FMeshObjectUpdates = TArray<UE::SkinningCache::FMeshObjectUpdate, FSceneRenderingArrayAllocator>;
 	using FDescribePrimitive = TFunction<TOptional<UE::SkinningCache::FPrimitiveDesc>(int32 ScenePrimitiveId)>;
+	using FGetSingleMeshPose = TFunction<UE::SkinningCache::FSingleMeshPose(int32 ScenePrimitiveId)>;
 
-	FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive);
+	FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose);
 	~FSkinningCacheScheduler();
 
 	const FSkinningCache& GetCache() const
@@ -52,9 +53,9 @@ public:
 
 	/**
 	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed.
-	 * MeshObjectUpdates (complete once HeadersReady completed) set the LODs of single meshes and which of them skin.
+	 * The poses of single meshes (read once HeadersReady completed) set their LODs and which of them skin.
 	 */
-	void LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const FMeshObjectUpdates& MeshObjectUpdates, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
+	void LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
 
 	/** A selection was launched in this graph (its transform providers write active slots for the plan). */
 	bool IsUpdating(FRDGBuilder& GraphBuilder) const;
@@ -63,7 +64,7 @@ public:
 	TBitArray<SceneRenderingBitArrayAllocator>* AllocateActiveSlots(FRDGBuilder& GraphBuilder, int32 ScenePrimitiveId, uint32 NumSlots);
 
 	/** Launches the plan after the selection, once the transform providers wrote their active slots (no-op without a selection). */
-	void LaunchPlan(FRDGBuilder& GraphBuilder);
+	void LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinningDeformationInputs* DeformationInputs);
 
 	/** Joins this graph's plan, once: storage growth, instance state upload and validation. True when this call committed it. */
 	bool CommitPlan(FRDGBuilder& GraphBuilder);
@@ -83,6 +84,7 @@ public:
 private:
 	FScene& Scene;
 	FDescribePrimitive DescribePrimitive;
+	FGetSingleMeshPose GetSingleMeshPose;
 	// Shared so the ray tracing dynamic geometry manager can hold a weak reference.
 	TSharedRef<FSkinningCache> Cache;
 	/** Described again by the next plan. */

@@ -10,7 +10,13 @@
 #define SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES			32u
 #define SKINNING_CACHE_THREAD_GROUP_SIZE				64u
 
-#define SKINNING_CACHE_NUM_SLOT_WRITE_WORDS				3
+#define SKINNING_CACHE_NUM_SLOT_WRITE_WORDS				5
+#define SKINNING_CACHE_NO_MORPH_DELTAS					0xFFFFFFFFu
+#define SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS			6u
+#define SKINNING_CACHE_NUM_CLOTH_POSE_FLOATS			6u
+#define SKINNING_CACHE_MAX_CLOTH_INFLUENCES				5u
+#define SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS			8u
+#define SKINNING_CACHE_MAX_CLOTH_SECTIONS_PER_ENTRY		((1u << SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS) - 1u)
 #define SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS			0x80000000u
 #define SKINNING_CACHE_SLOT_WRITE_HOLD					0x40000000u
 #define SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF		0x20000000u
@@ -23,12 +29,80 @@
 #define SKINNING_CACHE_VERTEX_FACTORY_POSE_SIZE_SHIFT	3
 #define SKINNING_CACHE_VERTEX_FACTORY_HIGH_PRECISION_TANGENTS	0x80000000u
 
+#define SKINNING_CACHE_VISUALIZE_COLOR_MASK				0x00FFFFFFu
+#define SKINNING_CACHE_VISUALIZE_DEFORMATION			0x01000000u
+
+#ifdef __cplusplus
+#define SKINNING_CACHE_STATIC_ASSERT(bCondition, Message) static_assert(bCondition, Message)
+#else
+#define SKINNING_CACHE_STATIC_ASSERT(bCondition, Message)
+#endif
+
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 
 namespace UE::HLSL
 {
 #endif
+
+struct FClothSectionHeader
+{
+	float4x4 ClothToLocal;
+	float3 WorldScale;
+	float BlendWeight;
+	uint FirstVertex;
+	uint NumVertices;
+	uint MappingOffset;
+	uint PoseOffset;
+	uint NumInfluences;
+	uint bHasPose;
+	uint2 Padding;
+};
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FClothSectionHeader) == 112, "FClothSectionHeader must match its HLSL layout");
+
+struct FMorphRangeHeader
+{
+	uint Offset;
+	uint NumVertices;
+	uint FirstGroup;
+	uint Padding;
+	float4 Scale;
+	float4 InvScale;
+};
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FMorphRangeHeader) == 48, "FMorphRangeHeader must match its HLSL layout");
+
+struct FMorphAccumulateHeader
+{
+	uint RangeIndex;
+	uint BatchStart;
+	uint FirstGroup;
+	float Weight;
+};
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FMorphAccumulateHeader) == 16, "FMorphAccumulateHeader must match its HLSL layout");
+
+struct FClothScatterHeader
+{
+	uint DestinationOffset;
+	uint SourceOffset;
+	uint NumFloats;
+	uint FirstGroup;
+};
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FClothScatterHeader) == 16, "FClothScatterHeader must match its HLSL layout");
+
+inline uint PackSkinningCacheClothSections(uint FirstSection, uint NumSections)
+{
+	return (FirstSection << SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS) | NumSections;
+}
+
+inline uint GetSkinningCacheFirstClothSection(uint ClothSections)
+{
+	return ClothSections >> SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS;
+}
+
+inline uint GetSkinningCacheNumClothSections(uint ClothSections)
+{
+	return ClothSections & SKINNING_CACHE_MAX_CLOTH_SECTIONS_PER_ENTRY;
+}
 
 inline uint GetSkinningCacheNumTangentBytes(bool bHasHighPrecisionTangents)
 {

@@ -1,0 +1,191 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreTypes.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+#include "RHIGPUReadback.h"
+#include "Rendering/MorphTargetVertexInfoBuffers.h"
+#include "Skinning/SkinningCacheStorage.h"
+#include "Skinning/SkinningDeformationInputs.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsHistoryTest,
+	"System.Renderer.SkinningDeformationInputs.RangeHistory",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsHistoryTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+
+	const bool bWritesContent = true;
+	const bool bKeepsContent = false;
+	FRangeHistory History;
+
+	AdvanceRangeHistory(History, 10, bWritesContent);
+	TestTrue(TEXT("The first write has content without previous"), History.bHasContent && !History.bHasPrevious);
+	TestEqual(TEXT("The first write keeps the current half"), History.CurrentHalf, uint8(0));
+	TestEqual(TEXT("The first write records its frame"), History.UpdatedFrameNumber, 10u);
+
+	AdvanceRangeHistory(History, 11, bWritesContent);
+	TestTrue(TEXT("A consecutive write flips to the other half with previous"), History.CurrentHalf == 1 && History.bHasPrevious);
+	TestEqual(TEXT("A consecutive write records its frame"), History.UpdatedFrameNumber, 11u);
+
+	AdvanceRangeHistory(History, 12, bKeepsContent);
+	TestTrue(TEXT("An update without new content keeps the halves"), History.CurrentHalf == 1 && History.bHasPrevious);
+	TestEqual(TEXT("An update without new content keeps the updated frame"), History.UpdatedFrameNumber, 11u);
+
+	AdvanceRangeHistory(History, 13, bWritesContent);
+	TestTrue(TEXT("A write after an unchanged update flips with previous"), History.CurrentHalf == 0 && History.bHasPrevious);
+
+	AdvanceRangeHistory(History, 20, bWritesContent);
+	TestTrue(TEXT("A write after a frame gap restarts the history in the current half"), History.CurrentHalf == 0 && !History.bHasPrevious);
+	TestEqual(TEXT("A write after a frame gap records its frame"), History.UpdatedFrameNumber, 20u);
+
+	AdvanceRangeHistory(History, 30, bKeepsContent);
+	AdvanceRangeHistory(History, 31, bWritesContent);
+	TestTrue(TEXT("Updates without content bridge a gap for the next write"), History.CurrentHalf == 1 && History.bHasPrevious);
+
+	return true;
+}
+
+namespace UE::SkinningDeformationInputsTests
+{
+	class FTestMorphBuffers : public FMorphTargetVertexInfoBuffers
+	{
+	public:
+		void AddMorph(const FVector4f& Minimum, const FVector4f& Maximum)
+		{
+			MinimumValuePerMorph.Add(Minimum);
+			MaximumValuePerMorph.Add(Maximum);
+			BatchStartOffsetPerMorph.Add(0);
+			BatchesPerMorph.Add(1);
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsMorphScaleTest,
+	"System.Renderer.SkinningDeformationInputs.MorphScale",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsMorphScaleTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+	using namespace UE::SkinningDeformationInputsTests;
+
+	constexpr float ScaleToInt24 = 16777216.0f;
+
+	FTestMorphBuffers Asset;
+	Asset.AddMorph(FVector4f(-2.0f, -0.5f, -0.5f, -0.25f), FVector4f(4.0f, 0.5f, 0.5f, 0.25f));
+	Asset.AddMorph(FVector4f(-8.0f, 0.0f, 0.0f, 0.0f), FVector4f(1.0f, 0.0f, 0.0f, 0.0f));
+
+	{
+		const TArray<float> Weights = { 0.0f, 0.0f };
+		const FMorphContribution Contributions[] = { { .MorphBuffers = &Asset, .Weights = Weights } };
+		const FMorphScale Scale = ComputeMorphScale(Contributions);
+		TestEqual(TEXT("Unweighted morphs still bound the scale by their own extent"), Scale.Scale.X * 8.0f / ScaleToInt24, 1.0f, 1e-6f);
+		TestEqual(TEXT("Small extents clamp to one"), Scale.Scale.Y / ScaleToInt24, 1.0f, 1e-6f);
+		TestEqual(TEXT("The inverse scale undoes the scale"), Scale.InvScale.X * Scale.Scale.X, 1.0f, 1e-6f);
+	}
+
+	{
+		const TArray<float> Weights = { 3.0f, 2.0f };
+		const FMorphContribution Contributions[] = { { .MorphBuffers = &Asset, .Weights = Weights } };
+		const FMorphScale Scale = ComputeMorphScale(Contributions);
+		TestEqual(TEXT("Accumulated weighted bounds grow the extent"), Scale.Scale.X * 22.0f / ScaleToInt24, 1.0f, 1e-6f);
+	}
+
+	{
+		FTestMorphBuffers External;
+		External.AddMorph(FVector4f(0.0f, -40.0f, 0.0f, 0.0f), FVector4f(0.0f, 10.0f, 0.0f, 0.0f));
+
+		const TArray<float> AssetWeights = { 1.0f, 0.0f };
+		const TArray<float> ExternalWeights = { -1.0f };
+		const FMorphContribution Contributions[] = { { .MorphBuffers = &Asset, .Weights = AssetWeights }, { .MorphBuffers = &External, .Weights = ExternalWeights } };
+		const FMorphScale Scale = ComputeMorphScale(Contributions);
+		TestEqual(TEXT("External sets share the scale"), Scale.Scale.Y * 40.5f / ScaleToInt24, 1.0f, 1e-6f);
+	}
+
+	{
+		FTestMorphBuffers Symmetric;
+		Symmetric.AddMorph(FVector4f(-1.0f, 0.0f, 0.0f, 0.0f), FVector4f(1.0f, 0.0f, 0.0f, 0.0f));
+		Symmetric.AddMorph(FVector4f(-1.0f, 0.0f, 0.0f, 0.0f), FVector4f(1.0f, 0.0f, 0.0f, 0.0f));
+
+		const TArray<float> Weights = { 1.0f, -1.0f };
+		const FMorphContribution Contributions[] = { { .MorphBuffers = &Symmetric, .Weights = Weights } };
+		const FMorphScale Scale = ComputeMorphScale(Contributions);
+		TestEqual(TEXT("Negative weights swap the morph's bounds instead of cancelling them"), Scale.Scale.X * 2.0f / ScaleToInt24, 1.0f, 1e-6f);
+	}
+
+	{
+		FTestMorphBuffers Sparse;
+		Sparse.AddMorph(FVector4f(5.0f, 0.0f, 0.0f, 0.0f), FVector4f(10.0f, 0.0f, 0.0f, 0.0f));
+		Sparse.AddMorph(FVector4f(-10.0f, 0.0f, 0.0f, 0.0f), FVector4f(-5.0f, 0.0f, 0.0f, 0.0f));
+
+		const TArray<float> Weights = { 3.0f, 3.0f };
+		const FMorphContribution Contributions[] = { { .MorphBuffers = &Sparse, .Weights = Weights } };
+		const FMorphScale Scale = ComputeMorphScale(Contributions);
+		TestEqual(TEXT("Morphs on disjoint vertices don't cancel each other's bounds"), Scale.Scale.X * 30.0f / ScaleToInt24, 1.0f, 1e-6f);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsDeferredUploadTest,
+	"System.Renderer.SkinningDeformationInputs.DeferredUpload",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsDeferredUploadTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddInfo(TEXT("Needs an RHI that executes GPU work."));
+		return true;
+	}
+
+	constexpr uint32 NumValues = 4099;
+	TArray<uint32> ReadValues;
+
+	ENQUEUE_RENDER_COMMAND(SkinningDeformationInputsDeferredUploadTest)([&ReadValues](FRHICommandListImmediate& RHICmdList)
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+		TArray<uint32>& Values = *GraphBuilder.AllocObject<TArray<uint32>>();
+
+		GraphBuilder.AddSetupTask([&Values]()
+		{
+			Values.SetNumUninitialized(NumValues);
+			for (uint32 Index = 0; Index < NumValues; ++Index)
+			{
+				Values[Index] = Index * 7 + 3;
+			}
+		});
+
+		FRDGBufferRef Upload = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("SkinningDeformationInputsTests.DeferredUpload"), Values);
+
+		FRHIGPUBufferReadback Readback(TEXT("SkinningDeformationInputsTests.DeferredUploadReadback"));
+		AddEnqueueCopyPass(GraphBuilder, &Readback, Upload, NumValues * sizeof(uint32));
+		GraphBuilder.Execute();
+
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const uint32* Data = static_cast<const uint32*>(Readback.Lock(NumValues * sizeof(uint32)));
+		ReadValues.Append(Data, NumValues);
+		Readback.Unlock();
+	});
+	FlushRenderingCommands();
+
+	uint32 NumMismatches = 0;
+	for (uint32 Index = 0; Index < uint32(ReadValues.Num()); ++Index)
+	{
+		NumMismatches += (ReadValues[Index] != Index * 7 + 3) ? 1 : 0;
+	}
+
+	TestEqual(TEXT("Every value a setup task wrote reaches the GPU buffer whose size and data callbacks read it"), int32(ReadValues.Num()), int32(NumValues));
+	TestEqual(TEXT("No value differs"), NumMismatches, 0u);
+	return true;
+}
+
+#endif

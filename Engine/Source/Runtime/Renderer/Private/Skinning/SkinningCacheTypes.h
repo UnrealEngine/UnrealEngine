@@ -108,19 +108,12 @@ namespace UE::SkinningCache
 		bool bReportsActiveSlots = false;
 	};
 
-	enum class EPoseUpdate : uint8
-	{
-		None,
-		Changed,
-		ResetsHistory,
-	};
 
-	struct FMeshObjectUpdate
+	enum class EVisualizeMode : uint8
 	{
-		int32 PrimitiveIndex = INDEX_NONE;
-		int32 LODIndex = 0;
-		float ScreenRadiusSquared = 0.0f;
-		EPoseUpdate PoseUpdate = EPoseUpdate::Changed;
+		EntryState = 1,
+		LOD = 2,
+		RayTracingUse = 3,
 	};
 
 	struct FVisualizationDraw
@@ -179,6 +172,7 @@ namespace UE::SkinningCache::Private
 		int32 PrimitiveHandle = INDEX_NONE;
 		int32 LODIndex = INDEX_NONE;
 		uint32 NumPoseBytes = 0;
+		bool bHasDeformationInputs = false;
 #if RHI_RAYTRACING
 		TUniquePtr<FRayTracingEntries> RayTracing;
 		FRayTracingGeometryInitializer RayTracingGeometryTemplate;
@@ -313,6 +307,7 @@ namespace UE::SkinningCache::Private
 		int32 MaxLOD = 0;
 		FLODRange ResidentLODs;
 		FLODRange SelectableLODs;
+		TOptional<uint32> SelectedPoseRevision;
 
 		FRasterState Raster;
 		EUse Use = EUse::None;

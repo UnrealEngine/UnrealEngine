@@ -5,10 +5,31 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Shared/SkinningCacheDefinitions.h"
 
-// (GPU scene instance, entry byte offset or ~0u for the reference pose, FColor of the entry state, unused)
+// (GPU scene instance, entry byte offset or ~0u for the reference pose, FColor of the entry state and flags, morph delta offset)
 StructuredBuffer<uint4> Instances;
 Buffer<float> ReferencePositions;
+Buffer<float> MorphDeltas;
+float3 MorphColor;
+float3 ClothColor;
 uint FirstInstance;
+uint bIsClothSection;
+
+float3 UnpackColor(uint Color)
+{
+	return float3((Color >> 16) & 0xFF, (Color >> 8) & 0xFF, Color & 0xFF) / 255.0f;
+}
+
+bool HasMorphDelta(uint MorphDeltaOffset, uint VertexId)
+{
+	if (MorphDeltaOffset == SKINNING_CACHE_NO_MORPH_DELTAS)
+	{
+		return false;
+	}
+
+	const uint Index = MorphDeltaOffset + VertexId * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+	const float3 PositionDelta = float3(MorphDeltas[Index + 0], MorphDeltas[Index + 1], MorphDeltas[Index + 2]);
+	return any(PositionDelta != 0.0f);
+}
 
 void VisualizeVS(
 	uint VertexId : SV_VertexID,
@@ -35,7 +56,20 @@ void VisualizeVS(
 	const float4 TranslatedWorldPosition = DFTransformLocalToTranslatedWorld(LocalPosition, InstanceData.LocalToWorld, ResolvedView.PreViewTranslation);
 
 	OutPosition = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip);
-	OutColor = float3((Entry.z >> 16) & 0xFF, (Entry.z >> 8) & 0xFF, Entry.z & 0xFF) / 255.0f;
+	OutColor = UnpackColor(Entry.z & SKINNING_CACHE_VISUALIZE_COLOR_MASK);
+
+	if ((Entry.z & SKINNING_CACHE_VISUALIZE_DEFORMATION) != 0u)
+	{
+		if (bIsClothSection != 0u)
+		{
+			OutColor = ClothColor;
+		}
+		else if (HasMorphDelta(Entry.w, VertexId))
+		{
+			OutColor = MorphColor;
+		}
+	}
+
 	OutTranslatedWorldPosition = TranslatedWorldPosition.xyz;
 	OutToCamera = ResolvedView.TranslatedWorldCameraOrigin - TranslatedWorldPosition.xyz;
 }

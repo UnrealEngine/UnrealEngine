@@ -267,6 +267,34 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSingleMeshPoseUpdateTest,
+	"System.Renderer.SkinningCache.SingleMeshPoseUpdate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheSingleMeshPoseUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	const TOptional<uint32> NeverSelected;
+	const FSingleMeshPose Created;
+	TestTrue(TEXT("First selection without bone updates resets history"), DecideSingleMeshPoseUpdate(NeverSelected, Created) == EPoseUpdate::ResetsHistory);
+
+	const FSingleMeshPose Updated{ .Revision = 7, .HistoryResetRevision = 3 };
+	TestTrue(TEXT("First selection after bone updates resets history"), DecideSingleMeshPoseUpdate(NeverSelected, Updated) == EPoseUpdate::ResetsHistory);
+	TestTrue(TEXT("No bone update since the previous selection"), DecideSingleMeshPoseUpdate(TOptional<uint32>(7), Updated) == EPoseUpdate::None);
+	TestTrue(TEXT("One bone update"), DecideSingleMeshPoseUpdate(TOptional<uint32>(6), Updated) == EPoseUpdate::Changed);
+	TestTrue(TEXT("Two bone updates (one without a selection) reset history"), DecideSingleMeshPoseUpdate(TOptional<uint32>(5), Updated) == EPoseUpdate::ResetsHistory);
+
+	const FSingleMeshPose Reset{ .Revision = 7, .HistoryResetRevision = 7 };
+	TestTrue(TEXT("One bone update that resets history"), DecideSingleMeshPoseUpdate(TOptional<uint32>(6), Reset) == EPoseUpdate::ResetsHistory);
+
+	const FSingleMeshPose Wrapped{ .Revision = 1, .HistoryResetRevision = 0 };
+	TestTrue(TEXT("Revision wraps around"), DecideSingleMeshPoseUpdate(TOptional<uint32>(MAX_uint32), Wrapped) == EPoseUpdate::ResetsHistory);
+	TestTrue(TEXT("Revision wraps around, one update"), DecideSingleMeshPoseUpdate(TOptional<uint32>(0), Wrapped) == EPoseUpdate::Changed);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSlotWriteGroupingTest,
 	"System.Renderer.SkinningCache.SlotWriteGrouping",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

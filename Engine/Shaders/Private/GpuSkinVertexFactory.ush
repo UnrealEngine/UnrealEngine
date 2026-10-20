@@ -395,27 +395,29 @@ float GetClothSimulWeight(uint StaticAlpha)
 
 float3 GetClothSimulPosition(int Index, bool bPrevious)
 {
-	float3 Position;
 	if(bPrevious)
 	{
-		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].x);
+		const uint Offset = GPUSkinAPEXClothVF.PreviousClothPoseOffset + Index * 3;
+		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Offset], GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Offset + 1].x);
 	}
 	else
 	{
-		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3], GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].x);
+		const uint Offset = GPUSkinAPEXClothVF.ClothPoseOffset + Index * 3;
+		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Offset], GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Offset + 1].x);
 	}
 }
 
 float3 GetClothSimulNormal(int Index, bool bPrevious)
 {
-	float3 Normal;
 	if(bPrevious)
 	{
-		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Index * 3 + 2]);
+		const uint Offset = GPUSkinAPEXClothVF.PreviousClothPoseOffset + Index * 3;
+		return float3(GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Offset + 1].y, GPUSkinAPEXClothVF.PreviousClothSimulVertsPositionsNormals[Offset + 2]);
 	}
 	else
 	{
-		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 1].y, GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Index * 3 + 2]);
+		const uint Offset = GPUSkinAPEXClothVF.ClothPoseOffset + Index * 3;
+		return float3(GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Offset + 1].y, GPUSkinAPEXClothVF.ClothSimulVertsPositionsNormals[Offset + 2]);
 	}
 }
 
@@ -508,8 +510,7 @@ float3 UnpackedPosition( FVertexFactoryInput Input )
 */
 float3 MorphPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
-
-	uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+	uint Offset = GPUSkinVF.MorphDeltaOffset + Input.VertexID * NUM_FLOATS_IN_FORMAT;
 	float3 DeltaPosition = float3(
 		GPUSkinVF.MorphBuffer[Offset + 0],
 		GPUSkinVF.MorphBuffer[Offset + 1],
@@ -520,14 +521,15 @@ float3 MorphPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Int
 
 float3 MorphPreviousPosition( FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates )
 {
-	uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+	uint Offset = GPUSkinVF.MorphDeltaOffset + Input.VertexID * NUM_FLOATS_IN_FORMAT;
 
 	if (ResolvedView.FrameCounter == GPUSkinVF.MorphUpdatedFrameNumber && ResolvedView.WorldIsPaused == 0)
 	{
+		uint PreviousOffset = GPUSkinVF.PreviousMorphDeltaOffset + Input.VertexID * NUM_FLOATS_IN_FORMAT;
 		float3 PreviousDeltaPosition = float3(
-			GPUSkinVF.PreviousMorphBuffer[Offset + 0],
-			GPUSkinVF.PreviousMorphBuffer[Offset + 1],
-			GPUSkinVF.PreviousMorphBuffer[Offset + 2]);
+			GPUSkinVF.PreviousMorphBuffer[PreviousOffset + 0],
+			GPUSkinVF.PreviousMorphBuffer[PreviousOffset + 1],
+			GPUSkinVF.PreviousMorphBuffer[PreviousOffset + 2]);
 
 		return Intermediates.UnpackedPosition + PreviousDeltaPosition;
 	}
@@ -755,7 +757,7 @@ float3x3 SkinTangents( FVertexFactoryInput Input, FVertexFactoryIntermediates In
 	if (IsMorphTarget())
 	{
 #if GPUSKIN_MORPH_BLEND
-		uint Offset = Input.VertexID * NUM_FLOATS_IN_FORMAT;
+		uint Offset = GPUSkinVF.MorphDeltaOffset + Input.VertexID * NUM_FLOATS_IN_FORMAT;
 		float3 DeltaTangentZ = float3(
 			GPUSkinVF.MorphBuffer[Offset + 3],
 			GPUSkinVF.MorphBuffer[Offset + 4],

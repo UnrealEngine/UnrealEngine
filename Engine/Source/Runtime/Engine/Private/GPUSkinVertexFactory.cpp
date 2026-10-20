@@ -580,6 +580,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryCommonShaderParameters, )
 	SHADER_PARAMETER(uint32, CurrentTransformSlot)
 	SHADER_PARAMETER(uint32, BoneUpdatedFrameNumber)
 	SHADER_PARAMETER(uint32, MorphUpdatedFrameNumber)
+	SHADER_PARAMETER(uint32, MorphDeltaOffset)
+	SHADER_PARAMETER(uint32, PreviousMorphDeltaOffset)
 	SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneMatrices)
 	SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(PreviousBoneMatrices)
 	SHADER_PARAMETER_SRV(Buffer<uint>, InputWeightStream)
@@ -598,12 +600,10 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 	FGPUSkinVertexFactoryCommonShaderParameters& ShaderParameters,
 	const FGPUBaseSkinVertexFactory* VertexFactory,
 	const FSkinningHeader* SkinningHeader,
-	FRHIShaderResourceView* TransformDataBufferSRV)
+	FRHIShaderResourceView* TransformDataBufferSRV,
+	const FGPUSkinSceneMorphDeltas* SceneMorphDeltas)
 {
 	const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
-	const FMorphVertexBuffer* PreviousMorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(true);
-	const FMorphVertexBuffer* MorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(false);
-	const bool bMorphBufferValid = MorphVertexBuffer && MorphVertexBuffer->GetSRV();
 
 	if (ShaderData.HasBoneBufferForReading(false))
 	{
@@ -639,10 +639,30 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 	}
 	ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
 	ShaderParameters.SectionBoneMap = ShaderData.SectionBoneMapBuffer ? ShaderData.SectionBoneMapBuffer : GNullVertexBuffer.VertexBufferSRV;
-	ShaderParameters.bIsMorphTarget = (VertexFactory->IsMorphTarget() && bMorphBufferValid) ? 1 : 0;
-	ShaderParameters.PreviousMorphBuffer = (PreviousMorphVertexBuffer && PreviousMorphVertexBuffer->GetSRV()) ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
-	ShaderParameters.MorphBuffer = bMorphBufferValid ? MorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
-	ShaderParameters.MorphUpdatedFrameNumber = VertexFactory->GetMorphVertexBufferUpdatedFrameNumber();
+
+	if (SceneMorphDeltas && SceneMorphDeltas->View)
+	{
+		ShaderParameters.bIsMorphTarget = 1;
+		ShaderParameters.MorphBuffer = SceneMorphDeltas->View;
+		ShaderParameters.PreviousMorphBuffer = SceneMorphDeltas->View;
+		ShaderParameters.MorphUpdatedFrameNumber = SceneMorphDeltas->UpdatedFrameNumber;
+		ShaderParameters.MorphDeltaOffset = SceneMorphDeltas->CurrentOffset;
+		ShaderParameters.PreviousMorphDeltaOffset = SceneMorphDeltas->PreviousOffset;
+	}
+	else
+	{
+		const FMorphVertexBuffer* PreviousMorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(true);
+		const FMorphVertexBuffer* MorphVertexBuffer = VertexFactory->GetMorphVertexBuffer(false);
+		const bool bMorphBufferValid = MorphVertexBuffer && MorphVertexBuffer->GetSRV();
+
+		ShaderParameters.bIsMorphTarget = (VertexFactory->IsMorphTarget() && bMorphBufferValid) ? 1 : 0;
+		ShaderParameters.PreviousMorphBuffer = (PreviousMorphVertexBuffer && PreviousMorphVertexBuffer->GetSRV()) ? PreviousMorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
+		ShaderParameters.MorphBuffer = bMorphBufferValid ? MorphVertexBuffer->GetSRV() : GNullVertexBuffer.VertexBufferSRV.GetReference();
+		ShaderParameters.MorphUpdatedFrameNumber = VertexFactory->GetMorphVertexBufferUpdatedFrameNumber();
+		ShaderParameters.MorphDeltaOffset = 0;
+		ShaderParameters.PreviousMorphDeltaOffset = 0;
+	}
+
 	ShaderParameters.InputWeightIndexSize = ShaderData.InputWeightIndexSize;
 	ShaderParameters.InputWeightStream = ShaderData.InputWeightStream ? ShaderData.InputWeightStream : GNullVertexBuffer.VertexBufferSRV;
 	ShaderParameters.NumBoneInfluencesParam = VertexFactory->GetNumBoneInfluences();
@@ -661,6 +681,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinAPEXClothVertexFactoryUniformShader
 	SHADER_PARAMETER(FUintVector2, GPUSkinApexClothStartIndexOffset)
 	SHADER_PARAMETER(uint32, ClothNumInfluencesPerVertex)
 	SHADER_PARAMETER(uint32, bEnabled)
+	SHADER_PARAMETER(uint32, ClothPoseOffset)
+	SHADER_PARAMETER(uint32, PreviousClothPoseOffset)
 	/** Vertex buffer from which to read simulated positions of clothing. */
 	SHADER_PARAMETER_SRV(Buffer<float2>, ClothSimulVertsPositionsNormals)
 	SHADER_PARAMETER_SRV(Buffer<float2>, PreviousClothSimulVertsPositionsNormals)
@@ -673,7 +695,9 @@ void GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(
 	FGPUSkinAPEXClothVertexFactoryUniformShaderParameters& UniformParameters,
 	const FGPUBaseSkinVertexFactory* VertexFactory,
 	const FSkinningHeader* SkinningHeader,
-	FRHIShaderResourceView* TransformDataBufferSRV)
+	FRHIShaderResourceView* TransformDataBufferSRV,
+	const FGPUSkinSceneMorphDeltas* SceneMorphDeltas,
+	const FGPUSkinSceneClothPose* SceneClothPose)
 {
 	FGPUBaseSkinAPEXClothVertexFactory const* ClothVertexFactory = VertexFactory->GetClothVertexFactory();
 	check(ClothVertexFactory != nullptr);
@@ -683,17 +707,36 @@ void GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(
 
 	FRHIShaderResourceView* ClothBufferSRV = ClothVertexFactory->GetClothBuffer();
 
-	GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, VertexFactory, SkinningHeader, TransformDataBufferSRV);
-	UniformParameters.ClothSimulVertsPositionsNormals = ClothShaderData.HasClothBufferForReading(false) ? ClothShaderData.GetClothBufferForReading(false).VertexBufferSRV : GNullVertexBuffer.VertexBufferSRV;
+	GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, VertexFactory, SkinningHeader, TransformDataBufferSRV, SceneMorphDeltas);
 	UniformParameters.GPUSkinApexCloth = ClothBufferSRV ? ClothBufferSRV : GNullVertexBuffer.VertexBufferSRV.GetReference();
-	UniformParameters.ClothToLocal = ClothShaderData.GetClothToLocalForReading(false);
-	UniformParameters.ClothBlendWeight = ClothShaderData.ClothBlendWeight;
-	UniformParameters.WorldScale = ClothShaderData.WorldScale;
 	UniformParameters.GPUSkinApexClothStartIndexOffset = FUintVector2(BaseVertexIndex, ClothVertexFactory->GetClothIndexOffset(BaseVertexIndex));
 	UniformParameters.ClothNumInfluencesPerVertex = ClothShaderData.NumInfluencesPerVertex;
-	UniformParameters.bEnabled = ClothShaderData.bEnabled;
-	UniformParameters.PreviousClothSimulVertsPositionsNormals = ClothShaderData.HasClothBufferForReading(true) ? ClothShaderData.GetClothBufferForReading(true).VertexBufferSRV : GNullVertexBuffer.VertexBufferSRV;
-	UniformParameters.PreviousClothToLocal = ClothShaderData.GetClothToLocalForReading(true);
+
+	if (SceneClothPose)
+	{
+		const bool bHasPose = SceneClothPose->View != nullptr;
+		UniformParameters.bEnabled = bHasPose ? 1 : 0;
+		UniformParameters.ClothSimulVertsPositionsNormals = bHasPose ? SceneClothPose->View : GNullVertexBuffer.VertexBufferSRV.GetReference();
+		UniformParameters.PreviousClothSimulVertsPositionsNormals = UniformParameters.ClothSimulVertsPositionsNormals;
+		UniformParameters.ClothToLocal = SceneClothPose->ClothToLocal;
+		UniformParameters.PreviousClothToLocal = SceneClothPose->PreviousClothToLocal;
+		UniformParameters.ClothBlendWeight = SceneClothPose->BlendWeight;
+		UniformParameters.WorldScale = SceneClothPose->WorldScale;
+		UniformParameters.ClothPoseOffset = SceneClothPose->CurrentOffset;
+		UniformParameters.PreviousClothPoseOffset = SceneClothPose->PreviousOffset;
+	}
+	else
+	{
+		UniformParameters.bEnabled = ClothShaderData.bEnabled;
+		UniformParameters.ClothSimulVertsPositionsNormals = ClothShaderData.HasClothBufferForReading(false) ? ClothShaderData.GetClothBufferForReading(false).VertexBufferSRV : GNullVertexBuffer.VertexBufferSRV;
+		UniformParameters.PreviousClothSimulVertsPositionsNormals = ClothShaderData.HasClothBufferForReading(true) ? ClothShaderData.GetClothBufferForReading(true).VertexBufferSRV : GNullVertexBuffer.VertexBufferSRV;
+		UniformParameters.ClothToLocal = ClothShaderData.GetClothToLocalForReading(false);
+		UniformParameters.PreviousClothToLocal = ClothShaderData.GetClothToLocalForReading(true);
+		UniformParameters.ClothBlendWeight = ClothShaderData.ClothBlendWeight;
+		UniformParameters.WorldScale = ClothShaderData.WorldScale;
+		UniformParameters.ClothPoseOffset = 0;
+		UniformParameters.PreviousClothPoseOffset = 0;
+	}
 }
 
 void FGPUBaseSkinVertexFactory::SetData(FRHICommandListBase& RHICmdList, const FGPUSkinDataType* InData)
@@ -731,7 +774,7 @@ void FGPUBaseSkinVertexFactory::ReleaseRHI()
 	UniformBuffer.SafeRelease();
 }
 
-void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV)
+void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FSkinningHeader* SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneMorphDeltas* SceneMorphDeltas, const FGPUSkinSceneClothPose* SceneClothPose)
 {
 	if (!bUniformBufferDirty && !SkinningHeader)
 	{
@@ -741,7 +784,7 @@ void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdL
 	if (GetClothVertexFactory())
 	{
 		FGPUSkinAPEXClothVertexFactoryUniformShaderParameters UniformParameters;
-		GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(UniformParameters, this, SkinningHeader, TransformDataBufferSRV);
+		GetGPUSkinAPEXClothVertexFactoryUniformShaderParameters(UniformParameters, this, SkinningHeader, TransformDataBufferSRV, SceneMorphDeltas, SceneClothPose);
 		if (UniformBuffer)
 		{
 			RHICmdList.UpdateUniformBuffer(UniformBuffer, &UniformParameters);
@@ -756,7 +799,7 @@ void FGPUBaseSkinVertexFactory::UpdateUniformBuffer(FRHICommandListBase& RHICmdL
 	else
 	{
 		FGPUSkinVertexFactoryUniformShaderParameters UniformParameters;
-		GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, this, SkinningHeader, TransformDataBufferSRV);
+		GetGPUSkinVertexFactoryCommonShaderParameters(UniformParameters.Common, this, SkinningHeader, TransformDataBufferSRV, SceneMorphDeltas);
 		if (UniformBuffer)
 		{
 			RHICmdList.UpdateUniformBuffer(UniformBuffer, &UniformParameters);

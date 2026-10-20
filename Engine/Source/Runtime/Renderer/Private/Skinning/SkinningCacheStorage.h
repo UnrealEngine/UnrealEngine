@@ -33,18 +33,30 @@ namespace UE::SkinningCache
 		virtual void FreeBlock(const FBlock& Block) = 0;
 	};
 
+	/** Typed 32-bit words, for storage read through typed views. */
+	struct FTypedWordBufferTraits
+	{
+		static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
+		{
+			return FRDGBufferDesc::CreateBufferDesc(BytesPerElement, NumElements);
+		}
+
+		static constexpr uint32 OverrideBytesPerElement = 0;
+	};
+
 	/**
-	 * Every skinning cache entry (raster and ray tracing) lives in one persistent buffer. Where reserved resources are supported it reserves
-	 * its address space and commits memory as it grows, so its RHI buffer never changes and ray tracing geometry can point into it; elsewhere
-	 * growing reallocates it (block offsets stay valid, the RHI buffer does not).
+	 * Blocks in one persistent buffer. Where reserved resources are supported it reserves its address space and commits memory as it grows,
+	 * so its RHI buffer never changes and ray tracing geometry can point into it; elsewhere growing reallocates it (block offsets stay valid,
+	 * the RHI buffer does not).
 	 */
-	class FStorage final : public IBlockSource
+	template <typename BufferTraits>
+	class TStorage final : public IBlockSource
 	{
 	public:
 		static constexpr uint32 Alignment = 32;
 		static constexpr uint64 DefaultReservedBytes = uint64(2048) << 20;
 
-		explicit FStorage(uint64 InReservedBytes = DefaultReservedBytes);
+		explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"));
 
 		//~ Begin IBlockSource Interface
 		virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;
@@ -84,13 +96,56 @@ namespace UE::SkinningCache
 		bool DecideCompaction();
 
 	private:
-		TPersistentByteAddressBuffer<uint32> Buffer;
+		UE::RendererPrivateUtils::Implementation::TPersistentBuffer<uint32, BufferTraits> Buffer;
 		FRDGPooledBuffer* PooledBuffer = nullptr;
 		FSpanAllocator Allocator;
 		uint64 ReservedBytes = 0;
 		uint32 NumPlansSinceCompaction = 0;
 		bool bAllocationFailed = false;
 	};
+
+	using FStorage = TStorage<UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits>;
+	using FTypedStorage = TStorage<FTypedWordBufferTraits>;
+
+	namespace Private
+	{
+		template <typename ElementType, typename AllocatorType>
+		FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& Desc, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
+		{
+			const auto GetNumElements = [&Elements]()
+			{
+				return FMath::Max(uint32(Elements.Num()), 1u);
+			};
+
+			const auto GetData = [&Elements]() -> const void*
+			{
+				return Elements.GetData();
+			};
+
+			const auto GetNumBytes = [&Elements]() -> uint64
+			{
+				return uint64(Elements.Num()) * sizeof(ElementType);
+			};
+
+			FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, Name, GetNumElements);
+			GraphBuilder.QueueBufferUpload(Buffer, GetData, GetNumBytes);
+			return Buffer;
+		}
+	}
+
+	/** An upload buffer sized and filled from Elements when the graph executes, so Elements may still be written by setup tasks until then. */
+	template <typename ElementType, typename AllocatorType>
+	FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
+	{
+		return Private::CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(sizeof(ElementType), 1), Name, Elements);
+	}
+
+	/** CreateDeferredUploadBuffer as a structured buffer. */
+	template <typename ElementType, typename AllocatorType>
+	FRDGBufferRef CreateDeferredStructuredUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
+	{
+		return Private::CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(ElementType), 1), Name, Elements);
+	}
 
 	/** Blocks a plan frees; the next plan returns them to their source (renders of the freeing frame can still read them). */
 	struct FReleaseList

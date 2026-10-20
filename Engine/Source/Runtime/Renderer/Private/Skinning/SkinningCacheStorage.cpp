@@ -9,14 +9,16 @@
 
 namespace UE::SkinningCache
 {
-	FStorage::FStorage(uint64 InReservedBytes)
-		: Buffer(1, TEXT("SkinningCache.Vertices"), false)
+	template <typename BufferTraits>
+	TStorage<BufferTraits>::TStorage(uint64 InReservedBytes, const TCHAR* InName)
+		: Buffer(1, InName, false)
 		, ReservedBytes(FMath::Min(InReservedBytes, uint64(MAX_uint32) & ~uint64(Alignment - 1)))
 	{
 		Buffer.SetReservedSize(ReservedBytes);
 	}
 
-	FBlock FStorage::AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size)
+	template <typename BufferTraits>
+	FBlock TStorage<BufferTraits>::AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size)
 	{
 		const int32 NumUnits = int32(FMath::DivideAndRoundUp(FMath::Max(Size, 1u), Alignment));
 		const int32 FirstUnit = Allocator.Allocate(NumUnits);
@@ -33,7 +35,8 @@ namespace UE::SkinningCache
 		return { .Offset = uint32(FirstUnit) * Alignment, .Size = uint32(NumUnits) * Alignment };
 	}
 
-	void FStorage::FreeBlock(const FBlock& Block)
+	template <typename BufferTraits>
+	void TStorage<BufferTraits>::FreeBlock(const FBlock& Block)
 	{
 		if (Block.IsValid())
 		{
@@ -41,7 +44,8 @@ namespace UE::SkinningCache
 		}
 	}
 
-	bool FStorage::DecideCompaction()
+	template <typename BufferTraits>
+	bool TStorage<BufferTraits>::DecideCompaction()
 	{
 		constexpr double LowWatermark = 0.375;
 		constexpr uint64 MinCommittedBytes = uint64(8) << 20;
@@ -69,7 +73,8 @@ namespace UE::SkinningCache
 		return false;
 	}
 
-	void FStorage::Update(FRDGBuilder& GraphBuilder)
+	template <typename BufferTraits>
+	void TStorage<BufferTraits>::Update(FRDGBuilder& GraphBuilder)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::UpdateStorage);
 
@@ -100,20 +105,26 @@ namespace UE::SkinningCache
 		PooledBuffer = Buffer.GetPooledBuffer();
 	}
 
-	FRHIBuffer* FStorage::GetBuffer() const
+	template <typename BufferTraits>
+	FRHIBuffer* TStorage<BufferTraits>::GetBuffer() const
 	{
 		return PooledBuffer ? PooledBuffer->GetRHI() : nullptr;
 	}
 
-	FRDGBufferRef FStorage::Register(FRDGBuilder& GraphBuilder) const
+	template <typename BufferTraits>
+	FRDGBufferRef TStorage<BufferTraits>::Register(FRDGBuilder& GraphBuilder) const
 	{
 		return PooledBuffer ? GraphBuilder.RegisterExternalBuffer(PooledBuffer) : nullptr;
 	}
 
-	uint64 FStorage::GetCommittedBytes() const
+	template <typename BufferTraits>
+	uint64 TStorage<BufferTraits>::GetCommittedBytes() const
 	{
 		return PooledBuffer ? PooledBuffer->GetCommittedSize() : 0;
 	}
+
+	template class TStorage<UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits>;
+	template class TStorage<FTypedWordBufferTraits>;
 
 	void FSlotTable::SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases)
 	{

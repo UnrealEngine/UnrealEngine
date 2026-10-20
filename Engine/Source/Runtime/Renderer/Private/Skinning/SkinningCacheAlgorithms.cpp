@@ -17,6 +17,24 @@ namespace UE::SkinningCache
 			&& Removed.NumSlots == Registered.NumSlots && Removed.Use == Registered.Use && Removed.bRequired == Registered.bRequired
 			&& Removed.bReportsActiveSlots == Registered.bReportsActiveSlots;
 	}
+
+	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose)
+	{
+		if (!SelectedRevision.IsSet())
+		{
+			return EPoseUpdate::ResetsHistory;
+		}
+
+		const uint32 NumUpdates = Pose.Revision - SelectedRevision.GetValue();
+		if (NumUpdates == 0)
+		{
+			return EPoseUpdate::None;
+		}
+
+		const bool bHasHistoryReset = int32(Pose.HistoryResetRevision - SelectedRevision.GetValue()) > 0;
+		const bool bResetsHistory = (NumUpdates > 1) || bHasHistoryReset;
+		return bResetsHistory ? EPoseUpdate::ResetsHistory : EPoseUpdate::Changed;
+	}
 }
 
 namespace UE::SkinningCache::Layout

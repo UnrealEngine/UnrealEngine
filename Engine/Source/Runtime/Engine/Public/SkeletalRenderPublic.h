@@ -274,7 +274,31 @@ public:
 	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
 
 	/** Updates vertex factory uniform buffers with scene extension parameters. Runs deferred. */
-	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
+	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneDeformationInputs* DeformationInputs) const {}
+
+	/** Morph target and cloth inputs of the latest update. The views stay valid until the next update. */
+	struct FDeformationInputs
+	{
+		struct FExternalMorphs
+		{
+			TSharedPtr<FExternalMorphSet> MorphSet;
+			TConstArrayView<float> Weights;
+			bool bIsActive = false;
+		};
+
+		TConstArrayView<float> MorphTargetWeights;
+		TArray<FExternalMorphs, TInlineAllocator<2>> ExternalMorphs;
+		const TMap<int32, FClothSimulData>* ClothSimulData = nullptr;
+
+		FVector3f ClothWorldScale = FVector3f::OneVector;
+		float ClothBlendWeight = 0.0f;
+		uint32 FrameNumber = 0;
+		int32 LODIndex = INDEX_NONE;
+
+		bool bHasChangedMorphTargets = false;
+	};
+
+	virtual void GetDeformationInputs(FDeformationInputs& OutInputs) const {}
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
@@ -568,6 +592,11 @@ public:
 			return EnumHasAnyFlags(SkinningCacheEligibility, Use);
 		}
 
+		bool HasSceneDeformationInputs() const
+		{
+			return bHasSceneDeformationInputs;
+		}
+
 		bool IsRasterCacheLOD(int32 LODIndex) const
 		{
 			return (RasterLODMask & (1u << LODIndex)) != 0;
@@ -582,6 +611,7 @@ public:
 		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
 		int32 CachedPrimitiveIndex = INDEX_NONE;
 		bool bUseRasterSkinningCache = false;
+		bool bHasSceneDeformationInputs = false;
 		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;
 		uint16 RasterLODMask = 0;
 

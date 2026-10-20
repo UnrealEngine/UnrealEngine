@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+RWBuffer<float> ClothPoses;
+Buffer<float> Uploads;
+StructuredBuffer<FClothScatterHeader> Scatters;
+Buffer<uint> ScatterGroups;
+uint NumScatterGroups;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ScatterClothPosesCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+	if (GroupIndex >= NumScatterGroups)
+	{
+		return;
+	}
+
+	const FClothScatterHeader Scatter = Scatters[ScatterGroups[GroupIndex]];
+	const uint FloatIndex = (GroupIndex - Scatter.FirstGroup) * THREADGROUP_SIZE + GroupThreadIndex;
+	if (FloatIndex >= Scatter.NumFloats)
+	{
+		return;
+	}
+
+	ClothPoses[Scatter.DestinationOffset + FloatIndex] = Uploads[Scatter.SourceOffset + FloatIndex];
+}
