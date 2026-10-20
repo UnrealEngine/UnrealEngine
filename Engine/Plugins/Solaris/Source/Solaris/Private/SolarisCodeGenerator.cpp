@@ -6033,8 +6033,16 @@ void FCodeGenerator::EmitTypeLiteral(const uLang::CTypeBase& Type, EResultDestin
 
 void FCodeGenerator::EmitClassLiteral(const uLang::CClass& Class, const uLang::CAstNode* Locus)
 {
+	const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class._Generalized);
+	ULANG_ASSERT(BindingData);
+	if (BindingData->DelayedImportAsIndex != INDEX_NONE)
+	{
+		// A link-time evaluation would otherwise read the placeholder class before the import patches it.
+		EnsureAssembleBeforeLinkTimeEvaluation(BindingData);
+	}
+
 	ScriptWriter << EX_ObjectConst;
-	EmitClassValue(Class, Locus);
+	EmitBindingData(BindingData, Locus);
 }
 
 void FCodeGenerator::EmitNonClassLiteral()

@@ -1011,6 +1011,12 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execInstantiateObject)
 		return;
 	}
 
+	if (Class->HasAnyClassFlags(CLASS_Abstract))
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Attempted to instantiate abstract class `%s`."), *Class->GetPathName());
+		return;
+	}
+
 	// Address to point to `InstancingGraph` for use when walking code until
 	// `EX_EndFunctionParms`.
 	Stack.StepCompiledIn<FObjectInstancingGraphProperty>(nullptr);
