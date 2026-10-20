@@ -42,7 +42,8 @@ bool FLandscapeSubsystemInvalidGuidLandscapeLevelRemovalTest::RunTest(const FStr
 	bool bLoadSucceeded = false;
 	ULevelStreamingDynamic* LevelStreaming = ULevelStreamingDynamic::LoadLevelInstance(World, TEXT("/Engine/Maps/Templates/Template_Default"),
 		FVector::ZeroVector, FRotator::ZeroRotator, bLoadSucceeded);
-	UTEST_TRUE("Level instance load requested", bLoadSucceeded && (LevelStreaming != nullptr));
+	UTEST_TRUE("Level instance load requested", bLoadSucceeded);
+	UTEST_NOT_NULL("Level instance streaming object", LevelStreaming);
 
 	World->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 	ULevel* StreamedLevel = LevelStreaming->GetLoadedLevel();
