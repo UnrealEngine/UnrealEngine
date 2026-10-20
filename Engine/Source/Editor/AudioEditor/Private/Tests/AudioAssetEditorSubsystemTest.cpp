@@ -9,12 +9,15 @@
 #include "AudioEditorScriptingUtils.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
+#include "Framework/Docking/TabManager.h"
 #include "Factories/SoundSubmixFactory.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
@@ -247,6 +250,26 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			GetMutableDefault<UAudioSettings>()->MaximumConcurrentStreams = OriginalMaximumConcurrentStreams + 3;
 			SaveAudioSettingsTo(ConfigFile);
 			ExpectSavedStreams(OriginalMaximumConcurrentStreams + 3);
+		});
+
+		It(TEXT("refuses where the editor hides Project Settings"), [this]()
+		{
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FNamePermissionList>& TabPermissions = FGlobalTabmanager::Get()->GetTabPermissionList();
+			TabPermissions->AddDenyListItem(Owner, FName(TEXT("ProjectSettings")));
+			ON_SCOPE_EXIT
+			{
+				TabPermissions->UnregisterOwner(Owner);
+			};
+
+			const FString Expected = TEXT("Project Settings aren't available");
+			AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			const FString Raised = CaptureErrors([this]()
+			{
+				UE::Audio::EditorScripting::SaveDefaultConfig(TEXT("SaveAudioSettings"), *GetMutableDefault<UAudioSettings>(), ConfigFile);
+			});
+			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+			TestFalse(TEXT("Config file written"), FPaths::FileExists(ConfigFile));
 		});
 	});
 

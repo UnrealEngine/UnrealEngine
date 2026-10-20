@@ -37,7 +37,7 @@ namespace UE::Audio::EditorScripting
 	/**
 	 * Writes the config section of Settings, a defaultconfig settings object, to ConfigFile the way Project Settings does:
 	 * checks the file out or adds it under source control, falling back to making it writable. Raises and returns false if
-	 * the file can't be written.
+	 * the file can't be written, or where the editor hides the Project Settings tab.
 	 */
 	UE_API bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile);
 }

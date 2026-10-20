@@ -27,7 +27,8 @@ public:
 
 	/**
 	 * Saves the audio project settings (unreal.AudioSettings) to the project's DefaultEngine.ini, checking it out first.
-	 * Edits made from script live only in memory until this is called. Raises if the file can't be written.
+	 * Edits made from script live only in memory until this is called. Raises if the file can't be written, or where the
+	 * editor hides Project Settings (as UEFN does).
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Settings")
 	UE_API void SaveAudioSettings();

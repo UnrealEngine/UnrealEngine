@@ -5,9 +5,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "SSettingsEditorCheckoutNotice.h"
@@ -157,6 +159,13 @@ namespace UE::Audio::EditorScripting
 
 	bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile)
 	{
+		// Saving is something the Project Settings tab does, so a script can't save where that tab is hidden (UEFN).
+		if (!FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(FName(TEXT("ProjectSettings"))))
+		{
+			RaiseError(FunctionName, TEXT("Project Settings aren't available in this editor"));
+			return false;
+		}
+
 		const FString FullPath = FPaths::ConvertRelativePathToFull(ConfigFile);
 		const bool bIsNewFile = !FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath);
 
