@@ -19,6 +19,8 @@ public class PixelInspectorModule : ModuleRules
                 "Engine",
                 "UnrealEd",
                 "PropertyEditor",
+				"AsyncFunctionResult",
+				"EditorSubsystem",
 			}
         );
 
@@ -39,6 +41,7 @@ public class PixelInspectorModule : ModuleRules
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
 					"EditorFramework",
+					"EditorViewport",
     				"SlateCore",
                 }
             );

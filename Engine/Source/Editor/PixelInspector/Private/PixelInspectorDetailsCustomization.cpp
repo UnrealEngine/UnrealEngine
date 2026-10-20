@@ -18,6 +18,9 @@
 #include "Modules/ModuleManager.h"
 #include "PixelInspectorModule.h"
 #include "PixelInspectorView.h"
+#include "PixelInspectorSampler.h"
+#include "EditorViewportClient.h"
+#include "UnrealClient.h"
 #include "SlotBase.h"
 #include "Templates/Casts.h"
 #include "Types/SlateEnums.h"
@@ -76,29 +79,19 @@ TSharedRef<SHorizontalBox> FPixelInspectorDetailsCustomization::GetGridColorCont
 
 FReply FPixelInspectorDetailsCustomization::HandleColorCellMouseButtonDown(const FGeometry &, const FPointerEvent &, int32 RowIndex, int32 ColumnIndex)
 {
-	//Send a create a request to the new Coordinate
-	if (RowIndex < 0 || RowIndex > FinalColorContextGridSize ||
-		ColumnIndex < 0 || ColumnIndex > FinalColorContextGridSize)
+	FIntPoint InspectViewportPos;
+	if (!PixelInspectorView.IsValid() || !PixelInspectorView->GetContextCoordinate(RowIndex, ColumnIndex, InspectViewportPos)
+		|| (RowIndex == FinalColorContextGridSize / 2 && ColumnIndex == FinalColorContextGridSize / 2))
+	{
 		return FReply::Handled();
-
-	int32 DeltaX = ColumnIndex - FMath::FloorToInt((float)FinalColorContextGridSize / 2.0f);
-	int32 DeltaY = RowIndex - FMath::FloorToInt((float)FinalColorContextGridSize / 2.0f);
-	//If user click on the middle do nothing
-	if (DeltaX == 0 && DeltaY == 0)
+	}
+	FEditorViewportClient* Target = PixelInspector::FindViewport(PixelInspectorView->SampleViewportId);
+	if (!Target || Target->Viewport->GetSizeXY() != PixelInspectorView->SampleViewportSize)
+	{
 		return FReply::Handled();
-	//Get the PixelInspector module
+	}
 	FPixelInspectorModule& PixelInspectorModule = FModuleManager::LoadModuleChecked<FPixelInspectorModule>(TEXT("PixelInspectorModule"));
-	FIntPoint InspectViewportPos = FIntPoint(-1, -1);
-	uint32 CoordinateViewportId = 0;
-	PixelInspectorModule.GetCoordinatePosition(InspectViewportPos, CoordinateViewportId);
-	if (InspectViewportPos == FIntPoint(-1, -1))
-		return FReply::Handled();
-
-	InspectViewportPos.X += DeltaX;
-	InspectViewportPos.Y += DeltaY;
-	if (InspectViewportPos.X < 0 || InspectViewportPos.Y < 0)
-		return FReply::Handled();
-
+	PixelInspectorModule.SetViewportInformation(PixelInspectorView->SampleViewportId, PixelInspectorView->SampleViewportSize);
 	bool IsInspectorActive = PixelInspectorModule.IsPixelInspectorEnable();
 	if (!IsInspectorActive)
 	{

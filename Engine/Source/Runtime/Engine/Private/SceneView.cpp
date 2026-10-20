@@ -1054,8 +1054,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	bAllowTemporalJitter = true;
 
 #if WITH_EDITOR
-	bUsePixelInspector = false;
-
 	EditorViewBitflag = InitOptions.EditorViewBitflag;
 
 	SelectionOutlineColor = GEngine->GetSelectionOutlineColor();

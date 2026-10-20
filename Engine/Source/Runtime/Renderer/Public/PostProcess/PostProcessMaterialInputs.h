@@ -134,6 +134,13 @@ struct FPostProcessMaterialInputs
 	TStaticArray<FScreenPassTextureSlice, kPostProcessMaterialInputCountMax> Textures;
 
 	/**
+	 * Exact scene color consumed by the tonemapper, after the before-tonemapping material chain. Not bound to the
+	 * material; provided to after-pass callbacks (ISceneViewExtension::SubscribeToPostProcessingPass) at Tonemap or
+	 * later so HDR readers don't need to repurpose an aliased Textures slot. Invalid at earlier passes.
+	 */
+	FScreenPassTextureSlice SceneColorBeforeTonemap;
+
+	/**
 	 * UserSceneTexture inputs, which take precedence over Textures above if set.  The reason for separating these from "Textures" above
 	 * is because "Textures" is also where the output SceneColor is fetched from, when OverrideOutput isn't set (see "GetSceneColorOutput"
 	 * function).  The separate bools are needed to track which inputs are UserSceneTextures, as opposed to checking IsValid(), because

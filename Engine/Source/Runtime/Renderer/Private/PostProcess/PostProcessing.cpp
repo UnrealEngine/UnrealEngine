@@ -62,9 +62,6 @@
 #include "PostProcess/PostProcessAuthoringOverlay.h"
 #include "PostProcess/PostProcessBloomSetup.h"
 #include "PostProcess/PostProcessBokehDOF.h"
-#if WITH_EDITOR
-	#include "PostProcess/PostProcessBufferInspector.h"
-#endif
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "PostProcess/PostProcessDOF.h"
@@ -596,7 +593,6 @@ void AddPostProcessingPasses(
 		VisualizeLocalExposure,
 		VisualizeMotionVectors,
 		VisualizeTemporalUpscaler,
-		PixelInspector,
 		HMDDistortion,
 		HighResolutionScreenshotMask,
 
@@ -664,7 +660,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeLocalExposure"),
 		TEXT("VisualizeMotionVectors"),
 		TEXT("VisualizeTemporalUpscaler"),
-		TEXT("PixelInspector"),
 		TEXT("HMDDistortion"),
 		TEXT("HighResolutionScreenshotMask"),
 
@@ -734,11 +729,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::VisualizeMotionVectors, EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
-#if WITH_EDITOR
-	PassSequence.SetEnabled(EPass::PixelInspector, View.bUsePixelInspector);
-#else
-	PassSequence.SetEnabled(EPass::PixelInspector, false);
-#endif
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.StereoRendering && EngineShowFlags.HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, (bApplyLensDistortion && !bApplyLensDistortionInTSR) || (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && PrimaryViewRect.Size() != View.GetSecondaryViewRectSize()));
@@ -790,6 +780,7 @@ void AddPostProcessingPasses(
 		{
 			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, InSceneColor);
 			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
+			InOutPostProcessAfterPassInputs.SceneColorBeforeTonemap = SceneColorBeforeTonemapSlice;
 
 			for (int32 AfterPassCallbackIndex = 0; AfterPassCallbackIndex < PassCallbacks.Num(); AfterPassCallbackIndex++)
 			{
@@ -2225,19 +2216,6 @@ void AddPostProcessingPasses(
 		SceneColor = AddVisualizeTemporalUpscalerPass(GraphBuilder, View, VisualizeTemporalUpscalerInputs);
 	}
 
-#if WITH_EDITOR
-	if (PassSequence.IsEnabled(EPass::PixelInspector))
-	{
-		FPixelInspectorInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::PixelInspector, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneColorBeforeTonemap = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
-		PassInputs.OriginalSceneColor = OriginalSceneColor;
-
-		SceneColor = AddPixelInspectorPass(GraphBuilder, View, PassInputs);
-	}
-#endif
-
 	if (PassSequence.IsEnabled(EPass::HMDDistortion))
 	{
 		FHMDDistortionInputs PassInputs;
@@ -3040,6 +3018,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			return PostProcessMaterialInputs;
 		};
 
+	// Filled once the tonemapper input is known so after-pass callbacks at Tonemap or later can read it.
+	FScreenPassTextureSlice SceneColorBeforeTonemapSlice;
+
 	const auto AddAfterPass = [&](EPass InPass, FScreenPassTexture InSceneColor) -> FScreenPassTexture
 	{
 		// In some cases (e.g. OCIO color conversion) we want View Extensions to be able to add extra custom post processing after the pass.
@@ -3050,6 +3031,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		{
 			FScreenPassTextureSlice InSceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, InSceneColor);
 			FPostProcessMaterialInputs InOutPostProcessAfterPassInputs = GetPostProcessMaterialInputs(InSceneColorSlice);
+			InOutPostProcessAfterPassInputs.SceneColorBeforeTonemap = SceneColorBeforeTonemapSlice;
 
 			for (int32 AfterPassCallbackIndex = 0; AfterPassCallbackIndex < PassCallbacks.Num(); AfterPassCallbackIndex++)
 			{
@@ -3677,7 +3659,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		AddVisualizeBufferMaterialPass(GraphBuilder, View, BL_SceneColorBeforeBloom, PostProcessMaterialInputs, bOutputInHDR, VisualizeBufferContext);
 	}
 
-	FScreenPassTextureSlice SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+	SceneColorBeforeTonemapSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
 	
 	if (PassSequence.IsEnabled(EPass::Tonemap))
 	{

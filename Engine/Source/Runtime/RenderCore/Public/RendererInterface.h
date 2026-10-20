@@ -116,61 +116,25 @@ public:
 	virtual ICustomVisibilityQuery* CreateQuery (const FSceneView& View) = 0;
 };
 
-/**
- * Class use to add FScene pixel inspect request
- */
-class FPixelInspectorRequest
+class UE_DEPRECATED(6.0, "The dedicated Pixel Inspector pass was removed; sampling is done by a scene view extension (see PixelInspectorSubsystem). Requests are ignored.") FPixelInspectorRequest
 {
 public:
-	FPixelInspectorRequest()
-	{
-		SourceViewportUV = FVector2f(-1, -1);
-		BufferIndex = -1;
-		RenderingCommandSend = false;
-		RequestComplete = true;
-		ViewId = -1;
-		GBufferPrecision = 1;
-		AllowStaticLighting = true;
-		FrameCountAfterRenderingCommandSend = 0;
-		RequestTickSinceCreation = 0;
-		PreExposure = 1;
-	}
+	FPixelInspectorRequest() = default;
 
-	void SetRequestData(FVector2f SrcViewportUV, int32 TargetBufferIndex, int32 ViewUniqueId, int32 GBufferFormat, bool StaticLightingEnable)
-	{
-		SourceViewportUV = SrcViewportUV;
-		BufferIndex = TargetBufferIndex;
-		RenderingCommandSend = false;
-		RequestComplete = false;
-		ViewId = ViewUniqueId;
-		GBufferPrecision = GBufferFormat;
-		AllowStaticLighting = StaticLightingEnable;
-		FrameCountAfterRenderingCommandSend = 0;
-		RequestTickSinceCreation = 0;
-	}
+	void SetRequestData(FVector2f, int32, int32, int32, bool) {}
+	void SetRequestData(FVector2f, int32, int32, int32, bool, float) {}
+	void MarkSendToRendering() {}
 
-	UE_DEPRECATED(6.0, "SetRequestData no longer takes a PreExposure argument")
-	void SetRequestData(FVector2f SrcViewportUV, int32 TargetBufferIndex, int32 ViewUniqueId, int32 GBufferFormat, bool StaticLightingEnable, float InPreExposure)
-	{
-		SetRequestData(SrcViewportUV, TargetBufferIndex, ViewUniqueId, GBufferFormat, StaticLightingEnable);
-	}
-
-	void MarkSendToRendering() { RenderingCommandSend = true; }
-
-	~FPixelInspectorRequest() = default;
-
-	bool RenderingCommandSend;
-	int32 FrameCountAfterRenderingCommandSend;
-	int32 RequestTickSinceCreation;
-	bool RequestComplete;
-	FVector2f SourceViewportUV;
-	int32 BufferIndex;
-	int32 ViewId;
-
-	//GPU state at capture time
-	int32 GBufferPrecision;
-	bool AllowStaticLighting;
-	float PreExposure;
+	bool RenderingCommandSend = false;
+	int32 FrameCountAfterRenderingCommandSend = 0;
+	int32 RequestTickSinceCreation = 0;
+	bool RequestComplete = true;
+	FVector2f SourceViewportUV = FVector2f(-1, -1);
+	int32 BufferIndex = -1;
+	int32 ViewId = -1;
+	int32 GBufferPrecision = 1;
+	bool AllowStaticLighting = true;
+	float PreExposure = 1.f;
 };
 
 class IPersistentViewUniformBufferExtension

@@ -1623,8 +1623,8 @@ public:
 	FName CurrentGPUSkinCacheVisualizationMode;
 
 #if WITH_EDITOR
-	/* Whether to use the pixel inspector */
-	bool bUsePixelInspector;
+	UE_DEPRECATED(6.0, "The Pixel Inspector samples through a scene view extension (see PixelInspectorSubsystem). The renderer no longer reads this flag.")
+	bool bUsePixelInspector = false;
 #endif //WITH_EDITOR
 
 	/**
@@ -1954,8 +1954,11 @@ public:
 	/** Initialization constructor. */
 	ENGINE_API FSceneView(const FSceneViewInitOptions& InitOptions);
 
+	// Explicitly defaulted inside deprecation guards because of deprecated members.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSceneView(const FSceneView& Other) = default;
 	FSceneView(FSceneView&& Other) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Default destructor */
 	ENGINE_API virtual ~FSceneView();

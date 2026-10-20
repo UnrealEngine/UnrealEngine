@@ -810,23 +810,19 @@ public:
 	}
 
 #if WITH_EDITOR
-	/**
-	 * Initialize the pixel inspector buffers.
-	 * @return True if implemented false otherwise.
-	 */
+	UE_DEPRECATED(6.0, "The dedicated Pixel Inspector pass was removed; sampling is done by a scene view extension (see PixelInspectorSubsystem). This call does nothing.")
 	virtual bool InitializePixelInspector(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex)
 	{
 		return false;
 	}
 
-	/**
-	 * Add a pixel inspector request.
-	 * @return True if implemented false otherwise.
-	 */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "The dedicated Pixel Inspector pass was removed; sampling is done by a scene view extension (see PixelInspectorSubsystem). This call does nothing.")
 	virtual bool AddPixelInspectorRequest(class FPixelInspectorRequest *PixelInspectorRequest)
 	{
 		return false;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITOR
 
 	virtual void StartFrame() {}

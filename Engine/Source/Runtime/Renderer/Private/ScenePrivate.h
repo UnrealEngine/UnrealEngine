@@ -107,7 +107,6 @@ class FRHITexture;
 struct FHLODSceneNodeVisibilityState;
 class FSceneViewState;
 class FRenderTarget;
-class FPixelInspectorRequest;
 class FLumenSceneData;
 class FMobileDirectionalLightShaderParameters;
 class FMobileReflectionCaptureShaderParameters;
@@ -272,26 +271,6 @@ namespace EOcclusionFlags
 };
 
 #if WITH_EDITOR
-class FPixelInspectorData
-{
-public:
-	FPixelInspectorData();
-
-	void InitializeBuffers(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 bufferIndex);
-
-	bool AddPixelInspectorRequest(FPixelInspectorRequest *PixelInspectorRequest);
-
-	//Hold the buffer array
-	TMap<FVector2f, FPixelInspectorRequest *> Requests;
-
-	FRenderTarget* RenderTargetBufferDepth[2];
-	FRenderTarget* RenderTargetBufferFinalColor[2];
-	FRenderTarget* RenderTargetBufferHDR[2];
-	FRenderTarget* RenderTargetBufferSceneColor[2];
-	FRenderTarget* RenderTargetBufferA[2];
-	FRenderTarget* RenderTargetBufferBCDEF[2];
-};
-
 // Reserved values for the stencil buffer that carry specific meaning
 namespace EEditorSelectionStencilValues
 {
@@ -799,11 +778,6 @@ public:
 
 	float DynamicIndirectShadowsSelfShadowingIntensity;
 
-#if WITH_EDITOR
-	/** Editor Pixel inspector */
-	FPixelInspectorData PixelInspectorData;
-#endif //WITH_EDITOR
-
 	/** Collection of scene render extensions. */
 	FSceneExtensions SceneExtensions;
 
@@ -1193,12 +1167,6 @@ public:
 	virtual bool IsEditorScene() const override { return bIsEditorScene; }
 
 	bool ShouldRenderSkylightInBasePass(bool bIsTranslucent) const;
-
-#if WITH_EDITOR
-	virtual bool InitializePixelInspector(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex) override;
-
-	virtual bool AddPixelInspectorRequest(FPixelInspectorRequest *PixelInspectorRequest) override;
-#endif //WITH_EDITOR
 
 	virtual void StartFrame() override;
 

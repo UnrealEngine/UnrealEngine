@@ -5,6 +5,7 @@
 #include "Containers/EnumAsByte.h"
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
+#include "Math/IntRect.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector.h"
 #include "UObject/Object.h"
@@ -12,7 +13,7 @@
 
 #include "PixelInspectorView.generated.h"
 
-namespace PixelInspector { class PixelInspectorResult; }
+struct FPixelInspectorSample;
 
 #define FinalColorContextGridSize 7
 
@@ -23,6 +24,7 @@ class UPixelInspectorView : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
+	/** Decoded context colors; unavailable cells use the existing green UI sentinel. */
 	FLinearColor FinalColorContext[FinalColorContextGridSize*FinalColorContextGridSize];
 
 	/** Linearized final color. PQ/scRGB: Rec.709, 1.0 = 100 nits. */
@@ -131,35 +133,32 @@ class UPixelInspectorView : public UObject
 	UPROPERTY(VisibleAnywhere, category = GBufferD)
 	float IrisDistance;
 
-	void SetFromResult(PixelInspector::PixelInspectorResult &Result);
-	/*
-	//////////////////////////////////////////////////////////////////////////
-	// Per shader model Data
+	/** Whether the displayed legacy material fields were available for this snapshot. */
+	UPROPERTY(VisibleAnywhere, Category = GBufferA)
+	bool bGBufferValid = false;
 
-	//MSM_Subsurface
-	//MSM_PreintegratedSkin
-	//MSM_SubsurfaceProfile
-	//MSM_TwoSidedFoliage
-	FVector SubSurfaceColor; // GBufferD RGB
-	float Opacity; // GBufferD A
+	/** Whether the displayed shading-model-specific fields have a supported decoder. */
+	UPROPERTY(VisibleAnywhere, Category = GBufferD)
+	bool bCustomDataValid = false;
 
-	//MSM_ClearCoat
-	float ClearCoat; // GBufferD R
-	float ClearCoatRoughness; // GBufferD G
+	/** Populate the panel from the same immutable snapshot used by scripting; mark missing context cells green. */
+	void SetFromSample(const FPixelInspectorSample& Result);
 
-	//MSM_Hair
-	FVector WorldNormal; // GBufferD RG
-	float BackLit; // GBufferD B
+	/** Map a valid context cell to a pixel of the sampled viewport, accounting for letterboxing and resolution scaling. */
+	bool GetContextCoordinate(int32 Row, int32 Column, FIntPoint& OutCoordinate) const;
 
-	//MSM_Cloth, Use also the sub surface color
-	float Cloth; // GBufferD A
+	int32 SampleViewportId = INDEX_NONE;
 
-	//MSM_Eye
-	FVector Tangent; // GBufferD RG
-	float IrisMask; // GBufferD B
-	float IrisDistance; // GBufferD A
-	*/
+	FIntPoint SampleViewportSize = FIntPoint::ZeroValue;
+
+private:
+	/** Requested pixel of the displayed snapshot, independent of subsequent mouse movement. */
+	FIntPoint SampleCoordinate = FIntPoint::ZeroValue;
+
+	FIntRect SampleViewRect = FIntRect(0, 0, 0, 0);
+
+	/** Rendered final-color dimensions used to map context texture pixels back to viewport pixels. */
+	FIntPoint FinalColorViewSize = FIntPoint::ZeroValue;
+
+	TArray<bool> ContextValid;
 };
-
-
-

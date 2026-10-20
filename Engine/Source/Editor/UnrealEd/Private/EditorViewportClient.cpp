@@ -4543,7 +4543,6 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 			PixelInspector->SetCoordinatePosition(InspectViewportPos, false);
 		}
 	}
-	View.bUsePixelInspector = IsInspectorActive;
 
 	if (IsInspectorActive)
 	{
@@ -4556,7 +4555,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 
 		PixelInspector->CreatePixelInspectorRequest(FDeprecateSlateVector2D(InspectViewportUV), View.State->GetViewKey(), SceneInterface, bInGameViewMode);
 	}
-	else if (!View.bUsePixelInspector && CurrentMousePos != FIntPoint(-1, -1))
+	else if (CurrentMousePos != FIntPoint(-1, -1))
 	{
 		//Track in case the user hit esc key to stop inspecting pixel
 		PixelInspectorRealtimeManagement(this, true);

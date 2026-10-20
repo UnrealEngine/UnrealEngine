@@ -122,7 +122,7 @@ void FPixelInspectorModule::CreatePixelInspectorRequest(FVector2D InspectViewpor
 	{
 		return;
 	}
-	HPixelInspectorWindow->CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId, SceneInterface, bInGameViewMode);
+	HPixelInspectorWindow->CreatePixelInspectorRequest(InspectViewportUV, ViewportUniqueId);
 }
 
 void FPixelInspectorModule::SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize)

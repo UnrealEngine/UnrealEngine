@@ -332,9 +332,8 @@ namespace PixelInspector
 		{
 			FVector2D N_yx_abs = FVector2D(FMath::Abs(N.Y), FMath::Abs(N.X));
 			FVector2D Unit(1.0f, 1.0f);
-			FVector2D NegativeUnit(-1.0f, -1.0f);
 			FVector2D Temp_1 = FVector2D(Unit.X - N_yx_abs.X, Unit.Y - N_yx_abs.Y);
-			FVector2D Temp_2 = (N.X > 0 && N.Y > 0) ? Unit : NegativeUnit;
+			FVector2D Temp_2(N.X >= 0 ? 1.0 : -1.0, N.Y >= 0 ? 1.0 : -1.0);
 			N.X = Temp_1.X * Temp_2.X;
 			N.Y = Temp_1.Y * Temp_2.Y;
 		}
@@ -389,7 +388,7 @@ namespace PixelInspector
 		break;
 		case EMaterialShadingModel::MSM_Cloth:
 		{
-			SubSurfaceColor = FVector3f(InCustomData.X, InCustomData.Y, InCustomData.Z);
+			SubSurfaceColor = DecodeSubSurfaceColor(FVector(InCustomData.X, InCustomData.Y, InCustomData.Z));
 			Cloth = InCustomData.W;
 		}
 		break;

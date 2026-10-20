@@ -496,89 +496,6 @@ void FScene::RemoveViewState_RenderThread(FSceneViewState* ViewState)
 #endif // RHI_RAYTRACING
 }
 
-
-#if WITH_EDITOR
-
-FPixelInspectorData::FPixelInspectorData()
-{
-	for (int32 i = 0; i < 2; ++i)
-	{
-		RenderTargetBufferFinalColor[i] = nullptr;
-		RenderTargetBufferDepth[i] = nullptr;
-		RenderTargetBufferSceneColor[i] = nullptr;
-		RenderTargetBufferHDR[i] = nullptr;
-		RenderTargetBufferA[i] = nullptr;
-		RenderTargetBufferBCDEF[i] = nullptr;
-	}
-}
-
-void FPixelInspectorData::InitializeBuffers(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex)
-{
-	RenderTargetBufferFinalColor[BufferIndex] = BufferFinalColor;
-	RenderTargetBufferDepth[BufferIndex] = BufferDepth;
-	RenderTargetBufferSceneColor[BufferIndex] = BufferSceneColor;
-	RenderTargetBufferHDR[BufferIndex] = BufferHDR;
-	RenderTargetBufferA[BufferIndex] = BufferA;
-	RenderTargetBufferBCDEF[BufferIndex] = BufferBCDEF;
-
-	check(RenderTargetBufferBCDEF[BufferIndex] != nullptr);
-	
-	FIntPoint BufferSize = RenderTargetBufferBCDEF[BufferIndex]->GetSizeXY();
-	check(BufferSize.X == 4 && BufferSize.Y == 1);
-
-	if (RenderTargetBufferA[BufferIndex] != nullptr)
-	{
-		BufferSize = RenderTargetBufferA[BufferIndex]->GetSizeXY();
-		check(BufferSize.X == 1 && BufferSize.Y == 1);
-	}
-	
-	if (RenderTargetBufferFinalColor[BufferIndex] != nullptr)
-	{
-		BufferSize = RenderTargetBufferFinalColor[BufferIndex]->GetSizeXY();
-		//The Final color grab an area and can change depending on the setup
-		//It should at least contain 1 pixel but can be 3x3 or more
-		check(BufferSize.X > 0 && BufferSize.Y > 0);
-	}
-
-	if (RenderTargetBufferDepth[BufferIndex] != nullptr)
-	{
-		BufferSize = RenderTargetBufferDepth[BufferIndex]->GetSizeXY();
-		check(BufferSize.X == 1 && BufferSize.Y == 1);
-	}
-
-	if (RenderTargetBufferSceneColor[BufferIndex] != nullptr)
-	{
-		BufferSize = RenderTargetBufferSceneColor[BufferIndex]->GetSizeXY();
-		check(BufferSize.X == 1 && BufferSize.Y == 1);
-	}
-
-	if (RenderTargetBufferHDR[BufferIndex] != nullptr)
-	{
-		BufferSize = RenderTargetBufferHDR[BufferIndex]->GetSizeXY();
-		check(BufferSize.X == 1 && BufferSize.Y == 1);
-	}
-}
-
-bool FPixelInspectorData::AddPixelInspectorRequest(FPixelInspectorRequest *PixelInspectorRequest)
-{
-	if (PixelInspectorRequest == nullptr)
-		return false;
-	FVector2f ViewportUV = PixelInspectorRequest->SourceViewportUV;
-	if (Requests.Contains(ViewportUV))
-		return false;
-	
-	//Remove the oldest request since the new request use the buffer
-	if (Requests.Num() > 1)
-	{
-		auto It = Requests.CreateIterator();
-		It.RemoveCurrent();
-	}
-	Requests.Add(ViewportUV, PixelInspectorRequest);
-	return true;
-}
-
-#endif //WITH_EDITOR
-
 void FScene::UpdateSceneSettings(AWorldSettings* WorldSettings)
 {
 	FScene* Scene = this;
@@ -4298,22 +4215,6 @@ void FScene::ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSc
 		}
 	}
 }
-
-#if WITH_EDITOR
-bool FScene::InitializePixelInspector(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex)
-{
-	//Initialize the buffers
-	PixelInspectorData.InitializeBuffers(BufferFinalColor, BufferSceneColor, BufferDepth, BufferHDR, BufferA, BufferBCDEF, BufferIndex);
-	//return true when the interface is implemented
-	return true;
-}
-
-bool FScene::AddPixelInspectorRequest(FPixelInspectorRequest *PixelInspectorRequest)
-{
-	return PixelInspectorData.AddPixelInspectorRequest(PixelInspectorRequest);
-}
-#endif //WITH_EDITOR
-
 
 void FScene::UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)
 {

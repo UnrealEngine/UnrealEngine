@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelInspector.h"
+#include "PixelInspectorSampler.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -12,12 +13,9 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "PixelInspectorView.h"
 #include "PixelInspectorStyle.h"
-#include "ScreenPass.h"
 #include "UnrealClient.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
 
 #include "EngineGlobals.h"
 #include "EditorViewportClient.h"
@@ -25,20 +23,10 @@
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
 #include "LevelEditor.h"
-#include "TextureResource.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "SceneView.h"
-#include "RenderGraph.h"
-#include "RenderUtils.h"
-#include "SceneUtils.h"
-#include "HAL/IConsoleManager.h"
-#include "SceneViewExtension.h"
-#include "SceneInterface.h"
-#include "Modules/ModuleManager.h"
 
-#define PIXEL_INSPECTOR_REQUEST_TIMEOUT 10
 #define MINIMUM_TICK_BETWEEN_CREATE_REQUEST 10
-#define DEFAULT_DISPLAY_GAMMA 2.2f
 #define LOCTEXT_NAMESPACE "PixelInspector"
 
 
@@ -51,27 +39,7 @@ namespace PixelInspector
 		LastViewportId = 0;
 		LastViewportInspectionSize = FIntPoint(1, 1);
 
-		Buffer_FinalColor_AnyFormat[0] = nullptr;
-		Buffer_FinalColor_AnyFormat[1] = nullptr;
-		Buffer_SceneColorBeforePost_Float[0] = nullptr;
-		Buffer_SceneColorBeforePost_Float[1] = nullptr;
-		Buffer_SceneColorBeforeToneMap_Float[0] = nullptr;
-		Buffer_SceneColorBeforeToneMap_Float[1] = nullptr;
-		Buffer_Depth_Float[0] = nullptr;
-		Buffer_Depth_Float[1] = nullptr;
-		Buffer_A_Float[0] = nullptr;
-		Buffer_A_Float[1] = nullptr;
-		Buffer_A_RGB8[0] = nullptr;
-		Buffer_A_RGB8[1] = nullptr;
-		Buffer_A_RGB10[0] = nullptr;
-		Buffer_A_RGB10[1] = nullptr;
-		Buffer_BCDEF_Float[0] = nullptr;
-		Buffer_BCDEF_Float[1] = nullptr;
-		Buffer_BCDEF_RGB8[0] = nullptr;
-		Buffer_BCDEF_RGB8[1] = nullptr;
-
 		TickSinceLastCreateRequest = 0;
-		LastBufferIndex = 0;
 
 		OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddRaw(this, &SPixelInspector::OnLevelActorDeleted);
 		OnEditorCloseHandle = GEditor->OnEditorClose().AddRaw(this, &SPixelInspector::ReleaseRessource);
@@ -121,6 +89,7 @@ namespace PixelInspector
 		}
 
 		ReleaseAllRequests();
+		Sampler.Reset();
 
 		if (OnLevelActorDeletedDelegateHandle.IsValid())
 		{
@@ -154,14 +123,20 @@ namespace PixelInspector
 		}
 	}
 
+	void SPixelInspector::CancelPendingRequest()
+	{
+		if (Sampler)
+		{
+			Sampler->Cancel();
+		}
+	}
+
 	void SPixelInspector::ReleaseAllRequests()
 	{
-		//Clear all pending requests because buffer will be clear by the graphic
-		for (int i = 0; i < 2; ++i)
+		CancelPendingRequest();
+		if (DisplayDetailsView)
 		{
-			Requests[i].RenderingCommandSend = true;
-			Requests[i].RequestComplete = true;
-			ReleaseBuffers(i);
+			DisplayDetailsView->SetObject(nullptr);
 		}
 		if (DisplayResult != nullptr)
 		{
@@ -173,12 +148,12 @@ namespace PixelInspector
 
 	void SPixelInspector::OnLevelActorDeleted(AActor* Actor)
 	{
-		ReleaseAllRequests();
+		CancelPendingRequest();
 	}
 	
 	void SPixelInspector::OnRedrawViewport(bool bInvalidateHitProxies)
 	{
-		ReleaseAllRequests();
+		CancelPendingRequest();
 	}
 
 	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -312,6 +287,14 @@ namespace PixelInspector
 			]
 		]
 		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() { return SamplingError; })
+			.Visibility_Lambda([this]() { return SamplingError.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+			.AutoWrapText(true)
+		]
+		+ SVerticalBox::Slot()
 		.Padding(0.0f, 12.0f, 0.0f, 3.0f)
 		.FillHeight(1.0f)
 		[
@@ -392,7 +375,7 @@ namespace PixelInspector
 
 	void SPixelInspector::SetCurrentCoordinateXCommit(int32 NewValue, ETextCommit::Type)
 	{
-		ReleaseAllRequests();
+		CancelPendingRequest();
 		SetCurrentCoordinateX(NewValue);
 	}
 
@@ -403,7 +386,7 @@ namespace PixelInspector
 
 	void SPixelInspector::SetCurrentCoordinateYCommit(int32 NewValue, ETextCommit::Type)
 	{
-		ReleaseAllRequests();
+		CancelPendingRequest();
 		SetCurrentCoordinateY(NewValue);
 	}
 	void SPixelInspector::SetCurrentCoordinateY(int32 NewValue)
@@ -413,9 +396,10 @@ namespace PixelInspector
 
 	void SPixelInspector::SetCurrentCoordinate(FIntPoint NewCoordinate, bool ReleaseAllRequest)
 	{
+		// Releasing the display here would rebuild the details view while its click handler is still running.
 		if (ReleaseAllRequest)
 		{
-			ReleaseAllRequests();
+			CancelPendingRequest();
 		}
 		LastViewportInspectionPosition.X = NewCoordinate.X;
 		LastViewportInspectionPosition.Y = NewCoordinate.Y;
@@ -455,471 +439,111 @@ namespace PixelInspector
 		bIsPixelInspectorEnable = bInIsPixelInspectorEnabled;
 		if (bIsPixelInspectorEnable)
 		{
-			if (!PixelInspectorSceneViewExtension.IsValid())
+			SamplingError = FText::GetEmpty();
+			if (!Sampler)
 			{
-				// create new scene view extension
-				PixelInspectorSceneViewExtension = FSceneViewExtensions::NewExtension<FPixelInspectorSceneViewExtension>();
+				Sampler = MakeShared<FPixelSampler>();
 			}
 		}
 		else
 		{
-			if (PixelInspectorSceneViewExtension.IsValid())
+			CancelPendingRequest();
+			// Freezing inspection must label the displayed snapshot, not a newer pending mouse position.
+			FIntPoint DisplayCoordinate;
+			if (DisplayResult && DisplayResult->GetContextCoordinate(FinalColorContextGridSize / 2, FinalColorContextGridSize / 2, DisplayCoordinate))
 			{
-				// Release scene view extension as we no longer need it.
-				PixelInspectorSceneViewExtension.Reset();
-				PixelInspectorSceneViewExtension = nullptr;
+				LastViewportInspectionPosition = DisplayCoordinate;
+				LastViewportId = DisplayResult->SampleViewportId;
+				LastViewportInspectionSize = DisplayResult->SampleViewportSize;
 			}
 		}
+	}
+
+	void SPixelInspector::SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize)
+	{
+		if (static_cast<uint32>(ViewportUniqueId) != LastViewportId || ViewportSize != LastViewportInspectionSize)
+		{
+			CancelPendingRequest();
+		}
+		LastViewportId = ViewportUniqueId;
+		LastViewportInspectionSize = ViewportSize;
 	}
 
 	void SPixelInspector::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
 		SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-		TickSinceLastCreateRequest++;
+		TickSinceLastCreateRequest = FMath::Min(TickSinceLastCreateRequest + 1, MINIMUM_TICK_BETWEEN_CREATE_REQUEST);
 	}
 
-	void SPixelInspector::CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 viewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode)
+	void SPixelInspector::CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId)
 	{
-		if (TickSinceLastCreateRequest < MINIMUM_TICK_BETWEEN_CREATE_REQUEST)
-			return;
-
-		//Make sure we dont get value outside the viewport size
-		if ( InspectViewportUV.X >= 1.0f || InspectViewportUV.Y >= 1.0f || InspectViewportUV.X <= 0.0f || InspectViewportUV.Y <= 0.0f )
+		if (!bIsPixelInspectorEnable || !Sampler || Sampler->IsSampling()
+			|| TickSinceLastCreateRequest < MINIMUM_TICK_BETWEEN_CREATE_REQUEST)
 		{
 			return;
 		}
-
+		if (InspectViewportUV.X < 0.0 || InspectViewportUV.Y < 0.0 || InspectViewportUV.X >= 1.0 || InspectViewportUV.Y >= 1.0
+			|| static_cast<uint32>(ViewportUniqueId) != LastViewportId)
+		{
+			return;
+		}
+		// Unsupported view modes are skipped so that hovering them does not stop inspection.
+		const FEditorViewportClient* Target = FindViewport(ViewportUniqueId);
+		if (!Target || !CanSampleViewport(*Target))
+		{
+			return;
+		}
+		// The provider set this viewport pixel before computing its view-relative UV.
+		// Use the original pixel so letterboxing and scaling are handled once by the sampler.
+		const FString Error = Sampler->Start(ViewportUniqueId, { LastViewportInspectionPosition }, true);
+		if (!Error.IsEmpty())
+		{
+			HandleSamplingError(Error);
+		}
 		TickSinceLastCreateRequest = 0;
-		// We need to know if the GBuffer is in low, default or high precision buffer
-		const auto CVarGBufferFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.GBufferFormat"));
-		//0: lower precision (8bit per component, for profiling)
-		//1: low precision (default)
-		//5: high precision
-		const int32 GBufferFormat = CVarGBufferFormat != nullptr ? CVarGBufferFormat->GetValueOnGameThread() : 1;
-
-		const bool AllowStaticLighting = IsStaticLightingAllowed();
-		
-		//Try to create the request buffer
-		int32 BufferIndex = CreateRequestBuffer(SceneInterface, GBufferFormat, bInGameViewMode);
-		if (BufferIndex == -1)
-			return;
-		
-		Requests[BufferIndex].SetRequestData(FVector2f(InspectViewportUV), BufferIndex, viewportUniqueId, GBufferFormat, AllowStaticLighting);	// LWC_TODO: Precision loss
-		SceneInterface->AddPixelInspectorRequest(&(Requests[BufferIndex]));
 	}
 
-	void SPixelInspector::ReleaseBuffers(int32 BufferIndex)
+	void SPixelInspector::HandleSamplingError(const FString& Error)
 	{
-		check(BufferIndex >= 0 && BufferIndex < 2);
-		if (Buffer_FinalColor_AnyFormat[BufferIndex] != nullptr)
-		{
-			Buffer_FinalColor_AnyFormat[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_FinalColor_AnyFormat[BufferIndex]->RemoveFromRoot();
-			Buffer_FinalColor_AnyFormat[BufferIndex] = nullptr;
-		}
-		if (Buffer_SceneColorBeforePost_Float[BufferIndex] != nullptr)
-		{
-			Buffer_SceneColorBeforePost_Float[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_SceneColorBeforePost_Float[BufferIndex]->RemoveFromRoot();
-			Buffer_SceneColorBeforePost_Float[BufferIndex] = nullptr;
-		}
-		if (Buffer_SceneColorBeforeToneMap_Float[BufferIndex] != nullptr)
-		{
-			Buffer_SceneColorBeforeToneMap_Float[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_SceneColorBeforeToneMap_Float[BufferIndex]->RemoveFromRoot();
-			Buffer_SceneColorBeforeToneMap_Float[BufferIndex] = nullptr;
-		}
-		if (Buffer_Depth_Float[BufferIndex] != nullptr)
-		{
-			Buffer_Depth_Float[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_Depth_Float[BufferIndex]->RemoveFromRoot();
-			Buffer_Depth_Float[BufferIndex] = nullptr;
-		}
-		if (Buffer_A_Float[BufferIndex] != nullptr)
-		{
-			Buffer_A_Float[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_A_Float[BufferIndex]->RemoveFromRoot();
-			Buffer_A_Float[BufferIndex] = nullptr;
-		}
-		if (Buffer_A_RGB8[BufferIndex] != nullptr)
-		{
-			Buffer_A_RGB8[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_A_RGB8[BufferIndex]->RemoveFromRoot();
-			Buffer_A_RGB8[BufferIndex] = nullptr;
-		}
-		if (Buffer_A_RGB10[BufferIndex] != nullptr)
-		{
-			Buffer_A_RGB10[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_A_RGB10[BufferIndex]->RemoveFromRoot();
-			Buffer_A_RGB10[BufferIndex] = nullptr;
-		}
-		if (Buffer_BCDEF_Float[BufferIndex] != nullptr)
-		{
-			Buffer_BCDEF_Float[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_BCDEF_Float[BufferIndex]->RemoveFromRoot();
-			Buffer_BCDEF_Float[BufferIndex] = nullptr;
-		}
-		if (Buffer_BCDEF_RGB8[BufferIndex] != nullptr)
-		{
-			Buffer_BCDEF_RGB8[BufferIndex]->ClearFlags(RF_Standalone);
-			Buffer_BCDEF_RGB8[BufferIndex]->RemoveFromRoot();
-			Buffer_BCDEF_RGB8[BufferIndex] = nullptr;
-		}
-	}
-
-	int32 SPixelInspector::CreateRequestBuffer(FSceneInterface *SceneInterface, const int32 GBufferFormat, bool bInGameViewMode)
-	{
-		//Toggle the last buffer Index
-		LastBufferIndex = (LastBufferIndex + 1) % 2;
-		
-		//Check if we have an available request
-		if (Requests[LastBufferIndex].RequestComplete == false)
-		{
-			//Put back the last buffer position
-			LastBufferIndex = (LastBufferIndex - 1) % 2;
-			return -1;
-		}
-		
-		//Release the old buffer
-		ReleaseBuffers(LastBufferIndex);
-
-		FTextureRenderTargetResource* FinalColorResource = nullptr;
-		FTextureRenderTargetResource* SceneColorBeforePostResource = nullptr;
-		FTextureRenderTargetResource* SceneColorBeforeToneMapResource = nullptr;
-		FTextureRenderTargetResource* DepthResource = nullptr;
-		FTextureRenderTargetResource* BufferAResource = nullptr;
-		FTextureRenderTargetResource* BufferBCDEFResource = nullptr;
-		
-		//Final color can be in HDR (FloatRGBA) or RGB8 formats so we should rely on scene view extension to tell us which format is being used.
-		Buffer_FinalColor_AnyFormat[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferFinalColorTarget"), RF_Standalone);
-		Buffer_FinalColor_AnyFormat[LastBufferIndex]->AddToRoot();
-		Buffer_FinalColor_AnyFormat[LastBufferIndex]->InitCustomFormat(FinalColorContextGridSize, FinalColorContextGridSize, PixelInspectorSceneViewExtension->GetFinalColorPixelFormat(), true);
-		Buffer_FinalColor_AnyFormat[LastBufferIndex]->ClearColor = FLinearColor::Black;
-		Buffer_FinalColor_AnyFormat[LastBufferIndex]->UpdateResourceImmediate(true);
-		FinalColorResource = Buffer_FinalColor_AnyFormat[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-		Buffer_SceneColorBeforePost_Float[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferSceneColorBeforePostTarget"), RF_Standalone);
-		Buffer_SceneColorBeforePost_Float[LastBufferIndex]->AddToRoot();
-		Buffer_SceneColorBeforePost_Float[LastBufferIndex]->InitCustomFormat(1, 1, PF_FloatRGBA, true);
-		Buffer_SceneColorBeforePost_Float[LastBufferIndex]->ClearColor = FLinearColor::Black;
-		Buffer_SceneColorBeforePost_Float[LastBufferIndex]->UpdateResourceImmediate(true);
-		SceneColorBeforePostResource = Buffer_SceneColorBeforePost_Float[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-		Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferSceneColorBeforeTonemapTarget"), RF_Standalone);
-		Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex]->AddToRoot();
-		Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex]->InitCustomFormat(1, 1, PixelInspectorSceneViewExtension->GetHDRPixelFormat(), true);
-		Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex]->ClearColor = FLinearColor::Black;
-		Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex]->UpdateResourceImmediate(true);
-		SceneColorBeforeToneMapResource = Buffer_SceneColorBeforeToneMap_Float[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-		//TODO support Non render buffer to be able to read the depth stencil
-/*		Buffer_Depth_Float[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferDepthTarget"), RF_Standalone);
-		Buffer_Depth_Float[LastBufferIndex]->AddToRoot();
-		Buffer_Depth_Float[LastBufferIndex]->InitCustomFormat(1, 1, PF_DepthStencil, true);
-		Buffer_Depth_Float[LastBufferIndex]->ClearColor = FLinearColor::Black;
-		Buffer_Depth_Float[LastBufferIndex]->UpdateResourceImmediate(true);
-		DepthRenderTargetResource = Buffer_Depth_Float[LastBufferIndex]->GameThread_GetRenderTargetResource();*/
-
-
-		//Low precision GBuffer
-		if (GBufferFormat == EGBufferFormat::Force8BitsPerChannel)
-		{
-			//All buffer are PF_B8G8R8A8
-			Buffer_A_RGB8[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferATarget"), RF_Standalone );
-			Buffer_A_RGB8[LastBufferIndex]->AddToRoot();
-			Buffer_A_RGB8[LastBufferIndex]->InitCustomFormat(1, 1, PF_B8G8R8A8, true);
-			Buffer_A_RGB8[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_A_RGB8[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferAResource = Buffer_A_RGB8[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-			Buffer_BCDEF_RGB8[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferBTarget"), RF_Standalone );
-			Buffer_BCDEF_RGB8[LastBufferIndex]->AddToRoot();
-			Buffer_BCDEF_RGB8[LastBufferIndex]->InitCustomFormat(4, 1, PF_B8G8R8A8, true);
-			Buffer_BCDEF_RGB8[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_BCDEF_RGB8[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferBCDEFResource = Buffer_BCDEF_RGB8[LastBufferIndex]->GameThread_GetRenderTargetResource();
-		}
-		else if(GBufferFormat == EGBufferFormat::Default)
-		{
-			//Default is PF_A2B10G10R10
-			Buffer_A_RGB10[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferATarget"), RF_Standalone );
-			Buffer_A_RGB10[LastBufferIndex]->AddToRoot();
-			Buffer_A_RGB10[LastBufferIndex]->InitCustomFormat(1, 1, PF_A2B10G10R10, true);
-			Buffer_A_RGB10[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_A_RGB10[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferAResource = Buffer_A_RGB10[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-			//Default is PF_B8G8R8A8
-			Buffer_BCDEF_RGB8[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferBTarget"), RF_Standalone );
-			Buffer_BCDEF_RGB8[LastBufferIndex]->AddToRoot();
-			Buffer_BCDEF_RGB8[LastBufferIndex]->InitCustomFormat(4, 1, PF_B8G8R8A8, true);
-			Buffer_BCDEF_RGB8[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_BCDEF_RGB8[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferBCDEFResource = Buffer_BCDEF_RGB8[LastBufferIndex]->GameThread_GetRenderTargetResource();
-		}
-		else if (GBufferFormat == EGBufferFormat::HighPrecisionNormals || GBufferFormat == EGBufferFormat::Force16BitsPerChannel)
-		{
-			//All buffer are PF_FloatRGBA
-			Buffer_A_Float[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferATarget"), RF_Standalone );
-			Buffer_A_Float[LastBufferIndex]->AddToRoot();
-			Buffer_A_Float[LastBufferIndex]->InitCustomFormat(1, 1, PF_FloatRGBA, true);
-			Buffer_A_Float[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_A_Float[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferAResource = Buffer_A_Float[LastBufferIndex]->GameThread_GetRenderTargetResource();
-
-			Buffer_BCDEF_Float[LastBufferIndex] = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), TEXT("PixelInspectorBufferBTarget"), RF_Standalone );
-			Buffer_BCDEF_Float[LastBufferIndex]->AddToRoot();
-			Buffer_BCDEF_Float[LastBufferIndex]->InitCustomFormat(4, 1, PF_FloatRGBA, true);
-			Buffer_BCDEF_Float[LastBufferIndex]->ClearColor = FLinearColor::Black;
-			Buffer_BCDEF_Float[LastBufferIndex]->UpdateResourceImmediate(true);
-			BufferBCDEFResource = Buffer_BCDEF_Float[LastBufferIndex]->GameThread_GetRenderTargetResource();
-		}
-		else
-		{
-			checkf(0, TEXT("Unhandled gbuffer format (%i) during pixel inspector initializtion."), GBufferFormat);
-		}	
-		
-		SceneInterface->InitializePixelInspector(FinalColorResource, SceneColorBeforePostResource, DepthResource, SceneColorBeforeToneMapResource, BufferAResource, BufferBCDEFResource, LastBufferIndex);
-
-		return LastBufferIndex;
+		SetPixelInspectorState(false);
+		ReleaseAllRequests();
+		SamplingError = FText::FromString(Error);
+		GEditor->RedrawLevelEditingViewports();
 	}
 
 	void SPixelInspector::ReadBackRequestData()
 	{
-		for (int RequestIndex = 0; RequestIndex < UE_ARRAY_COUNT(Requests); ++RequestIndex)
+		if (!Sampler)
 		{
-			FPixelInspectorRequest& Request = Requests[RequestIndex];
-			if (Request.RequestComplete == false && Request.RenderingCommandSend == true)
-			{
-				if (Request.FrameCountAfterRenderingCommandSend >= WAIT_FRAMENUMBER_BEFOREREADING)
-				{
-					if (Request.SourceViewportUV == FVector2f(-1, -1))
-					{
-						continue;
-					}
-
-
-					PixelInspectorResult PixelResult;
-					PixelResult.ViewportUV = FVector2D(Request.SourceViewportUV);
-					PixelResult.ViewUniqueId = Request.ViewId;
-					PixelResult.PreExposure = Request.PreExposure;
-					PixelResult.OneOverPreExposure = Request.PreExposure > 0.f ? (1.f / Request.PreExposure) : 1.f;;
-
-					FTextureRenderTargetResource* RTResourceFinalColor = Buffer_FinalColor_AnyFormat[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-					const EPixelFormat FinalColorPixelFormat = PixelInspectorSceneViewExtension->GetFinalColorPixelFormat();
-					const float Gamma = (FinalColorPixelFormat == PF_B8G8R8A8) ? 1.0f : PixelInspectorSceneViewExtension->GetGamma();
-					EPixelFormatChannelFlags ValidPixelChannels = GetPixelFormatValidChannels(FinalColorPixelFormat);
-					bool bHasAlphaChannel = EnumHasAnyFlags(ValidPixelChannels, EPixelFormatChannelFlags::A);
-
-					TArray<FLinearColor> BufferFinalColorValueLinear;
-					if (RTResourceFinalColor->ReadLinearColorPixels(BufferFinalColorValueLinear) == false)
-					{
-						BufferFinalColorValueLinear.Empty();
-					}
-
-					PixelResult.DecodeFinalColor(BufferFinalColorValueLinear, Gamma, bHasAlphaChannel, PixelInspectorSceneViewExtension->GetOutputDevice(), PixelInspectorSceneViewExtension->GetOutputGamut());
-
-					TArray<FLinearColor> BufferSceneColorValue;
-					FTextureRenderTargetResource* RTResourceSceneColor = Buffer_SceneColorBeforePost_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-					if (RTResourceSceneColor->ReadLinearColorPixels(BufferSceneColorValue) == false)
-					{
-						BufferSceneColorValue.Empty();
-					}
-					PixelResult.DecodeSceneColorBeforePostProcessing(BufferSceneColorValue);
-
-					if (Buffer_Depth_Float[Request.BufferIndex] != nullptr)
-					{
-						TArray<FLinearColor> BufferDepthValue;
-						FTextureRenderTargetResource* RTResourceDepth = Buffer_Depth_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceDepth->ReadLinearColorPixels(BufferDepthValue) == false)
-						{
-							BufferDepthValue.Empty();
-						}
-						PixelResult.DecodeDepth(BufferDepthValue);
-					}
-
-					TArray<FLinearColor> BufferSceneColorBeforeToneMapValue;
-					FTextureRenderTargetResource* RTResourceSceneColorBeforeTonemap = Buffer_SceneColorBeforeToneMap_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-					if (RTResourceSceneColorBeforeTonemap->ReadLinearColorPixels(BufferSceneColorBeforeToneMapValue) == false)
-					{
-						BufferSceneColorBeforeToneMapValue.Empty();
-					}
-
-					const EPixelFormat HDRPixelFormat = PixelInspectorSceneViewExtension->GetHDRPixelFormat();
-					ValidPixelChannels = GetPixelFormatValidChannels(HDRPixelFormat);
-					bHasAlphaChannel = EnumHasAnyFlags(ValidPixelChannels, EPixelFormatChannelFlags::A);
-					PixelResult.DecodeSceneColorBeforeToneMap(BufferSceneColorBeforeToneMapValue, bHasAlphaChannel);
-
-					if (Request.GBufferPrecision == EGBufferFormat::Force8BitsPerChannel)
-					{
-						TArray<FColor> BufferAValue;
-						FTextureRenderTargetResource* RTResourceA = Buffer_A_RGB8[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceA->ReadPixels(BufferAValue) == false)
-						{
-							BufferAValue.Empty();
-						}
-
-						TArray<FColor> BufferBCDEFValue;
-						FTextureRenderTargetResource* RTResourceBCDEF = Buffer_BCDEF_RGB8[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceA->ReadPixels(BufferBCDEFValue) == false)
-						{
-							BufferBCDEFValue.Empty();
-						}
-
-						PixelResult.DecodeBufferData(BufferAValue, BufferBCDEFValue, Request.AllowStaticLighting);
-					}
-					else if (Request.GBufferPrecision == EGBufferFormat::Default)
-					{
-						//PF_A2B10G10R10 format is not support yet
-						TArray<FLinearColor> BufferAValue;
-						FTextureRenderTargetResource* RTResourceA = Buffer_A_RGB10[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceA->ReadLinearColorPixels(BufferAValue) == false)
-						{
-							BufferAValue.Empty();
-						}
-
-						TArray<FColor> BufferBCDEFValue;
-						FTextureRenderTargetResource* RTResourceBCDEF = Buffer_BCDEF_RGB8[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceBCDEF->ReadPixels(BufferBCDEFValue) == false)
-						{
-							BufferBCDEFValue.Empty();
-						}
-						PixelResult.DecodeBufferData(BufferAValue, BufferBCDEFValue, Request.AllowStaticLighting);
-					}
-					else if (Request.GBufferPrecision == EGBufferFormat::HighPrecisionNormals || Request.GBufferPrecision == EGBufferFormat::Force16BitsPerChannel)
-					{
-						//PF_A2B10G10R10 format is not support yet
-						TArray<FFloat16Color> BufferAValue;
-						FTextureRenderTargetResource* RTResourceA = Buffer_A_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceA->ReadFloat16Pixels(BufferAValue) == false)
-						{
-							BufferAValue.Empty();
-						}
-
-						TArray<FFloat16Color> BufferBCDEFValue;
-						FTextureRenderTargetResource* RTResourceBCDEF = Buffer_BCDEF_Float[Request.BufferIndex]->GameThread_GetRenderTargetResource();
-						if (RTResourceA->ReadFloat16Pixels(BufferBCDEFValue) == false)
-						{
-							BufferBCDEFValue.Empty();
-						}
-						PixelResult.DecodeBufferData(BufferAValue, BufferBCDEFValue, Request.AllowStaticLighting);
-					}
-					else
-					{
-						checkf(0, TEXT("Unhandled gbuffer format (%i) during pixel inspector readback."), Request.GBufferPrecision);
-					}
-
-					AccumulationResult.Add(PixelResult);
-					ReleaseBuffers(RequestIndex);
-					Request.RequestComplete = true;
-					Request.RenderingCommandSend = true;
-					Request.FrameCountAfterRenderingCommandSend = 0;
-					Request.RequestTickSinceCreation = 0;
-				}
-				else
-				{
-					Requests[RequestIndex].FrameCountAfterRenderingCommandSend++;
-				}
-			}
-			else if (Requests[RequestIndex].RequestComplete == false)
-			{
-				Requests[RequestIndex].RequestTickSinceCreation++;
-				if (Requests[RequestIndex].RequestTickSinceCreation > PIXEL_INSPECTOR_REQUEST_TIMEOUT)
-				{
-					ReleaseBuffers(RequestIndex);
-					Requests[RequestIndex].RequestComplete = true;
-					Requests[RequestIndex].RenderingCommandSend = true;
-					Requests[RequestIndex].FrameCountAfterRenderingCommandSend = 0;
-					Requests[RequestIndex].RequestTickSinceCreation = 0;
-				}
-			}
+			return;
 		}
-		if (AccumulationResult.Num() > 0)
+		TArray<FPixelInspectorSample> Samples;
+		FString Error;
+		switch (Sampler->Poll(Samples, Error))
 		{
-			if (DisplayResult == nullptr)
-			{
-				DisplayResult = NewObject<UPixelInspectorView>(GetTransientPackage(), FName(TEXT("PixelInspectorDisplay")), RF_Standalone);
-				DisplayResult->AddToRoot();
-			}
-			DisplayResult->SetFromResult(AccumulationResult[0]);
-			DisplayDetailsView->SetObject(DisplayResult, true);
-			LastViewportInspectionPosition.X = AccumulationResult[0].ViewportUV.X * LastViewportInspectionSize.X;
-			LastViewportInspectionPosition.Y = AccumulationResult[0].ViewportUV.Y * LastViewportInspectionSize.Y;
-			LastViewportId = AccumulationResult[0].ViewUniqueId;
-			AccumulationResult.RemoveAt(0);
+		case EPixelSampleOutcome::Pending:
+		case EPixelSampleOutcome::Stale:
+		case EPixelSampleOutcome::TimedOut:
+			// Dropped requests are re-issued by the next viewport draw, as before this sampler existed.
+			return;
+		case EPixelSampleOutcome::Failed:
+			HandleSamplingError(Error);
+			return;
+		case EPixelSampleOutcome::Completed:
+			break;
 		}
-	}
-
-	FPixelInspectorSceneViewExtension::FPixelInspectorSceneViewExtension(const FAutoRegister& AutoRegister)
-		: FSceneViewExtensionBase(AutoRegister)
-	{
-		FinalColorPixelFormat = PF_B8G8R8A8;
-		HDRPixelFormat = PF_FloatRGBA;
-		FinalColorGamma = DEFAULT_DISPLAY_GAMMA;
-		FinalColorOutputDevice = EDisplayOutputFormat::SDR_sRGB;
-		FinalColorOutputGamut = EDisplayColorGamut::sRGB_D65;
-	}
-
-	void FPixelInspectorSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
-	{
-		bool bAnyUsePixelInspector = false;
-		for (const FSceneView* View : InViewFamily.Views)
+		if (Samples.IsEmpty() || !DisplayDetailsView)
 		{
-			if (View->bUsePixelInspector)
-			{
-				bAnyUsePixelInspector = true;
-				break;
-			}
+			return;
 		}
-
-		if (bAnyUsePixelInspector)
+		if (!DisplayResult)
 		{
-			// Matches the tonemapper's gamma-only output, see IsPostProcessingEnabled and DoShowFlagsForceTonemapperGammaOnly.
-			const FEngineShowFlags& ShowFlags = InViewFamily.EngineShowFlags;
-			const bool bPostProcessingEnabled = (GetFeatureLevelShadingPath(InViewFamily.GetFeatureLevel()) == EShadingPath::Deferred)
-				? ShowFlags.PostProcessing &&
-					!ShowFlags.VisualizeDistanceFieldAO &&
-					!ShowFlags.VisualizeShadingModels &&
-					!ShowFlags.VisualizeVolumetricCloudConservativeDensity &&
-					!ShowFlags.ShaderComplexity
-				: ShowFlags.PostProcessing && !ShowFlags.ShaderComplexity && IsMobileHDR();
-			const bool bGammaOnly = !bPostProcessingEnabled || !ShowFlags.Tonemapper;
-			FinalColorGamma = InViewFamily.RenderTarget->GetDisplayGamma();
-			FinalColorOutputDevice = bGammaOnly ? EDisplayOutputFormat::SDR_sRGB : InViewFamily.RenderTarget->GetDisplayOutputFormat();
-			FinalColorOutputGamut = InViewFamily.RenderTarget->GetDisplayColorGamut();
+			DisplayResult = NewObject<UPixelInspectorView>(GetTransientPackage(), NAME_None, RF_Standalone);
+			DisplayResult->AddToRoot();
 		}
+		DisplayResult->SetFromSample(Samples[0]);
+		DisplayDetailsView->SetObject(DisplayResult, true);
 	}
-
-	void FPixelInspectorSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
-	{
-		if (View.bUsePixelInspector)
-		{
-			if (PassId == EPostProcessingPass::FXAA)
-			{
-				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FPixelInspectorSceneViewExtension::PostProcessPassAfterFxaa_RenderThread));
-			}
-
-			if (PassId == EPostProcessingPass::MotionBlur)
-			{
-				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FPixelInspectorSceneViewExtension::PostProcessPassAfterMotionBlur_RenderThread));
-			}
-		}
-	}
-
-	FScreenPassTexture FPixelInspectorSceneViewExtension::PostProcessPassAfterFxaa_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
-	{
-		FinalColorPixelFormat = InOutInputs.Textures[(uint32)EPostProcessMaterialInput::SceneColor].TextureSRV->Desc.Texture->Desc.Format;
-		// Don't need to modify anything, just return the untouched scene color texture back to post processing.
-		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
-	}
-	
-	FScreenPassTexture FPixelInspectorSceneViewExtension::PostProcessPassAfterMotionBlur_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
-	{
-		HDRPixelFormat = InOutInputs.Textures[(uint32)EPostProcessMaterialInput::SceneColor].TextureSRV->Desc.Texture->Desc.Format;
-		// Don't need to modify anything, just return the untouched scene color texture back to post processing.
-		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
-	}
-
-};
+}
 
 #undef LOCTEXT_NAMESPACE

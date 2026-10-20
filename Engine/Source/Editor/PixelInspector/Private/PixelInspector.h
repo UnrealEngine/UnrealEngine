@@ -6,59 +6,20 @@
 #include "Input/Reply.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
-#include "PixelInspectorResult.h"
 #include "Misc/NotifyHook.h"
-#include "RendererInterface.h"
-#include "SceneViewExtension.h"
 
 
 class AActor;
-class FSceneInterface;
 class IDetailsView;
 class UPixelInspectorView;
-class UTextureRenderTarget2D;
 struct FSlateBrush;
 
 
 namespace PixelInspector
 {
 
-	class FPixelInspectorSceneViewExtension : public FSceneViewExtensionBase
-	{
-	public:
-		FPixelInspectorSceneViewExtension(const FAutoRegister& AutoRegister);
+	class FPixelSampler;
 
-	/** Scene View extension interface. */
-	public:
-		virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
-		virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
-
-	public:
-		FScreenPassTexture PostProcessPassAfterFxaa_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs);
-		FScreenPassTexture PostProcessPassAfterMotionBlur_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs);
-		const EPixelFormat GetFinalColorPixelFormat() const { return FinalColorPixelFormat; }
-		const EPixelFormat GetHDRPixelFormat() const { return HDRPixelFormat; }
-		const float GetGamma() const { return FinalColorGamma; }
-		EDisplayOutputFormat GetOutputDevice() const
-		{
-			return FinalColorOutputDevice;
-		}
-		EDisplayColorGamut GetOutputGamut() const
-		{
-			return FinalColorOutputGamut;
-		}
-
-	private:
-		EPixelFormat FinalColorPixelFormat;
-		EPixelFormat HDRPixelFormat;
-		float FinalColorGamma;
-		// SDR when the tonemapper only applies display gamma.
-		EDisplayOutputFormat FinalColorOutputDevice;
-		EDisplayColorGamut FinalColorOutputGamut;
-	};
-
-
-#define WAIT_FRAMENUMBER_BEFOREREADING 5
 	/**
 	* Implements the PixelInspector window.
 	*/
@@ -83,10 +44,13 @@ namespace PixelInspector
 		void Construct(const FArguments& InArgs);
 
 		//~ Begin SCompoundWidget Interface
+		/** Advance the request throttle. Results are polled from the editor through ReadBackSync. */
 		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		//~ End SCompoundWidget Interface
 
 		void OnApplicationPreInputKeyDownListener(const FKeyEvent& InKeyEvent);
+
+		/** Cancel this panel's request and clear the viewport inspection overlay. */
 		void OnWindowClosed();
 
 		/** Button handlers */
@@ -100,10 +64,16 @@ namespace PixelInspector
 		FIntPoint GetCurrentCoordinate() const { return LastViewportInspectionPosition; }
 		TOptional<int32> GetCurrentCoordinateX() const { return LastViewportInspectionPosition.X; }
 		void SetCurrentCoordinateX(int32 NewValue);
+
+		/** Cancel the previous UI request before committing a horizontal coordinate. */
 		void SetCurrentCoordinateXCommit(int32 NewValue, ETextCommit::Type);
+
 		TOptional<int32> GetCurrentCoordinateY() const { return LastViewportInspectionPosition.Y; }
 		void SetCurrentCoordinateY(int32 NewValue);
+
+		/** Cancel the previous UI request before committing a vertical coordinate. */
 		void SetCurrentCoordinateYCommit(int32 NewValue, ETextCommit::Type);
+
 		TOptional<int32> GetMaxCoordinateX() const;
 		TOptional<int32> GetMaxCoordinateY() const;
 
@@ -111,46 +81,19 @@ namespace PixelInspector
 
 		bool IsPixelInspectorEnable() const { return bIsPixelInspectorEnable;	}
 
+		/** Update the requested viewport pixel and optionally cancel the previous UI request. */
 		void SetCurrentCoordinate(FIntPoint NewCoordinate, bool ReleaseAllRequest);
 
-		void SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize) { LastViewportId = ViewportUniqueId; LastViewportInspectionSize = ViewportSize; }
+		/** Update the target viewport; cancel obsolete requests on a viewport change or resize. */
+		void SetViewportInformation(int32 ViewportUniqueId, FIntPoint ViewportSize);
 
-		/*
-		 * Create a request and the associate buffers
-		 *
-		 * ScreenPosition: This is the viewport coordinate in 2D of the pixel to analyze
-		 * viewportUniqueId: The id of the view (FSceneView::State::GetViewKey) we want to capture the pixel, ScreenPosition has to come from this viewport
-		 * SceneInterface: The interface to set the data for the next render frame.
-		 * bInGameViewMode: Whether the next render frame is a game view.
-		 * InPreExposure: The preexposure for the next render frame.
-		*/
-		 void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 viewportUniqueId, FSceneInterface *SceneInterface, bool bInGameViewMode);
+		/** Request the current viewport pixel through this panel's independent asynchronous sampler. */
+		void CreatePixelInspectorRequest(FVector2D InspectViewportUV, int32 ViewportUniqueId);
 
-		 /**
-		 * Look if there is some request ready to be read and retrieve the value.
-		 * If there is a request that are ready it will read the gpu buffer to get the value
-		 * and store the result.
-		 * The request will be configure to be available again and the buffers will be release.
-		 */
-		 void ReadBackRequestData();
+		/** Poll this panel's sampler without blocking and display a completed snapshot. */
+		void ReadBackRequestData();
 
 	protected:
-
-		/** 
-		 * Create the necessary rendertarget buffers for a request and set the render scene data.
-		 * First created buffer (1x1) is for the normal (GBufferA) which can be of the following format: PF_FloatRGBA PF_B8G8R8A8 or PF_A2B10G10R10, depending on the precision settings
-		 * Second created buffer (1x4) is for the other data (GBuffer B, C, D and E) which can be of the following format: PF_FloatRGBA or PF_B8G8R8A8, depending on the precision settings
-		 *
-		 * GBufferFormat: 0(Low RGB8), 1 (default), 5(float)
-		 *
-		 * Return a unique Index to allow the request to know how to find them in the FPixelInspectorData at the post process time when sending the read buffer graphic commands.
-		 */
-		int32 CreateRequestBuffer(FSceneInterface *SceneInterface, const int32 GBufferFormat, bool bInGameViewMode);
-
-		/**
-		 * Release all Ubuffer with the BufferIndex so the garbage collector will destroy them.
-		 */
-		void ReleaseBuffers(int32 BufferIndex);
 
 		void OnLevelActorDeleted(AActor* Actor);
 		
@@ -161,11 +104,23 @@ namespace PixelInspector
 		*/
 		void SetCurrentViewportInRealtime();
 
+		/** Enable sampling or cancel this panel's pending work while retaining reusable resources. */
 		void SetPixelInspectorState(bool bInIsPixelInspectorEnabled);
 
 	private:
 
+		/** Stop inspection, clear stale data and show why a request failed. */
+		void HandleSamplingError(const FString& Error);
+
+		/** Last sampling failure, displayed until the user starts inspection again. */
+		FText SamplingError;
+
+		/** Cancel only UI work and release the displayed snapshot. */
 		void ReleaseAllRequests();
+
+		/** Cancel only UI work, keeping the displayed snapshot until a new sample arrives. */
+		void CancelPendingRequest();
+
 		FDelegateHandle OnLevelActorDeletedDelegateHandle;
 		FDelegateHandle OnEditorCloseHandle;
 		FDelegateHandle OnRedrawViewportHandle;
@@ -173,47 +128,26 @@ namespace PixelInspector
 
 		bool bIsPixelInspectorEnable;
 
+		/** Saturating UI tick counter used to throttle fresh capture requests. */
 		int32 TickSinceLastCreateRequest;
-		FPixelInspectorRequest Requests[2];
 
-		//////////////////////////////////////////////////////////////////////////
-		//Buffer management we can do only one pixel inspection per frame
-		//We have two buffer of each type to not halt the render thread when we do the read back from the GPU
-		//FinalColor Buffer
-		UTextureRenderTarget2D* Buffer_FinalColor_AnyFormat[2];
-		//Depth Buffer
-		UTextureRenderTarget2D* Buffer_Depth_Float[2];
-		//SceneColor Buffers
-		UTextureRenderTarget2D* Buffer_SceneColorBeforePost_Float[2];
-		UTextureRenderTarget2D* Buffer_SceneColorBeforeToneMap_Float[2];
-		//GBufferA RenderTarget
-		UTextureRenderTarget2D* Buffer_A_Float[2];
-		UTextureRenderTarget2D* Buffer_A_RGB8[2];
-		UTextureRenderTarget2D* Buffer_A_RGB10[2];
-		//GBuffer BCDE RenderTarget
-		UTextureRenderTarget2D* Buffer_BCDEF_Float[2];
-		UTextureRenderTarget2D* Buffer_BCDEF_RGB8[2];
-		//Which index we are at for the current Request
-		int32 LastBufferIndex;
-
-		//////////////////////////////////////////////////////////////////////////
-		// ReadBack Data
-		TArray<PixelInspectorResult> AccumulationResult;
+		/** Independent UI request ownership and staging buffers; never shares script cancellation state. */
+		TSharedPtr<FPixelSampler> Sampler;
 
 		//////////////////////////////////////////////////////////////////////////
 		// Display UObject to use the Detail Property Widget
 		
+		/** Rooted transient snapshot backing the details panel. */
 		UPixelInspectorView *DisplayResult;
 		
 		FIntPoint LastViewportInspectionSize;
 		
+		/** Requested viewport pixel, independent of asynchronously completed samples. */
 		FIntPoint LastViewportInspectionPosition;
 		
 		uint32 LastViewportId;
 
 		TSharedPtr<IDetailsView> DisplayDetailsView;
-
-		TSharedPtr< class FPixelInspectorSceneViewExtension, ESPMode::ThreadSafe > PixelInspectorSceneViewExtension;
 
 };
 }
