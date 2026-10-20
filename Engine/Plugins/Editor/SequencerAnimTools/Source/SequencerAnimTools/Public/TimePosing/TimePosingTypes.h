@@ -19,6 +19,20 @@ enum class ETimePosingFalloff : uint8
 	EaseInEaseOut  UMETA(DisplayName = "Ease In / Ease Out"),
 };
 
+/** How the four anchors follow the Sequencer as the current time and ranges change. */
+UENUM(BlueprintType)
+enum class ETimePosingLinkMode : uint8
+{
+	/** All four anchors slide with the current time, keeping their offsets. */
+	CurrentFrame   UMETA(DisplayName = "Link to Current Frame"),
+
+	/** Far anchors sit on the selection range (else playback range); middles keep their half-widths around the current time. */
+	AroundRange    UMETA(DisplayName = "Link Around Range"),
+
+	/** Anchors stay where the user placed them. */
+	Fixed          UMETA(DisplayName = "Keep Range Fixed"),
+};
+
 namespace UE::AIE::TimePosing
 {
 	/** Default falloff-band and anchor-bar color. Shared with UTimePosingSettings::FalloffColor. */

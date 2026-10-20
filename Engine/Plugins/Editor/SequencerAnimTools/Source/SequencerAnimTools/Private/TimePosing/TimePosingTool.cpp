@@ -41,6 +41,19 @@ namespace UE::AIE::TimePosing
 			}
 			return FMath::Max(1, FMath::RoundToInt(InTickResolution.AsDecimal() / DisplayDecimal));
 		}
+
+		/** @return true when the link mode is Link Around Range. */
+		static bool IsRangeLinked()
+		{
+			const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+			return Settings && Settings->LinkMode == ETimePosingLinkMode::AroundRange;
+		}
+
+		/** @return true for FarLeft / FarRight. */
+		static bool IsFarAnchor(EAnchor InAnchor)
+		{
+			return InAnchor == EAnchor::FarLeft || InAnchor == EAnchor::FarRight;
+		}
 	}
 
 	FTimePosingTool::FTimePosingTool() = default;
@@ -115,8 +128,15 @@ namespace UE::AIE::TimePosing
 		TOptional<EAnchor> Best;
 		double BestDistance = InHitHalfWidthPixels + 1.0;
 
+		// Far anchors follow the Sequencer range in Link Around Range mode and are not grabbable.
+		const bool bSkipFarAnchors = Private::IsRangeLinked();
+
 		for (EAnchor Anchor : Candidates)
 		{
+			if (bSkipFarAnchors && Private::IsFarAnchor(Anchor))
+			{
+				continue;
+			}
 			const double AnchorX = InFrameToLocalPixelX(Data->GetAnchorTime(Anchor));
 			const double Distance = FMath::Abs(InMouseLocalX - AnchorX);
 			if (Distance <= InHitHalfWidthPixels && Distance < BestDistance)
@@ -132,6 +152,10 @@ namespace UE::AIE::TimePosing
 	void FTimePosingTool::BeginDrag(EAnchor InAnchor, FFrameNumber InMouseStartFrame)
 	{
 		if (!Data || ActiveDragAnchor.IsSet())
+		{
+			return;
+		}
+		if (Private::IsRangeLinked() && Private::IsFarAnchor(InAnchor))
 		{
 			return;
 		}
@@ -155,6 +179,19 @@ namespace UE::AIE::TimePosing
 		// The drag is grab-relative: the anchor follows the mouse delta from where the drag began.
 		const int32 DeltaTicks = InCurrentFrame.Value - DragStartMouseFrame.Value;
 		const FFrameNumber Requested(DragStartAnchorTime.Value + DeltaTicks);
+
+		// Link Around Range: a middle drag edits its half-width around the current frame; no swapping.
+		if (Private::IsRangeLinked())
+		{
+			const EAnchor MovedAnchor = Data->MoveRangeLinkedMiddle(*ActiveDragAnchor, Requested);
+			if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+			{
+				Data->MoveRangeLinkedMiddle(Private::GetOppositeAnchor(MovedAnchor), FFrameNumber(DragStartOppositeAnchorTime.Value - DeltaTicks), /*bInAllowStackedRedirect=*/ false);
+			}
+			ActiveDragAnchor = MovedAnchor;
+			return;
+		}
+
 		const EAnchor FinalAnchor = Data->MoveAnchor(*ActiveDragAnchor, Requested);
 
 		// Shift-mirror: drag the opposite anchor by -DeltaTicks so a symmetric layout stays

@@ -30,6 +30,7 @@ public class SequencerAnimTools: ModuleRules
 				"EditorSubsystem",
 				"Engine",
 				"InputCore",
+				"RenderCore",
 				"ToolMenus",
 				"UnrealEd",
 				"LevelEditor",

@@ -12,7 +12,7 @@
 
 namespace UE::AIE::TimePosing
 {
-	void FTimePosingInteractionAdapter::Paint(
+	void FTimePosingInteractionAdapter::PaintBand(
 		const FGeometry& InGeometry,
 		FSlateWindowElementList& OutDrawElements,
 		int32 InLayerId,
@@ -20,30 +20,28 @@ namespace UE::AIE::TimePosing
 		const TFunction<double(FFrameNumber)>& InFrameToLocalPixelX,
 		const FTimePosingTool* InTool) const
 	{
-		if (!InTool || !InFrameToLocalPixelX)
+		const UTimePosingData* Data = InTool ? InTool->GetData() : nullptr;
+		if (!Data || !InFrameToLocalPixelX)
 		{
 			return;
 		}
-		const UTimePosingData* Data = InTool->GetData();
-		if (!Data)
+		UE::AIE::TimePosing::PaintBand(MakePaintContext(InGeometry, OutDrawElements, InLayerId, InDrawEffects, InFrameToLocalPixelX), *Data);
+	}
+
+	void FTimePosingInteractionAdapter::PaintAnchors(
+		const FGeometry& InGeometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 InLayerId,
+		ESlateDrawEffect InDrawEffects,
+		const TFunction<double(FFrameNumber)>& InFrameToLocalPixelX,
+		const FTimePosingTool* InTool) const
+	{
+		const UTimePosingData* Data = InTool ? InTool->GetData() : nullptr;
+		if (!Data || !InFrameToLocalPixelX)
 		{
 			return;
 		}
-
-		FTimePosingPaintContext Ctx;
-		Ctx.Geometry = InGeometry;
-		Ctx.DrawElements = &OutDrawElements;
-		Ctx.LayerId = InLayerId;
-		Ctx.DrawEffects = InDrawEffects;
-		Ctx.FrameToLocalPixelX = InFrameToLocalPixelX;
-
-		if (const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>())
-		{
-			Ctx.CenterColor = Settings->CenterColor;
-			Ctx.FalloffColor = Settings->FalloffColor;
-		}
-
-		PaintTool(Ctx, *Data, InTool);
+		UE::AIE::TimePosing::PaintAnchors(MakePaintContext(InGeometry, OutDrawElements, InLayerId, InDrawEffects, InFrameToLocalPixelX), *Data, InTool);
 	}
 
 	FReply FTimePosingInteractionAdapter::OnMouseButtonDown(

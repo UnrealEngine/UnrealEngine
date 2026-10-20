@@ -120,17 +120,18 @@ void FTrailHierarchyRenderer::Render(const FSceneView* View, FPrimitiveDrawInter
 
 void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
-	
-	if (CachedOptions && CachedOptions->bShowMarks)
+	if (!CachedOptions || (!CachedOptions->bShowMarks && !CachedOptions->bShowKeys))
 	{
-		const FDateTime DrawHUDStartTime = FDateTime::Now();
-		const FFrameNumber FramesPerMark = OwningHierarchy->GetFramesPerFrame();
+		return;
+	}
 
-		const int32 NumMarksPerTrail = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / FramesPerMark.Value) + 1;
-		if (NumMarksPerTrail <= 1)
-		{
-			return;
-		}
+	const FDateTime DrawHUDStartTime = FDateTime::Now();
+	const FFrameNumber FramesPerMark = OwningHierarchy->GetFramesPerFrame();
+	const int32 NumMarksPerTrail = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / FramesPerMark.Value) + 1;
+
+	// Ticks for every trail first, then keys, so keys draw on top of ticks (both are on top of the 3D trail lines).
+	if (CachedOptions->bShowMarks && NumMarksPerTrail > 1)
+	{
 		const int32 PredictedNumMarks = int32(NumMarksPerTrail * OwningHierarchy->GetAllTrails().Num() * 1.3);
 
 		Canvas->GetBatchedElements(FCanvas::EElementType::ET_Line)->AddReserveLines(PredictedNumMarks);
@@ -180,13 +181,25 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 					}
 				}
 			}
-			GuidTrailPair.Value->DrawHUD(View, Canvas);
-
 		}
-
-		const FTimespan DrawHUDTimespan = FDateTime::Now() - DrawHUDStartTime;
-		OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::DrawHUD", DrawHUDTimespan);
 	}
+
+	// Same visibility as the key pass in Render: skip indirectly evaluating and stale trails.
+	if (CachedOptions->bShowKeys)
+	{
+		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
+		{
+			if (OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get(), CachedOptions->bShowSelectedTrails)
+				&& !OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true)
+				&& GuidTrailPair.Value->GetCacheState() == ETrailCacheState::UpToDate)
+			{
+				GuidTrailPair.Value->DrawHUD(View, Canvas);
+			}
+		}
+	}
+
+	const FTimespan DrawHUDTimespan = FDateTime::Now() - DrawHUDStartTime;
+	OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::DrawHUD", DrawHUDTimespan);
 }
 
 class STrailOptionsPopup : public SCompoundWidget

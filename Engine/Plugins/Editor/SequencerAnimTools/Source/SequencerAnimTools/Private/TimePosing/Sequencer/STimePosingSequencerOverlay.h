@@ -9,12 +9,16 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
 
+class FSequencerSectionPainter;
 class ISequencer;
 
 namespace UE::AIE::TimePosing
 {
 	class FTimePosingSequencerExtension;
 	class FTimePosingTool;
+
+	/** ISequencerModule section underlay painter: the Time Posing band above a section's background, below its keys. */
+	int32 PaintSectionUnderlay(const TSharedRef<ISequencer>& InSequencer, FSequencerSectionPainter& InPainter);
 
 	/**
 	 * Slate overlay that paints Time Posing anchors on top of SSequencer's section area and

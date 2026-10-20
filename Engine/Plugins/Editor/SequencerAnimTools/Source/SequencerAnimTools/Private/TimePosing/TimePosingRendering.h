@@ -11,18 +11,21 @@ namespace UE::AIE::TimePosing
 {
 	class FTimePosingTool;
 
+	/** Paint context for a host: geometry, draw list, layer, draw effects, frame-to-pixel mapping and the settings colors. */
+	FTimePosingPaintContext MakePaintContext(
+		const FGeometry& InGeometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 InLayerId,
+		ESlateDrawEffect InDrawEffects,
+		TFunction<double(FFrameNumber)> InFrameToLocalPixelX);
+
 	/**
-	 * View-agnostic paint entry-point. Draws:
-	 *  - A gradient between FarLeft and MiddleLeft (left falloff)
-	 *  - A solid (brighter) band between MiddleLeft and MiddleRight (full weight)
-	 *  - A gradient between MiddleRight and FarRight (right falloff)
-	 *  - Four vertical anchor bars at the four anchor times
-	 *
-	 * @param InCtx        Filled paint context (Geometry, DrawElements, FrameToLocalPixelX, ...).
-	 * @param InData       Data model whose four anchor times are read.
-	 * @param InOptionalTool If non-null, the dragging anchor is highlighted.
-	 *
-	 * @return The next available layer id (caller should pass +1 if they need to paint above us).
+	 * View-agnostic band paint, at InCtx.LayerId: the two falloff gradients (FarLeft-MiddleLeft and
+	 * MiddleRight-FarRight), following the falloff curve exactly, and the solid full-weight band
+	 * between the middles. Opacity comes from the TimePosing.BandOpacity CVar.
 	 */
-	int32 PaintTool(const FTimePosingPaintContext& InCtx, const UTimePosingData& InData, const FTimePosingTool* InOptionalTool);
+	void PaintBand(const FTimePosingPaintContext& InCtx, const UTimePosingData& InData);
+
+	/** View-agnostic anchor paint, at InCtx.LayerId: four vertical bars; the dragged one is highlighted when InOptionalTool is set. */
+	void PaintAnchors(const FTimePosingPaintContext& InCtx, const UTimePosingData& InData, const FTimePosingTool* InOptionalTool);
 }

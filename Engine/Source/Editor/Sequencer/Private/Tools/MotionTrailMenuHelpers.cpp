@@ -307,7 +307,9 @@ TSharedRef<SWidget> CreateTrailStyleWidget(UMotionTrailToolOptions* Settings)
 										TArray <TPair<FText, FText>>& TrailStyles = Settings->GetTrailStyles();
 										for (int32 Index = 0; Index < TrailStyles.Num(); ++Index)
 										{
-											FUIAction ItemAction(FExecuteAction::CreateUObject(Settings, &UMotionTrailToolOptions::SetTrailStyle, Index));
+											FUIAction ItemAction(
+												FExecuteAction::CreateUObject(Settings, &UMotionTrailToolOptions::SetTrailStyle, Index),
+												FCanExecuteAction::CreateLambda([Settings, Index]() { return Settings->IsTrailStyleAvailable((EMotionTrailTrailStyle)(uint8)Index); }));
 											MenuBuilder.AddMenuEntry(TrailStyles[Index].Key, TAttribute<FText>(), FSlateIcon(), ItemAction);
 										}
 

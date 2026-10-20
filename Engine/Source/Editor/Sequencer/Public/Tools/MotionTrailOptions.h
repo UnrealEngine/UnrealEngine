@@ -22,7 +22,9 @@ enum class EMotionTrailTrailStyle : uint8
 	Default = 0,
 	Dashed = 1,
 	Time = 2,
-	HeatMap = 3
+	HeatMap = 3,
+	/** Picked only through SetTrailStyle, which checks IsTrailStyleAvailable. */
+	TimePosing = 4 UMETA(Hidden)
 };
 
 UENUM(BlueprintType)
@@ -228,6 +230,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API TArray<TPair<FText, FText>>& GetTrailStyles();
 	UE_API void SetTrailStyle(int32 Index);
 	UE_API int32 GetTrailStyleIndex() const;
+
+	/** @return true if InStyle can be picked; TimePosing needs IsTrailStyleAvailableDelegate bound to say so. */
+	UE_API bool IsTrailStyleAvailable(EMotionTrailTrailStyle InStyle) const;
+
+	/** Bound by the module that provides a style's data (e.g. Time Posing) to report whether it is available. */
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsTrailStyleAvailable, EMotionTrailTrailStyle);
+	FIsTrailStyleAvailable IsTrailStyleAvailableDelegate;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinSelection, ETrailCategory);
 	FOnPinSelection OnPinSelection;

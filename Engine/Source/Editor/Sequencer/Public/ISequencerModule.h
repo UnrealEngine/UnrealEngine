@@ -18,6 +18,7 @@ class FStructOnScope;
 class FExtensibilityManager;
 class FMenuBuilder;
 class FSequencerCustomizationManager;
+class FSequencerSectionPainter;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
@@ -72,6 +73,12 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<UE::Sequencer::FTrackModel>, FOnCrea
  * z-order so external tools can paint anchors / handles on top of tracks.
  */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnCreateSequencerOverlayWidget, TSharedRef<ISequencer>);
+
+/**
+ * A delegate that paints into every section, above what ISequencerSection::OnPaintSection drew and below its channels/keys.
+ * Paints at InPainter.LayerId and returns the next free layer (InPainter.LayerId when nothing was drawn).
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(int32, FOnPaintSequencerSectionUnderlay, const TSharedRef<ISequencer>&, FSequencerSectionPainter&);
 
 /** A delegate which will create an outliner column */
 DECLARE_DELEGATE_RetVal(TSharedRef<UE::Sequencer::IOutlinerColumn>, FOnCreateOutlinerColumn);
@@ -298,6 +305,20 @@ public:
 
 	/** @return the array of currently registered overlay widget delegates (consumed by SSequencer at construction). */
 	virtual TArrayView<const FOnCreateSequencerOverlayWidget> GetSequencerOverlayWidgetDelegates() const = 0;
+
+	/**
+	 * Registers a delegate that paints into every section between ISequencerSection::OnPaintSection and its channels/keys.
+	 *
+	 * @param InOnPaintSectionUnderlay Delegate to register.
+	 * @return A handle to the newly-added delegate.
+	 */
+	virtual FDelegateHandle RegisterSectionUnderlayPainter(FOnPaintSequencerSectionUnderlay InOnPaintSectionUnderlay) { return FDelegateHandle(); }
+
+	/** Unregisters a previously registered section underlay painter. */
+	virtual void UnRegisterSectionUnderlayPainter(FDelegateHandle InHandle) {}
+
+	/** @return the currently registered section underlay painters (called by SSequencerSection::OnPaint). */
+	virtual TArrayView<const FOnPaintSequencerSectionUnderlay> GetSectionUnderlayPainters() const { return TArrayView<const FOnPaintSequencerSectionUnderlay>(); }
 
 	/**
 	 * Registers a delegate that will create a track view model for a given track

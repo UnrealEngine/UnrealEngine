@@ -121,6 +121,9 @@ public:
 	FGuid GetCachedHierarchyGuid() const { return CachedHierarchyGuid; }
 	UMovieSceneSection* GetSection() const;
 
+	/** Color for a key-to-key line drawn while evaluating: the style color at InFrame from the pre-evaluation draw cache. */
+	FLinearColor GetEvaluatingSegmentColor(const FFrameNumber& InFrame) const;
+
 	void SetOffsetTransform(const FTransform& InOffsetTransform) { OffsetTransform = InOffsetTransform; ClearCachedData(); }
 	const UE::AIE::FSequencerTransformDependencies& GetTransformDependencies() { return TransformDependencies; }
 

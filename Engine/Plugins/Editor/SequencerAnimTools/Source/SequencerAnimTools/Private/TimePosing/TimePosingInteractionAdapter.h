@@ -34,12 +34,17 @@ namespace UE::AIE::TimePosing
 	public:
 		FTimePosingInteractionAdapter() = default;
 
-		/**
-		 * Paint the four anchors + falloff gradients using TimePosingRendering. Safe to call
-		 * with a null tool (no-op). LayerId returned by the renderer is discarded by the host;
-		 * if the host needs it back, swap to the int32 overload.
-		 */
-		void Paint(
+		/** Paint the falloff gradients + full-weight band (TimePosingRendering::PaintBand) at InLayerId. No-op with a null tool. */
+		void PaintBand(
+			const FGeometry& InGeometry,
+			FSlateWindowElementList& OutDrawElements,
+			int32 InLayerId,
+			ESlateDrawEffect InDrawEffects,
+			const TFunction<double(FFrameNumber)>& InFrameToLocalPixelX,
+			const FTimePosingTool* InTool) const;
+
+		/** Paint the four anchor bars (TimePosingRendering::PaintAnchors) at InLayerId. No-op with a null tool. */
+		void PaintAnchors(
 			const FGeometry& InGeometry,
 			FSlateWindowElementList& OutDrawElements,
 			int32 InLayerId,

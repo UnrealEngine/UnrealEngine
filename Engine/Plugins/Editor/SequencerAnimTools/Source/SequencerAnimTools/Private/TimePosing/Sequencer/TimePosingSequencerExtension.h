@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
 #include "MVVM/Extensions/DynamicExtensionContainer.h"
@@ -55,6 +56,12 @@ namespace UE::AIE::TimePosing
 		/** @return true if Time Posing is active on this Sequencer. */
 		bool IsActive() const { return bIsActive; }
 
+		/** @return the edit -> weighted-key-delta handler for this Sequencer. */
+		FTimePosingViewportInteractor& GetViewportInteractor() { return ViewportInteractor; }
+
+		/** @return InSequencer's Time Posing extension when Time Posing is active on it, else nullptr. */
+		static FTimePosingSequencerExtension* FindActive(const TSharedPtr<ISequencer>& InSequencer);
+
 		/**
 		 * Flip the active state. A call that actually turns the tool on re-seeds the anchors through
 		 * ApplyActivationSeed; a call matching the current state returns early and does NOT re-seed,
@@ -77,12 +84,13 @@ namespace UE::AIE::TimePosing
 		 * Decide where the four anchors sit for this activation. The single seeding decision point -
 		 * every entry path (toggle, hotkey, curve editor tool list) reaches it through SetActive.
 		 *
-		 * With UTimePosingSettings::bCenterOnCurrentFrame on, the band is always re-centred on the
-		 * playhead keeping the widths it had, ignoring both the key selection and where it used to
-		 * sit. With it off, the middle band is framed on the selected keys - the curve editor's
+		 * With LinkMode CurrentFrame, the band is always re-centred on the playhead keeping the widths
+		 * it had, ignoring both the key selection and where it used to sit. With AroundRange, the band
+		 * is laid out by UpdateRangeLink. With Fixed, the middle band is framed on the selected keys - the curve editor's
 		 * selection first, then the Sequencer's - and with nothing selected the previous centre and
-		 * widths are left alone. Either mode falls back to the UTimePosingSettings widths around the
-		 * playhead the first time the tool is opened for this Sequencer.
+		 * widths are left alone. CurrentFrame and Fixed fall back to the UTimePosingSettings widths around the
+		 * playhead the first time the tool is opened for this Sequencer; AroundRange keeps only the centre
+		 * width from them, split into half-widths around the playhead, with the fars on the range.
 		 */
 		void ApplyActivationSeed();
 
@@ -98,7 +106,7 @@ namespace UE::AIE::TimePosing
 
 		/**
 		 * Centre the band on InCenter keeping its current centre width and its two falloff offsets,
-		 * so an asymmetric layout stays asymmetric. Used by the bCenterOnCurrentFrame path, where the
+		 * so an asymmetric layout stays asymmetric. Used by the CurrentFrame link mode, where the
 		 * playhead - not the previous position - defines the centre.
 		 */
 		void RecenterOnCurrentFrame(FFrameNumber InCenter);
@@ -119,11 +127,24 @@ namespace UE::AIE::TimePosing
 
 		/**
 		 * Bound to ISequencer::OnGlobalTimeChanged in SetActive(true), removed in SetActive(false).
-		 * When UTimePosingSettings::bCenterOnCurrentFrame is true, shifts all four anchors by the
-		 * delta between the previous range center and the new Sequencer local time, preserving
-		 * the gaps between anchors. No-op when bCenterOnCurrentFrame is false.
+		 * With LinkMode CurrentFrame, shifts all four anchors by the delta between the previous and
+		 * new Sequencer local time, preserving the gaps between anchors. With AroundRange, re-lays out
+		 * the middles around the new time. No-op with Fixed.
 		 */
 		void OnSequencerTimeChanged();
+
+		/**
+		 * Link Around Range: pin the fars to the selection (else playback) range and lay the middles
+		 * out around the current time. Re-derives the half-widths on entering the mode. No-op in
+		 * other link modes.
+		 */
+		void UpdateRangeLink();
+
+		/** @return the selection range if set, else the playback range. Empty if neither is bounded. */
+		TRange<FFrameNumber> ResolveLinkRange(const ISequencer& InSequencer) const;
+
+		/** Core ticker while active; picks up range and link-mode changes that have no delegate. */
+		bool TickRangeLink(float InDeltaTime);
 
 		/** Cached pointer to the owning view model. Outlives us, but use weak ptr for safety. */
 		TWeakPtr<::UE::Sequencer::FSequencerEditorViewModel> WeakOwnerModel;
@@ -153,6 +174,12 @@ namespace UE::AIE::TimePosing
 		 * current playhead on every activation, so it never carries a delta across an inactive period.
 		 */
 		FFrameNumber LastSequencerTime = FFrameNumber(0);
+
+		/** Handle for the TickRangeLink core ticker while active. */
+		FTSTicker::FDelegateHandle RangeLinkTickerHandle;
+
+		/** True while the last UpdateRangeLink saw AroundRange mode; false re-derives the half-widths on entry. */
+		bool bWasRangeLinked = false;
 
 		FOnActiveChanged ActiveChangedDelegate;
 	};

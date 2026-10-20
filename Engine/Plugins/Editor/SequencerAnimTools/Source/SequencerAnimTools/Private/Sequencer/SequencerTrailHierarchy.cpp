@@ -235,6 +235,13 @@ void FSequencerTrailHierarchy::Initialize()
 
 void FSequencerTrailHierarchy::Destroy()
 {
+	// Torn down mid-drag: end the Time Posing scope without spreading a partial edit.
+	if (TimePosingScope.IsValid())
+	{
+		TimePosingScope->Cancel();
+		TimePosingScope.Reset();
+	}
+
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer)
 	{
@@ -397,6 +404,32 @@ bool FSequencerTrailHierarchy::IsTrailEvaluating(const FGuid& InGuid, bool bIndi
 		return true;
 	}
 	return false;
+}
+
+bool FSequencerTrailHierarchy::StartTracking()
+{
+	// Frames this drag will key; more than one distinct frame keys without spreading.
+	TArray<FFrameNumber> EditFrames;
+	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+	{
+		// A whole selected trail moves every key it has.
+		EditFrames.Append(GuidTrailPair.Value->IsTrailSelected() ? GuidTrailPair.Value->GetKeyTimes() : GuidTrailPair.Value->GetSelectedKeyTimes());
+	}
+
+	TimePosingScope.Reset();
+	if (!EditFrames.IsEmpty())
+	{
+		TimePosingScope = MakeUnique<UE::AIE::TimePosing::FTimePosingOffFrameEditScope>(WeakSequencer.Pin(), EditFrames);
+	}
+
+	return FTrailHierarchy::StartTracking();
+}
+
+bool FSequencerTrailHierarchy::EndTracking()
+{
+	const bool bHandled = FTrailHierarchy::EndTracking();
+	TimePosingScope.Reset();
+	return bHandled;
 }
 
 struct FTrailControlTransforms

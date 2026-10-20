@@ -370,6 +370,22 @@ public:
 		return SequencerOverlayWidgetDelegates;
 	}
 
+	virtual FDelegateHandle RegisterSectionUnderlayPainter(FOnPaintSequencerSectionUnderlay InOnPaintSectionUnderlay) override
+	{
+		SectionUnderlayPainters.Add(InOnPaintSectionUnderlay);
+		return SectionUnderlayPainters.Last().GetHandle();
+	}
+
+	virtual void UnRegisterSectionUnderlayPainter(FDelegateHandle InHandle) override
+	{
+		SectionUnderlayPainters.RemoveAll([=](const FOnPaintSequencerSectionUnderlay& Delegate) { return Delegate.GetHandle() == InHandle; });
+	}
+
+	virtual TArrayView<const FOnPaintSequencerSectionUnderlay> GetSectionUnderlayPainters() const override
+	{
+		return SectionUnderlayPainters;
+	}
+
 	virtual FDelegateHandle RegisterTrackModel(FOnCreateTrackModel InCreator) override
 	{
 		TrackModelDelegates.Add(InCreator);
@@ -776,6 +792,7 @@ private:
 
 	/** List of section-area overlay-widget factory delegates SSequencer will execute when it constructs */
 	TArray<FOnCreateSequencerOverlayWidget> SequencerOverlayWidgetDelegates;
+	TArray<FOnPaintSequencerSectionUnderlay> SectionUnderlayPainters;
 
 	/** List of object binding handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateEditorObjectBinding > EditorObjectBindingDelegates;
