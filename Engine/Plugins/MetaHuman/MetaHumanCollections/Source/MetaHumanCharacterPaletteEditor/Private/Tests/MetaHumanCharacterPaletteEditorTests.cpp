@@ -1964,9 +1964,9 @@ bool FMetaHumanSessionParameterRoutingTest::RunTest(const FString& InParams)
 	};
 
 	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
-	FPythonCommandEx Command;
-	Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-	Command.Command = FString::Printf(TEXT(
+	FPythonCommandEx PythonCommand;
+	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+	PythonCommand.Command = FString::Printf(TEXT(
 		"import unreal\n"
 		"def expect_error(call, expected):\n"
 		"    try:\n"
@@ -2023,9 +2023,9 @@ bool FMetaHumanSessionParameterRoutingTest::RunTest(const FString& InParams)
 		"expect_error(lambda: scale.set_float(0.75), 'applied')\n"
 		"expect_error(lambda: scale.get_float(), 'applied')\n"
 		), *Instance->GetPathName(), *Collection->GetPathName());
-	if (!TestTrue(TEXT("Python edits parameters only through a session handle"), Python->ExecPythonCommandEx(Command)))
+	if (!TestTrue(TEXT("Python edits parameters only through a session handle"), Python->ExecPythonCommandEx(PythonCommand)))
 	{
-		AddError(Command.CommandResult);
+		AddError(PythonCommand.CommandResult);
 		return false;
 	}
 
@@ -2662,9 +2662,9 @@ bool FMetaHumanCollectionDefaultInstanceApplyTest::RunTest(const FString& InPara
 	{
 		return false;
 	}
-	FPythonCommandEx Command;
-	Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-	Command.Command = FString::Printf(TEXT(
+	FPythonCommandEx PythonCommand;
+	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+	PythonCommand.Command = FString::Printf(TEXT(
 		"import unreal\n"
 		"collection = unreal.load_object(None, '%s')\n"
 		"session = unreal.get_editor_subsystem(unreal.MetaHumanCollectionEditingSubsystem).open_collection_session(collection, 'PythonTest')\n"
@@ -2672,9 +2672,9 @@ bool FMetaHumanCollectionDefaultInstanceApplyTest::RunTest(const FString& InPara
 		"assert session.apply_changes()\n"
 		"assert not session.is_open(), 'Apply closes script handles'\n"
 		"assert collection.get_default_instance().get_slot_selections() == []\n"), *Collection->GetPathName());
-	if (!TestTrue(TEXT("Actual Python default-only Apply commits removal without a Collection build"), Python->ExecPythonCommandEx(Command)))
+	if (!TestTrue(TEXT("Actual Python default-only Apply commits removal without a Collection build"), Python->ExecPythonCommandEx(PythonCommand)))
 	{
-		AddError(Command.CommandResult);
+		AddError(PythonCommand.CommandResult);
 		return false;
 	}
 	TestTrue(TEXT("Default-only Apply preserves the committed Pipeline identity"), Collection->GetMutablePipeline() == Pipeline);
@@ -3917,9 +3917,9 @@ bool FMetaHumanCollectionPersistentEditingSessionTest::RunTest(const FString& In
 	{
 		Enforcement->Set(PreviousEnforcement, ECVF_SetByCode);
 	};
-	FPythonCommandEx Command;
-	Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-	Command.Command = FString::Printf(TEXT(
+	FPythonCommandEx PythonCommand;
+	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+	PythonCommand.Command = FString::Printf(TEXT(
 		"import unreal\n"
 		"collection = unreal.load_object(None, '%s')\n"
 		"instance = unreal.load_object(None, '%s')\n"
@@ -4000,9 +4000,9 @@ bool FMetaHumanCollectionPersistentEditingSessionTest::RunTest(const FString& In
 		"assert unreal.EditorAssetLibrary.save_loaded_asset(instance)\n"
 		"del payload, actual, default, committed_default, staged, session, instance_session, collection, instance\n"
 		), *Collection->GetPathName(), *StandaloneInstance->GetPathName());
-	if (!TestTrue(TEXT("Embedded Python transports structs, applies input/parameters, unpacks committed assets and closes sessions"), Python->ExecPythonCommandEx(Command)))
+	if (!TestTrue(TEXT("Embedded Python transports structs, applies input/parameters, unpacks committed assets and closes sessions"), Python->ExecPythonCommandEx(PythonCommand)))
 	{
-		AddError(Command.CommandResult);
+		AddError(PythonCommand.CommandResult);
 		return false;
 	}
 	if (!ReloadAssets())

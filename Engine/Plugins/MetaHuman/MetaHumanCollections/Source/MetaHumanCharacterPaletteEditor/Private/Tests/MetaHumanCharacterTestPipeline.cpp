@@ -15,7 +15,7 @@ void AMetaHumanCharacterTestActor::SetMetaHumanInstance_Implementation(UMetaHuma
 	if (MetaHumanInstance)
 	{
 		// Use the normal Instance path on every assignment, reassembling only when necessary.
-		MetaHumanInstance->GetAssemblyOutput();
+		static_cast<void>(MetaHumanInstance->GetAssemblyOutput());
 	}
 }
 
