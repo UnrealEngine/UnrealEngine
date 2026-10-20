@@ -113,7 +113,7 @@ FText GetBindableDisplayText(const FBindableValueBase& Bindable, EStateTreeNodeF
 	if (Binding->SourceType == EUAFBindingSourceType::Function)
 	{
 #if WITH_EDITORONLY_DATA
-		Name = Binding->SourceFunction.GetDisplayName();
+		Name = Binding->FunctionCall.GetFunction().GetDisplayName();
 #endif
 	}
 	else

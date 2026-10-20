@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
 
+#include "BindableValueFunctionTests.h"
 #include "UAFTestsUtilities.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "FunctionReferenceTestTypes.h"
@@ -13,6 +14,7 @@
 #include "BindingPropertyUtils.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFCallFunctionNode.h"
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
@@ -101,7 +103,7 @@ FUAFPropertyBinding MakeFunctionBinding(FName InFunctionName, const UUAFRigVMAss
 {
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset));
 	return Binding;
 }
 
@@ -117,7 +119,7 @@ FUAFPropertyBinding MakeFunctionBindingWithGuid(FName InFunctionName, const UUAF
 	FRigVMGraphFunctionHeader TempHeader;
 	TempHeader.Name = InFunctionName;
 	TempHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FunctionGuid);
-	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(TempHeader, InAsset);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(TempHeader, InAsset));
 
 	return Binding;
 }
@@ -419,7 +421,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				// Use a bogus event name that doesn't exist
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("NonExistentFunction")), Asset);
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("NonExistentFunction")), Asset));
 				Field.SetBinding(MoveTemp(Binding));
 
 				// Should fall back to ConstantValue since function handle is invalid
@@ -456,7 +458,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				FRigVMGraphFunctionHeader HeaderWithStaleEvent;
 				HeaderWithStaleEvent.Name = TEXT("OldName"); // wrong name
 				HeaderWithStaleEvent.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), UUAFTestBlueprintLibrary::GetFunctionGuid(Asset, TEXT("GetFloat")));
-				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(HeaderWithStaleEvent, Asset);
+				Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(HeaderWithStaleEvent, Asset));
 
 				FBindableFloat Field;
 				Field.SetConstantValue(0.0f);
@@ -579,7 +581,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+				Binding.FunctionCall = FUAFFunctionCall(MakeStaleVariantGuidReference(Header, Asset));
 
 				FBindableFloat Field;
 				Field.SetConstantValue(0.0f);
@@ -589,7 +591,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 					FBindableFloat::StaticStruct(), &Field);
 				ASSERT_THAT(AreEqual(1, NumReStamped));
 				ASSERT_THAT(IsNotNull(Field.GetBinding()));
-				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Field.GetBinding()->SourceFunction.GetFunctionGuid()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Field.GetBinding()->FunctionCall.GetFunction().GetFunctionGuid()));
 			});
 	}
 
@@ -608,12 +610,12 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+				Binding.FunctionCall = FUAFFunctionCall(MakeStaleVariantGuidReference(Header, Asset));
 
 				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
 					FUAFPropertyBinding::StaticStruct(), &Binding);
 				ASSERT_THAT(AreEqual(1, NumReStamped));
-				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Binding.SourceFunction.GetFunctionGuid()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), Binding.FunctionCall.GetFunction().GetFunctionGuid()));
 			});
 	}
 
@@ -632,7 +634,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = MakeStaleVariantGuidReference(Header, Asset);
+				Binding.FunctionCall = FUAFFunctionCall(MakeStaleVariantGuidReference(Header, Asset));
 
 				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Base;
 				Base.InitializeAs<UE::UAF::FUAFTwoWayBlendDesc>();
@@ -645,7 +647,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				const UE::UAF::FUAFTwoWayBlendDesc* BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
 				ASSERT_THAT(IsNotNull(BakedDesc));
 				ASSERT_THAT(IsNotNull(BakedDesc->Alpha.GetBinding()));
-				ASSERT_THAT(AreEqual(Header.Variant.Guid, BakedDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+				ASSERT_THAT(AreEqual(Header.Variant.Guid, BakedDesc->Alpha.GetBinding()->FunctionCall.GetFunction().GetFunctionGuid()));
 
 				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
 					UE::UAF::FUAFAnimNodeDescEx::StaticStruct(), &DescEx);
@@ -654,11 +656,45 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				const UE::UAF::FUAFTwoWayBlendDesc* BaseDesc = DescEx.GetBase().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
 				ASSERT_THAT(IsNotNull(BaseDesc));
 				ASSERT_THAT(IsNotNull(BaseDesc->Alpha.GetBinding()));
-				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BaseDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BaseDesc->Alpha.GetBinding()->FunctionCall.GetFunction().GetFunctionGuid()));
 
 				BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFTwoWayBlendDesc>();
 				ASSERT_THAT(IsNotNull(BakedDesc));
-				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BakedDesc->Alpha.GetBinding()->SourceFunction.GetFunctionGuid()));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BakedDesc->Alpha.GetBinding()->FunctionCall.GetFunction().GetFunctionGuid()));
+			});
+	}
+
+	TEST_METHOD(ReStampStaleFunctionReferences_FixesCallFunctionNode)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The re-stamp walk reaches the function call of a call function node and its baked copy"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(
+					TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				ASSERT_THAT(IsNotNull(Asset));
+
+				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				ASSERT_THAT(IsTrue(Header.IsValid()));
+				ASSERT_THAT(IsTrue(Header.Variant.Guid.IsValid()));
+
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Base;
+				Base.InitializeAs<UE::UAF::FUAFCallFunctionNodeDesc>();
+				Base.GetMutable<UE::UAF::FUAFCallFunctionNodeDesc>().FunctionCall = FUAFFunctionCall(MakeStaleVariantGuidReference(Header, Asset));
+
+				UE::UAF::FUAFAnimNodeDescEx DescEx;
+				DescEx.SetBase(Base);
+
+				const int32 NumReStamped = UE::UAF::UncookedOnly::BindingPropertyUtils::ReStampStaleFunctionReferences(
+					UE::UAF::FUAFAnimNodeDescEx::StaticStruct(), &DescEx);
+				ASSERT_THAT(AreEqual(2, NumReStamped));
+
+				const UE::UAF::FUAFCallFunctionNodeDesc* BaseDesc = DescEx.GetBase().GetPtr<UE::UAF::FUAFCallFunctionNodeDesc>();
+				ASSERT_THAT(IsNotNull(BaseDesc));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BaseDesc->FunctionCall.GetFunction().GetFunctionGuid()));
+
+				const UE::UAF::FUAFCallFunctionNodeDesc* BakedDesc = DescEx.Get().GetPtr<UE::UAF::FUAFCallFunctionNodeDesc>();
+				ASSERT_THAT(IsNotNull(BakedDesc));
+				ASSERT_THAT(AreEqual(Header.LibraryPointer.GetGuid(), BakedDesc->FunctionCall.GetFunction().GetFunctionGuid()));
 			});
 	}
 
@@ -754,6 +790,76 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				const FAnimNextParamType FloatType = FAnimNextParamType::GetType<float>();
 				ASSERT_THAT(IsFalse(IsReturnTypeCompatible(FloatType, TEXT("FVector"), TBaseStructure<FVector>::Get())));
 			});
+	}
+
+	TEST_METHOD(FunctionCall_LoadsOldReferenceText)
+	{
+		TestCommandBuilder.Do(TEXT("A function reference saved as text before it became a function call loads into the call"), [this]()
+		{
+			FRigVMGraphFunctionHeader Header;
+			Header.Name = TEXT("OldFunction");
+			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+			const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+
+			FString ReferenceText;
+			FAnimNextFunctionReference::StaticStruct()->ExportText(ReferenceText, &Reference, nullptr, nullptr, PPF_None, nullptr);
+			const FString BindingText = FString::Printf(TEXT("(SourceFunction=%s,SourceType=Function)"), *ReferenceText);
+
+			FUAFPropertyBinding Binding;
+			ASSERT_THAT(IsNotNull(FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText, &Binding, nullptr, PPF_None, GLog, TEXT("FUAFPropertyBinding"))));
+			ASSERT_THAT(IsTrue(Binding.SourceType == EUAFBindingSourceType::Function));
+			ASSERT_THAT(IsTrue(Binding.FunctionCall.GetFunction() == Reference));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_LoadsOldReferenceBinary)
+	{
+		TestCommandBuilder.Do(TEXT("A function reference saved as tagged data before it became a function call loads into the call"), [this]()
+		{
+			FRigVMGraphFunctionHeader Header;
+			Header.Name = TEXT("OldFunction");
+			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+
+			FUAFLegacyFunctionBindingTestStruct Legacy;
+			Legacy.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+			Legacy.SourceType = EUAFBindingSourceType::Function;
+
+			TArray<uint8> Bytes;
+			FMemoryWriter MemoryWriter(Bytes, /*bIsPersistent=*/true);
+			FObjectAndNameAsStringProxyArchive Writer(MemoryWriter, false);
+			FUAFLegacyFunctionBindingTestStruct::StaticStruct()->SerializeItem(Writer, &Legacy, nullptr);
+
+			// SerializeItem rather than SerializeTaggedProperties, because only SerializeItem runs PostSerialize
+			FUAFPropertyBinding Binding;
+			FMemoryReader MemoryReader(Bytes, /*bIsPersistent=*/true);
+			FObjectAndNameAsStringProxyArchive Reader(MemoryReader, false);
+			FUAFPropertyBinding::StaticStruct()->SerializeItem(Reader, &Binding, nullptr);
+
+			ASSERT_THAT(IsTrue(Binding.SourceType == EUAFBindingSourceType::Function));
+			ASSERT_THAT(IsTrue(Binding.FunctionCall.GetFunction() == Legacy.SourceFunction));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_LoadsLegacyBindingText)
+	{
+		TestCommandBuilder.Do(TEXT("A function binding saved in a bindable's legacy __Binding text loads into the call"), [this]()
+		{
+			FRigVMGraphFunctionHeader Header;
+			Header.Name = TEXT("OldFunction");
+			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+			const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+
+			FString ReferenceText;
+			FAnimNextFunctionReference::StaticStruct()->ExportText(ReferenceText, &Reference, nullptr, nullptr, PPF_None, nullptr);
+			const FString BindableText = FString::Printf(TEXT("(ConstantValue=True,__Binding=(SourceFunction=%s,SourceType=Function))"), *ReferenceText);
+
+			FBindableBool Bindable;
+			ASSERT_THAT(IsNotNull(FBindableBool::StaticStruct()->ImportText(*BindableText, &Bindable, nullptr, PPF_SerializedAsImportText, GLog, TEXT("FBindableBool"))));
+			ASSERT_THAT(IsTrue(Bindable.GetConstantValue()));
+			ASSERT_THAT(IsNotNull(Bindable.GetBinding()));
+			ASSERT_THAT(IsTrue(Bindable.GetBinding()->SourceType == EUAFBindingSourceType::Function));
+			ASSERT_THAT(IsTrue(Bindable.GetBinding()->FunctionCall.GetFunction() == Reference));
+		});
 	}
 };
 
@@ -1630,7 +1736,7 @@ TEST_CLASS(FBindableStructTests, "Animation.UAF.Functional")
 
 				TestRunner->AddExpectedError(TEXT("single-output copy-out failed for 'GetSource'"), EAutomationExpectedErrorFlags::Contains, 1);
 				const bool bCalled = Component->CallFunction(
-					UE::UAF::FFunctionCall::ReturnValueFunctionCall(MakeFunctionBinding(TEXT("GetSource"), Asset).SourceFunction, ReturnValue));
+					UE::UAF::FFunctionCall::ReturnValueFunctionCall(MakeFunctionBinding(TEXT("GetSource"), Asset).FunctionCall.GetFunction(), ReturnValue));
 				ASSERT_THAT(IsFalse(bCalled));
 				ASSERT_THAT(IsTrue(Value.Floats == TArray<float>{ 99.f }));
 			});

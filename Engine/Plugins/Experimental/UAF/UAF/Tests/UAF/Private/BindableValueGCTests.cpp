@@ -45,7 +45,7 @@ FUAFPropertyBinding MakeBindingToSource(EUAFBindingSourceType InSourceType, cons
 		FRigVMGraphFunctionHeader Header;
 		Header.Name = TEXT("TestFunction");
 		Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid(1, 2, 3, 4));
-		Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, InSource);
+		Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, InSource));
 	}
 	else
 	{

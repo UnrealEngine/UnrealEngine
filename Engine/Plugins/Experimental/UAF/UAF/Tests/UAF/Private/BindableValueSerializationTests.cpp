@@ -1088,7 +1088,7 @@ FUAFPropertyBinding MakeTestFunctionBinding()
 
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, nullptr));
 	return Binding;
 }
 

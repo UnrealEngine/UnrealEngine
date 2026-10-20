@@ -157,7 +157,7 @@ TEST_CASE("FUAFCallFunctionNode.OnCreateCallsOnce", "[UAF][UAFAnimNode][unit][Mu
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -184,7 +184,7 @@ TEST_CASE("FUAFCallFunctionNode.PreUpdateCallsBeforeInput", "[UAF][UAFAnimNode][
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -211,7 +211,7 @@ TEST_CASE("FUAFCallFunctionNode.PostUpdateCallsAfterInput", "[UAF][UAFAnimNode][
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PostUpdate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -240,7 +240,7 @@ TEST_CASE("FUAFCallFunctionNode.DispatchesTheConfiguredFunction", "[UAF][UAFAnim
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = Reference;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(Reference);
 
 	Graph.Build();
 	Graph.Update();
@@ -260,8 +260,8 @@ TEST_CASE("FUAFCallFunctionNode.NoFunctionMakesNoCall", "[UAF][UAFAnimNode][unit
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
 
-	// FunctionReference is left at its default, which is None
-	REQUIRE(Graph.Desc.FunctionReference.IsNone());
+	// FunctionCall is left at its default, which is None
+	REQUIRE(Graph.Desc.FunctionCall.IsNone());
 
 	Graph.Build();
 	Graph.Update();
@@ -285,8 +285,8 @@ TEST_CASE("FUAFCallFunctionNode.NoFunctionStillCollapsesOnCreate", "[UAF][UAFAni
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
 
-	// FunctionReference is left at its default, which is None
-	REQUIRE(Graph.Desc.FunctionReference.IsNone());
+	// FunctionCall is left at its default, which is None
+	REQUIRE(Graph.Desc.FunctionCall.IsNone());
 
 	Graph.Build();
 
@@ -314,7 +314,7 @@ TEST_CASE("FUAFCallFunctionNode.NoScriptComponentMakesNoCall", "[UAF][UAFAnimNod
 
 	// Deliberately skip AddScriptComponent: the instance has nothing to dispatch through
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -349,7 +349,7 @@ TEST_CASE("FUAFCallFunctionNode.NearestHostScriptComponentWins", "[UAF][UAFAnimN
 	FTestGraph::AddScriptComponentTo(RootHost, RootTrace);
 
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -377,7 +377,7 @@ TEST_CASE("FUAFCallFunctionNode.RootHostScriptComponentDispatches", "[UAF][UAFAn
 	FTestGraph::AddScriptComponentTo(RootHost, RootTrace);
 
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -400,7 +400,7 @@ TEST_CASE("FUAFCallFunctionNode.NoInputStillCalls", "[UAF][UAFAnimNode][unit][Mu
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.BuildWithoutInput();
 	Graph.Update();
@@ -418,7 +418,7 @@ TEST_CASE("FUAFCallFunctionNode.OnCreateFiresAgainForANewInstance", "[UAF][UAFAn
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 	Graph.Update();
@@ -443,7 +443,7 @@ TEST_CASE("FUAFCallFunctionNode.OnCreateCollapsesOntoItsInput", "[UAF][UAFAnimNo
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 
@@ -472,7 +472,7 @@ TEST_CASE("FUAFCallFunctionNode.DescCreatesTheNode", "[UAF][UAFAnimNode][unit][M
 	FTestGraph Graph;
 	Graph.AddScriptComponent();
 	Graph.Desc.CallSite = EUAFCallFunctionSite::PreUpdate;
-	Graph.Desc.FunctionReference = MakeTestFunctionReference(TEXT("TestFunction"));
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
 
 	Graph.Build();
 

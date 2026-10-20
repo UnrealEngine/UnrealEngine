@@ -231,11 +231,11 @@ FBindableValueCustomization::~FBindableValueCustomization()
 FText FBindableValueCustomization::BuildBindingTooltip(const FUAFPropertyBinding& InBinding) const
 {
 	TStringBuilder<256> Builder;
-	if (InBinding.SourceType == EUAFBindingSourceType::Function && !InBinding.SourceFunction.IsNone())
+	if (InBinding.SourceType == EUAFBindingSourceType::Function && !InBinding.FunctionCall.IsNone())
 	{
 		Builder.Append(TEXT("Function: "));
-		Builder.Append(InBinding.SourceFunction.GetDisplayName());
-		if (const UObject* Asset = InBinding.SourceFunction.GetObject())
+		Builder.Append(InBinding.FunctionCall.GetFunction().GetDisplayName());
+		if (const UObject* Asset = InBinding.FunctionCall.GetObject())
 		{
 			Builder.Append(TEXT("\nAsset: "));
 			Builder.Append(Asset->GetPathName());
@@ -290,10 +290,10 @@ void FBindableValueCustomization::ApplyBinding(const FUAFPropertyBinding& InBind
 	}
 
 	// Promote function to public if necessary
-	const UObject* SourceFunctionOwner = InBinding.SourceFunction.GetObject();
+	const UObject* SourceFunctionOwner = InBinding.FunctionCall.GetObject();
 	if (SourceFunctionOwner && SourceFunctionOwner != CurrentRigVMAsset.Get())
 	{
-		UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.SourceFunction);
+		UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.FunctionCall.GetFunction());
 	}
 
 	const bool bSetEnumClass = InEnumClass != nullptr && IsBindableA<FBindableEnum>();
@@ -336,7 +336,7 @@ FText FBindableValueCustomization::GetBindingDisplayName() const
 		return FText::GetEmpty();
 	}
 
-	if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
+	if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->FunctionCall.IsNone())
 	{
 		// Resolved name from GUID lookup (handles renames); fall back to the legacy EventName for data without a GUID.
 		if (!CachedFunctionDisplayName.IsNone())
@@ -344,7 +344,7 @@ FText FBindableValueCustomization::GetBindingDisplayName() const
 			return FText::FromName(CachedFunctionDisplayName);
 		}
 
-		FString Name = Binding->SourceFunction.GetEventName().ToString();
+		FString Name = Binding->FunctionCall.GetFunction().GetEventName().ToString();
 		Name.RemoveFromStart(UE::UAF::InternalFunctionPrefix);
 
 		return FText::FromString(Name);
@@ -377,7 +377,7 @@ FSlateColor FBindableValueCustomization::GetBindingTypeColor() const
 bool FBindableValueCustomization::IsBindingFunction() const
 {
 	const FUAFPropertyBinding* Binding = GetFirstBinding();
-	return Binding != nullptr && Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone();
+	return Binding != nullptr && Binding->SourceType == EUAFBindingSourceType::Function && !Binding->FunctionCall.IsNone();
 }
 
 bool FBindableValueCustomization::IsBindingExternal() const
@@ -619,10 +619,10 @@ void FBindableValueCustomization::HandleGoToBinding() const
 
 		if (TargetWorkspaceEditor.IsValid())
 		{
-			const bool bIsValidBoundFunction = Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone();
+			const bool bIsValidBoundFunction = Binding->SourceType == EUAFBindingSourceType::Function && !Binding->FunctionCall.IsNone();
 			if (bIsValidBoundFunction)
 			{
-				const FRigVMGraphFunctionHeader Header = UncookedOnly::FUtils::ResolveFunctionHeader(Binding->SourceFunction);
+				const FRigVMGraphFunctionHeader Header = UncookedOnly::FUtils::ResolveFunctionHeader(Binding->FunctionCall.GetFunction());
 				if (Header.IsValid())
 				{
 					if (IRigVMClientHost* Host = Cast<IRigVMClientHost>(Header.GetFunctionHostObject().GetObject()))
@@ -1225,7 +1225,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 									const UUAFRigVMAsset* Asset = UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData);
 									FUAFPropertyBinding NewBinding;
 									NewBinding.SourceType = EUAFBindingSourceType::Function;
-									NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
+									NewBinding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(InHeader, Asset));
 									ApplyBinding(NewBinding, nullptr);
 								}
 							}))

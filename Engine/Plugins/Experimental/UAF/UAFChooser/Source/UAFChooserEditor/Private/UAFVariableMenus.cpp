@@ -456,7 +456,7 @@ namespace UE::UAF::ChooserEditor
 
 																	FUAFPropertyBinding Binding;
 																	Binding.SourceType = EUAFBindingSourceType::Function;
-																	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, SharedVariables.Get());
+																	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, SharedVariables.Get()));
 
 																	PropertyType& Property = Parameter->GetMutable<PropertyType>();
 																	ApplyBoundType(Property.Value, UncookedOnly::BindingPropertyUtils::Validation::GetFunctionReturnType(Header));

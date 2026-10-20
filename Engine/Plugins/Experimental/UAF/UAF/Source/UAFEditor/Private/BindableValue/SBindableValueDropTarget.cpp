@@ -104,7 +104,7 @@ TOptional<SBindableValueDropTarget::FDropSource> SBindableValueDropTarget::Resol
 
 					FUAFPropertyBinding NewBinding;
 					NewBinding.SourceType = EUAFBindingSourceType::Function;
-					NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, FunctionAsset);
+					NewBinding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, FunctionAsset));
 
 					return FDropSource{ EUAFBindingSourceType::Function, MoveTemp(NewBinding) };
 				}
@@ -123,7 +123,7 @@ bool SBindableValueDropTarget::IsSourceCompatible(const FDropSource& InSource, b
 	// Function: compatible only when it's a bindable single-output source whose return type fits the target
 	if (InSource.SourceType == EUAFBindingSourceType::Function)
 	{
-		const FRigVMGraphFunctionHeader Header = UncookedOnly::FUtils::ResolveFunctionHeader(InSource.Binding.SourceFunction);
+		const FRigVMGraphFunctionHeader Header = UncookedOnly::FUtils::ResolveFunctionHeader(InSource.Binding.FunctionCall.GetFunction());
 		return UncookedOnly::BindingPropertyUtils::Validation::CanFunctionBindToType(Header, TargetType);
 	}
 	
@@ -235,10 +235,10 @@ void SBindableValueDropTarget::HandleDragEnter(const FDragDropEvent& InEvent) co
 		FText LabelFormat;
 		if (Source.SourceType == EUAFBindingSourceType::Function)
 		{
-			FString FunctionName = Source.Binding.SourceFunction.GetEventName().ToString();
+			FString FunctionName = Source.Binding.FunctionCall.GetFunction().GetEventName().ToString();
 			FunctionName.RemoveFromStart(InternalFunctionPrefix);
 			SourceName = FText::FromString(FunctionName);
-			SourceAsset = Source.Binding.SourceFunction.GetObject();
+			SourceAsset = Source.Binding.FunctionCall.GetObject();
 			LabelFormat = LOCTEXT("DropSourceFunction", "function '{0}'");
 		}
 		else

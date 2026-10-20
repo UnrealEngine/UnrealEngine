@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AnimNextFunctionReference.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 
@@ -40,14 +40,29 @@ namespace UE::UAF
 
 		// The function to call. It must take no arguments; any return value is discarded.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (DisplayName = "Function"))
-		FAnimNextFunctionReference FunctionReference;
+		FUAFFunctionCall FunctionCall;
 
 		// The update point at which the function is called
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EUAFCallFunctionSite CallSite = EUAFCallFunctionSite::OnCreate;
 
+#if WITH_EDITORONLY_DATA
+		UPROPERTY(meta = (SkipBindingTraversal))
+		FAnimNextFunctionReference FunctionReference_DEPRECATED;
+
+		void PostSerialize(const FArchive& Ar);
+
+		// Imports with deprecated properties included, so text saved before FunctionCall existed still loads its function.
+		bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
+#endif
+
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+	private:
+#if WITH_EDITORONLY_DATA
+		void UpgradeDeprecatedFunction();
+#endif
 	};
 
 	/**
@@ -86,5 +101,17 @@ namespace UE::UAF
 		bool bHasWarnedMissingScriptComponent = false;
 	};
 }
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<UE::UAF::FUAFCallFunctionNodeDesc> : TStructOpsTypeTraitsBase2<UE::UAF::FUAFCallFunctionNodeDesc>
+{
+	enum
+	{
+		WithPostSerialize = true,
+		WithImportTextItem = true,
+	};
+};
+#endif
 
 #undef UE_API

@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
@@ -12,13 +13,18 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "BindingPropertyUtils.h"
+#include "Compilation/AnimNextRigVMAssetCompileContext.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "Logging/TokenizedMessage.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFCallFunctionNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAFAnimTreeOutputTestData.h"
 #include "UAFAnimTreeTestUtils.h"
+#include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 #include "Param/ParamType.h"
 #include "UObject/Package.h"
@@ -63,6 +69,13 @@ namespace UE::UAF::Tests
 			TFunctionRef<void(FBindableValueBase*)> InMutate)
 		{
 			return InEditorData.MutateBindableAtSite(InSite, InMutate, /*bSetupUndoRedo*/ false);
+		}
+
+		// Runs the compiler's binding validation, which reports into the asset's compile log
+		static void ValidateBindings(const UUAFRigVMAssetEditorData& InEditorData)
+		{
+			const FAnimNextRigVMAssetCompileContext CompileContext(&InEditorData);
+			InEditorData.ValidateBindings(CompileContext);
 		}
 	};
 }
@@ -167,6 +180,44 @@ namespace UE::UAF::AnimNode::Tests
 		// The site has to point at the graph node, or MutateBindableAtSite cannot find the desc to write to
 		TestEqual(TEXT("The site's owning object is the graph node"), Reported[0].OwningObject, static_cast<const UObject*>(Node));
 		TestTrue(TEXT("The site's path names the bound property"), Reported[0].PropertyPath.Contains(TEXT("PlayRateMultiplier")));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeBinding_InvalidFunctionCallIsReported, "Animation.AnimNext.Editor.AnimTree.Bindings.InvalidFunctionCall", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeBinding_InvalidFunctionCallIsReported::RunTest(const FString& InParameters)
+	{
+		FTestAnimTreeWithEditorData Tree(/*bCreateGraph*/ true, TEXT("Speed"));
+		UUAFAnimTreeEdGraph* Graph = Tree.EditorData->GetGraph();
+		if (!TestNotNull(TEXT("Editor data created a graph"), Graph))
+		{
+			return false;
+		}
+
+		FUAFCallFunctionNodeDesc Desc;
+		Desc.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(
+			UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("MissingFunction")), Tree.Asset));
+		AddNode(*Graph, Desc);
+
+		// The scope owns the per-asset compile log and clears it when it ends
+		UE::UAF::UncookedOnly::FCompilationScope Scope(FText::FromString(TEXT("InvalidFunctionCallIsReported")));
+
+		AddExpectedMessagePlain(TEXT("Function call '"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FBindingFixture::ValidateBindings(Tree.AsBase());
+
+		int32 NumFunctionCallMessages = 0;
+		int32 NumBindingMessages = 0;
+		for (const TSharedRef<FTokenizedMessage>& Message : UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Tree.Asset).Messages)
+		{
+			const FString MessageText = Message->ToText().ToString();
+			NumFunctionCallMessages += MessageText.Contains(TEXT("Function call '")) ? 1 : 0;
+			NumBindingMessages += MessageText.Contains(TEXT("Binding '")) ? 1 : 0;
+		}
+
+		// The reference inside the call must not be validated again as a standalone reference
+		TestEqual(TEXT("The invalid call is reported once"), NumFunctionCallMessages, 1);
+		TestEqual(TEXT("The call's reference is not reported as a binding"), NumBindingMessages, 0);
 
 		return true;
 	}
