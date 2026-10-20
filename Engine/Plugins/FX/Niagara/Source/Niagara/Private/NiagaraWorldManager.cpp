@@ -703,10 +703,20 @@ void FNiagaraWorldManager::TickParameterCollections()
 	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_NiagaraTickParameterCollections);
 
 	//-TODO: Do we need to do this per tick group?
-	for (TPair<UNiagaraParameterCollection*, UNiagaraParameterCollectionInstance*> CollectionInstPair : ParameterCollections)
+	for (auto It = ParameterCollections.CreateIterator(); It; ++It)
 	{
-		check(CollectionInstPair.Value);
-		CollectionInstPair.Value->Tick(World);
+		UNiagaraParameterCollectionInstance* CollectionInst = It.Value();
+		if (It.Key() == nullptr || CollectionInst == nullptr)
+		{
+			if (CollectionInst)
+			{
+				CollectionInst->Unbind(World);
+			}
+			It.RemoveCurrent();
+			continue;
+		}
+
+		CollectionInst->Tick(World);
 	}
 }
 
@@ -717,22 +727,20 @@ UNiagaraParameterCollectionInstance* FNiagaraWorldManager::GetParameterCollectio
 		return nullptr;
 	}
 
-	auto* OverrideInst = ParameterCollections.Find(Collection);
-	if (!OverrideInst)
+	TObjectPtr<UNiagaraParameterCollectionInstance>& OverrideInst = ParameterCollections.FindOrAdd(Collection);
+	if (OverrideInst == nullptr)
 	{
 		UNiagaraParameterCollectionInstance* DefaultInstance = Collection->GetDefaultInstance();
-		OverrideInst = &ParameterCollections.Add(Collection);
-		*OverrideInst = CastChecked<UNiagaraParameterCollectionInstance>(StaticDuplicateObject(DefaultInstance, World));
+		OverrideInst = CastChecked<UNiagaraParameterCollectionInstance>(StaticDuplicateObject(DefaultInstance, World));
 #if WITH_EDITOR
 		//Bind to the default instance so that changes to the collection propagate through.
-		DefaultInstance->GetParameterStore().Bind(&(*OverrideInst)->GetParameterStore());
+		DefaultInstance->GetParameterStore().Bind(&OverrideInst->GetParameterStore());
 #endif
 
-		(*OverrideInst)->Bind(World);
+		OverrideInst->Bind(World);
 	}
 
-	check(OverrideInst && *OverrideInst);
-	return *OverrideInst;
+	return OverrideInst;
 }
 
 void FNiagaraWorldManager::CleanupParameterCollections()
@@ -741,13 +749,19 @@ void FNiagaraWorldManager::CleanupParameterCollections()
 	{
 		UNiagaraParameterCollection* Collection = CollectionInstPair.Key;
 		UNiagaraParameterCollectionInstance* CollectionInst = CollectionInstPair.Value;
+		if (CollectionInst == nullptr)
+		{
+			continue;
+		}
 
 		CollectionInst->Unbind(World);
 
 #if WITH_EDITOR
 		//Ensure that the default instance is not bound to the override.
-		UNiagaraParameterCollectionInstance* DefaultInst = Collection->GetDefaultInstance();
-		DefaultInst->GetParameterStore().Unbind(&CollectionInst->GetParameterStore());
+		if (UNiagaraParameterCollectionInstance* DefaultInst = Collection ? Collection->GetDefaultInstance() : nullptr)
+		{
+			DefaultInst->GetParameterStore().Unbind(&CollectionInst->GetParameterStore());
+		}
 #endif
 	}
 	ParameterCollections.Empty();
