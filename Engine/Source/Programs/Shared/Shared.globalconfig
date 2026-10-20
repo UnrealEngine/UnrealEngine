@@ -1186,5 +1186,119 @@ dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpecialRules.severity = none
 # enforced by Analyze builds, which always generate it.
 dotnet_diagnostic.SA0001.severity = none
 
+# SA0002: Invalid settings file
+dotnet_diagnostic.SA0002.severity = warning
+
+# SA1006: Preprocessor keywords should not be preceded by space
+dotnet_diagnostic.SA1006.severity = warning
+
+# SA1007: Operator keyword should be followed by space
+dotnet_diagnostic.SA1007.severity = warning
+
+# SA1016: Opening attribute brackets should be spaced correctly
+dotnet_diagnostic.SA1016.severity = warning
+
+# SA1019: Member access symbols should be spaced correctly
+dotnet_diagnostic.SA1019.severity = warning
+
+# SA1020: Increment decrement symbols should be spaced correctly
+dotnet_diagnostic.SA1020.severity = warning
+
+# SA1021: Negative signs should be spaced correctly
+dotnet_diagnostic.SA1021.severity = warning
+
+# SA1022: Positive signs should be spaced correctly
+dotnet_diagnostic.SA1022.severity = warning
+
+# SA1023: Dereference and access of symbols should be spaced correctly
+dotnet_diagnostic.SA1023.severity = warning
+
+# SA1026: Code should not contain space after new or stackalloc keyword in implicitly typed array allocation
+dotnet_diagnostic.SA1026.severity = warning
+
+# SA1102: Query clause should follow previous clause
+dotnet_diagnostic.SA1102.severity = warning
+
+# SA1103: Query clauses should be on separate lines or all on one line
+dotnet_diagnostic.SA1103.severity = warning
+
+# SA1104: Query clause should begin on new line when previous clause spans multiple lines
+dotnet_diagnostic.SA1104.severity = warning
+
+# SA1105: Query clauses spanning multiple lines should begin on own line
+dotnet_diagnostic.SA1105.severity = warning
+
+# SA1112: Closing parenthesis should be on line of opening parenthesis
+dotnet_diagnostic.SA1112.severity = warning
+
+# SA1114: Parameter list should follow declaration
+dotnet_diagnostic.SA1114.severity = warning
+
+# SA1115: Parameter should follow comma
+dotnet_diagnostic.SA1115.severity = warning
+
+# SA1141: Use tuple syntax
+dotnet_diagnostic.SA1141.severity = warning
+
+# SA1213: Event accessors should follow order
+dotnet_diagnostic.SA1213.severity = warning
+
+# SA1216: Using static directives should be placed at the correct location
+dotnet_diagnostic.SA1216.severity = warning
+
+# SA1217: Using static directives should be ordered alphabetically
+dotnet_diagnostic.SA1217.severity = warning
+
+# SA1304: Non-private readonly fields should begin with upper-case letter
+dotnet_diagnostic.SA1304.severity = warning
+
 # SA1317: Identifier should be named only with Latin letters
 dotnet_diagnostic.SA1317.severity = warning
+
+# SA1406: Debug.Fail should provide message text
+dotnet_diagnostic.SA1406.severity = warning
+
+# SA1411: Attribute constructor should not use unnecessary parenthesis
+dotnet_diagnostic.SA1411.severity = warning
+
+# SA1501: Statement should not be on a single line
+dotnet_diagnostic.SA1501.severity = warning
+
+# SA1511: While-do footer should not be preceded by blank line
+dotnet_diagnostic.SA1511.severity = warning
+
+# SA1517: Code should not contain blank lines at start of file
+dotnet_diagnostic.SA1517.severity = warning
+
+# SA1520: Use braces consistently
+dotnet_diagnostic.SA1520.severity = warning
+
+# SA1605: Partial element documentation should have summary
+dotnet_diagnostic.SA1605.severity = warning
+
+# SA1607: Partial element documentation should have summary text
+dotnet_diagnostic.SA1607.severity = warning
+
+# SA1608: Element documentation should not have default summary
+dotnet_diagnostic.SA1608.severity = warning
+
+# SA1610: Property documentation should have value text
+dotnet_diagnostic.SA1610.severity = warning
+
+# SA1619: Generic type parameters should be documented partial class
+dotnet_diagnostic.SA1619.severity = warning
+
+# SA1620: Generic type parameter documentation should match type parameters
+dotnet_diagnostic.SA1620.severity = warning
+
+# SA1621: Generic type parameter documentation should declare parameter name
+dotnet_diagnostic.SA1621.severity = warning
+
+# SA1624: Property summary documentation should omit accessor with restricted access
+dotnet_diagnostic.SA1624.severity = warning
+
+# SA1651: Do not use placeholder elements
+dotnet_diagnostic.SA1651.severity = warning
+
+# SA1654: Properly encode generic brackets
+dotnet_diagnostic.SA1654.severity = warning
