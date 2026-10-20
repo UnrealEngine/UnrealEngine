@@ -75,6 +75,56 @@ bool UAnimationModifiersAssetUserData::AddAnimationModifierOfClass(UAnimSequence
 	return false;
 }
 
+int32 UAnimationModifiersAssetUserData::RemoveAnimationModifierOfClass(UAnimSequence* AnimationSequence, TSubclassOf<UAnimationModifier> InModifierClass, bool bRevertFirst)
+{
+	UClass* ModifierClassToRemove = InModifierClass.Get();
+	if (AnimationSequence == nullptr || ModifierClassToRemove == nullptr)
+	{
+		UE_LOGF(LogAnimation, Warning, "Invalid Animation Sequence or Animation Modifier class supplied for RemoveAnimationModifierOfClass");
+		return 0;
+	}
+	
+	if (bRevertFirst && (AnimationSequence->GetSkeleton() == nullptr))
+	{
+		UE_LOGF(LogAnimation, Warning, "Invalid Skeleton in Anim Seq cannot revert modifiers");
+		return 0;
+	}
+
+	UAnimationModifiersAssetUserData* UserData = AnimationSequence->GetAssetUserData<UAnimationModifiersAssetUserData>();
+	if (UserData == nullptr)
+	{
+		return 0;
+	}
+
+	TArray<UAnimationModifier*> ToRemove;
+	const TArray<UAnimationModifier*>& AnimModifierInstancesInUserData = UserData->GetAnimationModifierInstances();
+	for (UAnimationModifier* ModifierInst : AnimModifierInstancesInUserData)
+	{
+		if (ModifierInst && ModifierInst->GetClass() == ModifierClassToRemove)
+		{
+			ToRemove.Add(ModifierInst);
+		}
+	}
+	
+	for (UAnimationModifier* Instance : ToRemove)
+	{
+		if (bRevertFirst)
+		{
+			Instance->RevertFromAnimationSequence(AnimationSequence);
+			if (Instance->HasLegacyPreviousAppliedModifierOnSkeleton())
+			{
+				checkf(AnimationSequence->GetSkeleton() != nullptr, TEXT("Invalid skeleton for anim sequence"));
+				Instance->RemoveLegacyPreviousAppliedModifierOnSkeleton(AnimationSequence->GetSkeleton());
+			}
+		}
+		
+		UserData->Modify();
+		UserData->RemoveAnimationModifierInstance(Instance);
+	}
+	
+	return ToRemove.Num();
+}
+
 void UAnimationModifiersAssetUserData::ChangeAnimationModifierIndex(UAnimationModifier* Instance, int32 Direction)
 {
 	checkf(AnimationModifierInstances.Contains(Instance), TEXT("Instance suppose to be moved is not found"));

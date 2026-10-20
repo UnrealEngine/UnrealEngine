@@ -35,7 +35,10 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category=Animation, meta = (ScriptMethod))
 	static UE_API bool AddAnimationModifierOfClass(UAnimSequenceBase* AnimationSequenceBase, TSubclassOf<UAnimationModifier> InModifierClass);
-protected:	 
+	
+	UFUNCTION(BlueprintCallable, Category=Animation, meta = (ScriptMethod))
+	static UE_API int32 RemoveAnimationModifierOfClass(UAnimSequence* AnimationSequence, TSubclassOf<UAnimationModifier> InModifierClass, bool bRevertFirst = true);
+protected:
 	/** Begin UAssetUserData overrides */
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;	
