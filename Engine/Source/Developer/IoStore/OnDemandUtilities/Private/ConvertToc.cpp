@@ -225,6 +225,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 
 	const bool bIncludePackageStore = Context.Get<bool>(TEXT("-IncludePackageStoreEntries"), false);
 	const bool bExcludeChunkEntries = Context.Get<bool>(TEXT("-ExcludeChunkEntries"), false);
+	const bool bIncludeTagSets = Context.Get<bool>(TEXT("-IncludeTagSets"), false);
 
 	IFileManager& Ifm = IFileManager::Get();
 	FContainerMeta ContainerMeta = FContainerMeta::Load(FPaths::GetPath(FilePath));
@@ -306,6 +307,43 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 								Writer.EndObject();
 							}
 							Writer.EndArray();
+						}
+
+						if (bIncludeTagSets)
+						{
+							FLargeMemoryReader Ar(
+								ContainerView.ContainerHeaderChunk.GetData(),
+								ContainerView.ContainerHeaderChunk.GetSize());
+
+							FIoContainerHeader ContainerHeader;
+							Ar << ContainerHeader;
+
+							if (Ar.IsError() || Ar.IsCriticalError())
+							{
+								UE_LOGF(LogIoStoreOnDemand, Error, "Failed to serialize container header");
+							}
+							else
+							{
+								Writer.BeginArray(UTF8TEXTVIEW("TagSets"));
+								for (const FOnDemandTagSetEntry& TagSet : ContainerView.TagSets)
+								{
+									Writer.BeginObject();
+									{
+										Writer.AddString(UTF8TEXTVIEW("Tag"), ContainerView.Header.GetString(TagSet.Tag));
+										Writer.BeginArray(UTF8TEXTVIEW("PackageIds"));
+										for (const uint32 PackageIndex : ContainerView.TagSetIndices.Mid(TagSet.Offset, TagSet.Count))
+										{
+											if (ContainerHeader.PackageIds.IsValidIndex(int32(PackageIndex)))
+											{
+												Writer << LexToString(ContainerHeader.PackageIds[int32(PackageIndex)]);
+											}
+										}
+										Writer.EndArray();
+									}
+									Writer.EndObject();
+								}
+								Writer.EndArray();
+							}
 						}
 						
 						if (bIncludePackageStore)
