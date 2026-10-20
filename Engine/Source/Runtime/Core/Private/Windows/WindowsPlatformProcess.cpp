@@ -579,7 +579,7 @@ static void LaunchWebURL( const FString& URLParams, FString* Error )
 	{
 		FString ExePath, ExeArgs;
 
-		FStringView BrowserOpenCommand(BrowserOpenCommandData.GetData(), BrowserOpenCommandData.Num());
+		FStringView BrowserOpenCommand(BrowserOpenCommandData.GetData());
 
 		// If everything has gone to plan, the shell command should be something like this:
 		// "C:\Program Files (x86)\Mozilla Firefox\firefox.exe" -osint -url "%1"
