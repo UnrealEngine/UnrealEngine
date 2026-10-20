@@ -2,6 +2,8 @@
 
 #include "Wardrobe/Widgets/SCharacterWardrobeDetailsView.h"
 
+#include "Algo/Find.h"
+
 #include "Wardrobe/CharacterWardrobeItemState.h"
 #include "Wardrobe/CharacterWardrobeTool.h"
 #include "Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
@@ -45,6 +47,7 @@ SCharacterWardrobeDetailsView::~SCharacterWardrobeDetailsView()
 		WardrobeTool->OnChanged.Remove(OnChangedHandle);
 	}
 
+	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
@@ -69,6 +72,7 @@ void SCharacterWardrobeDetailsView::Construct(const FArguments& InArgs, UCharact
 
 	// Mid-drag edits are only reported through this delegate, so it drives the write-back rather than each
 	// view's OnFinishedChangingProperties (which fires on mouse release alone).
+	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &SCharacterWardrobeDetailsView::OnPreObjectPropertyChanged);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCharacterWardrobeDetailsView::OnObjectPropertyChanged);
 
 	RebuildPanels();
@@ -111,6 +115,7 @@ void SCharacterWardrobeDetailsView::RebuildPanels()
 	{
 		PanelsBox->ClearChildren();
 		DetailViews.Reset();
+		EditedParameterNames.Reset();
 		BoundParameterLayouts.Reset();
 		return;
 	}
@@ -144,6 +149,7 @@ void SCharacterWardrobeDetailsView::RebuildPanels()
 				if (BoundParameterLayouts[Index].Get() != ParameterLayout)
 				{
 					BoundParameterLayouts[Index] = ParameterLayout;
+					EditedParameterNames.Remove(WardrobeTool->ItemStates[Index].Get());
 					DetailViews[Index]->ForceRefresh();
 				}
 			}
@@ -155,6 +161,7 @@ void SCharacterWardrobeDetailsView::RebuildPanels()
 	// The worn item set changed (equip / unequip / undo): rebuild the panel hierarchy.
 	PanelsBox->ClearChildren();
 	DetailViews.Reset();
+	EditedParameterNames.Reset();
 	BoundParameterLayouts.Reset();
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -221,27 +228,61 @@ void SCharacterWardrobeDetailsView::RebuildPanels()
 	}
 }
 
+void SCharacterWardrobeDetailsView::OnPreObjectPropertyChanged(UObject* Object, const FEditPropertyChain& PropertyChain)
+{
+	const UCharacterWardrobeTool* WardrobeTool = WardrobeToolWeak.Get();
+	UCharacterWardrobeItemState* ItemState = Cast<UCharacterWardrobeItemState>(Object);
+	const bool bIsDisplayedItem = WardrobeTool && ItemState && WardrobeTool->ItemStates.Contains(ItemState);
+	if (!bIsDisplayedItem)
+	{
+		return;
+	}
+
+	EditedParameterNames.Remove(ItemState);
+	const UPropertyBag* BagStruct = ItemState->InstanceParameters.GetPropertyBagStruct();
+	if (!BagStruct)
+	{
+		return;
+	}
+
+	for (const FProperty* Property : PropertyChain)
+	{
+		const FPropertyBagPropertyDesc* Desc = ItemState->InstanceParameters.FindPropertyDescByName(Property->GetFName());
+		const bool bIsBagEntry = Desc && Desc->CachedProperty == Property;
+		if (bIsBagEntry)
+		{
+			EditedParameterNames.Add(ItemState, Desc->Name);
+			break;
+		}
+	}
+}
+
 void SCharacterWardrobeDetailsView::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
 {
 	// This delegate reports every property change in the editor, so ignore anything that isn't one of the
 	// item states this view is currently showing.
 	UCharacterWardrobeTool* WardrobeTool = WardrobeToolWeak.Get();
 	UCharacterWardrobeItemState* ItemState = Cast<UCharacterWardrobeItemState>(Object);
-	if (!WardrobeTool || !ItemState || !WardrobeTool->ItemStates.Contains(ItemState))
+	const bool bIsDisplayedItem = WardrobeTool && ItemState && WardrobeTool->ItemStates.Contains(ItemState);
+	if (!bIsDisplayedItem)
 	{
+		EditedParameterNames.Remove(Object);
 		return;
 	}
 
 	const FMetaHumanPaletteItemKey Key = ResolveItemKey(*ItemState);
 	if (Key.IsNull())
 	{
+		EditedParameterNames.Remove(ItemState);
 		return;
 	}
 
 	FInstancedPropertyBag ChangedParameter;
 	FName ChangedParameterName;
-	if (!BuildChangedParameterBag(*ItemState, PropertyChangedEvent, ChangedParameter, ChangedParameterName))
+	const bool bHasChangedParameter = BuildChangedParameterBag(*ItemState, PropertyChangedEvent, ChangedParameter, ChangedParameterName);
+	if (!bHasChangedParameter)
 	{
+		EditedParameterNames.Remove(ItemState);
 		return;
 	}
 
@@ -276,6 +317,7 @@ void SCharacterWardrobeDetailsView::OnObjectPropertyChanged(UObject* Object, FPr
 	if (!bIsInteractive)
 	{
 		ParameterEditTransaction.Reset();
+		EditedParameterNames.Remove(ItemState);
 	}
 }
 
@@ -287,28 +329,17 @@ bool SCharacterWardrobeDetailsView::BuildChangedParameterBag(const UCharacterWar
 		return false;
 	}
 
-	// Resolve the bag entry that owns the edited leaf property. PropertyChangedEvent.MemberProperty is the
-	// InstanceParameters FStructProperty itself (the bag lives inside one struct member), so it identifies
-	// which bag, not which entry. PropertyChangedEvent.Property is the actual
-	// edited leaf: for an atomic edit it is the bag entry's own property, matched directly; for a struct
-	// sub-edit (e.g. FLinearColor.R) it is owned by the entry's struct type instead.
-	const FProperty* LeafProperty = PropertyChangedEvent.Property;
-	const UStruct* LeafOwnerStruct = LeafProperty->GetOwnerStruct();
-
-	const FPropertyBagPropertyDesc* BagEntryDesc = BagStruct->GetPropertyDescs().FindByPredicate(
-		[LeafProperty, LeafOwnerStruct](const FPropertyBagPropertyDesc& Desc)
-		{
-			if (!Desc.CachedProperty)
-			{
-				return false;
-			}
-			if (Desc.CachedProperty == LeafProperty)
-			{
-				return true;
-			}
-			const FStructProperty* DescStructProperty = CastField<FStructProperty>(Desc.CachedProperty);
-			return DescStructProperty && LeafOwnerStruct == DescStructProperty->Struct;
-		});
+	// Leaf struct types are shared by multiple parameters. Only the pre-edit chain identifies which
+	// bag entry owns a nested texture/selection edit; matching the leaf's owner type is ambiguous.
+	const FName* EditedParameterName = EditedParameterNames.Find(&ItemState);
+	const FPropertyBagPropertyDesc* BagEntryDesc = EditedParameterName
+		? ItemState.InstanceParameters.FindPropertyDescByName(*EditedParameterName)
+		: nullptr;
+	if (!BagEntryDesc)
+	{
+		const FProperty* LeafProperty = PropertyChangedEvent.Property;
+		BagEntryDesc = Algo::FindBy(BagStruct->GetPropertyDescs(), LeafProperty, &FPropertyBagPropertyDesc::CachedProperty);
+	}
 
 	if (!BagEntryDesc || !BagEntryDesc->CachedProperty)
 	{

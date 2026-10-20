@@ -114,20 +114,23 @@ public:
 	/** True when the property bag declares a non-empty schema. */
 	UE_API bool IsPropertyBagBacked() const;
 
+	/** Migrates an existing state to this config's schema and reconciles named custom texture entries, preserving overrides for retained names. Returns true if changed. */
+	UE_API bool ReconcileState(FInstancedPropertyBag& InOutState) const;
+
 	/** The schema struct (property bag's generated struct), or null when empty. Single point for schema reads. */
-	const UScriptStruct* GetPropertiesStruct() const;
+	UE_API const UScriptStruct* GetPropertiesStruct() const;
 
 	/** True if InStruct maps as a whole value (e.g. FLinearColor) rather than a grouping struct to descend into. */
 	UE_API static bool IsLeafValueStruct(const UScriptStruct* InStruct);
 
-	/** Every schema leaf, as candidates for a direct mapping's PropertyName combobox (no filtering). */
-	TArray<FName> GetPropertyOptions() const;
+	/** Schema leaves for a direct mapping's PropertyName combobox, excluding dedicated texture-selection states. */
+	UE_API TArray<FName> GetPropertyOptions() const;
 
 	/** Float/double leaves -- the only properties a UV channel can drive. */
 	TArray<FName> GetScalarFloatOptions() const;
 
-	/** Leaves eligible to drive a texture selection: those tagged "TextureSelection", else every leaf. */
-	TArray<FName> GetTextureSelectionOptions() const;
+	/** Scalar FCharacterMaterialEditTextureSelectionState properties, including dot-separated paths within grouping structs. */
+	UE_API TArray<FName> GetTextureSelectionOptions() const;
 
 private:
 #if WITH_EDITOR

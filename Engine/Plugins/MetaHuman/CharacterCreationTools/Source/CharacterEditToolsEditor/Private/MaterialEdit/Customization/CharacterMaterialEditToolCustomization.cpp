@@ -37,6 +37,7 @@
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 
 #define LOCTEXT_NAMESPACE "CharacterMaterialEditToolCustomization"
 
@@ -161,7 +162,32 @@ namespace
 			}
 
 			const FStructProperty* ChildStructProperty = CastField<FStructProperty>(ChildProperty);
-			if (FCharacterMaterialEditParameterDetails::IsGroupingProperty(ChildProperty))
+			if (ChildStructProperty && ChildStructProperty->Struct == FCharacterMaterialEditTextureSelectionState::StaticStruct())
+			{
+				IDetailGroup* StateParentGroup = PropertyGroup;
+				if (!bUsesHierarchy && !StateParentGroup)
+				{
+					const FName CategoryName = FObjectEditorUtils::GetCategoryFName(ChildProperty);
+					if (!CategoryName.IsNone())
+					{
+						IDetailGroup*& CategoryGroup = CategoryGroups.FindOrAdd(CategoryName);
+						if (!CategoryGroup)
+						{
+							const bool bStartExpanded = true;
+							CategoryGroup = &ChildBuilder.AddGroup(CategoryName, FObjectEditorUtils::GetCategoryText(ChildProperty), bStartExpanded);
+						}
+						StateParentGroup = CategoryGroup;
+					}
+				}
+
+				if (ParameterDetails.AddTypedTextureSelectionState(ChildBuilder, StateParentGroup,
+					ChildHandle.ToSharedRef(), FName(*MakeLeafPath(ChildProperty))))
+				{
+					return;
+				}
+			}
+
+			if (ChildStructProperty && FCharacterMaterialEditParameterDetails::IsGroupingProperty(ChildProperty))
 			{
 				// Render the grouping struct as an expandable group and recurse, so its leaf rows still pass
 				// through OnChildRowAdded (the default AddProperty path would hide them inside a nested block).

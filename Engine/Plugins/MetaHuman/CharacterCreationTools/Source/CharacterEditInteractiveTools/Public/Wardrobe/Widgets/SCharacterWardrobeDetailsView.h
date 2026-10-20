@@ -4,11 +4,14 @@
 
 // Core
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 // CoreUObject
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -18,6 +21,7 @@
 
 #define UE_API CHARACTEREDITINTERACTIVETOOLS_API
 
+class FEditPropertyChain;
 class FScopedTransaction;
 class IDetailsView;
 class SVerticalBox;
@@ -80,6 +84,9 @@ private:
 	 */
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 
+	/** Capture the exact bag entry before nested edits lose their property-chain context. */
+	void OnPreObjectPropertyChanged(UObject* Object, const FEditPropertyChain& PropertyChain);
+
 	/**
 	 * Builds a single-property bag holding the edited parameter's current value, so only that parameter becomes
 	 * an override and its siblings keep their assembly defaults. False if the edit doesn't map to a bag entry.
@@ -100,6 +107,9 @@ private:
 
 	/** The per-item detail views, kept alive for the lifetime of the current panel set. */
 	TArray<TSharedPtr<IDetailsView>> DetailViews;
+
+	/** Parameter identity retained across interactive post-change events, without borrowing bag memory. */
+	TMap<FObjectKey, FName> EditedParameterNames;
 
 	/** The parameter bag layout each detail view was built for, parallel to DetailViews. */
 	TArray<TWeakObjectPtr<const UPropertyBag>> BoundParameterLayouts;

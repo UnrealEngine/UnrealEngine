@@ -8,13 +8,18 @@
 
 #include "MaterialEdit/Customization/CharacterMaterialEditHierarchyDetails.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "IDetailChildrenBuilder.h"
+#include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
 
+#include "Algo/Reverse.h"
 #include "Templates/Function.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
@@ -52,78 +57,237 @@ namespace UE::CharacterEditPipelineTools::Private
 		return NumChildren > 0;
 	}
 
-	/**
-	 * Exports the item's assembly default for the row's property. Unset when the item has no default for that
-	 * property, or one of a different type, in which case there is nothing meaningful to reset to.
-	 */
+	/** Builds the property-bag source path from the owning bag field through nested struct properties. */
+	static FName GetSourcePath(const TSharedPtr<IPropertyHandle>& Handle)
+	{
+		TArray<const FProperty*> Properties;
+		for (TSharedPtr<IPropertyHandle> CurrentHandle = Handle; CurrentHandle.IsValid(); CurrentHandle = CurrentHandle->GetParentHandle())
+		{
+			if (const FProperty* Property = CurrentHandle->GetProperty())
+			{
+				Properties.Add(Property);
+			}
+		}
+		Algo::Reverse(Properties);
+
+		FName Path = NAME_None;
+		bool bFoundBagProperty = false;
+		for (const FProperty* Property : Properties)
+		{
+			if (!bFoundBagProperty)
+			{
+				bFoundBagProperty = Cast<UPropertyBag>(Property->GetOwnerStruct()) != nullptr;
+			}
+			if (bFoundBagProperty)
+			{
+				Path = FCharacterMaterialEditParameterDetails::MakePath(Path, Property);
+			}
+		}
+		return Path;
+	}
+
+	/** Returns whether a nested grouping struct contains any visible, non-merged source leaves. */
+	static bool HasVisibleDisplayLeaves(
+		const TSharedPtr<IPropertyHandle>& Handle,
+		const FCharacterMaterialEditParameterDetails& ParameterDetails,
+		const FCharacterMaterialHierarchyDetails& HierarchyDetails)
+	{
+		const FProperty* Property = Handle.IsValid() && Handle->IsValidHandle() ? Handle->GetProperty() : nullptr;
+		if (!Property)
+		{
+			return false;
+		}
+
+		if (FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property))
+		{
+			uint32 NumChildren = 0;
+			Handle->GetNumChildren(NumChildren);
+			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+			{
+				const bool bHasVisibleChild = HasVisibleDisplayLeaves(
+					Handle->GetChildHandle(ChildIndex), ParameterDetails, HierarchyDetails);
+				if (bHasVisibleChild)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		const FName Path = GetSourcePath(Handle);
+		return HierarchyDetails.ShouldShowProperty(Path) && !ParameterDetails.IsMerged(Path);
+	}
+
+	/** Matches custom textures by name; other array entries retain index-based defaults. */
+	static int32 FindDefaultArrayIndex(
+		FScriptArrayHelper& DefaultArray,
+		const FArrayProperty* ArrayProperty,
+		const TSharedPtr<IPropertyHandle>& ArrayElementHandle,
+		int32 FallbackIndex)
+	{
+		const TSharedPtr<IPropertyHandle> TextureNameHandle = ArrayElementHandle->GetChildHandle(
+			GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditCustomTexture, TextureName));
+		FName TextureName = NAME_None;
+		const bool bHasTextureName = TextureNameHandle.IsValid()
+			&& TextureNameHandle->GetValue(TextureName) == FPropertyAccess::Success
+			&& !TextureName.IsNone();
+		if (!bHasTextureName)
+		{
+			return FallbackIndex;
+		}
+
+		const FStructProperty* ElementStruct = CastField<FStructProperty>(ArrayProperty->Inner);
+		if (!ElementStruct || ElementStruct->Struct != FCharacterMaterialEditCustomTexture::StaticStruct())
+		{
+			return FallbackIndex;
+		}
+
+		const FNameProperty* DefaultTextureName = FindFProperty<FNameProperty>(
+			ElementStruct->Struct, GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditCustomTexture, TextureName));
+		if (!DefaultTextureName)
+		{
+			return FallbackIndex;
+		}
+
+		for (int32 Index = 0; Index < DefaultArray.Num(); ++Index)
+		{
+			const void* ElementValue = DefaultArray.GetRawPtr(Index);
+			const FName DefaultTextureNameValue = DefaultTextureName->GetPropertyValue(
+				DefaultTextureName->ContainerPtrToValuePtr<void>(ElementValue));
+			if (DefaultTextureNameValue == TextureName)
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** Resolves an assembly default by walking from the property handle to its owning bag field. */
 	static TOptional<FString> GetDefaultValueAsString(
 		const TSharedPtr<IPropertyHandle>& InRowHandle,
 		const TWeakObjectPtr<UCharacterWardrobeItemState>& InItemState)
 	{
 		TOptional<FString> Value;
-
 		const UCharacterWardrobeItemState* ItemState = InItemState.Get();
-		if (!ItemState || !InRowHandle.IsValid())
+		if (!ItemState || !InRowHandle.IsValid() || !InRowHandle->IsValidHandle())
 		{
 			return Value;
+		}
+
+		TArray<TSharedPtr<IPropertyHandle>> HandlePath;
+		for (TSharedPtr<IPropertyHandle> CurrentHandle = InRowHandle; CurrentHandle.IsValid(); CurrentHandle = CurrentHandle->GetParentHandle())
+		{
+			HandlePath.Add(CurrentHandle);
+		}
+		Algo::Reverse(HandlePath);
+
+		const FInstancedPropertyBag& DefaultValues = ItemState->DefaultValues;
+		int32 RootIndex = INDEX_NONE;
+		const FPropertyBagPropertyDesc* RootDesc = nullptr;
+		for (int32 Index = 0; Index < HandlePath.Num(); ++Index)
+		{
+			const FProperty* Property = HandlePath[Index].IsValid() ? HandlePath[Index]->GetProperty() : nullptr;
+			if (!Property || !Cast<UPropertyBag>(Property->GetOwnerStruct()))
+			{
+				continue;
+			}
+			const FPropertyBagPropertyDesc* Desc = DefaultValues.FindPropertyDescByName(Property->GetFName());
+			const bool bMatchesRootProperty = Desc && Desc->CachedProperty && Desc->CachedProperty->SameType(Property);
+			if (bMatchesRootProperty)
+			{
+				RootIndex = Index;
+				RootDesc = Desc;
+				break;
+			}
+		}
+		if (RootIndex == INDEX_NONE || !RootDesc || !RootDesc->CachedProperty)
+		{
+			return Value;
+		}
+
+		const FProperty* DefaultProperty = RootDesc->CachedProperty;
+		const void* DefaultMemory = DefaultValues.GetValue().GetMemory();
+		if (!DefaultMemory)
+		{
+			return Value;
+		}
+		const void* DefaultValue = DefaultProperty->ContainerPtrToValuePtr<void>(DefaultMemory);
+		for (int32 Index = RootIndex + 1; Index < HandlePath.Num(); ++Index)
+		{
+			const TSharedPtr<IPropertyHandle>& CurrentHandle = HandlePath[Index];
+			if (!CurrentHandle.IsValid() || !CurrentHandle->IsValidHandle())
+			{
+				return Value;
+			}
+
+			const int32 ArrayIndex = CurrentHandle->GetIndexInArray();
+			if (ArrayIndex != INDEX_NONE)
+			{
+				const FArrayProperty* ArrayProperty = Index > 0
+					? CastField<FArrayProperty>(HandlePath[Index - 1]->GetProperty())
+					: nullptr;
+				if (!ArrayProperty || !DefaultValue)
+				{
+					return Value;
+				}
+				FScriptArrayHelper DefaultArray(ArrayProperty, DefaultValue);
+				const int32 DefaultIndex = FindDefaultArrayIndex(DefaultArray, ArrayProperty, CurrentHandle, ArrayIndex);
+				if (!DefaultArray.IsValidIndex(DefaultIndex))
+				{
+					return Value;
+				}
+				DefaultValue = DefaultArray.GetRawPtr(DefaultIndex);
+				DefaultProperty = ArrayProperty->Inner;
+			}
+			else
+			{
+				DefaultProperty = CurrentHandle->GetProperty();
+				if (!DefaultProperty || !DefaultValue)
+				{
+					return Value;
+				}
+				DefaultValue = DefaultProperty->ContainerPtrToValuePtr<void>(DefaultValue);
+			}
 		}
 
 		const FProperty* RowProperty = InRowHandle->GetProperty();
-		if (!RowProperty)
+		const bool bHasCompatibleDefault = RowProperty && DefaultProperty && DefaultProperty->SameType(RowProperty) && DefaultValue;
+		if (!bHasCompatibleDefault)
 		{
 			return Value;
 		}
 
-		const FInstancedPropertyBag& DefaultValues = ItemState->DefaultValues;
-
-		const FPropertyBagPropertyDesc* DefaultDesc = DefaultValues.FindPropertyDescByName(RowProperty->GetFName());
-		if (!DefaultDesc || !DefaultDesc->CachedProperty
-			|| !DefaultDesc->CachedProperty->SameType(RowProperty))
-		{
-			return Value;
-		}
-
-		const FProperty* DefaultProperty = DefaultDesc->CachedProperty;
-		const void* DefaultValuePtr = DefaultProperty->ContainerPtrToValuePtr<void>(DefaultValues.GetValue().GetMemory());
-
-		FString DefaultValue;
-		DefaultProperty->ExportTextItem_Direct(DefaultValue, DefaultValuePtr, nullptr, nullptr, PPF_None);
-
-		return DefaultValue;
+		FString DefaultText;
+		DefaultProperty->ExportTextItem_Direct(DefaultText, DefaultValue, nullptr, nullptr, PPF_None);
+		return DefaultText;
 	}
 
-	/** Drives the row's reset affordance: shown only while the value differs from the item's assembly default. */
+	/** Drives the row's reset affordance: shown only while the value differs from its assembly default. */
 	static bool CanResetToDefault(
 		TSharedPtr<IPropertyHandle> InRowHandle,
 		TWeakObjectPtr<UCharacterWardrobeItemState> InItemState)
 	{
 		const TOptional<FString> DefaultValue = GetDefaultValueAsString(InRowHandle, InItemState);
-		if (!DefaultValue.IsSet())
+		if (!DefaultValue.IsSet() || !InRowHandle.IsValid())
 		{
 			return false;
 		}
 
 		FString CurrentValue;
-		if (InRowHandle->GetValueAsFormattedString(CurrentValue) != FPropertyAccess::Success)
-		{
-			return false;
-		}
-
-		return DefaultValue.GetValue() != CurrentValue;
+		return InRowHandle->GetValueAsFormattedString(CurrentValue) == FPropertyAccess::Success
+			&& DefaultValue.GetValue() != CurrentValue;
 	}
 
-	/** Writes the item's assembly default back into the row. */
+	/** Writes the item's assembly default back through the property handle. */
 	static void ResetToDefault(
 		TSharedPtr<IPropertyHandle> InRowHandle,
 		TWeakObjectPtr<UCharacterWardrobeItemState> InItemState)
 	{
 		const TOptional<FString> DefaultValue = GetDefaultValueAsString(InRowHandle, InItemState);
-		if (DefaultValue.IsSet())
+		if (DefaultValue.IsSet() && InRowHandle.IsValid())
 		{
-			// Writing through the handle puts this on the same path as a hand-edit, so the view's property-changed
-			// handler commits it through the tool: the override survives, now holding the default value. Clearing
-			// the override instead would be closer to the affordance's usual meaning, but the parameter would then
-			// read as unset until the next assembly repopulated it.
+			// The override remains explicit, but now holds the assembly value; clearing it would leave it unset until
+			// assembly.
 			InRowHandle->SetValueFromFormattedString(DefaultValue.GetValue());
 		}
 	}
@@ -214,7 +378,8 @@ void FCharacterWardrobeParameterOverridesDetails::AddChildRows(
 	{
 		VisibleProperties = FilteredProperties;
 	}
-	HierarchyDetails->UpdatePropertyCounts(ChildProperties, VisibleProperties, /*bFilterNestedProperties*/ false);
+	const bool bFilterNestedProperties = true;
+	HierarchyDetails->UpdatePropertyCounts(ChildProperties, VisibleProperties, bFilterNestedProperties);
 	PrepareMaterialControls(VisibleProperties);
 
 	if (bUsesHierarchy)
@@ -226,20 +391,91 @@ void FCharacterWardrobeParameterOverridesDetails::AddChildRows(
 			},
 			[this](TSharedPtr<IPropertyHandle> Handle)
 			{
-				return Handle.IsValid() && Handle->GetProperty() && !ParameterDetails.IsMerged(Handle->GetProperty()->GetFName());
+				return UE::CharacterEditPipelineTools::Private::HasVisibleDisplayLeaves(Handle, ParameterDetails, *HierarchyDetails);
 			});
 	}
 	else
 	{
 		VisibleProperties.RemoveAll([this](const TSharedPtr<IPropertyHandle>& Handle)
 		{
-			return !Handle.IsValid() || !Handle->GetProperty() || ParameterDetails.IsMerged(Handle->GetProperty()->GetFName());
+			return !UE::CharacterEditPipelineTools::Private::HasVisibleDisplayLeaves(Handle, ParameterDetails, *HierarchyDetails);
 		});
 		// Match the fixed-layout bag's no-hierarchy fallback, after excluding merged channels.
 		FInstancedStructDataDetails::AddChildRows(ChildBuilder, VisibleProperties);
 	}
 
 	ParameterDetails.Reset();
+}
+
+void FCharacterWardrobeParameterOverridesDetails::AddChildRow(
+	IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup)
+{
+	if (!ChildHandle.IsValid() || !ChildHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	const FProperty* Property = ChildHandle->GetProperty();
+	if (!Property)
+	{
+		return;
+	}
+
+	const FName Path = UE::CharacterEditPipelineTools::Private::GetSourcePath(ChildHandle);
+	const bool bIsGroupingProperty = FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property);
+	const bool bShouldDisplayLeaf = !bIsGroupingProperty
+		&& HierarchyDetails->ShouldShowProperty(Path) && !ParameterDetails.IsMerged(Path);
+	if (!bIsGroupingProperty && !bShouldDisplayLeaf)
+	{
+		return;
+	}
+
+	const bool bAddedTypedTextureSelectionState = ParameterDetails.AddTypedTextureSelectionState(
+		ChildBuilder, PropertyGroup, ChildHandle.ToSharedRef(), Path, MakePropertyResetFactory());
+	if (bAddedTypedTextureSelectionState)
+	{
+		return;
+	}
+
+	if (bIsGroupingProperty)
+	{
+		uint32 NumChildren = 0;
+		ChildHandle->GetNumChildren(NumChildren);
+		if (NumChildren > 0)
+		{
+			const bool bHasVisibleLeaves = UE::CharacterEditPipelineTools::Private::HasVisibleDisplayLeaves(
+				ChildHandle, ParameterDetails, *HierarchyDetails);
+			if (!bHasVisibleLeaves)
+			{
+				return;
+			}
+
+			const bool bStartExpanded = true;
+			IDetailGroup& NestedGroup = PropertyGroup
+				? PropertyGroup->AddGroup(Path, ChildHandle->GetPropertyDisplayName(), bStartExpanded)
+				: ChildBuilder.AddGroup(Path, ChildHandle->GetPropertyDisplayName(), bStartExpanded);
+			IDetailPropertyRow& GroupHeaderRow = NestedGroup.HeaderProperty(ChildHandle.ToSharedRef());
+			GroupHeaderRow.OverrideResetToDefault(MakePropertyResetFactory()(ChildHandle.ToSharedRef()));
+			const bool bShowGroupingChildren = false;
+			GroupHeaderRow.CustomWidget(bShowGroupingChildren)
+				.NameContent()
+				[
+					ChildHandle->CreatePropertyNameWidget()
+				];
+			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+			{
+				AddChildRow(ChildBuilder, ChildHandle->GetChildHandle(ChildIndex), &NestedGroup);
+			}
+			return;
+		}
+	}
+
+	if (!HierarchyDetails->ShouldShowProperty(Path) || ParameterDetails.IsMerged(Path))
+	{
+		return;
+	}
+
+	FInstancedStructDataDetails::AddChildRow(ChildBuilder, ChildHandle, PropertyGroup);
 }
 
 void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropertyRow& InChildRow)
@@ -251,16 +487,15 @@ void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropert
 	}
 
 	const FProperty* Property = RowHandle->GetProperty();
-	const FName Path = Property ? Property->GetFName() : NAME_None;
+	const FName Path = UE::CharacterEditPipelineTools::Private::GetSourcePath(RowHandle);
 	const FName PairedPath = ParameterDetails.GetPairedPath(Path);
-	if (!PairedPath.IsNone() && ParameterDetails.CustomizeRow(InChildRow, Path, MakeUVResetFactory(), /*bClampUVToUIRange*/ true))
+	const bool bCustomizedUVRow = !PairedPath.IsNone()
+		&& ParameterDetails.CustomizeRow(InChildRow, Path, MakeUVResetFactory(), /*bClampUVToUIRange*/ true);
+	if (bCustomizedUVRow)
 	{
 		HierarchyDetails->AddUnmappedWarning(InChildRow, Path, PairedPath);
 		return;
 	}
-
-	// Texture widgets retain the host's assembly-default reset override below.
-	ParameterDetails.CustomizeRow(InChildRow, Path, MakeUVResetFactory(), /*bClampUVToUIRange*/ true);
 
 	// Incomplete, filtered, ambiguous, or missing-texture pairs remain ordinary editable rows.
 	// Preplanning ensures each emitted row receives exactly one reset override.
@@ -268,13 +503,10 @@ void FCharacterWardrobeParameterOverridesDetails::OnChildRowAdded(IDetailPropert
 		FResetToDefaultOverride::Create(
 			TAttribute<bool>::CreateStatic(&UE::CharacterEditPipelineTools::Private::CanResetToDefault, RowHandle, ItemState),
 			FSimpleDelegate::CreateStatic(&UE::CharacterEditPipelineTools::Private::ResetToDefault, RowHandle, ItemState)));
-	// A grouping row remains intact if any descendant is mapped; nested reset semantics stay unchanged.
-	if (Property && UE::CharacterEditPipelineTools::Private::AllSourceLeavesMatch(RowHandle, FString(), [this](FName SourcePath)
-		{
-			return HierarchyDetails->IsPropertyUnmapped(SourcePath);
-		}))
+	if (Property && !FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property)
+		&& HierarchyDetails->IsPropertyUnmapped(Path))
 	{
-		HierarchyDetails->AddUnmappedWarning(InChildRow, Property->GetFName());
+		HierarchyDetails->AddUnmappedWarning(InChildRow, Path);
 	}
 }
 
@@ -282,18 +514,31 @@ void FCharacterWardrobeParameterOverridesDetails::PrepareMaterialControls(
 	const TArray<TSharedPtr<IPropertyHandle>>& VisibleProperties)
 {
 	TArray<FCharacterMaterialEditParameterDetails::FMaterialParameterProperty> Leaves;
-	for (const TSharedPtr<IPropertyHandle>& Handle : VisibleProperties)
-	{
-		const FProperty* Property = Handle.IsValid() && Handle->IsValidHandle() ? Handle->GetProperty() : nullptr;
-		if (Property && !FCharacterMaterialEditParameterDetails::IsGroupingProperty(Property)
-			&& HierarchyDetails->ShouldShowProperty(Property->GetFName()))
+	FCharacterMaterialEditParameterDetails::CollectVisibleParameterProperties(
+		VisibleProperties, Leaves,
+		[this](FName Path)
 		{
-			Leaves.Add({Property->GetFName(), Handle});
-		}
-	}
-	// Keep native grouping rows and their parent reset. Wardrobe write-back does not resolve arbitrary
-	// nested handles; only emitted bag leaves (including flat dotted names) participate in shared controls.
+			return HierarchyDetails->ShouldShowProperty(Path);
+		});
 	ParameterDetails.Prepare(GetMappingConfig(), Leaves);
+}
+
+FCharacterMaterialEditParameterDetails::FMakePropertyReset FCharacterWardrobeParameterOverridesDetails::MakePropertyResetFactory() const
+{
+	namespace Private = UE::CharacterEditPipelineTools::Private;
+	return [WeakItemState = ItemState](const TSharedRef<IPropertyHandle>& Handle)
+	{
+		const TSharedPtr<IPropertyHandle> SharedHandle = Handle;
+		return FResetToDefaultOverride::Create(
+			TAttribute<bool>::CreateLambda([SharedHandle, WeakItemState]()
+			{
+				return Private::CanResetToDefault(SharedHandle, WeakItemState);
+			}),
+			FSimpleDelegate::CreateLambda([SharedHandle, WeakItemState]()
+			{
+				Private::ResetToDefault(SharedHandle, WeakItemState);
+			}));
+	};
 }
 
 FCharacterMaterialEditParameterDetails::FMakeUVReset FCharacterWardrobeParameterOverridesDetails::MakeUVResetFactory() const

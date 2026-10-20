@@ -24,6 +24,7 @@ class UMaterialInstanceDynamic;
 class UCharacterMaterialEditConfig;
 class UCharacterMaterialEditConfigSet;
 class UTexture;
+struct FCharacterMaterialEditTextureSelectionState;
 
 /** One concrete material target. The host owns the material's lifetime. */
 USTRUCT()
@@ -56,8 +57,8 @@ struct FCharacterMaterialEditApplyContext
 	/** Reads a dot-path property as float (bool -> 0/1, double -> float). False when unresolved or non-scalar. */
 	UE_API bool TryReadScalar(FName InName, float& OutValue) const;
 
-	/** Reads a dot-path byte-backed property (a byte, or an enum with a byte base). False when unresolved or wider. */
-	UE_API bool TryReadByte(FName InName, uint8& OutValue) const;
+	/** Reads a typed selection state. OutState borrows StateView memory and is null on failure. */
+	UE_API bool TryReadTextureSelectionState(FName InName, const FCharacterMaterialEditTextureSelectionState*& OutState) const;
 
 	/** Reads a dot-path FLinearColor property. False when unresolved or not an FLinearColor. */
 	UE_API bool TryReadColor(FName InName, FLinearColor& OutColor) const;

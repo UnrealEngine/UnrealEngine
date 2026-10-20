@@ -16,6 +16,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -64,8 +65,30 @@ void STextureSelectionComboBox::Construct(const FArguments& InArgs, TConstArrayV
 			.WidthOverride(ButtonThumbnailSize)
 			.HeightOverride(ButtonThumbnailSize)
 			[
-				SNew(SImage)
-				.Image(this, &STextureSelectionComboBox::GetSelectedBrush)
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(this, &STextureSelectionComboBox::GetSelectedBrush)
+				]
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this]()
+					{
+						return GetLabelForIndex(SelectedIndex.Get(0));
+					})
+					.Visibility_Lambda([this]()
+					{
+						const int32 Index = SelectedIndex.Get(0);
+						return Thumbnails.IsValidIndex(Index) && !Thumbnails[Index].IsValid()
+							? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+					.Justification(ETextJustify::Center)
+					.WrapTextAt(ButtonThumbnailSize)
+				]
 			]
 		]
 	];

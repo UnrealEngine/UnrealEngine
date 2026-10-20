@@ -43,6 +43,7 @@ public:
 protected:
 	//~Begin FPropertyBagInstanceDataDetails interface
 	virtual void AddChildRows(IDetailChildrenBuilder& ChildBuilder, const TArray<TSharedPtr<IPropertyHandle>>& ChildProperties) override;
+	virtual void AddChildRow(IDetailChildrenBuilder& ChildBuilder, TSharedPtr<IPropertyHandle> ChildHandle, IDetailGroup* PropertyGroup) override;
 	virtual void OnChildRowAdded(IDetailPropertyRow& InChildRow) override;
 	//~End FPropertyBagInstanceDataDetails interface
 
@@ -55,6 +56,7 @@ private:
 	void PrepareMaterialControls(const TArray<TSharedPtr<IPropertyHandle>>& VisibleProperties);
 
 	FCharacterMaterialEditParameterDetails::FMakeUVReset MakeUVResetFactory() const;
+	FCharacterMaterialEditParameterDetails::FMakePropertyReset MakePropertyResetFactory() const;
 
 	/** The item state owning both the overrides being edited and the assembly defaults they reset to. */
 	TWeakObjectPtr<UCharacterWardrobeItemState> ItemState;

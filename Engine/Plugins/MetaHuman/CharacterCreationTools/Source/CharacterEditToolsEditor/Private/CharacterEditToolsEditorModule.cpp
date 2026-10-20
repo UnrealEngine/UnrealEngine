@@ -66,6 +66,10 @@ public:
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialEditTextureSelectionMappingCustomization::MakeInstance));
 
 		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FCharacterMaterialCustomTextureBinding::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialCustomTextureBindingCustomization::MakeInstance));
+
+		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FCharacterMaterialTextureSelection::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCharacterMaterialTextureSelectionCustomization::MakeInstance));
 
@@ -90,6 +94,7 @@ public:
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditDirectMapping::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditUVMapping::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialEditTextureSelectionMapping::StaticStruct()->GetFName());
+				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialCustomTextureBinding::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterMaterialTextureSelection::StaticStruct()->GetFName());
 				PropertyModule->UnregisterCustomPropertyTypeLayout(FCharacterEditViewportProfile::StaticStruct()->GetFName());
 			}

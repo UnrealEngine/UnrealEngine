@@ -7,7 +7,6 @@
 #include "Math/Color.h"
 
 // CoreUObject
-#include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
 
 // Engine
@@ -16,6 +15,7 @@
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditMapping)
 
@@ -29,7 +29,7 @@ namespace
 	static const FProperty* ResolvePropertyPath(FConstStructView InStructView, FName InName, const void*& OutContainer)
 	{
 		const UScriptStruct* Struct = InStructView.GetScriptStruct();
-		if (!Struct)
+		if (!Struct || !InStructView.GetMemory())
 		{
 			return nullptr;
 		}
@@ -43,7 +43,7 @@ namespace
 		while (PathString.Split(TEXT("."), &Segment, &Remainder))
 		{
 			const FStructProperty* StructProperty = CastField<FStructProperty>(Struct->FindPropertyByName(FName(*Segment)));
-			if (!StructProperty)
+			if (!StructProperty || StructProperty->ArrayDim != 1)
 			{
 				return nullptr;
 			}
@@ -109,41 +109,18 @@ bool FCharacterMaterialEditApplyContext::TryReadScalar(FName InName, float& OutV
 	return false;
 }
 
-bool FCharacterMaterialEditApplyContext::TryReadByte(FName InName, uint8& OutValue) const
+bool FCharacterMaterialEditApplyContext::TryReadTextureSelectionState(FName InName, const FCharacterMaterialEditTextureSelectionState*& OutState) const
 {
+	OutState = nullptr;
 	const void* Container = nullptr;
-	const FProperty* Property = ResolvePropertyPath(StateView, InName, Container);
-	if (!Property)
+	const FStructProperty* Property = CastField<FStructProperty>(ResolvePropertyPath(StateView, InName, Container));
+	if (!Property || Property->ArrayDim != 1 || Property->Struct != FCharacterMaterialEditTextureSelectionState::StaticStruct())
 	{
 		return false;
 	}
 
-	if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-	{
-		OutValue = ByteProperty->GetPropertyValue_InContainer(Container);
-		return true;
-	}
-
-	// An FEnumProperty stores its value inline at its own container offset; the underlying numeric property
-	// only describes that value's width and signedness. A property bag's enum leaf takes this path, while a
-	// legacy TEnumAsByte leaf takes the FByteProperty one above.
-	if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-	{
-		// Only a byte-wide enum is supported, matching the editor's picker, which reads and writes the selection
-		// through the uint8 property-handle accessors. A wider enum is rejected rather than narrowed: a truncated
-		// value would still compare equal to some unrelated selection's PropertyValue and apply the wrong textures.
-		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
-		if (!UnderlyingProperty || UnderlyingProperty->GetElementSize() != sizeof(uint8))
-		{
-			return false;
-		}
-
-		const void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(Container);
-		OutValue = static_cast<uint8>(UnderlyingProperty->GetUnsignedIntPropertyValue(ValuePtr));
-		return true;
-	}
-
-	return false;
+	OutState = Property->ContainerPtrToValuePtr<FCharacterMaterialEditTextureSelectionState>(Container);
+	return true;
 }
 
 bool FCharacterMaterialEditApplyContext::TryReadColor(FName InName, FLinearColor& OutColor) const

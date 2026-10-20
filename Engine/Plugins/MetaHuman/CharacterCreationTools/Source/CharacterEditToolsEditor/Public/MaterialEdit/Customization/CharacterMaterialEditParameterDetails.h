@@ -14,6 +14,8 @@
 
 class FProperty;
 class FResetToDefaultOverride;
+class IDetailChildrenBuilder;
+class IDetailGroup;
 class IDetailPropertyRow;
 class IPropertyHandle;
 class UCharacterMaterialEditConfig;
@@ -31,6 +33,9 @@ public:
 	/** Invoked during row creation. Returned reset delegates must not capture transient bag memory. */
 	using FMakeUVReset = TFunction<FResetToDefaultOverride(const FMaterialParameterProperty&, const FMaterialParameterProperty&)>;
 
+	/** Optional host defaults for the typed-state header and child rows. Delegates must resolve values through handles. */
+	using FMakePropertyReset = TFunction<FResetToDefaultOverride(const TSharedRef<IPropertyHandle>&)>;
+
 	UE_API FCharacterMaterialEditParameterDetails();
 	UE_API ~FCharacterMaterialEditParameterDetails();
 
@@ -46,12 +51,15 @@ public:
 	 */
 	UE_API bool CustomizeRow(IDetailPropertyRow& Row, FName Path, const FMakeUVReset& MakeUVReset = {},
 		bool bClampUVToUIRange = false) const;
+	/** Replaces a mapped typed selection state with tool-only preset/custom controls. Returns false for other types or unmapped states. */
+	UE_API bool AddTypedTextureSelectionState(IDetailChildrenBuilder& ChildBuilder, IDetailGroup* ParentGroup,
+		TSharedRef<IPropertyHandle> StateHandle, FName Path, const FMakePropertyReset& MakePropertyReset = {}) const;
 
 	/** Matches tool struct descent, excluding leaf-value structs and static arrays. Does not descend into array/map/set properties. */
 	UE_API static bool IsGroupingProperty(const FProperty* Property);
 	UE_API static FName MakePath(FName ParentPath, const FProperty* Property);
 	UE_API static void CollectVisibleParameterProperties(const TArray<TSharedPtr<IPropertyHandle>>& Properties, TArray<FMaterialParameterProperty>& OutLeaves,
-		TFunctionRef<bool(FName)> IsVisible, FName ParentPath = NAME_None);
+		const TFunction<bool(FName)>& IsVisible = {}, FName ParentPath = NAME_None);
 	UE_API static float ReadScalar(const TSharedPtr<IPropertyHandle>& Handle);
 	UE_API static void WriteScalar(const TSharedPtr<IPropertyHandle>& Handle, float Value, bool bIsDragging);
 
