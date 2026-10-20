@@ -17,6 +17,9 @@ class UEntityPrefab;
 /**
  * Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets.
  *
+ * Every tool takes handles. They come from ListEntities or DescribeWorld with MaxEntities 0 for what is placed in the level,
+ * from ListPrefabs and GetPrefab for prefab assets, and from the class lists for what can be created.
+ *
  * A result carries Coverage only when it can be partial; one without it is complete whenever the call did not raise.
  *
  * Given entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.
@@ -65,15 +68,19 @@ public:
 	 *
 	 * @param RootEntity An entity to list under; omit to list from the root of every loaded level.
 	 *        A prefab's contents are only reachable by passing its root entity here.
-	 * @param bRecursive Whole subtree when true; immediate children when false.
 	 * @param NameFilter Case-insensitive substring matched against each entity's friendly name; empty matches all.
+	 * @param InstanceOfPrefabFilter Only the root entities of placed instances of this exact prefab; an instance of a prefab
+	 *        derived from it does not match. Omit to list every entity.
+	 * @param bRecursive Whole subtree when true, placements nested inside other prefab instances included.
+	 *        Immediate children when false.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
 	 * @return Matching entities and the pre-cap count, with the coverage of the walk: Partial with MaxResults when the
 	 *         cap dropped some, and when an entity under the root was invalid or still loading, so what hangs below it
 	 *         was not visited.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FSceneGraphEntityList ListEntities(UBaseEntity* RootEntity = nullptr, bool bRecursive = true, const FString& NameFilter = TEXT(""), int32 MaxResults = 1000) const;
+	FSceneGraphEntityList ListEntities(UBaseEntity* RootEntity = nullptr, const FString& NameFilter = TEXT(""),
+		UEntityPrefab* InstanceOfPrefabFilter = nullptr, bool bRecursive = true, int32 MaxResults = 1000) const;
 
 	/**
 	 * List the components attached to a Verse entity.
@@ -91,10 +98,11 @@ public:
 	 *
 	 * @param NameFilter Case-insensitive substring matched against each class's friendly name;
 	 *        empty matches all.
-	 * @return One entry per matching class.
+	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
+	 * @return Matching classes and the pre-cap count, Partial with MaxResults when the cap dropped some.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FSceneGraphClassList ListEntityClasses(const FString& NameFilter = TEXT("")) const;
+	FSceneGraphClassList ListEntityClasses(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
 
 	/**
 	 * List the concrete Verse component classes that can be attached (verse::component subclasses),
@@ -103,10 +111,11 @@ public:
 	 *
 	 * @param NameFilter Case-insensitive substring matched against each class's friendly name;
 	 *        empty matches all.
-	 * @return One entry per matching class.
+	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
+	 * @return Matching classes and the pre-cap count, Partial with MaxResults when the cap dropped some.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FSceneGraphClassList ListComponentClasses(const FString& NameFilter = TEXT("")) const;
+	FSceneGraphClassList ListComponentClasses(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
 
 	/**
 	 * Create a Verse entity in the current editor scene.

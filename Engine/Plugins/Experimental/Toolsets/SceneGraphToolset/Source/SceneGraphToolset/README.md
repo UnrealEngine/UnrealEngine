@@ -2,23 +2,22 @@
 name: SceneGraphToolset
 purpose: 'Editor-only, read-only inspection of Scene Graph assets, loaded entities, components, overrides and archetype relationships.'
 status: experimental
-status_remark: 'Enabled per project; all six tools declare AIAccessMode=Read.'
+status_remark: 'Enabled per project; all five tools declare AIAccessMode=Read.'
 ---
 
 ## Tools and return shapes
 
-`USceneGraphToolset` registers six AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case. `USceneGraphEditorSubsystem` (EntityEditor) holds the rest of the read surface: `ListPrefabs` lists the assets and their paths without loading them, and `DescribePrefab` and `DescribeWorld` return the prefab and world entity trees, the former with the prefab's base-prefab chain.
+`USceneGraphToolset` registers five AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case. `USceneGraphEditorSubsystem` (EntityEditor) holds the rest of the read surface: `ListPrefabs` lists the assets and their paths without loading them, `ListEntities` with `InstanceOfPrefabFilter` lists a prefab's loaded placements, and `DescribePrefab` and `DescribeWorld` return the prefab and world entity trees, the former with the prefab's base-prefab chain.
 
 | Tool | Result and scope |
 | --- | --- |
-| `ListPrefabInstances` | `Coverage`, `Instances`: loaded placements of the exact prefab class, including nested placements, with identity, root/component override counts and position. |
 | `ListInstancedMeshPopulations` | Loaded editor ISM/HISM populations, meshes/materials, instance counts, collision/bounds and an explicit entity-cost projection. |
 | `GetObjectArchetypeChain` | One already-loaded object's exact archetype chain, including intermediate templates. |
 | `GetWorldArchetypeGraph` | Exact archetype chains for loaded editor entities and requested components/subobjects. |
 | `GetPrefabArchetypeGraph` | The same graph for a prefab CDO tree; may load the requested prefab. |
 | `GetPrefabPackingContext` | Registry inheritance/dependencies, package metadata and loaded placements of the candidate or derived classes. |
 
-**Schema change:** `ListPrefabInstances` returns a named result structure instead of a bare array. Consumers must read `Instances` and check `Coverage`. MCP JSON uses lower-camel-case field names (for example `returnValue.coverage.status`, `returnValue.instances`), while reflected boolean names retain their `b` prefix.
+MCP JSON uses lower-camel-case field names (for example `returnValue.coverage.status`), while reflected boolean names retain their `b` prefix.
 
 ## Coverage contract
 

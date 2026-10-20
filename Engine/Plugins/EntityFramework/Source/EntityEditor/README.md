@@ -28,9 +28,9 @@ Every entity or prefab argument is a handle; `ListEntities`, `DescribeWorld` (wh
 | Tool | Result and scope |
 | --- | --- |
 | `DescribeWorld` | The entities placed in the loaded levels as a flat tree, from every level root or from a given placed entity. A prefab's own root is refused; `DescribePrefab` is the tool for it. `MaxEntities=0` lists the level roots with their expanded counts and no entities. |
-| `ListEntities` | Entity handles under a root, or under every loaded level root when none is given. A prefab's contents are reached by passing its root entity. Empty and Complete on a level with no Scene Graph, not an error. |
+| `ListEntities` | Entity handles under a root, or under every loaded level root when none is given. A prefab's contents are reached by passing its root entity. With `InstanceOfPrefabFilter`, only the roots of that exact prefab's placed instances, nested placements included; `DescribeWorld` on such a root with `MaxDepth=0` is its per-placement summary (override state, position, package), `GetPrefabOverrides` its local changes, and `GetPrefabForEntity` on its parent the prefab it is nested in. Empty and Complete on a level with no Scene Graph, not an error. |
 | `GetComponents` | Component handles attached to the entity. |
-| `ListEntityClasses` | Concrete `verse::entity` subclasses the editor offers, loaded classes and unloaded prefab classes together. Partial with `RegistryLoading` while the asset registry scans. |
+| `ListEntityClasses` | Concrete `verse::entity` subclasses the editor offers, loaded classes and unloaded prefab classes together, capped by `MaxResults` with the pre-cap count. Partial with `RegistryLoading` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
 | `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
 | `ListPrefabs` | Entity prefab assets in the asset registry, unsaved ones included, without loading them. Assets rather than placeable classes: a cooked plugin's prefabs exist only as generated classes, so they appear in `ListEntityClasses` and not here. |
@@ -62,7 +62,7 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 
 ## Testing
 
-- Specs live in `Private/Tests/`, registered as `SceneGraph.Entity.EditorSubsystem` and `SceneGraph.Prefabs.EditorSubsystem` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`). The `SceneGraph.` root is what the Fortnite Scene Graph presubmit runs (`FortniteGame/Build/SceneGraphBuild.xml`, substring filter). They run against the live editor subsystem and the open editor world, and create their scratch entities and prefabs through the tools themselves.
+- Specs live in `Private/Tests/`, registered as `AIAssistant.Toolsets.SceneGraph.Entity` and `AIAssistant.Toolsets.SceneGraph.Prefabs` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`): the `AIAssistant.Toolsets.` root is where every toolset's specs live, and the Fortnite Scene Graph presubmit still runs them because its `-RunTest=SceneGraph.` filters are substring matches (`FortniteGame/Build/SceneGraphBuild.xml`, `PresubmitVerse.xml`). They run against the live editor subsystem and the open editor world, and create their scratch entities and prefabs through the tools themselves.
 - `Tests/SceneGraphEditorSubsystemTestUtils.h` provides `FRaisedErrors`, which opens a script frame on the subsystem around a call so `RaiseScriptError` reports, and collects the raised descriptions. Assert tool failures through it; a direct call with no frame raises nothing and looks like success. Each spec wraps a call that must refuse in `ExpectRaise`, which registers the LogScript warning `ThrowScriptException` logs for every raise as an expected message before the call. Without that, each refusal leaves the spec "passed with warnings" on a project that does not set `bSuppressLogWarnings`, as the Verse presubmit's VersePrototypes project does not.
 
 ## Dependencies

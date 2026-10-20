@@ -12,13 +12,13 @@
 class UEntityPrefab;
 
 /**
- * Read-only inspection of the Scene Graph: placed prefab instances, instanced meshes, exact archetype chains and the
- * registry context a prefab packs in.
+ * Read-only inspection of the Scene Graph: instanced meshes, exact archetype chains and the registry context a prefab
+ * packs in.
  *
  * Prefabs are named either by full object path or by bare asset name; a bare name is resolved through the asset
  * registry and is an error when it is ambiguous. The prefab and world trees themselves are SceneGraphEditorSubsystem's
- * DescribePrefab and DescribeWorld. Every result includes Coverage; only Complete establishes absence in the
- * requested scope.
+ * DescribePrefab and DescribeWorld, and a prefab's placements are its ListEntities with InstanceOfPrefabFilter. Every
+ * result includes Coverage; only Complete establishes absence in the requested scope.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class USceneGraphToolset : public UToolsetDefinition
@@ -47,14 +47,6 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
 	static FSceneGraphInstancedMeshReport ListInstancedMeshPopulations(const FString& NameFilter, int32 MaxInstanceTransforms = 0,
 		int32 MaxPopulations = 500);
-
-	/**
-	 * Finds every placement of a prefab in the loaded levels, including placements nested inside other prefab instances.
-	 * @param PrefabNameOrPath Full object path, or bare asset name if it is unique.
-	 * @return Instance roots and coverage, including exact paths and recorded root override state.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphPrefabInstances ListPrefabInstances(const FString& PrefabNameOrPath);
 
 	/**
 	 * Follows a loaded object's exact archetype chain, including intermediate prefab templates and owning CDOs.

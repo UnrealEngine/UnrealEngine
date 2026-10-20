@@ -175,47 +175,6 @@ struct FSceneGraphInstancedMeshReport
 	bool bTruncated = false;
 };
 
-/** One placed instance of a prefab in the loaded levels. */
-USTRUCT(BlueprintType)
-struct FSceneGraphPrefabInstance
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString ClassPath;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString ArchetypePath;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString EntityPath;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString LevelPackage;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FVector WorldLocation = FVector::ZeroVector;
-
-	/** Override state of the instance root itself; HasOverrides / SubObjectsHasOverrides means the placement differs from the asset */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString OverriddenState;
-
-	/** Properties a creator changed on the instance root and its components (not on descendants); ancestors of a change and serialization bookkeeping excluded */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	int32 NumRootOverrides = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString ParentEntityPath;
-
-	/** True when an ancestor is itself a prefab instance root, i.e. this placement comes from another prefab, not the level */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bNestedInsideAnotherInstance = false;
-
-	/** The prefab of the nearest enclosing instance, when nested */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString EnclosingInstanceOfPrefab;
-};
-
 /** One unique object in an instance-to-archetype graph. IDs are local to this report. */
 USTRUCT(BlueprintType)
 struct FSceneGraphArchetypeObject
@@ -577,17 +536,4 @@ struct FSceneGraphPrefabPackingContext
 	/** Coverage limitations or failures. No safety/eligibility verdict is inferred from counts. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FString> Warnings;
-};
-
-/** Every placement of one prefab in the loaded levels, including placements nested inside other prefab instances. */
-USTRUCT(BlueprintType)
-struct FSceneGraphPrefabInstances
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FSceneGraphPrefabInstance> Instances;
 };

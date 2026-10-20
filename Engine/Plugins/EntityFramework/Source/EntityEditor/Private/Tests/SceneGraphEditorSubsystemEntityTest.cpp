@@ -26,7 +26,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FSceneGraphEditorSubsystemEntitySpec,
-	TEXT("SceneGraph.Entity.EditorSubsystem"),
+	TEXT("AIAssistant.Toolsets.SceneGraph.Entity"),
 	UE::SceneGraphEditorSubsystem::Tests::TestFlags)
 
 	void ExpectNoException()
@@ -143,7 +143,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphEntityList Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result]()
 			{
-				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("NoSuchEntity_ZZZ"));
+				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, TEXT("NoSuchEntity_ZZZ"));
 			});
 			ExpectNoException();
 			TestTrue(TEXT("No matches yields empty"), Result.Entities.IsEmpty());
@@ -168,7 +168,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphEntityList Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result]()
 			{
-				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("ToolsetPropTest"), /*MaxResults=*/ 1);
+				Result = Subsystem->ListEntities(/*RootEntity=*/ nullptr, TEXT("ToolsetPropTest"), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ true, /*MaxResults=*/ 1);
 			});
 			ExpectNoException();
 			TestEqual(TEXT("One entity is returned"), Result.Entities.Num(), 1);
@@ -250,7 +250,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				TestNotNull(TEXT("Root class is set"), Info.Root.EntityClass.Get());
 
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->ListEntities(Info.Root.Entity, /*bRecursive=*/ true, TEXT("ToolsetPropTest")).Entities; });
+				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->ListEntities(Info.Root.Entity, TEXT("ToolsetPropTest")).Entities; });
 				ExpectNoException();
 				const bool bContainsEntity = Found.ContainsByPredicate(
 					[Entity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Entity; });
@@ -413,7 +413,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphEntityList InstanceChildren;
 			RaisedErrors->CaptureErrorsIn([this, &InstanceChildren, &Instance]()
 			{
-				InstanceChildren = Subsystem->ListEntities(Instance.Entity, /*bRecursive=*/ false);
+				InstanceChildren = Subsystem->ListEntities(Instance.Entity, TEXT(""), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ false);
 				if (!InstanceChildren.Entities.IsEmpty())
 				{
 					Subsystem->SetEntityTransform(InstanceChildren.Entities[0].Entity, FTransform(FVector(100.f, 200.f, 300.f)));
@@ -625,6 +625,18 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TestFalse(TEXT("Some entity classes are listed"), Classes.IsEmpty());
 			TestFalse(TEXT("level_entity is not listed"),
 				Classes.ContainsByPredicate([&RootPath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == RootPath; }));
+		});
+
+		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		{
+			// verse::entity itself is always offered, so a zero cap always drops at least one match.
+			FSceneGraphClassList Capped;
+			RaisedErrors->CaptureErrorsIn([this, &Capped]() { Capped = Subsystem->ListEntityClasses(TEXT(""), /*MaxResults=*/ 0); });
+			ExpectNoException();
+			TestTrue(TEXT("No classes are returned"), Capped.Classes.IsEmpty());
+			TestTrue(TEXT("Every match is still counted"), Capped.NumMatchingClasses >= 1);
+			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
 		});
 	});
 
@@ -916,7 +928,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Before;
 			RaisedErrors->CaptureErrorsIn([this, &Before]()
 			{
-				Before = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetNestedRootTest")).Entities;
+				Before = Subsystem->ListEntities(nullptr, TEXT("ToolsetNestedRootTest")).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("Root is findable before delete"), Before.IsEmpty());
@@ -928,7 +940,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found]()
 			{
-				Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetNestedRootTest")).Entities;
+				Found = Subsystem->ListEntities(nullptr, TEXT("ToolsetNestedRootTest")).Entities;
 			});
 			ExpectNoException();
 			// Filtered by the unique test name, so emptiness means gone without touching the freed pointer.
@@ -979,7 +991,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// Appears in a name-filtered list.
 			{
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetRoundTripTest")).Entities; });
+				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, TEXT("ToolsetRoundTripTest")).Entities; });
 				ExpectNoException();
 				TestTrue(TEXT("Created entity is listed"),
 					Found.ContainsByPredicate([CreatedEntity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == CreatedEntity; }));
@@ -990,7 +1002,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			{
 				TArray<FSceneGraphEntityInfo> Found;
-				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, true, TEXT("ToolsetRoundTripTest")).Entities; });
+				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->ListEntities(nullptr, TEXT("ToolsetRoundTripTest")).Entities; });
 				ExpectNoException();
 				// Filtered by the unique test name, so emptiness means gone without comparing against the now-freed CreatedEntity pointer.
 				TestTrue(TEXT("Entity gone after delete"), Found.IsEmpty());
@@ -1063,7 +1075,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, NewParent]()
 			{
-				Children = Subsystem->ListEntities(NewParent, /*bRecursive=*/ false).Entities;
+				Children = Subsystem->ListEntities(NewParent, TEXT(""), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the new parent"),
@@ -1075,7 +1087,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			RaisedErrors->CaptureErrorsIn([this, &Children, NewParent]()
 			{
-				Children = Subsystem->ListEntities(NewParent, /*bRecursive=*/ false).Entities;
+				Children = Subsystem->ListEntities(NewParent, TEXT(""), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("The entity is no longer a child of that parent"),
@@ -1294,7 +1306,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found, &NewName]()
 			{
-				Found = Subsystem->ListEntities(nullptr, /*bRecursive=*/ true, NewName).Entities;
+				Found = Subsystem->ListEntities(nullptr, NewName).Entities;
 			});
 			ExpectNoException();
 			TestFalse(TEXT("The entity is findable under its new name"), Found.IsEmpty());
@@ -1498,7 +1510,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, &First]()
 			{
-				Children = Subsystem->ListEntities(First.Entity, /*bRecursive=*/ false).Entities;
+				Children = Subsystem->ListEntities(First.Entity, TEXT(""), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the other template entity"),
@@ -1511,7 +1523,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			RaisedErrors->CaptureErrorsIn([this, &Children, Root]()
 			{
-				Children = Subsystem->ListEntities(Root, /*bRecursive=*/ false).Entities;
+				Children = Subsystem->ListEntities(Root, TEXT(""), /*InstanceOfPrefabFilter=*/ nullptr, /*bRecursive=*/ false).Entities;
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is back under the template root"),

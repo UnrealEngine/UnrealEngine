@@ -133,7 +133,7 @@ struct FSceneGraphCoverage
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString Scope;
 
-	/** Stable reason codes for missing coverage, such as MaxEntities, MaxDepth, NestedInstancesExcluded or RegistryLoading. */
+	/** Stable reason codes for missing coverage */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FString> Reasons;
 
@@ -286,6 +286,10 @@ struct FSceneGraphClassList
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphEntityClassInfo> Classes;
+
+	/** Matches before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumMatchingClasses = 0;
 };
 
 /** A prefab asset as the asset registry knows it, without loading it. */
@@ -554,6 +558,10 @@ struct FSceneGraphComponentDescription
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FSceneGraphFieldAccessInfo FieldAccess;
 
+	/**
+	 * Operation recorded on the object as a whole: None, Modified, Replace, Add, Remove, SubObjectsShadowing or Externalized,
+	 * or NotTracked when the object has no override tracking
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString RootOverrideOperation;
 
@@ -648,6 +656,10 @@ struct FSceneGraphEntityDescription
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FSceneGraphFieldAccessInfo FieldAccess;
 
+	/**
+	 * Operation recorded on the object as a whole: None, Modified, Replace, Add, Remove, SubObjectsShadowing or Externalized,
+	 * or NotTracked when the object has no override tracking
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString RootOverrideOperation;
 
@@ -703,7 +715,10 @@ struct FSceneGraphEntityDescription
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FVector GlobalTranslation = FVector::ZeroVector;
 
-	/** Overridden state of the entity object itself; see FSceneGraphComponentDescription::OverriddenState for values */
+	/**
+	 * Overridden state of the entity object itself: NoOverrides, HasOverrides, AllOverridden, SubObjectsHasOverrides, Added, or
+	 * NotOverridable when it does not use overridable serialization
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString OverriddenState;
 

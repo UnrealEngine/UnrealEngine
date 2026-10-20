@@ -319,7 +319,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 	// not loaded; either source alone under-reports. Every emitted class is a concrete subclass of
 	// BaseClass, so it feeds the create/attach tools directly as the FSoftClassPath the caller passes back.
 	// BaseClass is emitted when it survives the filter: verse::entity is concrete, verse::component abstract.
-	static FSceneGraphClassList ListSceneGraphClasses(UClass* BaseClass, const FString& NameFilter)
+	static FSceneGraphClassList ListSceneGraphClasses(UClass* BaseClass, const FString& NameFilter, int32 MaxResults)
 	{
 		using namespace UE::SceneGraphInspection;
 
@@ -331,7 +331,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			MarkIncomplete(Out.Coverage, TEXT("RegistryLoading"));
 		}
 
-		auto Emit = [&Out, &NameFilter](const FString& ClassPath)
+		auto Emit = [&Out, &NameFilter, MaxResults](const FString& ClassPath)
 		{
 			if (ClassPath.IsEmpty())
 			{
@@ -348,6 +348,12 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			ClassName.RemoveFromEnd(TEXT("_C"));
 			if (!NameFilter.IsEmpty() && !ClassName.Contains(NameFilter))  // default IgnoreCase
 			{
+				return;
+			}
+			++Out.NumMatchingClasses;
+			if (MaxResults >= 0 && Out.Classes.Num() >= MaxResults)
+			{
+				MarkIncomplete(Out.Coverage, TEXT("MaxResults"));
 				return;
 			}
 			FSceneGraphEntityClassInfo Info;
@@ -597,17 +603,32 @@ UObject* USceneGraphEditorSubsystem::ResolveToolDispatchTarget() const
 	return GEditor ? GEditor->GetEditorSubsystem<USceneGraphEditorSubsystem>() : nullptr;
 }
 
-FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* RootEntity, bool bRecursive, const FString& NameFilter, int32 MaxResults) const
+FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* RootEntity, const FString& NameFilter,
+	UEntityPrefab* InstanceOfPrefabFilter, bool bRecursive, int32 MaxResults) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphEntityList Out;
-	BeginCoverage(Out.Coverage,
-		FString::Printf(TEXT("%s; name filter: %s"),
-			RootEntity ? *(TEXT("Entities under ") + GetPathNameSafe(RootEntity)) : TEXT("Entities under the loaded editor Scene Graph roots; unloaded cells excluded"),
-			*NameFilter),
-		{ TEXT("Entities") });
+	FString Scope = FString::Printf(TEXT("%s; name filter: %s"),
+		RootEntity ? *(TEXT("Entities under ") + GetPathNameSafe(RootEntity)) : TEXT("Entities under the loaded editor Scene Graph roots; unloaded cells excluded"),
+		*NameFilter);
+	if (InstanceOfPrefabFilter)
+	{
+		Scope += TEXT("; instances of: ") + GetPathNameSafe(InstanceOfPrefabFilter);
+	}
+	BeginCoverage(Out.Coverage, MoveTemp(Scope), { TEXT("Entities") });
+
+	const UEntityPrefab* Prefab = nullptr;
+	if (InstanceOfPrefabFilter)
+	{
+		Prefab = ResolvePrefab(InstanceOfPrefabFilter);
+		if (!Prefab)
+		{
+			MarkUnavailable(Out.Coverage, TEXT("InvalidRequest"));
+			return Out;
+		}
+	}
 
 	// The roots to walk under: a specific entity when given, else the root of every
 	// loaded level (persistent + streaming sublevels each have their own ALevelEntity).
@@ -637,8 +658,12 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		}
 	}
 
-	auto Collect = [&Out, &NameFilter, MaxResults](verse::entity* Entity)
+	auto Collect = [&Out, &NameFilter, MaxResults, Prefab](verse::entity* Entity)
 	{
+		if (Prefab && GetGeneratingPrefab(Entity->GetClass()) != Prefab)
+		{
+			return;
+		}
 		FSceneGraphEntityInfo Info = MakeEntityInfo(Entity);
 		if (!NameFilter.IsEmpty() && !Info.DisplayName.Contains(NameFilter))
 		{
@@ -785,14 +810,14 @@ TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents
 	return Out;
 }
 
-FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter) const
+FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter, int32 MaxResults) const
 {
-	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter);
+	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter, MaxResults);
 }
 
-FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter) const
+FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter, int32 MaxResults) const
 {
-	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter);
+	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter, MaxResults);
 }
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(

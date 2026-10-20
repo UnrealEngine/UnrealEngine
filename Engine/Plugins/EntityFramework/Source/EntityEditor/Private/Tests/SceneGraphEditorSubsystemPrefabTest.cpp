@@ -35,7 +35,7 @@ namespace UE::SceneGraphEditorSubsystem::Tests
 
 BEGIN_DEFINE_SPEC(
 	FSceneGraphEditorSubsystemPrefabSpec,
-	TEXT("SceneGraph.Prefabs.EditorSubsystem"),
+	TEXT("AIAssistant.Toolsets.SceneGraph.Prefabs"),
 	UE::SceneGraphEditorSubsystem::Tests::TestFlags)
 
 	void ExpectNoException()
@@ -581,6 +581,116 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		It(TEXT("Raises on a null entity"), [this]()
 		{
 			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetPrefabForEntity(nullptr); });
+		});
+	});
+
+	Describe(TEXT("ListEntities"), [this]()
+	{
+		It(TEXT("Lists the placed instances of a prefab and nothing else, and counts them past MaxResults"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* First = PlaceScratchEntity(Prefab.GeneratedClass);
+			UBaseEntity* Second = PlaceScratchEntity(Prefab.GeneratedClass);
+			UBaseEntity* Plain = PlaceScratchEntity(verse::entity::StaticClass());
+			ON_SCOPE_EXIT
+			{
+				DeleteScratchEntity(First);
+				DeleteScratchEntity(Second);
+				DeleteScratchEntity(Plain);
+			};
+			ExpectNoException();
+			if (!First || !Second || !Plain)
+			{
+				return;
+			}
+
+			FSceneGraphEntityList Unlimited;
+			FSceneGraphEntityList Capped;
+			RaisedErrors->CaptureErrorsIn([this, &Unlimited, &Capped, &Prefab]()
+			{
+				Unlimited = Subsystem->ListEntities(/*RootEntity=*/ nullptr, TEXT(""), Prefab.Prefab, /*bRecursive=*/ true, /*MaxResults=*/ -1);
+				Capped = Subsystem->ListEntities(/*RootEntity=*/ nullptr, TEXT(""), Prefab.Prefab, /*bRecursive=*/ true, /*MaxResults=*/ 1);
+			});
+			ExpectNoException();
+			auto Lists = [](const FSceneGraphEntityList& Result, const UBaseEntity* Entity)
+			{
+				return Result.Entities.ContainsByPredicate([Entity](const FSceneGraphEntityInfo& Info) { return Info.Entity.Get() == Entity; });
+			};
+			TestEqual(TEXT("Both placements are listed"), Unlimited.Entities.Num(), 2);
+			TestTrue(TEXT("The first placement is listed"), Lists(Unlimited, First));
+			TestTrue(TEXT("The second placement is listed"), Lists(Unlimited, Second));
+			TestFalse(TEXT("A plain entity is not listed"), Lists(Unlimited, Plain));
+			for (const FSceneGraphEntityInfo& Info : Unlimited.Entities)
+			{
+				TestSamePtr(TEXT("Every placement has the prefab's class"), Info.EntityClass.Get(), Prefab.GeneratedClass.Get());
+			}
+			TestEqual(TEXT("One placement is returned under the cap"), Capped.Entities.Num(), 1);
+			TestEqual(TEXT("Both placements are still counted"), Capped.NumMatchingEntities, 2);
+			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
+		});
+
+		It(TEXT("Finds a placement nested inside another prefab's instance"), [this]()
+		{
+			const FSceneGraphPrefabInfo Inner = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Inner.Prefab); };
+			ExpectNoException();
+			if (!Inner.Prefab || !Inner.GeneratedClass)
+			{
+				return;
+			}
+			const FSceneGraphPrefabInfo Outer = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Outer.Prefab); };
+			ExpectNoException();
+			if (!Outer.Prefab || !Outer.RootEntity)
+			{
+				return;
+			}
+
+			// The nested instance lives in the outer prefab's contents, so the outer class is recompiled before placing it.
+			FSceneGraphEntityInfo Nested;
+			FSceneGraphPrefabInfo Compiled;
+			RaisedErrors->CaptureErrorsIn([this, &Nested, &Compiled, &Inner, &Outer]()
+			{
+				Nested = Subsystem->CreateEntity(Inner.GeneratedClass, FTransform::Identity, TEXT("NestedInstance"), Outer.RootEntity);
+				Subsystem->ApplyPrefabEdits(Outer.Prefab);
+				Compiled = Subsystem->GetPrefab(Outer.Prefab);
+			});
+			ExpectNoException();
+			if (!Nested.Entity || !Compiled.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Placement = PlaceScratchEntity(Compiled.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Placement); };
+			ExpectNoException();
+			if (!Placement)
+			{
+				return;
+			}
+
+			FSceneGraphEntityList UnderPlacement;
+			FSceneGraphEntityList Everywhere;
+			RaisedErrors->CaptureErrorsIn([this, &UnderPlacement, &Everywhere, &Inner, Placement]()
+			{
+				UnderPlacement = Subsystem->ListEntities(Placement, TEXT(""), Inner.Prefab);
+				Everywhere = Subsystem->ListEntities(/*RootEntity=*/ nullptr, TEXT(""), Inner.Prefab);
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The outer placement contains one instance of the inner prefab"), UnderPlacement.Entities.Num(), 1))
+			{
+				return;
+			}
+			const UBaseEntity* NestedPlacement = UnderPlacement.Entities[0].Entity.Get();
+			TestSamePtr(TEXT("The nested placement has the inner prefab's class"), UnderPlacement.Entities[0].EntityClass.Get(), Inner.GeneratedClass.Get());
+			TestTrue(TEXT("A level-wide listing finds the nested placement"), Everywhere.Entities.ContainsByPredicate(
+				[NestedPlacement](const FSceneGraphEntityInfo& Info) { return Info.Entity.Get() == NestedPlacement; }));
 		});
 	});
 
