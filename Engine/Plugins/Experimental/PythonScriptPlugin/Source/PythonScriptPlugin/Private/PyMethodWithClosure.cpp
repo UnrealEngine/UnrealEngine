@@ -233,6 +233,7 @@ FPyCFunctionWithClosureObject* FPyCFunctionWithClosureObject::New(FPyMethodWithC
 	if (Self)
 	{
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		Py_XINCREF(InSelf);
 		Self->SelfArg = InSelf;
@@ -266,6 +267,10 @@ void FPyCFunctionWithClosureObject::Free(FPyCFunctionWithClosureObject* InSelf)
 	}
 #endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
 
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	Py_XDECREF(InSelf->SelfArg);
@@ -329,6 +334,7 @@ FPyMethodWithClosureDescrObject* FPyMethodWithClosureDescrObject::NewImpl(PyType
 		Self->MethodName = PyUnicode_FromString(InMethod->MethodName);
 
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		PyObject_GC_Track(Self);
 	}
@@ -345,6 +351,10 @@ void FPyMethodWithClosureDescrObject::Free(FPyMethodWithClosureDescrObject* InSe
 	Py_XDECREF(InSelf->MethodName);
 	InSelf->MethodName = nullptr;
 
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	PyObject_GC_Del(InSelf);

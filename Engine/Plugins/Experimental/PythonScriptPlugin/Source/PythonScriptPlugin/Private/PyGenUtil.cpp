@@ -96,6 +96,10 @@ const TCHAR* HiddenMetaDataKey = TEXT("Hidden");
 static thread_local TSharedPtr<IBreakIterator> NameBreakIterator;
 static ETypeHintingMode GTypeHintingMode = ETypeHintingMode::Off; // Use through SetTypeHintingMode()/IsTypeHintingEnabled()
 
+
+// Types currently holding retired members
+static TArray<FGeneratedWrappedType*> GTypesWithRetiredMembers;
+
 namespace MultithreadedGenerationImpl
 {
 	static UE::FEventCount EventCount;
@@ -250,6 +254,25 @@ void FGeneratedWrappedMethods::Finalize()
 		TypeMethod.ToPython(PyMethod);
 	}
 	PyMethods.AddZeroed(); // null terminator
+}
+
+FRetiredGeneratedWrappedMethods::FRetiredGeneratedWrappedMethods(FGeneratedWrappedMethods&& InMethods)
+	: Methods(MoveTemp(InMethods))
+{
+	for (FGeneratedWrappedMethod& RetiredMethod : Methods.TypeMethods)
+	{
+		RetiredMethod.MethodFunc.Func = nullptr;
+	}
+}
+
+bool FRetiredGeneratedWrappedMethods::IsUnreferenced() const
+{
+	const bool bIsReferenced = Methods.PyMethods.ContainsByPredicate([](const FPyMethodWithClosureDef& InPyMethod)
+		{
+			return InPyMethod.NumPythonReferences > 0;
+		});
+
+	return !bIsReferenced;
 }
 
 
@@ -536,6 +559,83 @@ void FGeneratedWrappedGetSets::Finalize()
 	PyGetSets.AddZeroed(); // null terminator
 }
 
+void FGeneratedWrappedGetSets::HoldPyGetSetDescrs(PyTypeObject& InPyType)
+{
+	check(PyGILState_Check());
+
+	if (!InPyType.tp_dict)
+	{
+		return;
+	}
+
+	for (int32 GetSetIndex = 0; GetSetIndex < TypeGetSets.Num(); ++GetSetIndex)
+	{
+		PyObject* PyGetSetDescr = PyDict_GetItemString(InPyType.tp_dict, TypeGetSets[GetSetIndex].GetSetName.GetData());
+		if (!PyGetSetDescr || !PyGetSets.IsValidIndex(GetSetIndex))
+		{
+			continue;
+		}
+
+		// Is it a get/set descriptor
+		const bool bIsGetSetDescr = !!Py_IS_TYPE(PyGetSetDescr, &PyGetSetDescr_Type);
+		// Is it ours, on a name clash only the winner's get/set matches
+		const bool bPointsIntoThisGetSet = bIsGetSetDescr && ((PyGetSetDescrObject*)PyGetSetDescr)->d_getset == &PyGetSets[GetSetIndex];
+		
+		if (bPointsIntoThisGetSet)
+		{
+			Py_INCREF(PyGetSetDescr);
+			PyGetSetDescrs.Add(PyGetSetDescr);
+		}
+	}
+}
+
+void FGeneratedWrappedGetSets::RemoveFromPyType(PyTypeObject& InPyType) const
+{
+	check(PyGILState_Check());
+
+	if (!InPyType.tp_dict)
+	{
+		return;
+	}
+
+	for (const FGeneratedWrappedGetSet& TypeGetSet : TypeGetSets)
+	{
+		PyDict_DelItemString(InPyType.tp_dict, TypeGetSet.GetSetName.GetData());
+	}
+}
+
+FRetiredGeneratedWrappedGetSets::FRetiredGeneratedWrappedGetSets(FGeneratedWrappedGetSets&& InGetSets)
+	: GetSets(MoveTemp(InGetSets))
+{
+	for (FGeneratedWrappedGetSet& RetiredGetSet : GetSets.TypeGetSets)
+	{
+		RetiredGetSet.Prop.Prop = nullptr;
+		RetiredGetSet.GetFunc.Func = nullptr;
+		RetiredGetSet.SetFunc.Func = nullptr;
+	}
+}
+
+void FRetiredGeneratedWrappedGetSets::ReleaseUnreferencedDescrs()
+{
+	GetSets.PyGetSetDescrs.RemoveAllSwap([](PyObject* InPyGetSetDescr)
+	{
+		// Only our reference is left, so Python no longer holds it
+		const bool bIsHeldByPython = Py_REFCNT(InPyGetSetDescr) > 1;
+		if (bIsHeldByPython)
+		{
+			return false;
+		}
+
+		Py_DECREF(InPyGetSetDescr);
+		return true;
+	});
+}
+
+bool FRetiredGeneratedWrappedGetSets::IsUnreferenced() const
+{
+	return GetSets.PyGetSetDescrs.IsEmpty();
+}
+
 
 void FGeneratedWrappedConstant::ToPython(FPyConstantDef& OutPyConstant) const
 {
@@ -590,6 +690,21 @@ void FGeneratedWrappedConstants::Finalize()
 		TypeConstant.ToPython(PyConstant);
 	}
 	PyConstants.AddZeroed(); // null terminator
+}
+
+FRetiredGeneratedWrappedConstants::FRetiredGeneratedWrappedConstants(FGeneratedWrappedConstants&& InConstants)
+	: Constants(MoveTemp(InConstants))
+{
+	for (FGeneratedWrappedConstant& RetiredConstant : Constants.TypeConstants)
+	{
+		RetiredConstant.ConstantFunc.Func = nullptr;
+	}
+}
+
+bool FRetiredGeneratedWrappedConstants::IsUnreferenced() const
+{
+	const bool bIsReferenced = Constants.PyConstants.ContainsByPredicate([](const FPyConstantDef& InPyConstant) { return InPyConstant.NumPythonReferences > 0; });
+	return !bIsReferenced;
 }
 
 
@@ -783,6 +898,27 @@ bool FGeneratedWrappedType::Finalize()
 	return false;
 }
 
+FGeneratedWrappedType::~FGeneratedWrappedType()
+{
+	SetHasRetiredMembers(false);
+}
+
+void FGeneratedWrappedType::SetHasRetiredMembers(const bool bInHasRetiredMembers)
+{
+	if (bHasRetiredMembers != bInHasRetiredMembers)
+	{
+		bHasRetiredMembers = bInHasRetiredMembers;
+		if (bInHasRetiredMembers)
+		{
+			GTypesWithRetiredMembers.Add(this);
+		}
+		else
+		{
+			GTypesWithRetiredMembers.RemoveSwap(this);
+		}
+	}
+}
+
 void FGeneratedWrappedType::Reset()
 {
 	Reset_CleansePyType();
@@ -828,6 +964,19 @@ void FGeneratedWrappedStructType::Finalize_PreReady()
 	PyType.tp_getset = GetSets.PyGetSets.GetData();
 }
 
+void FGeneratedWrappedStructType::Finalize_PostReady()
+{
+	FGeneratedWrappedType::Finalize_PostReady();
+
+	// Held from creation, so retiring doesn't rely on the dict entry being unchanged
+	const UScriptStruct* Struct = MetaData ? Cast<const UScriptStruct>(MetaData->GetMetaType()) : nullptr;
+	if (Struct && IsBlueprintGeneratedStruct(Struct))
+	{
+		FPyScopedGIL GIL;
+		GetSets.HoldPyGetSetDescrs(PyType);
+	}
+}
+
 
 void FGeneratedWrappedStructType::Reset_CleansePyType()
 {
@@ -835,13 +984,7 @@ void FGeneratedWrappedStructType::Reset_CleansePyType()
 	{
 		// Drop the old descriptors so removed members stop resolving
 		FPyScopedGIL GIL;
-		for (const FGeneratedWrappedGetSet& TypeGetSet : GetSets.TypeGetSets)
-		{
-			if (PyType.tp_dict)
-			{
-				PyDict_DelItemString(PyType.tp_dict, TypeGetSet.GetSetName.GetData());
-			}
-		}
+		GetSets.RemoveFromPyType(PyType);
 
 		// Missing names set an error that would leak into the next Python call
 		PyErr_Clear();
@@ -864,19 +1007,34 @@ void FGeneratedWrappedStructType::Reset_CleanseSelf()
 	}
 	else
 	{
-		FGeneratedWrappedGetSets& Retired = RetiredGetSets.Add_GetRef(MoveTemp(GetSets));
-		for (FGeneratedWrappedGetSet& RetiredGetSet : Retired.TypeGetSets)
-		{
-			RetiredGetSet.Prop.Prop = nullptr;
-			RetiredGetSet.GetFunc.Func = nullptr;
-			RetiredGetSet.SetFunc.Func = nullptr;
-		}
+		RetiredGetSets.Emplace(MoveTemp(GetSets));
+		SetHasRetiredMembers(true);
 	}
+
+	// Frees what was just retired unless Python still uses it
+	FreeUnreferencedRetiredMembers();
 
 	PropertyDocs.Reset();
 	FieldTracker = FGeneratedWrappedFieldTracker();
 
 	FGeneratedWrappedType::Reset_CleanseSelf();
+}
+
+void FGeneratedWrappedStructType::FreeUnreferencedRetiredMembers()
+{
+	// Needs Python alive
+	if (!Py_IsInitialized())
+	{
+		return;
+	}
+
+	FPyScopedGIL GIL;
+	RetiredGetSets.RemoveAllSwap([](FRetiredGeneratedWrappedGetSets& InRetiredGetSets)
+	{
+		InRetiredGetSets.ReleaseUnreferencedDescrs();
+		return InRetiredGetSets.IsUnreferenced();
+	});
+	SetHasRetiredMembers(RetiredGetSets.Num() > 0);
 }
 
 void FGeneratedWrappedStructType::Finalize_RebuildDescriptors()
@@ -922,6 +1080,14 @@ void FGeneratedWrappedClassType::Finalize_PostReady()
 	// Execute Python code within this block
 	{
 		FPyScopedGIL GIL;
+
+		// Held from creation, as a reparent can let Python replace the dict entry
+		const UClass* Class = MetaData ? Cast<const UClass>(MetaData->GetMetaType()) : nullptr;
+		if (Class && IsBlueprintGeneratedClass(Class))
+		{
+			GetSets.HoldPyGetSetDescrs(PyType);
+		}
+
 		FPyMethodWithClosureDef::AddMethods(Methods.PyMethods.GetData(), &PyType);
 		FPyConstantDef::AddConstantsToType(Constants.PyConstants.GetData(), &PyType);
 	}
@@ -941,13 +1107,14 @@ void FGeneratedWrappedClassType::Reset_CleansePyType()
 		{
 			PyDict_DelItemString(PyType.tp_dict, TypeConstant.ConstantName.GetData());
 		}
-		for (const FGeneratedWrappedGetSet& TypeGetSet : GetSets.TypeGetSets)
-		{
-			PyDict_DelItemString(PyType.tp_dict, TypeGetSet.GetSetName.GetData());
-		}
+
+		GetSets.RemoveFromPyType(PyType);
 
 		// Deleting a name that is not in the dict is harmless, but the error it sets would leak into the next Python call
 		PyErr_Clear();
+
+		// Python's attribute cache still points at the descriptors that were just released
+		PyType_Modified(&PyType);
 	}
 
 	PyType.tp_getset = nullptr;
@@ -955,30 +1122,19 @@ void FGeneratedWrappedClassType::Reset_CleansePyType()
 	FGeneratedWrappedType::Reset_CleansePyType();
 }
 
-void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedMethods&& InMethods)
+bool FGeneratedWrappedClassType::FRetiredMembers::FreeUnreferenced()
 {
-	for (FGeneratedWrappedMethod& RetiredMethod : Methods.Add_GetRef(MoveTemp(InMethods)).TypeMethods)
-	{
-		RetiredMethod.MethodFunc.Func = nullptr;
-	}
-}
+	check(PyGILState_Check());
 
-void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedGetSets&& InGetSets)
-{
-	for (FGeneratedWrappedGetSet& RetiredGetSet : GetSets.Add_GetRef(MoveTemp(InGetSets)).TypeGetSets)
+	Methods.RemoveAllSwap([](const FRetiredGeneratedWrappedMethods& InRetiredMethods) { return InRetiredMethods.IsUnreferenced(); });
+	Constants.RemoveAllSwap([](const FRetiredGeneratedWrappedConstants& InRetiredConstants) { return InRetiredConstants.IsUnreferenced(); });
+	GetSets.RemoveAllSwap([](FRetiredGeneratedWrappedGetSets& InRetiredGetSets)
 	{
-		RetiredGetSet.Prop.Prop = nullptr;
-		RetiredGetSet.GetFunc.Func = nullptr;
-		RetiredGetSet.SetFunc.Func = nullptr;
-	}
-}
+		InRetiredGetSets.ReleaseUnreferencedDescrs();
+		return InRetiredGetSets.IsUnreferenced();
+	});
 
-void FGeneratedWrappedClassType::FRetiredMembers::Retire(FGeneratedWrappedConstants&& InConstants)
-{
-	for (FGeneratedWrappedConstant& RetiredConstant : Constants.Add_GetRef(MoveTemp(InConstants)).TypeConstants)
-	{
-		RetiredConstant.ConstantFunc.Func = nullptr;
-	}
+	return Methods.Num() > 0 || GetSets.Num() > 0 || Constants.Num() > 0;
 }
 
 FGeneratedWrappedClassType::FRetiredMembers& FGeneratedWrappedClassType::GetOrCreateRetiredMembers()
@@ -986,9 +1142,26 @@ FGeneratedWrappedClassType::FRetiredMembers& FGeneratedWrappedClassType::GetOrCr
 	if (!RetiredMembers)
 	{
 		RetiredMembers = MakeUnique<FRetiredMembers>();
+		SetHasRetiredMembers(true);
 	}
 
 	return *RetiredMembers;
+}
+
+void FGeneratedWrappedClassType::FreeUnreferencedRetiredMembers()
+{
+	// Needs Python alive
+	if (!RetiredMembers || !Py_IsInitialized())
+	{
+		return;
+	}
+
+	FPyScopedGIL GIL;
+	if (!RetiredMembers->FreeUnreferenced())
+	{
+		RetiredMembers.Reset();
+		SetHasRetiredMembers(false);
+	}
 }
 
 void FGeneratedWrappedClassType::Reset_CleanseSelf()
@@ -1000,7 +1173,7 @@ void FGeneratedWrappedClassType::Reset_CleanseSelf()
 	}
 	else
 	{
-		GetOrCreateRetiredMembers().Retire(MoveTemp(Methods));
+		GetOrCreateRetiredMembers().Methods.Emplace(MoveTemp(Methods));
 	}
 
 	if (GetSets.TypeGetSets.IsEmpty())
@@ -1009,7 +1182,7 @@ void FGeneratedWrappedClassType::Reset_CleanseSelf()
 	}
 	else
 	{
-		GetOrCreateRetiredMembers().Retire(MoveTemp(GetSets));
+		GetOrCreateRetiredMembers().GetSets.Emplace(MoveTemp(GetSets));
 	}
 
 	if (Constants.TypeConstants.IsEmpty())
@@ -1018,8 +1191,11 @@ void FGeneratedWrappedClassType::Reset_CleanseSelf()
 	}
 	else
 	{
-		GetOrCreateRetiredMembers().Retire(MoveTemp(Constants));
+		GetOrCreateRetiredMembers().Constants.Emplace(MoveTemp(Constants));
 	}
+
+	// Frees what was just retired unless Python still uses it
+	FreeUnreferencedRetiredMembers();
 
 	PropertyDocs.Reset();
 	FieldTracker = FGeneratedWrappedFieldTracker();
@@ -1986,6 +2162,15 @@ bool IsBlueprintGeneratedClass(const UClass* InClass)
 	// Need to use IsA rather than IsChildOf since we want to test the type of InClass itself *NOT* the class instance represented by InClass
 	const UObject* ClassObject = InClass;
 	return ClassObject->IsA<UBlueprintGeneratedClass>();
+}
+
+void FreeUnreferencedRetiredMembers()
+{
+	// Backwards, as an emptied type swaps itself out of the list
+	for (int32 TypeIndex = GTypesWithRetiredMembers.Num() - 1; TypeIndex >= 0; --TypeIndex)
+	{
+		GTypesWithRetiredMembers[TypeIndex]->FreeUnreferencedRetiredMembers();
+	}
 }
 
 bool IsBlueprintSkeletonClass(const UClass* InClass)

@@ -4241,6 +4241,8 @@ void FPythonScriptPlugin::OnPreGarbageCollect()
 {
 	FPyScopedGIL GIL;
 	PyUtil::CollectGarbage();
+	PyGenUtil::FreeUnreferencedRetiredMembers();
+	FreeUnreferencedRetiredPythonGeneratedClassDefs();
 }
 
 #if WITH_EDITOR

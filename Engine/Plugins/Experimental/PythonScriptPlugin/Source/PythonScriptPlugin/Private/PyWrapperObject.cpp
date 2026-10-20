@@ -30,9 +30,50 @@ extern PyTypeObject PyWrapperObjectPropertyEditorType;
 
 namespace UE::Python::Private
 {
+	// A destroyed Python class's property, and an owned weakref object watching that class
+	struct FRetiredPythonGeneratedClassPropertyDef
+	{
+		TSharedPtr<PyGenUtil::FPropertyDef> PropertyDef;
+		PyObject* OwnerPyTypeWeakRef = nullptr;
+	};
+
 	// Keeps a destroyed Python class's properties and functions alive for references Python may still hold to them
-	static TArray<TSharedPtr<PyGenUtil::FPropertyDef>> GRetiredPythonGeneratedClassPropertyDefs;
+	static TArray<FRetiredPythonGeneratedClassPropertyDef> GRetiredPythonGeneratedClassPropertyDefs;
 	static TArray<TSharedPtr<PyGenUtil::FFunctionDef>> GRetiredPythonGeneratedClassFunctionDefs;
+}
+
+void FreeUnreferencedRetiredPythonGeneratedClassDefs()
+{
+	// Needs Python alive
+	if (!Py_IsInitialized())
+	{
+		return;
+	}
+
+	FPyScopedGIL GIL;
+	UE::Python::Private::GRetiredPythonGeneratedClassFunctionDefs.RemoveAllSwap([](const TSharedPtr<PyGenUtil::FFunctionDef>& InFunctionDef)
+	{
+		return InFunctionDef->PyMethod.NumPythonReferences == 0;
+	});
+
+	UE::Python::Private::GRetiredPythonGeneratedClassPropertyDefs.RemoveAllSwap([](UE::Python::Private::FRetiredPythonGeneratedClassPropertyDef& InRetiredPropertyDef)
+	{
+		// No weak reference to check, so keep it to be safe
+		if (!InRetiredPropertyDef.OwnerPyTypeWeakRef)
+		{
+			return false;
+		}
+
+		// The class is still alive, so Python still holds it
+		if (PyWeakref_GetObject(InRetiredPropertyDef.OwnerPyTypeWeakRef) != Py_None)
+		{
+			return false;
+		}
+
+		Py_DECREF(InRetiredPropertyDef.OwnerPyTypeWeakRef);
+		InRetiredPropertyDef.OwnerPyTypeWeakRef = nullptr;
+		return true;
+	});
 }
 
 void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo)
@@ -2140,12 +2181,33 @@ void UPythonGeneratedClass::BeginDestroy()
 
 void UPythonGeneratedClass::ReleasePythonResources()
 {
+	TArray<UE::Python::Private::FRetiredPythonGeneratedClassPropertyDef> RetiredPropertyDefs;
+
 	// This may be called after Python has already shut down
 	if (Py_IsInitialized())
 	{
 		FPyScopedGIL GIL;
 		UnregisterGeneratedType();
 		FPyWrapperObjectMetaData::SetMetaData(PyType.Get(), nullptr);
+
+		// Weak, a strong reference would keep the class from ever being collected
+		for (const TSharedPtr<PyGenUtil::FPropertyDef>& PropertyDef : PropertyDefs)
+		{
+			// If PyType is null it means that it failed to finalize, so return null to keep it alive to be safe
+			PyObject* OwnerPyTypeWeakRef = nullptr;
+			if (PyType)
+			{
+				OwnerPyTypeWeakRef = PyWeakref_NewRef((PyObject*)PyType.Get(), nullptr);
+
+				// A failure is handled here by keeping the property, so clear its error before it leaks into the next Python call
+				if (!OwnerPyTypeWeakRef)
+				{
+					PyErr_Clear();
+				}
+			}
+			RetiredPropertyDefs.Add({ PropertyDef, OwnerPyTypeWeakRef });
+		}
+
 		PyType.Reset();
 		PyPostInitFunction.Reset();
 		for (const TSharedPtr<PyGenUtil::FFunctionDef>& FunctionDef : FunctionDefs)
@@ -2175,7 +2237,7 @@ void UPythonGeneratedClass::ReleasePythonResources()
 	{
 		FunctionDef->GeneratedWrappedMethod.MethodFunc.Func = nullptr;
 	}
-	UE::Python::Private::GRetiredPythonGeneratedClassPropertyDefs.Append(MoveTemp(PropertyDefs));
+	UE::Python::Private::GRetiredPythonGeneratedClassPropertyDefs.Append(MoveTemp(RetiredPropertyDefs));
 	UE::Python::Private::GRetiredPythonGeneratedClassFunctionDefs.Append(MoveTemp(FunctionDefs));
 
 	PropertyDefs.Reset();

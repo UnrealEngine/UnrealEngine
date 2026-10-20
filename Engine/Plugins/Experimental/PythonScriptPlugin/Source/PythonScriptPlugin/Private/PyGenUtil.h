@@ -250,6 +250,18 @@ namespace PyGenUtil
 		TArray<FPyMethodWithClosureDef> PyMethods;
 	};
 
+	/** Methods replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedMethods
+	{
+		explicit FRetiredGeneratedWrappedMethods(FGeneratedWrappedMethods&& InMethods);
+
+		/** Whether Python no longer uses Methods, so they can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired methods, with their functions cleared so a held one raises when called */
+		FGeneratedWrappedMethods Methods;
+	};
+
 	/** Stores the data needed by a runtime generated Python method that is dynamically created and registered post-finalize of its owner type (for hoisting util functions onto structs) */
 	struct FGeneratedWrappedDynamicMethod : public FGeneratedWrappedMethod
 	{
@@ -553,11 +565,35 @@ namespace PyGenUtil
 		/** Called to ready the generated get/sets with Python */
 		void Finalize();
 
+		/** Holds each descriptor of these get/sets found in the type's dict */
+		void HoldPyGetSetDescrs(PyTypeObject& InPyType);
+
+		/** Removes these get/sets from the type's dict */
+		void RemoveFromPyType(PyTypeObject& InPyType) const;
+
 		/** Array of get/sets from the wrapped type */
 		TArray<FGeneratedWrappedGetSet> TypeGetSets;
 
 		/** The Python get/sets that were generated from TypeGetSets (in Finalize) */
 		TArray<PyGetSetDef> PyGetSets;
+
+		/** Held descriptors pointing into PyGetSets, only for rebuildable types */
+		TArray<PyObject*> PyGetSetDescrs;
+	};
+
+	/** Get/sets replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedGetSets
+	{
+		explicit FRetiredGeneratedWrappedGetSets(FGeneratedWrappedGetSets&& InGetSets);
+
+		/** Releases each descriptor that only we still hold */
+		void ReleaseUnreferencedDescrs();
+
+		/** Whether no held descriptor is left, so GetSets can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired get/sets, with their properties cleared so a held one raises when used */
+		FGeneratedWrappedGetSets GetSets;
 	};
 
 	/** Stores the data needed by a runtime generated Python constant */
@@ -599,6 +635,18 @@ namespace PyGenUtil
 
 		/** The Python constants that were generated from TypeConstants (in Finalize) */
 		TArray<FPyConstantDef> PyConstants;
+	};
+
+	/** Constants replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedConstants
+	{
+		explicit FRetiredGeneratedWrappedConstants(FGeneratedWrappedConstants&& InConstants);
+
+		/** Whether Python no longer uses Constants, so they can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired constants, with their functions cleared so a held one raises when read */
+		FGeneratedWrappedConstants Constants;
 	};
 
 	/** Stores the data needed by a runtime generated Python constant that is dynamically created and registered post-finalize of its owner type (for hoisting constant functions onto other types) */
@@ -713,7 +761,7 @@ namespace PyGenUtil
 			PyType = { PyVarObject_HEAD_INIT(nullptr, 0) };
 		}
 
-		virtual ~FGeneratedWrappedType() = default;
+		virtual ~FGeneratedWrappedType();
 
 		FGeneratedWrappedType(FGeneratedWrappedType&&) = delete;
 		FGeneratedWrappedType(const FGeneratedWrappedType&) = delete;
@@ -741,6 +789,12 @@ namespace PyGenUtil
 		/** Internal version of Reset, called to reset the data on this type */
 		virtual void Reset_CleanseSelf();
 
+		/** Frees the retired members Python no longer uses */
+		virtual void FreeUnreferencedRetiredMembers() {}
+
+		/** Adds this type to, or removes it from, the list of types holding retired members */
+		void SetHasRetiredMembers(const bool bInHasRetiredMembers);
+
 		/** The name of the type */
 		FUTF8Buffer TypeName;
 
@@ -755,6 +809,9 @@ namespace PyGenUtil
 
 		/** What is the current finalization state of this generated type? */
 		EFinalizedState FinalizedState = EFinalizedState::Initial;
+
+		/** True while this type holds retired members */
+		bool bHasRetiredMembers = false;
 
 		/* Per-object lock used during the construction phase */
 		struct FDebuggableMutex
@@ -807,6 +864,9 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called before readying the type with Python */
 		virtual void Finalize_PreReady() override;
 
+		/** Internal version of Finalize, called after readying the type with Python */
+		virtual void Finalize_PostReady() override;
+
 		/** Internal version of Reset, called to remove data added to the Python type */
 		virtual void Reset_CleansePyType() override;
 
@@ -816,8 +876,11 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called only when re-finalizing a type that PyType_Ready has already processed */
 		virtual void Finalize_RebuildDescriptors() override;
 
+		/** Frees the retired get/sets Python no longer uses */
+		virtual void FreeUnreferencedRetiredMembers() override;
+
 		/** Get/sets replaced by a rebuild, kept alive for Python */
-		TArray<FGeneratedWrappedGetSets> RetiredGetSets;
+		TArray<FRetiredGeneratedWrappedGetSets> RetiredGetSets;
 
 		/** Get/sets associated with this type */
 		FGeneratedWrappedGetSets GetSets;
@@ -856,17 +919,19 @@ namespace PyGenUtil
 		/** Members replaced by a rebuild. Python objects may hold raw pointers into these, so they have to outlive it */
 		struct FRetiredMembers
 		{
-			void Retire(FGeneratedWrappedMethods&& InMethods);
-			void Retire(FGeneratedWrappedGetSets&& InGetSets);
-			void Retire(FGeneratedWrappedConstants&& InConstants);
+			/** Frees the retired sets Python no longer uses, returns whether any are left */
+			bool FreeUnreferenced();
 
-			TArray<FGeneratedWrappedMethods> Methods;
-			TArray<FGeneratedWrappedGetSets> GetSets;
-			TArray<FGeneratedWrappedConstants> Constants;
+			TArray<FRetiredGeneratedWrappedMethods> Methods;
+			TArray<FRetiredGeneratedWrappedGetSets> GetSets;
+			TArray<FRetiredGeneratedWrappedConstants> Constants;
 		};
 
 		/** Allocates RetiredMembers on first use */
 		FRetiredMembers& GetOrCreateRetiredMembers();
+
+		/** Frees the retired sets Python no longer uses, and RetiredMembers once empty */
+		virtual void FreeUnreferencedRetiredMembers() override;
 
 		/** Methods associated with this type */
 		FGeneratedWrappedMethods Methods;
@@ -1397,6 +1462,9 @@ namespace PyGenUtil
 
 	/** Get the tooltip for the given enum entry */
 	FString GetEnumEntryTooltip(const UEnum* InEnum, const int64 InEntryIndex);
+
+	/** Frees the retired members Python no longer uses, for every generated type */
+	void FreeUnreferencedRetiredMembers();
 
 	/** Get the doc string for the C++ or asset source information of the given type */
 	FString BuildSourceInformationDocString(const UField* InOwnerType);

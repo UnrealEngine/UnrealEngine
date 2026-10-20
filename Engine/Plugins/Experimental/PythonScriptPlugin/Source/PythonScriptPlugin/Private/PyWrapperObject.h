@@ -18,6 +18,9 @@ extern PyTypeObject PyWrapperObjectType;
 /** Initialize the PyWrapperObject types and add them to the given Python module */
 void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo);
 
+/** Frees retired Python-generated class definitions that Python no longer references */
+void FreeUnreferencedRetiredPythonGeneratedClassDefs();
+
 /** Type for all Unreal exposed object instances */
 struct FPyWrapperObject : public FPyWrapperBase
 {

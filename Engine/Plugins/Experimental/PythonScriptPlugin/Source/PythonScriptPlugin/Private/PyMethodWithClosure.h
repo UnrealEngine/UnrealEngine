@@ -48,6 +48,9 @@ struct FPyMethodWithClosureDef
 	/** The closure passed to the C function, or nullptr */
 	void* MethodClosure;
 
+	/** Number of live Python objects pointing at this definition */
+	Py_ssize_t NumPythonReferences = 0;
+
 	/** Add a singular method to the given type */
 	static bool AddMethod(FPyMethodWithClosureDef* InMethod, PyTypeObject* InType);
 
