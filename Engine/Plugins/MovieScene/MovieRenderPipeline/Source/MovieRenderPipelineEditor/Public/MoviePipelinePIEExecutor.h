@@ -44,7 +44,10 @@ public:
 		return OnIndividualJobFinishedDelegateNative;
 	}
 
-	/** Native C++ event to listen to for when an individual job has been finished. */
+	/**
+	* Native C++ event to listen to for when an individual job has been finished. A job that fails before its pipeline is
+	* created (validation or PIE startup failure) still reports this, with bSuccess = false, without ever reporting OnIndividualJobStarted.
+	*/
 	FMoviePipelineWorkFinishedNative& OnIndividualJobWorkFinished()
 	{
 		return OnIndividualJobWorkFinishedDelegateNative;
@@ -147,6 +150,12 @@ private:
 	/** Cleans up and reports a fatal PIE startup failure. */
 	UE_API void FailPIEStartup(const FText& InFailureReason);
 
+	/**
+	* Reports a fatal error for the current job and a job-finished event with bSuccess = false, then moves on to the
+	* next job on the next tick. Only for jobs that fail before a pipeline exists; editor state must already be restored.
+	*/
+	UE_API void FailCurrentJob(const FText& InFailureReason);
+
 private:
 	bool bRenderOffscreen;
 	/** If using delayed initialization, how many frames are left before we call Initialize. Will be -1 if not actively counting down. */
@@ -167,8 +176,14 @@ private:
 	TOptional<FDateTime> CustomInitializationTime;
 	FMoviePipelineOutputData CachedOutputDataParams;
 
+	/** The result the active pipeline reported when it finished. Graph pipelines don't expose it afterwards. False if it never finished. */
+	bool bActivePipelineSucceeded = false;
+
 	/** Whether unsaved levels can be rendered from. */
 	bool bAllowUnsavedLevels;
+
+	/** Reasons jobs failed validation before PIE started. Shown in one dialog when the queue finishes, unless rendering offscreen. */
+	TArray<FText> PrePIEFailureReasons;
 
 	/** Output data generated from all jobs in the queue (one entry in the array for each job). May be a mix of graph and preset output data. */
 	TArray<FMoviePipelineOutputData> AllJobOutputData;
@@ -184,7 +199,11 @@ private:
 	FOnMoviePipelineIndividualJobFinishedNative OnIndividualJobFinishedDelegateNative;
 
 
-	/** Called after each job is finished in the queue. Params struct contains an output of all files written. */
+	/**
+	* Called after each job is finished in the queue. Params struct contains an output of all files written. A job that fails
+	* before its pipeline is created (validation or PIE startup failure) still reports this, with bSuccess = false, without
+	* ever reporting OnIndividualJobStartedDelegate.
+	*/
 	UPROPERTY(BlueprintAssignable, Category = "Movie Render Pipeline")
 	FMoviePipelineWorkFinished OnIndividualJobWorkFinishedDelegate;
 

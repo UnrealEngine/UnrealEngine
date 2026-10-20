@@ -23,6 +23,7 @@
 #include "MoviePipelinePIEExecutorSettings.h"
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
 #include "Logging/MessageLog.h"
@@ -31,6 +32,7 @@
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "LevelSequence.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePIEExecutor)
 
@@ -193,25 +195,40 @@ void UMoviePipelinePIEExecutor::FailPIEStartup(const FText& InFailureReason)
 	WeakCustomWindow.Reset();
 
 	RestoreEditorState();
+	FailCurrentJob(InFailureReason);
+}
+
+void UMoviePipelinePIEExecutor::FailCurrentJob(const FText& InFailureReason)
+{
+	// A failed job still owns the queue until its deferred continuation finishes.
+	bIsRendering = true;
+
+	UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InFailureReason.ToString());
 	OnPipelineErrored(nullptr, true, InFailureReason);
-	OnExecutorFinishedImpl();
+
+	FMoviePipelineOutputData OutputData;
+	OutputData.bSuccess = false;
+	if (Queue && Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		OutputData.Job = Queue->GetJobs()[CurrentPipelineIndex];
+	}
+	OnIndividualJobFinishedImpl(OutputData);
+
+	// Deferred so the next job's PIE request isn't made from inside Start() or a PIE startup callback.
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UMoviePipelinePIEExecutor::OnIndividualPipelineFinished, static_cast<UMoviePipeline*>(nullptr)));
 }
 
 void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 {
 	Super::Start(InJob);
 
-	// Check for null sequence
 	ULevelSequence* LevelSequence = Cast<ULevelSequence>(InJob->Sequence.TryLoad());
 	if (!LevelSequence)
 	{
-		if(!IsRenderingOffscreen())
-		{
-			FText FailureReason = LOCTEXT("InvalidSequenceFailureDialog", "One or more jobs in the queue has an invalid/null sequence.");
-			FMessageDialog::Open(EAppMsgType::Ok, FailureReason);
-		}
-
-		OnExecutorFinishedImpl();
+		const FText FailureReason = FText::Format(LOCTEXT("InvalidSequenceFailure", "Job '{0}' has an invalid/null sequence ('{1}')."),
+			FText::FromString(InJob->JobName), FText::FromString(InJob->Sequence.ToString()));
+		PrePIEFailureReasons.Add(FailureReason);
+		FailCurrentJob(FailureReason);
 		return;
 	}
 
@@ -222,13 +239,25 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	const bool bAllMapsValid = UMoviePipelineEditorBlueprintLibrary::IsMapValidForRemoteRender(Queue->GetJobs());
 	if (!bAllMapsValid && !bAllowUnsavedLevels)
 	{
-		if(!IsRenderingOffscreen())
-		{
-			FText FailureReason = LOCTEXT("UnsavedMapFailureDialog", "One or more jobs in the queue have an unsaved map as their target map. Maps must be saved at least once before rendering, and then the job must be manually updated to point to the newly saved map.");
-			FMessageDialog::Open(EAppMsgType::Ok, FailureReason);
-		}
+		const FText FailureReason = LOCTEXT("UnsavedMapFailureDialog", "One or more jobs in the queue have an unsaved map as their target map. Maps must be saved at least once before rendering, and then the job must be manually updated to point to the newly saved map.");
 
-		OnExecutorFinishedImpl();
+		// This check covers every job in the queue, so after this job reports its failure the queue is aborted rather than
+		// moved on. The reason joins any earlier validation failures in the single dialog shown when the queue finishes.
+		bIsCanceling = true;
+		PrePIEFailureReasons.Add(FailureReason);
+		FailCurrentJob(FailureReason);
+		return;
+	}
+
+	// PIE startup can't recover from a map that fails to load: it blocks on a modal dialog and leaves a partially started
+	// session behind, so catch missing maps before requesting PIE.
+	const FString MapPackageName = InJob->Map.GetLongPackageName();
+	if (!InJob->Map.IsNull() && !FindPackage(nullptr, *MapPackageName) && !FPackageName::DoesPackageExist(MapPackageName))
+	{
+		const FText FailureReason = FText::Format(LOCTEXT("MissingMapFailure", "Job '{0}' targets a map that doesn't exist ('{1}')."),
+			FText::FromString(InJob->JobName), FText::FromString(InJob->Map.ToString()));
+		PrePIEFailureReasons.Add(FailureReason);
+		FailCurrentJob(FailureReason);
 		return;
 	}
 
@@ -362,8 +391,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	if(!ExecutingWorld)
 	{
 		// This only happens if PIE startup fails and they've usually gotten a pop-up dialog already.
-		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find a PIE UWorld after OnPIEStartupFinished!");
-		OnExecutorFinishedImpl();
+		FailPIEStartup(LOCTEXT("NoPIEWorldFailure", "Failed to find a PIE UWorld after OnPIEStartupFinished! See the log for why Play In Editor failed to start."));
 		return;
 	}
 
@@ -371,14 +399,34 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	// startup (such as non-compiled blueprints) the queue would get stuck thinking it's rendering when it's not.
 	bIsRendering = true;
 
+	// A cancel that arrived during PIE startup had no pipeline to shut down, so honor it here instead of rendering the job.
+	if (bIsCanceling || bIsCancelingCurrentJob)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "%ls was canceled while Play In Editor was starting. Ending the session without rendering job [%d/%d].",
+			bIsCanceling ? TEXT("The queue") : TEXT("The current job"), CurrentPipelineIndex + 1, Queue ? Queue->GetJobs().Num() : 0);
+
+		// Route through OnPIEEnded so the PIE session is torn down and editor state is restored before continuing.
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+		GEditor->RequestEndPlayMap();
+		return;
+	}
+
 	// Allow the user to have overridden which Pipeline is actually run. This is an unlikely scenario but allows
 	// the user to create their own implementation while still re-using the rest of our UI and infrastructure.
 	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
 	TSubclassOf<UMoviePipelineBase> PipelineClass = ProjectSettings->DefaultPipeline.TryLoadClass<UMoviePipelineBase>();
 	if (!PipelineClass)
 	{
-		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load project specified MoviePipeline class type!");
-		OnExecutorFinishedImpl();
+		const FText FailureReason = LOCTEXT("PipelineClassLoadFailure", "Failed to load project specified MoviePipeline class type!");
+		UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *FailureReason.ToString());
+		OnPipelineErrored(nullptr, true, FailureReason);
+
+		// A project setting fails the same way for every job, so abort the queue rather than start and end PIE once per job.
+		bIsCanceling = true;
+
+		// Route through OnPIEEnded so the PIE session is torn down and editor state is restored before finishing.
+		UE::Editor::PIE::OnEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+		GEditor->RequestEndPlayMap();
 		return;
 	}
 
@@ -412,6 +460,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 
 	// This Pipeline belongs to the world being created so that they have context for things they execute.
 	ActiveMoviePipeline = NewObject<UMoviePipelineBase>(ExecutingWorld, PipelineClass, NAME_None, RF_Transient);
+	bActivePipelineSucceeded = false;
 
 	UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
 
@@ -455,6 +504,10 @@ void UMoviePipelinePIEExecutor::OnPIEStartupCancelled()
 		bIgnoreNextPIEStartupCancel = false;
 		return;
 	}
+
+	// The editor cancels PIE startup for reasons that apply to every job (the user declined a startup prompt, or the
+	// project can't enter PIE), so abort the queue rather than re-request PIE and re-prompt for each remaining job.
+	bIsCanceling = true;
 
 	const FText FailureReason = LOCTEXT("PIEStartupCancelled", "Play In Editor was canceled before Movie Pipeline initialization completed.");
 	FailPIEStartup(FailureReason);
@@ -521,6 +574,8 @@ void UMoviePipelinePIEExecutor::OnTick()
 
 void UMoviePipelinePIEExecutor::OnPIEMoviePipelineFinished(FMoviePipelineOutputData InOutputData)
 {
+	bActivePipelineSucceeded = InOutputData.bSuccess;
+
 	if (!InOutputData.bSuccess)
 	{
 		// We do the cast to UMoviePipeline (which will return nullptr during a graph render) because the functions
@@ -615,6 +670,15 @@ void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
 	// Reset all cached data tracking rendered output
 	ResolvedOutputDirectories.Empty();
 	AllJobOutputData.Empty();
+
+	// One dialog for the whole queue, after listeners have been notified, rather than one modal per failed job.
+	if (!PrePIEFailureReasons.IsEmpty() && !IsRenderingOffscreen())
+	{
+		const FText FailureDialogText = FText::Format(LOCTEXT("PrePIEFailureDialog", "The following jobs could not be rendered:\n\n{0}"),
+			FText::Join(FText::FromString(TEXT("\n")), PrePIEFailureReasons));
+		FMessageDialog::Open(EAppMsgType::Ok, FailureDialogText);
+	}
+	PrePIEFailureReasons.Empty();
 }
 
 bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
@@ -650,6 +714,18 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 	{
 		// We only set GraphData for the graph pipeline
 		CachedOutputDataParams.GraphData = GraphPipeline->GetGeneratedOutputData();
+		CachedOutputDataParams.bSuccess = bActivePipelineSucceeded;
+
+		// The graph pipeline renders a duplicate of the job, so report the queue's job that listeners know about.
+		if (Queue && Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+		{
+			CachedOutputDataParams.Job = Queue->GetJobs()[CurrentPipelineIndex];
+		}
+	}
+	else if (Queue && Queue->GetJobs().IsValidIndex(CurrentPipelineIndex))
+	{
+		// PIE ended before a pipeline was created (startup failure), so report which job failed.
+		CachedOutputDataParams.Job = Queue->GetJobs()[CurrentPipelineIndex];
 	}
 
 	// We need to null out this reference this frame, otherwise we try to hold onto a PIE
@@ -686,8 +762,8 @@ void UMoviePipelinePIEExecutor::OnIndividualJobFinishedImpl(FMoviePipelineOutput
 {
 	// Broadcast to both Native and Python/BP
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnIndividualJobFinishedDelegateNative.Broadcast(InOutputData.Job, !IsAnyJobErrored());
-	OnIndividualJobFinishedDelegate.Broadcast(InOutputData.Job, !IsAnyJobErrored());
+	OnIndividualJobFinishedDelegateNative.Broadcast(InOutputData.Job, InOutputData.bSuccess);
+	OnIndividualJobFinishedDelegate.Broadcast(InOutputData.Job, InOutputData.bSuccess);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	OnIndividualJobWorkFinishedDelegateNative.Broadcast(InOutputData);

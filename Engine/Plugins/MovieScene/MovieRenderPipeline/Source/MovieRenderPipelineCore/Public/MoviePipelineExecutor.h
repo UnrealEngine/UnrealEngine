@@ -259,6 +259,15 @@ protected:
 		OnExecutorFinishedDelegate.Broadcast(this, !bAnyJobHadFatalError);
 	}
 
+	/**
+	* Reports an error to listeners of the error delegate. A fatal error also makes OnExecutorFinishedImpl
+	* report failure. This does not finish the executor: call OnExecutorFinishedImpl once there is no more
+	* work to do, including after a fatal error, or listeners will keep waiting.
+	*
+	* @param ErroredPipeline	The pipeline that errored, or null if the error isn't tied to a running pipeline.
+	* @param bFatal				True if the error aborted the job.
+	* @param ErrorReason		A description of the error for the user.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	virtual void OnExecutorErroredImpl(UMoviePipeline* ErroredPipeline, bool bFatal, FText ErrorReason)
 	{
@@ -268,8 +277,8 @@ protected:
 		}
 
 		// Broadcast to both Native and Python/BP
-		OnExecutorFinishedDelegateNative.Broadcast(this, !bAnyJobHadFatalError);
-		OnExecutorFinishedDelegate.Broadcast(this, !bAnyJobHadFatalError);
+		OnExecutorErroredDelegateNative.Broadcast(this, ErroredPipeline, bFatal, ErrorReason);
+		OnExecutorErroredDelegate.Broadcast(this, ErroredPipeline, bFatal, ErrorReason);
 	}
 
 	bool IsAnyJobErrored() const { return bAnyJobHadFatalError; }
