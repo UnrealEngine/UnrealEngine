@@ -663,7 +663,9 @@ void UAnimNextWorkspaceEditorMode::GetDebugObjects(TArray<UE::UAF::Editor::FDebu
 
 		UE::UAF::Editor::FDebugObjectIdentifier Id;
 		Id.Object = Object;
+#if OBJECT_TRACE_ENABLED
 		Id.TraceId = FObjectTrace::GetObjectId(Object);
+#endif
 		Id.Label = UE::UAF::Editor::Private::GetDebugTargetName(Object);
 		Id.FullPath = Object->GetFullName();
 
