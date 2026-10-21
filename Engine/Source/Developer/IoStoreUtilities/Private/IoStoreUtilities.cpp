@@ -10954,3 +10954,132 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 	return CreateTarget(Arguments, WriterSettings);
 }
+
+bool ListDirectoryIndex(const TCHAR* ContainerPathOrWildcard)
+{
+	TArray<FString> ContainerFilePaths;
+
+	FKeyChain KeyChain;
+	if (!LoadKeyChain(FCommandLine::Get(), KeyChain))
+	{
+		return false;
+	}
+
+	if (IFileManager::Get().FileExists(ContainerPathOrWildcard))
+	{
+		ContainerFilePaths.Add(ContainerPathOrWildcard);
+	}
+	else if (IFileManager::Get().DirectoryExists(ContainerPathOrWildcard))
+	{
+		FString Directory = ContainerPathOrWildcard;
+		FPaths::NormalizeDirectoryName(Directory);
+
+		// Search recursively to support pointing at the root of a staged build
+		IFileManager::Get().FindFilesRecursive(ContainerFilePaths, *Directory, TEXT("*.utoc"), true, false);
+		ContainerFilePaths.Sort();
+	}
+	else
+	{
+		FString Directory = FPaths::GetPath(ContainerPathOrWildcard);
+		FPaths::NormalizeDirectoryName(Directory);
+
+		TArray<FString> FoundContainerFiles;
+		IFileManager::Get().FindFiles(FoundContainerFiles, ContainerPathOrWildcard, true, false);
+
+		for (const FString& Filename : FoundContainerFiles)
+		{
+			ContainerFilePaths.Emplace(Directory / Filename);
+		}
+	}
+
+	if (ContainerFilePaths.Num() == 0)
+	{
+		UE_LOGF(LogIoStore, Error, "Container '%ls' doesn't exist and no container matches wildcard.", ContainerPathOrWildcard);
+		return false;
+	}
+
+	TArray<FString> FilePaths;
+
+	for (const FString& Path : ContainerFilePaths)
+	{
+		UE_LOGF(LogIoStore, Display, "Loading container '%ls'", *Path);
+
+		FIoStoreTocResource Toc;
+		FIoStatus Status = FIoStoreTocResource::Read(*Path, EIoStoreTocReadOptions::ReadDirectoryIndex, Toc);
+		if (!Status.IsOk())
+		{
+			UE_LOGF(LogIoStore, Warning, "Failed to read container file '%ls'", *Path);
+			continue;
+		}
+
+		if (Toc.DirectoryIndexBuffer.IsEmpty())
+		{
+			continue;
+		}
+
+		FAES::FAESKey Key;
+		if (EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+		{
+			if (const FNamedAESKey* NamedKey = KeyChain.GetEncryptionKeys().Find(Toc.Header.EncryptionKeyGuid))
+			{
+				Key = NamedKey->Key;
+			}
+			else
+			{
+				UE_LOGF(LogIoStore, Warning, "Failed to find encryption key '%ls'", *Toc.Header.EncryptionKeyGuid.ToString());
+				continue;
+			}
+
+			UE_LOGF(LogIoStore, Display, "Using encryption key '%ls'", *Toc.Header.EncryptionKeyGuid.ToString());
+		}
+
+		FIoBlockCipherParams DirectoryIndexCipher;
+		if (Toc.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+		{
+			DirectoryIndexCipher.Method = EIoEncryptionMethod::AES_CTR;
+			DirectoryIndexCipher.IV = &Toc.GetDirectoryIndexIV();
+		}
+
+		FIoDirectoryIndexReader IndexReader;
+		Status = IndexReader.Initialize(Toc.DirectoryIndexBuffer, Key, DirectoryIndexCipher);
+		if (!Status.IsOk())
+		{
+			UE_LOGF(LogIoStore, Warning, "Failed to read directory index for container '%ls'", *Path);
+			continue;
+		}
+
+		IndexReader.IterateDirectoryIndex(FIoDirectoryIndexHandle::RootDirectory(), TEXTVIEW(""),
+			[&FilePaths](FStringView FilePath, const uint32 TocEntryIndex)
+			{
+				FilePaths.Emplace(FilePath);
+				return true;
+			});
+	}
+
+	FString OutCsv;
+	if (FParse::Value(FCommandLine::Get(), TEXT("OutCsv="), OutCsv))
+	{
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*OutCsv));
+		if (!Ar.IsValid())
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to create file '%ls'", *OutCsv);
+			return false;
+		}
+
+		UE_LOGF(LogIoStore, Display, "Saving directory index to '%ls'", *OutCsv);
+		Ar->Logf(TEXT("Path"));
+		for (const FString& FilePath : FilePaths)
+		{
+			Ar->Logf(TEXT("%s"), *FilePath);
+		}
+	}
+	else
+	{
+		for (const FString& FilePath : FilePaths)
+		{
+			UE_LOGF(LogIoStore, Display, "%ls", *FilePath);
+		}
+	}
+
+	return true;
+}

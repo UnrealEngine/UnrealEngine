@@ -61,4 +61,6 @@ UE_API bool ProcessFilesFromIoStoreContainer(
 
 UE_API bool SignIoStoreContainer(const TCHAR* InContainerFilename, const FRSAKeyHandle InSigningKey);
 
+UE_API bool ListDirectoryIndex(const TCHAR* ContainerPathOrWildcard);
+
 #undef UE_API
