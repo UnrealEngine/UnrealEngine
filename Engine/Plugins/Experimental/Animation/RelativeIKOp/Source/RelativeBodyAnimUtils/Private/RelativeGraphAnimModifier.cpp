@@ -98,7 +98,7 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	
 	// TODO: Possibly set this to crc32, but maybe also just use passed-in montage data (avoids reset across internal sequences)
 	// Make (stable) UID from anim seq path/name
-	const uint32 SeqUID = GetTypeHash(InAnimation->GetPathName());
+	const uint32 SeqUID = (!MontagePath.IsEmpty()) ? GetTypeHash(MontagePath) : GetTypeHash(InAnimation->GetPathName());
 	BakeData.AttributeGraph.UID = SeqUID;
 	
 	// Write anim attributes

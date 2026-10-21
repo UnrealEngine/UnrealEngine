@@ -41,6 +41,10 @@ public:
 	/** End UAnimationModifier interface */
 
 public:
+	// Montage path containing this sequence, set to path string for smooth transitions in multi-sequence montages
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	FString MontagePath = "";
+	
 	/** Rate used to sample the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (Units = "Hz", UIMin = 1))
 	int SampleRate = 30;
