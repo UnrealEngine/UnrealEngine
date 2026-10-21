@@ -47,6 +47,12 @@ struct FUAFAlignWarpPostAnimOp : public FUAFAnimOp
 	float StartTime = 0.f;
 	float EndTime = 0.f;
 
+	// Whether to replace the incoming root-motion rotation with the alignment rotation.
+	bool bWarpRotation = true;
+
+	// Whether to replace the incoming root-motion translation with the alignment translation.
+	bool bWarpTranslation = true;
+
 	// Whether the initial warp align error is calculated
 	bool bWarpAlignErrorValid = false;
 
@@ -77,6 +83,12 @@ struct FUAFAlignWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
 
 	UPROPERTY()
 	FBindableTransform AlignBoneTransformOffset;
+
+	UPROPERTY()
+	bool bWarpRotation = true;
+
+	UPROPERTY()
+	bool bWarpTranslation = true;
 
 	UPROPERTY()
 	EAlphaBlendOption AddTranslationEasingFunc = UE::Anim::DefaultBlendOption;
@@ -141,6 +153,14 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform AlignBoneTransformOffset;
+
+	// When disabled, the incoming root-motion rotation is preserved and only translation is warped.
+	UPROPERTY(EditAnywhere, Category = Properties)
+	bool bWarpRotation = true;
+
+	// When disabled, the incoming root-motion translation is preserved and only rotation is warped.
+	UPROPERTY(EditAnywhere, Category = Properties)
+	bool bWarpTranslation = true;
 
 	UPROPERTY(EditAnywhere, Category = Properties)
 	EAlphaBlendOption AddTranslationEasingFunc = UE::Anim::DefaultBlendOption;

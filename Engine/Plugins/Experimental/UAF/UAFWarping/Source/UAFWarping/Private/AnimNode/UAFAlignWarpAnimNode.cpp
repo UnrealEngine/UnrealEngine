@@ -34,6 +34,8 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AccumulatedTime", AccumulatedTime);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "StartTime", StartTime);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "EndTime", EndTime);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpRotation", bWarpRotation);
+	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "WarpTranslation", bWarpTranslation);
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "RootBoneTransform", FStructView::Make(RootBoneTransform));
 	UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), "AlignBoneTransform", FStructView::Make(AlignBoneTransform));
 
@@ -131,7 +133,21 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 
 	const FTransform CurrentRootBoneTransform = BlendedWarpAlignErrorTransform * WantedRootBoneTransform;
 
-	const FTransform RootMotionTransform = CurrentRootBoneTransform.GetRelativeTransform(RootBoneTransform);
+	FTransform RootMotionTransform = CurrentRootBoneTransform.GetRelativeTransform(RootBoneTransform);
+	if (!bWarpRotation || !bWarpTranslation)
+	{
+		// Preserve this frame's authored deltas for the disabled components, not identity or the character's world transform.
+		const FTransform IncomingRootMotion = Map->GetValue(SetIndex).Value;
+		if (!bWarpRotation)
+		{
+			RootMotionTransform.SetRotation(IncomingRootMotion.GetRotation());
+		}
+		if (!bWarpTranslation)
+		{
+			RootMotionTransform.SetTranslation(IncomingRootMotion.GetTranslation());
+		}
+		RootMotionTransform.SetScale3D(IncomingRootMotion.GetScale3D());
+	}
 	Map->SetValue(SetIndex, FTransformAnimationAttribute{ RootMotionTransform });
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
@@ -217,6 +233,8 @@ void FUAFAlignWarpAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	PostAnimOp.TargetPoseName = AlignWarpPrivate::FinalTargetPoseName;
 	PostAnimOp.RemainingRootMotionName = AlignWarpPrivate::RemainingRootMotionName;
 
+	PostAnimOp.bWarpRotation = Data.bWarpRotation;
+	PostAnimOp.bWarpTranslation = Data.bWarpTranslation;
 	PostAnimOp.AddTranslationEasingFunc = Data.AddTranslationEasingFunc;
 	PostAnimOp.AddTranslationEasingCurve = Data.AddTranslationEasingCurve;
 
@@ -274,6 +292,8 @@ TInstancedStruct<FUAFAnimNodeDesc> UUAFAlignWarpNotifyState::MakeModifierNodeDes
 	AlignDesc.RootBoneTransform = RootBoneTransform;
 	AlignDesc.AlignBoneTransform = AlignBoneTransform;
 	AlignDesc.AlignBoneTransformOffset = AlignBoneTransformOffset;
+	AlignDesc.bWarpRotation = bWarpRotation;
+	AlignDesc.bWarpTranslation = bWarpTranslation;
 	AlignDesc.AddTranslationEasingFunc = AddTranslationEasingFunc;
 	AlignDesc.AddTranslationEasingCurve = AddTranslationEasingCurve;
 	return Desc;
