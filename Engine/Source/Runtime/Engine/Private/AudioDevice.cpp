@@ -6695,24 +6695,13 @@ void FAudioDevice::GetAzimuth(const FAttenuationListenerData& ListenerData, floa
 	const FVector& ListenerRightDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::Y);
 	const float SoundToListenerRightDotProduct = FVector::DotProduct(ListenerRightDir, ListenerData.ListenerToSoundDir);
 
-	FVector AbsAzimuthVector2D = FVector(SoundToListenerForwardDotProduct, SoundToListenerRightDotProduct, 0.0f);
-	AbsAzimuthVector2D.Normalize();
-
-	OutAbsoluteAzimuth = FMath::IsNearlyZero(AbsAzimuthVector2D.X) ? UE_HALF_PI : FMath::Atan(AbsAzimuthVector2D.Y / AbsAzimuthVector2D.X);
-	OutAbsoluteAzimuth = FMath::RadiansToDegrees(OutAbsoluteAzimuth);
-	OutAbsoluteAzimuth = FMath::Abs(OutAbsoluteAzimuth);
-
-	if (AbsAzimuthVector2D.X > 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+	// Absolute azimuth runs clockwise from straight ahead (0 front, 90 right, 180 behind, 270 left).
+	// Atan2 resolves the quadrant from the signs, including sources exactly on an axis, and returns 0
+	// (straight ahead) when the sound is at the listener's position.
+	OutAbsoluteAzimuth = FMath::RadiansToDegrees(FMath::Atan2(SoundToListenerRightDotProduct, SoundToListenerForwardDotProduct));
+	if (OutAbsoluteAzimuth < 0.0f)
 	{
-		OutAbsoluteAzimuth = 360.0f - OutAbsoluteAzimuth;
-	}
-	else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y < 0.0f)
-	{
-		OutAbsoluteAzimuth += 180.0f;
-	}
-	else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y > 0.0f)
-	{
-		OutAbsoluteAzimuth = 180.0f - OutAbsoluteAzimuth;
+		OutAbsoluteAzimuth += 360.0f;
 	}
 }
 
