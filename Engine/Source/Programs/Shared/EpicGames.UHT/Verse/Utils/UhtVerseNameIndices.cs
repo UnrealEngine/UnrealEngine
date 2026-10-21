@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Tokenizer;
 
