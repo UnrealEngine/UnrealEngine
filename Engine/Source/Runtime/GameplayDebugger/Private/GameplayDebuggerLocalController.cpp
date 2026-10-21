@@ -241,11 +241,26 @@ void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerContr
 	}
 
 	// Draw on canvas only when OnDebugDraw (bound to global multicast delegate; no world differentiation)
-	// is called without a specific player controller or with the one associated to our replicator.
+	// is called without a specific player controller, with the one associated to our replicator,
+	// or with the debug camera controller spawned by the spectator extension for that player controller.
+	// The spectator camera is recognized by holding the debugger's input component of the owner.
 	// This validation is required for multiplayer PIE, including split-screen.
-	if (PlayerController != nullptr && CachedReplicator->GetReplicationOwner() != PlayerController)
+	APlayerController* const ReplicationOwner = CachedReplicator->GetReplicationOwner();
+	if (PlayerController != nullptr && PlayerController != ReplicationOwner)
 	{
-		return;
+		// Only the spectator extension's camera for our owner may draw.
+		const ADebugCameraController* const DebugCameraPC = Cast<ADebugCameraController>(PlayerController);
+		if (DebugCameraPC == nullptr || ReplicationOwner == nullptr || DebugCameraPC->OriginalControllerRef != ReplicationOwner)
+		{
+			return;
+		}
+
+		// The extension pushes the owner's debugger input component onto its camera; ToggleDebugCamera does not.
+		const UInputComponent* const DebuggerInput = CachedPlayerManager->GetInputComponent(*ReplicationOwner);
+		if (DebuggerInput == nullptr || !DebugCameraPC->IsInputComponentInStack(DebuggerInput))
+		{
+			return;
+		}
 	}
 
 	FGameplayDebuggerCanvasContext CanvasContext(Canvas, HUDFont);
@@ -254,7 +269,6 @@ void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerContr
 
 	CanvasContext.FontRenderInfo.bEnableShadow = bEnableTextShadow;
 
-	APlayerController* ReplicationOwner = CachedReplicator->GetReplicationOwner();
 	CanvasContext.PlayerController = ReplicationOwner;
 	CanvasContext.World = ReplicationOwner ? ReplicationOwner->GetWorld() : CachedReplicator->GetWorld();
 
