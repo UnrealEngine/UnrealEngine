@@ -815,6 +815,41 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 			Record.ImportedEntity = nullptr;
 			continue;
 		}
+
+		// The import leaves bShouldCallEditChange off, so no object in the tree has been told it was imported.  Objects that
+		// derive transient state from imported properties rely on PostEditImport for that (e.g. UVerseAssetPtr resolving its
+		// path from AssetForEditor), and it must happen before AddEntity below initializes the components that read it.
+		// Pre/PostEditChange are deliberately not called, as the tree isn't in the world yet.
+		//
+		// The tree is gathered up front rather than visited with ForEachObjectWithOuter, as PostEditImport may create,
+		// rename, or destroy objects, which isn't allowed while the object hash is being iterated.  Gathering first also
+		// limits the notification to objects the paste actually imported.
+		TArray<UObject*> ImportedObjects;
+		GetObjectsWithOuter(Record.ImportedEntity, ImportedObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+		// Subobjects before their outers, root last, matching the order a regular import notifies in:
+		TArray<TPair<int32, UObject*>> ImportedObjectsByDepth;
+		ImportedObjectsByDepth.Reserve(ImportedObjects.Num());
+		for (UObject* ImportedObject : ImportedObjects)
+		{
+			int32 Depth = 0;
+			for (const UObject* Outer = ImportedObject; Outer && Outer != Record.ImportedEntity; Outer = Outer->GetOuter())
+			{
+				++Depth;
+			}
+			ImportedObjectsByDepth.Emplace(Depth, ImportedObject);
+		}
+		ImportedObjectsByDepth.StableSort([](const TPair<int32, UObject*>& A, const TPair<int32, UObject*>& B) { return A.Key > B.Key; });
+
+		for (const TPair<int32, UObject*>& Entry : ImportedObjectsByDepth)
+		{
+			// An earlier PostEditImport may have destroyed it.
+			if (IsValid(Entry.Value))
+			{
+				Entry.Value->PostEditImport();
+			}
+		}
+		Record.ImportedEntity->PostEditImport();
 	}
 	
 	// Each entity needs a universally unique name within its outer context, to allow multiple users to create
