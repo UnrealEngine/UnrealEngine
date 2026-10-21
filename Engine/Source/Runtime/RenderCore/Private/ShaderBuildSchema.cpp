@@ -177,6 +177,12 @@ TUniquePtr<FShaderParametersMetadata> ReadParameterStructure(
 		Members.Add(Member);
 	}
 
+	// A member structure that failed to read is null, which the constructor does not allow.
+	if (Ar.IsError())
+	{
+		return nullptr;
+	}
+
 	return MakeUnique<FShaderParametersMetadata>(
 		UseCase,
 		EUniformBufferBindingFlags::Shader,
@@ -463,11 +469,10 @@ TSharedPtr<const FParameterStructures> FParameterStructures::Read(FMemoryView Bl
 
 	TSharedRef<FParameterStructures> Result = MakeShared<FParameterStructures>();
 	Result->Structures.Reserve(NumStructures);
-	bool bBadReference = false;
 	for (int32 Index = 0; Index < NumStructures; ++Index)
 	{
-		Result->Structures.Add(ReadParameterStructure(Reader, Result->Strings, Result->AnsiStrings,
-			[&Result, &bBadReference](FArchive& Ar) -> const FShaderParametersMetadata*
+		TUniquePtr<FShaderParametersMetadata> Struct = ReadParameterStructure(Reader, Result->Strings, Result->AnsiStrings,
+			[&Result](FArchive& Ar) -> const FShaderParametersMetadata*
 			{
 				int32 StructIndex;
 				Ar << StructIndex;
@@ -478,16 +483,18 @@ TSharedPtr<const FParameterStructures> FParameterStructures::Read(FMemoryView Bl
 				// Only earlier structures can be referenced.
 				if (!Result->Structures.IsValidIndex(StructIndex))
 				{
-					bBadReference = true;
+					// Stops ReadParameterStructure from constructing a structure with a missing member structure.
+					Ar.SetError();
 					return nullptr;
 				}
 				return Result->Structures[StructIndex].Get();
-			}));
-		if (Reader.IsError() || bBadReference)
+			});
+		if (!Struct || Reader.IsError())
 		{
 			OutError = "The parameter structures are corrupt.";
 			return nullptr;
 		}
+		Result->Structures.Add(MoveTemp(Struct));
 	}
 	return Result;
 }

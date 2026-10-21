@@ -399,6 +399,24 @@ TEST_CASE("Shaders::ShaderBuild::ParameterStructures", "[ShaderBuild]")
 		CHECK_FALSE(FParameterStructures::Read(MakeMemoryView(Corrupt), Error));
 		CHECK_FALSE(Error.IsEmpty());
 	}
+
+	SECTION("Rejects a reference to a structure that is not earlier in the closure")
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::ParameterStructureMagic);
+		int32 NumStructures = 1;
+		Writer << NumStructures;
+		WriteParameterStructure(Writer, Root, [](FArchive& Ar, const FShaderParametersMetadata* NestedStruct)
+		{
+			int32 StructIndex = NestedStruct ? 0 : INDEX_NONE;
+			Ar << StructIndex;
+		});
+		FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::ParameterStructureMagic);
+
+		CHECK_FALSE(FParameterStructures::Read(MakeMemoryView(Bytes), Error));
+		CHECK(Error.Contains(TEXT("corrupt")));
+	}
 }
 
 } // UE::ShaderBuild::Private

@@ -60,7 +60,10 @@ RENDERCORE_API void WriteParameterStructure(FArchive& Ar, TNotNull<const FShader
 
 #if WITH_EDITORONLY_DATA
 
-/** Reads one parameter structure. Strings are allocated in the arrays, which must outlive the structure. */
+/**
+ * Reads one parameter structure. Strings are allocated in the arrays, which must outlive the structure.
+ * Returns null if the archive is in error after reading, which ReadStructReference must cause when it fails to resolve a reference.
+ */
 [[nodiscard]] RENDERCORE_API TUniquePtr<FShaderParametersMetadata> ReadParameterStructure(
 	FArchive& Ar,
 	TArray<TUniquePtr<FString>>& AllocatedStrings,

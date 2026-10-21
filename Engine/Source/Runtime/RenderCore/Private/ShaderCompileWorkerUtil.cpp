@@ -1316,12 +1316,25 @@ static const FShaderParametersMetadata* LoadExternalizedParameterStructure(const
 		{
 			FString NestedStructPath;
 			Ar << NestedStructPath;
-			return NestedStructPath.IsEmpty() ? nullptr : LoadExternalizedParameterStructure(NestedStructPath, LoadSharedInputFile);
+			if (NestedStructPath.IsEmpty())
+			{
+				return nullptr;
+			}
+			const FShaderParametersMetadata* NestedStruct = LoadExternalizedParameterStructure(NestedStructPath, LoadSharedInputFile);
+			if (!NestedStruct)
+			{
+				// Stops ReadParameterStructure from constructing a structure with a missing member structure.
+				Ar.SetError();
+			}
+			return NestedStruct;
 		});
 
-	if (FSCWErrorCode::IsSet())
+	if (!Structure)
 	{
-		// A nested structure failed to load; don't cache a structure with dangling references.
+		if (!FSCWErrorCode::IsSet())
+		{
+			FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared parameter structure file '%s' is corrupt."), *VirtualPath));
+		}
 		return nullptr;
 	}
 	return Cache.Structures.Add(VirtualPath, MoveTemp(Structure)).Get();
