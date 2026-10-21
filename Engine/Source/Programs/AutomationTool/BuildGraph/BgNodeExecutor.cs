@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -139,7 +140,7 @@ internal class BgV1NodeExecutor : BgNodeExecutor
 						object? elementValue = await ParseValueAsync(valueString, parameter.ValueType, conditionContext);
 						if (elementValue != null)
 						{
-							parameter.CollectionType.InvokeMember("Add", BindingFlags.InvokeMethod | BindingFlags.Instance | BindingFlags.Public, null, collectionValue, new object[] { elementValue });
+							parameter.CollectionType.InvokeMember("Add", BindingFlags.InvokeMethod | BindingFlags.Instance | BindingFlags.Public, null, collectionValue, new object[] { elementValue }, CultureInfo.InvariantCulture);
 						}
 					}
 				}

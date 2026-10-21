@@ -834,7 +834,7 @@ namespace AutomationTool.Tasks
 
 					foreach (KeyValuePair<string, object> pair in metadata)
 					{
-						if (notAllowedKeys.Contains(pair.Key.ToLower()))
+						if (notAllowedKeys.Contains(pair.Key.ToLowerInvariant()))
 						{
 							Log.Logger.LogWarning("Metadata contained key '{Key}' which is not allowed as its specified by the system. Ignoring.", pair.Key);
 							continue;

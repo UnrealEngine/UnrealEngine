@@ -417,7 +417,7 @@ namespace AutomationTool
 			try
 			{
 				IEnumerable<string> haystackItems = haystack.Split(new string[] { haystackSeparator }, StringSplitOptions.RemoveEmptyEntries);
-				return haystackItems.Any(i => i.ToLower() == needle.ToLower());
+				return haystackItems.Any(i => String.Equals(i, needle, StringComparison.OrdinalIgnoreCase));
 			}
 			catch
 			{

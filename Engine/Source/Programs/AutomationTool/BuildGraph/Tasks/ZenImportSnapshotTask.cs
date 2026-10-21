@@ -264,7 +264,7 @@ namespace AutomationTool.Tasks
 
 		private class LowerCaseNamingPolicy : JsonNamingPolicy
 		{
-			public override string ConvertName(string name) => name.ToLower();
+			public override string ConvertName(string name) => name.ToLowerInvariant();
 		}
 
 		private static JsonSerializerOptions GetDefaultJsonSerializerOptions()
@@ -370,15 +370,12 @@ namespace AutomationTool.Tasks
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA5351", Justification = "Not using MD5 for cryptographically secure use case")]
 		private string GetProjectID()
 		{
-			using (System.Security.Cryptography.MD5 hasher = System.Security.Cryptography.MD5.Create())
-			{
-				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(_parameters.Project.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
-				byte[] hashed = hasher.ComputeHash(bytes);
+			byte[] bytes = System.Text.Encoding.UTF8.GetBytes(_parameters.Project.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
+			byte[] hashed = System.Security.Cryptography.MD5.HashData(bytes);
 
-				string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
+			string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
-				return _parameters.Project.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
-			}
+			return _parameters.Project.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
 		}
 
 		private static string GetHostNameFQDN()

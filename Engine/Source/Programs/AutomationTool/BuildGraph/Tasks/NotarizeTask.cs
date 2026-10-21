@@ -140,7 +140,7 @@ namespace AutomationTool.Tasks
 			{
 				MatchCollection statusMatches = Regex.Matches(output, "(?<=status: ).+");
 				// The last status update is the right one.
-				string status = statusMatches[statusMatches.Count - 1].Value.ToLower();
+				string status = statusMatches[statusMatches.Count - 1].Value.ToLowerInvariant();
 
 				if (status == "accepted")
 				{

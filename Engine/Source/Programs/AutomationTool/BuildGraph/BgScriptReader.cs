@@ -994,10 +994,10 @@ namespace AutomationTool
 				switch (method)
 				{
 					case "ToLower":
-						operationResult = input.ToLower();
+						operationResult = input.ToLowerInvariant();
 						break;
 					case "ToUpper":
-						operationResult = input.ToUpper();
+						operationResult = input.ToUpperInvariant();
 						break;
 					case "Replace":
 						if (arguments.Length != 2)

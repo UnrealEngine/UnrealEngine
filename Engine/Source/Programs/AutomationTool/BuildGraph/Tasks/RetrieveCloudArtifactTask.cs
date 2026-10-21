@@ -435,7 +435,7 @@ namespace AutomationTool.Tasks
 			
 			{
 				CbObject queryObject = queryBuilder.Done();
-				List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLower(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
+				List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
 
 				if (matchingBuilds.Count == 0)
 				{

@@ -1551,7 +1551,7 @@ namespace AutomationTool
 			Dictionary<FileReference, DateTime> archiveFileToTime = new Dictionary<FileReference, DateTime>();
 			foreach (FileInfo fileInfo in new DirectoryInfo(sourceDir.FullName).EnumerateFiles("*", SearchOption.AllDirectories))
 			{
-				char firstCharacter = Char.ToLower(fileInfo.Name[0]);
+				char firstCharacter = Char.ToLowerInvariant(fileInfo.Name[0]);
 				if (firstCharacter >= charRangeBegin && firstCharacter <= charRangeEnd)
 				{
 					archiveFileToTime.Add(new FileReference(fileInfo), fileInfo.LastWriteTimeUtc);

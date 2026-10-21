@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -108,10 +109,12 @@ namespace AutomationTool.Tasks
 	/// <summary>OnExit fallback for the Zen server capture; cooker traces are written directly to Horde's log directory.</summary>
 	public class ZenServerTraceCleanup : BuildCommand
 	{
+		private static readonly SearchValues<char> s_unsupportedShellCharacters = SearchValues.Create("%!\"\r\n");
+
 		static string ShellQuote(string value)
 		{
 			if (!OperatingSystem.IsWindows()) { return "'" + value.Replace("'", "'\"'\"'") + "'"; }
-			if (value.IndexOfAny(new[] { '%', '!', '\"', '\r', '\n' }) >= 0) { throw new AutomationException("Unsupported shell characters in trace cleanup path: {0}", value); }
+			if (value.AsSpan().ContainsAny(s_unsupportedShellCharacters)) { throw new AutomationException("Unsupported shell characters in trace cleanup path: {0}", value); }
 			return "\"" + value + "\"";
 		}
 
