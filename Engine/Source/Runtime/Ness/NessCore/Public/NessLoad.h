@@ -12,8 +12,7 @@
 namespace UE::Ness 
 {
 	
-class FCustomBindings;
-class FSchemaBindings;
+struct FBindings;
 struct FLoadBatch;
 
 struct FLoadBatchDeleter
@@ -23,8 +22,8 @@ struct FLoadBatchDeleter
 using FLoadBatchPtr = TUniquePtr<FLoadBatch, FLoadBatchDeleter>;
 
 
-[[nodiscard]] UE_API FLoadBatchPtr	CreateLoadPlans(FSchemaBatchId BatchId,const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format);
-UE_API void							UpdateLoadPlans(FLoadBatch& Batch, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds);
+[[nodiscard]] UE_API FLoadBatchPtr	CreateLoadPlans(FSchemaBatchId BatchId, const FBindings& Bindings, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format);
+UE_API void							UpdateLoadPlans(FLoadBatch& Batch, const FBindings& Bindings, TConstArrayView<FStructId> RuntimeIds);
 UE_API bool							HasLoadPlan(FStructSchemaId LoadId, const FLoadBatch& Batch);
 UE_API void							LoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadBatch& Batch);
 UE_API void							ConstructAndLoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadBatch& Batch);

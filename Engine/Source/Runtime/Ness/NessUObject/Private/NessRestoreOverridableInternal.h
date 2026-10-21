@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
+#include "NessBind.h"
 
 class UStruct;
 enum class EOverriddenPropertyOperation : uint8;
@@ -14,16 +15,11 @@ struct FOverriddenPropertySet;
 namespace UE::Ness
 {
 
-class FCustomBindings;
-class FSchemaBindings;
 struct FMetadataBindings;
-struct FStructId;
 struct FStructView;
 
-struct FRestoreContext
+struct FRestoreContext : FBindContext
 {
-	const FSchemaBindings& Schemas;
-	FCustomBindings& Customs;
 	const FMetadataBindings& Metadatas;
 	TConstArrayView<FStructId> RuntimeIds;
 };

@@ -290,9 +290,8 @@ public:
 	UE_API void							BindStruct(FBindId Id, ICustomBinding& Binding, FStructDeclarationPtr&& Declaration, TConstArrayView<FInnerStruct> LoweredInners);
 	UE_API void							BindStruct(FBindId Id, ICustomBinding& Binding, const FStructSpec& DeclSpec, TConstArrayView<FInnerStruct> LoweredInners);
 	UE_API const ICustomBinding*		FindStruct(FBindId Id) const;
-	UE_API const ICustomBinding*		FindStruct(FBindId Id, TConstArrayView<FInnerStruct>& OutLoweredInners) const;
 	UE_API const ICustomBinding*		FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const;
-	UE_API ICustomBinding*				FindStructToSave(FBindId Id, const FStructDeclaration*& OutDeclaration) const;
+	UE_API const ICustomBinding*		FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration, TConstArrayView<FInnerStruct>& OutLoweredInners) const;
 	UE_API const FStructDeclaration*	FindDeclaration(FBindId Id) const;
 	UE_API void							DropStruct(FBindId Id);
 
@@ -572,7 +571,6 @@ public:
 	UE_API const FSchemaBinding&				GetStruct(FBindId Id, const FStructDeclaration*& OutDecl) const;
 	UE_API void									DropStruct(FBindId Id);
 
-	UE_API FDeclId								Lower(FBindId Id) const;
 	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
 	UE_API const FStructDeclaration*			FindDeclaration(FBindId Id) const;
 	FDebugIds									GetDebug() const { return Debug; }
@@ -606,26 +604,83 @@ UE_API extern const IDynamicIds& GNoDynamicIds;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FBindContext
+// A tagged pointer to either an ICustomBinding or an FSchemaBinding or null
+class FStructBinding
 {
+public:
+	FStructBinding() = default;
+
+	explicit FStructBinding(const FSchemaBinding& Schema)
+	: Handle(reinterpret_cast<uint64>(&Schema))
+	{
+		check(&Schema == &AsSchema());
+	}
+
+	explicit FStructBinding(const ICustomBinding& Custom)
+	: Handle(reinterpret_cast<uint64>(&Custom) | CustomBit)
+	{
+		check(&Custom == &AsCustom());
+	}
+
+	explicit operator bool() const						{ return Handle != 0; }
+	bool						IsSchema() const		{ return Handle != 0 && !(Handle & CustomBit); }
+	bool						IsCustom() const		{ return !!(Handle & CustomBit); }
+	const FSchemaBinding&		AsSchema() const		{ check(IsSchema()); return *reinterpret_cast<const FSchemaBinding*>(Handle); }
+	const ICustomBinding&		AsCustom() const		{ check(IsCustom()); return *reinterpret_cast<const ICustomBinding*>(Handle & ~CustomBit); }
+	ICustomBinding&				AsMutableCustomForSave() const	{ return const_cast<ICustomBinding&>(AsCustom()); }
+
+private:
+	static constexpr uint64		CustomBit = 1;
+	uint64						Handle = 0;
+};
+
+// Struct bindings, custom bindings always take precedence over schema bindings
+struct FBindings
+{
+	FBindings(const FSchemaBindings& InSchemas, const FCustomBindings& InCustoms) : Schemas(InSchemas), Customs(InCustoms) {}
+
+	UE_API FStructBinding						GetStruct(FBindId Id) const;
+	UE_API FStructBinding						GetStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const;
+	UE_API FStructBinding						FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration, TConstArrayView<FInnerStruct>& OutLoweredInners) const;
+	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
+	UE_API const FStructDeclaration*			FindDeclaration(FBindId Id) const;
+
+	FDebugIds									GetDebug() const { return Schemas.GetDebug(); }
+
+private:
 	const FSchemaBindings&						Schemas;
 	const FCustomBindings&						Customs;
-	const IDynamicIds&							DynamicIds = GNoDynamicIds;
+};
 
-	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
+// Base context for save and diff operations
+struct FBindContext
+{
+	FBindContext(const FBindings& InBindings, const IDynamicIds& InDynamicIds)
+	: DynamicIds(InDynamicIds), Bindings(InBindings) {}
+
+	const IDynamicIds&							DynamicIds;
+
+	FStructBinding								GetStruct(FBindId Id) const { return Bindings.GetStruct(Id); }
+	FStructBinding								GetStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const { return Bindings.GetStruct(Id, OutDeclaration); }
+	const FStructDeclaration&					GetDeclaration(FBindId Id) const { return Bindings.GetDeclaration(Id); }
+	const FStructDeclaration*					FindDeclaration(FBindId Id) const { return Bindings.FindDeclaration(Id); }
+	FDebugIds									GetDebug() const { return Bindings.GetDebug(); }
+
+private:
+	FBindings									Bindings;
 };
 
 struct FBindDeclarations final : IDeclarations
 {
-	FBindDeclarations(const FEnumDeclarations& E, const FCustomBindings& C, const FSchemaBindings& S) : Enums(E), Customs(C), Schemas(S) {}
+	FBindDeclarations(const FEnumDeclarations& E, const FBindings& B) : Enums(E), Bindings(B) {}
 
-	const FEnumDeclarations&					Enums;
-	const FCustomBindings&						Customs;
-	const FSchemaBindings&						Schemas;
-	
 	UE_API virtual const FEnumDeclaration*		Find(FEnumId Id) const override;
 	UE_API virtual const FStructDeclaration*	Find(FStructId Id) const override;
 	UE_API virtual FDeclId						Lower(FBindId Id) const override;
+
+private:
+	const FEnumDeclarations&					Enums;
+	FBindings									Bindings;
 };
 
 //////////////////////////////////////////////////////////////////////////

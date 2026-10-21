@@ -381,7 +381,7 @@ public:
 		verify(FByteReader(Packet.GetPropertyBagStream()).GrabVarIntU() == 0);
 
 		// Finally create load plans
-		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, RuntimeIds, ESchemaFormat::InMemoryNames);
+		Plans = CreateLoadPlans(Batch, {GUE.Schemas, Customs}, RuntimeIds, ESchemaFormat::InMemoryNames);
 	}
 
 	~FMemoryBatchLoader()

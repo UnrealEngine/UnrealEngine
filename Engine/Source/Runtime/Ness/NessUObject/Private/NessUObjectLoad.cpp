@@ -123,7 +123,7 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.
 	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GUEIds.Indexer);
 	Upgrade::FBatchUpgrader Upgrader(TranslatedSchemas, RuntimeIds, GUEIds.Indexer);
-	FBindDeclarations Declarations(GUE.Enums, Customs, GUE.Schemas);
+	FBindDeclarations Declarations(GUE.Enums, {GUE.Schemas, Customs});
 
 	const uint32 NumStructs = static_cast<uint32>(LoadStructIds.Num());
 	const uint32 NumSchemas = static_cast<uint32>(RuntimeIds.Num());
@@ -193,6 +193,7 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
 : Batch(MoveTemp(InBatch))
 , BatchCustoms(InBatchCustoms)
+, Bindings(GUE.Schemas, InBatchCustoms.Overlay)
 {
 	// Read objects
 	{
@@ -238,7 +239,7 @@ FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, 
 	SchemaBindPendingDataDefinedTypes();
 
 	// Create load plans
-	Plans = CreateLoadPlans(Batch.MountedBatch, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds, ESchemaFormat::StableNames);
+	Plans = CreateLoadPlans(Batch.MountedBatch, Bindings, Batch.LoadStructIds, ESchemaFormat::StableNames);
 
 	// Load and bind property bags before any export is loaded
 	{
@@ -367,7 +368,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 
 	if (bBoundAny)
 	{
-		UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
+		UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
 		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 }
@@ -398,7 +399,7 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
-		UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
+		UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
 		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 	}
 
@@ -474,7 +475,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	UpdateLoadPlans(*Plans, BatchCustoms.Overlay, GUE.Schemas, Batch.LoadStructIds);
+	UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
 	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
@@ -484,7 +485,7 @@ void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectInd
 {
 	FStructView StructView = GetStructView(ObjectIndex);
 
-	FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(Batch.LoadStructIds) };
+	FRestoreContext Ctx{ FDefaultRuntime::MakeBindContext(), GUE.Metadatas, MakeConstArrayView(Batch.LoadStructIds) };
 
 	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 }

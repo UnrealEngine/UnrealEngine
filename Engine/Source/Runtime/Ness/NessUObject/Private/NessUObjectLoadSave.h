@@ -80,8 +80,8 @@ ENUM_CLASS_FLAGS(EObjectPayloadType);
 class FUnsupportedStructCache
 {
 public:
-	FUnsupportedStructCache(const FUnsupportedStructIds& InUnsupportedStructs, const FCustomBindings& InCustoms, const FSchemaBindings& InSchemas)
-	: UnsupportedStructs(InUnsupportedStructs), Customs(InCustoms), Schemas(InSchemas)
+	FUnsupportedStructCache(const FUnsupportedStructIds& InUnsupportedStructs, const FBindings& InBindings)
+	: UnsupportedStructs(InUnsupportedStructs), Bindings(InBindings)
 	{}
 
 	bool							IsUnsupported(FBindId Id)	{ return !GetUnsupportedStructs(Id).IsEmpty(); }
@@ -91,8 +91,7 @@ private:
 	void							Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& Visited);
 
 	const FUnsupportedStructIds&	UnsupportedStructs;
-	const FCustomBindings&			Customs;
-	const FSchemaBindings&			Schemas;
+	FBindings						Bindings;
 	TMap<FBindId, TSet<FBindId>>	Unsupported;
 };
 
@@ -129,6 +128,7 @@ private:
 	TArray<FSavedDefault>						SavedDefaults;
 	TArray<FSavedObject>						SavedPropertyBags;
 	mutable FScratchAllocator					Scratch;
+	FBindings									Bindings;
 	FSaveContext								FlatCtx;
 	FSaveContext								DeltaCtx;
 };
@@ -199,7 +199,8 @@ private:
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 
 	const FUObjectBatch								Batch;
-	FLinkerPropertyBindings&			BatchCustoms;
+	FLinkerPropertyBindings&						BatchCustoms;
+	FBindings										Bindings;
 	TArray<FStructView>								Objects;
 	TConstArrayView<uint32>							ObjectMap;
 	TConstArrayView<EObjectPayloadType>				ObjectPayloadTypes;

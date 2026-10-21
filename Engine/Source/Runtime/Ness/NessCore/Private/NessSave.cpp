@@ -216,36 +216,36 @@ const FStructDeclaration& SaveSuperStructDelta(FMemberBuilder& Out, const void* 
 //////////////////////////////////////////////////////////////////////////
 
 template<typename BaselineType, typename ContextType>
-void SaveCustom(ICustomBinding* Custom, FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
+void SaveCustom(ICustomBinding& Custom, FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
 {
 	if constexpr (BaselineType::bValid)
 	{
-		if (Custom->DiffCustom(Struct, Base.Get(), Ctx))
+		if (Custom.DiffCustom(Struct, Base.Get(), Ctx))
 		{
-			Custom->SaveCustom(Out, Struct, Base, Ctx);
+			Custom.SaveCustom(Out, Struct, Base, Ctx);
 		}
 	}
 	else if (const void* Default = Ctx.GetDefault(Id))
 	{
-		if (Custom->DiffCustom(Struct, Default, Ctx))
+		if (Custom.DiffCustom(Struct, Default, Ctx))
 		{
-			Custom->SaveCustom(Out, Struct, FValidBaseline(Default), Ctx);
+			Custom.SaveCustom(Out, Struct, FValidBaseline(Default), Ctx);
 		}
 	}
 	else
 	{
-		Custom->SaveCustom(Out, Struct, FNoBaseline{}, Ctx);
+		Custom.SaveCustom(Out, Struct, FNoBaseline{}, Ctx);
 	}
 }
 
 //////////////////////////////////////////////////////////////////////////
 
 template<typename ContextType>
-void SaveCustomIfDiff(ICustomBinding* Custom, FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
+void SaveCustomIfDiff(ICustomBinding& Custom, FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
 {
-	if (Custom->DiffCustom(Struct, Base.Get(), Ctx))
+	if (Custom.DiffCustom(Struct, Base.Get(), Ctx))
 	{
-		Custom->SaveCustom(Out, Struct, Base, Ctx);
+		Custom.SaveCustom(Out, Struct, Base, Ctx);
 	}
 }
 
@@ -348,7 +348,7 @@ void SaveSchemaBoundStructDelta(FMemberBuilder& Out, const void* Struct, Baselin
 		check(LowerCast(SuperId) == Declaration.Super);
 
 		const FStructDeclaration& SuperDecl = SaveSuperStructDelta(Out, Struct, Base, SuperId, Ctx);
-		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.Schemas.GetDebug());
+		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.GetDebug());
 	}
 
 	const void* Default = Base.Get();
@@ -369,11 +369,13 @@ template<typename BaselineType, typename ContextType>
 const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struct, BaselineType Base, FBindId Id, const ContextType& Ctx)
 {
 	const FStructDeclaration* Declaration = nullptr;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	FStructBinding Binding = Ctx.GetStruct(Id, /* out */ Declaration);
+	if (Binding.IsCustom())
 	{
+		ICustomBinding& Custom = Binding.AsMutableCustomForSave();
 		if (Declaration->Occupancy == EMemberPresence::RequireAll)
 		{
-			Custom->SaveCustom(Out, Struct, Base, Ctx);
+			Custom.SaveCustom(Out, Struct, Base, Ctx);
 		}
 		else
 		{
@@ -382,7 +384,7 @@ const FStructDeclaration& SaveStructDelta(FMemberBuilder& Out, const void* Struc
 	}
 	else
 	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+		const FSchemaBinding& Schema = Binding.AsSchema();
 		if (Declaration->Occupancy == EMemberPresence::RequireAll)
 		{
 			SaveSchemaBoundStructDelta<EMemberPresence::RequireAll>(Out, Struct, Base, Schema, *Declaration, Ctx);
@@ -430,20 +432,21 @@ FBuiltStruct* SaveStructDelta(const void* Struct, BaselineType Base, FBindId Id,
 {
 	FMemberBuilder Out;
 	const FStructDeclaration& Declaration = SaveStructDelta(Out, Struct, Base, Id, Ctx);
-	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 }
 
 template<typename ContextType>
 const FStructDeclaration& SaveStructDeltaIfDiff(FMemberBuilder& Out, const void* Struct, FValidBaseline Base, FBindId Id, const ContextType& Ctx)
 {
 	const FStructDeclaration* Declaration;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	FStructBinding Binding = Ctx.GetStruct(Id, /* out */ Declaration);
+	if (Binding.IsCustom())
 	{
-		SaveCustomIfDiff(Custom, Out, Struct, Base, Id, Ctx);
+		SaveCustomIfDiff(Binding.AsMutableCustomForSave(), Out, Struct, Base, Id, Ctx);
 	}
 	else
 	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+		const FSchemaBinding& Schema = Binding.AsSchema();
 		if (Declaration->Occupancy == EMemberPresence::RequireAll)
 		{
 			const void* Default = Base.Get();
@@ -466,7 +469,7 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FValidBaseline Base, FBi
 {
 	FMemberBuilder Out;
 	const FStructDeclaration& Declaration = SaveStructDeltaIfDiff(Out, Struct, Base, Id, Ctx);
-	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -537,16 +540,6 @@ FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, 
 	return Allocator.GetAllocatedRange();
 }
 
-inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId BindId)
-{
-	if (const FStructDeclaration* Out = Ctx.Customs.FindDeclaration(BindId))
-	{
-		return *Out;
-	}
-
-	return Ctx.Schemas.GetDeclaration(BindId);
-}
-
 [[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FNoDefaultsContext& Ctx, FBindId Id)
 {
 	return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
@@ -554,7 +547,7 @@ inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FBindId
 
 [[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FValidDefaultsContext& Ctx, FBindId Id)
 {
-	if (GetDeclaration(Ctx, Id).Occupancy == EMemberPresence::AllowSparse)
+	if (Ctx.GetDeclaration(Id).Occupancy == EMemberPresence::AllowSparse)
 	{
 		if (const void* Struct = Ctx.Defaults->Find(Id))
 		{
@@ -652,13 +645,14 @@ static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FR
 
 static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FBindId Id)
 {
-	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
+	FStructBinding Binding = Ctx.GetStruct(Id);
+	if (Binding.IsCustom())
 	{
-		return Custom->DiffCustom(A, B, Ctx);
+		return Binding.AsCustom().DiffCustom(A, B, Ctx);
 	}
-	
+
 	bool bOut = false;
-	for (FMemberVisitor It(Ctx.Schemas.GetStruct(Id)); It.HasMore() && !bOut; )
+	for (FMemberVisitor It(Binding.AsSchema()); It.HasMore() && !bOut; )
 	{
 		uint32 Offset = It.PeekOffset();
 		const uint8* ItemA = A + Offset;
@@ -717,7 +711,7 @@ FBuiltStruct* SaveStructDelta(const void* Struct, FBaseline Base, FBindId Id, co
 {
 	FMemberBuilder Out;
 	const FStructDeclaration& Declaration = SaveStructDelta(Out, Struct, Base, Id, Ctx);
-	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 }
 
 FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId Id, const FSaveContext& Ctx)
@@ -767,7 +761,7 @@ void SaveSuper(FMemberBuilder& Out, const void* Super, FBindId SuperId, const FS
 void SaveSuperDelta(FMemberBuilder& Out, const void* Super, FBaseline SuperBase, FBindId SuperId, const FSaveContext& Ctx)
 {
 	const FStructDeclaration& Declaration = SaveStructDelta(Out, Super, SuperBase, SuperId, Ctx);
-	Out.BuildSuperStruct(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	Out.BuildSuperStruct(Ctx.Scratch, Declaration, Ctx.GetDebug());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

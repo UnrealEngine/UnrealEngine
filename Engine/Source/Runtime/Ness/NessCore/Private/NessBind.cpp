@@ -359,17 +359,7 @@ const ICustomBinding* FCustomBindings::FindStruct(FBindId Id) const
 	return Handle ? Handle.GetBinding() : nullptr;
 }
 
-const ICustomBinding* FCustomBindings::FindStruct(FBindId Id, TConstArrayView<FInnerStruct>& OutLoweredInners) const
-{
-	if (FCustomBindingHandle Handle = Find(Id))
-	{
-		OutLoweredInners = FetchInners(BottomInners, Handle.GetInners());
-		return Handle.GetBinding();
-	}
-	return nullptr;
-}
-
-ICustomBinding* FCustomBindings::FindStructToSave(FBindId Id, const FStructDeclaration*& OutDeclaration) const
+const ICustomBinding* FCustomBindings::FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const
 {
 	if (FCustomBindingHandle Handle = Find(Id))
 	{
@@ -378,6 +368,20 @@ ICustomBinding* FCustomBindings::FindStructToSave(FBindId Id, const FStructDecla
 	}
 
 	OutDeclaration = nullptr;
+	return nullptr;
+}
+
+const ICustomBinding* FCustomBindings::FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+{
+	if (FCustomBindingHandle Handle = Find(Id))
+	{
+		OutDeclaration = Handle.GetDeclaration();
+		OutLoweredInners = FetchInners(BottomInners, Handle.GetInners());
+		return Handle.GetBinding();
+	}
+
+	OutDeclaration = nullptr;
+	OutLoweredInners = TConstArrayView<FInnerStruct>();
 	return nullptr;
 }
 
@@ -682,11 +686,6 @@ void FSchemaBindings::DropStruct(FBindId Id)
 	}
 }
 
-FDeclId FSchemaBindings::Lower(FBindId Id) const
-{
-	return GetStruct(Id).DeclId;
-}
-
 //////////////////////////////////////////////////////////////////////////
 
 namespace
@@ -709,10 +708,54 @@ struct FNoDynamicIds final : IDynamicIds
 static const FNoDynamicIds NoDynamicIds;
 const IDynamicIds& GNoDynamicIds = NoDynamicIds;
 
-const FStructDeclaration& FBindContext::GetDeclaration(FBindId Id) const
+static_assert(alignof(ICustomBinding) > 1 && alignof(FSchemaBinding) > 1, "FStructBinding::Handle/CustomBit");
+
+FStructBinding FBindings::GetStruct(FBindId Id) const
 {
-	FCustomBindingHandle Handle = Customs.Find(Id);
-	return Handle ? *Handle.GetDeclaration() : Schemas.GetDeclaration(Id);
+	if (const ICustomBinding* Custom = Customs.FindStruct(Id))
+	{
+		return FStructBinding(*Custom);
+	}
+	return FStructBinding(Schemas.GetStruct(Id));
+}
+
+FStructBinding FBindings::GetStruct(FBindId Id, const FStructDeclaration*& OutDeclaration) const
+{
+	if (const ICustomBinding* Custom = Customs.FindStruct(Id, /* out */ OutDeclaration))
+	{
+		return FStructBinding(*Custom);
+	}
+	return FStructBinding(Schemas.GetStruct(Id, /* out */ OutDeclaration));
+}
+
+FStructBinding FBindings::FindStruct(FBindId Id, const FStructDeclaration*& OutDeclaration, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+{
+	if (const ICustomBinding* Custom = Customs.FindStruct(Id, /* out */ OutDeclaration, /* out */ OutLoweredInners))
+	{
+		return FStructBinding(*Custom);
+	}
+
+	OutLoweredInners = TConstArrayView<FInnerStruct>();
+	const FSchemaBinding* Schema = Schemas.FindStruct(Id, /* out */ OutDeclaration);
+	return Schema ? FStructBinding(*Schema) : FStructBinding();
+}
+
+const FStructDeclaration& FBindings::GetDeclaration(FBindId Id) const
+{
+	if (const FStructDeclaration* Declaration = Customs.FindDeclaration(Id))
+	{
+		return *Declaration;
+	}
+	return Schemas.GetDeclaration(Id);
+}
+
+const FStructDeclaration* FBindings::FindDeclaration(FBindId Id) const
+{
+	if (const FStructDeclaration* Declaration = Customs.FindDeclaration(Id))
+	{
+		return Declaration;
+	}
+	return Schemas.FindDeclaration(Id);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -724,14 +767,12 @@ const FEnumDeclaration* FBindDeclarations::Find(FEnumId Id) const
 
 const FStructDeclaration* FBindDeclarations::Find(FStructId Id) const
 {
-	FCustomBindingHandle Handle = Customs.Find(FBindId(Id));
-	return Handle ? &*Handle.GetDeclaration() : Schemas.FindDeclaration(FBindId(Id));
+	return Bindings.FindDeclaration(FBindId(Id));
 }
 
 FDeclId FBindDeclarations::Lower(FBindId Id) const
 {
-	FCustomBindingHandle Handle = Customs.Find(Id);
-	return Handle ? Handle.GetDeclaration()->Id : Schemas.Lower(Id);
+	return Bindings.GetDeclaration(Id).Id;
 }
 
 //////////////////////////////////////////////////////////////////////////

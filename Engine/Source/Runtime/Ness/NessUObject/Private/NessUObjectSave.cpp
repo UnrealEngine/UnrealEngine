@@ -79,10 +79,8 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 	}
 
 	TConstArrayView<FInnerStruct> LoweredInners;
-	const FStructDeclaration* Declaration = Customs.FindStruct(Id, /* out */ LoweredInners)
-		? Customs.FindDeclaration(Id)
-		: Schemas.FindDeclaration(Id);
-	if (!Declaration)
+	const FStructDeclaration* Declaration;
+	if (!Bindings.FindStruct(Id, /* out */ Declaration, /* out */ LoweredInners))
 	{
 		return;
 	}
@@ -114,8 +112,9 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Customs, int32 NumReserve)
 {}
 
 FBatchSaver::FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& DynamicIds, int32 NumReserve)
-: FlatCtx{FBindContext{GUE.Schemas, Customs, DynamicIds}, Scratch, nullptr}
-, DeltaCtx{FBindContext{GUE.Schemas, Customs, DynamicIds}, Scratch, &GUE.Defaults}
+: Bindings(GUE.Schemas, Customs)
+, FlatCtx{FBindContext{Bindings, DynamicIds}, Scratch, nullptr}
+, DeltaCtx{FBindContext{Bindings, DynamicIds}, Scratch, &GUE.Defaults}
 {
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
@@ -265,7 +264,7 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
 
 	// Build partial schemas
-	const FBindDeclarations Types(GUE.Enums, FlatCtx.Customs, GUE.Schemas);
+	const FBindDeclarations Types(GUE.Enums, Bindings);
 	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, Format);
 	for (const FSavedObject& Object : SavedObjects)
 	{
@@ -424,7 +423,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 	FLinkerPropertyBindings BatchCustoms(GUE.Customs, LinkerSave);
 	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
 	FBatchSaver BatchSaver(BatchCustoms.Overlay, DynamicIds, LinkerSave.ExportMap.Num());
-	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchCustoms.Overlay, GUE.Schemas);
+	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, {GUE.Schemas, BatchCustoms.Overlay});
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{

@@ -38,7 +38,7 @@ static FEnumDeclarations		GEnums(GDebug);
 static FSchemaBindings			GSchemas(GDebug);
 static FCustomBindingsBottom	GCustoms(GDebug);
 static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
-static FBindDeclarations		GDeltaDeclarations(GEnums, GDeltaCustoms, GSchemas);
+static FBindDeclarations		GDeltaDeclarations(GEnums, {GSchemas, GDeltaCustoms});
 
 struct FFixture
 {
@@ -235,7 +235,7 @@ public:
 		{
 			Bind<T>();
 		}
-		Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
+		Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {FBindContext{{GSchemas, GCustoms}, GNoDynamicIds}, Scratch}));
 	}
 
 	// Temporarily bind obsolete type during saving
@@ -328,7 +328,7 @@ public:
 		// Finally create load plans
 		RuntimeIds = { IndexAllRuntimeIds(*Schemas, GIds) };
 		TConstArrayView<FStructId> StructIds = FInnerIds{RuntimeIds}.GetStructIds(Schemas->NumStructSchemas);
-		Plans = CreateLoadPlans(Batch, GCustoms, GSchemas, StructIds, ESchemaFormat::InMemoryNames);
+		Plans = CreateLoadPlans(Batch, {GSchemas, GCustoms}, StructIds, ESchemaFormat::InMemoryNames);
 	}
 
 	~FBatchLoader()
@@ -376,7 +376,7 @@ static void Run(FHistory& History, void (*SaveOld)(FBatchSaver&), void (*TestNew
 
 		// Upgrade old instances
 		FBatchUpgrader Upgrader(OldBatch.GetSchemas(), OldBatch.GetRuntimeIds(), GIds);
-		FBindDeclarations Declarations(GEnums, GCustoms, GSchemas);
+		FBindDeclarations Declarations(GEnums, {GSchemas, GCustoms});
 		CHECK(!Upgrader.MatchSchemas(Declarations));
 		FScratchAllocator Scratch;
 		TArray<FUpgradedInstance> NewRoots = Upgrader.Upgrade(OldBatch.GetRoots(), History, Scratch);

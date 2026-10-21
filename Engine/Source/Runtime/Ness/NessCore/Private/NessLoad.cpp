@@ -375,8 +375,7 @@ struct FLoadPlanner
 
 	// Constructor parameters
 	const FSchemaBatchId							BatchId;
-	const FCustomBindings&							Customs;
-	const FSchemaBindings&							Schemas;
+	FBindings										Bindings;
 	const TConstArrayView<FStructId>				RuntimeIds;
 	LoadIdBinder									LoadIds;
 
@@ -715,7 +714,7 @@ private:
 		check(InnerIdx == Inners.Num());
 	}
 
-	[[nodiscard]] FCustomLoadPlan* CreateCustomLoadIdsPlan(const ICustomBinding* Custom, const FStructSchema& Schema, TConstArrayView<FInnerStruct> Inners)
+	[[nodiscard]] FCustomLoadPlan* CreateCustomLoadIdsPlan(const ICustomBinding& Custom, const FStructSchema& Schema, TConstArrayView<FInnerStruct> Inners)
 	{
 		check(Inners.Num());
 		check(Schema.NumInnerSchemas > 0);
@@ -730,7 +729,7 @@ private:
 		uint32 Size = static_cast<uint32>(Align(offsetof(FCustomLoadPlan, LoadIds) + sizeof(FStructSchemaId) * InnerLoadIds.Num(), alignof(FCustomLoadPlan)));
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Size);
-		FCustomLoadPlan Header = {Custom, static_cast<uint32>(InnerLoadIds.Num())};
+		FCustomLoadPlan Header = {&Custom, static_cast<uint32>(InnerLoadIds.Num())};
 		FCustomLoadPlan* Out = new (&SubsetSchemaData[Offset]) FCustomLoadPlan {Header};
 		FMemory::Memcpy(Out->LoadIds, InnerLoadIds.GetData(), InnerLoadIds.NumBytes());
 		check(IsAligned(Out, alignof(FCustomLoadPlan)));
@@ -782,45 +781,39 @@ private:
 	FLoadStructPlan CreatePlanInner(FLoadIdMapping Mapping)
 	{
 		const FStructSchema& From = ResolveStructSchema(BatchId, Mapping.ReadId);
-		
+
+		const FStructDeclaration* Decl;
 		TConstArrayView<FInnerStruct> LoweredInners;
-		if constexpr (bIsLoadIdBinderDummy)
+		FStructBinding To = Bindings.FindStruct(Mapping.Id, /* out */ Decl, /* out */ LoweredInners);
+		if (To.IsCustom())
 		{
-			if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id))
-			{
-				FMemcpyLoadPlan Memcpy;
-				Custom->PlanCustom(Memcpy);
-				return Memcpy.Size ? FLoadStructPlan(Memcpy) : FLoadStructPlan(*Custom);
-			}
-		}
-		else if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id, /* out */ LoweredInners))
-		{
+			const ICustomBinding& Custom = To.AsCustom();
 			FMemcpyLoadPlan Memcpy;
-			Custom->PlanCustom(Memcpy);
+			Custom.PlanCustom(Memcpy);
 			if (Memcpy.Size)
 			{
 				return FLoadStructPlan(Memcpy);
 			}
 
-			TArray<FInnerStruct, TInlineAllocator<8>> TmpSubset;
-			TConstArrayView<FInnerStruct> LoweredMembers = GetLoweredMembers(LoweredInners, From.GetMemberNames(), /* out */ TmpSubset);
-
-			if (LoweredMembers.IsEmpty())
+			if constexpr (!bIsLoadIdBinderDummy)
 			{
-				return FLoadStructPlan(*Custom);
+				TArray<FInnerStruct, TInlineAllocator<8>> TmpSubset;
+				TConstArrayView<FInnerStruct> LoweredMembers = GetLoweredMembers(LoweredInners, From.GetMemberNames(), /* out */ TmpSubset);
+				if (!LoweredMembers.IsEmpty())
+				{
+					return FLoadStructPlan(*CreateCustomLoadIdsPlan(Custom, From, LoweredMembers));
+				}
 			}
-			
-			return FLoadStructPlan(*CreateCustomLoadIdsPlan(Custom, From, LoweredMembers));
+
+			return FLoadStructPlan(Custom);
 		}
 
 		if (From.NumMembers)
 		{
-			const FStructDeclaration* Decl;
-			if (const FSchemaBinding* To = Schemas.FindStruct(Mapping.Id, /* out */ Decl))
+			if (To)
 			{
-				// Possible optimization - some simple memcpy cases doesn't need to resolve the declaration
 				TConstArrayView<FMemberId> ToMemberIds = Decl->GetMemberOrder();
-				return MakeLoadPlan(From, *To, ToMemberIds);	
+				return MakeLoadPlan(From, To.AsSchema(), ToMemberIds);	
 			}
 			
 			// Type-erased structs are expected to be handled right away in a second iteration
@@ -1037,26 +1030,26 @@ private:
 	}
 };
 
-FLoadBatchPtr CreateLoadPlans(FSchemaBatchId BatchId, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
+FLoadBatchPtr CreateLoadPlans(FSchemaBatchId BatchId, const FBindings& Bindings, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
 {
 	if (Format == ESchemaFormat::InMemoryNames)
 	{
-		FLoadIdBinderDummy LoadIds{Schemas.GetDebug()};
-		return FLoadPlanner{BatchId, Customs, Schemas, RuntimeIds, LoadIds}.CreatePlans();
+		FLoadIdBinderDummy LoadIds{Bindings.GetDebug()};
+		return FLoadPlanner{BatchId, Bindings, RuntimeIds, LoadIds}.CreatePlans();
 	}
 	else
 	{
 		TConstArrayView<FDeclId> DeclIds(static_cast<const FDeclId*>(RuntimeIds.GetData()), RuntimeIds.Num());
-		FLoadIdBinder LoadIds(DeclIds, static_cast<uint32>(DeclIds.Num()), Schemas.GetDebug());
-		return FLoadPlanner{BatchId, Customs, Schemas, RuntimeIds, LoadIds}.CreatePlans();
+		FLoadIdBinder LoadIds(DeclIds, static_cast<uint32>(DeclIds.Num()), Bindings.GetDebug());
+		return FLoadPlanner{BatchId, Bindings, RuntimeIds, LoadIds}.CreatePlans();
 	}
 }
 
-void UpdateLoadPlans(FLoadBatch& Batch, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds)
+void UpdateLoadPlans(FLoadBatch& Batch, const FBindings& Bindings, TConstArrayView<FStructId> RuntimeIds)
 {
 	TConstArrayView<FDeclId> DeclIds(static_cast<const FDeclId*>(RuntimeIds.GetData()), RuntimeIds.Num());
-	FLoadIdBinder LoadIds(DeclIds, Batch.NumPlans, Schemas.GetDebug());
-	FLoadPlanner{Batch.BatchId, Customs, Schemas, RuntimeIds, LoadIds}.UpdatePlans(Batch);
+	FLoadIdBinder LoadIds(DeclIds, Batch.NumPlans, Bindings.GetDebug());
+	FLoadPlanner{Batch.BatchId, Bindings, RuntimeIds, LoadIds}.UpdatePlans(Batch);
 }
 
 ////////////////////////////////////////////////////////////////////////////

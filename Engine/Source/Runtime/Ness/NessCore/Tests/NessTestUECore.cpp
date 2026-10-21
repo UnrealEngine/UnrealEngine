@@ -148,14 +148,14 @@ template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
 	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
-	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {{GSchemas, Customs}, Scratch}));
+	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {{GSchemas, Customs}, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}))
 	{
 		SavedObjects.Emplace(Id, MoveTemp(Delta));
 		return true;
@@ -184,7 +184,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 	ESchemaFormat Format = OutMemoryIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
 
 	// Build partial schemas
-	const FBindDeclarations Types(GEnums, Customs, GSchemas);
+	const FBindDeclarations Types(GEnums, {GSchemas, Customs});
 	FSchemasBuilder SchemaBuilders(GNames, Types,  Scratch, Format);
 	for (const IdBuiltStructPair& Object : SavedObjects)
 	{
@@ -391,7 +391,7 @@ public:
 
 		// Finally create load plans
 		TConstArrayView<FStructId> LoadStructIds = RuntimeIds ? RuntimeIds->Translation.GetStructIds(SavedSchemas->NumStructSchemas) : InRuntimeIds;
-		Plans = CreateLoadPlans(Batch, Customs, GSchemas, LoadStructIds, Format);
+		Plans = CreateLoadPlans(Batch, {GSchemas, Customs}, LoadStructIds, Format);
 
 		// Create BatchIds for the loading phase
 		if (RuntimeIds)

@@ -74,24 +74,9 @@ static EOverriddenPropertyOperation DetermineOverrideOperation(FStructView Seria
 	check(SerializedStruct.Schema.Id.Idx < static_cast<uint32>(Ctx.RuntimeIds.Num()));
 	FBindId BindId = FBindId(reinterpret_cast<const FDeclId*>(Ctx.RuntimeIds.GetData())[SerializedStruct.Schema.Id.Idx]);
 
-	uint16 NumDeclMembers = 0;
-	const FStructDeclaration* Decl = nullptr;
-	if (Ctx.Schemas.FindStruct(BindId, Decl))
-	{
-		NumDeclMembers = Decl->NumMembers;
-	}
-	else if (const FStructDeclaration* CustomDecl = Ctx.Customs.FindDeclaration(BindId))
-	{
-		NumDeclMembers = CustomDecl->NumMembers;
-	}
 	// if there's no declaration this is a primitive type bound as a struct i.e object pointer, consider it replaced
-	else
-	{
-		ensure(NumSerializedMembers >= NumDeclMembers);
-		NumDeclMembers = NumSerializedMembers;
-	}
-
-	return (NumSerializedMembers == NumDeclMembers) ? EOverriddenPropertyOperation::Replace : EOverriddenPropertyOperation::Modified;
+	const FStructDeclaration* Decl = Ctx.FindDeclaration(BindId);
+	return (!Decl || NumSerializedMembers == Decl->NumMembers) ? EOverriddenPropertyOperation::Replace : EOverriddenPropertyOperation::Modified;
 }
 
 static void RestoreStruct(const UStruct* Struct, FStructView StructView, FOverriddenPropertySet& Overrides, FArchiveSerializedPropertyChain& PropertyChain, const FRestoreContext& Ctx);
@@ -211,13 +196,9 @@ void FlattenModifiedOverrides(FOverriddenPropertyNode& Root, FStructSchemaId Id,
 		FOptionalDeclId DeclId = FOptionalDeclId(LowerCast(BindId));
 		while (DeclId)
 		{
-			const FStructDeclaration* Decl = nullptr;
 			BindId = UpCast(DeclId.Get());
-			if (!Ctx.Schemas.FindStruct(BindId, Decl))
-			{
-				Decl = Ctx.Customs.FindDeclaration(BindId);
-			}
-			checkf(Decl, TEXT("'%s' declaration not found"), *Ctx.Schemas.GetDebug().Print(BindId));
+			const FStructDeclaration* Decl = Ctx.FindDeclaration(BindId);
+			checkf(Decl, TEXT("'%s' declaration not found"), *Ctx.GetDebug().Print(BindId));
 			for (EPropertyFlags MemberFlag : Ctx.Metadatas.GetMemberFlags(BindId))
 			{
 				OverriddenCount += !!(MemberFlag & EPropertyFlags::CPF_ExperimentalAlwaysOverriden);

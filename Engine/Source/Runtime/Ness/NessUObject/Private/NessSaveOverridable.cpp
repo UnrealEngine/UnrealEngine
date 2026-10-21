@@ -90,7 +90,7 @@ static void SaveStructMember(FMemberBuilder& Out, const void* Struct, const FOve
 	const void* MemberDefault = Default ? At(Default, Member.Offset) : nullptr;
 	const FStructDeclaration& Declaration = SaveStructOverrides(TempBuilder, At(Struct, Member.Offset), Override, FBaseline(MemberDefault), Member.Id, Ctx, false);
 
-	FBuiltStruct* Result = TempBuilder.IsEmpty() ? nullptr : TempBuilder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	FBuiltStruct* Result = TempBuilder.IsEmpty() ? nullptr : TempBuilder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 
 	if (Result)
 	{
@@ -114,10 +114,8 @@ static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Stru
 	{
 		FBindId SuperId = It.GrabSuper();
 		checkSlow(SuperId == ToOptionalStruct(Declaration.Super));
-		const FStructDeclaration* SuperDecl;
-		const FSchemaBinding& SuperSchema = Ctx.Schemas.GetStruct(SuperId, /* out */ SuperDecl);
-		SaveSchemaBoundStructOverrides(Out, Struct, Override, Base.Super(), SuperSchema, SuperId, *SuperDecl, Ctx, bIsRoot);
-		Out.BuildSuperStruct(Ctx.Scratch, *SuperDecl, Ctx.Schemas.GetDebug());
+		const FStructDeclaration& SuperDecl = SaveStructOverrides(Out, Struct, Override, Base.Super(), SuperId, Ctx, bIsRoot);
+		Out.BuildSuperStruct(Ctx.Scratch, SuperDecl, Ctx.GetDebug());
 	}
 
 	// The override operation for root object doesn't cover always overridden properties, hence the bIsRoot check
@@ -187,17 +185,17 @@ static const FStructDeclaration& SaveStructOverrides(FMemberBuilder& Out, const 
 													 FBaseline Base, FBindId Id, const FSaveContext& Ctx, bool bIsRoot)
 {
 	const FStructDeclaration* Declaration = nullptr;
-	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
+	FStructBinding Binding = Ctx.GetStruct(Id, /* out */ Declaration);
+	if (Binding.IsCustom())
 	{
 		if (IsOverridden(Override))
 		{
-			Custom->SaveCustom(Out, Struct, Base, Ctx);
+			Binding.AsMutableCustomForSave().SaveCustom(Out, Struct, Base, Ctx);
 		}
 	}
 	else
 	{
-		const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
-		SaveSchemaBoundStructOverrides(Out, Struct, Override, Base, Schema, Id, *Declaration, Ctx, bIsRoot);
+		SaveSchemaBoundStructOverrides(Out, Struct, Override, Base, Binding.AsSchema(), Id, *Declaration, Ctx, bIsRoot);
 	}
 
 	return *Declaration;
@@ -207,7 +205,7 @@ static FBuiltStruct* SaveStructOverrides(const void* Struct, const FOverriddenPr
 {
 	FMemberBuilder Out;
 	const FStructDeclaration& Declaration = SaveStructOverrides(Out, Struct, Override, Base, Id, Ctx, bIsRoot);
-	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+	return Out.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 }
 
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet& Overrides, 

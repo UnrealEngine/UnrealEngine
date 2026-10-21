@@ -533,7 +533,7 @@ struct TPairRangeSerializer : public FStructRangeSerializer
 	{
 		if (!DeclarationPtr)
 		{
-			DeclarationPtr = &Ctx.Schemas.GetDeclaration(SaveId);
+			DeclarationPtr = &Ctx.GetDeclaration(SaveId);
 		}
 
 		const FStructDeclaration& Declaration = *DeclarationPtr;
@@ -547,7 +547,7 @@ struct TPairRangeSerializer : public FStructRangeSerializer
 		NoDefaults.Defaults = nullptr;
 		SaveMember(Builder, Pair,				GUEIds.Members.Key,	NoDefaults, KeyMemberBinding);
 		SaveMember(Builder, Pair + ValueOffset,	GUEIds.Members.Value,	Ctx,		ValueMemberBinding);
-		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.Schemas.GetDebug());
+		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 	}
 };
 

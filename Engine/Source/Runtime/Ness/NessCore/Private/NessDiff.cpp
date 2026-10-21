@@ -111,16 +111,18 @@ bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* Owne
 }
 
 template<typename ContextType>
-bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx);
+bool DiffMembers(const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const void* A, const void* B, ContextType& Ctx);
 
 template<typename ContextType>
 inline bool DiffStruct(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 {
-	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
+	const FStructDeclaration* Declaration;
+	FStructBinding Binding = Ctx.GetStruct(Id, /* out */ Declaration);
+	if (Binding.IsCustom())
 	{
-		return Custom->DiffCustom(A, B, Ctx);
+		return Binding.AsCustom().DiffCustom(A, B, Ctx);
 	}
-	return DiffMembers(Id, A, B, Ctx);
+	return DiffMembers(Binding.AsSchema(), *Declaration, A, B, Ctx);
 }
 
 static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const void* OwnerB, const FBindContext& Ctx, FMemberId)
@@ -154,11 +156,8 @@ bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const void* B, C
 }
 
 template<typename ContextType>
-bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
+bool DiffMembers(const FSchemaBinding& Schema, const FStructDeclaration& Declaration, const void* A, const void* B, ContextType& Ctx)
 {
-	const FStructDeclaration* Declaration;
-	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
-
 	bool bDiff = false;
 
 	FMemberVisitor It(Schema);
@@ -179,7 +178,7 @@ bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 
 	TLastSiblingScope ScopeLastSibling(Ctx);
 
-	for (FMemberId Name : Declaration->GetMemberOrder())
+	for (FMemberId Name : Declaration.GetMemberOrder())
 	{
 		if (DiffMember(/* in-out */It, A, B, Ctx, Name))
 		{

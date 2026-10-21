@@ -154,14 +154,14 @@ static void RehashMap(FDynamicallyTypedValue& V)
 static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 {
 	FObjectPtrBindings PtrBindings(GUE.Customs);
-	FCustomBindings& Customs = PtrBindings.Overlay;
 
 	FDualStructId Id = GUEIds.VersePrimitiveIds.Dynamic;
 	FScratchAllocator Scratch;
+	FBindings Bindings{GUE.Schemas, PtrBindings.Overlay};
+	FSaveContext SaveCtx{{Bindings, GNoDynamicIds}, Scratch};
+	FBuiltStruct* Built = SaveStruct(&Src, Id, SaveCtx);
 
-	FBuiltStruct* Built = SaveStruct(&Src, Id, {{GUE.Schemas, Customs}, Scratch});
-
-	FBindDeclarations Decls(GUE.Enums, Customs, GUE.Schemas);
+	FBindDeclarations Decls(GUE.Enums, Bindings);
 	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Decls, Scratch, ESchemaFormat::InMemoryNames);
 	SchemaBuilders.NoteStructAndMembers(Id, *Built);
 	FBuiltSchemas BuiltSchemas = SchemaBuilders.Build();
@@ -179,7 +179,7 @@ static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 	check(SavedSchemas);
 
 	FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
-	FLoadBatchPtr Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, RuntimeIds, ESchemaFormat::InMemoryNames);
+	FLoadBatchPtr Plans = CreateLoadPlans(Batch, Bindings, RuntimeIds, ESchemaFormat::InMemoryNames);
 
 	FDynamicallyTypedValue Dst;
 	LoadStruct(&Dst, FByteReader(FMemoryView(MemberBytes.GetData(), (uint64)MemberBytes.Num())), WriteId, *Plans);
@@ -187,7 +187,12 @@ static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 	Plans.Reset();
 	UnmountReadSchemas(Batch);
 
-	return !FDynamicallyTypedValueBinding::Diff(Src, Dst, FBindContext{ GUE.Schemas, Customs });
+	return !FDynamicallyTypedValueBinding::Diff(Src, Dst, SaveCtx);
+}
+
+static FBindContext MakeTestDiffContext()
+{
+	return {{GUE.Schemas, GUE.Customs}, GNoDynamicIds};
 }
 
 TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
@@ -200,7 +205,7 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		A.SetToNull();
 		FDynamicallyTypedValue B;
 		B.SetToNull();
-		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Null_vs_Int64")
@@ -209,8 +214,8 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		Null.SetToNull();
 		FDynamicallyTypedValue Int = MakeTypedValue(FRuntimeTypeInt64::Get());
 		*static_cast<int64*>(Int.GetDataPointer()) = 42;
-		CHECK(FDynamicallyTypedValueBinding::Diff(Null, Int, FBindContext{GUE.Schemas, GUE.Customs}));
-		CHECK(FDynamicallyTypedValueBinding::Diff(Int, Null, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK(FDynamicallyTypedValueBinding::Diff(Null, Int, MakeTestDiffContext()));
+		CHECK(FDynamicallyTypedValueBinding::Diff(Int, Null, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Same_Type_Same_Value")
@@ -219,7 +224,7 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		*static_cast<int64*>(A.GetDataPointer()) = 42;
 		FDynamicallyTypedValue B = MakeTypedValue(FRuntimeTypeInt64::Get());
 		*static_cast<int64*>(B.GetDataPointer()) = 42;
-		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Same_Type_Different_Value")
@@ -228,7 +233,7 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		*static_cast<int64*>(A.GetDataPointer()) = 42;
 		FDynamicallyTypedValue B = MakeTypedValue(FRuntimeTypeInt64::Get());
 		*static_cast<int64*>(B.GetDataPointer()) = 99;
-		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Different_Primitive_Types")
@@ -237,7 +242,7 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		*static_cast<int64*>(Int.GetDataPointer()) = 0;
 		FDynamicallyTypedValue Flt = MakeTypedValue(FRuntimeTypeFloat::Get());
 		*static_cast<double*>(Flt.GetDataPointer()) = 0.0;
-		CHECK(FDynamicallyTypedValueBinding::Diff(Int, Flt, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK(FDynamicallyTypedValueBinding::Diff(Int, Flt, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Logic")
@@ -246,10 +251,10 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		*static_cast<bool*>(A.GetDataPointer()) = true;
 		FDynamicallyTypedValue B = MakeTypedValue(FRuntimeTypeLogic::Get());
 		*static_cast<bool*>(B.GetDataPointer()) = true;
-		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 
 		*static_cast<bool*>(B.GetDataPointer()) = false;
-		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Float")
@@ -258,10 +263,10 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		*static_cast<double*>(A.GetDataPointer()) = 3.14;
 		FDynamicallyTypedValue B = MakeTypedValue(FRuntimeTypeFloat::Get());
 		*static_cast<double*>(B.GetDataPointer()) = 3.14;
-		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 
 		*static_cast<double*>(B.GetDataPointer()) = 2.71;
-		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	SECTION("Diff_Default_Initialized_Same_Type")
@@ -269,7 +274,7 @@ TEST_CASE_NAMED(FVerseNessDynamicTypeTest,
 		// Two values initialized to the same type without writing data should be identical.
 		FDynamicallyTypedValue A = MakeTypedValue(FRuntimeTypeInt64::Get());
 		FDynamicallyTypedValue B = MakeTypedValue(FRuntimeTypeInt64::Get());
-		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, FBindContext{GUE.Schemas, GUE.Customs}));
+		CHECK_FALSE(FDynamicallyTypedValueBinding::Diff(A, B, MakeTestDiffContext()));
 	}
 
 	// Save/Load roundtrip tests — exercise FDynamicallyTypedValueBinding::Save and Load.

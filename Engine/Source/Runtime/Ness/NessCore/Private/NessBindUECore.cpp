@@ -39,13 +39,14 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 	// Lazily cache declarations on first save, then hoist them to the stack
 	if (!VectorDeclaration)
 	{
-		VectorDeclaration = &Ctx.Schemas.GetDeclaration(VectorId);
-		QuatDeclaration = &Ctx.Schemas.GetDeclaration(QuatId);
+		VectorDeclaration = &Ctx.GetDeclaration(VectorId);
+		QuatDeclaration = &Ctx.GetDeclaration(QuatId);
 	}
+	checkSlow(VectorDeclaration == &Ctx.GetDeclaration(VectorId) && QuatDeclaration == &Ctx.GetDeclaration(QuatId));
 	const FStructDeclaration& VectorDecl = *VectorDeclaration;
 	const FStructDeclaration& QuatDecl = *QuatDeclaration;
 
-	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.Schemas.GetDebug() };
+	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.GetDebug() };
 
 	FVector T = Src.GetTranslation();
 	FQuat R = Src.GetRotation();
