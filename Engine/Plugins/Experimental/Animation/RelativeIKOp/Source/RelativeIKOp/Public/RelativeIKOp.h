@@ -448,7 +448,7 @@ private:
 	void InitializeRuntimeVolumes(const FIKRetargetProcessor& Processor);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
-	void PreupdatePins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
+	void PreupdatePins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FQuat& RootRefDelta);
 	
 	// Apply (user) edge weights
 	void ApplyEdgeWeights(const FRelativeBodyGraphData& GraphData);
@@ -503,6 +503,8 @@ private:
 	void ResetNotifyCache();
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
+	
+	static int32 FindRootBoneIndex(const FRetargetSkeleton& Skeleton, const int32 PelvisBoneIdx);
 
 #if WITH_EDITOR
 	// Debug draw info for source or target pair
@@ -607,6 +609,11 @@ private:
 	const FResolvedRetargetPose* SourceInitPose = nullptr;
 	const FResolvedRetargetPose* TargetInitPose = nullptr;
 	TMap<FName, const FResolvedBoneChain*> CacheBoneChains;
+	
+	// Try to handle input-based root rotation (source-root delta only right now)
+	int32 SourceRootBoneIndex = INDEX_NONE;
+	// TODO: Should we handle root translation as well?
+	FQuat PrevSourceRootRot = FQuat::Identity;
 	
 	// Static pin bone data (contains data from initialize for applying pin modes)
 	TArray<FRelativePinBoneData> PinBoneData;

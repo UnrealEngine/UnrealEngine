@@ -314,6 +314,8 @@ private:
 	
 	// Returns true if ANY anchors assigned/found
 	bool AssignPelvisOffsetAnchors();
+	
+	static int32 FindRootBoneIndex(const FRetargetSkeleton& Skeleton, const int32 PelvisBoneIdx);
 
 #if WITH_EDITOR
 	void UpdateDebugInfo(
@@ -383,6 +385,7 @@ private:
 	// Op runtime data strucutres
 	
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAsset = nullptr;
+	
 	FName SourcePelvisBone = NAME_None;
 	FName TargetPelvisBone = NAME_None;
 	// Pelvis bone indices, resolved at Initialize (skeletons don't change until the next Initialize)
@@ -390,6 +393,11 @@ private:
 	int32 TargetPelvisIndex = INDEX_NONE;
 	// Target skeleton bones below the pelvis (pelvis bit clear), used to move node bones with the pelvis and for the final subtree update
 	TBitArray<> TargetPelvisSubtree;
+	
+	// Try to handle input-based root rotation
+	int32 SourceRootBoneIndex = INDEX_NONE;
+	// TODO: Should we handle root translation as well?
+	FQuat PrevSourceRootRot = FQuat::Identity;
 
 	// TODO: Get rid of all or nearly all cache vars (compute per-frame)
 	// Init pose reference so we can get bone delta rotations

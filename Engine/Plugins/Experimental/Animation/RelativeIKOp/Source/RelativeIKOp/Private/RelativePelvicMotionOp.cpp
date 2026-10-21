@@ -75,17 +75,16 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	
 	SourcePelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::ProcessorOps);
 	TargetPelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::ProcessorOps);
-	if (SourcePelvisBone == NAME_None
-		|| TargetPelvisBone == NAME_None
-		|| InSourceSkeleton.FindBoneIndexByName(SourcePelvisBone) == INDEX_NONE
-		|| InTargetSkeleton.FindBoneIndexByName(TargetPelvisBone) == INDEX_NONE)
+
+	SourcePelvisIndex = InSourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
+	TargetPelvisIndex = InTargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
+	if (SourcePelvisIndex == INDEX_NONE || TargetPelvisIndex == INDEX_NONE)
 	{
 		InLog.LogWarning(FText::Format(LOCTEXT("InvalidPelvicBone", "{0}: GetPelvisBone returned invalid pelvis check IKRig settings"), FText::FromName(GetName())));
 		return false;
 	}
-
-	SourcePelvisIndex = InSourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
-	TargetPelvisIndex = InTargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
+	
+	SourceRootBoneIndex = FindRootBoneIndex(InSourceSkeleton, SourcePelvisIndex);
 
 	// Mark all bones below the target pelvis for node update checks
 	TArray<int32> TargetPelvisChildIndices;
@@ -120,7 +119,7 @@ bool FIKRetargetRelativePelvicMotionOp::Initialize(
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
-	bForceReset = false;
+	bForceReset = true;
 	bPelvisDampingInitialized = false;
 	
 	bIsInitialized = true;
@@ -141,6 +140,15 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	{
 		return;
 	}
+	
+	const bool bValidRoot = (SourceRootBoneIndex != INDEX_NONE);
+	const FQuat SourceRootRot = (bValidRoot) ? InSourceGlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;
+	if (bForceReset)
+	{
+		PrevSourceRootRot = SourceRootRot;
+	}
+	const FQuat SourceRootDelta = SourceRootRot * PrevSourceRootRot.Inverse();
+	PrevSourceRootRot = SourceRootRot;
 	
 	// Validated in Initialize
 	const int32 SourcePelvisIdx = SourcePelvisIndex;
@@ -183,6 +191,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	
 	// Initialize (if reset) cross-frame node delta data
 	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
+	
 	
 	// Drop floor node edges if floor is flipped relative to gravity
 	VerifyFloorNode(GraphData);
@@ -229,6 +238,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 
 	if (NodeFrameData[PelvisNodeIdx].bAccumulateDelta)
 	{
+		NodeDeltaData[PelvisNodeIdx].AccumDeltaPos = SourceRootDelta.RotateVector(NodeDeltaData[PelvisNodeIdx].AccumDeltaPos);
 		const FVector AccumDelta = NodeDeltaData[PelvisNodeIdx].AccumDeltaPos;
 		TargetPoseOverlay.OverlayTransform(TargetPelvisIdx).AddToTranslation(AccumDelta);
 		// Apply delta to the node bones below the pelvis
@@ -1195,6 +1205,19 @@ FName FIKRetargetRelativePelvicMotionOp::ApplyBodyMap(FName BodyName) const
 	}
 
 	return Settings.BodyMapping[BodyName];
+}
+
+int32 FIKRetargetRelativePelvicMotionOp::FindRootBoneIndex(const FRetargetSkeleton& Skeleton, const int32 PelvisBoneIdx)
+{
+	int32 RootBoneIdx = PelvisBoneIdx;
+	int32 ParentIdx = Skeleton.GetParentIndex(RootBoneIdx);
+	while (ParentIdx != INDEX_NONE)
+	{
+		RootBoneIdx = ParentIdx;
+		ParentIdx = Skeleton.GetParentIndex(RootBoneIdx);
+	}
+	
+	return RootBoneIdx;
 }
 
 bool FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()

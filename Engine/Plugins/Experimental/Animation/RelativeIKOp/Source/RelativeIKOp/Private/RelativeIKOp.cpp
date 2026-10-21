@@ -102,6 +102,15 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	}
 	
 	TargetPhysicsAsset = Settings.TargetPhysicsAssetOverride;
+	
+	const FName SourcePelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::ProcessorOps);
+	const int32 SourcePelvisBoneIndex = InSourceSkeleton.FindBoneIndexByName(SourcePelvisBone);
+	
+	SourceRootBoneIndex = INDEX_NONE;
+	if (SourcePelvisBoneIndex != INDEX_NONE)
+	{
+		SourceRootBoneIndex = FindRootBoneIndex(InSourceSkeleton, SourcePelvisBoneIndex);
+	}
 
 	InitializeBoneChainInfo(InProcessor, ParentRigOp);
 	InitializeSkelInfo(InSourceSkeleton, InTargetSkeleton);
@@ -125,7 +134,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
 	EdgeNodeDeltaData.Reset();
-	bForceReset = false;
+	bForceReset = true;
 	bPropDampingInitialized = false;
 	
 	bIsInitialized = true;
@@ -151,6 +160,19 @@ void FIKRetargetRelativeIKOp::Run(
 	{
 		return;
 	}
+	
+	const bool bValidRoot = (SourceRootBoneIndex != INDEX_NONE);
+	const FQuat SourceRootRot = (bValidRoot) ? InSourceGlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;
+	const FQuat SourceRootRef = (bValidRoot && SourceInitPose) ? SourceInitPose->GlobalPose[SourceRootBoneIndex].GetRotation() : FQuat::Identity;
+	// const FQuat TargetRootRot = (bValidRoot) ? OutTargetGlobalPose[TargetRootBoneIndex].GetRotation() : FQuat::Identity;
+	if (bForceReset)
+	{
+		PrevSourceRootRot = SourceRootRot;
+	}
+	const FQuat SourceRootDelta = SourceRootRot * PrevSourceRootRot.Inverse();
+	const FQuat SourceRootRefDelta = SourceRootRot * SourceRootRef.Inverse();
+	PrevSourceRootRot = SourceRootRot;
+	// const FQuat TargetRootDelta = TargetRootRot * PrevTargetRootRot.Inverse();
 	
 	// Initialize pose overlay per-frame
 	TargetPoseOverlay.Reset(OutTargetGlobalPose);
@@ -192,6 +214,13 @@ void FIKRetargetRelativeIKOp::Run(
 		}								
 	}
 	
+	// Apply root rotation to accumulator delta
+	for (int32 NodeIdx=0; NodeIdx < NodeFrameData.Num(); ++NodeIdx)
+	{
+		NodeDeltaData[NodeIdx].AccumDeltaPos = SourceRootDelta.RotateVector(NodeDeltaData[NodeIdx].AccumDeltaPos);
+		NodeDeltaData[NodeIdx].PrevIntersectDelta = SourceRootDelta.RotateVector(NodeDeltaData[NodeIdx].PrevIntersectDelta);
+	}
+	
 	// Drop floor node edges if floor is flipped relative to gravity
 	VerifyFloorNode(GraphData);
 	
@@ -202,7 +231,7 @@ void FIKRetargetRelativeIKOp::Run(
 	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
 
 	// Setup pinned prop bones in target using pin bone settings
-	PreupdatePins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+	PreupdatePins(TargetPoseOverlay, InProcessor, InSourceGlobalPose, SourceRootRefDelta);
 	
 	// TODO: Potentially enable/re-write this to solve from prev goal positions
 	// PreupdateTargetOverlayTransforms(TargetPoseOverlay, IKGoals);
@@ -958,7 +987,8 @@ void FIKRetargetRelativeIKOp::MakeEndEffectorChainPair(TArray<TPair<FName, const
 void FIKRetargetRelativeIKOp::PreupdatePins(
 	FPoseOverlay& OutPoseOverlay,
 	const FIKRetargetProcessor& Processor,
-	const TArray<FTransform>& SourcePose)
+	const TArray<FTransform>& SourcePose,
+	const FQuat& RootRefDelta)
 {
 	for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
 	{
@@ -985,7 +1015,7 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 			
 			if (!bUseBakedData)
 			{
-				PinTransform.AddToTranslation(PinData.RuntimeOffsetAdjust);
+				PinTransform.AddToTranslation(RootRefDelta.RotateVector(PinData.RuntimeOffsetAdjust));
 			}
 		}
 		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
@@ -2302,6 +2332,19 @@ void FIKRetargetRelativeIKOp::UpdateFloorData(const FTransform& WorldTfm)
 		FloorOrientComp = Settings.GroundOrientation;
 		FloorOffsetComp = Settings.GroundOffset;
 	}
+}
+
+int32 FIKRetargetRelativeIKOp::FindRootBoneIndex(const FRetargetSkeleton& Skeleton, int32 PelvisBoneIdx)
+{
+	int32 RootBoneIdx = PelvisBoneIdx;
+	int32 ParentIdx = Skeleton.GetParentIndex(RootBoneIdx);
+	while (ParentIdx != INDEX_NONE)
+	{
+		RootBoneIdx = ParentIdx;
+		ParentIdx = Skeleton.GetParentIndex(RootBoneIdx);
+	}
+	
+	return RootBoneIdx;
 }
 
 
