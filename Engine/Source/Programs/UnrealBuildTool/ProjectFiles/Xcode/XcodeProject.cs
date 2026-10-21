@@ -432,7 +432,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				ProductName = "UnrealGame";
 			}
 
-			this.MakeProjectPerTarget = makeProjectPerTarget;
+			MakeProjectPerTarget = makeProjectPerTarget;
 			ForDistribution = isForDistribution;
 			NoEntitlements = forceNoEntitlements;
 			BundleIdentifier = bundleID;

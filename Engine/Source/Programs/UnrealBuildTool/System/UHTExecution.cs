@@ -343,7 +343,7 @@ namespace UnrealBuildTool
 			SourceFolder = sourceFolder;
 			HeaderFiles = headerFiles;
 			VerseSourceFiles = verseSourceFiles;
-			this.UsePrecompiled = usePrecompiled;
+			UsePrecompiled = usePrecompiled;
 		}
 
 		public UHTModuleHeaderInfo(BinaryArchiveReader reader)

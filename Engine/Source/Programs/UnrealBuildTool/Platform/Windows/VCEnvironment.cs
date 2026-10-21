@@ -653,9 +653,9 @@ namespace UnrealBuildTool
 			WindowsSdkDir = selectedWindowsSdkDir;
 			WindowsSdkVersion = selectedWindowsSdkVersion;
 			RedistDir = selectedRedistDir;
-			this.UseCPPWinRT = useCPPWinRT;
-			this.AllowRadLinker = allowRadLinker;
-			this.AllowRadObj = allowRadObj;
+			UseCPPWinRT = useCPPWinRT;
+			AllowRadLinker = allowRadLinker;
+			AllowRadObj = allowRadObj;
 		}
 	}
 }

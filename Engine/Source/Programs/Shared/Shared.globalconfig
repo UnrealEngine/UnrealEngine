@@ -1897,7 +1897,7 @@ dotnet_diagnostic.SA1653.severity = none
 dotnet_diagnostic.SA1654.severity = warning
 
 # SX1101: Do not prefix local calls with 'this.'
-dotnet_diagnostic.SX1101.severity = none
+dotnet_diagnostic.SX1101.severity = warning
 
 # SX1309: Field names should begin with underscore
 dotnet_diagnostic.SX1309.severity = none

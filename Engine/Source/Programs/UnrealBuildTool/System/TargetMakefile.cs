@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 			ProjectIntermediateDirectoryNoArch = projectIntermediateDirectoryNoArch;
 			TargetType = targetType;
 			ConfigValueTracker = configValueTracker;
-			this.DeployAfterCompile = deployAfterCompile;
+			DeployAfterCompile = deployAfterCompile;
 			UbtPlugins = ubtPlugins;
 			EnabledUbtPlugins = enabledUbtPlugins;
 			EnabledUhtPlugins = enabledUhtPlugins;

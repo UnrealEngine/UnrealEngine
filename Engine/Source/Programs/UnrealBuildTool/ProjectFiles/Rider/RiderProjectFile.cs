@@ -13,7 +13,7 @@ namespace UnrealBuildTool
 		{
 			OutputFile = outputFile;
 			BuildTarget = buildTarget;
-			this.BuildByDefault = buildByDefault;
+			BuildByDefault = buildByDefault;
 		}
 
 		public readonly FileReference OutputFile;

@@ -161,11 +161,11 @@ namespace UnrealBuildTool
 			OutputDir = outputFilePaths.First().Directory;
 			OutputFilePaths = [.. outputFilePaths];
 			IntermediateDirectory = intermediateDirectory;
-			this.AllowExports = allowExports;
-			this.BuildAdditionalConsoleApp = buildAdditionalConsoleApp;
-			this.BuildConsoleAppOnly = buildConsoleAppOnly;
+			AllowExports = allowExports;
+			BuildAdditionalConsoleApp = buildAdditionalConsoleApp;
+			BuildConsoleAppOnly = buildConsoleAppOnly;
 			PrimaryModule = primaryModule;
-			this.UsePrecompiled = usePrecompiled;
+			UsePrecompiled = usePrecompiled;
 
 			primaryModule.CreatePerModuleFile = true;
 
