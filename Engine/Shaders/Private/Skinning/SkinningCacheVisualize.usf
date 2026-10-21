@@ -9,10 +9,16 @@
 StructuredBuffer<uint4> Instances;
 Buffer<float> ReferencePositions;
 Buffer<float> MorphDeltas;
+Buffer<float4> ClothMapping;
 float3 MorphColor;
 float3 ClothColor;
+float3 RecomputeColor;
 uint FirstInstance;
 uint bIsClothSection;
+uint bIsRecomputedSection;
+uint ClothFirstVertex;
+uint ClothMappingOffset;
+uint NumClothInfluences;
 
 float3 UnpackColor(uint Color)
 {
@@ -29,6 +35,23 @@ bool HasMorphDelta(uint MorphDeltaOffset, uint VertexId)
 	const uint Index = MorphDeltaOffset + VertexId * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
 	const float3 PositionDelta = float3(MorphDeltas[Index + 0], MorphDeltas[Index + 1], MorphDeltas[Index + 2]);
 	return any(PositionDelta != 0.0f);
+}
+
+bool IsSimulatedClothVertex(uint VertexId)
+{
+	const uint NumInfluences = min(NumClothInfluences, SKINNING_CACHE_MAX_CLOTH_INFLUENCES);
+	const uint FirstInfluence = NumClothInfluences * (VertexId - ClothFirstVertex) + ClothMappingOffset;
+
+	for (uint InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+	{
+		const uint4 Packed = asuint(ClothMapping[(FirstInfluence + InfluenceIndex) * 4 + 3]);
+		if (((Packed.y >> 16) & 0xFFFF) < 0xFFFF)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void VisualizeVS(
@@ -58,11 +81,19 @@ void VisualizeVS(
 	OutPosition = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip);
 	OutColor = UnpackColor(Entry.z & SKINNING_CACHE_VISUALIZE_COLOR_MASK);
 
+	if ((Entry.z & SKINNING_CACHE_VISUALIZE_RECOMPUTE) != 0u && bIsRecomputedSection != 0u)
+	{
+		OutColor = RecomputeColor;
+	}
+
 	if ((Entry.z & SKINNING_CACHE_VISUALIZE_DEFORMATION) != 0u)
 	{
 		if (bIsClothSection != 0u)
 		{
-			OutColor = ClothColor;
+			if (IsSimulatedClothVertex(VertexId))
+			{
+				OutColor = ClothColor;
+			}
 		}
 		else if (HasMorphDelta(Entry.w, VertexId))
 		{

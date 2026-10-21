@@ -67,6 +67,7 @@ void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimi
 	for (SceneData::FPrimitiveId ScenePrimitiveId : RemovedPrimitiveIds)
 	{
 		Cache->RemovePrimitive(ScenePrimitiveId.Index);
+		Adjacencies.RemovePrimitive(ScenePrimitiveId.Index);
 
 		if (KnownPrimitives.IsValidIndex(ScenePrimitiveId.Index))
 		{
@@ -162,10 +163,29 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, FViewSn
 					}
 
 					Cache->UpdatePrimitive(int32(ScenePrimitiveId), Desc.GetValue());
+
+					const bool bHasRasterEntries = Desc->MeshObject
+						&& (Desc->NumSlots > 0)
+						&& (Desc->MeshKind == UE::SkinningCache::EMeshKind::Single)
+						&& EnumHasAnyFlags(Desc->Use, UE::SkinningCache::EUse::Raster);
+
+					if (bHasRasterEntries)
+					{
+						Adjacencies.AddPrimitive(int32(ScenePrimitiveId), Desc->MeshObject->GetSkeletalMeshRenderData());
+					}
+					else
+					{
+						Adjacencies.RemovePrimitive(int32(ScenePrimitiveId));
+					}
 				}
 
 				InvalidatedPrimitives.Reset();
 				bAreAllPrimitivesInvalidated = false;
+
+				Adjacencies.Update();
+
+				const bool bRecomputesTangents = (Adjacencies.GetConfig().Mode != UE::SkinningCache::RecomputeTangents::EMode::Off);
+				Packet.Adjacencies = bRecomputesTangents ? &Adjacencies : nullptr;
 			}
 
 			const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData> InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
@@ -258,12 +278,20 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 	return true;
 }
 
-void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer)
+void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs)
 {
 	if (UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder))
 	{
 		check(Packet->bIsCommitted);
-		Cache->Dispatch(GraphBuilder, SceneUniformBuffer, *Packet);
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::WaitForSelection);
+			Packet->SelectTask.Wait();
+		}
+
+		Packet->BuiltAdjacencies = Adjacencies.AddBuildPasses(GraphBuilder);
+
+		Cache->Dispatch(GraphBuilder, SceneInputs, *Packet);
 	}
 }
 

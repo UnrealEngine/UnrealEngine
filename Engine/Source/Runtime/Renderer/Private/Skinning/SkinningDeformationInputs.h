@@ -43,6 +43,13 @@ namespace UE::DeformationInputs
 
 	FMorphScale ComputeMorphScale(TConstArrayView<FMorphContribution> Contributions);
 
+	/** Morph deltas in floats from the start of the view; previous equals current without history. */
+	struct FMorphDeltaOffsets
+	{
+		uint32 Current = SKINNING_CACHE_NO_MORPH_DELTAS;
+		uint32 Previous = SKINNING_CACHE_NO_MORPH_DELTAS;
+	};
+
 	/** History of a double-buffered range: an update writes the other half unless the history restarts. */
 	struct FRangeHistory
 	{
@@ -91,8 +98,8 @@ public:
 	/** The deformation inputs of the primitive's latest gathered LOD for its vertex factories; OutClothPoses holds the cloth poses by section. */
 	FGPUSkinSceneDeformationInputs GetVertexFactoryInputs(int32 PrimitiveIndex, TArray<FGPUSkinSceneClothPose>& OutClothPoses) const;
 
-	/** The current morph deltas of the primitive's LOD in floats from the start of the view, or SKINNING_CACHE_NO_MORPH_DELTAS. */
-	uint32 FindMorphDeltaOffset(int32 PrimitiveIndex, int32 LODIndex) const;
+	/** The morph deltas of the primitive's LOD, SKINNING_CACHE_NO_MORPH_DELTAS without any. */
+	UE::DeformationInputs::FMorphDeltaOffsets FindMorphDeltaOffsets(int32 PrimitiveIndex, int32 LODIndex) const;
 
 	/** Appends the cloth sections of the primitive's LOD; returns them as a slot write word (first << 8 | count), 0 without cloth. */
 	uint32 AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader>& OutSections) const;

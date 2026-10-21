@@ -392,6 +392,7 @@ public:
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
+	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
 	virtual void UpdateSceneExtensionHeader(const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual void UpdateSceneExtensionUniformBuffers(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV, const FGPUSkinSceneDeformationInputs* DeformationInputs) const override;
@@ -414,6 +415,9 @@ public:
 	/** Geometry for ray tracing. */
 	FRayTracingGeometry RayTracingGeometry;	
 	FRWBuffer RayTracingDynamicVertexBuffer;
+
+	/** The LOD whose static ray tracing geometry this object references for the skinning cache's reference pose, or INDEX_NONE. */
+	int32 ReferencePoseRayTracingLOD = INDEX_NONE;
 
 	// GetRayTracingGeometry()->IsInitialized() is checked as a workaround for UE-92634. FSkeletalMeshSceneProxy's resources may have already been released, but proxy has not removed yet)
 	FRayTracingGeometry* GetRayTracingGeometry() { return RayTracingGeometry.HasValidInitializer() && RayTracingGeometry.IsInitialized() ? & RayTracingGeometry : nullptr; }

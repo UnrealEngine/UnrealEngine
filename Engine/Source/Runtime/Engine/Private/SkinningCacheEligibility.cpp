@@ -230,14 +230,8 @@ namespace UE::SkinningCache
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
-			const bool bRecomputesTangents = LODData.RenderSections.ContainsByPredicate([](const FSkelMeshRenderSection& Section)
-			{
-				return Section.bRecomputeTangent;
-			});
-
 			const bool bHasDeformation = LODData.HasClothData() || LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() > 0;
 			const bool bIsServed = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
-				&& !bRecomputesTangents
 				&& (!bHasDeformation || bServesDeformationInputs);
 
 			if (!bIsServed)

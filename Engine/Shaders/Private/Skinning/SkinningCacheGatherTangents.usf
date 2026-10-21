@@ -1,0 +1,250 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Skinning/SkinningCache.usf"
+
+Buffer<uint> Indices;
+Buffer<float2> TexCoords;
+Buffer<float4> Colors;
+Buffer<uint> Adjacency;
+Buffer<uint> DuplicatedVertices;
+Buffer<uint> DuplicatedVertexRanges;
+
+uint FirstVertex;
+uint NumSectionVertices;
+uint FirstTriangle;
+uint NumTriangles;
+uint NumTexCoords;
+uint ColorMaskChannel;
+uint bMergesDuplicates;
+
+static const float MinCrossSizeSquared = 1e-20f;
+static const float MinFrameSizeSquared = 1e-12f;
+static const float MinUVDeterminant = 0.000001f;
+
+struct FFace
+{
+	float3 TangentZ;
+	float3 TangentX;
+	float Orientation;
+	float CornerAngle;
+	bool bIsValid;
+};
+
+float AcosFast(float Cosine)
+{
+	const float ClampedCosine = clamp(Cosine, -1.0f, 1.0f);
+	const float AbsCosine = abs(ClampedCosine);
+	const float Angle = (-0.156583f * AbsCosine + (0.5f * PI)) * sqrt(1.0f - AbsCosine);
+	return (ClampedCosine >= 0.0f) ? Angle : PI - Angle;
+}
+
+float3 LoadSkinnedPosition(uint PoseAddress, uint VertexIndex)
+{
+	return asfloat(OutVertices.Load3(GetSkinningCachePositionAddress(PoseAddress, VertexIndex)));
+}
+
+float4 UnpackTangent(uint Packed)
+{
+	const int4 Bytes = asint(uint4(Packed << 24, Packed << 16, Packed << 8, Packed)) >> 24;
+	return max(float4(Bytes) / 127.0f, -1.0f);
+}
+
+float4 UnpackHighPrecisionTangent(uint2 Packed)
+{
+	const int4 Halves = asint(uint4(Packed.x << 16, Packed.x, Packed.y << 16, Packed.y)) >> 16;
+	return max(float4(Halves) / 32767.0f, -1.0f);
+}
+
+void LoadTangents(uint Address, out float4 TangentX, out float4 TangentZ)
+{
+	BRANCH
+	if (bHasHighPrecisionTangents != 0u)
+	{
+		const uint4 Packed = OutVertices.Load4(Address);
+		TangentX = UnpackHighPrecisionTangent(Packed.xy);
+		TangentZ = UnpackHighPrecisionTangent(Packed.zw);
+	}
+	else
+	{
+		const uint2 Packed = OutVertices.Load2(Address);
+		TangentX = UnpackTangent(Packed.x);
+		TangentZ = UnpackTangent(Packed.y);
+	}
+}
+
+FFace MakeFace(uint PoseAddress, uint TriangleIndex, uint VertexIndex)
+{
+	FFace Face = (FFace)0;
+
+	const uint3 Corners = uint3(Indices[TriangleIndex * 3 + 0], Indices[TriangleIndex * 3 + 1], Indices[TriangleIndex * 3 + 2]);
+	const float3 Positions[3] =
+	{
+		LoadSkinnedPosition(PoseAddress, Corners.x),
+		LoadSkinnedPosition(PoseAddress, Corners.y),
+		LoadSkinnedPosition(PoseAddress, Corners.z)
+	};
+
+	uint VertexCorner = 0;
+	if (Corners.x != VertexIndex)
+	{
+		VertexCorner = (Corners.y == VertexIndex) ? 1 : 2;
+	}
+
+	const float3 EdgeA = Positions[1] - Positions[0];
+	const float3 EdgeB = Positions[2] - Positions[0];
+	const float3 Cross = cross(EdgeB, EdgeA);
+	if (dot(Cross, Cross) <= MinCrossSizeSquared)
+	{
+		return Face;
+	}
+
+	Face.TangentZ = normalize(Cross);
+
+	const float2 TexCoordA = TexCoords[Corners.y * NumTexCoords] - TexCoords[Corners.x * NumTexCoords];
+	const float2 TexCoordB = TexCoords[Corners.z * NumTexCoords] - TexCoords[Corners.x * NumTexCoords];
+	const float Determinant = TexCoordA.y * TexCoordB.x - TexCoordA.x * TexCoordB.y;
+	if (abs(Determinant) < MinUVDeterminant)
+	{
+		const float3 Other = (abs(Face.TangentZ.z) < 0.5f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f);
+		Face.TangentX = SafeNormalizeTangent(cross(Other, Face.TangentZ));
+	}
+	else
+	{
+		Face.TangentX = SafeNormalizeTangent((EdgeA * -TexCoordB.y + EdgeB * TexCoordA.y) / Determinant);
+	}
+
+	const float Corner0Orientation = (SourceTangents[Corners.x * 2 + 1].w <= 0.0f) ? -1.0f : 1.0f;
+	Face.Orientation = ((Determinant > 0.0f) ? 1.0f : -1.0f) * Corner0Orientation;
+
+	const float3 Next = Positions[(VertexCorner + 1) % 3] - Positions[VertexCorner];
+	const float3 Previous = Positions[(VertexCorner + 2) % 3] - Positions[VertexCorner];
+	Face.CornerAngle = AcosFast(dot(Next, Previous) * rsqrt(dot(Next, Next) * dot(Previous, Previous)));
+	Face.bIsValid = true;
+	return Face;
+}
+
+uint2 GetTriangleList(uint VertexIndex)
+{
+	const uint ListStart = NumVertices + 1;
+	return uint2(ListStart + Adjacency[VertexIndex], ListStart + Adjacency[VertexIndex + 1]);
+}
+
+bool IsSectionTriangle(uint TriangleIndex)
+{
+	return TriangleIndex >= FirstTriangle && TriangleIndex < FirstTriangle + NumTriangles;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void SkinningCacheGatherTangentsCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint LocalVertex = DispatchThreadId.x;
+	if (LocalVertex >= NumSectionVertices)
+	{
+		return;
+	}
+
+	const FSlotWrite SlotWrite = LoadSlotWrite(FirstSlotWrite + GroupId.y);
+	if (SlotWrite.bHolds)
+	{
+		return;
+	}
+
+	const uint VertexIndex = FirstVertex + LocalVertex;
+	const uint PoseAddress = GetPoseAddress(SlotWrite, SlotWrite.CurrentPoseHalf);
+
+	float3 SumZ = 0;
+	float3 SumX = 0;
+	float SumOrientation = 0;
+
+	{
+		const uint2 List = GetTriangleList(VertexIndex);
+		for (uint ListIndex = List.x; ListIndex < List.y; ++ListIndex)
+		{
+			const uint TriangleIndex = Adjacency[ListIndex];
+			if (!IsSectionTriangle(TriangleIndex))
+			{
+				continue;
+			}
+
+			const FFace Face = MakeFace(PoseAddress, TriangleIndex, VertexIndex);
+			if (!Face.bIsValid)
+			{
+				continue;
+			}
+
+			SumZ += Face.TangentZ * Face.CornerAngle;
+			SumX += Face.TangentX * Face.CornerAngle;
+			SumOrientation += Face.Orientation * Face.CornerAngle;
+		}
+	}
+
+	BRANCH
+	if (bMergesDuplicates != 0u)
+	{
+		const uint NumDuplicates = DuplicatedVertexRanges[LocalVertex * 2 + 0];
+		const uint FirstDuplicate = DuplicatedVertexRanges[LocalVertex * 2 + 1];
+
+		for (uint DuplicateIndex = FirstDuplicate; DuplicateIndex < FirstDuplicate + NumDuplicates; ++DuplicateIndex)
+		{
+			const uint LocalDuplicate = DuplicatedVertices[DuplicateIndex];
+			if (LocalDuplicate == LocalVertex || LocalDuplicate >= NumSectionVertices)
+			{
+				continue;
+			}
+
+			const uint DuplicateVertex = FirstVertex + LocalDuplicate;
+			const uint2 List = GetTriangleList(DuplicateVertex);
+			for (uint ListIndex = List.x; ListIndex < List.y; ++ListIndex)
+			{
+				const uint TriangleIndex = Adjacency[ListIndex];
+				if (!IsSectionTriangle(TriangleIndex))
+				{
+					continue;
+				}
+
+				const FFace Face = MakeFace(PoseAddress, TriangleIndex, DuplicateVertex);
+				if (!Face.bIsValid)
+				{
+					continue;
+				}
+
+				SumZ += Face.TangentZ * Face.CornerAngle;
+			}
+		}
+	}
+
+	if (dot(SumZ, SumZ) <= MinFrameSizeSquared)
+	{
+		return;
+	}
+
+	const float3 TangentZ = normalize(SumZ);
+	const float3 OrthogonalX = SumX - dot(SumX, TangentZ) * TangentZ;
+	if (dot(OrthogonalX, OrthogonalX) <= MinFrameSizeSquared)
+	{
+		return;
+	}
+
+	const float3 TangentX = normalize(OrthogonalX);
+	const uint TangentAddress = GetSkinningCacheTangentAddress(PoseAddress, NumPoseBytes, bHasHighPrecisionTangents != 0u, VertexIndex);
+
+	float4 RecomputedTangentX = float4(TangentX, 0.0f);
+	float4 RecomputedTangentZ = float4(TangentZ, SumOrientation);
+
+	BRANCH
+	if (ColorMaskChannel < 3u)
+	{
+		float4 SkinnedTangentX;
+		float4 SkinnedTangentZ;
+		LoadTangents(TangentAddress, SkinnedTangentX, SkinnedTangentZ);
+
+		const float4 Color = Colors[VertexIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
+		const float BlendFactor = Color[ColorMaskChannel];
+
+		RecomputedTangentX.xyz = SafeNormalizeTangent(lerp(SkinnedTangentX.xyz, TangentX, BlendFactor));
+		RecomputedTangentZ.xyz = SafeNormalizeTangent(lerp(SkinnedTangentZ.xyz, TangentZ, BlendFactor));
+		RecomputedTangentZ.w = (BlendFactor < 0.5f) ? SourceTangents[VertexIndex * 2 + 1].w : SumOrientation;
+	}
+
+	StoreTangents(TangentAddress, RecomputedTangentX, RecomputedTangentZ);
+}

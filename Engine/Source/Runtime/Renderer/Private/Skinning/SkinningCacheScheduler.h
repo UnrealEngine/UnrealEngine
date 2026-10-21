@@ -7,6 +7,7 @@
 #include "RenderGraphDefinitions.h"
 #include "SceneRenderingAllocator.h"
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheAdjacencyRegistry.h"
 #include "Tasks/Task.h"
 
 class FRDGBuilder;
@@ -69,8 +70,8 @@ public:
 	/** Joins this graph's plan, once: storage growth, instance state upload and validation. True when this call committed it. */
 	bool CommitPlan(FRDGBuilder& GraphBuilder);
 
-	/** Skins the entries of this graph's plan, once. */
-	void Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer);
+	/** Builds the adjacencies the selection created and skins the entries of this graph's plan, once. */
+	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs);
 
 	/** End of a render: reads the render's instance visibility back for later plans. */
 	void CaptureVisibilityFeedback(FRDGBuilder& GraphBuilder);
@@ -87,6 +88,7 @@ private:
 	FGetSingleMeshPose GetSingleMeshPose;
 	// Shared so the ray tracing dynamic geometry manager can hold a weak reference.
 	TSharedRef<FSkinningCache> Cache;
+	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
 	/** Described again by the next plan. */
 	TBitArray<> InvalidatedPrimitives;
 	TBitArray<> KnownPrimitives;

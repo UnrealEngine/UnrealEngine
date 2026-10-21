@@ -9,6 +9,7 @@
 #include "SceneRenderingAllocator.h"
 #include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningCacheInstances.h"
+#include "Skinning/SkinningCacheRecomputeTangents.h"
 #include "Skinning/SkinningCacheValidation.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "Tasks/Task.h"
@@ -23,6 +24,11 @@ class FRDGBuilder;
 class FScene;
 class FSceneUniformParameters;
 class FViewInfo;
+
+namespace UE::SkinningCache::RecomputeTangents
+{
+	class FAdjacencyRegistry;
+}
 
 namespace UE::SkinningCache
 {
@@ -43,7 +49,14 @@ namespace UE::SkinningCache
 		TArray<FSlotWriteDispatch> SlotWriteDispatches;
 		TArray<uint32> SlotWrites;
 		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
+		/** Bone transforms of own ray tracing entries that skin another LOD than the primitive draws. */
+		TArray<FCompressedBoneTransform> RayTracingTransforms;
+		TArray<RecomputeTangents::FGatherDispatch> GatherDispatches;
+		/** Adjacency buffers built by this graph, read by the gather pass. */
+		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
+		/** Null while tangent recomputation is off. */
+		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 
 		bool bIsPlanned = false;
 		bool bIsCommitted = false;
@@ -174,7 +187,7 @@ public:
 	}
 
 	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first renderer). */
-	void Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FUpdatePacket& Packet);
+	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet);
 
 	/** Primitives are registered or waiting to hand off their resources. */
 	bool HasPrimitives() const
@@ -243,6 +256,7 @@ private:
 	{
 		uint64 BudgetBytes = 0;
 		uint64 EntryBytes = 0;
+		uint64 AdjacencyBytes = 0;
 		int64 CandidatePrimitives = 0;
 		int64 CachedPrimitives = 0;
 		int64 CachedInstances = 0;
@@ -251,6 +265,7 @@ private:
 		int64 SkinnedEntries = 0;
 		int64 HeldEntries = 0;
 		int64 RejectedPrimitives = 0;
+		int64 MissingAdjacencies = 0;
 	};
 
 	struct FRayTracingStats
@@ -265,6 +280,7 @@ private:
 		int64 SharedSlots = 0;
 		int64 OverBudgetSlots = 0;
 		int64 FallbackInstances = 0;
+		int64 MissingViews = 0;
 	};
 
 	struct FStats
@@ -362,6 +378,8 @@ private:
 	TArray<FPoseReadbackRequest> PoseReadbackRequests;
 	TArray<FPendingPoseReadback> PendingPoseReadbacks;
 	uint64 LastPoseReadbackFrame = 0;
+	uint64 NumMissingAdjacencies = 0;
+	uint64 NumMissingRayTracingViews = 0;
 #endif
 
 	TSparseArray<TUniquePtr<FPrimitive>> Primitives;

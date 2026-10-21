@@ -107,44 +107,45 @@ namespace UE::SkinningCache
 	using FStorage = TStorage<UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits>;
 	using FTypedStorage = TStorage<FTypedWordBufferTraits>;
 
-	namespace Private
+	/**
+	 * A buffer of Desc's kind, sized and filled from Elements when the graph executes, so Elements may still be written by setup tasks until then.
+	 * Its element count follows the bytes of Elements.
+	 */
+	template <typename ElementType, typename AllocatorType>
+	FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& Desc, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
 	{
-		template <typename ElementType, typename AllocatorType>
-		FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& Desc, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
+		const auto GetNumBytes = [&Elements]() -> uint64
 		{
-			const auto GetNumElements = [&Elements]()
-			{
-				return FMath::Max(uint32(Elements.Num()), 1u);
-			};
+			return uint64(Elements.Num()) * sizeof(ElementType);
+		};
 
-			const auto GetData = [&Elements]() -> const void*
-			{
-				return Elements.GetData();
-			};
+		const auto GetNumElements = [GetNumBytes, BytesPerElement = Desc.BytesPerElement]()
+		{
+			return FMath::Max(uint32(GetNumBytes() / BytesPerElement), 1u);
+		};
 
-			const auto GetNumBytes = [&Elements]() -> uint64
-			{
-				return uint64(Elements.Num()) * sizeof(ElementType);
-			};
+		const auto GetData = [&Elements]() -> const void*
+		{
+			return Elements.GetData();
+		};
 
-			FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, Name, GetNumElements);
-			GraphBuilder.QueueBufferUpload(Buffer, GetData, GetNumBytes);
-			return Buffer;
-		}
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, Name, GetNumElements);
+		GraphBuilder.QueueBufferUpload(Buffer, GetData, GetNumBytes);
+		return Buffer;
 	}
 
-	/** An upload buffer sized and filled from Elements when the graph executes, so Elements may still be written by setup tasks until then. */
+	/** CreateDeferredUploadBuffer as a typed upload buffer of ElementType. */
 	template <typename ElementType, typename AllocatorType>
 	FRDGBufferRef CreateDeferredUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
 	{
-		return Private::CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(sizeof(ElementType), 1), Name, Elements);
+		return CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateUploadDesc(sizeof(ElementType), 1), Name, Elements);
 	}
 
 	/** CreateDeferredUploadBuffer as a structured buffer. */
 	template <typename ElementType, typename AllocatorType>
 	FRDGBufferRef CreateDeferredStructuredUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType>& Elements)
 	{
-		return Private::CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(ElementType), 1), Name, Elements);
+		return CreateDeferredUploadBuffer(GraphBuilder, FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(ElementType), 1), Name, Elements);
 	}
 
 	/** Blocks a plan frees; the next plan returns them to their source (renders of the freeing frame can still read them). */

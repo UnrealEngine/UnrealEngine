@@ -42,7 +42,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel);
 
 	/**
-	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer or recomputed tangents on any LOD,
+	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer on any LOD,
 	 * morph targets and cloth only with r.Skinning.Cache.DeformationInputs, raster for the LODs in OutRasterLODMask
 	 * (the others draw inline), ray tracing for every LOD.
 	 */

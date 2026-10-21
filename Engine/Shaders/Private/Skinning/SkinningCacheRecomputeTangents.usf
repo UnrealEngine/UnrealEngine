@@ -1,0 +1,166 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+
+Buffer<uint> Indices;
+RWBuffer<uint> Adjacency;
+RWBuffer<uint> Cursors;
+uint NumVertices;
+uint NumTriangles;
+
+groupshared uint ScanValues[2][SCAN_THREADGROUP_SIZE];
+
+uint GetDispatchThreadIndex(uint3 GroupId, uint GroupThreadIndex)
+{
+	return GetUnWrappedDispatchGroupId(GroupId) * THREADGROUP_SIZE + GroupThreadIndex;
+}
+
+uint3 LoadTriangle(uint TriangleIndex)
+{
+	return uint3(Indices[TriangleIndex * 3 + 0], Indices[TriangleIndex * 3 + 1], Indices[TriangleIndex * 3 + 2]);
+}
+
+bool IsListedCorner(uint3 Corners, uint Corner)
+{
+	if (any(Corners >= NumVertices))
+	{
+		return false;
+	}
+
+	const uint VertexIndex = Corners[Corner];
+
+	if (Corner == 1)
+	{
+		return VertexIndex != Corners.x;
+	}
+
+	if (Corner == 2)
+	{
+		return (VertexIndex != Corners.x) && (VertexIndex != Corners.y);
+	}
+
+	return true;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void CountAdjacencyCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint TriangleIndex = GetDispatchThreadIndex(GroupId, GroupThreadIndex);
+	if (TriangleIndex >= NumTriangles)
+	{
+		return;
+	}
+
+	const uint3 Corners = LoadTriangle(TriangleIndex);
+	for (uint Corner = 0; Corner < 3; ++Corner)
+	{
+		if (!IsListedCorner(Corners, Corner))
+		{
+			continue;
+		}
+
+		InterlockedAdd(Adjacency[Corners[Corner]], 1);
+	}
+}
+
+[numthreads(SCAN_THREADGROUP_SIZE, 1, 1)]
+void ScanAdjacencyCS(uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint NumVerticesPerThread = (NumVertices + SCAN_THREADGROUP_SIZE - 1) / SCAN_THREADGROUP_SIZE;
+	const uint FirstVertex = min(GroupThreadIndex * NumVerticesPerThread, NumVertices);
+	const uint EndVertex = min(FirstVertex + NumVerticesPerThread, NumVertices);
+
+	uint RunCount = 0;
+	for (uint CountedVertex = FirstVertex; CountedVertex < EndVertex; ++CountedVertex)
+	{
+		RunCount += Adjacency[CountedVertex];
+	}
+
+	uint Source = 0;
+	ScanValues[Source][GroupThreadIndex] = RunCount;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint Stride = 1; Stride < SCAN_THREADGROUP_SIZE; Stride *= 2)
+	{
+		uint Sum = ScanValues[Source][GroupThreadIndex];
+		if (GroupThreadIndex >= Stride)
+		{
+			Sum += ScanValues[Source][GroupThreadIndex - Stride];
+		}
+
+		Source = 1 - Source;
+		ScanValues[Source][GroupThreadIndex] = Sum;
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	const uint RunEnd = ScanValues[Source][GroupThreadIndex];
+
+	uint Offset = RunEnd - RunCount;
+	for (uint VertexIndex = FirstVertex; VertexIndex < EndVertex; ++VertexIndex)
+	{
+		const uint Count = Adjacency[VertexIndex];
+		Adjacency[VertexIndex] = Offset;
+		Cursors[VertexIndex] = Offset;
+		Offset += Count;
+	}
+
+	if (GroupThreadIndex == SCAN_THREADGROUP_SIZE - 1)
+	{
+		Adjacency[NumVertices] = RunEnd;
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void FillAdjacencyCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint TriangleIndex = GetDispatchThreadIndex(GroupId, GroupThreadIndex);
+	if (TriangleIndex >= NumTriangles)
+	{
+		return;
+	}
+
+	const uint3 Corners = LoadTriangle(TriangleIndex);
+	for (uint Corner = 0; Corner < 3; ++Corner)
+	{
+		if (!IsListedCorner(Corners, Corner))
+		{
+			continue;
+		}
+
+		uint ListIndex = 0;
+		InterlockedAdd(Cursors[Corners[Corner]], 1, ListIndex);
+		Adjacency[NumVertices + 1 + ListIndex] = TriangleIndex;
+	}
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void SortAdjacencyCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint VertexIndex = GetDispatchThreadIndex(GroupId, GroupThreadIndex);
+	if (VertexIndex >= NumVertices)
+	{
+		return;
+	}
+
+	const uint First = NumVertices + 1 + Adjacency[VertexIndex];
+	const uint End = NumVertices + 1 + Adjacency[VertexIndex + 1];
+	for (uint Index = First + 1; Index < End; ++Index)
+	{
+		const uint TriangleIndex = Adjacency[Index];
+		uint InsertIndex = Index;
+		while (InsertIndex > First)
+		{
+			const uint Previous = Adjacency[InsertIndex - 1];
+			if (Previous <= TriangleIndex)
+			{
+				break;
+			}
+
+			Adjacency[InsertIndex] = Previous;
+			--InsertIndex;
+		}
+
+		Adjacency[InsertIndex] = TriangleIndex;
+	}
+}

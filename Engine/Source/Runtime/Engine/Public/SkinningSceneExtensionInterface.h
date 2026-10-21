@@ -91,18 +91,26 @@ namespace UE::SkinningCache
 		TArray<FVector4f> TangentsX;
 		TArray<FVector4f> TangentsZ;
 
+		/** Times a raster LOD's tangents could not be recomputed in a frame (per primitive LOD and frame), over all frames so far. */
+		uint64 NumMissingAdjacencies = 0;
+
+		/** Ray traced primitives the scene's skinning cache had no ray tracing view for at the end of a frame, summed over all its frames so far. */
+		uint64 NumMissingRayTracingViews = 0;
 		int32 LODIndex = INDEX_NONE;
 	};
 }
 
 namespace UE::DeformationInputs
 {
-	/** One simulated cloth asset's current pose as the skinning scene extension stores it. */
+	/** One simulated cloth asset's current and previous poses as the skinning scene extension stores them. */
 	struct FClothPoseReadback
 	{
 		TArray<FVector3f> Positions;
 		TArray<FVector3f> Normals;
+		TArray<FVector3f> PreviousPositions;
+		TArray<FVector3f> PreviousNormals;
 		FMatrix44f ClothToLocal = FMatrix44f::Identity;
+		FMatrix44f PreviousClothToLocal = FMatrix44f::Identity;
 		int32 ClothAssetIndex = INDEX_NONE;
 		int32 SimulationLODIndex = INDEX_NONE;
 	};

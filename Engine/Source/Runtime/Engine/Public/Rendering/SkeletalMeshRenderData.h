@@ -122,6 +122,9 @@ public:
 	/** Return first valid LOD index starting at MinLODIdx. */
 	ENGINE_API int32 GetFirstValidLODIdx(int32 MinLODIdx) const;
 
+	/** Return the last LOD index with vertices, or INDEX_NONE. */
+	ENGINE_API int32 GetLastValidLODIdx() const;
+
 	/** Return the pending first LODIdx that can be used. */
 	inline int32 GetPendingFirstLODIdx(int32 MinLODIdx) const
 	{

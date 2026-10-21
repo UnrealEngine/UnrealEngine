@@ -13,6 +13,7 @@ DECLARE_MEMORY_STAT(TEXT("Storage: Committed"), STAT_SkinningCache_StorageCommit
 
 DECLARE_MEMORY_STAT(TEXT("Raster: Budget"), STAT_SkinningCacheRaster_Budget, STATGROUP_SkinningCache);
 DECLARE_MEMORY_STAT(TEXT("Raster: Entry Memory"), STAT_SkinningCacheRaster_EntryMemory, STATGROUP_SkinningCache);
+DECLARE_MEMORY_STAT(TEXT("Raster: Adjacency Memory"), STAT_SkinningCacheRaster_AdjacencyMemory, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Candidate Primitives"), STAT_SkinningCacheRaster_CandidatePrimitives, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Cached Primitives"), STAT_SkinningCacheRaster_CachedPrimitives, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Rejected Primitives (over budget)"), STAT_SkinningCacheRaster_RejectedPrimitives, STATGROUP_SkinningCache);
@@ -21,6 +22,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Reference Pose Entries (over budget
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Entries"), STAT_SkinningCacheRaster_Entries, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Skinned Entries"), STAT_SkinningCacheRaster_SkinnedEntries, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Held Entries (not visible)"), STAT_SkinningCacheRaster_HeldEntries, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Raster: Missing Adjacencies (skinned tangents)"), STAT_SkinningCacheRaster_MissingAdjacencies, STATGROUP_SkinningCache);
 
 #if RHI_RAYTRACING
 DECLARE_MEMORY_STAT(TEXT("Ray Tracing: Budget"), STAT_SkinningCacheRayTracing_Budget, STATGROUP_SkinningCache);
@@ -33,6 +35,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Built Slots"), STAT_SkinningCa
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Shared Slots (read raster entries)"), STAT_SkinningCacheRayTracing_SharedSlots, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Over Budget Slots"), STAT_SkinningCacheRayTracing_OverBudgetSlots, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Fallback Instances (static geometry)"), STAT_SkinningCacheRayTracing_FallbackInstances, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Missing Views (not ray traced)"), STAT_SkinningCacheRayTracing_MissingViews, STATGROUP_SkinningCache);
 #endif
 
 CSV_DEFINE_CATEGORY(SkinningRasterCache, true);
@@ -107,16 +110,25 @@ void FSkinningCache::ReportFrameStats()
 {
 	// Per-render counters are recorded where they happen.
 	CSV_CUSTOM_STAT(SkinningRasterCache, UsedMB, float(double(CurrentStats.Raster.EntryBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningRasterCache, AdjacencyMB, float(double(CurrentStats.Raster.AdjacencyBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, Entries, int32(CurrentStats.Raster.Entries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, SkinnedEntries, int32(CurrentStats.Raster.SkinnedEntries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, HeldEntries, int32(CurrentStats.Raster.HeldEntries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, ReferencePoseEntries, int32(CurrentStats.Raster.ReferencePoseEntries), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningRasterCache, MissingAdjacencies, int32(CurrentStats.Raster.MissingAdjacencies), ECsvCustomStatOp::Set);
+#if !UE_BUILD_SHIPPING
+	NumMissingAdjacencies += uint64(CurrentStats.Raster.MissingAdjacencies);
+#endif
 #if RHI_RAYTRACING
 	CSV_CUSTOM_STAT(SkinningCache, AdmittedMB, float(double(CurrentStats.RayTracing.AdmittedBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, AdmittedSlots, int32(CurrentStats.RayTracing.AdmittedSlots), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, OverBudgetSlots, int32(CurrentStats.RayTracing.OverBudgetSlots), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, SharedSlots, int32(CurrentStats.RayTracing.SharedSlots), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, FallbackInstances, int32(CurrentStats.RayTracing.FallbackInstances), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningCache, MissingViews, int32(CurrentStats.RayTracing.MissingViews), ECsvCustomStatOp::Set);
+#if !UE_BUILD_SHIPPING
+	NumMissingRayTracingViews += uint64(CurrentStats.RayTracing.MissingViews);
+#endif
 #endif
 	ReportStats(CurrentStats);
 }
@@ -147,6 +159,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_Budget, Raster.BudgetBytes);
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_EntryMemory, Raster.EntryBytes);
+	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_AdjacencyMemory, Raster.AdjacencyBytes);
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCache_StorageUsed, StorageUsedBytes);
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCache_StorageCommitted, StorageCommittedBytes);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRaster_CandidatePrimitives, Raster.CandidatePrimitives);
@@ -157,6 +170,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRaster_Entries, Raster.Entries);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRaster_SkinnedEntries, Raster.SkinnedEntries);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRaster_HeldEntries, Raster.HeldEntries);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRaster_MissingAdjacencies, Raster.MissingAdjacencies);
 
 #if RHI_RAYTRACING
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRayTracing_Budget, RayTracing.BudgetBytes);
@@ -169,6 +183,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_SharedSlots, RayTracing.SharedSlots);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_OverBudgetSlots, RayTracing.OverBudgetSlots);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_FallbackInstances, RayTracing.FallbackInstances);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_MissingViews, RayTracing.MissingViews);
 #endif
 
 	GReferencePoseEntries.fetch_add(Stats.Raster.ReferencePoseEntries - ReportedStats.Raster.ReferencePoseEntries, std::memory_order_relaxed);

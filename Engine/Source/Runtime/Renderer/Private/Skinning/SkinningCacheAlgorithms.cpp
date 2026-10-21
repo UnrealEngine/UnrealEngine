@@ -35,6 +35,33 @@ namespace UE::SkinningCache
 		const bool bResetsHistory = (NumUpdates > 1) || bHasHistoryReset;
 		return bResetsHistory ? EPoseUpdate::ResetsHistory : EPoseUpdate::Changed;
 	}
+
+	TConstArrayView<FBoneIndexType> GetSkinnedBoneMap(const FSkeletalMeshRenderData& RenderData, int32 LODIndex)
+	{
+		return RenderData.GetUnifiedBoneMap();
+	}
+
+	uint32 AppendBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms)
+	{
+		const int32 FirstTransform = OutTransforms.AddUninitialized(BoneMap.Num());
+		FCompressedBoneTransform* Transform = OutTransforms.GetData() + FirstTransform;
+
+		for (const FBoneIndexType Bone : BoneMap)
+		{
+			if (Transforms.IsValidIndex(Bone))
+			{
+				StoreCompressedBoneTransform(*Transform, Transforms[Bone]);
+			}
+			else
+			{
+				SetCompressedBoneTransformIdentity(*Transform);
+			}
+
+			++Transform;
+		}
+
+		return uint32(FirstTransform);
+	}
 }
 
 namespace UE::SkinningCache::Layout
@@ -180,18 +207,6 @@ namespace UE::SkinningCache::LODSelection
 		}
 
 		return IsRayTraceable(AdmittedState) ? AdmittedLOD : INDEX_NONE;
-	}
-
-	int32 GetMaxLOD(const FSkeletalMeshRenderData& RenderData)
-	{
-		for (int32 LODIndex = RenderData.LODRenderData.Num() - 1; LODIndex > 0; --LODIndex)
-		{
-			if (RenderData.LODRenderData[LODIndex].GetNumVertices() > 0)
-			{
-				return LODIndex;
-			}
-		}
-		return 0;
 	}
 
 	int32 GetFirstStreamedLOD(const FSkeletalMeshRenderData& RenderData)
@@ -408,7 +423,9 @@ namespace UE::SkinningCache::Dispatch
 
 		const auto IsSameGroup = [&Ranges](int32 A, int32 B)
 		{
-			return Ranges[A].SourceHandle == Ranges[B].SourceHandle && Ranges[A].bHasPreviousPositions == Ranges[B].bHasPreviousPositions;
+			return Ranges[A].SourceHandle == Ranges[B].SourceHandle
+				&& Ranges[A].EntryKind == Ranges[B].EntryKind
+				&& Ranges[A].bReadsRayTracingTransforms == Ranges[B].bReadsRayTracingTransforms;
 		};
 
 		Algo::StableSort(SortedRanges, [&Ranges](int32 A, int32 B)
@@ -418,7 +435,12 @@ namespace UE::SkinningCache::Dispatch
 				return Ranges[A].SourceHandle < Ranges[B].SourceHandle;
 			}
 
-			return int32(Ranges[A].bHasPreviousPositions) < int32(Ranges[B].bHasPreviousPositions);
+			if (Ranges[A].EntryKind != Ranges[B].EntryKind)
+			{
+				return int32(Ranges[A].EntryKind) < int32(Ranges[B].EntryKind);
+			}
+
+			return int32(Ranges[A].bReadsRayTracingTransforms) < int32(Ranges[B].bReadsRayTracingTransforms);
 		});
 
 		struct FGroupRange
@@ -454,7 +476,8 @@ namespace UE::SkinningCache::Dispatch
 			const FSlotWriteRange& FirstRange = Ranges[SortedRanges[GroupRange.FirstSorted]];
 			FSlotWriteRange& Group = OutGroups.AddDefaulted_GetRef();
 			Group.SourceHandle = FirstRange.SourceHandle;
-			Group.bHasPreviousPositions = FirstRange.bHasPreviousPositions;
+			Group.EntryKind = FirstRange.EntryKind;
+			Group.bReadsRayTracingTransforms = FirstRange.bReadsRayTracingTransforms;
 			Group.FirstSlotWrite = uint32(GroupedSlotWrites.Num()) / SlotWriteWords;
 
 			for (int32 Sorted = GroupRange.FirstSorted; Sorted < GroupRange.EndSorted; ++Sorted)

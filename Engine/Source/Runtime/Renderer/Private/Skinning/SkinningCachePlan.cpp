@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheAdjacencyRegistry.h"
 #include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningDeformationInputs.h"
 
@@ -53,6 +54,15 @@ static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTriangl
 	TEXT("at least one slot is built per frame while any is waiting. Primitives without built slots yet (new or recreated render states) build\n")
 	TEXT("all their slots right away. Refits share the dynamic geometry budget instead. 0 = unlimited."),
 	ECVF_RenderThreadSafe);
+
+#if !UE_BUILD_SHIPPING
+static bool GSkinningCacheRayTracingDebugForceOverBudget = false;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingDebugForceOverBudget(
+	TEXT("r.Skinning.Cache.RayTracing.Debug.ForceOverBudget"),
+	GSkinningCacheRayTracingDebugForceOverBudget,
+	TEXT("Admits no ray tracing slot, so every ray traced instance traces the reference pose."),
+	ECVF_RenderThreadSafe);
+#endif
 #endif
 
 namespace UE::SkinningCache::Private
@@ -753,6 +763,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			}
 
 			RasterStats.EntryBytes = RasterBytes;
+			RasterStats.AdjacencyBytes = Packet.Adjacencies ? Packet.Adjacencies->GetAllocatedBytes() : 0;
 		}
 
 #if RHI_RAYTRACING
@@ -849,6 +860,18 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 
 			RayTracingStats.AdmittedBytes = Budget::AdmitRayTracingSlots(Candidates, RayTracingBudgetBytes, AdmittedLODs);
 			RayTracingStats.BudgetBytes = RayTracingBudgetBytes;
+
+#if !UE_BUILD_SHIPPING
+			if (GSkinningCacheRayTracingDebugForceOverBudget)
+			{
+				for (int32& AdmittedLOD : AdmittedLODs)
+				{
+					AdmittedLOD = INDEX_NONE;
+				}
+
+				RayTracingStats.AdmittedBytes = 0;
+			}
+#endif
 
 			for (int32 CandidateIndex = 0; CandidateIndex < CandidateSlots.Num(); ++CandidateIndex)
 			{
@@ -1024,12 +1047,14 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			FSlotTable& Entries,
 			int32 SourceHandle,
 			const Layout::FSlotWrite& TableSlotWrite,
-			bool bHasPreviousPositions,
+			Dispatch::EEntryKind EntryKind,
 			const TBitArray<SceneRenderingBitArrayAllocator>& SkinnedSlots,
 			bool bResetsHistory,
 			const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots)
 		{
 			const uint32 FirstSlotWrite = Layout::GetNumSlotWrites(Packet.SlotWrites);
+			const bool bHasPreviousPositions = (EntryKind != Dispatch::EEntryKind::RayTracing);
+			const bool bReadsRayTracingTransforms = (TableSlotWrite.RayTracingTransformOffset != SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
 
 			for (uint32 Slot = 0; Slot < Entries.GetNumSlots(); ++Slot)
 			{
@@ -1078,10 +1103,18 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 					  .SourceHandle = SourceHandle
 					, .FirstSlotWrite = FirstSlotWrite
 					, .NumSlotWrites = NumSlotWrites
-					, .bHasPreviousPositions = bHasPreviousPositions
+					, .EntryKind = EntryKind
+					, .bReadsRayTracingTransforms = bReadsRayTracingTransforms
 				});
 			}
 		};
+
+		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = Packet.Adjacencies;
+		TArray<const RecomputeTangents::FAdjacency*, SceneRenderingAllocator> SourceAdjacencies;
+		if (Adjacencies)
+		{
+			SourceAdjacencies.SetNumZeroed(LODSources.GetMaxIndex());
+		}
 
 #if RHI_RAYTRACING
 		TArray<Budget::FBuildCandidate, SceneRenderingAllocator> BuildCandidates;
@@ -1101,7 +1134,9 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 
 			if (Packet.DeformationInputs)
 			{
-				TableSlotWrite.MorphDeltaOffset = Packet.DeformationInputs->FindMorphDeltaOffset(Primitive.PrimitiveIndex, LODTable.LODIndex);
+				const UE::DeformationInputs::FMorphDeltaOffsets MorphDeltaOffsets = Packet.DeformationInputs->FindMorphDeltaOffsets(Primitive.PrimitiveIndex, LODTable.LODIndex);
+				TableSlotWrite.MorphDeltaOffset = MorphDeltaOffsets.Current;
+				TableSlotWrite.PreviousMorphDeltaOffset = MorphDeltaOffsets.Previous;
 				TableSlotWrite.ClothSections = Packet.DeformationInputs->AppendClothSections(Primitive.PrimitiveIndex, LODTable.LODIndex, Packet.ClothSections);
 			}
 
@@ -1111,10 +1146,25 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 
 			// Raster entries. Raster stats count only the entries drawing instances read.
 			{
-				const bool bHasPreviousPositions = true;
 				const bool bResetsHistory = (Packet.PoseUpdates[Primitive.Handle] == EPoseUpdate::ResetsHistory);
 				const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots = PrimitiveDemand.bDrawsReadEntries ? &TableDemand.Read : nullptr;
-				AdvanceEntries(LODTable.RasterEntries, LODTable.SourceHandle, TableSlotWrite, bHasPreviousPositions, TableDemand.Skinned, bResetsHistory, RasterStatsSlots);
+
+				const RecomputeTangents::FLODAdjacency LODAdjacency = Adjacencies ? Adjacencies->FindAdjacency(Primitive.PrimitiveIndex, LODTable.LODIndex) : RecomputeTangents::FLODAdjacency{};
+				const bool bRecomputesTangents = LODAdjacency.Adjacency != nullptr;
+				const bool bIsMissingAdjacency = LODAdjacency.bIsRecomputed && !bRecomputesTangents;
+				if (!ensureMsgf(!bIsMissingAdjacency, TEXT("Skinning cache: LOD %d recomputes tangents but has no adjacency; its entries keep skinned tangents."), LODTable.LODIndex))
+				{
+					++RasterStats.MissingAdjacencies;
+				}
+
+				if (bRecomputesTangents)
+				{
+					SourceAdjacencies[LODTable.SourceHandle] = LODAdjacency.Adjacency;
+				}
+
+				const Dispatch::EEntryKind RasterEntryKind = bRecomputesTangents ? Dispatch::EEntryKind::RasterWithRecomputedTangents : Dispatch::EEntryKind::Raster;
+				LODTable.RecomputeMode = bRecomputesTangents ? Adjacencies->GetConfig().Mode : RecomputeTangents::EMode::Off;
+				AdvanceEntries(LODTable.RasterEntries, LODTable.SourceHandle, TableSlotWrite, RasterEntryKind, TableDemand.Skinned, bResetsHistory, RasterStatsSlots);
 			}
 
 #if RHI_RAYTRACING
@@ -1129,9 +1179,21 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			// Own ray tracing entries exist only while ray traced, so every active one is skinned.
 			if (!bSharesRasterEntries)
 			{
-				const bool bHasPreviousPositions = false;
+				Layout::FSlotWrite RayTracingSlotWrite = TableSlotWrite;
+
+				const bool bIsSkinned = true;
+				const bool bSkinsAnySlot = TableDemand.RayTracing.Contains(bIsSkinned);
+				const TConstArrayView<FMatrix44f> RayTracingTransforms = (Primitive.MeshKind == EMeshKind::Single) && bSkinsAnySlot
+					? Primitive.MeshObject->GetBoneTransforms().RayTracingTransforms
+					: TConstArrayView<FMatrix44f>();
+
+				if (!RayTracingTransforms.IsEmpty())
+				{
+					RayTracingSlotWrite.RayTracingTransformOffset = AppendBoneTransforms(Packet.RayTracingTransforms, GetSkinnedBoneMap(*Primitive.RenderData, LODTable.LODIndex), RayTracingTransforms);
+				}
+
 				const bool bResetsHistory = false;
-				AdvanceEntries(RayTracing->Entries, LODTable.SourceHandle, TableSlotWrite, bHasPreviousPositions, TableDemand.RayTracing, bResetsHistory, nullptr);
+				AdvanceEntries(RayTracing->Entries, LODTable.SourceHandle, RayTracingSlotWrite, Dispatch::EEntryKind::RayTracing, TableDemand.RayTracing, bResetsHistory, nullptr);
 			}
 
 			const TArrayView<float> SlotPriorities = Demand.GetRayTracingSlots(Primitive).Priorities;
@@ -1188,7 +1250,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 
 		CSV_CUSTOM_STAT(SkinningRasterCache, RestartedEntries, NumRestartedEntries, ECsvCustomStatOp::Set);
 
-		// Slot write dispatches: one per source and previous positions mode.
+		// Slot write dispatches: one per source, entry kind and bone transforms.
 		{
 			TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> SlotWriteGroups;
 			Dispatch::GroupSlotWriteRanges(SlotWriteRanges, Packet.SlotWrites, SKINNING_CACHE_NUM_SLOT_WRITE_WORDS, SlotWriteGroups);
@@ -1196,13 +1258,50 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			Packet.SlotWriteDispatches.Reserve(SlotWriteGroups.Num());
 			for (const Dispatch::FSlotWriteRange& Group : SlotWriteGroups)
 			{
+				const FLODSource& Source = LODSources[Group.SourceHandle];
+
 				Packet.SlotWriteDispatches.Add(
 				{
-					  .Source = LODSources[Group.SourceHandle]
+					  .Source = Source
 					, .FirstSlotWrite = Group.FirstSlotWrite
 					, .NumSlotWrites = Group.NumSlotWrites
-					, .bHasPreviousPositions = Group.bHasPreviousPositions
+					, .bHasPreviousPositions = (Group.EntryKind != Dispatch::EEntryKind::RayTracing)
+					, .bReadsRayTracingTransforms = Group.bReadsRayTracingTransforms
 				});
+
+				if (Group.EntryKind != Dispatch::EEntryKind::RasterWithRecomputedTangents)
+				{
+					continue;
+				}
+
+				const RecomputeTangents::FSource& RecomputeSource = LODSources.GetRecomputeTangents(Group.SourceHandle);
+				const RecomputeTangents::FAdjacencyRef Adjacency = SourceAdjacencies[Group.SourceHandle];
+				const RecomputeTangents::FConfig& RecomputeConfig = Adjacencies->GetConfig();
+
+				for (const RecomputeTangents::FSection& Section : RecomputeSource.Sections)
+				{
+					if (!RecomputeTangents::IsSectionRecomputed(RecomputeConfig.Mode, Section))
+					{
+						continue;
+					}
+
+					Packet.GatherDispatches.Add(
+					{
+						  .Adjacency = Adjacency
+						, .Indices = RecomputeSource.Indices
+						, .TexCoords = RecomputeSource.TexCoords
+						, .Colors = RecomputeSource.Colors
+						, .SourceTangents = Source.Tangents
+						, .Section = Section
+						, .FirstSlotWrite = Group.FirstSlotWrite
+						, .NumSlotWrites = Group.NumSlotWrites
+						, .NumVertices = Source.NumVertices
+						, .NumPoseBytes = Source.NumPoseBytes
+						, .NumTexCoords = RecomputeSource.NumTexCoords
+						, .bHasHighPrecisionTangents = Source.bHasHighPrecisionTangents
+						, .bMergesDuplicates = RecomputeConfig.bUsesDuplicatedVertices && Section.bHasDuplicatedVertices
+					});
+				}
 			}
 		}
 
@@ -1240,6 +1339,9 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			{
 				PublishRayTracingView(Primitive);
 				RayTracingStats.FallbackInstances += Primitive.RayTracing.StaticPoseInstanceIndices.Num();
+
+				const bool bHasView = Primitive.RayTracing.HasSlotGroups(Primitive.NumSlots);
+				RayTracingStats.MissingViews += bHasView ? 0 : 1;
 			}
 #endif
 
@@ -1407,7 +1509,7 @@ int32 FSkinningCache::AddLODTable(FRHICommandListBase& RHICmdList, const FPrimit
 			return INDEX_NONE;
 		}
 
-		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source));
+		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source), UE::SkinningCache::RecomputeTangents::MakeSource(LODData));
 	}
 
 	TUniquePtr<FLODTable> NewLODTable = MakeUnique<FLODTable>(LODSources[SourceHandle].NumPoseBytes);

@@ -234,6 +234,12 @@ const FLocalVertexFactory* FInstancedSkeletalMeshObject::GetStaticShadowVertexFa
 	return nullptr;
 }
 
+const FLocalVertexFactory* FInstancedSkeletalMeshObject::GetReferencePoseVertexFactory(int32 LODIndex) const
+{
+	const FLOD& LOD = LODs[LODIndex];
+	return LOD.LocalVertexFactory.IsInitialized() ? &LOD.LocalVertexFactory : nullptr;
+}
+
 FSkinWeightVertexBufferInfo FInstancedSkeletalMeshObject::GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
 {
 	check(LODs.IsValidIndex(LODIndex));

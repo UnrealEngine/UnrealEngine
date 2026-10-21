@@ -1170,6 +1170,19 @@ int32 FSkeletalMeshRenderData::GetFirstValidLODIdx(int32 MinIdx) const
 	return (LODIndex < LODCount) ? LODIndex : INDEX_NONE;
 }
 
+int32 FSkeletalMeshRenderData::GetLastValidLODIdx() const
+{
+	for (int32 LODIndex = LODRenderData.Num() - 1; LODIndex >= 0; --LODIndex)
+	{
+		if (LODRenderData[LODIndex].GetNumVertices() > 0)
+		{
+			return LODIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
 bool FSkeletalMeshRenderData::HasValidNaniteData() const
 {
 	return NaniteResourcesPtr->PageStreamingStates.Num() > 0;

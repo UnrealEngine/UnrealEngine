@@ -49,7 +49,9 @@ namespace UE::DeformationInputs
 	template<typename RangeType>
 	static uint32 GetPreviousByteOffset(const RangeType& Range)
 	{
-		const uint32 PreviousHalf = Range.History.bHasPrevious ? (Range.History.CurrentHalf ^ 1) : Range.History.CurrentHalf;
+		const bool bWasWrittenLastUpdate = Range.History.UpdatedFrameNumber == Range.History.LastUpdateFrameNumber;
+		const bool bHasPreviousContent = Range.History.bHasPrevious && bWasWrittenLastUpdate;
+		const uint32 PreviousHalf = bHasPreviousContent ? (Range.History.CurrentHalf ^ 1) : Range.History.CurrentHalf;
 		return Range.Block.Offset + PreviousHalf * Range.NumHalfBytes;
 	}
 
@@ -804,25 +806,29 @@ FGPUSkinSceneMorphDeltas FSkinningDeformationInputs::GetMorphDeltas(int32 Primit
 	};
 }
 
-uint32 FSkinningDeformationInputs::FindMorphDeltaOffset(int32 PrimitiveIndex, int32 LODIndex) const
+UE::DeformationInputs::FMorphDeltaOffsets FSkinningDeformationInputs::FindMorphDeltaOffsets(int32 PrimitiveIndex, int32 LODIndex) const
 {
 	using namespace UE::DeformationInputs;
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
 	if (!MorphDeltaView || !Primitive)
 	{
-		return SKINNING_CACHE_NO_MORPH_DELTAS;
+		return {};
 	}
 
 	for (const FMorphDeltaRange* Range : { &Primitive->RasterMorphDeltas, &Primitive->RayTracingMorphDeltas })
 	{
 		if (HasContent(*Range) && Range->LODIndex == LODIndex)
 		{
-			return GetCurrentByteOffset(*Range) / sizeof(float);
+			return
+			{
+				  .Current = GetCurrentByteOffset(*Range) / uint32(sizeof(float))
+				, .Previous = GetPreviousByteOffset(*Range) / uint32(sizeof(float))
+			};
 		}
 	}
 
-	return SKINNING_CACHE_NO_MORPH_DELTAS;
+	return {};
 }
 
 uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader>& OutSections) const
@@ -872,10 +878,12 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 
 		constexpr uint32 BytesPerFloat2 = 2 * sizeof(float);
 		Header.ClothToLocal = Pose->ClothToLocal;
+		Header.PreviousClothToLocal = Pose->PreviousClothToLocal;
 		Header.WorldScale = Primitive->ClothWorldScale;
 		Header.BlendWeight = Primitive->ClothBlendWeight;
 		Header.MappingOffset = IndexMapping->MappingOffset + IndexMapping->LODBiasStride * uint32(ClothLODBias);
 		Header.PoseOffset = GetCurrentByteOffset(*Pose) / BytesPerFloat2;
+		Header.PreviousPoseOffset = GetPreviousByteOffset(*Pose) / BytesPerFloat2;
 		Header.NumInfluences = uint32(Section.ClothMappingDataLODs[0].Num()) / Section.NumVertices;
 		Header.bHasPose = 1;
 	}
@@ -1111,12 +1119,17 @@ void FSkinningDeformationInputs::ReadBackInputs(FRDGBuilder& GraphBuilder, FRDGB
 
 			UE::DeformationInputs::FClothPoseReadback& PoseReadback = Pending.Result.ClothPoses.AddDefaulted_GetRef();
 			PoseReadback.ClothToLocal = Pose.ClothToLocal;
+			PoseReadback.PreviousClothToLocal = Pose.PreviousClothToLocal;
 			PoseReadback.ClothAssetIndex = Pose.ClothAssetIndex;
 			PoseReadback.SimulationLODIndex = Pose.SimulationLODIndex;
 			PoseReadback.Positions.SetNumUninitialized(Pose.NumSimulatedVertices);
 			PoseReadback.Normals.SetNumUninitialized(Pose.NumSimulatedVertices);
+			PoseReadback.PreviousPositions.SetNumUninitialized(Pose.NumSimulatedVertices);
+			PoseReadback.PreviousNormals.SetNumUninitialized(Pose.NumSimulatedVertices);
 
-			Copies.Add({ .SourceOffset = GetCurrentByteOffset(Pose) / sizeof(float), .NumFloats = Pose.NumSimulatedVertices * NumClothPoseFloats });
+			const uint32 NumPoseFloats = Pose.NumSimulatedVertices * NumClothPoseFloats;
+			Copies.Add({ .SourceOffset = GetCurrentByteOffset(Pose) / sizeof(float), .NumFloats = NumPoseFloats });
+			Copies.Add({ .SourceOffset = GetPreviousByteOffset(Pose) / sizeof(float), .NumFloats = NumPoseFloats });
 		}
 
 		uint32 NumCopyFloats = 0;
@@ -1185,6 +1198,13 @@ void FSkinningDeformationInputs::CompleteReadbacks()
 				{
 					Pose.Positions[VertexIndex] = FVector3f(PoseFloats[0], PoseFloats[1], PoseFloats[2]);
 					Pose.Normals[VertexIndex] = FVector3f(PoseFloats[3], PoseFloats[4], PoseFloats[5]);
+					PoseFloats += UE::DeformationInputs::NumClothPoseFloats;
+				}
+
+				for (int32 VertexIndex = 0; VertexIndex < Pose.PreviousPositions.Num(); ++VertexIndex)
+				{
+					Pose.PreviousPositions[VertexIndex] = FVector3f(PoseFloats[0], PoseFloats[1], PoseFloats[2]);
+					Pose.PreviousNormals[VertexIndex] = FVector3f(PoseFloats[3], PoseFloats[4], PoseFloats[5]);
 					PoseFloats += UE::DeformationInputs::NumClothPoseFloats;
 				}
 			}

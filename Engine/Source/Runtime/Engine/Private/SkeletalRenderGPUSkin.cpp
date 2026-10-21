@@ -12,6 +12,7 @@
 #include "SkeletalRender.h"
 #include "GPUSkinCache.h"
 #include "SkinningCacheEligibility.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "ShaderParameterUtils.h"
 #include "SceneInterface.h"
@@ -742,9 +743,17 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 	}
 
 #if RHI_RAYTRACING
-	if (IsRayTracingEnabled() && bSupportRayTracing && !SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing))
+	if (IsRayTracingEnabled() && bSupportRayTracing)
 	{
-		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
+		if (bRayTracesFromSkinningCache)
+		{
+			ReferencePoseRayTracingLOD = SkeletalMeshRenderData->GetLastValidLODIdx();
+			SkeletalMeshRenderData->InitStaticRayTracingGeometry(ReferencePoseRayTracingLOD);
+		}
+		else
+		{
+			BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
+		}
 	}
 #endif
 }
@@ -757,6 +766,14 @@ void FSkeletalMeshObjectGPUSkin::ReleaseResources()
 		FSkeletalMeshObjectLOD& SkelLOD = LODs[LODIndex];
 		SkelLOD.ReleaseResources(GPUSkinCache);
 	}
+
+#if RHI_RAYTRACING
+	if (ReferencePoseRayTracingLOD != INDEX_NONE)
+	{
+		SkeletalMeshRenderData->ReleaseStaticRayTracingGeometry(ReferencePoseRayTracingLOD);
+		ReferencePoseRayTracingLOD = INDEX_NONE;
+	}
+#endif
 	// also release morph resources
 	FSkeletalMeshObjectGPUSkin* MeshObject = this;
 	FGPUSkinCacheEntry** PtrSkinCacheEntry = &SkinCacheEntry;
@@ -2145,6 +2162,11 @@ const FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticShadowVertexFact
 	return LOD.GPUSkinVertexFactories.StaticVertexFactory.Get();
 }
 
+const FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::GetReferencePoseVertexFactory(int32 LODIndex) const
+{
+	return GetStaticShadowVertexFactory(LODIndex);
+}
+
 FGPUBaseSkinVertexFactory const* FSkeletalMeshObjectGPUSkin::GetBaseSkinVertexFactory(int32 LODIndex, int32 ChunkIdx) const
 {
 	if (LODs.IsValidIndex(LODIndex) && LODs[LODIndex].GPUSkinVertexFactories.VertexFactories.IsValidIndex(ChunkIdx))
@@ -2915,10 +2937,19 @@ TConstArrayView<FMatrix44f> FSkeletalMeshObjectGPUSkin::GetPrevReferenceToLocalM
 
 FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectGPUSkin::GetBoneTransforms() const
 {
+	TConstArrayView<FMatrix44f> RayTracingTransforms;
+#if RHI_RAYTRACING
+	if (DynamicData->RayTracingLODIndex != DynamicData->LODIndex)
+	{
+		RayTracingTransforms = DynamicData->ReferenceToLocalForRayTracing;
+	}
+#endif
+
 	return FBoneTransforms
 	{
 		  .CurrentTransforms      = GetReferenceToLocalMatrices()
 		, .PreviousTransforms     = GetPrevReferenceToLocalMatrices()
+		, .RayTracingTransforms   = RayTracingTransforms
 		, .CurrentRevisionNumber  = DynamicData->RevisionNumber
 		, .PreviousRevisionNumber = DynamicData->PreviousRevisionNumber
 		, .UpdateMode             = DynamicData->PreviousBoneTransformUpdateMode

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheAdjacencyRegistry.h"
 #include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningDeformationInputs.h"
 
@@ -68,11 +69,17 @@ int32 UE::SkinningCache::FLODSources::AddReference(const FLODSourceKey& Key)
 	return *Handle;
 }
 
-int32 UE::SkinningCache::FLODSources::Add(const FLODSourceKey& Key, FLODSource&& Source)
+int32 UE::SkinningCache::FLODSources::Add(const FLODSourceKey& Key, FLODSource&& Source, RecomputeTangents::FSource&& RecomputeTangents)
 {
 	check(!Handles.Contains(Key));
 
-	const int32 Handle = Entries.Add({ .Source = MoveTemp(Source), .Key = Key, .NumReferences = 1 });
+	const int32 Handle = Entries.Add(
+	{
+		  .Source = MoveTemp(Source)
+		, .RecomputeTangents = MoveTemp(RecomputeTangents)
+		, .Key = Key
+		, .NumReferences = 1
+	});
 	Handles.Add(Key, Handle);
 	return Handle;
 }
@@ -218,7 +225,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 	NewPrimitive->bRequired = Desc.bRequired;
 	NewPrimitive->bReportsActiveSlots = Desc.bReportsActiveSlots;
 	NewPrimitive->MeshKind = Desc.MeshKind;
-	NewPrimitive->MaxLOD = LODSelection::GetMaxLOD(*NewPrimitive->RenderData);
+	NewPrimitive->MaxLOD = NewPrimitive->RenderData->GetLastValidLODIdx();
 	NewPrimitive->LODTablesByLOD.Init(INDEX_NONE, NewPrimitive->MaxLOD + 1);
 	NewPrimitive->Raster.DrawMode = DrawMode;
 	NewPrimitive->Raster.LODMask = Desc.RasterLODMask;
@@ -506,7 +513,7 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 #endif
 }
 
-void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer, FUpdatePacket& Packet)
+void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Dispatch);
 
@@ -530,7 +537,12 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FS
 
 	// The plan may still be filling the slot write dispatches and slot writes: the pass reads them when it executes.
 	FRDGBufferRef DeformationInputs = Packet.DeformationInputs ? Packet.DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
-	UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneUniformBuffer, Packet.SlotWriteDispatches, Packet.SlotWrites, Packet.ClothSections, DeformationInputs, StorageBuffer);
+	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneInputs, Packet.SlotWriteDispatches, Packet.SlotWrites, Packet.ClothSections, Packet.RayTracingTransforms, DeformationInputs, StorageBuffer);
+
+	if (Packet.Adjacencies)
+	{
+		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.GatherDispatches, Packet.BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
+	}
 
 #if !UE_BUILD_SHIPPING
 	ValidateHistory(GraphBuilder, Packet, StorageBuffer);

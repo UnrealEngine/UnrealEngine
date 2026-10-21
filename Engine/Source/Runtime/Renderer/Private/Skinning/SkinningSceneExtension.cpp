@@ -2668,7 +2668,7 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	SceneUniformBuffer.Set(SceneUB::InstanceLODOverrides, UE::InstanceLODOverrides::GetParameters(GraphBuilder, &SceneData->Scene));
 
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
-	Scheduler.Dispatch(GraphBuilder, SceneUniformBuffer.GetBuffer(GraphBuilder));
+	Scheduler.Dispatch(GraphBuilder, { .Headers = Parameters.Headers, .BoneTransforms = Parameters.BoneTransforms });
 
 #if !UE_BUILD_SHIPPING
 	Scheduler.GetCache().ReadBackPoses(GraphBuilder, SceneData->Buffers->TransformDataBuffer.GetPooledBuffer(), [Extension = SceneData](const FSkeletalMeshObject* MeshObject)

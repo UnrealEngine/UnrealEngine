@@ -12,6 +12,7 @@
 #include "SkinningCacheDefinitions.h"
 #include "Skinning/SkinningCacheSkinPass.h"
 #include "Skinning/SkinningCacheAlgorithms.h"
+#include "Skinning/SkinningCacheRecomputeTangents.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "SkinningSceneExtensionInterface.h"
 #include "Stats/Stats.h"
@@ -62,7 +63,7 @@ namespace UE::SkinningCache
 	public:
 		int32 AddReference(const FLODSourceKey& Key);
 
-		int32 Add(const FLODSourceKey& Key, FLODSource&& Source);
+		int32 Add(const FLODSourceKey& Key, FLODSource&& Source, RecomputeTangents::FSource&& RecomputeTangents);
 
 		void Release(int32 Handle);
 
@@ -76,15 +77,26 @@ namespace UE::SkinningCache
 			return Entries[Handle].Key;
 		}
 
+		const RecomputeTangents::FSource& GetRecomputeTangents(int32 Handle) const
+		{
+			return Entries[Handle].RecomputeTangents;
+		}
+
 		int32 Num() const
 		{
 			return Entries.Num();
+		}
+
+		int32 GetMaxIndex() const
+		{
+			return Entries.GetMaxIndex();
 		}
 
 	private:
 		struct FEntry
 		{
 			FLODSource Source;
+			RecomputeTangents::FSource RecomputeTangents;
 			FLODSourceKey Key;
 			uint32 NumReferences = 0;
 		};
@@ -122,6 +134,8 @@ namespace UE::SkinningCache
 		int32 LODIndex = 0;
 		uint32 FirstInstance = 0;
 		uint32 NumInstances = 0;
+		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
+		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
 	};
 }
 
@@ -172,6 +186,7 @@ namespace UE::SkinningCache::Private
 		int32 PrimitiveHandle = INDEX_NONE;
 		int32 LODIndex = INDEX_NONE;
 		uint32 NumPoseBytes = 0;
+		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
 		bool bHasDeformationInputs = false;
 #if RHI_RAYTRACING
 		TUniquePtr<FRayTracingEntries> RayTracing;

@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BoneIndices.h"
 #include "Containers/BitArray.h"
 #include "ConvexVolume.h"
 #include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
+#include "SkinningDefinitions.h"
 #include "Skinning/SkinningCacheStorage.h"
 
 class FSkeletalMeshRenderData;
@@ -135,6 +137,12 @@ namespace UE::SkinningCache
 	 */
 	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
 
+	/** The skeleton bone of each bone index the LOD's skin weights reference. */
+	TConstArrayView<FBoneIndexType> GetSkinnedBoneMap(const FSkeletalMeshRenderData& RenderData, int32 LODIndex);
+
+	/** Appends Transforms (by skeleton bone) in BoneMap order, identity for bones Transforms lacks. Returns the index of the first appended transform. */
+	uint32 AppendBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms);
+
 	enum class EBLASState : uint8
 	{
 		None,
@@ -190,6 +198,8 @@ namespace UE::SkinningCache::Layout
 		uint32 PrimitiveIndex = 0;
 		uint32 MorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
 		uint32 ClothSections = 0;
+		uint32 PreviousMorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
+		uint32 RayTracingTransformOffset = SKINNING_CACHE_SCENE_BONE_TRANSFORMS;
 	};
 
 	inline void AppendSlotWrite(TArray<uint32>& SlotWrites, const FSlotWrite& SlotWrite)
@@ -199,6 +209,8 @@ namespace UE::SkinningCache::Layout
 		SlotWrites.Add(SlotWrite.PrimitiveIndex);
 		SlotWrites.Add(SlotWrite.MorphDeltaOffset);
 		SlotWrites.Add(SlotWrite.ClothSections);
+		SlotWrites.Add(SlotWrite.PreviousMorphDeltaOffset);
+		SlotWrites.Add(SlotWrite.RayTracingTransformOffset);
 	}
 
 	inline FSlotWrite GetSlotWrite(TConstArrayView<uint32> SlotWrites, uint32 SlotWriteIndex)
@@ -214,6 +226,8 @@ namespace UE::SkinningCache::Layout
 			, .PrimitiveIndex = SlotWrites[FirstWord + 2]
 			, .MorphDeltaOffset = SlotWrites[FirstWord + 3]
 			, .ClothSections = SlotWrites[FirstWord + 4]
+			, .PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5]
+			, .RayTracingTransformOffset = SlotWrites[FirstWord + 6]
 		};
 	}
 
@@ -325,9 +339,6 @@ namespace UE::SkinningCache::LODSelection
 	/** The LOD a ray traced slot ray traces: its kept older LOD while that is ray traceable, else the admitted LOD if ray traceable, else none. */
 	int32 SelectRayTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, EBLASState RayTracedState, int32 MinLOD);
 
-	/** The last LOD with vertices (coarser LODs of the render data may be stripped), else 0. */
-	int32 GetMaxLOD(const FSkeletalMeshRenderData& RenderData);
-
 	int32 GetFirstStreamedLOD(const FSkeletalMeshRenderData& RenderData);
 
 	/** Bounded resident LOD range based strictly on currently resident render data. */
@@ -382,20 +393,32 @@ namespace UE::SkinningCache::Budget
 		TArrayView<int32> OutLODs);
 }
 
-/** Slot write dispatches: slot writes of every primitive that read the same source with the same pose count share one dispatch. */
+/** Slot write dispatches: slot writes of every primitive that read the same source with the same entry kind and bone transforms share one dispatch. */
 namespace UE::SkinningCache::Dispatch
 {
+	/**
+	 * Raster entries hold a current pose and previous positions; separate ray tracing entries hold a current pose only.
+	 * Raster entries with recomputed tangents also recompute their tangents after skinning.
+	 */
+	enum class EEntryKind : uint8
+	{
+		Raster,
+		RasterWithRecomputedTangents,
+		RayTracing,
+	};
+
 	struct FSlotWriteRange
 	{
 		int32 SourceHandle = INDEX_NONE;
 		uint32 FirstSlotWrite = 0;
 		uint32 NumSlotWrites = 0;
-		bool bHasPreviousPositions = false;
+		EEntryKind EntryKind = EEntryKind::Raster;
+		bool bReadsRayTracingTransforms = false;
 	};
 
 	/**
-	 * Reorders SlotWrites (SlotWriteWords uints each) so the ranges of one source handle and pose count are contiguous, and returns one group
-	 * per source handle and pose count, in order of first appearance.
+	 * Reorders SlotWrites (SlotWriteWords uints each) so the ranges of one source handle, entry kind and bone transforms are contiguous,
+	 * and returns one group per such key, in order of first appearance.
 	 */
 	void GroupSlotWriteRanges(
 		TConstArrayView<FSlotWriteRange> Ranges,

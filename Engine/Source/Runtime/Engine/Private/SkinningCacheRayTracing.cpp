@@ -110,7 +110,7 @@ void UE::SkinningCache::GatherRayTracingInstances(
 	}
 
 	const FRayTracingGeometry& StaticGeometry = RenderData.LODRenderData[LODIndex].StaticRayTracingGeometry;
-	const FLocalVertexFactory* StaticPoseVertexFactory = MeshObject.GetStaticShadowVertexFactory(LODIndex);
+	const FLocalVertexFactory* StaticPoseVertexFactory = MeshObject.GetReferencePoseVertexFactory(LODIndex);
 
 	if (StaticGeometry.IsEvicted())
 	{

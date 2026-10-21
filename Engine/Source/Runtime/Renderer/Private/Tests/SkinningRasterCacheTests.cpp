@@ -94,6 +94,38 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 	}
 
 	TestEqual(TEXT("Flags leave the slot readable"), (7u | SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS | SKINNING_CACHE_SLOT_WRITE_HOLD | SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) & SKINNING_CACHE_SLOT_WRITE_SLOT_MASK, 7u);
+
+	{
+		const Layout::FSlotWrite Written =
+		{
+			  .Slot = 7
+			, .Flags = SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS
+			, .EntryOffset = 256
+			, .PrimitiveIndex = 3
+			, .MorphDeltaOffset = 600
+			, .ClothSections = UE::HLSL::PackSkinningCacheClothSections(2, 1)
+			, .PreviousMorphDeltaOffset = 1200
+			, .RayTracingTransformOffset = 96
+		};
+
+		TArray<uint32> SlotWrites;
+		Layout::AppendSlotWrite(SlotWrites, Layout::FSlotWrite{});
+		Layout::AppendSlotWrite(SlotWrites, Written);
+		const Layout::FSlotWrite Read = Layout::GetSlotWrite(SlotWrites, 1);
+
+		TestEqual(TEXT("Slot writes hold SKINNING_CACHE_NUM_SLOT_WRITE_WORDS words"), Layout::GetNumSlotWrites(SlotWrites), 2u);
+		TestTrue(TEXT("Slot write round trip"), Read.Slot == Written.Slot
+			&& Read.Flags == Written.Flags
+			&& Read.EntryOffset == Written.EntryOffset
+			&& Read.PrimitiveIndex == Written.PrimitiveIndex
+			&& Read.MorphDeltaOffset == Written.MorphDeltaOffset
+			&& Read.ClothSections == Written.ClothSections
+			&& Read.PreviousMorphDeltaOffset == Written.PreviousMorphDeltaOffset
+			&& Read.RayTracingTransformOffset == Written.RayTracingTransformOffset);
+		TestEqual(TEXT("Default slot write has no previous morph deltas"), Layout::GetSlotWrite(SlotWrites, 0).PreviousMorphDeltaOffset, SKINNING_CACHE_NO_MORPH_DELTAS);
+		TestEqual(TEXT("Default slot write reads the scene bone transforms"), Layout::GetSlotWrite(SlotWrites, 0).RayTracingTransformOffset, SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
+	}
+
 	return true;
 }
 
@@ -307,25 +339,28 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 	constexpr int32 SourceB = 2;
 	constexpr uint32 SlotWriteWords = 3;
 
-	// Three primitives: two read source A as raster (two poses), one reads source B; a fourth range reads A as ray tracing (one pose).
-	TArray<uint32> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4 };
+	// Three primitives: two read source A as raster (two poses), one reads source B; a fourth range reads A as ray tracing (one pose),
+	// a fifth reads A as ray tracing with uploaded ray tracing transforms.
+	TArray<uint32> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4,  50, 0, 5 };
 	const TArray<FSlotWriteRange> Ranges =
 	{
-		{ .SourceHandle = SourceA, .FirstSlotWrite = 0, .NumSlotWrites = 2, .bHasPreviousPositions = true },
-		{ .SourceHandle = SourceB, .FirstSlotWrite = 2, .NumSlotWrites = 1, .bHasPreviousPositions = true },
-		{ .SourceHandle = SourceA, .FirstSlotWrite = 3, .NumSlotWrites = 2, .bHasPreviousPositions = true },
-		{ .SourceHandle = SourceA, .FirstSlotWrite = 5, .NumSlotWrites = 1, .bHasPreviousPositions = false },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 0, .NumSlotWrites = 2, .EntryKind = EEntryKind::Raster },
+		{ .SourceHandle = SourceB, .FirstSlotWrite = 2, .NumSlotWrites = 1, .EntryKind = EEntryKind::Raster },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 3, .NumSlotWrites = 2, .EntryKind = EEntryKind::Raster },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 5, .NumSlotWrites = 1, .EntryKind = EEntryKind::RayTracing },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 6, .NumSlotWrites = 1, .EntryKind = EEntryKind::RayTracing, .bReadsRayTracingTransforms = true },
 	};
 
 	TArray<FSlotWriteRange, SceneRenderingAllocator> Groups;
 	GroupSlotWriteRanges(Ranges, SlotWrites, SlotWriteWords, Groups);
 
-	TestEqual(TEXT("One group per source and pose count"), Groups.Num(), 3);
-	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 3 && Groups[0].SourceHandle == SourceA && Groups[0].bHasPreviousPositions && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
-	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 3 && Groups[1].SourceHandle == SourceB && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
-	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 3 && Groups[2].SourceHandle == SourceA && !Groups[2].bHasPreviousPositions && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
+	TestEqual(TEXT("One group per source, entry kind and bone transforms"), Groups.Num(), 4);
+	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 4 && Groups[0].SourceHandle == SourceA && Groups[0].EntryKind == EEntryKind::Raster && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
+	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 4 && Groups[1].SourceHandle == SourceB && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 4 && Groups[2].SourceHandle == SourceA && Groups[2].EntryKind == EEntryKind::RayTracing && !Groups[2].bReadsRayTracingTransforms && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records reading uploaded transforms keep their own group"), Groups.Num() == 4 && Groups[3].SourceHandle == SourceA && Groups[3].EntryKind == EEntryKind::RayTracing && Groups[3].bReadsRayTracingTransforms && Groups[3].FirstSlotWrite == 6 && Groups[3].NumSlotWrites == 1);
 
-	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4 };
+	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4,  50, 0, 5 };
 	TestTrue(TEXT("SlotWrites move with their runs, each kept once"), SlotWrites == ExpectedSlotWrites);
 
 	TArray<uint32> NoSlotWrites;
@@ -399,11 +434,11 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 	FLODSources Sources;
 	TestEqual(TEXT("Unknown key has no source"), Sources.AddReference(AssetKey), int32(INDEX_NONE));
 
-	const int32 AssetHandle = Sources.Add(AssetKey, FLODSource());
+	const int32 AssetHandle = Sources.Add(AssetKey, FLODSource(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestEqual(TEXT("Same mesh and weights share the source"), Sources.AddReference(AssetKey), AssetHandle);
 	TestEqual(TEXT("Other weights have their own source"), Sources.AddReference(OverrideKey), int32(INDEX_NONE));
 
-	const int32 OverrideHandle = Sources.Add(OverrideKey, FLODSource());
+	const int32 OverrideHandle = Sources.Add(OverrideKey, FLODSource(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestTrue(TEXT("Two keys, two sources"), Sources.Num() == 2 && OverrideHandle != AssetHandle && Sources.GetKey(OverrideHandle) == OverrideKey);
 
 	Sources.Release(AssetHandle);
@@ -414,7 +449,7 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The last reference frees the source"), Sources.AddReference(AssetKey), int32(INDEX_NONE));
 	TestEqual(TEXT("Other sources stay"), Sources.Num(), 1);
 
-	const int32 ReaddedHandle = Sources.Add(AssetKey, FLODSource());
+	const int32 ReaddedHandle = Sources.Add(AssetKey, FLODSource(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestTrue(TEXT("A freed key can be added again"), Sources.GetKey(ReaddedHandle) == AssetKey && Sources.Num() == 2);
 
 	return true;

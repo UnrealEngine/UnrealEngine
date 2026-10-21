@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningCacheDefinitions.h"
 
@@ -99,7 +100,7 @@ uint32 FSkinningCacheInstances::PackState(int32 LODIndex)
 
 void FSkinningCacheInstances::InitLODRules(FInstanceRange& Range, const FSkeletalMeshObject& MeshObject)
 {
-	const int32 MaxLOD = UE::SkinningCache::LODSelection::GetMaxLOD(MeshObject.GetSkeletalMeshRenderData());
+	const int32 MaxLOD = MeshObject.GetSkeletalMeshRenderData().GetLastValidLODIdx();
 
 	Range.LODScreenSizes.Reset();
 	Range.LODHysteresis.Reset();

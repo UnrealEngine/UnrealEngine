@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/Skinning/SkinningSceneDataDecode.ush"
+#include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/SkinningCacheDefinitions.h"
 
+ByteAddressBuffer SkinningHeaders;
+FCompressedBoneTransformBuffer BoneTransforms;
 Buffer<uint> SlotWrites;
 
 Buffer<float> SourcePositions;
@@ -67,7 +69,7 @@ float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
 		if (Weight != 0)
 		{
 			const uint BoneIndex = LoadWeightValue(StreamOffset + InfluenceIndex * WeightIndexSize, WeightIndexSize);
-			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(Scene.Skinning.BoneTransforms, 0, TransformOffset + BoneIndex);
+			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneIndex);
 		}
 	}
 
@@ -131,7 +133,7 @@ float3 LoadClothPoseNormal(uint PoseOffset, uint Index)
 	return float3(ClothPoses[Offset + 1].y, ClothPoses[Offset + 2]);
 }
 
-FClothVertex DeformClothVertex(FClothSectionHeader Section, uint VertexIndex)
+FClothVertex DeformClothVertex(FClothSectionHeader Section, uint PoseOffset, float4x4 ClothToLocal, uint VertexIndex)
 {
 	FClothVertex Result = (FClothVertex)0;
 
@@ -162,12 +164,12 @@ FClothVertex DeformClothVertex(FClothSectionHeader Section, uint VertexIndex)
 
 		++NumSimulated;
 
-		const float3 A = LoadClothPosePosition(Section.PoseOffset, Indices.x);
-		const float3 B = LoadClothPosePosition(Section.PoseOffset, Indices.y);
-		const float3 C = LoadClothPosePosition(Section.PoseOffset, Indices.z);
-		const float3 NA = LoadClothPoseNormal(Section.PoseOffset, Indices.x);
-		const float3 NB = LoadClothPoseNormal(Section.PoseOffset, Indices.y);
-		const float3 NC = LoadClothPoseNormal(Section.PoseOffset, Indices.z);
+		const float3 A = LoadClothPosePosition(PoseOffset, Indices.x);
+		const float3 B = LoadClothPosePosition(PoseOffset, Indices.y);
+		const float3 C = LoadClothPosePosition(PoseOffset, Indices.z);
+		const float3 NA = LoadClothPoseNormal(PoseOffset, Indices.x);
+		const float3 NB = LoadClothPoseNormal(PoseOffset, Indices.y);
+		const float3 NC = LoadClothPoseNormal(PoseOffset, Indices.z);
 
 		ClothWeight += Section.BlendWeight * (1.0f - (Indices.w / 65535.0f));
 
@@ -198,9 +200,9 @@ FClothVertex DeformClothVertex(FClothSectionHeader Section, uint VertexIndex)
 	TangentPosition *= InvWeight;
 	NormalPosition *= InvWeight;
 
-	Result.Position = mul(float4(SimulatedPosition, 1.0f), Section.ClothToLocal).xyz;
-	Result.TangentX = mul(normalize(TangentPosition - SimulatedPosition), (float3x3)Section.ClothToLocal);
-	Result.TangentZ = mul(normalize(NormalPosition - SimulatedPosition), (float3x3)Section.ClothToLocal);
+	Result.Position = mul(float4(SimulatedPosition, 1.0f), ClothToLocal).xyz;
+	Result.TangentX = mul(normalize(TangentPosition - SimulatedPosition), (float3x3)ClothToLocal);
+	Result.TangentZ = mul(normalize(NormalPosition - SimulatedPosition), (float3x3)ClothToLocal);
 	Result.Weight = (Section.NumInfluences > 1) ? ClothWeight / Section.NumInfluences : ClothWeight;
 	return Result;
 }
@@ -225,6 +227,11 @@ uint FindClothSection(uint ClothSectionsWord, uint VertexIndex)
 float3 LoadSourcePosition(uint VertexIndex)
 {
 	return float3(SourcePositions[VertexIndex * 3 + 0], SourcePositions[VertexIndex * 3 + 1], SourcePositions[VertexIndex * 3 + 2]);
+}
+
+FSkinningHeader LoadSkinningHeader(uint PrimitiveIndex)
+{
+	return SkinningHeaders.Load<FSkinningHeader>(PrimitiveIndex * (uint)sizeof(FSkinningHeader));
 }
 
 // Each slot holds its current and previous transforms back to back.
@@ -265,7 +272,7 @@ float3 SkinPreviousPosition(FSkinningHeader Header, uint Slot, uint MorphDeltaOf
 	return mul(LoadBlendMatrix(GetSlotTransformOffset(Header, Slot, bPrevious), VertexIndex), float4(Position, 1.0f));
 }
 
-FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint MorphDeltaOffset, uint VertexIndex)
+FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint MorphDeltaOffset, uint RayTracingTransformOffset, uint VertexIndex)
 {
 	float3 Position = LoadDeformedPosition(MorphDeltaOffset, VertexIndex);
 	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];
@@ -281,7 +288,9 @@ FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint MorphDeltaOffs
 	if (!Header.bIsRefPose)
 	{
 		const bool bPrevious = false;
-		const float3x4 BlendMatrix = LoadBlendMatrix(GetSlotTransformOffset(Header, Slot, bPrevious), VertexIndex);
+		const bool bReadsRayTracingTransforms = (RayTracingTransformOffset != SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
+		const uint TransformOffset = bReadsRayTracingTransforms ? RayTracingTransformOffset : GetSlotTransformOffset(Header, Slot, bPrevious);
+		const float3x4 BlendMatrix = LoadBlendMatrix(TransformOffset, VertexIndex);
 
 		Position = mul(BlendMatrix, float4(Position, 1.0f));
 		TangentX.xyz = SafeNormalizeTangent(mul(BlendMatrix, float4(TangentX.xyz, 0.0f)));
@@ -302,6 +311,8 @@ struct FSlotWrite
 	uint PrimitiveIndex;
 	uint MorphDeltaOffset;
 	uint ClothSections;
+	uint PreviousMorphDeltaOffset;
+	uint RayTracingTransformOffset;
 	uint CurrentPoseHalf;
 	bool bHolds;
 	bool bSkinsPreviousPose;
@@ -318,6 +329,8 @@ FSlotWrite LoadSlotWrite(uint SlotWriteIndex)
 	SlotWrite.PrimitiveIndex = SlotWrites[FirstWord + 2];
 	SlotWrite.MorphDeltaOffset = SlotWrites[FirstWord + 3];
 	SlotWrite.ClothSections = SlotWrites[FirstWord + 4];
+	SlotWrite.PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5];
+	SlotWrite.RayTracingTransformOffset = SlotWrites[FirstWord + 6];
 	SlotWrite.CurrentPoseHalf = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0u ? 1u : 0u;
 	SlotWrite.bHolds = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0u;
 	SlotWrite.bSkinsPreviousPose = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0u;
@@ -352,20 +365,22 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 
 	const FSkinningHeader Header = LoadSkinningHeader(SlotWrite.PrimitiveIndex);
 	const uint ClothSectionIndex = (SlotWrite.ClothSections != 0u) ? FindClothSection(SlotWrite.ClothSections, VertexIndex) : ~0u;
-	const uint MorphDeltaOffset = (ClothSectionIndex == ~0u) ? SlotWrite.MorphDeltaOffset : SKINNING_CACHE_NO_MORPH_DELTAS;
-	FSkinnedVertex Vertex = SkinVertex(Header, SlotWrite.Slot, MorphDeltaOffset, VertexIndex);
+	const bool bIsClothVertex = ClothSectionIndex != ~0u;
+	const uint MorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.MorphDeltaOffset;
+	FSkinnedVertex Vertex = SkinVertex(Header, SlotWrite.Slot, MorphDeltaOffset, SlotWrite.RayTracingTransformOffset, VertexIndex);
 
+	FClothSectionHeader Section = (FClothSectionHeader)0;
 	FClothVertex Cloth = (FClothVertex)0;
 
 	BRANCH
-	if (ClothSectionIndex != ~0u)
+	if (bIsClothVertex)
 	{
-		const FClothSectionHeader Section = ClothSections[ClothSectionIndex];
+		Section = ClothSections[ClothSectionIndex];
 
 		BRANCH
 		if (Section.bHasPose != 0u)
 		{
-			Cloth = DeformClothVertex(Section, VertexIndex);
+			Cloth = DeformClothVertex(Section, Section.PoseOffset, Section.ClothToLocal, VertexIndex);
 			Vertex.Position = lerp(Vertex.Position, Cloth.Position, Cloth.Weight);
 			Vertex.TangentX.xyz = Cloth.TangentX * Cloth.Weight + Vertex.TangentX.xyz * (1.0f - Cloth.Weight);
 			Vertex.TangentZ.xyz = Cloth.TangentZ * Cloth.Weight + Vertex.TangentZ.xyz * (1.0f - Cloth.Weight);
@@ -377,8 +392,17 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 
 	if (SlotWrite.bSkinsPreviousPose)
 	{
-		const float3 PreviousPosition = SkinPreviousPosition(Header, SlotWrite.Slot, MorphDeltaOffset, VertexIndex);
-		OutVertices.Store3(OtherPositionAddress, asuint(lerp(PreviousPosition, Cloth.Position, Cloth.Weight)));
+		const uint PreviousMorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.PreviousMorphDeltaOffset;
+		float3 PreviousPosition = SkinPreviousPosition(Header, SlotWrite.Slot, PreviousMorphDeltaOffset, VertexIndex);
+
+		BRANCH
+		if (Section.bHasPose != 0u)
+		{
+			const FClothVertex PreviousCloth = DeformClothVertex(Section, Section.PreviousPoseOffset, Section.PreviousClothToLocal, VertexIndex);
+			PreviousPosition = lerp(PreviousPosition, PreviousCloth.Position, PreviousCloth.Weight);
+		}
+
+		OutVertices.Store3(OtherPositionAddress, asuint(PreviousPosition));
 	}
 }
 

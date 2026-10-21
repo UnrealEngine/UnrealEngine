@@ -44,6 +44,7 @@ public:
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
+	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const override;
 
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 

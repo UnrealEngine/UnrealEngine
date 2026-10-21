@@ -334,7 +334,34 @@ void FSkinningCache::ReadBackPoses(
 		}
 
 #if !USE_COMPRESSED_BONE_TRANSFORM
-		if (!Source.bIsReferencePose && BoneBuffer)
+		const TConstArrayView<FMatrix44f> RayTracingTransforms = Request.MeshObject->GetBoneTransforms().RayTracingTransforms;
+		const bool bReadsRayTracingTransforms = Request.bRayTracing && !bHasPreviousPose && !RayTracingTransforms.IsEmpty();
+
+		if (!Source.bIsReferencePose && bReadsRayTracingTransforms)
+		{
+			const TConstArrayView<FBoneIndexType> BoneMap = UE::SkinningCache::GetSkinnedBoneMap(Request.MeshObject->GetSkeletalMeshRenderData(), Location.LODIndex);
+			Pending.Result.BoneTransforms.Reserve(BoneMap.Num());
+
+			for (const FBoneIndexType Bone : BoneMap)
+			{
+				FMatrix3x4& Transform = Pending.Result.BoneTransforms.AddDefaulted_GetRef();
+				if (!RayTracingTransforms.IsValidIndex(Bone))
+				{
+					Transform.SetIdentity();
+					continue;
+				}
+
+				const FMatrix44f& RayTracingTransform = RayTracingTransforms[Bone];
+				for (int32 Row = 0; Row < 3; ++Row)
+				{
+					for (int32 Column = 0; Column < 4; ++Column)
+					{
+						Transform.M[Row][Column] = RayTracingTransform.M[Column][Row];
+					}
+				}
+			}
+		}
+		else if (!Source.bIsReferencePose && BoneBuffer)
 		{
 			const uint32 FirstBone = Source.TransformBufferOffset + 2 * Location.Slot * Source.MaxTransformCount;
 			const uint32 NumBoneBytes = 2 * Source.MaxTransformCount * sizeof(FMatrix3x4);
@@ -467,6 +494,8 @@ void FSkinningCache::CompletePoseReadbacks()
 			}
 		}
 
+		Result.NumMissingAdjacencies = NumMissingAdjacencies;
+		Result.NumMissingRayTracingViews = NumMissingRayTracingViews;
 		Pending.OnReadback(MoveTemp(Result));
 
 		const EAllowShrinking AllowShrinking = EAllowShrinking::No;

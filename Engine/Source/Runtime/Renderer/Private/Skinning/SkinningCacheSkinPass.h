@@ -6,9 +6,9 @@
 #include "RenderGraphDefinitions.h"
 #include "RHIResources.h"
 #include "SkinningCacheDefinitions.h"
+#include "SkinningDefinitions.h"
 
 class FRDGBuilder;
-class FSceneUniformParameters;
 class FSkeletalMeshLODRenderData;
 struct FSkinWeightVertexBufferInfo;
 
@@ -42,15 +42,24 @@ namespace UE::SkinningCache
 		uint32 FirstSlotWrite = 0;
 		uint32 NumSlotWrites = 0;
 		bool bHasPreviousPositions = false;
+		bool bReadsRayTracingTransforms = false;
 	};
 
-	void AddSkinPass(
+	struct FSceneInputs
+	{
+		FRDGBufferSRVRef Headers = nullptr;
+		FRDGBufferSRVRef BoneTransforms = nullptr;
+	};
+
+	/** Returns the slot write buffer. */
+	FRDGBufferRef AddSkinPass(
 		FRDGBuilder& GraphBuilder,
 		ERDGPassFlags PassFlags,
-		TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBuffer,
+		const FSceneInputs& SceneInputs,
 		const TArray<FSlotWriteDispatch>& SlotWriteDispatches,
 		const TArray<uint32>& SlotWrites,
 		const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
+		const TArray<FCompressedBoneTransform>& RayTracingTransforms,
 		FRDGBufferRef DeformationInputs,
 		FRDGBufferRef Output);
 }

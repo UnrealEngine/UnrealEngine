@@ -180,6 +180,9 @@ public:
 
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const { return nullptr; }
 
+	/** Vertex factory drawing a LOD in its reference pose, or null if the mesh object has none. */
+	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const { return nullptr; }
+
 	UE_DEPRECATED(5.5, "This method is no longer in use")
 	virtual const FSkinBatchVertexFactoryUserData* GetVertexFactoryUserData(const int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const { return nullptr; }
 
@@ -244,6 +247,10 @@ public:
 	{
 		TConstArrayView<FMatrix44f> CurrentTransforms;
 		TConstArrayView<FMatrix44f> PreviousTransforms;
+
+		/** Current transforms for skinning the ray tracing LOD; empty when it is the rendered LOD. */
+		TConstArrayView<FMatrix44f> RayTracingTransforms;
+
 		uint32 CurrentRevisionNumber = 0;
 		uint32 PreviousRevisionNumber = 0;
 		EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;

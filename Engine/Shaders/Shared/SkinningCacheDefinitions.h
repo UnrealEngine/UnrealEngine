@@ -10,8 +10,9 @@
 #define SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES			32u
 #define SKINNING_CACHE_THREAD_GROUP_SIZE				64u
 
-#define SKINNING_CACHE_NUM_SLOT_WRITE_WORDS				5
+#define SKINNING_CACHE_NUM_SLOT_WRITE_WORDS				7
 #define SKINNING_CACHE_NO_MORPH_DELTAS					0xFFFFFFFFu
+#define SKINNING_CACHE_SCENE_BONE_TRANSFORMS			0xFFFFFFFFu
 #define SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS			6u
 #define SKINNING_CACHE_NUM_CLOTH_POSE_FLOATS			6u
 #define SKINNING_CACHE_MAX_CLOTH_INFLUENCES				5u
@@ -31,6 +32,7 @@
 
 #define SKINNING_CACHE_VISUALIZE_COLOR_MASK				0x00FFFFFFu
 #define SKINNING_CACHE_VISUALIZE_DEFORMATION			0x01000000u
+#define SKINNING_CACHE_VISUALIZE_RECOMPUTE				0x02000000u
 
 #ifdef __cplusplus
 #define SKINNING_CACHE_STATIC_ASSERT(bCondition, Message) static_assert(bCondition, Message)
@@ -48,17 +50,19 @@ namespace UE::HLSL
 struct FClothSectionHeader
 {
 	float4x4 ClothToLocal;
+	float4x4 PreviousClothToLocal;
 	float3 WorldScale;
 	float BlendWeight;
 	uint FirstVertex;
 	uint NumVertices;
 	uint MappingOffset;
 	uint PoseOffset;
+	uint PreviousPoseOffset;
 	uint NumInfluences;
 	uint bHasPose;
-	uint2 Padding;
+	uint Padding;
 };
-SKINNING_CACHE_STATIC_ASSERT(sizeof(FClothSectionHeader) == 112, "FClothSectionHeader must match its HLSL layout");
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FClothSectionHeader) == 176, "FClothSectionHeader must match its HLSL layout");
 
 struct FMorphRangeHeader
 {

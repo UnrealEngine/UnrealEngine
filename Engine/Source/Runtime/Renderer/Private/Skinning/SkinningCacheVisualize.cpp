@@ -23,7 +23,8 @@ static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("r.Skinning.Cache.Visualize"),
 	GSkinningCacheVisualize,
 	TEXT("1: replaces the view with the instances drawing from the skinning cache, drawn from their cache entries. Green: entry skinned this frame.\n")
-	TEXT("Yellow: held (not visible, keeps its last pose). Red: no entry (reference pose). Purple: morphed vertex, white: cloth vertex of a skinned entry.\n")
+	TEXT("Yellow: held (not visible, keeps its last pose). Red: no entry (reference pose). Purple: morphed vertex, white: simulated cloth vertex,\n")
+	TEXT("teal: recomputed tangents (these tints override green and yellow).\n")
 	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors).\n")
 	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the drawn entry.\n")
 	TEXT("Orange: ray traced from another entry (ray tracing entries or another LOD). Red: no entry (reference pose)."),
@@ -34,6 +35,7 @@ namespace UE::SkinningCache::Private
 	const FColor VisualizeSkinnedColor(40, 220, 60);
 	const FColor VisualizeMorphColor(200, 60, 230);
 	const FColor VisualizeClothColor(235, 235, 235);
+	const FColor VisualizeRecomputeColor(30, 160, 160);
 	const FColor VisualizeHeldColor(250, 200, 30);
 	const FColor VisualizeReferencePoseColor(250, 50, 50);
 	const FColor VisualizeNotRayTracedColor(140, 140, 140);
@@ -63,10 +65,16 @@ class FSkinningCacheVisualizeVS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, Instances)
 		SHADER_PARAMETER_SRV(Buffer<float>, ReferencePositions)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, MorphDeltas)
+		SHADER_PARAMETER_SRV(Buffer<float4>, ClothMapping)
 		SHADER_PARAMETER(FVector3f, MorphColor)
 		SHADER_PARAMETER(FVector3f, ClothColor)
+		SHADER_PARAMETER(FVector3f, RecomputeColor)
 		SHADER_PARAMETER(uint32, FirstInstance)
 		SHADER_PARAMETER(uint32, bIsClothSection)
+		SHADER_PARAMETER(uint32, bIsRecomputedSection)
+		SHADER_PARAMETER(uint32, ClothFirstVertex)
+		SHADER_PARAMETER(uint32, ClothMappingOffset)
+		SHADER_PARAMETER(uint32, NumClothInfluences)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -145,7 +153,13 @@ int32 FSkinningCache::GatherVisualization(
 			TBitArray<SceneRenderingBitArrayAllocator> ReadSlots(false, int32(Primitive.NumSlots));
 
 			const bool bTintsDeformation = (Mode == EVisualizeMode::EntryState) && LODTable && LODTable->bHasDeformationInputs && DeformationInputs;
-			const uint32 MorphDeltaOffset = bTintsDeformation ? DeformationInputs->FindMorphDeltaOffset(Primitive.PrimitiveIndex, LODIndex) : SKINNING_CACHE_NO_MORPH_DELTAS;
+			const bool bTintsRecompute = (Mode == EVisualizeMode::EntryState) && LODTable && LODTable->RecomputeMode != UE::SkinningCache::RecomputeTangents::EMode::Off;
+			Draw.RecomputeMode = bTintsRecompute ? LODTable->RecomputeMode : UE::SkinningCache::RecomputeTangents::EMode::Off;
+			const uint32 MorphDeltaOffset = bTintsDeformation ? DeformationInputs->FindMorphDeltaOffsets(Primitive.PrimitiveIndex, LODIndex).Current : SKINNING_CACHE_NO_MORPH_DELTAS;
+			if (bTintsDeformation)
+			{
+				DeformationInputs->AppendClothSections(Primitive.PrimitiveIndex, LODIndex, Draw.ClothSections);
+			}
 
 			for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstances.Num(); ++InstanceIndex)
 			{
@@ -164,7 +178,8 @@ int32 FSkinningCache::GatherVisualization(
 					const UE::SkinningCache::FSlotTable::FEntry& Entry = LODTable->RasterEntries[Slot];
 					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LODTable->NumPoseBytes);
 					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
-					Flags = (bTintsDeformation && Entry.bWasSkinnedLastPlan) ? SKINNING_CACHE_VISUALIZE_DEFORMATION : 0;
+					Flags |= bTintsDeformation ? SKINNING_CACHE_VISUALIZE_DEFORMATION : 0;
+					Flags |= bTintsRecompute ? SKINNING_CACHE_VISUALIZE_RECOMPUTE : 0;
 
 					if (Mode == EVisualizeMode::RayTracingUse)
 					{
@@ -200,7 +215,7 @@ int32 FSkinningCache::GatherVisualization(
 
 			if (Draw.NumInstances > 0)
 			{
-				OutDraws.Add(Draw);
+				OutDraws.Add(MoveTemp(Draw));
 			}
 		}
 	}
@@ -281,8 +296,9 @@ void UE::SkinningCache::AddVisualizationPass(
 		using namespace Private;
 		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 1): entry state of each instance, %d entries"), NumEntries) });
 		Legend.Add({ .Text = TEXT("Skinned this frame"), .Swatch = VisualizeSkinnedColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("Morphed vertex of an entry skinned this frame (non-zero morph delta)"), .Swatch = VisualizeMorphColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("Cloth vertex of an entry skinned this frame"), .Swatch = VisualizeClothColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Morphed vertex (non-zero morph delta)"), .Swatch = VisualizeMorphColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Simulated cloth vertex"), .Swatch = VisualizeClothColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Recomputed tangents"), .Swatch = VisualizeRecomputeColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Held: not skinned this frame (no view saw the instance), keeps its last pose"), .Swatch = VisualizeHeldColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
 	}
@@ -310,6 +326,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		PassParameters->VSParameters.MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
 		PassParameters->VSParameters.MorphColor = FVector3f(Private::VisualizeMorphColor.ReinterpretAsLinear());
 		PassParameters->VSParameters.ClothColor = FVector3f(Private::VisualizeClothColor.ReinterpretAsLinear());
+		PassParameters->VSParameters.RecomputeColor = FVector3f(Private::VisualizeRecomputeColor.ReinterpretAsLinear());
 		PassParameters->PSParameters.RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::ELoad);
 		PassParameters->PSParameters.RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
@@ -345,6 +362,9 @@ void UE::SkinningCache::AddVisualizationPass(
 					VSParameters.FirstInstance = Draw.FirstInstance;
 					VSParameters.ReferencePositions = Draw.LODData->StaticVertexBuffers.PositionVertexBuffer.GetSRV();
 
+					FRHIShaderResourceView* ClothMapping = Draw.LODData->ClothVertexBuffer.GetSRV();
+					VSParameters.ClothMapping = ClothMapping ? ClothMapping : VSParameters.ReferencePositions;
+
 					for (const FSkelMeshRenderSection& Section : Draw.LODData->RenderSections)
 					{
 						if (Section.bDisabled)
@@ -352,7 +372,22 @@ void UE::SkinningCache::AddVisualizationPass(
 							continue;
 						}
 
-						VSParameters.bIsClothSection = Section.HasClothingData() ? 1 : 0;
+						const UE::HLSL::FClothSectionHeader* ClothSection = Draw.ClothSections.FindByPredicate([&Section](const UE::HLSL::FClothSectionHeader& Candidate)
+						{
+							return (Candidate.FirstVertex == Section.BaseVertexIndex) && (Candidate.bHasPose != 0);
+						});
+						const bool bIsClothSection = ClothMapping && ClothSection;
+						const UE::SkinningCache::RecomputeTangents::FSection RecomputeSection =
+						{
+							  .NumTriangles = Section.NumTriangles
+							, .bIsFlagged = Section.bRecomputeTangent
+						};
+
+						VSParameters.bIsClothSection = bIsClothSection ? 1 : 0;
+						VSParameters.bIsRecomputedSection = UE::SkinningCache::RecomputeTangents::IsSectionRecomputed(Draw.RecomputeMode, RecomputeSection) ? 1 : 0;
+						VSParameters.ClothFirstVertex = Section.BaseVertexIndex;
+						VSParameters.ClothMappingOffset = bIsClothSection ? ClothSection->MappingOffset : 0;
+						VSParameters.NumClothInfluences = bIsClothSection ? ClothSection->NumInfluences : 0;
 						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
 						RHICmdList.DrawIndexedPrimitive(IndexBuffer->IndexBufferRHI, 0, 0, Draw.LODData->GetNumVertices(), Section.BaseIndex, Section.NumTriangles, Draw.NumInstances);
 					}
