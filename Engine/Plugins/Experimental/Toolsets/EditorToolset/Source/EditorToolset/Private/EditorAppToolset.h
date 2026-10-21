@@ -519,6 +519,15 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static bool IsPIERunning();
 
+	/*
+	 * Requests a shutdown of the editor application. The request is queued for the next editor tick so
+	 * this call can return first; the process then exits and no further tool calls are possible.
+	 * Errors if any level or content package has unsaved changes and bDiscardUnsavedChanges is false.
+	 * @param bDiscardUnsavedChanges Exit even if packages have unsaved changes, losing them.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"))
+	static void ExitEditor(bool bDiscardUnsavedChanges = false);
+
 	//~ Begin UToolsetDefinition Interface
 	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition Interface

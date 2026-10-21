@@ -1080,6 +1080,24 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("is not a valid asset path")));
 	});
 
+	// ExitEditor tests. The success path is not tested: it would shut down the editor running the tests.
+
+	It(TEXT("ExitEditor raises when packages have unsaved changes"), [this]()
+	{
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ExitEditorUnsaved"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		Blueprint->GetPackage()->MarkPackageDirty();
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::ExitEditor(/*bDiscardUnsavedChanges=*/false);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("have unsaved changes")));
+		TestTrue("Error names the dirty package",
+			Handler.GetException().Contains(Blueprint->GetOutermost()->GetName()));
+	});
+
 	// Collection tests
 
 	It(TEXT("Collection lifecycle: Create, List, Destroy"), [this]()

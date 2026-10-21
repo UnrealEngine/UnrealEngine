@@ -18,6 +18,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "EditorAssetLibrary.h"
+#include "FileHelpers.h"
 #include "EditorModeManager.h"
 #include "FolderTreeItem.h"
 #include "IContentBrowserSingleton.h"
@@ -2052,6 +2053,42 @@ void UEditorAppToolset::SetEditorMode(const FString& ModeId)
 	}
 
 	ModeTools.ActivateMode(Mode, /*bToggle=*/false);
+}
+
+void UEditorAppToolset::ExitEditor(bool bDiscardUnsavedChanges)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+
+	if (!bDiscardUnsavedChanges)
+	{
+		TArray<UPackage*> DirtyPackages;
+		FEditorFileUtils::GetDirtyWorldPackages(DirtyPackages);
+		FEditorFileUtils::GetDirtyContentPackages(DirtyPackages);
+		if (!DirtyPackages.IsEmpty())
+		{
+			TArray<FString> Names;
+			for (const UPackage* Package : DirtyPackages)
+			{
+				Names.Add(Package->GetName());
+			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%d package(s) have unsaved changes, so the editor was not exited: %s. Save them or pass bDiscardUnsavedChanges."),
+				Names.Num(), *FString::Join(Names, TEXT(", "))));
+			return;
+		}
+	}
+
+	// Deferred so the tool call can return its result before the process goes away.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[](float) -> bool
+		{
+			FPlatformMisc::RequestExit(/*Force=*/false, TEXT("UEditorAppToolset::ExitEditor"));
+			return false;
+		}));
 }
 
 TArray<FName> UEditorAppToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
