@@ -1015,7 +1015,7 @@ bool FPythonContentModuleLifecycleTestBase::RunPurgedStructContainers(const FStr
 	const FString ModuleFilename = Fixture.GetPythonDir() / Fixture.GetModuleName() + TEXT(".py");
 	const FString State = FString::Printf(TEXT("__import__('builtins')._pycontenttest_%s"), *Fixture.GetTag());
 
-	// Owned containers of the generated struct outlive the module (they're held by builtins), as a script global or a leaked reference could
+	// Owned containers and a struct value of the generated struct outlive the module (they're held by builtins), as a script global or a leaked reference could
 	const FString Module = FString::Printf(TEXT(
 		"import builtins, unreal\n"
 		"state = builtins._pycontenttest_%s = {}\n"
@@ -1027,8 +1027,9 @@ bool FPythonContentModuleLifecycleTestBase::RunPurgedStructContainers(const FStr
 		"fixed_array = unreal.FixedArray(%sStruct, 2)\n"
 		"map = unreal.Map(int, %sStruct)\n"
 		"map[1] = %sStruct()\n"
-		"state['containers'] = {'array': array, 'fixed_array': fixed_array, 'map': map}\n"),
-		*Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag());
+		"struct_value = %sStruct()\n"
+		"state['containers'] = {'array': array, 'fixed_array': fixed_array, 'map': map, 'struct': struct_value}\n"),
+		*Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag());
 	if (!TestTrue(TEXT("Container module written"), FFileHelper::SaveStringToFile(Module, *ModuleFilename)))
 	{
 		return false;
@@ -1052,7 +1053,7 @@ bool FPythonContentModuleLifecycleTestBase::RunPurgedStructContainers(const FStr
 		"    except Exception:\n"
 		"        return False\n"
 		"    return True\n");
-	const TCHAR* ContainerNames[] = { TEXT("array"), TEXT("fixed_array"), TEXT("map") };
+	const TCHAR* ContainerNames[] = { TEXT("array"), TEXT("fixed_array"), TEXT("map"), TEXT("struct") };
 	for (const TCHAR* ContainerName : ContainerNames)
 	{
 		TestTrue(FString::Printf(TEXT("'%s' is usable before its struct is purged"), ContainerName), Exec(*this, *Python, FString::Printf(TEXT("%s\nassert can_use(%s['containers']['%s'])\n"), *CanUse, *State, ContainerName)));

@@ -200,25 +200,26 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContex
 
 void FPyWrapperStruct::Deinit(FPyWrapperStruct* InSelf)
 {
+	InvalidateOwnedInstance(InSelf);
+	InSelf->OwnerContext.Reset();
+}
+
+void FPyWrapperStruct::InvalidateOwnedInstance(FPyWrapperStruct* InSelf)
+{
 	if (InSelf->StructInstance)
 	{
 		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->bOwnsStructInstance && InSelf->StructInstance)
+	if (InSelf->bOwnsStructInstance && InSelf->StructInstance && InSelf->ScriptStruct)
 	{
-		if (InSelf->ScriptStruct)
-		{
-			InSelf->ScriptStruct->DestroyStruct(InSelf->StructInstance);
-		}
+		InSelf->ScriptStruct->DestroyStruct(InSelf->StructInstance);
 
-		const IPyWrapperStructAllocationPolicy* AllocPolicy = GetPyWrapperStructAllocationPolicy(InSelf->ScriptStruct);
-		if (AllocPolicy)
+		if (const IPyWrapperStructAllocationPolicy* AllocPolicy = GetPyWrapperStructAllocationPolicy(InSelf->ScriptStruct))
 		{
 			AllocPolicy->FreeStruct(InSelf, InSelf->StructInstance);
 		}
 	}
-	InSelf->OwnerContext.Reset();
 	InSelf->ScriptStruct = nullptr;
 	InSelf->StructInstance = nullptr;
 	InSelf->bOwnsStructInstance = false;
@@ -1606,7 +1607,19 @@ void FPyWrapperStructMetaData::AddTypeReferencedObjects(FReferenceCollector& Col
 void FPyWrapperStructMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperStruct* Self = static_cast<FPyWrapperStruct*>(Instance);
-	
+
+	// If the struct is being purged then an owned value can't outlive it, so destroy it (while the struct is still valid) and invalidate this wrapper
+	if (Self->ScriptStruct && Self->StructInstance && Self->bOwnsStructInstance)
+	{
+		TObjectPtr<UObject> ScriptStructObject = Self->ScriptStruct;
+		Collector.AddReferencedObject(ScriptStructObject);
+		if (ScriptStructObject != Self->ScriptStruct)
+		{
+			FPyWrapperStruct::InvalidateOwnedInstance(Self);
+			return;
+		}
+	}
+
 	Collector.AddReferencedObject(Self->ScriptStruct);
 	if (Self->ScriptStruct && Self->StructInstance && Self->bOwnsStructInstance)
 	{
