@@ -23081,6 +23081,20 @@ private:
         {
             return;
         }
+        // A glitch is only reported for implicit type variables, so if all of them are explicit the traversals below cannot find anything.
+        bool bHasImplicitTypeVariable = false;
+        for (const CTypeVariable* TypeVariable : TypeVariables)
+        {
+            if (!TypeVariable->_ExplicitParam)
+            {
+                bHasImplicitTypeVariable = true;
+                break;
+            }
+        }
+        if (!bHasImplicitTypeVariable)
+        {
+            return;
+        }
         const CTypeBase& ParamsType = FunctionType.GetParamsType();
         const CTypeBase& ReturnType = FunctionType.GetReturnType();
         TArray<STypeVariableSubstitution> InstTypeVariables = SemanticTypeUtils::Instantiate(FunctionType.GetTypeVariables(), Function.GetPackage()->_UploadedAtFNVersion);
