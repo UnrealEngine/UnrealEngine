@@ -1,9 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { describe, expect, it } from 'vitest';
-import { getPreflightCL, isRevisionSignature, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
+import { getJobCommitHash, getPreflightCL, isRevisionSignature, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
 
 const signature = 'A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2';
+
+describe('getJobCommitHash', () => {
+
+   it('returns the hash from a { name, order } commit', () => {
+      expect(getJobCommitHash({ name: signature })).toBe(signature);
+   });
+
+   it('returns a hash that starts with a digit', () => {
+      expect(getJobCommitHash({ name: '4' + signature.substring(1) })).toBe('4' + signature.substring(1));
+   });
+
+   it('returns undefined for a Perforce changelist or no commit', () => {
+      expect(getJobCommitHash({ name: '12345' })).toBeUndefined();
+      expect(getJobCommitHash({ name: '' })).toBeUndefined();
+      expect(getJobCommitHash(undefined)).toBeUndefined();
+   });
+});
 
 describe('isRevisionSignature', () => {
 

@@ -1432,6 +1432,9 @@ export type GetJobResponse = {
 	/** The changelist number to build */
 	change?: number;
 
+	/** The commit to build. Name is the Perforce changelist or the Lore hash; order is the per-branch revision number (equal to the legacy `change`). */
+	commitId?: { name: string; order: number };
+
 	/** The preflight changelist number */
 	preflightChange?: number;
 

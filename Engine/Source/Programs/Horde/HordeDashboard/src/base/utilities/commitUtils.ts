@@ -19,6 +19,16 @@ export function normalizePreflightRef(value: string): string {
 }
 
 /**
+ * Returns the hash a job was built at, or undefined when the job's commit is a Perforce changelist
+ * (numeric name) or absent. GetJobResponse sends the commit as a { name, order } object.
+ * Callers use the legacy numeric change for Perforce.
+ */
+export function getJobCommitHash(commitId?: { name?: string }): string | undefined {
+	const name = commitId?.name;
+	return name && !/^\d+$/.test(name) ? name : undefined;
+}
+
+/**
  * Resolves a preflight display string from the available fields.
  * Prefers preflightCommitId; returns the numeric value if the entire string is digits,
  * otherwise an abbreviated 8-char hash. Falls back to preflightChange for legacy data.

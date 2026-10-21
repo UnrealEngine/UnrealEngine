@@ -13,7 +13,7 @@ import dashboard from "../../backend/Dashboard";
 import { ProjectStore } from "../../backend/ProjectStore";
 import templateCache from "../../backend/TemplateCache";
 import { copyToClipboard, copyToClipboardAsync } from "../../base/utilities/clipboard";
-import { getPreflightCL, isRevisionSignature, normalizePreflightRef } from "../../base/utilities/commitUtils";
+import { getJobCommitHash, getPreflightCL, isRevisionSignature, normalizePreflightRef } from "../../base/utilities/commitUtils";
 import { getHordeStyling } from "../../styles/Styles";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
@@ -154,6 +154,18 @@ class BuildOptions {
       this.preflightChange = getPreflightCL(jobDetails?.jobData?.preflightCommitId, jobDetails?.jobData?.preflightChange);
       this.preflightCommitId = jobDetails?.jobData?.preflightCommitId;
       this.change = jobDetails?.jobData?.change;
+
+      // On a hash VCS the legacy change field carries a per-branch revision number, which the Lore
+      // Commit field cannot show and the server would read as an explicit commit named by that
+      // number. Never carry it over. Seed the hash instead, except for a Lore preflight, which
+      // keeps only its preflight commit: the two fields are exclusive.
+      const jobCommitHash = getJobCommitHash(jobDetails?.jobData?.commitId);
+      if (jobCommitHash) {
+         this.change = undefined;
+         if (!this.preflightCommitId) {
+            this.changeCommitId = jobCommitHash;
+         }
+      }
 
       if (!this.preflightChange && !this.preflightCommitId) {
          this.preflightChange = this.queryShelvedChange;
