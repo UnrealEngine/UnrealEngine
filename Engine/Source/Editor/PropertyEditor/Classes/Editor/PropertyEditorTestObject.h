@@ -296,8 +296,14 @@ class UPropertyEditorTestObject : public UObject
 	UPROPERTY(EditAnywhere, Category=BasicProperties)
 	FLinearColor LinearColorProperty;
 
+	UPROPERTY(EditAnywhere, Category=BasicProperties, meta = (InlineColorPicker))
+	FLinearColor LinearColorPropertyInline;
+
 	UPROPERTY(EditAnywhere, Category=BasicProperties)
 	FColor ColorProperty;
+
+	UPROPERTY(EditAnywhere, Category=BasicProperties, meta = (InlineColorPicker))
+	FColor ColorPropertyInline;
 
 	UPROPERTY(EditAnywhere, Category=BasicProperties)
 	TEnumAsByte<enum EPropertyEditorTestEnum> EnumByteProperty;
