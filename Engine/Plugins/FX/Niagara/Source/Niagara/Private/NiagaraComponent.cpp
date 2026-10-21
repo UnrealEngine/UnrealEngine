@@ -30,6 +30,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/NameTypes.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
 #include "NiagaraCullProxyComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
@@ -1699,6 +1700,7 @@ void UNiagaraComponent::DestroyInstanceNotComponent()
 void UNiagaraComponent::OnPooledReuse(UWorld* NewWorld)
 {
 	check(IsValidChecked(this));
+	ClearAttachParentDestroyedBinding();
 
 	ParameterCollectionOverrides.Reset();
 
@@ -1802,6 +1804,7 @@ void UNiagaraComponent::OnRegister()
 	UpdateAlwaysRenderDistanceCull();
 
 	Super::OnRegister();
+	UpdateAttachParentDestroyedBinding();
 
 	// Deal with the case where the particle component is attached to an actor in a hidden sublevel. Without this, the component will be visible instead of being hidden as well.
 	if (CachedLevelCollection == nullptr && GetOwner() == nullptr && IsValid(GetAttachParent()))
@@ -1818,6 +1821,8 @@ bool UNiagaraComponent::IsReadyForOwnerToAutoDestroy() const
 
 void UNiagaraComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	ClearAttachParentDestroyedBinding();
+
 	//UE_LOGF(LogNiagara, Log, "OnComponentDestroyed %p %p", this, SystemInstanceController.Get());
 	//DestroyInstance();//Can't do this here as we can call this from inside the system instance currently during completion 
 
@@ -2467,6 +2472,77 @@ void UNiagaraComponent::OnAttachmentChanged()
 
 	ResolveOwnerAllowsScalability();
 	Super::OnAttachmentChanged();
+	UpdateAttachParentDestroyedBinding();
+}
+
+void UNiagaraComponent::ClearAttachParentDestroyedBinding()
+{
+	if (AActor* AttachedActor = BoundAttachParentActor.Get())
+	{
+		AttachedActor->OnDestroyed.RemoveDynamic(this, &UNiagaraComponent::OnAttachParentDestroyed);
+	}
+	BoundAttachParentActor.Reset();
+}
+
+void UNiagaraComponent::UpdateAttachParentDestroyedBinding()
+{
+	AActor* AttachParentActor = nullptr;
+	const UWorld* World = GetWorld();
+	// OnDestroyed delegates are serialized, so only bind in game worlds.
+	if (World && World->IsGameWorld() && PoolingMethod != ENCPoolMethod::None && PoolingMethod != ENCPoolMethod::FreeInPool)
+	{
+		if (USceneComponent* AttachParentComponent = GetAttachParent())
+		{
+			AttachParentActor = AttachParentComponent->GetOwner();
+			if (AttachParentActor == GetOwner())
+			{
+				AttachParentActor = nullptr;
+			}
+		}
+	}
+
+	if (BoundAttachParentActor.Get() == AttachParentActor)
+	{
+		if (AttachParentActor == nullptr)
+		{
+			BoundAttachParentActor.Reset();
+		}
+		return;
+	}
+
+	ClearAttachParentDestroyedBinding();
+	if (AttachParentActor)
+	{
+		BoundAttachParentActor = AttachParentActor;
+		AttachParentActor->OnDestroyed.AddDynamic(this, &UNiagaraComponent::OnAttachParentDestroyed);
+	}
+}
+
+void UNiagaraComponent::OnAttachParentDestroyed(AActor* DestroyedActor)
+{
+	if (BoundAttachParentActor.Get() != DestroyedActor)
+	{
+		return;
+	}
+
+	ClearAttachParentDestroyedBinding();
+	if (USceneComponent* AttachParentComponent = GetAttachParent())
+	{
+		if (AttachParentComponent->GetOwner() == DestroyedActor)
+		{
+			// Remove this foreign-owned attachment before DestroyActor scans attached actors.
+			DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+
+			if (PoolingMethod == ENCPoolMethod::AutoRelease)
+			{
+				Deactivate();
+			}
+			else if (PoolingMethod == ENCPoolMethod::ManualRelease)
+			{
+				ReleaseToPool();
+			}
+		}
+	}
 }
 
 void UNiagaraComponent::OnChildAttached(USceneComponent* ChildComponent)

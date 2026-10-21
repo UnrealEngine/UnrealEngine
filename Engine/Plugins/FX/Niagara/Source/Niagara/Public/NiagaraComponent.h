@@ -19,6 +19,7 @@
 
 #include "NiagaraComponent.generated.h"
 
+class AActor;
 class FMeshElementCollector;
 class FNiagaraRenderer;
 class UNiagaraEffectType;
@@ -975,6 +976,14 @@ public:
 	NIAGARA_API void UpdateAlwaysRenderDistanceCull();
 
 private:
+	void UpdateAttachParentDestroyedBinding();
+	void ClearAttachParentDestroyedBinding();
+
+	UFUNCTION()
+	void OnAttachParentDestroyed(AActor* DestroyedActor);
+
+	TWeakObjectPtr<AActor> BoundAttachParentActor;
+
 	/** Did we try and activate but fail due to the asset being not yet ready. Keep looping.*/
 	uint32 bAwaitingActivationDueToNotReady : 1;
 	/** Should we try and reset when ready? */
