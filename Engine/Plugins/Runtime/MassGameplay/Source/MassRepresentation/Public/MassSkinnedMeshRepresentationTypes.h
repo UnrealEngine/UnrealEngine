@@ -490,7 +490,7 @@ struct FMassInstancedSkinnedMeshComponentSharedData
 	FEntityToPrimitiveIdMap& GetMutableEntityToPrimitiveIdMap() { return EntityHandleToPrimitiveIdMap; }
 	const FEntityToPrimitiveIdMap& GetEntityToPrimitiveIdMap() const { return EntityHandleToPrimitiveIdMap; }
 
-	int16 GetComponentInstanceIdTouchCounter() const { return ComponentInstanceIdTouchCounter; }
+	uint16 GetComponentInstanceIdTouchCounter() const { return ComponentInstanceIdTouchCounter; }
 
 protected:
 	friend FMassLODInstancedSkinnedMeshSignificanceRange;

@@ -507,8 +507,8 @@ bool FISKMCSharedDataTouchCounter::RunTest(const FString& Parameters)
 {
 	FMassInstancedSkinnedMeshComponentSharedData Data;
 
-	const int16 InitialCounter = Data.GetComponentInstanceIdTouchCounter();
-	TestEqual(TEXT("Touch counter should start at 0"), InitialCounter, static_cast<int16>(0));
+	const uint16 InitialCounter = Data.GetComponentInstanceIdTouchCounter();
+	TestEqual(TEXT("Touch counter should start at 0"), InitialCounter, static_cast<uint16>(0));
 
 	return true;
 }

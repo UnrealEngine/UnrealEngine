@@ -324,7 +324,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FEntityToPrimitiveIdMap& GetMutableEntityPrimitiveToIdMap() { return EntityHandleToPrimitiveIdMap; }
 	const FEntityToPrimitiveIdMap& GetEntityPrimitiveToIdMap() const { return EntityHandleToPrimitiveIdMap; }
 
-	int16 GetComponentInstanceIdTouchCounter() const { return ComponentInstanceIdTouchCounter; }
+	uint16 GetComponentInstanceIdTouchCounter() const { return ComponentInstanceIdTouchCounter; }
 
 protected:
 	friend FMassLODSignificanceRange;
