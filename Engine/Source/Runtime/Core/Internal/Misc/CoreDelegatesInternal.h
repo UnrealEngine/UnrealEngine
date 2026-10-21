@@ -5,10 +5,19 @@
 // This header is used for Core delegates that we don't want to expose outside of the engine
 
 #include "Delegates/Delegate.h"
+#include "Containers/ArrayView.h"
 #include "Misc/AES.h"
 #include "Misc/Guid.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 
 class IPakFile;
+class FIoChunkId;
+
+/** Pins IoStore chunks until the last handle is released. */
+using FIoChunkPinsHandle = TSharedPtr<void>;
+
+using FAcquireIoChunkPins = TUniqueFunction<bool(TConstArrayView<FIoChunkId>, FIoChunkPinsHandle&)>;
 
 enum class EMountOperation
 {
@@ -41,4 +50,14 @@ struct FCoreInternalDelegates
 	static CORE_API FMountOperationPak& GetOnPakMountOperation();
 
 	static CORE_API FCurrentlyMountedPaksDelegate& GetCurrentlyMountedPaksDelegate();
+
+	static CORE_API bool AreIoChunkPinsEnabled();
+
+	// No-op when pins are disabled.
+	static CORE_API void RegisterIoChunkPinProvider(FAcquireIoChunkPins&& Acquire);
+	// Leaves outstanding pins valid.
+	static CORE_API void UnregisterIoChunkPinProvider();
+
+	// False if a chunk is not installed. True with null OutPins when nothing needs pinning.
+	static CORE_API bool TryAcquireIoChunkPins(TConstArrayView<FIoChunkId> ChunkIds, FIoChunkPinsHandle& OutPins);
 };

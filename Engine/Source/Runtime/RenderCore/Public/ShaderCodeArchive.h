@@ -965,10 +965,12 @@ protected:
 	{
 		FGraphEventRef PreloadEvent;
 		TSharedPtr<FShaderGroupData> ShaderGroupData;
+		TSharedPtr<void> ChunkPins;
 
 		uint32 FramePreloadStarted = ~0u;
-		uint32 NumRefs : 31;
+		uint32 NumRefs : 30;
 		uint32 bNeverToBePreloaded : 1;
+		uint32 bPreloadMemoryCounted : 1;
 
 #if UE_SCA_DEBUG_PRELOADING
 		FString DebugInfo;
@@ -978,6 +980,7 @@ protected:
 			: ShaderGroupData(MakeShared<FShaderGroupData>())
 			, NumRefs(0)
 			, bNeverToBePreloaded(0)
+			, bPreloadMemoryCounted(0)
 		{
 		}
 
@@ -1016,6 +1019,13 @@ private:
 
 	/** Preloads a given shader group. */
 	bool PreloadShaderGroup(int32 ShaderGroupIndex, FGraphEventArray& OutCompletionEvents, 
+#if UE_SCA_DEBUG_PRELOADING
+		const FString& CallsiteInfo,
+#endif
+		FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr = nullptr);
+
+	/** Preloads every group of a shader map, releasing all group references taken if any group fails. */
+	bool PreloadShaderMapGroups(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents,
 #if UE_SCA_DEBUG_PRELOADING
 		const FString& CallsiteInfo,
 #endif

@@ -26,6 +26,7 @@
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/AsyncPackageImportObserver.h"
+#include "Templates/Function.h"
 
 #include <atomic>
 
@@ -74,12 +75,14 @@ using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V2::FOnDeman
 using FOnDemandPartitionHash			= UE::IoStore::Serialization::V2::FOnDemandPartitionHash;
 using FOnDemandChunkHash				= UE::IoStore::Serialization::V2::FOnDemandChunkHash;
 using FSharedOnDemandContainer			= TSharedPtr<struct FOnDemandContainer>;
+using FWeakOnDemandContainer			= TWeakPtr<struct FOnDemandContainer>;
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
 {
 	inline void		Init(int32 NumChunks);
 	inline void		AddRef(int32 Index);
+	inline bool		TryAddRef(int32 Index);
 	inline void		Release(int32 Index);
 	inline int32	GetRefCount(int32 Index) const;
 
@@ -100,6 +103,19 @@ void FOnDemandChunkEntryReferences::AddRef(int32 Index)
 {
 	const int32 Prev = RefCounts[Index].fetch_add(1, std::memory_order_acq_rel);
 	check(Prev >= 0);
+}
+
+bool FOnDemandChunkEntryReferences::TryAddRef(int32 Index)
+{
+	int32 RefCount = RefCounts[Index].load(std::memory_order_relaxed);
+	while (RefCount > 0)
+	{
+		if (RefCounts[Index].compare_exchange_weak(RefCount, RefCount + 1, std::memory_order_relaxed, std::memory_order_relaxed))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FOnDemandChunkEntryReferences::Release(int32 Index)
@@ -537,6 +553,23 @@ struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 		}
 	}
 
+	/** On failure, the caller must release any references acquired so far. */
+	bool TryAddRefs()
+	{
+		for (FOnDemandChunkInfoIndex& Idx : Indices)
+		{
+			if (Idx.IsReferenced() == false)
+			{
+				if (SharedContainer->ChunkReferences.TryAddRef(Idx.ChunkIndex()) == false)
+				{
+					return false;
+				}
+				Idx.SetReferenced(true);
+			}
+		}
+		return true;
+	}
+
 	void ReleaseRefs()
 	{
 		for (FOnDemandChunkInfoIndex& Idx : Indices)
@@ -808,6 +841,12 @@ private:
 											TArray<FSharedOnDemandContainer>& Out);
 	static FIoStatus					SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
 	EOnDemandInstallCasType				GetMountCasType(EOnDemandMountOptions Options) const;
+	void								ForEachInstalledChunkEntry(
+											TConstArrayView<FIoChunkId> ChunkIds,
+											TFunctionRef<bool(const FIoChunkId&, EIoErrorCode, const FSharedOnDemandContainer&, int32)> Visit) const;
+	bool								TryAddInstalledChunkRefs(
+											TConstArrayView<FIoChunkId> ChunkIds,
+											FOnDemandResolvedChunkEntries& OutChunks);
 
 #if !UE_BUILD_SHIPPING
 	TUniquePtr<FOnDemandDebugCommands>		DebugCommands;
@@ -834,6 +873,8 @@ private:
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;
+	/** Weak; live while anything holds them. Their referenced chunks stay readable and purge-protected. */
+	TArray<FWeakOnDemandContainer>			UnmountedContainers;
 	mutable UE::FSharedMutex				ContainerMutex;
 
 	TArray<FSharedMountRequest>				MountRequests;

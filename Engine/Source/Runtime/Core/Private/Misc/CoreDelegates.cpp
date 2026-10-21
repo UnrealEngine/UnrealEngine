@@ -3,6 +3,7 @@
 #include "Misc/CoreDelegates.h"
 
 #include "Misc/CoreDelegatesInternal.h"
+#include "HAL/IConsoleManager.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Misc/Fork.h"
 #include "Math/Vector.h"
@@ -81,6 +82,55 @@ FCurrentlyMountedPaksDelegate& FCoreInternalDelegates::GetCurrentlyMountedPaksDe
 }
 
 //} // namespace UE::Core
+
+namespace UE::Core::Private
+{
+static bool NoIoChunkPinProvider(TConstArrayView<FIoChunkId>, FIoChunkPinsHandle&)
+{
+	return true;
+}
+
+static FAcquireIoChunkPins& GetIoChunkPinAcquire()
+{
+	static FAcquireIoChunkPins Acquire = &NoIoChunkPinProvider;
+	return Acquire;
+}
+
+static TAutoConsoleVariable<bool> CVarShaderChunkPinsEnabled(
+	TEXT("iostore.EnableChunkPinProvider"),
+	false,
+	TEXT("Lets shader libraries pin the on-demand IoStore chunks they read."),
+	ECVF_RenderThreadSafe);
+} // namespace UE::Core::Private
+
+bool FCoreInternalDelegates::AreIoChunkPinsEnabled()
+{
+	static const bool bEnabled = UE::Core::Private::CVarShaderChunkPinsEnabled.GetValueOnAnyThread();
+	return bEnabled;
+}
+
+void FCoreInternalDelegates::RegisterIoChunkPinProvider(FAcquireIoChunkPins&& Acquire)
+{
+	if (AreIoChunkPinsEnabled())
+	{
+		UE::Core::Private::GetIoChunkPinAcquire() = MoveTemp(Acquire);
+	}
+}
+
+void FCoreInternalDelegates::UnregisterIoChunkPinProvider()
+{
+	UE::Core::Private::GetIoChunkPinAcquire() = &UE::Core::Private::NoIoChunkPinProvider;
+}
+
+bool FCoreInternalDelegates::TryAcquireIoChunkPins(TConstArrayView<FIoChunkId> ChunkIds, FIoChunkPinsHandle& OutPins)
+{
+	if (ChunkIds.IsEmpty())
+	{
+		return true;
+	}
+
+	return UE::Core::Private::GetIoChunkPinAcquire()(ChunkIds, OutPins);
+}
 
 TMulticastDelegate<void(bool, int32, int32)> FCoreDelegates::OnUserLoginChangedEvent;
 TMulticastDelegate<void()> FCoreDelegates::OnSafeFrameChangedEvent;

@@ -446,7 +446,7 @@ private:
 
 void FShaderPreloadOwnershipTest::RunSingleShaderTests()
 {
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 
 	{
@@ -476,7 +476,7 @@ void FShaderPreloadOwnershipTest::RunSingleShaderTests()
 
 	{
 		FScopedPreloadTestContext _(Test, TEXT("SeparateShaderMapOwnership"), TEXT("A second shadermap must own its own preload reference to shader 32; releasing it must leave the first shadermap's preload reference intact."));
-		FShaderMapResource_SharedCode SecondShaderMap(Instance.Get(), 0);
+		FShaderMapResource_SharedCode SecondShaderMap(Instance.Get(), 0, {});
 		FGraphEventArray OtherEvents;
 		SecondShaderMap.PreloadShader(32, OtherEvents);
 		Test.TestEqual(TEXT("Separate shadermaps own separate preload references"), Backend->GetPreloadReferences(32), 2);
@@ -502,12 +502,12 @@ void FShaderPreloadOwnershipTest::RunSingleShaderTests()
 
 	{
 		FScopedPreloadTestContext _(Test, TEXT("TakeShaderCreatedByOtherShaderMap"), TEXT("A second shadermap must take the shader library instance's RHI shader for shader 10 instead of preloading its code, and must keep that RHI shader alive after the shadermap that created it goes away."));
-		FShaderMapResource_SharedCode CreatingShaderMap(Instance.Get(), 0);
+		FShaderMapResource_SharedCode CreatingShaderMap(Instance.Get(), 0, {});
 		Test.TestNotNull(TEXT("The first shadermap creates the shared RHI shader"), CreatingShaderMap.GetShader(10));
 
 		const int32 CallsBefore = Backend->GetPreloadCalls(10);
 		const int32 ReadsBefore = Backend->GetNumReadRequests();
-		FShaderMapResource_SharedCode TakingShaderMap(Instance.Get(), 0);
+		FShaderMapResource_SharedCode TakingShaderMap(Instance.Get(), 0, {});
 		FGraphEventArray TakeEvents;
 		TakingShaderMap.PreloadShader(10, TakeEvents);
 		Test.TestEqual(TEXT("An RHI shader held by the shader library instance avoids the backend preload"), Backend->GetPreloadCalls(10), CallsBefore);
@@ -544,7 +544,7 @@ void FShaderPreloadOwnershipTest::RunShaderMapTests()
 	{
 		FScopedPreloadTestContext _(Test, TEXT("WholeMapPreloadSuppressesSkippedSlot"), TEXT("A successful whole-map preload must not reacquire a skipped shader or report its pending I/O."));
 		constexpr int32 SkippedShaderIndex = 17;
-		FShaderMapResource_SharedCode WholeMapShaderMap(Instance.Get(), 0);
+		FShaderMapResource_SharedCode WholeMapShaderMap(Instance.Get(), 0, {});
 		Backend->HoldReadCompletion();
 		Backend->SkippedShaderMapPreloadShaderIndex = SkippedShaderIndex;
 
@@ -565,7 +565,7 @@ void FShaderPreloadOwnershipTest::RunShaderMapTests()
 		Test.TestEqual(TEXT("Releasing a whole-map preload with a skipped shader leaves no preload references"), Backend->GetTotalPreloadReferences(), 0);
 	}
 
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FGraphEventRef PendingRead;
 
@@ -659,7 +659,7 @@ void FShaderPreloadOwnershipTest::RunShaderMapTests()
 
 void FShaderPreloadOwnershipTest::RunPackageTests()
 {
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FGraphEventArray AttachedEvents;
 	auto AttachRead = [&AttachedEvents](const FIoChunkId&, FGraphEventRef CompletionEvent)
@@ -697,7 +697,7 @@ void FShaderPreloadOwnershipTest::RunPackageTests()
 void FShaderPreloadOwnershipTest::RunLateShaderReferenceTest()
 {
 	FScopedPreloadTestContext _(Test, TEXT("LateShaderReference"), TEXT("Pause after acquiring a preload reference, store the RHI shader in the shadermap, then resume: the late preload reference must be released."));
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FEventRef Acquired(EEventMode::ManualReset);
 	FEventRef Continue(EEventMode::ManualReset);
@@ -754,7 +754,7 @@ void FShaderPreloadOwnershipTest::RunLateShaderReferenceTest()
 void FShaderPreloadOwnershipTest::RunLateShaderMapReferencesTest()
 {
 	FScopedPreloadTestContext _(Test, TEXT("LateShaderMapReferences"), TEXT("Pause after the shadermap preload acquires its preload references, store two RHI shaders in the shadermap, then resume: only shaders without an RHI shader keep preload references."));
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FEventRef Acquired(EEventMode::ManualReset);
 	FEventRef Continue(EEventMode::ManualReset);
@@ -799,7 +799,7 @@ void FShaderPreloadOwnershipTest::RunConcurrentShaderPreloadsTest()
 {
 	FScopedPreloadTestContext _(Test, TEXT("ConcurrentShaderPreloads"), TEXT("Pause two concurrent preloads of shader 40 after each acquired a backend preload reference: the shadermap must end up with one preload reference and both callers must receive the same pending I/O event."));
 	constexpr int32 ShaderIndex = 40;
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FEventRef FirstAcquired(EEventMode::ManualReset);
 	FEventRef FirstContinue(EEventMode::ManualReset);
@@ -876,7 +876,7 @@ void FShaderPreloadOwnershipTest::RunConcurrentShaderPreloadsWithCreationTest()
 {
 	FScopedPreloadTestContext _(Test, TEXT("ConcurrentShaderPreloadsWithCreation"), TEXT("Pause two concurrent preloads of shader 41, resume only the first, then create the RHI shader while the second is still paused: the late preload reference must be released without disturbing creation."));
 	constexpr int32 ShaderIndex = 41;
-	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0);
+	FShaderMapResource_SharedCode ShaderMap(Instance.Get(), 0, {});
 	Backend->HoldReadCompletion();
 	FEventRef FirstAcquired(EEventMode::ManualReset);
 	FEventRef FirstContinue(EEventMode::ManualReset);

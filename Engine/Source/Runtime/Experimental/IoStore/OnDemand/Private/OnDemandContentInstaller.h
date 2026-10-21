@@ -208,9 +208,9 @@ class FOnDemandContentInstaller
 
 		TOptional<UE::UnifiedError::FError> ConsumeError();
 
-		static uint32	NextSeqNo;
+		static std::atomic<uint32>	NextSeqNo;
 
-		uint32						SeqNo = NextSeqNo++;
+		uint32						SeqNo = NextSeqNo.fetch_add(1, std::memory_order_relaxed);
 		int32						Priority = 0;
 		uint64						StartTimeCycles = FPlatformTime::Cycles64();
 		FResult						Result = MakeValue();
@@ -300,6 +300,7 @@ private:
 	void							OnParentPreFork();
 	void							UpdateInstallerPressure();
 	bool							ShouldReject(FRequest& Request);
+	bool							TryAcquireChunkPins(TConstArrayView<FIoChunkId> ChunkIds, TSharedPtr<void>& OutPins);
 
 	FOnDemandIoStore&				IoStore;
 	TUniquePtr<FInstallerThread>	InstallerThread;

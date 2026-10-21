@@ -16,9 +16,10 @@
 #include "ShaderLibrary/ShaderLibraryInstance.h"
 
 
-FShaderMapResource_SharedCode::FShaderMapResource_SharedCode(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)
+FShaderMapResource_SharedCode::FShaderMapResource_SharedCode(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex, FIoChunkPinsHandle&& InChunkPins)
 	: FShaderMapResource(InLibraryInstance->GetPlatform(), InLibraryInstance->GetNumShadersForShaderMap(InShaderMapIndex))
 	, LibraryInstance(InLibraryInstance)
+	, ChunkPins(MoveTemp(InChunkPins))
 	, ShaderMapIndex(InShaderMapIndex)
 	// MakeUnique value-initializes, so every word starts with all bits clear.
 	, PreloadRequestedMask(MakeUnique<std::atomic<uint32>[]>(GetNumPreloadMaskWords()))
@@ -98,7 +99,7 @@ bool FShaderMapResource_SharedCode::IsResolved() const
 	return LibraryInstance && LibraryInstance->IsShaderMapResourceResolved(ShaderMapIndex);
 }
 
-void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex)
+bool FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex)
 {
 	// The caller holds a reference for the duration (see ~FShaderLibraryInstance), so no release can be approved while LibraryInstance and ShaderMapIndex are rewritten below.
 	check(GetNumRefs() > 0);
@@ -109,7 +110,13 @@ void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInsta
 	if (NewLibraryInstance == OldLibraryInstance)
 	{
 		checkf(NewShaderMapIndex == OldShaderMapIndex, TEXT("Shader library assignment to shadermap resource is unchanged, but shadermap indices don't match: Old(%d) != New(%d)"), OldShaderMapIndex, NewShaderMapIndex);
-		return;
+		return true;
+	}
+
+	FIoChunkPinsHandle NewChunkPins;
+	if (!NewLibraryInstance->TryAcquireShaderMapChunkPins(NewShaderMapIndex, NewChunkPins))
+	{
+		return false;
 	}
 
 	// Release references to old RHI shaders in resource
@@ -121,6 +128,7 @@ void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInsta
 	// Set reference to new shader library in resource
 	this->LibraryInstance = NewLibraryInstance;
 	this->ShaderMapIndex = NewShaderMapIndex;
+	ChunkPins = MoveTemp(NewChunkPins);
 
 	// When shader group ref tracking is enabled, re-acquire shader group refs against the new library so the
 	// eventual ReleasePreloadedShaderGroup calls from this resource's destruction balance correctly. The
@@ -156,6 +164,7 @@ void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInsta
 		, NewShaderMapIndex
 		, bIsResourceAttached ? "attached" : "detached"
 	);
+	return true;
 }
 
 bool FShaderMapResource_SharedCode::TrySetPreloadRequested(int32 ShaderIndex)
@@ -419,6 +428,7 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 
 	// on assumption that we aren't going to get resurrected
 	LibraryInstance = nullptr;
+	ChunkPins.Reset();
 }
 
 bool FShaderMapResource_SharedCode::TryRelease()

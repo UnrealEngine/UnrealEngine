@@ -50,6 +50,50 @@ static UObject* FindOrphanedShaderMapOwner(FName OwnerPackageName)
 }
 #endif // !UE_BUILD_SHIPPING
 
+FShaderLibraryInstance::FUseGuard::~FUseGuard()
+{
+	if (Instance)
+	{
+		Instance->ReleaseUse();
+	}
+}
+
+FShaderLibraryInstance::FUseGuard::FUseGuard(FUseGuard&& Other)
+	: Instance(Other.Instance)
+{
+	Other.Instance = nullptr;
+}
+
+FShaderLibraryInstance::FUseGuard& FShaderLibraryInstance::FUseGuard::operator=(FUseGuard&& Other)
+{
+	if (this != &Other)
+	{
+		if (Instance)
+		{
+			Instance->ReleaseUse();
+		}
+		Instance = Other.Instance;
+		Other.Instance = nullptr;
+	}
+	return *this;
+}
+
+FShaderLibraryInstance::FUseGuard FShaderLibraryInstance::AcquireUse()
+{
+	ActiveUses.fetch_add(1, std::memory_order_relaxed);
+	return FUseGuard(this);
+}
+
+void FShaderLibraryInstance::ReleaseUse()
+{
+	const int32 Previous = ActiveUses.fetch_sub(1, std::memory_order_release);
+	check(Previous > 0);
+}
+
+bool FShaderLibraryInstance::CanTeardown() const
+{
+	return ActiveUses.load(std::memory_order_acquire) == 0;
+}
 
 FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps)
 {
@@ -242,11 +286,15 @@ int32 FShaderLibraryInstance::GetNumShadersForShaderMap(int32 ShaderMapIndex) co
 
 // Deliberately does not take the FPreloadShaderResult shortcut below: the caller's FShaderPipelineCacheArchive
 // tracks its own releases by shader hash, so skipping the backend here would need matching bookkeeping there.
-void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
+bool FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 {
 	SCOPED_LOADTIMER(FShaderLibraryInstance_PreloadShader);
 	FGraphEventArray PreloadCompletionEvents;
-	Library->PreloadShader(ShaderIndex, PreloadCompletionEvents);
+	// Native libraries return false for "unsupported"; only archives fail for real (chunk pins).
+	if (Library->PreloadShader(ShaderIndex, PreloadCompletionEvents) == false && !Library->IsNativeLibrary())
+	{
+		return false;
+	}
 	if (Ar && PreloadCompletionEvents.Num() > 0)
 	{
 		FExternalReadCallback ExternalReadCallback = [this, PreloadCompletionEvents = MoveTemp(PreloadCompletionEvents)](double RemainingTime)
@@ -255,6 +303,7 @@ void FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FArchive* Ar)
 			};
 		Ar->AttachExternalReadDependency(ExternalReadCallback);
 	}
+	return true;
 }
 
 FShaderLibraryInstance::FPreloadShaderResult FShaderLibraryInstance::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
@@ -302,6 +351,21 @@ bool FShaderLibraryInstance::IsShaderMapResourceResolved(int32 ShaderMapIndex) c
 	return !bRequireResolvedShaderMaps || Library->IsShaderMapResolved(ShaderMapIndex);
 }
 
+bool FShaderLibraryInstance::TryAcquireShaderMapChunkPins(int32 ShaderMapIndex, FIoChunkPinsHandle& OutPins) const
+{
+	if (!bRequireResolvedShaderMaps)
+	{
+		return true;
+	}
+
+	TArray<FIoChunkId, TInlineAllocator<16>> ChunkIds;
+	Library->ResolveShaderMap(ShaderMapIndex, [&ChunkIds](const FIoChunkId& ChunkId)
+	{
+		ChunkIds.AddUnique(ChunkId);
+	});
+	return FCoreInternalDelegates::TryAcquireIoChunkPins(ChunkIds, OutPins);
+}
+
 TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(int32 ShaderMapIndex, FArchive* Ar)
 {
 	if (!IsShaderMapResourceResolved(ShaderMapIndex))
@@ -318,7 +382,12 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(
 		bExistingResource = (PrevResource != nullptr);
 		if (!PrevResource)
 		{
-			Resources[ShaderMapIndex] = new FShaderMapResource_SharedCode(this, ShaderMapIndex);
+			FIoChunkPinsHandle ChunkPins;
+			if (!TryAcquireShaderMapChunkPins(ShaderMapIndex, ChunkPins))
+			{
+				return nullptr;
+			}
+			Resources[ShaderMapIndex] = new FShaderMapResource_SharedCode(this, ShaderMapIndex, MoveTemp(ChunkPins));
 			OutResource = Resources[ShaderMapIndex];
 			bPreload = FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime();
 		}
@@ -515,7 +584,12 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPacka
 	FShaderMapResource_SharedCode*& Resource = Resources[ShaderMapIndex];
 	if (!Resource)
 	{
-		Resource = new FShaderMapResource_SharedCode(this, ShaderMapIndex);
+		FIoChunkPinsHandle ChunkPins;
+		if (!TryAcquireShaderMapChunkPins(ShaderMapIndex, ChunkPins))
+		{
+			return nullptr;
+		}
+		Resource = new FShaderMapResource_SharedCode(this, ShaderMapIndex, MoveTemp(ChunkPins));
 		if (UE::ShaderLibrary::Private::GPreloadShaderMaps)
 		{
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH

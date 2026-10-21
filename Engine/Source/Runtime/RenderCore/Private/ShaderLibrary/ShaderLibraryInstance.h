@@ -29,6 +29,26 @@ public:
 		bool bAcquiredPreloadReference = false;
 	};
 
+	class FUseGuard
+	{
+	public:
+		FUseGuard() = default;
+		~FUseGuard();
+		FUseGuard(FUseGuard&& Other);
+		FUseGuard& operator=(FUseGuard&& Other);
+		FUseGuard(const FUseGuard&) = delete;
+		FUseGuard& operator=(const FUseGuard&) = delete;
+
+		FShaderLibraryInstance* Get() const { return Instance; }
+		FShaderLibraryInstance* operator->() const { return Instance; }
+		explicit operator bool() const { return Instance != nullptr; }
+
+	private:
+		friend class FShaderLibraryInstance;
+		explicit FUseGuard(FShaderLibraryInstance* InInstance) : Instance(InInstance) {}
+		FShaderLibraryInstance* Instance = nullptr;
+	};
+
 	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps = false);
 
 	~FShaderLibraryInstance();
@@ -43,7 +63,7 @@ public:
 
 	int32 GetNumShadersForShaderMap(int32 ShaderMapIndex) const;
 
-	void PreloadShader(int32 ShaderIndex, FArchive* Ar);
+	bool PreloadShader(int32 ShaderIndex, FArchive* Ar);
 
 	FPreloadShaderResult PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents);
 
@@ -78,9 +98,15 @@ public:
 
 	/** Returns whether the specified shadermap in this library instance is considered resolved. Always true for shader libraries that represent non-IAD containers. */
 	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
+	bool TryAcquireShaderMapChunkPins(int32 ShaderMapIndex, FIoChunkPinsHandle& OutPins) const;
 
 	/** Returns true if any FShaderMapResource owned by this instance has at least one FRHIShader created. */
 	bool HasAnyShaderRHICreated() const;
+	bool CanTeardown() const;
+	int32 GetNumActiveUses() const { return ActiveUses.load(std::memory_order_relaxed); }
+
+	/** Call only under the owning library's ComponentsMutex, so teardown cannot race the acquire. */
+	FUseGuard AcquireUse();
 
 public:
 	FRHIShaderLibraryRef Library;
@@ -89,6 +115,8 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FShaderPreloadOwnershipTest;
 #endif
+
+	void ReleaseUse();
 
 	static const int32 NumShaderLocks = 32;
 
@@ -105,6 +133,8 @@ private:
 	/** Locks that guard access to particular shader buckets. */
 	FRWLock ShaderLocks[NumShaderLocks];
 	FRWLock ResourceLock;
+
+	std::atomic_int32_t ActiveUses = 0;
 
 	/** Folder the library was created from (doesn't matter for IoStore-based libraries) */
 	FString ShaderCodeDirectory;

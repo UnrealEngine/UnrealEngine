@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderCodeArchive.h"
+#include "Misc/CoreDelegatesInternal.h"
 #include "IShaderRuntimeMaterializer.h"
 #include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
 #include "ShaderRuntimeRegistry.h"
@@ -2781,12 +2782,16 @@ FIoStoreShaderCodeArchive::~FIoStoreShaderCodeArchive()
 
 void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 {
-	// Release shader group data now since the backing IoStore memory is about to be unmounted.
+	// Release unpinned shader group data now since the backing IoStore memory is about to be unmounted.
 	// The preload entries themselves are kept alive and will be cleaned up in Teardown().
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
 	for (TMap<int32, FShaderGroupPreloadEntry*>::TIterator Iter(PreloadedShaderGroups); Iter; ++Iter)
 	{
-		Iter.Value()->ShaderGroupData.Reset();
+		FShaderGroupPreloadEntry* PreloadEntry = Iter.Value();
+		if (!PreloadEntry->ChunkPins.IsValid())
+		{
+			PreloadEntry->ShaderGroupData.Reset();
+		}
 	}
 }
 
@@ -2846,10 +2851,49 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 	FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr)
 {
 	// should be called within LLMTag::Shaders scope
+	// Mirrors the kick and re-kick conditions below.
+	auto NeedsIoRequest = [](const FShaderGroupPreloadEntry& Entry)
+	{
+		if (!Entry.ShaderGroupData)
+		{
+			return true;
+		}
+#if USE_MMAPPED_SHADERARCHIVE
+		if (Entry.ShaderGroupData->MappedRegionStatus.IsOk())
+		{
+			return false;
+		}
+#endif
+		return Entry.ShaderGroupData->IoRequest.Status() == FIoStatus::Invalid
+			|| (Entry.PreloadEvent.IsValid() && Entry.PreloadEvent->IsCompleted() && Entry.ShaderGroupData->IoRequest.GetResult() == nullptr);
+	};
+
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
+
+	// Pin before a load starts; on failure no entry is created.
+	FIoChunkPinsHandle ChunkPins;
+	FShaderGroupPreloadEntry** ExistingEntry = PreloadedShaderGroups.Find(ShaderGroupIndex);
+	if (!ExistingEntry || (!(*ExistingEntry)->ChunkPins.IsValid() && NeedsIoRequest(**ExistingEntry)))
+	{
+		const FIoChunkId& ChunkId = Header.ShaderGroupIoHashes[ShaderGroupIndex];
+		if (!FCoreInternalDelegates::TryAcquireIoChunkPins(MakeArrayView(&ChunkId, 1), ChunkPins))
+		{
+			return false;
+		}
+	}
+
 	FShaderGroupPreloadEntry& PreloadEntry = *FindOrAddPreloadEntry(ShaderGroupIndex);
 	checkf(!PreloadEntry.bNeverToBePreloaded, TEXT("We are preloading a shader group (index=%d) that shouldn't be preloaded in this run (e.g. raytracing shaders on D3D11)."), ShaderGroupIndex);
 
+	if (!PreloadEntry.ShaderGroupData)
+	{
+		PreloadEntry.ShaderGroupData = MakeShared<FShaderGroupData>();
+		PreloadEntry.PreloadEvent.SafeRelease();
+	}
+	if (ChunkPins.IsValid())
+	{
+		PreloadEntry.ChunkPins = MoveTemp(ChunkPins);
+	}
 	const uint32 NumRefs = PreloadEntry.NumRefs++;
 #if UE_SCA_DEBUG_PRELOADING
 	FString AppendInfo = FString::Printf(TEXT("PreloadShaderGroup: NumRefs %d -> %d    CallsiteInfo: %s\n"),
@@ -2900,13 +2944,17 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 	{
 		KickOffIoRequest();
 
-		uint32 ShaderGroupSize = Header.ShaderGroupEntries[ShaderGroupIndex].CompressedSize + sizeof(FShaderGroupPreloadEntry);
+		if (!PreloadEntry.bPreloadMemoryCounted)
+		{
+			PreloadEntry.bPreloadMemoryCounted = 1;
+			uint32 ShaderGroupSize = Header.ShaderGroupEntries[ShaderGroupIndex].CompressedSize + sizeof(FShaderGroupPreloadEntry);
 
-		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderGroupSize);
+			INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderGroupSize);
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING) 
-		TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
-		CsvStatPreloadedShaderMB->Add((float)ShaderGroupSize / (1024.0f * 1024.0f));
+			TCsvPersistentCustomStat<float>* CsvStatPreloadedShaderMB = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatFloat(TEXT("PreloadedShaderMB"), CSV_CATEGORY_INDEX(Shaders));
+			CsvStatPreloadedShaderMB->Add((float)ShaderGroupSize / (1024.0f * 1024.0f));
 #endif
+		}
 	}
 	else if (PreloadEntry.PreloadEvent.IsValid() && PreloadEntry.PreloadEvent->IsCompleted() && PreloadEntry.ShaderGroupData->IoRequest.GetResult() == nullptr
 #if USE_MMAPPED_SHADERARCHIVE
@@ -3024,18 +3072,19 @@ bool FIoStoreShaderCodeArchive::GroupOnlyContainsRaytracingShaders(int32 ShaderG
 	return true;
 }
 
-bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents)
+bool FIoStoreShaderCodeArchive::PreloadShaderMapGroups(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents,
+#if UE_SCA_DEBUG_PRELOADING
+	const FString& CallsiteInfo,
+#endif
+	FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr)
 {
-	LLM_SCOPE(ELLMTag::Shaders);
-	TRACE_IOSTORE_METADATA_SCOPE_TAG(*LibraryName);
 	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
 
-#if UE_SCA_DEBUG_PRELOADING
-	FString Callsite = FString::Printf(TEXT("PreloadShaderMap %d"), ShaderMapIndex);
-#endif
-	for (uint32 i = 0u; i < ShaderMapEntry.NumShaders; ++i)
+	// One group ref per successful iteration, skipped and repeated groups included.
+	uint32 NumAcquiredShaders = 0;
+	for (; NumAcquiredShaders < ShaderMapEntry.NumShaders; ++NumAcquiredShaders)
 	{
-		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i];
+		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + NumAcquiredShaders];
 		const int32 ShaderGroupIndex = GetGroupIndexForShader(ShaderIndex);
 
 #if RHI_RAYTRACING
@@ -3043,7 +3092,7 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 		{
 			MarkPreloadEntrySkipped(ShaderGroupIndex
 #if UE_SCA_DEBUG_PRELOADING
-				, Callsite
+				, CallsiteInfo
 #endif
 			);
 			continue;
@@ -3052,14 +3101,47 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 
 		// only shaders we actually want to preload should be marked as such, not just everything in the group
 		DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
-		PreloadShaderGroup(ShaderGroupIndex, OutCompletionEvents
+		if (!PreloadShaderGroup(ShaderGroupIndex, OutCompletionEvents
 #if UE_SCA_DEBUG_PRELOADING
-			, Callsite
+			, CallsiteInfo
 #endif
-		);
+			, AttachShaderReadRequestFuncPtr))
+		{
+			break;
+		}
 	}
 
-	return true;
+	const bool bSuccess = NumAcquiredShaders == ShaderMapEntry.NumShaders;
+	if (!bSuccess)
+	{
+		// RecordShaderMapPreload owes no releases on failure, so unwind the successful prefix.
+		for (uint32 i = 0; i < NumAcquiredShaders; ++i)
+		{
+			const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i];
+			ReleasePreloadEntry(GetGroupIndexForShader(ShaderIndex)
+#if UE_SCA_DEBUG_PRELOADING
+				, CallsiteInfo
+#endif
+			);
+		}
+	}
+
+	return bSuccess;
+}
+
+bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents)
+{
+	LLM_SCOPE(ELLMTag::Shaders);
+	TRACE_IOSTORE_METADATA_SCOPE_TAG(*LibraryName);
+
+#if UE_SCA_DEBUG_PRELOADING
+	FString Callsite = FString::Printf(TEXT("PreloadShaderMap %d"), ShaderMapIndex);
+#endif
+	return PreloadShaderMapGroups(ShaderMapIndex, OutCompletionEvents
+#if UE_SCA_DEBUG_PRELOADING
+		, Callsite
+#endif
+	);
 }
 
 bool FIoStoreShaderCodeArchive::ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const
@@ -3088,39 +3170,16 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FCoreDele
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 	TRACE_IOSTORE_METADATA_SCOPE_TAG(*LibraryName);
-	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
 
 	FGraphEventArray Dummy;
 #if UE_SCA_DEBUG_PRELOADING
 	FString Callsite = FString::Printf(TEXT("PreloadShaderMap(AttachShaderReadRequestFunc) %d"), ShaderMapIndex);
 #endif
-	for (uint32 i = 0u; i < ShaderMapEntry.NumShaders; ++i)
-	{
-		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i];
-		const int32 ShaderGroupIndex = GetGroupIndexForShader(ShaderIndex);
-
-#if RHI_RAYTRACING
-		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && GroupOnlyContainsRaytracingShaders(ShaderGroupIndex))
-		{
-			MarkPreloadEntrySkipped(ShaderGroupIndex
+	return PreloadShaderMapGroups(ShaderMapIndex, Dummy,
 #if UE_SCA_DEBUG_PRELOADING
-				, Callsite
+		Callsite,
 #endif
-			);
-			continue;
-		}
-#endif
-
-		// only shaders we actually want to preload should be marked as such, not just everything in the group
-		DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
-		PreloadShaderGroup(ShaderGroupIndex, Dummy, 
-#if UE_SCA_DEBUG_PRELOADING
-			Callsite,
-#endif
-			&AttachShaderReadRequestFunc);
-	}
-
-	return true;
+		&AttachShaderReadRequestFunc);
 }
 
 void FIoStoreShaderCodeArchive::ReleasePreloadEntry(int32 ShaderGroupIndex
@@ -3259,27 +3318,57 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 #if UE_SCA_DEBUG_PRELOADING
 	FString Callsite = FString::Printf(TEXT("CreateShader %d"), ShaderIndex);
 #endif
-	PreloadShaderGroup(GroupIndex, Dummy
+	if (!PreloadShaderGroup(GroupIndex, Dummy
 #if UE_SCA_DEBUG_PRELOADING
 		, Callsite
 #endif
-	);
+	))
+	{
+		UE_CLOGF(!bRequired, LogShaderLibrary, Warning,
+			"FIoStoreShaderCodeArchive::CreateShader is unable to preload the shader group for an optional shader. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls'",
+			*GetName(), *Header.ShaderHashes[ShaderIndex].ToString(), ShaderEntry.Frequency, GroupIndex,
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]));
+		UE_CLOGF(bRequired, LogShaderLibrary, Fatal,
+			"FIoStoreShaderCodeArchive::CreateShader is unable to preload the shader group for a required shader. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls'",
+			*GetName(), *Header.ShaderHashes[ShaderIndex].ToString(), ShaderEntry.Frequency, GroupIndex,
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]));
+		return Shader;
+	}
 
+	// Snapshot data and wait event from the same load.
 	FShaderGroupPreloadEntry* PreloadEntryPtr;
+	TSharedPtr<FShaderGroupData> ShaderGroupData;
+	FGraphEventRef Event;
 	{
 		FReadScopeLock Lock(PreloadedShaderGroupsLock);
 		PreloadEntryPtr = FindExistingPreloadEntry(GroupIndex);
+		ShaderGroupData = PreloadEntryPtr->ShaderGroupData;
+		Event = PreloadEntryPtr->PreloadEvent;
 	}
+
+	if (UNLIKELY(!ShaderGroupData))
+	{
+		UE_CLOGF(bRequired, LogShaderLibrary, Fatal,
+			"FIoStoreShaderCodeArchive::CreateShader lost the shader group data for a required shader. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls'",
+			*GetName(), *Header.ShaderHashes[ShaderIndex].ToString(), ShaderEntry.Frequency, GroupIndex,
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]));
+		ReleasePreloadEntry(GroupIndex
+#if UE_SCA_DEBUG_PRELOADING
+			, Callsite
+#endif
+		);
+		return Shader;
+	}
+
 #if USE_MMAPPED_SHADERARCHIVE
-	if (!PreloadEntryPtr->ShaderGroupData->MappedRegionStatus.IsOk())
+	if (!ShaderGroupData->MappedRegionStatus.IsOk())
 #endif
 	{
 		// raise the prio if still ongoing
-		if (!PreloadEntryPtr->ShaderGroupData->IoRequest.Status().IsCompleted())
+		if (!ShaderGroupData->IoRequest.Status().IsCompleted())
 		{
-			PreloadEntryPtr->ShaderGroupData->IoRequest.UpdatePriority(IoDispatcherPriority_Max);
+			ShaderGroupData->IoRequest.UpdatePriority(IoDispatcherPriority_Max);
 		}
-		FGraphEventRef Event = PreloadEntryPtr->PreloadEvent;
 		
 		bool bMissedPreLoaded = false;
 		const bool bNeededToWait = Event.IsValid() && !Event->IsComplete();
@@ -3323,7 +3412,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 #endif
 
 		// If we get here log information, but if the shader isn't required, return. Otherwise continue on and crash
-		if (bSimulateFailure || UNLIKELY(PreloadEntryPtr->ShaderGroupData->IoRequest.GetResult() == nullptr))
+		if (bSimulateFailure || UNLIKELY(ShaderGroupData->IoRequest.GetResult() == nullptr))
 		{
 			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there %s. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
 				bRequired ? "when we need it, about to crash" : "and not required",
@@ -3334,7 +3423,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 				*LexToString(Header.ShaderGroupIoHashes[GroupIndex]),
 				PreloadEntryPtr->FramePreloadStarted,
 				GFrameNumber,
-				PreloadEntryPtr->PreloadEvent.IsValid() ? (PreloadEntryPtr->PreloadEvent->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
+				Event.IsValid() ? (Event->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
 				);
 			if (!bRequired)
 			{
@@ -3351,22 +3440,22 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	const uint8* ShaderCode = nullptr;
 	uint32 DataSize = 0;
 #if USE_MMAPPED_SHADERARCHIVE
-	if (PreloadEntryPtr->ShaderGroupData->MappedRegionStatus.IsOk())
+	if (ShaderGroupData->MappedRegionStatus.IsOk())
 	{
-		IMappedFileRegion* MappedFileRegion = PreloadEntryPtr->ShaderGroupData->MappedRegionStatus.ValueOrDie().MappedFileRegion;
+		IMappedFileRegion* MappedFileRegion = ShaderGroupData->MappedRegionStatus.ValueOrDie().MappedFileRegion;
 		ShaderCode = MappedFileRegion->GetMappedPtr();
 		DataSize = MappedFileRegion->GetMappedSize();
 	}
 	else
 #endif
 	{
-		const FIoBuffer& IoBuffer = PreloadEntryPtr->ShaderGroupData->IoRequest.GetResultOrDie();
+		const FIoBuffer& IoBuffer = ShaderGroupData->IoRequest.GetResultOrDie();
 		ShaderCode = IoBuffer.Data();
 		DataSize = IoBuffer.DataSize();
 		
 		// Verbose logging from what IoDispatcher backend this shader chunk was loaded. If this is null, GetResultOrDie() will have already crashed.
 		UE_LOGF(LogShaderLibrary, VeryVerbose, "Received shader chunk '%ls' in library '%ls' from '%ls'",
-			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(PreloadEntryPtr->ShaderGroupData->IoRequest));
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(ShaderGroupData->IoRequest));
 	}
 	
 	FMemStackBase& MemStack = FMemStack::Get();
@@ -3422,7 +3511,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		ShaderSize = MaterializedData.Num();
 	}
 	
-	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderSize, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
+	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderSize, ShaderIndex, &ShaderGroupData]() -> FRHICreateShaderDesc
 	{
 		if (IsGroupCompressed)
 		{
@@ -3431,7 +3520,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		OnShaderGroupDataOwnerCreated();
 		return FRHICreateShaderDesc(
 			MakeArrayView(ShaderCode, ShaderSize),
-			[this, ShaderGroupDataSharedPtr = PreloadEntryPtr->ShaderGroupData](void*)
+			[this, ShaderGroupDataSharedPtr = ShaderGroupData](void*)
 			{
 				// ShaderGroupDataSharedPtr will be released when this lambda is destroyed
 				OnShaderGroupDataOwnerReleased();

@@ -3,6 +3,7 @@
 #include "Shaders/MetalIoStoreShaderCodeArchive.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
+#include "Misc/CoreDelegatesInternal.h"
 #if METAL_RHI_RAYTRACING
 #include "Shaders/Types/MetalRayShader.h"
 #endif
@@ -100,7 +101,11 @@ void FMetalIoStoreShaderCodeArchive::ReleaseMetalObjectsAndWait()
 void FMetalIoStoreShaderCodeArchive::OnCloseShaderCode()
 {
 	FIoStoreShaderCodeArchive::OnCloseShaderCode();
-	ReleaseMetalObjectsAndWait();
+	// With pins, shaders are still created and used after close and need their MTLLibrary for MTLFunctions; released in Teardown
+	if (!FCoreInternalDelegates::AreIoChunkPinsEnabled())
+	{
+		ReleaseMetalObjectsAndWait();
+	}
 }
 
 void FMetalIoStoreShaderCodeArchive::Teardown()

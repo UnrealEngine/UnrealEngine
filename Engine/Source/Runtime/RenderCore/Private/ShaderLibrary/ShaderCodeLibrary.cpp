@@ -348,8 +348,8 @@ namespace UE::ShaderLibrary::Private
 		bool OpenShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId, int32 Priority = 0);
 		void CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId);
 		void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
-		FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
-		FShaderLibraryInstance* FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex);
+		FShaderLibraryInstance::FUseGuard FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
+		FShaderLibraryInstance::FUseGuard FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex);
 		uint32 GetShaderCount();
 #if UE_SHADERLIB_WITH_INTROSPECTION
 		void DumpLibraryContents(const FString& Prefix);
@@ -359,7 +359,7 @@ namespace UE::ShaderLibrary::Private
 	/** Shared so readers holding a reference across the unlocked window survive a concurrent CloseLibrary; ThreadSafe because refs are taken and dropped on worker threads. */
 	using FNamedShaderLibraryPtr = TSharedPtr<FNamedShaderLibrary, ESPMode::ThreadSafe>;
 
-	/** Synchronously destroys any shader library instances waiting in the deferred deleter. With bLeakFurtherReleases, anything enqueued afterwards is leaked instead of queued. Game thread only. */
+	/** Destroys idle instances waiting in the deferred deleter, leaks ones still in use. With bLeakFurtherReleases, anything enqueued afterwards is leaked instead of queued. Game thread only. */
 	void FlushShaderLibraryInstanceReleases(bool bLeakFurtherReleases = false);
 } // UE::ShaderLibrary::Private
 
@@ -1707,34 +1707,34 @@ public:
 		}
 	}
 
-	FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
+	FShaderLibraryInstance::FUseGuard FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
 		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
-			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex, SkipLibraryInstance);
+			FShaderLibraryInstance::FUseGuard Instance = NamedLibraryPair.Value->FindShaderLibraryForShaderMap(Hash, OutShaderMapIndex, SkipLibraryInstance);
 			if (Instance)
 			{
 				return Instance;
 			}
 		}
-		return nullptr;
+		return FShaderLibraryInstance::FUseGuard();
 	}
 
-	FShaderLibraryInstance* FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
+	FShaderLibraryInstance::FUseGuard FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
 		for (TTuple<FString, UE::ShaderLibrary::Private::FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
 		{
-			FShaderLibraryInstance* Instance = NamedLibraryPair.Value->FindShaderLibraryForShader(Hash, OutShaderIndex);
+			FShaderLibraryInstance::FUseGuard Instance = NamedLibraryPair.Value->FindShaderLibraryForShader(Hash, OutShaderIndex);
 			if (Instance)
 			{
 				return Instance;
 			}
 		}
-		return nullptr;
+		return FShaderLibraryInstance::FUseGuard();
 	}
 
 	static bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime)
@@ -1761,7 +1761,7 @@ public:
 	TRefCountPtr<FShaderMapResource_SharedCode> LoadResource(const FShaderHash& Hash, FArchive* Ar)
 	{
 		int32 ShaderMapIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(Hash, ShaderMapIndex);
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShaderMap(Hash, ShaderMapIndex);
 		if (LibraryInstance)
 		{
 			SCOPED_LOADTIMER(LoadShaderResource_Internal);
@@ -1806,7 +1806,7 @@ public:
 	TRefCountPtr<FRHIShader> CreateShader(EShaderFrequency Frequency, const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
 		if (LibraryInstance)
 		{
 			TRefCountPtr<FRHIShader> Shader = LibraryInstance->GetOrCreateShader(ShaderIndex);
@@ -1819,11 +1819,10 @@ public:
 	bool PreloadShader(const FShaderHash& Hash, FArchive* Ar)
 	{
 		int32 ShaderIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
 		if (LibraryInstance)
 		{
-			LibraryInstance->PreloadShader(ShaderIndex, Ar);
-			return true;
+			return LibraryInstance->PreloadShader(ShaderIndex, Ar);
 		}
 		return false;
 	}
@@ -1831,7 +1830,7 @@ public:
 	bool ReleasePreloadedShader(const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
 		if (LibraryInstance)
 		{
 			LibraryInstance->ReleasePreloadedShader(ShaderIndex);
@@ -1843,15 +1842,15 @@ public:
 	bool ContainsShaderCode(const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
-		return LibraryInstance != nullptr;
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
+		return !!LibraryInstance;
 	}
 	
 	bool ContainsShaderCode(const FShaderHash& Hash, const FString& LogicalLibraryName)
 	{
 		int32 ShaderIndex = INDEX_NONE;
-		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
-		return LibraryInstance != nullptr && LibraryInstance->Library->GetName() == LogicalLibraryName;
+		FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
+		return LibraryInstance && LibraryInstance->Library->GetName() == LogicalLibraryName;
 	}
 
 #if WITH_EDITOR
@@ -2484,7 +2483,7 @@ public:
 		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
 			int32 ShaderMapIndex;
-			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
+			FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
 			if (LibraryInstance)
 			{
 				TRefCountPtr<FShaderMapResource_SharedCode> Resource = LibraryInstance->PreloadPackageShaderMap(ShaderMapIndex, AttachShaderReadRequestFunc);
@@ -2535,10 +2534,9 @@ public:
 
 		// Find new shader library for this resource.
 		int32 NewShaderMapIndex = INDEX_NONE;
-		if (FShaderLibraryInstance* NewLibraryInstance = FindShaderLibraryForShaderMap(Resource->GetShaderMapHash(), NewShaderMapIndex, Resource->LibraryInstance))
+		if (FShaderLibraryInstance::FUseGuard NewLibraryInstance = FindShaderLibraryForShaderMap(Resource->GetShaderMapHash(), NewShaderMapIndex, Resource->LibraryInstance))
 		{
-			Resource->AssignToNewShaderLibrary(NewLibraryInstance, NewShaderMapIndex);
-			return true;
+			return Resource->AssignToNewShaderLibrary(NewLibraryInstance.Get(), NewShaderMapIndex);
 		}
 		return false;
 	}
@@ -3397,7 +3395,7 @@ class FDeferredShaderLibraryInstanceDeleter
 			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FDeferredShaderLibraryInstanceDeleter"), 0.0f, [this](float)
 			{
 				Drain(true /* bAllowRenderStateRecreate */);
-				return false;
+				return true;
 			});
 		}
 	}
@@ -3444,18 +3442,38 @@ public:
 		ComponentsEnqueuedForRelease.Append(MoveTemp(InComponents));
 	}
 
-	void Drain(bool bAllowRenderStateRecreate, bool bLeakFurtherEnqueues = false)
+	// false: shutdown flush, leaks in-use instances and returns their count.
+	int32 Drain(bool bAllowRenderStateRecreate, bool bLeakFurtherEnqueues = false)
 	{
 		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
 		FScopeLock ScopeLock(&Lock);
 
-		if (!ComponentsEnqueuedForRelease.IsEmpty())
+		int32 NumLeaked = 0;
+		TArray<FShaderLibraryInstancePriorityPair> ComponentsReadyForRelease;
+		for (int32 Index = ComponentsEnqueuedForRelease.Num() - 1; Index >= 0; --Index)
+		{
+			if (ComponentsEnqueuedForRelease[Index].Value->CanTeardown())
+			{
+				ComponentsReadyForRelease.Add(MoveTemp(ComponentsEnqueuedForRelease[Index]));
+				ComponentsEnqueuedForRelease.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+			}
+			else if (!bAllowRenderStateRecreate)
+			{
+				const FShaderLibraryInstance* Inst = ComponentsEnqueuedForRelease[Index].Value.Release();
+				UE_LOGF(LogShaderLibrary, Warning, "Leaking shader library instance '%ls' (ChunkId=%d, ActiveUses=%d) still in use at shutdown",
+					*Inst->Library->GetName(), Inst->GetChunkId(), Inst->GetNumActiveUses());
+				ComponentsEnqueuedForRelease.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+				++NumLeaked;
+			}
+		}
+
+		if (!ComponentsReadyForRelease.IsEmpty())
 		{
 			// See whether the upcoming destruction could destroy any FRHIShaders.
 			bool bAnyShaderWillBeDestroyed = false;
 			if (bAllowRenderStateRecreate)
 			{
-				for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsEnqueuedForRelease)
+				for (const FShaderLibraryInstancePriorityPair& Pair : ComponentsReadyForRelease)
 				{
 					if (const FShaderLibraryInstance* Inst = Pair.Value.Get())
 					{
@@ -3468,9 +3486,9 @@ public:
 				}
 			}
 
-			auto DoUnload = [this]()
+			auto DoUnload = [&ComponentsReadyForRelease]()
 			{
-				ComponentsEnqueuedForRelease.Reset();
+				ComponentsReadyForRelease.Reset();
 			};
 
 			if (bAnyShaderWillBeDestroyed && UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate)
@@ -3486,13 +3504,15 @@ public:
 		// Set under the same lock as the drain above, so no enqueue can land between the two.
 		bLeakEnqueues |= bLeakFurtherEnqueues;
 
-		// Unregister so idle frames cost nothing; the next enqueue registers again. The handle is cleared under Lock so an enqueue racing this drain re-registers.
+		// Unregister once nothing is pending so idle frames cost nothing; the next enqueue registers again. The handle is cleared under Lock so an enqueue racing this drain re-registers.
 		// RemoveTicker only blocks while another thread runs the delegate, and both the core ticker and Drain run on the game thread.
-		if (TickerHandle.IsValid())
+		if (ComponentsEnqueuedForRelease.IsEmpty() && TickerHandle.IsValid())
 		{
 			FTSTicker::RemoveTicker(TickerHandle);
 			TickerHandle.Reset();
 		}
+
+		return NumLeaked;
 	}
 
 	static FDeferredShaderLibraryInstanceDeleter& Get()
@@ -3504,7 +3524,9 @@ public:
 
 void UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases(bool bLeakFurtherReleases)
 {
-	FDeferredShaderLibraryInstanceDeleter::Get().Drain(false /* bAllowRenderStateRecreate */, bLeakFurtherReleases);
+	const int32 NumLeaked = FDeferredShaderLibraryInstanceDeleter::Get().Drain(false /* bAllowRenderStateRecreate */, bLeakFurtherReleases);
+	// Leftovers mean a library lookup raced shutdown.
+	ensureMsgf(bLeakFurtherReleases || NumLeaked == 0, TEXT("%d shader library instance(s) still in use at shutdown, leaked"), NumLeaked);
 }
 
 // FNamedShaderLibrary methods
@@ -3705,7 +3727,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithSh
 	}
 }
 
-FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
+FShaderLibraryInstance::FUseGuard UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
@@ -3717,14 +3739,14 @@ FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindSha
 			if (ShaderMapIndex != INDEX_NONE)
 			{
 				OutShaderMapIndex = ShaderMapIndex;
-				return Instance.Value.Get();
+				return Instance.Value->AcquireUse();
 			}
 		}
 	}
-	return nullptr;
+	return FShaderLibraryInstance::FUseGuard();
 }
 
-FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
+FShaderLibraryInstance::FUseGuard UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
@@ -3734,10 +3756,10 @@ FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindSha
 		if (ShaderIndex != INDEX_NONE)
 		{
 			OutShaderIndex = ShaderIndex;
-			return Instance.Value.Get();
+			return Instance.Value->AcquireUse();
 		}
 	}
-	return nullptr;
+	return FShaderLibraryInstance::FUseGuard();
 }
 
 uint32 UE::ShaderLibrary::Private::FNamedShaderLibrary::GetShaderCount(void)

@@ -49,6 +49,7 @@
 #include "OnDemandHttpIoDispatcherBackend.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandContentInstaller.h"
+#include "OnDemandMisc.h"
 #include "OnDemandPackageStoreBackend.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
@@ -858,19 +859,33 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 		{
 			if (Container->MountId == MountId)
 			{
-				ensureMsgf(Container->IsReferenced() == false,
-					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"),
-					*Container->Name(), *Container->MountId);
+				// Shader refs are expected here.
+				int32 NumReferencedNonShaderChunks = 0;
+				if (Container->IsReferenced())
+				{
+					for (int32 Idx = 0, Num = Container->ChunkIds.Num(); Idx < Num; ++Idx)
+					{
+						const EIoChunkType ChunkType = Container->ChunkIds[Idx].GetChunkType();
+						if (ChunkType != EIoChunkType::ShaderCode && ChunkType != EIoChunkType::ShaderCodeLibrary && Container->IsReferenced(Idx))
+						{
+							++NumReferencedNonShaderChunks;
+						}
+					}
+				}
 
-				UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting container, ContainerName='%ls', MountId='%ls'",
-					*Container->Name(), *Container->MountId);
+				UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting container, ContainerName='%ls', MountId='%ls', ReferencedNonShaderChunks=%d",
+					*Container->Name(), *Container->MountId, NumReferencedNonShaderChunks);
 
+				// Content and pin handles may still reference its chunks
+				UnmountedContainers.Emplace(Container);
 				bRemoved = true;
 				return true;
 			}
 
 			return false;
 		}));
+
+		UnmountedContainers.RemoveAllSwap([](const FWeakOnDemandContainer& Container) { return !Container.IsValid(); });
 
 		if (bRemoved && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
 		{
@@ -1077,33 +1092,165 @@ FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& Chu
 
 FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode)
 {
-	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+	FSharedOnDemandContainer Container;
+	int32 EntryIndex = INDEX_NONE;
+	ForEachInstalledChunkEntry(MakeArrayView(&ChunkId, 1),
+		[&Container, &EntryIndex, &OutErrorCode](const FIoChunkId&, EIoErrorCode ErrorCode, const FSharedOnDemandContainer& FoundContainer, int32 FoundEntryIndex)
+		{
+			OutErrorCode = ErrorCode;
+			Container = FoundContainer;
+			EntryIndex = FoundEntryIndex;
+			return true;
+		});
 
-	TSharedLock Lock(ContainerMutex);
-
-	for (FSharedOnDemandContainer& Container : Containers)
+	if (OutErrorCode == EIoErrorCode::Ok)
 	{
-		if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
-		{
-			continue;
-		}
+		return FOnDemandChunkInfo(Container, Container->ChunkEntries[EntryIndex]);
+	}
 
-		int32 EntryIndex = INDEX_NONE;
-		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId, &EntryIndex))
+	return FOnDemandChunkInfo();
+}
+
+void FOnDemandIoStore::ForEachInstalledChunkEntry(
+	TConstArrayView<FIoChunkId> ChunkIds,
+	TFunctionRef<bool(const FIoChunkId&, EIoErrorCode, const FSharedOnDemandContainer&, int32)> Visit) const
+{
+	auto FindEntry = [this](const FIoChunkId& ChunkId, FSharedOnDemandContainer& OutContainer, int32& OutEntryIndex) -> EIoErrorCode
+	{
+		const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+
+		bool bMountedEntry = false;
+		for (const FSharedOnDemandContainer& Container : Containers)
 		{
-			if (Container->IsReferenced(EntryIndex))
+			if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
 			{
-				OutErrorCode = EIoErrorCode::Ok;
-				return FOnDemandChunkInfo(Container, *Entry);
+				continue;
 			}
 
-			OutErrorCode = EIoErrorCode::NotInstalled;
-			return FOnDemandChunkInfo();
+			const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
+			if (EntryIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			if (Container->IsReferenced(EntryIndex))
+			{
+				OutContainer = Container;
+				OutEntryIndex = EntryIndex;
+				return EIoErrorCode::Ok;
+			}
+
+			bMountedEntry = true;
+			break;
+		}
+
+		// Fall back to referenced entries in unmounted containers
+		for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
+		{
+			FSharedOnDemandContainer Container = WeakContainer.Pin();
+			if (!Container.IsValid() || !Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand))
+			{
+				continue;
+			}
+
+			const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
+			if (EntryIndex != INDEX_NONE && Container->IsReferenced(EntryIndex))
+			{
+				OutContainer = MoveTemp(Container);
+				OutEntryIndex = EntryIndex;
+				return EIoErrorCode::Ok;
+			}
+		}
+
+		return bMountedEntry ? EIoErrorCode::NotInstalled : EIoErrorCode::UnknownChunkID;
+	};
+
+	TSharedLock Lock(ContainerMutex);
+	for (const FIoChunkId& ChunkId : ChunkIds)
+	{
+		FSharedOnDemandContainer Container;
+		int32 EntryIndex = INDEX_NONE;
+		const EIoErrorCode ErrorCode = FindEntry(ChunkId, Container, EntryIndex);
+		if (Visit(ChunkId, ErrorCode, Container, EntryIndex) == false)
+		{
+			break;
+		}
+	}
+}
+
+bool FOnDemandIoStore::TryAddInstalledChunkRefs(TConstArrayView<FIoChunkId> ChunkIds, FOnDemandResolvedChunkEntries& OutChunks)
+{
+#if !UE_BUILD_SHIPPING
+	// Not-installed chunks are passed to the extension outside the lock, as FOnDemandInstallCache::Resolve does
+	IOnDemandDevelopmentExtension* Ext = TryGetDevelopmentExtension();
+	const bool bHasDevExtension = Ext != nullptr;
+#else
+	const bool bHasDevExtension = false;
+#endif
+	TArray<FIoChunkId, TInlineAllocator<4>> NotInstalledChunkIds;
+
+	bool bFailed = false;
+	ForEachInstalledChunkEntry(ChunkIds,
+		[&bFailed, &NotInstalledChunkIds, &OutChunks, bHasDevExtension](const FIoChunkId& ChunkId, EIoErrorCode ErrorCode, const FSharedOnDemandContainer& Container, int32 EntryIndex)
+		{
+			if (ErrorCode == EIoErrorCode::Ok)
+			{
+				// Under the lock, atomic with Mount/Unmount
+				FOnDemandChunkInfoList& Entries = OutChunks.AddContainer(Container);
+				Entries.Add(EntryIndex);
+				if (Entries.TryAddRefs() == false)
+				{
+					// Released after lookup, roll back
+					bFailed = true;
+					return false;
+				}
+			}
+			else if (ErrorCode == EIoErrorCode::NotInstalled)
+			{
+				if (bHasDevExtension)
+				{
+					NotInstalledChunkIds.Add(ChunkId);
+					return true;
+				}
+				bFailed = true;
+				return false;
+			}
+			return true;
+		});
+
+	if (bFailed)
+	{
+		OutChunks.ReleaseRefsAndEmpty();
+		return false;
+	}
+
+#if !UE_BUILD_SHIPPING
+	// Chunks the extension defers to other backends are left unpinned
+	bool bNotInstalled = false;
+	for (const FIoChunkId& ChunkId : NotInstalledChunkIds)
+	{
+		TUtf8StringBuilder<128> Filename;
+		TStringBuilder<128> Sb;
+		FStringView PackageName = TryConvertChunkIdToPackageName(ChunkId, Filename, Sb);
+
+		if (Ext->GetUnreferencedIoChunkStatus(
+			ChunkId,
+			Filename.ToView(),
+			PackageName,
+			IsDevModeEnabled()) == EIoErrorCode::NotInstalled)
+		{
+			bNotInstalled = true;
 		}
 	}
 
-	OutErrorCode = EIoErrorCode::UnknownChunkID;
-	return FOnDemandChunkInfo();
+	if (bNotInstalled)
+	{
+		OutChunks.ReleaseRefsAndEmpty();
+		return false;
+	}
+#endif // !UE_BUILD_SHIPPING
+
+	return true;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -2265,6 +2412,15 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 				OutContainers.Add(Container);
 			}
 		}
+
+		// Also protect referenced chunks of unmounted containers
+		for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
+		{
+			if (FSharedOnDemandContainer Container = WeakContainer.Pin(); Container.IsValid() && EnumHasAnyFlags(Container->Flags, Flags))
+			{
+				OutContainers.Add(MoveTemp(Container));
+			}
+		}
 	}
 
 	for (FSharedOnDemandContainer& Container : OutContainers)
@@ -2332,59 +2488,72 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 
 	TSharedLock Lock(ContainerMutex);
 
+	auto Dump = [&FlagsSb](const FSharedOnDemandContainer& Container)
+		{
+			FlagsSb.Reset();
+			bool bFirst = true;
+
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+			{
+				FlagsSb << TEXT("StreamOnDemand");
+				bFirst = false;
+			}
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
+			{
+				if (!bFirst)
+				{
+					FlagsSb << TEXT(", ");
+				}
+
+				FlagsSb << TEXT("InstallOnDemand");
+				bFirst = false;
+			}
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted))
+			{
+				if (!bFirst)
+				{
+					FlagsSb << TEXT(", ");
+				}
+
+				FlagsSb << TEXT("Mounted");
+				bFirst = false;
+			}
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
+			{
+				if (!bFirst)
+				{
+					FlagsSb << TEXT(", ");
+				}
+
+				FlagsSb << TEXT("PendingEncryptionKey");
+				bFirst = false;
+			}
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
+			{
+				if (!bFirst)
+				{
+					FlagsSb << TEXT(", ");
+				}
+
+				FlagsSb << TEXT("PendingHostGroup");
+				bFirst = false;
+			}
+
+			UE_LOGFMT(LogIoStoreOnDemand, Display, "\t Container: {Name}, Flags: {Flags}", *Container->UniqueName(), FlagsSb);
+		};
+
 	UE_LOGF(LogIoStoreOnDemand, Display, "Containers:");
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
-		FlagsSb.Reset();
-		bool bFirst = true;
-
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+		Dump(Container);
+	}
+	UE_LOGF(LogIoStoreOnDemand, Display, "Unmounted containers:");
+	for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
+	{
+		if (FSharedOnDemandContainer Container = WeakContainer.Pin())
 		{
-			FlagsSb << TEXT("StreamOnDemand");
-			bFirst = false;
+			Dump(Container);
 		}
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
-		{
-			if (!bFirst)
-			{
-				FlagsSb << TEXT(", ");
-			}
-
-			FlagsSb << TEXT("InstallOnDemand");
-			bFirst = false;
-		}
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted))
-		{
-			if (!bFirst)
-			{
-				FlagsSb << TEXT(", ");
-			}
-
-			FlagsSb << TEXT("Mounted");
-			bFirst = false;
-		}
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
-		{
-			if (!bFirst)
-			{
-				FlagsSb << TEXT(", ");
-			}
-
-			FlagsSb << TEXT("PendingEncryptionKey");
-			bFirst = false;
-		}
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup))
-		{
-			if (!bFirst)
-			{
-				FlagsSb << TEXT(", ");
-			}
-
-			FlagsSb << TEXT("PendingHostGroup");
-			bFirst = false;
-		}
-
-		UE_LOGFMT(LogIoStoreOnDemand, Display, "\t Container: {Name}, Flags: {Flags}", *Container->UniqueName(), FlagsSb);
 	}
 }
 

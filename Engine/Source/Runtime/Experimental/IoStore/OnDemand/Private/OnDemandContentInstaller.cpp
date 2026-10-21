@@ -1142,7 +1142,7 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-uint32 FOnDemandContentInstaller::FRequest::NextSeqNo = 0;
+std::atomic<uint32> FOnDemandContentInstaller::FRequest::NextSeqNo{0};
 
 TOptional<UE::UnifiedError::FError> FOnDemandContentInstaller::FRequest::ConsumeError()
 {
@@ -1178,10 +1178,23 @@ FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore
 	, InstallerThread(MakeUnique<FInstallerThread>())
 {
 	FCoreDelegates::OnParentPreFork.AddRaw(this, &FOnDemandContentInstaller::OnParentPreFork);
+
+	// Without the install cache installs take no refs, so there is nothing to pin
+	if (IoStore.IsInstallCacheEnabled())
+	{
+		FCoreInternalDelegates::RegisterIoChunkPinProvider(
+			[this](TConstArrayView<FIoChunkId> ChunkIds, FIoChunkPinsHandle& OutPins)
+			{
+				return TryAcquireChunkPins(ChunkIds, OutPins);
+			});
+	}
 }
 
 FOnDemandContentInstaller::~FOnDemandContentInstaller()
 {
+	// Unconditional: a forked child can disable the install cache after construction
+	FCoreInternalDelegates::UnregisterIoChunkPinProvider();
+
 	Shutdown();
 
 	FCoreDelegates::OnParentPreFork.RemoveAll(this);
@@ -1309,6 +1322,41 @@ void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& C
 			}
 			TRACE_COUNTER_SUBTRACT(OnDemandContentHandleBytes, ResolvedChunks->GetAllocatedSize());
 		});
+}
+
+bool FOnDemandContentInstaller::TryAcquireChunkPins(TConstArrayView<FIoChunkId> ChunkIds, TSharedPtr<void>& OutPins)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentHandles"));
+
+	FOnDemandResolvedChunkEntries ResolvedChunks;
+	if (IoStore.TryAddInstalledChunkRefs(ChunkIds, ResolvedChunks) == false)
+	{
+		return false;
+	}
+
+	if (ResolvedChunks.ChunkCount() == 0)
+	{
+		// Nothing to pin, succeed without a handle
+		return true;
+	}
+
+	TRACE_COUNTER_ADD(OnDemandContentHandleBytes, ResolvedChunks.GetAllocatedSize());
+
+	static const FSharedString PinDebugName(TEXTVIEW("TryAcquireChunkPins"));
+	FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(PinDebugName);
+	ContentHandle.Handle->ResolvedChunkEntries = MakeShared<FOnDemandResolvedChunkEntries>(MoveTemp(ResolvedChunks));
+	ContentHandle.Handle->IoStore = IoStore.AsWeak();
+
+#if !UE_BUILD_SHIPPING
+	if (FOnDemandContentInstallReplayRecorder* Recorder = FOnDemandContentInstallReplayRecorder::Get())
+	{
+		const FSharedString& DebugName = ContentHandle.Handle->DebugName;
+		Recorder->RecordContentHandle(ContentHandle.Handle->HandleId(), FString::ConstructFromPtrSize(*DebugName, DebugName.Len()));
+	}
+#endif // !UE_BUILD_SHIPPING
+
+	OutPins = MoveTemp(ContentHandle.Handle);
+	return true;
 }
 
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
@@ -1492,6 +1540,7 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 	while (bRequestQueueIsEmpty == false)
 	{
 		FRequest* NextRequest = nullptr;
+		bool bIsInstall = false;
 		{
 			TUniqueLock Lock(Mutex);
 			bRequestQueueIsEmpty = RequestQueue.IsEmpty();
@@ -1501,6 +1550,8 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 				{
 					RequestQueue.HeapPop(NextRequest, RequestSortPredicate, EAllowShrinking::No);
 					RunningRequests.Add(NextRequest);
+					// NextRequest may be freed once submitted
+					bIsInstall = NextRequest->IsInstall();
 				}
 			}
 		}
@@ -1516,7 +1567,7 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 
 		// If we aren't doing an install request, we only allow one running request so 
 		// stop trying to dequeue requests.
-		if (NextRequest->IsInstall() == false)
+		if (!bIsInstall)
 		{
 			break;
 		}

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreDelegatesInternal.h"
 #include "Shader.h"
 
 #include <atomic>
@@ -21,7 +22,7 @@ public:
 	/** Uses the package read callback synchronously and owns the acquired references; requires a stable library binding. */
 	void PreloadShaderMapFromLibrary(FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
 
-	FShaderMapResource_SharedCode(class FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex);
+	FShaderMapResource_SharedCode(class FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex, FIoChunkPinsHandle&& InChunkPins);
 	virtual ~FShaderMapResource_SharedCode();
 
 	// FRenderResource interface.
@@ -55,9 +56,11 @@ public:
 	virtual bool IsResolved() const override;
 
 	// Assigns this resource to the new shader library with its new shadermap index. See FShaderLibrariesCollection::MoveShaderMapResourceOwnership().
-	void AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex);
+	// False, with the resource unchanged, if the new library's chunks can't be pinned.
+	bool AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex);
 
 	class FShaderLibraryInstance* LibraryInstance;
+	FIoChunkPinsHandle ChunkPins;
 	int32 ShaderMapIndex;
 	/** A release was approved by TryRemoveResource (guarded by the library's ResourceLock). A resurrection
 	    lets the reference count hit zero more than once, so a second release attempt for the same object can
