@@ -122,7 +122,7 @@ namespace SceneComponentCVars
 	static FAutoConsoleVariableRef CVarWarnSceneComponentStaticMobilityMove(
 		TEXT("s.WarnSceneComponentStaticMobilityMove"),
 		bWarnSceneComponentStaticMobilityMove,
-		TEXT("If enabled, output a warning to the message and output log about static mobility moves for scene components."),
+		TEXT("If enabled, warn once per scene component when a move or physics operation is refused because its mobility is not Movable."),
 		ECVF_Default
 	);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -3573,6 +3573,11 @@ bool USceneComponent::UpdateOverlapsImpl(const TOverlapArrayView* PendingOverlap
 	return bCanSkipUpdateOverlaps;
 }
 
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+// Refused moves are commonly retried every frame, so each component only reports its first one.
+static FUObjectAnnotationSparseBool GComponentsWarnedForStaticMobilityMove;
+#endif
+
 bool USceneComponent::CheckStaticMobilityAndWarn(const FText& ActionText) const
 {
 	// make sure mobility is movable, otherwise you shouldn't try to move
@@ -3586,10 +3591,22 @@ bool USceneComponent::CheckStaticMobilityAndWarn(const FText& ActionText) const
 				if (MyOwner && MyOwner->IsActorInitialized())
 				{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-					if (SceneComponentCVars::bWarnSceneComponentStaticMobilityMove)
+					if (SceneComponentCVars::bWarnSceneComponentStaticMobilityMove && !GComponentsWarnedForStaticMobilityMove.Get(this))
 					{
-						FMessageLog("PIE").Warning(FText::Format(LOCTEXT("InvalidMustBeMovable", "Mobility of {0} : {1} has to be 'Movable' if you'd like to {2}. "),
-							FText::FromString(GetPathNameSafe(GetOwner())), FText::FromString(GetName()), ActionText));
+						GComponentsWarnedForStaticMobilityMove.Set(this);
+
+						const FText WarningText = FText::Format(LOCTEXT("InvalidMustBeMovable", "Mobility of {0} : {1} is '{2}' but has to be 'Movable' if you'd like to {3}. This is only reported once per component."),
+							FText::FromString(GetPathNameSafe(GetOwner())), FText::FromString(GetName()), StaticEnum<EComponentMobility::Type>()->GetDisplayNameTextByValue(Mobility), ActionText);
+
+						// The PIE message log is only meaningful in PIE; cooked games and servers would otherwise report this under LogPIE.
+						if (World->WorldType == EWorldType::PIE)
+						{
+							FMessageLog("PIE").Warning(WarningText);
+						}
+						else
+						{
+							UE_LOGF(LogSceneComponent, Warning, "%ls", *WarningText.ToString());
+						}
 					}
 #endif
 					return true;
