@@ -342,7 +342,7 @@ namespace EpicGames.Core
 		/// <param name="reader">Reader to deserialize from</param>
 		/// <param name="length">Length of the array to read</param>
 		/// <param name="readItem">Delegate to read an individual item</param>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Extension method; readItem reads from the reader itself")]
 		public static T[] ReadFixedLengthArray<T>(this IMemoryReader reader, int length, Func<T> readItem)
 		{
 			if (length == 0)

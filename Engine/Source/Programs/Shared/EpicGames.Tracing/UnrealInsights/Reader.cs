@@ -8,7 +8,7 @@ using EpicGames.Tracing.UnrealInsights.Events;
 
 namespace EpicGames.Tracing.UnrealInsights
 {
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The constants keep the names of the trace format's definitions")]
 	public static class PredefinedEventUid
 	{
 		public const ushort NewEvent = 0;

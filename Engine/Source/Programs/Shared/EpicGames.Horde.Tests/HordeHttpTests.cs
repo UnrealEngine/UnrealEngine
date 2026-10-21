@@ -120,7 +120,7 @@ public class HordeHttpAuthHandlerTests
 		Assert.AreNotEqual(server.GetAccessTokenUsed(0), server.GetAccessTokenUsed(1));
 	}
 
-	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The returned HttpClient owns the auth handler and its state")]
 	private (HttpClient client, FakeServerWithAuth server) CreateClientServer(FakeOidcTokenManager oidcTokenManager)
 	{
 		FakeServerWithAuth server = new(oidcTokenManager);

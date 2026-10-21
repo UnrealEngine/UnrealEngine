@@ -343,7 +343,7 @@ namespace EpicGames.Horde.Compute
 		{
 			public ComputeBufferReader? Reader;
 			public readonly SemaphoreSlim Semaphore = new(1);
-			[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed")]
+			[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "DetachSendBufferAsync stops the task and disposes it asynchronously")]
 			public readonly BackgroundTask Task;
 			int _refCount = 1;
 
@@ -689,7 +689,7 @@ namespace EpicGames.Horde.Compute
 			}
 		}
 
-		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Buffers are reference counted, and Release disposes them")]
 		async Task DetachRecvBufferAsync(int id, CancellationToken cancellationToken)
 		{
 			_logger.LogDebug("Detaching recv buffer {Id}", id);
@@ -775,7 +775,7 @@ namespace EpicGames.Horde.Compute
 			}
 		}
 
-		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
+		[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Buffers are reference counted, and Release disposes them")]
 		async Task DetachSendBufferAsync(int channelId, CancellationToken cancellationToken)
 		{
 			SendBuffer? sendBuffer = null;

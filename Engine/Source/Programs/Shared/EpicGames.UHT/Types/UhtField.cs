@@ -154,7 +154,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Cased name of the verse field
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "<Pending>")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "GetVerseName formats the name for a naming mode, while this is the declared name")]
 		[UhtElement]
 		public string? VerseName { get; set; } = null;
 

@@ -9,7 +9,6 @@ namespace EpicGames.Horde.Storage.Bundles
 	/// <summary>
 	/// Bundle version number
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1027:Mark enums with FlagsAttribute")]
 	public enum BundleVersion
 	{
 		/// <summary>

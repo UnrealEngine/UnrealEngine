@@ -907,7 +907,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Default value of the property
 		/// </summary>
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The parser assigns the default value tokens, and it stays null when there are none")]
 		public List<UhtToken>? DefaultValueTokens { get; set; }
 
 		/// <summary>
@@ -1252,7 +1252,7 @@ namespace EpicGames.UHT.Types
 		/// Default value of property
 		/// </summary>
 		[JsonIgnore]
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The parser assigns the default value tokens, and it stays null when there are none")]
 		[UhtElement]
 		public List<UhtToken>? DefaultValueTokens { get; set; } = null;
 

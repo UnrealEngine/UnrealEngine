@@ -381,7 +381,7 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	[Flags]
 	[EpicFlags]
-	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute")]
+	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute", Justification = "Invalid is -1, outside the flags")]
 	public enum UhtDefineScope
 	{
 

@@ -64,7 +64,7 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 	/// <summary>
 	/// Type parameters of parametric types (name(t:type) := class)
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Takes the parsed parameter list, and stays null for a class that isn't parametric")]
 	public List<UhtVerseParameter>? TypeParameters { get; set; } = null;
 
 	/// <summary>

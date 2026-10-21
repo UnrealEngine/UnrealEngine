@@ -1002,7 +1002,7 @@ namespace EpicGames.Core
 		/// <param name="writer">Writer to serialize to</param>
 		/// <param name="list">The array to write</param>
 		/// <param name="writeItem">Delegate to write an individual item</param>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Extension method; writeItem writes to the writer itself")]
 		public static void WriteFixedLengthArray<T>(this IMemoryWriter writer, IReadOnlyList<T> list, Action<T> writeItem)
 		{
 			for (int idx = 0; idx < list.Count; idx++)

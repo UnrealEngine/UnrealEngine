@@ -1639,7 +1639,7 @@ dotnet_diagnostic.SA1402.severity = none
 dotnet_diagnostic.SA1403.severity = none
 
 # SA1404: Code analysis suppression should have justification
-dotnet_diagnostic.SA1404.severity = none
+dotnet_diagnostic.SA1404.severity = warning
 
 # SA1405: Debug.Assert should provide message text
 dotnet_diagnostic.SA1405.severity = none

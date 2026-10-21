@@ -77,7 +77,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		[UhtElement]
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The parser assigns the list it collects, and it stays null when there is none")]
 		public List<UhtTokenList>? BaseIdentifiers { get; set; } = null;
 
 		/// <summary>

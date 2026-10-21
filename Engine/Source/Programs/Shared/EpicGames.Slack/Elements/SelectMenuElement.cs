@@ -42,14 +42,14 @@ namespace EpicGames.Slack.Elements
 		/// An array of option objects. A maximum of 10 options are allowed.
 		/// </summary>
 		[JsonPropertyName("options")]
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Null unless set, so that only one of options and option_groups is sent")]
 		public List<SlackOption>? Options { get; set; }
 
 		/// <summary>
 		/// An array of option objects. A maximum of 10 options are allowed.
 		/// </summary>
 		[JsonPropertyName("option_groups")]
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Null unless set, so that only one of options and option_groups is sent")]
 		public List<SlackOptionGroup>? OptionGroups { get; set; }
 
 		/// <summary>

@@ -78,7 +78,7 @@ namespace EpicGames.Horde
 		/// </summary>
 		/// <param name="text">Unique id for the string</param>
 		/// <param name="validate">Argument used for overload resolution for pre-validated strings</param>
-		[SuppressMessage("Style", "IDE0060:Remove unused parameter")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Only selects this overload, for text that is already valid")]
 		public StringId(Utf8String text, Validate validate)
 		{
 			Text = text;

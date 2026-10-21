@@ -15,7 +15,6 @@ using OpenTelemetry.Trace;
 namespace EpicGames.Perforce.Managed.Tests;
 
 [TestClass]
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores")]
 public class ManagedWorkspaceTest : BasePerforceFixtureTest
 {
 	private string SyncDir => Path.Join(TempDir.FullName, "Sync");

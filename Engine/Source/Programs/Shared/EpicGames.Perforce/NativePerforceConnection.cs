@@ -70,7 +70,7 @@ namespace EpicGames.Perforce
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
-		[SuppressMessage("Compiler", "CA1812")]
+		[SuppressMessage("Compiler", "CA1812", Justification = "Created by the marshaller for the native OnBufferReady callback")]
 		class NativeReadBuffer
 		{
 			public IntPtr Data;

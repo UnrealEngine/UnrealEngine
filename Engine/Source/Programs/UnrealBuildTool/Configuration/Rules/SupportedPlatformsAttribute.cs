@@ -6,7 +6,7 @@ namespace UnrealBuildTool
 	/// Attribute which can be applied to a TargetRules-derived or ModuleRules-derived class to indicate which platforms it supports
 	/// </summary>
 	[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1813:Avoid unsealed attributes")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "SupportedPlatformGroupsAttribute derives from it")]
 	public class SupportedPlatformsAttribute : Attribute
 	{
 		/// <summary>

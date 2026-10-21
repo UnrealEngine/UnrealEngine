@@ -8,9 +8,9 @@ using System.Text;
 
 namespace EpicGames.Tracing.UnrealInsights.Events
 {
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields")]
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("CodeQuality", "IDE0052:Remove unread private members", Justification = "The field constants mirror the trace format's definitions, including ones not used here")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "The field constants mirror the trace format's definitions, including ones not used here")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "The field constants keep the names of the trace format's definitions")]
 	public class EventTypeField
 	{
 		public ushort Offset { get; private set; }

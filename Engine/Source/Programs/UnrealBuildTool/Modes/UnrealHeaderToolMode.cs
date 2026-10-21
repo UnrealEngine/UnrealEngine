@@ -39,7 +39,6 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Special parsed struct names that do not require a prefix
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("CodeQuality", "IDE0052:Remove unread private members", Justification = "<Pending>")]
 		private readonly HashSet<StringView> _structsWithNoPrefix;
 
 		/// <summary>

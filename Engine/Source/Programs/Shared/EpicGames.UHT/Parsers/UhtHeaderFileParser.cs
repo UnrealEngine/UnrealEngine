@@ -40,7 +40,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	[Flags]
 	[EpicFlags]
-	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute")]
+	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute", Justification = "SilenceAllowedCheck sets every bit")]
 	public enum UhtCompilerDirective
 	{
 		/// <summary>

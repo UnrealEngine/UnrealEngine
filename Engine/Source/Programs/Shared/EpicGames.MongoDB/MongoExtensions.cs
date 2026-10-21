@@ -130,7 +130,7 @@ namespace EpicGames.MongoDB
 		/// <param name="filter">The filter builder</param>
 		/// <param name="expression">Expression to parse</param>
 		/// <returns>New filter definition</returns>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Extension method, so that it can be called on a filter builder like the driver's own filters")]
 		public static FilterDefinition<TDocument> Expr<TDocument>(this FilterDefinitionBuilder<TDocument> filter, Expression<Func<TDocument, bool>> expression)
 		{
 			return expression;

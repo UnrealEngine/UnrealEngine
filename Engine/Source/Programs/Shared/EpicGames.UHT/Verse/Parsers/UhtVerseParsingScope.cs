@@ -79,7 +79,7 @@ public sealed class UhtVerseDefinitionHeader(int lineNumber)
 	/// <summary>
 	/// Parameters if the name was followed by a parameter list
 	/// </summary>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The parser assigns the list it parses, and it stays null when the name has no parameter list")]
 	public List<UhtVerseParameter>? Parameters { get; set; } = null;
 
 	/// <summary>

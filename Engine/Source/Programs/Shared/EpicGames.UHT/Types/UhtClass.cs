@@ -178,8 +178,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Collection of tokens parsed in the declaration
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051:Do not declare visible instance fields", Justification = "<Pending>")]
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051:Do not declare visible instance fields", Justification = "Part of the public EpicGames.UHT API")]
 		public UhtToken[] Tokens;
 
 		/// <summary>
@@ -273,8 +272,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Collection of tokens parsed in the declaration
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051:Do not declare visible instance fields", Justification = "<Pending>")]
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1051:Do not declare visible instance fields", Justification = "Part of the public EpicGames.UHT API")]
 		public UhtToken[] Tokens;
 
 		/// <summary>
@@ -669,7 +667,7 @@ namespace EpicGames.UHT.Types
 		/// List of all verse interfaces implemented by this interface
 		/// </summary>
 		[JsonIgnore]
-		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The parser assigns the list it collects, and it stays null when there is none")]
 		[UhtElement]
 		public List<UhtTokenList>? VerseInterfaceIdentifiers { get; set; } = null;
 

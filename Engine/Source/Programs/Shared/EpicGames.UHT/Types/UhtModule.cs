@@ -194,7 +194,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// If true, compile and apply verse types to matching UE types
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
 		[JsonIgnore]
 		public bool ApplyVerseTypes => false;
 
@@ -202,7 +202,7 @@ namespace EpicGames.UHT.Types
 		/// If true, compile and verify verse types match the UE type settings
 		/// </summary>
 
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
 		[JsonIgnore]
 		public bool ValidateVerseTypes => false;
 

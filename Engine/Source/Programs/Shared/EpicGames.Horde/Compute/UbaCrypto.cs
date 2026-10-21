@@ -67,7 +67,7 @@ public class UbaCrypto : IDisposable
 	/// <param name="src">Input buffer to operate on</param>
 	/// <param name="encrypt">Whether to encrypt (if false, decrypt)</param>
 	/// <returns>A new byte array with encrypted/decrypted data</returns>
-	[SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV")]
+	[SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV", Justification = "Has to match the fixed zero IV of the C++ UBA implementation")]
 	private byte[] Transform(byte[] src, bool encrypt)
 	{
 		if (src.Length == 0)

@@ -455,7 +455,7 @@ namespace EpicGames.Perforce
 		/// <param name="bufferPos">Current read position within the buffer</param>
 		/// <param name="rows">List of rows to read into</param>
 		/// <returns>True if a record could be read; false if more data is required</returns>
-		[SuppressMessage("Design", "CA1045:Do not pass types by reference", Justification = "<Pending>")]
+		[SuppressMessage("Design", "CA1045:Do not pass types by reference", Justification = "The read position is advanced in place")]
 		public static bool ParseRecord(ReadOnlyMemory<byte> buffer, ref int bufferPos, List<KeyValuePair<Utf8String, PerforceValue>> rows)
 		{
 			rows.Clear();

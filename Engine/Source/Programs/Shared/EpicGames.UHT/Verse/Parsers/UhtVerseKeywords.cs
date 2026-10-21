@@ -18,45 +18,35 @@ public static class UhtVerseKeywords
 {
 	#region Keywords
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "class")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? ClassKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		return ParseClass(scope, header, UhtVerseClassKind.Class);
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "struct")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? StructKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		return ParseClass(scope, header, UhtVerseClassKind.Struct);
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "interface")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? InterfaceKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		return ParseClass(scope, header, UhtVerseClassKind.Interface);
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "union")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? UnionKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		return ParseClass(scope, header, UhtVerseClassKind.Union);
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "enum")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? EnumKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		IUhtVerseTokenReader tokenReader = scope.TokenReader;
@@ -74,9 +64,7 @@ public static class UhtVerseKeywords
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Module, Keyword = "module")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? ModuleKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		IUhtVerseTokenReader tokenReader = scope.TokenReader;
@@ -101,8 +89,6 @@ public static class UhtVerseKeywords
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Element, Keyword = "strict_only")]
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Element, Keyword = "lenient_only")]
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Element, Keyword = "auto_qualify_todo")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
 	private static UhtVerseType? ConditionalMacroKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		IUhtVerseTokenReader tokenReader = scope.TokenReader;
@@ -129,9 +115,7 @@ public static class UhtVerseKeywords
 	}
 
 	[UhtVerseKeyword(Extends = UhtVerseTableNames.Default, Keyword = "type")]
-	[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "<Pending>")]
-	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The return type is fixed by UhtVerseKeywordDelegate")]
 	private static UhtVerseType? TypeKeyword(UhtVerseParsingScope scope, UhtVerseDefinitionHeader header, ref UhtVerseToken token)
 	{
 		// Only "type{...}" defines a type alias.  Otherwise "type" is a value.
