@@ -180,7 +180,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			}
 			else if (ActorDesc->GetBaseClass().IsValid() && !ClassDescRegistry.IsRegisteredClass(ActorDesc->GetBaseClass()))
 			{
-				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'",
+				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'. Actor ignored by this container. Check that the base class asset exists and loads, and that the actor references the intended class.",
 					*ActorDesc->GetBaseClass().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
@@ -245,7 +245,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			}
 			else if (ActorDesc->GetBaseClass().IsValid() && !ClassDescRegistry.IsRegisteredClass(ActorDesc->GetBaseClass()) && ClassPathsToPrefetch.Contains(ActorDesc->GetBaseClass()))
 			{
-				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'",
+				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'. Actor ignored by this container. Check that the base class asset exists and loads, and that the actor references the intended class.",
 					*ActorDesc->GetBaseClass().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
