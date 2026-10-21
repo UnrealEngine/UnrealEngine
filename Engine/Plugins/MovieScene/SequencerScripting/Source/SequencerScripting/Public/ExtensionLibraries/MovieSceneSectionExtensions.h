@@ -123,6 +123,14 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveDefault(FMovieSceneNumericChannelDescriptor Channel);
 
+	/** Whether the channel's curve is drawn in the Sequencer track area, the Show Curve entry under Display in the section menu */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool GetShowCurve(const FMovieSceneNumericChannelDescriptor Channel);
+
+	/** Set whether the channel's curve is drawn in the Sequencer track area. The Curve Editor's own curve visibility is separate. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetShowCurve(const FMovieSceneNumericChannelDescriptor Channel, const bool bInShowCurve);
+
 	/** Add a bool key to the unique matching bool channel, including an unnamed one. Replaces a key already at Frame. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void AddBoolKey(UMovieSceneSection* Section, FName ChannelName, int32 Frame, bool Value);

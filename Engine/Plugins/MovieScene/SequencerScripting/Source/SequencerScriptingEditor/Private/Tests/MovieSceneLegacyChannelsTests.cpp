@@ -71,6 +71,36 @@ namespace UE::SequencerScripting::Tests
 		return Values.IsEmpty() ? FString() : ValueToText(Values[0]);
 	}
 
+	struct FShowCurveChannels
+	{
+		UMovieSceneFloatSection* FloatSection = nullptr;
+		UMovieSceneDoubleSection* DoubleSection = nullptr;
+		UMovieSceneScriptingChannel* FloatChannel = nullptr;
+		UMovieSceneScriptingChannel* DoubleChannel = nullptr;
+	};
+
+	/** Adds a float and a double section to the movie scene and resolves their scripting channels, failing the running test on the first missing one */
+	static bool MakeShowCurveChannels(FAutomationTestBase& InTest, UMovieScene* const InMovieScene, FShowCurveChannels& OutChannels)
+	{
+		OutChannels.FloatSection = AddChannelSection<UMovieSceneFloatSection, UMovieSceneFloatTrack>(InMovieScene);
+		if (!InTest.TestNotNull(TEXT("Float section"), OutChannels.FloatSection))
+		{
+			return false;
+		}
+		OutChannels.DoubleSection = AddChannelSection<UMovieSceneDoubleSection, UMovieSceneDoubleTrack>(InMovieScene);
+		if (!InTest.TestNotNull(TEXT("Double section"), OutChannels.DoubleSection))
+		{
+			return false;
+		}
+		OutChannels.FloatChannel = UMovieSceneSectionExtensions::GetChannel(OutChannels.FloatSection, OnlyChannelName(OutChannels.FloatSection));
+		if (!InTest.TestNotNull(TEXT("Float scripting channel"), OutChannels.FloatChannel))
+		{
+			return false;
+		}
+		OutChannels.DoubleChannel = UMovieSceneSectionExtensions::GetChannel(OutChannels.DoubleSection, OnlyChannelName(OutChannels.DoubleSection));
+		return InTest.TestNotNull(TEXT("Double scripting channel"), OutChannels.DoubleChannel);
+	}
+
 	struct FLegacyChannelCase
 	{
 		const TCHAR* Name;
@@ -549,6 +579,106 @@ void FMovieSceneLegacyChannelsSpec::Define()
 		TestEqual(TEXT("Post-infinity restored"), static_cast<ERichCurveExtrapolation>(Section->GetChannel().PostInfinityExtrap), RCCE_Constant);
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestEqual(TEXT("Pre-infinity reapplied"), static_cast<ERichCurveExtrapolation>(Section->GetChannel().PreInfinityExtrap), RCCE_Cycle);
+	});
+
+	It("records show curve changes in the caller's transaction and refuses them on a locked section", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+
+		FShowCurveChannels Channels;
+		if (!MakeShowCurveChannels(*this, Sequence->GetMovieScene(), Channels))
+		{
+			return;
+		}
+
+		TestFalse(TEXT("Float curve starts hidden"), CallReflectedBool(Channels.FloatChannel, TEXT("GetShowCurve"), {}));
+		TestFalse(TEXT("Double curve starts hidden"), CallReflectedBool(Channels.DoubleChannel, TEXT("GetShowCurve"), {}));
+
+		// Keeps the original undo buffer referenced while the guard swaps it out
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("MovieSceneLegacyChannelsTests", "SetShowCurve", "Set show curve"));
+			CallReflected(Channels.FloatChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+			CallReflected(Channels.DoubleChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+		}
+
+		const FMovieSceneFloatChannel& RawFloatChannel = Channels.FloatSection->GetChannel();
+		const FMovieSceneDoubleChannel& RawDoubleChannel = Channels.DoubleSection->GetChannel();
+		const auto TestCurvesShown = [this, &RawFloatChannel, &RawDoubleChannel](const TCHAR* What, const bool bExpected)
+		{
+			TestTrue(FString::Printf(TEXT("Float curve %s"), What), RawFloatChannel.GetShowCurve() == bExpected);
+			TestTrue(FString::Printf(TEXT("Double curve %s"), What), RawDoubleChannel.GetShowCurve() == bExpected);
+		};
+		TestCurvesShown(TEXT("shown"), true);
+		TestTrue(TEXT("Float getter reads the flag"), CallReflectedBool(Channels.FloatChannel, TEXT("GetShowCurve"), {}));
+		TestTrue(TEXT("Double getter reads the flag"), CallReflectedBool(Channels.DoubleChannel, TEXT("GetShowCurve"), {}));
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestCurvesShown(TEXT("restored"), false);
+		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+		TestCurvesShown(TEXT("reapplied"), true);
+
+		Channels.FloatSection->SetIsLocked(true);
+		Channels.DoubleSection->SetIsLocked(true);
+		const TArray<FString> Errors = CaptureScriptErrors([&Channels]()
+		{
+			CallReflected(Channels.FloatChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("false") } });
+			CallReflected(Channels.DoubleChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("false") } });
+		});
+		TestEqual(TEXT("One error per edit"), Errors.Num(), 2);
+		TestTrue(TEXT("Locked diagnostic"), AllErrorsContain(Errors, TEXT("The owning section is locked and read-only")));
+		TestCurvesShown(TEXT("keeps its flag while locked"), true);
+	});
+
+	It("rejects show curve edits on read-only scenes", [this]()
+	{
+		UMovieScene* const MovieScene = Sequence->GetMovieScene();
+		FShowCurveChannels Channels;
+		if (!MakeShowCurveChannels(*this, MovieScene, Channels))
+		{
+			return;
+		}
+		MovieScene->SetReadOnly(true);
+		const TArray<FString> Errors = CaptureScriptErrors([&Channels]()
+		{
+			CallReflected(Channels.FloatChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+			CallReflected(Channels.DoubleChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+		});
+		TestEqual(TEXT("One error per edit"), Errors.Num(), 2);
+		TestTrue(TEXT("Read-only diagnostic"), AllErrorsContain(Errors, TEXT("The owning movie scene is read-only")));
+		TestFalse(TEXT("Float curve stays hidden"), Channels.FloatSection->GetChannel().GetShowCurve());
+		TestFalse(TEXT("Double curve stays hidden"), Channels.DoubleSection->GetChannel().GetShowCurve());
+	});
+
+	It("denies show curve reads and edits on hidden assets", [this]()
+	{
+		FChannelAssetFixture Asset;
+		if (!TestNotNull(TEXT("Fixture section"), Asset.Section.Get()))
+		{
+			return;
+		}
+		FShowCurveChannels Channels;
+		if (!MakeShowCurveChannels(*this, Asset.Sequence->GetMovieScene(), Channels))
+		{
+			return;
+		}
+		Asset.AssetTools.GetFolderPermissionList()->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+		const TArray<FString> Errors = CaptureScriptErrors([&Channels]()
+		{
+			CallReflected(Channels.FloatChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+			CallReflected(Channels.FloatChannel, TEXT("GetShowCurve"), {});
+			CallReflected(Channels.DoubleChannel, TEXT("SetShowCurve"), { { "bInShowCurve", TEXT("true") } });
+			CallReflected(Channels.DoubleChannel, TEXT("GetShowCurve"), {});
+		});
+		TestEqual(TEXT("One error per access"), Errors.Num(), 4);
+		TestTrue(TEXT("Hidden diagnostic"), AllErrorsContain(Errors, TEXT("The owning asset is not visible in this editor")));
+		TestFalse(TEXT("Float curve stays hidden"), Channels.FloatSection->GetChannel().GetShowCurve());
+		TestFalse(TEXT("Double curve stays hidden"), Channels.DoubleSection->GetChannel().GetShowCurve());
 	});
 }
 

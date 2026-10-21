@@ -576,3 +576,30 @@ void UMovieSceneSectionExtensions::RemoveDefault(FMovieSceneNumericChannelDescri
 		DoubleChannel->RemoveDefault();
 	}
 }
+
+bool UMovieSceneSectionExtensions::GetShowCurve(const FMovieSceneNumericChannelDescriptor Channel)
+{
+	UMovieSceneScriptingChannel* const ScriptingChannel = ResolveChannel(Channel, false);
+	if (const UMovieSceneScriptingFloatChannel* const FloatChannel = Cast<UMovieSceneScriptingFloatChannel>(ScriptingChannel))
+	{
+		return FloatChannel->GetShowCurve();
+	}
+	if (const UMovieSceneScriptingDoubleChannel* const DoubleChannel = Cast<UMovieSceneScriptingDoubleChannel>(ScriptingChannel))
+	{
+		return DoubleChannel->GetShowCurve();
+	}
+	return false;
+}
+
+void UMovieSceneSectionExtensions::SetShowCurve(const FMovieSceneNumericChannelDescriptor Channel, const bool bInShowCurve)
+{
+	UMovieSceneScriptingChannel* const ScriptingChannel = ResolveChannel(Channel, true);
+	if (UMovieSceneScriptingFloatChannel* const FloatChannel = Cast<UMovieSceneScriptingFloatChannel>(ScriptingChannel))
+	{
+		FloatChannel->SetShowCurve(bInShowCurve);
+	}
+	else if (UMovieSceneScriptingDoubleChannel* const DoubleChannel = Cast<UMovieSceneScriptingDoubleChannel>(ScriptingChannel))
+	{
+		DoubleChannel->SetShowCurve(bInShowCurve);
+	}
+}

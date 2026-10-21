@@ -266,17 +266,17 @@ void FMovieSceneSectionExtensionsSpec::Define()
 			TEXT("GetStartFrame"), TEXT("GetEndFrame"), TEXT("HasStartFrame"), TEXT("HasEndFrame"),
 			TEXT("GetPreRollFrames"), TEXT("GetPostRollFrames"), TEXT("GetBlendType"), TEXT("GetCompletionMode"), TEXT("GetSectionRowIndex"),
 			TEXT("GetNumericChannels"), TEXT("GetKeys"), TEXT("GetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"),
-			TEXT("IsDeactivated"),
+			TEXT("IsDeactivated"), TEXT("GetShowCurve"),
 			TEXT("GetSkeletalAnimationMatchSettings"), TEXT("GetTransformMask"), TEXT("GetOriginOverrideMask"), TEXT("GetThumbnailReferenceOffset") };
 		const TArray<FString> WriteNames = { TEXT("SetCameraCutBinding"), TEXT("RemoveChannelKeyAtFrame"), TEXT("SetRange"), TEXT("SetStartFrameBounded"), TEXT("SetEndFrameBounded"),
 			TEXT("SetPreRollFrames"), TEXT("SetPostRollFrames"), TEXT("SetBlendType"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
-			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"),
+			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"), TEXT("SetShowCurve"),
 			TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("SetTransformMask"), TEXT("SetOriginOverrideMask"), TEXT("SetThumbnailReferenceOffset") };
 		const TArray<FString> PythonOnlyNames = { TEXT("SetCameraCutBinding"), TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"), TEXT("RemoveChannelKeyAtFrame"), TEXT("GetPreRollFrames"), TEXT("SetPreRollFrames"), TEXT("GetPostRollFrames"),
 			TEXT("SetPostRollFrames"), TEXT("GetBlendType"), TEXT("SetBlendType"), TEXT("GetCompletionMode"), TEXT("SetCompletionMode"),
 			TEXT("SetSectionRowIndex"), TEXT("GetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
-			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"),
+			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey"), TEXT("GetShowCurve"), TEXT("SetShowCurve"),
 			TEXT("GetSkeletalAnimationMatchSettings"), TEXT("MatchSkeletalAnimationSection"), TEXT("ClearSkeletalAnimationMatch"), TEXT("GetTransformMask"), TEXT("SetTransformMask"),
 			TEXT("GetOriginOverrideMask"), TEXT("SetOriginOverrideMask"), TEXT("GetThumbnailReferenceOffset"), TEXT("SetThumbnailReferenceOffset") };
 		int32 ToolCount = 0;
@@ -294,7 +294,7 @@ void FMovieSceneSectionExtensionsSpec::Define()
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
 			}
 		}
-		TestEqual(TEXT("Tool count"), ToolCount, 54);
+		TestEqual(TEXT("Tool count"), ToolCount, 56);
 	});
 
 	It("reports a section as deactivated through its own flag, its row or its track", [this]()

@@ -112,8 +112,8 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 	{
 		UClass* Provider = UMovieSceneSectionExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), Provider->ImplementsInterface(UToolsetProvider::StaticClass()));
-		const TSet<FName> ReadNames = { "GetNumericChannels", "GetKeys", "GetKeyTime", "GetFloatKeyValue", "GetDoubleKeyValue", "HasDefault", "GetFloatDefault", "GetDoubleDefault" };
-		const TSet<FName> WriteNames = { "AddFloatKey", "AddDoubleKey", "RemoveKey", "SetKeyTime", "SetFloatKeyValue", "SetDoubleKeyValue", "SetFloatDefault", "SetDoubleDefault", "RemoveDefault" };
+		const TSet<FName> ReadNames = { "GetNumericChannels", "GetKeys", "GetKeyTime", "GetFloatKeyValue", "GetDoubleKeyValue", "HasDefault", "GetFloatDefault", "GetDoubleDefault", "GetShowCurve" };
+		const TSet<FName> WriteNames = { "AddFloatKey", "AddDoubleKey", "RemoveKey", "SetKeyTime", "SetFloatKeyValue", "SetDoubleKeyValue", "SetFloatDefault", "SetDoubleDefault", "RemoveDefault", "SetShowCurve" };
 		int32 Count = 0;
 		TSet<FName> ExpectedNames = ReadNames;
 		ExpectedNames.Append(WriteNames);
@@ -133,7 +133,7 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Tool count"), Count, 17);
+		TestEqual(TEXT("Tool count"), Count, 19);
 	});
 
 	It("finds float and double descriptors and preserves display/subframe units across GC", [this]()
@@ -575,6 +575,28 @@ void FMovieSceneSectionNumericChannelsSpec::Define()
 			TestEqual(TEXT("Redone key value"), UMovieSceneSectionExtensions::GetFloatKeyValue(Channel, RedoneKeys[0]), 3.f);
 		}
 		TestEqual(TEXT("Default redone"), UMovieSceneSectionExtensions::GetFloatDefault(Channel), 7.f);
+	});
+
+	It("reads and toggles show curve through descriptors", [this]()
+	{
+		FMovieSceneNumericChannelDescriptor FloatChannel;
+		if (!UE::SequencerScripting::Tests::FindFirstNumericChannel(*this, FloatSection.Get(), FloatChannel))
+		{
+			return;
+		}
+		FMovieSceneNumericChannelDescriptor DoubleChannel;
+		if (!UE::SequencerScripting::Tests::FindFirstNumericChannel(*this, DoubleSection.Get(), DoubleChannel))
+		{
+			return;
+		}
+		TestFalse(TEXT("Float curve starts hidden"), UMovieSceneSectionExtensions::GetShowCurve(FloatChannel));
+		TestFalse(TEXT("Double curve starts hidden"), UMovieSceneSectionExtensions::GetShowCurve(DoubleChannel));
+		UMovieSceneSectionExtensions::SetShowCurve(FloatChannel, true);
+		UMovieSceneSectionExtensions::SetShowCurve(DoubleChannel, true);
+		TestTrue(TEXT("Float curve shown"), FloatSection->GetChannel().GetShowCurve());
+		TestTrue(TEXT("Double curve shown"), DoubleSection->GetChannel().GetShowCurve());
+		TestTrue(TEXT("Float getter reads the flag"), UMovieSceneSectionExtensions::GetShowCurve(FloatChannel));
+		TestTrue(TEXT("Double getter reads the flag"), UMovieSceneSectionExtensions::GetShowCurve(DoubleChannel));
 	});
 }
 
