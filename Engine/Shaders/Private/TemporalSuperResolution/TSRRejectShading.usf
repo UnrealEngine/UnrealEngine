@@ -4,6 +4,9 @@
 
 #define CONFIG_THIN_GEOMETRY_DETECTION (DIM_THIN_GEOMETRY_DETECTION)
 
+#define CONFIG_OUTLINE (DIM_OUTLINE)
+#define OUTLINE_REJECT_SHADING 1
+
 #include "TSRShadingAnalysis.ush"
 #include "TSRReprojectionField.ush"
 
@@ -59,10 +62,17 @@ Texture2D<tsr_half4_resource> ReprojectedHistoryMoireTexture;
 	Texture2D<tsr_half4_resource> ResurrectedHistoryGuideTexture;
 	Texture2D<tsr_half_resource>  ResurrectedHistoryGuideMetadataTexture;
 #endif
+#if CONFIG_OUTLINE
+Texture2D<tsr_half4_resource> DecimateMaskTexture;
+Texture2D<uint> OutlineInputTexture;
+#else
 Texture2D<tsr_half2_resource> DecimateMaskTexture;
+#endif
 Texture2D<tsr_ushort_resource> IsMovingMaskTexture;
 Texture2D<tsr_ushort_resource> ThinGeometryTexture;
 Texture2D<float2> ClosestDepthTexture;
+
+#include "TSROutline.ush"
 
 RWTexture2DArray<tsr_half4_resource> HistoryGuideOutput;
 #if CONFIG_SCENE_COLOR_ALPHA
@@ -155,7 +165,7 @@ void FetchDecimateMask(
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
 		
-		tsr_half2 DecimateMask = tsr_half2(DecimateMaskTexture[ClampedFetchPixelPos]);
+		tsr_half2 DecimateMask = tsr_half2(DecimateMaskTexture[ClampedFetchPixelPos].xy);
 
 		tsr_ushort BitMask = tsr_ushort(DecimateMask.r * tsr_half(255.0));
 
@@ -868,6 +878,14 @@ void RejectShadingCS(
 	// Whether to run spatial anti-aliaser on the frame. Must match SpatialAntiAliasingLerp.
 	tsr_tensor_bool bSpatialAntiAlias = ShouldSpatialAntiAlias(bIsDisoccluded, bResurrectHistory, bAliasingIsVisible, RejectionBlendFinal);
 
+	#if CONFIG_OUTLINE
+		tsr_tensor_ushort OutlineRejectionMask;
+		PLATFORM_SPECIFIC_ISOLATE
+		{
+			OutlineRejectionMask = OutlineComputeHistoryFlags(ComputePixelPos(), InputUncertainty, bHasPixelAnimation);
+		}
+	#endif
+
 	// Output data.
 	PLATFORM_SPECIFIC_ISOLATE
 	{
@@ -885,6 +903,10 @@ void RejectShadingCS(
 			tsr_half BitMask = (
 				select(bIsDisoccluded.GetElement(ElementIndex),    tsr_half(0x0), tsr_half(0x1) * rcp(tsr_half(255.0))) + 
 				select(bResurrectHistory.GetElement(ElementIndex), tsr_half(0x2) * rcp(tsr_half(255.0)), tsr_half(0x0)));
+			#if CONFIG_OUTLINE
+				tsr_ushort OutlineBits = OutlineRejectionMask.GetElement(ElementIndex);
+				BitMask += tsr_half(OutlineBits) * rcp(tsr_half(255.0));
+			#endif
 
 			#if CONFIG_ENABLE_STOCASTIC_QUANTIZATION
 			{

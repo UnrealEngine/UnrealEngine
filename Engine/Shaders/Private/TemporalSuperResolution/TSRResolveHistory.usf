@@ -37,12 +37,17 @@
 	#define tsr_input_halfC  TLaneVector2D<tsr_half, CONFIG_CHANNEL_COUNT, LANE_INPUT_STRIDE_X, LANE_INPUT_STRIDE_Y>
 	#define tsr_output_halfC TLaneVector2D<tsr_half, CONFIG_CHANNEL_COUNT, LANE_OUTPUT_STRIDE_X, LANE_OUTPUT_STRIDE_Y>
 	#define tsr_output_half  TLaneVector2D<tsr_half, 1, LANE_OUTPUT_STRIDE_X, LANE_OUTPUT_STRIDE_Y>
+	#define tsr_input_half3  TLaneVector2D<tsr_half, 3, LANE_INPUT_STRIDE_X, LANE_INPUT_STRIDE_Y>
+	#define tsr_output_half3 TLaneVector2D<tsr_half, 3, LANE_OUTPUT_STRIDE_X, LANE_OUTPUT_STRIDE_Y>
 
 #else
 	#define TILE_SIZE 8
 #endif
 
 #define KERNEL_SIZE 4
+
+#define CONFIG_OUTLINE (DIM_OUTLINE)
+#define OUTLINE_RESOLVE_HISTORY 1
 
 #define CONFIG_CLAMP 1
 
@@ -137,6 +142,13 @@ Texture2D<tsr_halfC_resource> UpdateHistoryOutputTexture;
 RWTexture2D<tsr_halfC_resource> SceneColorOutputMip0;
 RWTexture2D<tsr_halfC_resource> SceneColorOutputMip1;
 
+#if CONFIG_OUTLINE
+	Texture2DArray<tsr_half2_resource> HistoryOutlineTexture;
+	Texture2DArray<float> OutlineDepthTexture;
+#endif
+
+#include "TSROutline.ush"
+
 
 //------------------------------------------------------- ENTRY POINT NYQUIST DOWNSAMPLE
 
@@ -154,6 +166,9 @@ void ResolveHistoryCS(
 
 	// Load all the colors
 	tsr_input_halfC Colors;
+	#if CONFIG_OUTLINE
+		tsr_input_half3 OutlineLDR;
+	#endif
 	ISOLATE
 	{
 		const tsr_short2 GroupPixelOffset = (
@@ -168,10 +183,20 @@ void ResolveHistoryCS(
 			PixelPos = clamp(PixelPos, tsr_short2(HistoryInfo_ViewportMin), tsr_short2(HistoryInfo_ViewportMax - 1));
 
 			Colors.SetElement(SimdIndex, tsr_halfC(UpdateHistoryOutputTexture[PixelPos]));
+			#if CONFIG_OUTLINE
+			{
+				tsr_half2 MC = tsr_half2(HistoryOutlineTexture[uint3(uint2(PixelPos), 0)].xy);
+				tsr_half OutlineWeight = OutlineToneWeight(MC.x, MC.y, Colors.GetElement(SimdIndex));
+				OutlineLDR.SetElement(SimdIndex, tsr_half3(MC * OutlineWeight, OutlineWeight));
+			}
+			#endif
 		}
 	}
 
 	tsr_output_halfC Output;
+	#if CONFIG_OUTLINE
+		tsr_output_half3 OutlineOutput;
+	#endif
 	{
 		#if CONFIG_CLAMP
 			tsr_output_halfC Min = DownsampleMin2x2(Colors);
@@ -227,6 +252,15 @@ void ResolveHistoryCS(
 		tsr_output_halfC Out3 = DownsampleDot2x2(LDRColors, Weights3);
 
 		Output = Out0 + WaveAccessNeighborTexel(Out1, tsr_short2(1, 0)) + WaveAccessNeighborTexel(Out2, tsr_short2(0, 1)) + WaveAccessNeighborTexel(Out3, tsr_short2(1, 1));
+		#if CONFIG_OUTLINE
+		{
+			tsr_output_half3 OutlineOut0 = DownsampleDot2x2(OutlineLDR, Weights0);
+			tsr_output_half3 OutlineOut1 = DownsampleDot2x2(OutlineLDR, Weights1);
+			tsr_output_half3 OutlineOut2 = DownsampleDot2x2(OutlineLDR, Weights2);
+			tsr_output_half3 OutlineOut3 = DownsampleDot2x2(OutlineLDR, Weights3);
+			OutlineOutput = OutlineOut0 + WaveAccessNeighborTexel(OutlineOut1, tsr_short2(1, 0)) + WaveAccessNeighborTexel(OutlineOut2, tsr_short2(0, 1)) + WaveAccessNeighborTexel(OutlineOut3, tsr_short2(1, 1));
+		}
+		#endif
 		#if CONFIG_HDR_WEIGHT
 		{
 			UNROLL_N(OUTPUT_SIMD_SIZE)
@@ -247,6 +281,19 @@ void ResolveHistoryCS(
 			tsr_short2(OutputViewRectMin) +
 			tsr_short2(GroupId) * tsr_short(TILE_SIZE).xx);
 		
+		#if CONFIG_OUTLINE
+		{
+			UNROLL_N(OUTPUT_SIMD_SIZE)
+			for (uint SimdIndex = 0; SimdIndex < OUTPUT_SIMD_SIZE; SimdIndex++)
+			{
+				tsr_short2 OutputPixelOffset = GetLaneSimdPixelOffset<LANE_OUTPUT_STRIDE_X, LANE_OUTPUT_STRIDE_Y>(LaneIndex, SimdIndex);
+				tsr_half3 OutlineMCW = OutlineOutput.GetElement(SimdIndex);
+				tsr_half InvWeight = tsr_half(SafeRcp(float(OutlineMCW.z)));
+				Output.SetElement(SimdIndex, OutlineCompositeAt(OutlineMCW.x * InvWeight, OutlineMCW.y * InvWeight, Output.GetElement(SimdIndex), GroupPixelOffset + OutputPixelOffset));
+			}
+		}
+		#endif
+
 		Output = clamp(Output, tsr_output_halfC::Const(tsr_half(0.0)), tsr_output_halfC::Const(tsr_half(Max10BitsFloat)));
 
 		// Ensure that alpha values that are expected to be opaque (but are only close to opaque) are forced to be opaque.
@@ -308,6 +355,9 @@ void ResolveHistoryCS(
 		GroupId * uint2(TILE_SIZE, TILE_SIZE));
 
 	tsr_halfC Color = tsr_half(0.0);
+	#if CONFIG_OUTLINE
+		tsr_half3 OutlineMCW = tsr_half(0.0);
+	#endif
 	
 	// Downsample the history
 	{
@@ -346,6 +396,13 @@ void ResolveHistoryCS(
 				#endif
 				Color  += (kernelWeight * SampleHdrWeight) * SampleColor;
 				ColorWeight += (kernelWeight * SampleHdrWeight);
+				#if CONFIG_OUTLINE
+				{
+					tsr_half2 MC = tsr_half2(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, 0.0), 0).xy);
+					tsr_half OutlineWeight = kernelWeight * OutlineToneWeight(MC.x, MC.y, SampleColor);
+					OutlineMCW += tsr_half3(MC * OutlineWeight, OutlineWeight);
+				}
+				#endif
 			}
 		}
 
@@ -357,6 +414,12 @@ void ResolveHistoryCS(
 	
 	// Compute final output
 	tsr_halfC FinalOutputColor = Color;
+	#if CONFIG_OUTLINE
+	{
+		tsr_half InvWeight = tsr_half(SafeRcp(float(OutlineMCW.z)));
+		FinalOutputColor = OutlineCompositeAt(OutlineMCW.x * InvWeight, OutlineMCW.y * InvWeight, Color, tsr_short2(OutputViewRectMin + DispatchThreadId));
+	}
+	#endif
 	
 	FinalOutputColor = clamp(FinalOutputColor, tsr_half(0.0), tsr_half(Max10BitsFloat));
 

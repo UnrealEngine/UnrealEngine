@@ -9,6 +9,7 @@
 
 struct FSceneWithoutWaterTextures;
 class FSceneView;
+class FMaterial;
 struct FPostProcessMaterialInputs;
 class UMaterialInterface;
 
@@ -179,6 +180,10 @@ struct FPostProcessMaterialInputs
 	bool bMetalMSAAHDRDecode = false;
 
 	bool bUserSceneTextureOutput = false;
+
+	/** Side output of the Outline Lerp node for TSR. */
+	FRDGTextureRef OutlineLerpSideOutput = nullptr;
+	const FMaterial* OutlineLerpMaterial = nullptr;
 	bool bUserSceneTextureFirstRender = false;
 	uint32 UserSceneTextureSceneColorInput = INDEX_NONE;
 

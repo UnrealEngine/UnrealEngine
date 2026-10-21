@@ -272,6 +272,7 @@
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
 #include "Materials/MaterialExpressionBindlessSwitch.h"
@@ -7544,6 +7545,48 @@ void UMaterialExpressionTemporalResponsivenessOutput::Build(MIR::FEmitter& Em)
 	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
 	FValueRef InputValue = Em.CastToFloat(SourceValue, 1);
 	Em.SetCustomOutputs(TEXTVIEW("TemporalResponsivenessOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+}
+
+void UMaterialExpressionOutlineLerp::Build(MIR::FEmitter& Em)
+{
+	FString Error;
+	if (!ValidatePlacement(Error))
+	{
+		Em.Output(0, Em.Error(Error));
+		return;
+	}
+
+	const FValueRef S = Em.CastToFloat(Em.Input(&SceneColor), 3);
+	const FValueRef M = Em.Saturate(Em.CastToFloat(Em.Input(&Outline), 1));
+	const float SafeLineScaleMax = FMath::Max(LineScaleMax, 0.001f);
+	const FValueRef K = Em.Max(Em.Min(Em.CastToFloat(Em.InputDefaultFloat(&LineScale, ConstLineScale), 1), Em.ConstantFloat(SafeLineScaleMax)), Em.ConstantFloat(0.0f));
+
+	const FValueRef Gray = Em.Dot(S, Em.ConstantFloat3(FVector3f(LuminanceFactors.R, LuminanceFactors.G, LuminanceFactors.B)));
+	const FValueRef B = Em.Multiply(K, Em.Lerp(S, Gray, Em.ConstantFloat(DesaturationFraction)));
+	const FValueRef Full = Em.Max(Em.Lerp(B, S, M), Em.ConstantFloat(0.0f));
+
+	const FValueRef One = Em.ConstantFloat(1.0f);
+	FValueRef Sharp = One;
+	if (FocusFadeRadius > 0.0f)
+	{
+		const FExpressionInput NoCoordinates;
+		const FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), NoCoordinates);
+		const FValueRef ScreenTexture = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneDepth });
+		const FValueRef Depth = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("CalcSceneDepth($0)") }, TexCoords, ScreenTexture);
+		const FValueRef CocRadius = Em.Extern<MIR::FExternFromMaterialDecl>({ GetDefault<UMaterialExpressionDepthOfFieldFunction>()->ExternalCodeIdentifiers[0] },
+			Depth, Em.ConstantInt((MIR::TInteger)TDOF_CircleOfConfusionRadius));
+		Sharp = Em.Subtract(One, Em.Saturate(Em.Divide(Em.Abs(CocRadius), Em.ConstantFloat(FocusFadeRadius))));
+	}
+	// Share of the line that goes through the TSR outline path; the focus fade only scales the baked color.
+	const FValueRef PathShare = Em.Subtract(One, Em.Saturate(Em.CastToFloat(Em.InputDefaultFloat(&Bypass, 0.0f), 1)));
+	const FValueRef Baked = Em.Max(Em.Lerp(S, Full, Em.Subtract(One, Em.Multiply(Sharp, PathShare))), Em.ConstantFloat(0.0f));
+	const FValueRef SideM = Em.Subtract(One, Em.Multiply(PathShare, Em.Subtract(One, M)));
+	const FValueRef SideC = Em.Saturate(Em.Multiply(PathShare, Em.Multiply(Em.Subtract(One, M), Em.Divide(K, Em.ConstantFloat(SafeLineScaleMax)))));
+	const FValueRef SideResponsive = Em.Saturate(Em.CastToFloat(Em.InputDefaultFloat(&Responsive, 0.0f), 1));
+
+	const FValueRef SideOutputs[4] = { Baked, SideM, SideC, SideResponsive };
+	Em.SetCustomOutputs(TEXTVIEW("OutlineLerpOutput"), SideOutputs, MIR::EMaterialOutputFrequency::PerPixel);
+	Em.Output(0, Full);
 }
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)

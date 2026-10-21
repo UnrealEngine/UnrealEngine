@@ -1010,10 +1010,25 @@ void AddPostProcessingPasses(
 			}
 		};
 
+		FTSROutlineInputs TSROutlineInputs;
+		if (TAAConfig == EMainTAAPassConfig::TSR && IsTSROutlineEnabled(View))
+		{
+			bool bStencilTest = false;
+			if (const FMaterial* OutlineMaterial = FindTSROutlineMaterial(View, Inputs.bSeparateCustomStencil, MaterialChainSceneColorBeforeDOF, MaterialChainSceneColorAfterDOF, bStencilTest))
+			{
+				TSROutlineInputs.SideOutput = FScreenPassTexture(CreateTSROutlineSideOutput(GraphBuilder, SceneColor.Texture->Desc.Extent, bStencilTest), SceneColor.ViewRect);
+				TSROutlineInputs.Constants = GetTSROutlineMaterialConstants(OutlineMaterial);
+				TSROutlineInputs.Material = OutlineMaterial;
+			}
+		}
+
 		// Post Process Material Chain - BL_SceneColorBeforeDOF
 		{
 			FScreenPassTextureSlice SceneColorSlice = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
-			SceneColor = ApplyPostProcessMaterials(BL_SceneColorBeforeDOF, GetPostProcessMaterialInputs(SceneColorSlice), MaterialChainSceneColorBeforeDOF, SceneColor);
+			FPostProcessMaterialInputs BeforeDOFInputs = GetPostProcessMaterialInputs(SceneColorSlice);
+			BeforeDOFInputs.OutlineLerpSideOutput = TSROutlineInputs.SideOutput.Texture;
+			BeforeDOFInputs.OutlineLerpMaterial = TSROutlineInputs.Material;
+			SceneColor = ApplyPostProcessMaterials(BL_SceneColorBeforeDOF, BeforeDOFInputs, MaterialChainSceneColorBeforeDOF, SceneColor);
 		}
 
 		// Diaphragm Depth of Field
@@ -1069,7 +1084,10 @@ void AddPostProcessingPasses(
 
 		// Post Process Material Chain - BL_SceneColorAfterDOF
 		{
-			SceneColorSlice = ApplyPostProcessMaterialsToSlice(BL_SceneColorAfterDOF, GetPostProcessMaterialInputs(SceneColorSlice), MaterialChainSceneColorAfterDOF);
+			FPostProcessMaterialInputs AfterDOFInputs = GetPostProcessMaterialInputs(SceneColorSlice);
+			AfterDOFInputs.OutlineLerpSideOutput = TSROutlineInputs.SideOutput.Texture;
+			AfterDOFInputs.OutlineLerpMaterial = TSROutlineInputs.Material;
+			SceneColorSlice = ApplyPostProcessMaterialsToSlice(BL_SceneColorAfterDOF, AfterDOFInputs, MaterialChainSceneColorAfterDOF);
 		}
 
 		// Post Process Material Chain - BL_TranslucencyAfterDOF
@@ -1198,6 +1216,7 @@ void AddPostProcessingPasses(
 			UpscalerPassInputs.DownsampleOverrideFormat = DownsampleOverrideFormat;
 			UpscalerPassInputs.PostDOFTranslucencyResources = PostDOFTranslucencyResources;
 			UpscalerPassInputs.FlickeringInputTexture = TSRFlickeringInput;
+			UpscalerPassInputs.Outline = TSROutlineInputs;
 			if (bApplyLensDistortionInTSR)
 			{
 				UpscalerPassInputs.LensDistortionLUT = View.LensDistortionLUT;

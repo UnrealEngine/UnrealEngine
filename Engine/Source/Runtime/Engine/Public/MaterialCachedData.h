@@ -476,6 +476,12 @@ public:
 	uint32 bHasWorldPosition : 1;
 
 	UPROPERTY()
+	uint32 bHasOutlineLerp : 1;
+
+	UPROPERTY()
+	TArray<float> OutlineLerpParameters;
+
+	UPROPERTY()
 	uint32 PropertyConnectedBitmask_DEPRECATED = 0;
 
 	/** Each bit corresponds to EMaterialProperty connection status. */
