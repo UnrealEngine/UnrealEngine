@@ -121,27 +121,37 @@ void USoundClass::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 
 		if (PropertyChangedEvent.GetPropertyName() == NAME_ChildClasses)
 		{
-			// Find child that was changed/added
-			for (int32 ChildIndex = 0; ChildIndex < ChildClasses.Num(); ChildIndex++)
+			// Find children that were changed/added. One edit can add several, e.g. a script setting the whole array.
+			TArray<USoundClass*> AddedChildClasses;
+			for (USoundClass* ChildClass : ChildClasses)
 			{
-				if (ChildClasses[ChildIndex] != NULL && !BackupChildClasses.Contains(ChildClasses[ChildIndex]))
+				if (ChildClass && !BackupChildClasses.Contains(ChildClass))
 				{
-					if (ChildClasses[ChildIndex]->RecurseCheckChild(this))
-					{
-						// Contains cycle so revert to old layout - launch notification to inform user
-						FNotificationInfo Info( NSLOCTEXT("Engine", "UnableToChangeSoundClassChildDueToInfiniteLoopNotification", "Could not change SoundClass child as it would create a loop"));
-						Info.ExpireDuration = 5.0f;
-						Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
-						FSlateNotificationManager::Get().AddNotification(Info);
+					AddedChildClasses.AddUnique(ChildClass);
+				}
+			}
 
-						ChildClasses = BackupChildClasses;
-					}
-					else
-					{
-						// Update parentage
-						ChildClasses[ChildIndex]->SetParentClass(this);
-					}
-					break;
+			const bool bCreatesLoop = AddedChildClasses.ContainsByPredicate([this](USoundClass* ChildClass)
+			{
+				return ChildClass->RecurseCheckChild(this);
+			});
+
+			if (bCreatesLoop)
+			{
+				// Contains cycle so revert to old layout - launch notification to inform user
+				FNotificationInfo Info( NSLOCTEXT("Engine", "UnableToChangeSoundClassChildDueToInfiniteLoopNotification", "Could not change SoundClass child as it would create a loop"));
+				Info.ExpireDuration = 5.0f;
+				Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+				FSlateNotificationManager::Get().AddNotification(Info);
+
+				ChildClasses = BackupChildClasses;
+			}
+			else
+			{
+				// Update parentage
+				for (USoundClass* ChildClass : AddedChildClasses)
+				{
+					ChildClass->SetParentClass(this);
 				}
 			}
 
