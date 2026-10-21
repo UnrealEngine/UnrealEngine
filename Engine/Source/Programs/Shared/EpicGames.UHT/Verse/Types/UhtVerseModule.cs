@@ -45,19 +45,10 @@ public abstract class UhtVerseModuleBase : UhtVerseType
 	/// Construct a root modulePart for a source file
 	/// </summary>
 	/// <param name="sourceFile">Source file being parsed</param>
-	protected UhtVerseModuleBase(UhtVerseSourceFile sourceFile) : base(sourceFile)
+	/// <param name="name">First part of the verse path from the UE module</param>
+	protected UhtVerseModuleBase(UhtVerseSourceFile sourceFile, string name) : base(sourceFile, name)
 	{
 		ModuleKind = UhtVerseModuleKind.RootModule;
-	}
-
-	/// <summary>
-	/// Construct a new child instance of a modulePart
-	/// </summary>
-	/// <param name="outer">Containing type</param>
-	/// <param name="name">Name of the modulePart</param>
-	protected UhtVerseModuleBase(UhtVerseType outer, string name) : base(outer, name, 1)
-	{
-		ModuleKind = UhtVerseModuleKind.PackageModule;
 	}
 
 	/// <summary>
@@ -89,7 +80,8 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 	/// Construct a root modulePart for a source file
 	/// </summary>
 	/// <param name="sourceFile">Source file being parsed</param>
-	public UhtVerseModule(UhtVerseSourceFile sourceFile) : base(sourceFile)
+	/// <param name="name">First part of the verse path from the UE module</param>
+	public UhtVerseModule(UhtVerseSourceFile sourceFile, string name) : base(sourceFile, name)
 	{
 	}
 
@@ -98,7 +90,7 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 	/// </summary>
 	/// <param name="outer"></param>
 	/// <param name="part"></param>
-	private UhtVerseModule(UhtVerseType outer, UhtVerseModulePart part) : base(part.ModuleKind, outer, part.Name, 1)
+	private UhtVerseModule(UhtVerseType outer, UhtVerseModulePart part) : base(part.ModuleKind, outer, part.Name, part.LineNumber)
 	{
 	}
 
@@ -164,26 +156,19 @@ public sealed class UhtVerseModulePart : UhtVerseModuleBase
 	/// Construct a root modulePart for a source file
 	/// </summary>
 	/// <param name="sourceFile">Source file being parsed</param>
-	public UhtVerseModulePart(UhtVerseSourceFile sourceFile) : base(sourceFile)
+	/// <param name="name">First part of the verse path from the UE module</param>
+	public UhtVerseModulePart(UhtVerseSourceFile sourceFile, string name) : base(sourceFile, name)
 	{
 	}
 
 	/// <summary>
 	/// Construct a new child instance of a modulePart
 	/// </summary>
-	/// <param name="outer">Containing type</param>
-	/// <param name="name">Name of the modulePart</param>
-	public UhtVerseModulePart(UhtVerseType outer, string name) : base(UhtVerseModuleKind.PackageModule, outer, name, 1)
-	{
-	}
-
-	/// <summary>
-	/// Construct a new child instance of a modulePart
-	/// </summary>
+	/// <param name="moduleKind">The kind of module being created</param>
 	/// <param name="outer">Containing type</param>
 	/// <param name="name">Name of the modulePart</param>
 	/// <param name="lineNumber">Line number</param>
-	public UhtVerseModulePart(UhtVerseType outer, string name, int lineNumber) : base(UhtVerseModuleKind.Module, outer, name, lineNumber)
+	public UhtVerseModulePart(UhtVerseModuleKind moduleKind, UhtVerseType outer, string name, int lineNumber) : base(moduleKind, outer, name, lineNumber)
 	{
 	}
 }

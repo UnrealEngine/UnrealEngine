@@ -13,19 +13,26 @@ namespace EpicGames.UHT.Verse.Types;
 /// Helper class that defines a collection of flags used to control how verse paths are generated
 /// </summary>
 /// <param name="Delimiter"></param>
-/// <param name="IncludePackageModules"></param>
-public record struct UhtVersePathSettings(char Delimiter, bool IncludePackageModules)
+/// <param name="IncludePackageModules">If true, include the package modules</param>
+/// <param name="IncludeRootModule">If true, also include the root modules</param>
+public record struct UhtVersePathSettings(char Delimiter, bool IncludePackageModules, bool IncludeRootModule)
 {
 
 	/// <summary>
 	/// Generate a path including package modules and slashes
 	/// </summary>
-	public static readonly UhtVersePathSettings WithPackageModulesAndSlashes = new(Delimiter: '/', IncludePackageModules: true);
+	public static readonly UhtVersePathSettings WithPackageModulesAndSlashes = new(Delimiter: '/', IncludePackageModules: true, IncludeRootModule: false);
 
 	/// <summary>
 	/// Generate a path including package modules and underscores
 	/// </summary>
-	public static readonly UhtVersePathSettings WithPackageModulesAndUnderscores = new(Delimiter: '_', IncludePackageModules: true);
+	public static readonly UhtVersePathSettings WithPackageModulesAndUnderscores = new(Delimiter: '_', IncludePackageModules: true, IncludeRootModule: false);
+
+	/// <summary>
+	/// Generate a path including package modules and slashes
+	/// </summary>
+	public static readonly UhtVersePathSettings WithAllModulesAndSlashes = new(Delimiter: '/', IncludePackageModules: true, IncludeRootModule: true);
+
 }
 
 /// <summary>
@@ -177,7 +184,7 @@ public enum UhtVerseTypeKind
 	Module,
 
 	/// <summary>Type</summary>
-	Type,
+	TypeAlias,
 
 	/// <summary>Var</summary>
 	Var,
@@ -199,15 +206,16 @@ public enum UhtVerseTypeKind
 
 	/// <summary>Class</summary>
 	Class,
-
-	/// <summary>File</summary>
-	File,
 }
 
 static class UhtVerseTypeKindExtensions
 {
 	extension(UhtVerseTypeKind typeKind)
 	{
+
+		/// <summary>
+		/// Return a human readable string based on the type kind
+		/// </summary>
 		public string Name => typeKind switch
 		{
 			UhtVerseTypeKind.Using => "using",
@@ -215,7 +223,7 @@ static class UhtVerseTypeKindExtensions
 			UhtVerseTypeKind.RootModule => "root_module",
 			UhtVerseTypeKind.PackageModule => "package_module",
 			UhtVerseTypeKind.Module => "module",
-			UhtVerseTypeKind.Type => "type",
+			UhtVerseTypeKind.TypeAlias => "type",
 			UhtVerseTypeKind.Var => "var",
 			UhtVerseTypeKind.Data => "data",
 			UhtVerseTypeKind.Function => "function",
@@ -224,9 +232,102 @@ static class UhtVerseTypeKindExtensions
 			UhtVerseTypeKind.Interface => "interface",
 			UhtVerseTypeKind.Union => "union",
 			UhtVerseTypeKind.Class => "class",
-			UhtVerseTypeKind.File => "file",
 			_ => throw new NotImplementedException("Unexpected type kind"),
 		};
+
+		/// <summary>
+		/// Return true if the type kind is a scope
+		/// </summary>
+		public bool IsScope => typeKind switch
+		{
+			UhtVerseTypeKind.Using => false,
+			UhtVerseTypeKind.Enumerator => false,
+			UhtVerseTypeKind.RootModule => true,
+			UhtVerseTypeKind.PackageModule => true,
+			UhtVerseTypeKind.Module => true,
+			UhtVerseTypeKind.TypeAlias => false,
+			UhtVerseTypeKind.Var => false,
+			UhtVerseTypeKind.Data => false,
+			UhtVerseTypeKind.Function => false,
+			UhtVerseTypeKind.Enum => false,
+			UhtVerseTypeKind.Struct => true,
+			UhtVerseTypeKind.Interface => true,
+			UhtVerseTypeKind.Union => false,
+			UhtVerseTypeKind.Class => true,
+			_ => throw new NotImplementedException("Unexpected type kind"),
+		};
+
+		/// <summary>
+		/// Convert the type kind to find options
+		/// </summary>
+		public UhtVerseFindOptions ToFindOptions => typeKind switch
+		{
+			UhtVerseTypeKind.Using => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Enumerator => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.RootModule => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.PackageModule => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Module => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.TypeAlias => UhtVerseFindOptions.TypeAlias,
+			UhtVerseTypeKind.Var => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Data => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Function => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Enum => UhtVerseFindOptions.Enum,
+			UhtVerseTypeKind.Struct => UhtVerseFindOptions.Struct,
+			UhtVerseTypeKind.Interface => UhtVerseFindOptions.Interface,
+			UhtVerseTypeKind.Union => UhtVerseFindOptions.None,
+			UhtVerseTypeKind.Class => UhtVerseFindOptions.Class,
+			_ => throw new NotImplementedException("Unexpected type kind"),
+		};
+	}
+}
+
+/// <summary>
+/// Options to customize how symbols are found
+/// </summary>
+[Flags]
+[EpicFlags]
+public enum UhtVerseFindOptions
+{
+	/// <summary>
+	/// No find options
+	/// </summary>
+	None = 0,
+
+	/// <summary>
+	/// Search for UhtVerseEnums
+	/// </summary>
+	Enum = 1 << 0,
+
+	/// <summary>
+	/// Search for UhtVerseClasses that are structs
+	/// </summary>
+	Struct = 1 << 1,
+
+	/// <summary>
+	/// Search for UhtVerseClasses that are classes
+	/// </summary>
+	Class = 1 << 2,
+
+	/// <summary>
+	/// Search for UhtVerseClasses that are interfaces
+	/// </summary>
+	Interface = 1 << 3,
+
+	/// <summary>
+	/// Search for UhtVerseTypeAlias 
+	/// </summary>
+	TypeAlias = 1 << 4,
+}
+
+static class UhtVerseFindOptionsMasks
+{
+	extension(UhtVerseFindOptions options)
+	{
+
+		/// <summary>
+		/// Mask of all the types in the find options flags
+		/// </summary>
+		public static UhtVerseFindOptions TypesMask => UhtVerseFindOptions.Enum | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Class | UhtVerseFindOptions.Interface | UhtVerseFindOptions.TypeAlias;
 	}
 }
 
@@ -261,9 +362,20 @@ public abstract class UhtVerseType : IUhtMessageSite
 	public UhtVerseType? Outer { get; }
 
 	/// <summary>
+	/// Number of elements in the outer chain NOT including this type.
+	/// This value is used during symbol lookup.
+	/// </summary>
+	public int OuterDepth { get; }
+
+	/// <summary>
 	/// Name of the type
 	/// </summary>
 	public string Name { get; }
+
+	/// <summary>
+	/// Index of the name in the symbol table.  Not valid until after symbols have been added to the symbol table
+	/// </summary>
+	public int NameIndex { get; set; } = -1;
 
 	/// <summary>
 	/// Optional qualifier from the (qualifier:)Name syntax
@@ -335,14 +447,14 @@ public abstract class UhtVerseType : IUhtMessageSite
 	/// Construct a verse type that will be the root type for everything
 	/// </summary>
 	/// <param name="sourceFile">Source file containing the type</param>
-	protected UhtVerseType(UhtVerseSourceFile sourceFile)
+	/// <param name="name">First part of the UE modules verse path</param>
+	protected UhtVerseType(UhtVerseSourceFile sourceFile, string name)
 	{
 		SourceFile = sourceFile;
 		Outer = null;
+		OuterDepth = 0;
+		Name = name;
 		LineNumber = 1;
-		string versePath = sourceFile.Module.Module.VersePath;
-		int lastSlash = versePath.LastIndexOf('/');
-		Name = lastSlash != -1 || lastSlash < versePath.Length - 1 ? sourceFile.Module.Module.VersePath[(lastSlash + 1)..] : "Root";
 	}
 
 	/// <summary>
@@ -355,6 +467,7 @@ public abstract class UhtVerseType : IUhtMessageSite
 	{
 		SourceFile = outer.SourceFile;
 		Outer = outer;
+		OuterDepth = outer.OuterDepth + 1;
 		Name = name;
 		LineNumber = lineNumber;
 	}
@@ -549,31 +662,31 @@ static class UhtVerseTypeExtensions
 		public string? ImportAs => definition.FindAttribute(UhtVerseAttributeNames.ImportAs)?.StringArgument;
 
 		/// <summary>
+		/// Return true if the type is a scope
+		/// </summary>
+		public bool IsScope => definition.TypeKind.IsScope;
+
+		/// <summary>
 		/// Return the path to the definition without the definition name itself
 		/// </summary>
-		public string Path
-		{
-			get
-			{
-				using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
-				StringBuilder builder = borrowStringBuilder.StringBuilder;
-				builder.AppendPath(definition.Outer, UhtVersePathSettings.WithPackageModulesAndSlashes);
-				return builder.ToString();
-			}
-		}
+		public string Path => definition.Outer != null ? definition.Outer.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes) : "";
 
 		/// <summary>
 		/// Return the full path including the name of the definition
 		/// </summary>
-		public string FullPath
+		public string FullPath => definition.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes);
+
+		/// <summary>
+		/// Get the path based on the settings
+		/// </summary>
+		/// <param name="settings">Settings used to control how the type is formatted</param>
+		/// <returns>Generated path</returns>
+		public string GetPath(UhtVersePathSettings settings)
 		{
-			get
-			{
-				using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
-				StringBuilder builder = borrowStringBuilder.StringBuilder;
-				builder.AppendPath(definition, UhtVersePathSettings.WithPackageModulesAndSlashes);
-				return builder.ToString();
-			}
+			using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
+			StringBuilder builder = borrowStringBuilder.StringBuilder;
+			builder.AppendPath(definition, settings);
+			return builder.ToString();
 		}
 
 		/// <summary>
@@ -611,30 +724,6 @@ static class UhtVerseTypeExtensions
 				return ueSourceName;
 			}
 		}
-
-		/// <summary>
-		/// Enumerate through all types that reference a UE source name (@cpp_name or @import_as)
-		/// </summary>
-		/// <returns>Enumerator with the type and name pair</returns>
-		public IEnumerable<(UhtVerseType VerseType, string UESourceName)> EnumerateCppNameBindings()
-		{
-			if (definition is not UhtVerseUsing)
-			{
-				string? ueSourceName = definition.UESourceName;
-				if (ueSourceName != null)
-				{
-					yield return (definition, ueSourceName);
-				}
-			}
-
-			foreach (UhtVerseType child in definition.Children)
-			{
-				foreach ((UhtVerseType, string) cppNameBinding in child.EnumerateCppNameBindings())
-				{
-					yield return cppNameBinding;
-				}
-			}
-		}
 	}
 
 	extension(StringBuilder builder)
@@ -666,7 +755,7 @@ static class UhtVerseTypeExtensions
 	{
 		return type.TypeKind switch
 		{
-			UhtVerseTypeKind.RootModule => false,
+			UhtVerseTypeKind.RootModule => settings.IncludeRootModule,
 			UhtVerseTypeKind.PackageModule => settings.IncludePackageModules,
 			_ => true,
 		};

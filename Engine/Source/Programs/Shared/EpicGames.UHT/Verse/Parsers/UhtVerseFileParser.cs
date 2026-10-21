@@ -156,11 +156,11 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 				TokenReader.ConsumeToken();
 				return;
 			}
-			if (UhtVerseParserHelpers.IsCloser(token))
+			if (token.IsCloser())
 			{
 				if (block.Kind == UhtVerseBlockKind.TopLevel || block.Kind == UhtVerseBlockKind.Braces)
 				{
-					throw new UhtException(TokenReader, token.InputLine, $"Expected expression, got {UhtVerseTokenReaderExtensions.Describe(token)} {(block.Kind == UhtVerseBlockKind.TopLevel ? "at top level of program [S70]" : "in braced block [S84]")}");
+					throw new UhtException(TokenReader, token.InputLine, $"Expected expression, got {token.Describe()} {(block.Kind == UhtVerseBlockKind.TopLevel ? "at top level of program [S70]" : "in braced block [S84]")}");
 				}
 				return;
 			}
@@ -180,9 +180,9 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 			}
 
 			ref UhtVerseToken next = ref TokenReader.PeekToken();
-			if (!UhtVerseParserHelpers.IsElementEnd(next))
+			if (!next.IsElementEnd())
 			{
-				throw new UhtException(TokenReader, next.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(next)} following expression [S77]");
+				throw new UhtException(TokenReader, next.InputLine, $"Unexpected {next.Describe()} following expression [S77]");
 			}
 			if (block.Kind == UhtVerseBlockKind.Single)
 			{
@@ -222,7 +222,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		}
 		else
 		{
-			throw new UhtException(TokenReader, token.InputLine, $"Expected block, got {UhtVerseTokenReaderExtensions.Describe(token)} following \"{what}\" [S76]");
+			throw new UhtException(TokenReader, token.InputLine, $"Expected block, got {token.Describe()} following \"{what}\" [S76]");
 		}
 	}
 
@@ -260,7 +260,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 	{
 		ref UhtVerseToken token = ref TokenReader.PeekToken();
 		int line = token.InputLine;
-		string description = UhtVerseTokenReaderExtensions.Describe(token);
+		string description = token.Describe();
 		UhtVerseExpression? expression = TokenReader.SkipExpression(scope.Block, UhtVerseExpressionStops.None, true);
 		if (expression == null)
 		{
@@ -313,7 +313,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		{
 			TokenReader.ConsumeToken();
 			header.IsVar = true;
-			if (!ParseSpecifiers(header.VarSpecifiers))
+			if (!TokenReader.ParseSpecifiers(header.VarSpecifiers))
 			{
 				return false;
 			}
@@ -341,15 +341,15 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		}
 		header.Name = nameToken.Value.ToString();
 		header.NameLineNumber = nameToken.InputLine;
-		if (!ParseSpecifiers(header.NameSpecifiers))
+		if (!TokenReader.ParseSpecifiers(header.NameSpecifiers))
 		{
 			return false;
 		}
 
 		if (TokenReader.PeekToken().IsSymbol('('))
 		{
-			header.Parameters = ParseParameters();
-			if (header.Parameters == null || !ParseSpecifiers(header.EffectSpecifiers))
+			header.Parameters = TokenReader.ParseParameters();
+			if (header.Parameters == null || !TokenReader.ParseSpecifiers(header.EffectSpecifiers))
 			{
 				return false;
 			}
@@ -398,7 +398,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		}
 
 		// Declarations without values require a type
-		if (header.Type == null || !UhtVerseParserHelpers.IsElementEnd(TokenReader.PeekToken()))
+		if (header.Type == null || !TokenReader.PeekToken().IsElementEnd())
 		{
 			return false;
 		}
@@ -505,7 +505,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		TokenReader.RestoreState();
 
 		// Postfix := .. | ScanKey '.' QualIdent
-		List<UhtVerseParameter>? receiver = ParseParameters();
+		List<UhtVerseParameter>? receiver = TokenReader.ParseParameters();
 		if (receiver == null || receiver.Count != 1)
 		{
 			return false;
@@ -572,7 +572,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 					TokenReader.ConsumeToken();
 					continue;
 				}
-				if (UhtVerseParserHelpers.IsOpener(token, out _))
+				if (token.IsOpener(out _))
 				{
 					// In "@a (b:)c", the parenthesis are the qualifier of the definition
 					if (token.IsSymbol('(') && IsQualifierParenthesis())
@@ -607,207 +607,6 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 	{
 		using UhtVerseTokenSaveState saveState = new(TokenReader);
 		return TokenReader.SkipBalanced(out _).IsSymbol(":)");
-	}
-
-	/// <summary>
-	/// Parse any specifiers (&lt;public&gt;&lt;scoped{/Verse.org}&gt;)
-	/// </summary>
-	/// <param name="specifiers">Destination list</param>
-	/// <returns>True if parsed.  False if a '&lt;' wasn't terminated by a '&gt;' on the same line.</returns>
-	public bool ParseSpecifiers(List<UhtVerseSpecifier> specifiers)
-	{
-		// Specs := [ScanKey "with" Key] '<' Scan Choose Space '>' Space (Specs | !Specs)
-		while (TokenReader.PeekToken().IsSymbol('<'))
-		{
-			UhtVerseToken openToken = TokenReader.GetToken();
-			int startPos = TokenReader.PeekToken().InputStartPos;
-			int endPos;
-			for (int depth = 0; ;)
-			{
-				ref UhtVerseToken token = ref TokenReader.PeekToken();
-				if (token.IsEndOfFile() || (depth == 0 && token.IsFirstOnLine))
-				{
-					return false;
-				}
-				if (depth == 0 && token.TokenType == UhtVerseTokenType.Symbol && token.Value.Span[0] == '>')
-				{
-					endPos = token.InputStartPos;
-					TokenReader.ConsumeTokenPrefix(1);
-					break;
-				}
-				if (UhtVerseParserHelpers.IsOpener(token, out _))
-				{
-					++depth;
-				}
-				else if (UhtVerseParserHelpers.IsCloser(token))
-				{
-					if (depth == 0)
-					{
-						return false;
-					}
-					--depth;
-				}
-				TokenReader.ConsumeToken();
-			}
-
-			string text = TokenReader.GetStringView(startPos, endPos - startPos).ToString().Trim();
-			if (text.Length == 0)
-			{
-				return false;
-			}
-			specifiers.Add(MakeSpecifier(text, openToken.InputLine));
-		}
-		return true;
-	}
-
-	private static UhtVerseSpecifier MakeSpecifier(string text, int lineNumber)
-	{
-		int nameLength = 0;
-		while (nameLength < text.Length && (Char.IsAsciiLetterOrDigit(text[nameLength]) || text[nameLength] == '_'))
-		{
-			++nameLength;
-		}
-		if (nameLength > 0 && nameLength < text.Length && text[nameLength] == '\'')
-		{
-			int quote = text.IndexOf('\'', nameLength + 1);
-			if (quote > 0)
-			{
-				nameLength = quote + 1;
-			}
-		}
-		if (nameLength > 0)
-		{
-			string rest = text[nameLength..].Trim();
-			if (rest.Length == 0)
-			{
-				return new UhtVerseSpecifier(text[..nameLength], null, lineNumber);
-			}
-			if (rest.Length >= 2 && ((rest[0] == '{' && rest[^1] == '}') || (rest[0] == '(' && rest[^1] == ')')))
-			{
-				return new UhtVerseSpecifier(text[..nameLength], rest[1..^1].Trim(), lineNumber);
-			}
-		}
-		return new UhtVerseSpecifier(text, null, lineNumber);
-	}
-
-	/// <summary>
-	/// Parse a parameter list.  The current token must be '('.
-	/// </summary>
-	/// <returns>The parameters or null if the text isn't a parameter list</returns>
-	public List<UhtVerseParameter>? ParseParameters()
-	{
-		TokenReader.Require('(');
-		List<UhtVerseParameter> parameters = [];
-		for (; ; )
-		{
-			ref UhtVerseToken token = ref TokenReader.PeekToken();
-			if (token.IsSymbol(')'))
-			{
-				TokenReader.ConsumeToken();
-				return parameters;
-			}
-			if (token.IsEndOfFile() || UhtVerseParserHelpers.IsCloser(token))
-			{
-				return null;
-			}
-			if (token.IsSymbol(',') || token.IsSymbol(';'))
-			{
-				TokenReader.ConsumeToken();
-				continue;
-			}
-
-			UhtVerseParameter? parameter = ParseParameter();
-			if (parameter == null)
-			{
-				return null;
-			}
-			parameters.Add(parameter);
-
-			token = ref TokenReader.PeekToken();
-			if (token.IsSymbol(',') || token.IsSymbol(';'))
-			{
-				TokenReader.ConsumeToken();
-			}
-			else if (!token.IsSymbol(')') && !token.IsFirstOnLine)
-			{
-				return null;
-			}
-		}
-	}
-
-	private UhtVerseParameter? ParseParameter()
-	{
-		ref UhtVerseToken token = ref TokenReader.PeekToken();
-		int startPos = token.InputStartPos;
-		int line = token.InputLine;
-
-		UhtVerseParameter parameter = new() { LineNumber = line };
-		TokenReader.SaveState();
-		if (TryParseSimpleParameter(parameter))
-		{
-			TokenReader.AbandonState();
-		}
-		else
-		{
-			// Patterns such as tuples are retained as text
-			TokenReader.RestoreState();
-			parameter = new() { LineNumber = line };
-			if (TokenReader.SkipExpression(UhtVerseBlock.Brackets) == null)
-			{
-				return null;
-			}
-		}
-		ref UhtVerseToken last = ref TokenReader.PreviousToken;
-		parameter.Text = new UhtVerseExpression(TokenReader.GetStringView(startPos, last.InputEndPos - startPos), line, startPos);
-		return parameter;
-	}
-
-	private bool TryParseSimpleParameter(UhtVerseParameter parameter)
-	{
-		// ['?'] [Ident [Specs]] [':' Type] ['=' Default]
-		if (TokenReader.TryOptional('?'))
-		{
-			parameter.IsNamed = true;
-		}
-		ref UhtVerseToken token = ref TokenReader.PeekToken();
-		if (token.IsIdentifier())
-		{
-			parameter.Name = token.Value.ToString();
-			TokenReader.ConsumeToken();
-			if (!ParseSpecifiers(parameter.Specifiers))
-			{
-				return false;
-			}
-		}
-
-		token = ref TokenReader.PeekToken();
-		if (token.IsSymbol(':'))
-		{
-			TokenReader.ConsumeToken();
-			parameter.Type = TokenReader.SkipExpression(UhtVerseBlock.Brackets, UhtVerseExpressionStops.Define);
-			if (parameter.Type == null)
-			{
-				return false;
-			}
-		}
-		else if (parameter.Name == null)
-		{
-			return false;
-		}
-
-		token = ref TokenReader.PeekToken();
-		if (token.IsSymbol('=') || token.IsSymbol(":="))
-		{
-			TokenReader.ConsumeToken();
-			parameter.DefaultValue = TokenReader.SkipExpression(UhtVerseBlock.Brackets);
-			if (parameter.DefaultValue == null)
-			{
-				return false;
-			}
-		}
-
-		token = ref TokenReader.PeekToken();
-		return token.IsSymbol(',') || token.IsSymbol(';') || token.IsSymbol(')') || token.IsFirstOnLine;
 	}
 	#endregion
 }

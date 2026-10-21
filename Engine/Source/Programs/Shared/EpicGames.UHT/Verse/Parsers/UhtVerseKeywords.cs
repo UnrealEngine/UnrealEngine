@@ -63,7 +63,7 @@ public static class UhtVerseKeywords
 		string what = tokenReader.GetToken().Value.ToString();
 
 		UhtVerseEnum enumType = new(scope.ScopeType, header.Name, header.NameLineNumber);
-		if (!scope.FileParser.ParseSpecifiers(enumType.MacroSpecifiers))
+		if (!scope.FileParser.TokenReader.ParseSpecifiers(enumType.MacroSpecifiers))
 		{
 			return null;
 		}
@@ -82,8 +82,8 @@ public static class UhtVerseKeywords
 		IUhtVerseTokenReader tokenReader = scope.TokenReader;
 		string what = tokenReader.GetToken().Value.ToString();
 
-		UhtVerseModulePart module = new(scope.ScopeType, header.Name, header.NameLineNumber);
-		if (!scope.FileParser.ParseSpecifiers(module.MacroSpecifiers))
+		UhtVerseModulePart module = new(UhtVerseModuleKind.Module, scope.ScopeType, header.Name, header.NameLineNumber);
+		if (!scope.FileParser.TokenReader.ParseSpecifiers(module.MacroSpecifiers))
 		{
 			return null;
 		}
@@ -175,13 +175,13 @@ public static class UhtVerseKeywords
 		{
 			TypeParameters = header.Parameters,
 		};
-		if (!scope.FileParser.ParseSpecifiers(classType.MacroSpecifiers))
+		if (!scope.FileParser.TokenReader.ParseSpecifiers(classType.MacroSpecifiers))
 		{
 			return null;
 		}
 		if (tokenReader.PeekToken().IsSymbol('('))
 		{
-			if (!ParseBases(tokenReader, classType.Bases) || !scope.FileParser.ParseSpecifiers(classType.MacroSpecifiers))
+			if (!ParseBases(tokenReader, classType.Bases) || !scope.FileParser.TokenReader.ParseSpecifiers(classType.MacroSpecifiers))
 			{
 				return null;
 			}
@@ -231,7 +231,7 @@ public static class UhtVerseKeywords
 		if (!scope.FileParser.ParseAttributes(attributes))
 		{
 			ref UhtVerseToken token = ref tokenReader.PeekToken();
-			throw new UhtException(tokenReader, token.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(token)} in attribute");
+			throw new UhtException(tokenReader, token.InputLine, $"Unexpected {token.Describe()} in attribute");
 		}
 
 		UhtVerseToken nameToken = tokenReader.GetIdentifier("enumerator");

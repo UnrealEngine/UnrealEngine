@@ -16,6 +16,11 @@ public sealed class UhtVerseParameter
 	public string? Name { get; set; }
 
 	/// <summary>
+	/// If named, this is the symbol index of the name
+	/// </summary>
+	public int NameIndex { get; set; } = -1;
+
+	/// <summary>
 	/// True if this is a named parameter (?Name:type = default)
 	/// </summary>
 	public bool IsNamed { get; set; }

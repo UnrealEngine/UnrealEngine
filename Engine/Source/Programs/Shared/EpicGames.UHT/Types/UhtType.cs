@@ -1163,8 +1163,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindSourceType(UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-			UhtNamespace? namespaceObj = this is UhtField fieldObj ? fieldObj.Namespace : null;
-			return Session.SourceSymbolTable.FindType(namespaceObj, this, options, identifiers, messageSite, lineNumber);
+			return Session.SourceSymbolTable.FindType(null, this, options, identifiers, messageSite, lineNumber);
 		}
 		#endregion
 

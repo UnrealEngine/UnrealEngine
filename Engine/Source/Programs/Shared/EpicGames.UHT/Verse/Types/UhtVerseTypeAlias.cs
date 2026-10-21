@@ -20,7 +20,7 @@ public sealed class UhtVerseTypeAlias(UhtVerseType outer, string name, int lineN
 	public UhtVerseExpression Value { get; set; }
 
 	/// <inheritdoc/>
-	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.Type;
+	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.TypeAlias;
 
 	/// <inheritdoc/>
 	protected override void AppendDetails(System.Text.StringBuilder builder)

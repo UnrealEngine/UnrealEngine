@@ -9,6 +9,7 @@ using EpicGames.Core;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types;
+using EpicGames.UHT.Verse.Utils;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Types
@@ -424,19 +425,38 @@ namespace EpicGames.UHT.Types
 				// Create the verse file and add to the collections
 				FileItem fileItem = FileItem.GetItemByPath(verseFilePath);
 				UhtVerseSourceFile verseFile = new(this, verseFilePath);
-				string packagePath = lookup.Lookup(fileItem.Directory.Location);
-				UhtVerseModulePart rootModulePart = new(verseFile);
-				UhtVerseModulePart packageModulePart = rootModulePart;
-				foreach (string package in packagePath.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+				_verseFiles.Add(verseFile);
+
+				// Split the modules verse path into parts.  There must be at least one element
+				string[] versePathParts = Module.VersePath.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+				if (versePathParts.Length == 0)
 				{
-					UhtVerseModulePart childPackageModulePart = new(packageModulePart, package);
+					throw new UhtException($"The Verse path in module \'{ShortName}\' isn't valid");
+				}
+
+				// Create the root paths
+				UhtVerseModulePart rootModulePart = new(verseFile, versePathParts[0]);
+				UhtVerseModulePart packageModulePart = rootModulePart;
+				foreach (string part in versePathParts[1..])
+				{
+					UhtVerseModulePart childPackageModulePart = new(UhtVerseModuleKind.RootModule, packageModulePart, part, 1);
 					packageModulePart.AddChild(childPackageModulePart);
 					packageModulePart = childPackageModulePart;
 				}
+
+				// Create the package paths 
+				string packagePath = lookup.Lookup(fileItem.Directory.Location);
+				string[] versePackageParts = packagePath.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+				foreach (string part in versePackageParts)
+				{
+					UhtVerseModulePart childPackageModulePart = new(UhtVerseModuleKind.PackageModule, packageModulePart, part, 1);
+					packageModulePart.AddChild(childPackageModulePart);
+					packageModulePart = childPackageModulePart;
+				}
+
+				// Finish initializing the root module parts
 				verseFile.RootModulePart = rootModulePart;
 				verseFile.PackageModulePart = packageModulePart;
-				_verseFiles.Add(verseFile);
-
 				if (TryGetModuleRelativeFilePath(baseDirectory, fileItem, out string moduleRelativeFilePath))
 				{
 					verseFile.ModuleRelativeFilePath = moduleRelativeFilePath;
@@ -559,8 +579,9 @@ namespace EpicGames.UHT.Types
 		/// symbol table, regardless of the namespace namespace.  When invoked, this method is the 
 		/// exclusive owner of the symbol table.
 		/// </summary>
-		/// <param name="sourceSymbolTable">The symbol table to populate</param>
-		internal void PopulateSymbolTable(IUhtSourceSymbolTable sourceSymbolTable)
+		/// <param name="sourceSymbolTable">The source symbol table to populate</param>
+		/// <param name="verseSymbolTable">The verse symbol table to populate</param>
+		internal void PopulateSymbolTable(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable)
 		{
 			foreach (UhtHeaderFile headerFile in _headers)
 			{
@@ -592,7 +613,7 @@ namespace EpicGames.UHT.Types
 			// Bind the verse types. This has the potential to change the engine name of types
 			// which is why we delay the population of the engine symbol table until after 
 			// verse types have been bound
-			BindVerseTypes();
+			BindVerseTypes(sourceSymbolTable, verseSymbolTable);
 
 			// Queue the engine symbol table population
 			Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
@@ -622,7 +643,9 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Resolve any bindings between verse code and the C++ code.
 		/// </summary>
-		public void BindVerseTypes()
+		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
+		/// <param name="verseSymbolTable">Verse symbol table</param>
+		public void BindVerseTypes(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable)
 		{
 			if (_verseFiles.Count == 0)
 			{
@@ -630,7 +653,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Collect all the module parts
-			VerseRootModule = new(_verseFiles[0]); // just pass in any source file.  It doesn't really matter
+			VerseRootModule = new(_verseFiles[0], _verseFiles[0].RootModulePart!.Name); // just pass in any source file.  It doesn't really matter
 			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
 			{
 				if (sourceFile.RootModulePart != null)
@@ -647,51 +670,86 @@ namespace EpicGames.UHT.Types
 			// Bind all the native verse types to 
 			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
 			{
-				if (sourceFile.PackageModulePart != null)
+				if (sourceFile.RootModulePart != null)
 				{
-					ResolveBinding(package, sourceFile.PackageModulePart.EnumerateCppNameBindings());
+					ResolveBindings(sourceSymbolTable, verseSymbolTable, package, sourceFile.RootModulePart);
 				}
 			}
 
 			// Bind all the module
-			ResolveModuleBinding(package, VerseRootModule);
+			ResolveModuleBinding(sourceSymbolTable, package, VerseRootModule);
 		}
 
 		/// <summary>
-		/// Given a collection of bindings, make sure that the Verse types that need a UE backing type exist and are correct.
+		/// Enumerate through all types that reference a UE source name (@cpp_name or @import_as)
 		/// </summary>
-		/// <param name="package">Destination VNI package</param>
-		/// <param name="bindings">Collection of verse types and names</param>
-		void ResolveBinding(UhtPackage? package, IEnumerable<(UhtVerseType, string)> bindings)
+		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
+		/// <param name="verseSymbolTable"> Verse symbol table</param>
+		/// <param name="package">Containing UE package</param>
+		/// <param name="type">Verse type being resolved</param>
+		public void ResolveBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package, UhtVerseType type)
 		{
-			foreach ((UhtVerseType verseType, string ueSourceName) in bindings)
+			if (type is UhtVerseUsing verseUsing)
 			{
-				ResolveBinding(package, verseType, ueSourceName);
+				verseUsing.NameIndices = UhtVerseNameIndices.FromAddedVerseName(verseSymbolTable, verseUsing, verseUsing.Name);
+			}
+			else 
+			{
+				string? ueSourceName = type.UESourceName;
+				if (ueSourceName != null)
+				{
+					ResolveBinding(sourceSymbolTable, package, type, ueSourceName);
+				}
+
+				// This will only add types that can be found (i.e. a UhtVerseFindOptions of not None)
+				type.NameIndex = verseSymbolTable.AddName(type.Name);
+				verseSymbolTable.AddType(type, type.NameIndex);
+
+				// If this is a class, add each of the parameter names
+				if (type is UhtVerseClass verseClass)
+				{
+					if (verseClass.TypeParameters != null)
+					{
+						foreach (UhtVerseParameter parameter in verseClass.TypeParameters)
+						{
+							if (!String.IsNullOrEmpty(parameter.Name))
+							{
+								parameter.NameIndex = verseSymbolTable.AddName(parameter.Name);
+							}
+						}
+					}
+				}
+			}
+
+			foreach (UhtVerseType child in type.Children)
+			{
+				ResolveBindings(sourceSymbolTable, verseSymbolTable, package, child);
 			}
 		}
 
 		/// <summary>
 		/// Resolve the binding for the composite modules (instead of the module parts)
 		/// </summary>
+		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
 		/// <param name="package">Destination VNI package</param>
 		/// <param name="module">Module to bind</param>
-		void ResolveModuleBinding(UhtPackage? package, UhtVerseModule module)
+		void ResolveModuleBinding(IUhtSourceSymbolTable sourceSymbolTable, UhtPackage? package, UhtVerseModule module)
 		{
 			if (module.RequiresModuleDefinition())
 			{
-				ResolveBinding(package, module, module.GetVerseModuleCppName());
+				ResolveBinding(sourceSymbolTable, package, module, module.GetVerseModuleCppName());
 			}
 
 			foreach (UhtVerseType child in module.Children)
 			{
 				if (child is UhtVerseModule childModule)
 				{
-					ResolveModuleBinding(package, childModule);
+					ResolveModuleBinding(sourceSymbolTable, package, childModule);
 				}
 			}
 		}
 
-		void ResolveBinding(UhtPackage? package, UhtVerseType verseType, string ueSourceName)
+		void ResolveBinding(IUhtSourceSymbolTable sourceSymbolTable, UhtPackage? package, UhtVerseType verseType, string ueSourceName)
 		{
 			const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
 
@@ -700,7 +758,7 @@ namespace EpicGames.UHT.Types
 			if (package != null)
 			{
 				UhtTokenList tokens = UhtTokenList.FromQualifiedName(verseType, ueSourceName);
-				ueType = package.FindSourceType(FindOptions, tokens, null);
+				ueType = sourceSymbolTable.FindType(null, package, FindOptions, tokens, null);
 			}
 
 			// If we couldn't find a UE type for the verse types

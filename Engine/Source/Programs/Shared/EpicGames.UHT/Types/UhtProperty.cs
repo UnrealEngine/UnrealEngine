@@ -2411,8 +2411,7 @@ namespace EpicGames.UHT.Types
 				if (dim.Length > 0 && !UhtFCString.IsDigit(dim[0]))
 				{
 					UhtEnum? enumObj = Session.EngineSymbolTable.FindRegularEnumValue(dim.ToString());
-					UhtNamespace? namespaceObj = Outer is UhtField fieldObj ? fieldObj.Namespace : null;
-					enumObj ??= Session.SourceSymbolTable.FindType(namespaceObj, Outer, UhtFindOptions.Enum, UhtTokenList.FromName(dim.ToString())) as UhtEnum;
+					enumObj ??= Session.SourceSymbolTable.FindType(null, Outer, UhtFindOptions.Enum, UhtTokenList.FromName(dim.ToString())) as UhtEnum;
 					if (enumObj != null)
 					{
 						MetaData.Add(UhtNames.ArraySizeEnum, enumObj.PathName);

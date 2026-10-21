@@ -1228,6 +1228,7 @@ namespace EpicGames.UHT.Utils
 
 			_sourceSymbolTable = new(GlobalNamespace);
 			_engineSymbolTable = new(Modules);
+			_verseSymbolTable = new();
 		}
 
 		#region Type counters
@@ -2262,7 +2263,7 @@ namespace EpicGames.UHT.Utils
 			{
 				await foreach (UhtModule module in _sourceSymbolPopulationChannel.Reader.ReadAllAsync())
 				{
-					module.PopulateSymbolTable(_sourceSymbolTable);
+					module.PopulateSymbolTable(_sourceSymbolTable, _verseSymbolTable);
 				}
 			});
 
@@ -2520,6 +2521,7 @@ namespace EpicGames.UHT.Utils
 		#region Symbol table support
 		private readonly UhtSourceSymbolTable _sourceSymbolTable;
 		private readonly UhtEngineSymbolTable _engineSymbolTable;
+		private readonly UhtVerseSymbolTable _verseSymbolTable;
 
 		/// <summary>
 		/// Symbol table for the UE type's source name
@@ -2542,6 +2544,18 @@ namespace EpicGames.UHT.Utils
 			{
 				CheckReadOnlyAccess();
 				return _engineSymbolTable;
+			}
+		}
+
+		/// <summary>
+		/// Symbol table for the verse types
+		/// </summary>
+		public IUhtReadOnlyVerseSymbolTable VerseSymbolTable
+		{
+			get
+			{
+				CheckReadOnlyAccess();
+				return _verseSymbolTable;
 			}
 		}
 

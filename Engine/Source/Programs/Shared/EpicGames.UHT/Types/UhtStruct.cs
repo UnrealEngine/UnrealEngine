@@ -22,8 +22,8 @@ namespace EpicGames.UHT.Types
 	{
 		private static readonly List<UhtProperty> s_emptyPropertyList = [];
 		private static readonly List<UhtFunction> s_emptyFunctionList = [];
-		private readonly UhtTypeTable _sourceNameTable = new();
-		private readonly UhtTypeTable _engineNameTable = new();
+		private readonly UhtTypeTable<UhtTypeRef, UhtType> _sourceNameTable = new();
+		private readonly UhtTypeTable<UhtTypeRef, UhtType> _engineNameTable = new();
 		private List<UhtProperty>? _properties = null;
 		private List<UhtFunction>? _functions = null;
 
@@ -175,8 +175,8 @@ namespace EpicGames.UHT.Types
 				//	  are read only.
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.Cloned))
 				{
-					_sourceNameTable.Add(property, Session.SourceSymbolTable.FindName(property.SourceName));
-					_engineNameTable.Add(property, Session.EngineSymbolTable.FindName(property.EngineName));
+					_sourceNameTable.Add(property.ToTypeRef(), Session.SourceSymbolTable.FindName(property.SourceName));
+					_engineNameTable.Add(property.ToTypeRef(), Session.EngineSymbolTable.FindName(property.EngineName));
 				}
 			}
 			else if (child is UhtFunction function)
@@ -229,7 +229,7 @@ namespace EpicGames.UHT.Types
 							UhtSymbolTableErrors.DuplicateSourceNameError(type, existingType);
 						}
 					}
-					_sourceNameTable.Add(type, sourceSymbolIndex);
+					_sourceNameTable.Add(type.ToTypeRef(), sourceSymbolIndex);
 				}
 				else if (nameTable.TypeTableType == UhtTypeTableType.Engine && type.EngineType.HasEngineName)
 				{
@@ -243,7 +243,7 @@ namespace EpicGames.UHT.Types
 							UhtSymbolTableErrors.DuplicateEngineNameError(type, existingType);
 						}
 					}
-					_engineNameTable.Add(type, engineSymbolIndex);
+					_engineNameTable.Add(type.ToTypeRef(), engineSymbolIndex);
 				}
 			}
 			base.PopulateLocalSymbolTable(nameTable);
@@ -252,10 +252,10 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
-			bool replaced = _sourceNameTable.Replace(oldType, newType, newType.Session.SourceSymbolTable.FindName(oldType.SourceName), false);
+			bool replaced = _sourceNameTable.Replace(oldType, newType.ToTypeRef(), newType.Session.SourceSymbolTable.FindName(oldType.SourceName), false);
 			if (oldType.EngineType.HasEngineName)
 			{
-				replaced |= _engineNameTable.Replace(oldType, newType, newType.Session.EngineSymbolTable.FindName(oldType.EngineName), false);
+				replaced |= _engineNameTable.Replace(oldType, newType.ToTypeRef(), newType.Session.EngineSymbolTable.FindName(oldType.EngineName), false);
 			}
 			if (!replaced)
 			{

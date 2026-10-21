@@ -8,27 +8,13 @@ using System.Runtime.InteropServices;
 using EpicGames.Core;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Verse.Tokenizer;
+using EpicGames.UHT.Verse.Types;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Utils
 {
-
-	/// <summary>
-	/// Specifies if the engine or source type table is being searched
-	/// </summary>
-	public enum UhtTypeTableType
-	{
-		
-		/// <summary>
-		/// Search the engine type table
-		/// </summary>
-		Engine,
-
-		/// <summary>
-		/// Search the source type table
-		/// </summary>
-		Source,
-	}
-
+	#region Name table
 	/// <summary>
 	/// Container for mapping between a symbol name and a unique index
 	/// </summary>
@@ -38,7 +24,7 @@ namespace EpicGames.UHT.Utils
 	/// <param name="comparer">Used to select either cased or caseless</param>
 	/// <param name="capacity">Initial dictionary capacity, sized by the global tables to avoid
 	/// repeated rehashes while interning hundreds of thousands of names</param>
-	public class UhtNameIndices(StringComparer comparer, int capacity = 0)
+	public class UhtNameTable(StringComparer comparer, int capacity = 0)
 	{
 		/// <summary>
 		/// Dictionary that maps a cased string to an index
@@ -74,42 +60,75 @@ namespace EpicGames.UHT.Utils
 			return _dictionary.TryGetValue(name, out int value) ? value : 0;
 		}
 	}
+	#endregion
 
+	#region Type references
 	/// <summary>
-	/// Represents a possible match 
+	/// Interface that implements a comparator with the given class type. 
 	/// </summary>
-	public readonly struct UhtTypeRef
+	/// <typeparam name="TType">The type being referenced</typeparam>
+	public interface IUhtTypeRefComparator<TType> where TType : class
 	{
 		/// <summary>
-		/// The type being referenced
+		/// Test to see if the given type matches the type in the reference
 		/// </summary>
-		public UhtType Type { get; init; }
+		/// <param name="type"></param>
+		/// <returns>True if they match</returns>
+		public bool IsSameType(TType type);
+	}
 
-		/// <summary>
-		/// Mask of different find options which will match this type
-		/// </summary>
-		public UhtFindOptions MatchOptions { get; init; }
+	/// <summary>
+	/// Represents a possible match
+	/// </summary>
+	public record struct UhtTypeRef(UhtType Type, UhtFindOptions MatchOptions) : IUhtTypeRefComparator<UhtType>
+	{
+		/// <inheritdoc/>
+		public readonly bool IsSameType(UhtType type) => Type == type;
+	}
 
-		/// <summary>
-		/// Create a new instance of a type reference
-		/// </summary>
-		/// <param name="type">Type being referenced</param>
-		public UhtTypeRef(UhtType type)
+	/// <summary>
+	/// Represents a possible match
+	/// </summary>
+	public record struct UhtVerseTypeRef(UhtVerseType Type, UhtVerseFindOptions MatchOptions) : IUhtTypeRefComparator<UhtVerseType>
+	{
+		/// <inheritdoc/>
+		public readonly bool IsSameType(UhtVerseType type) => Type == type;
+	}
+	static class UhtSymbolTableTypeExtensions
+	{
+		extension(UhtType type)
 		{
-			Type = type;
-			MatchOptions = type.EngineType.ToFindOptions;
+			public UhtTypeRef ToTypeRef() => new(type, type.EngineType.ToFindOptions);
 		}
 
-		/// <summary>
-		/// Create a new instance of a type reference
-		/// </summary>
-		/// <param name="type">Type being referenced</param>
-		/// <param name="matchOptions">Options to associated with the reference</param>
-		public UhtTypeRef(UhtType type, UhtFindOptions matchOptions)
+		extension(UhtVerseType type)
 		{
-			Type = type;
-			MatchOptions = matchOptions;
+			public UhtVerseTypeRef ToTypeRef() => new(type, type.TypeKind.ToFindOptions);
 		}
+	}
+	#endregion
+
+	#region Type tables
+	/// <summary>
+	/// Specifies if the engine or source type table is being searched
+	/// </summary>
+	public enum UhtTypeTableType
+	{
+
+		/// <summary>
+		/// Search the engine type table
+		/// </summary>
+		Engine,
+
+		/// <summary>
+		/// Search the source type table
+		/// </summary>
+		Source,
+
+		/// <summary>
+		/// Search the verse type table
+		/// </summary>
+		Verse,
 	}
 
 	/// <summary>
@@ -118,12 +137,16 @@ namespace EpicGames.UHT.Utils
 	/// <remarks>
 	/// Constructs a new symbol table.
 	/// </remarks>
-	public readonly struct UhtTypeTable
+	/// <typeparam name="TTypeRef">Type of the entries</typeparam>
+	/// <typeparam name="TType">Type being referenced by the entries</typeparam>
+	public readonly struct UhtTypeTable<TTypeRef, TType>
+		where TTypeRef : struct, IUhtTypeRefComparator<TType>
+		where TType : class
 	{
 		/// <summary>
 		/// Case name lookup table that returns the symbol index and the case index
 		/// </summary>
-		private readonly Dictionary<int, UhtValueFastList<UhtTypeRef>> _dictionary;
+		private readonly Dictionary<int, UhtValueFastList<TTypeRef>> _dictionary;
 
 		/// <summary>
 		/// Constructs a new symbol table.  The explicit parameterless constructor is required:
@@ -148,12 +171,12 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Add a new type to the symbol table
 		/// </summary>
-		/// <param name="type">The type being added</param>
+		/// <param name="typeRef">The type and matching options being added</param>
 		/// <param name="symbolIndex">Index of the symbol name</param>
-		public void Add(UhtType type, int symbolIndex)
+		public void Add(TTypeRef typeRef, int symbolIndex)
 		{
-			ref UhtValueFastList<UhtTypeRef> list = ref CollectionsMarshal.GetValueRefOrAddDefault(_dictionary, symbolIndex, out bool _);
-			list.Add(new(type));
+			ref UhtValueFastList<TTypeRef> list = ref CollectionsMarshal.GetValueRefOrAddDefault(_dictionary, symbolIndex, out bool _);
+			list.Add(typeRef);
 		}
 
 		/// <summary>
@@ -162,17 +185,17 @@ namespace EpicGames.UHT.Utils
 		/// with the fully resolved property.
 		/// </summary>
 		/// <param name="oldType">The old type being replaced.</param>
-		/// <param name="newType">The new type.</param>
+		/// <param name="newTypeRef">The new type.</param>
 		/// <param name="symbolIndex">Index of the symbol name</param>
 		/// <param name="throwOnNotFound">If true, throw if not found</param>
 		/// <exception cref="UhtIceException">Thrown if the symbol wasn't found.</exception>
-		public bool Replace(UhtType oldType, UhtType newType, int symbolIndex, bool throwOnNotFound)
+		public bool Replace(TType oldType, TTypeRef newTypeRef, int symbolIndex, bool throwOnNotFound)
 		{
 			if (symbolIndex == 0)
 			{
 				throw new UhtIceException("Attempt to replace a type where the name doesn't already exist");
 			}
-			if (!UpdateSymbol(oldType, newType, newType.EngineType.ToFindOptions, symbolIndex))
+			if (!UpdateSymbol(oldType, newTypeRef, symbolIndex))
 			{
 				if (throwOnNotFound)
 				{
@@ -187,20 +210,19 @@ namespace EpicGames.UHT.Utils
 		/// Update an entry in the symbol table with the new type and match options
 		/// </summary>
 		/// <param name="oldType">Existing old type</param>
-		/// <param name="newType">New type</param>
+		/// <param name="newTypeRef">New type</param>
 		/// <param name="symbolIndex">Index of the symbol name</param>
-		/// <param name="matchOptions">Match options for the new type</param>
 		/// <returns>True if an entry was updated</returns>
-		private bool UpdateSymbol(UhtType oldType, UhtType newType, UhtFindOptions matchOptions, int symbolIndex)
+		private bool UpdateSymbol(TType oldType, TTypeRef newTypeRef, int symbolIndex)
 		{
-			ref UhtValueFastList<UhtTypeRef> list = ref CollectionsMarshal.GetValueRefOrNullRef(_dictionary, symbolIndex);
+			ref UhtValueFastList<TTypeRef> list = ref CollectionsMarshal.GetValueRefOrNullRef(_dictionary, symbolIndex);
 			if (!Unsafe.IsNullRef(ref list))
 			{
 				for (int index = 0, count = list.Count; index < count; index++)
 				{
-					if (list[index].Type == oldType)
+					if (list[index].IsSameType(oldType))
 					{
-						list[index] = new(newType, matchOptions);
+						list[index] = newTypeRef;
 						return true;
 					}
 				}
@@ -214,7 +236,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="symbolIndex"></param>
 		/// <param name="typeList"></param>
 		/// <returns></returns>
-		public bool TryGetTypeList(int symbolIndex, out UhtValueFastList<UhtTypeRef> typeList)
+		public bool TryGetTypeList(int symbolIndex, out UhtValueFastList<TTypeRef> typeList)
 		{
 			return _dictionary.TryGetValue(symbolIndex, out typeList);
 		}
@@ -227,15 +249,15 @@ namespace EpicGames.UHT.Utils
 			_dictionary.Clear();
 		}
 	}
+	#endregion
 
+	#region Extension methods for type references and type tables
 	/// <summary>
 	/// Collection of helper methods to perform finds
 	/// </summary>
-	public static class UhtTypeRefListFindExtensions
+	static class UhtTypeRefListFindExtensions
 	{
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtValueFastList<UhtTypeRef> typeList)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Enumerate through the types and add any that match the supplied function to the returned list.
@@ -298,16 +320,45 @@ namespace EpicGames.UHT.Utils
 				return typeList.FindTypes((typeRef) => typeRef.MatchOptions.HasAnyFlags(options) && (typeRef.Type is UhtField field && field.Namespace == namespaceObj));
 			}
 		}
+
+		extension(UhtValueFastList<UhtVerseTypeRef> typeList)
+		{
+			/// <summary>
+			/// Enumerate through the types and add any that match the supplied function to the returned list.
+			/// </summary>
+			/// <param name="selectionFunction">Filtering function</param>
+			/// <returns>Collection of filtered types</returns>
+			public UhtValueFastList<UhtVerseType> FindTypes(Func<UhtVerseTypeRef, bool> selectionFunction)
+			{
+				UhtValueFastList<UhtVerseType> found = new();
+				foreach (UhtVerseTypeRef typeRef in typeList)
+				{
+					if (selectionFunction(typeRef))
+					{
+						found.Add(typeRef.Type);
+					}
+				}
+				return found;
+			}
+
+			/// <summary>
+			/// Lookup the given name 
+			/// </summary>
+			/// <param name="options">Options controlling what is search and what is returned.</param>
+			/// <returns>Collection of found symbols</returns>
+			public UhtValueFastList<UhtVerseType> FindTypes(UhtVerseFindOptions options)
+			{
+				return typeList.FindTypes((typeRef) => typeRef.MatchOptions.HasAnyFlags(options));
+			}
+		}
 	}
 
 	/// <summary>
 	/// Collection of helper methods to perform finds
 	/// </summary>
-	public static class UhtTypeTableFindExtensions
+	static class UhtTypeTableFindExtensions
 	{
-#pragma warning disable CA1034 // Nested types should not be visible
-		extension(UhtTypeTable typeTable)
-#pragma warning restore CA1034 // Nested types should not be visible
+		extension(UhtTypeTable<UhtTypeRef, UhtType> typeTable)
 		{
 
 			/// <summary>
@@ -340,8 +391,23 @@ namespace EpicGames.UHT.Utils
 				=> typeTable.TryGetTypeList(symbolIndex, out UhtValueFastList<UhtTypeRef> typeList) ? typeList.FindTypes((type)
 					=> type.MatchOptions.HasAnyFlags(options) && (type.Type is UhtField field && field.Namespace == namespaceObj)) : new();
 		}
-	}
 
+		extension(UhtTypeTable<UhtVerseTypeRef, UhtVerseType> typeTable)
+		{
+
+			/// <summary>
+			/// Lookup the given name
+			/// </summary>
+			/// <param name="options">Options controlling what is search and what is returned.</param>
+			/// <param name="symbolIndex">Index of the symbol name</param>
+			/// <returns>Collection of found symbols.</returns>
+			public UhtValueFastList<UhtVerseType> FindTypes(UhtVerseFindOptions options, int symbolIndex)
+				=> typeTable.TryGetTypeList(symbolIndex, out UhtValueFastList<UhtVerseTypeRef> typeList) ? typeList.FindTypes(options) : new();
+		}
+	}
+	#endregion
+
+	#region Helper methods to raise errors
 	/// <summary>
 	/// Helper class containing methods to generate errors in the log
 	/// </summary>
@@ -354,6 +420,19 @@ namespace EpicGames.UHT.Utils
 		public static void ValidateFindOptions(UhtFindOptions options)
 		{
 			UhtFindOptions typeOptions = options & UhtFindOptions.TypesMask;
+			if (typeOptions == 0)
+			{
+				throw new UhtIceException("No type options specified");
+			}
+		}
+
+		/// <summary>
+		/// Verify that the options are valid.  Will also check to make sure the symbol table has been populated.
+		/// </summary>
+		/// <param name="options">Find options</param>
+		public static void ValidateFindOptions(UhtVerseFindOptions options)
+		{
+			UhtVerseFindOptions typeOptions = options & UhtVerseFindOptions.TypesMask;
 			if (typeOptions == 0)
 			{
 				throw new UhtIceException("No type options specified");
@@ -384,14 +463,16 @@ namespace EpicGames.UHT.Utils
 				$"{existingType.EngineType.LowercaseText} '{existingType.SourceName}' in {existingType.HeaderFile.FilePath}({existingType.LineNumber})");
 		}
 	}
+	#endregion
 
+	#region Helper table search code for both source and engine name symbol tables
 	/// <summary>
 	/// Helper structure that gathers the three main types when doing engine or source searches
 	/// </summary>
 	/// <param name="TypeTableType">Type of table</param>
 	/// <param name="TypeTable">The table of types</param>
 	/// <param name="NameIndices">Indices for names</param>
-	public record struct UhtSymbolTableSearch(UhtTypeTableType TypeTableType, UhtTypeTable TypeTable, UhtNameIndices NameIndices)
+	public record struct UhtSymbolTableSearch(UhtTypeTableType TypeTableType, UhtTypeTable<UhtTypeRef, UhtType> TypeTable, UhtNameTable NameIndices)
 	{
 
 		/// <summary>
@@ -939,7 +1020,9 @@ namespace EpicGames.UHT.Utils
 		}
 		#endregion
 	}
+	#endregion
 
+	#region Base symbol table definition that implements the name table methods
 	/// <summary>
 	/// Read-only version of a name table.  Used to fetch the symbol table type and 
 	/// lookup name indices.
@@ -970,9 +1053,59 @@ namespace EpicGames.UHT.Utils
 		/// <param name="name"></param>
 		/// <returns></returns>
 		public int AddName(string name);
-
 	}
 
+	/// <summary>
+	/// Base class for all symbol tables that implements the name indices and defines the type table
+	/// </summary>
+	/// <remarks>
+	/// Construct the core elements of a symbol table
+	/// </remarks>
+	/// <param name="typeTableType"></param>
+	/// <param name="nameComparer"></param>
+	/// <param name="reserveCount"></param>
+	public class UhtSymbolTableBase<TTypeRef, TType>(UhtTypeTableType typeTableType, StringComparer nameComparer, int reserveCount) : IUhtNameTable
+		where TTypeRef : struct, IUhtTypeRefComparator<TType>
+		where TType : class
+	{
+		/// <summary>
+		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
+		/// </summary>
+		protected UhtTypeTable<TTypeRef, TType> Types { get; } = new(reserveCount);
+
+		/// <summary>
+		/// Dictionary that maps a cased string to an index
+		/// </summary>
+		protected UhtNameTable Indices { get; } = new(nameComparer, reserveCount);
+
+		/// <summary>
+		/// Return the type of symbol table this is
+		/// </summary>
+		public UhtTypeTableType TypeTableType { get; } = typeTableType;
+
+		/// <summary>
+		/// Return the symbol index associated with the given name
+		/// </summary>
+		/// <param name="name">Name being searched</param>
+		/// <returns>Index or zero if not found</returns>
+		public int FindName(string name)
+		{
+			return Indices.Find(name);
+		}
+
+		/// <summary>
+		/// Add the given name to the cased symbol table
+		/// </summary>
+		/// <param name="name"></param>
+		/// <returns></returns>
+		public int AddName(string name)
+		{
+			return Indices.Add(name);
+		}
+	}
+	#endregion
+
+	#region Source name symbol table
 	/// <summary>
 	/// Read only version of the source symbol table
 	/// </summary>
@@ -1016,6 +1149,59 @@ namespace EpicGames.UHT.Utils
 		public void AddType(UhtType type);
 	}
 
+	/// <summary>
+	/// Implementation of all the source symbol table interfaces
+	/// </summary>
+	public class UhtSourceSymbolTable : UhtSymbolTableBase<UhtTypeRef, UhtType>, IUhtSourceSymbolTable
+	{
+		private readonly UhtNamespace _globalNamespace;
+
+		/// <summary>
+		/// Return the symbol table search structure for source searches
+		/// </summary>
+		private readonly UhtSymbolTableSearch _search;
+
+		/// <summary>
+		/// Construct a new source symbol table
+		/// </summary>
+		/// <param name="globalNamespace">The root C++ namespace</param>
+		public UhtSourceSymbolTable(UhtNamespace globalNamespace)
+			: base(UhtTypeTableType.Source, StringComparer.Ordinal, 1 << 18)
+		{			
+			_globalNamespace = globalNamespace;
+			_search = new(UhtTypeTableType.Source, Types, Indices);
+		}
+
+		/// <inheritdoc/>
+		public void AddType(UhtType type)
+		{
+			UhtTypeRef typeRef = type.ToTypeRef();
+			if (typeRef.MatchOptions != UhtFindOptions.None)
+			{
+				Types.Add(typeRef, Indices.Add(type.SourceName));
+			}
+		}
+
+		/// <inheritdoc/>
+		public UhtType? FindType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			UhtSymbolTableErrors.ValidateFindOptions(options);
+			if (startingNamespace == null && startingType != null)
+			{
+				startingNamespace = startingType is UhtField fieldObj ? fieldObj.Namespace : null;
+			}
+			return _search.FindSourceType(_globalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
+		}
+
+		/// <inheritdoc/>
+		public void ReplaceType(UhtType oldType, UhtType newType)
+		{
+			Types.Replace(oldType, newType.ToTypeRef(), FindName(oldType.SourceName), true);
+		}
+	}
+	#endregion
+
+	#region Engine name symbol table
 	/// <summary>
 	/// Read only version of the engine symbol table
 	/// </summary>
@@ -1066,80 +1252,9 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Implementation of all the source symbol table interfaces
-	/// </summary>
-	public class UhtSourceSymbolTable : IUhtSourceSymbolTable
-	{
-		private readonly UhtNamespace _globalNamespace;
-
-		/// <summary>
-		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
-		/// </summary>
-		private readonly UhtTypeTable _sourceTypes = new(1 << 18);
-
-		/// <summary>
-		/// Dictionary that maps a cased string to an index
-		/// </summary>
-		private readonly UhtNameIndices _sourceIndices = new(StringComparer.Ordinal, 1 << 18);
-
-		/// <summary>
-		/// Return the symbol table search structure for source searches
-		/// </summary>
-		private readonly UhtSymbolTableSearch _sourceSearch;
-
-		/// <inheritdoc/>
-		public UhtTypeTableType TypeTableType => UhtTypeTableType.Source;
-
-		/// <summary>
-		/// Construct a new source symbol table
-		/// </summary>
-		/// <param name="globalNamespace">The root C++ namespace</param>
-		public UhtSourceSymbolTable(UhtNamespace globalNamespace)
-		{
-			_globalNamespace = globalNamespace;
-			_sourceSearch = new(UhtTypeTableType.Source, _sourceTypes, _sourceIndices);
-		}
-
-		/// <inheritdoc/>
-		public int AddName(string name)
-		{
-			return _sourceIndices.Add(name);
-		}
-
-		/// <inheritdoc/>
-		public int FindName(string name)
-		{
-			return _sourceIndices.Find(name);
-		}
-
-		/// <inheritdoc/>
-		public void AddType(UhtType type)
-		{
-			UhtEngineType engineExtendedType = type.EngineType;
-			if (engineExtendedType.ToFindOptions != UhtFindOptions.None)
-			{
-				_sourceTypes.Add(type, _sourceIndices.Add(type.SourceName));
-			}
-		}
-
-		/// <inheritdoc/>
-		public UhtType? FindType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
-		{
-			UhtSymbolTableErrors.ValidateFindOptions(options);
-			return _sourceSearch.FindSourceType(_globalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
-		}
-
-		/// <inheritdoc/>
-		public void ReplaceType(UhtType oldType, UhtType newType)
-		{
-			_sourceTypes.Replace(oldType, newType, FindName(oldType.SourceName), true);
-		}
-	}
-
-	/// <summary>
 	/// Implementation of all the engine symbol table interfaces
 	/// </summary>
-	public class UhtEngineSymbolTable : IUhtEngineSymbolTable
+	public class UhtEngineSymbolTable : UhtSymbolTableBase<UhtTypeRef, UhtType>, IUhtEngineSymbolTable
 	{
 		/// <summary>
 		/// Pair that represents a specific value for an enumeration
@@ -1168,43 +1283,19 @@ namespace EpicGames.UHT.Utils
 		private readonly Dictionary<string, UhtEnum> _shortEnumValueLookup = [];
 
 		/// <summary>
-		/// Symbol table for the engine names derived from the source name.  This is case insensitive
-		/// </summary>
-		private readonly UhtTypeTable _engineTypes = new(1 << 18);
-
-		/// <summary>
-		/// Dictionary that maps a caseless string to an index
-		/// </summary>
-		private readonly UhtNameIndices _engineIndices = new(StringComparer.OrdinalIgnoreCase, 1 << 18);
-
-		/// <summary>
 		/// Return the symbol table search structure for engine searches
 		/// </summary>
-		private readonly UhtSymbolTableSearch _engineSearch;
-
-		/// <inheritdoc/>
-		public UhtTypeTableType TypeTableType => UhtTypeTableType.Engine;
+		private readonly UhtSymbolTableSearch _search;
 
 		/// <summary>
 		/// Construct an instance of the engine symbol table
 		/// </summary>
 		/// <param name="modules">Collection of known modules</param>
 		public UhtEngineSymbolTable(IReadOnlyList<UhtModule> modules)
+			: base(UhtTypeTableType.Engine, StringComparer.OrdinalIgnoreCase, 1 << 18)
 		{
 			_modules = modules;
-			_engineSearch = new(UhtTypeTableType.Engine, _engineTypes, _engineIndices);
-		}
-
-		/// <inheritdoc/>
-		public int AddName(string name)
-		{
-			return _engineIndices.Add(name);
-		}
-
-		/// <inheritdoc/>
-		public int FindName(string name)
-		{
-			return _engineIndices.Find(name);
+			_search = new(UhtTypeTableType.Engine, Types, Indices);
 		}
 
 		/// <inheritdoc/>
@@ -1258,17 +1349,17 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 
-				int caselessSymbolIndex = _engineIndices.Add(type.EngineName);
+				int caselessSymbolIndex = Indices.Add(type.EngineName);
 				UhtFindOptions uniqueOptions = engineExtendedType.EngineNameGloballyUniqueFindOptions;
 				if (uniqueOptions != UhtFindOptions.None)
 				{
-					UhtValueFastList<UhtType> found = _engineTypes.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
+					UhtValueFastList<UhtType> found = Types.FindTypesInPackage(type.Package, uniqueOptions, caselessSymbolIndex);
 					foreach (UhtType existingType in found)
 					{
 						UhtSymbolTableErrors.DuplicateEngineNameError(type, existingType);
 					}
 				}
-				_engineTypes.Add(type, caselessSymbolIndex);
+				Types.Add(type.ToTypeRef(), caselessSymbolIndex);
 			}
 		}
 
@@ -1276,13 +1367,13 @@ namespace EpicGames.UHT.Utils
 		public UhtType? FindType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
 			UhtSymbolTableErrors.ValidateFindOptions(options);
-			return _engineSearch.FindEngineType(_modules, startingType, options, name, messageSite, lineNumber);
+			return _search.FindEngineType(_modules, startingType, options, name, messageSite, lineNumber);
 		}
 
 		/// <inheritdoc/>
 		public void ReplaceType(UhtType oldType, UhtType newType)
 		{
-			_engineTypes.Replace(oldType, newType, FindName(oldType.EngineName), true);
+			Types.Replace(oldType, newType.ToTypeRef(), FindName(oldType.EngineName), true);
 		}
 
 		/// <inheritdoc/>
@@ -1308,4 +1399,407 @@ namespace EpicGames.UHT.Utils
 			return null;
 		}
 	}
+	#endregion
+
+	#region Verse name symbol table
+	/// <summary>
+	/// Read only version of the verse symbol table
+	/// </summary>
+	public interface IUhtReadOnlyVerseSymbolTable : IUhtReadOnlyNameTable
+	{
+		/// <summary>
+		/// Find the given type in the type hierarchy
+		/// </summary>
+		/// <param name="startingScope">If specified, this represents the starting scope to use when searching base/owner chain for a match</param>
+		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="identifiers">Enumeration of identifiers.</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtVerseType? FindType(UhtVerseType? startingScope, UhtVerseFindOptions options, UhtVerseTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1);
+	}
+
+	/// <summary>
+	/// Writable version of the engine symbol table
+	/// </summary>
+	public interface IUhtVerseSymbolTable : IUhtReadOnlyVerseSymbolTable, IUhtNameTable
+	{
+
+		/// <summary>
+		/// Add the given type to the symbol table.
+		/// </summary>
+		/// <param name="type">The type to be added</param>
+		/// <returns>True if the type was added</returns>
+		public bool AddType(UhtVerseType type);
+
+		/// <summary>
+		/// Add the given type to the symbol table.
+		/// </summary>
+		/// <param name="type">The type to be added</param>
+		/// <param name="nameIndex">Previously acquired name index of the type</param>
+		/// <returns>True if the type was added</returns>
+		public bool AddType(UhtVerseType type, int nameIndex);
+	}
+
+	/// <summary>
+	/// Implementation of all the verse symbol table interfaces
+	/// </summary>
+	public class UhtVerseSymbolTable : UhtSymbolTableBase<UhtVerseTypeRef, UhtVerseType>, IUhtVerseSymbolTable
+	{
+		record struct Candidate(UhtVerseType Type, UhtVerseType Outer, bool Matched);
+
+		/// <summary>
+		/// Construct a new source symbol table
+		/// </summary>
+		public UhtVerseSymbolTable()
+			: base(UhtTypeTableType.Verse, StringComparer.Ordinal, 1 << 16)
+		{
+			_verseBuildInModuleIndices = UhtVerseNameIndices.FromAddedVerseName((IUhtNameTable)this, null, "/Verse.org/Verse");
+		}
+
+		/// <inheritdoc/>
+		public bool AddType(UhtVerseType type)
+		{
+			UhtVerseTypeRef typeRef = type.ToTypeRef();
+			if (typeRef.MatchOptions != UhtVerseFindOptions.None)
+			{
+				Types.Add(typeRef, Indices.Add(type.Name));
+				return true;
+			}
+			return false;
+		}
+
+		/// <inheritdoc/>
+		public bool AddType(UhtVerseType type, int nameIndex)
+		{
+			UhtVerseTypeRef typeRef = type.ToTypeRef();
+			if (typeRef.MatchOptions != UhtVerseFindOptions.None)
+			{
+				Types.Add(typeRef, nameIndex);
+				return true;
+			}
+			return false;
+		}
+
+		/// <inheritdoc/>
+		public UhtVerseType? FindType(UhtVerseType? startingScope, UhtVerseFindOptions options, UhtVerseTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			UhtSymbolTableErrors.ValidateFindOptions(options);
+
+			if (identifiers.Tokens.Count == 0)
+			{
+				return null;
+			}
+
+			// Convert all the strings in the identifiers to indices
+			UhtVerseNameIndices identifierIndices = UhtVerseNameIndices.FromExistingTokenList((IUhtReadOnlyNameTable)this, identifiers);
+			if (!identifierIndices.IsComplete)
+			{
+				FindTypeError(messageSite, lineNumber, options, identifiers, [], []);
+				return null;
+			}
+
+			// Gather all the candidates that at least match the options
+			UhtValueFastList<UhtVerseType> candidates = Types.FindTypes(options, identifierIndices.Indices[^1]);
+			if (candidates.Count == 0)
+			{
+				FindTypeError(messageSite, lineNumber, options, identifiers, [], []);
+				return null;
+			}
+
+			// This will be a collection of all matches
+			UhtValueFastList<UhtVerseType> found = new();
+
+			// If we have an absolute identifier, we can do a direct compare
+			if (identifiers.IsAbsolute)
+			{
+				foreach (UhtVerseType candidate in candidates)
+				{
+					if (MatchIdentifiers(candidate.Outer, identifierIndices, false, out UhtVerseType? remainingOuter) && remainingOuter == null)
+					{
+						found.Add(candidate);
+					}
+				}
+			}
+
+			// If the identifier is relative, then things get more complicated
+			else
+			{
+
+				// Filter through the candidates.  If any leading identifiers exist in the token list, then they
+				// MUST match the trailing identifiers of a candidate.  If they do not match, then the candidate
+				// can be immediately rejected.
+				//
+				// If the candidate is still being considered, then if all identifiers in the candidate were consumed
+				// by the test above, or if the remaining identifiers share the same scope as the startingScope, 
+				// then the candidate is a match.
+				//
+				// Otherwise, the candidate is added to candidates that must be matched via the using statements.
+				UhtValueFastList<Candidate> filteredCandidates = new();
+				foreach (UhtVerseType candidate in candidates)
+				{
+					if (MatchIdentifiers(candidate.Outer, identifierIndices, false, out UhtVerseType? remainingOuter))
+					{
+						if (remainingOuter == null || IsInSameScope(startingScope, remainingOuter))
+						{
+							found.Add(candidate);
+						}
+						else
+						{
+							filteredCandidates.Add(new(candidate, remainingOuter, false));
+						}
+					}
+				}
+
+				// Any candidates that need using matching is handled here.
+				int matchedFiltered = 0;
+				if (matchedFiltered < filteredCandidates.Count)
+				{
+					foreach (UhtVerseNameIndices verseUsing in GetUsings(startingScope))
+					{
+						for (int index = 0; index < filteredCandidates.Count; index++)
+						{
+							Candidate candidate = filteredCandidates[index];
+							if (candidate.Matched)
+							{
+								continue;
+							}
+							if (MatchIdentifiers(candidate.Outer, verseUsing, true, out UhtVerseType? remainingOuter))
+							{
+								if (verseUsing.IsAbsolute || remainingOuter == null || IsInSameScope(startingScope, remainingOuter))
+								{
+									found.Add(candidate.Type);
+									filteredCandidates[index] = new(candidate.Type, candidate.Outer, true);
+									matchedFiltered++;
+									if (matchedFiltered == filteredCandidates.Count)
+									{
+										break;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			// When ambiguous, remove the definitions that aren't accessible from the starting point
+			if (found.Count > 1)
+			{
+				UhtValueFastList<UhtVerseType> accessible = new();
+				foreach (UhtVerseType verseType in found)
+				{
+					if (IsAccessible(startingScope, verseType))
+					{
+						accessible.Add(verseType);
+					}
+				}
+				if (accessible.Count > 0)
+				{
+					found = accessible;
+				}
+			}
+
+			if (found.Count == 1)
+			{
+				return found[0];
+			}
+
+			FindTypeError(messageSite, lineNumber, options, identifiers, found, candidates);
+			return null;
+		}
+
+		/// <summary>
+		/// Scan the outer's identifiers starting from the right hand side matching the supplied name indices.
+		/// If they match, then a true is returned at the remainingOuter is from the outer with the matched
+		/// name indices removed.
+		/// </summary>
+		/// <param name="outer">Outer to match</param>
+		/// <param name="indices">Indices to match</param>
+		/// <param name="includeLast">If true, the last index is to be considered.  If false, then 
+		///		the last index is probably the name of the type and should not be considered.</param>
+		/// <param name="remainingOuter">Remaining outers that need to be matched.  If null, then
+		///		the outer fully matches the name indices.</param>
+		/// <returns>True if the name indices match</returns>
+		private static bool MatchIdentifiers(UhtVerseType? outer, UhtVerseNameIndices indices, bool includeLast, out UhtVerseType? remainingOuter)
+		{
+			int symbolCount = Math.Max(0, includeLast ? indices.Indices.Count : indices.Indices.Count - 1);
+			if (symbolCount == 0)
+			{
+				remainingOuter = outer;
+				return true;
+			}
+
+			if (outer == null)
+			{
+				remainingOuter = null;
+				return false;
+			}
+
+			// If we are doing an absolute match, then we must match all of the indices.  We check this using the outer depth adjusted to include ourselves.
+			// If we are doing a relative match, then we must have at least the given number of indices.
+			if ((indices.IsAbsolute && outer.OuterDepth + 1 != symbolCount) || (!indices.IsAbsolute && outer.OuterDepth + 1 < symbolCount))
+			{
+				remainingOuter = null;
+				return false;
+			}
+
+			for (int index = symbolCount; index-- > 0; outer = outer.Outer!)
+			{
+				if (outer.NameIndex != indices.Indices[index])
+				{
+					remainingOuter = null;
+					return false;
+				}
+			}
+			remainingOuter = outer;
+			return true;
+		}
+
+		/// <summary>
+		/// Checks to see if the given outer exists in the outer chain of the starting scope.
+		/// </summary>
+		/// <param name="startingScope">Scope originating the request</param>
+		/// <param name="outer">Outer to test.</param>
+		/// <returns>True if a match is found</returns>
+		private static bool IsInSameScope(UhtVerseType? startingScope, UhtVerseType? outer)
+		{
+
+			// If the candidate isn't in a scope, then it will match?
+			if (outer == null)
+			{
+				return true;
+			}
+
+			// If the length of the candidate's scope is too long, then skip
+			if (startingScope == null || outer.OuterDepth > startingScope.OuterDepth)
+			{
+				return false;
+			}
+
+			// Unwind the starting scope until the scope depth matches
+			UhtVerseType checkScope = startingScope;
+			while (outer.OuterDepth != checkScope.OuterDepth)
+			{
+				checkScope = checkScope.Outer!;
+			}
+
+			// Check for a match
+			while (true)
+			{
+				if (outer.NameIndex != checkScope.NameIndex)
+				{
+					return false;
+				}
+
+				if (outer.Outer == null)
+				{
+					return true;
+				}
+				outer = outer.Outer;
+				checkScope = checkScope.Outer!;
+			}
+		}
+
+		/// <summary>
+		/// Enumerate all using scopes visible to the starting scope.
+		/// The verse build in modules are automatically included in the list.
+		/// </summary>
+		/// <param name="startingScope">Scope of the request</param>
+		/// <returns>Enumeration of the usings.</returns>
+		private IEnumerable<UhtVerseNameIndices> GetUsings(UhtVerseType? startingScope)
+		{
+			// The "using" declarations contained in each enclosing scope.  Since module parts are per file, the
+			// usings of a module part only apply to the file just like they only apply to the snippet in the compiler.
+			for (UhtVerseType? scope = startingScope; scope != null; scope = scope.Outer)
+			{
+				foreach (UhtVerseType child in scope.Children)
+				{
+					if (child is UhtVerseUsing usingDecl)
+					{
+						yield return usingDecl.NameIndices;
+					}
+				}
+			}
+			yield return _verseBuildInModuleIndices;
+		}
+
+		/// <summary>
+		/// Test to see if the definition is accessible from the given enclosing scopes
+		/// </summary>
+		/// <param name="startingScope">Scope of the request</param>
+		/// <param name="definition">Definition being tested</param>
+		/// <returns>True if accessible</returns>
+		private static bool IsAccessible(UhtVerseType? startingScope, UhtVerseType definition)
+		{
+			switch (definition.AccessLevel)
+			{
+				case UhtVerseAccessLevel.Public:
+				case UhtVerseAccessLevel.EpicInternal:
+				case UhtVerseAccessLevel.Scoped:
+					return true;
+
+				case UhtVerseAccessLevel.Private:
+				case UhtVerseAccessLevel.Protected:
+					return IsInSameScope(startingScope, definition);
+
+				default:
+					if (startingScope == null)
+					{
+						return false;
+					}
+					return startingScope.Module == definition.Module;
+			}
+		}
+
+		private static void FindTypeError(IUhtMessageSite? messageSite, int lineNumber, UhtVerseFindOptions options, UhtVerseTokenList identifiers, UhtValueFastList<UhtVerseType> found, UhtValueFastList<UhtVerseType> candidates)
+		{
+			if (messageSite == null)
+			{
+				return;
+			}
+
+			string name = identifiers.ToString();
+
+			if (found.Count > 1)
+			{
+				messageSite.LogError(lineNumber, $"Identifier '{name}' is ambiguous, it could be one of: {String.Join(", ", found.Select(x => $"({x.Outer!.GetPath(UhtVersePathSettings.WithAllModulesAndSlashes)}:){x.Name}"))}");
+			}
+			else if (candidates.Count > 0)
+			{
+				messageSite.LogError(lineNumber, $"Unknown identifier '{name}'.  Did you forget to specify using {{ {candidates[0].Outer!.GetPath(UhtVersePathSettings.WithAllModulesAndSlashes)} }}?");
+			}
+			else
+			{
+				List<string> kinds = [];
+				if (options.HasAnyFlags(UhtVerseFindOptions.Class))
+				{
+					kinds.Add("'class'");
+				}
+				if (options.HasAnyFlags(UhtVerseFindOptions.Struct))
+				{
+					kinds.Add("'struct'");
+				}
+				if (options.HasAnyFlags(UhtVerseFindOptions.Interface))
+				{
+					kinds.Add("'interface'");
+				}
+				if (options.HasAnyFlags(UhtVerseFindOptions.Enum))
+				{
+					kinds.Add("'enum'");
+				}
+				if (options.HasAnyFlags(UhtVerseFindOptions.TypeAlias))
+				{
+					kinds.Add("'alias'");
+				}
+
+				messageSite.LogError(lineNumber, $"Unable to find a Verse {String.Join(" or ", kinds)} with name '{name}'");
+			}
+		}
+
+		/// <summary>
+		/// The built-in module in name indices form
+		/// </summary>
+		private readonly UhtVerseNameIndices _verseBuildInModuleIndices;
+	}
+	#endregion
 }

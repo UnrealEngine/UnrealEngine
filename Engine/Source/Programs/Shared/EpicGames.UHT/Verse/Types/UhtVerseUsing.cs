@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.UHT.Verse.Utils;
+
 namespace EpicGames.UHT.Verse.Types;
 
 /// <summary>
@@ -16,4 +18,9 @@ public sealed class UhtVerseUsing(UhtVerseType outer, string path, int lineNumbe
 
 	/// <inheritdoc/>
 	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.Using;
+
+	/// <summary>
+	/// Indices of the name 
+	/// </summary>
+	public UhtVerseNameIndices NameIndices { get; set; }
 }
