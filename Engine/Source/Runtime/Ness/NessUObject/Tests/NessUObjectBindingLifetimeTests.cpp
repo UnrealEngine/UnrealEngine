@@ -6,6 +6,7 @@
 #include "NessDrainBinding.h"
 #include "NessBindMap.h"
 #include "NessBindOverridableContainer.h"
+#include "NessDeclare.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
@@ -820,6 +821,84 @@ TEST_CASE_NAMED(FNessUObjectNonTrivialArrayLifetimeTest, "System::Core::Serializ
 		FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(TEXT("StrArrayArray")), FPropertyBagContainerTypes({EPropertyBagContainerType::Array, EPropertyBagContainerType::Array}), EPropertyBagPropertyType::String, nullptr);
 		CheckDropFreesOncePerRange(UPropertyBag::GetOrCreateFromDescs({Desc}), 2);
 	}
+}
+
+TEST_CASE_NAMED(FNessUObjectLargeStaticArrayLifetimeTest, "System::Core::Serialization::Ness::UObject::LargeStaticArrayLifetime", "[Core][Ness]")
+{
+	if (NumMountedReadSchemas() != 0)
+	{
+		UE_LOGFMT(LogNessUObject, Warning, "Skipping LargeStaticArrayLifetime, {Num} read schemas are mounted by the host", NumMountedReadSchemas());
+		return;
+	}
+
+	// Static arrays beyond the max member count bind one range member in their wrapper schema,
+	// the range binding is shared per (ArrayDim, ElementSize) across wrapper types
+	constexpr int32 LargeDim = FStructDeclaration::MaxMembers + 1;
+	auto MakeLargeOwner = [](const TCHAR* BaseName, bool bInt) -> UScriptStruct*
+	{
+		UScriptStruct* Struct = NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueMemberName(BaseName));
+		FProperty* Array = bInt ? static_cast<FProperty*>(new FIntProperty(Struct, MakeUniqueMemberName(TEXT("Arr"))))
+								: static_cast<FProperty*>(new FFloatProperty(Struct, MakeUniqueMemberName(TEXT("Arr"))));
+		Array->ArrayDim = LargeDim;
+		Struct->AddCppProperty(Array);
+		Struct->StaticLink(/*bRelinkExistingProperties*/ true);
+		return Struct;
+	};
+
+	FBindingDrainQueue& ExpiredBindings = GUE.Factories->ExpiredBindings;
+	// Flush anything parked by earlier tests so the freed counts below are exact
+	ExpiredBindings.Drain();
+
+	// Two owners share one float[LargeDim] wrapper schema, a third owner's int32[LargeDim]
+	// wrapper is a distinct schema sharing the same range binding
+	UScriptStruct* FloatOwnerA = MakeLargeOwner(TEXT("LargeFloatOwnerA"), false);
+	UScriptStruct* FloatOwnerB = MakeLargeOwner(TEXT("LargeFloatOwnerB"), false);
+	UScriptStruct* IntOwner = MakeLargeOwner(TEXT("LargeIntOwner"), true);
+
+	FBindId IdA = BindTransientStruct(FloatOwnerA);
+	FBindId FloatWrapperId = GetFirstStructMemberId(IdA);
+	const IItemRangeBinding* Shared = GetFirstRangeBindingInstance(FloatWrapperId);
+	REQUIRE(Shared != nullptr);
+
+	FBindId IdB = BindTransientStruct(FloatOwnerB);
+	CHECK(GetFirstStructMemberId(IdB) == FloatWrapperId);
+	CHECK(GetFirstRangeBindingInstance(FloatWrapperId) == Shared);
+
+	FBindId IdInt = BindTransientStruct(IntOwner);
+	FBindId IntWrapperId = GetFirstStructMemberId(IdInt);
+	CHECK(IntWrapperId != FloatWrapperId);
+	CHECK(GetFirstRangeBindingInstance(IntWrapperId) == Shared);
+
+	const FUObjectLoadStats& Stats = GetUObjectLoadStats();
+	const uint32 NumFreedBefore = Stats.NumFreedBindings.load();
+	{
+		// Wrongly released bindings park instead of being destroyed, keeping the test memory safe
+		FScopedFakeMount Mount;
+
+		// The float wrapper survives through owner B, the shared range binding must stay alive
+		DropStruct(IdA, FloatOwnerA);
+		CHECK(GUE.Schemas.FindStruct(FloatWrapperId) != nullptr);
+		REQUIRE(Stats.NumFreedBindings.load() == NumFreedBefore);
+
+		// The int wrapper dies but the float wrapper still references the range binding
+		DropStruct(IdInt, IntOwner);
+		CHECK(GUE.Schemas.FindStruct(IntWrapperId) == nullptr);
+		REQUIRE(Stats.NumFreedBindings.load() == NumFreedBefore);
+
+		// The last wrapper dies and releases the range binding
+		DropStruct(IdB, FloatOwnerB);
+		CHECK(GUE.Schemas.FindStruct(FloatWrapperId) == nullptr);
+		CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 1);
+	}
+
+	ExpiredBindings.Drain();
+	CHECK(ExpiredBindings.Num() == 0);
+
+	// Rebinding after full release recreates the wrapper and the range binding
+	FBindId IdA2 = BindTransientStruct(FloatOwnerA);
+	CHECK(GetFirstRangeBindingInstance(GetFirstStructMemberId(IdA2)) != nullptr);
+	DropStruct(IdA2, FloatOwnerA);
+	CHECK(Stats.NumFreedBindings.load() == NumFreedBefore + 2);
 }
 
 } // namespace UE::Ness

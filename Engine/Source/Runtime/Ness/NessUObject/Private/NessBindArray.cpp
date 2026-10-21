@@ -257,7 +257,8 @@ void FArrayPropertyBindings::UnbindStaticArray(FBindId StaticArrayId, uint32 Arr
 	// if the array dim is bigger than the max member declaration
 	// then the static array will be bound as a struct with one range binding
 	// otherwise it will be bound a regular struct with members which simply needs to be dropped
-	if (ArrayDim > FStructDeclaration::MaxMembers)
+	// The range binding ref counts wrapper schemas, so it is only released once the schema is gone
+	if (ArrayDim > FStructDeclaration::MaxMembers && !GUE.Schemas.FindStruct(StaticArrayId))
 	{
 		uint64 Key = static_cast<uint64>(ArrayDim) << 32 | ElementSize;
 		RangeUnbindLargeStaticArray(Key);
