@@ -22,6 +22,7 @@
 #include "Misc/Optional.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchAssetIndexer.h"
+#include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
@@ -435,10 +436,13 @@ static bool FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* Databas
 	for (int32 RoleIndex = 0; RoleIndex < DatabaseAsset->GetNumRoles(); ++RoleIndex)
 	{
 		const FRole Role = DatabaseAsset->GetRole(RoleIndex);
-		if (UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(DatabaseAsset->GetAnimationAssetForRole(Role)))
+		if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(DatabaseAsset->GetAnimationAssetForRole(Role)))
 		{
+			// sampler used only to extract the notifies over the whole asset (window of size AssetPlayLength centered on its half)
+			const FAnimationAssetSampler Sampler(SequenceBase, FTransform::Identity, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
+			const float AssetPlayLength = Sampler.GetPlayLength();
 			FAnimNotifyContext NotifyContext;
-			SequenceBase->GetAnimNotifies(0.0f, PlayLength, NotifyContext);
+			Sampler.ExtractAnimNotifyContext(0.5f * AssetPlayLength, NotifyContext, AssetPlayLength);
 			
 			for (const FAnimNotifyEventReference& EventReference : NotifyContext.ActiveNotifies)
 			{

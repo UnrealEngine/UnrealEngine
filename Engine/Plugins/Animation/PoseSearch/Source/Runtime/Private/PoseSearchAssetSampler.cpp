@@ -667,37 +667,27 @@ void FAnimationAssetSampler::Process()
 	}
 }
 
-void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const
+void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, float Interval) const
 {
-	float SampleTime = Time;
-
 	// resetting PreAllocatedNotifyContext without losing ActiveNotifies allocation 
 	PreAllocatedNotifyContext.TickRecord = nullptr;
 	PreAllocatedNotifyContext.ActiveNotifies.Reset();
 
+	const UAnimSequenceBase* SequenceBase = nullptr;
+	float SampleTime = Time;
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAssetPtr.Get()))
 	{
 		if (BlendSpace->NotifyTriggerMode == ENotifyTriggerMode::HighestWeightedAnimation)
 		{
-			// Set up blend samples
 			TArray<FBlendSampleData> BlendSamples;
 			int32 TriangulationIndex = 0;
 			if (BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true))
 			{
-				// Find highest weighted
-				const int32 HighestWeightIndex = GetHighestWeightSample(BlendSamples);
-				const FBlendSampleData& BlendSample = BlendSamples[HighestWeightIndex];
-				if (BlendSample.Animation)
+				// notifies come from the highest weighted sample, with Time rescaled into the sample time space
+				SequenceBase = BlendSamples[GetHighestWeightSample(BlendSamples)].Animation;
+				if (SequenceBase && CachedPlayLength > UE_KINDA_SMALL_NUMBER)
 				{
-					// getting pose search notifies in an interval of size ExtractionInterval, centered on Time
-					if (CachedPlayLength > UE_KINDA_SMALL_NUMBER)
-					{
-						SampleTime = Time * (BlendSample.Animation->GetPlayLength() / CachedPlayLength);
-					}
-
-					// Get notifies for highest weighted
-					const float ExtractionStartTime = FMath::Min(SampleTime, BlendSample.Animation->GetPlayLength()) - (ExtractionInterval * 0.5f);
-					BlendSample.Animation->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
+					SampleTime = Time * (SequenceBase->GetPlayLength() / CachedPlayLength);
 				}
 			}
 		}
@@ -706,15 +696,26 @@ void FAnimationAssetSampler::ExtractAnimNotifyContext(float Time, FAnimNotifyCon
 			UE_LOGF(LogPoseSearch, Error, "FAnimationAssetSampler::ExtractAnimNotifyContext: Unsupported BlendSpace NotifyTriggerMode for '%ls'", *BlendSpace->GetName());
 		}
 	}
-	else if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get()))
-	{
-		// getting pose search notifies in an interval of size ExtractionInterval, centered on Time
-		const float ExtractionStartTime = FMath::Min(Time, SequenceBase->GetPlayLength()) - (ExtractionInterval * 0.5f);
-		SequenceBase->GetAnimNotifies(ExtractionStartTime, ExtractionInterval, PreAllocatedNotifyContext);
-	}
 	else
 	{
-		checkNoEntry();
+		SequenceBase = Cast<UAnimSequenceBase>(AnimationAssetPtr.Get());
+		check(SequenceBase);
+	}
+
+	if (SequenceBase)
+	{
+		const float StartTime = FMath::Min(SampleTime, SequenceBase->GetPlayLength()) - (Interval * 0.5f);
+		const UAnimComposite* Composite = Cast<UAnimComposite>(SequenceBase);
+		if (Composite && !Composite->Notifies.IsEmpty())
+		{
+			// notifies authored on the composite own it, so the segments ones are skipped (UAnimComposite::GetAnimNotifiesFromDeltaPositions
+			// would gather them as well). End time clamped as UAnimSequenceBase::GetAnimNotifies does
+			Composite->UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(StartTime, FMath::Clamp(StartTime + Interval, 0.f, Composite->GetPlayLength()), PreAllocatedNotifyContext);
+		}
+		else
+		{
+			SequenceBase->GetAnimNotifies(StartTime, Interval, PreAllocatedNotifyContext);
+		}
 	}
 }
 
