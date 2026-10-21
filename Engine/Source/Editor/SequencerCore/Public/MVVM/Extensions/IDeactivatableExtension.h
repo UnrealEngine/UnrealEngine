@@ -40,6 +40,13 @@ public:
 	}
 };
 
+/**
+ * Deactivate or reactivate Item as the outliner's deactivate column does: Item itself when it can be deactivated,
+ * otherwise each inheritable deactivatable view model below it. This needs the view models of an open Sequencer;
+ * deactivating a track or section object directly affects only that object.
+ */
+UE_API void SetOutlinerItemDeactivated(const FViewModelPtr& Item, bool bIsDeactivated);
+
 enum class ECachedDeactiveState
 {
 	None                          = 0,

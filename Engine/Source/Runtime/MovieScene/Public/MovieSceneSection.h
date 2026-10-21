@@ -598,13 +598,19 @@ public:
 	 */
 	virtual MOVIESCENE_API void InitialPlacementOnRow(const TArray<UMovieSceneSection*>& Sections, FFrameNumber InStartTime, int32 InDuration, int32 InRowIndex);
 
-	/** Whether or not this section is active. */
+	/**
+	 * Whether or not this section is active. This affects this section only; deactivating a row of the Sequencer
+	 * outliner together with what it shows below goes through the outliner of an open Sequencer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetIsActive(bool bInIsActive) { if (TryModify()) { bIsActive = bInIsActive; } }
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	bool IsActive() const { return bIsActive; }
 
-	/** Whether or not this section is locked. */
+	/**
+	 * Whether or not this section is locked. This locks this section only; locking a row of the Sequencer outliner
+	 * together with what it shows below goes through the outliner of an open Sequencer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetIsLocked(bool bInIsLocked) { Modify(); bIsLocked = bInIsLocked; }
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")

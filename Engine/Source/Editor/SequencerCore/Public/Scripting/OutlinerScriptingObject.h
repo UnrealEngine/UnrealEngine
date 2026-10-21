@@ -43,6 +43,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	TArray<FSequencerViewModelScriptingStruct> GetMuteNodes();
 
+	/** Mute or unmute each node as the outliner's mute column does: the node when it can be muted, otherwise the inheritable mutable nodes below it. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	void SetMuteNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInMuted);
 
@@ -57,6 +58,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	TArray<FSequencerViewModelScriptingStruct> GetDeactivatedNodes();
 
+	/** Deactivate or reactivate each node as the outliner's deactivate column does: the node when it can be deactivated, otherwise the inheritable deactivatable nodes below it. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	void SetDeactivatedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInDeactivated);
 
@@ -64,6 +66,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	TArray<FSequencerViewModelScriptingStruct> GetLockedNodes();
 
+	/** Lock or unlock each node and every lockable node below it, as the outliner's lock column does. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	void SetLockedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInLocked);
 

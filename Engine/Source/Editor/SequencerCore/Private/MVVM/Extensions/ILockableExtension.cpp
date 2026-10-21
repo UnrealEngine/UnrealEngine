@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/Extensions/ILockableExtension.h"
+#include "MVVM/ViewModelPtr.h"
+#include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::Sequencer
 {
@@ -75,6 +78,20 @@ void FLockStateCacheExtension::PostComputeChildrenFlags(const FViewModelPtr& Vie
 	if (bIsLockable)
 	{
 		OutPropagateToParentFlags |= ECachedLockState::LockableChildren;
+	}
+}
+
+
+void SetOutlinerItemLocked(const FViewModelPtr& Item, bool bIsLocked)
+{
+	if (!Item)
+	{
+		return;
+	}
+
+	for (const TViewModelPtr<ILockableExtension>& Lockable : Item->GetDescendantsOfType<ILockableExtension>(true))
+	{
+		Lockable->SetIsLocked(bIsLocked);
 	}
 }
 

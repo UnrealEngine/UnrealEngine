@@ -47,8 +47,6 @@ protected:
 
 private:
 
-	void SetIsActive_Internal(const FViewModelPtr& ViewModel, const bool bInIsActive);
-
 	/** Weak cache extension ptr (can be null). */
 	TWeakViewModelPtr<FMuteStateCacheExtension> WeakMuteStateCacheExtension;
 };
