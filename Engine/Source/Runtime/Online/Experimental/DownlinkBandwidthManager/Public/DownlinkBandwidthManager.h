@@ -18,8 +18,15 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(DOWNLINKBANDWIDTHMANAGER_API, BandwidthAlloca
 // Usage for this callback will receive a parameter in Kbps
 using FOnBandwidthUpdate = TUniqueFunction<void(int32&&)>;
 
+// Forward Declared classes
+class UDownlinkBandwidthSignupConfig;
+class UDownlinkBandwidthAllocatorSubsystem;
 class IBandwidthMeasurementToolFeature;
 class IModularFeature;
+namespace UE::DownlinkBandwidthAllocator::Tests
+{
+	struct FBandwidthAllocatorTestFixture;
+}
 
 namespace UE::BandwidthManager
 {
@@ -40,6 +47,8 @@ namespace UE::BandwidthManager
 	typedef int32 FServiceHandleID;
 
 	DECLARE_MULTICAST_DELEGATE(FOnCVarSetSubscription);
+
+	DECLARE_MULTICAST_DELEGATE(FOnManagerPreTick);
 
 	struct FManagedServiceConfigurableData
 	{
@@ -132,16 +141,18 @@ struct FManagedService
 		: bActiveConnection(false),
 		ConfigData(),
 		AllotedBandwidthKbps(0),
+		BandwidthUtilizedByServiceKbps(0),
 		OnBandwidthUpdate(MoveTemp(CallBack)) {
 	};
 
 	FManagedService(FManagedService&&) = default;
 	FManagedService& operator=(FManagedService&&) = default;
 
-	FString DebugName;
+	FString ServiceName;
 	bool bActiveConnection;
 	UE::BandwidthManager::FManagedServiceConfigurableData ConfigData;
 	int32 AllotedBandwidthKbps;
+	int32 BandwidthUtilizedByServiceKbps;
 	/** Callback for subscriber to handle the new allotment, reported back in Kbps. Owned by value so the TUniqueFunction's captured state remains valid for the lifetime of this service entry. */
 	FOnBandwidthUpdate OnBandwidthUpdate;
 };
@@ -189,8 +200,9 @@ struct FBandwidthAllocatorTelemetry
 struct FBandwidthServiceSnapshot
 {
 	int32 ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
-	FString DebugName;
+	FString ServiceName;
 	int32 AllotedBandwidthKbps = 0;
+	int32 BandwidthUtilizationKbps = 0;
 };
 
 class FDownlinkBandwidthManager
@@ -202,8 +214,18 @@ public:
 	FDownlinkBandwidthManager();
 	~FDownlinkBandwidthManager();
 	// --- Singleton access ---
-	UE_API static FDownlinkBandwidthManager& Get();
+	UE_API static FDownlinkBandwidthManager* Get();
 
+	// This should only be called by FDownlinkBandwidthManagerModule
+	UE_API static void CreateSingleton();
+
+	// This should only be called by FDownlinkBandwidthManagerModule
+	UE_API static void DestroySingleton();
+
+	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
+	void Log(bool bPrint);
+
+protected:
 	// Is the manager configured to enforce bandwidth allocation? False means 'dark mode' and so allocations would not be applied
 	UE_API bool IsEnforcementEnabled() const;
 
@@ -216,8 +238,8 @@ public:
 	UE_API static bool HasValueEnforcementPassed();
 
 	// --- Lifecycle (called by module) ---
-	void Initialize();
-	void Shutdown();
+	UE_API void Initialize();
+	UE_API void Shutdown();
 
 	// Core logic loop that checks for config changes, distributes bandwidth and updates telemetry tracking
 	// Public so UnitTests can drive a re-evaluation without waiting for the polling tick.
@@ -240,6 +262,12 @@ public:
 	// Removes service from manager considerations and invalidates ServiceID after
 	UE_API void UnregisterMonitoredService(UE::BandwidthManager::FServiceHandleID& ServiceID);
 
+	// Applies a full config refresh (e.g. from hotfix) to an already registered service. Does not alter active state.
+	UE_API void UpdateServiceConfig(const UE::BandwidthManager::FServiceHandleID& ServiceID, const UE::BandwidthManager::FManagedServiceConfigurableData& NewConfigData);
+
+	// Updates a currently registered system's allocation callback
+	UE_API void UpdateServiceAllocationCallback(const UE::BandwidthManager::FServiceHandleID& ServiceID, FOnBandwidthUpdate&& AllocationCallback);
+
 	// Determines if service should be considered for distribution
 	UE_API void SetActivationForService(const UE::BandwidthManager::FServiceHandleID& ServiceID, bool ActiveState);
 
@@ -251,6 +279,9 @@ public:
 
 	// Changes the associated Services Priority according to the priority state
 	UE_API void ChangeServicePriority(const UE::BandwidthManager::FServiceHandleID& ServiceID, UE::BandwidthManager::EBandwidthPriority NewPriority, UE::BandwidthManager::EBandwidthDistributionPriorityState PriorityState);
+
+	// Updates Service's utilized bandwidth amount
+	UE_API void UpdateServiceUtilizationBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewUtilizationAmountKbps);
 
 	// Ways for the game to communicate back or check to see what priority distribution pattern the manager is in
 	UE_API void SetDistributionGameplayState(UE::BandwidthManager::EBandwidthDistributionPriorityState State);
@@ -294,7 +325,7 @@ public:
 	UE_API void RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring);
 
 	// Query to find the Service handle assigned, by service name
-	UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
+	UE_API UE::BandwidthManager::FServiceHandleID GetServiceHandleByName(const FString& ServiceName);
 
 	// Returns the number of registered services (for telemetry A/B population flags)
 	UE_API int32 GetNumRegisteredServices() const;
@@ -317,9 +348,6 @@ public:
 	// Requests a new bandwidth measurement (no-ops if one is already in progress or the tool is disabled)
 	UE_API void RequestMeasurement();
 
-	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
-	void Log(bool bPrint);
-
 	// Binds for Subscription when CVar values get set/changed
 	UE_API FDelegateHandle BindToCVarSubscription(TFunction<void()> CallBack);
 
@@ -336,6 +364,11 @@ public:
 	// This allows Game-code defined DynamicConfig to take precedence over the CVars (only if GEnableDynamicConfig is true)
 	UE_API void UpdateDefinedConfigFromDynamicConfig();
 
+	// Delegate binding to allow for any pre-tick operations that are needed
+	UE_API FDelegateHandle BindToPreTick(TFunction<void()> Callback);
+
+	UE_API void UnbindFromPreTick(FDelegateHandle Handle);
+
 private:
 #if CSV_PROFILER_STATS
 	// Emits allocator state, per-tick deltas, and measurement data to the CSV profiler
@@ -344,6 +377,8 @@ private:
 	// Writes bandwidth configuration to CSV metadata, emitting only the values that changed
 	void UpdateCsvMetadata();
 #endif
+	// Sorts TrackedServices in ascending priority for the current gameplay priority state. Expects Mutex to be held.
+	void SortTrackedServicesByPriority();
 
 	// Source of Bandwidth Assignment
 	void DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes);
@@ -483,8 +518,15 @@ private:
 	// Delegate to be triggered when rollout CVars are set
 	UE::BandwidthManager::FOnCVarSetSubscription CVarSubscriptionDelegate;
 
+	// Delegate to allow any pre-tick operations needed by dependent systems
+	UE::BandwidthManager::FOnManagerPreTick OnPreTickDelegate;
+
 	// Subscription to IModularFeatures, used to bind the MeasurementTool
 	FDelegateHandle ModularFeatureRegisteredHandle;
+
+	friend class UDownlinkBandwidthManagerConfig;
+	friend class UDownlinkBandwidthAllocatorSubsystem;
+	friend struct UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorTestFixture;
 };
 
 #undef UE_API

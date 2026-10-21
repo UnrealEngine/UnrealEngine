@@ -9,11 +9,11 @@ public class DownlinkBandwidthAllocator : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
-		PublicDependencyModuleNames.AddRange(new string[] {
+		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"DownlinkBandwidthManager", // Stage 1 migration needed, will be removed later: see UE-383757
 			"Engine",
-			"DownlinkBandwidthManager",
 		});
 	}
 }

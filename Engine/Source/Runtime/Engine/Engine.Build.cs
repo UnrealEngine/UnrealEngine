@@ -32,7 +32,9 @@ public class Engine : ModuleRules
 			"PacketHandler", 
 			"Renderer",
 			"RHI",
-			"Shaders"
+			"Shaders",
+			"DownlinkBandwidthAllocator",
+			"DownlinkBandwidthManager", // To be removed during stage 2 of BA migration, see: UE-383757
 		]);
 
 		PrivateIncludePaths.AddRange([
@@ -51,6 +53,8 @@ public class Engine : ModuleRules
 			"MRMesh",
 			"Advertising",
 			"AutomationWorker",
+			"DownlinkBandwidthAllocator",
+			"DownlinkBandwidthManager", // To be removed during stage 2 of BA migration, see: UE-383757
 		]);
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bCompileAgainstEditor)
@@ -158,7 +162,6 @@ public class Engine : ModuleRules
 				"IoStoreOnDemand",
 				"HTTP",
 				"GeometryCore",
-				"DownlinkBandwidthManager",
 		]);
 
 		if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)

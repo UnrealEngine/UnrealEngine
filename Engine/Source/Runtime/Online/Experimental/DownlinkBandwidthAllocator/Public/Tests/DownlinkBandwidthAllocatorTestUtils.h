@@ -120,13 +120,20 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			: Test(InTest)
 			, Config(InConfig)
 		{
-			FDownlinkBandwidthManager& Manager = FDownlinkBandwidthManager::Get();
-			Manager.ResetInternalState();
-
-			const int32 SurvivingServices = Manager.GetNumRegisteredServices();
-			if (SurvivingServices != 0)
+			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
+			if (Manager)
 			{
-				Test.AddError(FString::Printf(TEXT("Allocator still holds %d service(s) after a reset; the test cannot own the budget."), SurvivingServices));
+				Manager->ResetInternalState();
+
+				const int32 SurvivingServices = Manager->GetNumRegisteredServices();
+				if (SurvivingServices != 0)
+				{
+					Test.AddError(FString::Printf(TEXT("Allocator still holds %d service(s) after a reset; the test cannot own the budget."), SurvivingServices));
+				}
+			}
+			else
+			{
+				Test.AddError(FString::Printf(TEXT("Manager pointer returned null during fixture construction.")));
 			}
 
 			ApplyConfig();
@@ -139,10 +146,13 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 
 			IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(FixtureConsoleVariableTag, ECVF_SetByTemp);
 
-			FDownlinkBandwidthManager& Manager = FDownlinkBandwidthManager::Get();
-			Manager.ResetInternalState();
-			Manager.Tick();
-			Manager.ResetTelemetryCounters();
+			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
+			if (Manager)
+			{
+				Manager->ResetInternalState();
+				Manager->Tick();
+				Manager->ResetTelemetryCounters();
+			}
 		}
 
 		FBandwidthAllocatorTestFixture(const FBandwidthAllocatorTestFixture&) = delete;
@@ -173,13 +183,20 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			const UE::BandwidthManager::FManagedServiceConfigurableData& ServiceConfig,
 			bool bStartActive)
 		{
+			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
+			if (!Manager)
+			{
+				Test.AddError(FString::Printf(TEXT("Service name '%s' attempted to register with a nullptr manager."), *ServiceName));
+				return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+			}
+
 			UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfigCopy = ServiceConfig;
 
 			// Shared with the callback, so it outlives a fixture the allocator still holds.
 			TSharedRef<FServiceResponseData> ResponseData = MakeShared<FServiceResponseData>();
 
 			const UE::BandwidthManager::FServiceHandleID Handle =
-				FDownlinkBandwidthManager::Get().RegisterMonitoredService(
+				Manager->RegisterMonitoredService(
 					ServiceName,
 					ServiceConfigCopy,
 					bStartActive,
@@ -215,11 +232,14 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		/** Current allocation for one service, read from the allocator rather than from the callback. */
 		int32 GetServiceAllocationKbps(UE::BandwidthManager::FServiceHandleID Handle) const
 		{
-			for (const FBandwidthServiceSnapshot& Snapshot : FDownlinkBandwidthManager::Get().GetServiceSnapshots())
+			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
 			{
-				if (Snapshot.ServiceID == Handle)
+				for (const FBandwidthServiceSnapshot& Snapshot : Manager->GetServiceSnapshots())
 				{
-					return Snapshot.AllotedBandwidthKbps;
+					if (Snapshot.ServiceID == Handle)
+					{
+						return Snapshot.AllotedBandwidthKbps;
+					}
 				}
 			}
 
@@ -227,7 +247,13 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		}
 
 		/** Drives one allocator re-evaluation. */
-		void Tick() { FDownlinkBandwidthManager::Get().Tick(); }
+		void Tick()
+		{
+			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
+			{
+				Manager->Tick();
+			}
+		}
 
 	private:
 		void ApplyCVar(const TCHAR* Name, const TOptional<bool>& Value)
@@ -268,27 +294,28 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			ApplyCVar(TEXT("net.DLBW.CapOverrideKbps"), Config.CapOverrideKbps);
 
 			// Apply manager-only config params
-			FDownlinkBandwidthManager& Manager = FDownlinkBandwidthManager::Get();
+			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
+			{
+				if (Config.GameplayReserveKbps.IsSet())
+				{
+					Manager->SetGameplayBandwidthCap(Config.GameplayReserveKbps.GetValue());
+				}
+				if (Config.GameplayReserveMinimumKbps.IsSet())
+				{
+					Manager->SetGameplayBandwidthCapMinimum(Config.GameplayReserveMinimumKbps.GetValue());
+				}
+				if (Config.bInGameplay.IsSet())
+				{
+					Manager->SetDistributionGameplayState(Config.bInGameplay.GetValue()
+						? UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay
+						: UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay);
+				}
 
-			if (Config.GameplayReserveKbps.IsSet())
-			{
-				Manager.SetGameplayBandwidthCap(Config.GameplayReserveKbps.GetValue());
+				// Apply everything defined in the DynamicConfig
+				Manager->UpdateDefinedConfigFromCVars();
+				Manager->SetDynamicConfig(Config.DynamicConfig);
+				Manager->UpdateDefinedConfigFromDynamicConfig();
 			}
-			if (Config.GameplayReserveMinimumKbps.IsSet())
-			{
-				Manager.SetGameplayBandwidthCapMinimum(Config.GameplayReserveMinimumKbps.GetValue());
-			}
-			if (Config.bInGameplay.IsSet())
-			{
-				Manager.SetDistributionGameplayState(Config.bInGameplay.GetValue()
-					? UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay
-					: UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay);
-			}
-
-			// Apply everything defined in the DynamicConfig
-			Manager.UpdateDefinedConfigFromCVars();
-			Manager.SetDynamicConfig(Config.DynamicConfig);
-			Manager.UpdateDefinedConfigFromDynamicConfig();
 		}
 
 		FAutomationTestBase& Test;

@@ -23,7 +23,8 @@
 #define ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR 0
 #endif
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
-#include "DownlinkBandwidthManager.h"
+#include "DownlinkBandwidthAllocatorSubsystem.h"
+#include "DownlinkBandwidthAllocatorInterface.h"
 #endif
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -205,7 +206,7 @@ namespace Electra
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
 		static FCriticalSection BALock;
 		static TMap<FAdaptiveStreamSelector*, FBAInstanceConfig*> BAInstanceConfigs;
-		static UE::BandwidthManager::FServiceHandleID BAServiceHandle;
+		static FString BAServiceName;
 		static std::atomic<int64> BAUpdatedAllocatedBW;
 		static std::atomic<int64> BAPreviousAllocatedBW;
 		static int64 BARequestedBW;
@@ -223,14 +224,20 @@ namespace Electra
 			BAInstanceConfigs.Remove(InThis);
 			// Number of instances has changed, so we invalidate the previous distributions to force a recalculation.
 			BAPreviousAllocatedBW = -1;
-			if (BAInstanceConfigs.IsEmpty())
+
+			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			if (!BAInterface)
 			{
-				if (BAServiceHandle != UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+				return;
+			}
+
+			if (BAInstanceConfigs.IsEmpty() && !BAServiceName.IsEmpty())
+			{
+				if (BAInterface->IsServiceCurrentlyRegistered(BAServiceName))
 				{
-					FDownlinkBandwidthManager::Get().UnregisterMonitoredService(BAServiceHandle);
+					BAInterface->UnregisterFromBandwidthAllocator(BAServiceName);
 					BARequestedBW = 0;
 					BAUpdatedAllocatedBW = 0;
-					BAServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 				}
 			}
 			else
@@ -248,7 +255,13 @@ namespace Electra
 
 			// To check if BA has usable values we check if it has made any measurement
 			// until there's a dedicated method to determine this.
-			const double LastBAMeasurementTime = FDownlinkBandwidthManager::Get().GetLastMeasurementTimeSec();
+			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			if (!BAInterface)
+			{
+				return;
+			}
+
+			const double LastBAMeasurementTime = BAInterface->GetLastCompletedBandwidthMeasurementTimeSec();
 			if (LastBAMeasurementTime <= 0.0)
 			{
 				return;
@@ -275,21 +288,28 @@ namespace Electra
 				return;
 			}
 			bool bChanged = false;
-			if (BAServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+			if (!BAInterface->IsServiceCurrentlyRegistered(BAServiceName))
 			{
 				BAPreviousAllocatedBW = -1;
 				BAUpdatedAllocatedBW = 0;
 				BARequestedBW = BandwidthSum;
-				UE::BandwidthManager::FManagedServiceConfigurableData Cfg;
-				Cfg.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
-				Cfg.InGameplayPriority = UE::BandwidthManager::HighPriority;
-				Cfg.IdleGameplayPriority = UE::BandwidthManager::HighPriority;
-				BAServiceHandle = FDownlinkBandwidthManager::Get().RegisterMonitoredService(TEXT("Electra Player"), Cfg, false,
+
+				UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData TestConfig;
+				TestConfig.ServiceName = BAServiceName;
+				TestConfig.bActiveConnection = false;
+				TestConfig.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
+				TestConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+				TestConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+
+				BAInterface->InitiateAllocatorSignup(TestConfig);
+
+				BAInterface->SetServiceCallback(TestConfig.ServiceName,
 					[](int32 AllottedBandwidthKbps)
-				{
-					UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW/1000));
-					BAUpdatedAllocatedBW = static_cast<int64>(AllottedBandwidthKbps) * 1000;
-				});
+					{
+						UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW / 1000));
+						BAUpdatedAllocatedBW = static_cast<int64>(AllottedBandwidthKbps) * 1000;
+					});
+
 				bChanged = true;
 			}
 			bChanged |= BandwidthSum != BARequestedBW;
@@ -301,8 +321,8 @@ namespace Electra
 			BALock.Unlock();
 			if (bChanged)
 			{
-				FDownlinkBandwidthManager::Get().UpdateServiceGuaranteedAvailableBandwidth(BAServiceHandle, static_cast<int32>(BandwidthSum / 1000));
-				FDownlinkBandwidthManager::Get().SetActivationForService(BAServiceHandle, bActiveInstances);
+				BAInterface->ChangeServiceGuaranteedBandwidth(BAServiceName, static_cast<int32>(BandwidthSum / 1000));
+				BAInterface->ChangeServiceActiveState(BAServiceName, bActiveInstances);
 			}
 		}
 		static void RefreshBAAllotments()
@@ -346,7 +366,7 @@ namespace Electra
 #if ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR
 	FCriticalSection FAdaptiveStreamSelector::BALock;
 	TMap<FAdaptiveStreamSelector*, FAdaptiveStreamSelector::FBAInstanceConfig*> FAdaptiveStreamSelector::BAInstanceConfigs;
-	UE::BandwidthManager::FServiceHandleID FAdaptiveStreamSelector::BAServiceHandle {UE_INVALID_BANDWIDTH_SERVICE_HANDLE};
+	FString FAdaptiveStreamSelector::BAServiceName = TEXT("Electra Player");
 	std::atomic<int64> FAdaptiveStreamSelector::BAUpdatedAllocatedBW {0};
 	std::atomic<int64> FAdaptiveStreamSelector::BAPreviousAllocatedBW {-1};
 	int64 FAdaptiveStreamSelector::BARequestedBW = 0;

@@ -26,6 +26,7 @@
 #include "Engine/NetConnection.h"
 #include "ContentStreaming.h"
 #include "DrawDebugHelpers.h"
+#include "DownlinkBandwidthAllocatorInterface.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -67,7 +68,6 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsEngine/PhysicsSettings.h"
-#include "DownlinkBandwidthManager.h"
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -1463,11 +1463,7 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 		if (bIsParentConnection)
 		{
 			// main connection PlayerController
-			Connection->HandleClientPlayer(this, Connection); 
-
-			// sets the reserved bandwidth on the bandwidth manager for gameplay in Kbps
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-			DBManager.SetGameplayBandwidthCap(Connection->Driver->MaxInternetClientRate / UE::BandwidthManager::KilobitsToBytesConversionValue);
+			Connection->HandleClientPlayer(this, Connection);
 		}
 		else
 		{
@@ -1487,6 +1483,18 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 			}
 		}
 	}
+}
+
+int32 APlayerController::GetMaxInternetClientRateInKbps()
+{
+	UNetConnection* Connection = GetNetConnection();
+	if (Connection && Connection->Driver)
+	{
+		return Connection->Driver->MaxInternetClientRate / UE::BandwidthAllocatorInterface::KilobitsToBytesConversionValue;
+	}
+
+	// return 0 for invalid connection
+	return 0;
 }
 
 bool APlayerController::UseShortConnectTimeout() const

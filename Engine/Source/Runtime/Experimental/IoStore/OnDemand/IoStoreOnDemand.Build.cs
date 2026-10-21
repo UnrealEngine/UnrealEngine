@@ -6,13 +6,14 @@ public class IoStoreOnDemand : ModuleRules
 {
 	public IoStoreOnDemand(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicIncludePathModuleNames.Add("DownlinkBandwidthAllocator");
+
 		PublicDependencyModuleNames.Add("PlatformWriteMonitor");
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Analytics",
 				"Core",
 				"CoreUObject",
-				"DownlinkBandwidthManager",
 				"IndexedCacheStorage",
 				"IoStoreHttpClient",
 				"IoStoreOnDemandCore",

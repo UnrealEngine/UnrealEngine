@@ -12,7 +12,9 @@ void UDownlinkBandwidthManagerConfig::PostReloadConfig(class FProperty* Property
 
 void UDownlinkBandwidthManagerConfig::SetConfigurableValues()
 {
-	FDownlinkBandwidthManager& Manager = FDownlinkBandwidthManager::Get();
-
-	Manager.SetGameplayBandwidthCapMinimum(MinimumGameplayReservedBandwidthInKbps);
+	FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
+	if (Manager)
+	{
+		Manager->SetGameplayBandwidthCapMinimum(MinimumGameplayReservedBandwidthInKbps);
+	}
 }

@@ -516,6 +516,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = PlayerController)
 	ENGINE_API void SetDeprecatedInputRollScale(float NewValue);
 
+	/** A getter for the maximum replication rate allowed on this controller in Kilobits */
+	ENGINE_API int32 GetMaxInternetClientRateInKbps();
+
 	/** Whether the mouse cursor should be displayed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter=SetShowMouseCursor, Category=MouseInterface)
 	uint32 bShowMouseCursor:1;

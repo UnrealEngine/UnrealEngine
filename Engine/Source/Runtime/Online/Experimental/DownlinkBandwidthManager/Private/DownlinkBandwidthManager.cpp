@@ -276,10 +276,17 @@ namespace DLBW
 		TEXT("Prints a snapshot of the manager data for logging purposes."),
 		FConsoleCommandDelegate::CreateLambda([]()
 			{
-				FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-				DLBWManager.Log(true);
+				FDownlinkBandwidthManager* DLBWManager = FDownlinkBandwidthManager::Get();
+				if (DLBWManager)
+				{
+					DLBWManager->Log(true);
+				}
 			}),
 		ECVF_Cheat);
+
+	static TSharedPtr<FDownlinkBandwidthManager> ManagerInstance = nullptr;
+
+	static std::atomic<float> EmergencyRolloutChanceValue = -1.0f;
 }
 
 /// Non-Member Functions
@@ -299,10 +306,28 @@ FString LexToString(UE::BandwidthManager::EBandwidthPriority Value)
 }
 
 /// Static Functions
-FDownlinkBandwidthManager& FDownlinkBandwidthManager::Get()
+FDownlinkBandwidthManager* FDownlinkBandwidthManager::Get()
 {
-	static FDownlinkBandwidthManager Singleton;
-	return Singleton;
+	return DLBW::ManagerInstance.Get();
+}
+
+void FDownlinkBandwidthManager::CreateSingleton()
+{
+	if (!DLBW::ManagerInstance)
+	{
+		DLBW::ManagerInstance = MakeShared<FDownlinkBandwidthManager>();
+	}
+}
+
+void FDownlinkBandwidthManager::DestroySingleton()
+{
+	// Perform tear-down before freeing
+	if (DLBW::ManagerInstance)
+	{
+		DLBW::ManagerInstance->Shutdown();
+	}
+
+	DLBW::ManagerInstance.Reset();
 }
 
 bool FDownlinkBandwidthManager::IsEnforcementEnabled() const
@@ -317,20 +342,45 @@ const FBandwidthAllocatorDefinedConfig& FDownlinkBandwidthManager::GetDefinedCon
 
 bool FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck()
 {
-	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return static_cast<float>(DLBWManager.GetDefinedConfig().RolloutPercentage) >= DLBWManager.RolloutPercentage;
+	FDownlinkBandwidthManager* DLBWManager = FDownlinkBandwidthManager::Get();
+	if (DLBWManager)
+	{
+		return static_cast<float>(DLBWManager->GetDefinedConfig().RolloutPercentage) >= DLBWManager->RolloutPercentage;
+	}
+
+	if (DLBW::EmergencyRolloutChanceValue.load() == -1.0f)
+	{
+		std::random_device Device;
+		std::mt19937 Generator(Device());
+		std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
+
+		// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
+		float Expected = -1.0f;
+		float Candidate = Distribution(Generator);
+		DLBW::EmergencyRolloutChanceValue.compare_exchange_strong(Expected, Candidate);
+	}
+
+	return DLBW::GRolloutPercentage >= DLBW::EmergencyRolloutChanceValue.load();
 }
 
 bool FDownlinkBandwidthManager::HasValueEnforcementPassed()
 {
-	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	return DLBWManager.IsEnforcementEnabled() && HasLocalUserPassedRolloutCheck();
+	FDownlinkBandwidthManager* DLBWManager = FDownlinkBandwidthManager::Get();
+	if (DLBWManager)
+	{
+		return DLBWManager->IsEnforcementEnabled() && HasLocalUserPassedRolloutCheck();
+	}
+
+	return DLBW::GEnforceDistributionAllocation && HasLocalUserPassedRolloutCheck();
 }
 
 void BroadcastCVarSubscription()
 {
-	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
-	DLBWManager.CVarSubscriptionDelegate.Broadcast();
+	FDownlinkBandwidthManager* DLBWManager = FDownlinkBandwidthManager::Get();
+	if (DLBWManager)
+	{
+		DLBWManager->CVarSubscriptionDelegate.Broadcast();
+	}
 }
 
 /// Member Functions
@@ -521,6 +571,13 @@ void FDownlinkBandwidthManager::Shutdown()
 		IModularFeatures::Get().OnModularFeatureRegistered().Remove(ModularFeatureRegisteredHandle);
 		ModularFeatureRegisteredHandle.Reset();
 	}
+
+	OnPreTickDelegate.Clear();
+	PriorityStateChangeDelegate.Clear();
+
+	DLBW::CVarDLBWBandwidthOverride->ClearOnChangedCallback();
+	DLBW::CVarDLBWDefaultBandwidthToAllocate->ClearOnChangedCallback();
+	TickHandle.Reset();
 }
 
 void FDownlinkBandwidthManager::ResetInternalState()
@@ -659,9 +716,11 @@ bool FDownlinkBandwidthManager::IsUsingGameplayPrioritization()
 
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::GetServiceHandleByName(const FString& ServiceName)
 {
+	UE::TScopeLock Lock(Mutex);
+
 	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
 	{
-		if (ServicePair.Value.DebugName.Compare(ServiceName) == 0)
+		if (ServicePair.Value.ServiceName.Compare(ServiceName) == 0)
 		{
 			return ServicePair.Key;
 		}
@@ -708,6 +767,24 @@ void FDownlinkBandwidthManager::UpdateServiceBandwidthThrottleLimit(const UE::Ba
 	}
 }
 
+void FDownlinkBandwidthManager::UpdateServiceUtilizationBandwidth(const UE::BandwidthManager::FServiceHandleID& ServiceID, int32 NewUtilizationAmountKbps)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (ServiceID == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return;
+	}
+
+	if (FManagedService* Service = TrackedServices.Find(ServiceID))
+	{
+		if (NewUtilizationAmountKbps >= 0)
+		{
+			Service->BandwidthUtilizedByServiceKbps = NewUtilizationAmountKbps;
+		}
+	}
+}
+
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonitoredService(
 	const FString& ServiceName,
 	UE::BandwidthManager::FManagedServiceConfigurableData& ServiceConfigData,
@@ -724,17 +801,11 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 
 	NextServiceId++;
 	FManagedService& NewService = TrackedServices.Emplace(NextServiceId, FManagedService(MoveTemp(Callback)));
-	NewService.DebugName = ServiceName;
+	NewService.ServiceName = ServiceName;
 	NewService.ConfigData = ServiceConfigData;
 	NewService.bActiveConnection = StartActive;
 
-	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB) 
-		{
-			uint8 ValueA = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceA.ConfigData.IdleGameplayPriority : ServiceA.ConfigData.InGameplayPriority;
-			uint8 ValueB = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceB.ConfigData.IdleGameplayPriority : ServiceB.ConfigData.InGameplayPriority;
-			// Sorts in ascending priority, so lower numerical (higher listed) services can be allotted to first
-			return ValueA < ValueB;
-		});
+	SortTrackedServicesByPriority();
 
 	if (StartActive)
 	{
@@ -743,7 +814,6 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 
 	return NextServiceId;
 }
-
 
 void FDownlinkBandwidthManager::UnregisterMonitoredService(UE::BandwidthManager::FServiceHandleID& ServiceID)
 {
@@ -759,6 +829,75 @@ void FDownlinkBandwidthManager::UnregisterMonitoredService(UE::BandwidthManager:
 	{
 		ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 		GeneratePriorityBucketMap();
+	}
+}
+
+void FDownlinkBandwidthManager::UpdateServiceConfig(const UE::BandwidthManager::FServiceHandleID& ServiceID, const UE::BandwidthManager::FManagedServiceConfigurableData& NewConfigData)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (ServiceID == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return;
+	}
+
+	if (FManagedService* Service = TrackedServices.Find(ServiceID))
+	{
+		const UE::BandwidthManager::FManagedServiceConfigurableData& OldConfig = Service->ConfigData;
+		const bool bPriorityChanged = OldConfig.InGameplayPriority != NewConfigData.InGameplayPriority
+			|| OldConfig.IdleGameplayPriority != NewConfigData.IdleGameplayPriority;
+		const bool bBandwidthChanged = OldConfig.GuaranteedBandwidthInKbps != NewConfigData.GuaranteedBandwidthInKbps
+			|| OldConfig.BandwidthThrottleLimitInKbps != NewConfigData.BandwidthThrottleLimitInKbps;
+
+		if (!bPriorityChanged && !bBandwidthChanged)
+		{
+			return;
+		}
+
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service %ls config updated: InGameplay %u->%u, Idle %u->%u, Guaranteed %i->%i Kbps, Throttle %i->%i Kbps",
+			*Service->ServiceName,
+			(uint8)OldConfig.InGameplayPriority, (uint8)NewConfigData.InGameplayPriority,
+			(uint8)OldConfig.IdleGameplayPriority, (uint8)NewConfigData.IdleGameplayPriority,
+			OldConfig.GuaranteedBandwidthInKbps, NewConfigData.GuaranteedBandwidthInKbps,
+			OldConfig.BandwidthThrottleLimitInKbps, NewConfigData.BandwidthThrottleLimitInKbps);
+
+		Service->ConfigData = NewConfigData;
+
+		if (bPriorityChanged)
+		{
+			SortTrackedServicesByPriority();
+		}
+
+		// Service may be invalidated by the sort above, don't touch it past this point
+		GeneratePriorityBucketMap();
+	}
+}
+
+void FDownlinkBandwidthManager::SortTrackedServicesByPriority()
+{
+	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB)
+		{
+			uint8 ValueA = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceA.ConfigData.IdleGameplayPriority : ServiceA.ConfigData.InGameplayPriority;
+			uint8 ValueB = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceB.ConfigData.IdleGameplayPriority : ServiceB.ConfigData.InGameplayPriority;
+			// Sorts in ascending priority, so lower numerical (higher listed) services can be allotted to first
+			return ValueA < ValueB;
+		});
+}
+
+void FDownlinkBandwidthManager::UpdateServiceAllocationCallback(const UE::BandwidthManager::FServiceHandleID& ServiceID, FOnBandwidthUpdate&& AllocationCallback)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (!TrackedServices.Contains(ServiceID) || ServiceID <= UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+	{
+		return;
+	}
+
+	TrackedServices[ServiceID].OnBandwidthUpdate = MoveTemp(AllocationCallback);
+
+	if (TrackedServices[ServiceID].bActiveConnection && TrackedServices[ServiceID].AllotedBandwidthKbps > 0)
+	{
+		TrackedServices[ServiceID].OnBandwidthUpdate(MoveTemp(TrackedServices[ServiceID].AllotedBandwidthKbps));
 	}
 }
 
@@ -997,6 +1136,7 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 	if (CurrentGameplayPriorityState != State)
 	{
 		CurrentGameplayPriorityState = State;
+		SortTrackedServicesByPriority();
 		GeneratePriorityBucketMap();
 
 		PriorityStateChangeDelegate.Broadcast(CurrentGameplayPriorityState);
@@ -1035,9 +1175,35 @@ void FDownlinkBandwidthManager::UnregisterPriorityStateChangeCallback(FDelegateH
 	PriorityStateChangeDelegate.Remove(Handle);
 }
 
+FDelegateHandle FDownlinkBandwidthManager::BindToPreTick(TFunction<void()> Callback)
+{
+	if (!Callback.IsSet())
+	{
+		return FDelegateHandle();
+	}
+
+	return OnPreTickDelegate.AddLambda([PreTickCallback = MoveTemp(Callback)]() mutable
+		{
+			PreTickCallback();
+		});
+}
+
+void FDownlinkBandwidthManager::UnbindFromPreTick(FDelegateHandle Handle)
+{
+	if (OnPreTickDelegate.IsBound())
+	{
+		OnPreTickDelegate.Remove(Handle);
+	}
+}
+
 void FDownlinkBandwidthManager::Tick()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_DownlinkBandwidthManager_Tick);
+
+	if (OnPreTickDelegate.IsBound())
+	{
+		OnPreTickDelegate.Broadcast();
+	}
 
 	//If CVars have changed, then we need to update the config
 	bool ExpectedValue = true;
@@ -1277,14 +1443,14 @@ void FDownlinkBandwidthManager::DistributeBandwidth(int32 CurrentBandwidthBudget
 				if (IsOverrideAvailable)
 				{
 					UE_LOGF(LogDownlinkBandwidthManager, Log, "Override for bandwidth applied for service %ls: \nCalculated Bandwidth: %d  Override Bandwidth: %d",
-						*ServiceRef.DebugName, BandwidthToUse, ServiceRef.ConfigData.GuaranteedBandwidthInKbps);
+						*ServiceRef.ServiceName, BandwidthToUse, ServiceRef.ConfigData.GuaranteedBandwidthInKbps);
 					BandwidthToUse = ServiceRef.ConfigData.GuaranteedBandwidthInKbps;
 				}
 				else
 				{
 					// not enough bandwidth for override
 					UE_LOGF(LogDownlinkBandwidthManager, Warning, "Service %ls did not have enough available override to apply! \nAvailable: %d Override: %d Applied: %d",
-						*ServiceRef.DebugName, CurrentBandwidthBudgetInBytes, ServiceRef.ConfigData.GuaranteedBandwidthInKbps, BandwidthToUse);
+						*ServiceRef.ServiceName, CurrentBandwidthBudgetInBytes, ServiceRef.ConfigData.GuaranteedBandwidthInKbps, BandwidthToUse);
 				}
 			}
 
@@ -1455,7 +1621,7 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 
 	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServiceData : TrackedServices)
 	{
-		PrintMsg = FString::Printf(TEXT("Tracked Service ID: %i, Name: %ls"), static_cast<int>(ServiceData.Key), *ServiceData.Value.DebugName);
+		PrintMsg = FString::Printf(TEXT("Tracked Service ID: %i, Name: %ls"), static_cast<int>(ServiceData.Key), *ServiceData.Value.ServiceName);
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 		PrintMsg = FString::Printf(TEXT("Service Gameplay Priority Value: %ls"), *LexToString(ServiceData.Value.ConfigData.InGameplayPriority));
@@ -1619,8 +1785,9 @@ TArray<FBandwidthServiceSnapshot> FDownlinkBandwidthManager::GetServiceSnapshots
 	{
 		FBandwidthServiceSnapshot& Snapshot = Snapshots.AddDefaulted_GetRef();
 		Snapshot.ServiceID = ServicePair.Key;
-		Snapshot.DebugName = ServicePair.Value.DebugName;
+		Snapshot.ServiceName = ServicePair.Value.ServiceName;
 		Snapshot.AllotedBandwidthKbps = ServicePair.Value.AllotedBandwidthKbps;
+		Snapshot.BandwidthUtilizationKbps = ServicePair.Value.BandwidthUtilizedByServiceKbps;
 	}
 
 	return Snapshots;

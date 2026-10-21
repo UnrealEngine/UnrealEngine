@@ -8,7 +8,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/StaticArray.h"
 #include "CVarUtilities.h"
-#include "DownlinkBandwidthManager.h"
+#include "DownlinkBandwidthAllocatorInterface.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "HAL/Runnable.h"
@@ -26,6 +26,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Fork.h"
 #include "Misc/SingleThreadRunnable.h"
@@ -1849,7 +1850,8 @@ private:
 
 	void							UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const;
 
-	void							SubscribeToBandwidthManager();
+	void							SubscribeToBandwidthManager(const FName& FeatureName, IModularFeature* InFeature);
+	void							UnsubscribeFromBandwidthManager();
 	bool							ShouldSimulateError(EHttpRequestType RequestType);
 	static bool						HasConditionalHeaders(FHttpRequest& Request);
 	static void						TryStripConditionalHeaders(FHttpRequest& Request);
@@ -1883,12 +1885,18 @@ private:
 	std::atomic_bool						bStopRequested = false;
 	std::atomic_int32_t						InflightRequestCount{0};
 	
-	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 	FDelegateHandle							OnBandwidthPriorityStateChangeHandle;
+	FDelegateHandle							OnBandwidthInterfaceRegistrationHandle;
 	bool									bRestrictBandwidthOverSubscriptionLogSpam = false;
+	FDelegateHandle                         OnBandwidthAllocatorReadyHandle;
+	std::atomic<bool>                       bGuranteedBandwidthValueSet = false;
 
-	/** Tracks the current state of the game, as provided by FDownlinkBandwidthManager */
-	EGameState								GameState = EGameState::Idle;
+	/** Tracks the current state of the game, as provided by FDownlinkBandwidthAllocatorInterface */
+	std::atomic<EGameState>					GameState = EGameState::Idle;
+	/** State management to prevent multiple subscriptions to  the bandwidth allocator */
+	std::atomic<bool>						bHasSubscribedToBandwidthAllocator = false;
+	/** Shared with the deferred EndOfEngineInit registration, which cannot be unregistered */
+	TSharedRef<std::atomic<bool>>           bIsAlive = MakeShared<std::atomic<bool>>(true);
 
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
@@ -1967,10 +1975,39 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 #if !UE_BUILD_SHIPPING
 	DisplayActiveRequestsHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FHttpDispatcher::DisplayActiveRequests);
 #endif
+
+
+#if !UE_SERVER
+	FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::EndOfEngineInit, [this, bAlive = bIsAlive]()
+		{
+			if (!bAlive->load())
+			{
+				return;
+			}
+
+			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			if (BAInterface)
+			{
+				SubscribeToBandwidthManager(UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName, BAInterface);
+			}
+			else
+			{
+				OnBandwidthInterfaceRegistrationHandle = FDownlinkBandwidthAllocatorInterface::ListenForInterfaceCreation([this](const FName& FeatureName, IModularFeature* InFeature)
+					{
+						if (!bHasSubscribedToBandwidthAllocator.load())
+						{
+							SubscribeToBandwidthManager(FeatureName, InFeature);
+						}
+					});
+			}
+		});
+#endif // !UE_SERVER
 };
 
 FHttpDispatcher::~FHttpDispatcher()
 {
+	bIsAlive->store(false);
+
 #if !UE_BUILD_SHIPPING
 	FCoreDelegates::OnGetOnScreenMessages.Remove(DisplayActiveRequestsHandle);
 #endif
@@ -1989,6 +2026,14 @@ FHttpDispatcher::~FHttpDispatcher()
 	}
 #endif // !NO_CVARS
 
+	CVar_DLBWBandwidthOverride->ClearOnChangedCallback();
+
+	FDownlinkBandwidthAllocatorInterface::UnBindFromInterfaceCreationCheck(OnBandwidthInterfaceRegistrationHandle);
+	OnBandwidthInterfaceRegistrationHandle.Reset();
+
+	// Exit() is skipped when Init() fails, so make sure the allocator no longer references this
+	UnsubscribeFromBandwidthManager();
+
 	Thread.Reset();
 }
 
@@ -2004,41 +2049,61 @@ bool FHttpDispatcher::Init()
 	DLBWHttpRateLimitKiBPerSecond = static_cast<int32>(GIasHttpRateLimitKiBPerSecond);
 
 	const bool bHttpClientCreated = TryCreateHttpClient();
-	if (bHttpClientCreated)
-	{
-		SubscribeToBandwidthManager();
-	}
 
 	return bHttpClientCreated;
 }
 
-void FHttpDispatcher::SubscribeToBandwidthManager()
+void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IModularFeature* InFeature)
 {
-	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-	UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
+	FDownlinkBandwidthAllocatorInterface* BAInterface = static_cast<FDownlinkBandwidthAllocatorInterface*>(InFeature);
 
-	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
-	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
-	BandwidthConfig.GuaranteedBandwidthInKbps = static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / UE::IoStore::KilobitToKibibyte);
+	if (FeatureName != UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName || !BAInterface)
+	{
+		// Function called with inapproriate Feature pointer
+		return;
+	}
+
 	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+			if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+			{
+				int32 NewMin;
+				ConsoleVariable->GetValue(NewMin);
+				NewMin = FMath::Max(NewMin, 0);
 
-			int32 NewMin;
-			ConsoleVariable->GetValue(NewMin);
-			NewMin = FMath::Max(NewMin, 0);
-			DBManager.UpdateServiceGuaranteedAvailableBandwidth(BandwidthManagerServiceHandle, NewMin);
+				const FString ServiceName = TEXT("HttpDispatcher");
+				BAInterface->ChangeServiceGuaranteedBandwidth(ServiceName, NewMin);
+			}
 		}));
 
-	// TODO: BandwidthConfig.BandwidthThrottleLimitInKbps will need to be setup for write protection when that data is available
-
-	constexpr bool bStartActive = true;
-	bool& bSubscriptionLogSpamControl = bRestrictBandwidthOverSubscriptionLogSpam;
-	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
-		[&bSubscriptionLogSpamControl, &DBManager](int32 AllottedBandwidthKbps)
+	const FString ServiceName = TEXT("HttpDispatcher");
+	OnBandwidthAllocatorReadyHandle = BAInterface->IsBandwidthAllocatorReady([this, ServiceName](const bool bIsReady)
 		{
-			bool bShouldApplyBandwidthLimit = DBManager.IsUsingGameplayPrioritization() || GApplyHttpRateLimitDuringNonGameplayForDLBW;
+			if (!bIsReady)
+			{
+				// Allocator torn down (e.g. PIE ended); re-apply the guarantee on the next ready transition
+				bGuranteedBandwidthValueSet = false;
+				return;
+			}
+
+			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			if (BAInterface && !bGuranteedBandwidthValueSet.exchange(true))
+			{
+				BAInterface->ChangeServiceGuaranteedBandwidth(ServiceName, static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / UE::IoStore::KilobitToKibibyte));
+			}
+		});
+
+	BAInterface->SetServiceCallback(ServiceName,
+		[this](int32 AllottedBandwidthKbps)
+		{
+			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			if (!BAInterface)
+			{
+				return;
+			}
+
+			bool bShouldApplyBandwidthLimit = GameState == EGameState::Gameplay || GApplyHttpRateLimitDuringNonGameplayForDLBW;
 
 			if (bShouldApplyBandwidthLimit)
 			{
@@ -2056,27 +2121,27 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 					else
 					{
 						// If not unlimited, 1 is the lowest value permitted
-						DLBWHttpRateLimitKiBPerSecond = FMath::Max(1, RateCorrectedAgainstMinimum);
+						DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps, RateCorrectedAgainstMinimum);
 					}
 				}
 				else
 				{
-					DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateLimitKiBPerSecond);
+					DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps, RateLimitKiBPerSecond);
 				}
 
 				// We should track that an oversubscription has occurred here
 				if (DLBWHttpRateLimitKiBPerSecond > RateLimitKiBPerSecond && DLBWHttpRateLimitKiBPerSecond != 0)
 				{
-					if (!bSubscriptionLogSpamControl)
+					if (!bRestrictBandwidthOverSubscriptionLogSpam)
 					{
-						bSubscriptionLogSpamControl = true;
+						bRestrictBandwidthOverSubscriptionLogSpam = true;
 						UE_LOGF(LogHttpIoDispatcher, Warning, "FHttpDispatcher has entered an over subscription state with DLBW! Actual Allocation: %i KiBps from AllottedBandwidth: %i KiBs", DLBWHttpRateLimitKiBPerSecond.load(), RateLimitKiBPerSecond );
-						DBManager.TrackAllocationErrors();
+						BAInterface->TrackAllocatorErrors();
 					}
 				}
 				else
 				{
-					bSubscriptionLogSpamControl = false;
+					bRestrictBandwidthOverSubscriptionLogSpam = false;
 				}
 
 				UE_LOGF(LogHttpIoDispatcher, Log, "Setting Gameplay DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
@@ -2090,15 +2155,15 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 			
 		});
 
-	OnBandwidthPriorityStateChangeHandle = DBManager.RegisterPriorityStateChangeCallback(
-		[this](UE::BandwidthManager::EBandwidthDistributionPriorityState PriorityState)
+	OnBandwidthPriorityStateChangeHandle = BAInterface->ListenToAllocatorStateChange(
+		[this](UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState PriorityState)
 		{
 			switch (PriorityState)
 			{
-			case UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay:
+			case UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::IdleGameplay:
 				GameState = EGameState::Idle;
 				break;
-			case UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay:
+			case UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::InGameplay:
 				GameState = EGameState::Gameplay;
 				break;
 			default:
@@ -2109,6 +2174,29 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 			FOnDemandIoBackendStats::Get()->OnGameplayStateChanged(GameState);
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 		});
+
+	bHasSubscribedToBandwidthAllocator.store(true);
+}
+
+void FHttpDispatcher::UnsubscribeFromBandwidthManager()
+{
+#if !UE_SERVER
+	if (!bHasSubscribedToBandwidthAllocator.exchange(false))
+	{
+		return;
+	}
+
+	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+	{
+		BAInterface->UnregisterFromBandwidthAllocator(TEXT("HttpDispatcher"));
+
+		BAInterface->UnBindFromAllocatorStateChange(OnBandwidthPriorityStateChangeHandle);
+		OnBandwidthPriorityStateChangeHandle.Reset();
+
+		BAInterface->UnBindFromAllocatorIsReady(OnBandwidthAllocatorReadyHandle);
+		OnBandwidthAllocatorReadyHandle.Reset();
+	}
+#endif // !UE_SERVER
 }
 
 uint32 FHttpDispatcher::Run()
@@ -2148,12 +2236,7 @@ void FHttpDispatcher::Stop()
 
 void FHttpDispatcher::Exit()
 {
-	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-
-	DBManager.UnregisterPriorityStateChangeCallback(OnBandwidthPriorityStateChangeHandle);
-	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-
-	CVar_DLBWBandwidthOverride->ClearOnChangedCallback();
+	UnsubscribeFromBandwidthManager();
 }
 
 void FHttpDispatcher::Tick()
