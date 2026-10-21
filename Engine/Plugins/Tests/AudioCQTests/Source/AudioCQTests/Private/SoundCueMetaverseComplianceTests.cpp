@@ -30,7 +30,9 @@
 // dependency rather than by behaviour that can be asserted here. What is tested is the
 // runtime correctness that compliance makes necessary.
 
-#if WITH_DEV_AUTOMATION_TESTS
+// Editor only: the fixture bakes its baseline through CacheAggregateValues, which writes Duration
+// just under GIsEditor, so every test fails in a cooked build. Lift once validated cooked.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CQTest.h"
 #include "CoreMinimal.h"
@@ -455,4 +457,4 @@ TEST_CLASS_WITH_TAGS(SoundCueMetaverseComplianceTests, "Audio.MetaverseComplianc
 	}
 };
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
