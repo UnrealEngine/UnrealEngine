@@ -21886,31 +21886,45 @@ private:
         {
             return {};
         }
-        auto PtrToRef = AsNullable<CExprPointerToReference>(ExprSet->Operand());
-        if (!PtrToRef)
+
+        // Walk down partial writes (Arr[I], Map[K], S.F) to the root var being written.
+        const CExpressionBase* It = ExprSet->Operand();
+        while (It)
         {
-            return {};
+            It = RemoveSubscripts(It, *_Program);
+            if (auto PtrToRef = AsNullable<CExprPointerToReference>(It))
+            {
+                It = PtrToRef->Operand();
+            }
+
+            auto IdentifierData = AsNullable<CExprIdentifierData>(It);
+            if (!IdentifierData)
+            {
+                return {};
+            }
+
+            const CScope& Scope = IdentifierData->_DataDefinition._EnclosingScope;
+            if (Scope.GetKind() != CScope::EKind::Class)
+            {
+                return {};
+            }
+
+            const CClass* Class = Scope.AsClass();
+            if (Class->IsStruct())
+            {
+                It = IdentifierData->Context().Get();
+                continue;
+            }
+
+            if (!IsPropertyChangedInterfaceClassVar(IdentifierData->_DataDefinition) || !ImplementsPropertyChangedInterface(Class))
+            {
+                return {};
+            }
+
+            return SharedThis(*const_cast<CExprIdentifierData*>(IdentifierData));
         }
 
-        auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
-        if (!IdentifierData || !IsPropertyChangedInterfaceClassVar(IdentifierData->_DataDefinition))
-        {
-            return {};
-        }
-
-        const CScope& Scope = IdentifierData->_DataDefinition._EnclosingScope;
-        if (Scope.GetKind() != CScope::EKind::Class)
-        {
-            return {};
-        }
-
-        const CClass* Class = Scope.AsClass();
-        if (!ImplementsPropertyChangedInterface(Class))
-        {
-            return {};
-        }
-
-        return IdentifierData;
+        return {};
     }
 
     TSPtr<CExpressionBase> TryAnalyzePropertyInterfaceVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
@@ -21932,6 +21946,8 @@ private:
         //     R := set Context.X = Y
         //     Context.OnPropertyChangedFromVerse("X")
         //     R
+        //
+        // Partial writes (set [Obj.]X[I] = Y, set [Obj.]X.F = Y) are rewritten the same way, passing "X".
 
         const Verse::Vst::Node* AssignmentVSTNode = Assignment->GetMappedVstNode();
         auto&& MapAssignmentVSTNodeTo = [AssignmentVSTNode](TSPtr<CExpressionBase> Expr)
