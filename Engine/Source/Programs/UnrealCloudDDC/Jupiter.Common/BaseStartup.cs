@@ -12,7 +12,6 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading.Tasks;
 using Amazon;
 using EpicGames.AspNet;
 using Jupiter.Common;
@@ -184,30 +183,20 @@ namespace Jupiter
 							});
 							break;
 						case SchemeImplementations.Okta:
-							JwtBearerEvents bearerEvents = new JwtBearerEvents();
-							if (Auth.RemapNameClaim)
-							{
-								bool firstTime = true;
-								bearerEvents.OnMessageReceived += context =>
-								{
-									if (!firstTime)
-									{
-										return Task.CompletedTask;
-									}
-
-									firstTime = false;
-									context.Options.TokenValidationParameters.NameClaimType = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier";
-									return Task.CompletedTask;
-								};
-							}
-							
 							availableSchemes.Add(name);
 							authenticationBuilder.AddOktaWebApi(name, new OktaWebApiOptions
 							{
 								OktaDomain = scheme.OktaDomain,
 								AuthorizationServerId = scheme.OktaAuthorizationServerId,
 								Audience = scheme.JwtAudience,
-								JwtBearerEvents = bearerEvents
+								BackchannelTimeout = TimeSpan.FromSeconds(10)
+							});
+							services.Configure<JwtBearerOptions>(name, options =>
+							{
+								if (Auth.RemapNameClaim)
+								{
+									options.TokenValidationParameters.NameClaimType = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier";
+								}
 							});
 							break;
 						default:
