@@ -25,7 +25,7 @@
 
 namespace VerseAssetCustomizationBasePrivate
 {
-	static int32 GShowVerseAssetParamsInline = 0;
+	static int32 GShowVerseAssetParamsInline = 1;
 	static FAutoConsoleVariableRef CVarShowVerseAssetParamsInline(
 		TEXT("Verse.UI.ShowVerseAssetParamsInline"),
 		GShowVerseAssetParamsInline,
