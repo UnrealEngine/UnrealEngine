@@ -107,6 +107,9 @@ struct AUTORTFM_DISABLE FUObjectGenerator : FGCObject
 	// Add a new type to the system
 	void AddNewType(UObject* NewType);
 
+	// Add a UHT-generated type compiled into one of this unit's packages. Unlike new types, these are not rolled back.
+	void AddUHTType(UObject* UHTType);
+
 	// Rollback changes
 	void RollbackChanges();
 
@@ -354,6 +357,7 @@ private:
 		FName Name;
 		TArray<TObjectPtr<UObject>> OldTypes;
 		TArray<TObjectPtr<UObject>> NewTypes;
+		TArray<TObjectPtr<UObject>> UHTTypes;
 		TArray<FCoreRedirect> Redirects;
 	};
 	struct StaleType

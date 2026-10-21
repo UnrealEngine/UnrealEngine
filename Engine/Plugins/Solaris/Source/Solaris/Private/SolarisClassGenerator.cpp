@@ -1063,6 +1063,7 @@ FSolClassGenerator::EEnsure FSolClassGenerator::FindOrCreateType(const ULangSema
 			{
 				GetUObjectGenerator().ResetUHTType(BindingData.UEObject);
 			}
+			GetUObjectGenerator().AddUHTType(BindingData.UEObject);
 
 			// Currently disable due to the number of errors
 			return CommonPrepare(&BindingData, SemanticType, CastChecked<UEType>(BindingData.UEObject));

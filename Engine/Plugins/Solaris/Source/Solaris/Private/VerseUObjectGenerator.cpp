@@ -230,6 +230,15 @@ void FUObjectGenerator::AddNewType(UObject* NewType)
 	Info.NewTypes.Add(NewType);
 }
 
+void FUObjectGenerator::AddUHTType(UObject* UHTType)
+{
+	FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(UHTType->GetOutermost()->GetFName());
+	if (int32* Index = CompiledPackages.Find(VersePackageName))
+	{
+		PackageInfos[*Index].UHTTypes.Add(UHTType);
+	}
+}
+
 void FUObjectGenerator::RollbackChanges()
 {
 	// Obliterate all the new types
@@ -342,6 +351,7 @@ void FUObjectGenerator::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedObjects(Info.OldTypes);
 		Collector.AddReferencedObjects(Info.NewTypes);
+		Collector.AddReferencedObjects(Info.UHTTypes);
 	}
 	for (StaleType& StaleType : StaleTypes)
 	{
@@ -723,7 +733,9 @@ bool FUObjectGenerator::Link(TArray<FDiagnostic>& OutDiagnostics, ELinkMode Link
 		{
 			FString PackagePath = FString(Verse::Names::GetUPackagePath<TCHAR>(Info.Name.ToString()));
 			UPackage* Package = FindPackage(nullptr, *PackagePath);
-			Verse::NotifyCompiledPackage(nullptr, Package, Info.NewTypes);
+			TArray<TObjectPtr<UObject>> Roots(Info.NewTypes);
+			Roots.Append(Info.UHTTypes);
+			Verse::NotifyCompiledPackage(nullptr, Package, Roots);
 		}
 	}
 

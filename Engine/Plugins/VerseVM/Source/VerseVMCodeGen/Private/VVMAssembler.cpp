@@ -3,6 +3,7 @@
 #include "VVMAssembler.h"
 
 #include "AutoRTFM/Defines.h"
+#include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
@@ -532,9 +533,12 @@ struct AUTORTFM_DISABLE FExportFinder : public FReferenceCollector
 			while (!Stack.IsEmpty())
 			{
 				UObject* Object = Stack.Pop(EAllowShrinking::No);
+				// Match GC: an object keeps its class and outer alive, and struct AROs can hold references.
+				MarkObject(Object->GetClass());
+				MarkObject(Object->GetOuter());
 				if (!Object->GetClass()->IsChildOf(UClass::StaticClass()))
 				{
-					AddPropertyReferences(Object->GetClass(), Object);
+					AddPropertyReferencesWithStructARO(Object->GetClass(), Object);
 				}
 				Object->CallAddReferencedObjects(*this);
 			}
@@ -612,6 +616,50 @@ struct AUTORTFM_DISABLE FExportFinder : public FReferenceCollector
 	TArray<Verse::VCell*> CellStack;
 	TSet<Verse::VCell*> CellVisited;
 };
+
+bool IsNestedInClassDefaultObject(const UObject* Object)
+{
+	for (const UObject* Outer = Object->GetOuter(); Outer && !Outer->IsA<UPackage>(); Outer = Outer->GetOuter())
+	{
+		if (Outer->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Verse class default initializers can replace default subobjects. The replaced objects stay RF_Public in the package
+ * until GC collects them, so the package's exports, and the imports of packages using its classes, would depend on when
+ * GC runs. Marks every public object nested under a CDO that is not reachable from the package's types as transient, so
+ * every save of the package and of its importers excludes it.
+ */
+AUTORTFM_DISABLE void ExcludeUnreachableDefaultSubobjects(const FExportFinder& ExportFinder, UPackage* Package)
+{
+	TArray<UObject*> Objects;
+	GetObjectsWithPackage(Package, Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient | RF_Standalone);
+
+	TSet<UObject*> Unreachable;
+	for (UObject* Object : Objects)
+	{
+		if (Object->HasAnyFlags(RF_Public) && !ExportFinder.Visited.Contains(Object) && IsNestedInClassDefaultObject(Object))
+		{
+			Unreachable.Add(Object);
+		}
+	}
+
+	for (UObject* Object : Unreachable)
+	{
+		Object->SetFlags(RF_Transient);
+		// Archetypes of instance subobjects are found by name under the outer's archetype. Free the name so those lookups
+		// resolve as they would once GC collected the object, instead of to an object that is no longer saved.
+		if (!Unreachable.Contains(Object->GetOuter()))
+		{
+			Object->Rename(*MakeUniqueObjectName(Object->GetOuter(), Object->GetClass()).ToString(), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		}
+	}
+}
 } // namespace
 
 extern COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*, TArrayView<UObject*>)> NotifyCompiledVersePackageDelegate;
@@ -619,26 +667,37 @@ extern COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompile
 
 void Verse::NotifyCompiledPackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<TObjectPtr<UObject>> Roots)
 {
-
-	if (Verse::CVarForceCompileFramework.GetValueOnAnyThread())
+	const bool bForceCompileFramework = Verse::CVarForceCompileFramework.GetValueOnAnyThread();
+	// All class default initializers of the package have run at this point; decide what the cook saves before any save.
+	const bool bExcludeUnreachable = Package != nullptr && IsRunningCookCommandlet();
+	if (bForceCompileFramework || bExcludeUnreachable)
 	{
-		// Collect reachable exports, excluding objects which are unreachable but still RF_Public.
-		// Verse programs can produce garbage when compiled, and if this garbage were added to the
-		// global import store, freeing it would mark the package as not fully loaded, which would
-		// cause future imports to incorrectly read its cooked version from disk.
 		FExportFinder ExportFinder(VersePackage, Package, Roots);
-		TArray<UObject*> Exports;
-		Exports.Reserve(ExportFinder.Visited.Num());
-		for (UObject* Export : ExportFinder.Visited)
+
+		if (bForceCompileFramework)
 		{
-			if (Export->HasAllFlags(RF_Public))
+			// Collect reachable exports, excluding objects which are unreachable but still RF_Public.
+			// Verse programs can produce garbage when compiled, and if this garbage were added to the
+			// global import store, freeing it would mark the package as not fully loaded, which would
+			// cause future imports to incorrectly read its cooked version from disk.
+			TArray<UObject*> Exports;
+			Exports.Reserve(ExportFinder.Visited.Num());
+			for (UObject* Export : ExportFinder.Visited)
 			{
-				Exports.Add(Export);
+				if (Export->HasAllFlags(RF_Public))
+				{
+					Exports.Add(Export);
+				}
 			}
+
+			// Let subsequent cooked loads use this package, rather than the corresponding cooked package.
+			NotifyCompiledVersePackageDelegate.ExecuteIfBound(VersePackage, Package, Exports);
 		}
 
-		// Let subsequent cooked loads use this package, rather than the corresponding cooked package.
-		NotifyCompiledVersePackageDelegate.ExecuteIfBound(VersePackage, Package, Exports);
+		if (bExcludeUnreachable)
+		{
+			ExcludeUnreachableDefaultSubobjects(ExportFinder, Package);
+		}
 	}
 
 	// Announce the package only now that compilation has succeeded. Doing this at UPackage creation
