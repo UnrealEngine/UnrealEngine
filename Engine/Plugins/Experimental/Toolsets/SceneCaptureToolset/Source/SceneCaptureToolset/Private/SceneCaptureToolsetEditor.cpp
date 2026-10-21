@@ -9,7 +9,7 @@
 #include "Editor/GroupActor.h"
 #include "Engine/LevelBounds.h"
 #include "Engine/LevelScriptActor.h"
-#include "Engine/SphereReflectionCapture.h"
+#include "Engine/ReflectionCapture.h"
 #include "EngineUtils.h"
 #include "GameFramework/DefaultPhysicsVolume.h"
 #include "GameFramework/Info.h"
@@ -196,7 +196,7 @@ namespace
 		static const UClass* const ManagementClasses[] = {
 			ALevelBounds::StaticClass(),
 			ADefaultPhysicsVolume::StaticClass(),
-			ASphereReflectionCapture::StaticClass(),
+			AReflectionCapture::StaticClass(),
 			AGroupActor::StaticClass(),
 			ALevelScriptActor::StaticClass(), // Designer could attach a primitive; never user-meaningful regardless.
 		};

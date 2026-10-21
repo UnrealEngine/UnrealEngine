@@ -13,6 +13,9 @@
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
+#include "Engine/BoxReflectionCapture.h"
+#include "Engine/SphereReflectionCapture.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 #include "HAL/PlatformTime.h"
@@ -26,6 +29,7 @@
 #include "UnrealClient.h"
 #include "Slate/SceneViewport.h"
 #include "Templates/UnrealTemplate.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "UObject/Class.h"
@@ -396,6 +400,65 @@ void FSceneCaptureEditorFramebufferSpec::Define()
 		}
 	});
 
+	It(TEXT("ExcludesAllReflectionCaptureShapesFromAnnotations"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
+		{
+			AddInfo(TEXT("Skipped: requires an interactive level viewport."));
+			return;
+		}
+
+		UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
+		if (!TestNotNull(TEXT("ReflectionLabels_TestWorld"), World))
+		{
+			return;
+		}
+
+		const FVector ActorLocation(1000.0, 0.0, 0.0);
+		TArray<AActor*> Actors;
+		ON_SCOPE_EXIT
+		{
+			for (AActor* Actor : Actors)
+			{
+				Actor->Destroy();
+			}
+		};
+		for (UClass* ActorClass : { AStaticMeshActor::StaticClass(), ASphereReflectionCapture::StaticClass(),
+			ABoxReflectionCapture::StaticClass() })
+		{
+			AActor* Actor = World->SpawnActor<AActor>(ActorClass, ActorLocation, FRotator::ZeroRotator);
+			if (!TestNotNull(TEXT("ReflectionLabels_ActorCreated"), Actor))
+			{
+				return;
+			}
+			Actors.Add(Actor);
+			TestFalse(TEXT("ReflectionLabels_ActorNotTransient"), Actor->HasAnyFlags(RF_Transient));
+			TestFalse(TEXT("ReflectionLabels_ActorNotHidden"), Actor->IsHiddenEd());
+			TestEqual(TEXT("ReflectionLabels_ActorAtVisiblePosition"), Actor->GetActorLocation(), ActorLocation);
+		}
+
+		FViewportAnnotationConfig Config;
+		Config.GridSpacing = 0.0f;
+		Config.MaxLabelDistance = 2000.0f;
+		Config.MaxLabels = 4;
+		const FSceneCaptureResult Result = USceneCaptureToolset::CaptureEditorViewport(FTransform::Identity, Config);
+		TestFalse(TEXT("ReflectionLabels_HasImage"), Result.Image.Data.IsEmpty());
+		if (!TestTrue(TEXT("ReflectionLabels_HasAnnotations"), Result.Annotations.IsSet()))
+		{
+			return;
+		}
+		const TArray<FViewportLabel>& Labels = Result.Annotations->LabeledActors;
+		for (AActor* Actor : Actors)
+		{
+			const bool bLabeled = Labels.ContainsByPredicate([Actor](const FViewportLabel& Label)
+			{
+				return Label.Name == Actor->GetName();
+			});
+			TestEqual(*FString::Printf(TEXT("ReflectionLabels_%s"), *Actor->GetClass()->GetName()),
+				bLabeled, Actor->IsA<AStaticMeshActor>());
+		}
+	});
+
 	LatentIt(TEXT("LockedCameraPoseAndModifiersMatchTheRenderedFrame"), [this](const FDoneDelegate& Done)
 	{
 		FLevelEditorViewportClient* Client = GCurrentLevelEditingViewportClient;
@@ -657,7 +720,7 @@ void FSceneCaptureEditorFramebufferSpec::Define()
 		TestEqual(TEXT("LinkedViewport_LocationRestored"), LinkedClient->GetViewLocation(), LinkedLocation);
 		TestTrue(TEXT("LinkedViewport_RotationRestored"), LinkedClient->GetViewRotation().Equals(LinkedRotation));
 		TestEqual(TEXT("LinkedViewport_ZoomRestored"), LinkedClient->GetOrthoZoom(), LinkedZoom);
-		TestTrue(TEXT("LinkedViewport_RedrawRequestedAfterRestore"), LinkedViewport.InvalidationCount > 0);
+		TestGreaterThan(TEXT("LinkedViewport_RedrawRequestedAfterRestore"), LinkedViewport.InvalidationCount, 0);
 
 		// The captured image reports the requested pose, not the original viewport pose.
 		TestFalse("Has image data", Result.Image.Data.IsEmpty());
