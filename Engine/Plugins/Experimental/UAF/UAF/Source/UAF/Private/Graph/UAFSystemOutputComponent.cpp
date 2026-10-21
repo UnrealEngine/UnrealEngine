@@ -183,7 +183,9 @@ bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadO
 		return false;
 	}
 
-	if (!ensure(Mesh != nullptr))
+	// A component can register before its mesh is assigned, and the system still writes a pose. With no mesh, there is
+	// nothing to render it on.
+	if (Mesh == nullptr)
 	{
 		return false;
 	}
