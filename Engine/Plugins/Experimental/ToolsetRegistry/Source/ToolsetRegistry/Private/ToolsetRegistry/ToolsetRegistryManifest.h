@@ -39,6 +39,11 @@ struct FToolsetToolManifestEntry
 	// Authority the tool exercises, from meta=(AIAccessMode=...).
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	EToolAccessMode AccessMode = EToolAccessMode::Execute;
+
+	// True when the tool runs on the object its "instance" argument names rather than on the
+	// toolset's dispatch target (see IToolsetProvider::UsesInstanceArgument).
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	bool bTakesInstanceArgument = false;
 };
 
 USTRUCT()

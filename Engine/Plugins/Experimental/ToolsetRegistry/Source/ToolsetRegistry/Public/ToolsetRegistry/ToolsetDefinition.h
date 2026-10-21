@@ -19,6 +19,8 @@
 // UFunctions that define tools in this class should be static functions and be marked with
 //   meta = (AICallable) or meta = (AIRuntimeCallable). AIRuntimeCallable implies AICallable
 //   and additionally marks the tool as safe to dispatch from a cooked/runtime build.
+//   Tools may be non-static on a class that opts into IToolsetProvider::UsesInstanceDispatch or
+//   IToolsetProvider::UsesInstanceArgument.
 // A tool may declare how much authority it exercises with
 //   meta = (AIAccessMode = "Read"|"Write"|"Execute"). This is emitted in the tool's schema as
 //   annotations.accessMode so hosts can decide whether a call needs confirmation. Tools that
@@ -45,6 +47,13 @@ public:
 
 namespace UE::ToolsetRegistry
 {
+	// Name of the argument that names the object a tool runs on (see IToolsetProvider::UsesInstanceArgument).
+	inline constexpr const TCHAR* InstanceArgumentName = TEXT("instance");
+
+	// Whether Function is a non-static UFunction on a class that opts into
+	// IToolsetProvider::UsesInstanceArgument, so it runs on the object its "instance" argument names.
+	UE_API bool TakesInstanceArgument(const UFunction* Function);
+
 #if WITH_METADATA
 	// Whether the function is tagged AICallable or AIRuntimeCallable, i.e. the author opted it in
 	// as a tool. Unmarked functions are not tools and are silently ignored by discovery.

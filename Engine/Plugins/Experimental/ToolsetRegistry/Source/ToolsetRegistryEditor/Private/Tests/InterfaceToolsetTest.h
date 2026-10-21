@@ -71,3 +71,71 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	int32 NotStatic();
 };
+
+// Runs its non-static tool on the object each call names through "instance", so several live
+// instances can each be the target of a call.
+UCLASS(Hidden)
+class UInstanceArgumentToolset : public UObject, public IToolsetProvider
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual bool UsesInstanceArgument() const override
+	{
+		return true;
+	}
+
+	/** Adds Amount to CallCount on the object the call names and returns the new count. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	int32 Add(int32 Amount);
+
+	/** Returns a fixed value; static, so it takes no "instance". */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	static int32 GetStaticValue();
+
+	UPROPERTY()
+	int32 CallCount = 0;
+};
+
+// Opts into both UsesInstanceDispatch and UsesInstanceArgument. Bake must reject its non-static tool.
+UCLASS(Hidden)
+class UBadBothDispatchToolset : public UObject, public IToolsetProvider
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual bool UsesInstanceDispatch() const override
+	{
+		return true;
+	}
+
+	virtual bool UsesInstanceArgument() const override
+	{
+		return true;
+	}
+
+	/** Never reachable; the bake rejects it. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	int32 NotStatic();
+};
+
+// UsesInstanceArgument with a parameter named like the argument it adds. Bake must reject the
+// tool.
+UCLASS(Hidden)
+class UBadInstanceParamToolset : public UObject, public IToolsetProvider
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual bool UsesInstanceArgument() const override
+	{
+		return true;
+	}
+
+	/** Never reachable; the bake rejects it. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
+	int32 TakesInstance(int32 Instance);
+};

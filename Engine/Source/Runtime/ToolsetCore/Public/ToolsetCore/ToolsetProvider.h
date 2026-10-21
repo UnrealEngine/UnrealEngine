@@ -56,10 +56,21 @@ public:
 	}
 
 	// Whether AICallable UFunctions are dispatched on the object ResolveToolDispatchTarget
-	// returns rather than on the class default object. Tools must be static unless this is true.
+	// returns rather than on the class default object. Tools must be static unless this or
+	// UsesInstanceArgument is true.
 	//
 	// Answered on the CDO during cook, so it must be a constant: never consult live state.
 	virtual bool UsesInstanceDispatch() const
+	{
+		return false;
+	}
+
+	// Whether each call to a non-static AICallable UFunction names the object it runs on, through a
+	// required "instance" argument. Unlike UsesInstanceDispatch, where the provider resolves one
+	// target, the caller picks among any number of live instances. A class cannot use both.
+	//
+	// Answered on the CDO during cook, so it must be a constant: never consult live state.
+	virtual bool UsesInstanceArgument() const
 	{
 		return false;
 	}

@@ -2,11 +2,16 @@
 
 #include "Tests/InterfaceToolsetTest.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
@@ -36,6 +41,27 @@ int32 UBadNonStaticToolset::NotStatic()
 	return 0;
 }
 
+int32 UInstanceArgumentToolset::Add(int32 Amount)
+{
+	CallCount += Amount;
+	return CallCount;
+}
+
+int32 UInstanceArgumentToolset::GetStaticValue()
+{
+	return 42;
+}
+
+int32 UBadBothDispatchToolset::NotStatic()
+{
+	return 0;
+}
+
+int32 UBadInstanceParamToolset::TakesInstance(int32 Instance)
+{
+	return Instance;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // What GetToolsetClassName renders for a class in /Script/ToolsetRegistryEditor: "<Module>.<Class>"
@@ -44,6 +70,42 @@ int32 UBadNonStaticToolset::NotStatic()
 // A bare pointer so the spec's lambdas can name it without a capture.
 static const TCHAR* const InstanceDispatchToolsetName =
 	TEXT("ToolsetRegistryEditor.InstanceDispatchToolset");
+static const TCHAR* const InstanceArgumentToolsetName =
+	TEXT("ToolsetRegistryEditor.InstanceArgumentToolset");
+
+// Returns the inputSchema of the tool whose qualified name ends in ".ToolName" in a toolset
+// schema, or null when the schema has no such tool.
+static TSharedPtr<FJsonObject> FindToolInputSchema(const FString& ToolsetSchema, const TCHAR* ToolName)
+{
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(ToolsetSchema), Root) || !Root
+		|| !Root->TryGetArrayField(TEXT("tools"), Tools))
+	{
+		return nullptr;
+	}
+
+	const FString NameSuffix = FString(TEXT(".")) + ToolName;
+	for (const TSharedPtr<FJsonValue>& Tool : *Tools)
+	{
+		const TSharedPtr<FJsonObject>* ToolObject = nullptr;
+		FString Name;
+		const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+		if (Tool->TryGetObject(ToolObject) && (*ToolObject)->TryGetStringField(TEXT("name"), Name)
+			&& Name.EndsWith(NameSuffix) && (*ToolObject)->TryGetObjectField(TEXT("inputSchema"), InputSchema))
+		{
+			return *InputSchema;
+		}
+	}
+	return nullptr;
+}
+
+// The input of an Add call on Target.
+static FString MakeAddInput(const UObject* Target, int32 Amount)
+{
+	return FString::Printf(TEXT("{\"instance\": {\"refPath\": \"%s\"}, \"Amount\": %d}"),
+		*Target->GetPathName(), Amount);
+}
 
 BEGIN_DEFINE_SPEC(FToolsetProviderSpec,
 	"AIAssistant.ToolsetRegistry.ToolsetProvider",
@@ -209,6 +271,173 @@ void FToolsetProviderSpec::Define()
 					UToolsetRegistry::RegisterToolsetClass(UBadNonStaticToolset::StaticClass());
 					TestFalse("NotRegistered", UToolsetRegistry::IsToolsetClassRegistered(
 						UBadNonStaticToolset::StaticClass()));
+				});
+
+			It(TEXT("rejects a non-static tool on a class that opts into both dispatch modes."), [this]()
+				{
+					AddExpectedError(TEXT("both UsesInstanceDispatch and UsesInstanceArgument"),
+						EAutomationExpectedErrorFlags::Contains, 1);
+					AddExpectedMessage(TEXT("invalid tool list"), ELogVerbosity::Warning,
+						EAutomationExpectedMessageFlags::Contains, 1);
+					UToolsetRegistry::RegisterToolsetClass(UBadBothDispatchToolset::StaticClass());
+					TestFalse("NotRegistered", UToolsetRegistry::IsToolsetClassRegistered(
+						UBadBothDispatchToolset::StaticClass()));
+				});
+
+			It(TEXT("rejects a tool with a parameter named like the instance argument."), [this]()
+				{
+					AddExpectedError(TEXT("which UsesInstanceArgument reserves"),
+						EAutomationExpectedErrorFlags::Contains, 1);
+					AddExpectedMessage(TEXT("invalid tool list"), ELogVerbosity::Warning,
+						EAutomationExpectedMessageFlags::Contains, 1);
+					UToolsetRegistry::RegisterToolsetClass(UBadInstanceParamToolset::StaticClass());
+					TestFalse("NotRegistered", UToolsetRegistry::IsToolsetClassRegistered(
+						UBadInstanceParamToolset::StaticClass()));
+				});
+		});
+
+	Describe(TEXT("An instance-argument toolset"), [this]()
+		{
+			BeforeEach([this]()
+				{
+					UToolsetRegistry::RegisterToolsetClass(UInstanceArgumentToolset::StaticClass());
+				});
+
+			AfterEach([this]()
+				{
+					UToolsetRegistry::UnregisterToolsetClass(UInstanceArgumentToolset::StaticClass());
+				});
+
+			It(TEXT("gives its non-static tool a required instance argument, listed first."), [this]()
+				{
+					const TSharedPtr<FJsonObject> InputSchema = FindToolInputSchema(
+						UToolsetRegistry::GetToolsetJsonSchema(UInstanceArgumentToolset::StaticClass()), TEXT("Add"));
+					if (!TestNotNull(TEXT("AddInputSchema"), InputSchema.Get()))
+					{
+						return;
+					}
+
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					if (!TestTrue(TEXT("HasProperties"), InputSchema->TryGetObjectField(TEXT("properties"), Properties)))
+					{
+						return;
+					}
+					TArray<FString> PropertyNames;
+					for (const auto& Pair : (*Properties)->Values)
+					{
+						PropertyNames.Add(*Pair.Key);
+					}
+					TestEqual(TEXT("PropertyNames"), FString::Join(PropertyNames, TEXT(",")), FString(TEXT("instance,Amount")));
+
+					const TSharedPtr<FJsonObject>* InstanceSchema = nullptr;
+					FString InstanceTitle;
+					TestTrue(TEXT("InstanceIsAnObject"), (*Properties)->TryGetObjectField(TEXT("instance"), InstanceSchema));
+					TestTrue(TEXT("InstanceNamesItsClass"), InstanceSchema && (*InstanceSchema)->TryGetStringField(TEXT("title"), InstanceTitle)
+						&& InstanceTitle == UInstanceArgumentToolset::StaticClass()->GetPathName());
+
+					TArray<FString> Required;
+					InputSchema->TryGetStringArrayField(TEXT("required"), Required);
+					TestTrue(TEXT("InstanceIsRequired"), Required.Contains(TEXT("instance")));
+				});
+
+			It(TEXT("gives its static tool no instance argument."), [this]()
+				{
+					const TSharedPtr<FJsonObject> InputSchema = FindToolInputSchema(
+						UToolsetRegistry::GetToolsetJsonSchema(UInstanceArgumentToolset::StaticClass()), TEXT("GetStaticValue"));
+					if (!TestNotNull(TEXT("GetStaticValueInputSchema"), InputSchema.Get()))
+					{
+						return;
+					}
+
+					// A tool without parameters may have no "properties" at all, which also means no instance argument.
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const bool bHasInstanceProperty = InputSchema->TryGetObjectField(TEXT("properties"), Properties)
+						&& (*Properties)->HasField(TEXT("instance"));
+					TestFalse(TEXT("NoInstanceProperty"), bHasInstanceProperty);
+
+					TArray<FString> Required;
+					InputSchema->TryGetStringArrayField(TEXT("required"), Required);
+					TestFalse(TEXT("InstanceNotRequired"), Required.Contains(TEXT("instance")));
+				});
+
+			It(TEXT("runs its non-static tool on the object each call names."), [this]()
+				{
+					TStrongObjectPtr<UInstanceArgumentToolset> First(NewObject<UInstanceArgumentToolset>());
+					TStrongObjectPtr<UInstanceArgumentToolset> Second(NewObject<UInstanceArgumentToolset>());
+
+					UAsyncFunctionResultString* FirstResult = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), MakeAddInput(First.Get(), 7));
+					UAsyncFunctionResultString* SecondResult = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), MakeAddInput(Second.Get(), 3));
+
+					TestEqual(TEXT("FirstSucceeded"), FirstResult->Error, FString());
+					TestEqual(TEXT("SecondSucceeded"), SecondResult->Error, FString());
+					TestTrue(TEXT("FirstReturnsItsCount"), FirstResult->Value.Contains(TEXT("7")));
+					TestEqual(TEXT("FirstMutated"), First->CallCount, 7);
+					TestEqual(TEXT("SecondMutated"), Second->CallCount, 3);
+					TestEqual(TEXT("CdoUntouched"), GetDefault<UInstanceArgumentToolset>()->CallCount, 0);
+				});
+
+			It(TEXT("accepts the instance as a bare object path."), [this]()
+				{
+					TStrongObjectPtr<UInstanceArgumentToolset> Target(NewObject<UInstanceArgumentToolset>());
+					const FString Input = FString::Printf(TEXT("{\"instance\": \"%s\", \"Amount\": 5}"), *Target->GetPathName());
+
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), Input);
+
+					TestEqual(TEXT("Succeeded"), Result->Error, FString());
+					TestEqual(TEXT("Mutated"), Target->CallCount, 5);
+				});
+
+			It(TEXT("runs its static tool without an instance."), [this]()
+				{
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("GetStaticValue"), TEXT("{}"));
+
+					TestEqual(TEXT("Succeeded"), Result->Error, FString());
+					TestTrue(TEXT("ReturnsTheValue"), Result->Value.Contains(TEXT("42")));
+				});
+
+			It(TEXT("fails a call that does not give an instance."), [this]()
+				{
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), TEXT("{\"Amount\": 1}"));
+
+					TestTrue(TEXT("Errored"), Result->Error.Contains(TEXT("instance")));
+				});
+
+			It(TEXT("fails a call whose instance is not of the toolset class."), [this]()
+				{
+					const FString Input = FString::Printf(TEXT("{\"instance\": {\"refPath\": \"%s\"}, \"Amount\": 1}"),
+						*GetTransientPackage()->GetPathName());
+
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), Input);
+
+					TestTrue(TEXT("Errored"), Result->Error.Contains(TEXT("is not a valid InstanceArgumentToolset")));
+				});
+
+			It(TEXT("fails a call whose instance is the class default object."), [this]()
+				{
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), MakeAddInput(GetDefault<UInstanceArgumentToolset>(), 1));
+
+					TestTrue(TEXT("Errored"), Result->Error.Contains(TEXT("is not a valid InstanceArgumentToolset")));
+					TestEqual(TEXT("CdoUntouched"), GetDefault<UInstanceArgumentToolset>()->CallCount, 0);
+				});
+
+			It(TEXT("fails a call whose instance has been destroyed."), [this]()
+				{
+					UInstanceArgumentToolset* Target = NewObject<UInstanceArgumentToolset>();
+					const FString Input = MakeAddInput(Target, 1);
+					Target->MarkAsGarbage();
+
+					UAsyncFunctionResultString* Result = UToolsetRegistry::ExecuteTool(
+						InstanceArgumentToolsetName, TEXT("Add"), Input);
+
+					TestFalse(TEXT("Errored"), Result->Error.IsEmpty());
+					TestEqual(TEXT("NotMutated"), Target->CallCount, 0);
 				});
 		});
 

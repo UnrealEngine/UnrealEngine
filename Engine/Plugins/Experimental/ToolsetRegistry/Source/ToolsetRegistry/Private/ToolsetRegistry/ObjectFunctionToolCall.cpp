@@ -3,18 +3,23 @@
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 
 #include "Async/Async.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/Optional.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 #include "ToolsetJson.h"
 #include "UObject/FieldIterator.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "ToolsetCore/WorldContextResolver.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/TransactionBufferOverride.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
@@ -264,6 +269,76 @@ namespace UE::ToolsetRegistry
 			}
 			return !RelevantClass || !RelevantClass->HasAnyClassFlags(CLASS_NewerVersionExists);
 		}
+
+		/**
+		 * Resolves the object a tool runs on from its "instance" argument, given as a reference
+		 * object ({"refPath": ...}) or a bare object path.
+		 * @param FunctionInputParamsJsonObject The call's input params, which must hold "instance".
+		 * @param LiveFunction The tool, whose owner class the object must be an instance of.
+		 * @param OutError Why no object was resolved, when none was.
+		 * @return The object to run the tool on, or null on failure.
+		 */
+		UObject* ResolveInstanceArgument(
+			const FJsonObject& FunctionInputParamsJsonObject, const UFunction* LiveFunction, FString& OutError)
+		{
+			const UClass* OwnerClass = LiveFunction->GetOwnerClass();
+
+			FString RefPath;
+			if (const TSharedPtr<FJsonValue> InstanceValue = FunctionInputParamsJsonObject.TryGetField(InstanceArgumentName))
+			{
+				if (InstanceValue->Type == EJson::Object)
+				{
+					InstanceValue->AsObject()->TryGetStringField(TEXT("refPath"), RefPath);
+				}
+				else if (InstanceValue->Type == EJson::String)
+				{
+					RefPath = InstanceValue->AsString();
+				}
+			}
+			if (RefPath.IsEmpty())
+			{
+				OutError = FString::Printf(
+					TEXT("'%s' must name the %s to run %s on, as {\"refPath\": \"<object path>\"}"),
+					InstanceArgumentName, *OwnerClass->GetName(), *LiveFunction->GetName());
+				return nullptr;
+			}
+
+			const FSoftObjectPath ObjectPath(RefPath);
+			UObject* Object = ObjectPath.ResolveObject();
+			if (!Object)
+			{
+				// Only an asset of the tool's class is worth loading; anything else would stay loaded only to be refused.
+				const FAssetData AssetData =
+					FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssetByObjectPath(ObjectPath);
+				const UClass* AssetClass = AssetData.IsValid() ? AssetData.GetClass() : nullptr;
+				if (AssetClass && AssetClass->IsChildOf(OwnerClass))
+				{
+					Object = ObjectPath.TryLoad();
+				}
+			}
+			if (Object && !IsValid(Object))
+			{
+				OutError = FString::Printf(
+					TEXT("%s has been destroyed and cannot be used as '%s'; query for a current object instead of reusing this path"),
+					*RefPath, InstanceArgumentName);
+				return nullptr;
+			}
+			if (Object && !IsLiveAndCurrent(Object))
+			{
+				OutError = FString::Printf(
+					TEXT("%s was replaced by a newer version of its class and cannot be used as '%s'; query for a current object instead of reusing this path"),
+					*RefPath, InstanceArgumentName);
+				return nullptr;
+			}
+			// Templates (class default objects, archetypes and their subobjects) are not instances a tool should change.
+			if (!Object || !Object->IsA(OwnerClass) || Object->IsTemplate())
+			{
+				OutError = FString::Printf(TEXT("%s is not a valid %s for '%s'"),
+					*RefPath, *OwnerClass->GetName(), InstanceArgumentName);
+				return nullptr;
+			}
+			return Object;
+		}
 	}
 
 	FObjectFunctionToolCall::FObjectFunctionToolCall(
@@ -272,7 +347,8 @@ namespace UE::ToolsetRegistry
 		InstanceObject(InInstanceObject),
 		Function(InFunction),
 		FunctionName(InFunction->GetName()),
-		WorldContextParamName(InToolEntry.WorldContextParamName)
+		WorldContextParamName(InToolEntry.WorldContextParamName),
+		bTakesInstanceArgument(InToolEntry.bTakesInstanceArgument)
 	{
 		FunctionSchemaJsonObject = InToolEntry.JsonSchema.Get().GetJsonObject();
 		if (!FunctionSchemaJsonObject)
@@ -327,6 +403,19 @@ namespace UE::ToolsetRegistry
 			return FJsonValueOrErrorFuture::Make(MoveTemp(JsonValueOrError));
 		}
 		FunctionInputParamsJsonObject = JsonValueOrError.GetValue()->AsObject();
+
+		if (bTakesInstanceArgument)
+		{
+			FString InstanceError;
+			LiveInstance = ResolveInstanceArgument(*FunctionInputParamsJsonObject, LiveFunction, InstanceError);
+			if (!LiveInstance)
+			{
+				return FJsonValueOrErrorFuture::MakeError(
+					FString::Printf(TEXT("Parameter error: %s."), *InstanceError));
+			}
+			// "instance" names the receiver, not a parameter, so the conversion below must not see it.
+			FunctionInputParamsJsonObject->RemoveField(InstanceArgumentName);
+		}
 
 		// Allocate the frame memory.
 		uint8* FrameMemory;

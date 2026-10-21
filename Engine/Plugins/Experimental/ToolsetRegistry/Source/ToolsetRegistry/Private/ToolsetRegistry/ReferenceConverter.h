@@ -3,19 +3,7 @@
 #pragma once
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
-
-#include "ReferenceConverter.generated.h"
-
-/// Represents a reference to a UObject or UClass.
-USTRUCT(BlueprintType)
-struct FToolsetReference
-{
-	GENERATED_BODY()
-public:
-	/// The reference stored as a soft path string.
-	UPROPERTY(BlueprintReadWrite, Category = "Toolset")
-	FString RefPath;
-};
+#include "ToolsetRegistry/ToolsetReference.h"
 
 namespace UE::ToolsetRegistry
 {

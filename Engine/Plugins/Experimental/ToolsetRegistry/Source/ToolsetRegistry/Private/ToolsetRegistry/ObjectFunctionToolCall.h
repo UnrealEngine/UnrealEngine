@@ -37,7 +37,8 @@ namespace UE::ToolsetRegistry
 		using FFunctionInputParamsJson = TVariant<TSharedPtr<FJsonObject>, FString>;
 		
 		/**
-		 * Create with a UFunction on a UObject instance. 
+		 * Create with a UFunction on a UObject instance.
+		 * A tool baked as taking an instance argument runs on the object that argument names instead.
 		* @param InInstanceObject UObject containing the function.
 		 * @param InFunction UFunction contained in the UObject.
 		 * @param InToolEntry Baked metadata for this tool (schema, world-context, defaults).
@@ -103,6 +104,9 @@ namespace UE::ToolsetRegistry
 		// NAME_None when the tool has no world-context param; see
 		// MaybeSetWorldContextPropertyInFrameMemory for the fallback convention.
 		FName WorldContextParamName;
+
+		// Whether each call runs on the object its "instance" argument names instead of InstanceObject.
+		bool bTakesInstanceArgument = false;
 
 		// Shared with the baked manifest entry this call was created from, so read it and never
 		// write through it.

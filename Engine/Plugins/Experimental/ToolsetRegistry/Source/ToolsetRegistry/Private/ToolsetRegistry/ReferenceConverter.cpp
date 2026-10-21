@@ -17,6 +17,7 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/RaiseScriptError.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -211,9 +212,6 @@ namespace UE::ToolsetRegistry
 	TSharedPtr<FJsonObject> FToolsetReferenceConverter::PropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
-		TSharedPtr<FJsonObject> Schema = MakeShared< FJsonObject>();
-		FJsonObject::Duplicate(
-			FJsonSchemaGenerator::UStructToJsonSchemaObject<FToolsetReference>(), Schema);
 		UClass* ClassType = nullptr;
 		bool IsClass = false;
 		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(Property))
@@ -243,36 +241,10 @@ namespace UE::ToolsetRegistry
 			check(false);
 		}
 		check(ClassType);
-		FString TypeInfo = IsClass ? FString(TEXT("Class@")) : FString();
-		TypeInfo += ClassType->GetPathName();
-		Schema->SetStringField(TEXT("title"), TypeInfo);
 
-		// The Duplicate above carried FToolsetReference's own struct tooltip in as "description",
-		// which in a property's slot shadows what that property documents about itself. Drop it and
-		// let the generator merge the property's own description in; "title" still names the type.
-		Schema->RemoveField(TEXT("description"));
-
-		// Drop the misleading empty-string default; mirror JsonDataToProperty()'s tolerance for an
-		// omitted refPath (instanced edit-in-place, non-function members, Optional params).
 		const bool bRefPathRequired =
 			!Property->HasAnyPropertyFlags(CPF_PersistentInstance) && IsPlainRequiredFunctionParam(Property);
-		if (const TSharedPtr<FJsonObject>* PropertiesField;
-			Schema->TryGetObjectField(TEXT("properties"), PropertiesField))
-		{
-			if (const TSharedPtr<FJsonObject>* RefPathField;
-				(*PropertiesField)->TryGetObjectField(TEXT("refPath"), RefPathField))
-			{
-				(*RefPathField)->RemoveField(TEXT("default"));
-			}
-			if (bRefPathRequired)
-			{
-				TArray<TSharedPtr<FJsonValue>> Required;
-				Required.Add(MakeShared<FJsonValueString>(TEXT("refPath")));
-				Schema->SetArrayField(TEXT("required"), Required);
-			}
-		}
-
-		return Schema;
+		return Internal::CreateReferenceJsonSchema(ClassType, IsClass, bRefPathRequired);
 	}
 
 	TSharedPtr<FJsonValue> FToolsetReferenceConverter::PropertyToDefault(

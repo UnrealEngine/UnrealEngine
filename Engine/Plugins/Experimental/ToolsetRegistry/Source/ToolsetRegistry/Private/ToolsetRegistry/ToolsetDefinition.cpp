@@ -3,6 +3,23 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/Module.h"
 
+namespace UE::ToolsetRegistry
+{
+
+bool TakesInstanceArgument(const UFunction* Function)
+{
+	if (!Function || Function->HasAllFunctionFlags(FUNC_Static))
+	{
+		return false;
+	}
+	const UClass* OwnerClass = Function->GetOwnerClass();
+	const IToolsetProvider* Definition =
+		OwnerClass ? Cast<IToolsetProvider>(OwnerClass->GetDefaultObject()) : nullptr;
+	return Definition && Definition->UsesInstanceArgument();
+}
+
+}
+
 #if WITH_METADATA
 namespace UE::ToolsetRegistry
 {
@@ -20,15 +37,28 @@ TValueOrError<bool, FString> IsFunctionAICallable(const TObjectPtr<const UFuncti
 	if (!Function->HasAllFunctionFlags(FUNC_Static))
 	{
 		// A non-static tool needs an object to run on, and only a class that opts into instance
-		// dispatch has one.
+		// dispatch or an instance argument has one.
 		const UClass* OwnerClass = Function->GetOwnerClass();
 		const IToolsetProvider* Definition =
 			OwnerClass ? Cast<IToolsetProvider>(OwnerClass->GetDefaultObject()) : nullptr;
-		if (!Definition || !Definition->UsesInstanceDispatch())
+		if (!Definition || (!Definition->UsesInstanceDispatch() && !Definition->UsesInstanceArgument()))
 		{
 			return MakeError<FString>(TEXT(
 				"is not static on a class that does not opt into instance dispatch "
-				"(UsesInstanceDispatch)"));
+				"(UsesInstanceDispatch) or an instance argument (UsesInstanceArgument)"));
+		}
+		if (Definition->UsesInstanceDispatch() && Definition->UsesInstanceArgument())
+		{
+			return MakeError<FString>(TEXT(
+				"is not static on a class that opts into both UsesInstanceDispatch and UsesInstanceArgument, "
+				"which leaves no single object to run it on"));
+		}
+		// FindPropertyByName matches case-insensitively, as the JSON input does.
+		if (Definition->UsesInstanceArgument() && Function->FindPropertyByName(FName(InstanceArgumentName)))
+		{
+			return MakeError<FString>(FString::Printf(
+				TEXT("has a parameter named '%s', which UsesInstanceArgument reserves for the object the tool runs on"),
+				InstanceArgumentName));
 		}
 	}
 

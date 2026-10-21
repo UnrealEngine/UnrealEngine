@@ -10,6 +10,7 @@
 #include "UObject/FieldIterator.h"
 
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -39,6 +40,50 @@ namespace
 		}
 	}
 
+	// Adds the required "instance" argument naming the object the tool runs on. It goes first so the
+	// agent reads it as the receiver rather than as one more parameter.
+	void AddInstanceArgument(FJsonObject& SchemaObject, TNotNull<const UClass*> OwnerClass)
+	{
+		TSharedPtr<FJsonObject> InputSchema;
+		if (const TSharedPtr<FJsonObject>* ExistingInputSchema;
+			SchemaObject.TryGetObjectField(TEXT("inputSchema"), ExistingInputSchema))
+		{
+			InputSchema = *ExistingInputSchema;
+		}
+		else
+		{
+			InputSchema = MakeShared<FJsonObject>();
+			InputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			SchemaObject.SetObjectField(TEXT("inputSchema"), InputSchema);
+		}
+
+		const TSharedRef<FJsonObject> InstanceSchema =
+			Internal::CreateReferenceJsonSchema(OwnerClass, /*bIsClass=*/false, /*bRefPathRequired=*/true);
+		InstanceSchema->SetStringField(TEXT("description"),
+			FString::Printf(TEXT("The %s to run this tool on."), *OwnerClass->GetName()));
+
+		const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		Properties->SetObjectField(InstanceArgumentName, InstanceSchema);
+		if (const TSharedPtr<FJsonObject>* ExistingProperties;
+			InputSchema->TryGetObjectField(TEXT("properties"), ExistingProperties))
+		{
+			for (const auto& Pair : (*ExistingProperties)->Values)
+			{
+				Properties->SetField(*Pair.Key, Pair.Value);
+			}
+		}
+		InputSchema->SetObjectField(TEXT("properties"), Properties);
+
+		TArray<TSharedPtr<FJsonValue>> Required;
+		Required.Add(MakeShared<FJsonValueString>(InstanceArgumentName));
+		if (const TArray<TSharedPtr<FJsonValue>>* ExistingRequired;
+			InputSchema->TryGetArrayField(TEXT("required"), ExistingRequired))
+		{
+			Required.Append(*ExistingRequired);
+		}
+		InputSchema->SetArrayField(TEXT("required"), Required);
+	}
+
 	// Populates the per-tool entry, schema included.
 	void BakePerToolEntry(UFunction* Function, FToolsetToolManifestEntry& OutEntry)
 	{
@@ -50,6 +95,7 @@ namespace
 		// Access mode (annotations.accessMode) is emitted into the schema so hosts can gate
 		// dispatch, and mirrored onto the entry as a typed field. Defaults to Execute.
 		OutEntry.AccessMode = GetFunctionAccessMode(Function);
+		OutEntry.bTakesInstanceArgument = TakesInstanceArgument(Function);
 		if (SchemaObject)
 		{
 			const TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
@@ -57,6 +103,10 @@ namespace
 				TEXT("accessMode"), ToAccessModeString(OutEntry.AccessMode));
 			SchemaObject->SetObjectField(TEXT("annotations"), Annotations);
 			QualifyToolName(*SchemaObject, Function);
+			if (OutEntry.bTakesInstanceArgument)
+			{
+				AddInstanceArgument(*SchemaObject, Function->GetOwnerClass());
+			}
 
 			OutEntry.JsonSchema.Set(FToolsetJsonSchema(SchemaObject.ToSharedRef()));
 		}
