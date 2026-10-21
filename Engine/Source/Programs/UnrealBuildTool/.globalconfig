@@ -21,6 +21,3 @@ dotnet_diagnostic.CA1051.severity = none
 
 # CA1311: Specify a culture or use an invariant version
 dotnet_diagnostic.CA1311.severity = warning
-
-# CA1850: Prefer static HashData method over ComputeHash
-dotnet_diagnostic.CA1850.severity = warning
