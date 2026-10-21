@@ -5692,7 +5692,7 @@ export type GetAccountResponse = {
 
 // Service Accounts
 
-/// Creates a new user account
+/// Creates a new service account
 export type CreateServiceAccountRequest = {
 	name: string;
 	description: string;
@@ -5700,13 +5700,13 @@ export type CreateServiceAccountRequest = {
 	enabled?: boolean;
 }
 
-/// Response from the request to create a new user account
+/// Response from the request to create a new service account
 export type CreateServiceAccountResponse = {
 	id: string;
 	secretToken: string;
 }
 
-/// Update request for a user account
+/// Update request for a service account, any unset field is left unchanged
 export type UpdateServiceAccountRequest = {
 	name?: string;
 	description?: string;
@@ -5715,18 +5715,30 @@ export type UpdateServiceAccountRequest = {
 	enabled?: boolean;
 }
 
-/// Response from updating a user account
+/// Response from updating a service account
 export type UpdateServiceAccountResponse = {
 	newSecretToken?: string
 }
 
-/// Creates a new user account
+/// Gets an existing service account
 export type GetServiceAccountResponse = {
 	id: string;
-	name?: string;
+	name: string;
 	claims: AccountClaimMessage[];
 	description: string;
 	enabled: boolean;
+}
+
+/// Actions an account is entitled to perform within a single acl scope
+export type GetAccountScopeEntitlementsResponse = {
+	name: string;
+	actions: string[];
+}
+
+/// All entitlements for an account
+export type GetAccountEntitlementsResponse = {
+	administrator: boolean;
+	scopes: GetAccountScopeEntitlementsResponse[];
 }
 
 // #region -- Build Health Filters --
