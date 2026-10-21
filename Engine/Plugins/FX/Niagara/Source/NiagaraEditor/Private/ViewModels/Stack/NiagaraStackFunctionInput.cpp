@@ -313,6 +313,11 @@ FText UNiagaraStackFunctionInput::GetTooltipText() const
 	FText Description = SummaryViewTooltipOverride.IsSet() && !SummaryViewTooltipOverride->Get().IsEmptyOrWhitespace() ? SummaryViewTooltipOverride->Get() : InputMetaData.IsSet() ? InputMetaData->Description : FText::GetEmpty();
 	FText BaseTooltip = FNiagaraEditorUtilities::FormatVariableDescription(Description, GetDisplayName(), InputType.GetNameText());
 
+	if (!MaterialDynamicParameterTooltip.IsEmpty())
+	{
+		BaseTooltip = FText::FormatOrdered(LOCTEXT("MaterialParameterTooltipFormat", "{0}\n\n{1}"), BaseTooltip, MaterialDynamicParameterTooltip);
+	}
+
 	// Special handling to resolve dynamic parameter default value
 	TOptional<float> MaterialDefault = GetMaterialDynamicParamDefaultValue();
 	if (MaterialDefault.IsSet())
@@ -1153,6 +1158,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 	}
 
 	DisplayNameOverride.Reset();
+	MaterialDynamicParameterTooltip = FText::GetEmpty();
 
 	if (InputMetaData)
 	{
@@ -1164,7 +1170,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 			if (FoundDisplayNameArg0 != nullptr)
 			{
 				TArray<FStringFormatArg> Args;
-				Args.Add(FStringFormatArg(ResolveDisplayNameArgument(*FoundDisplayNameArg0)));
+				Args.Add(FStringFormatArg(ResolveDisplayNameArgument(*FoundDisplayNameArg0, MaterialDynamicParameterTooltip)));
 				DisplayNameStr = FString::Format(*DisplayNameStr, Args);
 			}
 			DisplayNameOverride = FText::FromString(DisplayNameStr);
@@ -1232,7 +1238,7 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 	LastFunctionGraphChangeId = CurrentFunctionGraphChangeId;
 }
 
-FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& InArg) const
+FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& InArg, FText& OutTooltip) const
 {
 	//~ Begin helper functions
 	auto GetChannelUsedBitMask =
@@ -1290,14 +1296,14 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 		return InArg.Replace(TEXT("MaterialDynamic"), TEXT("")) + TEXT(" (error parsing parameter name)");
 	}
 
-	TArray<UMaterial*> Materials;
+	NiagaraDynamicMaterialParameterUtils::FRendererMaterials RendererMaterials;
 	TSharedPtr<FNiagaraEmitterViewModel> ThisEmitterViewModel = GetEmitterViewModel();
 	if (ThisEmitterViewModel.IsValid())
 	{
 		FNiagaraEmitterInstance* ThisEmitterInstance = ThisEmitterViewModel->GetSimulation().Pin().Get();
 		if (ThisEmitterViewModel->GetEmitter().Emitter != nullptr)
 		{
-			Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers(), ThisEmitterInstance);
+			RendererMaterials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers(), ThisEmitterInstance);
 		}
 	}
 
@@ -1306,10 +1312,12 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 	// After recording all UMaterialExpressionDynamicParameter output pins that are linked at least once, iterate DynamicParameterExpressionToOutputMaskMap to determine the final name.
 	// NOTE: This check does not constitute a true "reachability analysis" as we are only recording if each pin of the UMaterialExpressionDynamicParameter is linked, and not whether that pin is connected to a route of expressions that would eventually output.
 	TMap<UMaterialExpressionDynamicParameter*, TStaticBitArray<4>> DynamicParameterExpressionToOutputMaskMap;
-	TArray<FExpressionInput*> ExpressionInputsToProcess;
+	// Keep each input's material even when a material function is shared by several materials.
+	TArray<TPair<UMaterial*, FExpressionInput*>> ExpressionInputsToProcess;
+	NiagaraDynamicMaterialParameterUtils::FAliasMaterials AliasMaterials;
 
 	// Visit each material and gather all expression inputs for each expression.
-	for (UMaterial* Material : Materials)
+	for (UMaterial* Material : RendererMaterials.BaseMaterials)
 	{
 		if (Material == nullptr)
 		{
@@ -1321,7 +1329,7 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 			FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(EMaterialProperty(MaterialPropertyIndex));
 			if (ExpressionInput != nullptr)
 			{
-				ExpressionInputsToProcess.Add(ExpressionInput);
+				ExpressionInputsToProcess.Emplace(Material, ExpressionInput);
 			}
 		}
 
@@ -1331,15 +1339,16 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 		{
 			for (FExpressionInputIterator It{ Expression}; It; ++It)
 			{
-				ExpressionInputsToProcess.Push(It.Input);
+				ExpressionInputsToProcess.Emplace(Material, It.Input);
 			}
 		}
 	}
 
 	// Visit each expression input and record which inputs are associated with UMaterialExpressionDynamicParameter outputs.
 	bool bAnyDynamicParametersFound = false;
-	for (FExpressionInput* ExpressionInput : ExpressionInputsToProcess)
+	for (const TPair<UMaterial*, FExpressionInput*>& MaterialInput : ExpressionInputsToProcess)
 	{
+		FExpressionInput* ExpressionInput = MaterialInput.Value;
 		if (ExpressionInput->Expression == nullptr)
 		{
 			continue;
@@ -1353,6 +1362,16 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 
 		bAnyDynamicParametersFound = true;
 		GetChannelUsedBitMask(ExpressionInput, DynamicParameterExpressionToOutputMaskMap.FindOrAdd(DynamicParameterExpression));
+		if (DynamicParameterExpression->ParameterIndex == ParamSlotIdx)
+		{
+			TStaticBitArray<4> InputOutputMask;
+			GetChannelUsedBitMask(ExpressionInput, InputOutputMask);
+			const FName Alias = DynamicParameterExpression->GetOutputs()[ParamIdx].OutputName;
+			if (InputOutputMask[ParamIdx] && !Alias.IsNone())
+			{
+				AliasMaterials.FindOrAdd(Alias).AddUnique(MaterialInput.Key);
+			}
+		}
 	}
 
 	// Construct the final dynamic param UI name. Visit each UMaterialExpressionDynamicParameter and for those which have an output which is used, consider them for the param name.
@@ -1379,6 +1398,9 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 		}
 	}
 
+	const TArray<FString> SourceLabels = NiagaraDynamicMaterialParameterUtils::GetMaterialSourceLabels(RendererMaterials.Sources);
+	OutTooltip = NiagaraDynamicMaterialParameterUtils::GetDynamicParameterAliasTooltip(ParamSlotIdx, ParamIdx, AliasMaterials, RendererMaterials.Sources, SourceLabels);
+
 	// Return the final dynamic param UI name.
 	if (bAnyDynamicParametersFound == false)
 	{
@@ -1396,7 +1418,7 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 		}
 	}
 
-	return InArg.Replace(TEXT("MaterialDynamic"), TEXT("")) + TEXT(" (Parameter not used in materials.)");
+	return LOCTEXT("UnusedDynamicMaterialParameter", "Unused").ToString();
 }
 
 TOptional<float> UNiagaraStackFunctionInput::GetMaterialDynamicParamDefaultValue() const
@@ -1426,19 +1448,19 @@ TOptional<float> UNiagaraStackFunctionInput::GetMaterialDynamicParamDefaultValue
 		return TOptional<float>();
 	}
 
-	TArray<UMaterial*> Materials;
+	NiagaraDynamicMaterialParameterUtils::FRendererMaterials RendererMaterials;
 	TSharedPtr<FNiagaraEmitterViewModel> ThisEmitterViewModel = GetEmitterViewModel();
 	if (ThisEmitterViewModel.IsValid())
 	{
 		FNiagaraEmitterInstance* ThisEmitterInstance = ThisEmitterViewModel->GetSimulation().Pin().Get();
 		if (ThisEmitterViewModel->GetEmitter().Emitter != nullptr)
 		{
-			Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(
+			RendererMaterials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(
 				ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers(), ThisEmitterInstance);
 		}
 	}
 
-	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(Materials, ParamSlotIdx, ParamIdx);
+	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(RendererMaterials.BaseMaterials, ParamSlotIdx, ParamIdx);
 }
 
 void UNiagaraStackFunctionInput::RefreshValues()

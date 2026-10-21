@@ -5,16 +5,44 @@
 #include "CoreMinimal.h"
 
 class UMaterial;
+class UMaterialInterface;
 class UNiagaraRendererProperties;
 class FNiagaraEmitterInstance;
 
 namespace NiagaraDynamicMaterialParameterUtils
 {
+	/** Transient provenance for a selected renderer material; not retained by stack widgets. */
+	struct FMaterialSource
+	{
+		UNiagaraRendererProperties* Renderer = nullptr;
+		int32 RendererIndex = INDEX_NONE;
+		UMaterialInterface* MaterialInterface = nullptr;
+		UMaterial* BaseMaterial = nullptr;
+	};
+
+	/** Transient material collection for graph traversal and renderer attribution. */
+	struct FRendererMaterials
+	{
+		/** Unique base materials in first-seen renderer order. */
+		TArray<UMaterial*> BaseMaterials;
+		/** Every selected renderer/material assignment in renderer order. */
+		TArray<FMaterialSource> Sources;
+	};
+
+	using FAliasMaterials = TMap<FName, TArray<UMaterial*>>;
+
 	/**
-	 * Collects unique base UMaterial* objects from an array of renderer properties.
-	 * Materials are resolved via UMaterialInterface::GetBaseMaterial and deduplicated.
+	 * Collects base materials and their renderer sources.
+	 * Selects the first valid base material per enabled renderer and deduplicates base materials.
+	 * Source records retain every selected renderer and assigned material interface.
 	 */
-	TArray<UMaterial*> GetMaterialsFromRenderers(TArrayView<UNiagaraRendererProperties* const> Renderers, const FNiagaraEmitterInstance* EmitterInstance);
+	FRendererMaterials GetMaterialsFromRenderers(TArrayView<UNiagaraRendererProperties* const> Renderers, const FNiagaraEmitterInstance* EmitterInstance);
+
+	/** Builds renderer/material labels in source order, disambiguating repeated names. */
+	TArray<FString> GetMaterialSourceLabels(TConstArrayView<FMaterialSource> Sources);
+
+	/** Formats sorted aliases with all contributing renderer/material sources. */
+	FText GetDynamicParameterAliasTooltip(int32 ParameterIndex, int32 ParameterChannel, const FAliasMaterials& AliasMaterials, TConstArrayView<FMaterialSource> Sources, TConstArrayView<FString> SourceLabels);
 
 	/**
 	 * Searches the given materials for a UMaterialExpressionDynamicParameter node

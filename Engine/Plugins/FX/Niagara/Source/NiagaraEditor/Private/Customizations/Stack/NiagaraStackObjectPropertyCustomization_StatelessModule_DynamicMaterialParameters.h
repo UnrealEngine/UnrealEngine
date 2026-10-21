@@ -6,6 +6,7 @@
 #include "Containers/StaticBitArray.h"
 #include "Customizations/NiagaraStackObjectPropertyCustomization.h"
 #include "UObject/ObjectKey.h"
+#include "Utilities/NiagaraDynamicMaterialParameterUtils.h"
 
 #define UE_API NIAGARAEDITOR_API
 
@@ -34,6 +35,7 @@ private:
 	struct FNameWidgetCache
 	{
 		TArray<FObjectKey> MaterialKeys;
+		TArray<FString> SourceLabels;
 		FText DisplayName;
 		FText ToolTip;
 		bool bResolved = false;
@@ -43,8 +45,9 @@ private:
 	FText GetCachedToolTip(TSharedRef<FNameWidgetCache> Cache, TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
 	void UpdateNameWidgetCache(FNameWidgetCache& Cache, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
 
-	static TArray<UMaterial*> GetMaterials(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);
-	UE_API FText GetDisplayNameForDynamicMaterialParameter(TConstArrayView<UMaterial*> Materials, int32 ParameterIndex, int32 ParameterChannel) const;
+	static NiagaraDynamicMaterialParameterUtils::FRendererMaterials GetMaterials(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);
+	UE_API FText GetDisplayNameForDynamicMaterialParameter(TConstArrayView<UMaterial*> Materials, int32 ParameterIndex, int32 ParameterChannel, FText& OutTooltip,
+		TConstArrayView<NiagaraDynamicMaterialParameterUtils::FMaterialSource> MaterialSources = {}, TConstArrayView<FString> SourceLabels = {}) const;
 	UE_API TOptional<float> TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
 
 	UE_API void GetChannelUsedBitMask(FExpressionInput* Input, TStaticBitArray<4>& ChannelUsedMask) const;

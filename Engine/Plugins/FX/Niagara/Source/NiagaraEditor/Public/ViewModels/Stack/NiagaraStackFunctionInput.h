@@ -403,7 +403,7 @@ protected:
 
 	NIAGARAEDITOR_API bool UpdateRapidIterationParametersForAffectedScripts(const uint8* Data);
 	NIAGARAEDITOR_API bool RemoveRapidIterationParametersForAffectedScripts(bool bUpdateGraphGuidsForAffected = false);
-	NIAGARAEDITOR_API FString ResolveDisplayNameArgument(const FString& InArg) const;
+	NIAGARAEDITOR_API FString ResolveDisplayNameArgument(const FString& InArg, FText& OutTooltip) const;
 	NIAGARAEDITOR_API TOptional<float> GetMaterialDynamicParamDefaultValue() const;
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeDynamicInputVersionFix();
 
@@ -552,6 +552,8 @@ private:
 	
 	/** Optional override for the display name*/
 	TOptional<FText> DisplayNameOverride;
+	/** Material aliases resolved alongside the display name during stack refresh. */
+	FText MaterialDynamicParameterTooltip;
 	TOptional<TAttribute<FText>> SummaryViewDisplayNameOverride;
 	TOptional<TAttribute<FText>> SummaryViewTooltipOverride;
 
