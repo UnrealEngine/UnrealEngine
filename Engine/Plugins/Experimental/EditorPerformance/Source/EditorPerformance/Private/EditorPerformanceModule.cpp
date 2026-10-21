@@ -20,12 +20,18 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "ToolMenus.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Misc/FeedbackContext.h"
+#include "UObject/UObjectGlobals.h"
+#include "UnrealEdGlobals.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Virtualization/VirtualizationSystem.h"
 #include "Trace/Trace.h"
 #include "StudioTelemetry.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "DataStorage/Features.h"
 #include "Diagnostics/EditorDiagnosticsColumns.h"
@@ -113,6 +119,9 @@ const FText AvailableMemoryKPIText = LOCTEXT("AvailableMemory", "Available Memor
 const FName MemoryPressureKPIName = TEXT("Memory Pressure");
 const FText MemoryPressureKPIText = LOCTEXT("MemoryPressure", "Memory Pressure");
 
+const FName IdleMemoryGrowthKPIName = TEXT("Idle Memory Growth");
+const FText IdleMemoryGrowthKPIText = LOCTEXT("IdleMemoryGrowth", "Idle Memory Growth");
+
 const FName DynamicInvalidationKPIName = TEXT("Dynamic Invalidation");
 const FText DynamicInvalidationKPIText = LOCTEXT("DynamicInvalidation", "Dynamic Invalidation");
 
@@ -130,6 +139,7 @@ TOptional<float> NoSetLimit;
 float LocalDDCEfficiencyKPILimit = 85.f;
 float VirtualAssetEfficiencyKPILimit = 95.f;
 float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning;
+float IdleMemoryGrowthKPILimit = 256.0f;
 float DynamicInvalidationKPILimit = 1.0f;
  
 static const FName EditorDiagnosticsTabName = FName(TEXT("EditorDiagnosticsTab"));
@@ -140,6 +150,53 @@ static FAutoConsoleVariableRef CVarForceBadKPIState(
 	GForceBadKPIState,
 	TEXT("The name (category_name) of a KPI to force into a bad state. The KPI will stay in a bad state as long as this cvar isn't cleared."),
 	ECVF_Default);
+
+namespace
+{
+	void OnIdleMemoryGrowthEnableChanged(IConsoleVariable*)
+	{
+		if (FEditorPerformanceModule* Module = FModuleManager::GetModulePtr<FEditorPerformanceModule>("EditorPerformance"))
+		{
+			Module->RefreshIdleMemoryGrowthKPIEnabled();
+		}
+	}
+	void OnIdleMemoryGrowthLimitChanged(IConsoleVariable*)
+	{
+		if (FEditorPerformanceModule* Module = FModuleManager::GetModulePtr<FEditorPerformanceModule>("EditorPerformance"))
+		{
+			Module->RefreshIdleMemoryGrowthKPILimit();
+		}
+	}
+	void OnIdleMemoryGrowthReset()
+	{
+		if (FEditorPerformanceModule* Module = FModuleManager::GetModulePtr<FEditorPerformanceModule>("EditorPerformance"))
+		{
+			Module->ResetIdleMemoryGrowthKPI();
+		}
+	}
+}
+
+static bool GIdleMemoryGrowthEnable = false;
+
+static FAutoConsoleVariableRef CVarIdleMemoryGrowthEnable(
+	TEXT("Editor.PerformanceKPI.IdleMemoryGrowth.Enable"),
+	GIdleMemoryGrowthEnable,
+	TEXT("Whether the Idle Memory Growth KPI is enabled."),
+	FConsoleVariableDelegate::CreateStatic(&OnIdleMemoryGrowthEnableChanged),
+	ECVF_Default);
+
+static FAutoConsoleVariableRef CVarIdleMemoryGrowthLimit(
+	TEXT("Editor.PerformanceKPI.IdleMemoryGrowth.Limit"),
+	IdleMemoryGrowthKPILimit,
+	TEXT("Megabytes of accumulated idle growth above which the Idle Memory Growth KPI reports a bad state."),
+	FConsoleVariableDelegate::CreateStatic(&OnIdleMemoryGrowthLimitChanged),
+	ECVF_Default);
+
+static FAutoConsoleCommand CmdIdleMemoryGrowthReset(
+	TEXT("Editor.PerformanceKPI.IdleMemoryGrowth.Reset"),
+	TEXT("Discards the accumulated idle memory growth and takes a new baseline."),
+	FConsoleCommandDelegate::CreateStatic(&OnIdleMemoryGrowthReset));
+
 
 static void ApplyKPIProfiles(FKPIRegistry& KPIRegistry, const FString& MapName, bool bIncludeNonMapProfiles, FString& OutProfileName)
 {
@@ -379,6 +436,10 @@ void FEditorPerformanceModule::InitializeKPIs()
 		MemoryPressureKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetMemoryPressureDisplayValue);
 
 		MemoryPressureKPI			= KPIRegistry.DeclareKPIValue(MoveTemp(MemoryPressureKPIValue));
+
+		IdleMemoryGrowthKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, IdleMemoryGrowthKPIName, IdleMemoryGrowthKPIText, 0.0, IdleMemoryGrowthKPILimit, FKPIValue::LessThan, FKPIValue::MegaBytes);
+		KPIRegistry.InvalidateKPIValue(IdleMemoryGrowthKPI);
+		KPIRegistry.SetKPIEnabled(IdleMemoryGrowthKPI, GIdleMemoryGrowthEnable);
 	}
 
 	{
@@ -411,6 +472,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 	
 	KPIRegistry.DeclareKPIHint(AvailableMemoryKPI, LOCTEXT("LowAvailableMemoryHintMessage", "Your hardware is running low on memory.\nTry closing applications that are no longer needed to recover available memory."));
 	KPIRegistry.DeclareKPIHint(MemoryPressureKPI, LOCTEXT("MemoryPressureHintMessage", "Your system is running low on memory.\nTry closing applications that are no longer needed to recover available memory."));
+	KPIRegistry.DeclareKPIHint(IdleMemoryGrowthKPI, LOCTEXT("IdleMemoryGrowthHintMessage", "The memory usage of the editor is increasing.\nSave your work and restart the editor to recover the memory."));
 
 	KPIRegistry.DeclareKPIHint(DynamicInvalidationKPI, LOCTEXT("DynamicInvalidationHintMessage", "Some Dynamic Invalidation Panels contain widgets that do not support invalidation."));
 
@@ -621,6 +683,8 @@ void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 	KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(MemoryStats.AvailablePhysical) / (1024.0f * 1024.0f * 1024.0f));
 	KPIRegistry.SetKPIValue(MemoryPressureKPI, static_cast<float>(MemoryStats.GetMemoryPressureStatus()));
+
+	UpdateIdleMemoryKPI(MemoryStats);
 
 	// Update stats that may have been captures before initialization
 	KPIRegistry.SetKPIValue(EditorPluginCountKPI, (float)TotalPluginCount);
@@ -911,6 +975,142 @@ void FEditorPerformanceModule::DebugForceKPIIntoBadStateIfNeeded()
 			}
 		}
 	}
+}
+
+bool FEditorPerformanceModule::IsEditorBusy() const
+{
+	if (!FSlateApplication::IsInitialized() || GUnrealEd == nullptr)
+	{
+		return true;
+	}
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+	// Check for a slow task
+	if (GIsSlowTask || (GWarn != nullptr && GWarn->GetScopeStack().Num() > 0))
+	{
+		return true;
+	}
+
+	// FPackageAutoSaver::CanAutoSave tests the same set before it interrupts the user
+	if (GUnrealEd->PlayWorld != nullptr
+		|| GUnrealEd->IsUserInteracting()
+		|| SlateApplication.AnyMenusVisible()
+		|| SlateApplication.HasAnyMouseCaptor()
+		|| SlateApplication.IsDragDropping()
+		|| SlateApplication.GetActiveModalWindow().IsValid()
+		|| GIsAutomationTesting
+		|| GIsDemoMode)
+	{
+		return true;
+	}
+
+	// The shader, texture and mesh compilers all register with FAssetCompilingManager
+	if (FAssetCompilingManager::Get().GetNumRemainingAssets() > 0
+		|| GUnrealEd->IsLightingBuildCurrentlyRunning())
+	{
+		return true;
+	}
+
+	// Check if there are any active async load package requests
+	if (GetNumAsyncPackages() > 0)
+	{
+		return true;
+	}
+
+	const IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	if (AssetRegistry != nullptr && AssetRegistry->IsGathering())
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void FEditorPerformanceModule::UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats)
+{
+	if (!GIdleMemoryGrowthEnable)
+	{
+		return;
+	}
+
+	const double CurrentTime = FPlatformTime::Seconds();
+
+	// Limitation: IsEditorBusy sees only the activity in progress at this sample.
+	// A load or compile that starts and ends between two samples therefore counts as idle growth
+	if (IsEditorBusy())
+	{
+		LastEditorBusySeconds = CurrentTime;
+	}
+
+	// The editor must stay quiet for a while after the last user input or activity before we measure
+	const double LastInputSeconds = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetLastUserInteractionTime() : 0.0;
+	const double LastActivitySeconds = FMath::Max(LastEditorBusySeconds, LastInputSeconds);
+	if (CurrentTime - LastActivitySeconds < IdleSettleSeconds)
+	{
+		// We add the growth from the last idle sample because MemoryStats now holds what the user just allocated
+		TotalIdleGrowthBytes += LastIdleGrowthBytes;
+		LastIdleGrowthBytes = 0;
+
+		IdleBaselineSampleTotal = 0;
+		IdleBaselineSampleCount = 0;
+		return;
+	}
+
+	// On Windows, UsedVirtual is the memory allocated by the editor.
+	// On Linux and Mac, UsedVirtual also counts ranges reserved for future allocations, so the growth there is less precise
+	const uint64 UsedVirtualMemory = MemoryStats.UsedVirtual;
+
+	// Skip the sample if the platform failed to report the used memory
+	if (UsedVirtualMemory == 0)
+	{
+		return;
+	}
+
+	// We compute the mean of the first few samples because one reading is noisy
+	if (IdleBaselineSampleCount < IdleBaselineSampleTarget)
+	{
+		IdleBaselineSampleTotal += UsedVirtualMemory;
+		IdleBaselineSampleCount++;
+		return;
+	}
+
+	const uint64 IdleBaselineUsedVirtual = IdleBaselineSampleTotal / static_cast<uint64>(IdleBaselineSampleCount);
+	LastIdleGrowthBytes = static_cast<int64>(UsedVirtualMemory) - static_cast<int64>(IdleBaselineUsedVirtual);
+
+	const double TotalGrowthMegaBytes = static_cast<double>(TotalIdleGrowthBytes + LastIdleGrowthBytes) / (1024.0 * 1024.0);
+
+	KPIRegistry.SetKPIValue(IdleMemoryGrowthKPI, static_cast<float>(TotalGrowthMegaBytes));
+}
+
+void FEditorPerformanceModule::RefreshIdleMemoryGrowthKPIEnabled()
+{
+	// The memory used while the KPI is disabled is not idle growth, so the next enable takes a new baseline
+	if (!GIdleMemoryGrowthEnable)
+	{
+		TotalIdleGrowthBytes += LastIdleGrowthBytes;
+		LastIdleGrowthBytes = 0;
+
+		IdleBaselineSampleTotal = 0;
+		IdleBaselineSampleCount = 0;
+	}
+
+	KPIRegistry.SetKPIEnabled(IdleMemoryGrowthKPI, GIdleMemoryGrowthEnable);
+}
+
+void FEditorPerformanceModule::RefreshIdleMemoryGrowthKPILimit()
+{
+	KPIRegistry.SetKPIThreshold(IdleMemoryGrowthKPI, IdleMemoryGrowthKPILimit);
+}
+
+void FEditorPerformanceModule::ResetIdleMemoryGrowthKPI()
+{
+	TotalIdleGrowthBytes = 0;
+	LastIdleGrowthBytes = 0;
+	IdleBaselineSampleTotal = 0;
+	IdleBaselineSampleCount = 0;
+
+	KPIRegistry.InvalidateKPIValue(IdleMemoryGrowthKPI);
 }
 
 FText FEditorPerformanceModule::GetMemoryPressureDisplayValue(const float InValue) const

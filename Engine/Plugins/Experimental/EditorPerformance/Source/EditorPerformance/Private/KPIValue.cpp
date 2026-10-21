@@ -388,6 +388,12 @@ bool FKPIRegistry::SetKPIEnabled(FGuid Id, bool bEnabled)
 		{
 			ExistingValue->SetValue(ExistingValue->CurrentValue);
 		}
+
+		if (bWasEnabled != bEnabled)
+		{
+			OnKPIEnabledChanged.Broadcast(Id);
+		}
+
 		return true;
 	}
 

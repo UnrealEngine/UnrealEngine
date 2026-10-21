@@ -94,6 +94,38 @@ void SEditorPerformanceReportDialog::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	EditorPerfModule.GetKPIRegistry().GetOnKPIEnabledChanged().AddSP(this, &SEditorPerformanceReportDialog::OnKPIEnabledChanged);
+}
+
+void SEditorPerformanceReportDialog::OnKPIEnabledChanged(FGuid Id)
+{
+	// bShowWarningsOnly lists only the KPIs in a bad state, so in that case, we only refresh the grid when this KPI is in such a state
+	const UEditorPerformanceSettings* EditorPerformanceSettings = GetDefault<UEditorPerformanceSettings>();
+	if (EditorPerformanceSettings && EditorPerformanceSettings->bShowWarningsOnly)
+	{
+		FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
+
+		FKPIValue KPIValue;
+		if (EditorPerfModule.GetKPIRegistry().GetKPIValue(Id, KPIValue) && KPIValue.State != FKPIValue::Bad)
+		{
+			return;
+		}
+	}
+
+	if (!RebuildTimer.IsValid())
+	{
+		RebuildTimer = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SEditorPerformanceReportDialog::RebuildGridPanels));
+	}
+}
+
+EActiveTimerReturnType SEditorPerformanceReportDialog::RebuildGridPanels(double InCurrentTime, float InDeltaTime)
+{
+	RebuildTimer.Reset();
+
+	UpdateGridPanels(InCurrentTime, InDeltaTime);
+
+	return EActiveTimerReturnType::Stop;
 }
 
 EActiveTimerReturnType SEditorPerformanceReportDialog::UpdateGridPanels(double InCurrentTime, float InDeltaTime)
@@ -510,13 +542,24 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 
 			if (KPIValue.ThresholdValue)
 			{
-				FText ExpectedText = FText::FromString(*(FKPIValue::GetComparisonAsString(KPIValue.Compare) + FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
-
 				Panel->AddSlot(GridColumns_ExpectedValue, Row)
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
 				[
-					CreateGridSlotWidget(ExpectedText, DefaultMargin)
+					CreateGridSlotWidget(TAttribute<FText>::CreateLambda([KPIId = KPIValue.Id]()
+						{
+							FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
+
+							FKPIValue KPIValue;
+							if (EditorPerfModule.GetKPIRegistry().GetKPIValue(KPIId, KPIValue) && KPIValue.ThresholdValue)
+							{
+								return FText::FromString(*(FKPIValue::GetComparisonAsString(KPIValue.Compare) + FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
+							}
+							else
+							{
+								return FText();
+							}
+						}), DefaultMargin)
 				];
 
 				Panel->AddSlot(GridColumns_Failures, Row)

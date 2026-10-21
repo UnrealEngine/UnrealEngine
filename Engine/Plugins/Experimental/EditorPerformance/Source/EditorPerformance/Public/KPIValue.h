@@ -172,10 +172,18 @@ public:
 	void							LoadKPIProfiles(const FString& ProfileSectionName, const FString& FileName);
 	bool							ApplyKPIProfile(const FKPIProfile& Profile);
 
+	DECLARE_EVENT_OneParam(FKPIRegistry, FKPIEnabledChangedEvent, FGuid);
+	FKPIEnabledChangedEvent& GetOnKPIEnabledChanged() const
+	{
+		return OnKPIEnabledChanged;
+	}
+
 private:
 
 	FKPIValues						Values;
 	FKPIProfiles					Profiles;
 	FKPIHints						Hints;
+
+	mutable FKPIEnabledChangedEvent	OnKPIEnabledChanged;
 };
 

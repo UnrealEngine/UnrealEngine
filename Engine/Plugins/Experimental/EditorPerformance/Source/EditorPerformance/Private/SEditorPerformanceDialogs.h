@@ -43,7 +43,10 @@ class SEditorPerformanceReportDialog : public SCompoundWidget
 private:
 	
 	EActiveTimerReturnType UpdateGridPanels(double InCurrentTime, float InDeltaTime);
-	
+	EActiveTimerReturnType RebuildGridPanels(double InCurrentTime, float InDeltaTime);
+
+	void OnKPIEnabledChanged(FGuid Id);
+
 	TSharedRef<SWidget> GetKPIGridPanel();
 	TSharedRef<SWidget> GetHintGridPanel();
 
@@ -53,5 +56,6 @@ private:
 	SVerticalBox::FSlot* KPIGridSlot = nullptr;
 	SVerticalBox::FSlot* HintGridSlot = nullptr;
 	uint32 CurrentHintIndex = 0;
+	TSharedPtr<FActiveTimerHandle> RebuildTimer;
 };
 

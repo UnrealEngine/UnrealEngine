@@ -68,6 +68,13 @@ public:
 	DECLARE_EVENT(FEditorPerformanceModule, FPerformanceStateChangedEvent);
 	FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
 
+public:
+	/** Refresh the enabled state based on the Enable CVar value */
+	void RefreshIdleMemoryGrowthKPIEnabled();
+	/** Refresh the threshold based on the Limit CVar value */
+	void RefreshIdleMemoryGrowthKPILimit();
+	void ResetIdleMemoryGrowthKPI();
+
 private:
 	TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
 	TWeakPtr<SDockTab> PerformanceReportTab;
@@ -81,6 +88,9 @@ private:
 	void UpdateKPIsHighFrequency();
 	void UpdateKPIsLowFrequency();
 	void HitchSamplerCallback();
+
+	void UpdateIdleMemoryKPI(const FPlatformMemoryStats& MemoryStats);
+	bool IsEditorBusy() const;
 
 	void DebugForceKPIIntoBadStateIfNeeded();
 
@@ -113,6 +123,18 @@ private:
 	FTimerHandle					LowFrequencyUpdateTimerHandle;
 	const float						LowFrequencyUpdateIntervalSeconds = 60.0f;
 
+	/** Seconds to wait after the last user input or editor activity before the memory growth is recorded */
+	const float						IdleSettleSeconds = 5.0f;
+	/** Number of memory readings averaged to set the growth baseline */
+	const int32						IdleBaselineSampleTarget = 5;
+	int32							IdleBaselineSampleCount = 0;
+	uint64							IdleBaselineSampleTotal = 0;
+	double							LastEditorBusySeconds = 0;
+	/** The growth of every measurement that has finished */
+	int64							TotalIdleGrowthBytes = 0;
+	/** The growth of the measurement in progress */
+	int64							LastIdleGrowthBytes = 0;
+
 	FTimerHandle					HitchSamplerTimerHandle;
 	const float						HitchSamplerIntervalSeconds = 0.1f;
 	const float						MinFPSForHitching = 15.0f;
@@ -143,6 +165,7 @@ private:
 	FGuid							VirtualAssetEfficiencyKPI;
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
+	FGuid							IdleMemoryGrowthKPI;
 	FGuid							DynamicInvalidationKPI;
 
 	FGuid							EngineDirFreeSpaceKPI;
