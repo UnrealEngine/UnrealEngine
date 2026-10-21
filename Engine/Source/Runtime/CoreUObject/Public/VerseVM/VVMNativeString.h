@@ -27,11 +27,11 @@ struct TIsContiguousContainer<Verse::FNativeString>
 
 namespace Verse
 {
-// Wraps a copy-on-write reference to a Utf8String to give it Verse semantics,
-// and since we copy objects around and don't modify them often in the VM gives
-// us a performance uplift in heavy string workloads.
+// Thin wrapper around FUtf8String that adapts it to Verse semantics.
+// Copy-on-write under the BPVM, which also uses this for non-native strings.
 class FNativeString
 {
+#if WITH_VERSE_BPVM
 	struct FCopyOnWriteContents final
 	{
 		FCopyOnWriteContents() = default;
@@ -69,15 +69,71 @@ class FNativeString
 
 	struct FCopyOnWrite final
 	{
+		using ElementType = FUtf8String::ElementType;
+
 		UE_FORCEINLINE_HINT FCopyOnWrite() = default;
 		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& InString)
 			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(InString)) {}
 		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& InString)
 			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(MoveTemp(InString))) {}
 
+		friend ElementType* GetData(FCopyOnWrite& InString) { return GetData(InString.Write()); }
+		friend const ElementType* GetData(const FCopyOnWrite& InString) { return GetData(InString.Read()); }
+
+		friend int32 GetNum(const FCopyOnWrite& InString) { return GetNum(InString.Read()); }
+
+		ElementType& operator[](int32 Index) UE_LIFETIMEBOUND { return Write()[Index]; }
+		const ElementType& operator[](int32 Index) const UE_LIFETIMEBOUND { return Read()[Index]; }
+
+		const ElementType* operator*() const UE_LIFETIMEBOUND { return *Read(); }
+
+		int Len() const { return Read().Len(); }
+		bool IsEmpty() const { return Read().IsEmpty(); }
+		bool IsValidIndex(int32 Index) const { return Read().IsValidIndex(Index); }
+
+		bool Equals(const FCopyOnWrite& Other, ESearchCase::Type SearchCase) const
+		{
+			return Read().Equals(Other.Read(), SearchCase);
+		}
+
+		int32 Hash() const
+		{
+			SetIfNull();
+			return Payload->Hash();
+		}
+
+		void Reset(int32 NewReservedSize) { Write().Reset(NewReservedSize); }
+
+		template <typename CharRangeType>
+		FCopyOnWrite& operator+=(CharRangeType&& Str)
+		{
+			Write() += Forward<CharRangeType>(Str);
+			return *this;
+		}
+		FCopyOnWrite& operator+=(const ANSICHAR* Str)
+		{
+			Write() += Str;
+			return *this;
+		}
+
+		template <typename CharRangeType>
+		friend FCopyOnWrite operator+(FCopyOnWrite&& Lhs, CharRangeType&& Rhs)
+		{
+			Lhs.Write() += Forward<CharRangeType>(Rhs);
+			return Lhs;
+		}
+		friend FCopyOnWrite operator+(FCopyOnWrite&& Lhs, const ANSICHAR* Rhs)
+		{
+			Lhs.Write() += Rhs;
+			return Lhs;
+		}
+
+		friend FArchive& operator<<(FArchive& Ar, FCopyOnWrite& S) { return Ar << S.Write(); }
+
+	private:
 		const FUtf8String& Read() const
 		{
-			const_cast<FCopyOnWrite*>(this)->SetIfNull();
+			SetIfNull();
 			return Payload->String;
 		}
 
@@ -97,18 +153,7 @@ class FNativeString
 			return Payload->String;
 		}
 
-		int32 Hash() const
-		{
-			const_cast<FCopyOnWrite*>(this)->SetIfNull();
-			return Payload->Hash();
-		}
-
-	private:
-		TSharedPtr<FCopyOnWriteContents, ESPMode::ThreadSafe> Payload;
-
-		static_assert(TIsZeroConstructType<decltype(Payload)>::Value);
-
-		inline bool SetIfNull()
+		inline bool SetIfNull() const
 		{
 			if (UNLIKELY(!Payload.IsValid()))
 			{
@@ -118,7 +163,15 @@ class FNativeString
 
 			return false;
 		}
+
+		mutable TSharedPtr<FCopyOnWriteContents, ESPMode::ThreadSafe> Payload;
 	};
+
+	FCopyOnWrite String;
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FUtf8String String;
+#endif
 
 public:
 	using ElementType = FUtf8String::ElementType;
@@ -126,10 +179,6 @@ public:
 	// FNativeString can be returned from AutoRTFM::Open() via a copy-construction in the closed.
 	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
-private:
-	FCopyOnWrite Payload;
-
-public:
 	FNativeString() = default;
 	FNativeString(FNativeString&&) = default;
 	FNativeString(const FNativeString&) = default;
@@ -137,17 +186,17 @@ public:
 	FNativeString& operator=(const FNativeString&) = default;
 
 	UE_FORCEINLINE_HINT FNativeString(const ANSICHAR* Str)
-		: Payload(Str) {}
+		: String(Str) {}
 
 	UE_FORCEINLINE_HINT FNativeString(FUtf8String&& InString)
-		: Payload(MoveTemp(InString)) {}
+		: String(MoveTemp(InString)) {}
 
 	template <
 		typename CharRangeType,
 		typename CharRangeElementType = TElementType_T<CharRangeType>>
 		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	UE_FORCEINLINE_HINT explicit FNativeString(CharRangeType&& Range)
-		: Payload(FUtf8String(Forward<CharRangeType>(Range)))
+		: String(FUtf8String(Forward<CharRangeType>(Range)))
 	{
 	}
 
@@ -157,23 +206,23 @@ public:
 		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	inline FNativeString& operator=(CharRangeType&& Range)
 	{
-		Payload = FUtf8String(Forward<CharRangeType>(Range));
+		String = FUtf8String(Forward<CharRangeType>(Range));
 		return *this;
 	}
 
-	friend UE_FORCEINLINE_HINT ElementType* GetData(FNativeString& InString) { return GetData(InString.Payload.Write()); }
-	friend UE_FORCEINLINE_HINT const ElementType* GetData(const FNativeString& InString) { return GetData(InString.Payload.Read()); }
+	friend UE_FORCEINLINE_HINT ElementType* GetData(FNativeString& InString) { return GetData(InString.String); }
+	friend UE_FORCEINLINE_HINT const ElementType* GetData(const FNativeString& InString) { return GetData(InString.String); }
 
-	friend UE_FORCEINLINE_HINT int32 GetNum(const FNativeString& InString) { return GetNum(InString.Payload.Read()); }
+	friend UE_FORCEINLINE_HINT int32 GetNum(const FNativeString& InString) { return GetNum(InString.String); }
 
-	UE_FORCEINLINE_HINT ElementType& operator[](int32 Index) UE_LIFETIMEBOUND { return Payload.Write()[Index]; }
-	UE_FORCEINLINE_HINT const ElementType& operator[](int32 Index) const UE_LIFETIMEBOUND { return Payload.Read()[Index]; }
+	UE_FORCEINLINE_HINT ElementType& operator[](int32 Index) UE_LIFETIMEBOUND { return String[Index]; }
+	UE_FORCEINLINE_HINT const ElementType& operator[](int32 Index) const UE_LIFETIMEBOUND { return String[Index]; }
 
-	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* operator*() const UE_LIFETIMEBOUND { return *Payload.Read(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* operator*() const UE_LIFETIMEBOUND { return *String; }
 
-	[[nodiscard]] UE_FORCEINLINE_HINT int Len() const { return Payload.Read().Len(); }
-	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const { return Payload.Read().IsEmpty(); }
-	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const { return Payload.Read().IsValidIndex(Index); }
+	[[nodiscard]] UE_FORCEINLINE_HINT int Len() const { return String.Len(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsEmpty() const { return String.IsEmpty(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(int32 Index) const { return String.IsValidIndex(Index); }
 
 	[[nodiscard]] UE_FORCEINLINE_HINT friend bool operator==(const FNativeString& Lhs, const FNativeString& Rhs)
 	{
@@ -189,15 +238,21 @@ public:
 
 	[[nodiscard]] UE_FORCEINLINE_HINT bool Equals(const FNativeString& Other) const
 	{
-		return Payload.Read().Equals(Other.Payload.Read(), ESearchCase::CaseSensitive);
+		return String.Equals(Other.String, ESearchCase::CaseSensitive);
 	}
 
 	friend UE_FORCEINLINE_HINT int32 GetTypeHash(const FNativeString& S)
 	{
-		return S.Payload.Hash();
+#if WITH_VERSE_BPVM
+		return S.String.Hash();
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// Do not forward to GetTypeHash(const FUtf8String&), which is case-insensitive.
+		return FCrc::StrCrc32Len(GetData(S), GetNum(S));
+#endif
 	}
 
-	void Reset(int32 NewReservedSize = 0) { Payload.Write().Reset(NewReservedSize); }
+	void Reset(int32 NewReservedSize = 0) { String.Reset(NewReservedSize); }
 
 	template <
 		typename CharRangeType,
@@ -205,12 +260,12 @@ public:
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& TIsCharType_V<CharRangeElementType>)>
 	inline FNativeString& operator+=(CharRangeType&& Str)
 	{
-		Payload.Write() += Forward<CharRangeType>(Str);
+		String += Forward<CharRangeType>(Str);
 		return *this;
 	}
 	inline FNativeString& operator+=(const ANSICHAR* Str)
 	{
-		Payload.Write() += Str;
+		String += Str;
 		return *this;
 	}
 
@@ -220,12 +275,12 @@ public:
 			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& std::is_same_v<ElementType, CharRangeElementType>)>
 	inline friend FNativeString operator+(FNativeString&& Lhs, CharRangeType&& Rhs)
 	{
-		Lhs.Payload.Write() += Forward<CharRangeType>(Rhs);
+		Lhs.String += Forward<CharRangeType>(Rhs);
 		return Lhs;
 	}
 	inline friend FNativeString operator+(FNativeString&& Lhs, const ANSICHAR* Rhs)
 	{
-		Lhs.Payload.Write() += Rhs;
+		Lhs.String += Rhs;
 		return Lhs;
 	}
 
@@ -235,7 +290,7 @@ public:
 		return FUtf8String::Printf(Fmt, Args...);
 	}
 
-	friend UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.Payload.Write(); }
+	friend UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.String; }
 };
 } // namespace Verse
 
