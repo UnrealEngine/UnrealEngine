@@ -6,6 +6,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SubScriptStructOf.h"
 
+struct FAssetData;
 struct FUAFAssetData;
 
 namespace UE::UAF
@@ -56,6 +57,10 @@ public:
 	template<typename TAssetDataType, typename TObjectType>
 	using TAssetInitializer = TFunction<TAssetDataType(const TObjectType*)>;
 
+	// Whether an asset of a registered class may become asset data. Reads the asset registry data only, because a
+	// picker calls it for every asset that it lists
+	using FAssetFilter = TFunction<bool(const FAssetData&)>;
+
 	// Register an UAF asset with the factory
 	// This defines a relationship between the TObjectType and the TAssetDataType.
 	// The initializer definnes how to create a TAssetDataType from a TObjectType instance
@@ -70,8 +75,10 @@ public:
 			});
 	}
 
+	// AssetFilter decides per asset for the pickers, see IsAssetAllowed. The initializer must refuse the same assets: it
+	// returns no asset data for an asset that AssetFilter refuses, when the registry data of the asset is up to date
 	template <typename TBaseAssetDataType, typename TObjectType>
-	[[nodiscard]] static FTopLevelAssetPath RegisterAsset(TFunction<TInstancedStruct<TBaseAssetDataType>(const TObjectType*)>&& Initializer)
+	[[nodiscard]] static FTopLevelAssetPath RegisterAsset(TFunction<TInstancedStruct<TBaseAssetDataType>(const TObjectType*)>&& Initializer, FAssetFilter&& AssetFilter = FAssetFilter())
 	{
 		static_assert(std::is_base_of_v<FUAFAssetData, TBaseAssetDataType>);
 		return RegisterAsset(
@@ -80,7 +87,8 @@ public:
 			[Initializer](const UObject* InObject) -> TInstancedStruct<FUAFAssetData>
 				{
 					return Initializer(Cast<TObjectType>(InObject));
-				});
+				},
+			MoveTemp(AssetFilter));
 	}
 
 	// Unregister an UAF asset with the factory
@@ -88,6 +96,10 @@ public:
 
 	// Checks if an asset type is registered with the factory
 	static UAF_API bool IsAssetRegistered(const UClass* AssetClass);
+
+	// Whether the factory can make asset data from the asset: its class is registered, and the filter of the class
+	// allows it. For a picker that lists assets by class, so that it offers no asset that the factory then refuses
+	static UAF_API bool IsAssetAllowed(const FAssetData& AssetData);
 
 	// Get all registered UClass types
 	static UAF_API TArray<UClass*> GetRegisteredObjectClasses();
@@ -108,18 +120,21 @@ private:
 
 	struct FInitializerInfo
 	{
-		FInitializerInfo(TSubScriptStructOf<FUAFAssetData> Type, FAssetInitializer Initializer)
-			: AssetDataType(Type), Initializer(Initializer){}
+		FInitializerInfo(TSubScriptStructOf<FUAFAssetData> Type, FAssetInitializer Initializer, FAssetFilter AssetFilter)
+			: AssetDataType(Type), Initializer(MoveTemp(Initializer)), AssetFilter(MoveTemp(AssetFilter)){}
 
 		FInitializerInfo() = default;
 		
 		TSubScriptStructOf<FUAFAssetData> AssetDataType;
 		FAssetInitializer Initializer;
+
+		// Optional. Null allows every asset of the class
+		FAssetFilter AssetFilter;
 	};
 	
 	
 	// Register how to create a FUAFAssetReference from a ObjectClass
-	static UAF_API FTopLevelAssetPath RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer);
+	static UAF_API FTopLevelAssetPath RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer, FAssetFilter&& AssetFilter = FAssetFilter());
 	static UAF_API const FInitializerInfo* FindAssetInitializer(const UClass* Class);
 	static TMap<FTopLevelAssetPath, FInitializerInfo> AssetInitializers;
 	static TArray<FTopLevelAssetPath> AllSupportedObjectClassPaths;

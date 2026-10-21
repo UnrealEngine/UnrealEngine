@@ -24,6 +24,7 @@
 #include "Traits/BlendStackTrait.h"
 #include "Traits/LayerAssetDataTraitData.h"
 #include "UAF/UAFAssetFactory.h"
+#include "AssetRegistry/AssetData.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "Widgets/Layout/SBox.h"
 #include "UObject/SoftObjectPath.h"
@@ -31,6 +32,16 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
+
+namespace UE::UAF::Layering::Private
+{
+	// Whether the trait data factory knows the class of the asset, and the filter of the class refuses the asset
+	static bool IsRefusedForTraitData(const FAssetData& InAssetData)
+	{
+		const UClass* AssetClass = InAssetData.GetClass();
+		return AssetClass != nullptr && FAssetDataFactory::IsAssetRegistered(AssetClass) && !FAssetDataFactory::IsAssetAllowed(InAssetData);
+	}
+}
 
 URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
@@ -228,6 +239,19 @@ void FUAFLayerAssetProvider::SetOwningLayer(UUAFLayer* InOwningLayer)
 
 bool FUAFLayerAssetProvider::CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData)
 {
+	// Where the stack creates anim node data for a class that the anim node factory knows, that factory decides, as it
+	// does in SetLayerAsset
+	const UClass* AssetClass = InAssetData.GetClass();
+	const bool bAnimNodeFactoryDecides = EditorData != nullptr && EditorData->ShouldCreateAnimNodeData()
+		&& AssetClass != nullptr && UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
+
+	// SetLayerAsset refuses an asset that the trait data factory refuses, where it creates trait data
+	const bool bCreatesTraitData = !bAnimNodeFactoryDecides || EditorData->ShouldCreateTraitData();
+	if (bCreatesTraitData && UE::UAF::Layering::Private::IsRefusedForTraitData(InAssetData))
+	{
+		return false;
+	}
+
 	// The layer content is the base of a node list, which gets no input pose, so an asset that makes a modifier is not
 	// anim node data
 	UE::UAF::FUAFAnimNodeDataFactory::FAssetFilterContext LayerBaseSlot;
@@ -236,12 +260,6 @@ bool FUAFLayerAssetProvider::CanUseAsLayerAsset(const FAssetData& InAssetData, c
 	{
 		return true;
 	}
-
-	// Where the stack creates anim node data for a class that the anim node factory knows, that factory decides, as it
-	// does in SetLayerAsset. Elsewhere the trait data factory may take the asset
-	const UClass* AssetClass = InAssetData.GetClass();
-	const bool bAnimNodeFactoryDecides = EditorData != nullptr && EditorData->ShouldCreateAnimNodeData()
-		&& AssetClass != nullptr && UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
 
 	return !bAnimNodeFactoryDecides && UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(AssetClass);
 }
@@ -256,6 +274,15 @@ bool FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
 	const bool bCreateAnimNodeData = InNewAsset != nullptr && EditorData != nullptr && EditorData->ShouldCreateAnimNodeData()
 		&& UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(InNewAsset->GetClass());
+
+	// Where we create trait data, the trait data factory must take the asset, as CanUseAsLayerAsset checks. The loaded
+	// asset gives its current tags, which can be newer than the registry data that a picker reads
+	const bool bCreatesTraitData = !bCreateAnimNodeData || EditorData->ShouldCreateTraitData();
+	if (InNewAsset != nullptr && bCreatesTraitData && UE::UAF::Layering::Private::IsRefusedForTraitData(FAssetData(InNewAsset)))
+	{
+		UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset);
+		return false;
+	}
 
 	// The same base slot rule as CreateLayerContentAnimNodeDesc. Made before the transaction, so a refused asset
 	// leaves the layer as it was

@@ -104,7 +104,8 @@ bool FUAFAssetDataPropertyCustomization::ValidateAssetDataForDrop(UScriptStruct*
 	TArray<UClass*> AllowedClasses = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses(BaseAssetType);
 	const UClass* CandidateClass = Object->GetClass();
 
-	return AllowedClasses.ContainsByPredicate([CandidateClass](const UClass* Class) -> bool
+	// The class can also refuse an asset, for example an anim tree that needs an input pose
+	return UE::UAF::FAssetDataFactory::IsAssetAllowed(AssetData) && AllowedClasses.ContainsByPredicate([CandidateClass](const UClass* Class) -> bool
 	{
 		return CandidateClass->IsChildOf(Class);
 	});

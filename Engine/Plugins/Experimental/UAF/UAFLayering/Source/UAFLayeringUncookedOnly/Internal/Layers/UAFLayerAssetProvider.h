@@ -39,14 +39,14 @@ public:
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
 	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const override;
 
-	void SetOwningLayer(UUAFLayer* InOwningLayer);
+	UAFLAYERINGUNCOOKEDONLY_API void SetOwningLayer(UUAFLayer* InOwningLayer);
 	// Returns false and leaves the layer as it was when the provider has no owning layer, or when the anim node factory
 	// refuses the asset. Only the refusal tells the author
-	bool SetLayerAsset(UObject* InNewAsset);
+	UAFLAYERINGUNCOOKEDONLY_API bool SetLayerAsset(UObject* InNewAsset);
 
 	// Whether an asset can be the content of a layer in the stack that EditorData edits, by the rule that SetLayerAsset
 	// applies. For the pickers and drop targets, so that they offer no asset that SetLayerAsset then refuses
-	static bool CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData);
+	static UAFLAYERINGUNCOOKEDONLY_API bool CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData);
 	
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;

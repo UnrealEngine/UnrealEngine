@@ -8,9 +8,11 @@
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "AnimNodes/UAFCacheLayerInputNode.h"
 #include "AnimNodes/UAFReadCachedLayerInputNode.h"
+#include "AssetRegistry/AssetData.h"
 #include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFExternalPoseProvider.h"
 #include "Layers/UAFLayer.h"
+#include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerContentProviderBase.h"
 #include "Layers/UAFMontageProvider.h"
 #include "LayeringUncookedOnlyTypes.h"
@@ -24,10 +26,20 @@
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 #include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "UAF/AnimNodes/UAFMakeDynamicAdditiveNode.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAF/AnimNodes/UAFWritePoseToCacheNode.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
 #include "UAF/AnimOps/UAFTranslationRetargetAnimOp.h"
+#include "UAF/UAFAssetFactory.h"
+#include "UAFAnimNodeDescFactory.h"
+#include "UAFAssetDataTests.h"
+#include "UAFLayerStack.h"
+#include "UAFLayerStack_EditorData.h"
+#include "UAFLayerStackFactory.h"
+#include "UAFTestsUtilities.h"
+#include "UncookedOnlyUtils.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "Variables/UAFInputVariableReference.h"
@@ -421,6 +433,101 @@ TEST_CLASS(FUAFLayerAdditiveSpaceTests, "Animation.UAF.Layering")
 		ASSERT_THAT(IsNotNull(UpgradedMakeAndCacheDesc));
 		ASSERT_THAT(IsTrue(UpgradedMakeAndCacheDesc->AdditiveSpace == EUAFAdditiveSpace::Mesh));
 		ASSERT_THAT(IsFalse(UpgradedMakeAndCacheDesc->bCreateMeshSpaceAdditive_DEPRECATED));
+	}
+};
+
+// The picker and SetLayerAsset apply one rule. A class can be known to the anim node factory and to the trait data
+// factory, and the filter of the trait data factory can refuse an asset that the anim node factory takes. No class has
+// such rules today, so a test class stands in for one
+TEST_CLASS(FUAFLayerAssetProviderFilterTests, "Animation.UAF.Layering")
+{
+	FTopLevelAssetPath TraitDataClassPath;
+	FTopLevelAssetPath AnimNodeClassPath;
+
+	BEFORE_EACH()
+	{
+		TraitDataClassPath = FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>(
+			TFunction<TInstancedStruct<FUAFGraphFactoryAsset_Test>(const UUAFAssetDataTestObject*)>([](const UUAFAssetDataTestObject*)
+				{
+					return TInstancedStruct<FUAFGraphFactoryAsset_Test>();
+				}),
+			[](const FAssetData&)
+				{
+					return false;
+				});
+
+		AnimNodeClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFSequencePlayerNodeDesc, UUAFAssetDataTestObject>(
+			[](UUAFAssetDataTestObject*)
+				{
+					return FUAFSequencePlayerNodeDesc();
+				});
+	}
+
+	AFTER_EACH()
+	{
+		FAssetDataFactory::UnregisterAsset(TraitDataClassPath);
+		FUAFAnimNodeDataFactory::UnregisterAsset(AnimNodeClassPath);
+	}
+
+	// The mode is a private property that the details panel edits
+	static void SetGenerationMode(UUAFLayerStack_EditorData& EditorData, Layering::ELayerDataGenerationMode Mode)
+	{
+		const FProperty* Property = UUAFLayerStack_EditorData::StaticClass()->FindPropertyByName(TEXT("GenerationMode"));
+		check(Property != nullptr);
+		*Property->ContainerPtrToValuePtr<Layering::ELayerDataGenerationMode>(&EditorData) = Mode;
+	}
+
+	TEST_METHOD(CanUseAsLayerAsset_AgreesWithSetLayerAsset_WhenTheTraitDataFilterRefuses)
+	{
+		struct FCase
+		{
+			const TCHAR* Name;
+			Layering::ELayerDataGenerationMode Mode;
+			bool bAllowed;
+		};
+
+		// A stack that creates trait data must not take an asset that the trait data factory refuses
+		const FCase Cases[] =
+		{
+			{ TEXT("AnimNodeOnly"), Layering::ELayerDataGenerationMode::AnimNodeOnly, true },
+			{ TEXT("TraitAndAnimNode"), Layering::ELayerDataGenerationMode::TraitAndAnimNode, false },
+			{ TEXT("TraitOnly"), Layering::ELayerDataGenerationMode::TraitOnly, false },
+		};
+
+		UUAFAssetDataTestObject* Asset = NewObject<UUAFAssetDataTestObject>(GetTransientPackage(), NAME_None, RF_Transient);
+		const FAssetData AssetData(Asset);
+
+		// The module exports only the provider functions that the test calls, so the test makes the provider through
+		// reflection
+		const UScriptStruct* ProviderStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/UAFLayeringUncookedOnly.UAFLayerAssetProvider"));
+		ASSERT_THAT(IsNotNull(ProviderStruct));
+
+		for (const FCase& Case : Cases)
+		{
+			// SetLayerAsset broadcasts a change, which needs an asset with its editor data, as the factory makes it
+			UUAFLayerStack* LayerStack = Cast<UUAFLayerStack>(UAFTestsUtilities::CreateFactoryObject(
+				NewObject<UUAFLayerStackFactory>(GetTransientPackage()), UUAFLayerStack::StaticClass(),
+				*FString::Printf(TEXT("LayerFilterTest_%s_%s"), Case.Name, *FGuid::NewGuid().ToString())));
+			ASSERT_THAT(IsNotNull(LayerStack));
+			UUAFLayerStack_EditorData* EditorData = Cast<UUAFLayerStack_EditorData>(UncookedOnly::FUtils::GetEditorData(LayerStack));
+			ASSERT_THAT(IsNotNull(EditorData));
+			SetGenerationMode(*EditorData, Case.Mode);
+			UUAFLayer* Layer = EditorData->AddDefaultAssetBasedLayer(FAssetData());
+			ASSERT_THAT(IsNotNull(Layer));
+
+			ASSERT_THAT(AreEqual(Case.bAllowed, FUAFLayerAssetProvider::CanUseAsLayerAsset(AssetData, EditorData),
+				FString::Printf(TEXT("The picker of a %s stack"), Case.Name)));
+
+			FInstancedStruct ProviderInstance;
+			ProviderInstance.InitializeAs(ProviderStruct);
+			FUAFLayerAssetProvider& Provider = *reinterpret_cast<FUAFLayerAssetProvider*>(ProviderInstance.GetMutableMemory());
+			Provider.SetOwningLayer(Layer);
+			ASSERT_THAT(AreEqual(Case.bAllowed, Provider.SetLayerAsset(Asset),
+				FString::Printf(TEXT("SetLayerAsset in a %s stack"), Case.Name)));
+		}
+
+		// Without editor data, the trait data factory decides
+		ASSERT_THAT(IsFalse(FUAFLayerAssetProvider::CanUseAsLayerAsset(AssetData, nullptr)));
 	}
 };
 

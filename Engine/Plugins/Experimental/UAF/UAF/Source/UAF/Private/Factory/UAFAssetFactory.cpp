@@ -2,6 +2,7 @@
 
 #include "UAF/UAFAssetFactory.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "UAF/UAFAssetData.h"
 #include "Templates/SubclassOf.h"
 
@@ -24,12 +25,12 @@ const FAssetDataFactory::FInitializerInfo* FAssetDataFactory::FindAssetInitializ
 	return InitializerInfo;
 }
 
-FTopLevelAssetPath FAssetDataFactory::RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer)
+FTopLevelAssetPath FAssetDataFactory::RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer, FAssetFilter&& AssetFilter)
 {
 	const FTopLevelAssetPath ClassPathName = ObjectClass->GetClassPathName();
 	checkf(AssetInitializers.Contains(ClassPathName) == false, TEXT("Attempting to register type %s in UAF::FAssetFactory twice"), *ObjectClass->GetFullName());
 
-	AssetInitializers.Add(ClassPathName, FInitializerInfo(AssetDataType, Initializer));
+	AssetInitializers.Add(ClassPathName, FInitializerInfo(AssetDataType, MoveTemp(Initializer), MoveTemp(AssetFilter)));
 	AllSupportedObjectClassPaths.Add(ClassPathName);
 	return ClassPathName;
 }
@@ -60,6 +61,18 @@ void FAssetDataFactory::UnregisterAsset(const FTopLevelAssetPath& InObjectClassP
 bool FAssetDataFactory::IsAssetRegistered(const UClass* AssetClass)
 {
 	return FindAssetInitializer(AssetClass) != nullptr;
+}
+
+bool FAssetDataFactory::IsAssetAllowed(const FAssetData& AssetData)
+{
+	const UClass* AssetClass = AssetData.GetClass();
+	const FInitializerInfo* InitializerInfo = AssetClass != nullptr ? FindAssetInitializer(AssetClass) : nullptr;
+	if (InitializerInfo == nullptr)
+	{
+		return false;
+	}
+
+	return !InitializerInfo->AssetFilter || InitializerInfo->AssetFilter(AssetData);
 }
 
 TArray<UClass*> FAssetDataFactory::GetRegisteredObjectClasses()
