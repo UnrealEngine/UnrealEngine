@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MediaToolsetInternal.h"
+#include "MediaToolsetVideo/MediaRequest.h"
+#include "MediaToolsetVideoLog.h"
 #include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
@@ -9,22 +10,26 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 
-DEFINE_LOG_CATEGORY(LogMediaToolset);
-
-namespace UE::MediaToolset::Private
+namespace UE::MediaToolsetVideo
 {
-	static bool bAcceptingRequests = false;
-	static TArray<TSharedRef<FMediaRequest>> ActiveRequests;
-	static FTSTicker::FDelegateHandle TickerHandle;
+	bool CanTouchResultObject()
+	{
+		check(IsInGameThread());
+		return !IsEngineExitRequested() && !GExitPurge;
+	}
 
-	// Threads this module's requests own and have not yet joined, counted apart from the request
-	// list so that "nothing of ours is still running" can be answered without trusting a request
-	// to still be in that list. A request that owns no thread has nothing to register here.
-	static int32 UnjoinedWorkerThreads = 0;
+	FMediaRequestTracker::FMediaRequestTracker(const TCHAR* InOwnerName)
+		: OwnerName(InOwnerName)
+	{
+	}
 
-	// Ticks only this module's requests, so a drain during module shutdown cannot re-enter
-	// unrelated ticker delegates.
-	static void TickRequests()
+	FMediaRequestTracker::~FMediaRequestTracker()
+	{
+		// The ticker lambda captures this; a tracker destroyed with work still listed would leave it dangling.
+		check(ActiveRequests.IsEmpty() && !TickerHandle.IsValid() && UnjoinedWorkerThreads == 0);
+	}
+
+	void FMediaRequestTracker::TickRequests()
 	{
 		check(IsInGameThread());
 		// Copied rather than iterated in place because a completion listener can mutate
@@ -41,13 +46,7 @@ namespace UE::MediaToolset::Private
 		}
 	}
 
-	bool CanTouchResultObject()
-	{
-		check(IsInGameThread());
-		return !IsEngineExitRequested() && !GExitPurge;
-	}
-
-	void InitializeRequests()
+	void FMediaRequestTracker::Initialize()
 	{
 		check(IsInGameThread());
 		check(ActiveRequests.IsEmpty());
@@ -56,32 +55,32 @@ namespace UE::MediaToolset::Private
 		bAcceptingRequests = true;
 	}
 
-	void NoteWorkerThreadStarted()
+	void FMediaRequestTracker::NoteWorkerThreadStarted()
 	{
 		check(IsInGameThread());
 		++UnjoinedWorkerThreads;
 	}
 
-	void NoteWorkerThreadJoined()
+	void FMediaRequestTracker::NoteWorkerThreadJoined()
 	{
 		check(IsInGameThread());
 		check(UnjoinedWorkerThreads > 0);
 		--UnjoinedWorkerThreads;
 	}
 
-	bool IsAcceptingRequests()
+	bool FMediaRequestTracker::IsAcceptingRequests() const
 	{
 		check(IsInGameThread());
 		return bAcceptingRequests;
 	}
 
-	void AddRequest(const TSharedRef<FMediaRequest>& Request)
+	void FMediaRequestTracker::AddRequest(const TSharedRef<FMediaRequest>& Request)
 	{
 		check(IsInGameThread() && bAcceptingRequests);
 		ActiveRequests.Add(Request);
 		if (!TickerHandle.IsValid())
 		{
-			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
 			{
 				TickRequests();
 				if (ActiveRequests.IsEmpty())
@@ -94,7 +93,7 @@ namespace UE::MediaToolset::Private
 		}
 	}
 
-	void ShutdownRequests()
+	void FMediaRequestTracker::Shutdown()
 	{
 		check(IsInGameThread());
 		bAcceptingRequests = false;
@@ -103,7 +102,7 @@ namespace UE::MediaToolset::Private
 		{
 			// The drain gave up, and the fallback join below is unbounded, so an editor hanging on
 			// exit has to arrive with this already in the log.
-			UE_LOGF(LogMediaToolset, Warning, "Media work did not stop within %.1f seconds; joining %d request(s) directly.", ShutdownDrainSeconds, ActiveRequests.Num());
+			UE_LOGF(LogMediaToolsetVideo, Warning, "%ls: media work did not stop within %.1f seconds; joining %d request(s) directly.", OwnerName, ShutdownDrainSeconds, ActiveRequests.Num());
 			// Drain() waits on each request's thread or task and settles it under the engine-exit
 			// guard. Never unloading this DLL with live work inside it is the guarantee that
 			// matters, and joining provides it without crashing.
@@ -122,13 +121,13 @@ namespace UE::MediaToolset::Private
 		check(AreRequestsIdle());
 	}
 
-	bool AreRequestsIdle()
+	bool FMediaRequestTracker::AreRequestsIdle() const
 	{
 		check(IsInGameThread());
 		return ActiveRequests.IsEmpty() && !TickerHandle.IsValid() && UnjoinedWorkerThreads == 0;
 	}
 
-	void RequestCancellationOfAllRequests()
+	void FMediaRequestTracker::RequestCancellationOfAllRequests()
 	{
 		check(IsInGameThread());
 		// Copied so the loop neither invalidates nor drops its subject, whatever an implementation
@@ -140,7 +139,7 @@ namespace UE::MediaToolset::Private
 		}
 	}
 
-	bool DrainRequests(double TimeoutSeconds)
+	bool FMediaRequestTracker::DrainRequests(double TimeoutSeconds)
 	{
 		check(IsInGameThread());
 		check(!bAcceptingRequests);
@@ -174,7 +173,7 @@ namespace UE::MediaToolset::Private
 		}
 	}
 #if WITH_DEV_AUTOMATION_TESTS
-	bool DrainRequestsForTesting(double TimeoutSeconds)
+	bool FMediaRequestTracker::DrainRequestsForTesting(double TimeoutSeconds)
 	{
 		check(IsInGameThread());
 		bAcceptingRequests = false;

@@ -23,10 +23,21 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelEditorViewport.h"
 #include "Math/RotationMatrix.h"
+#include "Recording/EditorViewportRegistry.h"
+#include "SceneCaptureRecordingTypes.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "UnrealClient.h"
+
+TArray<FSceneCaptureEditorViewport> USceneCaptureToolset::ListEditorViewports()
+{
+	if (!GIsEditor || IsRunningCommandlet())
+	{
+		return {};
+	}
+	return UE::SceneCaptureToolset::Recording::ListEditorViewports();
+}
 
 FSceneCaptureCameraInfo USceneCaptureToolset::GetActiveEditorView()
 {

@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Scene Capture Toolset",
-	"Description": "Scene diagnostics, game framebuffer capture and editor-camera capture in a single toolset.",
+	"Description": "Viewport video recording, scene diagnostics, game framebuffer capture and editor-camera capture.",
 	"Category": "Other",
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
@@ -27,6 +27,10 @@
 	"Plugins": [
 		{
 			"Name": "ToolsetRegistry",
+			"Enabled": true
+		},
+		{
+			"Name": "MediaToolset",
 			"Enabled": true
 		}
 	]

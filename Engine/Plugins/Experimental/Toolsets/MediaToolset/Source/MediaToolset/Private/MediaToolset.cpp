@@ -12,7 +12,7 @@ namespace UE::MediaToolset::Private
 {
 	static bool PrepareRead(const FString& Path, FString& OutPath, UAsyncFunctionResult& Result)
 	{
-		if (!IsAcceptingRequests())
+		if (!GetMediaRequests().IsAcceptingRequests())
 		{
 			Result.SetError(TEXT("Media work is shutting down."));
 			return false;

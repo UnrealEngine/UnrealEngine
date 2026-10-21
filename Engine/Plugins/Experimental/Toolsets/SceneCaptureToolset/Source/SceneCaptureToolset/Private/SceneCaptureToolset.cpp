@@ -7,8 +7,10 @@
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasTypes.h"
+#include "SceneCaptureErrors.h"
 #include "SceneCaptureFramebuffer.h"
 #include "SceneCapturePlayerViewReader.h"
+#include "SceneCaptureToolsetLog.h"
 #include "SceneCaptureToolsetValidation.h"
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
@@ -60,27 +62,29 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneCaptureToolset)
 
-DEFINE_LOG_CATEGORY_STATIC(LogSceneCaptureToolset, Log, All);
+DEFINE_LOG_CATEGORY(LogSceneCaptureToolset);
+
+// TODO: Investigate using UE::ToolsetRegistry::RaiseScriptError while preserving
+// cooked exceptions (including Test/Shipping) and logging without a script frame.
+void UE::SceneCaptureToolset::RaiseCaptureError(const FString& Message)
+{
+	// UKismetSystemLibrary::RaiseScriptError only logs in non-editor builds; the
+	// tool dispatcher needs the exception delegate to produce a cooked MCP error.
+	if (FFrame* Stack = FFrame::GetThreadLocalTopStackFrame())
+	{
+		const FBlueprintExceptionInfo Exception(EBlueprintExceptionType::UserRaisedError, FText::FromString(Message));
+		FBlueprintCoreDelegates::ThrowScriptException(Stack->Object, *Stack, Exception);
+	}
+	else
+	{
+		UE_LOGF(LogSceneCaptureToolset, Error, "%ls", *Message);
+	}
+}
+
+using UE::SceneCaptureToolset::RaiseCaptureError;
 
 namespace
 {
-	// TODO: Investigate using UE::ToolsetRegistry::RaiseScriptError while preserving
-	// cooked exceptions (including Test/Shipping) and logging without a script frame.
-	void RaiseCaptureError(const FString& Message)
-	{
-		// UKismetSystemLibrary::RaiseScriptError only logs in non-editor builds; the
-		// tool dispatcher needs the exception delegate to produce a cooked MCP error.
-		if (FFrame* Stack = FFrame::GetThreadLocalTopStackFrame())
-		{
-			const FBlueprintExceptionInfo Exception(EBlueprintExceptionType::UserRaisedError, FText::FromString(Message));
-			FBlueprintCoreDelegates::ThrowScriptException(Stack->Object, *Stack, Exception);
-		}
-		else
-		{
-			UE_LOGF(LogSceneCaptureToolset, Error, "%ls", *Message);
-		}
-	}
-
 	TAutoConsoleVariable<int32> CVarMaxResolution(
 		TEXT("r.SceneCaptureToolset.MaxResolution"),
 		4096,

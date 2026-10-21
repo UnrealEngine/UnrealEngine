@@ -5,6 +5,17 @@
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
+DEFINE_LOG_CATEGORY(LogMediaToolset);
+
+namespace UE::MediaToolset::Private
+{
+	FMediaRequestTracker& GetMediaRequests()
+	{
+		static FMediaRequestTracker Tracker(TEXT("MediaToolset"));
+		return Tracker;
+	}
+}
+
 class FMediaToolsetModule : public IModuleInterface
 {
 public:
@@ -14,13 +25,13 @@ public:
 	}
 	virtual void StartupModule() override
 	{
-		UE::MediaToolset::Private::InitializeRequests();
+		UE::MediaToolset::Private::GetMediaRequests().Initialize();
 		UToolsetRegistry::RegisterToolsetClass(UMediaToolset::StaticClass());
 	}
 	virtual void ShutdownModule() override
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UMediaToolset::StaticClass());
-		UE::MediaToolset::Private::ShutdownRequests();
+		UE::MediaToolset::Private::GetMediaRequests().Shutdown();
 	}
 };
 IMPLEMENT_MODULE(FMediaToolsetModule, MediaToolset)

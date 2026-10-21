@@ -25,22 +25,12 @@
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-#include "Video/VideoFrameReader.h"
+#include "MediaToolsetVideo/Mp4EditList.h"
+#include "MediaToolsetVideo/VideoFrameReader.h"
 #include "Video/VideoInternal.h"
 
 #if WITH_EDITOR
 #include "FileSystemToolset.h"
-#endif
-
-#if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-#include "Windows/WindowsHWrapper.h"
-#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-#include <mfapi.h>
-#include <mfidl.h>
-THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
-#include "Microsoft/COMPointer.h"
 #endif
 
 #include <atomic>
@@ -85,7 +75,7 @@ namespace UE::MediaToolset::Tests
 	/** Slice of a simulated decode between abort polls, mirroring the real reader's per-sample checks. */
 	static constexpr int32 AbortPollMilliseconds = 5;
 
-	class FFakeVideoReader final : public Private::IVideoFrameReader
+	class FFakeVideoReader final : public UE::MediaToolsetVideo::IVideoFrameReader
 	{
 	public:
 		explicit FFakeVideoReader(const TSharedRef<FReaderState>& InState)
@@ -115,7 +105,7 @@ namespace UE::MediaToolset::Tests
 			return true;
 		}
 
-		virtual const Private::FVideoFileInfo& GetInfo() const override
+		virtual const UE::MediaToolsetVideo::FVideoFileInfo& GetInfo() const override
 		{
 			return Info;
 		}
@@ -166,7 +156,7 @@ namespace UE::MediaToolset::Tests
 
 	private:
 		TSharedRef<FReaderState> State;
-		Private::FVideoFileInfo Info;
+		UE::MediaToolsetVideo::FVideoFileInfo Info;
 	};
 }
 
@@ -216,16 +206,16 @@ void FMediaVideoRequestSpec::Define()
 {
 	BeforeEach([this]()
 	{
-		TestTrue(TEXT("Initially idle"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Initially idle"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 		State = MakeShared<UE::MediaToolset::Tests::FReaderState>();
-		UE::MediaToolset::Private::SetVideoReaderFactoryForTesting([State = State.ToSharedRef()]() -> TUniquePtr<UE::MediaToolset::Private::IVideoFrameReader>
+		UE::MediaToolset::Private::SetVideoReaderFactoryForTesting([State = State.ToSharedRef()]() -> TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader>
 		{
 			return MakeUnique<UE::MediaToolset::Tests::FFakeVideoReader>(State);
 		});
 	});
 	AfterEach([this]()
 	{
-		TestTrue(TEXT("No recurring work"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("No recurring work"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 		TestEqual(TEXT("All readers destroyed"), State->Destroyed.load(), State->Created.load());
 		UE::MediaToolset::Private::SetVideoReaderFactoryForTesting({});
 		State.Reset();
@@ -330,7 +320,7 @@ void FMediaVideoRequestSpec::Define()
 		// threads can do, and doing it is what makes the result real.
 		TestTrue(TEXT("Decoded on the game thread"), State->bSawGameThread.load());
 		TestEqual(TEXT("Reader released"), State->Destroyed.load(), 1);
-		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 	It("Settles as an error when its worker never runs.", [this]()
@@ -358,7 +348,7 @@ void FMediaVideoRequestSpec::Define()
 			Result->Error.Contains(TEXT("stopped before it produced a result")));
 		TestTrue(TEXT("No images"), Result->Value.IsEmpty());
 		TestEqual(TEXT("No reader created"), State->Created.load(), 0);
-		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 		// Admission has to come back, or every later video call is refused for work that never ran.
 		TStrongObjectPtr<UToolCallAsyncResultMediaVideoInfo> Next(
 			UMediaToolset::GetVideoInfo(TEXT("next.mp4")));
@@ -374,7 +364,7 @@ void FMediaVideoRequestSpec::Define()
 		Listener->Handler = [&bDrainRan, &bDrainReachedIdle](UAsyncFunctionResult*)
 		{
 			bDrainRan = true;
-			bDrainReachedIdle = UE::MediaToolset::Private::DrainRequestsForTesting(5.0);
+			bDrainReachedIdle = UE::MediaToolset::Private::GetMediaRequests().DrainRequestsForTesting(5.0);
 		};
 
 		TStrongObjectPtr<UToolCallAsyncResultMediaVideoInfo> Result(
@@ -399,7 +389,7 @@ void FMediaVideoRequestSpec::Define()
 		TestTrue(TEXT("Drain reached idle"), bDrainReachedIdle);
 		TestTrue(TEXT("Metadata still published"), Result->Error.IsEmpty());
 		TestEqual(TEXT("Metadata width"), Result->Value.Width, 2);
-		TestTrue(TEXT("Idle afterwards"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Idle afterwards"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 #if WITH_EDITOR
@@ -447,11 +437,11 @@ void FMediaVideoRequestSpec::Define()
 			return;
 		}
 		TestTrue(TEXT("Drain completes"),
-			UE::MediaToolset::Private::DrainRequestsForTesting(5.0));
+			UE::MediaToolset::Private::GetMediaRequests().DrainRequestsForTesting(5.0));
 		TestTrue(TEXT("Settled"), Result->bIsComplete);
 		TestFalse(TEXT("Settled as an error, not an empty success"), Result->Error.IsEmpty());
 		TestEqual(TEXT("Reader destroyed"), State->Destroyed.load(), State->Created.load());
-		TestTrue(TEXT("Idle afterwards"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Idle afterwards"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 	It("Destroys an active reader and publishes cancellation during shutdown.", [this]()
@@ -468,10 +458,10 @@ void FMediaVideoRequestSpec::Define()
 		{
 			return;
 		}
-		UE::MediaToolset::Private::ShutdownRequests();
+		UE::MediaToolset::Private::GetMediaRequests().Shutdown();
 		ON_SCOPE_EXIT
 		{
-			UE::MediaToolset::Private::InitializeRequests();
+			UE::MediaToolset::Private::GetMediaRequests().Initialize();
 		};
 		TestTrue(TEXT("Canceled result published"), Result->bIsComplete && Result->Error.Contains(TEXT("canceled")));
 		TestEqual(TEXT("Reader destroyed"), State->Destroyed.load(), 1);
@@ -579,7 +569,7 @@ void FMediaVideoRequestSpec::Define()
 		TStrongObjectPtr<UToolCallAsyncResultImageArray> Result(
 			UMediaToolset::SkimVideo(TEXT("example.mp4"), 8));
 		const double StartSeconds = FPlatformTime::Seconds();
-		UE::MediaToolset::Private::RequestCancellationOfAllRequests();
+		UE::MediaToolset::Private::GetMediaRequests().RequestCancellationOfAllRequests();
 		const double Deadline = StartSeconds + 5.0;
 		while (!Result->bIsComplete && FPlatformTime::Seconds() < Deadline)
 		{
@@ -607,7 +597,7 @@ void FMediaVideoRequestSpec::Define()
 			UMediaToolset::GetVideoInfo(TEXT("second.mp4")));
 		TestTrue(TEXT("Second answered immediately"), Second->bIsComplete);
 		TestTrue(TEXT("Second names the conflict"), Second->Error.Contains(TEXT("already running")));
-		UE::MediaToolset::Private::RequestCancellationOfAllRequests();
+		UE::MediaToolset::Private::GetMediaRequests().RequestCancellationOfAllRequests();
 		UE::MediaToolset::Tests::WaitForCompletion(*this, First.Get());
 	});
 
@@ -616,7 +606,7 @@ void FMediaVideoRequestSpec::Define()
 		State->DecodeSleepMilliseconds.store(100);
 		TStrongObjectPtr<UToolCallAsyncResultImageArray> Result(
 			UMediaToolset::SkimVideo(TEXT("example.mp4"), 8));
-		UE::MediaToolset::Private::RequestCancellationOfAllRequests();
+		UE::MediaToolset::Private::GetMediaRequests().RequestCancellationOfAllRequests();
 		if (!UE::MediaToolset::Tests::WaitForCompletion(*this, Result.Get()))
 		{
 			return;
@@ -630,7 +620,7 @@ void FMediaVideoRequestSpec::Define()
 		FTSTicker::GetCoreTicker().Tick(0.01f);
 		TestEqual(TEXT("Error survives further pumping"), Result->Error, SettledError);
 		TestEqual(TEXT("No images"), Result->Value.Num(), 0);
-		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 	It("Settles an open failure raised on the worker thread.", [this]()
@@ -646,15 +636,15 @@ void FMediaVideoRequestSpec::Define()
 		TestEqual(TEXT("Opened once"), State->Opens.load(), 1);
 		TestEqual(TEXT("No frame decoded"), State->Decodes.load(), 0);
 		TestEqual(TEXT("Reader released"), State->Destroyed.load(), 1);
-		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 	It("Settles when this platform offers no reader at all.", [this]()
 	{
 		UE::MediaToolset::Private::SetVideoReaderFactoryForTesting(
-			[]() -> TUniquePtr<UE::MediaToolset::Private::IVideoFrameReader>
+			[]() -> TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader>
 			{
-				return TUniquePtr<UE::MediaToolset::Private::IVideoFrameReader>();
+				return TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader>();
 			});
 		TStrongObjectPtr<UToolCallAsyncResultImageArray> Result(
 			UMediaToolset::SkimVideo(TEXT("example.mp4"), 3));
@@ -665,7 +655,7 @@ void FMediaVideoRequestSpec::Define()
 		TestTrue(TEXT("Platform-unsupported error"),
 			Result->Error.Contains(TEXT("not available on this platform")));
 		TestEqual(TEXT("No reader created"), State->Created.load(), 0);
-		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Nothing left running"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 }
 
@@ -716,7 +706,7 @@ void FVideoSamplingSpec::Define()
 
 	It("Checks the accessed span rather than a packed image size.", [this]()
 	{
-		using UE::MediaToolset::Private::IsFrameBufferRangeValid;
+		using UE::MediaToolsetVideo::IsFrameBufferRangeValid;
 		TestTrue(TEXT("Packed"), IsFrameBufferRangeValid(16, 0, 8, FIntPoint(2, 2)));
 		TestTrue(TEXT("Padded"), IsFrameBufferRangeValid(24, 0, 16, FIntPoint(2, 2)));
 		TestTrue(TEXT("Bottom up"), IsFrameBufferRangeValid(24, 16, -16, FIntPoint(2, 2)));
@@ -762,7 +752,7 @@ void FMp4EditListSpec::Define()
 		// couple of frames in and an edit list carries presentation back to zero.
 		const FString Path = WriteFixture(TEXT("five.mp4"), UE::MediaToolset::Tests::GetFiveColorVideo());
 		TestEqual(TEXT("Offset"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(Path), 0.4, 0.0005);
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(Path), 0.4, 0.0005);
 	});
 
 	It("Reports no offset for input it cannot take one from.", [this]()
@@ -770,21 +760,21 @@ void FMp4EditListSpec::Define()
 		// Each of these must answer zero rather than fail: the caller applies the
 		// result unconditionally, so a guess would introduce the skew it removes.
 		TestEqual(TEXT("Missing file"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(
 				FPaths::Combine(TemporaryDirectory, TEXT("absent.mp4"))), 0.0);
 
 		const FString EmptyPath = WriteFixture(TEXT("empty.mp4"), TArray<uint8>());
 		TestEqual(TEXT("Empty file"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(EmptyPath), 0.0);
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(EmptyPath), 0.0);
 
 		const FString NotMediaPath = WriteFixture(TEXT("notmedia.txt"),
 			TArray<uint8>({'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd'}));
 		TestEqual(TEXT("Not a container"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(NotMediaPath), 0.0);
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(NotMediaPath), 0.0);
 
 		const FString CorruptPath = WriteFixture(TEXT("corrupt.mp4"), UE::MediaToolset::Tests::GetCorruptVideo());
 		TestEqual(TEXT("Corrupt container"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(CorruptPath), 0.0);
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(CorruptPath), 0.0);
 	});
 
 	It("Does not walk past a box that claims more bytes than it has.", [this]()
@@ -814,7 +804,7 @@ void FMp4EditListSpec::Define()
 		Truncated.SetNum(MoovHeaderStart + 16);
 		const FString Path = WriteFixture(TEXT("truncated.mp4"), Truncated);
 		TestEqual(TEXT("Offset"),
-			UE::MediaToolset::Private::ReadMp4VideoPresentationOffsetSeconds(Path), 0.0);
+			UE::MediaToolsetVideo::ReadMp4VideoPresentationOffsetSeconds(Path), 0.0);
 	});
 }
 
@@ -871,12 +861,12 @@ void FWindowsVideoFrameReaderSpec::Define()
 	It("Stops a decode when the abort predicate is already set.", [this]()
 	{
 		FString UnavailableError;
-		if (!UE::MediaToolset::Private::IsMediaFoundationInstalled(UnavailableError))
+		if (!UE::MediaToolsetVideo::IsMediaFoundationInstalled(UnavailableError))
 		{
 			AddInfo(UnavailableError);
 			return;
 		}
-		TUniquePtr<UE::MediaToolset::Private::IVideoFrameReader> Reader = UE::MediaToolset::Private::IVideoFrameReader::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::IVideoFrameReader::Create();
 		if (!TestTrue(TEXT("Reader"), Reader.IsValid()))
 		{
 			return;
@@ -894,7 +884,7 @@ void FWindowsVideoFrameReaderSpec::Define()
 
 	It("Selects the covering frame for forward and backward seeks.", [this]()
 	{
-		TUniquePtr<UE::MediaToolset::Private::IVideoFrameReader> Reader = UE::MediaToolset::Private::IVideoFrameReader::Create();
+		TUniquePtr<UE::MediaToolsetVideo::IVideoFrameReader> Reader = UE::MediaToolsetVideo::IVideoFrameReader::Create();
 		FString Error;
 		if (!TestTrue(TEXT("Reader opened"), Reader->Open(FiveColorPath, Error)))
 		{
@@ -1010,261 +1000,6 @@ void FWindowsVideoFrameReaderSpec::Define()
 			{
 				TestFalse(TEXT("Skim error"), Skim->Error.IsEmpty());
 				TestTrue(TEXT("No frames"), Skim->Value.IsEmpty());
-			}
-		}
-	});
-#endif
-}
-
-#if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-namespace UE::MediaToolset::Tests
-{
-	// Hide IMF2DBuffer2 to exercise the packed fallback on current Windows versions.
-	class FLegacyBuffer final : public IMFMediaBuffer, public IMF2DBuffer
-	{
-	public:
-		FLegacyBuffer(IMFMediaBuffer* InBuffer, bool bInFailLength)
-			: Buffer(InBuffer), bFailLength(bInFailLength)
-		{
-			Buffer2D.FromQueryInterface(IID_IMF2DBuffer, Buffer);
-		}
-
-		STDMETHODIMP QueryInterface(REFIID Id, void** OutObject) override
-		{
-			*OutObject = nullptr;
-			if (Id == IID_IUnknown || Id == IID_IMFMediaBuffer)
-			{
-				*OutObject = static_cast<IMFMediaBuffer*>(this);
-			}
-			else if (Id == IID_IMF2DBuffer)
-			{
-				*OutObject = static_cast<IMF2DBuffer*>(this);
-			}
-			if (!*OutObject)
-			{
-				return E_NOINTERFACE;
-			}
-			AddRef();
-			return S_OK;
-		}
-
-		STDMETHODIMP_(ULONG) AddRef() override
-		{
-			return ++References;
-		}
-
-		STDMETHODIMP_(ULONG) Release() override
-		{
-			const ULONG Remaining = --References;
-			if (Remaining == 0)
-			{
-				delete this;
-			}
-			return Remaining;
-		}
-
-		STDMETHODIMP Lock(BYTE** Bytes, DWORD* MaximumLength, DWORD* CurrentLength) override
-		{
-			return Buffer->Lock(Bytes, MaximumLength, CurrentLength);
-		}
-
-		STDMETHODIMP Unlock() override
-		{
-			return Buffer->Unlock();
-		}
-
-		STDMETHODIMP GetCurrentLength(DWORD* Length) override
-		{
-			return Buffer->GetCurrentLength(Length);
-		}
-
-		STDMETHODIMP SetCurrentLength(DWORD Length) override
-		{
-			return Buffer->SetCurrentLength(Length);
-		}
-
-		STDMETHODIMP GetMaxLength(DWORD* Length) override
-		{
-			return Buffer->GetMaxLength(Length);
-		}
-
-		STDMETHODIMP Lock2D(BYTE** Scanline, LONG* Pitch) override
-		{
-			const HRESULT Result = Buffer2D->Lock2D(Scanline, Pitch);
-			if (SUCCEEDED(Result))
-			{
-				++Locks;
-			}
-			return Result;
-		}
-
-		STDMETHODIMP Unlock2D() override
-		{
-			--Locks;
-			return Buffer2D->Unlock2D();
-		}
-
-		STDMETHODIMP GetScanline0AndPitch(BYTE** Scanline, LONG* Pitch) override
-		{
-			return Buffer2D->GetScanline0AndPitch(Scanline, Pitch);
-		}
-
-		STDMETHODIMP IsContiguousFormat(BOOL* IsContiguous) override
-		{
-			return Buffer2D->IsContiguousFormat(IsContiguous);
-		}
-
-		STDMETHODIMP GetContiguousLength(DWORD* Length) override
-		{
-			return bFailLength ? E_FAIL : Buffer2D->GetContiguousLength(Length);
-		}
-
-		STDMETHODIMP ContiguousCopyTo(BYTE* Destination, DWORD Length) override
-		{
-			return Buffer2D->ContiguousCopyTo(Destination, Length);
-		}
-
-		STDMETHODIMP ContiguousCopyFrom(const BYTE* Source, DWORD Length) override
-		{
-			return Buffer2D->ContiguousCopyFrom(Source, Length);
-		}
-
-		int32 Locks = 0;
-
-	private:
-		ULONG References = 0;
-		TComPtr<IMFMediaBuffer> Buffer;
-		TComPtr<IMF2DBuffer> Buffer2D;
-		bool bFailLength;
-	};
-}
-#endif
-
-BEGIN_DEFINE_SPEC(FVideoFrameCopySpec, "AIAssistant.Toolsets.MediaToolset.FrameCopy",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
-END_DEFINE_SPEC(FVideoFrameCopySpec)
-
-void FVideoFrameCopySpec::Define()
-{
-#if !MEDIATOOLSET_WITH_MEDIA_FOUNDATION
-	It("Skips Media Foundation buffer tests on non-Windows hosts.", [this]()
-	{
-		AddInfo(TEXT("Skipped: buffer-copy tests require Windows Media Foundation."));
-	});
-#else
-	for (bool bBottomUp : {false, true})
-	{
-		for (bool bLegacy : {false, true})
-		{
-			It(FString::Printf(TEXT("Copies %s %s buffers without flipping rows."), bLegacy ? TEXT("legacy") : TEXT("bounded"), bBottomUp ? TEXT("bottom-up") : TEXT("top-down")), [this, bBottomUp, bLegacy]()
-			{
-				FString MediaFoundationError;
-				if (!UE::MediaToolset::Private::IsMediaFoundationInstalled(MediaFoundationError))
-				{
-					AddInfo(MediaFoundationError);
-					return;
-				}
-				if (!TestTrue(TEXT("MF startup"), SUCCEEDED(MFStartup(MF_VERSION))))
-				{
-					return;
-				}
-				ON_SCOPE_EXIT
-				{
-					MFShutdown();
-				};
-				TComPtr<IMFMediaBuffer> Buffer;
-				if (!TestTrue(TEXT("2D buffer"), SUCCEEDED(MFCreate2DMediaBuffer(2, 2, MFVideoFormat_RGB32.Data1, bBottomUp, &Buffer))))
-				{
-					return;
-				}
-				TComPtr<IMF2DBuffer> Buffer2D;
-				Buffer2D.FromQueryInterface(IID_IMF2DBuffer, Buffer);
-				BYTE* Scanline = nullptr;
-				LONG Pitch = 0;
-				if (!TestTrue(TEXT("Lock"), SUCCEEDED(Buffer2D->Lock2D(&Scanline, &Pitch))))
-				{
-					return;
-				}
-				const FColor Top = FColor::Red;
-				const FColor Bottom = FColor::Blue;
-				FMemory::Memcpy(Scanline, &Top, sizeof(Top));
-				FMemory::Memcpy(Scanline + Pitch, &Bottom, sizeof(Bottom));
-				TestTrue(TEXT("Unlock"), SUCCEEDED(Buffer2D->Unlock2D()));
-				if (bLegacy)
-				{
-					Buffer = new UE::MediaToolset::Tests::FLegacyBuffer(Buffer, false);
-				}
-				TComPtr<IMFSample> Sample;
-				if (!TestTrue(TEXT("Sample"), SUCCEEDED(MFCreateSample(&Sample))))
-				{
-					return;
-				}
-				TestTrue(TEXT("Sample buffer"), SUCCEEDED(Sample->AddBuffer(Buffer)));
-				FImage Image;
-				FString Error;
-				if (TestTrue(TEXT("Copy"), UE::MediaToolset::Private::CopyVideoSampleForTesting(*Sample, FIntPoint(2, 2), Pitch, Image, Error)))
-				{
-					TestEqual(TEXT("Top row"), Image.AsBGRA8()[0], Top);
-					TestEqual(TEXT("Bottom row"), Image.AsBGRA8()[2], Bottom);
-				}
-				else
-				{
-					AddError(Error);
-				}
-			});
-		}
-	}
-
-	It("Fails closed on short buffers and failed legacy length queries, releasing every lock.", [this]()
-	{
-		FString MediaFoundationError;
-		if (!UE::MediaToolset::Private::IsMediaFoundationInstalled(MediaFoundationError))
-		{
-			AddInfo(MediaFoundationError);
-			return;
-		}
-		if (!TestTrue(TEXT("MF startup"), SUCCEEDED(MFStartup(MF_VERSION))))
-		{
-			return;
-		}
-		ON_SCOPE_EXIT
-		{
-			MFShutdown();
-		};
-		for (bool bLegacy : {false, true})
-		{
-			TComPtr<IMFMediaBuffer> Buffer;
-			if (!TestTrue(TEXT("Buffer"), SUCCEEDED(MFCreate2DMediaBuffer(2, 2, MFVideoFormat_RGB32.Data1, false, &Buffer))))
-			{
-				return;
-			}
-			TComPtr<IMF2DBuffer> Buffer2D;
-			Buffer2D.FromQueryInterface(IID_IMF2DBuffer, Buffer);
-			UE::MediaToolset::Tests::FLegacyBuffer* Legacy = nullptr;
-			if (bLegacy)
-			{
-				Legacy = new UE::MediaToolset::Tests::FLegacyBuffer(Buffer, true);
-				Buffer = Legacy;
-			}
-			TComPtr<IMFSample> Sample;
-			if (!TestTrue(TEXT("Sample"), SUCCEEDED(MFCreateSample(&Sample))))
-			{
-				return;
-			}
-			TestTrue(TEXT("Sample buffer"), SUCCEEDED(Sample->AddBuffer(Buffer)));
-			FImage Image;
-			FString Error;
-			TestFalse(TEXT("Unsafe copy rejected"), UE::MediaToolset::Private::CopyVideoSampleForTesting(*Sample, FIntPoint(2, bLegacy ? 2 : 100), 8, Image, Error));
-			TestFalse(TEXT("Error supplied"), Error.IsEmpty());
-			if (Legacy)
-			{
-				TestEqual(TEXT("Legacy lock balanced"), Legacy->Locks, 0);
-			}
-			BYTE* Scanline = nullptr;
-			LONG Pitch = 0;
-			if (TestTrue(TEXT("Buffer remains lockable"), SUCCEEDED(Buffer2D->Lock2D(&Scanline, &Pitch))))
-			{
-				Buffer2D->Unlock2D();
 			}
 		}
 	});

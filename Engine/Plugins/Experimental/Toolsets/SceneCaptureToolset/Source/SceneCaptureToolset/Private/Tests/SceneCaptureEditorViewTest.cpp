@@ -50,6 +50,11 @@ bool FSceneCaptureEditorToolCatalogTest::RunTest(const FString& Parameters)
 		&& EditorCapture->GetReturnProperty()->IsA<FStructProperty>()
 		&& CastFieldChecked<FStructProperty>(EditorCapture->GetReturnProperty())->Struct == FSceneCaptureResult::StaticStruct());
 	TestFalse(TEXT("SeparateEditorToolset_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureEditorToolset")));
+	TestTrue(TEXT("StartRecording_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.StartViewportRecording")));
+	TestTrue(TEXT("StopRecording_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.StopViewportRecording")));
+	TestTrue(TEXT("RecordViewport_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.RecordViewport")));
+	TestTrue(TEXT("ListRecordings_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.ListViewportRecordings")));
+	TestTrue(TEXT("ListEditorViewports_Advertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.ListEditorViewports")));
 	return true;
 }
 

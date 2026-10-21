@@ -41,7 +41,7 @@ void FMediaRegistrySpec::Define()
 	});
 	AfterEach([this]()
 	{
-		TestTrue(TEXT("Registration starts no media work"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("Registration starts no media work"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 	});
 
 	It("Registers every callable tool without BlueprintCallable flags.", [this]()
@@ -166,7 +166,7 @@ void FMediaImageReadSpec::Define()
 	});
 	AfterEach([this]()
 	{
-		TestTrue(TEXT("No media polling remains"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("No media polling remains"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 		IFileManager::Get().DeleteDirectory(*TemporaryDirectory, false, true);
 	});
 
@@ -305,13 +305,13 @@ void FMediaImageReadSpec::Define()
 		const FString Path = FPaths::Combine(TemporaryDirectory, TEXT("image.bmp"));
 		TestTrue(TEXT("Fixture written"), FFileHelper::SaveArrayToFile(TArray<uint8>{'B', 'M'}, *Path));
 		TStrongObjectPtr<UToolCallAsyncResultImage> Result(UMediaToolset::ReadImageFile(Path));
-		UE::MediaToolset::Private::ShutdownRequests();
+		UE::MediaToolset::Private::GetMediaRequests().Shutdown();
 		ON_SCOPE_EXIT
 		{
-			UE::MediaToolset::Private::InitializeRequests();
+			UE::MediaToolset::Private::GetMediaRequests().Initialize();
 		};
 		TestTrue(TEXT("Canceled result published"), Result->bIsComplete && Result->Error.Contains(TEXT("canceled")));
-		TestTrue(TEXT("No pending jobs or ticker"), UE::MediaToolset::Private::AreRequestsIdle());
+		TestTrue(TEXT("No pending jobs or ticker"), UE::MediaToolset::Private::GetMediaRequests().AreRequestsIdle());
 		TStrongObjectPtr<UToolCallAsyncResultImage> Rejected(UMediaToolset::ReadImageFile(Path));
 		TestTrue(TEXT("Shutdown admission rejected"), Rejected->bIsComplete && Rejected->Error.Contains(TEXT("shutting down")));
 	});

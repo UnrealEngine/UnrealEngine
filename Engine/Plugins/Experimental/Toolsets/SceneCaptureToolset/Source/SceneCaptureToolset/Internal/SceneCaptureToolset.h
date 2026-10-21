@@ -16,6 +16,8 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/Optional.h"
+#include "SceneCaptureRecordingTypes.h"
+#include "SceneCaptureWorldInfo.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UObject/ObjectMacros.h"
@@ -180,33 +182,6 @@ struct FSceneCaptureCamera
 	 */
 	UPROPERTY(EditAnywhere, Category = "SceneCaptureToolset")
 	TOptional<FVector2D> OrthographicClipPlanes;
-};
-
-/** Live world and its basic capture prerequisites. */
-USTRUCT()
-struct FSceneCaptureWorldInfo
-{
-	GENERATED_BODY()
-
-	/** World reference to pass to Capture or ListViews. */
-	UPROPERTY()
-	TObjectPtr<UWorld> World;
-
-	/** Editor, PIE, or Game (other world types are not listed). */
-	UPROPERTY()
-	TEnumAsByte<EWorldType::Type> WorldType = EWorldType::None;
-
-	/** Package path of the map, including any PIE prefix. */
-	UPROPERTY()
-	FString MapPath;
-
-	/** PIE instance index, or INDEX_NONE outside PIE. */
-	UPROPERTY()
-	int32 PIEInstance = INDEX_NONE;
-
-	/** Whether the world is live, has a scene and runs in a render-capable host. Does not check mode support. */
-	UPROPERTY()
-	bool bCanCapture = false;
 };
 
 /** Origin of a discovered camera snapshot. */
@@ -452,10 +427,8 @@ struct FSceneCaptureResult
 };
 
 /**
- * Offscreen scene diagnostics from an explicit world and camera, Game/PIE framebuffer capture,
- * and world, camera and diagnostic-mode discovery. Editor builds also support offscreen capture,
- * viewport screenshots and camera snapshots from the active editor level viewport.
- * Direct C++ calls without a script frame log errors and return empty/default results.
+ * Captures what a world or viewport shows, as video or still images: records the Game/PIE viewport or any editor
+ * viewport to an MP4, takes viewport screenshots, and renders offscreen diagnostic views of a world.
  */
 UCLASS(MinimalAPI)
 class USceneCaptureToolset : public UToolsetDefinition
@@ -542,7 +515,47 @@ public:
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
 	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureCameraInfo> ListViews(UWorld* World);
 
+	/**
+	 * Starts recording a viewport to an MP4 as the user sees it and returns at once; StopViewportRecording finishes
+	 * it. One recording runs at a time, and it also ends on its own at MaxDurationSeconds or when the viewport goes
+	 * away. The red border at the frame edges is the recording indicator, not scene content.
+	 *
+	 * @param Options  What to record and how.
+	 * @return The recording's id and output size.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Execute"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API FSceneCaptureRecordingStatus StartViewportRecording(const FSceneCaptureRecordingOptions& Options);
+
+	/**
+	 * Stops a recording and completes once its file is finalized. A recording that already ended returns its result.
+	 *
+	 * @param RecordingId  An id from StartViewportRecording or ListViewportRecordings.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Execute"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API UToolCallAsyncResultSceneCaptureRecording* StopViewportRecording(const FString& RecordingId);
+
+	/**
+	 * Records a viewport for DurationSeconds, then completes with the finalized file. Canceling the call stops the
+	 * recording early and keeps the file.
+	 *
+	 * @param Options          What to record and how; DurationSeconds replaces its MaxDurationSeconds.
+	 * @param DurationSeconds  How long to record.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Execute"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API UToolCallAsyncResultSceneCaptureRecording* RecordViewport(const FSceneCaptureRecordingOptions& Options, float DurationSeconds);
+
+	/** Lists this session's viewport recordings, including the active one. */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureRecordingStatus> ListViewportRecordings();
+
 #if WITH_EDITOR
+	/**
+	 * Lists the open level and asset editor viewports, with ids to pass as Options.ViewportId. Only a viewport with
+	 * bIsVisible set presents frames, so ask the user to bring any other to the front before recording it.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
+	static SCENECAPTURETOOLSET_API TArray<FSceneCaptureEditorViewport> ListEditorViewports();
+
 	/**
 	 * Redraws and captures the active level editor viewport with its view and post-process state.
 	 * Restores camera and show flags on return; temporal history may advance or be affected by camera overrides.

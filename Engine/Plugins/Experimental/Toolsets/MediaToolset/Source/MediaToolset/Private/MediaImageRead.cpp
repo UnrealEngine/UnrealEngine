@@ -184,6 +184,6 @@ namespace UE::MediaToolset::Private
 
 	void StartImageRead(const FString& FullPath, UToolCallAsyncResultImage* Result)
 	{
-		AddRequest(MakeShared<FImageReadRequest>(FullPath, Result));
+		GetMediaRequests().AddRequest(MakeShared<FImageReadRequest>(FullPath, Result));
 	}
 }

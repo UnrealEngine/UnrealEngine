@@ -16,6 +16,8 @@ public class SceneCaptureToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
+				// The recording tools' async result derives from UAsyncFunctionResult.
+				"AsyncFunctionResult",
 			}
 		);
 
@@ -26,6 +28,8 @@ public class SceneCaptureToolset : ModuleRules
 				"ImageWrapper",
 				"ImageCore",
 				"CinematicCamera",
+				"MediaToolsetVideo",
+				"MovieSceneCapture",
 				"RenderCore",
 				"RHI",
 				"Renderer",
@@ -40,6 +44,7 @@ public class SceneCaptureToolset : ModuleRules
 				new string[]
 				{
 					"EditorViewport",
+					"LevelEditor",
 					"UnrealEd",
 				}
 			);

@@ -9,12 +9,13 @@
 #include "Templates/UniquePtr.h"
 
 struct FImage;
+struct IMFMediaType;
 struct IMFSample;
 
-namespace UE::MediaToolset::Private
+namespace UE::MediaToolsetVideo
 {
 	/** Whether Dimensions rows of BGRA, walked from RowOffset at a signed Pitch, stay inside BufferBytes. */
-	bool IsFrameBufferRangeValid(uint64 BufferBytes, uint64 RowOffset, int32 Pitch, FIntPoint Dimensions);
+	MEDIATOOLSETVIDEO_API bool IsFrameBufferRangeValid(uint64 BufferBytes, uint64 RowOffset, int32 Pitch, FIntPoint Dimensions);
 
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 	/**
@@ -23,7 +24,7 @@ namespace UE::MediaToolset::Private
 	 * exception instead of returning a failure, so anything reaching Media Foundation has to ask
 	 * before its first call rather than checking the result of one.
 	 */
-	bool IsMediaFoundationInstalled(FString& OutError);
+	MEDIATOOLSETVIDEO_API bool IsMediaFoundationInstalled(FString& OutError);
 #endif
 
 /** Properties of a video file, as reported by its container. */
@@ -76,7 +77,7 @@ public:
 		double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError) = 0;
 
 	/** Creates a reader for this platform, or nullptr where none exists. */
-	[[nodiscard]] static TUniquePtr<IVideoFrameReader> Create();
+	[[nodiscard]] MEDIATOOLSETVIDEO_API static TUniquePtr<IVideoFrameReader> Create();
 };
 
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION && WITH_DEV_AUTOMATION_TESTS
@@ -86,6 +87,19 @@ bool CopyVideoSampleForTesting(
 	int32 Stride,
 	FImage& OutImage,
 	FString& OutError);
+
+/** As above, keeping only the ApertureSize rectangle at ApertureOffset within the Dimensions frame. */
+bool CopyVideoSampleForTesting(
+	IMFSample& Sample,
+	FIntPoint Dimensions,
+	int32 Stride,
+	FIntPoint ApertureOffset,
+	FIntPoint ApertureSize,
+	FImage& OutImage,
+	FString& OutError);
+
+/** Reads Type's MF_MT_MINIMUM_DISPLAY_APERTURE as the reader does when it crops decoded frames. */
+bool GetMinimumDisplayApertureForTesting(IMFMediaType& Type, FIntPoint FrameSize, FIntPoint& OutOffset, FIntPoint& OutSize);
 #endif
 
 }

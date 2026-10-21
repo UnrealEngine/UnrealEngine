@@ -26,12 +26,20 @@ bool FSceneCaptureCookedEditorCallsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("RuntimeToolsetRegistered"), UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
 	TestNull(TEXT("EditorSnapshot_NotCompiled"), ToolsetClass->FindFunctionByName("GetActiveEditorView"));
 	TestNull(TEXT("EditorCapture_NotCompiled"), ToolsetClass->FindFunctionByName("CaptureActiveEditorView"));
+	TestNull(TEXT("EditorViewports_NotCompiled"), ToolsetClass->FindFunctionByName("ListEditorViewports"));
 	TestNull(TEXT("EditorFramebuffer_NotCompiled"), ToolsetClass->FindFunctionByName("CaptureEditorViewport"));
 	const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(ToolsetClass);
 	TestTrue(TEXT("RuntimeCapture_StillAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.Capture")));
 	TestFalse(TEXT("EditorSnapshot_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.GetActiveEditorView")));
 	TestFalse(TEXT("EditorCapture_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.CaptureActiveEditorView")));
 	TestFalse(TEXT("EditorFramebuffer_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.CaptureEditorViewport")));
+	TestFalse(TEXT("EditorViewports_NotAdvertised"), Schema.Contains(TEXT("SceneCaptureToolset.SceneCaptureToolset.ListEditorViewports")));
+	// Runtime tools, so a cooked build advertises them too.
+	for (const TCHAR* RecordingTool : { TEXT("StartViewportRecording"), TEXT("StopViewportRecording"), TEXT("RecordViewport"), TEXT("ListViewportRecordings") })
+	{
+		TestTrue(FString::Printf(TEXT("RecordingTools_StillAdvertised: %s"), RecordingTool),
+			Schema.Contains(FString::Printf(TEXT("SceneCaptureToolset.SceneCaptureToolset.%s"), RecordingTool)));
+	}
 	return true;
 }
 

@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VideoFrameReader.h"
-#include "VideoInternal.h"
+#include "MediaToolsetVideo/VideoFrameReader.h"
+#include "MediaToolsetVideo/Mp4EditList.h"
+#include "MediaToolsetVideoLog.h"
 
 #include "HAL/Platform.h"
 
@@ -35,7 +36,7 @@ THIRD_PARTY_INCLUDES_END
 
 #endif // MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 
-namespace UE::MediaToolset::Private
+namespace UE::MediaToolsetVideo
 {
 	bool IsFrameBufferRangeValid(uint64 BufferBytes, uint64 RowOffset, int32 Pitch, FIntPoint Dimensions)
 	{
@@ -60,9 +61,7 @@ namespace UE::MediaToolset::Private
 
 #if MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 
-DEFINE_LOG_CATEGORY_STATIC(LogMediaToolsetVideo, Log, All);
-
-namespace UE::MediaToolset::Private
+namespace UE::MediaToolsetVideo
 {
 namespace
 {
@@ -153,6 +152,33 @@ namespace
 		}
 		return FourCCText;
 	}
+
+	/**
+	 * Reads Key, an MFVideoArea attribute of Type, as a whole-pixel rectangle inside FrameSize. False when Type
+	 * lacks it, or when it is empty or reaches outside the frame, so the caller can fall back to the next source.
+	 */
+	static bool GetVideoAreaInFrame(IMFMediaType& Type, const GUID& Key, FIntPoint FrameSize, FIntPoint& OutOffset, FIntPoint& OutSize)
+	{
+		MFVideoArea Area = {};
+		UINT32 BlobBytes = 0;
+		if (FAILED(Type.GetBlob(Key, reinterpret_cast<UINT8*>(&Area), sizeof(Area), &BlobBytes)) || BlobBytes != sizeof(Area))
+		{
+			return false;
+		}
+		// MFOffset is 16.16 fixed point; an RGB frame can only be cropped at whole pixels.
+		const FIntPoint Offset(
+			FMath::RoundToInt32(Area.OffsetX.value + Area.OffsetX.fract / 65536.0),
+			FMath::RoundToInt32(Area.OffsetY.value + Area.OffsetY.fract / 65536.0));
+		const FIntPoint Size(static_cast<int32>(Area.Area.cx), static_cast<int32>(Area.Area.cy));
+		if (Offset.X < 0 || Offset.Y < 0 || Size.X <= 0 || Size.Y <= 0
+			|| Size.X > FrameSize.X - Offset.X || Size.Y > FrameSize.Y - Offset.Y)
+		{
+			return false;
+		}
+		OutOffset = Offset;
+		OutSize = Size;
+		return true;
+	}
 }
 
 /**
@@ -183,6 +209,8 @@ private:
 		IMFSample& Sample,
 		FIntPoint Dimensions,
 		int32 Stride,
+		FIntPoint ApertureOffset,
+		FIntPoint ApertureSize,
 		FImage& OutImage,
 		FString& OutError);
 #endif
@@ -198,6 +226,10 @@ private:
 	 */
 	struct FOutputLayout
 	{
+		/** The decoded buffer's size, which codecs pad to whole macroblocks, e.g. 1920x1088 for 1080p. */
+		FIntPoint FrameSize = FIntPoint::ZeroValue;
+		/** The displayed rectangle within FrameSize: what OutImage holds. */
+		FIntPoint ApertureOffset = FIntPoint::ZeroValue;
 		FIntPoint Dimensions = FIntPoint::ZeroValue;
 		GUID Subtype = GUID_NULL;
 		int32 Stride = 0;
@@ -205,6 +237,13 @@ private:
 	};
 
 	bool CacheOutputLayout(FString& OutError);
+
+	/**
+	 * Sets Info.Dimensions and OutputApertureOffset to the displayed part of OutputFrameSize: the decoder output's
+	 * minimum display aperture, else its geometric aperture, else the same two from the native stream type, else
+	 * the whole frame.
+	 */
+	void CacheDisplayAperture(IMFMediaType& CurrentType);
 
 	FOutputLayout CurrentOutputLayout() const;
 
@@ -236,6 +275,13 @@ private:
 
 	/** Signed row pitch of the decoded output; negative where frames arrive bottom-up. */
 	int32 OutputStride = 0;
+
+	/** Decoded buffer size and the display aperture's offset within it; Info.Dimensions is the aperture's size. */
+	FIntPoint OutputFrameSize = FIntPoint::ZeroValue;
+	FIntPoint OutputApertureOffset = FIntPoint::ZeroValue;
+
+	/** Which attribute the aperture came from, for the decode log line. */
+	const TCHAR* OutputApertureSource = TEXT("MF_MT_FRAME_SIZE");
 
 	bool bMediaFoundationStarted = false;
 	bool bOwnsComInitialization = false;
@@ -508,10 +554,11 @@ bool FWindowsVideoFrameReader::Open(const FString& FilesystemPath, FString& OutE
 	// carry alpha and whether they arrive bottom-up, and neither is visible from
 	// the file itself.
 	UE_LOGF(LogMediaToolsetVideo, Log,
-		"Decoding %ls as %ls into a %dx%d %ls output (source alpha: %ls, stride: %d).",
-		*FilesystemPath, *Info.VideoCodec, Info.Dimensions.X, Info.Dimensions.Y,
-		*DescribeVideoSubtype(OutputSubtype), bNativeFormatHasAlpha ? TEXT("yes") : TEXT("no"),
-		OutputStride);
+		"Decoding %ls as %ls into a %dx%d %ls output, cropped to %dx%d at (%d, %d) by %ls (source alpha: %ls, stride: %d).",
+		*FilesystemPath, *Info.VideoCodec, OutputFrameSize.X, OutputFrameSize.Y,
+		*DescribeVideoSubtype(OutputSubtype), Info.Dimensions.X, Info.Dimensions.Y,
+		OutputApertureOffset.X, OutputApertureOffset.Y, OutputApertureSource,
+		bNativeFormatHasAlpha ? TEXT("yes") : TEXT("no"), OutputStride);
 
 	if (Info.FrameRate > 0.0 && Info.DurationSeconds > 0.0)
 	{
@@ -555,7 +602,8 @@ bool FWindowsVideoFrameReader::CacheOutputLayout(FString& OutError)
 			*FormatHResult(Result));
 		return false;
 	}
-	Info.Dimensions = FIntPoint(static_cast<int32>(Width), static_cast<int32>(Height));
+	OutputFrameSize = FIntPoint(static_cast<int32>(Width), static_cast<int32>(Height));
+	CacheDisplayAperture(*CurrentType.Get());
 
 	// MF_MT_DEFAULT_STRIDE is a signed value carried in a UINT32 attribute; the
 	// sign is the orientation, so it must survive the round trip.
@@ -578,6 +626,41 @@ bool FWindowsVideoFrameReader::CacheOutputLayout(FString& OutError)
 	return true;
 }
 
+void FWindowsVideoFrameReader::CacheDisplayAperture(IMFMediaType& CurrentType)
+{
+	// Left null on failure, which skips the native sources.
+	TComPtr<IMFMediaType> NativeType;
+	SourceReader->GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_CURRENT_TYPE_INDEX, &NativeType);
+
+	struct FApertureSource
+	{
+		IMFMediaType* Type;
+		const GUID& Key;
+		const TCHAR* Name;
+	};
+	const FApertureSource Sources[] = {
+		{ &CurrentType, MF_MT_MINIMUM_DISPLAY_APERTURE, TEXT("MF_MT_MINIMUM_DISPLAY_APERTURE") },
+		{ &CurrentType, MF_MT_GEOMETRIC_APERTURE, TEXT("MF_MT_GEOMETRIC_APERTURE") },
+		{ NativeType.Get(), MF_MT_MINIMUM_DISPLAY_APERTURE, TEXT("the native MF_MT_MINIMUM_DISPLAY_APERTURE") },
+		{ NativeType.Get(), MF_MT_GEOMETRIC_APERTURE, TEXT("the native MF_MT_GEOMETRIC_APERTURE") },
+	};
+	for (const FApertureSource& Source : Sources)
+	{
+		FIntPoint Offset;
+		FIntPoint Size;
+		if (Source.Type && GetVideoAreaInFrame(*Source.Type, Source.Key, OutputFrameSize, Offset, Size))
+		{
+			OutputApertureOffset = Offset;
+			Info.Dimensions = Size;
+			OutputApertureSource = Source.Name;
+			return;
+		}
+	}
+	OutputApertureOffset = FIntPoint::ZeroValue;
+	Info.Dimensions = OutputFrameSize;
+	OutputApertureSource = TEXT("MF_MT_FRAME_SIZE");
+}
+
 bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImage,
 	double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError)
 {
@@ -587,10 +670,16 @@ bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImag
 		return false;
 	}
 
+	// Clamped before the conversion, since a huge time would overflow int64 ticks. Past
+	// the duration the answer is the last frame anyway, and with no duration the bound
+	// still leaves headroom for the presentation offset added below.
+	const double MaxRequestSeconds = Info.DurationSeconds > 0.0
+		? Info.DurationSeconds
+		: static_cast<double>(MAX_int64 / 4) / TicksPerSecond;
 	// Rounded, not truncated: a time that lands exactly on a frame boundary is not
 	// exactly representable as a double, so truncating the product lands a tick
 	// short and answers with the previous frame.
-	int64 RequestedTicks = FMath::RoundToInt64(FMath::Max(0.0, InTimeSeconds) * TicksPerSecond);
+	int64 RequestedTicks = FMath::RoundToInt64(FMath::Clamp(InTimeSeconds, 0.0, MaxRequestSeconds) * TicksPerSecond);
 
 	// A request at or past the duration seeks past the last frame, where the first
 	// read returns end-of-stream carrying no sample and there is nothing to hand
@@ -779,6 +868,8 @@ bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImag
 FWindowsVideoFrameReader::FOutputLayout FWindowsVideoFrameReader::CurrentOutputLayout() const
 {
 	FOutputLayout Layout;
+	Layout.FrameSize = OutputFrameSize;
+	Layout.ApertureOffset = OutputApertureOffset;
 	Layout.Dimensions = Info.Dimensions;
 	Layout.Subtype = OutputSubtype;
 	Layout.Stride = OutputStride;
@@ -789,12 +880,14 @@ FWindowsVideoFrameReader::FOutputLayout FWindowsVideoFrameReader::CurrentOutputL
 bool FWindowsVideoFrameReader::CopySampleToImage(IMFSample& Sample, const FOutputLayout& Layout,
 	FImage& OutImage, FString& OutError) const
 {
-	if (Layout.Dimensions.X <= 0 || Layout.Dimensions.Y <= 0 || Layout.Dimensions.X > MAX_int32 / 4)
+	if (Layout.FrameSize.X <= 0 || Layout.FrameSize.Y <= 0 || Layout.FrameSize.X > MAX_int32 / 4
+		|| Layout.Dimensions.X <= 0 || Layout.Dimensions.Y <= 0 || Layout.ApertureOffset.X < 0 || Layout.ApertureOffset.Y < 0
+		|| Layout.Dimensions.X > Layout.FrameSize.X - Layout.ApertureOffset.X || Layout.Dimensions.Y > Layout.FrameSize.Y - Layout.ApertureOffset.Y)
 	{
 		OutError = TEXT("The decoded frame has invalid dimensions.");
 		return false;
 	}
-	const int32 RowBytes = Layout.Dimensions.X * 4;
+	const int32 RowBytes = Layout.FrameSize.X * 4;
 	TComPtr<IMFMediaBuffer> Buffer;
 	HRESULT Result = Sample.ConvertToContiguousBuffer(&Buffer);
 	if (FAILED(Result))
@@ -858,7 +951,7 @@ bool FWindowsVideoFrameReader::CopySampleToImage(IMFSample& Sample, const FOutpu
 				Pitch = NativePitch < 0 ? -RowBytes : RowBytes;
 			}
 			Result = Legacy2D->GetContiguousLength(&BufferBytes);
-			const uint64 ExpectedBytes = static_cast<uint64>(RowBytes) * Layout.Dimensions.Y;
+			const uint64 ExpectedBytes = static_cast<uint64>(RowBytes) * Layout.FrameSize.Y;
 			if (FAILED(Result) || BufferBytes != ExpectedBytes)
 			{
 				OutError = TEXT("The packed frame size does not match its dimensions.");
@@ -883,8 +976,8 @@ bool FWindowsVideoFrameReader::CopySampleToImage(IMFSample& Sample, const FOutpu
 			}
 			bLocked = true;
 		}
-		const uint64 RowOffset = Pitch < 0 ? static_cast<uint64>(-static_cast<int64>(Pitch)) * (Layout.Dimensions.Y - 1) : 0;
-		if (!Base || !IsFrameBufferRangeValid(BufferBytes, RowOffset, Pitch, Layout.Dimensions))
+		const uint64 RowOffset = Pitch < 0 ? static_cast<uint64>(-static_cast<int64>(Pitch)) * (Layout.FrameSize.Y - 1) : 0;
+		if (!Base || !IsFrameBufferRangeValid(BufferBytes, RowOffset, Pitch, Layout.FrameSize))
 		{
 			OutError = TEXT("The decoded frame buffer is too small for its layout.");
 			return false;
@@ -895,26 +988,29 @@ bool FWindowsVideoFrameReader::CopySampleToImage(IMFSample& Sample, const FOutpu
 	const UPTRINT BaseAddress = reinterpret_cast<UPTRINT>(Base);
 	const UPTRINT RowAddress = reinterpret_cast<UPTRINT>(Scanline);
 	if (!Base || !Scanline || RowAddress < BaseAddress ||
-		!IsFrameBufferRangeValid(BufferBytes, RowAddress - BaseAddress, Pitch, Layout.Dimensions))
+		!IsFrameBufferRangeValid(BufferBytes, RowAddress - BaseAddress, Pitch, Layout.FrameSize))
 	{
 		OutError = TEXT("The decoded frame buffer is too small for its layout.");
 		return false;
 	}
 
+	// The whole buffer was range-checked above, and the aperture lies inside it, so every row read here is in bounds.
+	Scanline += static_cast<int64>(Pitch) * Layout.ApertureOffset.Y + static_cast<int64>(Layout.ApertureOffset.X) * 4;
+	const int32 ApertureRowBytes = Layout.Dimensions.X * 4;
 	OutImage.Init(Layout.Dimensions.X, Layout.Dimensions.Y, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
 	const bool bNeedsOpaqueAlpha = !(Layout.bNativeHasAlpha && Layout.Subtype == MFVideoFormat_ARGB32);
 	uint8* DestRow = OutImage.RawData.GetData();
 	for (int32 Row = 0; Row < Layout.Dimensions.Y; ++Row)
 	{
-		FMemory::Memcpy(DestRow, Scanline, RowBytes);
+		FMemory::Memcpy(DestRow, Scanline, ApertureRowBytes);
 		if (bNeedsOpaqueAlpha)
 		{
-			for (int32 Alpha = 3; Alpha < RowBytes; Alpha += 4)
+			for (int32 Alpha = 3; Alpha < ApertureRowBytes; Alpha += 4)
 			{
 				DestRow[Alpha] = 0xFF;
 			}
 		}
-		DestRow += RowBytes;
+		DestRow += ApertureRowBytes;
 		if (Row + 1 < Layout.Dimensions.Y)
 		{
 			Scanline += Pitch;
@@ -936,26 +1032,45 @@ bool CopyVideoSampleForTesting(
 	FImage& OutImage,
 	FString& OutError)
 {
+	return CopyVideoSampleForTesting(Sample, Dimensions, Stride, FIntPoint::ZeroValue, Dimensions, OutImage, OutError);
+}
+
+bool CopyVideoSampleForTesting(
+	IMFSample& Sample,
+	FIntPoint Dimensions,
+	int32 Stride,
+	FIntPoint ApertureOffset,
+	FIntPoint ApertureSize,
+	FImage& OutImage,
+	FString& OutError)
+{
 	FWindowsVideoFrameReader::FOutputLayout Layout;
-	Layout.Dimensions = Dimensions;
+	Layout.FrameSize = Dimensions;
+	Layout.ApertureOffset = ApertureOffset;
+	Layout.Dimensions = ApertureSize;
 	Layout.Stride = Stride;
 	Layout.Subtype = MFVideoFormat_RGB32;
 	FWindowsVideoFrameReader Reader;
 	return Reader.CopySampleToImage(Sample, Layout, OutImage, OutError);
 }
+
+bool GetMinimumDisplayApertureForTesting(IMFMediaType& Type, FIntPoint FrameSize, FIntPoint& OutOffset, FIntPoint& OutSize)
+{
+	return GetVideoAreaInFrame(Type, MF_MT_MINIMUM_DISPLAY_APERTURE, FrameSize, OutOffset, OutSize);
+}
 #endif
 
-} // namespace UE::MediaToolset::Private
+} // namespace UE::MediaToolsetVideo
 
 #else // MEDIATOOLSET_WITH_MEDIA_FOUNDATION
 
-namespace UE::MediaToolset::Private
+namespace UE::MediaToolsetVideo
 {
 TUniquePtr<IVideoFrameReader> IVideoFrameReader::Create()
 {
 	return nullptr;
 }
 
-} // namespace UE::MediaToolset::Private
+} // namespace UE::MediaToolsetVideo
 
 #endif // MEDIATOOLSET_WITH_MEDIA_FOUNDATION
