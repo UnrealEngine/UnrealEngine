@@ -6,7 +6,6 @@ public class NessEngine : ModuleRules
 {
 	public NessEngine(ReadOnlyTargetRules Target) : base(Target)
 	{
-		CppStandard = CppStandardVersion.Cpp20;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

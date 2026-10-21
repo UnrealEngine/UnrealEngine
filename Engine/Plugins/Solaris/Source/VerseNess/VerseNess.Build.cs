@@ -8,8 +8,6 @@ public class VerseNess : ModuleRules
 	{
 		bTreatAsEngineModule = true;
 
-		CppStandard = CppStandardVersion.Cpp20;
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

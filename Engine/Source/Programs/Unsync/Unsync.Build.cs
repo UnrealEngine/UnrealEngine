@@ -7,7 +7,6 @@ public class Unsync : ModuleRules
 {
 	public Unsync(ReadOnlyTargetRules Target) : base(Target)
 	{
-		CppStandard = CppStandardVersion.Cpp20;
 		bUseUnity = false;
 		bEnableExceptions = true;
 		bUseRTTI = true; // Needed by CLI11 library

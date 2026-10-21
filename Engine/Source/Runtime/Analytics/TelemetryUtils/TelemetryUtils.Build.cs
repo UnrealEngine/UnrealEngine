@@ -13,7 +13,6 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
-			CppStandard = CppStandardVersion.Cpp20;
 		}
 	}
 }

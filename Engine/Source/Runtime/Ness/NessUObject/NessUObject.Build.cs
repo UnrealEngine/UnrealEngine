@@ -11,8 +11,6 @@ public class NessUObject : ModuleRules
 
 		bForceIncludeTestsFolder = true;
 
-		CppStandard = CppStandardVersion.Cpp20;
-
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(

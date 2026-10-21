@@ -9,8 +9,6 @@ public class NessCore : ModuleRules
 	{
 		bForceIncludeTestsFolder = true;
 
-		CppStandard = CppStandardVersion.Cpp20;
-
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(
