@@ -127,7 +127,7 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
-	UE_DEPRECATED(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
 	UE_API virtual void GetSelectionPreviewForRaycast(
 		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
