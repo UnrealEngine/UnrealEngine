@@ -18,6 +18,3 @@ dotnet_diagnostic.CA1014.severity = warning
 # CA1051: Do not declare visible instance fields
 #@TODO Fix and remove to use the warning from Shared.globalconfig
 dotnet_diagnostic.CA1051.severity = none
-
-# CA1311: Specify a culture or use an invariant version
-dotnet_diagnostic.CA1311.severity = warning

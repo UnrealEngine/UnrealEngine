@@ -524,7 +524,9 @@ namespace EpicGames.ProjectStore
 		static string SanitizeBucketValue(string s)
 		{
 			// bucket components are lower cased
-			s = s.ToLower();
+#pragma warning disable CA1308 // Normalize strings to uppercase
+			s = s.ToLowerInvariant();
+#pragma warning restore CA1308
 			// trim starting + and then replace any + and . with -
 			s = s.TrimStart('+');
 			s = s.Replace("+", "-", StringComparison.OrdinalIgnoreCase);

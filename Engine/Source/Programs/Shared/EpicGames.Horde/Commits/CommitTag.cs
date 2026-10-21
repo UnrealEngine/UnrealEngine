@@ -131,7 +131,9 @@ namespace EpicGames.Horde.Commits
 				PresubmitTag = PreflightRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
 				TestTag = TestsRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
 				ReviewTag = ReviewRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
-				VirtualizedTag = Virtualized().Match(description).Groups[0].PresenceOf().ToString().ToLower()
+#pragma warning disable CA1308 // Normalize strings to uppercase - the tag value is a lower case true or false
+				VirtualizedTag = Virtualized().Match(description).Groups[0].PresenceOf().ToString().ToLowerInvariant()
+#pragma warning restore CA1308
 			};
 		}
 	}

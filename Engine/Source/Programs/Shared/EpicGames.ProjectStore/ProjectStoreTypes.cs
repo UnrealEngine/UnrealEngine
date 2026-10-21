@@ -201,7 +201,9 @@ namespace EpicGames.ProjectStore
 
 		private class LowerCaseNamingPolicy : JsonNamingPolicy
 		{
-			public override string ConvertName(string name) => name.ToLower();
+#pragma warning disable CA1308 // Normalize strings to uppercase - the naming policy is to lower case names
+			public override string ConvertName(string name) => name.ToLowerInvariant();
+#pragma warning restore CA1308
 		}
 
 		/// <summary>
@@ -1127,7 +1129,9 @@ namespace EpicGames.ProjectStore
 					&& b[0].Equals(project, StringComparison.OrdinalIgnoreCase)
 					&& b[1].Equals("oplog", StringComparison.OrdinalIgnoreCase)
 					&& b[2].Equals(branch, StringComparison.OrdinalIgnoreCase))
-				.Select(b => b[3].ToLower())];
+#pragma warning disable CA1308 // Normalize strings to uppercase - platforms are returned in lower case
+				.Select(b => b[3].ToLowerInvariant())];
+#pragma warning restore CA1308
 		}
 
 		private List<UnrealCloudDDCBuildData> QueryBuilds(string branch, string project, string platform, string runtime, int changelist = 0)

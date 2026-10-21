@@ -23,7 +23,7 @@ namespace EpicGames.Core
 				string fullName = info.FullName;
 				if (fullName.Length >= 2 && (fullName[0] >= 'a' && fullName[0] <= 'z') && fullName[1] == ':')
 				{
-					return new DirectoryInfo(Char.ToUpper(fullName[0]) + fullName.Substring(1));
+					return new DirectoryInfo(Char.ToUpperInvariant(fullName[0]) + fullName.Substring(1));
 				}
 				else
 				{

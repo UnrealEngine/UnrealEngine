@@ -1463,14 +1463,14 @@ namespace EpicGames.Core
 		private static string GetAutoSDKLevelForPlatform(string platformSDKRoot)
 		{
 			// the last component is the platform name
-			string platformName = Path.GetFileName(platformSDKRoot).ToUpper();
+			string platformName = Path.GetFileName(platformSDKRoot).ToUpperInvariant();
 
 			// parse the envvar
 			Dictionary<string, string> platformSpecificLevels = [];
 			string? detailedSettings = Environment.GetEnvironmentVariable("UE_AUTOSDK_SPECIFIC_LEVELS"); // "Android=PACKAGE;GDk=RuN;PS5=BUILD";
 			if (!String.IsNullOrEmpty(detailedSettings) && detailedSettings.Contains(platformName, StringComparison.InvariantCultureIgnoreCase))
 			{
-				foreach (string detail in detailedSettings.ToUpper().Split(';'))
+				foreach (string detail in detailedSettings.ToUpperInvariant().Split(';'))
 				{
 					string[] tokens = detail.Split('=');
 					// validate the level string
@@ -1491,7 +1491,7 @@ namespace EpicGames.Core
 				string? defaultLevel = Environment.GetEnvironmentVariable("UE_AUTOSDK_DEFAULT_LEVEL");
 				if (!String.IsNullOrEmpty(defaultLevel) && s_autoSDKLevels.Contains(defaultLevel, StringComparer.InvariantCultureIgnoreCase))
 				{
-					finalAutoSDKLevel = defaultLevel.ToUpper();
+					finalAutoSDKLevel = defaultLevel.ToUpperInvariant();
 				}
 			}
 
