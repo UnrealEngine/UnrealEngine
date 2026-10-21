@@ -93,6 +93,49 @@ constexpr FDynamicAttributeValueLayout MakeDynamicAttributeValueLayout(EDynamicA
 }
 
 /**
+ * Call a templated lambda, e.g. []<typename T, int N>() {...}, with the C++ value type and dimension that match Layout.
+ * @return false (without calling Func) if the layout is unknown or its dimension is not 1 to 4
+ */
+template<typename FuncType>
+bool VisitDynamicAttributeValueLayout(const FDynamicAttributeValueLayout& Layout, FuncType&& Func)
+{
+	auto VisitDimension = [&Layout, &Func]<typename AttribValueType>() -> bool
+	{
+		switch (Layout.Dimension)
+		{
+		case 1:
+			Func.template operator()<AttribValueType, 1>();
+			return true;
+		case 2:
+			Func.template operator()<AttribValueType, 2>();
+			return true;
+		case 3:
+			Func.template operator()<AttribValueType, 3>();
+			return true;
+		case 4:
+			Func.template operator()<AttribValueType, 4>();
+			return true;
+		default:
+			return false;
+		}
+	};
+
+	switch (Layout.ValueType)
+	{
+	case EDynamicAttributeValueType::Bool:
+		return VisitDimension.template operator()<bool>();
+	case EDynamicAttributeValueType::Int32:
+		return VisitDimension.template operator()<int32>();
+	case EDynamicAttributeValueType::Float:
+		return VisitDimension.template operator()<float>();
+	case EDynamicAttributeValueType::Double:
+		return VisitDimension.template operator()<double>();
+	default:
+		return false;
+	}
+}
+
+/**
 * Generic base class for change tracking of an attribute layer
 */
 template<typename ParentType>

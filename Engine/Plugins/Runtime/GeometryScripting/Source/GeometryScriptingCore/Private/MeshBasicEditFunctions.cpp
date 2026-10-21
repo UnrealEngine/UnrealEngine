@@ -160,6 +160,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribut
 	bool& bAlreadyExisted,
 	EGeometryScriptAttributeElementType ElementType,
 	EGeometryScriptAttributeDataType DataType,
+	int32 Dimension,
 	UGeometryScriptDebug* Debug)
 {
 	bAlreadyExisted = false;
@@ -174,50 +175,59 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribut
 		return TargetMesh;
 	}
 
-	// Validate the enum combination before touching the mesh
-	const bool bValidCombination =
-		(ElementType == EGeometryScriptAttributeElementType::Vertex || ElementType == EGeometryScriptAttributeElementType::Triangle) &&
-		(DataType == EGeometryScriptAttributeDataType::Int32 || DataType == EGeometryScriptAttributeDataType::Float ||
-		 DataType == EGeometryScriptAttributeDataType::Vector2 || DataType == EGeometryScriptAttributeDataType::Vector3 ||
-		 DataType == EGeometryScriptAttributeDataType::Vector4);
-	if (!bValidCombination)
+	if (Dimension < 1 || Dimension > 4)
 	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidType", "AddAttachedAttribute: unsupported ElementType/DataType combination"));
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidDimension", "AddAttachedAttribute: Dimension must be from 1 to 4"));
 		return TargetMesh;
 	}
 
-	// User attributes are float or int32 valued with 1-4 components
 	FDynamicAttributeValueLayout Layout;
-	Layout.Element = (ElementType == EGeometryScriptAttributeElementType::Triangle) ? EDynamicAttributeElement::Triangle : EDynamicAttributeElement::Vertex;
+	Layout.Dimension = Dimension;
+	switch (ElementType)
+	{
+	case EGeometryScriptAttributeElementType::Vertex:
+		Layout.Element = EDynamicAttributeElement::Vertex;
+		break;
+	case EGeometryScriptAttributeElementType::Triangle:
+		Layout.Element = EDynamicAttributeElement::Triangle;
+		break;
+	default:
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidElementType", "AddAttachedAttribute: unsupported ElementType"));
+		return TargetMesh;
+	}
 	switch (DataType)
 	{
 	case EGeometryScriptAttributeDataType::Int32:
 		Layout.ValueType = EDynamicAttributeValueType::Int32;
-		Layout.Dimension = 1;
 		break;
 	case EGeometryScriptAttributeDataType::Float:
 		Layout.ValueType = EDynamicAttributeValueType::Float;
-		Layout.Dimension = 1;
 		break;
-	case EGeometryScriptAttributeDataType::Vector2:
-		Layout.ValueType = EDynamicAttributeValueType::Float;
-		Layout.Dimension = 2;
+	case EGeometryScriptAttributeDataType::Bool:
+		Layout.ValueType = EDynamicAttributeValueType::Bool;
 		break;
-	case EGeometryScriptAttributeDataType::Vector3:
-		Layout.ValueType = EDynamicAttributeValueType::Float;
-		Layout.Dimension = 3;
+	case EGeometryScriptAttributeDataType::Double:
+		Layout.ValueType = EDynamicAttributeValueType::Double;
 		break;
-	case EGeometryScriptAttributeDataType::Vector4:
-		Layout.ValueType = EDynamicAttributeValueType::Float;
-		Layout.Dimension = 4;
-		break;
+	default:
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddAttachedAttribute_InvalidType", "AddAttachedAttribute: unsupported DataType"));
+		return TargetMesh;
 	}
 
 	// Check existence via read-only access first
-	TargetMesh->ProcessMesh([&bAlreadyExisted, AttributeName](const FDynamicMesh3& ReadMesh)
+	bool bLayoutMatches = true;
+	TargetMesh->ProcessMesh([&bAlreadyExisted, &bLayoutMatches, AttributeName, Layout](const FDynamicMesh3& ReadMesh)
 	{
-		bAlreadyExisted = ReadMesh.HasAttributes() && ReadMesh.Attributes()->FindUserAttribute(AttributeName) != nullptr;
+		const FDynamicMeshAttributeBase* Existing = ReadMesh.HasAttributes() ? ReadMesh.Attributes()->FindUserAttribute(AttributeName) : nullptr;
+		bAlreadyExisted = Existing != nullptr;
+		bLayoutMatches = !Existing || Existing->GetValueLayout() == Layout;
 	});
+	if (!bLayoutMatches)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs,
+			FText::Format(LOCTEXT("AddAttachedAttribute_LayoutMismatch", "AddAttachedAttribute: An attached attribute named '{0}' already exists with a different ElementType, DataType, or Dimension"),
+				FText::FromName(AttributeName)));
+	}
 
 	if (!bAlreadyExisted)
 	{

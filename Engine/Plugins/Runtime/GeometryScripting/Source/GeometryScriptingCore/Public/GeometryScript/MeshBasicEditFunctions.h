@@ -116,14 +116,14 @@ enum class EGeometryScriptAttributeElementType : uint8
 	Triangle = 1
 };
 
+/** Type of each value in an attached attribute */
 UENUM(BlueprintType)
 enum class EGeometryScriptAttributeDataType : uint8
 {
 	Int32 = 0,
 	Float = 1,
-	Vector2 = 2,
-	Vector3 = 3,
-	Vector4 = 4
+	Bool = 2,
+	Double = 3
 };
 
 
@@ -179,8 +179,9 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
-	 * Add a new attached attribute to the Target Mesh. If an attribute with the same name already exists,
-	 * bAlreadyExisted is set to true and no new attribute is created.
+	 * Add a new attached attribute to the Target Mesh.
+	 * If an attribute with the same name already exists, bAlreadyExisted is set to true and no new attribute is created.
+	 * An error is reported if the existing attribute has a different type.
 	 *
 	 * Note: attached attributes are not serialized when saving assets (see class-level note above).
 	 *
@@ -193,6 +194,7 @@ public:
 	 * @param bAlreadyExisted Set to true if an attribute with this name already exists
 	 * @param ElementType Whether the attribute is per-vertex or per-triangle
 	 * @param DataType The data type of the attribute values
+	 * @param Dimension Number of values per element, from 1 to 4
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Add Attached Attribute"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
@@ -202,6 +204,7 @@ public:
 		bool& bAlreadyExisted,
 		EGeometryScriptAttributeElementType ElementType = EGeometryScriptAttributeElementType::Vertex,
 		EGeometryScriptAttributeDataType DataType = EGeometryScriptAttributeDataType::Float,
+		int32 Dimension = 1,
 		UGeometryScriptDebug* Debug = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))

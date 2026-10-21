@@ -114,10 +114,10 @@ bool FGeometryScriptAttachedAttributeCrudTest::RunTest(const FString& Parameters
 	// Add one attribute of each element type
 	bool bAlreadyExisted = true;
 	UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(Mesh, "VertexFloat", bAlreadyExisted,
-		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Float, Debug);
+		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Float, 1, Debug);
 	UTEST_FALSE("VertexFloat was new", bAlreadyExisted);
 	UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(Mesh, "TriInt", bAlreadyExisted,
-		EGeometryScriptAttributeElementType::Triangle, EGeometryScriptAttributeDataType::Int32, Debug);
+		EGeometryScriptAttributeElementType::Triangle, EGeometryScriptAttributeDataType::Int32, 1, Debug);
 	UTEST_FALSE("TriInt was new", bAlreadyExisted);
 
 	UGeometryScriptLibrary_MeshQueryFunctions::GetAttachedAttributeList(Mesh, Names);
@@ -127,7 +127,7 @@ bool FGeometryScriptAttachedAttributeCrudTest::RunTest(const FString& Parameters
 
 	// Adding a duplicate reports bAlreadyExisted and does not add a second attribute
 	UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(Mesh, "VertexFloat", bAlreadyExisted,
-		EGeometryScriptAttributeElementType::Triangle, EGeometryScriptAttributeDataType::Int32, Debug);
+		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Float, 1, Debug);
 	UTEST_TRUE("Duplicate add reported bAlreadyExisted", bAlreadyExisted);
 	UGeometryScriptLibrary_MeshQueryFunctions::GetAttachedAttributeList(Mesh, Names);
 	UTEST_EQUAL("Duplicate add did not grow the list", Names.Num(), 2);
@@ -152,9 +152,13 @@ bool FGeometryScriptAttachedAttributeCrudTest::RunTest(const FString& Parameters
 
 	UTEST_EQUAL("No errors were reported on the success paths", Debug->Messages.Num(), 0);
 
-	// Error paths: rename to an existing name, rename/remove a missing attribute
+	// Error paths: add an existing name with a different type, rename to an existing name, rename/remove a missing attribute
 	UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(Mesh, "Other", bAlreadyExisted,
-		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Vector3, Debug);
+		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Float, 3, Debug);
+	AddExpectedError(TEXT("AddAttachedAttribute: An attached attribute named 'Other' already exists with a different"), EAutomationExpectedErrorFlags::Contains, 1);
+	UGeometryScriptLibrary_MeshBasicEditFunctions::AddAttachedAttribute(Mesh, "Other", bAlreadyExisted,
+		EGeometryScriptAttributeElementType::Vertex, EGeometryScriptAttributeDataType::Float, 2, Debug);
+	UTEST_TRUE("Mismatched duplicate add reported bAlreadyExisted", bAlreadyExisted);
 	AddExpectedError(TEXT("RenameAttachedAttribute: An attached attribute named 'TriInt' already exists"), EAutomationExpectedErrorFlags::Contains, 1);
 	UGeometryScriptLibrary_MeshBasicEditFunctions::RenameAttachedAttribute(Mesh, "Other", "TriInt", bFound, Debug);
 	UTEST_FALSE("Duplicate-name rename failed", bFound);
@@ -164,7 +168,7 @@ bool FGeometryScriptAttachedAttributeCrudTest::RunTest(const FString& Parameters
 	AddExpectedError(TEXT("RemoveAttachedAttribute: No attached attribute named 'NoSuchAttr'"), EAutomationExpectedErrorFlags::Contains, 1);
 	UGeometryScriptLibrary_MeshBasicEditFunctions::RemoveAttachedAttribute(Mesh, "NoSuchAttr", bFound, Debug);
 	UTEST_FALSE("Missing-attribute remove failed", bFound);
-	UTEST_EQUAL("Each failed call appended exactly one error", Debug->Messages.Num(), 3);
+	UTEST_EQUAL("Each failed call appended exactly one error", Debug->Messages.Num(), 4);
 
 	return true;
 }
