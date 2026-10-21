@@ -192,6 +192,12 @@ void FSlateTexture2DRHIRef::ResizeTexture(uint32 InWidth, uint32 InHeight)
 
 void FSlateTexture2DRHIRef::SetTextureData(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Bytes)
 {
+	// The RHI texture is missing if the update arrives after ReleaseResource (Resize can't recreate an uninitialized resource) or if the texture is 0-sized.
+	if (!ensureMsgf(IsValidRef(GetTypedResource()), TEXT("Skipping update of FSlateTexture2DRHIRef with no RHI texture (Initialized=%d, Size=%ux%u, DataSize=%d)"), IsInitialized(), Width, Height, Bytes.Num()))
+	{
+		return;
+	}
+	
 	uint32 DstStride = 0;
 	uint8* DstData = (uint8*)RHICmdList.LockTexture2D(GetTypedResource(), 0, RLM_WriteOnly, DstStride, false);
 
