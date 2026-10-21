@@ -43,6 +43,7 @@ TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace(TEXT("ControlRig.Hie
 
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMRuntimeAsset.h"
 #include "RigVMStringUtils.h"
 #include "RigVMModel/RigVMSchema.h"
@@ -11869,8 +11870,9 @@ void URigHierarchy::IntegrateParentConstraintQuat(
 TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings)
 {
 	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigControlSettings()"),
-			*NameSettings));
+	Commands.Add(FString::Printf(TEXT("%s = %s()"),
+			*NameSettings,
+			*RigVMPythonUtils::StructToPythonName(FRigControlSettings::StaticStruct())));
 
 	ERigControlType ControlType = Settings.ControlType;
 	switch(ControlType)
@@ -11896,7 +11898,8 @@ TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControl
 	TArray<FString> LimitEnabledParts;
 	for(const FRigControlLimitEnabled& LimitEnabled : Settings.LimitEnabled)
 	{
-		LimitEnabledParts.Add(FString::Printf(TEXT("unreal.RigControlLimitEnabled(%s, %s)"),
+		LimitEnabledParts.Add(FString::Printf(TEXT("%s(%s, %s)"),
+							   *RigVMPythonUtils::StructToPythonName(FRigControlLimitEnabled::StaticStruct()),
 						   LimitEnabled.bMinimum ? TrueText : FalseText,
 						   LimitEnabled.bMaximum ? TrueText : FalseText));
 	}
@@ -11949,7 +11952,9 @@ TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSetting
 	static const TCHAR* FalseText = TEXT("False");
 
 	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.ControlSettingsData()"), *InNameData));
+	Commands.Add(FString::Printf(TEXT("%s = %s()"),
+		*InNameData,
+		*RigVMPythonUtils::StructToPythonName(FControlSettingsData::StaticStruct())));
 
 	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = %s"),
 		*InNameData, *RigVMPythonUtils::StringToPythonString(InData.ShapeSettings.ShapeName.ToString())));
@@ -11976,8 +11981,9 @@ TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSetting
 TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings)
 {
 	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigConnectorSettings()"),
-			*NameSettings));
+	Commands.Add(FString::Printf(TEXT("%s = %s()"),
+			*NameSettings,
+			*RigVMPythonUtils::StructToPythonName(FRigConnectorSettings::StaticStruct())));
 
 	// no content values just yet - we are skipping the ResolvedItem here since
 	// we don't assume it is going to be resolved initially.

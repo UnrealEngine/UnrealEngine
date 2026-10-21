@@ -7,6 +7,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "IPythonScriptPlugin.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "Components/VerticalBox.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
@@ -59,12 +60,22 @@ FReply SRigVMPythonLogDetails::OnCopyPythonScriptClicked() const
 			NewName = NewName.Left(DotIndex);
 		}
 		
+		static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
+		const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
+		const UClass* AssetClass = BlueprintBeingCustomized.GetObject()->GetClass();
+		const FString SetAutoVMRecompilePythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, SetAutoVMRecompile);
+
 		TArray<FString> Commands = BlueprintBeingCustomized->GeneratePythonContextCommands(NewName, true);
-		Commands.Add(TEXT("auto_vm_recompile = asset.get_auto_vm_recompile()"));
-		Commands.Add(TEXT("asset.set_auto_vm_recompile(False)"));
+		Commands.Add(FString::Printf(TEXT("%s = %s.%s()"),
+			AutoVMRecompileVariableName,
+			AssetVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetAutoVMRecompile)));
+		Commands.Add(FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
 		Commands.Append(BlueprintBeingCustomized->GeneratePythonCommands());
-		Commands.Add(TEXT("asset.recompile_vm_if_required()"));
-		Commands.Add(TEXT("asset.set_auto_vm_recompile(auto_vm_recompile)"));
+		Commands.Add(FString::Printf(TEXT("%s.%s()"),
+			AssetVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
+		Commands.Add(FString::Printf(TEXT("%s.%s(%s)"), AssetVariableName, *SetAutoVMRecompilePythonName, AutoVMRecompileVariableName));
 		FString FullScript = FString::Join(Commands, TEXT("\n"));
 		FPlatformApplicationMisc::ClipboardCopy(*FullScript);
 	}

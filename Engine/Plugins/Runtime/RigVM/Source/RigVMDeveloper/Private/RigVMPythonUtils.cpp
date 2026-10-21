@@ -1,7 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "Internationalization/BreakIterator.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
+
+#if WITH_PYTHON
+#include "PyGenUtilAccessor.h"
+#endif
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -12,6 +19,7 @@
 #define LOCTEXT_NAMESPACE "RigVMDeveloperModule"
 
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FString RigVMPythonUtils::PythonizeName(FStringView InName, const RigVMPythonUtils::EPythonizeNameCase InNameCase)
 {
 	// Wish we could use PyGenUtil::PythonizeName, but unfortunately it's private
@@ -117,55 +125,155 @@ FString RigVMPythonUtils::PythonizeName(FStringView InName, const RigVMPythonUti
 
 	return PythonizedName;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FString RigVMPythonUtils::TransformToPythonString(const FTransform& Transform)
+#if WITH_PYTHON
+namespace RigVMPythonUtils::Private
 {
-	static constexpr TCHAR TransformFormat[] = TEXT("unreal.Transform(location=[%f,%f,%f],rotation=[%f,%f,%f],scale=[%f,%f,%f])");
-	return FString::Printf(TransformFormat,
-	                       Transform.GetLocation().X,
-	                       Transform.GetLocation().Y,
-	                       Transform.GetLocation().Z,
-	                       Transform.Rotator().Pitch,
-	                       Transform.Rotator().Yaw,
-	                       Transform.Rotator().Roll,
-	                       Transform.GetScale3D().X,
-	                       Transform.GetScale3D().Y,
-	                       Transform.GetScale3D().Z);
-}
+	/** Returns the Python name of the parameter InParameterName of the native make function of InStruct, such as location. Returns an empty name when InStruct has no native make function with such a parameter. */
+	FString MakeFunctionParameterToPythonName(const UScriptStruct* InStruct, const FName& InParameterName)
+	{
+		static const FName HasNativeMakeMetaDataKey("HasNativeMake");
+		static const FName ScriptDefaultMakeMetaDataKey("ScriptDefaultMake");
 
-FString RigVMPythonUtils::Vector2DToPythonString(const FVector2D& Vector)
-{
-	static constexpr TCHAR Vector2DFormat[] = TEXT("unreal.Vector2D(%f, %f)");
-	return FString::Printf(Vector2DFormat,
-	                       Vector.X,
-	                       Vector.Y);
-}
+		// When InStruct has ScriptDefaultMake, Python constructs InStruct from its properties and ignores HasNativeMake, so the lookup ensures
+		const FString MakeFunctionPath = InStruct->HasMetaData(ScriptDefaultMakeMetaDataKey) ? FString() : InStruct->GetMetaData(HasNativeMakeMetaDataKey);
+		const UFunction* MakeFunction = MakeFunctionPath.IsEmpty() ? nullptr : FindObject<UFunction>(nullptr, *MakeFunctionPath, EFindObjectFlags::ExactClass);
+		const FProperty* Parameter = MakeFunction ? MakeFunction->FindPropertyByName(InParameterName) : nullptr;
+		if (!ensureMsgf(Parameter, TEXT("%s has no native make function with the parameter %s"), *InStruct->GetName(), *InParameterName.ToString()))
+		{
+			return FString();
+		}
 
-FString RigVMPythonUtils::LinearColorToPythonString(const FLinearColor& Color)
-{
-	static constexpr TCHAR LinearColorFormat[] = TEXT("unreal.LinearColor(%f, %f, %f, %f)");
-	return FString::Printf(LinearColorFormat,
-	                       Color.R, Color.G, Color.B, Color.A);
+		return PyGenUtilAccessor::GetParameterPythonName(Parameter);
+	}
 }
+#endif
 
 FString RigVMPythonUtils::StringToPythonString(const FString& InString)
 {
 	return TEXT("\"") + InString.ReplaceCharWithEscapedChar() + TEXT("\"");
 }
 
+FString RigVMPythonUtils::TransformToPythonString(const FTransform& Transform)
+{
+#if WITH_PYTHON
+	const UScriptStruct* TransformStruct = TBaseStructure<FTransform>::Get();
+
+	static constexpr TCHAR TransformFormat[] = TEXT("%s(%s=[%f,%f,%f],%s=[%f,%f,%f],%s=[%f,%f,%f])");
+	return FString::Printf(TransformFormat,
+	                       *StructToPythonName(TransformStruct),
+	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Location")),
+	                       Transform.GetLocation().X,
+	                       Transform.GetLocation().Y,
+	                       Transform.GetLocation().Z,
+	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Rotation")),
+	                       Transform.Rotator().Pitch,
+	                       Transform.Rotator().Yaw,
+	                       Transform.Rotator().Roll,
+	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Scale")),
+	                       Transform.GetScale3D().X,
+	                       Transform.GetScale3D().Y,
+	                       Transform.GetScale3D().Z);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::Vector2DToPythonString(const FVector2D& Vector)
+{
+#if WITH_PYTHON
+	static constexpr TCHAR Vector2DFormat[] = TEXT("%s(%f, %f)");
+	return FString::Printf(Vector2DFormat,
+	                       *StructToPythonName(TBaseStructure<FVector2D>::Get()),
+	                       Vector.X,
+	                       Vector.Y);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::LinearColorToPythonString(const FLinearColor& Color)
+{
+#if WITH_PYTHON
+	static constexpr TCHAR LinearColorFormat[] = TEXT("%s(%f, %f, %f, %f)");
+	return FString::Printf(LinearColorFormat,
+	                       *StructToPythonName(TBaseStructure<FLinearColor>::Get()),
+	                       Color.R, Color.G, Color.B, Color.A);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::StructToPythonName(const UScriptStruct* InStruct)
+{
+#if WITH_PYTHON
+	return TEXT("unreal.") + PyGenUtilAccessor::GetStructPythonName(InStruct);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::ClassToPythonName(const UClass* InClass)
+{
+#if WITH_PYTHON
+	return TEXT("unreal.") + PyGenUtilAccessor::GetClassPythonName(InClass);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::FunctionToPythonName(const UClass* InClass, const FName& InFunctionName)
+{
+	const UFunction* Function = InClass->FindFunctionByName(InFunctionName);
+	if (!ensureMsgf(Function, TEXT("%s has no UFunction %s"), *InClass->GetName(), *InFunctionName.ToString()))
+	{
+		return FString();
+	}
+
+#if WITH_PYTHON
+	return PyGenUtilAccessor::GetFunctionPythonName(Function);
+#else
+	return FString();
+#endif
+}
+
+FString RigVMPythonUtils::PropertyToPythonName(const UStruct* InStruct, const FName& InPropertyName)
+{
+	const FProperty* Property = FindFProperty<FProperty>(InStruct, InPropertyName);
+	if (!ensureMsgf(Property, TEXT("%s has no property %s"), *InStruct->GetName(), *InPropertyName.ToString()))
+	{
+		return FString();
+	}
+
+#if WITH_PYTHON
+	return PyGenUtilAccessor::GetPropertyPythonName(Property);
+#else
+	return FString();
+#endif
+}
+
 FString RigVMPythonUtils::EnumValueToPythonString(UEnum* Enum, int64 Value)
 {
-	static constexpr TCHAR EnumPrefix[] = TEXT("E");
+#if WITH_PYTHON
+	const int32 EntryIndex = Enum->GetIndexByValue(Value);
+
+	// When Value isn't an entry of Enum, return an empty name, so the enum's own ScriptName never stands in for an entry name
+	if (EntryIndex == INDEX_NONE)
+	{
+		return FString();
+	}
+
 	static constexpr TCHAR EnumValueFormat[] = TEXT("unreal.%s.%s");
 
-	FString EnumName = Enum->GetName();
-	EnumName.RemoveFromStart(EnumPrefix, ESearchCase::CaseSensitive);
-	
 	return FString::Printf(
 		EnumValueFormat,
-		*EnumName,
-		*PythonizeName(Enum->GetNameStringByValue((int64)Value), EPythonizeNameCase::Upper)
+		*PyGenUtilAccessor::GetEnumPythonName(Enum),
+		*PyGenUtilAccessor::GetEnumEntryPythonName(Enum, EntryIndex)
 	);
+#else
+	return FString();
+#endif
 }
 
 #if WITH_EDITOR

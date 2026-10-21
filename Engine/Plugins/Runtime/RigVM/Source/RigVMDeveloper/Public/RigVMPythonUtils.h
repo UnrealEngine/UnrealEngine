@@ -17,7 +17,7 @@ class UEnum;
 namespace RigVMPythonUtils
 {
 	/** How should PythonizeName adjust the final name? */
-	enum EPythonizeNameCase : uint8
+	enum UE_DEPRECATED(5.9, "PythonizeName doesn't always produce the name Python uses. A solution should follow the PythonScriptPlugin instead.") EPythonizeNameCase : uint8
 	{
 		/** lower_snake_case */
 		Lower,
@@ -25,7 +25,10 @@ namespace RigVMPythonUtils
 		Upper,
 	};
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "PythonizeName doesn't always produce the name Python uses. A solution should follow the PythonScriptPlugin instead.")
 	RIGVMDEVELOPER_API FString PythonizeName(FStringView InName, const EPythonizeNameCase InNameCase = EPythonizeNameCase::Lower);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	RIGVMDEVELOPER_API FString TransformToPythonString(const FTransform& Transform);
 

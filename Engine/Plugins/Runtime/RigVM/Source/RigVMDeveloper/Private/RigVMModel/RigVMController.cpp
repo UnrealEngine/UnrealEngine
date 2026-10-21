@@ -27,6 +27,7 @@
 #include "Algo/Reverse.h"
 #include "Algo/Transform.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMSettings.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMDeveloperTypeUtils.h"
@@ -16526,10 +16527,12 @@ bool URigVMController::AddTagToFunctionVariant(const FName& InFunctionName, cons
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
 	
-		const FString TagPythonString = FString::Printf(TEXT("unreal.RigVMTag(name=%s, label=%s, tool_tip=%s, color=unreal.LinearColor(r=%f, g=%f, b=%f, a=%f), show_in_user_interface=%s, marks_subject_as_invalid=%s)"),
+		const FString TagPythonString = FString::Printf(TEXT("%s(name=%s, label=%s, tool_tip=%s, color=%s(r=%f, g=%f, b=%f, a=%f), show_in_user_interface=%s, marks_subject_as_invalid=%s)"),
+			*RigVMPythonUtils::StructToPythonName(FRigVMTag::StaticStruct()),
 			*RigVMPythonUtils::StringToPythonString(InTag.Name.ToString()),
 			*RigVMPythonUtils::StringToPythonString(InTag.Label),
 			*RigVMPythonUtils::StringToPythonString(InTag.ToolTip.ToString()),
+			*RigVMPythonUtils::StructToPythonName(TBaseStructure<FLinearColor>::Get()),
 			InTag.Color.R, InTag.Color.G, InTag.Color.B, InTag.Color.A,
 			(InTag.bShowInUserInterface) ? TEXT("True") : TEXT("False"),
 			(InTag.bMarksSubjectAsInvalid) ? TEXT("True") : TEXT("False"));
@@ -16758,7 +16761,8 @@ bool URigVMController::JoinFunctionVariant(const FName& InFunctionName, const FG
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
-			FString::Printf(TEXT("guid = unreal.Guid()")));
+			FString::Printf(TEXT("guid = %s()"),
+				*RigVMPythonUtils::StructToPythonName(TBaseStructure<FGuid>::Get())));
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
 			FString::Printf(TEXT("guid.import_text(\"%s\")"), *Variant.Guid.ToString()));
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 

@@ -8,6 +8,7 @@
 
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #endif
 
 namespace UE::ControlRig::Private
@@ -469,7 +470,8 @@ void FRigElementKey::Load(FArchive& Ar)
 FString FRigElementKey::ToPythonString() const
 {
 #if WITH_EDITOR
-	return FString::Printf(TEXT("unreal.RigElementKey(type=%s, name='%s')"),
+	return FString::Printf(TEXT("%s(type=%s, name='%s')"),
+		*RigVMPythonUtils::StructToPythonName(FRigElementKey::StaticStruct()),
 		*RigVMPythonUtils::EnumValueToPythonString<ERigElementType>((int64)Type),
 		*Name.ToString());
 #else
@@ -534,7 +536,8 @@ bool FRigComponentKey::IsValid() const
 FString FRigComponentKey::ToPythonString() const
 {
 #if WITH_EDITOR
-	return FString::Printf(TEXT("unreal.RigComponentKey(element_key=%s, name='%s')"),
+	return FString::Printf(TEXT("%s(element_key=%s, name='%s')"),
+		*RigVMPythonUtils::StructToPythonName(FRigComponentKey::StaticStruct()),
 		*ElementKey.ToPythonString(),
 		*Name.ToString());
 #else

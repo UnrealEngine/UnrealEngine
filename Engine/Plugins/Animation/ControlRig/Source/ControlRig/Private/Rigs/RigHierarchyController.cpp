@@ -17,6 +17,7 @@
 #include "Styling/AppStyle.h"
 #include "ScopedTransaction.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #endif
 
 #include "Algo/Count.h"
@@ -3087,8 +3088,8 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);
 	
 	// AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent);
-	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_component(unreal.%s, '%s', %s, %s)"),
-		*Component->GetScriptStruct()->GetName(),
+	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_component(%s, '%s', %s, %s)"),
+		*RigVMPythonUtils::StructToPythonName(Component->GetScriptStruct()),
 		*Component->GetName(),
 		*ElementKeyStr,
 		*RigVMPythonUtils::StringToPythonString(ContentStr)
@@ -4390,8 +4391,9 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
 			ArrayStr += TEXT("]");
 
 			RigVMPythonUtils::Print(PageTitle,
-				FString::Printf(TEXT("hierarchy_controller.mirror_elements(%s, unreal.RigMirrorSettings(%s, %s, %s, %s), %s)"),
+				FString::Printf(TEXT("hierarchy_controller.mirror_elements(%s, %s(%s, %s, %s, %s), %s)"),
 				*ArrayStr,
+				*RigVMPythonUtils::StructToPythonName(FRigVMMirrorSettings::StaticStruct()),
 				*RigVMPythonUtils::EnumValueToPythonString<EAxis::Type>((int64)InSettings.MirrorAxis.GetValue()),
 				*RigVMPythonUtils::EnumValueToPythonString<EAxis::Type>((int64)InSettings.AxisToFlip.GetValue()),
 				*RigVMPythonUtils::StringToPythonString(InSettings.SearchString),
