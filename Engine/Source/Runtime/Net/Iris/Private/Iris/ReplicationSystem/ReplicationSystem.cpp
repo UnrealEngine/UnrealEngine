@@ -2399,9 +2399,26 @@ float UReplicationSystem::GetCullDistance(FNetRefHandle Handle, float DefaultVal
 void UReplicationSystem::ReportProtocolMismatch(uint64 NetRefHandleId, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes)
 {
 	using namespace UE::Net::Private;
+
+	// The id is remote input and MakeNetRefHandle checks that it fits in a handle.
+	if (NetRefHandleId > FNetRefHandle::MaxId)
+	{
+		UE_LOGF(LogIris, Verbose, "ReportProtocolMismatch: Ignoring report with out of range NetRefHandleId:%" UINT64_FMT " from ConnectionId:%u.", NetRefHandleId, ConnectionId);
+		return;
+	}
+
+	// Decoding and diffing client CDO state is expensive, so a malicious client must not be able to trigger it repeatedly.
+	FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	FReplicationConnection* Connection = Connections.IsValidConnection(ConnectionId) ? Connections.GetConnection(ConnectionId) : nullptr;
+	const bool bAcceptCDOState = Connection && !ClientCDOStateBytes.IsEmpty() && !Connection->bHasReceivedProtocolMismatchCDOState;
+	if (bAcceptCDOState)
+	{
+		Connection->bHasReceivedProtocolMismatchCDOState = true;
+	}
+
 	const FNetRefHandle NetRefHandle = FNetRefHandleManager::MakeNetRefHandle(NetRefHandleId, GetId());
 
-	Impl->ReplicationSystemInternal.GetReplicationBridge()->OnProtocolMismatchReported(NetRefHandle, ConnectionId, ClientCDOStateBytes);
+	Impl->ReplicationSystemInternal.GetReplicationBridge()->OnProtocolMismatchReported(NetRefHandle, ConnectionId, bAcceptCDOState ? ClientCDOStateBytes : TArray<uint8>());
 }
 
 void UReplicationSystem::ReportErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, uint64 NetRefHandleId, uint32 ConnectionId, const TArray<uint64>& ExtraNetRefHandles, const FString& DiagnosticMessage)

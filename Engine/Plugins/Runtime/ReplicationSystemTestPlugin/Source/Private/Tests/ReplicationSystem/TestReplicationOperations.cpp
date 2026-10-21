@@ -4,6 +4,7 @@
 #include "ReplicationSystemTestFixture.h"
 
 #include "Iris/ReplicationSystem/ChangeMaskUtil.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
@@ -14,6 +15,7 @@
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace UE::Net::Private
 {
@@ -823,6 +825,178 @@ UE_NET_TEST_FIXTURE(FTestReplicationOperationsFixture, DeprecatedPollReplicatedS
 	VerifyAs<int32>(1, State, 0);
 
 	ReplicationBridge->EndReplication(TestObject);
+}
+
+static FDebugCDOState MakeDebugCDOTestState(int32 MemberDepth)
+{
+	FDebugCDOState State;
+	FDebugCDOFragmentState& Fragment = State.Fragments.AddDefaulted_GetRef();
+	Fragment.Functions.AddDefaulted();
+	TArray<FDebugCDOMemberState>* Members = &Fragment.Members;
+	for (int32 Depth = 0; Depth < MemberDepth; ++Depth)
+	{
+		Members = &Members->AddDefaulted_GetRef().SubMembers;
+	}
+	return State;
+}
+
+UE_NET_TEST(DebugCDOState, RoundTrip)
+{
+	FDebugCDOState State = MakeDebugCDOTestState(2);
+	FDebugCDOFragmentState& Fragment = State.Fragments[0];
+	Fragment.Name = TEXT("Fragment");
+	Fragment.DescriptorId = 123;
+	Fragment.DefaultStateHash = 456;
+	Fragment.Members[0].Name = TEXT("Member");
+	Fragment.Members[0].SerializerName = TEXT("StructNetSerializer");
+	Fragment.Members[0].Hash = 789;
+	Fragment.Members[0].SubMembers[0].Name = TEXT("Unicode \u65E5\u672C");
+	Fragment.Members[0].SubMembers[0].SerializerName = TEXT("IntNetSerializer");
+	Fragment.Members[0].SubMembers[0].Hash = 42;
+	Fragment.Functions[0].Name = TEXT("Function");
+	Fragment.Functions[0].DescriptorId = 987;
+	State.Fragments.AddDefaulted();
+
+	const TArray<uint8> Bytes = FReplicationInstanceOperations::SerializeInternalDefaultState(State);
+	FDebugCDOState DecodedState;
+	UE_NET_ASSERT_TRUE(FReplicationInstanceOperations::DeserializeInternalDefaultState(Bytes, DecodedState));
+	UE_NET_ASSERT_TRUE(Bytes == FReplicationInstanceOperations::SerializeInternalDefaultState(DecodedState));
+
+	FDebugCDOState EmptyState;
+	UE_NET_ASSERT_TRUE(FReplicationInstanceOperations::DeserializeInternalDefaultState(FReplicationInstanceOperations::SerializeInternalDefaultState(EmptyState), DecodedState));
+	UE_NET_ASSERT_EQ(DecodedState.Fragments.Num(), 0);
+}
+
+UE_NET_TEST(DebugCDOState, RejectsTruncationWithoutChangingOutput)
+{
+	FDebugCDOState State = MakeDebugCDOTestState(2);
+	State.Fragments[0].Name = TEXT("Fragment");
+	State.Fragments[0].Members[0].Name = TEXT("Unicode \u65E5\u672C");
+	const TArray<uint8> Bytes = FReplicationInstanceOperations::SerializeInternalDefaultState(State);
+	FDebugCDOState DecodedState;
+	DecodedState.Fragments.AddDefaulted_GetRef().Name = TEXT("Unchanged");
+	for (int32 Length = 0; Length < Bytes.Num(); ++Length)
+	{
+		const TArray<uint8> TruncatedBytes(Bytes.GetData(), Length);
+		UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(TruncatedBytes, DecodedState));
+		UE_NET_ASSERT_EQ(DecodedState.Fragments.Num(), 1);
+		UE_NET_ASSERT_EQ(DecodedState.Fragments[0].Name, FString(TEXT("Unchanged")));
+	}
+}
+
+UE_NET_TEST(DebugCDOState, RejectsCountOnlyPayloadsBeforeAllocating)
+{
+	for (int32 Count : {MIN_int32, -1, 1, 1024, MAX_int32})
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		Writer << Count;
+		FDebugCDOState DecodedState;
+		UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(Bytes, DecodedState));
+		UE_NET_ASSERT_EQ(DecodedState.Fragments.GetAllocatedSize(), 0U);
+	}
+}
+
+UE_NET_TEST(DebugCDOState, RejectsInvalidNestedCounts)
+{
+	// Wire layout: one fragment, one member with one submember, and one function; all strings empty.
+	FDebugCDOState State = MakeDebugCDOTestState(2);
+	const TArray<uint8> ValidBytes = FReplicationInstanceOperations::SerializeInternalDefaultState(State);
+	UE_NET_ASSERT_EQ(ValidBytes.Num(), 84);
+	for (int32 Offset : {0, 24, 44, 64, 68}) // Fragments, members, submembers (twice), functions.
+	{
+		for (int32 Count : {-1, 2, MAX_int32})
+		{
+			TArray<uint8> Bytes = ValidBytes;
+			FMemoryWriter Writer(Bytes);
+			Writer.Seek(Offset);
+			Writer << Count;
+			FDebugCDOState DecodedState;
+			UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(Bytes, DecodedState));
+			UE_NET_ASSERT_EQ(DecodedState.Fragments.GetAllocatedSize(), 0U);
+		}
+	}
+}
+
+UE_NET_TEST(DebugCDOState, RejectsInvalidStringLengths)
+{
+	FDebugCDOState State = MakeDebugCDOTestState(2);
+	const TArray<uint8> ValidBytes = FReplicationInstanceOperations::SerializeInternalDefaultState(State);
+	UE_NET_ASSERT_EQ(ValidBytes.Num(), 84);
+	for (int32 Offset : {4, 28, 32, 48, 52, 72}) // Fragment, member names/serializers, function.
+	{
+		for (int32 Length : {MIN_int32, -MAX_int32, MAX_int32})
+		{
+			TArray<uint8> Bytes = ValidBytes;
+			FMemoryWriter Writer(Bytes);
+			Writer.Seek(Offset);
+			Writer << Length;
+			FDebugCDOState DecodedState;
+			UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(Bytes, DecodedState));
+			UE_NET_ASSERT_EQ(DecodedState.Fragments.GetAllocatedSize(), 0U);
+		}
+	}
+}
+
+UE_NET_TEST(DebugCDOState, LimitsMemberNesting)
+{
+	FDebugCDOState State = MakeDebugCDOTestState(64);
+	FDebugCDOState DecodedState;
+	UE_NET_ASSERT_TRUE(FReplicationInstanceOperations::DeserializeInternalDefaultState(FReplicationInstanceOperations::SerializeInternalDefaultState(State), DecodedState));
+	State = MakeDebugCDOTestState(65);
+	DecodedState.Fragments.Empty();
+	UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(FReplicationInstanceOperations::SerializeInternalDefaultState(State), DecodedState));
+	UE_NET_ASSERT_EQ(DecodedState.Fragments.GetAllocatedSize(), 0U);
+}
+
+UE_NET_TEST(DebugCDOState, RejectsTrailingBytes)
+{
+	FDebugCDOState State = MakeDebugCDOTestState(0);
+	TArray<uint8> Bytes = FReplicationInstanceOperations::SerializeInternalDefaultState(State);
+	Bytes.Add(0);
+	FDebugCDOState DecodedState;
+	UE_NET_ASSERT_FALSE(FReplicationInstanceOperations::DeserializeInternalDefaultState(Bytes, DecodedState));
+	UE_NET_ASSERT_EQ(DecodedState.Fragments.GetAllocatedSize(), 0U);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ProtocolMismatchCDOStateIsForwardedOncePerConnection)
+{
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(1, 0);
+	FReplicationSystemTestClient* Client = CreateClient();
+	FReplicationSystemTestClient* OtherClient = CreateClient();
+	const uint64 HandleId = ServerObject->NetRefHandle.GetId();
+	const TArray<uint8> CDOStateBytes = {1, 2, 3};
+	const TArray<int32>& ReportedByteCounts = Server->ReplicationBridge->ReportedProtocolMismatchCDOStateByteCounts;
+
+	Server->ReplicationSystem->ReportProtocolMismatch(HandleId, Client->ConnectionIdOnServer, CDOStateBytes);
+	Server->ReplicationSystem->ReportProtocolMismatch(HandleId, Client->ConnectionIdOnServer, CDOStateBytes);
+	Server->ReplicationSystem->ReportProtocolMismatch(HandleId, OtherClient->ConnectionIdOnServer, CDOStateBytes);
+
+	// Later payloads from the same connection still report the mismatch, just without the CDO state.
+	UE_NET_ASSERT_EQ(ReportedByteCounts.Num(), 3);
+	UE_NET_ASSERT_EQ(ReportedByteCounts[0], CDOStateBytes.Num());
+	UE_NET_ASSERT_EQ(ReportedByteCounts[1], 0);
+	UE_NET_ASSERT_EQ(ReportedByteCounts[2], CDOStateBytes.Num());
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, ProtocolMismatchWithOutOfRangeNetRefHandleIdIsIgnored)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	const TArray<uint8> CDOStateBytes = {1, 2, 3};
+	const TArray<int32>& ReportedByteCounts = Server->ReplicationBridge->ReportedProtocolMismatchCDOStateByteCounts;
+
+	// Ids that don't fit in a handle would fail the check in MakeNetRefHandle. With a 63-bit serial every id fits.
+	if constexpr (FNetRefHandle::MaxId < MAX_uint64)
+	{
+		Server->ReplicationSystem->ReportProtocolMismatch(FNetRefHandle::MaxId + 1, Client->ConnectionIdOnServer, CDOStateBytes);
+		Server->ReplicationSystem->ReportProtocolMismatch(MAX_uint64, Client->ConnectionIdOnServer, CDOStateBytes);
+		UE_NET_ASSERT_EQ(ReportedByteCounts.Num(), 0);
+	}
+
+	// Ignored reports must not use up the connection's CDO state allowance.
+	Server->ReplicationSystem->ReportProtocolMismatch(FNetRefHandle::MaxId, Client->ConnectionIdOnServer, CDOStateBytes);
+	UE_NET_ASSERT_EQ(ReportedByteCounts.Num(), 1);
+	UE_NET_ASSERT_EQ(ReportedByteCounts[0], CDOStateBytes.Num());
 }
 
 }

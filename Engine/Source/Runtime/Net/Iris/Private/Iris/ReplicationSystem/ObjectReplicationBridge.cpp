@@ -123,7 +123,7 @@ static int32 MaxCDOStateBytesOnProtocolMismatch = 64 * 1024;
 static FAutoConsoleVariableRef CVarMaxCDOStateBytesOnProtocolMismatch(
 	TEXT("net.Iris.MaxCDOStateBytesOnProtocolMismatch"),
 	MaxCDOStateBytesOnProtocolMismatch,
-	TEXT("Max byte size of the client-sent CDO state payload on protocol mismatch. Payloads above this fall back to logging locally + sending the plain mismatch message.")
+	TEXT("Max byte size of sent or received client CDO state on protocol mismatch. Larger payloads fall back to non-diff mismatch logging.")
 );
 
 static bool bRemoveDestructionInfoIfRestartingReplication = true;
@@ -3447,9 +3447,9 @@ void UObjectReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 			Fragments.Emplace(MoveTemp(FragmentInfo));
 		}
 
-		// Only build the structured ServerCDOState when the client sent its CDO state, so we can diff them.
+		// Only build the structured ServerCDOState when the client sent its CDO state within the receive limit.
 		// Otherwise fall back to the legacy text dump inside RemoteProtocolMismatchDetected.
-		const bool bWantDiff = ClientCDOStateBytes.Num() > 0;
+		const bool bWantDiff = ClientCDOStateBytes.Num() > 0 && ClientCDOStateBytes.Num() <= MaxCDOStateBytesOnProtocolMismatch;
 		UE::Net::Private::FDebugCDOState ServerCDOState;
 		UE::Net::Private::ObjectBridgeDebugging::RemoteProtocolMismatchDetected(ArchetypesAlreadyPrinted, ReplicationSystem, ConnectionId, Fragments, ObjArchetype, ObjInstance, bWantDiff ? &ServerCDOState : nullptr);
 

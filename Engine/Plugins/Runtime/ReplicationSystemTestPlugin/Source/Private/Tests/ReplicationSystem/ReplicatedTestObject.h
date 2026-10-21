@@ -766,6 +766,14 @@ public:
 	// Errors reported to the remote end via SendErrorWithNetRefHandle, recorded so tests can verify what was or wasn't sent.
 	TArray<UE::Net::ENetRefHandleError> SentNetRefHandleErrors;
 
+	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<uint8>& ClientCDOStateBytes) override
+	{
+		ReportedProtocolMismatchCDOStateByteCounts.Add(ClientCDOStateBytes.Num());
+	}
+
+	// Size of the CDO state forwarded with each protocol mismatch report that reached the bridge, recorded so tests can verify filtering.
+	TArray<int32> ReportedProtocolMismatchCDOStateByteCounts;
+
 	// Scope to suppress ensure when testing instantiation failure on clients
 	class FSuppressCreateInstanceFailedEnsureScope
 	{

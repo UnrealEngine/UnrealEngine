@@ -1104,14 +1104,124 @@ TArray<uint8> FReplicationInstanceOperations::SerializeInternalDefaultState(Priv
 	return Bytes;
 }
 
+namespace
+{
+
+// Used to validate CDO state received on the server before any allocations are made based on its contents.
+class FDebugCDOStateValidator
+{
+public:
+	explicit FDebugCDOStateValidator(const TArray<uint8>& Bytes) : Ar(Bytes) {}
+
+	bool Validate()
+	{
+		// String length, descriptor id, default-state hash, member count, function count.
+		constexpr int32 MinFragmentBytes = 3 * sizeof(int32) + 2 * sizeof(uint64);
+		int32 FragmentCount;
+		if (!ReadCount(MinFragmentBytes, FragmentCount))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < FragmentCount; ++Index)
+		{
+			if (!ReadString() || !Skip(2 * sizeof(uint64)) || !ReadMembers(1) || !ReadFunctions())
+			{
+				return false;
+			}
+		}
+		return Ar.AtEnd();
+	}
+
+private:
+	bool ReadCount(int32 MinElementBytes, int32& OutCount)
+	{
+		OutCount = 0;
+		Ar << OutCount;
+		return !Ar.IsError() && OutCount >= 0 && OutCount <= (Ar.TotalSize() - Ar.Tell()) / MinElementBytes;
+	}
+
+	bool Skip(int64 ByteCount)
+	{
+		if (ByteCount > Ar.TotalSize() - Ar.Tell())
+		{
+			return false;
+		}
+		Ar.Seek(Ar.Tell() + ByteCount);
+		return true;
+	}
+
+	bool ReadString()
+	{
+		int32 Length = 0;
+		Ar << Length;
+		if (Ar.IsError() || Length == MIN_int32)
+		{
+			return false;
+		}
+		// FString uses positive lengths for ANSI and negative lengths for UTF-16, including the terminator.
+		return Skip(Length < 0 ? -int64(Length) * int64(sizeof(UCS2CHAR)) : int64(Length));
+	}
+
+	bool ReadMembers(uint32 Depth)
+	{
+		constexpr uint32 MaxMemberDepth = 64;
+		// Two string lengths, hash, submember count.
+		constexpr int32 MinMemberBytes = 3 * sizeof(int32) + sizeof(uint64);
+		int32 MemberCount;
+		if (!ReadCount(MinMemberBytes, MemberCount) || (MemberCount > 0 && Depth > MaxMemberDepth))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < MemberCount; ++Index)
+		{
+			if (!ReadString() || !ReadString() || !Skip(sizeof(uint64)) || !ReadMembers(Depth + 1))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ReadFunctions()
+	{
+		// String length and descriptor id.
+		constexpr int32 MinFunctionBytes = sizeof(int32) + sizeof(uint64);
+		int32 FunctionCount;
+		if (!ReadCount(MinFunctionBytes, FunctionCount))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < FunctionCount; ++Index)
+		{
+			if (!ReadString() || !Skip(sizeof(uint64)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FMemoryReader Ar;
+};
+
+}
+
 bool FReplicationInstanceOperations::DeserializeInternalDefaultState(const TArray<uint8>& Bytes, Private::FDebugCDOState& OutState)
 {
+	// Validate the bytes before we do any allocations in FMemoryReader to protect against malicious clients.
+	if (!FDebugCDOStateValidator(Bytes).Validate())
+	{
+		return false;
+	}
+
+	Private::FDebugCDOState State;
 	FMemoryReader Ar(Bytes);
-	Ar << OutState;
+	Ar << State;
 	if (Ar.IsError())
 	{
 		return false;
 	}
+	OutState = MoveTemp(State);
 	return true;
 }
 
@@ -1139,7 +1249,8 @@ static void DiffDescriptorMembers(const TArray<Private::FDebugCDOMemberState>& C
 		}
 		else
 		{
-			MatchedServerMembers.Add(ClientMember.Name);
+			bool bIsServerMemberAlreadyMatched = false;
+			MatchedServerMembers.Add(ClientMember.Name, &bIsServerMemberAlreadyMatched);
 			const Private::FDebugCDOMemberState& ServerMember = **ServerMemberPtr;
 
 			const bool bClientIsLeaf = !ClientMember.SerializerName.IsEmpty();
@@ -1158,7 +1269,11 @@ static void DiffDescriptorMembers(const TArray<Private::FDebugCDOMemberState>& C
 			else if (!bClientIsLeaf && !bServerIsLeaf)
 			{
 				// Struct member — recurse into sub-members
-				DiffDescriptorMembers(ClientMember.SubMembers, ServerMember.SubMembers, DiffBuilder, Indent + 2);
+				// Recurse once per server member so repeated client names cannot repeat its server-only output.
+				if (!bIsServerMemberAlreadyMatched)
+				{
+					DiffDescriptorMembers(ClientMember.SubMembers, ServerMember.SubMembers, DiffBuilder, Indent + 2);
+				}
 			}
 			else
 			{
@@ -1244,7 +1359,13 @@ void FReplicationInstanceOperations::DiffAndLogInternalDefaultState(const Privat
 	TSet<FString> ProcessedFragments;
 	for (const Private::FDebugCDOFragmentState& ClientFrag : ClientState.Fragments)
 	{
-		ProcessedFragments.Add(ClientFrag.Name);
+		// Diff each fragment name once. Repeated client fragments would otherwise repeat the full server-only member and function output per copy.
+		bool bIsAlreadyProcessed = false;
+		ProcessedFragments.Add(ClientFrag.Name, &bIsAlreadyProcessed);
+		if (bIsAlreadyProcessed)
+		{
+			continue;
+		}
 		const Private::FDebugCDOFragmentState** ServerFragPtr = ServerFragmentsByName.Find(ClientFrag.Name);
 
 		if (!ServerFragPtr)

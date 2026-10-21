@@ -33,6 +33,7 @@ struct FReplicationConnection
 	ENetConnectionTraits NetConnectionTraits = {};
 	bool bIsClosing = false; // Should be set when a connection starts the graceful close process to finish flushing reliable data
 	bool bIsFromProxy = false; // Set when the remote endpoint of the connection is a proxy
+	bool bHasReceivedProtocolMismatchCDOState = false; // Set once the remote has sent CDO state for a protocol mismatch, which clients only send once
 };
 
 class FReplicationConnections

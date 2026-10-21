@@ -43,6 +43,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 
+#include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemStats.h"
 
 #include "Net/DataBunch.h"
@@ -135,6 +136,25 @@ bool ShouldIncludeRootObjectInLevelGroups(const UObject* RootObject)
 	// Never filter out PlayerControllers based on level as they are required for travel.
 	// Preserves the special case for PlayerControllers from UNetDriver::IsLevelInitializedForActor.
 	return !RootObject->IsA<APlayerController>();
+}
+
+/** Largest CDO state that fits in an NMT_IrisProtocolMismatchWithCDOState bunch. SendBunch drops bunches over the partial bunch limit. */
+int32 GetMaxProtocolMismatchCDOStateBytes(const UNetConnection* Connection)
+{
+	if (Connection->IsUnlimitedBunchSizeAllowed())
+	{
+		return MAX_int32;
+	}
+
+	static const IConsoleVariable* CVarMaxConstructedPartialBunchSizeBytes = IConsoleManager::Get().FindConsoleVariable(TEXT("net.MaxConstructedPartialBunchSizeBytes"));
+	if (!CVarMaxConstructedPartialBunchSizeBytes)
+	{
+		return 0;
+	}
+
+	// Message type, NetRefHandle id and array count precede the CDO state.
+	constexpr int32 MessageHeaderBytes = sizeof(uint8) + sizeof(uint64) + sizeof(int32);
+	return CVarMaxConstructedPartialBunchSizeBytes->GetInt() - MessageHeaderBytes;
 }
 
 } // end namespace UE::Net::Private
@@ -1194,7 +1214,16 @@ void UEngineReplicationBridge::OnProtocolMismatchDetected(FNetRefHandle ObjectHa
 	{
 		uint64 RawHandleId = ObjectHandle.GetId();
 
-		if (!bProtocolMismatchMessageSent && CDOStateBytes.Num() > 0)
+		const int32 MaxCDOStateBytes = UE::Net::Private::GetMaxProtocolMismatchCDOStateBytes(NetDriver->ServerConnection);
+		bool bSendCDOState = !bProtocolMismatchMessageSent && CDOStateBytes.Num() > 0;
+		if (bSendCDOState && CDOStateBytes.Num() > MaxCDOStateBytes)
+		{
+			UE_LOGF(LogIris, Warning, "CDO state for protocol mismatch on %ls is %d bytes, exceeds the %d bytes that fit in a control bunch. Sending plain protocol mismatch instead.",
+				*ObjectHandle.ToString(), CDOStateBytes.Num(), MaxCDOStateBytes);
+			bSendCDOState = false;
+		}
+
+		if (bSendCDOState)
 		{
 			// We must const_cast because Send requires non-const. CDOStateBytes is NOT modified.
 			FNetControlMessage<NMT_IrisProtocolMismatchWithCDOState>::Send(NetDriver->ServerConnection, RawHandleId, const_cast<TArray<uint8>&>(CDOStateBytes));
