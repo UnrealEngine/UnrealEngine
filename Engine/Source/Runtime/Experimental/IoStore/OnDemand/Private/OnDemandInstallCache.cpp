@@ -399,6 +399,8 @@ struct FCasJournal
 		AddDedicatedBlock,
 		// Entries may use EOnDemandInstallCasType::GfpCache. Older builds must reject the journal rather than index by it.
 		AddGfpCacheType,
+		// Entries may use EOnDemandInstallCasType::GfpSharedCache. Older builds must reject the journal rather than index by it.
+		AddGfpSharedCacheType,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -980,6 +982,8 @@ struct FCasSnapshot
 		RemoveLastAccessTime,
 		// CAS states may use EOnDemandInstallCasType::GfpCache. Older builds must reject the snapshot rather than index by it.
 		AddGfpCacheType,
+		// CAS states may use EOnDemandInstallCasType::GfpSharedCache. Older builds must reject the snapshot rather than index by it.
+		AddGfpSharedCacheType,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1

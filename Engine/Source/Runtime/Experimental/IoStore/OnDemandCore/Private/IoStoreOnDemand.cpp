@@ -34,10 +34,12 @@ const TCHAR* LexToString(UE::IoStore::EOnDemandInstallCasType CacheType)
 		return TEXT("MMap");
 	case EOnDemandInstallCasType::GfpCache:
 		return TEXT("GfpCache");
+	case EOnDemandInstallCasType::GfpSharedCache:
+		return TEXT("GfpSharedCache");
 	}
 
 	return TEXT("None");
-	static_assert(EOnDemandInstallCasType::Count == 3); // Does not include 'None'
+	static_assert(EOnDemandInstallCasType::Count == 4); // Does not include 'None'
 }
 
 const TCHAR* LexToString(UE::IoStore::EOnDemandInstallPressure Pressure)

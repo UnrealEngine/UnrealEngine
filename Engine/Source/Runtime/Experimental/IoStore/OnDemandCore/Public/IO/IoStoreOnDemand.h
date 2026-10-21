@@ -197,7 +197,8 @@ ENUM_CLASS_FLAGS(EOnDemandTocContainerTypes);
 #define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
 	XCASTYPE(General) \
 	XCASTYPE(MMap) \
-	XCASTYPE(GfpCache)
+	XCASTYPE(GfpCache) \
+	XCASTYPE(GfpSharedCache)
 
 #define ON_DEMAND_INSTALL_DECLARE_CAS_TYPE(CasType) CasType,
 

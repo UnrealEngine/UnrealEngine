@@ -453,7 +453,8 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 	ConfigPrefixByType[EOnDemandInstallCasType::General] = TEXT("FileCache");
 	ConfigPrefixByType[EOnDemandInstallCasType::MMap] = TEXT("MMapCache");
 	ConfigPrefixByType[EOnDemandInstallCasType::GfpCache] = TEXT("GfpCache");
-	
+	ConfigPrefixByType[EOnDemandInstallCasType::GfpSharedCache] = TEXT("GfpSharedCache");
+
 	auto TryParseCasConfig = [&ConfigPrefixByType, CommandLine](FOnDemandInstallCasConfig& OutConfig, EOnDemandInstallCasType CasType)
 	{
 		const TCHAR* ConfigPrefix = ConfigPrefixByType[CasType];
@@ -613,20 +614,34 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		TryParseCasConfig(CasConfig, CasConfig.Type);
 	}
 
+	// Conditionally make the shared GFP CAS
+	bool bUseGfpSharedCache = false;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("GfpSharedCache.Enabled"), bUseGfpSharedCache, GEngineIni);
+	if (bUseGfpSharedCache)
+	{
+		FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
+		CasConfig.Type = EOnDemandInstallCasType::GfpSharedCache;
+		CasConfig.CasSubdirectory = TEXT("gfpshared");
+
+		TryParseCasConfig(CasConfig, CasConfig.Type);
+	}
+
 	FString DefaultInstallCache;
 	if (FParse::Value(CommandLine, TEXT("-Iad.DefaultInstallCache="), DefaultInstallCache) ||
 		GConfig->GetString(TEXT("OnDemandInstall"), TEXT("DefaultInstallCache"), DefaultInstallCache, GEngineIni))
 	{
 		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 		LexFromString(CasType, *DefaultInstallCache);
-		const bool bIsMountCasType = CasType == EOnDemandInstallCasType::General || CasType == EOnDemandInstallCasType::GfpCache;
+		const bool bIsMountCasType = CasType == EOnDemandInstallCasType::General
+			|| CasType == EOnDemandInstallCasType::GfpCache
+			|| CasType == EOnDemandInstallCasType::GfpSharedCache;
 		if (bIsMountCasType && Algo::FindBy(OutConfig.CasConfig, CasType, &FOnDemandInstallCasConfig::Type) != nullptr)
 		{
 			OutConfig.DefaultMountCasType = CasType;
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring DefaultInstallCache '%ls', expected an enabled General or GfpCache install cache", *DefaultInstallCache);
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring DefaultInstallCache '%ls', expected an enabled General, GfpCache or GfpSharedCache install cache", *DefaultInstallCache);
 		}
 	}
 

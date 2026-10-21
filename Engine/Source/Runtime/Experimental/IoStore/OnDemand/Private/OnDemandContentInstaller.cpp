@@ -2210,6 +2210,22 @@ EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType Chunk
 	return Container.InstallCasType;
 }
 
+static uint8 GetCasTypeTieBreakRank(EOnDemandInstallCasType CasType)
+{
+	// GfpSharedCache ranks ahead of GfpCache so a chunk resolved from containers in both is written to GfpSharedCache.
+	// Lookups search every CAS, so whichever CAS receives the chunk keeps it pinned there.
+	switch (CasType)
+	{
+	case EOnDemandInstallCasType::General:			return 0;
+	case EOnDemandInstallCasType::MMap:				return 1;
+	case EOnDemandInstallCasType::GfpSharedCache:	return 2;
+	case EOnDemandInstallCasType::GfpCache:			return 3;
+	}
+
+	return MAX_uint8;
+	static_assert(EOnDemandInstallCasType::Count == 4); // Does not include 'None'
+}
+
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	const FOnDemandChunkHash& ChunkHash, uint32 RequestId, EIoErrorCode InErrorCode, uint32 HttpStatusCode, FIoBuffer&& Chunk)
 {
@@ -2231,8 +2247,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	FChunkDownloadRequest& ChunkRequest = It.Value();
 
 	// Cache before we start cleaning up. The requests waiting on this download can have resolved the chunk from containers
-	// mapped to different CAS types, and the order they joined in depends on timing, so pick the lowest CAS type of any
-	// waiter to keep the choice consistent.
+	// mapped to different CAS types, and the order they joined in depends on timing, so pick the best ranked CAS type of
+	// any waiter to keep the choice consistent.
 	uint64 RemovedDiskSize = 0;
 	EIoChunkType ChunkType = EIoChunkType::Invalid;
 	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
@@ -2241,7 +2257,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 		const FOnDemandChunkInfoList& Container = ChunkRequestHandle.OwnerRequest->AsInstall().ResolvedChunks[ChunkRequestHandle.ContainerIndex];
 		const EIoChunkType WaiterChunkType = Container.Id(ChunkRequestHandle.EntryIndex).GetChunkType();
 		const EOnDemandInstallCasType WaiterCasType = GetCasType(WaiterChunkType, *Container.SharedContainer);
-		if (WaiterCasType < CasType)
+		if (GetCasTypeTieBreakRank(WaiterCasType) < GetCasTypeTieBreakRank(CasType))
 		{
 			CasType = WaiterCasType;
 			ChunkType = WaiterChunkType;
