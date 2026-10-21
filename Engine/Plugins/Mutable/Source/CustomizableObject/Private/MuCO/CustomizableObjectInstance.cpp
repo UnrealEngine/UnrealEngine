@@ -1682,7 +1682,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		}
 
 		TArray<TObjectPtr<const UObject>> NewUserDataAssets;
-		for (const FSoftObjectPath& AssetPath : UserDataAssetPaths)
+		for (const FSoftObjectPath& AssetPath : UserDataAssetPaths) //-V1078
 		{
 			if (const UObject* Asset = AssetPath.ResolveObject())
 			{
