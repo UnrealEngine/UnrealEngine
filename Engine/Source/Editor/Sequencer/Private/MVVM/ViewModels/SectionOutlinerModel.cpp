@@ -63,6 +63,12 @@ FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSha
 {
 	RegisterChildList(&TopLevelChannelList);
 	RegisterChildList(&SectionModelList);
+
+	// Gives the row a path of its own, so outliner scripting can address it and its expansion is saved per section.
+	if (InSection)
+	{
+		SetIdentifier(InSection->GetFName());
+	}
 }
 
 FSectionOutlinerModel::~FSectionOutlinerModel()

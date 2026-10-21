@@ -125,11 +125,8 @@ static void SortSectionsForDisplay(TArray<UMovieSceneSection*>& Sections)
 }
 
 FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer)
-	: WeakParentTrack(InParentTrack)
-	, WeakLayer(InLayer)
+	: FAnimationMixerLayerModel(InParentTrack, InLayer, nullptr)
 {
-	RegisterChildList(&SectionList);
-	RegisterChildList(&TopLevelChannelList);
 }
 
 FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer, UMovieSceneTrack* InChildTrack)
@@ -139,6 +136,13 @@ FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTr
 {
 	RegisterChildList(&SectionList);
 	RegisterChildList(&TopLevelChannelList);
+
+	// The layer object's name is unique within its track and stays with the layer when it is reordered, so the
+	// row keeps its outliner path, saved expansion and selection.
+	if (InLayer)
+	{
+		SetIdentifier(InLayer->GetFName());
+	}
 }
 
 FAnimationMixerLayerModel::~FAnimationMixerLayerModel()
