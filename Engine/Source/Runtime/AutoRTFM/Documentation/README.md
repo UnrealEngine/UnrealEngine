@@ -219,17 +219,6 @@ These hazards can be extraordinarily difficult to debug once they have occurred.
 To help identify writes made in the closed, and then within the same transaction, in the 
 open, you can use the AutoRTFM sanitizer.
 
-### The sanitizer and threads
-
-Every thread owns its own transaction nest, and the sanitizer tracks each nest separately. A
-thread's open writes are compared only against the closed writes of that thread's own
-transactions, so transactions on different threads never see each other as conflicts, and the
-closed-write bookkeeping (the hot path) takes no lock. A closed write on one thread followed by
-an open write to the same memory on another thread is a data race between the threads rather
-than the hazard described above, and the sanitizer does not report it; use a race detector for
-that. `AutoRTFM::Sanitizer::AnyTransactionsInFlight()` remains process-wide: it is true while any
-thread has a transaction running.
-
 ## Command line flags
 
 AutoRTFM can be controlled with the following `dpcvars`, which can be combined with a 

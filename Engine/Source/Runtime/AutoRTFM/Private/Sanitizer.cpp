@@ -75,8 +75,8 @@ struct FUninstrumentedSpinLock
 				}
 			}
 
-			// This lock is held across callstack tree walks, so a waiter can be here long
-			// enough that spinning stops being worthwhile.
+			// This lock is held across interval tree inserts and callstack tree walks, so a
+			// waiter can be here long enough that spinning stops being worthwhile.
 			if (SpinCount < SpinsBeforeYield)
 			{
 #if AUTORTFM_ARCHITECTURE_X64
@@ -146,13 +146,9 @@ static_assert(Allocator<FOSAllocator>);
 // If more are found, the report will note how many were omitted.
 static constexpr size_t MaxReportedClosedWrites = 4;
 
-// FThreadState tracks one thread's transactions, closed writes, and callstacks without locks.
-// FSanitizer shares open-write callstacks, reported sites, and the issue count under FLock.
-// Only writes within the same thread are checked for conflicts.
 struct AUTORTFM_INTERNAL FSanitizer
 {
 	using FCallstackTree = TCallstackTree<FOSAllocator>;
-	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle, FOSAllocator>;
 
 	struct FConflictingWrite
 	{
@@ -177,7 +173,6 @@ struct AUTORTFM_INTERNAL FSanitizer
 	};
 
 	struct FLock;
-	struct FThreadState;
 
 	static std::atomic<Sanitizer::EMode> Mode;
 	static std::atomic<size_t> NumTransactionsRunning;
@@ -186,71 +181,10 @@ struct AUTORTFM_INTERNAL FSanitizer
 	DISABLE_SANITIZER_INSTRUMENTATION static void Initialize();
 	DISABLE_SANITIZER_INSTRUMENTATION static void Shutdown();
 
-	// Returns this thread's state, or null before its first transaction or after cleanup.
-	DISABLE_SANITIZER_INSTRUMENTATION static FThreadState* GetThreadState();
-
-	// Creates this thread's state on first use. Returns null after cleanup; later transactions are not sanitized.
-	DISABLE_SANITIZER_INSTRUMENTATION static FThreadState* GetOrCreateThreadState();
-
-	// Destroys this thread's state at thread exit, or at Shutdown() for the main thread.
-	DISABLE_SANITIZER_INSTRUMENTATION static void DestroyThreadState();
-
-	DISABLE_SANITIZER_INSTRUMENTATION size_t NumberOfIssuesFound() const;
-
-private:
-	static FSanitizer* Instance;
-
-	FCallstackTree OpenWriteCallstacks;
-	std::unordered_set<FCallstackTree::FHandle> ReportedCallstacks;
-	size_t NumIssues = 0;
-};
-
-FSanitizer* FSanitizer::Instance = nullptr;
-std::atomic<Sanitizer::EMode> FSanitizer::Mode{EMode::Error};
-std::atomic<size_t> FSanitizer::NumTransactionsRunning{0};
-std::atomic<bool> FSanitizer::bRecordClosedWriteCallstacks{true};
-
-// Captures the calling thread's callstack, trims the frames below ProgramCounter, and stores it in Tree.
-DISABLE_SANITIZER_INSTRUMENTATION static FSanitizer::FCallstackTree::FHandle GetCallstackHandle(
-	FSanitizer::FCallstackTree& Tree, void* ProgramCounter)
-{
-	static constexpr size_t MaxCallstack = 128;
-	autortfm_callstack_frame Callstack[MaxCallstack];
-	size_t const NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
-
-	// Attempt to trim off callstack frames under this function.
-	size_t FramesToSkip = 0;
-	for (size_t I = 0, N = std::min(NumCaptured, static_cast<size_t>(8)); I < N; I++)
-	{
-		if (reinterpret_cast<autortfm_callstack_frame>(ProgramCounter) == Callstack[I])
-		{
-			FramesToSkip += I;
-			break;
-		}
-	}
-
-	if (NumCaptured <= FramesToSkip)
-	{
-		return FSanitizer::FCallstackTree::InvalidHandle;
-	}
-
-	return Tree.Add(NumCaptured - FramesToSkip, Callstack + FramesToSkip);
-}
-
-struct AUTORTFM_INTERNAL FSanitizer::FThreadState
-{
-	DISABLE_SANITIZER_INSTRUMENTATION ~FThreadState()
-	{
-		AUTORTFM_ASSERT(CurrentTransaction == nullptr);
-	}
-
-	DISABLE_SANITIZER_INSTRUMENTATION bool IsTransacting() const
-	{
-		return CurrentTransaction != nullptr;
-	}
-
 	DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle DisableTransaction();
 	DISABLE_SANITIZER_INSTRUMENTATION void ReenableTransaction(FDisableHandle);
+
+	DISABLE_SANITIZER_INSTRUMENTATION size_t NumberOfIssuesFound() const;
 
 	DISABLE_SANITIZER_INSTRUMENTATION void StartTransaction(TransactionID ID, FStackRange StackRange);
 	DISABLE_SANITIZER_INSTRUMENTATION void CommitTransaction(TransactionID ID);
@@ -260,6 +194,8 @@ struct AUTORTFM_INTERNAL FSanitizer::FThreadState
 	DISABLE_SANITIZER_INSTRUMENTATION void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
 
 private:
+	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle, FOSAllocator>;
+
 	struct FTransaction
 	{
 		DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle DisableHandle() const
@@ -274,11 +210,22 @@ private:
 		TClosedWriteTree ClosedWrites;
 	};
 
+	static FSanitizer* Instance;
+
 	DISABLE_SANITIZER_INSTRUMENTATION void PopTransaction(TransactionID ID);
 
+	DISABLE_SANITIZER_INSTRUMENTATION FCallstackTree::FHandle GetCallstackHandle(void* ProgramCounter);
+
 	FTransaction* CurrentTransaction = nullptr;
-	FCallstackTree ClosedWriteCallstacks;
+	FCallstackTree CallstackTree;
+	std::unordered_set<FCallstackTree::FHandle> ReportedCallstacks;
+	size_t NumIssues = 0;
 };
+
+FSanitizer* FSanitizer::Instance = nullptr;
+std::atomic<Sanitizer::EMode> FSanitizer::Mode{EMode::Error};
+std::atomic<size_t> FSanitizer::NumTransactionsRunning{0};
+std::atomic<bool> FSanitizer::bRecordClosedWriteCallstacks{true};
 
 struct AUTORTFM_INTERNAL FSanitizer::FLock
 {
@@ -335,26 +282,6 @@ private:
 FSanitizer::FLock::FMutex FSanitizer::FLock::Mutex;
 thread_local bool FSanitizer::FLock::bLockedOnThisThread = false;
 
-namespace
-{
-
-thread_local FSanitizer::FThreadState* GThreadState = nullptr;
-
-// Prevents transactions during thread exit from recreating the state.
-thread_local bool GThreadStateDestroyed = false;
-
-// Constructed after the transaction nest, so it destroys sanitizer state before the nest.
-// Transactions from later thread-local destructors are not sanitized.
-struct FThreadStateExitGuard
-{
-	DISABLE_SANITIZER_INSTRUMENTATION ~FThreadStateExitGuard()
-	{
-		FSanitizer::DestroyThreadState();
-	}
-};
-
-}  // namespace
-
 void FSanitizer::Initialize()
 {
 	Instance = New<FOSAllocator, FSanitizer>();
@@ -362,51 +289,11 @@ void FSanitizer::Initialize()
 
 void FSanitizer::Shutdown()
 {
-	// Clean up the main thread. Other threads clean up at thread exit.
-	DestroyThreadState();
 	Delete<FOSAllocator>(Instance);
 	Instance = nullptr;
 }
 
-FSanitizer::FThreadState* FSanitizer::GetThreadState()
-{
-	return GThreadState;
-}
-
-FSanitizer::FThreadState* FSanitizer::GetOrCreateThreadState()
-{
-	if (GThreadState)
-	{
-		return GThreadState;
-	}
-	if (GThreadStateDestroyed)
-	{
-		return nullptr;
-	}
-
-	thread_local FThreadStateExitGuard ExitGuard;
-	(void)ExitGuard;
-
-	GThreadState = New<FOSAllocator, FThreadState>();
-	return GThreadState;
-}
-
-void FSanitizer::DestroyThreadState()
-{
-	if (FThreadState* const State = GThreadState)
-	{
-		GThreadState = nullptr;
-		Delete<FOSAllocator>(State);
-	}
-	GThreadStateDestroyed = true;
-}
-
-size_t FSanitizer::NumberOfIssuesFound() const
-{
-	return NumIssues;
-}
-
-FDisableHandle FSanitizer::FThreadState::DisableTransaction()
+FDisableHandle FSanitizer::DisableTransaction()
 {
 	if (CurrentTransaction)
 	{
@@ -415,7 +302,7 @@ FDisableHandle FSanitizer::FThreadState::DisableTransaction()
 	return CurrentTransaction ? CurrentTransaction->DisableHandle() : nullptr;
 }
 
-void FSanitizer::FThreadState::ReenableTransaction(FDisableHandle Handle)
+void FSanitizer::ReenableTransaction(FDisableHandle Handle)
 {
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
@@ -428,17 +315,21 @@ void FSanitizer::FThreadState::ReenableTransaction(FDisableHandle Handle)
 	}
 }
 
-void FSanitizer::FThreadState::StartTransaction(TransactionID ID, FStackRange StackRange)
+size_t FSanitizer::NumberOfIssuesFound() const
+{
+	return NumIssues;
+}
+
+void FSanitizer::StartTransaction(TransactionID ID, FStackRange StackRange)
 {
 	size_t DisableCount = CurrentTransaction ? CurrentTransaction->DisableCount : 0;
 	CurrentTransaction = New<FOSAllocator, FTransaction>(ID, CurrentTransaction, StackRange, DisableCount);
-	NumTransactionsRunning.fetch_add(1, std::memory_order_relaxed);
+	NumTransactionsRunning++;
 }
 
-void FSanitizer::FThreadState::CommitTransaction(TransactionID ID)
+void FSanitizer::CommitTransaction(TransactionID ID)
 {
 	FTransaction* const Transaction = CurrentTransaction;
-	AUTORTFM_ASSERT(Transaction && Transaction->ID == ID);
 
 	if (FTransaction* const Parent = Transaction->Parent)
 	{
@@ -455,12 +346,12 @@ void FSanitizer::FThreadState::CommitTransaction(TransactionID ID)
 	PopTransaction(ID);
 }
 
-void FSanitizer::FThreadState::AbortTransaction(TransactionID ID)
+void FSanitizer::AbortTransaction(TransactionID ID)
 {
 	PopTransaction(ID);
 }
 
-[[nodiscard]] FSanitizer::FConflictingWrite* FSanitizer::FThreadState::OpenWrite(void* Ptr, size_t Size, void* ProgramCounter)
+[[nodiscard]] FSanitizer::FConflictingWrite* FSanitizer::OpenWrite(void* Ptr, size_t Size, void* ProgramCounter)
 {
 	if (!CurrentTransaction || CurrentTransaction->DisableCount)
 	{
@@ -491,42 +382,33 @@ void FSanitizer::FThreadState::AbortTransaction(TransactionID ID)
 		{
 			if (NumClosedWrites < MaxReportedClosedWrites)
 			{
-				ClosedWrites[NumClosedWrites] = {Entry.Interval, ClosedWriteCallstacks.Get(Entry.Data)};
+				ClosedWrites[NumClosedWrites] = {Entry.Interval, CallstackTree.Get(Entry.Data)};
 				NumClosedWrites++;
 			}
 			TotalClosedWrites++;
 		}
 	}
 
-	const autortfm_log_severity Severity =
-		(UninstrumentedLoad(Mode) == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
-
-	// Lock shared report data.
-	FLock Sanitizer;
-	if (!Sanitizer)
-	{
-		return nullptr;  // Not initialized, or already shut down.
-	}
-
-	FCallstackTree::FHandle const OpenHandle = GetCallstackHandle(Sanitizer->OpenWriteCallstacks, ProgramCounter);
+	const autortfm_log_severity Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
+	FCallstackTree::FHandle const OpenHandle = GetCallstackHandle(ProgramCounter);
 
 	// An invalid handle has no origin to compare: deduplicating InvalidHandle would
 	// silently hide unrelated collisions (including different callers of one open helper).
 	if (Severity == autortfm_log_warn && OpenHandle != FCallstackTree::InvalidHandle)
 	{
-		if (!Sanitizer->ReportedCallstacks.emplace(OpenHandle).second)
+		if (!ReportedCallstacks.emplace(OpenHandle).second)
 		{
 			return nullptr;  // Already reported for this open write site
 		}
 	}
 
-	Sanitizer->NumIssues++;
+	NumIssues++;
 
 	FConflictingWrite* Result = New<FOSAllocator, FConflictingWrite>();
 	Result->Severity = Severity;
 	Result->Ptr = Ptr;
 	Result->Size = Size;
-	Result->OpenWriteCallstack = Sanitizer->OpenWriteCallstacks.Get(OpenHandle);
+	Result->OpenWriteCallstack = CallstackTree.Get(OpenHandle);
 	Result->NumClosedWrites = NumClosedWrites;
 	Result->TotalClosedWrites = TotalClosedWrites;
 	for (size_t I = 0; I < NumClosedWrites; I++)
@@ -536,26 +418,48 @@ void FSanitizer::FThreadState::AbortTransaction(TransactionID ID)
 	return Result;
 }
 
-void FSanitizer::FThreadState::ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
+void FSanitizer::ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
 {
 	FTransaction* const Transaction = CurrentTransaction;
-	AUTORTFM_ASSERT(Transaction && Transaction->ID == ID);
+	AUTORTFM_ASSERT(Transaction->ID == ID);
 
-	FCallstackTree::FHandle CallstackHandle = FCallstackTree::InvalidHandle;
-	if (UninstrumentedLoad(bRecordClosedWriteCallstacks))
-	{
-		CallstackHandle = GetCallstackHandle(ClosedWriteCallstacks, ProgramCounter);
-	}
+	FCallstackTree::FHandle const CallstackHandle =
+		bRecordClosedWriteCallstacks ? GetCallstackHandle(ProgramCounter) : FCallstackTree::InvalidHandle;
 	Transaction->ClosedWrites.Insert(Ptr, Size, CallstackHandle);
 }
 
-void FSanitizer::FThreadState::PopTransaction(TransactionID ID)
+void FSanitizer::PopTransaction(TransactionID ID)
 {
-	AUTORTFM_ASSERT(CurrentTransaction && ID == CurrentTransaction->ID);
+	AUTORTFM_ASSERT(ID == CurrentTransaction->ID);
 	FTransaction* const Parent = CurrentTransaction->Parent;
 	Delete<FOSAllocator>(CurrentTransaction);
 	CurrentTransaction = Parent;
-	NumTransactionsRunning.fetch_sub(1, std::memory_order_relaxed);
+	--NumTransactionsRunning;
+}
+
+FSanitizer::FCallstackTree::FHandle FSanitizer::GetCallstackHandle(void* ProgramCounter)
+{
+	static constexpr size_t MaxCallstack = 128;
+	autortfm_callstack_frame Callstack[MaxCallstack];
+	size_t const NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
+
+	// Attempt to trim off callstack frames under this function.
+	size_t FramesToSkip = 0;
+	for (size_t I = 0, N = std::min(NumCaptured, static_cast<size_t>(8)); I < N; I++)
+	{
+		if (reinterpret_cast<autortfm_callstack_frame>(ProgramCounter) == Callstack[I])
+		{
+			FramesToSkip += I;
+			break;
+		}
+	}
+
+	if (NumCaptured <= FramesToSkip)
+	{
+		return FCallstackTree::InvalidHandle;
+	}
+
+	return CallstackTree.Add(NumCaptured - FramesToSkip, Callstack + FramesToSkip);
 }
 
 void FSanitizer::FConflictingWrite::Report() const
@@ -654,39 +558,31 @@ DISABLE_SANITIZER_INSTRUMENTATION void Shutdown()
 DISABLE_SANITIZER_INSTRUMENTATION size_t NumberOfIssuesFound()
 {
 	FSanitizer::FLock Sanitizer;
-	return Sanitizer ? Sanitizer->NumberOfIssuesFound() : 0;
+	return Sanitizer->NumberOfIssuesFound();
 }
 
 DISABLE_SANITIZER_INSTRUMENTATION void StartTransaction(TransactionID ID, FStackRange StackRange)
 {
-	if (FSanitizer::FThreadState* const Thread = FSanitizer::GetOrCreateThreadState())
-	{
-		Thread->StartTransaction(ID, StackRange);
-	}
+	FSanitizer::FLock Sanitizer;
+	Sanitizer->StartTransaction(ID, StackRange);
 }
 
 DISABLE_SANITIZER_INSTRUMENTATION void CommitTransaction(TransactionID ID)
 {
-	if (FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState())
-	{
-		Thread->CommitTransaction(ID);
-	}
+	FSanitizer::FLock Sanitizer;
+	Sanitizer->CommitTransaction(ID);
 }
 
 DISABLE_SANITIZER_INSTRUMENTATION void AbortTransaction(TransactionID ID)
 {
-	if (FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState())
-	{
-		Thread->AbortTransaction(ID);
-	}
+	FSanitizer::FLock Sanitizer;
+	Sanitizer->AbortTransaction(ID);
 }
 
 DISABLE_SANITIZER_INSTRUMENTATION void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
 {
-	if (FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState())
-	{
-		Thread->ClosedWrite(ID, Ptr, Size, ProgramCounter);
-	}
+	FSanitizer::FLock Sanitizer;
+	Sanitizer->ClosedWrite(ID, Ptr, Size, ProgramCounter);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -695,11 +591,19 @@ DISABLE_SANITIZER_INSTRUMENTATION void ClosedWrite(TransactionID ID, void* Ptr, 
 extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API DISABLE_SANITIZER_INSTRUMENTATION void
 autortfm_sanitizer_open_write(void* Ptr, size_t Size) noexcept
 {
-	// Check writes only when this thread is transacting and the sanitizer is enabled.
-	FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState();
-	if (Thread && Thread->IsTransacting() && UninstrumentedLoad(FSanitizer::Mode) != EMode::Disabled)
+	// Skip the cost of a mutex lock if there are no transactions running, or
+	// if the sanitizer is disabled.
+	if (AnyTransactionsInFlight() && FSanitizer::Mode != EMode::Disabled)
 	{
-		FSanitizer::FConflictingWrite* Err = Thread->OpenWrite(Ptr, Size, __builtin_return_address(0));
+		FSanitizer::FConflictingWrite* Err = nullptr;
+		{
+			FSanitizer::FLock Sanitizer;
+			if (Sanitizer)
+			{
+				Err = Sanitizer->OpenWrite(Ptr, Size, __builtin_return_address(0));
+			}
+		}
+
 		if (Err)
 		{
 			// Must be called outside of the sanitizer lock.
@@ -748,10 +652,13 @@ DISABLE_SANITIZER_INSTRUMENTATION void SetRecordClosedWriteCallstacks(bool bEnab
 
 DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle BeginDisable()
 {
-	FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState();
-	if (Thread && Thread->IsTransacting() && UninstrumentedLoad(FSanitizer::Mode) != EMode::Disabled)
+	if (AnyTransactionsInFlight() && UninstrumentedLoad(FSanitizer::Mode) != EMode::Disabled)
 	{
-		return Thread->DisableTransaction();
+		FSanitizer::FLock Sanitizer;
+		if (Sanitizer)
+		{
+			return Sanitizer->DisableTransaction();
+		}
 	}
 	return nullptr;
 }
@@ -760,9 +667,10 @@ DISABLE_SANITIZER_INSTRUMENTATION void EndDisable(FDisableHandle Handle)
 {
 	if (Handle)
 	{
-		if (FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState())
+		FSanitizer::FLock Sanitizer;
+		if (Sanitizer)
 		{
-			Thread->ReenableTransaction(Handle);
+			Sanitizer->ReenableTransaction(Handle);
 		}
 	}
 }
