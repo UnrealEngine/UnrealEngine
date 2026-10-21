@@ -9,10 +9,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowMeshAttributesTransferNodes)
 
-using namespace UE::Dataflow;
 using namespace UE::Geometry;
 
-FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const FNodeParameters& InParam, FGuid InGuid)
+FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 	, All(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FTransferMeshAttributesDataflowNode::AddAllAttributes))
 	, None(FDataflowFunctionProperty::FDelegate::CreateRaw(this, &FTransferMeshAttributesDataflowNode::RemoveAllAttributes))
@@ -22,7 +21,7 @@ FTransferMeshAttributesDataflowNode::FTransferMeshAttributesDataflowNode(const F
 	RegisterInputConnection(&SourceMesh);
 }
 
-void FTransferMeshAttributesDataflowNode::Evaluate(FContext& Context, const FDataflowOutput* Out) const
+void FTransferMeshAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (!Out->IsA(&Mesh))
 	{
@@ -58,7 +57,7 @@ void FTransferMeshAttributesDataflowNode::Evaluate(FContext& Context, const FDat
 	SetValue(Context, NewMesh, &Mesh);
 }
 
-void FTransferMeshAttributesDataflowNode::AddAllAttributes(FContext& Context)
+void FTransferMeshAttributesDataflowNode::AddAllAttributes(UE::Dataflow::FContext& Context)
 {
 	AttributeProxies.Reset();
 	AttributeProxies.Add(FInstancedStruct::Make<FDataflowSkeletonProxy>());
@@ -68,12 +67,12 @@ void FTransferMeshAttributesDataflowNode::AddAllAttributes(FContext& Context)
 	AttributeProxies.Add(FInstancedStruct::Make<FDataflowPolygroupProxy>());
 }
 
-void FTransferMeshAttributesDataflowNode::RemoveAllAttributes(FContext& Context)
+void FTransferMeshAttributesDataflowNode::RemoveAllAttributes(UE::Dataflow::FContext& Context)
 {
 	AttributeProxies.Reset();
 }
 
-void FTransferMeshAttributesDataflowNode::TransferProxies(FContext& Context, const FDynamicMesh3& InSrcDynaMesh, FDynamicMesh3& InOutDstDynaMesh) const
+void FTransferMeshAttributesDataflowNode::TransferProxies(UE::Dataflow::FContext& Context, const FDynamicMesh3& InSrcDynaMesh, FDynamicMesh3& InOutDstDynaMesh) const
 {
 	const FDynamicMeshAttributeSet* SrcAttributes = InSrcDynaMesh.Attributes();
 	
@@ -116,7 +115,7 @@ void FTransferMeshAttributesDataflowNode::TransferProxies(FContext& Context, con
 
 		if (bInpaint)
 		{
-			TransferAttributes.SearchRadius = static_cast<double>(SearchRadius);
+			TransferAttributes.SearchRadius = static_cast<double>(SearchRadius) * InOutDstDynaMesh.GetBounds().DiagonalLength();
 			TransferAttributes.NormalThreshold = static_cast<double>(FMathf::DegToRad * NormalThreshold);
 			TransferAttributes.LayeredMeshSupport = bLayeredMeshSupport;
 			TransferAttributes.bUseIntrinsicLaplacian = bUseIntrinsicLaplacian;
@@ -254,6 +253,31 @@ void FTransferMeshAttributesDataflowNode::BuildProxies(FTransferAttributes& Tran
 			}
 		};
 		
+		// NAME_None stands for the default polygroup (the triangle groups) on either side of a Specific proxy
+		const FDynamicMesh3* SrcMesh = SrcAttributes->GetParentMesh();
+		const bool bSrcHasDefaultPolygroup = SrcMesh && SrcMesh->HasTriangleGroups();
+
+		// The destination default polygroup can only have one source: when several proxies target it, the last one wins.
+		// A null source layer reads the default polygroup of the source mesh.
+		bool bWriteDefaultPolygroup = false;
+		const FDynamicMeshPolygroupAttribute* DefaultPolygroupSourceLayer = nullptr;
+		auto SetDefaultPolygroupSource = [&bWriteDefaultPolygroup, &DefaultPolygroupSourceLayer, bSrcHasDefaultPolygroup](const FDynamicMeshPolygroupAttribute* SrcAttribute)
+		{
+			if (SrcAttribute || bSrcHasDefaultPolygroup)
+			{
+				bWriteDefaultPolygroup = true;
+				DefaultPolygroupSourceLayer = SrcAttribute;
+			}
+		};
+
+		auto AddProxyFromDefaultPolygroup = [&TransferAttributes, SrcMesh, bSrcHasDefaultPolygroup](const FName DstName)
+		{
+			if (bSrcHasDefaultPolygroup && DstName != NAME_None)
+			{
+				TransferAttributes.AddTriangleProxy<FPolygroupProxy>(SrcMesh, DstName);
+			}
+		};
+
 		const TArray<const FDataflowPolygroupProxy*> Polygroups = GetProxies<FDataflowPolygroupProxy>();
 		if (TransferAll(Polygroups))
 		{
@@ -264,22 +288,52 @@ void FTransferMeshAttributesDataflowNode::BuildProxies(FTransferAttributes& Tran
 					AddPolygroupProxy(Polygroup, Polygroup->GetName());
 				}
 			}
+			SetDefaultPolygroupSource(nullptr);
 		}
 		else
 		{
 			for (const FDataflowPolygroupProxy* Proxy: Polygroups)
 			{
-				if (Proxy->Source != NAME_None)
+				if (Proxy->Source == NAME_None)
 				{
-					for (int32 Index = 0; Index < SrcAttributes->NumPolygroupLayers(); Index++)
+					if (Proxy->Destination == NAME_None)
 					{
-						const FDynamicMeshPolygroupAttribute* Polygroup = SrcAttributes->GetPolygroupLayer(Index);
-						if (Polygroup && Polygroup->GetName() == Proxy->Source)
+						SetDefaultPolygroupSource(nullptr);
+					}
+					else
+					{
+						AddProxyFromDefaultPolygroup(Proxy->Destination);
+					}
+					continue;
+				}
+
+				for (int32 Index = 0; Index < SrcAttributes->NumPolygroupLayers(); Index++)
+				{
+					const FDynamicMeshPolygroupAttribute* Polygroup = SrcAttributes->GetPolygroupLayer(Index);
+					if (Polygroup && Polygroup->GetName() == Proxy->Source)
+					{
+						if (Proxy->Destination == NAME_None)
+						{
+							SetDefaultPolygroupSource(Polygroup);
+						}
+						else
 						{
 							AddPolygroupProxy(Polygroup, Proxy->Destination);
 						}
-					}					
+					}
 				}
+			}
+		}
+
+		if (bWriteDefaultPolygroup)
+		{
+			if (DefaultPolygroupSourceLayer)
+			{
+				TransferAttributes.AddTriangleProxy<FDefaultPolygroupProxy>(DefaultPolygroupSourceLayer);
+			}
+			else
+			{
+				TransferAttributes.AddTriangleProxy<FDefaultPolygroupProxy>(SrcMesh);
 			}
 		}
 	}

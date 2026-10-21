@@ -24,6 +24,21 @@ namespace UE::Transfer::Private
 	{
 		TArray<int32> ElementIDs;
 	};
+
+	static int32 PackMatchedFlags(const TArray<uint8>& InMatchedFlags, TBitArray<>& OutBitArray)
+	{
+		int32 NumMatched = 0;
+		OutBitArray.Init(false, InMatchedFlags.Num());
+		for (int32 Index = 0; Index < InMatchedFlags.Num(); ++Index)
+		{
+			if (InMatchedFlags[Index] != 0)
+			{
+				OutBitArray[Index] = true;
+				++NumMatched;
+			}
+		}
+		return NumMatched;
+	}
 }
 
 FTransferAttributes::FTransferAttributes(const FDynamicMesh3* InSourceMesh, const FDynamicMeshAABBTree3* InSourceBVH)
@@ -86,6 +101,11 @@ namespace UE::Transfer::Private
 		}
 		
 		bool operator()(FPolygroupProxy& Proxy) const
+		{
+			return Proxy.GetOrCreateDestAttribute(DstMesh);
+		}
+
+		bool operator()(FDefaultPolygroupProxy& Proxy) const
 		{
 			return Proxy.GetOrCreateDestAttribute(DstMesh);
 		}
@@ -245,12 +265,7 @@ bool FTransferAttributes::FindClosestPointOnSourceSurface(const FVector3d& InPoi
 	}
 
 	const FDistPoint3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleDistance(*SourceMesh, NearTriID, WorldPoint);
-	const FVector3d NearestPnt = Query.ClosestTrianglePoint;
-	const FIndex3i TriVertex = SourceMesh->GetTriangle(NearTriID);
-
-	Bary = VectorUtil::BarycentricCoords(NearestPnt, SourceMesh->GetVertexRef(TriVertex.A),
-													 SourceMesh->GetVertexRef(TriVertex.B),
-													 SourceMesh->GetVertexRef(TriVertex.C));
+	Bary = Query.TriangleBaryCoords;
 
 	return true;
 }
@@ -288,7 +303,12 @@ namespace UE::Transfer::Private
 		{
 			Proxy.Transfer(Sample.TriID, ElementID);
 		}
-		
+
+		void operator()(FDefaultPolygroupProxy& Proxy) const
+		{
+			Proxy.Transfer(Sample.TriID, ElementID);
+		}
+
 		void operator()(const FTriangleLabelProxy& Proxy) const
 		{
 			Proxy.Transfer(Sample.TriID, ElementID);
@@ -352,8 +372,10 @@ int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOu
 	// compute the transfer only for the subset of vertices if necessary  
 	const bool bUseSubset = !TargetVerticesSubset.IsEmpty();
 	const int32 NumVerticesToTransfer = bUseSubset ? TargetVerticesSubset.Num() : InOutTargetMesh.MaxVertexID();
-	MatchedVertices.Init(false, NumVerticesToTransfer);
-	
+
+	TArray<uint8> MatchedFlags;
+	MatchedFlags.SetNumZeroed(InOutTargetMesh.MaxVertexID());
+
 	TFunction<FVector3f(const int32)> GetNormal = [](const int32 VertexID)
 	{
 		return FVector3f::UnitY();
@@ -381,7 +403,7 @@ int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOu
 		}
 	}
 
-	ParallelFor(NumVerticesToTransfer, [this, &InOutTargetMesh, &GetNormal, bUseSubset](int32 InVertexID)
+	ParallelFor(NumVerticesToTransfer, [this, &InOutTargetMesh, &GetNormal, &MatchedFlags, bUseSubset](int32 InVertexID)
 	{
 		if (Cancelled()) 
 		{
@@ -402,13 +424,34 @@ int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOu
 				{
 					 Visit(ClosestTransfer, Proxy);
 				}	
-				MatchedVertices[VertexID] = true;
+				MatchedFlags[VertexID] = 1;
 			}
 		}
 
 	}, bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
-	return MatchedVertices.CountSetBits();
+	return PackMatchedFlags(MatchedFlags, MatchedVertices);
+}
+
+namespace UE::Transfer::Private
+{
+	struct FFinalizeTriangleProxy
+	{
+		explicit FFinalizeTriangleProxy(FDynamicMesh3& InDstMesh)
+			: DstMesh(InDstMesh)
+		{}
+
+		void operator()(FDefaultPolygroupProxy& Proxy) const
+		{
+			Proxy.FinalizeDestAttribute(DstMesh);
+		}
+
+		template<typename ProxyType>
+		void operator()(ProxyType&) const
+		{}
+
+		FDynamicMesh3& DstMesh;
+	};
 }
 
 int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InOutTargetMesh)
@@ -418,9 +461,11 @@ int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InO
 	// compute the transfer only for the subset of triangles if necessary  
 	const bool bUseSubset = !TargetTrianglesSubset.IsEmpty();
 	const int32 NumTrianglesToTransfer = bUseSubset ? TargetTrianglesSubset.Num() : InOutTargetMesh.MaxTriangleID();
-	MatchedTriangles.Init(false, NumTrianglesToTransfer);
 
-	ParallelFor(NumTrianglesToTransfer, [this, &InOutTargetMesh, bUseSubset](int32 InTriangleID)
+	TArray<uint8> MatchedFlags;
+	MatchedFlags.SetNumZeroed(InOutTargetMesh.MaxTriangleID());
+
+	ParallelFor(NumTrianglesToTransfer, [this, &InOutTargetMesh, &MatchedFlags, bUseSubset](int32 InTriangleID)
 	{
 		if (Cancelled()) 
 		{
@@ -443,13 +488,20 @@ int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InO
 				{
 					 Visit(ClosestTransfer, Proxy);
 				}	
-				MatchedTriangles[TriangleID] = true;
+				MatchedFlags[TriangleID] = 1;
 			}
 		}
 
 	}, bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
-	return MatchedTriangles.CountSetBits();
+	// proxies that cannot be written from the parallel loop apply their buffered values here
+	FFinalizeTriangleProxy Finalize(InOutTargetMesh);
+	for (FTriangleProxy& Proxy: TriangleProxies)
+	{
+		Visit(Finalize, Proxy);
+	}
+
+	return PackMatchedFlags(MatchedFlags, MatchedTriangles);
 }
 
 namespace UE::Transfer::Private

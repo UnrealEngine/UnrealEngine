@@ -206,6 +206,15 @@ struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while un
 	FPolygroupProxy(const FDynamicMeshPolygroupAttribute* InAttribute, const FName InDstName);
 
 	/**
+	 * Constructs a proxy bound to the default polygroup (the triangle groups) of the given source mesh.
+	 *
+	 * @param InSrcMesh  Source mesh whose triangle groups are read. Must not be null, must have triangle groups
+	 *                   and must outlive the proxy.
+	 * @param InDstName  Name of the polygroup layer to write on the destination mesh.
+	 */
+	FPolygroupProxy(const FDynamicMesh3* InSrcMesh, const FName InDstName);
+
+	/**
 	 * Finds the named polygroup layer on InDstMesh, or appends a new layer if it does not exist.
 	 *
 	 * @param InDstMesh  Destination mesh to query/modify.
@@ -222,12 +231,74 @@ struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while un
 	 */
 	void Transfer(const int32 SrcTriangleID, const int32 DstTriangleID) const;
 
-	/** Read-only pointer to the source polygroup attribute. */
+	/** Read-only pointer to the source polygroup attribute; null when the source is the default polygroup of SrcMesh. */
 	const FDynamicMeshPolygroupAttribute* SrcAttribute = nullptr;
+	/** Source mesh whose triangle groups are read when SrcAttribute is null. */
+	const FDynamicMesh3* SrcMesh = nullptr;
 	/** Pointer to the destination attribute on the target mesh; populated by GetOrCreateDestAttribute. */
 	FDynamicMeshPolygroupAttribute* DstAttribute = nullptr;
 	/** Name used to look up or create the destination polygroup layer on the target mesh. */
 	FName DstName = NAME_None;
+};
+
+/**
+ * Proxy that copies a polygroup onto the default polygroup (the triangle groups) of the target mesh.
+ * The source is either a named polygroup layer or the default polygroup of the source mesh.
+ * Like FPolygroupProxy, values are discrete so the value of the closest source triangle is assigned directly.
+ *
+ * FDynamicMesh3::SetTriangleGroup updates a mesh-wide group ID counter and is therefore not safe to call from
+ * the parallel transfer loop. Transfer only fills a per-triangle buffer, and FinalizeDestAttribute applies it to
+ * the target mesh serially once the loop is done. Target triangles that are not matched keep their group.
+ *
+ * @experimental Available since UE 5.8; the API may change without notice.
+ */
+struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while under active development.") FDefaultPolygroupProxy
+{
+	/**
+	 * Constructs a proxy that reads the given source polygroup layer.
+	 *
+	 * @param InAttribute  Source layer to read from. Must not be null.
+	 */
+	explicit FDefaultPolygroupProxy(const FDynamicMeshPolygroupAttribute* InAttribute);
+
+	/**
+	 * Constructs a proxy that reads the default polygroup of the given source mesh.
+	 *
+	 * @param InSrcMesh  Source mesh whose triangle groups are read. Must not be null, must have triangle groups
+	 *                   and must outlive the proxy.
+	 */
+	explicit FDefaultPolygroupProxy(const FDynamicMesh3* InSrcMesh);
+
+	/**
+	 * Enables triangle groups on InDstMesh if needed and snapshots the current groups into the transfer buffer.
+	 *
+	 * @param InDstMesh  Destination mesh to query/modify.
+	 * @return true on success.
+	 */
+	bool GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh);
+
+	/**
+	 * Records the group of SrcTriangleID for DstTriangleID in the transfer buffer. Safe to call concurrently
+	 * for distinct DstTriangleIDs. Must be called after GetOrCreateDestAttribute.
+	 *
+	 * @param SrcTriangleID  Triangle index on the source mesh to read the group value from.
+	 * @param DstTriangleID  Triangle index on the destination mesh to write the group value to.
+	 */
+	void Transfer(const int32 SrcTriangleID, const int32 DstTriangleID);
+
+	/**
+	 * Writes the transfer buffer to the triangle groups of InDstMesh. Not thread safe; call once the transfer is done.
+	 *
+	 * @param InDstMesh  The mesh passed to GetOrCreateDestAttribute.
+	 */
+	void FinalizeDestAttribute(FDynamicMesh3& InDstMesh);
+
+	/** Read-only pointer to the source polygroup layer; null when the source is the default polygroup of SrcMesh. */
+	const FDynamicMeshPolygroupAttribute* SrcAttribute = nullptr;
+	/** Source mesh whose triangle groups are read when SrcAttribute is null. */
+	const FDynamicMesh3* SrcMesh = nullptr;
+	/** Per-triangle destination groups, indexed by target triangle ID; populated by GetOrCreateDestAttribute. */
+	TArray<int32> DstGroups;
 };
 
 /**
@@ -277,6 +348,7 @@ struct UE_EXPERIMENTAL(5.8, "Generic attribute transfer is experimental while un
  */
 using FTriangleProxy = TVariant<
 	FPolygroupProxy,
+	FDefaultPolygroupProxy,
 	FTriangleLabelProxy
 >;
 

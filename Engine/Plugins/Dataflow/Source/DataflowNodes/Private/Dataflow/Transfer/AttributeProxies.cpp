@@ -245,6 +245,13 @@ FPolygroupProxy::FPolygroupProxy(const FDynamicMeshPolygroupAttribute* InAttribu
 	check(SrcAttribute);
 }
 
+FPolygroupProxy::FPolygroupProxy(const FDynamicMesh3* InSrcMesh, const FName InDstName)
+	: SrcMesh(InSrcMesh)
+	, DstName(InDstName)
+{
+	check(SrcMesh && SrcMesh->HasTriangleGroups());
+}
+
 bool FPolygroupProxy::GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
 {
 	FDynamicMeshAttributeSet* DstAttributes = InDstMesh.Attributes();
@@ -263,7 +270,55 @@ void FPolygroupProxy::Transfer(const int32 SrcTriangleID, const int32 DstTriangl
 {
 	if (ensure(DstAttribute))
 	{
-		DstAttribute->SetValue(DstTriangleID, SrcAttribute->GetValue(SrcTriangleID));
+		DstAttribute->SetValue(DstTriangleID, SrcAttribute ? SrcAttribute->GetValue(SrcTriangleID) : SrcMesh->GetTriangleGroup(SrcTriangleID));
+	}
+}
+
+FDefaultPolygroupProxy::FDefaultPolygroupProxy(const FDynamicMeshPolygroupAttribute* InAttribute)
+	: SrcAttribute(InAttribute)
+{
+	check(SrcAttribute);
+}
+
+FDefaultPolygroupProxy::FDefaultPolygroupProxy(const FDynamicMesh3* InSrcMesh)
+	: SrcMesh(InSrcMesh)
+{
+	check(SrcMesh && SrcMesh->HasTriangleGroups());
+}
+
+bool FDefaultPolygroupProxy::GetOrCreateDestAttribute(FDynamicMesh3& InDstMesh)
+{
+	if (!InDstMesh.HasTriangleGroups())
+	{
+		InDstMesh.EnableTriangleGroups();
+	}
+
+	// start from the current groups so that unmatched triangles are left untouched by FinalizeDestAttribute
+	DstGroups.SetNumUninitialized(InDstMesh.MaxTriangleID());
+	for (const int32 TriangleID : InDstMesh.TriangleIndicesItr())
+	{
+		DstGroups[TriangleID] = InDstMesh.GetTriangleGroup(TriangleID);
+	}
+	return true;
+}
+
+void FDefaultPolygroupProxy::Transfer(const int32 SrcTriangleID, const int32 DstTriangleID)
+{
+	if (ensure(DstGroups.IsValidIndex(DstTriangleID)))
+	{
+		DstGroups[DstTriangleID] = SrcAttribute ? SrcAttribute->GetValue(SrcTriangleID) : SrcMesh->GetTriangleGroup(SrcTriangleID);
+	}
+}
+
+void FDefaultPolygroupProxy::FinalizeDestAttribute(FDynamicMesh3& InDstMesh)
+{
+	if (ensure(InDstMesh.HasTriangleGroups() && DstGroups.Num() == InDstMesh.MaxTriangleID()))
+	{
+		// serial on purpose: FDynamicMesh3::SetTriangleGroup updates a mesh-wide group ID counter
+		for (const int32 TriangleID : InDstMesh.TriangleIndicesItr())
+		{
+			InDstMesh.SetTriangleGroup(TriangleID, DstGroups[TriangleID]);
+		}
 	}
 }
 
