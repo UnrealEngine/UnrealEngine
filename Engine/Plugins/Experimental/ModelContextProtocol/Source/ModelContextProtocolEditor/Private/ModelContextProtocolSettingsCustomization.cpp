@@ -12,7 +12,9 @@
 #include "ModelContextProtocolSettings.h"
 
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -239,6 +241,8 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 		return FText::Format(LOCTEXT("ClientConfigPath", "Config will be saved to {0}"), FText::FromString(FilePath));
 	};
 
+	const FString RootDirectory = FPaths::ConvertRelativePathToFull(UE::ModelContextProtocol::ClientConfiguration::GetRootDirectory());
+
 	ClientSelectionRow.CustomWidget()
 	.NameContent()
 	[
@@ -307,6 +311,13 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 				}
 				return FReply::Handled();
 			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateLambda([RootDirectory]() { FPlatformProcess::ExploreFolder(*RootDirectory); }), FText::Format(LOCTEXT("OpenClientRootDirectory", "Open {0} to start your MCP client session."), FText::FromString(RootDirectory)), true, false, FAppStyle::Get().GetBrush("Icons.FolderOpen"))
 		]
 	];
 }
