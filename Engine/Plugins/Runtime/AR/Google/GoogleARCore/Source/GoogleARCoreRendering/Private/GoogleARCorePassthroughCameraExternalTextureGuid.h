@@ -6,5 +6,5 @@
 #include "Misc/Guid.h"
 
 /* GUID used to indicate that this external texture is the tango camera. */
-static constexpr FGuid GoogleARCorePassthroughCameraExternalTextureGuid(0x3c87151d, 0x929e4f87, 0xab5bb2dc, 0xc4f9042c);
+inline constexpr FGuid GoogleARCorePassthroughCameraExternalTextureGuid(0x3c87151d, 0x929e4f87, 0xab5bb2dc, 0xc4f9042c);
 
