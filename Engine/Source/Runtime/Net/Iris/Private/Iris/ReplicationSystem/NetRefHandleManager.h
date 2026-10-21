@@ -588,7 +588,7 @@ private:
 	// Bitset containing all internal indices that are SubObjects
 	FNetBitArray SubObjectInternalIndices;
 
-	// Bitset containing all internal indices that are dependentObjects
+	// Bitset containing all internal indices that are dependent objects
 	FNetBitArray DependentObjectInternalIndices;
 
 	// Objects who need to exist before their children can be created.

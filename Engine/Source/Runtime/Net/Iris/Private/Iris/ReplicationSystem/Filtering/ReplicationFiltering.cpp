@@ -1726,10 +1726,6 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 	const FInternalNetRefIndexManager NetRefIndexManager(*NetRefHandleManager);
 
-	// For circular dependency detection/avoidance when retrieving dependent object filter status.
-	TSet<FInternalNetRefIndex> VisitedDependentObjects;
-	VisitedDependentObjects.Reserve(32);
-
 	uint32* AllowedObjectsData = static_cast<uint32*>(FMemory_Alloca(WordCountForObjectBitArrays * sizeof(uint32)));
 	FNetBitArrayView AllowedObjects(AllowedObjectsData, MaxInternalNetRefIndex, FNetBitArrayView::NoResetNoValidate);
 
@@ -2048,8 +2044,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			const uint32 AdjustHysteresisForUpdateThrottling = (HysteresisState.ConnectionStartId + HysteresisState.ConnectionIdStride - ConnIdMod) % HysteresisState.ConnectionIdStride;
 			for (const uint32 DependentObjectIndex : FilteredOutDependentObjects)
 			{
-				VisitedDependentObjects.Reset();
-				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnId, DependentObjectIndex, VisitedDependentObjects) == ENetFilterStatus::Allow;
+				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnectionInfo, DependentObjectIndex) == ENetFilterStatus::Allow;
 				if (bAllowReplication)
 				{
 					ConnectionInfo.HysteresisUpdater.RemoveHysteresis(DependentObjectIndex);
@@ -2118,8 +2113,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			// We didn't filter out any dependent objects yet so we enable/disable as needed.
 			for (const uint32 DependentObjectIndex : FilteredOutDependentObjects)
 			{
-				VisitedDependentObjects.Reset();
-				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnId, DependentObjectIndex, VisitedDependentObjects) == ENetFilterStatus::Allow;
+				const bool bAllowReplication = GetDependentObjectFilterStatus(ConnectionInfo, DependentObjectIndex) == ENetFilterStatus::Allow;
 				ConnectionInfo.ObjectsInScope.SetBitValue(DependentObjectIndex, bAllowReplication);
 				for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(DependentObjectIndex))
 				{
@@ -3026,22 +3020,57 @@ void FReplicationFiltering::NotifyRemovedDependentObject(FInternalNetRefIndex Ob
 	ObjectsRequiringDynamicFilterUpdate.SetBit(ObjectIndex);
 }
 
-// Determine whether a dynamically filtered out dependent object should be in scope or not. Note that this function is expected to only be called for dependent objects NOT in scope. The Visited set is expected to be empty when calling this function.
-ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex DependentObjectIndex, TSet<FInternalNetRefIndex>& Visited)
+// Determine whether a dynamically filtered out dependent object should be in scope or not. Note that this function is expected to only be called for dependent objects NOT in scope.
+ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(const FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex DependentObjectIndex)
 {
-	const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
+	// Look if the object was already excluded by a group or connection filter.
+	if (!ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(DependentObjectIndex))
+	{
+		return ENetFilterStatus::Disallow;
+	}
 
-	TArray<FInternalNetRefIndex, TInlineAllocator<64>> DependentObjects;	
-	bool bIsAlreadyVisited = false;
+	// Start by looking at the immediate parents of the object
+	const TArrayView<const FInternalNetRefIndex> DirectParents = NetRefHandleManager->GetDependentObjectParents(DependentObjectIndex);
 
 	// Iteratively visit objects and their parents until we find one in scope.
-	DependentObjects.Add(DependentObjectIndex);
-	do
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> DependentObjects;
+
+	for (const FInternalNetRefIndex DirectParentIndex : DirectParents)
+	{
+		if (!ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(DirectParentIndex))
+		{
+			continue;
+		}
+
+		// If one of the parent is in the connection scope, we can be sure it is visible and this children should also be
+		if (ConnectionInfo.ObjectsInScope.GetBit(DirectParentIndex))
+		{
+			return ENetFilterStatus::Allow;
+		}
+		else if (NetRefHandleManager->GetDependentObjectInternalIndices().GetBit(DirectParentIndex))
+		{
+			DependentObjects.Add(DirectParentIndex);
+		}
+	}
+
+	// If none of the parents are dependent themselves, this children cannot be relevant.
+	// Only a parent that is itself a dependent object can still allow replication via its own parents.
+	if (DependentObjects.IsEmpty())
+	{
+		return ENetFilterStatus::Disallow;
+	}
+
+	// For circular dependency detection/avoidance.
+	TSet<FInternalNetRefIndex, DefaultKeyFuncs<FInternalNetRefIndex>, TInlineSetAllocator<64>> VisitedDependentObjects;
+	bool bIsAlreadyVisited = false;
+	VisitedDependentObjects.Add(DependentObjectIndex);
+
+	while (!DependentObjects.IsEmpty())
 	{
 		const FInternalNetRefIndex ObjectIndex = DependentObjects.Pop(EAllowShrinking::No);
 
 		// If we have a cyclic dependency chain or already visited the object we continue to the next parent as we already know this one nor any of its parents are in scope.
-		Visited.Add(ObjectIndex, &bIsAlreadyVisited);
+		VisitedDependentObjects.Add(ObjectIndex, &bIsAlreadyVisited);
 		if (bIsAlreadyVisited)
 		{
 			constexpr uint32 ArbitraryMaxLogCount = 3U;
@@ -3050,7 +3079,7 @@ ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 Co
 			continue;
 		}
 
-		// If the parent is filtered out prior to dynamic filtering we should continue looking for other parents which may allow replication.
+		// If the parent is excluded prior to dynamic filtering we continue looking for other parents which may allow replication.
 		if (!ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(ObjectIndex))
 		{
 			// There may be other parents in scope so we should continue processing those.
@@ -3066,8 +3095,7 @@ ENetFilterStatus FReplicationFiltering::GetDependentObjectFilterStatus(uint32 Co
 		// If it's filtered out dynamically and not a dependent object this parent can't allow replication. In that case it won't have any parents anyway so it's safe to call GetDependentObjectParents.
 		DependentObjects.Append(NetRefHandleManager->GetDependentObjectParents(ObjectIndex));
 	}
-	while (!DependentObjects.IsEmpty());
-	
+
 	// If no parent is in scope this object shouldn't be either. 
 	return ENetFilterStatus::Disallow;
 }

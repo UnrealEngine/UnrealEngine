@@ -185,7 +185,7 @@ private:
 		FNetBitArray ConnectionFilteredObjects;
 		// Objects filtered out due to one or more exclusion groups it belongs to is filtered out
 		FNetBitArray GroupExcludedObjects;
-		// Connection and group exclusion filtering is assumed to happen seldom. Avoid recalculating from scratch every frame.
+		// Set of objects in the global scope except for those with an owner filter (not owned by this connection) and those in a exclusion group that excluded this connection.
 		FNetBitArray ObjectsInScopeBeforeDynamicFiltering;
 		// Group inclusion filtering is assumed to happen seldom. Applied after dynamic filtering, but before dependent objects.
 		FNetBitArray GroupIncludedObjects;
@@ -314,7 +314,7 @@ private:
 	FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex);
 	const FPerSubObjectFilterGroupInfo* GetPerSubObjectFilterGroupInfo(FNetObjectGroupHandle::FGroupIndexType GroupIndex) const;
 
-	ENetFilterStatus GetDependentObjectFilterStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex, TSet<FInternalNetRefIndex>& Visited);
+	ENetFilterStatus GetDependentObjectFilterStatus(const FPerConnectionInfo& ConnectionInfo, FInternalNetRefIndex ObjectIndex);
 	ENetFilterStatus GetConnectionFilterStatus(const FPerObjectInfo& ObjectInfo, uint32 ConnectionId) const;
 	bool IsAnyConnectionFilterStatusAllowed(const FPerObjectInfo& ObjectInfo) const;
 	bool IsAnyConnectionFilterStatusDisallowed(const FPerObjectInfo& ObjectInfo) const;
