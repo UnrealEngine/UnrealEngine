@@ -147,8 +147,8 @@ static TMap<FName, FTimeCnt> MyProfile;
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 void UObjectBase::ResetStatID()
 {
-#if STATS
 	FUObjectItem* Item = GUObjectArray.IndexToObject(InternalIndex);
+#if STATS
 	Item->StatID = TStatId();
 #endif
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
