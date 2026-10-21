@@ -60,6 +60,9 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 	if (!SaveContext(Context))
 #elif AUTORTFM_PLATFORM_WINDOWS
 	if (!setjmp(JmpBuf))
+#elif AUTORTFM_TSAN_ENABLED
+	// Match longjmp in Throw().
+	if (!setjmp(JmpBuf))
 #else
 	if (!_setjmp(JmpBuf))
 #endif
@@ -90,6 +93,10 @@ inline void FLongJump::Throw()
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 	RestoreContext(Context);
 #elif AUTORTFM_PLATFORM_WINDOWS
+	longjmp(JmpBuf, 1);
+#elif AUTORTFM_TSAN_ENABLED
+	// TSan needs longjmp to unwind its shadow stack on abort; it does not intercept _longjmp.
+	// With glibc, setjmp/longjmp leaves the signal mask unchanged.
 	longjmp(JmpBuf, 1);
 #else
 	_longjmp(JmpBuf, 1);
