@@ -115,6 +115,8 @@
 #include "Widgets/SVerseAccessSpecifierCombo.h"
 #include "Widgets/SVerseScopeGrantsList.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabToolkit, Log, All);
+
 #define LOCTEXT_NAMESPACE "EntityPrefabToolkit"
 
 const FName FEntityPrefabToolkit::OutlinerTabID(TEXT("EntityPrefabToolkit_Outliner"));
@@ -2129,6 +2131,7 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 	PinnedToolkitHost->GetCommonActions()->SetDefaultInterfaceCustomization(MoveTemp(PrefabEditorCustomization));
 
 	// Populate the editing verse scope on the scope row
+	bool bMissingProjectScope = false;
 	if (DataStorage && DataStorage->IsRowAvailable(PrefabEditorScopeRow))
 	{
 		using namespace UE::Editor::DataStorage;
@@ -2139,6 +2142,15 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		if (const UClass* PrefabGeneratedClass = GetPrefabGeneratedClass())
 		{
 			PrefabEntry.VersePath = PrefabGeneratedClass->GetVersePath().ToString();
+		}
+
+		// A view only prefab is scoped to the project that opened it, so Internal and Private members are hidden like in a Verse digest.
+		if (!IsEditingEnabled())
+		{
+			const FEditingVerseScopeStack* ProjectStack = DataStorage->GetScopeData<FEditingVerseScopeStack>(DataStorage->GetRootScope());
+			// Without a project path the access checks can't hide anything and would show every Internal and Private member, so the editor is closed at the end of setup
+			bMissingProjectScope = ProjectStack == nullptr || ProjectStack->Stack.IsEmpty() || ProjectStack->Stack[0].VersePath.IsEmpty();
+			PrefabEntry.VersePath = bMissingProjectScope ? FString() : ProjectStack->Stack[0].VersePath;
 		}
 		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
@@ -2227,6 +2239,13 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 
 	// Start with the root entity selected so that we have things in the subobject tree viewer right away
 	SelectEntity(GetRootEntity());
+
+	// Closing is delayed until setup is done so the toolkit shuts down fully built
+	if (bMissingProjectScope)
+	{
+		UE_LOGF(LogEntityPrefabToolkit, Error, "Root scope has no project Verse path; closing the read-only prefab view.");
+		CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
+	}
 }
 
 void FEntityPrefabToolkit::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* OwningEntity)
