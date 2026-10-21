@@ -130,6 +130,13 @@ public:
 		return LocalVisualizationTransform;
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
+	void SetMeshEntriesForTest(TArray<FMassCharacterISKMMeshEntry> InMeshes)
+	{
+		Meshes = MoveTemp(InMeshes);
+	}
+#endif
+
 	UE_DEPRECATED(5.9, "Use GetMeshEntries() instead.")
 	USkinnedAsset* GetSkinnedAsset() const
 	{

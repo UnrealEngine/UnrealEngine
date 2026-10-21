@@ -1,6 +1,6 @@
 ---
 name: MassIrisReplicationTestSuite
-purpose: 'Automation tests for MassIrisReplication, exercising the net-profile builder and the INI-driven ReplicateOnce/exclusion classifier.'
+purpose: 'Automation tests for MassIrisReplication, exercising the net-profile builder, the INI-driven ReplicateOnce/exclusion classifier, client header refusal and client object reference apply.'
 status: experimental
 status_remark: 'test-only module of the experimental MassIrisReplication plugin'
 ---
@@ -12,8 +12,12 @@ status_remark: 'test-only module of the experimental MassIrisReplication plugin'
 
 ## Testing
 
-- Cases live in `Private/`, written against the `AITestSuite` harness (`FAITestBase`/`FExecutionTestBase`, `IMPLEMENT_AI_INSTANT_TEST`), registered under `System.Mass.IrisReplication.ProfileBuilder.*`.
-- Coverage is unit-level only: `FMassNetProfileBuilder` (`ScanFragment`, `ComputeSchemaId`, `BuildFromComposition`, slot layout) and `FMassNetReplicationExclusions::Parse`. There is no end-to-end client-server replication coverage here - the wire path, NetID binding, and Iris integration are exercised elsewhere.
+- Cases live in `Private/`, written against the `AITestSuite` harness (`FAITestBase`/`FExecutionTestBase`, `IMPLEMENT_AI_INSTANT_TEST`), registered under three areas:
+  - `System.Mass.IrisReplication.ProfileBuilder.*` (`MassNetProfileBuilderTest.cpp`): profile building, schema ids and the exclusion classifier.
+  - `System.Mass.IrisReplication.ClientRefusal.*` (`MassNetClientRefusalTest.cpp`): client-side refusal of bad creation headers, reported once per SchemaId and cause.
+  - `System.Mass.IrisReplication.ObjectRefApply.*` (`MassNetClientObjectRefApplyTest.cpp`): writing a proxy's replicated object references into its entity's fragments, class and length mismatch handling, and the `OnClientProxyObjectRefsApplied` broadcast.
+- `ObjectRefApply` tests create a PIE world per test with the net mode set to `NM_Client` before `InitWorld` (editor only, so they register with `EditorContext`), which gives them a real `UMassNetClientSubsystem` and entity manager. The fixture is local to the file and duplicates the world setup in `MassCharactersTestSuite`.
+- Apart from `ObjectRefApply`, coverage is unit-level: `FMassNetProfileBuilder` (`ScanFragment`, `ComputeSchemaId`, `BuildFromComposition`, slot layout) and `FMassNetReplicationExclusions::Parse`. There is no end-to-end client-server replication coverage here - the wire path, NetID binding, and Iris integration are exercised elsewhere.
 - Two invariants are load-bearing and deliberately pinned: (1) the `SchemaId` must diverge when a field moves between the per-frame and initial-only partitions or when server/client exclusion config differs - the mechanism that turns an INI mismatch into a handshake reject instead of a silent buffer desync; (2) exclusion lookups are keyed by reflection names, with `Parse` accepting both prefixed and prefix-less authored forms. Changes to either must keep these tests green.
 - The `Parse`-from-settings tests must first clear the CDO-inherited (live-project INI) lists on a freshly-`NewObject`ed `UMassIrisReplicationSettings`, or they can false-pass on real project entries. Several builder paths log warnings on the unhappy path (empty composition, non-POD field, conflicting exclusion entries); a test must register the matching `AddExpectedErrorPlain` or it fails on the logged error.
 
