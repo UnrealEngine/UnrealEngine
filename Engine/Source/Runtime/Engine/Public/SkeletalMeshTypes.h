@@ -286,7 +286,7 @@ private:
 	USkeletalMesh* SkeletalMesh;
 	bool bReregisterComponents;
 	bool bCallPostEditChange;
-	FSkinnedMeshComponentRecreateRenderStateContext* RecreateExistingRenderStateContext;
+	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> RecreateExistingRenderStateContext;
 	TIndirectArray<FComponentReregisterContext> ComponentReregisterContexts;
 };
 
@@ -308,7 +308,7 @@ public:
 
 private:
 	USkeletalMesh* SkeletalMesh;
-	FSkinnedMeshComponentRecreateRenderStateContext* RecreateExistingRenderStateContext = nullptr;
+	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> RecreateExistingRenderStateContext;
 	TIndirectArray<FComponentReregisterContext> ComponentReregisterContexts;
 };
 

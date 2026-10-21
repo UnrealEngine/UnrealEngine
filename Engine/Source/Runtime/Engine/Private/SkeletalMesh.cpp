@@ -314,7 +314,6 @@ FScopedSkeletalMeshPostEditChange::FScopedSkeletalMeshPostEditChange(USkeletalMe
 	SkeletalMesh = nullptr;
 	bReregisterComponents = InbReregisterComponents;
 	bCallPostEditChange = InbCallPostEditChange;
-	RecreateExistingRenderStateContext = nullptr;
 	ComponentReregisterContexts.Empty();
 	//Validation of the data
 	if (bCallPostEditChange && !bReregisterComponents)
@@ -348,7 +347,11 @@ FScopedSkeletalMeshPostEditChange::~FScopedSkeletalMeshPostEditChange()
 			FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
 		}
 	}
-	//If there is some re register data it will be delete when the destructor go out of scope. This will re register
+
+	// Recreates the render state of skinned components that are not re-registered below.
+	RecreateExistingRenderStateContext.Reset();
+
+	//Skeletal mesh components are re-registered when ComponentReregisterContexts goes out of scope.
 }
 
 void FScopedSkeletalMeshPostEditChange::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
@@ -373,7 +376,8 @@ void FScopedSkeletalMeshPostEditChange::SetSkeletalMesh(USkeletalMesh* InSkeleta
 		if (bReregisterComponents)
 		{
 			//Make sure all components using this skeletalmesh have there render ressources free
-			RecreateExistingRenderStateContext = new FSkinnedMeshComponentRecreateRenderStateContext(InSkeletalMesh, false);
+			const bool bRefreshBounds = false;
+			RecreateExistingRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(InSkeletalMesh, bRefreshBounds);
 
 			// Now iterate over all skeletal mesh components and unregister them from the world, we will reregister them in the destructor
 			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
@@ -405,7 +409,8 @@ FScopedSkeletalMeshReregisterContexts::FScopedSkeletalMeshReregisterContexts(USk
 	}
 
 	//Make sure all components using this skeletalmesh have there render ressources free
-	RecreateExistingRenderStateContext = new FSkinnedMeshComponentRecreateRenderStateContext(SkeletalMesh, false);
+	const bool bRefreshBounds = false;
+	RecreateExistingRenderStateContext = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(SkeletalMesh, bRefreshBounds);
 
 	// Now iterate over all skeletal mesh components and unregister them from the world, we will reregister them in the destructor
 	for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
@@ -433,10 +438,7 @@ FScopedSkeletalMeshReregisterContexts::~FScopedSkeletalMeshReregisterContexts()
 	}
 
 	//Recreate the render context by calling delete
-	if (RecreateExistingRenderStateContext)
-	{
-		delete RecreateExistingRenderStateContext;
-	}
+	RecreateExistingRenderStateContext.Reset();
 
 	//Component will be reregister when going out of scope
 }
