@@ -24,7 +24,7 @@ public class SubmitToolTarget : TargetRules
 		bCompileICU 					= true;
 		bWithLiveCoding					= false;
 		bBuildDeveloperTools			= false;
-		bBuildWithEditorOnlyData		= false;
+		bBuildWithEditorOnlyData		= true; // Validators read uncooked package headers (FPackageReader), which need the editor-only fields
 		bCompileAgainstEngine			= false;
 		bCompileAgainstCoreUObject		= true;
 		bUsesSlate						= true;
