@@ -4,7 +4,9 @@
 
 #include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Set.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/Info.h"
+#include "GameFramework/OnlineReplStructs.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
 
@@ -14,6 +16,9 @@ namespace verse
 {
 	class material;
 }
+
+/** Broadcast by AVersePerPlayerDataReplication when it is handed to another player controller, or detached (nullptr) while its player is away from the session. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePerPlayerDataOwningPlayerChanged, APlayerController* /*NewOwningPlayerController*/);
 
 /**
  * Actor that replicates data for only the owning player
@@ -66,6 +71,12 @@ public:
 
 	FSimpleMulticastDelegate OnPerPlayerDataReplicationDestroyed;
 
+	/** Fired after SetOwningPlayerController changes the owning player controller; components that cache the controller (e.g. the Verse player UI) re-point themselves here. */
+	FOnVersePerPlayerDataOwningPlayerChanged OnOwningPlayerControllerChanged;
+
+	/** Re-owns this actor to NewOwningPlayerController (nullptr detaches it) so the replicated per-player data follows a player who leaves and later rejoins the same session. */
+	VERSEASSETS_API void SetOwningPlayerController(APlayerController* NewOwningPlayerController);
+
 private:
 	void OnNetUpdateFrequencyChanged(IConsoleVariable* Var);
 	void OnMinNetUpdateFrequencyChanged(IConsoleVariable* Var);
@@ -108,4 +119,38 @@ private:
 	void OnPlayerDestroyed(AActor* Actor);
 
 	TMap<TObjectKey<APlayerController>, TWeakObjectPtr<AVersePerPlayerDataReplication>> ReplicationActors;
+
+	/** Game-mode hook: parks the leaving player's replication actor instead of letting it die with the controller. */
+	void OnGameModeLogoutEvent(AGameModeBase* GameMode, AController* Exiting);
+
+	/** Game-mode hook: hands a parked replication actor back to a returning player as soon as they log in, so their previous Verse UI replicates to the new client even if no Verse code asks for it again. */
+	void OnGameModePostLoginEvent(AGameModeBase* GameMode, APlayerController* NewPlayer);
+
+	/** Detaches Player's replication actor and keeps it, keyed by the player's unique net id, for the keep-alive window. */
+	void ParkReplicationActor(APlayerController& Player);
+
+	/** Re-owns the replication actor parked for Player's unique net id to Player; returns nullptr when nothing is parked for it. */
+	AVersePerPlayerDataReplication* ReclaimParkedReplicationActor(APlayerController& Player);
+
+	/** Destroys the replication actor parked for UniqueNetId when the keep-alive window elapsed without the player returning. */
+	void ExpireParkedReplicationActor(FUniqueNetIdRepl UniqueNetId);
+
+	/** A replication actor whose player left the session, kept for that player's possible return. */
+	struct FParkedReplicationActor
+	{
+		/** The detached replication actor. */
+		TWeakObjectPtr<AVersePerPlayerDataReplication> Actor;
+
+		/** Timer that destroys the actor when the keep-alive window elapses. */
+		FTimerHandle ExpiryTimerHandle;
+	};
+
+	/** Replication actors of players who left, keyed by unique net id. */
+	TMap<FUniqueNetIdRepl, FParkedReplicationActor> ParkedReplicationActors;
+
+	/** Handle of the FGameModeEvents logout binding. */
+	FDelegateHandle OnGameModeLogoutEventHandle;
+
+	/** Handle of the FGameModeEvents post-login binding. */
+	FDelegateHandle OnGameModePostLoginEventHandle;
 };

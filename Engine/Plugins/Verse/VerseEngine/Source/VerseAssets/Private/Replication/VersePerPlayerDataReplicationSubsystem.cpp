@@ -5,11 +5,26 @@
 
 #include "Assets/AssetTypes.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VersePerPlayerDataReplicationSubsystem)
+
+DEFINE_LOG_CATEGORY_STATIC(LogVersePerPlayerDataReplication, Log, All);
+
+TAutoConsoleVariable<bool> CVarVersePerPlayerDataKeepForReturningPlayers(
+	TEXT("verse.PerPlayerData.KeepForReturningPlayers"),
+	true,
+	TEXT("When a player leaves, detach and keep their per-player replication actor (Verse player UI, replicated properties and materials) and hand it back if the same account rejoins this session, instead of destroying it with the player controller. FORT-1124160."));
+
+TAutoConsoleVariable<float> CVarVersePerPlayerDataReturningPlayerKeepAliveSeconds(
+	TEXT("verse.PerPlayerData.ReturningPlayerKeepAliveSeconds"),
+	900.f,
+	TEXT("Seconds a leaving player's per-player replication actor is kept for a possible return before it is destroyed. 0 keeps nothing: the actor is destroyed as soon as the player leaves."));
 
 TAutoConsoleVariable<float> CVarVersePerPlayerDataNetUpdateFrequency(
 	TEXT("verse.PerPlayerDataNetUpdateFrequency"), 100,
@@ -30,12 +45,26 @@ TAutoConsoleVariable<float> CVarVersePerPlayerDataNetPriority(
 void UVersePerPlayerDataReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	OnGameModeLogoutEventHandle = FGameModeEvents::OnGameModeLogoutEvent().AddUObject(this, &UVersePerPlayerDataReplicationSubsystem::OnGameModeLogoutEvent);
+	OnGameModePostLoginEventHandle = FGameModeEvents::OnGameModePostLoginEvent().AddUObject(this, &UVersePerPlayerDataReplicationSubsystem::OnGameModePostLoginEvent);
 	FWorldDelegates::PreLevelRemovedFromWorld.AddUObject(this, &UVersePerPlayerDataReplicationSubsystem::OnPreLevelRemovedFromWorld);
 }
 
 void UVersePerPlayerDataReplicationSubsystem::Deinitialize()
 {
 	FWorldDelegates::PreLevelRemovedFromWorld.RemoveAll(this);
+	FGameModeEvents::OnGameModeLogoutEvent().Remove(OnGameModeLogoutEventHandle);
+	FGameModeEvents::OnGameModePostLoginEvent().Remove(OnGameModePostLoginEventHandle);
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TPair<FUniqueNetIdRepl, FParkedReplicationActor>& Pair : ParkedReplicationActors)
+		{
+			World->GetTimerManager().ClearTimer(Pair.Value.ExpiryTimerHandle);
+		}
+	}
+	ParkedReplicationActors.Empty();
 	Super::Deinitialize();
 }
 
@@ -49,6 +78,15 @@ void UVersePerPlayerDataReplicationSubsystem::OnPreLevelRemovedFromWorld(ULevel*
 	for (const TPair<TObjectKey<APlayerController>, TWeakObjectPtr<AVersePerPlayerDataReplication>> Pair : ReplicationActors)
 	{
 		TWeakObjectPtr<AVersePerPlayerDataReplication> DataReplication = Pair.Value;
+		if (DataReplication.IsValid() && DataReplication->GetLevel() == Level)
+		{
+			DataReplication->OnPreLevelRemovedFromWorld();
+		}
+	}
+
+	for (const TPair<FUniqueNetIdRepl, FParkedReplicationActor>& Pair : ParkedReplicationActors)
+	{
+		TWeakObjectPtr<AVersePerPlayerDataReplication> DataReplication = Pair.Value.Actor;
 		if (DataReplication.IsValid() && DataReplication->GetLevel() == Level)
 		{
 			DataReplication->OnPreLevelRemovedFromWorld();
@@ -108,19 +146,22 @@ AVersePerPlayerDataReplication* UVersePerPlayerDataReplicationSubsystem::GetOrCr
 	AVersePerPlayerDataReplication* DataReplication = DataReplicationPtr.Get();
 	if (DataReplication == nullptr)
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.Owner = &Player;
-		SpawnParams.ObjectFlags = RF_Transient;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SpawnParams.OverrideLevel = Player.GetLevel();
+		// A returning player gets the actor (and the Verse UI, properties and materials on it) they had before they left.
+		DataReplication = ReclaimParkedReplicationActor(Player);
+		if (DataReplication == nullptr)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = &Player;
+			SpawnParams.ObjectFlags = RF_Transient;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			SpawnParams.OverrideLevel = Player.GetLevel();
 #if WITH_EDITOR
-		SpawnParams.bHideFromSceneOutliner = true;
+			SpawnParams.bHideFromSceneOutliner = true;
 #endif // WITH_EDITOR
 
-		DataReplication = GetWorldRef().SpawnActor<AVersePerPlayerDataReplication>(SpawnParams);
+			DataReplication = GetWorldRef().SpawnActor<AVersePerPlayerDataReplication>(SpawnParams);
+		}
 		ReplicationActors.Add(&Player, DataReplication);
-
-
 		Player.OnDestroyed.AddUniqueDynamic(this, &UVersePerPlayerDataReplicationSubsystem::OnPlayerDestroyed);
 	}
 
@@ -359,4 +400,145 @@ void AVersePerPlayerDataReplication::RemoveMaterialReplicationLink(TNonNullPtr<v
 			}
 		}
 	}
+}
+
+void UVersePerPlayerDataReplicationSubsystem::OnGameModeLogoutEvent(AGameModeBase* GameMode, AController* Exiting)
+{
+	if (GameMode == nullptr || GameMode->GetWorld() != GetWorld() || !CVarVersePerPlayerDataKeepForReturningPlayers.GetValueOnGameThread())
+	{
+		return;
+	}
+
+	if (APlayerController* Player = Cast<APlayerController>(Exiting))
+	{
+		ParkReplicationActor(*Player);
+	}
+}
+
+void UVersePerPlayerDataReplicationSubsystem::OnGameModePostLoginEvent(AGameModeBase* GameMode, APlayerController* NewPlayer)
+{
+	if (GameMode == nullptr || GameMode->GetWorld() != GetWorld() || NewPlayer == nullptr || !CVarVersePerPlayerDataKeepForReturningPlayers.GetValueOnGameThread())
+	{
+		return;
+	}
+
+	// Reclaim eagerly: the returning client then receives its previous per-player data even if no Verse code asks for it again.
+	if (!ReplicationActors.Contains(NewPlayer))
+	{
+		if (AVersePerPlayerDataReplication* DataReplication = ReclaimParkedReplicationActor(*NewPlayer))
+		{
+			ReplicationActors.Add(NewPlayer, DataReplication);
+			NewPlayer->OnDestroyed.AddUniqueDynamic(this, &UVersePerPlayerDataReplicationSubsystem::OnPlayerDestroyed);
+		}
+	}
+}
+
+void UVersePerPlayerDataReplicationSubsystem::ParkReplicationActor(APlayerController& Player)
+{
+	TWeakObjectPtr<AVersePerPlayerDataReplication> DataReplicationPtr;
+	if (!ReplicationActors.RemoveAndCopyValue(&Player, DataReplicationPtr))
+	{
+		return;
+	}
+
+	AVersePerPlayerDataReplication* DataReplication = DataReplicationPtr.Get();
+	if (DataReplication == nullptr)
+	{
+		return;
+	}
+
+	Player.OnDestroyed.RemoveDynamic(this, &UVersePerPlayerDataReplicationSubsystem::OnPlayerDestroyed);
+
+	const FUniqueNetIdRepl UniqueNetId = Player.PlayerState ? Player.PlayerState->GetUniqueId() : FUniqueNetIdRepl();
+	if (!UniqueNetId.IsValid())
+	{
+		// Nothing to match a returning player against: keep the old behavior.
+		DataReplication->Destroy();
+		return;
+	}
+
+	// A keep-alive of zero (or less) means keep nothing. It is handled here because SetTimer with a rate of zero clears the
+	// timer instead of scheduling it, which would leave the actor parked for good.
+	const float KeepAliveSeconds = CVarVersePerPlayerDataReturningPlayerKeepAliveSeconds.GetValueOnGameThread();
+	if (KeepAliveSeconds <= 0.f)
+	{
+		UE_LOGF(LogVersePerPlayerDataReplication, Log, "Destroying %ls for %ls (%ls): the keep-alive is 0", *GetNameSafe(DataReplication), *Player.GetName(), *UniqueNetId.ToDebugString());
+		DataReplication->Destroy();
+		return;
+	}
+
+	// Only one parked actor per account.
+	ExpireParkedReplicationActor(UniqueNetId);
+
+	DataReplication->SetOwningPlayerController(nullptr);
+
+	FParkedReplicationActor& Parked = ParkedReplicationActors.Add(UniqueNetId);
+	Parked.Actor = DataReplication;
+	GetWorldRef().GetTimerManager().SetTimer(Parked.ExpiryTimerHandle, FTimerDelegate::CreateUObject(this, &UVersePerPlayerDataReplicationSubsystem::ExpireParkedReplicationActor, UniqueNetId), KeepAliveSeconds, false);
+
+	UE_LOGF(LogVersePerPlayerDataReplication, Log, "Parked %ls for %ls (%ls) for up to %.0f s", *GetNameSafe(DataReplication), *Player.GetName(), *UniqueNetId.ToDebugString(), KeepAliveSeconds);
+}
+
+AVersePerPlayerDataReplication* UVersePerPlayerDataReplicationSubsystem::ReclaimParkedReplicationActor(APlayerController& Player)
+{
+	const FUniqueNetIdRepl UniqueNetId = Player.PlayerState ? Player.PlayerState->GetUniqueId() : FUniqueNetIdRepl();
+	if (!UniqueNetId.IsValid())
+	{
+		return nullptr;
+	}
+
+	FParkedReplicationActor Parked;
+	if (!ParkedReplicationActors.RemoveAndCopyValue(UniqueNetId, Parked))
+	{
+		return nullptr;
+	}
+
+	GetWorldRef().GetTimerManager().ClearTimer(Parked.ExpiryTimerHandle);
+
+	AVersePerPlayerDataReplication* DataReplication = Parked.Actor.Get();
+	if (!IsValid(DataReplication))
+	{
+		return nullptr;
+	}
+
+	DataReplication->SetOwningPlayerController(&Player);
+
+	UE_LOGF(LogVersePerPlayerDataReplication, Log, "Reclaimed %ls for returning player %ls (%ls)", *GetNameSafe(DataReplication), *Player.GetName(), *UniqueNetId.ToDebugString());
+	return DataReplication;
+}
+
+void UVersePerPlayerDataReplicationSubsystem::ExpireParkedReplicationActor(FUniqueNetIdRepl UniqueNetId)
+{
+	FParkedReplicationActor Parked;
+	if (!ParkedReplicationActors.RemoveAndCopyValue(UniqueNetId, Parked))
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(Parked.ExpiryTimerHandle);
+	}
+
+	if (AVersePerPlayerDataReplication* DataReplication = Parked.Actor.Get())
+	{
+		UE_LOGF(LogVersePerPlayerDataReplication, Log, "Destroying parked %ls: player %ls did not return", *GetNameSafe(DataReplication), *UniqueNetId.ToDebugString());
+		DataReplication->Destroy();
+	}
+}
+
+void AVersePerPlayerDataReplication::SetOwningPlayerController(APlayerController* NewOwningPlayerController)
+{
+	if (GetOwner() == NewOwningPlayerController)
+	{
+		return;
+	}
+
+	SetOwner(NewOwningPlayerController);
+	if (NewOwningPlayerController != nullptr)
+	{
+		ForceNetUpdate();
+	}
+
+	OnOwningPlayerControllerChanged.Broadcast(NewOwningPlayerController);
 }

@@ -35,6 +35,7 @@ public class VerseAssets : ModuleRules
 			{
 				"AssetRegistry",
 				"CoreUObject",
+				"CoreOnline",
 				"Engine",
 				"EnhancedInput",
 				"EpicGamesEngineRestricted",
