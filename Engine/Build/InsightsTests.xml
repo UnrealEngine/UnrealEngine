@@ -95,7 +95,7 @@
 				<Command Name="RunInsightsTests" Arguments="-test=InsightsTests -mode=Viewer -HostTests=$(ViewerModeTests) -configuration=$(Configuration) $(ExtraArgs) -Verbose"/>
 			</Node>
 			<Node Name="Insights Hub Mode $(BuildPlatform)" Requires="Unreal Editor $(BuildPlatform);Unreal Insights $(BuildPlatform)">
-				<Property Name="HubModeTests" Value="StartsWith:UnrealInsights.Hub"/>
+				<Property Name="HubModeTests" Value="StartsWith:UnrealInsights.Frontend.SessionBrowser+StartsWith:UnrealInsights.Frontend.UnrealTraceServer"/>
 				<Property Name="TestNodes" Value="$(TestNodes);Insights Hub Mode $(BuildPlatform)" If="$(HubMode)"/>
 				<Command Name="RunInsightsTests" Arguments="-test=InsightsTests -mode=Hub -HostTests=$(HubModeTests) -configuration=$(Configuration) $(ExtraArgs) -Verbose"/>
 			</Node>
