@@ -85,8 +85,8 @@ public:
 	 *    distance-culled. */
 	UE_API virtual EMassEntityCreationDecision GetEntityCreationDecision() const;
 
-	/** True when the server declined a Mass entity for this component, so the pawn's own meshes are its
-	 *  only visual. Replicated. */
+	/** True when the server declined a Mass entity for this component, by a Decline decision or because its
+	 *  entity template is no longer registered, so the pawn's own meshes are its only visual. Replicated. */
 	UE_API bool HasDeclinedMassEntity() const;
 
 	uint64 GetFrameQueuedForEntityCreation() const;
@@ -111,7 +111,8 @@ protected:
 	 *  default shows the pawn's own meshes, since there is no Mass instance to hand off from; the
 	 *  cosmetics state keeps tracking loading, so a later accept starts from the real state. On the
 	 *  server it can run while UMassCharacterSubsystem iterates its pending queues, so an override must
-	 *  not register or unregister character components. */
+	 *  not register or unregister character components. It also runs when the entity template is no
+	 *  longer registered, so an override cannot assume GetEntityCreationDecision returned Decline. */
 	UE_API virtual void OnMassEntityDeclined();
 
 	EMassCharacterCosmeticsState CurrentCosmeticsState = EMassCharacterCosmeticsState::Loading;
@@ -126,7 +127,7 @@ private:
 	/** Shows or hides the owner's skeletal meshes, without consulting or changing the cosmetics state. */
 	void ApplySkeletalMeshVisibility(bool bVisible, bool bShouldTick);
 
-	/** Server-side, called by UMassCharacterSubsystem for a Decline decision. */
+	/** Server-side, called by UMassCharacterSubsystem for a Decline decision or when the component's entity template is no longer registered. */
 	void DeclineMassEntity(TNotNull<UMassCharacterSubsystem*> CharacterSubsystem);
 
 	// Entity lifecycle, driven by UMassCharacterSubsystem. ClearEntityHandle and EntityCreationAborted

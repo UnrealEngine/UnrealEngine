@@ -709,11 +709,11 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 			, TEXT("character entities pending for template %s, which is no longer registered (dropped by a module unload?)")
 			, *EntityTemplateID.ToString()))
 		{
-			// nothing can spawn these anymore; aborting them empties the queue, which the cleanup below then removes
+			// nothing can spawn these anymore; declining replicates that, so clients receiving the pawn afterwards do not hide its meshes
+			// emptying the queue lets the cleanup below remove it
 			for (UMassCharacterComponent* Component : CharacterComponents)
 			{
-				Component->LeaveIrisFilter(this);
-				Component->EntityCreationAborted();
+				Component->DeclineMassEntity(this);
 			}
 			CharacterComponents.Reset();
 			continue;
