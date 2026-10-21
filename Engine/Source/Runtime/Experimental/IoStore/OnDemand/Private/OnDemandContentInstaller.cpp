@@ -1541,6 +1541,7 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 	{
 		FRequest* NextRequest = nullptr;
 		bool bIsInstall = false;
+		bool bDequeued  = false;
 		{
 			TUniqueLock Lock(Mutex);
 			bRequestQueueIsEmpty = RequestQueue.IsEmpty();
@@ -1552,11 +1553,12 @@ void FOnDemandContentInstaller::TryExecuteNextRequest()
 					RunningRequests.Add(NextRequest);
 					// NextRequest may be freed once submitted
 					bIsInstall = NextRequest->IsInstall();
+					bDequeued  = true;
 				}
 			}
 		}
 
-		if (NextRequest == nullptr)
+		if (!bDequeued)
 		{
 			break;
 		}
