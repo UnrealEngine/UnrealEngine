@@ -39,6 +39,12 @@ FDecorationOutlinerModel::FDecorationOutlinerModel(UMovieSceneTrack* InParentTra
 {
 	RegisterChildList(&DecoratorList);
 	RegisterChildList(&SectionModelList);
+
+	// Gives the row a path of its own, so outliner scripting can address it and its expansion is saved per decoration.
+	if (InDecoration)
+	{
+		SetIdentifier(InDecoration->GetFName());
+	}
 }
 
 FDecorationOutlinerModel::~FDecorationOutlinerModel()
