@@ -186,6 +186,7 @@ namespace Nanite
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
 		void ResetPageState(FRDGBuilder& GraphBuilder);
+		void VerifyState();
 
 		uint32 GetRequestedCLASBlockSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;

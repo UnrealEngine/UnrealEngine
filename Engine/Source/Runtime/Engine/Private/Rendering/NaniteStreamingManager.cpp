@@ -1780,11 +1780,79 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 }
 
 #if DO_CHECK
-void FStreamingManager::VerifyRayTracingClasState(const TMap<uint32, uint32>& RTInstalledNumClusters)
+void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInstalledNumClusters, int32 VerificationLevel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::FStreamingManager::VerifyRayTracingClasState);
+
 	// RTInstalledNumClusters is a GPUPageIndex->NumClusters view of the ray tracing manager's PageDataMap.
 
 	check(!AsyncState.bUpdateActive);
+
+	auto GetRTNumClusters = [RTInstalledNumClusters](uint32 GPUPageIndex)
+	{
+		return GPUPageIndex < (uint32)RTInstalledNumClusters.Num() ? RTInstalledNumClusters[GPUPageIndex] : MAX_uint32;
+	};
+
+	// Level 1: ownership agreement between the streaming manager and the ray tracing manager.
+	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
+	{
+		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+		if (ResidentPage.ClasState == EClasState::Installed)
+		{
+			const uint32 RTNumClusters = GetRTNumClusters(GPUPageIndex);
+			checkf(RTNumClusters != MAX_uint32,
+				TEXT("RT CLAS verify: page %u is routed but not owned by the ray tracing manager"), GPUPageIndex);
+			checkf(RTNumClusters == ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters,
+				TEXT("RT CLAS verify: routed page %u cluster-count mismatch (RT %u, streaming %u)"),
+				GPUPageIndex, RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
+		}
+	}
+
+	for (const FPageInfo& PageInfo : UninstalledPages)
+	{
+		if (PageInfo.GPUPageIndex < MaxStreamingPages)
+		{
+			checkf(ResidentPages[PageInfo.GPUPageIndex].ClasState != EClasState::Installed,
+				TEXT("RT CLAS verify: page %u is queued for CLAS free but still routed"), PageInfo.GPUPageIndex);
+		}
+	}
+
+	// Everything the ray tracing manager owns maps to consistent streaming state.
+	for (int32 Index = 0; Index < RTInstalledNumClusters.Num(); Index++)
+	{
+		const uint32 RTNumClusters = RTInstalledNumClusters[Index];
+		if (RTNumClusters == MAX_uint32)
+		{
+			continue;
+		}
+
+		const uint32 GPUPageIndex = (uint32)Index;
+		if (GPUPageIndex < MaxStreamingPages)
+		{
+			const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
+			checkf(ResidentPage.ClasState >= EClasState::Requested,
+				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not requested"), GPUPageIndex);
+			checkf(ResidentPage.Key.RuntimeResourceID != INDEX_NONE,
+				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not resident"), GPUPageIndex);
+			checkf(ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters == RTNumClusters,
+				TEXT("RT CLAS verify: owned streaming page %u cluster-count mismatch (RT %u, streaming %u)"),
+				GPUPageIndex, RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
+		}
+		else
+		{
+			const uint32 RootPageIndex = GPUPageIndex - MaxStreamingPages;
+			checkf(RootPageInfos.IsValidIndex(RootPageIndex) && RootPageInfos[RootPageIndex].RuntimeResourceID != INDEX_NONE,
+				TEXT("RT CLAS verify: ray tracing manager owns root page %u but it is not present"), GPUPageIndex);
+		}
+	}
+
+	if (VerificationLevel < 2)
+	{
+		return;
+	}
+
+	// Level 2: full recomputation of the incrementally maintained state. Walks every resident page's dependencies,
+	// every installed group fixup's page range and every root page, which costs milliseconds per frame in large scenes.
 
 	// Recompute ClasDependentCount from scratch and compare against the incrementally-maintained field.
 	TArray<uint32> ExpectedClasDependentCount;
@@ -1809,57 +1877,13 @@ void FStreamingManager::VerifyRayTracingClasState(const TMap<uint32, uint32>& RT
 
 	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
 	{
-		const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-
-		checkf(ResidentPage.ClasDependentCount == ExpectedClasDependentCount[GPUPageIndex],
+		checkf(ResidentPages[GPUPageIndex].ClasDependentCount == ExpectedClasDependentCount[GPUPageIndex],
 			TEXT("RT CLAS verify: ClasDependentCount mismatch at page %u (field %u, expected %u)"),
-			GPUPageIndex, ResidentPage.ClasDependentCount, ExpectedClasDependentCount[GPUPageIndex]);
-
-		if (ResidentPage.ClasState == EClasState::Installed)
-		{
-			const uint32* RTNumClusters = RTInstalledNumClusters.Find(GPUPageIndex);
-			checkf(RTNumClusters != nullptr,
-				TEXT("RT CLAS verify: page %u is routed but not owned by the ray tracing manager"), GPUPageIndex);
-			checkf(*RTNumClusters == ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters,
-				TEXT("RT CLAS verify: routed page %u cluster-count mismatch (RT %u, streaming %u)"),
-				GPUPageIndex, *RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
-		}
-	}
-
-	for (const FPageInfo& PageInfo : UninstalledPages)
-	{
-		if (PageInfo.GPUPageIndex < MaxStreamingPages)
-		{
-			checkf(ResidentPages[PageInfo.GPUPageIndex].ClasState != EClasState::Installed,
-				TEXT("RT CLAS verify: page %u is queued for CLAS free but still routed"), PageInfo.GPUPageIndex);
-		}
-	}
-
-	// Everything the ray tracing manager owns maps to consistent streaming state.
-	for (const TPair<uint32, uint32>& Entry : RTInstalledNumClusters)
-	{
-		const uint32 GPUPageIndex = Entry.Key;
-		const uint32 RTNumClusters = Entry.Value;
-		if (GPUPageIndex < MaxStreamingPages)
-		{
-			const FResidentPage& ResidentPage = ResidentPages[GPUPageIndex];
-			checkf(ResidentPage.ClasState >= EClasState::Requested,
-				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not requested"), GPUPageIndex);
-			checkf(ResidentPage.Key.RuntimeResourceID != INDEX_NONE,
-				TEXT("RT CLAS verify: ray tracing manager owns streaming page %u but it is not resident"), GPUPageIndex);
-			checkf(ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters == RTNumClusters,
-				TEXT("RT CLAS verify: owned streaming page %u cluster-count mismatch (RT %u, streaming %u)"),
-				GPUPageIndex, RTNumClusters, ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters);
-		}
-		else
-		{
-			const uint32 RootPageIndex = GPUPageIndex - MaxStreamingPages;
-			checkf(RootPageInfos.IsValidIndex(RootPageIndex) && RootPageInfos[RootPageIndex].RuntimeResourceID != INDEX_NONE,
-				TEXT("RT CLAS verify: ray tracing manager owns root page %u but it is not present"), GPUPageIndex);
-		}
+			GPUPageIndex, ResidentPages[GPUPageIndex].ClasDependentCount, ExpectedClasDependentCount[GPUPageIndex]);
 	}
 
 	VerifyRayTracingGroupFixups();
+	VerifyRayTracingRootPageClasState();
 }
 
 void FStreamingManager::VerifyRayTracingGroupFixups()
@@ -1925,7 +1949,10 @@ void FStreamingManager::VerifyRayTracingGroupFixups()
 	{
 		UE_LOGF(LogNaniteStreaming, Error, "RT CLAS verify: %u group fixups committed but not installed, %u installed but not committed", NumMissedInstalls, NumStaleInstalls);
 	}
+}
 
+void FStreamingManager::VerifyRayTracingRootPageClasState()
+{
 	// The root pages of a resource are installed together, so they must all be installed or none of them.
 	uint32 NumPartiallyInstalledResources = 0;
 	for (int32 RootPageIndex = 0; RootPageIndex < RootPageInfos.Num(); RootPageIndex++)

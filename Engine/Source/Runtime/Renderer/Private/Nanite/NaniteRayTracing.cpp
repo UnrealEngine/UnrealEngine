@@ -3819,67 +3819,7 @@ namespace Nanite
 		// and after ProcessReadbackResults which refreshes the cluster to block ratio the demand estimate is built from.
 		UpdateRayTracingQualityScale();
 
-#if DO_CHECK
-		const int32 VerificationLevel = CVarNaniteRayTracingDebugVerificationLevel.GetValueOnRenderThread();
-
-		if (VerificationLevel >= 1)
-		{
-			// Every owned slot has a live allocation + a version entry.
-			for (const auto& PageDataPair : PageDataMap)
-			{
-				check(PageDataPair.Value.BaseCLASDataIndex != UINT32_MAX);
-				check(GPUPageIndexToVersion.Contains(PageDataPair.Key));
-			}
-
-			// Hand a GPUPageIndex->NumClusters view of the ownership map to the streaming verifier.
-			TMap<uint32, uint32> RTInstalledNumClusters;
-			RTInstalledNumClusters.Reserve(PageDataMap.Num());
-			for (const auto& PageDataPair : PageDataMap)
-			{
-				RTInstalledNumClusters.Add(PageDataPair.Key, PageDataPair.Value.NumClusters);
-			}
-			Nanite::GStreamingManager.VerifyRayTracingClasState(RTInstalledNumClusters);
-		}
-
-		if (VerificationLevel >= 2)
-		{
-			uint32 SumAllocatedBlocks = 0;
-			uint32 SumAllocatedPages = 0;
-			uint32 SumReservedBlocks = 0;
-			uint32 SumClustersInRequiredBlocks = 0;
-			for (const auto& PageDataPair : PageDataMap)
-			{
-				SumAllocatedBlocks += PageDataPair.Value.NumAllocatedBlocks;
-				SumReservedBlocks += PageDataPair.Value.NumReservedBlocks;
-
-				if (PageDataPair.Value.NumAllocatedBlocks > 0)
-				{
-					++SumAllocatedPages;
-				}
-
-				if (PageDataPair.Value.NumRequiredBlocks > 0)
-				{
-					SumClustersInRequiredBlocks += PageDataPair.Value.NumClusters;
-				}
-			}
-
-			checkf(CLASNumBlocksAllocated == SumAllocatedBlocks,
-				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over pages (%u)"),
-				CLASNumBlocksAllocated, SumAllocatedBlocks);
-
-			checkf(CLASNumPagesAllocated == SumAllocatedPages,
-				TEXT("Nanite Ray Tracing CLAS allocated-page running total (%u) does not match the sum over pages (%u)"),
-				CLASNumPagesAllocated, SumAllocatedPages);
-
-			checkf(CLASNumReservedBlocksInFlight == SumReservedBlocks,
-				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over pages (%u)"),
-				CLASNumReservedBlocksInFlight, SumReservedBlocks);
-
-			checkf(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
-				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over pages (%u)"),
-				CLASNumClustersInRequiredBlocks, SumClustersInRequiredBlocks);
-		}
-#endif // DO_CHECK
+		VerifyState();
 	}
 
 	void FRayTracingManager::ProcessBLASClusterCountReadbacks()
@@ -5276,6 +5216,76 @@ namespace Nanite
 			OutParameters.RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 8u));
 			OutParameters.UsingCLAS = 0;
 		}
+	}
+
+	void FRayTracingManager::VerifyState()
+	{
+#if DO_CHECK
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::FRayTracingManager::VerifyState);
+
+		const int32 VerificationLevel = CVarNaniteRayTracingDebugVerificationLevel.GetValueOnRenderThread();
+
+		if (VerificationLevel >= 1)
+		{
+			// Every owned slot has a live allocation + a version entry.
+			uint32 NumGPUPageIndices = 0;
+			for (const auto& PageDataPair : PageDataMap)
+			{
+				check(PageDataPair.Value.BaseCLASDataIndex != UINT32_MAX);
+				check(GPUPageIndexToVersion.Contains(PageDataPair.Key));
+				NumGPUPageIndices = FMath::Max(NumGPUPageIndices, PageDataPair.Key + 1u);
+			}
+
+			// Hand a dense GPUPageIndex->NumClusters view of the ownership map to the streaming verifier.
+			// A flat array rather than a TMap: this runs every frame and hashing each installed page is measurable.
+			TArray<uint32> RTInstalledNumClusters;
+			RTInstalledNumClusters.Init(MAX_uint32, NumGPUPageIndices);
+			for (const auto& PageDataPair : PageDataMap)
+			{
+				RTInstalledNumClusters[PageDataPair.Key] = PageDataPair.Value.NumClusters;
+			}
+			Nanite::GStreamingManager.VerifyRayTracingClasState(RTInstalledNumClusters, VerificationLevel);
+		}
+
+		if (VerificationLevel >= 2)
+		{
+			uint32 SumAllocatedBlocks = 0;
+			uint32 SumAllocatedPages = 0;
+			uint32 SumReservedBlocks = 0;
+			uint32 SumClustersInRequiredBlocks = 0;
+			for (const auto& PageDataPair : PageDataMap)
+			{
+				SumAllocatedBlocks += PageDataPair.Value.NumAllocatedBlocks;
+				SumReservedBlocks += PageDataPair.Value.NumReservedBlocks;
+
+				if (PageDataPair.Value.NumAllocatedBlocks > 0)
+				{
+					++SumAllocatedPages;
+				}
+
+				if (PageDataPair.Value.NumRequiredBlocks > 0)
+				{
+					SumClustersInRequiredBlocks += PageDataPair.Value.NumClusters;
+				}
+			}
+
+			checkf(CLASNumBlocksAllocated == SumAllocatedBlocks,
+				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over pages (%u)"),
+				CLASNumBlocksAllocated, SumAllocatedBlocks);
+
+			checkf(CLASNumPagesAllocated == SumAllocatedPages,
+				TEXT("Nanite Ray Tracing CLAS allocated-page running total (%u) does not match the sum over pages (%u)"),
+				CLASNumPagesAllocated, SumAllocatedPages);
+
+			checkf(CLASNumReservedBlocksInFlight == SumReservedBlocks,
+				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over pages (%u)"),
+				CLASNumReservedBlocksInFlight, SumReservedBlocks);
+
+			checkf(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
+				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over pages (%u)"),
+				CLASNumClustersInRequiredBlocks, SumClustersInRequiredBlocks);
+		}
+#endif // DO_CHECK
 	}
 
 	TGlobalResource<FRayTracingManager> GRayTracingManager;
