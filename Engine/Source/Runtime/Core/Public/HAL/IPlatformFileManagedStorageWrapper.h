@@ -194,12 +194,24 @@ public:
 
 	int64 GetCategoryQuota() const
 	{
-		return StorageQuota;
+		return StorageQuota.load(std::memory_order_relaxed);
 	}
 
 	int64 GetCategoryOptionalQuota() const
 	{
-		return OptionalStorageQuota;
+		return OptionalStorageQuota.load(std::memory_order_relaxed);
+	}
+
+	/** Change the quota at runtime from any thread. Files already over the new quota are kept. */
+	void SetCategoryQuota(const int64 InQuota)
+	{
+		StorageQuota.store(InQuota, std::memory_order_relaxed);
+	}
+
+	/** Change the optional quota at runtime from any thread, for a category whose size is managed by its owner. */
+	void SetCategoryOptionalQuota(const int64 InOptionalQuota)
+	{
+		OptionalStorageQuota.store(InOptionalQuota, std::memory_order_relaxed);
 	}
 
 	int64 GetUsedSize() const
@@ -209,7 +221,7 @@ public:
 
 	int64 GetAvailableSize() const
 	{
-		int64 ActualStorageQuota = StorageQuota;
+		int64 ActualStorageQuota = GetCategoryQuota();
 		if (ActualStorageQuota < 0)
 		{
 			ActualStorageQuota = MAX_int64;
@@ -333,7 +345,7 @@ public:
 	CategoryStat GetStat() const
 	{
 		FReadScopeLock ScopeLock(FileSizesLock);
-		return CategoryStat{ CategoryName, UsedQuota, StorageQuota, OptionalStorageQuota, FileSizes, Directories };
+		return CategoryStat{ CategoryName, UsedQuota, GetCategoryQuota(), GetCategoryOptionalQuota(), FileSizes, Directories };
 	}
 
 	FManagedStorageFileLockRegistry& GetLockRegistry() { return FileLockRegistry; }
@@ -359,14 +371,15 @@ private:
 			return EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess;
 		}
 
-		if (EnumHasAnyFlags(Flags, EPersistentStorageManagerFileSizeFlags::RespectQuota) && StorageQuota >= 0)
+		const int64 Quota = GetCategoryQuota();
+		if (EnumHasAnyFlags(Flags, EPersistentStorageManagerFileSizeFlags::RespectQuota) && Quota >= 0)
 		{
 			int64 OldUsedQuota = UsedQuota;
 			int64 NewUsedQuota;
 			do
 			{
 				NewUsedQuota = OldUsedQuota + (NewFileSize - OldFileSize);
-				if (NewUsedQuota > StorageQuota)
+				if (NewUsedQuota > Quota)
 				{
 					return EPersistentStorageManagerFileSizeFlags::RespectQuota;
 				}
@@ -396,8 +409,8 @@ private:
 	const FString CategoryName;
 	const TArray<FString> Directories;
 
-	const int64 StorageQuota = -1;
-	const int64 OptionalStorageQuota = 0;
+	std::atomic<int64> StorageQuota{ -1 };
+	std::atomic<int64> OptionalStorageQuota{ 0 };
 
 	std::atomic<int64> UsedQuota{ 0 };
 
@@ -446,7 +459,6 @@ public:
 	~FPersistentStorageManager();
 
 private:
-	void CheckPhysicalSpace() const;
 	void UpdateCSVValues() const;
 	void UpdateCSVMetadata() const;
 
@@ -482,8 +494,6 @@ public:
 		{
 			return;
 		}
-
-		CheckPhysicalSpace();
 
 		// Check to add files
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
@@ -687,6 +697,30 @@ public:
 			{
 				*OptionalQuota = Category->GetCategoryOptionalQuota();
 			}
+			return true;
+		}
+		return false;
+	}
+
+	/** Change a category's quota at runtime. Thread safe, categories can't be added or removed after init. */
+	bool SetCategoryQuota(const FString& InCategory, const int64 Quota)
+	{
+		FPersistentStorageCategory* Category = Algo::FindBy(Categories.GetCategories(), InCategory, [](const FPersistentStorageCategory& Cat) { return Cat.GetCategoryName(); });
+		if (Category)
+		{
+			Category->SetCategoryQuota(Quota);
+			return true;
+		}
+		return false;
+	}
+
+	/** Change a category's optional quota at runtime. Thread safe, categories can't be added or removed after init. */
+	bool SetCategoryOptionalQuota(const FString& InCategory, const int64 OptionalQuota)
+	{
+		FPersistentStorageCategory* Category = Algo::FindBy(Categories.GetCategories(), InCategory, [](const FPersistentStorageCategory& Cat) { return Cat.GetCategoryName(); });
+		if (Category)
+		{
+			Category->SetCategoryOptionalQuota(OptionalQuota);
 			return true;
 		}
 		return false;

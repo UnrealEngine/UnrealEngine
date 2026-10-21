@@ -373,33 +373,6 @@ FPersistentStorageManager::~FPersistentStorageManager()
 #endif
 }
 
-void FPersistentStorageManager::CheckPhysicalSpace() const
-{
-	FString PersistentDownloadDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectPersistentDownloadDir());
-
-	uint64 CategoryTotal = 0;
-	for (const FPersistentStorageCategory& Category : Categories.GetCategories())
-	{
-		// Optional Quota can't be less then 0 so this always produces a valid result
-		CategoryTotal += FMath::Max(Category.GetCategoryQuota(), Category.GetCategoryOptionalQuota());
-	}
-
-	uint64 TotalDiskSpace = 0;
-	{
-		uint64 TotalDiskFreeSpace = 0; // unused
-		// Dir may not exist yet. It must exist to call GetDiskTotalAndFreeSpace
-		IPlatformFile::GetPlatformPhysical().CreateDirectoryTree(*PersistentDownloadDir);
-		ensure(FPlatformMisc::GetDiskTotalAndFreeSpace(PersistentDownloadDir, TotalDiskSpace, TotalDiskFreeSpace));
-	}
-
-	if (CategoryTotal > TotalDiskSpace)
-	{
-		UE_LOGF(LogPlatformFileManagedStorage, Error, "Peristent storage Quotas (%" UINT64_FMT ") exceed available physical storage (%" UINT64_FMT ") for %ls", CategoryTotal, TotalDiskSpace, *PersistentDownloadDir);
-
-		ensureMsgf(false, TEXT("Peristent storage Quotas (%" UINT64_FMT ") exceed available physical storage (%" UINT64_FMT ") for %s"), CategoryTotal, TotalDiskSpace, *PersistentDownloadDir);
-	}
-}
-
 void FPersistentStorageManager::UpdateCSVValues() const
 {
 #if CSV_PROFILER_STATS
