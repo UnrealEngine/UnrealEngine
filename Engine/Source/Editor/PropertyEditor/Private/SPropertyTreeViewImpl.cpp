@@ -144,6 +144,7 @@ void SPropertyTreeViewImpl::Construct(const FArguments& InArgs)
 	bAllowSearch = InArgs._AllowSearch;
 	bFavoritesAllowed =  InArgs._AllowFavorites;
 	bShowTopLevelPropertyNodes = InArgs._ShowTopLevelNodes;
+	bCreateCategoryNodes = InArgs._CreateCategoryNodes;
 	NotifyHook = InArgs._NotifyHook;
 	bForceHiddenPropertyVisibility = InArgs._HiddenPropertyVis;
 	InitialNameColumnWidth = InArgs._NameColumnWidth;
@@ -1055,6 +1056,7 @@ void SPropertyTreeViewImpl::PostSetObject()
 	InitParams.ArrayIndex = INDEX_NONE;
 	InitParams.bAllowChildren = true;
 	InitParams.bForceHiddenPropertyVisibility = bForceHiddenPropertyVisibility;
+	InitParams.bCreateCategoryNodes = bCreateCategoryNodes;
 
 	RootPropertyNode->InitNode( InitParams );
 

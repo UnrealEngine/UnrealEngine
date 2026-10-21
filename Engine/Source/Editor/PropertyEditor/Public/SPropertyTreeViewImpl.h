@@ -40,6 +40,7 @@ public:
 		, _AllowFavorites(true)
 		, _AllowSearch( true )
 		, _ShowTopLevelNodes( true )
+		, _CreateCategoryNodes( true )
 		, _NotifyHook( NULL )
 		, _NameColumnWidth( 0.20f )
 		, _OnPropertySelectionChanged()
@@ -53,6 +54,7 @@ public:
 		SLATE_ARGUMENT( bool, AllowFavorites )
 		SLATE_ARGUMENT( bool, AllowSearch )
 		SLATE_ARGUMENT( bool, ShowTopLevelNodes )
+		SLATE_ARGUMENT( bool, CreateCategoryNodes )
 		SLATE_ARGUMENT( FNotifyHook*, NotifyHook )
 		SLATE_ARGUMENT( float, NameColumnWidth )
 		SLATE_EVENT( FOnPropertySelectionChanged, OnPropertySelectionChanged )
@@ -356,6 +358,8 @@ private:
 	bool bNodeTreeExternallyManaged;
 	/** Whether or not this tree should ever display top level property nodes as categories */
 	bool bShowTopLevelPropertyNodes;
+	/** Whether or not this tree groups properties under category nodes */
+	bool bCreateCategoryNodes;
 	/** Callback to send when the property view changes */
 	FOnObjectArrayChanged OnObjectArrayChanged;
 	/** Callback when property selection changes. */
