@@ -41,6 +41,21 @@ typedef struct PippenApplyCreateParameters
 
 	// Backup read support - if and when pippen encounters an unexpected issue this function will be used to request
 	// the installed data. This should return the data for the target state, not the source state.
+	//
+	// Note that interrupted patches are likely to hit this if resume data has not been saved as data is kept in memory
+	// from completed files to be used later. If lost, the only way to successfully complete a patch is to have access
+	// to the correct data via this function.
+	//
+	//	Return true if the read has been started. Exactly one PippenApplyPostBackupReadResult call for ReadId must
+	//		follow, from any thread. It may be made from inside this callback before returning, and should still return true
+	//		in that case.
+	//	Return false if the read could not be started. In that case no PippenApplyPostBackupReadResult call may
+	//		ever be made for ReadId. The patch then fails.
+	//	The destination buffer is owned by Pippen and is only valid until the result is posted or the context is destroyed,
+	//		whichever is first. Do not write to it after posting the result.
+	//	Pippen cannot cancel or wait on a request. Before PippenApplyDestroy, every request that returned true
+	//		must have either posted its result or been abandoned such that it will never touch the destination buffer or 
+	//		call into Pippen again. Posting after destruction is undefined behaviour (i.e. will crash).
 	bool (*RequestBackupReadFn)(void* ContextPtr, uint64_t ReadId, uint8_t* Destination, const char* Filename, uint64_t Offset, uint32_t Size);
 	void* RequestBackupReadContextPtr;
 
@@ -104,7 +119,8 @@ typedef enum PippenApplyCreateResult
 	/* One or more internal consistency checks failed */
 
 	PippenApplyCreateResult_InvalidParameters,
-	/* One of more required parameters were missing */
+	/* One of more required parameters were missing, or the total file name length of a file is too long
+		for the operating system. */
 
 	PippenApplyCreateResult_InvalidResumeData,
 	/* The provided resume data was corrupted or invalid */
@@ -206,7 +222,9 @@ typedef enum PippenApplyRunResult
 
 	PippenApplyRunResult_Failed_Write,
 	/*
-		The write failed for a reason other than disk space.
+		The write failed for a reason other than disk space. Also returned when the final truncate of a
+		patched file, or the delete of a file the patch removes, still fails after a small number of
+		retries.
 	*/
 
 	PippenApplyRunResult_Failed_Open,
@@ -251,6 +269,9 @@ void PippenApplyDestroy(HPIPPENAPPLY Context);
 
 	This cannot be called while PippenApplyRun is running - PippenApplyAbort must be called first,
 	after which PippenApplyRun will return. Only then can PippenApplyDestroy be called.
+
+	If a RequestBackupReadFn provider is in use, all requests must be complete or otherwise not
+	call into Pippen before calling this.
 */
 
 void PippenApplySetPaused(HPIPPENAPPLY Context, bool Paused);
@@ -278,14 +299,34 @@ void PippenApplyDeleteResumeData(uint8_t* ResumeData);
 	Deletes data allocated by PippenApplySaveResumeData.
 */
 
+void PippenApplyGetMemoryStats(HPIPPENAPPLY Context, uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes);
+/*
+	Current and Peak memory use for allocations billed to the Context.
+	
+	Thread packs and resume data are not tied to a context and appear only in the global statistics. 
+	
+	May be called from any thread while the	context exists. Either output pointer may be null.
+*/
+
+void PippenGetGlobalMemoryStats(uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes);
+/*
+	Current and Peak memory use across all contexts plus allocations that can't be billed to
+	a specific context. 
+	
+	May be called from any thread while the	context exists. Either output pointer may be null.	
+*/
+
 bool PippenApplyPostBackupReadResult(HPIPPENAPPLY Context, uint64_t ReadId, bool bSucceeded);
 /*
 	Reports the result of a backup read that was initiated earlier via a call to the function
 	pointer returned by PippenApplyCreateParameters::RequestBackupReadFn. In order to successfully
 	complete patching this must be called once for every call made to PippenApplyCreateParameters::RequestBackupReadFn
-	that returned true.
+	that returned true. It may be called from any thread, including from inside RequestBackupReadFn
+	itself. It must not be called for a request that RequestBackupReadFn returned false for, and
+	must never be called after PippenApplyDestroy. Returns false if ReadId is not an outstanding request.
 
-	It is not necessary to call this when aborting a patch (unless the patch is then resumed again).
+	It is not necessary to call this when aborting a patch (unless the patch is then resumed again),
+	but see the constraints mentioned in PippenApplyDestroy.
 */
 
 float PippenApplyGetProgress(HPIPPENAPPLY Context);
@@ -372,6 +413,10 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 	if EncryptionKey is nullptr, or a different cyphertext if EncryptionKey is present.
 	
 	If the existing patch is cleartext, it will be encrypted using EncryptionKey.
+
+	This operation is not transactional: payload files are rewritten in place before the
+	metadata file is committed, so a failure part way through (I/O error, process exit) can
+	leave the patch unusable.
 */
 
 #ifdef __cplusplus

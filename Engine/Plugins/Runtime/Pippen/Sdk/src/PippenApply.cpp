@@ -36,6 +36,13 @@
 // unused streaming functions compile as inline and drop out at link.
 #include <xxhash.h>
 
+// stb_sprintf scans format strings 4 aligned bytes at a time and intentionally over-reads up to 3 bytes
+// past the terminator (it never crosses a page boundary). Upstream opts its own functions out of
+// AddressSanitizer for clang/gcc via STBSP__ASAN but has no MSVC branch, so an MSVC ASan build stops in
+// stbsp_vsprintfcb on the first log line. Supply the MSVC equivalent so sanitizer runs reach our code.
+#if defined(_MSC_VER) && !defined(__clang__) && defined(__SANITIZE_ADDRESS__)
+	#define STBSP__ASAN __declspec(no_sanitize_address)
+#endif
 #define STB_SPRINTF_MIN 512
 #define STB_SPRINTF_IMPLEMENTATION
 #define STB_SPRINTF_DECORATE(name) stbapply_##name
@@ -63,6 +70,9 @@ static void DefaultLogFn(const char* LogString, void*)
 
 
 static PippenHALFunctions HAL = {};
+
+static PippenMemoryStats GlobalMemoryStats;
+static const PippenAllocator GlobalAllocator = { &HAL, nullptr, &GlobalMemoryStats };
 
 void PippenApplySetHALFunctions(const PippenHALFunctions* InHAL)
 {
@@ -175,19 +185,26 @@ static int32_t MaxInt32(int32_t a, int32_t b) { return a > b ? a : b; }
 static uint64_t MaxUInt64(uint64_t a, uint64_t b) { return a > b ? a : b; }
 
 template <class T>
-static T* MallocZ()
+static T* MallocZ(const PippenAllocator* Allocator)
 {
-	void* Memory = malloc(sizeof(T));
+	void* Memory = PippenAlloc(Allocator, sizeof(T));
 	memset(Memory, 0, sizeof(T));
 	return (T*)Memory;
 }
 
 template <class T>
-static T* MallocZArray(uint64_t Len)
+static T* MallocZArray(const PippenAllocator* Allocator, uint64_t Len)
 {
-	void* Memory = malloc(sizeof(T) * Len);
+	void* Memory = PippenAlloc(Allocator, sizeof(T) * Len);
 	memset(Memory, 0, sizeof(T) * Len);
 	return (T*)Memory;
+}
+
+// Uninitialized storage for buffers the caller fills completely.
+template <class T>
+static T* MallocArray(const PippenAllocator* Allocator, uint64_t Len)
+{
+	return (T*)PippenAlloc(Allocator, sizeof(T) * Len);
 }
 
 // When we encounter something that should have been checked by the integrity 
@@ -237,7 +254,7 @@ public:
 	}
 };
 
-static char* AllocatePayloadBaseFileName(const char* PatchFileName)
+static char* AllocatePayloadBaseFileName(const PippenAllocator* Allocator, const char* PatchFileName)
 {
 	size_t Len = strlen(PatchFileName);
 	if (Len == 0)
@@ -291,34 +308,94 @@ static char* AllocatePayloadBaseFileName(const char* PatchFileName)
 		DotLocation = Len;
 	}
 
-	char* Ret = (char*)malloc(DotLocation + 1);
+	char* Ret = MallocArray<char>(Allocator, DotLocation + 1);
 	memcpy(Ret, PatchFileName, DotLocation);
 	Ret[DotLocation] = 0;
 	return Ret;
 }
 
-static char* Strdup(const char* String)
+static char* Strdup(const PippenAllocator* Allocator, const char* String)
 {
 	size_t Len = strlen(String) + 1;
-	char* S = (char*)malloc(Len);
+	char* S = MallocArray<char>(Allocator, Len);
 	memcpy(S, String, Len);
 	return S;
 }
 
-static char* AllocatePatchFileName(char const* InstallDirectory, char const* RelativePatchFileName)
+static bool IsWindowsExtendedLengthPath(char const* Path)
 {
-	int AllocateLen = stbapply_snprintf(0, 0, "%s/%s", InstallDirectory, RelativePatchFileName);
-	char* PatchFileName = (char*)malloc(AllocateLen + 1);
-	stbapply_snprintf(PatchFileName, AllocateLen + 1, "%s/%s", InstallDirectory, RelativePatchFileName);
+#if defined(_WIN32)
+	// Detect the \\?\ prefix that causes windows to pass the filename directly to the driver, which
+	// is usually for super long paths.
+	return Path[0] == '\\' && Path[1] == '\\' && Path[2] == '?' && Path[3] == '\\';
+#else
+	(void)Path;
+	return false;
+#endif
+}
+
+// A file name built for a single operation. The overwhelming majority are shorter than 260 bytes and
+// are formatted in place. Longer ones come from the allocator. Release when done either way.
+static constexpr uint32_t ScratchFileNameBytes = 260;
+struct ScratchFileName
+{
+	char Inline[ScratchFileNameBytes];
+	char* Heap;
+	const PippenAllocator* Allocator;
+
+	void Release()
+	{
+		PippenFree(Allocator, Heap);
+		Heap = nullptr;
+	}
+};
+
+static char* FormatScratchFileName(ScratchFileName* Name, const PippenAllocator* Allocator, const char* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	va_list MeasureArgs;
+	va_copy(MeasureArgs, Args);
+	int Len = stbapply_vsnprintf(0, 0, Format, MeasureArgs);
+	va_end(MeasureArgs);
+
+	Name->Allocator = Allocator;
+	Name->Heap = nullptr;
+	char* Buffer = Name->Inline;
+	if ((uint32_t)Len + 1 > ScratchFileNameBytes)
+	{
+		Name->Heap = MallocArray<char>(Allocator, (uint64_t)Len + 1);
+		Buffer = Name->Heap;
+	}
+	stbapply_vsnprintf(Buffer, Len + 1, Format, Args);
+	va_end(Args);
+	return Buffer;
+}
+
+static char* FormatPatchFileName(ScratchFileName* Name, const PippenAllocator* Allocator, char const* InstallDirectory, char const* RelativePatchFileName)
+{
+	const bool ExtendedLength = IsWindowsExtendedLengthPath(InstallDirectory);
+	const char Separator = ExtendedLength ? '\\' : '/';
+
+	char* PatchFileName = FormatScratchFileName(Name, Allocator, "%s%c%s", InstallDirectory, Separator, RelativePatchFileName);
+
+	if (ExtendedLength)
+	{
+		// Windows doesn't handle / as a path separator when \\?\ is used.
+		for (char* C = PatchFileName + 4; *C; C++)
+		{
+			if (*C == '/')
+			{
+				*C = '\\';
+			}
+		}
+	}
 	return PatchFileName;
 }
 
-static char* AllocatePayloadFileName(const char* PayloadBaseFileName, uint32_t PayloadFileIndex)
+static char* FormatPayloadFileName(ScratchFileName* Name, const PippenAllocator* Allocator, const char* PayloadBaseFileName, uint32_t PayloadFileIndex)
 {
-	int AllocateLen = stbapply_snprintf(0, 0, "%s.%d.pippayload", PayloadBaseFileName, PayloadFileIndex);
-	char* PayloadFileName = (char*)malloc(AllocateLen + 1);
-	stbapply_snprintf(PayloadFileName, AllocateLen + 1, "%s.%d.pippayload", PayloadBaseFileName, PayloadFileIndex);
-	return PayloadFileName;
+	return FormatScratchFileName(Name, Allocator, "%s.%d.pippayload", PayloadBaseFileName, PayloadFileIndex);
 }
 	
 struct ExportCacheEntry
@@ -341,6 +418,7 @@ class ExportCacheHashTable
 	ExportCacheEntry* Table = nullptr;
 	uint32_t AllocMask = 0;
 	uint32_t Count = 0;
+	const PippenAllocator* Allocator = nullptr;
 
 	static uint64_t HashKey(uint64_t FileOffset, uint32_t FileIndex, uint32_t Size)
 	{
@@ -356,11 +434,20 @@ class ExportCacheHashTable
 	// Mask is always 1s in the lower bits, so the count is just the +1 which ends up a power of two.
 	static uint32_t CountFromMask(uint32_t Mask) { return Mask + 1; }
 
-	static ExportCacheEntry* InternalAdd(ExportCacheEntry* Table, uint32_t AllocMask, uint64_t FileOffset, uint32_t FileIndex, uint32_t Size)
+	// Probe for the key's slot. If OutAlreadyExisted is non-null and a live entry with this key is
+	// passed on the way to an empty slot, that entry is returned and *OutAlreadyExisted is set. Rehash
+	// callers pass nullptr since their keys are known unique. Deletion is backward-shift (no
+	// tombstones), so the first empty slot reliably terminates the probe.
+	static ExportCacheEntry* InternalAdd(ExportCacheEntry* Table, uint32_t AllocMask, uint64_t FileOffset, uint32_t FileIndex, uint32_t Size, bool* OutAlreadyExisted)
 	{
 		uint64_t Hash = HashKey(FileOffset, FileIndex, Size);
 
 		uint32_t Bucket = Hash & AllocMask;
+
+		if (OutAlreadyExisted)
+		{
+			*OutAlreadyExisted = false;
+		}
 
 		uint32_t Distance = 0;
 		for (;;)
@@ -375,6 +462,15 @@ class ExportCacheHashTable
 				return Table + Bucket;
 			}
 
+			if (OutAlreadyExisted &&
+				Table[Bucket].FileOffset == FileOffset &&
+				Table[Bucket].FromFile == FileIndex &&
+				Table[Bucket].Size == Size)
+			{
+				*OutAlreadyExisted = true;
+				return Table + Bucket;
+			}
+
 			Bucket++;
 			if (Bucket >= CountFromMask(AllocMask))
 				Bucket = 0;
@@ -385,10 +481,14 @@ class ExportCacheHashTable
 	}
 
 	public:
+	void Init(const PippenAllocator* InAllocator)
+	{
+		Allocator = InAllocator;
+	}
 	uint32_t Size() { return Count; }
 	void Destroy()
 	{
-		free(Table);
+		PippenFree(Allocator, Table);
 	}
 
 	ExportCacheEntry* First()
@@ -420,9 +520,13 @@ class ExportCacheHashTable
 	}
 
 
-	ExportCacheEntry* Add(uint64_t FileOffset, uint32_t FileIndex, uint32_t Size)
+	// Returns the entry for the key, inserting it if absent. *OutAlreadyExisted reports whether the
+	// key was already present (in which case the existing entry is returned untouched). This is a
+	// single probe; callers should not Find first.
+	ExportCacheEntry* Add(uint64_t FileOffset, uint32_t FileIndex, uint32_t Size, bool* OutAlreadyExisted)
 	{
-		// If adding one will cross out fullness threshold, rebalance
+		// If adding one will cross out fullness threshold, rebalance. Growing before we know whether
+		// the key exists can grow one insert early; that is harmless.
 		if (10*(Count + 1) > 7*CountFromMask(AllocMask)) // >70%
 		{
 			// Alloc size must be all 1s so we can use it as a mask.
@@ -436,28 +540,36 @@ class ExportCacheHashTable
 				NewAllocMask = (AllocMask << 1) | 1;
 			}
 
-			ExportCacheEntry* NewTable = (ExportCacheEntry*)malloc(sizeof(ExportCacheEntry) * CountFromMask(NewAllocMask));
-			memset(NewTable, 0, sizeof(ExportCacheEntry) * CountFromMask(NewAllocMask));
+			ExportCacheEntry* NewTable = MallocZArray<ExportCacheEntry>(Allocator, CountFromMask(NewAllocMask));
 			if (Count)
 			{
 				for (uint32_t i = 0; i < CountFromMask(AllocMask); i++)
 				{
 					if (Table[i].Taken)
 					{
-						ExportCacheEntry* RehashedEntry = InternalAdd(NewTable, NewAllocMask, Table[i].FileOffset, Table[i].FromFile, Table[i].Size);
+						ExportCacheEntry* RehashedEntry = InternalAdd(NewTable, NewAllocMask, Table[i].FileOffset, Table[i].FromFile, Table[i].Size, nullptr);
 						memcpy(RehashedEntry, Table + i, sizeof(ExportCacheEntry));
 					}
 				}
 
-				free(Table);
+				PippenFree(Allocator, Table);
 			}
 
 			Table = NewTable;
 			AllocMask = NewAllocMask;
 		}
 
-		Count++;
-		return InternalAdd(Table, AllocMask, FileOffset, FileIndex, Size);
+		bool AlreadyExisted = false;
+		ExportCacheEntry* Entry = InternalAdd(Table, AllocMask, FileOffset, FileIndex, Size, &AlreadyExisted);
+		if (!AlreadyExisted)
+		{
+			Count++;
+		}
+		if (OutAlreadyExisted)
+		{
+			*OutAlreadyExisted = AlreadyExisted;
+		}
+		return Entry;
 	}
 
 	ExportCacheEntry* Find(uint64_t FileOffset, uint32_t FileIndex, uint32_t Size)
@@ -562,18 +674,17 @@ class ExportCacheHashTable
 			if (10*(Count) < 7*CountFromMask(NewAllocMask))
 			{
 				// Shrink.
-				ExportCacheEntry* NewTable = (ExportCacheEntry*)malloc(sizeof(ExportCacheEntry) * CountFromMask(NewAllocMask));
-				memset(NewTable, 0, sizeof(ExportCacheEntry) * CountFromMask(NewAllocMask));
+				ExportCacheEntry* NewTable = MallocZArray<ExportCacheEntry>(Allocator, CountFromMask(NewAllocMask));
 				for (uint32_t i = 0; i < CountFromMask(AllocMask); i++)
 				{
 					if (Table[i].Taken)
 					{
-						ExportCacheEntry* RehashedEntry = InternalAdd(NewTable, NewAllocMask, Table[i].FileOffset, Table[i].FromFile, Table[i].Size);
+						ExportCacheEntry* RehashedEntry = InternalAdd(NewTable, NewAllocMask, Table[i].FileOffset, Table[i].FromFile, Table[i].Size, nullptr);
 						memcpy(RehashedEntry, Table + i, sizeof(ExportCacheEntry));
 					}
 				}
 
-				free(Table);
+				PippenFree(Allocator, Table);
 				Table = NewTable;
 				AllocMask = NewAllocMask;
 			}
@@ -900,6 +1011,10 @@ struct PippenApplyContext
 	const uint8_t* ImportByteStream;
 	const uint8_t* ImportTypeStream;
 
+	// Memory this context holds, and the allocator that charges it.
+	PippenMemoryStats MemoryStats;
+	PippenAllocator Allocator;
+
 	// In memory data store.
 	ExportCacheHashTable ExportsCache;
 	uint64_t ExportsCacheBytes = 0;
@@ -983,6 +1098,18 @@ struct PippenApplyContext
 	{
 		NextBackupReadId = 1;
 		NextPayloadChunkPreloadIndex = ~0U;
+
+		Allocator.HAL = &HAL;
+		Allocator.ContextStats = &MemoryStats;
+		Allocator.GlobalStats = &GlobalMemoryStats;
+		ExportsCache.Init(&Allocator);
+		OpenFiles.Init(&Allocator);
+		AllocatedSectionBuffers.Init(&Allocator);
+		AvailableSectionBuffers.Init(&Allocator);
+		BackupReads.Init(&Allocator);
+		ReadJobs.Init(&Allocator);
+		WriteJobs.Init(&Allocator);
+		PayloadChunkJobs.Init(&Allocator);
 	}
 	
 	void Destroy();
@@ -1026,7 +1153,8 @@ static OpenPatchFile* GetPatchFile_MainThread(PippenApplyContext* Context, uint3
 	tmZone(0, 0, "Opening Patch File");
 
 	// The file isn't already open so we need to open it.
-	char* PatchFileName = AllocatePatchFileName(Context->InstallDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
+	ScratchFileName PatchFileNameScratch;
+	char* PatchFileName = FormatPatchFileName(&PatchFileNameScratch, &Context->Allocator, Context->InstallDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
 
 	bool FileMissing = false;
 	PippenFileHandle OldFile = HAL.FileOpenFn(Context->Options.FileContextPtr, PatchFileName,
@@ -1042,10 +1170,10 @@ static OpenPatchFile* GetPatchFile_MainThread(PippenApplyContext* Context, uint3
 			// Can't open our install for edit!
 			REPORT_CONTEXT("Failed to open install file %s", PatchFileName);
 		}
-		free(PatchFileName);
+		PatchFileNameScratch.Release();
 		return nullptr;
 	}
-	free(PatchFileName);
+	PatchFileNameScratch.Release();
 
 	PatchFile = Context->OpenFiles.InsertZeroed(PatchFile - Context->OpenFiles.Data);
 	PatchFile->CachedFileSize = HAL.FileSizeFn(Context->Options.FileContextPtr, OldFile);
@@ -1066,7 +1194,6 @@ static void ReleaseSectionBuffer(PippenApplyContext* Context, uint8_t* Buffer)
 {
 	if (Buffer)
 	{
-		// \todo debug checks
 		uint32_t i = 0;
 		for (; i < Context->AllocatedSectionBuffers.Count; i++)
 		{
@@ -1103,7 +1230,7 @@ static uint8_t* GetSectionBuffer(PippenApplyContext* Context)
 {
 	if (Context->AvailableSectionBuffers.Count == 0)
 	{
-		uint8_t* Buffer = (uint8_t*)malloc(Context->PatchMeta->SectionSize);
+		uint8_t* Buffer = MallocArray<uint8_t>(&Context->Allocator, Context->PatchMeta->SectionSize);
 		Context->AllocatedSectionBuffers.PushBackDirect(Buffer);
 		return Buffer;
 	}
@@ -1235,12 +1362,24 @@ static PayloadChunkState* GetPayloadChunk_MainThread(PippenApplyContext* Context
 }
 
 
+// OpenSSL's EVP_*Update take the input length as int. Every caller's buffer is a chunk or metadata
+// blob far below this, but the conversion must still be checked rather than silently going negative.
+static bool PippenCryptoLengthFitsInt(uint64_t Length)
+{
+	return Length <= (uint64_t)INT32_MAX;
+}
+
 static bool DecryptBuffer(const uint8_t* Key /* [32] */, const uint32_t* IV /* [3] */, const uint32_t* AuthTag /* [4] */, const uint8_t* InCiphertext, uint8_t* OutCleartext, uint32_t BufferSize)
 {
-	bool Succeeded = true;
-	EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+	bool Succeeded = PippenCryptoLengthFitsInt(BufferSize);
 
-	if (ctx == nullptr ||
+	EVP_CIPHER_CTX* ctx = Succeeded ? EVP_CIPHER_CTX_new() : nullptr;
+	if (ctx == nullptr)
+	{
+		Succeeded = false;
+	}
+
+	if (Succeeded &&
 		!EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, Key, (uint8_t*)IV))
 	{
 		Succeeded = false;
@@ -1253,7 +1392,12 @@ static bool DecryptBuffer(const uint8_t* Key /* [32] */, const uint32_t* IV /* [
 		Succeeded = false;
 	}
 
-	// \todo can we check debytes here
+	// GCM is a stream mode: Update must produce exactly the input length and Final nothing more.
+	if (Succeeded &&
+		DeBytes != (int32_t)BufferSize)
+	{
+		Succeeded = false;
+	}
 
 	uint32_t LocalAuthTag[4];
 	memcpy(LocalAuthTag, AuthTag, 16);
@@ -1275,7 +1419,10 @@ static bool DecryptBuffer(const uint8_t* Key /* [32] */, const uint32_t* IV /* [
 		Succeeded = false;
 	}
 
-	EVP_CIPHER_CTX_free(ctx);
+	if (ctx)
+	{
+		EVP_CIPHER_CTX_free(ctx);
+	}
 	return Succeeded;
 }
 
@@ -1310,8 +1457,13 @@ static bool EncryptBuffer(const uint8_t* Key /* [32] */, uint32_t* OutIV /* [3] 
 	bool Succeeded = true;
 	if (Key != nullptr)
 	{
-		EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
-		Succeeded = ctx != nullptr;
+		Succeeded = PippenCryptoLengthFitsInt(BufferSize);
+
+		EVP_CIPHER_CTX* ctx = Succeeded ? EVP_CIPHER_CTX_new() : nullptr;
+		if (ctx == nullptr)
+		{
+			Succeeded = false;
+		}
 
 		if (Succeeded &&
 			!RAND_bytes((uint8_t*)OutIV, 12))
@@ -1328,7 +1480,7 @@ static bool EncryptBuffer(const uint8_t* Key /* [32] */, uint32_t* OutIV /* [3] 
 		int32_t EncryptedBytes = 0;
 		if (Succeeded)
 		{
-			if (EVP_EncryptUpdate(ctx, OutCiphertext, &EncryptedBytes, InCleartext, BufferSize) != 1)
+			if (EVP_EncryptUpdate(ctx, OutCiphertext, &EncryptedBytes, InCleartext, (int32_t)BufferSize) != 1)
 			{
 				Succeeded = false;
 			}
@@ -1353,12 +1505,16 @@ static bool EncryptBuffer(const uint8_t* Key /* [32] */, uint32_t* OutIV /* [3] 
 			Succeeded = false;
 		}
 
-		if (EncryptedBytes != BufferSize)
+		if (Succeeded &&
+			EncryptedBytes != (int32_t)BufferSize)
 		{
 			Succeeded = false;
 		}
 
-		EVP_CIPHER_CTX_free(ctx);
+		if (ctx)
+		{
+			EVP_CIPHER_CTX_free(ctx);
+		}
 	}
 	else
 	{
@@ -1372,6 +1528,17 @@ static bool EncryptBuffer(const uint8_t* Key /* [32] */, uint32_t* OutIV /* [3] 
 	}
 
 	return Succeeded;
+}
+
+static void CompleteJob_WorkerThread(PippenApplyContext* Context)
+{
+	// We have to do this under the mutex in order to be able to shut down safely. The context is
+	// potentially freed after Unlock()
+	PippenThreadPack* ThreadPack = (PippenThreadPack*)Context->Options.ThreadPack;
+	ThreadPack->ContextsMutex.Lock();
+	Context->OutstandingJobCount.Add(-1);
+	Context->ReadDoneSemaphore.Release();
+	ThreadPack->ContextsMutex.Unlock();
 }
 
 static void PayloadChunkProcessThreadFn(void* ThreadParam)
@@ -1435,7 +1602,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 		}
 		else if (Job.Context->Abort.Load())
 		{
-			free(Job.Data);
+			PippenFree(&Job.Context->Allocator, Job.Data);
 			Job.Data = nullptr;
 			Succeeded = false;
 		}
@@ -1450,7 +1617,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 			{
 				tmZone(0, 0, "Decrypt");
 
-				DecryptedData = (uint8_t*)malloc(ChunkMetadata->CompressedSize);
+				DecryptedData = MallocArray<uint8_t>(&Job.Context->Allocator, ChunkMetadata->CompressedSize);
 
 				uint64_t DeStart = HAL.FastWallClockFn();
 
@@ -1496,7 +1663,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 				
 				uint64_t DeEnd = HAL.FastWallClockFn();
 
-				free(Job.Data);
+				PippenFree(&Job.Context->Allocator, Job.Data);
 				Job.Data = nullptr;
 
 				Job.Context->DecryptCycles.Add(DeEnd-DeStart);
@@ -1510,7 +1677,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 					ChunkMetadata->CompressedSize))
 				{
 					Report(JobContext->Options.LogContextPtr, "Payload chunk hash failure");
-					free(Job.Data);
+					PippenFree(&Job.Context->Allocator, Job.Data);
 					Job.Data = nullptr;
 					Succeeded = false;
 				}
@@ -1526,7 +1693,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 				tmZone(0, 0, "Decompress");
 				uint32_t DataLen = ChunkMetadata->UncompressedSize;
 
-				Job.Context->PayloadChunkBuffers[Job.WorkingChunk->BufferIndex] = (uint8_t*)malloc(DataLen);
+				Job.Context->PayloadChunkBuffers[Job.WorkingChunk->BufferIndex] = MallocArray<uint8_t>(&Job.Context->Allocator, DataLen);
 
 				uint64_t DecStart = HAL.FastWallClockFn();
 
@@ -1544,7 +1711,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 				Job.Context->TotalDecompressBytes.Add(ChunkMetadata->CompressedSize);
 			}
 
-			free(DecryptedData);
+			PippenFree(&Job.Context->Allocator, DecryptedData);
 		}
 
 		{
@@ -1552,9 +1719,7 @@ static void PayloadChunkProcessThreadFn(void* ThreadParam)
 		}
 
 		// This is the completion of the READ_TYPE_PAYLOAD job.
-		Job.Context->OutstandingJobCount.Add(-1);
-
-		Job.Context->ReadDoneSemaphore.Release();
+		CompleteJob_WorkerThread(Job.Context);
 	}
 }
 
@@ -1633,7 +1798,8 @@ static void ReadThreadFn(void* ThreadParam)
 			}
 			Job.Context->PayloadFiles[Job.PayloadFileIndex].File = 0;
 
-			char* PayloadFileName = AllocatePayloadFileName(JobContext->PayloadBaseFileName, Job.PayloadFileIndex);
+			ScratchFileName PayloadFileNameScratch;
+			char* PayloadFileName = FormatPayloadFileName(&PayloadFileNameScratch, &Job.Context->Allocator, JobContext->PayloadBaseFileName, Job.PayloadFileIndex);
 
 			if (JobContext->Abort.Load())
 			{
@@ -1648,7 +1814,7 @@ static void ReadThreadFn(void* ThreadParam)
 				Job.SectionContext->IoSuccessCount.Add(1);
 			}
 
-			free(PayloadFileName);
+			PayloadFileNameScratch.Release();
 
 			Job.SectionContext->IoFailureWasDiskSpace = false;
 			Job.SectionContext->IoCompleteCount.Add(1);
@@ -1670,7 +1836,8 @@ static void ReadThreadFn(void* ThreadParam)
 				}
 				else
 				{
-					char* PayloadFileName = AllocatePayloadFileName(JobContext->PayloadBaseFileName, Job.WorkingChunk->PayloadFileIndex);
+					ScratchFileName PayloadFileNameScratch;
+					char* PayloadFileName = FormatPayloadFileName(&PayloadFileNameScratch, &Job.Context->Allocator, JobContext->PayloadBaseFileName, Job.WorkingChunk->PayloadFileIndex);
 					Report(JobContext->Options.LogContextPtr, "Opening %s for read at %'llu count %'llu", PayloadFileName, Job.Offset, Job.Count);
 
 					Job.FileHandle = HAL.FileOpenFn(JobContext->Options.FileContextPtr, PayloadFileName, PippenFileOpenExisting, true, Job.Context->Options.Truncate, nullptr);
@@ -1689,7 +1856,7 @@ static void ReadThreadFn(void* ThreadParam)
 						Job.Context->PayloadFiles[Job.WorkingChunk->PayloadFileIndex].File = Job.FileHandle;
 					}
 
-					free(PayloadFileName);
+					PayloadFileNameScratch.Release();
 				}
 			}
 
@@ -1703,7 +1870,7 @@ static void ReadThreadFn(void* ThreadParam)
 			else if (Job.Context->PayloadFiles[Job.WorkingChunk->PayloadFileIndex].File)
 			{
 				tmZone(0, 0, "Payload Read");
-				Job.Data = (uint8_t*)malloc(Job.Count);
+				Job.Data = MallocArray<uint8_t>(&Job.Context->Allocator, Job.Count);
 
 				if (JobContext->ActiveReadCount.Add(1) == 0)
 				{
@@ -1727,7 +1894,7 @@ static void ReadThreadFn(void* ThreadParam)
 				if (!Succeeded)
 				{
 					// empty array signals failure to the processing thread so it carried the failure through
-					free(Job.Data);
+					PippenFree(&Job.Context->Allocator, Job.Data);
 					Job.Data = nullptr;
 					Report(JobContext->Options.LogContextPtr, "Failed to read payload file: %'llu bytes at %'llu, size is %'llu", Job.Count, Job.Offset, HAL.FileSizeFn(JobContext->Options.FileContextPtr, Job.Context->PayloadFiles[Job.WorkingChunk->PayloadFileIndex].File));
 				}
@@ -1812,14 +1979,12 @@ static void ReadThreadFn(void* ThreadParam)
 			Job.SectionContext->IoCompleteCount.Add(1);
 		}
 
-		// Payload jobs still have another step on another thread, so we don't decrement yet.
+		// Payload jobs complete on the processing thread. Nothing the main thread waits for changes here, so
+		// there is no completion to signal.
 		if (Job.Type != READ_TYPE_PAYLOAD)
 		{
-			Job.Context->OutstandingJobCount.Add(-1);
+			CompleteJob_WorkerThread(Job.Context);
 		}
-
-		// signal read done to pump jobs.
-		Job.Context->ReadDoneSemaphore.Release();
 	}
 }
 
@@ -1911,75 +2076,78 @@ static void WriteThreadFn(void* ThreadParam)
 			Job.SectionContext->IoCompleteCount.Add(1);
 		}
 
-		Job.Context->OutstandingJobCount.Add(-1);
-
-		// signal read done to pump jobs.
-		Job.Context->ReadDoneSemaphore.Release();
+		CompleteJob_WorkerThread(Job.Context);
 	}
 }
 
 
-static bool ReadBackupData_EntireSection_MainThread(PippenApplyContext* Context, FileSectionContext* FileSection)
-{
-	if (Context->Options.RequestBackupReadFn == nullptr)
-	{
-		return false;
-	}
+static BackupRead* BackupReadLowerBound(PODVector<BackupRead>* BackupReads, uint64_t LookingForId);
 
-	// Request the missing data from the backup source.
-	uint64_t BackupReadId = Context->NextBackupReadId++;
-	if (!Context->Options.RequestBackupReadFn(
-		Context->Options.RequestBackupReadContextPtr,
-		BackupReadId,
-		FileSection->WriteBuffer,
-		Context->StringTableBase + Context->PatchFiles[FileSection->FileIndex].FileNameStringTableIndex,
-		FileSection->SectionOffsetInFile,
-		FileSection->WriteBufferFillLevel))
-	{
-		return false;
-	}
-
-	FileSection->KickedBackupReads++;
-
-	Context->BackupReadLock.Lock();
-	BackupRead* Read = Context->BackupReads.PushBackZeroed();
-	Read->Id = BackupReadId;
-	Read->FileSection = FileSection;
-	Context->BackupReadLock.Unlock();
-	return true;
-}
-
-static bool ReadBackupData_Direct_MainThread(PippenApplyContext* Context, FileSectionContext* SectionContext,
+static bool RequestBackupRead_MainThread(PippenApplyContext* Context, FileSectionContext* SectionContext,
 	uint8_t* Destination, uint32_t Size, uint32_t SourceFileIndex, uint64_t SourceFileOffset)
 {
-	REPORT_CONTEXT("got direct");
-
 	if (Context->Options.RequestBackupReadFn == nullptr)
 	{
 		return false;
 	}
 
-	// Request the missing data from the backup source.
 	uint64_t BackupReadId = Context->NextBackupReadId++;
-	if (!Context->Options.RequestBackupReadFn(
+
+	SectionContext->KickedBackupReads++;
+
+	// Register before the call so inline completions are OK.
+	Context->BackupReadLock.Lock();
+	{
+		BackupRead* Read = Context->BackupReads.PushBackZeroed();
+		Read->Id = BackupReadId;
+		Read->FileSection = SectionContext;
+	}
+	Context->BackupReadLock.Unlock();
+
+	bool Started = Context->Options.RequestBackupReadFn(
 		Context->Options.RequestBackupReadContextPtr,
 		BackupReadId,
 		Destination,
 		Context->StringTableBase + Context->PatchFiles[SourceFileIndex].FileNameStringTableIndex,
 		SourceFileOffset,
-		Size))
+		Size);
+
+	if (Started)
 	{
-		return false;
+		return true;
 	}
 
-	SectionContext->KickedBackupReads++;
-
+	// Unwind the registration.
 	Context->BackupReadLock.Lock();
-	BackupRead* Read = Context->BackupReads.PushBackZeroed();
-	Read->Id = BackupReadId;
-	Read->FileSection = SectionContext;
+	BackupRead* Read = BackupReadLowerBound(&Context->BackupReads, BackupReadId);
+	bool StillRegistered = Read != Context->BackupReads.End() && Read->Id == BackupReadId;
+	if (StillRegistered)
+	{
+		Context->BackupReads.RemoveAtItem(Read);
+		SectionContext->KickedBackupReads--;
+	}
 	Context->BackupReadLock.Unlock();
-	return true;
+
+	if (!StillRegistered)
+	{
+		REPORT_CONTEXT("Backup provider posted a completion for read %llu and then reported it as not started.", BackupReadId);
+	}
+	return false;
+}
+
+static bool ReadBackupData_EntireSection_MainThread(PippenApplyContext* Context, FileSectionContext* FileSection)
+{
+	return RequestBackupRead_MainThread(Context, FileSection,
+		FileSection->WriteBuffer,
+		FileSection->WriteBufferFillLevel,
+		FileSection->FileIndex,
+		FileSection->SectionOffsetInFile);
+}
+
+static bool ReadBackupData_Direct_MainThread(PippenApplyContext* Context, FileSectionContext* SectionContext,
+	uint8_t* Destination, uint32_t Size, uint32_t SourceFileIndex, uint64_t SourceFileOffset)
+{
+	return RequestBackupRead_MainThread(Context, SectionContext, Destination, Size, SourceFileIndex, SourceFileOffset);
 }
 
 
@@ -2166,9 +2334,27 @@ static void ProcessFileSection_MainThread(
 					return;
 				}
 
-				// If we're repairing/resuming we need to read the write buffer if it's available.
-				int32_t JobSize = MaxInt32(SectionContext.ReadSectionSize, SectionContext.WriteSectionSize);
-				JobSize = MinInt32(JobSize, FileSize - SectionContext.SectionOffsetInFile);
+				// If we're repairing/resuming we need to read the write buffer if it's available. The section may
+				// start past the end of the file (an added or extended file with little or nothing written yet), so
+				// the bytes on disk from the section start are clamped to zero before anything is narrowed.
+				uint64_t BytesOnDiskFromSection = 0;
+				if (FileSize > SectionContext.SectionOffsetInFile)
+				{
+					BytesOnDiskFromSection = FileSize - SectionContext.SectionOffsetInFile;
+				}
+				
+				// An export-only section (past the new end of a shrunk file) exists to harvest its old data for
+				// later importers. If that data is not all on disk the exports cannot be harvested here.
+				if (SectionContext.WriteSectionSize == 0 &&
+					BytesOnDiskFromSection < (uint64_t)SectionContext.ReadSectionSize)
+				{
+					REPORT_CONTEXT_REF("[%d] Old data for exports is short (%llu of %d bytes on disk); importers will fall back to backup reads.",
+						SectionIndex, (unsigned long long)BytesOnDiskFromSection, SectionContext.ReadSectionSize);
+					SectionContext.State = ESectionState::Cleanup;
+					return;
+				}
+
+				int32_t JobSize = MinInt32(MaxInt32(SectionContext.ReadSectionSize, SectionContext.WriteSectionSize), (int64_t)BytesOnDiskFromSection);
 
 				if (JobSize > 0)
 				{
@@ -2208,8 +2394,30 @@ static void ProcessFileSection_MainThread(
 					//tmZone(0, 0, "Skip");
 					//ReportFmt(Context, "[{}] SKIPPING state read: {} at offset {:x}, file size {:x} w/r {:x} / {:x}", SectionIndex, JobSize, SectionContext.SectionOffsetInFile, FileSize, SectionContext.WriteSectionSize, SectionContext.ReadSectionSize);
 
-					// \todo this seems wrong - this means we'll never do a state read if we're adding a new file
-					// because its read section size will always be zero, which will screw up resumes...
+					// JobSize = min(max(ReadSectionSize, WriteSectionSize), BytesOnDiskFromSection) resolved to 0.
+					// Taking each operand in turn:
+					//
+					// max(ReadSectionSize, WriteSectionSize) == 0: not possible. A file has as many sections as the
+					// larger of its two sizes needs, so every section has old data, new data, or both.
+					//
+					// BytesOnDiskFromSection == 0: the file ends at or before this section's start. Which section
+					// sizes are nonzero decides whether that is acceptable:
+					//
+					//   ReadSectionSize > 0 and WriteSectionSize > 0: a patched section whose old data is missing
+					//   from disk. Not possible here; the auto-fail above saw that the file cannot cover the smaller
+					//   of the two sizes and sent the section to a backup read.
+					//
+					//   ReadSectionSize == 0 and WriteSectionSize > 0: an added file, or the extended part of a grown
+					//   file, with nothing of this section written yet (the first run, or a resume that did not get
+					//   this far). Fine: there is no old data to read, and StateHash treats a section with no old
+					//   data as known and rebuilds it from the payload. StateXxHash stays 0 but nothing depends on it.
+					//
+					//   ReadSectionSize > 0 and WriteSectionSize == 0: an export-only section past the new end of a
+					//   shrunk file with the install file already shorter than old. Not possible here; the check
+					//   above sent it to Cleanup because its exports cannot be harvested.
+					//
+					// A partially present section (0 < BytesOnDiskFromSection < the larger size) does not come here;
+					// its JobSize is positive and the partial data is read and hashed above.
 					SectionContext.State = ESectionState::StateHash;
 				}
 			}
@@ -2257,26 +2465,43 @@ static void ProcessFileSection_MainThread(
 				return;
 			}
 
-			if (SectionContext.StateXxHash != OldHashXx64)
+			// A section with no old data (an added file, or past the end of the old file) counts as holding the
+			// old data: nothing can be exported from it and no import can reference its old bytes, so whatever
+			// is on disk -- nothing, a partial write from an interrupted run, or junk -- is rebuilt from the
+			// payload. The generator refuses to emit exports for such a section.
+			bool MatchesOld = SectionContext.StateXxHash == OldHashXx64 || SectionContext.ReadSectionSize == 0;
+			bool MatchesNew = SectionContext.StateXxHash == NewHashXx64;
+
+			if (MatchesOld)
 			{
-				// We only ever do anything if we know what the data is, which means it matches old.
-				if (SectionContext.StateXxHash == NewHashXx64)
-				{
-					// hash matches new hash - no work needs to be done.
-					//ReportFmt(Context, "[{}] state hash match, skipping write", SectionIndex);
-
-					SectionContext.State = ESectionState::Cleanup;
-					return;
-				}
-
-				// Otherwise, BOTH hashes are wrong, which means it's bad data.
-				// skip ahead to the write hash which will kick the backup read.
-				REPORT_CONTEXT_REF("[%d] data on disk wrong!", SectionIndex);
-				SectionContext.State = ESectionState::WriteHash;
+				// The common case: the section holds the old data, so we can gather its exports and apply its
+				// imports. If it also already matches new (an in-place section) the Exports state skips the write
+				// once the exports are gathered.
+				SectionContext.State = ESectionState::Exports;
 				return;
 			}
 
-			SectionContext.State = ESectionState::Exports;
+			if (MatchesNew)
+			{
+				// A previous run already wrote this section. The old data is gone, so there is nothing to export,
+				// and nothing to write.
+				SectionContext.State = ESectionState::Cleanup;
+				return;
+			}
+
+			if (SectionContext.WriteSectionSize == 0)
+			{
+				// An export-only section whose old data has changed. There is nothing to write, so a full section backup read
+				// of this section could not help -- the exports are lost and importers fall back to backup reads.
+				REPORT_CONTEXT_REF("[%d] Old data for exports does not match; importers will fall back to backup reads.", SectionIndex);
+				SectionContext.State = ESectionState::Cleanup;
+				return;
+			}
+
+			// Neither hash matches: the data on disk is bad. Skip ahead to the write hash, which kicks the
+			// backup read for the whole section.
+			REPORT_CONTEXT_REF("[%d] data on disk wrong!", SectionIndex);
+			SectionContext.State = ESectionState::WriteHash;
 			return;
 		}
 	case ESectionState::Exports:
@@ -2300,17 +2525,11 @@ static void ProcessFileSection_MainThread(
 					{
 						// Reserve in our exports cache.
 						tmEnter(0, 0, "Key Lookup / Insert");
-						ExportCacheEntry* Entry = Context.ExportsCache.Find(
+						ExportCacheEntry* Entry = Context.ExportsCache.Add(
 							SectionContext.SectionOffsetInFile + SectionExports[ExportIndex].OffsetInSection,
 							SectionContext.FileIndex,
-							SectionExports[ExportIndex].Size);
-						if (!Entry)
-						{
-							Entry = Context.ExportsCache.Add(
-								SectionContext.SectionOffsetInFile + SectionExports[ExportIndex].OffsetInSection,
-								SectionContext.FileIndex,
-								SectionExports[ExportIndex].Size);
-						}
+							SectionExports[ExportIndex].Size,
+							nullptr);
 
 						tmLeave(0);
 
@@ -2329,7 +2548,7 @@ static void ProcessFileSection_MainThread(
 						{
 							Entry->RefCount = 1;
 							tmEnter(0, 0, "Export Allocate");
-							Entry->Buffer = malloc(SectionExports[ExportIndex].Size);
+							Entry->Buffer = MallocArray<uint8_t>(&Context.Allocator, SectionExports[ExportIndex].Size);
 							tmLeave(0);
 							TotalExportData += SectionExports[ExportIndex].Size;
 
@@ -2460,9 +2679,9 @@ static void ProcessFileSection_MainThread(
 							REPORT_CONTEXT_REF("Failed to load installed import");
 
 							// We couldn't read the installed import, retry the step forcing a backup read.
-							if (!ReadBackupData_Direct_MainThread(&Context, &SectionContext, 
+							if (!ReadBackupData_Direct_MainThread(&Context, &SectionContext,
 								SectionContext.WriteBuffer + CurrentSectionOffset,
-								LoopState.ImportSize, LoopState.SourceFileIndex, LoopState.SourceFileOffset))
+								LoopState.ImportSize, SectionContext.FileIndex, SectionContext.SectionOffsetInFile + CurrentSectionOffset))
 							{
 								Context.Error = PippenApplyRunResult_Failed_BackupStart;
 								SectionContext.State = ESectionState::Failed;
@@ -2494,7 +2713,7 @@ static void ProcessFileSection_MainThread(
 						{
 							if (!ReadBackupData_Direct_MainThread(&Context, &SectionContext,
 								SectionContext.WriteBuffer + CurrentSectionOffset,
-								LoopState.ImportSize, LoopState.SourceFileIndex, LoopState.SourceFileOffset))
+								LoopState.ImportSize, SectionContext.FileIndex, SectionContext.SectionOffsetInFile + CurrentSectionOffset))
 							{
 								Context.Error = PippenApplyRunResult_Failed_BackupStart;
 								SectionContext.State = ESectionState::Failed;
@@ -2655,7 +2874,7 @@ static void ProcessFileSection_MainThread(
 						/*
 							// The patch data is an lz stream that relies on the old data to seed the dictionary,
 							// so they need to be contiguous for oodle to do that correctly.
-							uint8_t* CompressedData = new uint8_t[ImportSize + LZSize];
+							uint8_t* CompressedData = MallocArray<uint8_t>(&Context.Allocator, ImportSize + LZSize);
 
 							// The LZ seed data from the old install
 							EInstalledImportResult Result = ReadInstalledImportToBuffer_MainThread(&Context, &SectionContext, SectionIndex,
@@ -2909,7 +3128,7 @@ static void ProcessFileSection_MainThread(
 								if (Export->RefCount == 0)
 								{
 									Context.ExportsCacheBytes -= Export->Size;
-									free(Export->Buffer);
+									PippenFree(&Context.Allocator, Export->Buffer);
 									Export->Buffer = nullptr;
 									Context.ExportsCache.Remove(Export->FileOffset, Export->FromFile, Export->Size);
 								}
@@ -3116,16 +3335,16 @@ HPIPPENTHREADPACK PippenThreadPackCreate(PippenThreadPackParameters InOptions)
 	}
 
 	// Even if the results are zero, we should still support it.
-	PippenThreadPack* ThreadPack = MallocZ<PippenThreadPack>();
+	PippenThreadPack* ThreadPack = MallocZ<PippenThreadPack>(&GlobalAllocator);
 
 	ThreadPack->Options = InOptions;
 
 	ThreadPack->ReferenceCount.Store(1);
 
-	ThreadPack->Threads = MallocZArray<void*>(1 + InOptions.ReadThreads + InOptions.ProcessThreads);
+	ThreadPack->Threads = MallocZArray<void*>(&GlobalAllocator, 1 + InOptions.ReadThreads + InOptions.ProcessThreads);
 
 	bool Succeeded = true;
-	uint8_t Count = 0;
+	uint32_t Count = 0;
 	for (int32_t i = 0; Succeeded && i < InOptions.ReadThreads; i++)
 	{
 		ThreadPack->Threads[Count] = HAL.CreateThreadFn(InOptions.ThreadUserPtr, ReadThreadFn, ThreadPack);
@@ -3153,7 +3372,7 @@ HPIPPENTHREADPACK PippenThreadPackCreate(PippenThreadPackParameters InOptions)
 		ThreadPack->WriteJobSemaphore.Release();
 		ThreadPack->ProcessJobSemaphore.ReleaseCount(InOptions.ProcessThreads);
 
-		for (uint8_t i = 0; i < Count; i++)
+		for (uint32_t i = 0; i < Count; i++)
 		{
 			if (ThreadPack->Threads[i])
 			{
@@ -3161,8 +3380,8 @@ HPIPPENTHREADPACK PippenThreadPackCreate(PippenThreadPackParameters InOptions)
 			}
 		}
 
-		free(ThreadPack->Threads);
-		free(ThreadPack);
+		PippenFree(&GlobalAllocator, ThreadPack->Threads);
+		PippenFree(&GlobalAllocator, ThreadPack);
 		return nullptr;
 	}
 
@@ -3186,13 +3405,13 @@ void PippenThreadPackDestroy(HPIPPENTHREADPACK Handle)
 			ThreadPack->ProcessJobSemaphore.ReleaseCount(ThreadPack->Options.ProcessThreads);
 
 			// Wait for completion.
-			uint8_t TotalThreads = 1 + ThreadPack->Options.ReadThreads + ThreadPack->Options.ProcessThreads;
-			for (uint8_t i=0; i<TotalThreads; i++)
+			uint32_t TotalThreads = 1 + ThreadPack->Options.ReadThreads + ThreadPack->Options.ProcessThreads;
+			for (uint32_t i=0; i<TotalThreads; i++)
 			{
 				HAL.JoinThreadFn(ThreadPack->Options.ThreadUserPtr, ThreadPack->Threads[i]);
 			}
-			free(ThreadPack->Threads);
-			free(ThreadPack);
+			PippenFree(&GlobalAllocator, ThreadPack->Threads);
+			PippenFree(&GlobalAllocator, ThreadPack);
 		}
 	}
 }
@@ -3239,8 +3458,14 @@ static void PippenThreadPackRemoveContext(PippenApplyContext* Context)
 
 void PippenApplyContext::Destroy()
 {
-	free(InstallDirectory);
-	free(PayloadBaseFileName);
+	if (Options.ThreadPack && DidAddToThreadPack)
+	{
+		PippenThreadPackRemoveContext(this);
+		DidAddToThreadPack = false;
+	}
+
+	PippenFree(&Allocator, InstallDirectory);
+	PippenFree(&Allocator, PayloadBaseFileName);
 
 	// \todo debug check - did we release all our buffers.
 	if (AllocatedSectionBuffers.Count != AvailableSectionBuffers.Count)
@@ -3250,42 +3475,35 @@ void PippenApplyContext::Destroy()
 
 	for (uint32_t i = 0; i < AllocatedSectionBuffers.Count; i++)
 	{
-		free(AllocatedSectionBuffers.Data[i]);
+		PippenFree(&Allocator, AllocatedSectionBuffers.Data[i]);
 	}
 	AllocatedSectionBuffers.Destroy();
 	AvailableSectionBuffers.Destroy();
 
 	for (ExportCacheEntry* Entry = ExportsCache.First(); Entry; Entry = ExportsCache.Next(Entry))
 	{
-		free(Entry->Buffer);
+		PippenFree(&Allocator, Entry->Buffer);
 	}
 	ExportsCache.Destroy();
 
-	if (Options.ThreadPack)
+	if (Options.ThreadPack && ThreadPackReferenceTaken)
 	{
-		if (DidAddToThreadPack)
-		{
-			PippenThreadPackRemoveContext(this);
-		}
-		if (ThreadPackReferenceTaken)
-		{
-			PippenThreadPackDestroy(Options.ThreadPack);
-			Options.ThreadPack = nullptr;
-		}
+		PippenThreadPackDestroy(Options.ThreadPack);
+		Options.ThreadPack = nullptr;
 	}
 	
 
 	for (uint32_t i=0; i<ReadJobs.Count; i++)
 	{
-		free(ReadJobs.Data[i].Data);
+		PippenFree(&Allocator, ReadJobs.Data[i].Data);
 	}
 	ReadJobs.Destroy();
 	WriteJobs.Destroy();
-
+	BackupReads.Destroy();
 
 	for (uint32_t i=0; i<PayloadChunkJobs.Count; i++)
 	{
-		free(PayloadChunkJobs.Data[i].Data);
+		PippenFree(&Allocator, PayloadChunkJobs.Data[i].Data);
 	}
 	PayloadChunkJobs.Destroy();
 
@@ -3293,7 +3511,7 @@ void PippenApplyContext::Destroy()
 	{
 		if (PayloadChunkBuffers[i])
 		{
-			free(PayloadChunkBuffers[i]);
+			PippenFree(&Allocator, PayloadChunkBuffers[i]);
 			PayloadChunkBuffers[i] = nullptr;
 		}
 	}
@@ -3308,13 +3526,13 @@ void PippenApplyContext::Destroy()
 			}
 		}
 	}
-	free(PayloadFiles);
+	PippenFree(&Allocator, PayloadFiles);
 	PayloadFiles = 0;
 
-	free(FileSectionsContexts);
+	PippenFree(&Allocator, FileSectionsContexts);
 	FileSectionsContexts = 0;
 
-	free(PayloadChunkStates);
+	PippenFree(&Allocator, PayloadChunkStates);
 	PayloadChunkStates = nullptr;
 
 	for (uint32_t i = 0; i < OpenFiles.Count; i++)
@@ -3326,8 +3544,27 @@ void PippenApplyContext::Destroy()
 	}
 	OpenFiles.Destroy();
 
-	free(PatchMetaBuffer);
+	PippenFree(&Allocator, PatchMetaBuffer);
 	PatchMetaBuffer = 0;
+}
+
+static PippenApplyContext* AllocateContext()
+{
+	// We have to allocate on the global allocator first
+	PippenApplyContext* Context = MallocZ<PippenApplyContext>(&GlobalAllocator);
+	Context->Init();
+
+	// Then wire in like we allocated as part of our context.
+	PippenAllocHeader* Header = (PippenAllocHeader*)Context - 1;
+	Header->ContextStats = &Context->MemoryStats;
+	PippenMemoryStatsAdd(&Context->MemoryStats, Header->Size);
+	return Context;
+}
+
+static void FreeContext(PippenApplyContext* Context)
+{
+	Context->Destroy();
+	PippenFree(&GlobalAllocator, Context);
 }
 
 
@@ -3354,6 +3591,9 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		return PippenApplyCreateResult_OpenFailed;
 	}
 
+	// Created up front so the metadata buffers below are charged to the context they are for.
+	PippenApplyContext* Context = AllocateContext();
+
 	PippenApplyCreateResult Result = PippenApplyCreateResult_Success;
 
 	PippenMetadataHeader Header;
@@ -3366,9 +3606,16 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 	if (Result == PippenApplyCreateResult_Success)
 	{
 		if (Header.Magic != PIPH_MAGIC ||
-			Header.Version != CurrentMetadataVersion ||
-			Header.CompressedHeaderSize > 0x7fff'ffffu)
+			Header.Version != CurrentMetadataVersion)
 		{
+			Result = PippenApplyCreateResult_InvalidFile;
+		}
+		// These two fields are outside the authenticated region.
+		else if (Header.CompressedHeaderSize > PIPPEN_MAX_METADATA_BYTES ||
+			Header.UncompressedHeaderSize > PIPPEN_MAX_METADATA_BYTES)
+		{
+			Report(InOptions.LogContextPtr, "Patch header claims %u compressed / %u uncompressed metadata bytes, over the %llu byte limit; patch rejected.",
+				Header.CompressedHeaderSize, Header.UncompressedHeaderSize, (unsigned long long)PIPPEN_MAX_METADATA_BYTES);
 			Result = PippenApplyCreateResult_InvalidFile;
 		}
 	}
@@ -3377,11 +3624,11 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 	
 	if (Result == PippenApplyCreateResult_Success)
 	{
-		EncryptedMeta = (uint8_t*)malloc(Header.CompressedHeaderSize);
+		EncryptedMeta = MallocArray<uint8_t>(&Context->Allocator, Header.CompressedHeaderSize);
 		if (!HAL.FileReadAtFn(InOptions.FileContextPtr, MainPatchFileHandle, EncryptedMeta, Header.CompressedHeaderSize, sizeof(Header)))
 		{
 			Result = PippenApplyCreateResult_IOFailed;
-			free(EncryptedMeta);
+			PippenFree(&Context->Allocator, EncryptedMeta);
 			EncryptedMeta = nullptr;
 		}
 	}
@@ -3399,11 +3646,15 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		if (Header.Flags & PippenMetadataFlag_Encrypted)
 		{
 			tmZone(0, 0, "Decrypt");
-			CompressedMeta = (uint8_t*)malloc(Header.CompressedHeaderSize);
+			CompressedMeta = MallocArray<uint8_t>(&Context->Allocator, Header.CompressedHeaderSize);
 
-			EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+			bool DecryptOk = PippenCryptoLengthFitsInt(Header.CompressedHeaderSize);
 
-			bool DecryptOk = ctx != nullptr;
+			EVP_CIPHER_CTX* ctx = DecryptOk ? EVP_CIPHER_CTX_new() : nullptr;
+			if (ctx == nullptr)
+			{
+				DecryptOk = false;
+			}
 
 			if (DecryptOk &&
 				!EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), NULL, InOptions.EncryptionKey, (uint8_t*)Header.GcmIV))
@@ -3413,14 +3664,21 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 
 			int32_t DeBytes = 0;
 			if (DecryptOk &&
-				!EVP_DecryptUpdate(ctx, CompressedMeta, &DeBytes, EncryptedMeta, Header.CompressedHeaderSize))
+				!EVP_DecryptUpdate(ctx, CompressedMeta, &DeBytes, EncryptedMeta, (int32_t)Header.CompressedHeaderSize))
 			{
 				DecryptOk = false;
 			}
 
-			free(EncryptedMeta);
+			// GCM is a stream mode: Update must produce exactly the input length and Final nothing more.
+			if (DecryptOk &&
+				DeBytes != (int32_t)Header.CompressedHeaderSize)
+			{
+				DecryptOk = false;
+			}
+
+			PippenFree(&Context->Allocator, EncryptedMeta);
 			EncryptedMeta = nullptr;
-			
+
 			if (DecryptOk &&
 				!EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16, Header.GcmAuthTag))
 			{
@@ -3430,6 +3688,12 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 			int32_t FinalBytes = 0;
 			if (DecryptOk &&
 				!EVP_DecryptFinal(ctx, CompressedMeta + DeBytes, &FinalBytes))
+			{
+				DecryptOk = false;
+			}
+
+			if (DecryptOk &&
+				FinalBytes != 0)
 			{
 				DecryptOk = false;
 			}
@@ -3464,13 +3728,8 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		}
 	}
 
-	PippenApplyContext* Context = nullptr;
-
 	if (Result == PippenApplyCreateResult_Success)
 	{
-		Context = MallocZ<PippenApplyContext>();
-		Context->Init();
-
 		Context->RepairOnly = InOptions.RepairOnly;
 		if (!Context->RepairOnly)
 		{
@@ -3492,9 +3751,10 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 			Context->Options.MaxSectionBackupReadAttempts = 1;
 		}
 
-		Context->PayloadBaseFileName = AllocatePayloadBaseFileName(InPatchFilename);
+		Context->PayloadBaseFileName = AllocatePayloadBaseFileName(&Context->Allocator, InPatchFilename);
 
-		Context->PatchMetaBuffer = (uint8_t*)malloc(Header.UncompressedHeaderSize);
+		// Padded (and zeroed) so the fixed-width (4/8 byte) stream read + masks stay inside the allocation.
+		Context->PatchMetaBuffer = MallocZArray<uint8_t>(&Context->Allocator, Header.UncompressedHeaderSize + PIPPEN_METADATA_READ_PADDING);
 		tmEnter(0, 0, "Decompress");
 		if (!OodleLZ_Decompress(CompressedMeta, Header.CompressedHeaderSize, Context->PatchMetaBuffer, Header.UncompressedHeaderSize))
 		{
@@ -3503,7 +3763,7 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		tmLeave(0);
 	}
 
-	free(CompressedMeta);
+	PippenFree(&Context->Allocator, CompressedMeta);
 	CompressedMeta = nullptr;
 
 	if (Result == PippenApplyCreateResult_Success)
@@ -3581,6 +3841,15 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 		{
 			Result = PippenApplyCreateResult_InvalidFile;
 		}
+		// The generator writes each block 8-byte aligned and the chunk metadata last, so the layout
+		// derived from the authenticated contents must end exactly where the (unauthenticated)
+		// UncompressedHeaderSize says the block ends. Ties the cleartext size to the signed bytes.
+		else if (((PayloadChunkMetaEnd + 7) & ~7ull) != MetaEnd)
+		{
+			Report(InOptions.LogContextPtr, "Patch header UncompressedHeaderSize (%u) does not match the metadata layout (%llu bytes); patch rejected.",
+				Header.UncompressedHeaderSize, (unsigned long long)(((PayloadChunkMetaEnd + 7) & ~7ull) - MetaBegin));
+			Result = PippenApplyCreateResult_InvalidFile;
+		}
 	}
 
 	// Pre-create all the file sections to set up the plan.
@@ -3595,7 +3864,7 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 			Context->PatchTotalSectionBytes += Context->PatchFiles[FileIndex].NewFileSize;
 		}
 
-		Context->FileSectionsContexts = MallocZArray<FileSectionContext>(Context->PatchTotalSections);
+		Context->FileSectionsContexts = MallocZArray<FileSectionContext>(&Context->Allocator, Context->PatchTotalSections);
 		for (uint32_t i = 0; i < Context->PatchTotalSections; i++)
 		{
 			Context->FileSectionsContexts[i].Init();
@@ -3764,7 +4033,7 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 			Context->PayloadChunkBufferOwners[i] = ~0U;
 		}
 	
-		Context->PayloadChunkStates = MallocZArray<PayloadChunkState>(Context->PatchMeta->PatchDataChunkCount);
+		Context->PayloadChunkStates = MallocZArray<PayloadChunkState>(&Context->Allocator, Context->PatchMeta->PatchDataChunkCount);
 		for (uint32_t ChunkIndex = 0; ChunkIndex < Context->PatchMeta->PatchDataChunkCount; ChunkIndex++)
 		{
 			Context->PayloadChunkStates[ChunkIndex].ChunkState.Store(EPayloadChunkState::Available);
@@ -3773,7 +4042,7 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 
 		// Fill out the patch payload file metadata
 		{
-			Context->PayloadFiles = MallocZArray<PayloadFileContext>(Context->PatchMeta->PayloadFileCount);
+			Context->PayloadFiles = MallocZArray<PayloadFileContext>(&Context->Allocator, Context->PatchMeta->PayloadFileCount);
 
 			uint32_t RunningChunkCount = 0;
 			for (uint32_t PayloadFileIndex = 0; PayloadFileIndex < Context->PatchMeta->PayloadFileCount; PayloadFileIndex++)
@@ -3795,12 +4064,8 @@ static PippenApplyCreateResult PippenOpenContext(const char* InPatchFilename, co
 
 	if (Result != PippenApplyCreateResult_Success)
 	{
-		if (Context)
-		{
-			Context->Destroy();
-			free(Context);
-			Context = nullptr;
-		}
+		FreeContext(Context);
+		Context = nullptr;
 	}
 
 	*OutContext = Context;
@@ -3881,7 +4146,32 @@ PippenApplyCreateResult PippenApplyCreate(
 		return Result;
 	}
 
-	Context->InstallDirectory = Strdup(InInstallDirectory);
+	Context->InstallDirectory = Strdup(&Context->Allocator, InInstallDirectory);
+
+#if defined(_WIN32)
+	{
+		// Check windows MAX_PATH if they didn't pass the extended length prefix.
+		if (!IsWindowsExtendedLengthPath(InInstallDirectory))
+		{
+			const uint64_t InstallUnits = PippenUtf16UnitCount(InInstallDirectory);
+			for (uint32_t FileIndex = 0; Result == PippenApplyCreateResult_Success && FileIndex < Context->PatchMeta->NumFiles; FileIndex++)
+			{
+				const char* Name = Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex;
+				const uint64_t PathUnits = InstallUnits + 1 + PippenUtf16UnitCount(Name) + 1; // separator and terminator
+				if (PathUnits > 260)
+				{
+					Report(InOptions->LogContextPtr, "Installed path for '%s' would exceed MAX_PATH.", Name);
+					Result = PippenApplyCreateResult_InvalidParameters;
+				}
+			}
+		}
+	}
+	if (Result != PippenApplyCreateResult_Success)
+	{
+		FreeContext(Context);
+		return Result;
+	}
+#endif
 
 	if (InOptions->ResumeData)
 	{
@@ -3929,10 +4219,12 @@ PippenApplyCreateResult PippenApplyCreate(
 			}
 		}
 
-		// Sanity check the count.
+		// Sanity check the count, which is not covered by the xxhash.
+		uint64_t BytesAfterHeader = 0;
 		if (Result == PippenApplyCreateResult_Success)
 		{
-			if (sizeof(PippenSaveResumeBOLEntry) * ResumeHeader->Count + sizeof(PippenSaveResumeHeader) > ResumeHeader->SizeIncludingHeader)
+			BytesAfterHeader = ResumeHeader->SizeIncludingHeader - sizeof(PippenSaveResumeHeader);
+			if (ResumeHeader->Count > BytesAfterHeader / sizeof(PippenSaveResumeBOLEntry))
 			{
 				// The count is wrong, we could crash on read.
 				REPORT_CONTEXT("Resume data count corruption");
@@ -3940,18 +4232,30 @@ PippenApplyCreateResult PippenApplyCreate(
 			}
 		}
 
-		// We know we can read the entries, get the total data size. This is hashed so should be safe barring bad actor.
+		// We know we can read the entries. Walk them against the remaining byte budget so the data
+		// total can never overflow or run past the end of the buffer, and reject duplicate keys so the
+		// export cache refcounts stay consistent.
 		PippenSaveResumeBOLEntry* BOL = nullptr;
 		uint64_t DataSize = 0;
 		if (Result == PippenApplyCreateResult_Success)
 		{
 			BOL = (PippenSaveResumeBOLEntry*)(ResumeHeader + 1);
+			uint64_t RemainingDataBytes = BytesAfterHeader - sizeof(PippenSaveResumeBOLEntry) * ResumeHeader->Count;
+
 			for (uint64_t i = 0; i < ResumeHeader->Count; i++)
 			{
+				if (BOL[i].Size > RemainingDataBytes)
+				{
+					REPORT_CONTEXT("Resume data entry %llu size corruption", i);
+					Result = PippenApplyCreateResult_InvalidResumeData;
+					break;
+				}
+				RemainingDataBytes -= BOL[i].Size;
 				DataSize += BOL[i].Size;
 			}
 
-			if (sizeof(PippenSaveResumeBOLEntry) * ResumeHeader->Count + sizeof(PippenSaveResumeHeader) + DataSize != ResumeHeader->SizeIncludingHeader)
+			if (Result == PippenApplyCreateResult_Success &&
+				RemainingDataBytes != 0)
 			{
 				REPORT_CONTEXT("Resume data size corruption");
 				Result = PippenApplyCreateResult_InvalidResumeData;
@@ -3963,14 +4267,20 @@ PippenApplyCreateResult PippenApplyCreate(
 			uint8_t* DataRead = (uint8_t*)(BOL + ResumeHeader->Count);
 			for (uint64_t i = 0; i < ResumeHeader->Count; i++)
 			{
-				ExportCacheEntry* Export = Context->ExportsCache.Add(
-					((uint64_t)BOL[i].FileOffsetHigh << 32) | ((uint64_t)BOL[i].FileOffsetLow),
-					BOL[i].FromFile,
-					BOL[i].Size);
+				uint64_t FileOffset = ((uint64_t)BOL[i].FileOffsetHigh << 32) | ((uint64_t)BOL[i].FileOffsetLow);
+
+				bool AlreadyExisted = false;
+				ExportCacheEntry* Export = Context->ExportsCache.Add(FileOffset, BOL[i].FromFile, BOL[i].Size, &AlreadyExisted);
+				if (AlreadyExisted)
+				{
+					REPORT_CONTEXT("Resume data entry %llu duplicates an earlier entry", i);
+					Result = PippenApplyCreateResult_InvalidResumeData;
+					break;
+				}
 
 				Export->RefCount = BOL[i].RefCount;
 				Export->WasImported = 1;
-				Export->Buffer = malloc(BOL[i].Size);
+				Export->Buffer = MallocArray<uint8_t>(&Context->Allocator, BOL[i].Size);
 				memcpy(Export->Buffer, DataRead, BOL[i].Size);
 
 				DataRead += BOL[i].Size;
@@ -4006,13 +4316,21 @@ PippenApplyCreateResult PippenApplyCreate(
 
 	if (Result != PippenApplyCreateResult_Success)
 	{
-		Context->Destroy();
-		free(Context);
+		FreeContext(Context);
 		Context = nullptr;
 	}
 
 	*OutContext = Context;
 	return Result;
+}
+
+static void DrainOutstandingJobs_MainThread(PippenApplyContext& Context)
+{
+	// Block until every job queued for this context has run its completion tail
+	while (Context.OutstandingJobCount.Load() > 0)
+	{
+		Context.ReadDoneSemaphore.Acquire(5000);
+	}
 }
 
 void PippenApplyDestroy(HPIPPENAPPLY Handle)
@@ -4027,47 +4345,30 @@ void PippenApplyDestroy(HPIPPENAPPLY Handle)
 		return;
 	}
 
-	uint32_t OutstandingJobs = Context->OutstandingJobCount.Load();
-	if (OutstandingJobs)
+	if (Context->OutstandingJobCount.Load())
 	{
-		// The jobs may have finished by the time we get here, but we also know
-		// that in the time since we captured the variable we are going to get 
-		// OutstandingJobs number of semaphore releases. So we can wait on that
-		// many and expect to get them. Once we have them all, then we also know
-		// that the job threads are no longer touching the context and we can destroy
-		// them.
-
-		// If we're destroying with jobs out, it's because something has gone wrong
-		// and we may be paused - unpause to make sure the job thread will process the
-		// jobs
+		// PippenApplyRun returned with jobs still queued or executing. Abort so the workers
+		// drain the queue without doing further I/O, then wait for completion.
 		PippenApplyAbort(Context);
-
-		while (OutstandingJobs > 0)
-		{
-			if (Context->ReadDoneSemaphore.Acquire(5000))
-			{
-				OutstandingJobs--;
-			}
-		}
+		DrainOutstandingJobs_MainThread(*Context);
 
 		// Nothing else should have created any jobs since we require that
 		// PippenApplyDestroy is never called when PippenApplyRun is.
 	}
 
-	Context->Destroy();
-	free(Context);
+	FreeContext(Context);
 }
 
 static PippenApplyRunResult FinishAbort_MainThread(PippenApplyContext& Context)
 {
-	while (Context.OutstandingJobCount.Load() > 0)
-	{
-		// As jobs complete they'll still bump this semaphore.
-		Context.ReadDoneSemaphore.Acquire(5000);
-	}
+	DrainOutstandingJobs_MainThread(Context);
 	Context.Error = PippenApplyRunResult_Aborted;
 	return PippenApplyRunResult_Aborted;
 }
+
+// How many times the final truncate of a patched file, or the delete of a removed file, is tried
+// before the patch fails with Failed_Write.
+static constexpr uint32_t RequiredFileOperationAttempts = 3;
 
 PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 {
@@ -4115,6 +4416,11 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 			OpenPatchFile* PatchFile = GetPatchFile_MainThread(ContextPtr, Context.CurrentFileIndex, DeletingFile, &FileMissing);
 			if (!PatchFile && DeletingFile)
 			{
+				// Note that it's possible for an look ahead read to open a patch file. However that by definition means that
+				// we're not at that file yet in processing, which means we couldn't have deleted it last run. Said another way,
+				// if we had deleted the file in a previous run that means we already harvested all its exports and so it can't 
+				// be opened by an installed import afterwards.
+
 				const char* FileName = Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex;
 				if (FileMissing)
 				{
@@ -4185,7 +4491,7 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 						REPORT_CONTEXT_REF("Releasing chunk %d", ChunkIndex);
 
 						Context.WorkingPayloadChunkOutstanding--;
-						free(Context.PayloadChunkBuffers[i]);
+						PippenFree(&Context.Allocator, Context.PayloadChunkBuffers[i]);
 						Context.PayloadChunkBuffers[i] = nullptr;
 						Context.PayloadChunkStates[ChunkIndex].ChunkState.Store(EPayloadChunkState::Released);
 						Context.PayloadChunkBufferOwners[i] = ~0U;
@@ -4324,11 +4630,30 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 		Context.FileCompletedSectionCount = 0;
 			
 		// Set the eof. A file we are about to delete was opened read-only and needs no truncate.
-		if (!DeletingFile &&
-			!HAL.FileTruncateFn(Context.Options.FileContextPtr, CurrentFileHandle, Context.PatchFiles[Context.CurrentFileIndex].NewFileSize))
+		// A failure here leaves the installed file with trailing bytes the patch did not describe, so
+		// it cannot be ignored.
+		bool FinalizeFailed = false;
+		if (!DeletingFile)
 		{
-			// this is probably an application error - but we don't really have a way to fix it other than "try again".
-			// \todo what to do here?
+			bool Truncated = false;
+			for (uint32_t Attempt = 1; !Truncated && Attempt <= RequiredFileOperationAttempts; Attempt++)
+			{
+				Truncated = HAL.FileTruncateFn(Context.Options.FileContextPtr, CurrentFileHandle, Context.PatchFiles[Context.CurrentFileIndex].NewFileSize);
+				if (!Truncated && Attempt < RequiredFileOperationAttempts)
+				{
+					REPORT_CONTEXT_REF("Truncate of %s to %llu failed (attempt %u of %u); retrying.",
+						Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex,
+						Context.PatchFiles[Context.CurrentFileIndex].NewFileSize, Attempt, RequiredFileOperationAttempts);
+				}
+			}
+			if (!Truncated)
+			{
+				REPORT_CONTEXT_REF("Truncate of %s to %llu failed after %u attempts; failing the patch.",
+					Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex,
+					Context.PatchFiles[Context.CurrentFileIndex].NewFileSize, RequiredFileOperationAttempts);
+				Context.Error = PippenApplyRunResult_Failed_Write;
+				FinalizeFailed = true;
+			}
 		}
 
 		// We no longer need the file by definition.
@@ -4336,16 +4661,38 @@ PippenApplyRunResult PippenApplyRun(HPIPPENAPPLY Handle)
 
 		RemovePatchFile_MainThread(ContextPtr, Context.CurrentFileIndex);
 
+		if (FinalizeFailed)
+		{
+			break;
+		}
+
 		// We delete after we're done harvesting any exports.
 		if (DeletingFile)
 		{
-			char* PatchFileName = AllocatePatchFileName(Context.InstallDirectory, Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex);
+			ScratchFileName PatchFileNameScratch;
+			char* PatchFileName = FormatPatchFileName(&PatchFileNameScratch, &Context.Allocator, Context.InstallDirectory, Context.StringTableBase + Context.PatchFiles[Context.CurrentFileIndex].FileNameStringTableIndex);
 
-			if (!HAL.FileDeleteFn(Context.Options.FileContextPtr, PatchFileName))
+			bool Deleted = false;
+			for (uint32_t Attempt = 1; !Deleted && Attempt <= RequiredFileOperationAttempts; Attempt++)
 			{
-				REPORT_CONTEXT_REF("Failed to delete %s", PatchFileName);
+				Deleted = HAL.FileDeleteFn(Context.Options.FileContextPtr, PatchFileName);
+				if (!Deleted && Attempt < RequiredFileOperationAttempts)
+				{
+					REPORT_CONTEXT_REF("Delete of %s failed (attempt %u of %u); retrying.", PatchFileName, Attempt, RequiredFileOperationAttempts);
+				}
 			}
-			free(PatchFileName);
+			if (!Deleted)
+			{
+				REPORT_CONTEXT_REF("Delete of %s failed after %u attempts; failing the patch.", PatchFileName, RequiredFileOperationAttempts);
+				Context.Error = PippenApplyRunResult_Failed_Write;
+				FinalizeFailed = true;
+			}
+			PatchFileNameScratch.Release();
+
+			if (FinalizeFailed)
+			{
+				break;
+			}
 		}
 
 	} // end for each file.
@@ -4398,9 +4745,38 @@ void PippenApplyDeleteResumeData(uint8_t* ResumeData)
 	{
 		return;
 	}
-	if (ResumeData)
+	PippenFree(&GlobalAllocator, ResumeData);
+}
+
+void PippenApplyGetMemoryStats(HPIPPENAPPLY Handle, uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes)
+{
+	PippenApplyContext* Context = (PippenApplyContext*)Handle;
+	uint64_t Current = 0;
+	uint64_t Peak = 0;
+	if (Context)
 	{
-		free(ResumeData);
+		Current = Context->MemoryStats.Current.Load();
+		Peak = Context->MemoryStats.Peak.Load();
+	}
+	if (OutCurrentBytes)
+	{
+		*OutCurrentBytes = Current;
+	}
+	if (OutPeakBytes)
+	{
+		*OutPeakBytes = Peak;
+	}
+}
+
+void PippenGetGlobalMemoryStats(uint64_t* OutCurrentBytes, uint64_t* OutPeakBytes)
+{
+	if (OutCurrentBytes)
+	{
+		*OutCurrentBytes = GlobalMemoryStats.Current.Load();
+	}
+	if (OutPeakBytes)
+	{
+		*OutPeakBytes = GlobalMemoryStats.Peak.Load();
 	}
 }
 
@@ -4434,7 +4810,8 @@ bool PippenApplySaveResumeData(HPIPPENAPPLY Handle, uint8_t** OutResumeData, uin
 
 	uint64_t SizeIncludingHeader = BytesForData + BytesForBOL + sizeof(PippenSaveResumeHeader);
 
-	uint8_t* ResumeData = MallocZArray<uint8_t>(SizeIncludingHeader);
+	// Owned by the caller until PippenApplyDeleteResumeData, which may come after the context is gone.
+	uint8_t* ResumeData = MallocZArray<uint8_t>(&GlobalAllocator, SizeIncludingHeader);
 	PippenSaveResumeHeader* Header = (PippenSaveResumeHeader*)ResumeData;
 	Header->Magic = 'PIPR';
 	Header->Count = Context->ExportsCache.Size();
@@ -4635,12 +5012,8 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 			continue;
 		}
 
-		char* PathAndFileName = nullptr;
-		{
-			int AllocateLen = stbapply_snprintf(0, 0, "%s/%s.patch", InOutputDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
-			PathAndFileName = (char*)malloc(AllocateLen + 1);
-			stbapply_snprintf(PathAndFileName, AllocateLen + 1, "%s/%s.patch", InOutputDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
-		}
+		ScratchFileName PathAndFileNameScratch;
+		char* PathAndFileName = FormatScratchFileName(&PathAndFileNameScratch, &Context->Allocator, "%s/%s.patch", InOutputDirectory, Context->StringTableBase + Context->PatchFiles[FileIndex].FileNameStringTableIndex);
 
 		struct PDImport
 		{
@@ -4657,14 +5030,30 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 			TotalImportCount += SectionContext.ImportCount;
 		}
 
-		PDImport* Imports = (PDImport*)malloc(sizeof(PDImport) * TotalImportCount);
-		memset(Imports, 0, sizeof(PDImport) * TotalImportCount);
+		// In-place sections carry no imports but still cover bytes of the output file; reserve one
+		// synthetic 'M' entry per section so the descriptors span the whole file.
+		size_t ImportCapacity = TotalImportCount + Context->PatchFiles[FileIndex].SectionCount;
+		PDImport* Imports = MallocZArray<PDImport>(&Context->Allocator, ImportCapacity);
 		TotalImportCount = 0;
 
-		uint64_t CurrentFileOffset = 0;
 		for (uint32_t SectionIndex = 0 ; SectionIndex < Context->PatchFiles[FileIndex].SectionCount; SectionIndex++)
 		{
 			FileSectionContext& SectionContext = Context->FileSectionsContexts[FileBaseSectionIndex + SectionIndex];
+
+			uint64_t CurrentFileOffset = SectionContext.SectionOffsetInFile;
+
+			if (SectionContext.ImportCount == 0)
+			{
+				if (SectionContext.WriteSectionSize > 0)
+				{
+					PDImport& I = Imports[TotalImportCount];
+					TotalImportCount++;
+					I.Designator = 'M';
+					I.FileOffset = CurrentFileOffset;
+					I.Size = (uint64_t)SectionContext.WriteSectionSize;
+				}
+				continue;
+			}
 
 			for (uint32_t ImportIndex = 0; ImportIndex < SectionContext.ImportCount; ImportIndex++)
 			{
@@ -4716,7 +5105,11 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 				{
 					if (Imports[i].Designator == 'R' && Imports[i].RunByte != Imports[i+1].RunByte)
 					{
-						continue; // can't collapse runs of different byts.
+						continue; // can't collapse runs of different bytes.
+					}
+					if (Imports[i].FileOffset + Imports[i].Size != Imports[i+1].FileOffset)
+					{
+						continue;
 					}
 					Imports[i].Size += Imports[i+1].Size;
 
@@ -4742,11 +5135,11 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 			}
 		}
 
-		free(PathAndFileName);
+		PathAndFileNameScratch.Release();
 
 		// Each line for our output is short - it's just a match type, offset, size.
 		uint32_t OutputBufferLimit = 16 << 20;
-		char* OutputBuffer = (char*)malloc(OutputBufferLimit);
+		char* OutputBuffer = MallocArray<char>(&Context->Allocator, OutputBufferLimit);
 		uint32_t OutputBufferLevel = 0;
 		
 		uint64_t Current = 0;
@@ -4817,8 +5210,8 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 			}	
 		}
 
-		free(Imports);
-		free(OutputBuffer);
+		PippenFree(&Context->Allocator, Imports);
+		PippenFree(&Context->Allocator, OutputBuffer);
 
 		if (File)
 		{
@@ -4826,8 +5219,7 @@ bool PippenSavePatchDescriptors(const char* InPatchFilename, const PippenSaveDes
 		}
 	}
 
-	Context->Destroy();
-	free(Context);
+	FreeContext(Context);
 	return Succeeded;
 
 }
@@ -4873,8 +5265,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		!Context->Encrypted)
 	{
 		REPORT_CONTEXT("Patch was already cleartext");
-		Context->Destroy();
-		free(Context);
+		FreeContext(Context);
 		return true;
 	}
 
@@ -4884,13 +5275,15 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		Succeeded && PayloadFileIndex < Context->PatchMeta->PayloadFileCount; 
 		PayloadFileIndex++)
 	{
-		char* OpenFileName = AllocatePayloadFileName(Context->PayloadBaseFileName, PayloadFileIndex);
+		ScratchFileName OpenFileNameScratch;
+		char* OpenFileName = FormatPayloadFileName(&OpenFileNameScratch, &Context->Allocator, Context->PayloadBaseFileName, PayloadFileIndex);
 		REPORT_CONTEXT("Opening %s", OpenFileName);
 
 		PippenFileHandle File = HAL.FileOpenFn(InOptions->FileContextPtr, OpenFileName, PippenFileOpenExisting, true, true, nullptr);
 		if (!File)
 		{
 			REPORT_CONTEXT("Failed to open %s", OpenFileName);
+			OpenFileNameScratch.Release();
 			Succeeded = false;
 			break;
 		}
@@ -4903,8 +5296,8 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 			MaxCompressedSize = MaxInt32(MaxCompressedSize, Context->PayloadChunkMeta[ChunkIndex].CompressedSize);
 		}
 
-		uint8_t* DiskBuffer = (uint8_t*)malloc(MaxCompressedSize);
-		uint8_t* EncryptedBuffer = (uint8_t*)malloc(MaxCompressedSize);
+		uint8_t* DiskBuffer = MallocArray<uint8_t>(&Context->Allocator, MaxCompressedSize);
+		uint8_t* EncryptedBuffer = MallocArray<uint8_t>(&Context->Allocator, MaxCompressedSize);
 
 		uint64_t CurrentOffset = 0;
 		for (uint32_t ChunkIndex = Context->PayloadFiles[PayloadFileIndex].StartChunkIndex;
@@ -4957,9 +5350,9 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 			CurrentOffset += Context->PayloadChunkMeta[ChunkIndex].CompressedSize;
 		}
 
-		free(OpenFileName);
-		free(DiskBuffer);
-		free(EncryptedBuffer);
+		OpenFileNameScratch.Release();
+		PippenFree(&Context->Allocator, DiskBuffer);
+		PippenFree(&Context->Allocator, EncryptedBuffer);
 
 		HAL.FileCloseFn(InOptions->FileContextPtr, File);
 	}
@@ -4970,7 +5363,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 	int64_t CompressedLen = 0;
 	if (Succeeded)
 	{
-		CompressedMetadata = malloc(OodleLZ_GetCompressedBufferSizeNeeded((OodleLZ_Compressor)InOptions->Compressor, Context->PatchHeader.UncompressedHeaderSize));
+		CompressedMetadata = MallocArray<uint8_t>(&Context->Allocator, OodleLZ_GetCompressedBufferSizeNeeded((OodleLZ_Compressor)InOptions->Compressor, Context->PatchHeader.UncompressedHeaderSize));
 	
 		CompressedLen = OodleLZ_Compress(
 			(OodleLZ_Compressor)InOptions->Compressor,
@@ -5005,7 +5398,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		Header.UncompressedHeaderSize = (uint32_t)Context->PatchHeader.UncompressedHeaderSize;
 		Header.CompressedHeaderSize = (uint32_t)CompressedLen;
 
-		EncryptedMetadata = malloc(CompressedLen);
+		EncryptedMetadata = MallocArray<uint8_t>(&Context->Allocator, CompressedLen);
 		if (!EncryptBuffer(InOptions->EncryptionKey, 
 			Header.GcmIV,
 			Header.GcmAuthTag,
@@ -5018,7 +5411,7 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		}
 	}
 
-	free(CompressedMetadata);
+	PippenFree(&Context->Allocator, CompressedMetadata);
 	CompressedMetadata = nullptr;
 
 	PippenFileHandle MainPatchFile = nullptr;
@@ -5046,15 +5439,14 @@ bool PippenReEncrypt(const char* InPatchFilename, const PippenReEncryptParameter
 		Succeeded = false;
 	}
 
-	free(EncryptedMetadata);
+	PippenFree(&Context->Allocator, EncryptedMetadata);
 
 	if (MainPatchFile)
 	{
 		HAL.FileCloseFn(InOptions->FileContextPtr, MainPatchFile);
 	}
 
-	Context->Destroy();
-	free(Context);
+	FreeContext(Context);
 	return Succeeded;
 }
 

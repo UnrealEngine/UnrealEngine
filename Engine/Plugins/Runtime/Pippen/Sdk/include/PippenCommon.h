@@ -8,7 +8,7 @@
 
 // This is the version that this header is for. Compare at runtime against
 // PippenApplyGetVersion()/PippenGenerateGetVersion() to ensure correct lib/header linkage.
-#define PIPPEN_HEADER_LIB_VERSION 4
+#define PIPPEN_HEADER_LIB_VERSION 5
 
 typedef void* PippenFileHandle;
 
@@ -98,6 +98,10 @@ typedef uint64_t (PippenFastWallClockFn)(void);
 // Converts the cycles result to a human readable time in milliseconds.
 typedef double (PippenToMillisecondsFn)(uint64_t Cycles);
 
+// Returns Size bytes aligned to at least 16 bytes, or null on failure.
+typedef void* (PippenAllocFn)(void* AllocUserPtr, size_t Size);
+typedef void (PippenFreeFn)(void* AllocUserPtr, void* Memory);
+
 
 typedef struct PippenHALFunctions
 {
@@ -124,6 +128,11 @@ typedef struct PippenHALFunctions
 	PippenFileReadAtFn* FileReadAtFn;
 	PippenFileWriteAtFn* FileWriteAtFn;
 	PippenFileTruncateFn* FileTruncateFn;
+
+	// Memory. Optional as a pair: supply both or neither. When absent the library uses malloc/free.
+	PippenAllocFn* AllocFn;
+	PippenFreeFn* FreeFn;
+	void* AllocUserPtr;
 } PippenHALFunctions;
 
 #ifdef __cplusplus

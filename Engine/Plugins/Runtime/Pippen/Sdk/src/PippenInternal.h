@@ -18,6 +18,98 @@ inline int PippenStricmp(const char* A, const char* B) { return strcasecmp(A, B)
 #define PIPPEN_TRAP() (__builtin_trap())
 #endif
 
+// Returns the byte length of a well-formed UTF-8 sequence starting at Bytes (at most Remaining
+// bytes are examined), or 0 if the sequence is malformed: bad lead byte, truncated or bad
+// continuation bytes, overlong encoding, UTF-16 surrogate code point, or above U+10FFFF. ASCII
+// returns 1.
+inline uint64_t PippenUtf8SequenceLength(const unsigned char* Bytes, uint64_t Remaining)
+{
+	if (Remaining == 0)
+	{
+		return 0;
+	}
+	unsigned char Lead = Bytes[0];
+	if (Lead < 0x80)
+	{
+		return 1;
+	}
+
+	uint64_t Len = 0;
+	uint32_t CodePoint = 0;
+	uint32_t MinCodePoint = 0;
+	if (Lead >= 0xC2 && Lead <= 0xDF)
+	{
+		Len = 2; CodePoint = Lead & 0x1F; MinCodePoint = 0x80;
+	}
+	else if (Lead >= 0xE0 && Lead <= 0xEF)
+	{
+		Len = 3; CodePoint = Lead & 0x0F; MinCodePoint = 0x800;
+	}
+	else if (Lead >= 0xF0 && Lead <= 0xF4)
+	{
+		Len = 4; CodePoint = Lead & 0x07; MinCodePoint = 0x10000;
+	}
+	else
+	{
+		return 0; // 0x80..0xC1 (continuation or overlong lead) and 0xF5..0xFF are never valid leads
+	}
+	if (Remaining < Len)
+	{
+		return 0;
+	}
+	for (uint64_t i = 1; i < Len; i++)
+	{
+		unsigned char C = Bytes[i];
+		if ((C & 0xC0) != 0x80)
+		{
+			return 0;
+		}
+		CodePoint = (CodePoint << 6) | (C & 0x3F);
+	}
+	if (CodePoint < MinCodePoint)
+	{
+		return 0; // overlong
+	}
+	if (CodePoint >= 0xD800 && CodePoint <= 0xDFFF)
+	{
+		return 0; // surrogate
+	}
+	if (CodePoint > 0x10FFFF)
+	{
+		return 0;
+	}
+	return Len;
+}
+
+// Upper bound on a patch's metadata block, compressed or uncompressed, in bytes. Bounds the unencrypted
+// size on apply.
+#define PIPPEN_MAX_METADATA_BYTES (512ull << 20)
+
+// Number of UTF-16 code units needed to represent a UTF-8 string (what Windows path limits count).
+// Code points above U+FFFF take two units. Malformed bytes count one unit each so the result is
+// still a usable upper bound.
+inline uint64_t PippenUtf16UnitCount(const char* Utf8)
+{
+	uint64_t Units = 0;
+	const unsigned char* Bytes = (const unsigned char*)Utf8;
+	while (*Bytes)
+	{
+		uint64_t Remaining = 0;
+		while (Bytes[Remaining] && Remaining < 4)
+		{
+			Remaining++;
+		}
+		uint64_t SequenceLen = PippenUtf8SequenceLength(Bytes, Remaining);
+		if (SequenceLen == 0)
+		{
+			SequenceLen = 1;
+		}
+		Units += (SequenceLen == 4) ? 2 : 1;
+		Bytes += SequenceLen;
+	}
+	return Units;
+}
+
 inline void PippenNormalizeSlashes(char* Str, size_t Len)
 {
 	for (size_t i = 0; i < Len; i++)
@@ -121,7 +213,8 @@ inline bool PippenHALFunctionsAreValid(const PippenHALFunctions* HAL)
 		HAL->FileSizeFn != nullptr &&
 		HAL->FileReadAtFn != nullptr &&
 		HAL->FileWriteAtFn != nullptr &&
-		HAL->FileTruncateFn != nullptr;
+		HAL->FileTruncateFn != nullptr &&
+		(HAL->AllocFn == nullptr) == (HAL->FreeFn == nullptr); // AllocFn/FreeFn are optional as a pair.
 }
 
 typedef enum PippenMetadataFlags
@@ -386,6 +479,10 @@ inline bool AtomicCAS32(volatile uint32_t* Dest, uint32_t Expected, uint32_t Des
 {
 	return _InterlockedCompareExchange((volatile long*)Dest, (long)Desired, (long)Expected) == Expected;
 }
+inline bool AtomicCAS64(volatile uint64_t* Dest, uint64_t Expected, uint64_t Desired)
+{
+	return _InterlockedCompareExchange64((volatile __int64*)Dest, (__int64)Desired, (__int64)Expected) == (__int64)Expected;
+}
 
 #elif defined(__clang__) || defined(__GNUC__)
 
@@ -431,6 +528,11 @@ inline bool AtomicCAS32(volatile uint32_t* dest, uint32_t expected, uint32_t des
 	return __atomic_compare_exchange_n(dest, &expected, desired,
 		/*weak=*/false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
+inline bool AtomicCAS64(volatile uint64_t* dest, uint64_t expected, uint64_t desired)
+{
+	return __atomic_compare_exchange_n(dest, &expected, desired,
+		/*weak=*/false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
 
 #else
 #error "No atomic CAS intrinsic available for this compiler"
@@ -457,8 +559,117 @@ struct Atomic64
 	uint64_t Load() { return AtomicLoadAcquire64(&Value); }
 	void Store(uint64_t NewValue) { AtomicStoreRelease64(&Value, NewValue); }
 	uint64_t Add(int64_t Amount) { return AtomicAdd64(&Value, Amount); }
+	bool CompareExchange(uint64_t Expected, uint64_t Desired) { return AtomicCAS64(&Value, Expected, Desired); }
 };
 
+
+// Memory accounting. Current is the bytes outstanding, Peak the highest Current has been.
+struct PippenMemoryStats
+{
+	Atomic64 Current;
+	Atomic64 Peak;
+};
+
+inline void PippenMemoryStatsAdd(PippenMemoryStats* Stats, uint64_t Bytes)
+{
+	uint64_t NewCurrent = Stats->Current.Add((int64_t)Bytes) + Bytes;
+	uint64_t Peak = Stats->Peak.Load();
+	while (NewCurrent > Peak)
+	{
+		if (Stats->Peak.CompareExchange(Peak, NewCurrent))
+		{
+			break;
+		}
+		Peak = Stats->Peak.Load();
+	}
+}
+
+inline void PippenMemoryStatsSub(PippenMemoryStats* Stats, uint64_t Bytes)
+{
+	Stats->Current.Add(-(int64_t)Bytes);
+}
+
+struct PippenAllocator
+{
+	const PippenHALFunctions* HAL;	 // Null means malloc/free
+	PippenMemoryStats* ContextStats; // Null for allocations owned by no context (thread packs, resume data).
+	PippenMemoryStats* GlobalStats;
+};
+
+// Prefixed to every tracked block so that free knows the size and the owner.
+struct PippenAllocHeader
+{
+	uint64_t Size; // Bytes requested from the HAL, header included.
+	PippenMemoryStats* ContextStats;
+};
+static_assert(sizeof(PippenAllocHeader) == 16, "PippenAllocHeader must be 16 bytes to preserve alignment");
+
+inline void* PippenAlloc(const PippenAllocator* Allocator, uint64_t Size)
+{
+	if (Allocator == nullptr)
+	{
+		return malloc((size_t)Size);
+	}
+
+	uint64_t BlockSize = Size + sizeof(PippenAllocHeader);
+	if (BlockSize < Size || BlockSize > (uint64_t)SIZE_MAX)
+	{
+		return nullptr;
+	}
+
+	void* Block = nullptr;
+	if (Allocator->HAL->AllocFn)
+	{
+		Block = Allocator->HAL->AllocFn(Allocator->HAL->AllocUserPtr, (size_t)BlockSize);
+	}
+	else
+	{
+		Block = malloc((size_t)BlockSize);
+	}
+	if (Block == nullptr)
+	{
+		return nullptr;
+	}
+
+	PippenAllocHeader* Header = (PippenAllocHeader*)Block;
+	Header->Size = BlockSize;
+	Header->ContextStats = Allocator->ContextStats;
+	PippenMemoryStatsAdd(Allocator->GlobalStats, BlockSize);
+	if (Header->ContextStats)
+	{
+		PippenMemoryStatsAdd(Header->ContextStats, BlockSize);
+	}
+	return Header + 1;
+}
+
+inline void PippenFree(const PippenAllocator* Allocator, void* Memory)
+{
+	if (Memory == nullptr)
+	{
+		return;
+	}
+	if (Allocator == nullptr)
+	{
+		free(Memory);
+		return;
+	}
+
+	PippenAllocHeader* Header = (PippenAllocHeader*)Memory - 1;
+	PippenMemoryStatsSub(Allocator->GlobalStats, Header->Size);
+	if (Header->ContextStats)
+	{
+		PippenMemoryStatsSub(Header->ContextStats, Header->Size);
+	}
+
+	if (Allocator->HAL->FreeFn)
+	{
+		Allocator->HAL->FreeFn(Allocator->HAL->AllocUserPtr, Header);
+	}
+	else
+	{
+		free(Header);
+	}
+}
 
 
 template <class T>
@@ -467,21 +678,23 @@ class PODVector
 public:
 	uint32_t Count, AllocCount;
 	T* Data;
+	const PippenAllocator* Allocator; // Null: use malloc/free.
 	static constexpr uint32_t MinAllocBytes = 256;
 	static constexpr uint32_t MinAllocCount = (MinAllocBytes + sizeof(T) - 1) / sizeof(T);
 
 	PODVector()
 	{
-		Init();
+		Init(nullptr);
 	}
 
-	void Init()
+	void Init(const PippenAllocator* InAllocator)
 	{
 		memset(this, 0, sizeof(PODVector));
+		Allocator = InAllocator;
 	}
 	void Destroy()
 	{
-		free(Data);
+		PippenFree(Allocator, Data);
 		Data = 0;
 		Count = 0;
 		AllocCount = 0;
@@ -528,9 +741,9 @@ public:
 			{
 				NewAllocCount = MinAllocCount;
 			}
-			T* NewData = (T*)malloc(sizeof(T) * NewAllocCount);
+			T* NewData = (T*)PippenAlloc(Allocator, sizeof(T) * NewAllocCount);
 			memcpy(NewData, Data, Count * sizeof(T));
-			free(Data);
+			PippenFree(Allocator, Data);
 			AllocCount = NewAllocCount;
 			Data = NewData;
 		}
@@ -551,11 +764,11 @@ public:
 			{
 				NewAllocCount = MinAllocCount;
 			}
-			T* NewData = (T*)malloc(sizeof(T) * NewAllocCount);
+			T* NewData = (T*)PippenAlloc(Allocator, sizeof(T) * NewAllocCount);
 
 			// If we're reallocating, might as well copy with space for the insertion
 			memcpy(NewData + 1, Data, Count * sizeof(T));
-			free(Data);
+			PippenFree(Allocator, Data);
 
 			AllocCount = NewAllocCount;
 			Data = NewData;
@@ -624,6 +837,10 @@ static uint8_t Read2Bits(PippenBitReader* Reader)
 	}
 	return Bits;
 }
+
+// We read from variable byte streams up to 8 bytes at a time before masking off the relevant bytes.
+// Add this to allocations to ensure we have valid memory in all cases.
+#define PIPPEN_METADATA_READ_PADDING 8
 
 static uint32_t MakeMask32(uint8_t Bytes)
 {
