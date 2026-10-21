@@ -2044,6 +2044,7 @@ void UBlueprintGeneratedClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	UObject *CDO = GetDefaultObject();
 	if (CDO)
 	{
+		// A subobject destroyed by the constructor lingers under the CDO until the next purge and is never loaded, so it must not add dependencies.
 		ForEachObjectWithOuter(CDO, [&OutDeps](UObject* SubObj)
 		{
 			if (SubObj->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject))
@@ -2051,7 +2052,7 @@ void UBlueprintGeneratedClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 				OutDeps.Add(SubObj->GetClass());
 				OutDeps.Add(SubObj->GetArchetype());
 			}
-		});
+		}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 	}
 
 	if (InheritableComponentHandler)
