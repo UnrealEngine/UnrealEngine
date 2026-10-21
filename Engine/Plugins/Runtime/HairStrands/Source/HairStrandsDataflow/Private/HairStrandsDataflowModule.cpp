@@ -10,6 +10,7 @@
 #include "ResampleGuidesPointsNode.h"
 #include "BuildGroomSkinningNodes.h"
 #include "BuildGroomSplineSkinningNode.h"
+#include "CurlCurvePointsNode.h"
 #include "DisplaceCurvePointsNode.h"
 #include "GenerateCurvesFromPointsNode.h"
 #include "GenerateGuidesCurvesNode.h"
@@ -54,6 +55,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCurveAttributesDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSmoothCurvePointsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDisplaceCurvePointsDataflowNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCurlCurvePointsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAttachCurveRootsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildCurveWeightsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildCurveLODsDataflowNode);

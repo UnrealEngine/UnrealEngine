@@ -6,6 +6,7 @@
 #include "Curves/RichCurve.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
+#include "GroomCurveDeformUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DisplaceCurvePointsNode)
 
@@ -13,41 +14,6 @@
 
 namespace UE::Groom::Private
 {
-	/** The curve point offsets store one past the last point of each curve, so a curve starts where the previous one ended. */
-	FORCEINLINE int32 GetCurveFirstPoint(TArrayView<const int32> CurvePointOffsets, const int32 CurveIndex)
-	{
-		return (CurveIndex == 0) ? 0 : CurvePointOffsets[CurveIndex - 1];
-	}
-
-	/** Normalized root to tip coordinate, 0 at the root and 1 at the tip. A single point curve is all root, so it stays at 0. */
-	FORCEINLINE float GetPointCurveCoord(const int32 PointIndex, const int32 FirstPoint, const int32 PointEnd)
-	{
-		const int32 LastPoint = PointEnd - 1;
-		return (LastPoint > FirstPoint) 
-			? static_cast<float>(PointIndex - FirstPoint) / static_cast<float>(LastPoint - FirstPoint) 
-			: 0.0f;
-	}
-
-	/** Walk root to tip pulling each point back onto its rest distance from the previous one, which bends the curve without changing its length. */
-	FORCEINLINE void RestoreCurveSegmentLengths(TArrayView<const FVector3f> RestPositions, const int32 FirstPoint, const int32 PointEnd, TArrayView<FVector3f> InOutPositions)
-	{
-		for (int32 PointIndex = FirstPoint + 1; PointIndex < PointEnd; ++PointIndex)
-		{
-			const FVector3f RestSegment = RestPositions[PointIndex] - RestPositions[PointIndex - 1];
-
-			FVector3f Direction = InOutPositions[PointIndex] - InOutPositions[PointIndex - 1];
-			if (!Direction.Normalize())
-			{
-				Direction = RestSegment;
-				if (!Direction.Normalize())
-				{
-					Direction = FVector3f::UpVector;
-				}
-			}
-			InOutPositions[PointIndex] = InOutPositions[PointIndex - 1] + Direction * RestSegment.Size();
-		}
-	}
-
 	struct FCurveDisplacementParams
 	{
 		/** Positions the displacement is measured from. Must not alias the output, which is written while these are read. */
