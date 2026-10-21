@@ -7,8 +7,6 @@
 
 class UMovieSceneSection;
 class UMovieSceneTrack;
-class UMovieSceneAnimationMixerLayer;
-class UMovieSceneAnimationMixerTrack;
 class ISequencerTrackEditor;
 struct FGuid;
 
@@ -38,15 +36,5 @@ namespace UE::Sequencer::AnimationMixerHelpers
 		bool bCreateSectionOutliners,
 		bool& bOutChildrenNeedLayout,
 		TOptional<int32> PreviousLayoutNumSections = TOptional<int32>());
-
-	/**
-	 * Update row indices for a layer's contents (sections and child tracks)
-	 * Common pattern used in drag/cleanup operations
-	 */
-	void UpdateLayerRowIndices(
-		UMovieSceneAnimationMixerLayer* Layer,
-		UMovieSceneAnimationMixerTrack* MixerTrack,
-		int32 NewRowIndex,
-		const TSet<UMovieSceneSection*>* ExcludeSections = nullptr);
 
 } // namespace UE::Sequencer::AnimationMixerHelpers

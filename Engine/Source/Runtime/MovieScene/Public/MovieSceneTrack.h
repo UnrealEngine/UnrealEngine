@@ -457,6 +457,12 @@ public:
 	MOVIESCENE_API virtual void OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRowIndices);
 
 	/**
+	 * Called after the row of a section outered to this track changes, by whatever set it. A track that keeps state
+	 * derived from rows brings it in line here.
+	 */
+	virtual void OnSectionRowChanged(UMovieSceneSection& Section, int32 OldRowIndex) {}
+
+	/**
 	 * @return Whether evaluation of this track should be disabled due to deactive setting
 	 */
 	MOVIESCENE_API bool IsEvalDisabled(const bool bInCheckLocal = true) const;

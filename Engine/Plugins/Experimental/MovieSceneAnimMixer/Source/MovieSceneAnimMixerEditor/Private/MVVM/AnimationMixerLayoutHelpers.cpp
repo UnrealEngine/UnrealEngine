@@ -1,11 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/AnimationMixerLayoutHelpers.h"
-#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
-#include "MovieSceneAnimationMixerLayer.h"
-#include "MovieSceneAnimationMixerTrack.h"
 #include "ISequencerTrackEditor.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
@@ -246,69 +243,6 @@ void LayoutSections(
 			SectionOutliner->RefreshDecorations();
 		}
 	}
-}
-
-void UpdateLayerRowIndices(
-	UMovieSceneAnimationMixerLayer* Layer,
-	UMovieSceneAnimationMixerTrack* MixerTrack,
-	int32 NewRowIndex,
-	const TSet<UMovieSceneSection*>* ExcludeSections)
-{
-	if (!Layer || !MixerTrack)
-	{
-		return;
-	}
-
-	// Update child track row if present
-	if (Layer->HasChildTrack())
-	{
-		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
-		{
-			MixerTrack->SetChildTrackRow(ChildTrack, NewRowIndex);
-		}
-	}
-
-	// Update section row indices
-	for (UMovieSceneSection* Section : Layer->GetSections())
-	{
-		if (Section)
-		{
-			if (ExcludeSections && ExcludeSections->Contains(Section))
-			{
-				continue;
-			}
-
-			Section->Modify();
-			Section->SetRowIndex(NewRowIndex);
-		}
-	}
-
-	// Update decoration section row indices to match the layer so
-	// per-row mute/disable applies correctly after reordering.
-	Layer->ForEachObjectDecoration([NewRowIndex, ExcludeSections](UObject* const Decoration)
-		{
-			IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
-			if (!SectionProvider)
-			{
-				return;
-			}
-
-			for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
-			{
-				if (!DecSection)
-				{
-					continue;
-				}
-
-				if (ExcludeSections && ExcludeSections->Contains(DecSection))
-				{
-					continue;
-				}
-
-				DecSection->Modify();
-				DecSection->SetRowIndex(NewRowIndex);
-			}
-		});
 }
 
 } // namespace UE::Sequencer::AnimationMixerHelpers

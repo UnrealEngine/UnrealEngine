@@ -505,69 +505,19 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 		return false;
 	}
 
-	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
-
-	// Find current index
-	int32 CurrentIndex = Layers.IndexOfByKey(Layer);
-	if (CurrentIndex == INDEX_NONE || CurrentIndex == InRowIndex)
+	const int32 CurrentIndex = MixerTrack->GetLayers().IndexOfByKey(Layer);
+	if (!MixerTrack->MoveLayer(CurrentIndex, InRowIndex))
 	{
 		return false;
 	}
-
-	// Validate target index
-	if (InRowIndex < 0 || InRowIndex >= Layers.Num())
-	{
-		return false;
-	}
-
-	MixerTrack->Modify();
-
-	// Build a mapping of old row indices before reordering so we can remap
-	// per-row metadata (mute/solo state, track row metadata, etc.)
-	TArray<int32> OldIndices;
-	OldIndices.SetNum(Layers.Num());
-	for (int32 Index = 0; Index < Layers.Num(); ++Index)
-	{
-		OldIndices[Index] = Index;
-	}
-
-	// Move the layer in the array
-	Layers.RemoveAt(CurrentIndex);
-	Layers.Insert(Layer, InRowIndex);
-
-	// The same reorder applied to the old indices gives us the old-index-at-new-position
-	OldIndices.RemoveAt(CurrentIndex);
-	OldIndices.Insert(CurrentIndex, InRowIndex);
-
-	// Build NewToOld map: NewRowIndex -> OldRowIndex
-	TMap<int32, int32> NewToOldRowIndices;
-	for (int32 NewIndex = 0; NewIndex < OldIndices.Num(); ++NewIndex)
-	{
-		NewToOldRowIndices.Add(NewIndex, OldIndices[NewIndex]);
-	}
-
-	// Update row indices for all layers and their contents (sections, decoration
-	// sections such as masks, and child tracks) so per-row mute/disable continues
-	// to target the right layer after the reorder.
-	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
-	{
-		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[LayerIndex];
-		if (!LayerToUpdate)
-		{
-			continue;
-		}
-
-		AnimationMixerHelpers::UpdateLayerRowIndices(LayerToUpdate, MixerTrack, LayerIndex);
-	}
-
-	// Remap per-row metadata (mute/solo state, track row decoration, etc.)
-	MixerTrack->OnRowIndicesChanged(NewToOldRowIndices);
 
 	// Force layer view models whose row index changed to rebuild their layout, since
 	// ForceUpdate's RefreshLayout(false) on reused models skips section outliner
 	// reconstruction. Mirrors the post-drop workaround in ApplyDropPreview.
 	if (TSharedPtr<FViewModel> ParentTrackModel = GetParent())
 	{
+		const int32 FirstChangedRow = FMath::Min(CurrentIndex, InRowIndex);
+		const int32 LastChangedRow = FMath::Max(CurrentIndex, InRowIndex);
 		TArray<TSharedPtr<FAnimationMixerLayerModel>> AffectedLayerModels;
 		FViewModelChildren ParentOutlinerChildren = ParentTrackModel->GetChildList(EViewModelListType::Outliner);
 		for (TViewModelPtr<FAnimationMixerLayerModel> SiblingModel : ParentOutlinerChildren.IterateSubList<FAnimationMixerLayerModel>())
@@ -576,18 +526,8 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 			{
 				continue;
 			}
-			UMovieSceneAnimationMixerLayer* SiblingLayer = SiblingModel->GetLayer();
-			if (!SiblingLayer)
-			{
-				continue;
-			}
-			const int32 NewRow = Layers.IndexOfByKey(SiblingLayer);
-			if (NewRow == INDEX_NONE)
-			{
-				continue;
-			}
-			const int32* OldRow = NewToOldRowIndices.Find(NewRow);
-			if (OldRow && *OldRow != NewRow)
+			const int32 NewRow = MixerTrack->GetLayers().IndexOfByKey(SiblingModel->GetLayer());
+			if (NewRow >= FirstChangedRow && NewRow <= LastChangedRow)
 			{
 				TSharedPtr<FAnimationMixerLayerModel> Shared = SiblingModel;
 				AffectedLayerModels.Add(Shared);
@@ -1517,60 +1457,9 @@ void FAnimationMixerLayerModel::Delete()
 {
 	UMovieSceneAnimationMixerTrack* MixerTrack = WeakParentTrack.Get();
 	UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get();
-
-	if (!MixerTrack || !Layer)
+	if (MixerTrack && Layer)
 	{
-		return;
-	}
-
-	// Mark track for modification (for undo/redo)
-	MixerTrack->Modify();
-	Layer->Modify();
-
-	// Get the layer index before we remove it
-	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& ConstLayers = MixerTrack->GetLayers();
-	int32 LayerIndex = ConstLayers.IndexOfByKey(Layer);
-	if (LayerIndex == INDEX_NONE)
-	{
-		return; // Layer not found in track
-	}
-
-	// Handle child track removal if present
-	if (Layer->HasChildTrack())
-	{
-		UMovieSceneTrack* ChildTrack = Layer->GetChildTrack();
-		if (ChildTrack)
-		{
-			// Remove the child track from the mixer track
-			MixerTrack->RemoveChildTrack(ChildTrack);
-		}
-		Layer->SetChildTrack(nullptr);
-	}
-
-	// Handle section removal
-	TArray<UMovieSceneSection*> SectionsToRemove = Layer->GetSections();
-	for (UMovieSceneSection* Section : SectionsToRemove)
-	{
-		if (Section)
-		{
-			Section->Modify();
-			// Remove section from the track entirely
-			MixerTrack->UMovieSceneTrack::RemoveSection(*Section);
-		}
-	}
-
-	// Remove the layer from the layers array
-	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
-	Layers.RemoveAt(LayerIndex);
-
-	// Update row indices for all remaining layers after the deleted one
-	for (int32 UpdateIndex = LayerIndex; UpdateIndex < Layers.Num(); ++UpdateIndex)
-	{
-		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[UpdateIndex];
-		if (LayerToUpdate)
-		{
-			AnimationMixerHelpers::UpdateLayerRowIndices(LayerToUpdate, MixerTrack, UpdateIndex);
-		}
+		MixerTrack->RemoveLayer(MixerTrack->GetLayers().IndexOfByKey(Layer));
 	}
 }
 
