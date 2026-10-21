@@ -43,9 +43,10 @@ namespace UE::UnrealConsole::NativeClassIndex
 	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules);
 
 	/**
-	 * As FindModulesForClass, for any reflected type: classes, structs and enums, by UHT name (classes and
-	 * structs without their U/A/F prefix, enums with their E). For callers that have only a bare name and no idea what kind of type it is (Python's
-	 * unreal.<Name>). CaseSensitive matches only the exact UHT spelling, for callers whose own lookup is
+	 * As FindModulesForClass, for any reflected type: classes, structs and enums by UHT name (classes and
+	 * structs without their U/A/F prefix, enums with their E), and dynamic delegate signatures by their path
+	 * within the module's package (Foo__DelegateSignature for FFoo, Owner:Foo__DelegateSignature when declared in
+	 * class Owner). For callers that have only a bare name and no idea what kind of type it is. CaseSensitive matches only the exact UHT spelling, for callers whose own lookup is
 	 * case-sensitive and would otherwise start a module for a name it then can't find.
 	 */
 	int32 FindModulesForType(const FString& TypeName, TArray<FName>& OutModules, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase);

@@ -51,6 +51,7 @@ internal sealed class UhtClassManifestExporter
 					manifest.Classes.Sort(System.StringComparer.Ordinal);
 					manifest.Structs.Sort(System.StringComparer.Ordinal);
 					manifest.Enums.Sort(System.StringComparer.Ordinal);
+					manifest.Delegates.Sort(System.StringComparer.Ordinal);
 					// Always written, even when empty: an EMPTY entry is authoritative ("this
 					// module defines no reflected types"), and skipping the write would leave a
 					// stale file from an earlier header set for the aggregation to trust.
@@ -86,6 +87,11 @@ internal sealed class UhtClassManifestExporter
 				break;
 			case UhtEnum enumType:
 				manifest.Enums.Add(enumType.EngineName);
+				break;
+			case UhtFunction functionType when functionType.FunctionType.IsDelegate():
+				manifest.Delegates.Add(functionType.Outer is UhtClass owner
+					? $"{owner.EngineName}:{functionType.EngineName}"
+					: functionType.EngineName);
 				break;
 			default:
 				break;

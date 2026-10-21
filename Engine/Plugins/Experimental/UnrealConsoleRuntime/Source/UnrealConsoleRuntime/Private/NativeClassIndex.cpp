@@ -49,30 +49,32 @@ namespace UE::UnrealConsole::NativeClassIndex
 
 namespace Private
 {
-	// A module's reflected type names, as UHT ENGINE names (the U/A/F prefix already stripped).
+	// A module's reflected type names, as UHT ENGINE names (the U/A/F prefix already stripped). Delegate
+	// signatures are paths within the module's package: Foo__DelegateSignature, or Owner:Foo__DelegateSignature.
 	struct FModuleTypeNames
 	{
 		TArray<FString> Classes;
 		TArray<FString> Structs;
 		TArray<FString> Enums;
+		TArray<FString> Delegates;
 	};
 
 	// UHT name (prefix stripped; case-insensitive, as FString map keys are) -> modules that define it,
-	// classes apart from structs and enums so class-only lookups (commandlets) never match a struct of
-	// the same name. EVERY module the manifests describe is recorded, loaded or not; the load state
+	// classes apart from structs, enums and delegates so class-only lookups (commandlets) never match a
+	// struct of the same name. EVERY module the manifests describe is recorded, loaded or not; the load state
 	// is applied at query time by AddUnloadedModules. Do not filter by load state here - a module
 	// loaded when the index was built may be unloaded by the time it is asked about, and an entry
 	// skipped now never returns.
 	using FNameToModules = TMap<FString, TArray<FName, TInlineAllocator<1>>>;
 	static FNameToModules GClassToModules;
-	static FNameToModules GStructOrEnumToModules;
+	static FNameToModules GOtherTypeToModules;
 
 	struct FCaseSensitiveKeyFuncs : TDefaultMapKeyFuncs<FString, TArray<FName, TInlineAllocator<1>>, false>
 	{
 		static bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
 		static uint32 GetKeyHash(const FString& Key) { return FCrc::StrCrc32(*Key); }
 	};
-	// Every indexed type name (classes, structs, enums) in its exact UHT spelling -> modules defining that spelling
+	// Every indexed type name (classes, structs, enums, delegates) in its exact spelling -> modules defining that spelling
 	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactTypeToModules;
 	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactEnumToModules;
 
@@ -83,11 +85,11 @@ namespace Private
 			GClassToModules.FindOrAdd(ClassName).AddUnique(ModuleName);
 			GExactTypeToModules.FindOrAdd(ClassName).AddUnique(ModuleName);
 		}
-		for (const TArray<FString>* Names : { &Types.Structs, &Types.Enums })
+		for (const TArray<FString>* Names : { &Types.Structs, &Types.Enums, &Types.Delegates })
 		{
 			for (const FString& Name : *Names)
 			{
-				GStructOrEnumToModules.FindOrAdd(Name).AddUnique(ModuleName);
+				GOtherTypeToModules.FindOrAdd(Name).AddUnique(ModuleName);
 				GExactTypeToModules.FindOrAdd(Name).AddUnique(ModuleName);
 			}
 		}
@@ -304,6 +306,7 @@ namespace Private
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Classes"), Types.Classes);
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Structs"), Types.Structs);
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Enums"), Types.Enums);
+						(*ModuleEntry)->TryGetStringArrayField(TEXT("Delegates"), Types.Delegates);
 						AddTypeNames(ModuleName, Types);
 						++NumManifestModules;
 					}
@@ -316,8 +319,8 @@ namespace Private
 		}
 
 		UE_LOGF(LogUnrealConsoleClassIndex, Display,
-			"Native-class index built: %d classes and %d structs/enums from %d modules in %.0fms.",
-			GClassToModules.Num(), GStructOrEnumToModules.Num(), NumManifestModules, (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			"Native-class index built: %d classes and %d structs/enums/delegates from %d modules in %.0fms.",
+			GClassToModules.Num(), GOtherTypeToModules.Num(), NumManifestModules, (FPlatformTime::Seconds() - StartTime) * 1000.0);
 
 		// Not supported, by design: modules built without a class manifest, typically binary-only plugins built
 		// elsewhere (Marketplace/Fab, vendor drops). Their types can't be found by name; the module must be named.
@@ -370,7 +373,7 @@ namespace Private
 			else
 			{
 				Private::AddUnloadedModules(Private::GClassToModules.Find(TypeName), OutModules);
-				Private::AddUnloadedModules(Private::GStructOrEnumToModules.Find(TypeName), OutModules);
+				Private::AddUnloadedModules(Private::GOtherTypeToModules.Find(TypeName), OutModules);
 			}
 		}
 		return OutModules.Num();

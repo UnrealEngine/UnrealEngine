@@ -40,4 +40,11 @@ public sealed class UhtModuleClasses
 	/// Engine names of the module's UEnums.
 	/// </summary>
 	public List<string> Enums { get; } = [];
+
+	/// <summary>
+	/// The module's dynamic delegate signatures, by their object path within the module's /Script package:
+	/// the engine name (Foo__DelegateSignature for FFoo), prefixed with the owning class's engine name and a
+	/// colon when declared inside a class (Actor:Foo__DelegateSignature).
+	/// </summary>
+	public List<string> Delegates { get; } = [];
 }
