@@ -1660,6 +1660,9 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 			DefaultContextRedirector.SetPhysicalContext(&Devices[GPUIndex]->GetDefaultCommandContext());
 		}
 
+		// Without tile mapping on the async queue, its commits run on another queue in lockstep.
+		GRHIGlobals.ReservedResources.SupportsCommitOnAsyncCompute = Devices[0]->GetQueue(ED3D12QueueType::Async).bSupportsTileMapping;
+
 		FrameFence = MakeUnique<FD3D12ManualFence>(this);
 
 		const FString Name(L"Upload Buffer Allocator");

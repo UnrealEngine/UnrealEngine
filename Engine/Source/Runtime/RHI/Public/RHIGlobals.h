@@ -287,6 +287,12 @@ struct FRHIGlobals
 	/** true if the pointer returned by Lock is a persistent direct pointer to gpu memory */
 	bool SupportsDirectGPUMemoryLock = false;
 
+	/**
+	 * true if buffer data provided at creation or written by locking a non-dynamic buffer reaches the GPU without work on another queue,
+	 * and such locks may be recorded on async compute command lists.
+	 */
+	bool SupportsAsyncComputeBufferUploads = false;
+
 	/** true if the multi-threaded shader creation is supported by (or desirable for) the RHI. */
 	bool SupportsMultithreadedShaderCreation = true;
 
@@ -749,6 +755,12 @@ struct FRHIGlobals
 		* True if the RHI supports creating volume textures with ReservedResource flag.
 		*/
 		bool SupportsVolumeTextures = false;
+
+		/**
+		* True if a transition begun and ended on the async compute pipeline may carry commit operations without synchronizing with other queues.
+		* The async compute queue may still wait while the memory is mapped.
+		*/
+		bool SupportsCommitOnAsyncCompute = false;
 
 		/**
 		* Smallest mip dimension of reserved texture arrays must be greater or equal to this value.
