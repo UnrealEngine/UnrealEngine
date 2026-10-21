@@ -40,6 +40,8 @@
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/StructDataCache.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Logging/MessageLog.h"
@@ -649,11 +651,18 @@ void FUtils::GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TA
 	// Append each set of referenced shared struct variables, sorted by their property offset (can differ from its declaration)
 	for (const UScriptStruct* ReferencedVariableStruct : ReferencedVariableStructs)
 	{
+		TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedVariableStruct);
 		TArray<int32> PropertyOffsets;
 		TArray<FRigVMExternalVariable> StructVariables;
 		for (TFieldIterator<FProperty> It(ReferencedVariableStruct); It; ++It)
 		{
 			const FProperty* Property = *It;
+
+			// Input-scope members live in the input variable context, matching the asset handling above
+			if (!bIncludeInputScope && StructData->GetVariableScope(Property->GetFName()) == EUAFVariableScope::Input)
+			{
+				continue;
+			}
 
 			// Validate before building the external variable: Make() asserts on member types with no
 			// RigVM representation (e.g. FText). The compiled-bag gather skips such members; this gather
@@ -1980,12 +1989,17 @@ void FUtils::GetAssetVariableExports(const UUAFRigVMAssetEditorData* InEditorDat
 
 void FUtils::GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports)
 {
-	constexpr EAnimNextExportedVariableFlags Flags = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+	TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(Struct);
 	for (TFieldIterator<FProperty> It(Struct); It; ++It)
 	{
 		if(const FProperty* Property = *It)
 		{
 			const FName PropertyName = Property->GetFName();
+			EAnimNextExportedVariableFlags Flags = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+			if (StructData->GetVariableScope(PropertyName) == EUAFVariableScope::Input)
+			{
+				Flags |= EAnimNextExportedVariableFlags::Input;
+			}
 			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(PropertyName, FAnimNextParamType::FromProperty(Property), GenerateScriptStructPropertyGUID(Property), Flags);
 			AddParamToSet(ParameterExport, OutExports);
 		}
@@ -3023,7 +3037,7 @@ FGuid FUtils::GenerateScriptStructPropertyGUID(const FProperty* Property)
 {
 	checkf(Property, TEXT("Expected valid property for GUID generation"));
 	checkf(Property->GetOwnerChecked<UStruct>(), TEXT("Expected valid owning UStruct for GUID generation"));
-	return FGuid::NewDeterministicGuid(Property->GetPathName(), FCrc::StrCrc32<TCHAR>(TEXT("StructBasedSharedVariableEntry")));
+	return UE::UAF::FStructDataCache::MakeVariableGuid(Property);
 }
 
 FAnimNextVariableReference FUtils::ParseVariableReferenceFromPin(const UEdGraphPin* InPin)
@@ -3078,6 +3092,11 @@ bool FUtils::TryUpgradeLegacyVariableReferencePin(UEdGraphNode* InNode, FName In
 
 bool FUtils::IsInputScopeVariable(const FAnimNextVariableReference& InReference)
 {
+	if (const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InReference.GetObject()))
+	{
+		return IsNativeInputVariablesStruct(ProviderStruct);
+	}
+
 	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InReference.GetObject());
 	if (ProviderAsset == nullptr)
 	{

@@ -2,12 +2,14 @@
 
 #include "Variables/UAFInstanceVariableData.h"
 #include "AnimNextRigVMAsset.h"
+#include "Algo/Count.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
 #include "Variables/UAFInputVariableContext.h"
 #include "Variables/UAFOutputVariableContext.h"
 #include "Variables/StructDataCache.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "VariableOverrides.h"
 #include "Logging/LogMacros.h"
 #include "Variables/UAFVariableOverridesDefs.h"
@@ -53,6 +55,15 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 			if (Override.AssetOrStructData.IsType<FVariableOverrides::FStructType>())
 			{
 				const UScriptStruct* Struct = Override.AssetOrStructData.Get<FVariableOverrides::FStructType>();
+				if (UE::UAF::IsNativeInputVariablesStruct(Struct))
+				{
+					// Input structs have no container to hold per-instance values
+					if (!Override.Overrides.IsEmpty())
+					{
+						UE_LOGF(LogAnimation, Error, "Variables of Input struct '%ls' cannot be overridden per instance; only Internal/Local storage accepts overrides.", *Struct->GetName());
+					}
+					continue;
+				}
 				if (AllSharedVariableContainersMap.Contains(Struct))
 				{
 					continue;
@@ -113,6 +124,12 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocal)
 {
 	using namespace UE::UAF;
+
+	// An Input struct's members live in the input variable context, so it gets no container
+	if (IsNativeInputVariablesStruct(Cast<UScriptStruct>(InAsset)))
+	{
+		return;
+	}
 
 	TSharedPtr<FUAFInstanceVariableContainer> NewVariables;
 
@@ -231,8 +248,9 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 	TConstArrayView<TObjectPtr<const UScriptStruct>> ReferencedVariableStructs = InstanceAsset->GetReferencedVariableStructs();
 	TConstArrayView<TScriptInterface<const IRigVMRuntimeAssetInterface>> ReferencedVariableRigVMAssets = InstanceAsset->GetReferencedVariableRigVMAssets();
 
-	// Referenced assets + struct + self-container
-	const int32 NumExpectedContainers = ReferencedVariableAssets.Num() + ReferencedVariableStructs.Num() + ReferencedVariableRigVMAssets.Num() + 1;
+	// Referenced assets + struct + self-container. Input structs have no container.
+	const int32 NumContainerStructs = Algo::CountIf(ReferencedVariableStructs, [](const UScriptStruct* InStruct) { return !UE::UAF::IsNativeInputVariablesStruct(InStruct); });
+	const int32 NumExpectedContainers = ReferencedVariableAssets.Num() + NumContainerStructs + ReferencedVariableRigVMAssets.Num() + 1;
 	const int32 NumExistingContainers = AllSharedVariableContainersMap.Num();
 
 		// Verify the number of containers, new ones might have been added or existing ones removed
@@ -562,6 +580,11 @@ bool FUAFInstanceVariableData::ResolveContainerSlot(const FAnimNextVariableRefer
 
 bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableReference& InVariable)
 {
+	if (const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InVariable.GetObject()))
+	{
+		return UE::UAF::FStructDataCache::GetStructInfo(ProviderStruct)->GetVariableScope(InVariable.GetName()) == EUAFVariableScope::Input;
+	}
+
 	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
 	if (ProviderAsset == nullptr)
 	{
@@ -614,14 +637,22 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 		}
 	}
 
-	// No module root, so nothing can have written the variable and the compiled default
-	// is the correct value. The variable is declared either in the system's own input bag
+	// No module root, so nothing can have written the variable and the provider default
+	// is the correct value. An asset declares it either in the system's own input bag
 	// or in the referenced providers' bag, check both. Found in neither = stale reference.
-	const UUAFRigVMAsset* ProviderAsset = CastChecked<UUAFRigVMAsset>(InVariable.GetObject());
+	TArray<const FInstancedPropertyBag*, TInlineAllocator<2>> Candidates;
+	if (const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject()))
+	{
+		Candidates = { &ProviderAsset->GetInputVariableDefaults(), &ProviderAsset->GetReferencedInputVariableDefaults() };
+	}
+	else if (const FInstancedPropertyBag* ProviderDefaults = FUAFInputVariableContext::GetProviderInputDefaults(InVariable.GetObject()))
+	{
+		Candidates.Add(ProviderDefaults);
+	}
 
 	const FInstancedPropertyBag* InputDefaults = nullptr;
 	int32 VariableIndex = INDEX_NONE;
-	for (const FInstancedPropertyBag* Candidate : { &ProviderAsset->GetInputVariableDefaults(), &ProviderAsset->GetReferencedInputVariableDefaults() })
+	for (const FInstancedPropertyBag* Candidate : Candidates)
 	{
 		if (const UPropertyBag* Struct = Candidate->GetPropertyBagStruct())
 		{
@@ -649,7 +680,15 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InputDefaults->GetValue().GetMemory());
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
 	{
-		*reinterpret_cast<bool*>(OutResult.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
+		// A destination bool can be a bitfield sharing its byte, so write through it when given
+		if (const FBoolProperty* DestBoolProperty = CastField<FBoolProperty>(InDestProperty))
+		{
+			DestBoolProperty->SetPropertyValue(OutResult.GetData(), BoolProperty->GetPropertyValue(SrcMemory));
+		}
+		else
+		{
+			*reinterpret_cast<bool*>(OutResult.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
+		}
 	}
 	else
 	{
@@ -712,7 +751,7 @@ FAnimNextVariableReference FUAFInstanceVariableData::ResolveNameOnlyInputVariabl
 	{
 		if (TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
 		{
-			if (const UUAFRigVMAsset* Provider = InputContext->FindProviderByName(InVariable.GetName()))
+			if (const UObject* Provider = InputContext->FindProviderByName(InVariable.GetName()))
 			{
 				return FAnimNextVariableReference::FromName(InVariable.GetName(), Provider);
 			}

@@ -23,6 +23,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFVariableScope.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "UObject/Class.h"
@@ -297,6 +298,15 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 				UE::UAF::UncookedOnly::FUtils::EnsureSharedVariableDependency(UE::UAF::UncookedOnly::FUtils::GetEditorData(UsingRigVMAsset), VariableOwningRigVMAsset);
 			}
 		}
+		else if (const UScriptStruct* SourceStruct = Cast<UScriptStruct>(SourceObject); SourceStruct && !bIsGetter && UE::UAF::IsNativeInputVariablesStruct(SourceStruct))
+		{
+			Controller->CancelUndoBracket();
+
+			FNotificationInfo Info(LOCTEXT("NativeInputVariableSetRejected", "'Set' is not allowed on Input variables - they are read-only inside UAF (set from outside UAF).\nUse a 'Get' node; members of a struct derived from FUAFNativeInputVariablesBase are Input."));
+			Info.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+			return nullptr;
+		}
 
 		URigVMNode* ModelNode = nullptr;
 
@@ -372,7 +382,12 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 				bool bAllowSet = true;
 				if (!Context->SourceObjectPath.IsEmpty())
 				{
-					if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(Context->SourceObjectPath)))
+					const UObject* ContextSourceObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(Context->SourceObjectPath);
+					if (const UScriptStruct* SourceStruct = Cast<UScriptStruct>(ContextSourceObject))
+					{
+						bAllowSet = !UE::UAF::IsNativeInputVariablesStruct(SourceStruct);
+					}
+					else if (const UUAFRigVMAsset* SourceAsset = Cast<UUAFRigVMAsset>(ContextSourceObject))
 					{
 						if (const UUAFRigVMAssetEditorData* SourceEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SourceAsset))
 						{

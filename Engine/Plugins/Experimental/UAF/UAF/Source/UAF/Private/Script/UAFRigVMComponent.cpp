@@ -34,8 +34,8 @@ namespace UE::UAF::Private
 static void BindInputExternalVariables(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<FRigVMExternalVariableDef> InExternalVariableDefs, int32 InContainerVariableCount, int32 InNumInputExternals, const TSharedPtr<FUAFInputVariableContext>& InInputContext, TArray<FRigVMExternalVariableRuntimeData>& OutRuntimeData)
 {
 	// Providers in the same order the externals were appended: own asset first, then each
-	// referenced provider.
-	TArray<const UUAFRigVMAsset*, TInlineAllocator<4>> Providers;
+	// referenced asset, then each referenced native struct.
+	TArray<const UObject*, TInlineAllocator<4>> Providers;
 	Providers.Add(InAsset);
 	for (const UUAFRigVMAsset* ReferencedAsset : InAsset->GetReferencedVariableAssets())
 	{
@@ -44,14 +44,21 @@ static void BindInputExternalVariables(FUAFRigVMEntry& OutEntry, const UUAFRigVM
 			Providers.AddUnique(ReferencedAsset);
 		}
 	}
+	for (const UScriptStruct* ReferencedStruct : InAsset->GetReferencedVariableStructs())
+	{
+		if (ReferencedStruct != nullptr)
+		{
+			Providers.AddUnique(ReferencedStruct);
+		}
+	}
 
 	// Register each provider once and keep its handle alive on the entry, so the shared
 	// storage it points at stays alive at a stable address.
-	TMap<const UUAFRigVMAsset*, TSharedPtr<FUAFInputVariableProviderHandle>> HandleByProvider;
+	TMap<const UObject*, TSharedPtr<FUAFInputVariableProviderHandle>> HandleByProvider;
 	if (InInputContext.IsValid())
 	{
 		HandleByProvider.Reserve(Providers.Num());
-		for (const UUAFRigVMAsset* Provider : Providers)
+		for (const UObject* Provider : Providers)
 		{
 			TSharedPtr<FUAFInputVariableProviderHandle> Handle = InInputContext->RegisterVariables(Provider);
 			HandleByProvider.Add(Provider, Handle);
@@ -67,9 +74,14 @@ static void BindInputExternalVariables(FUAFRigVMEntry& OutEntry, const UUAFRigVM
 		const FName VariableName = InExternalVariableDefs[InContainerVariableCount + InputIndex].GetName();
 
 		uint8* Memory = nullptr;
-		for (const UUAFRigVMAsset* Provider : Providers)
+		for (const UObject* Provider : Providers)
 		{
-			const FInstancedPropertyBag& InputDefaults = Provider->GetInputVariableDefaults();
+			const FInstancedPropertyBag* InputDefaultsPtr = FUAFInputVariableContext::GetProviderInputDefaults(Provider);
+			if (InputDefaultsPtr == nullptr)
+			{
+				continue;
+			}
+			const FInstancedPropertyBag& InputDefaults = *InputDefaultsPtr;
 			const UPropertyBag* InputBag = InputDefaults.GetPropertyBagStruct();
 			const FPropertyBagPropertyDesc* Desc = InputBag != nullptr ? InputBag->FindPropertyDescByName(VariableName) : nullptr;
 			if (Desc == nullptr)

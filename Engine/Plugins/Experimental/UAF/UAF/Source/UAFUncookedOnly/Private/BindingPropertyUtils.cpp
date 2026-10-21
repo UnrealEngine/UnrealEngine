@@ -700,7 +700,8 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateOutputPropert
 	{
 		return Access;
 	}
-	if (Cast<UUAFRigVMAsset>(InBinding.TargetVariable.GetObject()) && FUtils::IsInputScopeVariable(InBinding.TargetVariable))
+	const UObject* TargetProvider = InBinding.TargetVariable.GetObject();
+	if ((Cast<UUAFRigVMAsset>(TargetProvider) || Cast<UScriptStruct>(TargetProvider)) && FUtils::IsInputScopeVariable(InBinding.TargetVariable))
 	{
 		return EBindingValidationResult::VariableNotWritable;
 	}

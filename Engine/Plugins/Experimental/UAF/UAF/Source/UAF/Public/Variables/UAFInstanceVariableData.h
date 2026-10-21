@@ -115,10 +115,10 @@ private:
 	}
 
 	// Access the memory of the shared variable container directly.
-	// @return false if the struct was not present in our set of variable containers
+	// @return false if the struct was not present in our set of variable containers, or is an Input struct (written via SetVariable)
 	UAF_API bool AccessVariablesStructInternal(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction) const;
 
-	// Access the memory of each shared variable struct directly.
+	// Access the memory of each shared variable struct directly. Input structs are skipped.
 	UAF_API void ForEachVariablesStructInternal(TFunctionRef<void(FStructView)> InFunction) const;
 
 	// Find references to all variables of the specified type

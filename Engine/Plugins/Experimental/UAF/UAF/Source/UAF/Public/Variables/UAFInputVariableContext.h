@@ -10,7 +10,6 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFVariableOverridesDefs.h"
 
-class UUAFRigVMAsset;
 struct FAnimNextParamType;
 
 namespace UE::UAF
@@ -18,10 +17,12 @@ namespace UE::UAF
 
 struct FUAFInputVariableContext;
 
-// Live storage for one registered Input provider asset (UUAFSharedVariables or
-// UUAFSystem). Holds only the provider's Input variables, instantiated from the
-// asset's compiled InputVariableDefaults; the provider's Internal/Local variables
-// live with the asset instance chain instead.
+// Live storage for one registered Input provider: an asset (UUAFSharedVariables or
+// UUAFSystem) or an Input native struct (FUAFNativeInputVariablesBase). Holds only the
+// provider's Input variables, instantiated from its Input defaults; the provider's
+// Internal/Local variables live with the asset instance chain instead.
+// FIXME: an Input native struct is stored as property bags mirroring its members; storing
+// struct instances instead would skip the bag layout and per-member defaults.
 struct FUAFInputVariableProviderEntry
 {
 	// Stable pointer to a variable's live storage, valid while the entry is alive; binds RigVM
@@ -41,7 +42,7 @@ struct FUAFInputVariableProviderEntry
 private:
 	friend FUAFInputVariableContext;
 
-	TObjectPtr<const UUAFRigVMAsset> ProviderAsset;
+	TObjectPtr<const UObject> Provider;
 
 	FInstancedPropertyBag LiveValues;
 
@@ -108,14 +109,18 @@ struct FUAFInputVariableContext : public FGCObject, public TSharedFromThis<FUAFI
 
 	UAF_API virtual ~FUAFInputVariableContext() override;
 
-	// Registers (or joins) the Input provider entry for the given asset. Re-registering
-	// an already-registered asset returns a new handle to the same live entry. Values
-	// written by external code persist across system swaps while any handle (or the
-	// swap overlap) keeps the entry alive.
-	[[nodiscard]] UAF_API TSharedPtr<FUAFInputVariableProviderHandle> RegisterVariables(const UUAFRigVMAsset* InProviderAsset);
+	// Get a provider's Input defaults: an asset's compiled Input bag or an Input native
+	// struct's members. Null if the object cannot provide Input variables.
+	static UAF_API const FInstancedPropertyBag* GetProviderInputDefaults(const UObject* InProvider);
+
+	// Registers (or joins) the Input provider entry for the given asset or native struct.
+	// Re-registering an already-registered provider returns a new handle to the same live
+	// entry. Values written by external code persist across system swaps while any handle
+	// (or the swap overlap) keeps the entry alive.
+	[[nodiscard]] UAF_API TSharedPtr<FUAFInputVariableProviderHandle> RegisterVariables(const UObject* InProvider);
 
 	// Sets an Input variable's pending value; evaluation sees it after the next flush.
-	// The reference must carry the provider asset. Compatible value types convert on
+	// The reference must carry the provider. Compatible value types convert on
 	// write. A missing entry is created lazily and rooted for the context's lifetime
 	// if the compiled Input bag declares the variable.
 	UAF_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
@@ -126,16 +131,16 @@ struct FUAFInputVariableContext : public FGCObject, public TSharedFromThis<FUAFI
 	UAF_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
 	// Reads an Input variable via callback over the value memory: the pending written
-	// value if one is queued, otherwise the live value, otherwise the asset's compiled
+	// value if one is queued, otherwise the live value, otherwise the provider's
 	// default. Compatible value types convert on read.
 	UAF_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
 	// Finds the registered provider declaring the given Input variable name, or null.
 	// Supports name-only references (the deprecated component Set Variable path);
 	// with several declaring providers the first registered one wins.
-	UAF_API const UUAFRigVMAsset* FindProviderByName(FName InVariableName) const;
+	UAF_API const UObject* FindProviderByName(FName InVariableName) const;
 
-	// Reads an Input variable's live (flushed) value, or the asset's compiled default
+	// Reads an Input variable's live (flushed) value, or the provider's default
 	// when no entry exists. For UAF-internal readers: pending external writes are not
 	// visible until the next flush, keeping values stable within an evaluation.
 	// Compatible value types convert on read.
@@ -178,7 +183,7 @@ private:
 
 	// Creates (or finds) the entry record for a provider. Caller holds the write lock.
 	// An entry with a stale layout (editor recompile) is reconciled first.
-	FEntryRecord* FindOrCreateEntryRecord(const UUAFRigVMAsset* InProviderAsset, bool bContextOwned);
+	FEntryRecord* FindOrCreateEntryRecord(const UObject* InProvider, const FInstancedPropertyBag& InInputDefaults, bool bContextOwned);
 
 	// Adopts a recompiled Input layout on a surviving entry, preserving migrating
 	// values. Caller holds the write lock.
@@ -187,7 +192,7 @@ private:
 	// Called by handle destruction; removes the entry when the last handle drops
 	void HandleReleased(const TSharedPtr<FUAFInputVariableProviderEntry>& InEntry);
 
-	TMap<TObjectKey<const UUAFRigVMAsset>, FEntryRecord> Entries;
+	TMap<TObjectKey<const UObject>, FEntryRecord> Entries;
 
 	// Transactionally safe so external writes are valid inside AutoRTFM (Verse) transactions
 	mutable FTransactionallySafeSharedMutex Lock;

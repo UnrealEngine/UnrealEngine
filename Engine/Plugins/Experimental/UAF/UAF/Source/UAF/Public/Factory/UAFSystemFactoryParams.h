@@ -7,6 +7,7 @@
 #include "InstanceTaskContext.h"
 #include "UAFAssetInstanceComponent.h"
 #include "UAFSimpleSystemBuilder.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "UAFSystemFactoryParams.generated.h"
 
 #define UE_API UAF_API
@@ -67,6 +68,7 @@ struct FUAFSystemFactoryParams
 	template<typename StructType>
 	void AddPublicVariablesStruct()
 	{
+		static_assert(!TIsDerivedFrom<StructType, FUAFNativeInputVariablesBase>::Value, "Input structs are written with UUAFComponent::SetVariable, not factory params");
 		FInstancedStruct InstancedStruct(TBaseStructure<StructType>::Get());
 		Builder.AddVariablesInstancedStruct(MoveTemp(InstancedStruct));
 	}
@@ -76,12 +78,16 @@ struct FUAFSystemFactoryParams
 	template<typename StructType>
 	TStructView<StructType> AddPublicVariablesStruct(const StructType& InStruct)
 	{
+		static_assert(!TIsDerivedFrom<StructType, FUAFNativeInputVariablesBase>::Value, "Input structs are written with UUAFComponent::SetVariable, not factory params");
 		return Builder.AddVariablesStructView(InStruct);
 	}
 
 	void AddPublicVariablesStructByType(const TObjectPtr<const UScriptStruct>& InStruct)
 	{
-		Builder.AddVariablesStruct(InStruct);
+		if (ensureMsgf(!UE::UAF::IsNativeInputVariablesStruct(InStruct), TEXT("Input struct '%s' is written with UUAFComponent::SetVariable, not factory params"), *GetNameSafe(InStruct)))
+		{
+			Builder.AddVariablesStruct(InStruct);
+		}
 	} 
 
 	// Add a public variables rig VM asset to these params. This will act as part of the public API of the system.
