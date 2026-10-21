@@ -29,10 +29,12 @@ public:
 	WaveformEditorWaveWriter::EChannelFormat GetExportChannelsFormat() const;
 	void SetExportChannelsFormat(const WaveformEditorWaveWriter::EChannelFormat InTargetChannelFormat);
 
+	// Renders the source wave through its transformations in the export channel format.
+	Audio::TSampleBuffer<int16> GenerateSampleBuffer() const;
+
 private: 
 	WaveformEditorWaveWriter::EChannelFormat GetSupportedFormatFromChannelCount(const int InChannelCount) const;
 
-	Audio::TSampleBuffer<int16> GenerateSampleBuffer() const;
 	Audio::TSampleBuffer<int16> DownmixBufferToMono(const Audio::FAlignedFloatBuffer& InSampleBuffer, const uint32 InNumChannels, const uint32 InSampleRate) const;
 	Audio::TSampleBuffer<int16> UpmixBufferToStereo(const Audio::FAlignedFloatBuffer& InSampleBuffer, const uint32 InNumChannels, const uint32 InSampleRate) const;
 
