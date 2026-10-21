@@ -114,10 +114,8 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 
 	Verse::TWriteBarrier<Verse::VValue> Type;
 	FProperty* LegacyProperty = nullptr;
-#if WITH_EDITORONLY_DATA
 	// See CDataDefinition::IsNativeRepresentation for the meaning of this flag.
 	bool bNativeRepresentation = true;
-#endif
 
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName);
 
@@ -137,9 +135,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	explicit consteval FVRestValueProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FProperty* InLegacyProperty)
 		: Super(InBaseParams)
 		, LegacyProperty(InLegacyProperty)
-#if WITH_EDITORONLY_DATA
 		, bNativeRepresentation(false)
-#endif
 	{
 	}
 #endif
@@ -162,9 +158,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 
 	// FProperty interface
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
-#if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
-#endif
 	COREUOBJECT_API virtual bool Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const override;
 	COREUOBJECT_API virtual void SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*> Value, void const* Defaults) const override;
 	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;
