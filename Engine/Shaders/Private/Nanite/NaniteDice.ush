@@ -183,7 +183,7 @@ void FDiceTask::RunChild( inout FDiceTask ParentTask, bool bActive, uint LocalIt
 	CornerPackedSubpixel0.xy = floor( CornerPackedSubpixel0.xy );
 
 	const int3 RelativeVertIndexes = WaveGetLaneIndex() - ( LocalItemIndex - VertIndexes );	// Relative to thread 0 in wave
-	const uint3 ReadLaneIndex = uint3( RelativeVertIndexes ) & ( WaveGetLaneCount() - 1u );
+	const uint3 ReadLaneIndex = uint3( RelativeVertIndexes ) & ( min( WaveGetLaneCount(), THREADGROUP_SIZE ) - 1u );
 
 	float3 CornerPackedSubpixel1 = WaveReadLaneAt( ParentTask.CachedPackedSubpixelPosition, ReadLaneIndex.y );
 	float3 CornerPackedSubpixel2 = WaveReadLaneAt( ParentTask.CachedPackedSubpixelPosition, ReadLaneIndex.z );
