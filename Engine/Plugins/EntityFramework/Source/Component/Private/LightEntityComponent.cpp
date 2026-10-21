@@ -44,7 +44,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogLightEntity, Log, All);
 
 namespace UE::SceneGraphConfig
 {
-	static bool bMassLightsRenderingEnabled = false;
+	static bool bMassLightsRenderingEnabled = true;
 
 	static FAutoConsoleVariableRef CVarMassLightsRenderingEnabled(
 		MassLightsRenderingEnabledCVarName, bMassLightsRenderingEnabled,

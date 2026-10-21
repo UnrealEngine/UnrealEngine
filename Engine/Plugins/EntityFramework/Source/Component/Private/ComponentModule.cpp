@@ -17,7 +17,7 @@
 
 namespace UE::SceneGraphConfig
 {
-	static bool bMassRenderingEnabled = false;
+	static bool bMassRenderingEnabled = true;
 
 	static void RegisterMeshComponentDefaultImplementation()
 	{
