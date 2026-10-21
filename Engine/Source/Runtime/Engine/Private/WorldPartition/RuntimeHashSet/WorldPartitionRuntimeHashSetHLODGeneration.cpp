@@ -424,11 +424,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 		FGCObjectScopeGuard StandaloneHLODWorldGuard(StandaloneHLODWorld);
 
 		TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
-		// A failed partition yields no cells, so stop before unmatched HLOD actors are deleted below
-		if (!GenerateRuntimePartitionsStreamingDescs(CurrentHLODStreamingGenerationContext.Get(), RuntimePartitionsStreamingDescs) && !RuntimePartitions.IsEmpty())
-		{
-			return false;
-		}
+		GenerateRuntimePartitionsStreamingDescs(CurrentHLODStreamingGenerationContext.Get(), RuntimePartitionsStreamingDescs);
 
 		int32 NumNextLayerHLODActors = 0;
 		TArray<FGuid> HLODActorGuids;

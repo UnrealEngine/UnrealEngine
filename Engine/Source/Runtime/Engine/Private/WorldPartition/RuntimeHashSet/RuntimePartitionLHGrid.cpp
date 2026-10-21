@@ -198,12 +198,6 @@ bool URuntimePartitionLHGrid::GenerateStreaming(const FGenerateStreamingParams& 
 	{
 		if (ActorSetInstance->bIsSpatiallyLoaded)
 		{
-			if (CellSize == 0)
-			{
-				UE_LOGF(LogWorldPartition, Error, "URuntimePartitionLHGrid '%ls': invalid CellSize 0, cannot generate streaming", *GetPathName());
-				return false;
-			}
-
 			FBox ActorSetInstanceBounds = ActorSetInstance->Bounds;
 
 			// Ensure cached bounds are in 2D so as to not affect CellCoords.
