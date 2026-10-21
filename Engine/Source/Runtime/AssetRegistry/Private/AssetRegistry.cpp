@@ -5259,6 +5259,20 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	UE::AssetDataGather::FResults PriorityResultsToProcess;
 	UE::AssetDataGather::FResults* ResultToProcess = nullptr;
 
+	// The cap on BackgroundResults must only count results this thread is able to process. 
+	// The ForGameThread results can only be drained by the game thread so counting them on other threads 
+	// can stall all background processing until the game thread ticks.
+	const bool bCanProcessGameThreadResults = IsInGameThread();
+	auto GetNumPendingProcessableResults = [this, bCanProcessGameThreadResults]()
+	{
+		int32 NumPending = BackgroundResults.Assets.Num() + BackgroundResults.Dependencies.Num();
+		if (bCanProcessGameThreadResults)
+		{
+			NumPending += BackgroundResults.AssetsForGameThread.Num() + BackgroundResults.DependenciesForGameThread.Num();
+		}
+		return NumPending;
+	};
+
 	ON_SCOPE_EXIT
 	{
 		// Ensure if we gathered high priority work and are leaving early, that we put it back into the queue for processing
@@ -5282,8 +5296,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		// Process anything currently ready after gathering but cap how much we pull into BackgroundResults for processing. 
 		// Keeping many assets in this list means when ScanPathsSynchronous is called we need to flush the whole list since we don't 
 		// keep per-dir tracking of the results to process (since that separation would hurt the processing done here overall)
-		const int32 CurrentPending = BackgroundResults.Assets.Num() + BackgroundResults.AssetsForGameThread.Num()
-			+ BackgroundResults.Dependencies.Num() + BackgroundResults.DependenciesForGameThread.Num();
+		const int32 CurrentPending = GetNumPendingProcessableResults();
 		const int32 MaxResultsToConsume = FMath::Max(0, MaxBackgroundResultsToConsumePerTick - CurrentPending);
 		GlobalGatherer->GetAndTrimSearchResults(BackgroundResults, TickContext.ResultContext, nullptr, TickContext.bWaitingForCompletion ? -1 : MaxResultsToConsume);
 		ResultToProcess = &BackgroundResults;
@@ -5509,8 +5522,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		{
 			break;
 		}
-		const int32 CurrentPending = BackgroundResults.Assets.Num() + BackgroundResults.AssetsForGameThread.Num()
-			+ BackgroundResults.Dependencies.Num() + BackgroundResults.DependenciesForGameThread.Num();
+		const int32 CurrentPending = GetNumPendingProcessableResults();
 		const int32 MaxResultsToConsume = FMath::Min(UnscopedGatherRemainingResults, FMath::Max(0, MaxBackgroundResultsToConsumePerTick - CurrentPending));
 		if (MaxResultsToConsume <= 0)
 		{
