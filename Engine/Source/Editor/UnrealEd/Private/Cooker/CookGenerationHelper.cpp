@@ -2022,26 +2022,24 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 
 const FAssetPackageData* FGenerationHelper::GetAssetPackageData(FName PackageName, const ITargetPlatform* TargetPlatform)
 {
+	FCookGenerationInfo* Info = FindInfoNoInitialize(PackageName);
+	if (Info && !Info->IsGenerator())
+	{
+		FCookGenerationInfo::FPlatformData* InfoPlatformData = Info->PlatformDatas.Find(TargetPlatform);
+		if (InfoPlatformData)
+		{
+			const FAssetPackageData* Result = InfoPlatformData->AssetPackageData.GetPtrOrNull();
+			if (Result)
+			{
+				return Result;
+			}
+		}
+	}
+
 	FPlatformData* PlatformData = PlatformDatas.Find(TargetPlatform);
 	if (PlatformData)
 	{
 		const FAssetPackageData* Result = PlatformData->PreviousGeneratedPackages.Find(PackageName);
-		if (Result)
-		{
-			return Result;
-		}
-	}
-
-	FCookGenerationInfo* Info = FindInfoNoInitialize(PackageName);
-	if (!Info || Info->IsGenerator())
-	{
-		return nullptr;
-	}
-
-	FCookGenerationInfo::FPlatformData* InfoPlatformData = Info->PlatformDatas.Find(TargetPlatform);
-	if (InfoPlatformData)
-	{
-		const FAssetPackageData* Result = InfoPlatformData->AssetPackageData.GetPtrOrNull();
 		if (Result)
 		{
 			return Result;
