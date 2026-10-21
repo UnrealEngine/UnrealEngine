@@ -153,6 +153,11 @@ void FAutomationRHITest::Define()
 			bool bResult = RunOnRenderThreadSynchronous(FRHIDrawTests::Test_MultiDrawIndirect);
 			TestEqual("RHI MultiDrawIndirect", bResult, 1);
 		});
+		It("RHI DrawViewportOutsideRenderTarget", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIDrawTests::Test_DrawViewportOutsideRenderTarget);
+			TestEqual("RHI DrawViewportOutsideRenderTarget", bResult, 1);
+		});
 	});
 
 	Describe("Test RHI Reserved Resource", [this]()

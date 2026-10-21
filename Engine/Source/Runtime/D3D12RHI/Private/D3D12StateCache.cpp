@@ -304,10 +304,16 @@ void FD3D12StateCache::SetViewports(uint32 Count, const D3D12_VIEWPORT* const Vi
 static void ValidateScissorRect(const D3D12_VIEWPORT& Viewport, const D3D12_RECT& ScissorRect)
 {
 	bool bScissorRectValid = true;
-	bScissorRectValid = bScissorRectValid && ScissorRect.left >= (LONG)FMath::RoundToZero(Viewport.TopLeftX);
-	bScissorRectValid = bScissorRectValid && ScissorRect.top >= (LONG)FMath::RoundToZero(Viewport.TopLeftY);
-	bScissorRectValid = bScissorRectValid && ScissorRect.right <= (LONG)FMath::RoundFromZero(Viewport.TopLeftX + Viewport.Width);
-	bScissorRectValid = bScissorRectValid && ScissorRect.bottom <= (LONG)FMath::RoundFromZero(Viewport.TopLeftY + Viewport.Height);
+
+	// An empty rect draws nothing, so only a rect with area must lie within the viewport.
+	const bool bHasArea = ScissorRect.left != ScissorRect.right && ScissorRect.top != ScissorRect.bottom;
+	if (bHasArea)
+	{
+		bScissorRectValid = bScissorRectValid && ScissorRect.left >= (LONG)FMath::RoundToZero(Viewport.TopLeftX);
+		bScissorRectValid = bScissorRectValid && ScissorRect.top >= (LONG)FMath::RoundToZero(Viewport.TopLeftY);
+		bScissorRectValid = bScissorRectValid && ScissorRect.right <= (LONG)FMath::RoundFromZero(Viewport.TopLeftX + Viewport.Width);
+		bScissorRectValid = bScissorRectValid && ScissorRect.bottom <= (LONG)FMath::RoundFromZero(Viewport.TopLeftY + Viewport.Height);
+	}
 	bScissorRectValid = bScissorRectValid && ScissorRect.left <= ScissorRect.right && ScissorRect.top <= ScissorRect.bottom;
 
 	ensureMsgf(bScissorRectValid,

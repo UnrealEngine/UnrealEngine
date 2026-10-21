@@ -302,7 +302,9 @@ void FD3D12CommandContext::RHISetViewport(float MinX, float MinY, float MinZ, fl
 	{
 		// Setting a viewport will also set the scissor rect appropriately.
 		StateCache.SetViewport(Viewport);
-		RHISetScissorRect(true, FMath::RoundToZero(MinX), FMath::RoundToZero(MinY), FMath::RoundFromZero(MaxX), FMath::RoundFromZero(MaxY));
+		const float ScissorMinX = FMath::Max(0.f, FMath::RoundToZero(MinX));
+		const float ScissorMinY = FMath::Max(0.f, FMath::RoundToZero(MinY));
+		RHISetScissorRect(true, ScissorMinX, ScissorMinY, FMath::Max(ScissorMinX, FMath::RoundFromZero(MaxX)), FMath::Max(ScissorMinY, FMath::RoundFromZero(MaxY)));
 	}
 }
 
@@ -359,6 +361,10 @@ void FD3D12CommandContext::RHISetScissorRect(bool bEnable, uint32 MinX, uint32 M
 	// Ensure left / top are clamped to 0. Negative values leads to badness
 	ScissorRect.left = FMath::Max(0, ScissorRect.left);
 	ScissorRect.top = FMath::Max(0, ScissorRect.top);
+
+	// A rect entirely above or left of the target must collapse to empty rather than inside-out.
+	ScissorRect.right = FMath::Max(ScissorRect.left, ScissorRect.right);
+	ScissorRect.bottom = FMath::Max(ScissorRect.top, ScissorRect.bottom);
 
 	StateCache.SetScissorRect(ScissorRect);
 }

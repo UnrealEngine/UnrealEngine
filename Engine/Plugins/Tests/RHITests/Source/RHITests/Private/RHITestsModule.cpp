@@ -50,6 +50,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(FRHIDrawTests::Test_DrawBaseVertexAndInstanceDirect(RHICmdList));
 		RUN_TEST(FRHIDrawTests::Test_DrawBaseVertexAndInstanceIndirect(RHICmdList));
 		RUN_TEST(FRHIDrawTests::Test_MultiDrawIndirect(RHICmdList));
+		RUN_TEST(FRHIDrawTests::Test_DrawViewportOutsideRenderTarget(RHICmdList));
 	}
 
 	// ------------------------------------------------

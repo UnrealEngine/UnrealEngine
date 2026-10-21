@@ -359,3 +359,85 @@ bool FRHIDrawTests::Test_MultiDrawIndirect(FRHICommandListImmediate& RHICmdList)
 
 	return bSucceeded;
 }
+
+bool FRHIDrawTests::Test_DrawViewportOutsideRenderTarget(FRHICommandListImmediate& RHICmdList)
+{
+	if (!GRHIGlobals.SupportsFirstInstance)
+	{
+		return true;
+	}
+
+	FDrawTestResources Resources(RHICmdList);
+
+	const float Width = float(Resources.RenderTargetSize.X);
+	const float Height = float(Resources.RenderTargetSize.Y);
+
+	struct FViewportCase
+	{
+		float MinX;
+		float MinY;
+		float MaxX;
+		float MaxY;
+		uint32 ExpectedDrawn;
+	};
+
+	// Off-target viewports must draw nothing without triggering scissor validation errors.
+	const FViewportCase Cases[] =
+	{
+		{ 0.0f,           0.0f,            Width,  Height,         1 }, // inside the target
+		{ 0.0f,           -Height * 0.5f,  Width,  Height * 0.5f,  1 }, // partly above the target
+		{ 0.0f,           -Height * 2.0f,  Width,  -Height,        0 }, // entirely above the target
+		{ -Width * 2.0f,  0.0f,            -Width, Height,         0 }, // entirely left of the target
+	};
+	static_assert(UE_ARRAY_COUNT(Cases) <= FDrawTestResources::MaxInstances);
+
+	uint32 ExpectedDrawnInstances[FDrawTestResources::MaxInstances] = {};
+	for (uint32 CaseIndex = 0; CaseIndex < UE_ARRAY_COUNT(Cases); ++CaseIndex)
+	{
+		ExpectedDrawnInstances[CaseIndex] = Cases[CaseIndex].ExpectedDrawn;
+	}
+
+	RHICmdList.ClearUAVUint(Resources.OutputBufferUAV, FUintVector4(0));
+
+	FRHITexture* ColorRTs[1] = { Resources.RenderTarget.GetReference() };
+	FRHIRenderPassInfo RenderPassInfo(1, ColorRTs, ERenderTargetActions::DontLoad_DontStore);
+
+	RHICmdList.Transition(FRHITransitionInfo(Resources.OutputBufferUAV, ERHIAccess::UAVCompute, ERHIAccess::UAVGraphics, EResourceTransitionFlags::None));
+	RHICmdList.BeginUAVOverlap(); // Output UAV can be written without syncs between draws (each draw is expected to write into different slots)
+
+	RHICmdList.BeginRenderPass(RenderPassInfo, TEXT("Test_DrawViewportOutsideRenderTarget"));
+
+	RHICmdList.ApplyCachedRenderTargets(Resources.GraphicsPSOInit);
+	SetGraphicsPipelineState(RHICmdList, Resources.GraphicsPSOInit, 0);
+
+	RHICmdList.SetStreamSource(0, Resources.VertexBuffer, 0);
+	RHICmdList.SetStreamSource(1, Resources.InstanceIDBuffer, 0);
+
+	FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
+	SetUAVParameter(ShaderParameters, Resources.PixelShader->OutDrawnInstances, Resources.OutputBufferUAV);
+	RHICmdList.SetBatchedShaderParameters(Resources.PixelShader.GetPixelShader(), ShaderParameters);
+
+	for (uint32 CaseIndex = 0; CaseIndex < UE_ARRAY_COUNT(Cases); ++CaseIndex)
+	{
+		const FViewportCase& Case = Cases[CaseIndex];
+		RHICmdList.SetViewport(Case.MinX, Case.MinY, 0.0f, Case.MaxX, Case.MaxY, 1.0f);
+		RHICmdList.DrawIndexedPrimitive(Resources.IndexBuffer,
+			0 /*BaseVertexIndex*/,
+			CaseIndex /*FirstInstance*/,
+			3 /*NumVertices*/,
+			0 /*StartIndex*/,
+			1 /*NumPrimitives*/,
+			1 /*NumInstances*/);
+	}
+
+	RHICmdList.EndRenderPass();
+
+	RHICmdList.EndUAVOverlap();
+
+	RHICmdList.Transition(FRHITransitionInfo(Resources.OutputBufferUAV, ERHIAccess::UAVGraphics, ERHIAccess::CopySrc, EResourceTransitionFlags::None));
+
+	TConstArrayView<uint8> ExpectedOutputView = MakeArrayView(reinterpret_cast<const uint8*>(ExpectedDrawnInstances), sizeof(ExpectedDrawnInstances));
+	bool bSucceeded = FRHIBufferTests::VerifyBufferContents(TEXT("Test_DrawViewportOutsideRenderTarget"), RHICmdList, Resources.OutputBuffer, ExpectedOutputView);
+
+	return bSucceeded;
+}
