@@ -713,7 +713,6 @@ void UAnimationAsset::ValidateSkeleton()
 		}
 #endif
 		UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
-#endif
 	}
 }
 
