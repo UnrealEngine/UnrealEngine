@@ -201,4 +201,25 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundPolyTestNodeConfigu
 		FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::PolyTestNodePrivate::GetVertexInterface(TypeName)));
 }
 
+bool FMetaSoundPolyTestNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+{
+	return TrySetConcreteOutputDataType(InDataType);
+}
+
+bool FMetaSoundPolyTestNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+{
+	using namespace Metasound::Test::PolyTestNode;
+
+	for (const EMetaSoundPolyTestType Candidate : { EMetaSoundPolyTestType::Base, EMetaSoundPolyTestType::DerivedA, EMetaSoundPolyTestType::DerivedB })
+	{
+		if (GetDataTypeName(Candidate) == InDataType)
+		{
+			SelectedType = Candidate;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

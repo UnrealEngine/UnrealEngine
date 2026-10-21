@@ -22,5 +22,8 @@ struct FMetaSoundCatMakeNodeConfiguration : public FMetaSoundFrontendNodeConfigu
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
+	virtual bool TrySetConcreteOutputDataType(const FName InDataType) override;
 };
 

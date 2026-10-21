@@ -31,6 +31,13 @@ struct FMetaSoundPolyTestNodeConfiguration : public FMetaSoundFrontendNodeConfig
 	EMetaSoundPolyTestType SelectedType = EMetaSoundPolyTestType::Base;
 
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
+
+	// Both vertices carry SelectedType, so either direction resolves to the same selection.
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
+	virtual bool TrySetConcreteInputDataType(const FName InDataType) override;
+
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
+	virtual bool TrySetConcreteOutputDataType(const FName InDataType) override;
 };
 
 namespace Metasound::Test::PolyTestNode

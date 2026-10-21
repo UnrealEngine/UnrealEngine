@@ -704,6 +704,30 @@ namespace Metasound::Frontend
 			TArray<FMetasoundFrontendClassInput> InputsToRemove;
 			TArray<FMetasoundFrontendClassOutput> OutputsToRemove;
 		};
+
+		bool TryGetRetypedClassInterface(const FNodeClassRegistryKey& InClassKey, TFunctionRef<bool(FMetaSoundFrontendNodeConfiguration&)> InRetype, FMetasoundFrontendClassInterface& OutInterface)
+		{
+			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InClassKey);
+			if (!Configuration.IsValid() || !InRetype(Configuration.GetMutable()))
+			{
+				return false;
+			}
+
+			FMetasoundFrontendClass RegisteredClass;
+			if (!INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(InClassKey, RegisteredClass))
+			{
+				return false;
+			}
+
+			const TInstancedStruct<FMetasoundFrontendClassInterface> ConfiguredInterface = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
+			if (!ConfiguredInterface.IsValid())
+			{
+				return false;
+			}
+
+			OutInterface = ConfiguredInterface.Get();
+			return true;
+		}
 	} // namespace DocumentBuilderPrivate
 
 	FString LexToString(const EInvalidEdgeReason& InReason)
@@ -4555,6 +4579,36 @@ Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConne
 	}
 
 	return OutConnectability;
+}
+
+bool FMetaSoundFrontendDocumentBuilder::CanConnectVertexTypes(FName InOutputTypeName, EMetasoundFrontendVertexAccessType InOutputAccessType, FName InInputTypeName, EMetasoundFrontendVertexAccessType InInputAccessType)
+{
+	return Metasound::IsCastable(InOutputTypeName, InInputTypeName)
+		&& FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(InOutputAccessType, InInputAccessType);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteInputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface)
+{
+	using namespace Metasound::Frontend;
+
+	return DocumentBuilderPrivate::TryGetRetypedClassInterface(InClassKey, [InDataType](FMetaSoundFrontendNodeConfiguration& InOutConfiguration)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return InOutConfiguration.TrySetConcreteInputDataType(InDataType);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}, OutInterface);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteOutputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface)
+{
+	using namespace Metasound::Frontend;
+
+	return DocumentBuilderPrivate::TryGetRetypedClassInterface(InClassKey, [InDataType](FMetaSoundFrontendNodeConfiguration& InOutConfiguration)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return InOutConfiguration.TrySetConcreteOutputDataType(InDataType);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}, OutInterface);
 }
 
 void FMetaSoundFrontendDocumentBuilder::IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID)

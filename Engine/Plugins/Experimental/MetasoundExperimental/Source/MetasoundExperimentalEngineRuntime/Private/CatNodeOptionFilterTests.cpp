@@ -1,0 +1,175 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendRegistryKey.h"
+#include "MetasoundNodeInterface.h"
+#include "Misc/AutomationTest.h"
+#include "StructUtils/InstancedStruct.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// CAT Break and Make type their CAT vertex from a Format setting, so these cover the retype the editor's class
+// filter performs to discover the formats its registered interface does not speak for.
+
+namespace Metasound::CatNodeOptionFilter::Tests
+{
+	static const FName MonoFormat = "Cat:Mono1Dot0";
+	static const FName AbstractStereoFormat = "Cat:Stereo";
+	static const FName DefaultStereoFormat = "Cat:Stereo2Dot0";
+
+	static const FMetasoundFrontendClassName BreakNodeClassName { "Experimental", "CatBreakOperator", "" };
+	static const FMetasoundFrontendClassName MakeNodeClassName { "Experimental", "CatMakeOperator", "" };
+
+	static TInstancedStruct<FMetaSoundFrontendNodeConfiguration> MakeBreakNodeConfiguration()
+	{
+		using namespace Metasound::Frontend;
+
+		const FNodeClassRegistryKey BreakNodeKey(EMetasoundFrontendClassType::External, BreakNodeClassName, 1, 0);
+		return INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(BreakNodeKey);
+	}
+
+	static bool TryRetypeBreakInput(const FName InDataType, bool& bOutRetyped)
+	{
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = MakeBreakNodeConfiguration();
+		if (!Configuration.IsValid())
+		{
+			return false;
+		}
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		bOutRetyped = Configuration.GetMutable().TrySetConcreteInputDataType(InDataType);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatBreakAcceptsAConcreteFormat,
+		"Audio.Metasound.Cat.NodeOptionFilter.AcceptsConcreteFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatBreakAcceptsAConcreteFormat::RunTest(const FString&)
+	{
+		bool bRetyped = false;
+		if (!TestTrue(TEXT("CAT Break node offers a configuration"), TryRetypeBreakInput(MonoFormat, bRetyped)))
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("CAT Break accepts a concrete format on its input"), bRetyped);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatBreakRefusesAnUnusableFormat,
+		"Audio.Metasound.Cat.NodeOptionFilter.RefusesUnusableFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatBreakRefusesAnUnusableFormat::RunTest(const FString&)
+	{
+		bool bRetyped = false;
+		if (!TestTrue(TEXT("CAT Break node offers a configuration"), TryRetypeBreakInput(AbstractStereoFormat, bRetyped)))
+		{
+			return false;
+		}
+
+		TestFalse(TEXT("CAT Break refuses an abstract format"), bRetyped);
+
+		TryRetypeBreakInput(NAME_None, bRetyped);
+		TestFalse(TEXT("CAT Break refuses an unregistered format"), bRetyped);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatBreakRetypesItsInputVertex,
+		"Audio.Metasound.Cat.NodeOptionFilter.RetypesInputVertex",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatBreakRetypesItsInputVertex::RunTest(const FString&)
+	{
+		using namespace Metasound::Frontend;
+
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = MakeBreakNodeConfiguration();
+		if (!TestTrue(TEXT("CAT Break node offers a configuration"), Configuration.IsValid()))
+		{
+			return false;
+		}
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bRetyped = Configuration.GetMutable().TrySetConcreteInputDataType(MonoFormat);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!TestTrue(TEXT("CAT Break accepts a concrete format"), bRetyped))
+		{
+			return false;
+		}
+
+		const FNodeClassRegistryKey BreakNodeKey(EMetasoundFrontendClassType::External, BreakNodeClassName, 1, 0);
+		FMetasoundFrontendClass RegisteredClass;
+		if (!TestTrue(TEXT("CAT Break node is registered"),
+			INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(BreakNodeKey, RegisteredClass)))
+		{
+			return false;
+		}
+
+		const TInstancedStruct<FMetasoundFrontendClassInterface> ConfiguredInterface = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
+		if (!TestTrue(TEXT("Retyped configuration produces an interface"), ConfiguredInterface.IsValid()))
+		{
+			return false;
+		}
+
+		if (!TestEqual(TEXT("Retyped Break declares one input"), ConfiguredInterface.Get().Inputs.Num(), 1))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Retyped Break takes the requested format"), ConfiguredInterface.Get().Inputs[0].TypeName, MonoFormat);
+		TestEqual(TEXT("Mono breaks into a single channel"), ConfiguredInterface.Get().Outputs.Num(), 1);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatMakeResolvesAnAbstractFormat,
+		"Audio.Metasound.Cat.NodeOptionFilter.MakeResolvesAbstractFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatMakeResolvesAnAbstractFormat::RunTest(const FString&)
+	{
+		using namespace Metasound::Frontend;
+
+		const FNodeClassRegistryKey MakeNodeKey(EMetasoundFrontendClassType::External, MakeNodeClassName, 1, 0);
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(MakeNodeKey);
+		if (!TestTrue(TEXT("CAT Make node offers a configuration"), Configuration.IsValid()))
+		{
+			return false;
+		}
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bRetyped = Configuration.GetMutable().TrySetConcreteOutputDataType(AbstractStereoFormat);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!TestTrue(TEXT("CAT Make accepts an abstract format on its output"), bRetyped))
+		{
+			return false;
+		}
+
+		FMetasoundFrontendClass RegisteredClass;
+		if (!TestTrue(TEXT("CAT Make node is registered"),
+			INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey, RegisteredClass)))
+		{
+			return false;
+		}
+
+		const TInstancedStruct<FMetasoundFrontendClassInterface> ConfiguredInterface = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
+		if (!TestTrue(TEXT("Retyped configuration produces an interface"), ConfiguredInterface.IsValid()))
+		{
+			return false;
+		}
+
+		if (!TestEqual(TEXT("Retyped Make declares one output"), ConfiguredInterface.Get().Outputs.Num(), 1))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Retyped Make outputs the default concrete child"), ConfiguredInterface.Get().Outputs[0].TypeName, DefaultStereoFormat);
+		TestEqual(TEXT("Stereo makes from two channels"), ConfiguredInterface.Get().Inputs.Num(), 2);
+		return true;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

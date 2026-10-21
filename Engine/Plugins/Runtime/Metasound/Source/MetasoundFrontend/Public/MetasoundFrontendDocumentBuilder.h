@@ -11,6 +11,7 @@
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendGraphLayer.h"
 #include "MetasoundFrontendRegistries.h"
+#include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundFrontendTransform.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundOperatorSettings.h"
@@ -444,6 +445,20 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	// the reason for any incompatibility, and any converter node classes that could bridge mismatched
 	// data types.
 	UE_API Metasound::Frontend::FConnectability GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
+
+	// Returns whether an output of the given type and access type can connect directly (without a converter)
+	// to an input of the given type and access type.
+	static UE_API bool CanConnectVertexTypes(FName InOutputTypeName, EMetasoundFrontendVertexAccessType InOutputAccessType, FName InInputTypeName, EMetasoundFrontendVertexAccessType InInputAccessType);
+
+	// Returns the interface a registered class would present if its default configuration retyped an input to the given type.
+	// False if the class has no configuration or the configuration refuses the type.
+	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
+	static UE_API bool TryGetClassInterfaceWithConcreteInputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface);
+
+	// Returns the interface a registered class would present if its default configuration retyped an output to the given type.
+	// False if the class has no configuration or the configuration refuses the type.
+	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
+	static UE_API bool TryGetClassInterfaceWithConcreteOutputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface);
 
 #if WITH_EDITOR
 	// Returns mutable struct view of document template if set. Internal use only to avoid

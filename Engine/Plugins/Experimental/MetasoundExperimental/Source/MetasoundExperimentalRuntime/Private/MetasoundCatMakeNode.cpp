@@ -239,4 +239,23 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatMakeNodeConfiguration::G
 	return MakeShared<Metasound::CatMakeNodePrivate::FCatMakeOperatorData>(Format);
 }
 
+bool FMetaSoundCatMakeNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+{
+	// Reroute pins carry no type, and the channel registry asserts rather than missing on one.
+	if (InDataType.IsNone())
+	{
+		return false;
+	}
+
+	// Resolving an abstract format to its default child is fine here, unlike Break: a concrete output still binds to an abstract input.
+	const Audio::FChannelTypeFamily* Channel = Audio::GetChannelRegistry().FindConcreteChannel(InDataType);
+	if (!Channel)
+	{
+		return false;
+	}
+
+	Format = Channel->GetName();
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE // 

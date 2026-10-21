@@ -199,13 +199,22 @@ namespace Metasound::Editor
 			return bSuccess;
 		}
 
-		bool TryNarrowConverterOutput(UMetasoundEditorGraph& InGraph, UMetasoundEditorGraphExternalNode& InNode, const FName InDataType)
+		bool TryConfigureNodeVertexDataType(UMetasoundEditorGraph& InGraph, UMetasoundEditorGraphExternalNode& InNode, const FName InDataType, const EEdGraphPinDirection InVertexDirection)
 		{
 			using namespace Metasound::Frontend;
 
 			for (const UEdGraphPin* Pin : InNode.Pins)
 			{
-				if (Pin->Direction == EGPD_Output && FGraphBuilder::GetPinDataType(Pin) == InDataType)
+				if (Pin->Direction != InVertexDirection)
+				{
+					continue;
+				}
+
+				const FName PinDataType = FGraphBuilder::GetPinDataType(Pin);
+				const bool bPinAlreadyBinds = InVertexDirection == EGPD_Output
+					? IsCastable(PinDataType, InDataType)
+					: IsCastable(InDataType, PinDataType);
+				if (bPinAlreadyBinds)
 				{
 					return true;
 				}
@@ -221,11 +230,15 @@ namespace Metasound::Editor
 			}
 
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			if (!Configuration.GetMutable().TrySetConcreteOutputDataType(InDataType))
+			const bool bRetyped = InVertexDirection == EGPD_Output
+				? Configuration.GetMutable().TrySetConcreteOutputDataType(InDataType)
+				: Configuration.GetMutable().TrySetConcreteInputDataType(InDataType);
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+			if (!bRetyped)
 			{
 				return false;
 			}
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			if (!DocBuilder.SetNodeConfiguration(NodeID, MoveTemp(Configuration)))
 			{
@@ -291,7 +304,7 @@ namespace Metasound::Editor
 			// Source side first. Connecting to an input pin replaces whatever that pin was already
 			// fed by, so the destructive half has to be the step nothing can fail after - otherwise
 			// a refusal here would cost the destination its existing link.
-			if (TryNarrowConverterOutput(InGraph, *NewGraphNode, FGraphBuilder::GetPinDataType(&InInputPin))
+			if (TryConfigureNodeVertexDataType(InGraph, *NewGraphNode, FGraphBuilder::GetPinDataType(&InInputPin), EGPD_Output)
 				&& TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, &InOutputPin)
 				&& TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, &InInputPin))
 			{
@@ -631,20 +644,64 @@ namespace Metasound::Editor
 
 			virtual bool CanConnectInputOfTypeAndAccess(FName InputTypeName, EMetasoundFrontendVertexAccessType InputAccessType) const override
 			{
-				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Outputs, [&InputTypeName, &InputAccessType](const FMetaSoundClassVertexInfo& Output)
+				auto FeedsInput = [InputTypeName, InputAccessType](FName InOutputTypeName, EMetasoundFrontendVertexAccessType InOutputAccessType)
 				{
-					return IsCastable(InputTypeName,Output.TypeName) && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(Output.AccessType, InputAccessType);
+					return FMetaSoundFrontendDocumentBuilder::CanConnectVertexTypes(InOutputTypeName, InOutputAccessType, InputTypeName, InputAccessType);
+				};
+
+				const bool bDeclaredVertexFeeds = Algo::AnyOf(ClassInfo.InterfaceInfo.Outputs, [&FeedsInput](const FMetaSoundClassVertexInfo& Output)
+				{
+					return FeedsInput(Output.TypeName, Output.AccessType);
 				});
-				return bCanConnect;
+				if (bDeclaredVertexFeeds)
+				{
+					return true;
+				}
+
+				FMetasoundFrontendClassInterface ConfiguredInterface;
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				const bool bConfigured = FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteOutputType(ClassInfo.ToRegistryKey(), InputTypeName, ConfiguredInterface);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				if (!bConfigured)
+				{
+					return false;
+				}
+
+				return Algo::AnyOf(ConfiguredInterface.Outputs, [&FeedsInput](const FMetasoundFrontendClassOutput& Output)
+				{
+					return FeedsInput(Output.TypeName, Output.AccessType);
+				});
 			}
 
 			virtual bool CanConnectOutputOfTypeAndAccess(FName OutputTypeName, EMetasoundFrontendVertexAccessType OutputAccessType) const override
 			{
-				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Inputs, [&OutputTypeName, &OutputAccessType](const FMetaSoundClassVertexInfo& Input)
+				auto AcceptsOutput = [OutputTypeName, OutputAccessType](FName InInputTypeName, EMetasoundFrontendVertexAccessType InInputAccessType)
 				{
-					return IsCastable(OutputTypeName, Input.TypeName) && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
+					return FMetaSoundFrontendDocumentBuilder::CanConnectVertexTypes(OutputTypeName, OutputAccessType, InInputTypeName, InInputAccessType);
+				};
+
+				const bool bDeclaredVertexAccepts = Algo::AnyOf(ClassInfo.InterfaceInfo.Inputs, [&AcceptsOutput](const FMetaSoundClassVertexInfo& Input)
+				{
+					return AcceptsOutput(Input.TypeName, Input.AccessType);
 				});
-				return bCanConnect;
+				if (bDeclaredVertexAccepts)
+				{
+					return true;
+				}
+
+				FMetasoundFrontendClassInterface ConfiguredInterface;
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				const bool bConfigured = FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteInputType(ClassInfo.ToRegistryKey(), OutputTypeName, ConfiguredInterface);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				if (!bConfigured)
+				{
+					return false;
+				}
+
+				return Algo::AnyOf(ConfiguredInterface.Inputs, [&AcceptsOutput](const FMetasoundFrontendClassInput& Input)
+				{
+					return AcceptsOutput(Input.TypeName, Input.AccessType);
+				});
 			}
 
 			virtual EMetasoundFrontendClassAccessFlags GetAccessFlags() const override
@@ -1204,7 +1261,19 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewNode::PerformAction(UEdGraph* Paren
 		NewGraphNode->Modify();
 		NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(Location));
 		NewGraphNode->SyncLocationFromFrontendNode();
-		SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin);
+
+		if (FromPin)
+		{
+			const EEdGraphPinDirection VertexDirection = FromPin->Direction == EGPD_Output ? EGPD_Input : EGPD_Output;
+			SchemaPrivate::TryConfigureNodeVertexDataType(*MetaSoundGraph, *NewGraphNode, FGraphBuilder::GetPinDataType(FromPin), VertexDirection);
+
+			if (!SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*NewGraphNode, FromPin))
+			{
+				UE_LOGF(LogMetasoundEditor, Verbose, "Added node '%ls' but could not connect it to the '%ls' pin it was dragged from.",
+					*NewGraphNode->GetDisplayName().ToString(), *FGraphBuilder::GetPinDataType(FromPin).ToString());
+			}
+		}
+
 		SchemaPrivate::SelectNodeInEditorForRename(*MetaSoundGraph, *NewGraphNode);
 
 		if (DroppedObjectsInfo.IsSet())

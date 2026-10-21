@@ -297,4 +297,23 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatBreakNodeConfiguration::
 	);
 }
 
+bool FMetaSoundCatBreakNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+{
+	// Reroute pins carry no type, and the channel registry asserts rather than missing on one.
+	if (InDataType.IsNone())
+	{
+		return false;
+	}
+
+	// Not FindConcreteChannel, which would resolve an abstract format to a default child the caller's pin cannot bind to.
+	const Audio::FChannelTypeFamily* Channel = Audio::GetChannelRegistry().FindChannel(InDataType);
+	if (!Channel || Channel->IsAbstract())
+	{
+		return false;
+	}
+
+	Format = Channel->GetName();
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE // 

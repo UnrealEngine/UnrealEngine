@@ -689,6 +689,12 @@ bool FMetaSoundFrontendNodeConfiguration::TrySetConcreteOutputDataType(const FNa
 	return false;
 }
 
+bool FMetaSoundFrontendNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+{
+	// Most nodes have a fixed input type and cannot be retyped to accept an unrelated pin.
+	return false;
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundFrontendNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
 {
