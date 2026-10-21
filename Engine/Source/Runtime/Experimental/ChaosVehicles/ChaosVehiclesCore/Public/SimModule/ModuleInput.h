@@ -364,6 +364,12 @@ public:
 	void SetClearAfterConsumed(const bool bInClearAfterConsumed) { bClearAfterConsumed = bInClearAfterConsumed; }
 	bool ShouldClearAfterConsumed() const { return  bClearAfterConsumed; }
 
+	/** Whether DeltaNetSerialize serializes this value as unchanged from Other */
+	bool IsSameForDeltaNetSerialize(const FModuleInputValue& Other) const
+	{
+		return Value == Other.Value && ValueType == Other.ValueType && ValueInt == Other.ValueInt && bHasValue == Other.bHasValue;
+	}
+
 protected:
 	void SetMagnitude(float NewSize);
 

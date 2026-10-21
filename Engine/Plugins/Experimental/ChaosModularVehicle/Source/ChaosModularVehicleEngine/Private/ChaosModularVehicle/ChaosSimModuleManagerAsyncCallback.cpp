@@ -34,11 +34,53 @@ namespace ChaosModularVehicleCVars
 	FAutoConsoleVariableRef EnableStateReducedBandwidth(TEXT("p.ModularVehicle.EnableStateReducedBandwidth"), bEnableStateReducedBandwidth, TEXT("Enable/Disable NetTokens and DeltaSerialization path for State of Modular Vehicles. Default: false"));
 	bool bEnableInputReducedBandwidth = false;
 	FAutoConsoleVariableRef EnableInputReducedBandwidth(TEXT("p.ModularVehicle.EnableInputReducedBandwidth"), bEnableInputReducedBandwidth, TEXT("Enable/Disable NetTokens and DeltaSerialization path for Input of Modular Vehicles. Default: false"));
+	bool bEnableInputBatchDelta = false;
+	FAutoConsoleVariableRef CVarEnableInputBatchDelta(TEXT("p.ModularVehicle.EnableInputBatchDelta"), bEnableInputBatchDelta, TEXT("With p.ModularVehicle.EnableInputReducedBandwidth, send an input that equals the previous input as one bit, and omit the layout token when the layout repeats. Default: false"));
 	bool bEnableStateNetSerializeDebugPrinting = false;
 	FAutoConsoleVariableRef EnableStateNetSerializeDebugPrinting(TEXT("p.ModularVehicle.EnableStateNetSerializeDebugPrinting"), bEnableStateNetSerializeDebugPrinting, TEXT("Enable/Disable debug logging during NetSerialization. Default: false"));
 	int32 ResimOutputMode = 0;
 	FAutoConsoleVariableRef CVarResimOutputMode(TEXT("p.ModularVehicle.ResimOutputMode"), ResimOutputMode, TEXT("Processing mode for sim outputs during resim. 0 = none (default), 1 = last resim frame only, 2 = all frames."));
 };
+
+namespace ChaosModularVehicleBatchDelta
+{
+	/** Compares the fields that the layout token carries */
+	static bool HasSameLayout(const TArray<FModuleInputValue>& InputValues, const TArray<FModuleInputValue>& PreviousInputValues)
+	{
+		if (InputValues.Num() != PreviousInputValues.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < InputValues.Num(); ++Index)
+		{
+			if (InputValues[Index].GetValueType() != PreviousInputValues[Index].GetValueType()
+				|| InputValues[Index].ShouldApplyInputDecay() != PreviousInputValues[Index].ShouldApplyInputDecay())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Call only when HasSameLayout is true */
+	static bool HasSameValues(FModularVehicleInputs& Inputs, FModularVehicleInputs& PreviousInputs)
+	{
+		if (Inputs.Reverse != PreviousInputs.Reverse || Inputs.KeepAwake != PreviousInputs.KeepAwake)
+		{
+			return false;
+		}
+		const TArray<FModuleInputValue>& InputValues = Inputs.Container.AccessInputValues();
+		const TArray<FModuleInputValue>& PreviousInputValues = PreviousInputs.Container.AccessInputValues();
+		for (int32 Index = 0; Index < InputValues.Num(); ++Index)
+		{
+			if (!InputValues[Index].IsSameForDeltaNetSerialize(PreviousInputValues[Index]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
 
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(NetworkModularVehicleStateNetTokenData)
@@ -526,25 +568,64 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
+	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
+	const bool bUseDeltaSerialization = ChaosModularVehicleCVars::bEnableInputReducedBandwidth && bIsUsingDeltaSerialization && DeltaSource;
+
+	bool bBatchDelta = bUseDeltaSerialization && ChaosModularVehicleCVars::bEnableInputBatchDelta;
+	if (bUseDeltaSerialization)
+	{
+		Ar.SerializeBits(&bBatchDelta, 1);
+	}
+
+	TArray<FModuleInputValue>& InputValues = VehicleInputs.Container.AccessInputValues();
+	const bool bSameLayout = bBatchDelta && Ar.IsSaving() && ChaosModularVehicleBatchDelta::HasSameLayout(InputValues, DeltaSource->VehicleInputs.Container.AccessInputValues());
+	if (bBatchDelta)
+	{
+		bool bIsRepeat = bSameLayout && ChaosModularVehicleBatchDelta::HasSameValues(VehicleInputs, DeltaSource->VehicleInputs);
+		Ar.SerializeBits(&bIsRepeat, 1);
+		if (bIsRepeat)
+		{
+			if (Ar.IsLoading())
+			{
+				VehicleInputs.Reverse = DeltaSource->VehicleInputs.Reverse;
+				VehicleInputs.KeepAwake = DeltaSource->VehicleInputs.KeepAwake;
+				InputValues = DeltaSource->VehicleInputs.Container.AccessInputValues();
+			}
+			bOutSuccess = true;
+			return bOutSuccess;
+		}
+	}
+
 	Ar.SerializeBits(&VehicleInputs.Reverse, 1);
 	Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
 	bOutSuccess = true;
-	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
-	if (ChaosModularVehicleCVars::bEnableInputReducedBandwidth && bIsUsingDeltaSerialization && DeltaSource)
+	if (bUseDeltaSerialization)
 	{
 		using namespace UE::Net;
 		bOutSuccess = true;
 		
-		TArray<FModuleInputValue>& InputValues = VehicleInputs.Container.AccessInputValues();
 		const TArray<FModuleInputValue>& PreviousInputValues = DeltaSource->VehicleInputs.Container.AccessInputValues();
 		
-		FModuleInputNetTokenData InputStateData;
-		InputStateData.Init(InputValues);
-		const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
-		if (!bNetTokenSuccess)
+		bool bHasPreviousLayout = bSameLayout;
+		if (bBatchDelta)
 		{
-			bOutSuccess = false;
-			return bOutSuccess;
+			Ar.SerializeBits(&bHasPreviousLayout, 1);
+		}
+
+		FModuleInputNetTokenData InputStateData;
+		if (bHasPreviousLayout)
+		{
+			InputStateData.Init(PreviousInputValues);
+		}
+		else
+		{
+			InputStateData.Init(InputValues);
+			const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
+			if (!bNetTokenSuccess)
+			{
+				bOutSuccess = false;
+				return bOutSuccess;
+			}
 		}
 		
 		uint32 Number = InputStateData.Types.Num();
