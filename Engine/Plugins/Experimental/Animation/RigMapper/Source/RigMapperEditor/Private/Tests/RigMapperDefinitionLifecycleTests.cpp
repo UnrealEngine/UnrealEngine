@@ -109,8 +109,11 @@ bool FRigMapperDefinitionPreSaveApplyTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("GC unloaded the definition"), FindObject<URigMapperDefinition>(nullptr, *(PackageName + TEXT(".Definition"))));
 
 	UPackage* LoadedPackage = LoadPackage(nullptr, *PackageName, LOAD_None);
-	URigMapperDefinition* LoadedDefinition = LoadedPackage
-		? LoadObject<URigMapperDefinition>(LoadedPackage, TEXT("Definition")) : nullptr;
+	if (!TestNotNull(TEXT("The saved package reloads"), LoadedPackage))
+	{
+		return false;
+	}
+	URigMapperDefinition* LoadedDefinition = LoadObject<URigMapperDefinition>(LoadedPackage, TEXT("Definition"));
 	if (!TestNotNull(TEXT("The saved definition reloads"), LoadedDefinition))
 	{
 		return false;
@@ -356,8 +359,11 @@ bool FRigMapperDefinitionPreviewMeshReferencesTest::RunTest(const FString& Param
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 	UPackage* LoadedPackage = LoadPackage(nullptr, *PackageName, LOAD_None);
-	URigMapperDefinition* LoadedDefinition = LoadedPackage
-		? LoadObject<URigMapperDefinition>(LoadedPackage, TEXT("Definition")) : nullptr;
+	if (!TestNotNull(TEXT("The saved package reloads"), LoadedPackage))
+	{
+		return false;
+	}
+	URigMapperDefinition* LoadedDefinition = LoadObject<URigMapperDefinition>(LoadedPackage, TEXT("Definition"));
 	if (!TestNotNull(TEXT("The saved definition reloads"), LoadedDefinition))
 	{
 		return false;
