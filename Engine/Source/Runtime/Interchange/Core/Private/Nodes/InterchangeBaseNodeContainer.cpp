@@ -2,6 +2,7 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "CoreMinimal.h"
+#include "InterchangeLogPrivate.h"
 #include "Misc/FileHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Serialization/LargeMemoryWriter.h"
@@ -400,6 +401,26 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 		SceneNodeToFactoryNodeRegistry.Reset();
 	}
 	int32 NodeCount = Nodes.Num();
+	if (Ar.IsSaving())
+	{
+		//A node's value can be null (e.g. its class failed to resolve on a previous load, or the UObject was invalidated
+		//by garbage collection) even though its key remains in the map. Count only the valid nodes so NodeCount matches
+		//what we actually write below; otherwise the loader would under-read and trip the serialization sanity check.
+		NodeCount = 0;
+		for (const auto& NodePair : Nodes)
+		{
+			if (NodePair.Value)
+			{
+				++NodeCount;
+			}
+		}
+
+		if (NodeCount != Nodes.Num())
+		{
+			//Dev-facing only: one warning per save is enough to flag the corruption, no need to spam per node.
+			UE_LOGF(LogInterchangeCore, Warning, "UInterchangeBaseNodeContainer::SerializeNodeContainerData: Skipping %d null node(s) during save.", Nodes.Num() - NodeCount);
+		}
+	}
 	Ar << NodeCount;
 
 	if(Ar.IsSaving())
@@ -414,7 +435,10 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 
 		for (auto NodePair : Nodes)
 		{
-			SerializeNodePair(NodePair.Value);
+			if (NodePair.Value)
+			{
+				SerializeNodePair(NodePair.Value);
+			}
 		}
 	}
 	else if(Ar.IsLoading())
