@@ -699,6 +699,475 @@ public:
 };
 
 /**
+ * Operation used to resolve conflicted file(s) by keeping the local version.
+ */
+class FResolveMine : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "ResolveMine";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_ResolvingMine", "Resolving file(s) in Revision Control...");
+	}
+};
+
+/**
+ * Operation used to resolve conflicted file(s) by taking the incoming version.
+ */
+class FResolveTheirs : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "ResolveTheirs";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_ResolvingTheirs", "Resolving file(s) in Revision Control...");
+	}
+};
+
+/**
+ * Operation used to create a branch off the current branch.
+ */
+class FBranchCreate : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchCreate";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchCreate", "Creating branch in Revision Control...");
+	}
+
+	void SetBranchName(const FString& InBranchName)
+	{
+		BranchName = InBranchName;
+	}
+
+	const FString& GetBranchName() const
+	{
+		return BranchName;
+	}
+
+protected:
+	FString BranchName;
+};
+
+/**
+ * Operation used to switch to another branch.
+ */
+class FBranchSwitch : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchSwitch";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchSwitch", "Switching branch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+	/** Optional revision to switch to; empty switches to the branch head. */
+	void SetRevision(const FString& InRevision)
+	{
+		Revision = InRevision;
+	}
+
+	const FString& GetRevision() const
+	{
+		return Revision;
+	}
+
+protected:
+	FString Branch;
+	FString Revision;
+};
+
+/**
+ * Operation used to preview the files a switch to another branch would affect.
+ */
+class FBranchSwitchPreview : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchSwitchPreview";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchSwitchPreview", "Previewing branch switch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+	/** Optional revision to switch to; empty switches to the branch head. */
+	void SetRevision(const FString& InRevision)
+	{
+		Revision = InRevision;
+	}
+
+	const FString& GetRevision() const
+	{
+		return Revision;
+	}
+
+	void SetAffectedFiles(const TArray<FString>& InAffectedFiles)
+	{
+		AffectedFiles = InAffectedFiles;
+	}
+
+	const TArray<FString>& GetAffectedFiles() const
+	{
+		return AffectedFiles;
+	}
+
+protected:
+	FString Branch;
+	FString Revision;
+	TArray<FString> AffectedFiles;
+};
+
+/**
+ * Operation used to merge another branch into the current branch.
+ */
+class FBranchMerge : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchMerge";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchMerge", "Merging branch in Revision Control...");
+	}
+
+	/** Name or id of the branch being merged. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+	/** Optional revision to merge; empty merges the branch head. */
+	void SetRevision(const FString& InRevision)
+	{
+		Revision = InRevision;
+	}
+
+	const FString& GetRevision() const
+	{
+		return Revision;
+	}
+
+protected:
+	FString Branch;
+	FString Revision;
+};
+
+/**
+ * Operation used to preview the files a merge of another branch into the current branch would affect.
+ */
+class FBranchMergePreview : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchMergePreview";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchMergePreview", "Previewing branch merge in Revision Control...");
+	}
+
+	/** Name or id of the branch being merged. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+	void SetAffectedFiles(const TArray<FString>& InAffectedFiles)
+	{
+		AffectedFiles = InAffectedFiles;
+	}
+
+	const TArray<FString>& GetAffectedFiles() const
+	{
+		return AffectedFiles;
+	}
+
+protected:
+	FString Branch;
+	TArray<FString> AffectedFiles;
+};
+
+/**
+ * Operation used to push a branch to the server.
+ */
+class FBranchPush : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchPush";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchPush", "Pushing branch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+protected:
+	FString Branch;
+};
+
+/**
+ * Operation used to delete a branch. Providers that keep history may archive it instead.
+ */
+class FBranchDelete : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchDelete";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchDelete", "Deleting branch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+protected:
+	FString Branch;
+};
+
+/**
+ * Operation used to restore a branch removed by FBranchDelete.
+ */
+class FBranchRestore : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchRestore";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchRestore", "Restoring branch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+protected:
+	FString Branch;
+};
+
+/**
+ * Operation used to list the branches of a repository.
+ */
+class FBranchList : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchList";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchList", "Listing branches in Revision Control...");
+	}
+
+	/** Branch name by branch id. */
+	const TMap<FString, FString>& GetBranches() const
+	{
+		return Branches;
+	}
+
+	void SetBranches(TMap<FString, FString>&& InBranches)
+	{
+		Branches = MoveTemp(InBranches);
+	}
+
+protected:
+	TMap<FString, FString> Branches;
+};
+
+/**
+ * Operation used to retrieve the details of a branch.
+ */
+class FBranchInfo : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "BranchInfo";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_BranchInfo", "Querying branch in Revision Control...");
+	}
+
+	/** Branch name or id. */
+	void SetBranch(const FString& InBranch)
+	{
+		Branch = InBranch;
+	}
+
+	const FString& GetBranch() const
+	{
+		return Branch;
+	}
+
+	/** Provider-specific branch details by key */
+	const TMap<FString, FString>& GetBranchInfo() const
+	{
+		return BranchInfo;
+	}
+
+	void SetBranchInfo(TMap<FString, FString>&& InBranchInfo)
+	{
+		BranchInfo = MoveTemp(InBranchInfo);
+	}
+
+protected:
+	FString Branch;
+	TMap<FString, FString> BranchInfo;
+};
+
+/**
+ * Operation used to make the synced revision the latest again, by creating a new revision with its content.
+ */
+class FRestore : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "Restore";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_PromoteSnapshot", "Restoring revision to Latest...");
+	}
+
+	/** Description of the revision created by the restore. */
+	void SetDescription(const FString& InDescription)
+	{
+		Description = InDescription;
+	}
+
+	const FString& GetDescription() const
+	{
+		return Description;
+	}
+
+	/** Files checked out by others that prevented the restore. */
+	void SetCheckedOut(TArray<FString>&& InFiles)
+	{
+		CheckedOut = MoveTemp(InFiles);
+	}
+
+	const TArray<FString>& GetCheckedOut() const
+	{
+		return CheckedOut;
+	}
+
+protected:
+	FString Description;
+	TArray<FString> CheckedOut;
+};
+
+/**
  * Operation used to retrieve pending changelist(s).
  */
 class FGetPendingChangelists : public FSourceControlOperationBase
