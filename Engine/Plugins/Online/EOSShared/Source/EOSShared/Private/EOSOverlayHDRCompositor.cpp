@@ -59,13 +59,12 @@ namespace
 
 	bool IsHDRBackBufferFormat(EPixelFormat Format)
 	{
-		// HDR swapchains use a 10-bit PQ or a float scRGB format. PF_ETC1 is PS4's alias for B10G10R10A2
-		// (UE lacks a PF_A2R10G10B10 enum and reuses the otherwise-unused ETC1 slot)
+		// HDR swapchains use a 10-bit PQ or a float scRGB format.
 		return Format == PF_A2B10G10R10
+			|| Format == PF_A2R10G10B10
 			|| Format == PF_FloatRGBA
 			|| Format == PF_A16B16G16R16
-			|| Format == PF_FloatR11G11B10
-			|| Format == PF_ETC1;
+			|| Format == PF_FloatR11G11B10;
 	}
 
 	FEOSOverlayHDRDisplayInfo FetchEOSOverlayHDRDisplayInfo()
