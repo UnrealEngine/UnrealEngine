@@ -10,6 +10,8 @@
 #include "TraitCore/NodeTemplateBuilder.h"
 #include "TraitCore/TraitWriter.h"
 #include "Traits/ReferencePoseTrait.h"
+#include "Variables/StructDataCache.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Hash/xxhash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSimpleAnimGraphBuilder)
@@ -34,9 +36,10 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 	int32 VariableIndex = 0;
 	for (const UScriptStruct* VariableStruct : VariableStructs)
 	{
-		for (TFieldIterator<FProperty> It(VariableStruct); It; ++It)
+		// Same order and members as the struct's variable container (Input structs have none)
+		for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : UE::UAF::FStructDataCache::GetStructInfo(VariableStruct)->GetProperties())
 		{
-			VariableIndexMap.Add(FAnimNextVariableReference::FromName(It->GetFName(), VariableStruct), VariableIndex++);
+			VariableIndexMap.Add(FAnimNextVariableReference::FromName(PropertyInfo.Property->GetFName(), VariableStruct), VariableIndex++);
 		}
 	}
 
@@ -266,6 +269,12 @@ bool FAnimNextSimpleAnimGraphBuilder::ValidateVariableMapping(FAnimNextVariableR
 	if (!VariableStructs.Contains(CastChecked<UScriptStruct>(InVariable.GetObject())))
 	{
 		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: No variable struct found for variable reference"));
+		return false;
+	}
+
+	if (UE::UAF::IsNativeInputVariablesStruct(CastChecked<UScriptStruct>(InVariable.GetObject())))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input struct members can't be mapped to trait properties"));
 		return false;
 	}
 	

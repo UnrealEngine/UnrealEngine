@@ -579,7 +579,7 @@ FUAFInputVariableReference UUAFComponent::ResolveNameOnlyVariable(const FUAFInpu
 		return InVariable;
 	}
 
-	const UUAFRigVMAsset* Provider = InputVariableContext->FindProviderByName(InVariable.GetName());
+	const UObject* Provider = InputVariableContext->FindProviderByName(InVariable.GetName());
 	return Provider != nullptr ? FUAFInputVariableReference::FromName(InVariable.GetName(), Provider) : InVariable;
 }
 

@@ -27,7 +27,15 @@ EPropertyBagResult CopyValueFromBagSlot(const FInstancedPropertyBag& InBag, int3
 	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InBag.GetValue().GetMemory());
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
 	{
-		*reinterpret_cast<bool*>(OutValue.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
+		// A destination bool can be a bitfield sharing its byte, so write through it when given
+		if (const FBoolProperty* DestBoolProperty = CastField<FBoolProperty>(InDestProperty))
+		{
+			DestBoolProperty->SetPropertyValue(OutValue.GetData(), BoolProperty->GetPropertyValue(SrcMemory));
+		}
+		else
+		{
+			*reinterpret_cast<bool*>(OutValue.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
+		}
 	}
 	else
 	{

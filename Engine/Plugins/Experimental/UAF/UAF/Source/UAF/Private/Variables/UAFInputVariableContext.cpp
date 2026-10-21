@@ -6,6 +6,7 @@
 #include "Variables/UAFVariableBagUtils.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "Variables/StructDataCache.h"
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "Param/ParamType.h"
@@ -49,16 +50,42 @@ TSharedRef<FUAFInputVariableContext> FUAFInputVariableContext::Create()
 
 FUAFInputVariableContext::~FUAFInputVariableContext() = default;
 
-TSharedPtr<FUAFInputVariableProviderHandle> FUAFInputVariableContext::RegisterVariables(const UUAFRigVMAsset* InProviderAsset)
+const FInstancedPropertyBag* FUAFInputVariableContext::GetProviderInputDefaults(const UObject* InProvider)
 {
-	if (InProviderAsset == nullptr)
+	if (const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InProvider))
+	{
+		return &ProviderAsset->GetInputVariableDefaults();
+	}
+	if (const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InProvider))
+	{
+		// The bag object outlives the call (cache entries are never evicted), but a rebuild reallocates its value memory
+		return &FStructDataCache::GetStructInfo(ProviderStruct)->GetNativeInputVariableDefaults();
+	}
+	return nullptr;
+}
+
+namespace Private
+{
+
+// Cheap type check so lookups that hit an existing entry skip resolving the provider's defaults
+static bool IsInputVariableProvider(const UObject* InProvider)
+{
+	return Cast<UUAFRigVMAsset>(InProvider) != nullptr || Cast<UScriptStruct>(InProvider) != nullptr;
+}
+
+} // namespace Private
+
+TSharedPtr<FUAFInputVariableProviderHandle> FUAFInputVariableContext::RegisterVariables(const UObject* InProvider)
+{
+	const FInstancedPropertyBag* InputDefaults = GetProviderInputDefaults(InProvider);
+	if (InputDefaults == nullptr)
 	{
 		return nullptr;
 	}
 
 	TUniqueLock ScopeLock(Lock);
 
-	FEntryRecord* Record = FindOrCreateEntryRecord(InProviderAsset, /*bContextOwned*/false);
+	FEntryRecord* Record = FindOrCreateEntryRecord(InProvider, *InputDefaults, /*bContextOwned*/false);
 	Record->HandleCount++;
 
 	TSharedPtr<FUAFInputVariableProviderHandle> Handle = MakeShareable(new FUAFInputVariableProviderHandle());
@@ -73,11 +100,12 @@ TSharedPtr<FUAFInputVariableProviderHandle> FUAFInputVariableContext::RegisterVa
 // deduplicated globally, so pointer identity detects change.
 void FUAFInputVariableContext::ReconcileEntryLayout(FUAFInputVariableProviderEntry& Entry)
 {
-	const FInstancedPropertyBag& CurrentDefaults = Entry.ProviderAsset->GetInputVariableDefaults();
-	if (Entry.LiveValues.GetPropertyBagStruct() == CurrentDefaults.GetPropertyBagStruct())
+	const FInstancedPropertyBag* CurrentDefaultsPtr = GetProviderInputDefaults(Entry.Provider);
+	if (CurrentDefaultsPtr == nullptr || Entry.LiveValues.GetPropertyBagStruct() == CurrentDefaultsPtr->GetPropertyBagStruct())
 	{
 		return;
 	}
+	const FInstancedPropertyBag& CurrentDefaults = *CurrentDefaultsPtr;
 
 	if (const UPropertyBag* OldBagStruct = Entry.LiveValues.GetPropertyBagStruct())
 	{
@@ -148,9 +176,9 @@ void FUAFInputVariableContext::ReconcileEntryLayout(FUAFInputVariableProviderEnt
 	Entry.bAnyDirty[1] = false;
 }
 
-FUAFInputVariableContext::FEntryRecord* FUAFInputVariableContext::FindOrCreateEntryRecord(const UUAFRigVMAsset* InProviderAsset, bool bContextOwned)
+FUAFInputVariableContext::FEntryRecord* FUAFInputVariableContext::FindOrCreateEntryRecord(const UObject* InProvider, const FInstancedPropertyBag& InInputDefaults, bool bContextOwned)
 {
-	if (FEntryRecord* ExistingRecord = Entries.Find(InProviderAsset))
+	if (FEntryRecord* ExistingRecord = Entries.Find(InProvider))
 	{
 		if (ExistingRecord->Entry.IsValid())
 		{
@@ -160,14 +188,13 @@ FUAFInputVariableContext::FEntryRecord* FUAFInputVariableContext::FindOrCreateEn
 	}
 
 	TSharedPtr<FUAFInputVariableProviderEntry> Entry = MakeShared<FUAFInputVariableProviderEntry>();
-	Entry->ProviderAsset = InProviderAsset;
+	Entry->Provider = InProvider;
 
-	const FInstancedPropertyBag& InputDefaults = InProviderAsset->GetInputVariableDefaults();
-	Entry->LiveValues = InputDefaults;
-	Entry->WriteBuffers[0] = InputDefaults;
-	Entry->WriteBuffers[1] = InputDefaults;
+	Entry->LiveValues = InInputDefaults;
+	Entry->WriteBuffers[0] = InInputDefaults;
+	Entry->WriteBuffers[1] = InInputDefaults;
 
-	if (const UPropertyBag* PropertyBagStruct = InputDefaults.GetPropertyBagStruct())
+	if (const UPropertyBag* PropertyBagStruct = InInputDefaults.GetPropertyBagStruct())
 	{
 		TConstArrayView<FPropertyBagPropertyDesc> Descs = PropertyBagStruct->GetPropertyDescs();
 		Entry->NameToIndex.Reserve(Descs.Num());
@@ -179,11 +206,11 @@ FUAFInputVariableContext::FEntryRecord* FUAFInputVariableContext::FindOrCreateEn
 		Entry->DirtyFlags[1].Init(false, Descs.Num());
 	}
 
-	FEntryRecord& NewRecord = Entries.Add(InProviderAsset);
+	FEntryRecord& NewRecord = Entries.Add(InProvider);
 	NewRecord.Entry = MoveTemp(Entry);
 	NewRecord.bContextOwned = bContextOwned;
 
-	return Entries.Find(InProviderAsset);
+	return Entries.Find(InProvider);
 }
 
 void FUAFInputVariableContext::HandleReleased(const TSharedPtr<FUAFInputVariableProviderEntry>& InEntry)
@@ -195,7 +222,7 @@ void FUAFInputVariableContext::HandleReleased(const TSharedPtr<FUAFInputVariable
 
 	TUniqueLock ScopeLock(Lock);
 
-	const TObjectKey<const UUAFRigVMAsset> Key(InEntry->ProviderAsset);
+	const TObjectKey<const UObject> Key(InEntry->Provider);
 	FEntryRecord* Record = Entries.Find(Key);
 	if (Record == nullptr || Record->Entry != InEntry)
 	{
@@ -209,7 +236,7 @@ void FUAFInputVariableContext::HandleReleased(const TSharedPtr<FUAFInputVariable
 	}
 }
 
-const UUAFRigVMAsset* FUAFInputVariableContext::FindProviderByName(const FName InVariableName) const
+const UObject* FUAFInputVariableContext::FindProviderByName(const FName InVariableName) const
 {
 	if (InVariableName.IsNone())
 	{
@@ -218,11 +245,11 @@ const UUAFRigVMAsset* FUAFInputVariableContext::FindProviderByName(const FName I
 
 	TSharedLock ScopeLock(Lock);
 
-	for (const TPair<TObjectKey<const UUAFRigVMAsset>, FEntryRecord>& Pair : Entries)
+	for (const TPair<TObjectKey<const UObject>, FEntryRecord>& Pair : Entries)
 	{
 		if (Pair.Value.Entry.IsValid() && Pair.Value.Entry->NameToIndex.Contains(InVariableName))
 		{
-			return Pair.Value.Entry->ProviderAsset;
+			return Pair.Value.Entry->Provider;
 		}
 	}
 	return nullptr;
@@ -230,24 +257,25 @@ const UUAFRigVMAsset* FUAFInputVariableContext::FindProviderByName(const FName I
 
 EPropertyBagResult FUAFInputVariableContext::SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
-	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-	if (ProviderAsset == nullptr)
+	const UObject* Provider = InVariable.GetObject();
+	if (!Private::IsInputVariableProvider(Provider))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
 	TUniqueLock ScopeLock(Lock);
 
-	FEntryRecord* Record = Entries.Find(ProviderAsset);
+	FEntryRecord* Record = Entries.Find(Provider);
 	if (Record == nullptr)
 	{
 		// Create the entry lazily on first external write, but only when the variable
-		// exists in the provider's compiled Input bag
-		if (Private::FindVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
+		// exists in the provider's Input defaults
+		const FInstancedPropertyBag* InputDefaults = GetProviderInputDefaults(Provider);
+		if (InputDefaults == nullptr || Private::FindVariableIndex(*InputDefaults, InVariable.GetName()) == INDEX_NONE)
 		{
 			return EPropertyBagResult::PropertyNotFound;
 		}
-		Record = FindOrCreateEntryRecord(ProviderAsset, /*bContextOwned*/true);
+		Record = FindOrCreateEntryRecord(Provider, *InputDefaults, /*bContextOwned*/true);
 	}
 
 	FUAFInputVariableProviderEntry& Entry = *Record->Entry;
@@ -268,22 +296,23 @@ EPropertyBagResult FUAFInputVariableContext::SetVariable(const FAnimNextVariable
 
 EPropertyBagResult FUAFInputVariableContext::WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-	if (ProviderAsset == nullptr)
+	const UObject* Provider = InVariable.GetObject();
+	if (!Private::IsInputVariableProvider(Provider))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
 	TUniqueLock ScopeLock(Lock);
 
-	FEntryRecord* Record = Entries.Find(ProviderAsset);
+	FEntryRecord* Record = Entries.Find(Provider);
 	if (Record == nullptr)
 	{
-		if (Private::FindVariableIndex(ProviderAsset->GetInputVariableDefaults(), InVariable.GetName()) == INDEX_NONE)
+		const FInstancedPropertyBag* InputDefaults = GetProviderInputDefaults(Provider);
+		if (InputDefaults == nullptr || Private::FindVariableIndex(*InputDefaults, InVariable.GetName()) == INDEX_NONE)
 		{
 			return EPropertyBagResult::PropertyNotFound;
 		}
-		Record = FindOrCreateEntryRecord(ProviderAsset, /*bContextOwned*/true);
+		Record = FindOrCreateEntryRecord(Provider, *InputDefaults, /*bContextOwned*/true);
 	}
 
 	FUAFInputVariableProviderEntry& Entry = *Record->Entry;
@@ -321,8 +350,8 @@ EPropertyBagResult FUAFInputVariableContext::WriteVariable(const FAnimNextVariab
 
 EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const
 {
-	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-	if (ProviderAsset == nullptr)
+	const UObject* Provider = InVariable.GetObject();
+	if (!Private::IsInputVariableProvider(Provider))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
@@ -332,7 +361,7 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 	const FInstancedPropertyBag* SourceBag = nullptr;
 	int32 VariableIndex = INDEX_NONE;
 
-	if (const FEntryRecord* Record = Entries.Find(ProviderAsset))
+	if (const FEntryRecord* Record = Entries.Find(Provider))
 	{
 		const FUAFInputVariableProviderEntry& Entry = *Record->Entry;
 		if (const int32* FoundIndex = Entry.NameToIndex.Find(InVariable.GetName()))
@@ -342,13 +371,12 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 			SourceBag = bPendingWrite ? &Entry.WriteBuffers[Entry.WriteIndex] : &Entry.LiveValues;
 		}
 	}
-	else
+	else if (const FInstancedPropertyBag* ProviderInputDefaults = GetProviderInputDefaults(Provider))
 	{
-		const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
-		VariableIndex = Private::FindVariableIndex(InputDefaults, InVariable.GetName());
+		VariableIndex = Private::FindVariableIndex(*ProviderInputDefaults, InVariable.GetName());
 		if (VariableIndex != INDEX_NONE)
 		{
-			SourceBag = &InputDefaults;
+			SourceBag = ProviderInputDefaults;
 		}
 	}
 
@@ -362,15 +390,15 @@ EPropertyBagResult FUAFInputVariableContext::ReadVariable(const FAnimNextVariabl
 
 EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue, const FProperty* InDestProperty) const
 {
-	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-	if (ProviderAsset == nullptr)
+	const UObject* Provider = InVariable.GetObject();
+	if (!Private::IsInputVariableProvider(Provider))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
 	TSharedLock ScopeLock(Lock);
 
-	if (const FEntryRecord* Record = Entries.Find(ProviderAsset))
+	if (const FEntryRecord* Record = Entries.Find(Provider))
 	{
 		if (const int32* VariableIndex = Record->Entry->NameToIndex.Find(InVariable.GetName()))
 		{
@@ -380,21 +408,21 @@ EPropertyBagResult FUAFInputVariableContext::ReadLiveVariable(const FAnimNextVar
 	}
 
 	// No entry means nobody has written this provider's inputs: the value is the
-	// asset's compiled default
-	const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
-	const int32 VariableIndex = Private::FindVariableIndex(InputDefaults, InVariable.GetName());
+	// provider's default
+	const FInstancedPropertyBag* ProviderInputDefaults = GetProviderInputDefaults(Provider);
+	const int32 VariableIndex = ProviderInputDefaults != nullptr ? Private::FindVariableIndex(*ProviderInputDefaults, InVariable.GetName()) : INDEX_NONE;
 	if (VariableIndex == INDEX_NONE)
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
-	return Private::CopyValueFromBagSlot(InputDefaults, VariableIndex, InType, OutValue, InDestProperty);
+	return Private::CopyValueFromBagSlot(*ProviderInputDefaults, VariableIndex, InType, OutValue, InDestProperty);
 }
 
 void FUAFInputVariableContext::FlushDirtyInputs()
 {
 	TUniqueLock ScopeLock(Lock);
 
-	for (TPair<TObjectKey<const UUAFRigVMAsset>, FEntryRecord>& Pair : Entries)
+	for (TPair<TObjectKey<const UObject>, FEntryRecord>& Pair : Entries)
 	{
 		FUAFInputVariableProviderEntry& Entry = *Pair.Value.Entry;
 
@@ -427,15 +455,15 @@ void FUAFInputVariableContext::FlushDirtyInputs()
 #if UAF_VARIABLE_OVERRIDES_ENABLED
 EPropertyBagResult FUAFInputVariableContext::DebugOverrideVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
-	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
-	if (ProviderAsset == nullptr)
+	const UObject* Provider = InVariable.GetObject();
+	if (!Private::IsInputVariableProvider(Provider))
 	{
 		return EPropertyBagResult::PropertyNotFound;
 	}
 
 	TUniqueLock ScopeLock(Lock);
 
-	FEntryRecord* Record = Entries.Find(ProviderAsset);
+	FEntryRecord* Record = Entries.Find(Provider);
 	if (Record == nullptr || !Record->Entry.IsValid())
 	{
 		return EPropertyBagResult::PropertyNotFound;
@@ -457,10 +485,10 @@ void FUAFInputVariableContext::DebugForEachVariable(TFunctionRef<void(const FAni
 {
 	TSharedLock ScopeLock(Lock);
 
-	for (const TPair<TObjectKey<const UUAFRigVMAsset>, FEntryRecord>& Pair : Entries)
+	for (const TPair<TObjectKey<const UObject>, FEntryRecord>& Pair : Entries)
 	{
 		const TSharedPtr<FUAFInputVariableProviderEntry>& Entry = Pair.Value.Entry;
-		if (!Entry.IsValid() || Entry->ProviderAsset == nullptr)
+		if (!Entry.IsValid() || Entry->Provider == nullptr)
 		{
 			continue;
 		}
@@ -473,7 +501,7 @@ void FUAFInputVariableContext::DebugForEachVariable(TFunctionRef<void(const FAni
 
 		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 		{
-			InFunction(FAnimNextVariableReference::FromName(Desc.Name, Entry->ProviderAsset), FAnimNextParamType::FromPropertyBagPropertyDesc(Desc));
+			InFunction(FAnimNextVariableReference::FromName(Desc.Name, Entry->Provider), FAnimNextParamType::FromPropertyBagPropertyDesc(Desc));
 		}
 	}
 }
@@ -485,14 +513,14 @@ void FUAFInputVariableContext::AddReferencedObjects(FReferenceCollector& Collect
 
 	// Root each live provider entry's UObjects. A consuming entry holds a registration
 	// handle for its lifetime, so any entry a reader can reach is still in the map.
-	for (const TPair<TObjectKey<const UUAFRigVMAsset>, FEntryRecord>& Pair : Entries)
+	for (const TPair<TObjectKey<const UObject>, FEntryRecord>& Pair : Entries)
 	{
 		const TSharedPtr<FUAFInputVariableProviderEntry>& Entry = Pair.Value.Entry;
 		if (!Entry.IsValid())
 		{
 			continue;
 		}
-		Collector.AddReferencedObject(Entry->ProviderAsset);
+		Collector.AddReferencedObject(Entry->Provider);
 		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &Entry->LiveValues);
 		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &Entry->WriteBuffers[0]);
 		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &Entry->WriteBuffers[1]);

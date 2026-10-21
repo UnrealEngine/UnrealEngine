@@ -3649,6 +3649,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 			case EAnimNextSharedVariablesType::Struct:
 				if(SharedVariablesEntry->GetStruct())
 				{
+					TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(SharedVariablesEntry->GetStruct());
 					for (TFieldIterator<FProperty> It(SharedVariablesEntry->GetStruct()); It; ++It)
 					{
 						const FProperty* Property = *It;
@@ -3659,8 +3660,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 									Property->GetFName(),
 									FAnimNextParamType::FromProperty(Property),
 									SharedVariablesEntry->GetStruct(),
-									// Native-struct variable sources have no scope metadata; treated as Internal
-									EUAFVariableScope::Internal,
+									StructData->GetVariableScope(Property->GetFName()),
 									Property,
 									TConstArrayView<uint8>(),
 									UE::UAF::UncookedOnly::FUtils::GenerateScriptStructPropertyGUID(Property)
@@ -3768,7 +3768,20 @@ void UUAFRigVMAssetEditorData::ValidateInputVariableWrites(TConstArrayView<URigV
 				}
 			}
 
-			if (Scope != nullptr && *Scope == EUAFVariableScope::Input)
+			bool bIsNativeInput = false;
+			if (Scope == nullptr)
+			{
+				for (const UScriptStruct* ReferencedStruct : Asset->GetReferencedVariableStructs())
+				{
+					if (ReferencedStruct != nullptr && UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct)->GetVariableScope(VariableName) == EUAFVariableScope::Input)
+					{
+						bIsNativeInput = true;
+						break;
+					}
+				}
+			}
+
+			if (bIsNativeInput || (Scope != nullptr && *Scope == EUAFVariableScope::Input))
 			{
 				// HandleReportFromCompiler sets bErrorsDuringCompilation and drives CompilationState.
 				// A direct Log.Error shows the error but leaves the compile button green.
@@ -4144,9 +4157,24 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 		}
 	};
 
+	// Input variables live outside this bag but share the RigVM external namespace, so their names are checked once every Internal/Local source is in
+	TArray<TPair<FName, const UObject*>> InputNamesToCheck;
+	auto GatherInputNames = [&InputNamesToCheck](const FInstancedPropertyBag& InInputBag, const UObject* InSource)
+	{
+		if (const UPropertyBag* InputBag = InInputBag.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& InputDesc : InputBag->GetPropertyDescs())
+			{
+				InputNamesToCheck.Emplace(InputDesc.Name, InSource);
+			}
+		}
+	};
+
 	// First add internal variables
-	FInstancedPropertyBag& AssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(this, InCompileContext).BuildVariableDefaults());
+	const UE::UAF::UncookedOnly::FVariableBagBuilder AssetBagBuilder(this, InCompileContext);
+	FInstancedPropertyBag& AssetBag = GeneratedPropertyBags.Add_GetRef(AssetBagBuilder.BuildVariableDefaults());
 	AddInstancedPropertyBag(AssetBag, Asset, false);
+	GatherInputNames(AssetBagBuilder.BuildInputVariableDefaults(), Asset);
 
 	// Required to keep default struct property values from being freed
 	TArray<FInstancedStruct> InstancedReferenceStructs;
@@ -4167,8 +4195,10 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 			// The builder holds views into the compile context's variables. Keep the
 			// context alive as a local, not a temporary.
 			const FAnimNextGetVariableCompileContext VariableCompileContext = ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext);
-			FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(ReferencedEditorData, VariableCompileContext).BuildVariableDefaults());
+			const UE::UAF::UncookedOnly::FVariableBagBuilder ReferencedBagBuilder(ReferencedEditorData, VariableCompileContext);
+			FInstancedPropertyBag& ReferencedVariableAssetBag = GeneratedPropertyBags.Add_GetRef(ReferencedBagBuilder.BuildVariableDefaults());
 			AddInstancedPropertyBag(ReferencedVariableAssetBag, ReferencedVariableAsset, true);
+			GatherInputNames(ReferencedBagBuilder.BuildInputVariableDefaults(), ReferencedVariableAsset);
 		}
 		else if (const UScriptStruct* ReferencedStruct = Cast<UScriptStruct>(InReferencedVariableSource))
 		{
@@ -4177,6 +4207,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 			StructInstance.InitializeAs(ReferencedStruct);
 
 			TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct);
+			GatherInputNames(StructData->GetNativeInputVariableDefaults(), ReferencedStruct);
 			for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : StructData->GetProperties())
 			{
 				const FAnimNextParamType ParamType =  FAnimNextParamType::FromProperty(PropertyInfo.Property);
@@ -4220,6 +4251,12 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 	// Always use vistor for correct ordering when populating variables
 	Asset->VisitReferencedVariableSources(AddVariablesVisitor);
 
+	// Any Input sharing a name with an Internal/Local variable fails, whichever asset or struct declares either
+	for (const TPair<FName, const UObject*>& InputName : InputNamesToCheck)
+	{
+		HasOverlappingPropertyName(InputName.Key, InputName.Value);
+	}
+
 	// Duplicates were skipped above, so the descs are unique. Populate the bag even after
 	// errors; an empty bag blanks every node and editor lookup.
 	FInstancedPropertyBag CombinedPropertyBag;
@@ -4246,7 +4283,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedInputPropertyB
 
 	// RigVM external variable names must be unique; the first provider to declare a name wins,
 	// matching the runtime resolution order. Overlaps report a compile error.
-	auto AddInputPropertyBag = [Asset, &InCompileContext, &PropertyDescriptions, &PropertyDefaultValues](const FInstancedPropertyBag& InPropertyBag, const UUAFRigVMAsset* InProvider)
+	auto AddInputPropertyBag = [Asset, &InCompileContext, &PropertyDescriptions, &PropertyDefaultValues](const FInstancedPropertyBag& InPropertyBag, const UObject* InProvider)
 	{
 		const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct();
 		if (PropertyBag == nullptr)
@@ -4287,6 +4324,57 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateReferencedInputPropertyB
 		const FAnimNextGetVariableCompileContext VariableCompileContext = ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext);
 		const FInstancedPropertyBag& ReferencedInputBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FVariableBagBuilder(ReferencedEditorData, VariableCompileContext).BuildInputVariableDefaults());
 		AddInputPropertyBag(ReferencedInputBag, ReferencedAsset);
+	}
+
+	// Native structs follow the assets, matching the runtime provider order
+	for (const UScriptStruct* ReferencedStruct : Asset->GetReferencedVariableStructs())
+	{
+		if (ReferencedStruct == nullptr)
+		{
+			continue;
+		}
+
+		TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct);
+		const FInstancedPropertyBag& NativeInputDefaults = StructData->GetNativeInputVariableDefaults();
+		if (StructData->IsInputStruct())
+		{
+			for (TFieldIterator<FProperty> It(ReferencedStruct); It; ++It)
+			{
+				if (NativeInputDefaults.FindPropertyDescByName(It->GetFName()) == nullptr)
+				{
+					InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("UnsupportedNativeInputMember", "@@ Input variable '{0}' from '{1}' has a type the input variable context can't hold (e.g. a static array)"), FText::FromName(It->GetFName()), FText::FromName(ReferencedStruct->GetFName()));
+				}
+			}
+		}
+		TArray<FName, TInlineAllocator<4>> UnsupportedInputNames;
+		if (const UPropertyBag* NativeInputBag = NativeInputDefaults.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& InputDesc : NativeInputBag->GetPropertyDescs())
+			{
+				const FAnimNextParamType InputType = FAnimNextParamType::FromPropertyBagPropertyDesc(InputDesc);
+				const FRigVMTemplateArgumentType RigVMArgumentType = InputType.ToRigVMTemplateArgument();
+				if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
+				{
+					InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidNativeInputVariableType", "@@ Input variable '{0}' from '{1}' has unsupported variable type '{2}'"), FText::FromName(InputDesc.Name), FText::FromName(ReferencedStruct->GetFName()), FText::FromString(InputType.ToString()));
+					UnsupportedInputNames.Add(InputDesc.Name);
+				}
+			}
+		}
+
+		// Unsupported members are left out, like the combined bag and live view gathers do
+		if (UnsupportedInputNames.IsEmpty())
+		{
+			AddInputPropertyBag(NativeInputDefaults, ReferencedStruct);
+		}
+		else
+		{
+			FInstancedPropertyBag& SupportedInputDefaults = GeneratedPropertyBags.Add_GetRef(NativeInputDefaults);
+			for (const FName& UnsupportedInputName : UnsupportedInputNames)
+			{
+				SupportedInputDefaults.RemovePropertyByName(UnsupportedInputName);
+			}
+			AddInputPropertyBag(SupportedInputDefaults, ReferencedStruct);
+		}
 	}
 
 	FInstancedPropertyBag ReferencedInputPropertyBag;

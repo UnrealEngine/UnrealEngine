@@ -9,6 +9,7 @@
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFVariableScope.h"
 
 #define LOCTEXT_NAMESPACE "UAFVariableScopeInputFixer"
@@ -18,6 +19,15 @@ namespace UE::UAF::UncookedOnly
 
 void FVariableScopeInputFixer::AddFixToken(const TSharedRef<FTokenizedMessage>& InMessage, const FAnimNextVariableReference& InReference)
 {
+	// A native struct's scope comes from its base class, so there is nothing to fix in an asset
+	if (const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InReference.GetObject()))
+	{
+		InMessage->AddToken(FTextToken::Create(FText::Format(
+			LOCTEXT("DeriveFromNativeInputBase", "Derive '{0}' from FUAFNativeInputVariablesBase to make its members Input."),
+			FText::FromName(ProviderStruct->GetFName()))));
+		return;
+	}
+
 	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InReference.GetObject());
 	if (ProviderAsset == nullptr || InReference.GetName().IsNone())
 	{

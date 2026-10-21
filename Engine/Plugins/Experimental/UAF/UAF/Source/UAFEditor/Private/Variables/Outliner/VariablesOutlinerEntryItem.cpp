@@ -14,6 +14,7 @@
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Widgets/Images/SImage.h"
 
@@ -161,6 +162,15 @@ EUAFVariableScope FVariablesOutlinerEntryItem::GetVariableScope() const
 	if (const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntry.Get()))
 	{
 		return Variable->GetVariableScope();
+	}
+
+	// Native struct members take their scope from the struct's base class
+	if (const FProperty* Property = PropertyPath.Get())
+	{
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Property->GetOwnerStruct()))
+		{
+			return IsNativeInputVariablesStruct(Struct) ? EUAFVariableScope::Input : EUAFVariableScope::Internal;
+		}
 	}
 
 	return EUAFVariableScope::Local;

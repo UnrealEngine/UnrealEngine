@@ -5,9 +5,11 @@
 
 #include "AnimNextRigVMAsset.h"
 #include "Component/AnimNextComponent.h"
+#include "InputVariableContextTestStructs.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/StructDataCache.h"
 #include "Variables/UAFInputVariableContext.h"
 #include "Variables/UAFInputVariableReference.h"
 #include "Variables/UAFVariableScope.h"
@@ -230,6 +232,70 @@ TEST_CASE("InputVariableContext::ReRegisterReconcilesRecompiledLayout", "[UAF][u
 	double MigratedValue = 0.0;
 	REQUIRE(Context->ReadLiveVariable(FloatRef, FAnimNextParamType::GetType<double>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&MigratedValue), sizeof(double))) == EPropertyBagResult::Success);
 	CHECK(MigratedValue == 42.0);
+}
+
+TEST_CASE("InputVariableContext::NativeInputStructMovesToInputStorage", "[UAF][unit][MustPass]")
+{
+	TSharedRef<FStructDataCache> StructData = FStructDataCache::GetStructInfo(FUAFTestNativeInputVariables::StaticStruct());
+	REQUIRE(StructData->IsInputStruct());
+
+	// Every member is Input, and none keeps container storage
+	const UPropertyBag* InputBag = StructData->GetNativeInputVariableDefaults().GetPropertyBagStruct();
+	REQUIRE(InputBag != nullptr);
+	CHECK(InputBag->GetPropertyDescs().Num() == 2);
+	CHECK(StructData->GetProperties().IsEmpty());
+	CHECK(StructData->GetVariableScope(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInputVariables, InputFloat)) == EUAFVariableScope::Input);
+	CHECK(StructData->GetVariableScope(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInputVariables, bInputBool)) == EUAFVariableScope::Input);
+	CHECK(StructData->GetVariableScope(TEXT("NotAMember")) == EUAFVariableScope::Internal);
+
+	// Defaults come from the native member initializers
+	TValueOrError<float, EPropertyBagResult> DefaultValue = StructData->GetNativeInputVariableDefaults().GetValueFloat(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInputVariables, InputFloat));
+	REQUIRE(DefaultValue.HasValue());
+	CHECK(DefaultValue.GetValue() == 3.0f);
+	TValueOrError<bool, EPropertyBagResult> BoolDefaultValue = StructData->GetNativeInputVariableDefaults().GetValueBool(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInputVariables, bInputBool));
+	REQUIRE(BoolDefaultValue.HasValue());
+	CHECK(BoolDefaultValue.GetValue());
+}
+
+TEST_CASE("InputVariableContext::NativeStructWithoutInputBaseStaysInternal", "[UAF][unit][MustPass]")
+{
+	TSharedRef<FStructDataCache> StructData = FStructDataCache::GetStructInfo(FUAFTestNativeInternalVariables::StaticStruct());
+	CHECK_FALSE(StructData->IsInputStruct());
+	CHECK(StructData->GetProperties().Num() == 1);
+	CHECK(StructData->GetNativeInputVariableDefaults().GetPropertyBagStruct() == nullptr);
+	CHECK(StructData->GetVariableScope(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInternalVariables, InternalFloat)) == EUAFVariableScope::Internal);
+	CHECK(FUAFInputVariableContext::GetProviderInputDefaults(FUAFTestNativeInternalVariables::StaticStruct())->GetNumPropertiesInBag() == 0);
+}
+
+TEST_CASE("InputVariableContext::NativeStructProvider", "[UAF][unit][MustPass]")
+{
+	const UScriptStruct* Struct = FUAFTestNativeInputVariables::StaticStruct();
+	TSharedRef<FUAFInputVariableContext> Context = FUAFInputVariableContext::Create();
+
+	const FAnimNextVariableReference InputRef = FAnimNextVariableReference::FromName(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInputVariables, InputFloat), Struct);
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(GET_MEMBER_NAME_CHECKED(FUAFTestNativeInternalVariables, InternalFloat), FUAFTestNativeInternalVariables::StaticStruct());
+
+	// Before registration, reads fall back to the native default and writes create the entry lazily
+	CHECK(ReadLiveFloat(*Context, InputRef) == 3.0f);
+	REQUIRE(SetFloat(*Context, InputRef, 11.0f) == EPropertyBagResult::Success);
+	Context->FlushDirtyInputs();
+	CHECK(ReadLiveFloat(*Context, InputRef) == 11.0f);
+
+	// Registering joins the lazily created entry
+	TSharedPtr<FUAFInputVariableProviderHandle> Handle = Context->RegisterVariables(Struct);
+	REQUIRE(Handle.IsValid());
+	CHECK(Handle->GetLiveVariableMemory(InputRef.GetName()) != nullptr);
+	REQUIRE(SetFloat(*Context, InputRef, 42.0f) == EPropertyBagResult::Success);
+	CHECK(ReadLiveFloat(*Context, InputRef) == 11.0f);
+	Context->FlushDirtyInputs();
+	CHECK(ReadLiveFloat(*Context, InputRef) == 42.0f);
+
+	// Internal members are not part of the Input domain
+	CHECK(SetFloat(*Context, InternalRef, 1.0f) == EPropertyBagResult::PropertyNotFound);
+	CHECK(Handle->GetLiveVariableMemory(InternalRef.GetName()) == nullptr);
+
+	// Name-only references can be qualified against the struct provider
+	CHECK(Context->FindProviderByName(InputRef.GetName()) == Struct);
 }
 
 TEST_CASE("InputVariableReference::EqualityAndHashMatchBase", "[UAF][unit][MustPass]")

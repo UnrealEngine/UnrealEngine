@@ -293,11 +293,12 @@ void FAnimNextModuleInstance::RegisterInputProviders()
 	TArray<TSharedPtr<FUAFInputVariableProviderHandle>> PreviousHandles = MoveTemp(InputProviderHandles);
 	InputProviderHandles.Reset();
 
-	auto RegisterProvider = [this](const UUAFRigVMAsset* InProviderAsset)
+	auto RegisterProvider = [this](const UObject* InProvider)
 	{
-		if (InProviderAsset != nullptr && InProviderAsset->GetInputVariableDefaults().GetNumPropertiesInBag() > 0)
+		const FInstancedPropertyBag* InputDefaults = FUAFInputVariableContext::GetProviderInputDefaults(InProvider);
+		if (InputDefaults != nullptr && InputDefaults->GetNumPropertiesInBag() > 0)
 		{
-			InputProviderHandles.Add(InputVariableContext->RegisterVariables(InProviderAsset));
+			InputProviderHandles.Add(InputVariableContext->RegisterVariables(InProvider));
 		}
 	};
 
@@ -306,6 +307,10 @@ void FAnimNextModuleInstance::RegisterInputProviders()
 	for (const UUAFRigVMAsset* ReferencedAsset : System->GetReferencedVariableAssets())
 	{
 		RegisterProvider(ReferencedAsset);
+	}
+	for (const UScriptStruct* ReferencedStruct : System->GetReferencedVariableStructs())
+	{
+		RegisterProvider(ReferencedStruct);
 	}
 }
 

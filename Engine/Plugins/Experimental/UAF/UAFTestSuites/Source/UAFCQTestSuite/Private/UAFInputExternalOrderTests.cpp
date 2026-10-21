@@ -18,6 +18,7 @@
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "UAFTestBlueprintLibrary.h"
 
 namespace UE::UAF::Tests
 {
@@ -166,9 +167,9 @@ TEST_CLASS(FUAFInputExternalOrderTests, "Animation.UAF.System")
 			});
 	}
 
-	// A name declared Internal by the referencing asset and Input by a provider resolves to the
-	// referencing asset's own storage: the Internal/Local set is appended first and wins the dedupe.
-	TEST_METHOD(InputExternals_OwnInternalWinsNameCollision)
+	// A name declared Internal by the referencing asset and Input by a provider is an authoring error:
+	// a read could otherwise resolve to either storage. The dedupe still keeps one external.
+	TEST_METHOD(InputExternals_InternalInputNameCollisionErrors)
 	{
 		TestCommandBuilder
 			.Do(TEXT("Author a provider declaring an Input variable"), [&]()
@@ -183,11 +184,14 @@ TEST_CLASS(FUAFInputExternalOrderTests, "Animation.UAF.System")
 				System = Cast<UUAFSystem>(SystemObject);
 				ASSERT_THAT(IsNotNull(System));
 
+				TestRunner->AddExpectedError(TEXT("has an overlapping name"), EAutomationExpectedErrorFlags::Contains, 0, /*IsRegex*/ false);
+
 				AddScopedVariable(System, TEXT("SharedName"), EUAFVariableScope::Internal);
 				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, ProviderOne)));
 				RecompileAsset(System);
+				ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
 			})
-			.Then(TEXT("The name appears once and resolves to the referencing asset's own storage"), [&]()
+			.Then(TEXT("The name appears once in the compiled externals"), [&]()
 			{
 				const TArray<FRigVMExternalVariable> Externals = System->GetExternalVariables();
 
@@ -200,9 +204,7 @@ TEST_CLASS(FUAFInputExternalOrderTests, "Animation.UAF.System")
 					}
 				}
 
-				ASSERT_THAT(AreEqual(1, MatchCount, TEXT("SharedName must appear exactly once - the first declarer wins and RigVM external names must be unique")));
-				ASSERT_THAT(IsTrue(System->GetInternalVariableDefaults().FindPropertyDescByName(TEXT("SharedName")) != nullptr,
-					TEXT("SharedName must resolve to the referencing asset's own Internal storage, not the provider's Input partition")));
+				ASSERT_THAT(AreEqual(1, MatchCount, TEXT("SharedName must appear exactly once - RigVM external names must be unique")));
 			});
 	}
 

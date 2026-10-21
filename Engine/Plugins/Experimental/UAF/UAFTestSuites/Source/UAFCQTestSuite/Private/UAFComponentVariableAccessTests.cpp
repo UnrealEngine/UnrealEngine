@@ -10,7 +10,10 @@
 #include "AnimNextTest.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
+#include "AnimNextControllerBase.h"
+#include "AnimNextSharedVariableNode.h"
 #include "BindingPropertyUtils.h"
+#include "BindableValue/UAFOutputPropertyBinding.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -38,6 +41,11 @@
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Variables/UAFInputVariableReference.h"
 #include "Variables/UAFVariableScope.h"
+#include "EdGraph/RigVMEdGraphNode.h"
+#include "Module/AnimNextModuleInitMethod.h"
+#include "NativeInputVariableTestTypes.h"
+#include "RigVMModel/RigVMPin.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
 
 namespace UE::UAF::Tests
 {
@@ -654,6 +662,307 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 				ASSERT_THAT(IsTrue(Component->GetVariable(QualifiedRef, Value)));
 				ASSERT_THAT(IsTrue(Value == 7.0f));
 			});
+	}
+
+	// Native shared variable struct members: NativeInput is in an Input struct, NativeInternal in an Internal one
+	static constexpr const TCHAR* NativeInputName = TEXT("NativeInput");
+	static constexpr const TCHAR* NativeInternalName = TEXT("NativeInternal");
+	static constexpr const TCHAR* NativeMirrorName = TEXT("Mirror");
+
+	static const UScriptStruct* GetNativeInputStruct()
+	{
+		return FUAFTestNativeInputSharedVariables::StaticStruct();
+	}
+
+	static const UScriptStruct* GetNativeInternalStruct()
+	{
+		return FUAFTestNativeInternalSharedVariables::StaticStruct();
+	}
+
+	IRigVMClientHost* GetSystemHost() const
+	{
+		return CastChecked<IRigVMClientHost>(UE::UAF::UncookedOnly::FUtils::GetEditorData(System));
+	}
+
+	void CreateSystemReferencingStruct(const TCHAR* InAssetName)
+	{
+		System = CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(
+			NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), InAssetName));
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(System);
+		ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(GetNativeInputStruct(), false, false)));
+		ASSERT_THAT(IsNotNull(EditorData->AddSharedVariablesStruct(GetNativeInternalStruct(), false, false)));
+	}
+
+	void LinkToPrePhysics(URigVMController* InController, URigVMNode* InNode)
+	{
+		URigVMUnitNode* Event = nullptr;
+		for (URigVMNode* Node : InController->GetGraph()->GetNodes())
+		{
+			URigVMUnitNode* Unit = Cast<URigVMUnitNode>(Node);
+			if (Unit && Unit->GetScriptStruct() == FRigUnit_AnimNextPrePhysicsEvent::StaticStruct())
+			{
+				Event = Unit;
+				break;
+			}
+		}
+		if (Event == nullptr)
+		{
+			ASSERT_FAIL("Pre-physics event node not found");
+		}
+		const URigVMPin* EventPin = Event->FindPin(TEXT("ExecuteContext"));
+		const URigVMPin* NodePin = InNode->FindPin(TEXT("ExecuteContext"));
+		ASSERT_THAT(IsNotNull(EventPin));
+		ASSERT_THAT(IsNotNull(NodePin));
+		ASSERT_THAT(IsTrue(InController->AddLink(EventPin->GetPinPath(), NodePin->GetPinPath(), true)));
+	}
+
+	URigVMNode* AddStructVariableNode(const TCHAR* InName, FAnimNextSchemaAction_Variable::EVariableAccessorChoice InAccessor)
+	{
+		URigVMController* Controller = GetSystemHost()->GetControllerByName(TEXT("RigVMGraph"));
+		UEdGraph* EdGraph = Cast<UEdGraph>(GetSystemHost()->GetEditorObjectForRigVMGraph(Controller->GetGraph()));
+		if (EdGraph == nullptr)
+		{
+			return nullptr;
+		}
+		TArray<UEdGraphPin*> FromPins;
+		const URigVMEdGraphNode* EdNode = Cast<URigVMEdGraphNode>(UAFTestsUtilities::AddVariableNode(EdGraph, GetNativeInputStruct(), InName,
+			FAnimNextParamType::GetType<float>(), InAccessor, FromPins, FVector2f::ZeroVector));
+		return EdNode != nullptr ? EdNode->GetModelNode() : nullptr;
+	}
+
+	// A System whose pre-physics event copies the native Input member into Internal Mirror
+	void CreateSystemMirroringNativeInput(const TCHAR* InAssetName)
+	{
+		CreateSystemReferencingStruct(InAssetName);
+		IUAFRigVMVariableInterface* Mirror = UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), NativeMirrorName, TEXT("-1.0"));
+		ASSERT_THAT(IsNotNull(Mirror));
+		ASSERT_THAT(IsTrue(Mirror->SetVariableScope(EUAFVariableScope::Internal)));
+
+		URigVMController* Controller = GetSystemHost()->GetControllerByName(TEXT("RigVMGraph"));
+		ASSERT_THAT(IsNotNull(Controller));
+		URigVMNode* GetNode = AddStructVariableNode(NativeInputName, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+		ASSERT_THAT(IsNotNull(GetNode));
+		URigVMNode* SetNode = Controller->AddVariableNode(NativeMirrorName, TEXT("float"), nullptr, false, FString(), FVector2D::ZeroVector, FString(), true);
+		ASSERT_THAT(IsNotNull(SetNode));
+
+		const URigVMPin* GetValuePin = GetNode->FindPin(TEXT("Value"));
+		const URigVMPin* SetValuePin = SetNode->FindPin(TEXT("Value"));
+		ASSERT_THAT(IsNotNull(GetValuePin));
+		ASSERT_THAT(IsNotNull(SetValuePin));
+		ASSERT_THAT(IsTrue(Controller->AddLink(GetValuePin->GetPinPath(), SetValuePin->GetPinPath(), true)));
+		LinkToPrePhysics(Controller, SetNode);
+
+		GetSystemHost()->RecompileVM();
+		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+	}
+
+	static void RunFrame(const FSystemReference& InSystem)
+	{
+		InSystem.RunEvent(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.1f);
+		if (InSystem.GetLastUserEventName() != FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName)
+		{
+			InSystem.RunEvent(InSystem.GetLastUserEventName(), 0.1f);
+		}
+	}
+
+	float ReadMirror(const FSystemReference& InSystem) const
+	{
+		float Value = -100.0f;
+		InSystem.DebugReadInternalVariable(FAnimNextVariableReference::FromName(NativeMirrorName, System), FAnimNextParamType::GetType<float>(), [&Value](TConstArrayView<uint8> Data)
+		{
+			Value = *reinterpret_cast<const float*>(Data.GetData());
+		});
+		return Value;
+	}
+
+	static EPropertyBagResult SetFloat(const FSystemReference& InSystem, const FUAFInputVariableReference& InVariable, float InValue)
+	{
+		return InSystem.SetVariable(InVariable, FAnimNextParamType::GetType<float>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InValue), sizeof(float)));
+	}
+
+	TEST_METHOD(NativeStruct_CompilePartitionsInputStructs)
+	{
+		TestCommandBuilder.Do(TEXT("Input struct members compile into the Input domain, Internal struct members stay Internal"), [this]()
+		{
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputCompile"));
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+
+			const FInstancedPropertyBag& ReferencedInputs = System->GetReferencedInputVariableDefaults();
+			ASSERT_THAT(IsTrue(ReferencedInputs.FindPropertyDescByName(NativeInputName) != nullptr, TEXT("The Input member must be in the referenced Input bag")));
+			ASSERT_THAT(IsTrue(ReferencedInputs.FindPropertyDescByName(NativeInternalName) == nullptr, TEXT("The Internal member must not be in the referenced Input bag")));
+			ASSERT_THAT(IsTrue(4.0f == ReferencedInputs.GetValueFloat(NativeInputName).GetValue(), TEXT("The Input default must come from the native initializer")));
+
+			const TArray<FRigVMExternalVariable> Externals = System->GetExternalVariables();
+			const int32 InputIndex = Externals.IndexOfByPredicate([](const FRigVMExternalVariable& InExternal) { return InExternal.GetName() == NativeInputName; });
+			const int32 InternalIndex = Externals.IndexOfByPredicate([](const FRigVMExternalVariable& InExternal) { return InExternal.GetName() == NativeInternalName; });
+			ASSERT_THAT(IsTrue(InputIndex != INDEX_NONE && InternalIndex != INDEX_NONE, TEXT("Both members must be RigVM externals")));
+			ASSERT_THAT(IsTrue(InputIndex > InternalIndex, TEXT("Input externals are appended after the Internal set")));
+		});
+	}
+
+	TEST_METHOD(NativeStruct_GetNodeReadsExternallyWrittenInput)
+	{
+		TestCommandBuilder.Do(TEXT("A Get node reads the native default, then the flushed external write"), [this]()
+		{
+			CreateSystemMirroringNativeInput(TEXT("Sys_NativeInputGet"));
+			FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
+				EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
+
+			RunFrame(SystemRef);
+			ASSERT_THAT(IsTrue(4.0f == ReadMirror(SystemRef), TEXT("Before any write the Get node reads the native default")));
+
+			const FUAFInputVariableReference InputRef = FUAFInputVariableReference::FromName(NativeInputName, GetNativeInputStruct());
+			ASSERT_THAT(AreEqual(EPropertyBagResult::Success, SetFloat(SystemRef, InputRef, 42.0f)));
+			RunFrame(SystemRef);
+			ASSERT_THAT(IsTrue(42.0f == ReadMirror(SystemRef), TEXT("The Get node reads the flushed external write")));
+
+			const FUAFInputVariableReference InternalRef = FUAFInputVariableReference::FromName(NativeInternalName, GetNativeInternalStruct());
+			ASSERT_THAT(AreEqual(EPropertyBagResult::PropertyNotFound, SetFloat(SystemRef, InternalRef, 99.0f)));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(NativeStruct_EditorClassifiesByStructBase)
+	{
+		TestCommandBuilder.Do(TEXT("Editor scope checks and output binding validation follow the struct's base class"), [this]()
+		{
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputClassify"));
+			GetSystemHost()->RecompileVM();
+
+			using namespace UE::UAF::UncookedOnly;
+			const FAnimNextVariableReference InputRef = FAnimNextVariableReference::FromName(NativeInputName, GetNativeInputStruct());
+			const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(NativeInternalName, GetNativeInternalStruct());
+			ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(InputRef)));
+			ASSERT_THAT(IsFalse(UE::UAF::UncookedOnly::FUtils::IsInputScopeVariable(InternalRef), TEXT("An Internal struct's members are not Input")));
+
+			FUAFOutputPropertyBinding InputTarget;
+			InputTarget.TargetVariable = InputRef;
+			ASSERT_THAT(IsTrue(BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(InputTarget, FAnimNextParamType::GetType<float>(), System) == EBindingValidationResult::VariableNotWritable,
+				TEXT("An output binding can't write an Input struct member")));
+
+			FUAFOutputPropertyBinding InternalTarget;
+			InternalTarget.TargetVariable = InternalRef;
+			ASSERT_THAT(IsTrue(BindingPropertyUtils::Validation::ValidateOutputPropertyBinding(InternalTarget, FAnimNextParamType::GetType<float>(), System) == EBindingValidationResult::Valid));
+		});
+	}
+
+	TEST_METHOD(NativeStruct_ComponentApiReachesInputOnly)
+	{
+		TestCommandBuilder.Do(TEXT("The component API round-trips the Input member and rejects the Internal one"), [this]()
+		{
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputComponent"));
+			GetSystemHost()->RecompileVM();
+
+			Actor = EditorActorSubsystem->SpawnActorFromClass(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+			ASSERT_THAT(IsNotNull(Actor));
+			Component = NewObject<UUAFComponent>(Actor);
+			ASSERT_THAT(IsNotNull(Component));
+			TInstancedStruct<FUAFSystemFactoryAsset> AssetData = TInstancedStruct<FUAFSystemFactoryAsset_System>::Make(System);
+			Component->SetAsset(MoveTemp(AssetData));
+			Actor->AddInstanceComponent(Component);
+			Component->RegisterComponent();
+			ASSERT_THAT(IsTrue(Component->GetSystemReference().IsValid()));
+
+			const FUAFInputVariableReference InputRef = FUAFInputVariableReference::FromName(NativeInputName, GetNativeInputStruct());
+			float Value = 0.0f;
+			ASSERT_THAT(IsTrue(Component->GetVariable(InputRef, Value)));
+			ASSERT_THAT(IsTrue(4.0f == Value));
+			ASSERT_THAT(IsTrue(Component->SetVariable(InputRef, 42.0f)));
+			ASSERT_THAT(IsTrue(Component->GetVariable(InputRef, Value)));
+			ASSERT_THAT(IsTrue(42.0f == Value));
+
+			const FUAFInputVariableReference InternalRef = FUAFInputVariableReference::FromName(NativeInternalName, GetNativeInternalStruct());
+			ASSERT_THAT(IsFalse(Component->GetVariable(InternalRef, Value)));
+			ASSERT_THAT(IsFalse(Component->SetVariable(InternalRef, 99.0f)));
+		});
+	}
+
+	TEST_METHOD(NativeStruct_SetNodeOnInputFailsCompile)
+	{
+		TestCommandBuilder.Do(TEXT("The editor refuses a Set node on a native Input member, and one already in a graph is a compile error"), [this]()
+		{
+			// Adding and linking the node already recompiles, so expect the error before authoring
+			TestRunner->AddExpectedError(TEXT("which has Input scope"), EAutomationExpectedErrorFlags::Contains, 0);
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputSet"));
+			URigVMController* Controller = GetSystemHost()->GetControllerByName(TEXT("RigVMGraph"));
+			ASSERT_THAT(IsNotNull(Controller));
+			ASSERT_THAT(IsNull(AddStructVariableNode(NativeInputName, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set), TEXT("The graph schema refuses the Set node")));
+
+			// Content authored before the struct became Input can still hold one
+			UAnimNextControllerBase* UAFController = Cast<UAnimNextControllerBase>(Controller);
+			ASSERT_THAT(IsNotNull(UAFController));
+			URigVMNode* SetNode = UAFController->AddSharedVariableNode(GetNativeInputStruct()->GetPathName(), NativeInputName, TEXT("float"), FString(), false, FString(), FVector2D::ZeroVector, FString(), false, false);
+			ASSERT_THAT(IsNotNull(SetNode));
+			LinkToPrePhysics(Controller, SetNode);
+
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		});
+	}
+
+	TEST_METHOD(NativeStruct_InputNameOverlapFailsCompile)
+	{
+		TestCommandBuilder.Do(TEXT("A native Input member sharing a name with an Internal variable is a compile error"), [this]()
+		{
+			TestRunner->AddExpectedError(TEXT("has an overlapping name"), EAutomationExpectedErrorFlags::Contains, 0, /*IsRegex*/ false);
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputOverlap"));
+			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(System, FAnimNextParamType::GetType<float>(), NativeInputName, TEXT("0.0"))));
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithErrors, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+		});
+	}
+
+	TEST_METHOD(NativeStruct_AccessVariablesStructSkipsInputStructs)
+	{
+		TestCommandBuilder.Do(TEXT("Struct access refuses an Input struct and still reaches an Internal one"), [this]()
+		{
+			CreateSystemReferencingStruct(TEXT("Sys_NativeInputStructAccess"));
+			GetSystemHost()->RecompileVM();
+			ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFTestBlueprintLibrary::GetCompilationState(System)));
+
+			FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
+				EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
+
+			bool bInputAccessed = true;
+			bool bInternalAccessed = false;
+			int32 NumVisitedStructs = 0;
+			SystemRef.QueueTask([&bInputAccessed, &bInternalAccessed, &NumVisitedStructs](const FModuleTaskContext& InContext)
+			{
+				bInputAccessed = InContext.GetAssetInstance().AccessVariablesStruct<FUAFTestNativeInputSharedVariables>([](FUAFTestNativeInputSharedVariables& InStruct)
+				{
+					InStruct.NativeInput = 7.0f;
+				});
+				bInternalAccessed = InContext.GetAssetInstance().AccessVariablesStruct<FUAFTestNativeInternalSharedVariables>([](FUAFTestNativeInternalSharedVariables& InStruct)
+				{
+					InStruct.NativeInternal = 5.0f;
+				});
+				InContext.GetAssetInstance().ForEachVariablesStruct([&NumVisitedStructs](FStructView InStructView)
+				{
+					NumVisitedStructs += InStructView.GetScriptStruct() == FUAFTestNativeInputSharedVariables::StaticStruct() ? 100 : 1;
+				});
+			});
+			RunFrame(SystemRef);
+			ASSERT_THAT(IsFalse(bInputAccessed, TEXT("An Input struct is written through the variable API, not struct access")));
+			ASSERT_THAT(IsTrue(bInternalAccessed));
+			ASSERT_THAT(IsTrue(NumVisitedStructs < 100, TEXT("Struct iteration skips Input structs")));
+
+			float Input = -1.0f;
+			SystemRef.ReadVariable(FUAFInputVariableReference::FromName(NativeInputName, GetNativeInputStruct()), FAnimNextParamType::GetType<float>(), [&Input](TConstArrayView<uint8> Data)
+			{
+				Input = *reinterpret_cast<const float*>(Data.GetData());
+			});
+			ASSERT_THAT(IsTrue(4.0f == Input, TEXT("The refused access left the Input at its native default")));
+
+			float Internal = -1.0f;
+			ASSERT_THAT(AreEqual(EPropertyBagResult::Success, SystemRef.DebugReadInternalVariable(FAnimNextVariableReference::FromName(NativeInternalName, GetNativeInternalStruct()),
+				FAnimNextParamType::GetType<float>(), [&Internal](TConstArrayView<uint8> Data)
+				{
+					Internal = *reinterpret_cast<const float*>(Data.GetData());
+				})));
+			ASSERT_THAT(IsTrue(5.0f == Internal, TEXT("The Internal write lands in the container")));
+			SystemRef.Reset();
+		});
 	}
 };
 
