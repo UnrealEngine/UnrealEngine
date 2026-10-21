@@ -898,7 +898,14 @@ void FLiveCodingModule::EnableForSession(bool bEnable)
 
 bool FLiveCodingModule::IsEnabledForSession() const
 {
-	return bEnabledForSession;
+	// EnableForSession() starts the Broker asynchronously. Callers such as RiderLink check this
+	// right after EnableForSession(true) and only then call Compile(), so report an activation
+	// that is still in flight as enabled. A failed activation clears it on the next Tick.
+	if (bEnabledForSession)
+	{
+		return true;
+	}
+	return bEnableRequested && (bPendingBrokerActivation.Load() || bBrokerStartupInProgress.Load() || !BrokerActivationResults.IsEmpty());
 }
 
 const FText& FLiveCodingModule::GetEnableErrorText() const
