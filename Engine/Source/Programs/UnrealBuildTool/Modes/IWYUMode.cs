@@ -1096,6 +1096,18 @@ namespace UnrealBuildTool
 						systemPaths.Add(baseLinuxPath.FullName.Replace('\\', '/'));
 					}
 				}
+				else if (targetDescriptors[0].Platform == UnrealTargetPlatform.Mac || targetDescriptors[0].Platform == UnrealTargetPlatform.IOS)
+				{
+					// Xcode's Developer directory holds the SDKs and the toolchain's libc++; WhyInclude's own resource directory
+					// holds the clang builtins. Without these, SDK headers look like engine headers and get suggested directly.
+					// Null when xcode-select finds no Xcode, for one on a non-Mac host
+					DirectoryReference? developerDir = ApplePlatformSDK._DeveloperDir.Value;
+					if (developerDir != null)
+					{
+						systemPaths.Add(developerDir.FullName);
+					}
+					systemPaths.Add(IWYUToolChain.WhyIncludeDirectory.FullName);
+				}
 
 				Logger.LogInformation($"Calculating file filter for IWYU...");
 

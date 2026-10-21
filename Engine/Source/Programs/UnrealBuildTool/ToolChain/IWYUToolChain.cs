@@ -17,6 +17,7 @@ namespace UnrealBuildTool
 		// WhyInclude analyzes every action and writes the .wio IWYUMode reads (and the .d). It lives in Engine/Binaries/<HostPlatform>/WhyInclude;
 		// IWYUMode reads the .wio through Engine/Extras/WhyInclude/WhyInclude.Ubt.dll (see Modes/WhyIncludeLibrary.cs).
 		private static readonly FileReference s_whyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
+		internal static DirectoryReference WhyIncludeDirectory => s_whyIncludePath.Directory;
 		private static readonly FileReference s_whyIncludeLibraryPath = FileReference.Combine(Unreal.EngineDirectory, "Extras", "WhyInclude", WhyIncludeLibrary.FileName);
 
 		/// <summary>
@@ -57,9 +58,17 @@ namespace UnrealBuildTool
 					throw new BuildException("IWYU for win64 targets only works on a win64 host");
 				}
 			}
+			else if (target.Platform == UnrealTargetPlatform.Mac || target.Platform == UnrealTargetPlatform.IOS)
+			{
+				// Apple compile arguments come from MacToolChain/IOSToolChain, which need Xcode and so a Mac host
+				if (!OperatingSystem.IsMacOS())
+				{
+					throw new BuildException($"IWYU for {target.Platform} targets only works on a Mac host");
+				}
+			}
 			else if (target.Platform != UnrealTargetPlatform.Linux)
 			{
-				throw new BuildException($"IWYU does not support {target.Platform} targets. Supported targets are Win64 and Linux");
+				throw new BuildException($"IWYU does not support {target.Platform} targets. Supported targets are Win64, Linux, Mac and IOS");
 			}
 
 			_targetPlatform = target.Platform;
@@ -68,6 +77,53 @@ namespace UnrealBuildTool
 			FileReference iwyuMappingFileLocation = FileReference.Combine(s_whyIncludePath.Directory, "ue_mapping.imp");
 			_iwyuMappingFileItem = FileItem.GetItemByFileReference(iwyuMappingFileLocation);
 			_iwyuMappingFile = iwyuMappingFileLocation.ToNormalizedPath();
+		}
+
+		private bool IsAppleTarget => _targetPlatform == UnrealTargetPlatform.Mac || _targetPlatform == UnrealTargetPlatform.IOS;
+		private AppleToolChain AppleInnerToolChain => (AppleToolChain)_innerToolChain;
+
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		{
+			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			if (IsAppleTarget)
+			{
+				// The Apple toolchain builds the compile arguments, so it needs its own global state too (and registers the Xcode root path)
+				_innerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			}
+		}
+
+		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
+		{
+			// Apple compiles each architecture separately below this point, so the per-architecture -arch/-target/-isysroot
+			// can't go in a shared file (and building them for a multi-architecture environment throws)
+			if (IsAppleTarget && CompileEnvironment.Architectures.bIsMultiArch)
+			{
+				return CompileEnvironment;
+			}
+			return base.CreateSharedResponseFile(CompileEnvironment, OutResponseFile, Graph);
+		}
+
+		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
+		{
+			if (!IsAppleTarget)
+			{
+				return base.CompileCPPFiles(CompileEnvironment, InputFiles, OutputDir, ModuleName, Graph);
+			}
+
+			// Zipped frameworks (MarketplaceKit's, for one) must be extracted before anything compiles against their headers
+			List<FileItem> frameworkTokenFiles = AppleInnerToolChain.ExtractZippedFrameworksIWYU(CompileEnvironment, Graph);
+			CppCompileEnvironment appleCompileEnvironment = new(CompileEnvironment);
+			appleCompileEnvironment.AdditionalPrerequisites.AddRange(frameworkTokenFiles);
+
+			// WhyInclude has nothing to analyze in Swift and would read it as C++, but the module's C++ includes the
+			// <Module>-Swift.h that swiftc generates from it, so only that header is generated
+			List<FileItem> swiftFiles = [.. InputFiles.Where(x => x.HasExtension(".swift"))];
+			CPPOutput result = base.CompileCPPFiles(appleCompileEnvironment, InputFiles.Where(x => !x.HasExtension(".swift")), OutputDir, ModuleName, Graph);
+			if (swiftFiles.Count > 0)
+			{
+				AppleInnerToolChain.GenerateSwiftBridgingHeaderIWYU(CompileEnvironment, swiftFiles, frameworkTokenFiles, OutputDir, ModuleName, Graph, result);
+			}
+			return result;
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
@@ -188,6 +244,26 @@ namespace UnrealBuildTool
 				VCToolChain vcToolChain = (VCToolChain)_innerToolChain;
 				vcToolChain.AppendCLArguments_GlobalIWYU(CompileEnvironment, Arguments);
 			}
+			else if (IsAppleTarget)
+			{
+				// Everything an Apple compile gets (includes, definitions, warnings, exceptions, target triple, -isysroot, -F),
+				// built by the Apple toolchain itself so it can't drift from a real build
+				CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
+				// Unreachable code says nothing about includes, and IOS-only paths after noreturn calls trip it
+				CompileEnvironment.CppCompileWarnings.UnreachableCodeWarningLevel = WarningLevel.Off;
+				AppleInnerToolChain.AppendCompileArguments_GlobalIWYU(CompileEnvironment, Arguments);
+				Arguments.Add("-Wno-undefined-bool-conversion");
+				Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
+				Arguments.Add("-Wno-ambiguous-reversed-operator");
+				// Headers are compiled through .h.cpp wrappers, which take the .cpp arguments, so add these globally as Linux does
+				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
+
+				// The driver picks its mode from the executable name, which WhyInclude doesn't map to one
+				Arguments.Add("--driver-mode=g++");
+
+				// WhyInclude stops after analysis, so -c and friends would warn on every action
+				Arguments.Add("-Qunused-arguments");
+			}
 			else
 			{
 				base.GetCompileArguments_Global(CompileEnvironment, Arguments);
@@ -264,6 +340,10 @@ namespace UnrealBuildTool
 			{
 				base.GetCompileArguments_H(CompileEnvironment, Arguments);
 			}
+			else if (IsAppleTarget)
+			{
+				AppleInnerToolChain.AppendCompileArguments_HIWYU(CompileEnvironment, Arguments);
+			}
 			else
 			{
 				((VCToolChain)_innerToolChain).AppendCLArguments_H(CompileEnvironment, Arguments);
@@ -275,6 +355,10 @@ namespace UnrealBuildTool
 			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
 				base.GetCompileArguments_CPP(CompileEnvironment, Arguments);
+			}
+			else if (IsAppleTarget)
+			{
+				AppleInnerToolChain.AppendCompileArguments_CPPIWYU(CompileEnvironment, Arguments);
 			}
 			else
 			{
@@ -288,15 +372,56 @@ namespace UnrealBuildTool
 			{
 				base.GetCompileArguments_C(CompileEnvironment, Arguments);
 			}
+			else if (IsAppleTarget)
+			{
+				AppleInnerToolChain.AppendCompileArguments_CIWYU(CompileEnvironment, Arguments);
+			}
 			else
 			{
 				((VCToolChain)_innerToolChain).AppendCLArguments_C(CompileEnvironment, Arguments);
 			}
 		}
 
+		protected override void GetCompileArguments_MM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (IsAppleTarget)
+			{
+				AppleInnerToolChain.AppendCompileArguments_MMIWYU(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				base.GetCompileArguments_MM(CompileEnvironment, Arguments);
+			}
+		}
+
+		protected override void GetCompileArguments_M(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (IsAppleTarget)
+			{
+				AppleInnerToolChain.AppendCompileArguments_MIWYU(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				base.GetCompileArguments_M(CompileEnvironment, Arguments);
+			}
+		}
+
+		protected override void GetCompileArguments_AdditionalArgs(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			if (IsAppleTarget)
+			{
+				// MacToolChain re-quotes -D values in the module's additional arguments, so the Apple toolchain builds these too
+				AppleInnerToolChain.AppendCompileArguments_AdditionalArgsIWYU(CompileEnvironment, Arguments);
+			}
+			else
+			{
+				base.GetCompileArguments_AdditionalArgs(CompileEnvironment, Arguments);
+			}
+		}
+
 		protected override string GetForceIncludeFileArgument(FileReference ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
 		{
-			if (_targetPlatform == UnrealTargetPlatform.Linux)
+			if (_targetPlatform == UnrealTargetPlatform.Linux || IsAppleTarget)
 			{
 				return base.GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
 			}

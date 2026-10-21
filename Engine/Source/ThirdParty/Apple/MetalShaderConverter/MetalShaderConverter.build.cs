@@ -76,6 +76,8 @@ public class MetalShaderConverter : ModuleRules
 			Target.Platform == UnrealTargetPlatform.VisionOS)
 		{
 			Type = ModuleType.CPlusPlus;
+			// Vendored Apple/DXC headers do not compile standalone (Metal-language tables, dxc/WinAdapter.h)
+			IWYUSupport = IWYUSupport.None;
 
 			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter"));
 			PublicIncludePaths.Add(Path.Combine(IncludePath, "metal_irconverter_runtime"));

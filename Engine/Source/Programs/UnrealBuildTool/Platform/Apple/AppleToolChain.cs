@@ -196,17 +196,7 @@ namespace UnrealBuildTool
 
 			Log.TraceInformationOnce($"Compiling with {CompileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
 
-			List<FileItem> frameworkTokenFiles = [];
-			foreach (UEBuildFramework framework in CompileEnvironment.AdditionalFrameworks)
-			{
-				if (framework.ZipFile != null)
-				{
-					// even in modern, we have to try to unzip in UBT, so that commandline builds extract the frameworks _before_ building (the Xcode finalize
-					// happens after building). We still need the unzip in Xcode pre-build phase, because Xcode wants the frameworks around for its build graph
-					ExtractFramework(framework, CompileEnvironment.RootPaths, Graph);
-					frameworkTokenFiles.Add(framework.ExtractedTokenFile!);
-				}
-			}
+			List<FileItem> frameworkTokenFiles = ExtractZippedFrameworks(CompileEnvironment, Graph);
 			
 			List<string> globalArguments = [];
 
@@ -647,6 +637,46 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
+		private List<FileItem> ExtractZippedFrameworks(CppCompileEnvironment compileEnvironment, IActionGraphBuilder graph)
+		{
+			List<FileItem> frameworkTokenFiles = [];
+			foreach (UEBuildFramework framework in compileEnvironment.AdditionalFrameworks)
+			{
+				if (framework.ZipFile != null)
+				{
+					// even in modern, we have to try to unzip in UBT, so that commandline builds extract the frameworks _before_ building (the Xcode finalize
+					// happens after building). We still need the unzip in Xcode pre-build phase, because Xcode wants the frameworks around for its build graph
+					ExtractFramework(framework, compileEnvironment.RootPaths, graph);
+					frameworkTokenFiles.Add(framework.ExtractedTokenFile!);
+				}
+			}
+			return frameworkTokenFiles;
+		}
+
+		// IWYUToolChain wraps this toolchain for Apple targets and takes the Apple clang arguments (sysroot, target triple,
+		// frameworks, Objective-C++ language mode) from it, the same way it takes Win64 arguments from VCToolChain
+		internal void AppendCompileArguments_GlobalIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_Global(compileEnvironment, arguments);
+		internal void AppendCompileArguments_HIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_H(compileEnvironment, arguments);
+		internal void AppendCompileArguments_CPPIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_CPP(compileEnvironment, arguments);
+		internal void AppendCompileArguments_CIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_C(compileEnvironment, arguments);
+		internal void AppendCompileArguments_MMIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_MM(compileEnvironment, arguments);
+		internal void AppendCompileArguments_MIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_M(compileEnvironment, arguments);
+		internal void AppendCompileArguments_AdditionalArgsIWYU(CppCompileEnvironment compileEnvironment, List<string> arguments) => GetCompileArguments_AdditionalArgs(compileEnvironment, arguments);
+
+		// IWYUToolChain compiles through ClangToolChain rather than CompileCPPFiles above, so it takes from here the zipped
+		// framework extraction (returning the tokens compiles must wait on) and the Swift-to-C++ bridging header
+		internal List<FileItem> ExtractZippedFrameworksIWYU(CppCompileEnvironment compileEnvironment, IActionGraphBuilder graph) => ExtractZippedFrameworks(compileEnvironment, graph);
+
+		internal void GenerateSwiftBridgingHeaderIWYU(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> swiftFiles, IEnumerable<FileItem> frameworkTokenFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph, CPPOutput compileResult)
+		{
+			if (compileEnvironment.ForceIncludeFiles.Count > 0)
+			{
+				// swiftc parses the Swift files, so it waits on the frameworks they import just as the C++ compiles do
+				Action headerAction = CreateSwiftBridgingHeaderAction(compileEnvironment, swiftFiles, outputDir, moduleName, graph, compileResult);
+				headerAction.PrerequisiteItems.UnionWith(frameworkTokenFiles);
+			}
+		}
+
 		private static FileItem GetBridgingHeader(string moduleName, DirectoryReference outputDir)
 		{
 			string filename = moduleName + "-Swift.h";
@@ -765,52 +795,59 @@ namespace UnrealBuildTool
 
 			if (compileEnvironment.ForceIncludeFiles.Count > 0)
 			{
-				FileItem outputInteropHeader = GetBridgingHeader(moduleName, outputDir);
-
-				// obj-c bridging header settings
-				arguments.Clear();
-				foreach (FileItem sourceFile in inputFiles)
-				{
-					arguments.Add($"\"{sourceFile}\"");
-				}
-				GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
-
-				arguments.Add("-parse"); // this will allow it to generate the header without writing out any .o/executable
-				arguments.Add("-emit-objc-header");
-				arguments.Add($"-emit-objc-header-path \"{outputInteropHeader}\"");
-				arguments.Add("-parse-as-library");
-
-				//Arguments.Add("-enable-objc-interop");
-				//Arguments.Add("-cxx-interoperability-mode=default");
-				
-				// now make an action to export the swift code as a header Obj-C bridging
-				Action headerAction = graph.CreateAction(ActionType.Compile);
-				headerAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swiftc");
-				headerAction.CommandArguments = String.Join(" ", arguments);
-				foreach (FileItem sourceFile in inputFiles)
-				{
-					headerAction.PrerequisiteItems.Add(sourceFile);
-				}
-				headerAction.ProducedItems.Add(outputInteropHeader);
-				// swiftc won't touch the output header if the generated content doesn't change, so always delete the output so that 
-				// the timestamp is correct (it must be newer than the input .swift file, or it will build over and over)
-				headerAction.DeleteItems.Add(outputInteropHeader);
-				compileResult.GeneratedHeaderFiles.Add(outputInteropHeader);
-				headerAction.CommandDescription = "Generate SwiftToCPP Header";
-				headerAction.StatusDescription = Path.GetFileName(outputInteropHeader.AbsolutePath);
-				if (archConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
-				{
-					string readableArch = archConfig.ConvertToReadableArchitecture(compileEnvironment.Architecture);
-					headerAction.CommandDescription += $" [{readableArch}]";
-				}
-
-				headerAction.WorkingDirectory = compileAction.WorkingDirectory;
-				headerAction.bIsClangCompiler = compileAction.bIsClangCompiler;
-				headerAction.bCanExecuteRemotely = compileAction.bCanExecuteRemotely;
-				headerAction.bCanExecuteInUBA = compileAction.bCanExecuteInUBA;
+				CreateSwiftBridgingHeaderAction(compileEnvironment, inputFiles, outputDir, moduleName, graph, compileResult);
 			}
 			// this is likely ignored, but the Compile action is the important one
 			return compileAction;
+		}
+
+		private Action CreateSwiftBridgingHeaderAction(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph, CPPOutput compileResult)
+		{
+			FileItem outputInteropHeader = GetBridgingHeader(moduleName, outputDir);
+
+			// obj-c bridging header settings
+			List<string> arguments = [];
+			foreach (FileItem sourceFile in inputFiles)
+			{
+				arguments.Add($"\"{sourceFile}\"");
+			}
+			GetSharedSwiftArguments(compileEnvironment, arguments, moduleName);
+
+			arguments.Add("-parse"); // this will allow it to generate the header without writing out any .o/executable
+			arguments.Add("-emit-objc-header");
+			arguments.Add($"-emit-objc-header-path \"{outputInteropHeader}\"");
+			arguments.Add("-parse-as-library");
+
+			//Arguments.Add("-enable-objc-interop");
+			//Arguments.Add("-cxx-interoperability-mode=default");
+			
+			// now make an action to export the swift code as a header Obj-C bridging
+			Action headerAction = graph.CreateAction(ActionType.Compile);
+			headerAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "swiftc");
+			headerAction.CommandArguments = String.Join(" ", arguments);
+			foreach (FileItem sourceFile in inputFiles)
+			{
+				headerAction.PrerequisiteItems.Add(sourceFile);
+			}
+			headerAction.ProducedItems.Add(outputInteropHeader);
+			// swiftc won't touch the output header if the generated content doesn't change, so always delete the output so that 
+			// the timestamp is correct (it must be newer than the input .swift file, or it will build over and over)
+			headerAction.DeleteItems.Add(outputInteropHeader);
+			compileResult.GeneratedHeaderFiles.Add(outputInteropHeader);
+			headerAction.CommandDescription = "Generate SwiftToCPP Header";
+			headerAction.StatusDescription = Path.GetFileName(outputInteropHeader.AbsolutePath);
+			UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(compileEnvironment.Platform);
+			if (archConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
+			{
+				string readableArch = archConfig.ConvertToReadableArchitecture(compileEnvironment.Architecture);
+				headerAction.CommandDescription += $" [{readableArch}]";
+			}
+
+			headerAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			headerAction.bIsClangCompiler = true;
+			headerAction.bCanExecuteRemotely = true;
+			headerAction.bCanExecuteInUBA = false;
+			return headerAction;
 		}
 
 		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)

@@ -2,6 +2,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - Not included directly
+
 #include "Apple/ApplePlatform.h"
 #include "GenericPlatform/GenericPlatform.h"
 #include <stddef.h> // for size_t and NULL in Non-Unity builds

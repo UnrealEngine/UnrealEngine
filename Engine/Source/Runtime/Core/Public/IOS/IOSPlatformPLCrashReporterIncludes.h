@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
 THIRD_PARTY_INCLUDES_START
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 #include "PLCrashReporter.h"

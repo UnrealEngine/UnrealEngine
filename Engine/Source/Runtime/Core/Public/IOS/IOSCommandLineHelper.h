@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// HEADER_UNIT_SKIP - Uses ApplicationCore's GSavedCommandLine, so only compiles inside ApplicationCore and Launch
+
 #pragma once
 
 #include "Apple/AppleStringUtils.h"

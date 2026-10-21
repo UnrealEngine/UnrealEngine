@@ -257,11 +257,19 @@ namespace UnrealBuildTool
 
 			Target.GlobalDefinitions.Add("GL_SILENCE_DEPRECATION=1");
 
+			if (Target.bIWYU)
+			{
+				IWYUToolChain.ValidateTarget(Target);
+				// IWYU always takes MacToolChain's local-SDK arguments, so the portable toolchain's module flags would be mixed in
+				Target.MacPlatform.bUsePortableToolchain = false;
+			}
+
 			Target.bUsePDBFiles = Target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(new ReadOnlyTargetRules(Target));
 			Target.bUsePDBFiles &= Target.MacPlatform.bUseDSYMFiles;
 
 			// we always deploy - the build machines need to be able to copy the files back, which needs the full bundle
-			Target.bDeployAfterCompile = true;
+			// (IWYU builds produce no binaries, so there is nothing to deploy)
+			Target.bDeployAfterCompile = !Target.bIWYU;
 
 			Target.bCheckSystemHeadersForModification = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 		}
@@ -466,7 +474,12 @@ namespace UnrealBuildTool
 				options |= ClangToolChainOptions.OutputDylib;
 			}
 
-			return new MacToolChain(Target, options, Logger);
+			MacToolChain toolChain = new(Target, options, Logger);
+			if (Target.bIWYU)
+			{
+				return new IWYUToolChain(Target, toolChain, Logger);
+			}
+			return toolChain;
 		}
 
 		/// <inheritdoc/>

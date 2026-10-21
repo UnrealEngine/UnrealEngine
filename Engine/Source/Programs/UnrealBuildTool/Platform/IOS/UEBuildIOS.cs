@@ -627,7 +627,8 @@ namespace UnrealBuildTool
 		{
 			base.ResetTarget(Target);
 			
-			Target.bDeployAfterCompile = true;
+			// (IWYU builds produce no binaries, so there is nothing to deploy)
+			Target.bDeployAfterCompile = !Target.bIWYU;
 
 			Target.IOSPlatform.ProjectSettings = ((IOSPlatform)GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
 
@@ -665,6 +666,13 @@ namespace UnrealBuildTool
 			}
 
 			Target.bCheckSystemHeadersForModification = false;
+
+			if (Target.bIWYU && Target.Platform == UnrealTargetPlatform.IOS)
+			{
+				IWYUToolChain.ValidateTarget(Target);
+				// IWYU always takes IOSToolChain's local-SDK arguments, so the portable toolchain's module flags would be mixed in
+				Target.IOSPlatform.bUsePortableToolchain = false;
+			}
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
@@ -1226,7 +1234,12 @@ namespace UnrealBuildTool
 		{
 			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(Target);
 			IOSProjectSettings projectSettings = ReadProjectSettings(Target.ProjectFile);
-			return new IOSToolChain(Target, projectSettings, options, Logger);
+			IOSToolChain toolChain = new(Target, projectSettings, options, Logger);
+			if (Target.bIWYU)
+			{
+				return new IWYUToolChain(Target, toolChain, Logger);
+			}
+			return toolChain;
 		}
 
 		/// <inheritdoc/>

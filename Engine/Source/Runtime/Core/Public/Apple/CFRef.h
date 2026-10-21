@@ -2,6 +2,8 @@
 
 #pragma once
 
+// HEADER_UNIT_SKIP - Needs the CoreFoundation (and, under __OBJC__, Foundation) types from its includer
+
 namespace UE4CFRef_Private
 {
 	template <class CFRefType>
