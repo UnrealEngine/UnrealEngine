@@ -509,6 +509,11 @@ public:
 	void RegisterChannelInterface(TUniquePtr<ISequencerChannelInterface>&& InInterface);
 
 	/**
+	 * Unregister a sequencer channel type that was registered with RegisterChannelInterface
+	 */
+	void UnregisterChannelInterface(FName ChannelTypeName);
+
+	/**
 	 * Find a sequencer channel for the specified channel type name
 	 */
 	ISequencerChannelInterface* FindChannelEditorInterface(FName ChannelTypeName) const;
@@ -640,6 +645,14 @@ void ISequencerModule::RegisterChannelInterface(TUniquePtr<ISequencerChannelInte
 	const FName ChannelTypeName = ChannelType::StaticStruct()->GetFName();
 	check(!ChannelToEditorInterfaceMap.Contains(ChannelTypeName));
 	ChannelToEditorInterfaceMap.Add(ChannelTypeName, MoveTemp(InInterface));
+}
+
+/**
+ * Unregister a sequencer channel type that was registered with RegisterChannelInterface
+ */
+inline void ISequencerModule::UnregisterChannelInterface(FName ChannelTypeName)
+{
+	ChannelToEditorInterfaceMap.Remove(ChannelTypeName);
 }
 
 /**
