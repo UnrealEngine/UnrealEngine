@@ -1229,7 +1229,7 @@ enum class ENiagaraScriptMiscUsageMask : uint16
 };
 
 /** Defines different usages for a niagara script. */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraCompileUsageStaticSwitch : uint8
 {
 	/** The script is called during the spawn phase. */
@@ -1245,7 +1245,7 @@ enum class ENiagaraCompileUsageStaticSwitch : uint8
 };
 
 /** Defines different execution contexts for a niagara script. */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraScriptContextStaticSwitch : uint8
 {
 	/** The script is called in a system context. */
@@ -1785,7 +1785,7 @@ struct TStructOpsTypeTraits<FNiagaraUserParameterBinding> : public TStructOpsTyp
 Controls the way that the width scale property affects animation trails. 
 Only used for Legacy Anim Trail support when converting from Cascade to Niagara.
 */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraLegacyTrailWidthMode : uint32
 {
 	FromCentre,
@@ -1932,7 +1932,7 @@ enum class ENiagaraSystemInstanceState : uint8
 	Num
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraFunctionDebugState : uint8
 {
 	NoDebug,
@@ -1997,7 +1997,7 @@ enum class ENiagaraResourceAccess : uint8
 	ReadWrite,
 };
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraConditionalOperator
 {
 	Equals,
