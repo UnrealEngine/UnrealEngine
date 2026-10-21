@@ -11,6 +11,7 @@
 #include "ChaosOutfitAsset/MakeOutfitNode.h"
 #include "ChaosOutfitAsset/MakeSizedOutfitNode.h"
 #include "ChaosOutfitAsset/MergeOutfitsNode.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetTerminalNode.h"
 #include "ChaosOutfitAsset/OutfitQueryNode.h"
 #include "ChaosOutfitAsset/SetOutfitClothCollectionNode.h"
@@ -18,6 +19,7 @@
 #include "ChaosOutfitAsset/SimulationOutfitVertexSpringConfigNode.h"
 #include "ChaosOutfitAsset/SizedOutfitSourceAnyType.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Dataflow/DataflowCategoryRegistry.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/DataflowNodeFactory.h"
@@ -79,6 +81,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			Private::RegisterAnyTypes();
 			Private::RegisterDataflowNodes();
+			UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("Cloth", UChaosOutfitAsset);
 		}
 
 		virtual void ShutdownModule() override
