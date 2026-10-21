@@ -359,8 +359,13 @@ TAutoConsoleVariable<bool> CVarDynamicWindPreferAsyncCompute(
 TAutoConsoleVariable<int32> CVarDynamicWindMode(
 	TEXT("DynamicWind.Mode"),
 	1,
-	TEXT("0 = parametric (legacy stylized cardinal animation, no force-based simulation)\n")
-	TEXT("1 = force-based wind (drag + integrator, supports per-instance forces)"),
+	TEXT("0 = parametric (stateless stylized cardinal animation; no bone state, per-instance tracks or forces)\n")
+	TEXT("1 = force-based wind (drag + integrator, supports per-instance forces)\n")
+	TEXT("Changes recreate render state, since the modes allocate different simulation state."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe
 );
 
@@ -782,6 +787,11 @@ bool IsDynamicWindOnAsyncCompute()
 
 }
 
+bool IsDynamicWindParametricMode()
+{
+	return CVarDynamicWindMode.GetValueOnAnyThread() <= 0;
+}
+
 int32 GDynamicWindMaxActiveInstances = 256;
 static FAutoConsoleVariableRef CVarDynamicWindMaxActiveInstances(
 	TEXT("DynamicWind.MaxActiveInstances"),
@@ -940,9 +950,22 @@ private:
 	class FExternalVolumesDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUMES");
 	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumesDim>;
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		// Torsion and external volumes only feed the integrator, which parametric mode doesn't run.
+		if (!PermutationVector.Get<FForceModeDim>())
+		{
+			PermutationVector.Set<FDirectionalTorsionDim>(false);
+			PermutationVector.Set<FExternalVolumesDim>(false);
+		}
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DynamicWindShouldCompilePermutation(Parameters);
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& RemapPermutation(PermutationVector) == PermutationVector;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1789,8 +1812,11 @@ void FDynamicWindTransformProvider::RegisterProxy(
 
 		// Allocate per-asset cardinal sim state: 8 directionality slices × NumBones.
 		// Tracks promoted from cardinal seed their first-frame state from this region.
-		SkeletonEntry.CardinalStateCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES * NumBonesInSkeleton;
-		SkeletonEntry.CardinalStateBase  = BoneStateAllocator.Allocate(SkeletonEntry.CardinalStateCount);
+		if (!IsDynamicWindParametricMode())
+		{
+			SkeletonEntry.CardinalStateCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES * NumBonesInSkeleton;
+			SkeletonEntry.CardinalStateBase  = BoneStateAllocator.Allocate(SkeletonEntry.CardinalStateCount);
+		}
 		SkeletonEntry.Data.CardinalStateBase = SkeletonEntry.CardinalStateBase;
 		SkeletonEntry.PendingLeafPathData = MoveTemp(PackedPathData);
 	}
@@ -3251,6 +3277,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	RebuildForceHistory(TimeSeconds);
 
+	const bool bForceMode = !IsDynamicWindParametricMode();
+
 	float WindSpeed = 0.0f;
 	float WindAmplitude = 0.0f;
 	WindResolver.Resolve(CurrentFrame, DeltaSeconds, WindParameters, WindSpeed, WindAmplitude);
@@ -3277,7 +3305,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ExternalVolumeFrames.Add({ &Volume, GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Volume.Texture, TEXT("DynamicWind.ExternalVolume"))) });
 	}
 
-	const bool bHasExternalOccupancy = ExternalOccupancyUints > 0u;
+	// Occupancy only feeds promotion culling, which needs a track pool to promote into.
+	const bool bHasExternalOccupancy = ExternalOccupancyUints > 0u && State.SlotPoolAllocator.GetMaxSize() > 0;
 
 	FRDGBufferRef ExternalOccupancyRDG = nullptr;
 
@@ -3676,7 +3705,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	const uint32 NumGroups = uint32(DispatchGroups.Num());
 	const bool bExternalVolumeCull = bHasExternalOccupancy && ExternalVolumes.Num() > 0;
-	const bool bRunCullAndReconcile = (NumPrimitives > 0 && (NumCullVolumes > 0 || bExternalVolumeCull));
+	const bool bRunCullAndReconcile = (NumTracks > 0 && NumPrimitives > 0 && (NumCullVolumes > 0 || bExternalVolumeCull));
 	const bool bRunCardinalPipeline = (NumGroups > 0);
 	const uint32 bCardinalCull = (bRunCardinalPipeline && Context.BatchAnimSlotUsageSRV) ? 1u : 0u;
 
@@ -4142,7 +4171,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	EmitPermutation.Set<FDynamicWindEmitTrackHeadersCS::FCardinalCullDim>(bCardinalCull != 0u);
 	TShaderMapRef<FDynamicWindEmitTrackHeadersCS> EmitShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), EmitPermutation);
 
-	if (bRunCardinalPipeline && BoneStateAllocator.GetMaxSize() > 0)
+	if (bRunCardinalPipeline)
 	{
 		FDynamicWindEmitTrackHeadersCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindEmitTrackHeadersCS::FParameters>();
 		PassParameters->TrackSlots          = GraphBuilder.CreateUAV(TrackSlotsRDG);
@@ -4245,9 +4274,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;
 
 			FDynamicWindIntegrateCS::FPermutationDomain Permutation;
-			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
+			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(bForceMode);
 			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumesDim>(ExternalVolumeCount > 0);
 			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0);
+			Permutation = FDynamicWindIntegrateCS::RemapPermutation(Permutation);
 
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
 			ClearUnusedGraphResources(IntegrateShader, PassParameters);
@@ -4289,8 +4319,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;
 
 			FDynamicWindConcatenateScatterCS::FPermutationDomain EvalPermutation;
-			EvalPermutation.Set<FDynamicWindConcatenateScatterCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
+			EvalPermutation.Set<FDynamicWindConcatenateScatterCS::FForceModeDim>(bForceMode);
 			TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), EvalPermutation);
+			ClearUnusedGraphResources(EvalShader, PassParameters);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("DynamicWind.ConcatenateScatter [Groups: %d]", DispatchGroups.Num()),
