@@ -857,9 +857,11 @@ namespace uba
 						retryEntryGuard.Execute();
 
 					MemoryMap map;
-					bool canBeFreed = false;
-					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, canBeFreed))
+					bool canBeFreed = rules.CanFreeRemoteInputMapping(fileName);
+					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, &process, canBeFreed))
 					{
+						if (process.m_gotExitMessage || process.IsCancelled() || process.HasExited()) // Not a bad cas file, the mapping is refused for processes that are done
+							return false;
 						if (!shouldRetry)
 							return false;
 						shouldRetry = false;
@@ -3273,6 +3275,42 @@ namespace uba
 			if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), {}, symbolsFile.data))
 				WriteBinFile(throwaway, symbolsFile, detoursSymbolsKey, KeyToString(StringKeyZero), DefaultAttributes());
 		}
+		return true;
+	}
+
+	bool SessionClient::CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringBuffer<> fileName;
+		reader.ReadString(fileName);
+		StringKey fileNameKey = reader.ReadStringKey();
+		UBA_ASSERT(fileNameKey != StringKeyZero);
+
+		auto wg = MakeGuard([&]() { writer.WriteU32(GetFileMappingSize()); });
+
+		if (process.IsCancelled())
+			return false;
+
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+		FileMappingEntry* entry = findIt != m_fileMappingTableLookup.end() ? &findIt->second : nullptr;
+		lookupLock.Leave();
+		if (entry)
+		{
+			SCOPED_FUTEX(entry->lock, entryLock);
+			if (entry->handled && entry->success && entry->memoryHandle.IsValid())
+			{
+				if (entry->canBeFreed)
+					RegisterUsedFileMapping(process, fileNameKey, *entry, fileName);
+				return true;
+			}
+		}
+
+		// A freed mapping has to be recreated from the cas file, the original file only exists on the host
+		TrackWorkScope tws(m_workManager, AsView(TC("CheckRemapping")), ColorWork);
+		tws.AddHint(fileName);
+		CreateFileResponse out;
+		if (!CreateFileForRead(out, tws, fileName, fileNameKey, process, *process.m_startInfo.rules))
+			return m_logger.Warning(TC("Failed to remap %s"), fileName.data);
 		return true;
 	}
 

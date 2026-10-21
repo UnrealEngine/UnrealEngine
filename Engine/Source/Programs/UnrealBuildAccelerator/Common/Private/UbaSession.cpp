@@ -762,6 +762,15 @@ namespace uba
 		return newSize;
 	}
 
+	void Session::RegisterUsedFileMapping(ProcessImpl& process, StringKey fileNameKey, FileMappingEntry& entry, StringView fileName)
+	{
+		// Helpers release a mapping as soon as no process holds it, so their memory is bounded by the inputs in use
+		ProcessImpl::UsedFileMapping usedFileMapping { m_runningRemote || process.m_startInfo.rules->CloseFileMappingAfterUse(fileName) };
+		SCOPED_FUTEX(process.m_usedFileMappingsLock, lock);
+		if (!process.m_hasExited && process.m_usedFileMappings.insert({fileNameKey, usedFileMapping}).second)
+			++entry.refCount;
+	}
+
 	bool Session::GetOrCreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed)
 	{
 		TimerScope ts(Stats().waitMmapFromFile);
@@ -776,13 +785,8 @@ namespace uba
 
 		auto updateRequestingProcess = [&]()
 			{
-				if (requestingProcess && entry.canBeFreed && !m_runningRemote)
-				{
-					ProcessImpl::UsedFileMapping usedFileMapping { requestingProcess->m_startInfo.rules->CloseFileMappingAfterUse(fileNameView) };
-					SCOPED_FUTEX(requestingProcess->m_usedFileMappingsLock, lock);
-					if (!requestingProcess->m_hasExited && requestingProcess->m_usedFileMappings.insert({fileNameKey, usedFileMapping}).second)
-						++entry.refCount;
-				}
+				if (requestingProcess && entry.canBeFreed)
+					RegisterUsedFileMapping(*requestingProcess, fileNameKey, entry, fileNameView);
 			};
 
 		SCOPED_FUTEX(entry.lock, entryLock);

@@ -1150,6 +1150,100 @@ namespace uba
 		return RunRemoteActionReportedOnce(logger, testRootDir, false);
 	}
 
+	struct SessionTestAccess
+	{
+		struct MappingState
+		{
+			bool exists = false;
+			bool mapped = false;
+			bool canBeFreed = false;
+			u16 refCount = 0;
+		};
+
+		static MappingState GetMappingState(Session& session, const StringKey& fileNameKey)
+		{
+			MappingState state;
+			SCOPED_FUTEX(session.m_fileMappingTableLookupLock, lookupLock);
+			auto findIt = session.m_fileMappingTableLookup.find(fileNameKey);
+			if (findIt == session.m_fileMappingTableLookup.end())
+				return state;
+			Session::FileMappingEntry& entry = findIt->second;
+			lookupLock.Leave();
+			SCOPED_FUTEX(entry.lock, entryLock);
+			state.exists = true;
+			state.mapped = entry.handled && entry.memoryHandle.IsValid();
+			state.canBeFreed = entry.canBeFreed;
+			state.refCount = entry.refCount;
+			return state;
+		}
+
+		static u64 GetMappingBufferUsed(Session& session)
+		{
+			return session.m_fileMappingBuffer.GetUsed();
+		}
+	};
+
+	// Helpers report a process as finished before they release its file mappings
+	static bool WaitForMappingRelease(LoggerWithWriter& logger, Session& session, const StringKey& fileNameKey)
+	{
+		u64 startTime = GetTime();
+		while (SessionTestAccess::GetMappingState(session, fileNameKey).refCount)
+		{
+			if (TimeToMs(GetTime() - startTime) > GetTimeoutTime())
+				return logger.Error(TC("File mapping was not released"));
+			Sleep(1);
+		}
+		return true;
+	}
+
+	static bool RunRemoteObjectInputMappingFreed(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const tchar* fileName)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<MaxPath> inputPath;
+				inputPath.Append(workingDir).Append(fileName);
+				{
+					FileAccessor file(logger, inputPath.data);
+					CHECK_TRUE(file.CreateWrite());
+					CHECK_TRUE(file.Write("012345", 6));
+					CHECK_TRUE(file.Close());
+				}
+				StringKey inputKey = CaseInsensitiveFs ? ToStringKeyLower(inputPath) : ToStringKey(inputPath);
+
+				StringBuffer<> arguments;
+				arguments.Append(TCV("read=")).Append(fileName).Append(TCV(",012345 read=")).Append(fileName).Append(TCV(",012345"));
+				auto runProcess = [&sessionServer](ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); };
+
+				u64 mappingBufferUsed = SessionTestAccess::GetMappingBufferUsed(sessionClient);
+
+				CHECK_TRUE(RunTestApp(logger, workingDir.data, runProcess, arguments.data));
+				CHECK_TRUE(WaitForMappingRelease(logger, sessionClient, inputKey));
+				SessionTestAccess::MappingState state = SessionTestAccess::GetMappingState(sessionClient, inputKey);
+				CHECK_TRUEF(state.exists, TC("%s has no mapping entry on the helper"), fileName);
+				CHECK_TRUEF(state.canBeFreed, TC("%s was not mapped as freeable on the helper"), fileName);
+				CHECK_TRUEF(!state.mapped, TC("%s mapping was not released after use"), fileName);
+
+				CHECK_TRUE(DeleteFileW(inputPath.data));
+				CHECK_TRUE(RunTestApp(logger, workingDir.data, runProcess, arguments.data));
+				CHECK_TRUE(WaitForMappingRelease(logger, sessionClient, inputKey));
+				CHECK_TRUEF(!SessionTestAccess::GetMappingState(sessionClient, inputKey).mapped, TC("%s recreated mapping was not released after use"), fileName);
+
+				CHECK_TRUEF(SessionTestAccess::GetMappingBufferUsed(sessionClient) == mappingBufferUsed, TC("%s was put in the permanent mapping buffer"), fileName);
+				return true;
+			});
+	}
+
+	UBA_TEST_IF(Session, ObjInputMappingFreedRemote, IsWindows) // Posix sessions read inputs from the cas files without mappings
+	{
+		return RunRemoteObjectInputMappingFreed(logger, testRootDir, TC("input.obj"));
+	}
+
+	UBA_TEST_IF(Session, OInputMappingFreedRemote, IsWindows)
+	{
+		return RunRemoteObjectInputMappingFreed(logger, testRootDir, TC("input.o"));
+	}
+
 	struct RunCreateVirtualFileTestData
 	{
 		bool remote = false;

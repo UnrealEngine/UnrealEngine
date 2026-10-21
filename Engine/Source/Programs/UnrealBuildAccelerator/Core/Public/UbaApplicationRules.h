@@ -212,6 +212,14 @@ namespace uba
 			return false;
 		}
 
+		// Return true if the memory mapping of an input file on a remote machine can be released when no process uses it.
+		// It is then recreated from the cas file on next use. Mappings that can't be released stay for the whole session
+		// in a buffer with fixed capacity
+		virtual bool CanFreeRemoteInputMapping(StringView fileName) const
+		{
+			return fileName.EndsWith(TCV(".obj")) || fileName.EndsWith(TCV(".o"));
+		}
+
 		// Files that can be written as placeholders if WritePlaceholders is enabled
 		virtual bool SupportsPlaceholder(StringView fileName) const
 		{

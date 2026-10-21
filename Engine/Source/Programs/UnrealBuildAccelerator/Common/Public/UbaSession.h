@@ -160,6 +160,7 @@ namespace uba
 		
 		struct MemoryMap { StringBuffer<128> name; u64 size = 0; };
 		struct FileMappingEntry;
+		void RegisterUsedFileMapping(ProcessImpl& process, StringKey fileNameKey, FileMappingEntry& entry, StringView fileName); // Caller holds entry.lock
 		bool GetOrCreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
 		bool GetOrCreateMemoryMapFromStorage(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
 		void ThreadGcFileMappings();
@@ -426,6 +427,7 @@ namespace uba
 
 		friend class ProcessImpl;
 		friend struct WrittenFile;
+		friend struct SessionTestAccess;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
