@@ -1503,7 +1503,9 @@ namespace UnrealBuildTool
 								// traced under it produces child spans that finish after their parent has finished.
 								lock (outTasks)
 								{
+#pragma warning disable CA2025 // The task takes ownership of the span, and is the only thing that disposes it
 									outTasks.Add(EndTimelineWhenWorkIsDone(targetTimelines[index], codeGenContexts[index], saveMakefileTask));
+#pragma warning restore CA2025
 								}
 							}, helperCount);
 

@@ -863,12 +863,14 @@ namespace EpicGames.Horde.Storage
 		{
 			LayerFlags layer = GetLayerFlag(layerId);
 
+			using SemaphoreSlim semaphore = new(1);
 			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using SemaphoreSlim semaphore = new(1);
 				ParallelBuzHashChunker chunker = new(pipeline, LeafChunkedDataNodeOptions.Default);
 
+#pragma warning disable CA2025 // The pipeline is disposed before the semaphore, and waits for its tasks
 				_ = pipeline.AddTask(token => EnumerateFilesToAddAsync(layer, files, semaphore, chunker.SourceWriter, token));
+#pragma warning restore CA2025
 				_ = pipeline.AddTask(chunker.OutputReader, (output, token) => RegisterChunksAsync(output, layer, semaphore, token));
 
 				await pipeline.WaitForCompletionAsync();
@@ -1594,7 +1596,9 @@ namespace EpicGames.Horde.Storage
 
 				if (options.Progress != null)
 				{
+#pragma warning disable CA2025 // The pipeline is disposed before the reader and writer, and waits for its tasks
 					_ = pipeline.AddTask(ctx => DirectoryNodeExtract.UpdateStatsAsync(batchReader, outputWriter, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
+#pragma warning restore CA2025
 				}
 
 				await pipeline.WaitForCompletionAsync();
@@ -2073,16 +2077,18 @@ namespace EpicGames.Horde.Storage
 			filter ??= new FileFilter(FileFilterType.Include);
 
 			byte[] buffer = new byte[2 * 1024 * 1024];
+			using SemaphoreSlim semaphore = new(1);
 			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using SemaphoreSlim semaphore = new(1);
 				ParallelBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 
 				ChannelWithRefCount<DirectoryState> dirsToScan = Channel.CreateUnbounded<DirectoryState>().WithRefCount();
 				await dirsToScan.Writer.WriteAsync(_rootDirState, cancellationToken);
 				dirsToScan.OnComplete += () => chunker.SourceWriter.Complete();
 
+#pragma warning disable CA2025 // The pipeline is disposed before the semaphore, and waits for its tasks
 				_ = pipeline.AddTasks(16, token => FindFilesToReconcileAsync(filter, dirsToScan, layer, semaphore, chunker, token));
+#pragma warning restore CA2025
 				_ = pipeline.AddTask(chunker.OutputReader, (output, token) => RegisterChunksAsync(output, layer, semaphore, token));
 
 				await pipeline.WaitForCompletionAsync();

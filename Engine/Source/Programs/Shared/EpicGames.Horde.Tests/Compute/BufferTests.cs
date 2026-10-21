@@ -116,7 +116,9 @@ namespace EpicGames.Horde.Tests.Compute
 			producerSocket.AttachSendBuffer(ChannelId, producerBuffer);
 
 			byte[] input = RandomNumberGenerator.GetBytes(Length);
+#pragma warning disable CA2025 // Awaited once the consumer has read everything; if the consumer throws, the test has already failed
 			Task producerTask = RunProducerAsync(producerBuffer, input);
+#pragma warning restore CA2025
 
 			using ComputeBufferReader consumerBufferReader = consumerBuffer.CreateReader();
 

@@ -257,17 +257,17 @@ namespace EpicGames.Horde.Storage.Nodes
 			int numWriteTasks = options.NumWriteTasks ?? Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
 			int maxBatchSize = options.MaxBatchSize ?? BatchChunkReader.DefaultMaxBatchSize;
 
+			using BatchOutputWriter outputWriter = new(logger);
+			outputWriter.VerifyOutput = options.VerifyOutput;
+			outputWriter.VerboseOutput = options.VerboseOutput;
+
+			using BatchChunkReader chunkReader = new(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };
+			chunkReader.VerifyHashes = options.VerifyOutput;
+
+			logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks, {MaxBatchSize} max batch size", numReadTasks, numDecodeTasks, numWriteTasks, chunkReader.MaxBatchSize);
+
 			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using BatchOutputWriter outputWriter = new(logger);
-				outputWriter.VerifyOutput = options.VerifyOutput;
-				outputWriter.VerboseOutput = options.VerboseOutput;
-
-				using BatchChunkReader chunkReader = new(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };
-				chunkReader.VerifyHashes = options.VerifyOutput;
-
-				logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks, {MaxBatchSize} max batch size", numReadTasks, numDecodeTasks, numWriteTasks, chunkReader.MaxBatchSize);
-
 				Channel<ChunkReadRequest> blobRequests = Channel.CreateBounded<ChunkReadRequest>(new BoundedChannelOptions(chunkReader.MinQueueLength * 2));
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, blobRequests.Writer, options, logger, ctx));
 
@@ -278,7 +278,9 @@ namespace EpicGames.Horde.Storage.Nodes
 
 				if (options.Progress != null)
 				{
+#pragma warning disable CA2025 // The pipeline is disposed before the reader and writer, and waits for its tasks
 					_ = pipeline.AddTask(ctx => UpdateStatsAsync(chunkReader, outputWriter, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
+#pragma warning restore CA2025
 				}
 
 				await pipeline.WaitForCompletionAsync();

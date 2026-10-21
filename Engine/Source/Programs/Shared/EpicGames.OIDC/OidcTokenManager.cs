@@ -497,7 +497,9 @@ namespace EpicGames.OIDC
 
 							try
 							{
+#pragma warning disable CA2025 // On a timeout the task is left running on purpose: GetContext can't be cancelled, so disposing the listener is what ends it
 								Task<LoginResult> processHttpTask = ProcessHttpRequestAsync(http, loginState, oidcClient, tokenSource.Token);
+#pragma warning restore CA2025
 								Task finishedTask = await Task.WhenAny(Task.Delay(_loginTimeout, cancellationToken), processHttpTask);
 								if (finishedTask == processHttpTask)
 								{
