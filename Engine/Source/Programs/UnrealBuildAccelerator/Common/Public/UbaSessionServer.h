@@ -45,6 +45,7 @@ namespace uba
 		bool IsRemoteExecutionDisabled();
 		void ReenableRemoteExecution();
 		bool DisableRemoteExecutionOnAgent(const tchar* agentName);
+		bool IsAgentConnected(const tchar* agentName);
 
 		// This can be used to set a custom cas key based on a file and its inputs. Can be used for non-deterministic outputs to still be able to use cached cas content on clients
 		// For example, when a pch is built on the host we can use all the input involved to create the pch and use that as the cas key for the resulting huge file

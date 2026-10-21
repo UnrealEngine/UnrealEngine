@@ -766,6 +766,11 @@ extern "C"
 		return server->DisableRemoteExecutionOnAgent(agentName);
 	}
 
+	bool SessionServer_IsAgentConnected(uba::SessionServer* server, const uba::tchar* agentName)
+	{
+		return server->IsAgentConnected(agentName);
+	}
+
 	void SessionServer_Destroy(uba::SessionServer* server)
 	{
 		if (server)
@@ -1009,6 +1014,11 @@ extern "C"
 	void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
 	{
 		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform, outCrossArchAndPlatform);
+	}
+
+	void Scheduler_GetProcessWeightRemainingRemotely(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		scheduler->GetProcessWeightRemainingRemotely(outTotal, outCrossArchitecture, outCrossPlatform, outCrossArchAndPlatform);
 	}
 
 	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)

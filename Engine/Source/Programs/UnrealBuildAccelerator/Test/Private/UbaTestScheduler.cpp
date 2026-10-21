@@ -38,6 +38,7 @@ namespace uba
 
 		// Read after Stop, where the shutdown check has run
 		static u64 GetLeakedMemGroupProcessCounts(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetLeakedProcessCounts(); }
+		static SchedulerStats& Stats(Scheduler& scheduler) { return scheduler.m_stats; }
 
 		class ReturningProcess final : public Process
 		{
@@ -171,6 +172,8 @@ namespace uba
 			CHECK_TRUE(scheduler.m_activeRacingProcessWeight == 0.0f);
 			CHECK_TRUE(scheduler.m_stats.runningLocalCount == 0);
 			CHECK_TRUE(scheduler.m_stats.runningRemoteCount == 0);
+			CHECK_TRUE(scheduler.m_stats.runningLocalWeight == 0.0f);
+			CHECK_TRUE(scheduler.m_stats.runningRemoteWeight == 0.0f);
 			CHECK_TRUE(scheduler.m_updateThreadWakeup.IsSet(0));
 			scheduler.m_updateThreadWakeup.Set(); // Restore the auto-reset wakeup consumed by the check.
 
@@ -185,6 +188,54 @@ namespace uba
 			scheduler.Stop();
 			CHECK_TRUE(completionCount == 1);
 			CHECK_TRUE(scheduler.m_finishedProcesses == 1);
+			return true;
+		}
+
+		static bool RunWeightReturnsToZero(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, bool remote)
+		{
+			SchedulerCreateInfo info(session);
+			info.maxLocalProcessors = remote ? 0 : 2;
+			info.memWatchdog = false;
+			// Declared first: the scheduler's destructor can still call the finished callback
+			constexpr u32 ProcessCount = 3;
+			Event done(EventResetType_Manual);
+			Atomic<u32> finished = 0;
+			Scheduler scheduler(info);
+
+			ProcessStartInfo processInfo;
+			processInfo.application = GetSystemApplication();
+			processInfo.arguments = GetSystemArguments();
+			processInfo.workingDir = workingDir;
+
+			scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle&) { if (++finished == ProcessCount) done.Set(); });
+			for (u32 i = 0; i != ProcessCount; ++i)
+			{
+				EnqueueProcessInfo epi(processInfo);
+				epi.weight = 2.0f;
+				epi.canExecuteRemotely = remote;
+				scheduler.EnqueueProcess(epi);
+			}
+
+			float total, crossArchitecture, crossPlatform, crossArchAndPlatform;
+			scheduler.GetProcessWeightRemainingRemotely(total, crossArchitecture, crossPlatform, crossArchAndPlatform);
+			CHECK_TRUE(total == (remote ? 6.0f : 0.0f));
+
+			scheduler.Start();
+			if (!done.IsSet(60'000))
+			{
+				scheduler.Cancel();
+				return logger.Error(TC("Weighted processes did not finish (%u of %u)"), u32(finished), ProcessCount);
+			}
+
+			scheduler.GetProcessWeightRemainingRemotely(total, crossArchitecture, crossPlatform, crossArchAndPlatform);
+			CHECK_TRUE(total == 0.0f);
+			CHECK_TRUE(scheduler.m_stats.runningLocalCount == 0 && scheduler.m_stats.runningRemoteCount == 0);
+			CHECK_TRUE(scheduler.m_stats.runningLocalWeight == 0.0f);
+			CHECK_TRUE(scheduler.m_stats.runningRemoteWeight == 0.0f);
+
+			if (remote)
+				session.GetServer().DisconnectClients();
+			scheduler.Stop();
 			return true;
 		}
 
@@ -443,6 +494,77 @@ namespace uba
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
 			{ return SchedulerTestAccess::RunReturnedRace(logger, session, workingDir, SchedulerTestAccess::Overlapping); });
+	}
+
+	UBA_TEST(Scheduler, RemainingRemoteWeightAfterRemoteRun)
+	{
+		return RunRemote(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunWeightReturnsToZero(logger, session, workingDir, true); });
+	}
+
+	UBA_TEST(Scheduler, RunningWeightAfterLocalRun)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunWeightReturnsToZero(logger, session, workingDir, false); });
+	}
+
+	UBA_TEST(Scheduler, RemainingRemoteWeight)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				SchedulerCreateInfo info(session);
+				Scheduler scheduler(info);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = GetSystemApplication();
+				processInfo.workingDir = workingDir;
+				processInfo.arguments = GetSystemArguments();
+
+				EnqueueProcessInfo ready(processInfo);
+				ready.weight = 2.0f;
+				u32 readyIndex = scheduler.EnqueueProcess(ready);
+
+				EnqueueProcessInfo blocked(processInfo);
+				blocked.weight = 3.0f;
+				blocked.dependencies = &readyIndex;
+				blocked.dependencyCount = 1;
+				scheduler.EnqueueProcess(blocked);
+
+				EnqueueProcessInfo localOnly(processInfo);
+				localOnly.weight = 5.0f;
+				localOnly.canExecuteRemotely = false;
+				scheduler.EnqueueProcess(localOnly);
+
+				EnqueueProcessInfo crossPlatform(processInfo);
+				crossPlatform.weight = 7.0f;
+				crossPlatform.canCrossPlatform = true;
+				scheduler.EnqueueProcess(crossPlatform);
+
+				float total, crossArchitecture, crossPlatformWeight, crossArchAndPlatform;
+				scheduler.GetProcessWeightThatCanRunRemotelyNow(total, crossArchitecture, crossPlatformWeight, crossArchAndPlatform);
+				CHECK_TRUE(total == 9.0f);
+				CHECK_TRUE(crossPlatformWeight == 7.0f);
+
+				scheduler.GetProcessWeightRemainingRemotely(total, crossArchitecture, crossPlatformWeight, crossArchAndPlatform);
+				CHECK_TRUE(total == 12.0f);
+				CHECK_TRUE(crossPlatformWeight == 7.0f);
+				CHECK_TRUE(crossArchitecture == 0.0f);
+				CHECK_TRUE(crossArchAndPlatform == 0.0f);
+
+				// Float residue and negative weights read as zero
+				CHECK_TRUE(SchedulerTestAccess::Stats(scheduler).pendingRemoteCrossArchCount == 0);
+				SchedulerTestAccess::Stats(scheduler).pendingRemoteCrossArchWeight = 2.4e-7f;
+				SchedulerTestAccess::Stats(scheduler).readyRemoteCrossPlatformWeight = -0.5f;
+				scheduler.GetProcessWeightRemainingRemotely(total, crossArchitecture, crossPlatformWeight, crossArchAndPlatform);
+				CHECK_TRUE(crossArchitecture == 0.0f);
+				CHECK_TRUE(crossPlatformWeight == 0.0f);
+				CHECK_TRUE(total == 5.0f);
+
+				session.DisableRemoteExecution();
+				scheduler.GetProcessWeightRemainingRemotely(total, crossArchitecture, crossPlatformWeight, crossArchAndPlatform);
+				CHECK_TRUE(total == 0.0f);
+				return true;
+			});
 	}
 
 	UBA_TEST(Scheduler, Local)

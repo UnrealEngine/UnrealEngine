@@ -1140,6 +1140,21 @@ namespace uba
 			}, clientProcessFinished);
 	}
 
+	UBA_TEST(Session, AgentConnected)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<128> agentName; // The client reports the computer name when none is set
+				CHECK_TRUE(GetComputerNameW(agentName));
+				for (u32 i = 0; i != 500 && !sessionServer.IsAgentConnected(agentName.data); ++i)
+					Sleep(10);
+				CHECK_TRUEF(sessionServer.IsAgentConnected(agentName.data), TC("Helper %s not reported as connected"), agentName.data);
+				CHECK_TRUE(!sessionServer.IsAgentConnected(TC("NoSuchAgent")));
+				return true;
+			});
+	}
+
 	UBA_TEST(Session, RemoteActionReportedOnceWithReuse)
 	{
 		return RunRemoteActionReportedOnce(logger, testRootDir, true);

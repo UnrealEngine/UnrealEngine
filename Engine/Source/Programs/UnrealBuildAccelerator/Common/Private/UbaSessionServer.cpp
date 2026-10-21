@@ -742,6 +742,17 @@ namespace uba
 		return false;
 	}
 
+	bool SessionServer::IsAgentConnected(const tchar* agentName)
+	{
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+		for (auto s : m_clientSessions)
+		{
+			if (s->connected && s->name == agentName)
+				return true;
+		}
+		return false;
+	}
+
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)
 	{
 		if (!m_customCasKeysEnabled)

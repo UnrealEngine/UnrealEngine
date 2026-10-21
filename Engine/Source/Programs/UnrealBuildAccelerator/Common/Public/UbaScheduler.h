@@ -159,9 +159,12 @@ namespace uba
 		CacheClient& GetCacheClient(u32 index) { return *m_cacheClients[index]; }
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
+		bool IsForceRemote() const { return m_forceRemote; }
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
 		// outCrossArchAndPlatform is the subset that can do both at once, and each of the three figures above includes it.
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
+		// Remote-capable work not finished: ready, pending and running on helpers. Running work counts under the kind of helper it runs on. All 0 once remote execution is disabled.
+		void GetProcessWeightRemainingRemotely(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 
 	private:
 		struct CacheFetchInfo;
