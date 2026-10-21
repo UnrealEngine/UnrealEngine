@@ -155,6 +155,14 @@ public:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<const UObject>> ExtensionData;
 	
+	/**
+	 * Assets collected from the user data of the Skeletal Meshes. The user data only holds soft references.
+	 * Done to keep alive the AnimBPs referenced by the animation slots of UCustomizableObjectInstanceUserData.
+	 * TODO: Ad-hoc fix, remove once the assets collected from the user data are owned by the generated resources.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<const UObject>> UserDataAssets;
+
 	/** If check, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UPROPERTY(EditAnywhere, Category = UpdateOptions)
 	bool bKeepOwnershipOfGeneratedResources = true;

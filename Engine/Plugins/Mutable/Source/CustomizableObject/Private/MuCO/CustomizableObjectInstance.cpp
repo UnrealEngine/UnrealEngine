@@ -32,6 +32,7 @@
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectExternalAssetCollector.h"
+#include "MuCO/CustomizableObjectUserDataAssetCollector.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
@@ -126,6 +127,7 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 	Materials.Empty();
 	Textures.Empty();
 	ExtensionData.Empty();
+	UserDataAssets.Empty();
 	
 	CommittedDescriptor = {};
 	CommittedDescriptorHash = {};
@@ -1659,6 +1661,37 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			check(Component->SkeletalMesh);
 			StreamableMesh->InitMutableStreamingData(Context->LiveInstance, Context->MutableSystem, *Component->SkeletalMesh);
 		}
+	}
+
+	// The user data only holds soft references to its assets, keep the loaded ones alive with the instance.
+	// TODO: Ad-hoc fix, remove once the assets collected from the user data are owned by the generated resources.
+	{
+		TArray<FSoftObjectPath> UserDataAssetPaths;
+		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& Pair : SkeletalMeshes)
+		{
+			if (const TArray<UAssetUserData*>* AssetUserDataArray = Pair.Value ? Pair.Value->GetAssetUserDataArray() : nullptr)
+			{
+				for (const UAssetUserData* AssetUserData : *AssetUserDataArray)
+				{
+					if (const ICustomizableObjectUserDataAssetCollector* AssetCollector = Cast<ICustomizableObjectUserDataAssetCollector>(AssetUserData))
+					{
+						AssetCollector->CollectAssets(UserDataAssetPaths);
+					}
+				}
+			}
+		}
+
+		TArray<TObjectPtr<const UObject>> NewUserDataAssets;
+		for (const FSoftObjectPath& AssetPath : UserDataAssetPaths)
+		{
+			if (const UObject* Asset = AssetPath.ResolveObject())
+			{
+				NewUserDataAssets.AddUnique(Asset);
+			}
+		}
+
+		// Assigned once resolved so the assets of the previous update are kept alive until now.
+		UserDataAssets = MoveTemp(NewUserDataAssets);
 	}
 
 	return true;
