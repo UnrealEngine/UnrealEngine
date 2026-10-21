@@ -1054,6 +1054,32 @@ bool FNiagaraTypeDefinition::IsDataInterface()const
 	return ClassStruct ? ClassStruct->IsChildOf(UNiagaraDataInterface::StaticClass()) : false;
 }
 
+FNiagaraTypeDefinition FNiagaraTypeDefinition::GetHalfVariant(const FNiagaraTypeDefinition& InType)
+{
+	if (InType == GetFloatDef())
+	{
+		return GetHalfDef();
+	}
+	if (InType == GetVec2Def())
+	{
+		return GetHalfVec2Def();
+	}
+	if (InType == GetVec3Def() || InType == GetPositionDef())
+	{
+		return GetHalfVec3Def();
+	}
+	if (InType == GetVec4Def() || InType == GetColorDef() || InType == GetQuatDef())
+	{
+		return GetHalfVec4Def();
+	}
+	return FNiagaraTypeDefinition();
+}
+
+bool FNiagaraTypeDefinition::IsHalfType(const FNiagaraTypeDefinition& InType)
+{
+	return InType == GetHalfDef() || InType == GetHalfVec2Def() || InType == GetHalfVec3Def() || InType == GetHalfVec4Def();
+}
+
 void FNiagaraTypeDefinition::Init()
 {
 	static auto* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));

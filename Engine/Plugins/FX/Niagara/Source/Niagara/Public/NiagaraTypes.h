@@ -1075,6 +1075,15 @@ public:
 	static const FNiagaraTypeDefinition& GetHalfVec3Def() { return HalfVec3Def; }
 	static const FNiagaraTypeDefinition& GetHalfVec4Def() { return HalfVec4Def; }
 
+	/**
+	Returns the half precision counterpart of a float based type, or an invalid type when the type has none.
+	Must keep in sync with FNiagaraDataSetAccessorTypeInfo.
+	*/
+	[[nodiscard]] static NIAGARA_API FNiagaraTypeDefinition GetHalfVariant(const FNiagaraTypeDefinition& InType);
+
+	/** Returns true for any of the half precision types. */
+	[[nodiscard]] static NIAGARA_API bool IsHalfType(const FNiagaraTypeDefinition& InType);
+
 	template<typename T>
 	static const FNiagaraTypeDefinition& Get();
 
