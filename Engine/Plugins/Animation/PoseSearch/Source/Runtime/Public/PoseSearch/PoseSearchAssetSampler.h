@@ -46,8 +46,9 @@ struct FAnimationAssetSampler
 	// sequence limits when Time is less than zero or greater than the sequence length.
 	POSESEARCH_API FTransform ExtractRootTransform(float Time) const;
 	
-	// Populates FAnimNotifyContext from the animation asset at Time
-	POSESEARCH_API void ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext) const;
+	// Populates PreAllocatedNotifyContext with the notifies active in a window of size Interval centered on Time. Composites with their own
+	// notifies contribute only those (as montages do), ignoring the ones of their segments; composites without notifies inherit the segments ones
+	POSESEARCH_API void ExtractAnimNotifyContext(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, float Interval = ExtractionInterval) const;
 	// Extracts notify states present in the animation asset at Time
 	POSESEARCH_API void ExtractAnimNotifyStates(float Time, FAnimNotifyContext& PreAllocatedNotifyContext, const TFunction<bool(UAnimNotifyState*)>& ProcessAnimNotifyState) const;
 	// Extracts notify events present in the animation asset at Time
@@ -76,7 +77,7 @@ protected:
 	TArray<FTransform> AccumulatedRootTransform;
 
 	const float ExtrapolationSampleTime = 1.f / 30.f;
-	const float ExtractionInterval = 1.0f / 120.0f;
+	static constexpr float ExtractionInterval = 1.0f / 120.0f;
 
 	bool bEnforceCompressedDataSampling = true;
 #if WITH_EDITOR	
