@@ -230,6 +230,9 @@ public:
 
 	// [InterfaceMetadata]
 	static UE_API const FName MD_CannotImplementInterfaceInBlueprint;
+
+	/** If true, no message nodes are generated for the interface's functions */
+	static UE_API const FName MD_CannotGenerateMessageNodes;
 	static UE_API const FName MD_ProhibitedInterfaces;
 
 	/** Keywords used when searching for functions */

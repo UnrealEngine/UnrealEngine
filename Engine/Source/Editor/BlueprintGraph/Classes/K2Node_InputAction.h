@@ -77,6 +77,10 @@ class UK2Node_InputAction : public UK2Node, public IK2Node_EventNodeInterface
 
 	//~ Begin IK2Node_EventNodeInterface Interface.
 	UE_API virtual TSharedPtr<FEdGraphSchemaAction> GetEventNodeAction(const FText& ActionCategory) override;
+	UE_API virtual FString GetReferenceFamily() const override;
+	UE_API virtual FString GetReferenceIdentity() const override;
+	UE_API virtual bool InitializeFromReferenceIdentity(const FString& Identity, FString& OutError) override;
+	UE_API virtual FString CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const override;
 	//~ End IK2Node_EventNodeInterface Interface.
 
 	/** Get the 'pressed' input pin */

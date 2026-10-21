@@ -71,6 +71,9 @@ class UK2Node_AddComponent : public UK2Node_CallFunction
 	BLUEPRINTGRAPH_API void AllocateDefaultPinsWithoutExposedVariables();
 	BLUEPRINTGRAPH_API void AllocatePinsForExposedVariables();
 
+	/** The template name pin, or null on a node whose pins have not been allocated (GetTemplateNamePinChecked asserts instead). */
+	BLUEPRINTGRAPH_API UEdGraphPin* GetTemplateNamePin() const;
+
 	UEdGraphPin* GetTemplateNamePinChecked() const
 	{
 		UEdGraphPin* FoundPin = GetTemplateNamePin();
@@ -106,11 +109,6 @@ protected:
 	//~ End UK2Node_CallFunction interface
 
 private: 
-	UEdGraphPin* GetTemplateNamePin() const
-	{
-		return FindPin(TEXT("TemplateName"));
-	}
-
 	UClass* GetSpawnedType() const;	
 
 	static const FName NAME_RelativeTransform;

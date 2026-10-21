@@ -26,6 +26,12 @@
 
 #include "K2Node_MacroInstance.generated.h"
 
+namespace UE::BlueprintGraph
+{
+	/** The package path of the engine's standard macro library, the one library whose macros get their own icons. */
+	inline constexpr const TCHAR* StandardMacrosLibraryPath = TEXT("/Engine/EditorBlueprintResources/StandardMacros");
+}
+
 class FArchive;
 class UBlueprint;
 class UObject;

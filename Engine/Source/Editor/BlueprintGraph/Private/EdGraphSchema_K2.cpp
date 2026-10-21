@@ -223,6 +223,7 @@ const FName FBlueprintMetadata::MD_AllowPrivateAccess(TEXT("AllowPrivateAccess")
 const FName FBlueprintMetadata::MD_ExposeFunctionCategories(TEXT("ExposeFunctionCategories"));
 
 const FName FBlueprintMetadata::MD_CannotImplementInterfaceInBlueprint(TEXT("CannotImplementInterfaceInBlueprint"));
+const FName FBlueprintMetadata::MD_CannotGenerateMessageNodes(TEXT("CannotGenerateMessageNodes"));
 const FName FBlueprintMetadata::MD_ProhibitedInterfaces(TEXT("ProhibitedInterfaces"));
 
 const FName FBlueprintMetadata::MD_FunctionKeywords(TEXT("Keywords"));

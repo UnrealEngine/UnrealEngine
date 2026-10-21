@@ -30,6 +30,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectVersion.h"
 
+#include "K2NodeReferenceIdentity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAxisKeyEvent)
 
 struct FLinearColor;
@@ -63,6 +65,64 @@ void UK2Node_InputAxisKeyEvent::Initialize(const FKey InAxisKey)
 {
 	AxisKey = InAxisKey;
 	CustomFunctionName = FName(*FString::Printf(TEXT("InpAxisKeyEvt_%s_%s"), *AxisKey.ToString(), *GetName()));
+}
+
+FString UK2Node_InputAxisKeyEvent::GetReferenceFamily() const
+{
+	return TEXT("InputAxisKey|");
+}
+
+FString UK2Node_InputAxisKeyEvent::GetReferenceIdentity() const
+{
+	return !AxisKey.GetFName().IsNone() ? GetReferenceFamily() + AxisKey.GetFName().ToString() : FString();
+}
+
+bool UK2Node_InputAxisKeyEvent::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	const FString Canonical = CanonicalizeReferenceIdentity(Identity, OutError);
+	if (Canonical.IsEmpty())
+	{
+		return false;
+	}
+	Initialize(FKey(FName(*Canonical.Mid(GetReferenceFamily().Len()))));
+	return true;
+}
+
+FString UK2Node_InputAxisKeyEvent::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	FString Value;
+	if (!UE::BlueprintGraph::Private::RemoveReferenceFamily(GetReferenceFamily(), Identity, Value, OutError) || !UE::BlueprintGraph::Private::CheckReferenceNameLength(Value, OutError))
+	{
+		return FString();
+	}
+	const FKey Key{ FName(*Value) };
+	if (!Key.IsValid())
+	{
+		OutError = FString::Printf(TEXT("\"%s\" names no input key."), *Value);
+		return FString();
+	}
+	FString WhyNot;
+	if (!IsOfferedKey(Key, WhyNot))
+	{
+		OutError = UE::BlueprintGraph::Private::UnofferedKeyError(Key, GetReferenceFamily(), WhyNot);
+		return FString();
+	}
+	return GetReferenceFamily() + Key.GetFName().ToString();
+}
+
+bool UK2Node_InputAxisKeyEvent::IsOfferedKey(const FKey& Key, FString& OutWhyNot) const
+{
+	if (!Key.IsBindableInBlueprints())
+	{
+		OutWhyNot = TEXT("is not bindable in Blueprints");
+		return false;
+	}
+	if (!Key.IsAxis1D())
+	{
+		OutWhyNot = TEXT("is not a 1D axis");
+		return false;
+	}
+	return true;
 }
 
 FText UK2Node_InputAxisKeyEvent::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -169,9 +229,10 @@ void UK2Node_InputAxisKeyEvent::GetMenuActions(FBlueprintActionDatabaseRegistrar
 	// corresponding to that asset)
 	if (ActionRegistrar.IsOpenForRegistration(ActionKey))
 	{
+		FString WhyNot;
 		for (const FKey& Key : AllKeys)
 		{
-			if (!Key.IsBindableInBlueprints() || !Key.IsAxis1D())
+			if (!IsOfferedKey(Key, WhyNot))
 			{
 				continue;
 			}

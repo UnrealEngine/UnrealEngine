@@ -70,6 +70,12 @@ public:
 
 	void OnBlueprintClassModified(UBlueprint* TargetBlueprint);
 
+	/** The name of the property that holds which output pins are shown. */
+	static FName GetShowPinForPropertiesPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UK2Node_GetClassDefaults, ShowPinForProperties);
+	}
+
 protected:
 	/**
 	 * Finds and returns the class input pin.

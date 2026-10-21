@@ -41,9 +41,27 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Blueprint/UserWidget.h"
 
+#include "K2NodeReferenceIdentity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAction)
 
 #define LOCTEXT_NAMESPACE "K2Node_InputAction"
+
+namespace UE::BlueprintGraph::Private
+{
+	// The action mappings the palette lists. Deprecated mappings stay off it while deprecation warnings are on.
+	static TArray<FName> GetOfferedActionNames()
+	{
+		const UInputSettings* Settings = GetDefault<UInputSettings>();
+		TArray<FName> ActionNames;
+		Settings->GetActionNames(ActionNames);
+		if (Settings->bEnabledLegacyMappingDeprecationWarnings)
+		{
+			ActionNames.RemoveAll([Settings](const FName ActionName) { return Settings->IsActionMappingDeprecated(ActionName); });
+		}
+		return ActionNames;
+	}
+}
 
 UK2Node_InputAction::UK2Node_InputAction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -281,9 +299,6 @@ void UK2Node_InputAction::ExpandNode(FKismetCompilerContext& CompilerContext, UE
 
 void UK2Node_InputAction::GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
 {
-	TArray<FName> ActionNames;
-	GetDefault<UInputSettings>()->GetActionNames(ActionNames);
-
 	auto CustomizeInputNodeLambda = [](UEdGraphNode* NewNode, bool bIsTemplateNode, FName ActionName)
 	{
 		UK2Node_InputAction* InputNode = CastChecked<UK2Node_InputAction>(NewNode);
@@ -314,16 +329,8 @@ void UK2Node_InputAction::GetMenuActions(FBlueprintActionDatabaseRegistrar& Acti
 			UE::Editor::Input::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
 		}
 
-		const UInputSettings* Settings = GetDefault<UInputSettings>();
-
-		for (const FName& ActionName : ActionNames)
+		for (const FName& ActionName : UE::BlueprintGraph::Private::GetOfferedActionNames())
 		{
-			// Don't show any deprecated axis mappings in the BP action menu
-			if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(ActionName))
-			{
-				continue;
-			}
-			
 			UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
 			check(NodeSpawner != nullptr);
 
@@ -357,6 +364,47 @@ TSharedPtr<FEdGraphSchemaAction> UK2Node_InputAction::GetEventNodeAction(const F
 	TSharedPtr<FEdGraphSchemaAction_K2InputAction> EventNodeAction = MakeShareable(new FEdGraphSchemaAction_K2InputAction(ActionCategory, GetNodeTitle(ENodeTitleType::EditableTitle), GetTooltipText(), 0));
 	EventNodeAction->NodeTemplate = this;
 	return EventNodeAction;
+}
+
+FString UK2Node_InputAction::GetReferenceFamily() const
+{
+	return TEXT("InputAction|");
+}
+
+FString UK2Node_InputAction::GetReferenceIdentity() const
+{
+	return InputActionName.IsNone() ? FString() : GetReferenceFamily() + InputActionName.ToString();
+}
+
+bool UK2Node_InputAction::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	const FString Canonical = CanonicalizeReferenceIdentity(Identity, OutError);
+	if (Canonical.IsEmpty())
+	{
+		return false;
+	}
+	InputActionName = FName(*Canonical.Mid(GetReferenceFamily().Len()));
+	return true;
+}
+
+FString UK2Node_InputAction::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	FString Value;
+	if (!UE::BlueprintGraph::Private::RemoveReferenceFamily(GetReferenceFamily(), Identity, Value, OutError) || !UE::BlueprintGraph::Private::CheckReferenceNameLength(Value, OutError))
+	{
+		return FString();
+	}
+	if (FName(*Value).IsNone())
+	{
+		OutError = FString::Printf(TEXT("\"%s\" names no input action."), *Identity);
+		return FString();
+	}
+	FName ActionName;
+	if (!UE::BlueprintGraph::Private::FindOfferedMappingName(UE::BlueprintGraph::Private::GetOfferedActionNames(), Value, TEXT("action"), ActionName, OutError))
+	{
+		return FString();
+	}
+	return GetReferenceFamily() + ActionName.ToString();
 }
 
 #undef LOCTEXT_NAMESPACE

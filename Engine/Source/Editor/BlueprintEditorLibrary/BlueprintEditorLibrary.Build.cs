@@ -21,9 +21,12 @@ public class BlueprintEditorLibrary : ModuleRules
 			{
 				"AnimGraph",
 				"CoreUObject",
+				"EditorSubsystem",
 				"Engine",
+				"InputCore",
 				"Json",
 				"JsonUtilities",
+				"Projects",
 				"UnrealEd",
 			}
 		);

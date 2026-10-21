@@ -286,6 +286,11 @@ void UK2Node_AddComponent::ValidateNodeDuringCompilation(FCompilerResultsLog& Me
 	}
 }
 
+UEdGraphPin* UK2Node_AddComponent::GetTemplateNamePin() const
+{
+	return FindPin(TEXT("TemplateName"));
+}
+
 UActorComponent* UK2Node_AddComponent::GetTemplateFromNode() const
 {
 	UBlueprint* BlueprintObj = GetBlueprint();

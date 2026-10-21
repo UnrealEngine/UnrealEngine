@@ -30,9 +30,27 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectVersion.h"
 
+#include "K2NodeReferenceIdentity.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAxisEvent)
 
 #define LOCTEXT_NAMESPACE "K2Node_InputAxisEvent"
+
+namespace UE::BlueprintGraph::Private
+{
+	// The axis mappings the palette lists. Deprecated mappings stay off it while deprecation warnings are on.
+	static TArray<FName> GetOfferedAxisNames()
+	{
+		const UInputSettings* Settings = GetDefault<UInputSettings>();
+		TArray<FName> AxisNames;
+		Settings->GetAxisNames(AxisNames);
+		if (Settings->bEnabledLegacyMappingDeprecationWarnings)
+		{
+			AxisNames.RemoveAll([Settings](const FName AxisName) { return Settings->IsActionMappingDeprecated(AxisName); });
+		}
+		return AxisNames;
+	}
+}
 
 UK2Node_InputAxisEvent::UK2Node_InputAxisEvent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -72,6 +90,47 @@ void UK2Node_InputAxisEvent::Initialize(const FName AxisName)
 {
 	InputAxisName = AxisName;
 	CustomFunctionName = FName( *FString::Printf(TEXT("InpAxisEvt_%s_%s"), *InputAxisName.ToString(), *GetName()));
+}
+
+FString UK2Node_InputAxisEvent::GetReferenceFamily() const
+{
+	return TEXT("InputAxis|");
+}
+
+FString UK2Node_InputAxisEvent::GetReferenceIdentity() const
+{
+	return InputAxisName.IsNone() ? FString() : GetReferenceFamily() + InputAxisName.ToString();
+}
+
+bool UK2Node_InputAxisEvent::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	const FString Canonical = CanonicalizeReferenceIdentity(Identity, OutError);
+	if (Canonical.IsEmpty())
+	{
+		return false;
+	}
+	Initialize(FName(*Canonical.Mid(GetReferenceFamily().Len())));
+	return true;
+}
+
+FString UK2Node_InputAxisEvent::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	FString Value;
+	if (!UE::BlueprintGraph::Private::RemoveReferenceFamily(GetReferenceFamily(), Identity, Value, OutError) || !UE::BlueprintGraph::Private::CheckReferenceNameLength(Value, OutError))
+	{
+		return FString();
+	}
+	if (FName(*Value).IsNone())
+	{
+		OutError = FString::Printf(TEXT("\"%s\" names no input axis."), *Identity);
+		return FString();
+	}
+	FName AxisName;
+	if (!UE::BlueprintGraph::Private::FindOfferedMappingName(UE::BlueprintGraph::Private::GetOfferedAxisNames(), Value, TEXT("axis"), AxisName, OutError))
+	{
+		return FString();
+	}
+	return GetReferenceFamily() + AxisName.ToString();
 }
 
 FText UK2Node_InputAxisEvent::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -188,9 +247,6 @@ FEdGraphNodeDeprecationResponse UK2Node_InputAxisEvent::GetDeprecationResponse(E
 
 void UK2Node_InputAxisEvent::GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
 {
-	TArray<FName> AxisNames;
-	GetDefault<UInputSettings>()->GetAxisNames(AxisNames);
-
 	auto CustomizeInputNodeLambda = [](UEdGraphNode* NewNode, bool bIsTemplateNode, FName AxisName)
 	{
 		UK2Node_InputAxisEvent* InputNode = CastChecked<UK2Node_InputAxisEvent>(NewNode);
@@ -221,16 +277,8 @@ void UK2Node_InputAxisEvent::GetMenuActions(FBlueprintActionDatabaseRegistrar& A
 			UE::Editor::Input::OnActionAxisMappingsChanged.AddStatic(RefreshClassActions);
 		}
 
-		const UInputSettings* Settings = GetDefault<UInputSettings>();
-		
-		for (const FName& AxisName : AxisNames)
+		for (const FName& AxisName : UE::BlueprintGraph::Private::GetOfferedAxisNames())
 		{
-			// Don't show any deprecated axis mappings in the BP action menu
-			if (Settings->bEnabledLegacyMappingDeprecationWarnings && Settings->IsActionMappingDeprecated(AxisName))
-			{
-				continue;
-			}
-			
 			UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(GetClass());
 			check(NodeSpawner != nullptr);
 

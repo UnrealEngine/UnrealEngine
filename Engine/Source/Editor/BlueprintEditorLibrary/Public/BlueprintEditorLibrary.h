@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Components/ActorComponent.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -214,8 +215,9 @@ public:
 	 * Lists all non-event functions visible on this Blueprint: locally defined function
 	 * graphs, overridable parent-class functions, and functions declared on interfaces
 	 * (both explicitly implemented and inherited through a natively-implemented interface).
-	 * Each entry carries an is_implemented flag indicating whether a function graph for
-	 * that name exists on the Blueprint.
+	 * An event-shaped function that a parent Blueprint implemented as a function graph is
+	 * listed here, not in ListEvents. Each entry carries an is_implemented flag indicating
+	 * whether a function graph for that name exists on the Blueprint.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API TArray<FBlueprintFunctionInfo> ListFunctions(UBlueprint* Blueprint);
@@ -998,6 +1000,75 @@ public:
 	static FBlueprintGraphPin FindConditionPin(const UK2Node_IfThenElse* Node);
 
 	/// end UK2Node_IfThenElse extension/script methods
+
+	/**
+	 * Spells a pin type in words, e.g. "Integer", "Vector Structure", "Array of Actor Object Reference".
+	 * PinTypeFromText reads the same words back.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString PinTypeToText(const FEdGraphPinType& PinType);
+
+	/** Reads a pin type spelled by PinTypeToText. Returns false for an unknown or malformed spelling. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API bool PinTypeFromText(const FString& Text, FEdGraphPinType& OutPinType);
+
+	/** The type reference of Node, e.g. "KismetSystemLibrary.PrintString", "set self.Health", "|Timeline" or, for an entry point, "entry self.ReceiveBeginPlay". Empty for an unresolved node. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString GetNodeReference(UEdGraphNode* Node);
+
+	/** The instance name of a timeline or add-component node; empty for every other node. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString GetNodeAnchorName(UEdGraphNode* Node);
+
+	/**
+	 * Palette text or a reference, matched without regard to case or spaces against the displayed menu names,
+	 * category paths and keywords. Every match is returned, with its text as the editor displays it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query);
+
+	/**
+	 * Every function and event visible on Blueprint, one entry each: locally defined functions and custom events, overridable inherited
+	 * functions and events, and interface functions and events. Each carries the reference that calls it (CallReference, for
+	 * CreateNodeFromReference), the identity that implements it (EntryReference, for CreateEntryPoint), whether it is implemented and
+	 * whether as an event node or a function graph. It covers what ListFunctions and ListEvents cover together.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintFunctionReference> ListFunctionReferences(UBlueprint* Blueprint);
+
+	/** Where a reference appears in the palette, for describing it to a person. Empty when it has no palette entry. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> GetPaletteEntriesForReference(UEdGraph* Graph, const FString& Reference);
+
+	/**
+	 * Creates the node that Reference names, such as "KismetSystemLibrary.PrintString", "set self.Health" or "cast Pawn", at Location.
+	 * Declarations are not created here: "|Timeline" and "|AddComponent" take AddTimeline and AddComponentNode, and every reference
+	 * GetNodeReference spells with "entry" (events, input events, function entry nodes) takes CreateEntryPoint.
+	 * Returns null for a malformed, unresolved or declaration reference.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* CreateNodeFromReference(UEdGraph* Graph, const FString& Reference, FVector2D Location);
+
+	/**
+	 * Creates the entry point that Identity names, such as "entry self.ReceiveBeginPlay", "entry Custom|Fire" or "entry Key|Ctrl+F5". The
+	 * leading "entry " is optional, so GetNodeReference(Node) round-trips. A key event spells its modifiers before the key, in the order
+	 * Ctrl, Alt, Shift, Cmd.
+	 * An inherited or interface function becomes an event node, which needs an event graph, or an override function graph, whichever the
+	 * engine requires. The result is the event node or the new graph's function entry node. An override graph ignores Graph and Location;
+	 * any graph of the Blueprint will do.
+	 * It never creates a new function: use AddFunctionGraph for that. An entry point the Blueprint already implements is an error, except
+	 * for a disabled placeholder event, which is replaced. Returns null when the identity names no entry point.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* CreateEntryPoint(UEdGraph* Graph, const FString& Identity, FVector2D Location);
+
+	/** Declares a timeline named Name and places its node. Only event graphs of Blueprints that support timelines accept one; returns null otherwise or when the name is taken. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* AddTimeline(UEdGraph* EventGraph, const FString& Name, FVector2D Location);
+
+	/** Places an add-component node for ComponentClass in a graph of an actor Blueprint, creating its component template. Returns null for a Blueprint that is not an actor. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* AddComponentNode(UEdGraph* Graph, TSubclassOf<UActorComponent> ComponentClass, FVector2D Location);
 };
 
 #undef UE_API

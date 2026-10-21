@@ -10,6 +10,7 @@ namespace UnrealBuildTool.Rules
 	        
             PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"BlueprintEditorLibrary",
 					"BlueprintGraph",
                     "Core",
 					"CoreUObject",

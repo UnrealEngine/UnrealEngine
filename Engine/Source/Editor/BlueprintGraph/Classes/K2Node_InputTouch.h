@@ -64,6 +64,10 @@ class UK2Node_InputTouch : public UK2Node, public IK2Node_EventNodeInterface
 
 	//~ Begin IK2Node_EventNodeInterface Interface.
 	virtual TSharedPtr<FEdGraphSchemaAction> GetEventNodeAction(const FText& ActionCategory) override;
+	virtual FString GetReferenceFamily() const override;
+	virtual FString GetReferenceIdentity() const override;
+	virtual bool InitializeFromReferenceIdentity(const FString& Identity, FString& OutError) override;
+	virtual FString CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const override;
 	//~ End IK2Node_EventNodeInterface Interface.
 
 	BLUEPRINTGRAPH_API static UEnum* GetTouchIndexEnum();
