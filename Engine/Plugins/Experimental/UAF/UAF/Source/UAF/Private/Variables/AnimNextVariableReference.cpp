@@ -7,6 +7,7 @@
 #include "Async/UniqueLock.h"
 #include "Templates/TypeHash.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -65,8 +66,6 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 	check(InObject && InName != NAME_None);
 	FGuid Guid;
 #if WITH_EDITOR
-	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(InName), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *InName.ToString());
-
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InName, InObject);
 	if (!Guid.IsValid())
 	{
@@ -98,7 +97,6 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGui
 	
 #if WITH_EDITORONLY_DATA 
 	check(Name != NAME_None	|| InGuid.IsValid());
-	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 #else
 	check(Name != NAME_None);
 #endif // WITH_EDITORONLY_DATA

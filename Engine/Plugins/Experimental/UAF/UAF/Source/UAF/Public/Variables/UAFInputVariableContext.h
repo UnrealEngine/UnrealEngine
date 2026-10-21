@@ -8,6 +8,7 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 class UUAFRigVMAsset;
 struct FAnimNextParamType;
@@ -143,6 +144,16 @@ struct FUAFInputVariableContext : public FGCObject, public TSharedFromThis<FUAFI
 	// Flips the write buffers and copies pending external writes into the live values.
 	// Called once per tick by the consuming module before evaluation reads.
 	UAF_API void FlushDirtyInputs();
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Writes straight into an Input variable's live (already flushed) storage, so the value is visible to the evaluation currently in progress rather than the next one.
+	// Debug tooling only - backs variable overrides, re-applied every tick from the top of Run Anim
+	UAF_API EPropertyBagResult DebugOverrideVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue);
+
+	// Enumerates the Input variables of every registered provider, paired with the asset that declares them.
+	// Input variables live here rather than in the instance's variable containers, so this is the only way debug tooling can resolve one by name.
+	UAF_API void DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&)> InFunction) const;
+#endif
 
 	// FGCObject interface
 	UAF_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

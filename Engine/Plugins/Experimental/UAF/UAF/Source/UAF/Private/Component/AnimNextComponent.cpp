@@ -6,6 +6,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Component/SkinnedMeshComponentExtensions.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Debug/UAFVariableOverrides.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
@@ -664,6 +665,124 @@ EPropertyBagResult UUAFComponent::ReadVariableInternal(const FUAFOutputVariableR
 {
 	return SystemReference.ReadVariable(InVariable, InType, InFunction);
 }
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult UUAFComponent::DebugGetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const
+{
+	check(IsInGameThread());
+	return SystemReference.DebugGetVariableAnyScope(InVariable, InType, OutValue);
+}
+
+bool UUAFComponent::SetVariableOverride(FStringView InPropertyPath, FStringView InValue, FString& OutError)
+{
+	check(IsInGameThread());
+
+	const FAnimNextModuleInstance* Instance = SystemReference.Ptr.Get();
+	if (Instance == nullptr)
+	{
+		// Paths and types are resolved against the running system, so there is nothing to match against before one exists
+		OutError = TEXT("No system is running on this component");
+		return false;
+	}
+
+	const bool bWasAllocated = VariableOverrides.IsValid();
+	if (!bWasAllocated)
+	{
+		VariableOverrides = MakeUnique<UE::UAF::Debug::FUAFVariableOverrides>();
+	}
+
+	if (!VariableOverrides->SetOverride(*Instance, InPropertyPath, InValue, OutError))
+	{
+		// Do not leave storage behind for a call that recorded nothing
+		if (!bWasAllocated)
+		{
+			VariableOverrides.Reset();
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool UUAFComponent::ClearVariableOverride(FStringView InPropertyPath)
+{
+	check(IsInGameThread());
+
+	if (!VariableOverrides.IsValid())
+	{
+		return false;
+	}
+
+	// Passing the instance lets the override put the variable's pre-override value back. Null when
+	// nothing is running, in which case there is nothing to restore into.
+	const bool bCleared = VariableOverrides->ClearOverride(InPropertyPath, SystemReference.Ptr.Get());
+	if (VariableOverrides->IsEmpty())
+	{
+		VariableOverrides.Reset();
+	}
+
+	return bCleared;
+}
+
+void UUAFComponent::ClearVariableOverrides()
+{
+	check(IsInGameThread());
+
+	if (VariableOverrides.IsValid())
+	{
+		// Restore before dropping the storage, otherwise the last applied value just persists
+		VariableOverrides->ClearAllOverrides(SystemReference.Ptr.Get());
+		VariableOverrides.Reset();
+	}
+}
+
+bool UUAFComponent::HasVariableOverrides() const
+{
+	return VariableOverrides.IsValid() && !VariableOverrides->IsEmpty();
+}
+
+void UUAFComponent::ForEachVariableOverride(TFunctionRef<void(const FAnimNextVariableReference&, EUAFVariableScope, const FString&)> InFunction) const
+{
+	if (VariableOverrides.IsValid())
+	{
+		VariableOverrides->ForEachOverride(InFunction);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides(const FUAFAssetInstance& InInstance, UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const
+{
+	// Null on every component nobody is debugging, which is the case this has to stay cheap for
+	if (VariableOverrides.IsValid())
+	{
+		VariableOverrides->ApplyOverrides(InInstance, InPhase);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const
+{
+	if (const FAnimNextModuleInstance* Instance = SystemReference.Ptr.Get())
+	{
+		ApplyVariableOverrides(*Instance, InPhase);
+	}
+}
+
+void UUAFComponent::ApplyVariableOverrides() const
+{
+	ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase::InputScope);
+	ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase::InstanceScopes);
+}
+
+void UUAFComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UUAFComponent* This = CastChecked<UUAFComponent>(InThis);
+	if (This->VariableOverrides.IsValid())
+	{
+		This->VariableOverrides->AddReferencedObjects(Collector);
+	}
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 
 void UUAFComponent::Activate(bool bReset)
 {

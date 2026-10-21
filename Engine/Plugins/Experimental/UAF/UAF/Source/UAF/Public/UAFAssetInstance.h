@@ -10,6 +10,7 @@
 #include "RewindDebugger/UAFTrace.h"
 #include "Templates/SubScriptStructOf.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #include "UAFAssetInstance.generated.h"
 
@@ -145,6 +146,20 @@ struct FUAFAssetInstance
 		return Variables.SetVariable(InVariable, InType, InNewValue);
 	}
 
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Sets a variable's value whatever its declared scope - including Input Scope.  For VariableOverrides system debugging only
+	EPropertyBagResult DebugSetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
+	{
+		return Variables.DebugSetVariableAnyScope(InVariable, InType, InNewValue);
+	}
+
+	// Enumerates every variable visible on this instance with the asset or struct declaring it and its declared scope.
+	// Covers Input, which lives in the root input variable context rather than in this instance's containers.  For VariableOverrides system debugging only
+	void DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&, EUAFVariableScope)> InFunction) const
+	{
+		Variables.DebugForEachVariable(InFunction);
+	}
+#endif
 	// Initializes a standalone instance whose variables are the properties of InStruct, with no asset and
 	// no host, for something that wants variables to bind against without a UAF asset behind it. Only
 	// valid on an instance that has not been initialized from an asset.

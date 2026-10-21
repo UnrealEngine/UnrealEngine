@@ -12,6 +12,7 @@
 #include "Module/TaskRunLocation.h"
 #include "Variables/UAFInputVariableReference.h"
 #include "Variables/UAFOutputVariableReference.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #include "AnimNextComponent.generated.h"
 
@@ -22,6 +23,11 @@ struct FInstancedPropertyBag;
 namespace UE::Workspace
 {
 	class IWorkspaceViewportController;
+}
+
+namespace UE::UAF::Debug
+{
+	struct FUAFVariableOverrides;
 }
 
 struct FAnimNextComponentInstanceData;
@@ -98,6 +104,9 @@ class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapt
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+#endif
 
 	// ISystemOutputAdapter interface
 	virtual FInputData GetInputData() const override;
@@ -206,6 +215,47 @@ public:
 
 	// Read a bone-transform label's current world-space transform off the live system output pose. GT-safe. False if the system isn't live or the label can't resolve this frame.
 	UAF_API bool GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& InBinding, FTransform& OutWorldTransform) const;
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Returns the current value of a variable regardless of scope, for variable debugging features in editor
+	// Debug tooling only. Game thread, outside the system's update.
+	// @param    InVariable         The variable to read
+	// @param    InType             The type to read as (compatible types convert)
+	// @param    OutValue           Correctly sized buffer to receive the value
+	// @return see EPropertyBagResult
+	UAF_API EPropertyBagResult DebugGetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const;
+#endif
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Variable debug overrides: values registered here will overwrite variable values every update
+	// Driven by the UAF.SetOverrideVariable console commands and by the editor's Variable Watch
+	// Records an override, replacing any already held for the same variable.
+	// @param    InPropertyPath     Variable name, optionally qualified as Asset.Variable
+	// @param    InValue            The value as text, in the form the property editor exports
+	// @param    OutError           Set when the call fails, for the caller to report
+	// @return true if the override was recorded
+	UAF_API bool SetVariableOverride(FStringView InPropertyPath, FStringView InValue, FString& OutError);
+
+	// Drops the override for a variable, letting it evaluate normally again.
+	// @return true if an override matched InPropertyPath
+	UAF_API bool ClearVariableOverride(FStringView InPropertyPath);
+
+	UAF_API void ClearVariableOverrides();
+
+	UAF_API bool HasVariableOverrides() const;
+
+	// Enumerates the current overrides as (variable, scope, value text)
+	UAF_API void ForEachVariableOverride(TFunctionRef<void(const FAnimNextVariableReference&, EUAFVariableScope, const FString&)> InFunction) const;
+
+	// Applies the overrides belonging to InPhase into the supplied instance.
+	UAF_API void ApplyVariableOverrides(const FUAFAssetInstance& InInstance, UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const;
+
+	// Applies the overrides belonging to InPhase into this component's own running system. For callers that hold only the component.
+	UAF_API void ApplyVariableOverrides(UE::UAF::Debug::EVariableOverrideApplyPhase InPhase) const;
+
+	// Applies every override, regardless of phase, into this component's own running system.
+	UAF_API void ApplyVariableOverrides() const;
+#endif
 
 	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
 	UFUNCTION(BlueprintCallable, Category = "UAF")
@@ -427,6 +477,12 @@ private:
 	// Root input variable context for systems run by this component. Kept across system
 	// swaps so externally-written Input values survive; destroyed with the component.
 	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Debug variable overrides, created by the first SetVariableOverride and released by the
+	// call that empties them. Null on every component nobody is debugging.
+	TUniquePtr<UE::UAF::Debug::FUAFVariableOverrides> VariableOverrides;
+#endif
 
 	// Cached mapping between publicly exposed FValueBundle variables and their currently bound actor-components
 	UPROPERTY(transient)

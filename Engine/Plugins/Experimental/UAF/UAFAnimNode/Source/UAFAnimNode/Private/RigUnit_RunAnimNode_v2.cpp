@@ -16,6 +16,7 @@
 #include "ObjectTrace.h"
 #include "Graph/VirtualValueBundle_ValueBundle.h"
 #include "UAF/AnimNodeCore/UAFAnimStructDebugProperties.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode_v2)
 
@@ -44,7 +45,17 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
-	
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Internal and Local overrides are written right before running anim nodes.
+	// note: this means effects of those overrides during the system rigvm update may not be visible (eg where one internal variable affects the computation of another),
+	//       and changes to those variables during the anim node update will not be prevented.
+	if (const UUAFComponent* OverrideHost = Cast<UUAFComponent>(ModuleContextData.GetObject()))
+	{
+		OverrideHost->ApplyVariableOverrides(ModuleInstance, UE::UAF::Debug::EVariableOverrideApplyPhase::InstanceScopes);
+	}
+#endif
+
 	if (!AnimNode.IsValid())
 	{
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected."));

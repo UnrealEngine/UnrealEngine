@@ -707,7 +707,18 @@ void FSystemReference::RunInitialTickInEditor() const
 		}
 	}
 }
-#endif
+#endif // WITH_EDITOR
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult FSystemReference::DebugGetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const
+{
+	if (IsValid())
+	{
+		return Ptr->GetVariable(InVariable, InType, OutValue);
+	}
+	return EPropertyBagResult::PropertyNotFound;
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 
 bool FSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const
 {

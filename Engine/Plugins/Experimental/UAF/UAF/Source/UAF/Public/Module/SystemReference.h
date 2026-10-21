@@ -7,6 +7,7 @@
 #include "Module/TaskRunLocation.h"
 #include "StructUtils/StructView.h"
 #include "Subsystems/EngineSubsystem.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 #include "SystemReference.generated.h"
 
 #define UE_API UAF_API
@@ -301,6 +302,11 @@ private:
 	// Runs a linearized version of the initial tick of the system to support generating an output pose for editor worlds that dont tick
 	// Should be called only from the game thread
 	UE_API void RunInitialTickInEditor() const;
+#endif
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Gets a variable's current value, whatever its declared scope Should be called only from the game thread, outside the system's update.
+	UE_API EPropertyBagResult DebugGetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutValue) const;
 #endif
 
 private:
