@@ -338,6 +338,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void SetTransformProvider(class UTransformProviderData* InTransformProvider);
 
+	/**
+	 * Call when the transform provider's state changes. Sends the change to the renderer, and recreates the render state
+	 * when the provider became enabled or disabled since the scene proxy was created.
+	 */
+	ENGINE_API void MarkTransformProviderDirty();
+
 	/** Marks animation-derived instance bounds dirty and schedules their render-thread update. */
 	ENGINE_API void MarkAnimationBoundsDirty();
 
@@ -470,6 +476,9 @@ private:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> CreateInstanceDataProxyGPUOnly() const;
 
 	FInstanceDataManager InstanceDataManager;
+
+	/** Whether the transform provider was enabled when the scene proxy was last created. */
+	bool bProxyBuiltWithEnabledProvider = false;
 
 	struct FBoneAttachmentSocketRef
 	{

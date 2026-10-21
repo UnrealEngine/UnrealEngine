@@ -260,7 +260,7 @@ bool FAnimSequenceTransformProviderMirrorBoundsTest::RunTest(const FString& Para
 		Instance->SequenceSlots.GetData(0).OppositeMirrorBounds.IsPending());
 	Instance->bEnablePoseMirroring = false;
 
-	Instance->BuildSequenceSlotBounds();
+	Instance->RebuildSequenceSlotSummary();
 	TestTrue(TEXT("Instance bounds exclude the opposite variant without pose mirroring"), IsBox(Instance->SequenceBoundsUnion, PrimaryBox));
 
 	// With a resolvable table again, only pose mirroring decides whether the opposite variant is tracked.
@@ -337,6 +337,45 @@ bool FAnimSequenceTransformProviderSlotTombstoneTest::RunTest(const FString& Par
 	Instance->RebuildSnapshotDerivedState();
 	TestTrue(TEXT("Re-declaring an authored entry reactivates its slot"), Instance->IsSequenceSlotActive(2) && !Instance->SequenceSlots.GetData(2).bUserAllocated);
 	TestFalse(TEXT("Re-declaring leaves the released slot a tombstone"), Instance->IsSequenceSlotActive(1));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTransformProviderEnableStateTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.EnableState",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTransformProviderEnableStateTest::RunTest(const FString& Parameters)
+{
+	UInstancedSkinnedMeshComponent* Owner = NewObject<UInstancedSkinnedMeshComponent>();
+	UAnimSequenceTransformProviderDataInstance* Instance = NewObject<UAnimSequenceTransformProviderDataInstance>(Owner);
+	Instance->SkinnedAsset = UE::AnimSequenceTransformProvider::Tests::MakeMirrorableMesh();
+	Instance->Layers = { FAnimSequenceTransformProviderLayer() };
+
+	// Slot 0 declares a sequence, slot 1 is an authored empty declaration.
+	Instance->Sequences.SetNum(2);
+	Instance->Sequences[0].Sequence = NewObject<UAnimSequence>();
+	Instance->RebuildSnapshotDerivedState();
+	TestTrue(TEXT("Both declarations are active"), Instance->IsSequenceSlotActive(0) && Instance->IsSequenceSlotActive(1));
+	TestFalse(TEXT("Disabled without tracks"), Instance->IsEnabled());
+
+	const int32 Track = Instance->AllocateTrack();
+	TestNotEqual(TEXT("Track allocates"), Track, int32(INDEX_NONE));
+	TestFalse(TEXT("An empty active declaration disables"), Instance->IsEnabled());
+
+	Instance->Sequences[1].Sequence = NewObject<UAnimSequence>();
+	Instance->RebuildSnapshotDerivedState();
+	TestTrue(TEXT("Enabled once every active declaration has a sequence"), Instance->IsEnabled());
+
+	Instance->Sequences[1].Sequence = nullptr;
+	Instance->RebuildSnapshotDerivedState();
+	TestFalse(TEXT("Emptying a declaration disables again"), Instance->IsEnabled());
+
+	Instance->DeallocateTrack(Track);
+	Instance->Sequences[1].Sequence = NewObject<UAnimSequence>();
+	Instance->RebuildSnapshotDerivedState();
+	TestTrue(TEXT("Released tracks keep the pool, so the instance stays enabled"), Instance->IsEnabled());
 
 	return true;
 }

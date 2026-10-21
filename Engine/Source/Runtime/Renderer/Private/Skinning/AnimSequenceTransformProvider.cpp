@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimSequenceTransformProvider.h"
+#include "AnimSequenceTransformProviderBoundsDispatch.h"
 #include "Animation/AnimBoneCompressionCodec.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceBoundsShapes.h"
@@ -601,9 +602,10 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 				TargetSkeleton,
 				false);
 
+			const bool bLockRootBone = MeshBoneIndex == 0 && RootMotionMode == EAnimSequenceRootMotionMode::RefPose;
 			if (MeshBoneIndex == 0)
 			{
-				Mode = RootMotionMode == EAnimSequenceRootMotionMode::RefPose
+				Mode = bLockRootBone
 					? EBoneTranslationRetargetingMode::Skeleton
 					: EBoneTranslationRetargetingMode::Animation;
 			}
@@ -615,11 +617,10 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 				case EBoneTranslationRetargetingMode::Animation:
 					break;
 				case EBoneTranslationRetargetingMode::Skeleton:
-					Transform.SetTranslation(FVector3f(MeshRefTransform.GetTranslation()));
-					if (MeshBoneIndex == 0 && RootMotionMode == EAnimSequenceRootMotionMode::RefPose)
-					{
-						Transform.SetRotation(FQuat4f(MeshRefTransform.GetRotation()));
-					}
+					// A locked root takes the whole mesh reference root, like the CPU root lock; the shader returns it as is.
+					Transform = bLockRootBone
+						? FTransform3f(MeshRefTransform)
+						: FTransform3f(FQuat4f::Identity, FVector3f(MeshRefTransform.GetTranslation()));
 					break;
 				case EBoneTranslationRetargetingMode::AnimationScaled:
 				{
@@ -3301,7 +3302,6 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		uint32 ResultCount = 0;
 		uint32 GroupSize = 0;
 		uint32 InstancesPerGroup = 0;
-		uint32 NumGroups = 0;
 	};
 	TMap<uint32, FBucketInfo> BucketInfo;
 	uint32 TotalRequestCount = 0;
@@ -3361,9 +3361,6 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		}
 
 		Info.InstancesPerGroup = FMath::Min(Info.GroupSize / NumDenseBones, MaxInstancesPerGroup);
-		Info.NumGroups = FMath::DivideAndRoundUp(Info.ResultCount, Info.InstancesPerGroup);
-		checkf(Info.NumGroups <= static_cast<uint32>(GRHIMaxDispatchThreadGroupsPerDimension.X),
-			TEXT("AnimSequenceTransformProvider bounds dispatch needs %u groups"), Info.NumGroups);
 
 		uint32 BucketRequestIndex = 0;
 		for (const FBoundsDispatchRequest& Request : Bucket.Value)
@@ -3393,6 +3390,9 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 
 	GraphBuilder.QueueBufferUpload(AllRequestBuffer, Upload, TotalRequestCount * sizeof(UE::HLSL::FBoundsRequest), ERDGInitialDataFlags::NoCopy);
 
+	// Many fits can become ready in the same frame, so a bucket can need more thread groups than one dispatch allows.
+	const uint32 MaxGroupsPerDispatch = static_cast<uint32>(GRHIMaxDispatchThreadGroupsPerDimension.X);
+
 	for (const auto& Bucket : Buckets)
 	{
 		const uint32 NumDenseBones = Bucket.Key;
@@ -3402,29 +3402,34 @@ void FAnimSequenceTransformProvider::AddBoundsDispatch(
 		Permutation.Set<FEvaluateBoundsCS::FBonesPerGroupDim>(Info.GroupSize);
 		Permutation.Set<FEvaluateBoundsCS::FHalfPrecisionDim>(bHalfPrecisionSequences);
 		TShaderMapRef<FEvaluateBoundsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
+		FRDGBufferUAVRef SequenceBoundsUAV = GraphBuilder.CreateUAV(BoundsSequenceBuffer);
 
-		FEvaluateBoundsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FEvaluateBoundsCS::FParameters>();
-		Parameters->NumBoundsRequests = Info.ResultCount;
-		Parameters->RequestBaseOffset = Info.RequestOffset;
-		Parameters->ResultBaseOffset = Info.ResultOffset;
-		Parameters->NumInstancesPerGroup = Info.InstancesPerGroup;
-		Parameters->NumDenseBonesPerInstance = NumDenseBones;
-		Parameters->SequenceTransformBuffer = SequenceTransformSRV;
-		Parameters->RetargetingDataBuffer = RetargetingDataSRV;
-		Parameters->BoneMapBuffer = BoneHierarchySRV;
-		Parameters->BoundsBoneBuffer = BoundsBoneSRV;
-		Parameters->BoundsShapeBuffer = BoundsShapeSRV;
-		Parameters->BoundsRequestBuffer = AllRequestSRV;
-		Parameters->BoundsResultBuffer = AllResultUAV;
-		Parameters->SequenceBoundsUAV = GraphBuilder.CreateUAV(BoundsSequenceBuffer);
+		using namespace UE::AnimSequenceTransformProvider;
+		for (const FBoundsDispatchChunk& Chunk : SplitBoundsDispatch(Info.ResultCount, Info.InstancesPerGroup, MaxGroupsPerDispatch))
+		{
+			FEvaluateBoundsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FEvaluateBoundsCS::FParameters>();
+			Parameters->NumBoundsRequests = Chunk.NumRequests;
+			Parameters->RequestBaseOffset = Info.RequestOffset + Chunk.FirstRequest;
+			Parameters->ResultBaseOffset = Info.ResultOffset + Chunk.FirstRequest;
+			Parameters->NumInstancesPerGroup = Info.InstancesPerGroup;
+			Parameters->NumDenseBonesPerInstance = NumDenseBones;
+			Parameters->SequenceTransformBuffer = SequenceTransformSRV;
+			Parameters->RetargetingDataBuffer = RetargetingDataSRV;
+			Parameters->BoneMapBuffer = BoneHierarchySRV;
+			Parameters->BoundsBoneBuffer = BoundsBoneSRV;
+			Parameters->BoundsShapeBuffer = BoundsShapeSRV;
+			Parameters->BoundsRequestBuffer = AllRequestSRV;
+			Parameters->BoundsResultBuffer = AllResultUAV;
+			Parameters->SequenceBoundsUAV = SequenceBoundsUAV;
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("AnimSequenceTransformProvider.EvaluateBounds(%u Bones, %u Instances/Group, %u Requests)", NumDenseBones, Info.InstancesPerGroup, Info.ResultCount),
-			ERDGPassFlags::Compute,
-			ComputeShader,
-			Parameters,
-			FIntVector(Info.NumGroups, 1, 1));
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("AnimSequenceTransformProvider.EvaluateBounds(%u Bones, %u Instances/Group, %u Requests)", NumDenseBones, Info.InstancesPerGroup, Chunk.NumRequests),
+				ERDGPassFlags::Compute,
+				ComputeShader,
+				Parameters,
+				FIntVector(Chunk.NumGroups, 1, 1));
+		}
 	}
 
 	Readback.Buffer = MakeUnique<FRHIGPUBufferReadback>(TEXT("AnimSequenceTransformProvider.BoundsReadback"));
