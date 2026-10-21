@@ -1728,6 +1728,90 @@ bool FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* 
 	return false;
 }
 
+namespace ControlRigOverrideValuePrivate
+{
+	// True when a value of one property can be copied byte for byte as a value of the other: the same property class and size,
+	// and the same type object where the layout follows it (the struct, enum or class itself, not its name). Bitfield bools, and
+	// property classes whose value is not plain data (text, interfaces, delegates, field paths, optionals), are never copied.
+	static bool HaveSameValueLayout(const FProperty* A, const FProperty* B)
+	{
+		if (A == nullptr || B == nullptr || A->GetClass() != B->GetClass() || A->GetSize() != B->GetSize() || A->ArrayDim != B->ArrayDim)
+		{
+			return false;
+		}
+		if (const FStructProperty* StructA = CastField<FStructProperty>(A))
+		{
+			// A struct that is not compiled in (user-defined, Verse, property bag) recompiles in place, keeping its object and
+			// possibly its size while its members move, so bytes are only trusted for C++ structs; others keep the text import.
+			const UScriptStruct* Struct = StructA->Struct;
+			return Struct != nullptr && Struct == CastFieldChecked<FStructProperty>(B)->Struct && Struct->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn);
+		}
+		if (const FBoolProperty* BoolA = CastField<FBoolProperty>(A))
+		{
+			return BoolA->IsNativeBool() && CastFieldChecked<FBoolProperty>(B)->IsNativeBool();
+		}
+		if (const FEnumProperty* EnumA = CastField<FEnumProperty>(A))
+		{
+			const FEnumProperty* EnumB = CastFieldChecked<FEnumProperty>(B);
+			return EnumA->GetEnum() == EnumB->GetEnum() && HaveSameValueLayout(EnumA->GetUnderlyingProperty(), EnumB->GetUnderlyingProperty());
+		}
+		if (const FByteProperty* ByteA = CastField<FByteProperty>(A))
+		{
+			return ByteA->Enum == CastFieldChecked<FByteProperty>(B)->Enum;
+		}
+		if (const FClassProperty* ClassA = CastField<FClassProperty>(A))
+		{
+			const FClassProperty* ClassB = CastFieldChecked<FClassProperty>(B);
+			return ClassA->PropertyClass == ClassB->PropertyClass && ClassA->MetaClass == ClassB->MetaClass;
+		}
+		if (const FSoftClassProperty* SoftClassA = CastField<FSoftClassProperty>(A))
+		{
+			const FSoftClassProperty* SoftClassB = CastFieldChecked<FSoftClassProperty>(B);
+			return SoftClassA->PropertyClass == SoftClassB->PropertyClass && SoftClassA->MetaClass == SoftClassB->MetaClass;
+		}
+		if (const FObjectPropertyBase* ObjectA = CastField<FObjectPropertyBase>(A))
+		{
+			return ObjectA->PropertyClass == CastFieldChecked<FObjectPropertyBase>(B)->PropertyClass;
+		}
+		if (const FArrayProperty* ArrayA = CastField<FArrayProperty>(A))
+		{
+			return HaveSameValueLayout(ArrayA->Inner, CastFieldChecked<FArrayProperty>(B)->Inner);
+		}
+		if (const FSetProperty* SetA = CastField<FSetProperty>(A))
+		{
+			return HaveSameValueLayout(SetA->ElementProp, CastFieldChecked<FSetProperty>(B)->ElementProp);
+		}
+		if (const FMapProperty* MapA = CastField<FMapProperty>(A))
+		{
+			const FMapProperty* MapB = CastFieldChecked<FMapProperty>(B);
+			return HaveSameValueLayout(MapA->KeyProp, MapB->KeyProp) && HaveSameValueLayout(MapA->ValueProp, MapB->ValueProp);
+		}
+		return A->IsA<FNumericProperty>() || A->IsA<FNameProperty>() || A->IsA<FStrProperty>();
+	}
+}
+
+bool FControlRigOverrideValue::SetFromValue(const FControlRigOverrideValue& InOther)
+{
+	// Taking the value through its string loses what the text does not hold: a float is written with six decimals, so a rich
+	// curve key came back a few ULP away each time an override was re-rooted or refreshed, and a cook in which that ran saved
+	// different bytes from one in which it did not. The bytes are copied while the two leaf properties share a value layout; a
+	// type change leaves whatever the caller imported from the string.
+	const FProperty* LeafProperty = GetLeafProperty();
+	const FProperty* OtherLeafProperty = InOther.GetLeafProperty();
+	if (!InOther.IsDataValid() || !ControlRigOverrideValuePrivate::HaveSameValueLayout(LeafProperty, OtherLeafProperty))
+	{
+		return false;
+	}
+	void* DataPtr = AllocateDataIfRequired();
+	CopyValue(DataPtr, InOther.GetData());
+
+	FString ValueAsString;
+	LeafProperty->ExportTextItem_Direct(ValueAsString, DataPtr, DataPtr, nullptr, PPF_None, nullptr);
+	CachedStringValue = ValueAsString;
+	UpdateHash();
+	return true;
+}
+
 bool FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct)
 {
 	const TArray<FPropertyInfo> PropertiesForSubject = GetPropertiesForSubject(InSubjectPtr, InSubjectStruct);

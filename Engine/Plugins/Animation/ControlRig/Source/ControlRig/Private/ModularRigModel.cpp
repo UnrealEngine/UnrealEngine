@@ -233,12 +233,15 @@ void FRigModuleReference::ConvertOverridesRootedOnPropertyBag()
 			continue;
 		}
 
-		const FControlRigOverrideValue ConvertedOverride(OverrideRootPath + Override.GetPath(),
+		FControlRigOverrideValue ConvertedOverride(OverrideRootPath + Override.GetPath(),
 			AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(),
 			Override.ToString(), Override.GetSubjectKey());
 
 		if (ConvertedOverride.IsValid())
 		{
+			// Imported from the string so that a value the new root cannot take is still kept on the bag below; the bytes
+			// then replace the import, which rounded every float to six decimals.
+			(void)ConvertedOverride.SetFromValue(Override);
 			ConvertedOverrides.Add(ConvertedOverride);
 			bConvertedAny = true;
 		}

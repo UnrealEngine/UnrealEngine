@@ -2303,10 +2303,13 @@ bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 		// alone would leave every override still addressing the module it came from. Conversion also
 		// re-roots a record left on the module's property bag, which PatchModelsOnLoad would otherwise own.
 		const FString ConvertedPath = ModuleSource.ConvertOverridePath(Override.GetPath());
-		const FControlRigOverrideValue CorrectedOverride(ConvertedPath, ModuleSource.GetOverrideOwnerStruct(),
+		FControlRigOverrideValue CorrectedOverride(ConvertedPath, ModuleSource.GetOverrideOwnerStruct(),
 			ModuleSource.GetOverrideSubjectMemory(), Override.ToString(), Override.GetSubjectKey());
 		if (CorrectedOverride.IsValid())
 		{
+			// Imported from the string so that a value the new owner cannot take is still dropped below; the bytes then
+			// replace the import, which rounded every float to six decimals.
+			(void)CorrectedOverride.SetFromValue(Override);
 			SetConfigValueInModule(ModuleName, CorrectedOverride, false);
 		}
 		else

@@ -154,6 +154,9 @@ public:
 	// sets the contents of this value from string
 	UE_API bool SetFromString(const FString& InValue, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction = nullptr);
 
+	// copies the bytes of another override's value when both leaf properties share a value layout (same property class, size and type object); returns false and changes nothing otherwise
+	UE_API bool SetFromValue(const FControlRigOverrideValue& InOther);
+
 	// copies the override value onto a container
 	[[nodiscard]] UE_API bool CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr) const;
 
