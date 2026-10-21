@@ -1263,14 +1263,16 @@ void SNiagaraSystemViewport::OnFocusViewportToSelection()
 {
 	if( PreviewComponent )
 	{
-		// FocusViewportOnBox disables orbit, so remember our state
-		const bool bIsOrbit = SystemViewportClient->ShouldOrbitCamera();
+		// FocusViewportOnBox disables orbit, so remember our state; mid-transition orbit is already off, so keep the saved state
+		if (!bIsViewTransitioning)
+		{
+			bShouldActivateOrbitAfterTransitioning = SystemViewportClient->ShouldOrbitCamera();
+		}
 
 		SystemViewportClient->FocusViewport(PreviewComponent->Bounds.GetBox(), false);
 
 		// this will reactivate orbit mode after the transition is done, if needed
 		bIsViewTransitioning = true;
-		bShouldActivateOrbitAfterTransitioning = bIsOrbit;
 	}
 }
 
