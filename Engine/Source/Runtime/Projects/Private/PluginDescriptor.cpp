@@ -369,6 +369,8 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		}
 	}
 
+	TryGetStringArrayField(Object, TEXT("AdditionalVerseScopedAccessPaths"), Result.AdditionalVerseScopedAccessPaths);
+
 	TryGetBoolField(Object, TEXT("EnableIAD"), Result.bEnableIAD);
 	TryGetBoolField(Object, TEXT("EnableIAS"), Result.bEnableIAS);
 
@@ -586,6 +588,20 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("DefaultVerseAssetAccessSpecifier"));
+	}
+
+	if (AdditionalVerseScopedAccessPaths.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> ScopedAccessPathValues;
+		for (const FString& ScopedAccessPath : AdditionalVerseScopedAccessPaths)
+		{
+			ScopedAccessPathValues.Add(MakeShareable(new FJsonValueString(ScopedAccessPath)));
+		}
+		JsonObject.SetArrayField(TEXT("AdditionalVerseScopedAccessPaths"), ScopedAccessPathValues);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("AdditionalVerseScopedAccessPaths"));
 	}
 
 	if (bEnableIAD)

@@ -49,6 +49,9 @@ struct FVersePackageContainerSettings
 	EVersePackageAssetAccessSpecifier DefaultAssetAccessSpecifier = EVersePackageAssetAccessSpecifier::Private;
 
 	UPROPERTY()
+	TArray<FString> AdditionalScopedAccessPaths; // Extra Verse paths granted access by the default scoped{} of asset-reflected modules
+
+	UPROPERTY()
 	bool bEnableVNI = true; // If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be used
 };
 

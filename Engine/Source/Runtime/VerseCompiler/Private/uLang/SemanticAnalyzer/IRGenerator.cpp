@@ -275,6 +275,7 @@ private:
             AstNode._bAllowExperimental,
             AstNode._bEnableAssetRedirectorReflection,
             AstNode._DefaultAssetAccessSpecifier,
+            AstNode._AdditionalScopedAccessPaths,
             AstNode._bEnableVNI);
         _PackageCache.Add(AstNode, IrNode);
 

@@ -3667,6 +3667,9 @@ public:
 
     uLang::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier::Private;
 
+    // Extra Verse paths granted access by the default scoped{} of asset-reflected modules.
+    TArray<CUTF8String> _AdditionalScopedAccessPaths;
+
     bool _bEnableVNI; // If true, non-import native types required VNI generated code.  Otherwise UHT generated code is expected.
 
     CAstCompilationUnit* _CompilationUnit = nullptr; // Reverse pointer to our owner
@@ -3682,6 +3685,7 @@ public:
                 const bool bAllowExperimental,
                 const bool bEnableAssetRedirectorReflection,
                 const EAssetAccessSpecifier DefaultAssetAccessSpecifier,
+                TArray<CUTF8String> AdditionalScopedAccessPaths,
                 const bool bEnableVNI)
         : _Name(Name)
         , _VersePath(VersePath)
@@ -3694,6 +3698,7 @@ public:
         , _bAllowExperimental(bAllowExperimental)
         , _bEnableAssetRedirectorReflection(bEnableAssetRedirectorReflection)
         , _DefaultAssetAccessSpecifier(DefaultAssetAccessSpecifier)
+        , _AdditionalScopedAccessPaths(Move(AdditionalScopedAccessPaths))
         , _bEnableVNI(bEnableVNI)
     {}
 

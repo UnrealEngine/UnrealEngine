@@ -359,6 +359,7 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->_bEnableSceneGraphAnimation;
 	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->_bEnableAssetRedirectorReflection;
 	OutPackageSettings->_DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(SourcePackageSettings->_DefaultAssetAccessSpecifier);
+	OutPackageSettings->_AdditionalScopedAccessPaths = SourcePackageSettings->_AdditionalScopedAccessPaths;
 	OutPackageSettings->_bDefsInClassesInAssetManifests = SourcePackageSettings->_bDefsInClassesInAssetManifests;
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->_bEnableVNI;
 }
@@ -402,6 +403,10 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->bEnableSceneGraphAnimation;
 	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->bEnableAssetRedirectorReflection;
 	OutPackageSettings->_DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier(SourcePackageSettings->DefaultAssetAccessSpecifier);
+	for (const FString& ScopedAccessPath : SourcePackageSettings->AdditionalScopedAccessPaths)
+	{
+		OutPackageSettings->_AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
+	}
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->bEnableVNI;
 }
 
@@ -444,6 +449,10 @@ static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContaine
 	OutPackageSettings.bEnableSceneGraphAnimation = SourcePackageSettings._bEnableSceneGraphAnimation;
 	OutPackageSettings.bEnableAssetRedirectorReflection = SourcePackageSettings._bEnableAssetRedirectorReflection;
 	OutPackageSettings.DefaultAssetAccessSpecifier = EVersePackageAssetAccessSpecifier(SourcePackageSettings._DefaultAssetAccessSpecifier);
+	for (const Verse::CUTF8String& ScopedAccessPath : SourcePackageSettings._AdditionalScopedAccessPaths)
+	{
+		OutPackageSettings.AdditionalScopedAccessPaths.Add(FULangConversionUtils::ULangStrToFString(ScopedAccessPath));
+	}
 	OutPackageSettings.bEnableVNI = SourcePackageSettings._bEnableVNI;
 }
 
@@ -964,6 +973,10 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	Settings._bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation;
 	Settings._bEnableAssetRedirectorReflection = Descriptor.bEnableVerseAssetRedirectorReflection;
 	Settings._DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(Descriptor.DefaultVerseAssetAccessSpecifier);
+	for (const FString& ScopedAccessPath : Descriptor.AdditionalVerseScopedAccessPaths)
+	{
+		Settings._AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
+	}
 	Settings._bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse;
 
 	const uLang::CUTF8String PackageName = FULangConversionUtils::FStringToULangStr(MountPointName);
@@ -2241,6 +2254,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		bool bEnableSceneGraphAnimation = false;
 		bool bEnableAssetRedirectorReflection = false;
 		EVerseAssetAccessSpecifier::Type DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
+		uLang::TArray<uLang::CUTF8String> AdditionalScopedAccessPaths;
 		bool bDefsInClassesInAssetManifests = true;
 		bool bHasCookedVerseContent = false;
 	};
@@ -2495,6 +2509,13 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 			}
 		}
 
+		uLang::TArray<uLang::CUTF8String> AdditionalScopedAccessPaths;
+		AdditionalScopedAccessPaths.Reserve(Descriptor.AdditionalVerseScopedAccessPaths.Num());
+		for (const FString& ScopedAccessPath : Descriptor.AdditionalVerseScopedAccessPaths)
+		{
+			AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
+		}
+
 		// Add mount point to list
 		MountPointRecords.Add(
 			PluginName,
@@ -2519,6 +2540,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				.bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation,
 				.bEnableAssetRedirectorReflection = bEnableAssetClassRedirectors || Descriptor.bEnableVerseAssetRedirectorReflection,
 				.DefaultAssetAccessSpecifier = Descriptor.DefaultVerseAssetAccessSpecifier,
+				.AdditionalScopedAccessPaths = MoveTemp(AdditionalScopedAccessPaths),
 				.bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse,
 				.bHasCookedVerseContent = MountedPlugin.bHasCookedVerseContent
 			});
@@ -2656,6 +2678,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
 				._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 				._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
+				._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
 				._bDefsInClassesInAssetManifests = MountPointRecord.Value.bDefsInClassesInAssetManifests
 			},
 			._PackageType = EVersePackageType::Content,
@@ -2691,6 +2714,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
+					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
 					._bDefsInClassesInAssetManifests = true
 				},
 				._PackageType = EVersePackageType::PublishedContent,
@@ -2722,6 +2746,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
+					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
 					._bDefsInClassesInAssetManifests = true
 				},
 				._PackageType = EVersePackageType::PublishedContent,

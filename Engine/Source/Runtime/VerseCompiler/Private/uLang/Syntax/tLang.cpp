@@ -2605,6 +2605,7 @@ namespace Verse
             DestNode->_bAllowExperimental = _bAllowExperimental;
             DestNode->_bEnableAssetRedirectorReflection = _bEnableAssetRedirectorReflection;
             DestNode->_DefaultAssetAccessSpecifier = _DefaultAssetAccessSpecifier;
+            DestNode->_AdditionalScopedAccessPaths = _AdditionalScopedAccessPaths;
             DestNode->_bEnableVNI = _bEnableVNI;
         }
 
@@ -2945,7 +2946,7 @@ namespace Verse
         static_assert(sizeof(CAtom) == 128);
         static_assert(sizeof(Snippet) == 144);
         static_assert(sizeof(Module) == 144);
-        static_assert(sizeof(Package) == 264);
+        static_assert(sizeof(Package) == 280);
         static_assert(sizeof(Project) == 144);
         static_assert(sizeof(Definition) == 112);
         static_assert(sizeof(Assignment) == 112);

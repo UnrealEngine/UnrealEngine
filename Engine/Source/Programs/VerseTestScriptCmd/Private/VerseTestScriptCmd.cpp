@@ -889,6 +889,7 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
         TOptional<bool> MaybeAllowExperimental;
         TOptional<bool> MaybeEnableAssetRedirectorReflection;
         TOptional<EAssetAccessSpecifier> MaybeAssetAccessSpecifier;
+        TOptional<TArray<uLang::CUTF8String>> MaybeAdditionalScopedAccessPaths;
         TOptional<bool> MaybeAllowNative;
         TOptional<EVersePackageType> MaybePackageType;
         for (int ArgIndex = 2; ArgIndex < SettingsClause.GetChildCount(); ++ArgIndex)
@@ -1073,6 +1074,41 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
                     return;
                 }
             }
+            else if (ArgNameIdentifier->GetSourceText() == "AdditionalScopedAccessPaths")
+            {
+                // Handle ?AdditionalScopedAccessPaths:=(/Path/One, /Path/Two, ..., "/Path/N")
+                if (ArgValueNode->IsA<Parens>())
+                {
+                    TArray<uLang::CUTF8String> ScopedAccessPaths;
+                    for (const TNodeRef<Node>& ScopedAccessPathNode : ArgValueNode->As<Parens>().GetChildren())
+                    {
+                        if (ScopedAccessPathNode->IsA<PathLiteral>())
+                        {
+                            ScopedAccessPaths.Add(ScopedAccessPathNode->As<PathLiteral>().GetSourceText());
+                        }
+                        else if (ScopedAccessPathNode->IsA<StringLiteral>())
+                        {
+                            ScopedAccessPaths.Add(ScopedAccessPathNode->As<StringLiteral>().GetSourceText());
+                        }
+                        else
+                        {
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                              "Malformed 'vpackage' additional scoped access path."),
+                                SGlitchLocus(ScopedAccessPathNode));
+                        }
+                    }
+                    MaybeAdditionalScopedAccessPaths = Move(ScopedAccessPaths);
+                }
+                if (!MaybeAdditionalScopedAccessPaths.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                      "Malformed 'vpackage' AdditionalScopedAccessPaths field."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
             else if (ArgNameIdentifier->GetSourceText() == "AllowNative")
             {
                 // Handle ?AllowNative:=(true|false)
@@ -1117,7 +1153,9 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
                         EDiagnostic::ErrSemantic_Internal,
                         CUTF8String(
                             "Unknown 'vpackage' named argument '%s'. Known named arguments: "
-                            "AllowExperimental, Dependencies, Role, Scope, UploadedAtFNVersion, and VerseVersion.",
+                            "AdditionalScopedAccessPaths, AllowExperimental, AllowNative, DefaultAssetAccessSpecifier, "
+                            "Dependencies, EnableAssetRedirectorReflection, PackageType, Role, Scope, "
+                            "UploadedAtFNVersion, and VerseVersion.",
                             ArgNameIdentifier->GetSourceText().AsCString())),
                     SGlitchLocus(ArgNameIdentifier));
                 return;
@@ -1186,6 +1224,11 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
         if (MaybeAssetAccessSpecifier)
         {
             NewPackage->_DefaultAssetAccessSpecifier = *MaybeAssetAccessSpecifier;
+        }
+
+        if (MaybeAdditionalScopedAccessPaths)
+        {
+            NewPackage->_AdditionalScopedAccessPaths = *MaybeAdditionalScopedAccessPaths;
         }
 
         if (MaybeAllowNative && *MaybeAllowNative)
@@ -3048,6 +3091,11 @@ AUTORTFM_DISABLE FVersePackageContainer MakeVersePackageContainer(const Verse::V
     for (const CUTF8String& DependentPackage : Package._DependencyPackages)
     {
         PackageContainer.Settings.DependencyPackages.Add(FULangConversionUtils::ULangStrToFString(DependentPackage));
+    }
+    for (const CUTF8String& ScopedAccessPath : Package._AdditionalScopedAccessPaths)
+    {
+        PackageContainer.Settings.AdditionalScopedAccessPaths.Add(
+            FULangConversionUtils::ULangStrToFString(ScopedAccessPath));
     }
     CUTF8StringBuilder CodeBuilder;
     for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& PackageChild : Package.GetChildren())

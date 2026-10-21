@@ -232,6 +232,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
         VstPackage->_bEnableAssetRedirectorReflection = PackageSettings._bEnableAssetRedirectorReflection;
         VstPackage->_DefaultAssetAccessSpecifier = PackageSettings._DefaultAssetAccessSpecifier;
+        VstPackage->_AdditionalScopedAccessPaths = PackageSettings._AdditionalScopedAccessPaths;
         VstPackage->_bEnableVNI = PackageSettings._bEnableVNI;
         if (VstPackage->_FilePath.IsFilled())
         {

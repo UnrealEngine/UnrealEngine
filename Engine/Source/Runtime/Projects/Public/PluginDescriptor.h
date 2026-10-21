@@ -121,6 +121,11 @@ struct FPluginDescriptor
 	    Only used when asset redirector reflection is enabled. */
 	EVerseAssetAccessSpecifier::Type DefaultVerseAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
 
+	/** Extra Verse paths granted access by the default scoped{} accessibility of modules
+	    created by asset reflection. Only used when asset redirector reflection is enabled
+	    and DefaultVerseAssetAccessSpecifier is Private. */
+	TArray<FString> AdditionalVerseScopedAccessPaths;
+
 	/** Use IAD for this plugin */
 	bool bEnableIAD = false;
 

@@ -170,6 +170,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"EnableSceneGraphAnimation": true,
 	"EnableVerseAssetRedirectorReflection": true,
 	"DefaultVerseAssetAccessSpecifier": "EpicInternal",
+	"AdditionalVerseScopedAccessPaths": ["/VersePath.com/Extra", "/OtherPath.com/Thing"],
 	"EnableIAD": true,
 	"CanContainContent": true,
 	"CanContainVerse": true,
@@ -294,6 +295,9 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);
 	REQUIRE(Descriptor.bEnableVerseAssetRedirectorReflection == true);
 	REQUIRE(Descriptor.DefaultVerseAssetAccessSpecifier == EVerseAssetAccessSpecifier::EpicInternal);
+	REQUIRE(Descriptor.AdditionalVerseScopedAccessPaths.Num() == 2);
+	REQUIRE(Descriptor.AdditionalVerseScopedAccessPaths[0] == TEXT("/VersePath.com/Extra"));
+	REQUIRE(Descriptor.AdditionalVerseScopedAccessPaths[1] == TEXT("/OtherPath.com/Thing"));
 	REQUIRE(Descriptor.bEnableIAD == true);
 	REQUIRE(Descriptor.EnabledByDefault == EPluginEnabledByDefault::Disabled);
 	REQUIRE(Descriptor.bCanContainContent == true);

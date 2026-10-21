@@ -197,6 +197,7 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
         && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false)
         && FromJSON(JSON, "enableAssetRedirectorReflection", &Value->_bEnableAssetRedirectorReflection, false)
         && FromJSON(JSON, "defaultAssetAccessSpecifier", &Value->_DefaultAssetAccessSpecifier, false)
+        && FromJSON(JSON, "additionalScopedAccessPaths", &Value->_AdditionalScopedAccessPaths, false)
         && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false);
 }
 

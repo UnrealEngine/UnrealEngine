@@ -1540,6 +1540,12 @@ void CAstPackage::VisitImmediates(SAstVisitor& Visitor) const
     Visitor.VisitImmediate("AllowExperimental", _bAllowExperimental);
     Visitor.VisitImmediate("EnableAssetRedirectorReflection", _bEnableAssetRedirectorReflection);
     Visitor.VisitImmediate("DefaultAssetAccessSpecifier", ToString(_DefaultAssetAccessSpecifier));
+    Visitor.BeginArray("AdditionalScopedAccessPaths", _AdditionalScopedAccessPaths.Num());
+    for (const CUTF8String& ScopedAccessPath : _AdditionalScopedAccessPaths)
+    {
+        Visitor.VisitImmediate("", ScopedAccessPath);
+    }
+    Visitor.EndArray();
     Visitor.VisitImmediate("EnableVNI", _bEnableVNI);
 }
 

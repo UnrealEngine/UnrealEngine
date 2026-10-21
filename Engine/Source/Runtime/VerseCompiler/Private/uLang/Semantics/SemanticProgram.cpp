@@ -103,6 +103,16 @@ SAccessLevel CModule::GetDefaultDefinitionAccessLevel() const
                 {
                 case EAssetAccessSpecifier::Private:
                     Access._Scopes.AddUnique(Package->_RootModule->GetModule());
+                    // Widen the default scope with any user-configured extra paths. Paths that don't
+                    // resolve to a module are skipped rather than diagnosed, since the target module
+                    // may be created after the setting is authored.
+                    for (const CUTF8String& ScopedAccessPath : Package->_AdditionalScopedAccessPaths)
+                    {
+                        if (const CModule* ScopedModule = CLogicalScope::GetProgram().FindDefinitionByVersePath<CModule>(ScopedAccessPath.ToStringView()))
+                        {
+                            Access._Scopes.AddUnique(ScopedModule);
+                        }
+                    }
                     break;
                 case EAssetAccessSpecifier::EpicInternal:
                     Access._Kind = SAccessLevel::EKind::EpicInternal;
@@ -774,6 +784,7 @@ void CSemanticProgram::PopulateCoreAPI()
         true,  // bAllowExperimental
         false, // bEnableAssetRedirectorReflection
         EAssetAccessSpecifier::Private,
+        TArray<CUTF8String>(), // AdditionalScopedAccessPaths
         false  // bEnableVNI
         );
 

@@ -70,3 +70,33 @@ assert_valid:
         snippet:
             using { /SomeProject.com/Foo/Assets/Prefabs }
             MakeSomething():PF_Something = PF_Something{}
+
+# Additional scoped access paths widen the default scoped{} of reflected modules,
+# letting another module hierarchy reference the reflected assets:
+assert_valid:
+    vpackage(SomeProject, /SomeProject.com/Foo, ?PackageType:=Assets, ?Scope:=InternalUser, ?EnableAssetRedirectorReflection:=true, ?AdditionalScopedAccessPaths:=(/SomeProject.com/Bar)):
+        snippet:
+            Assets := module:
+                Prefabs := module:
+                    PF_Something<public> := class:
+
+    vpackage(OtherProject, /SomeProject.com/Bar, ?Scope:=PublicUser, ?Dependencies:=("SomeProject/Assets"), ?EnableAssetRedirectorReflection:=true):
+        snippet:
+            using { /SomeProject.com/Foo/Assets/Prefabs }
+            something_user := class:
+                Something:PF_Something
+
+# Without additional scoped access paths, the same reference is inaccessible from
+# the other module hierarchy:
+assert_semantic_error(3593,3593):
+    vpackage(SomeProject, /SomeProject.com/Foo, ?PackageType:=Assets, ?Scope:=InternalUser, ?EnableAssetRedirectorReflection:=true):
+        snippet:
+            Assets := module:
+                Prefabs := module:
+                    PF_Something<public> := class:
+
+    vpackage(OtherProject, /SomeProject.com/Bar, ?Scope:=PublicUser, ?Dependencies:=("SomeProject/Assets"), ?EnableAssetRedirectorReflection:=true):
+        snippet:
+            using { /SomeProject.com/Foo/Assets/Prefabs }
+            something_user := class:
+                Something:PF_Something

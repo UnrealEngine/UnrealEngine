@@ -94,6 +94,8 @@ struct FVersePackageSettings
 	bool                                 _bEnableAssetRedirectorReflection = false;
 	// Default accessibility for modules created (solely) by asset reflection.
 	EVerseAssetAccessSpecifier::Type     _DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
+	// Extra Verse paths granted access by the default scoped{} of asset-reflected modules.
+	uLang::TArray<uLang::CUTF8String>    _AdditionalScopedAccessPaths;
 	// If false, asset manifest packages derived from this package should not
 	// generate classes without any contained definitions.  Only referenced
 	// when _VersePackageRole is Source.

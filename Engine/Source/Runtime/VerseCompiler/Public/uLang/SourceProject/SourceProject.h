@@ -123,6 +123,7 @@ public:
         bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
         bool                   _bEnableAssetRedirectorReflection = false;
         EAssetAccessSpecifier  _DefaultAssetAccessSpecifier = EAssetAccessSpecifier::Private;
+        TArray<CUTF8String>    _AdditionalScopedAccessPaths; // Extra Verse paths granted access by the default scoped{} of asset-reflected modules
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
         bool                   _bEnableVNI = true;    // If true, then non-imported native types will need VNI code generation.  Otherwise, those types will use UHT code genration
 
@@ -178,6 +179,10 @@ public:
             Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
             Generator->Update(&_bEnableAssetRedirectorReflection, sizeof(_bEnableAssetRedirectorReflection), "SSettings::_bEnableAssetRedirectorReflection");
             Generator->Update(&_DefaultAssetAccessSpecifier, sizeof(_DefaultAssetAccessSpecifier), "SSettings::_DefaultAssetAccessSpecifier");
+            for (const uLang::CUTF8String& ScopedAccessPath : _AdditionalScopedAccessPaths)
+            {
+                Generator->Update(ScopedAccessPath.AsCString(), ScopedAccessPath.ByteLen(), "SSettings::_AdditionalScopedAccessPaths[]");
+            }
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
             Generator->Update(&_bEnableVNI, sizeof(_bEnableVNI), "SSettings::_bEnableVNI");
         }

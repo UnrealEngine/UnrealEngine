@@ -163,6 +163,7 @@ private:
             VstPackage._bAllowExperimental,
             VstPackage._bEnableAssetRedirectorReflection,
             VstPackage._DefaultAssetAccessSpecifier,
+            VstPackage._AdditionalScopedAccessPaths,
             VstPackage._bEnableVNI);
 
         uLang::TGuardValue<uLang::CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());

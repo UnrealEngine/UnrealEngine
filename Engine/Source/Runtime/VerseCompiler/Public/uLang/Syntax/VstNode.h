@@ -1169,6 +1169,9 @@ namespace Vst
         // Default accessibility for modules created by asset reflection.
         uLang::EAssetAccessSpecifier _DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier::Private;
 
+        // Extra Verse paths granted access by the default scoped{} of asset-reflected modules.
+        LArray<CUTF8String> _AdditionalScopedAccessPaths;
+
         // Whether non-imported native types need VNI or UHT generated code.
         bool _bEnableVNI = true;
 
