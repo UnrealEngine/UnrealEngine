@@ -504,6 +504,16 @@ namespace EpicGames.Core
 			writer.WriteString("message", exception.Message);
 			writer.WriteString("trace", exception.Trace);
 
+			if (exception.Context.Count > 0)
+			{
+				writer.WriteStartArray("context");
+				foreach (string line in exception.Context)
+				{
+					writer.WriteStringValue(line);
+				}
+				writer.WriteEndArray();
+			}
+
 			if (exception.InnerException != null)
 			{
 				writer.WriteStartObject("innerException");
@@ -665,6 +675,11 @@ namespace EpicGames.Core
 		public List<LogException> InnerExceptions { get; } = [];
 
 		/// <summary>
+		/// Context lines attached with <see cref="ExceptionUtils.AddContext(Exception, String)"/>
+		/// </summary>
+		public List<string> Context { get; } = [];
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="message"></param>
@@ -686,6 +701,7 @@ namespace EpicGames.Core
 			if (exception != null)
 			{
 				result = new LogException(exception.Message, exception.StackTrace ?? String.Empty);
+				result.Context.AddRange(ExceptionUtils.GetContext(exception));
 
 				if (exception.InnerException != null)
 				{

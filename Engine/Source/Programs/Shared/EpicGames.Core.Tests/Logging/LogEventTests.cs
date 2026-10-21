@@ -3,6 +3,8 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -135,5 +137,34 @@ namespace EpicGames.Core.Tests.Logging
 
 			Assert.AreEqual(Encoding.UTF8.GetString(expected.ToJsonBytes()), Encoding.UTF8.GetString(actual.ToJsonBytes()));
 		}
+
+		[TestMethod]
+		public void ToJson_ExceptionContext_WrittenPerException()
+		{
+			IOException inner = new("inner");
+			ExceptionUtils.AddContext(inner, "inner first");
+			ExceptionUtils.AddContext(inner, "inner second");
+			InvalidOperationException outer = new("outer", inner);
+			ExceptionUtils.AddContext(outer, "outer");
+
+			string json = LogEvent.Create(LogLevel.Error, KnownLogEvents.None, outer, "Failed").ToJson();
+
+			using JsonDocument document = JsonDocument.Parse(json);
+			JsonElement exception = document.RootElement.GetProperty("exception");
+			CollectionAssert.AreEqual(new[] { "outer" }, GetContext(exception));
+			CollectionAssert.AreEqual(new[] { "inner first", "inner second" }, GetContext(exception.GetProperty("innerException")));
+		}
+
+		[TestMethod]
+		public void ToJson_ExceptionWithoutContext_OmitsContext()
+		{
+			string json = LogEvent.Create(LogLevel.Error, KnownLogEvents.None, new InvalidOperationException("outer"), "Failed").ToJson();
+
+			using JsonDocument document = JsonDocument.Parse(json);
+			Assert.IsFalse(document.RootElement.GetProperty("exception").TryGetProperty("context", out _));
+		}
+
+		private static string?[] GetContext(JsonElement exception)
+			=> [.. exception.GetProperty("context").EnumerateArray().Select(x => x.GetString())];
 	}
 }
