@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InputCoreTypes.h"
+#include "Layout/Clipping.h"
 #include "Layout/Geometry.h"
 #include "Math/Color.h"
 #include "Rendering/DrawElements.h"
@@ -33,6 +34,7 @@ namespace NiagaraPoint2DCanvasPrivate
 	const FLinearColor HandleColor(1.0f, 1.0f, 1.0f, 1.0f);
 	const FLinearColor HandleHoverColor(0.40f, 0.85f, 1.0f, 1.0f);
 	const FLinearColor HandleSelectedColor(0.95f, 0.6f, 0.1f, 1.0f);
+	const FLinearColor OffViewColor(0.90f, 0.35f, 0.35f, 1.0f);
 
 	static float DistSquaredToSegment(const FVector2D& P, const FVector2D& A, const FVector2D& B)
 	{
@@ -51,6 +53,7 @@ void SNiagaraPoint2DCanvas::Construct(const FArguments& InArgs)
 	ShowGrid = InArgs._ShowGrid;
 	CanEditStructure = InArgs._CanEditStructure;
 	SelectedPoint = InArgs._SelectedPoint;
+	ViewOrigin = InArgs._ViewOrigin;
 	LockedViewExtent = InArgs._LockedViewExtent;
 	ReferenceTexture = InArgs._ReferenceTexture;
 	ReferenceOpacity = InArgs._ReferenceOpacity;
@@ -90,6 +93,30 @@ bool SNiagaraPoint2DCanvas::IsClosed() const
 	return Shape.Get() == ENiagaraPoint2DCanvasShape::Polygon;
 }
 
+bool SNiagaraPoint2DCanvas::HasConnectingLines() const
+{
+	return Shape.Get() != ENiagaraPoint2DCanvasShape::Points;
+}
+
+bool SNiagaraPoint2DCanvas::IsPointInView(const FVector2f& Point) const
+{
+	// A point sitting exactly on the extent counts as visible, so the tolerance follows the scale.
+	const FVector2f Delta = Point - ViewOrigin.Get();
+	return FMath::Abs(Delta.X) <= ViewExtent.X * (1.0f + UE_KINDA_SMALL_NUMBER)
+		&& FMath::Abs(Delta.Y) <= ViewExtent.Y * (1.0f + UE_KINDA_SMALL_NUMBER);
+}
+
+int32 SNiagaraPoint2DCanvas::GetOutOfViewPointCount() const
+{
+	int32 Count = 0;
+	const int32 Num = GetPointCount();
+	for (int32 Index = 0; Index < Num; ++Index)
+	{
+		Count += IsPointInView(GetPoint(Index)) ? 0 : 1;
+	}
+	return Count;
+}
+
 int32 SNiagaraPoint2DCanvas::GetSelectedPoint() const
 {
 	const int32 Index = bSupportsSelection ? SelectedPoint.Get() : INDEX_NONE;
@@ -127,21 +154,27 @@ void SNiagaraPoint2DCanvas::UpdateViewExtent() const
 
 	// A locked extent keeps placed points aligned to what the view is pinned to, instead of drifting
 	// as the auto-fit bounds change.
-	const float Locked = LockedViewExtent.Get();
-	if (Locked > 0.0f)
+	// An explicit extent is the owner's number to pick, so it is not held to the auto-fit floor.
+	const FVector2f Locked = LockedViewExtent.Get();
+	if (Locked.X > 0.0f && Locked.Y > 0.0f)
 	{
-		ViewExtent = FMath::Max(Locked, MinViewExtent);
+		ViewExtent = FVector2f(FMath::Max(Locked.X, UE_SMALL_NUMBER), FMath::Max(Locked.Y, UE_SMALL_NUMBER));
 		return;
 	}
 
+	// Auto-fit stays uniform across both axes so a shape keeps its proportions.
+	const FVector2f Origin = ViewOrigin.Get();
 	float Extent = MinViewExtent;
 	const int32 Num = GetPointCount();
 	for (int32 Index = 0; Index < Num; ++Index)
 	{
-		const FVector2f Point = GetPoint(Index);
+		const FVector2f Point = GetPoint(Index) - Origin;
 		Extent = FMath::Max3(Extent, FMath::Abs(Point.X), FMath::Abs(Point.Y));
 	}
-	ViewExtent = Extent * ViewMargin;
+	Extent *= ViewMargin;
+
+	ViewExtent.X = Locked.X > 0.0f ? FMath::Max(Locked.X, UE_SMALL_NUMBER) : Extent;
+	ViewExtent.Y = Locked.Y > 0.0f ? FMath::Max(Locked.Y, UE_SMALL_NUMBER) : Extent;
 }
 
 FVector2D SNiagaraPoint2DCanvas::PointToLocal(const FGeometry& Geometry, const FVector2f& Point) const
@@ -152,8 +185,11 @@ FVector2D SNiagaraPoint2DCanvas::PointToLocal(const FGeometry& Geometry, const F
 		return GetPlotOrigin(Geometry) + FVector2D(Point.X * Size, Point.Y * Size);
 	}
 
-	const float Scale = ViewExtent > UE_SMALL_NUMBER ? (Size * 0.5f / ViewExtent) : 0.0f;
-	return GetPlotCenter(Geometry) + FVector2D(Point.X * Scale, -Point.Y * Scale);
+	const FVector2f Origin = ViewOrigin.Get();
+	const double HalfSize = (double)Size * 0.5;
+	const double ScaleX = ViewExtent.X > UE_SMALL_NUMBER ? (HalfSize / ViewExtent.X) : 0.0;
+	const double ScaleY = ViewExtent.Y > UE_SMALL_NUMBER ? (HalfSize / ViewExtent.Y) : 0.0;
+	return GetPlotCenter(Geometry) + FVector2D((Point.X - Origin.X) * ScaleX, -(Point.Y - Origin.Y) * ScaleY);
 }
 
 FVector2f SNiagaraPoint2DCanvas::LocalToPoint(const FGeometry& Geometry, const FVector2D& LocalPos) const
@@ -170,9 +206,12 @@ FVector2f SNiagaraPoint2DCanvas::LocalToPoint(const FGeometry& Geometry, const F
 		return FVector2f(FMath::Clamp((float)Unit.X, 0.0f, 1.0f), FMath::Clamp((float)Unit.Y, 0.0f, 1.0f));
 	}
 
+	const FVector2f Origin = ViewOrigin.Get();
 	const FVector2D Delta = LocalPos - GetPlotCenter(Geometry);
-	const float HalfSize = Size * 0.5f;
-	return FVector2f((float)Delta.X / HalfSize * ViewExtent, -(float)Delta.Y / HalfSize * ViewExtent);
+	const double HalfSize = (double)Size * 0.5;
+	return FVector2f(
+		(float)(Origin.X + Delta.X / HalfSize * ViewExtent.X),
+		(float)(Origin.Y - Delta.Y / HalfSize * ViewExtent.Y));
 }
 
 FVector2D SNiagaraPoint2DCanvas::DirectionToLocal(const FVector2f& Direction) const
@@ -200,7 +239,15 @@ int32 SNiagaraPoint2DCanvas::HitTestPoint(const FGeometry& Geometry, const FVect
 	const int32 Num = GetPointCount();
 	for (int32 Index = 0; Index < Num; ++Index)
 	{
-		const float DistSq = (LocalPos - PointToLocal(Geometry, GetPoint(Index))).SizeSquared();
+		const FVector2f Point = GetPoint(Index);
+		// Border markers stand in for out-of-view points, so grabbing one would move a handle the
+		// user cannot see at a position that is not where they clicked.
+		if (!IsPointInView(Point))
+		{
+			continue;
+		}
+
+		const float DistSq = (LocalPos - PointToLocal(Geometry, Point)).SizeSquared();
 		if (DistSq <= BestDistSq)
 		{
 			BestDistSq = DistSq;
@@ -215,7 +262,7 @@ int32 SNiagaraPoint2DCanvas::HitTestEdge(const FGeometry& Geometry, const FVecto
 	using namespace NiagaraPoint2DCanvasPrivate;
 
 	const int32 Num = GetPointCount();
-	if (Num < 2)
+	if (Num < 2 || !HasConnectingLines())
 	{
 		return INDEX_NONE;
 	}
@@ -496,8 +543,13 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), Frame, ESlateDrawEffect::None, MajorGridColor.CopyWithNewOpacity(MajorGridColor.A * GridAlpha), true, 1.0f);
 	}
 
+	// Lines are clipped to the plot so a segment running off to an out-of-view point stops at the
+	// border instead of being drawn across the widget's padding. Handles are not clipped, so one
+	// sitting exactly on the extent still draws whole.
+	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Origin))));
+
 	const int32 NumPoints = GetPointCount();
-	if (NumPoints >= 2)
+	if (NumPoints >= 2 && HasConnectingLines())
 	{
 		TArray<FVector2D> Polyline;
 		Polyline.Reserve(NumPoints + 1);
@@ -528,19 +580,26 @@ int32 SNiagaraPoint2DCanvas::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 		}
 	}
 
+	OutDrawElements.PopClip();
+
 	const int32 Selected = GetSelectedPoint();
 	for (int32 Index = 0; Index < NumPoints; ++Index)
 	{
-		const FVector2D HandleCenter = PointToLocal(AllottedGeometry, GetPoint(Index));
+		const FVector2f Point = GetPoint(Index);
+		const bool bInView = IsPointInView(Point);
 
-		FLinearColor Color = HandleColor;
-		float Radius = HandleRadius;
+		// An out-of-view point gets a smaller marker pinned to the border nearest it, so you can see
+		// that something is out there and roughly which way, without it drawing over the padding.
+		const FVector2D HandleCenter = bInView ? PointToLocal(AllottedGeometry, Point) : ClampToPlot(AllottedGeometry, PointToLocal(AllottedGeometry, Point));
+
+		FLinearColor Color = bInView ? HandleColor : OffViewColor;
+		float Radius = bInView ? HandleRadius : HandleRadius * 0.6f;
 		if (Index == Selected)
 		{
 			Color = HandleSelectedColor;
-			Radius = HandleRadius + 1.5f;
+			Radius = (bInView ? HandleRadius : HandleRadius * 0.6f) + 1.5f;
 		}
-		else if (Index == DraggingPoint || Index == HoveredPoint)
+		else if (bInView && (Index == DraggingPoint || Index == HoveredPoint))
 		{
 			Color = HandleHoverColor;
 		}

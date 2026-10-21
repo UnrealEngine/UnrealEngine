@@ -3,6 +3,7 @@
 #include "NiagaraEditorWidgetsModule.h"
 #include "NiagaraEditorWidgetsStyle.h"
 #include "SNiagaraStack.h"
+#include "DetailCustomizations/NiagaraDataInterfaceArrayFloat2Details.h"
 #include "DetailCustomizations/NiagaraDataInterfaceCurveDetails.h"
 #include "DetailCustomizations/NiagaraDataInterfaceDetails.h"
 #include "DetailCustomizations/NiagaraDataInterfaceGrid2DCollectionDetails.h"
@@ -134,6 +135,7 @@ void FNiagaraEditorWidgetsModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceVectorCurve", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceVectorCurveDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceVector4Curve", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceVector4CurveDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceColorCurve", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceColorCurveDetails::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceArrayFloat2", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceArrayFloat2Details::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceSkeletalMesh", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceSkeletalMeshDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceStaticMesh", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceStaticMeshDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("NiagaraDataInterfaceSocketReader", FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraDataInterfaceSocketReaderDetails::MakeInstance));
@@ -181,6 +183,7 @@ void FNiagaraEditorWidgetsModule::ShutdownModule()
 		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceVectorCurve");
 		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceVector4Curve");
 		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceColorCurve");
+		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceArrayFloat2");
 		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceSkeletalMesh");
 		PropertyModule->UnregisterCustomClassLayout("NiagaraDataInterfaceStaticMesh");
 	}

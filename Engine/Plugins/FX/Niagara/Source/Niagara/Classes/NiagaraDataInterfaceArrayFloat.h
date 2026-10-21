@@ -17,6 +17,20 @@ public:
 	NDIARRAY_GENERATE_BODY(UNiagaraDataInterfaceArrayFloat, float, FloatData)
 };
 
+/** How the Vector 2D Array details panel presents its values for editing. */
+UENUM()
+enum class ENiagaraVector2DArrayEditMode : uint8
+{
+	/** Edit the values as a plain list. */
+	List,
+	/** Also show a 2D canvas, with the values as unconnected points. */
+	Points,
+	/** Also show a 2D canvas, joining the values with an open line. */
+	Polyline,
+	/** Also show a 2D canvas, joining the values into a closed loop. */
+	Polygon
+};
+
 UCLASS(EditInlineNew, Category = "Array", CollapseCategories, meta = (DisplayName = "Vector 2D Array"), Blueprintable, BlueprintType, MinimalAPI)
 class UNiagaraDataInterfaceArrayFloat2 : public UNiagaraDataInterfaceArray
 {
@@ -24,6 +38,18 @@ public:
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
+	/** Authoring aid only: adds a draggable 2D canvas above the values. Never read at runtime. */
+	UPROPERTY(EditAnywhere, Category = "Array", meta = (DisplayName = "Edit Mode"))
+	ENiagaraVector2DArrayEditMode EditMode = ENiagaraVector2DArrayEditMode::List;
+
+	/** Value the canvas is centered on. */
+	UPROPERTY(EditAnywhere, Category = "Array", meta = (DisplayName = "Canvas Origin"))
+	FVector2D CanvasOrigin = FVector2D::ZeroVector;
+
+	/** Half-extent the canvas covers per axis, which also bounds dragging. A zero axis fits to the values. */
+	UPROPERTY(EditAnywhere, Category = "Array", meta = (DisplayName = "Canvas Extents", ClampMin = "0.0"))
+	FVector2D CanvasExtents = FVector2D(1.0, 1.0);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Array")
 	TArray<FVector2D> FloatData;
 #endif

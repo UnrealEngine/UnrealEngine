@@ -55,7 +55,7 @@ void SNiagaraRibbonShapeEditor::Construct(const FArguments& InArgs)
 		.ShowGrid(TAttribute<bool>::CreateSP(this, &SNiagaraRibbonShapeEditor::IsGridVisible))
 		.CanEditStructure(true)
 		.SelectedPoint(TAttribute<int32>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetSelectedVertex))
-		.LockedViewExtent(TAttribute<float>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent))
+		.LockedViewExtent(TAttribute<FVector2f>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent))
 		.ReferenceTexture(TAttribute<UTexture2D*>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetReferenceTexture))
 		.ReferenceOpacity(TAttribute<float>::CreateSP(this, &SNiagaraRibbonShapeEditor::GetReferenceOpacity))
 		.DragTransactionDescription(LOCTEXT("DragRibbonVertex", "Move Ribbon Vertex"))
@@ -667,10 +667,11 @@ ENiagaraPoint2DCanvasShape SNiagaraRibbonShapeEditor::GetCanvasShape() const
 	return IsClosed() ? ENiagaraPoint2DCanvasShape::Polygon : ENiagaraPoint2DCanvasShape::Polyline;
 }
 
-float SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent() const
+FVector2f SNiagaraRibbonShapeEditor::GetCanvasLockedViewExtent() const
 {
 	// Pin the view to the trace image so placed vertices stay aligned to it instead of auto-fitting.
-	return HasReferenceImage() ? GetReferenceExtent() : 0.0f;
+	// Uniform on both axes, since a cross-section has to keep its proportions.
+	return HasReferenceImage() ? FVector2f(GetReferenceExtent()) : FVector2f::ZeroVector;
 }
 
 int32 SNiagaraRibbonShapeEditor::GetVertexCount() const
@@ -758,6 +759,11 @@ void SNiagaraRibbonShapeEditor::WriteHandleFloat(const TSharedPtr<IPropertyHandl
 }
 
 // ---------- Selection ----------
+
+int32 SNiagaraRibbonShapeEditor::GetSelectedVertex() const
+{
+	return SelectedVertex;
+}
 
 bool SNiagaraRibbonShapeEditor::HasSelection() const
 {

@@ -25,6 +25,7 @@ enum class ENiagaraPoint2DCanvasDomain : uint8
 
 enum class ENiagaraPoint2DCanvasShape : uint8
 {
+	Points,
 	Polyline,
 	Polygon
 };
@@ -55,7 +56,8 @@ public:
 		, _GridDivisions(4)
 		, _ShowGrid(true)
 		, _CanEditStructure(false)
-		, _LockedViewExtent(0.0f)
+		, _ViewOrigin(FVector2f::ZeroVector)
+		, _LockedViewExtent(FVector2f::ZeroVector)
 		, _ReferenceOpacity(1.0f)
 	{}
 		SLATE_ATTRIBUTE(ENiagaraPoint2DCanvasDomain, Domain)
@@ -66,8 +68,10 @@ public:
 		SLATE_ATTRIBUTE(bool, CanEditStructure)
 		/** Leave unset to disable selection entirely. */
 		SLATE_ATTRIBUTE(int32, SelectedPoint)
-		/** Pins a Centered view to this half-extent; zero or less auto-fits to the points. */
-		SLATE_ATTRIBUTE(float, LockedViewExtent)
+		/** Value the Centered view sits on; the plot spans this plus or minus the view extent. */
+		SLATE_ATTRIBUTE(FVector2f, ViewOrigin)
+		/** Pins a Centered view to these half-extents. A zero component auto-fits that axis instead. */
+		SLATE_ATTRIBUTE(FVector2f, LockedViewExtent)
 		SLATE_ATTRIBUTE(UTexture2D*, ReferenceTexture)
 		SLATE_ATTRIBUTE(float, ReferenceOpacity)
 		SLATE_ARGUMENT(FText, DragTransactionDescription)
@@ -93,6 +97,9 @@ public:
 
 	void DeleteSelectedPoint();
 
+	/** Points the view box excludes. They are drawn as markers on the border and cannot be grabbed. */
+	int32 GetOutOfViewPointCount() const;
+
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FVector2D ComputeDesiredSize(float) const override;
 	virtual bool SupportsKeyboardFocus() const override;
@@ -107,6 +114,8 @@ private:
 	int32 GetPointCount() const;
 	FVector2f GetPoint(int32 Index) const;
 	bool IsClosed() const;
+	bool HasConnectingLines() const;
+	bool IsPointInView(const FVector2f& Point) const;
 	int32 GetSelectedPoint() const;
 	void SetSelectedPoint(int32 Index);
 
@@ -130,7 +139,8 @@ private:
 	TAttribute<bool> ShowGrid;
 	TAttribute<bool> CanEditStructure;
 	TAttribute<int32> SelectedPoint;
-	TAttribute<float> LockedViewExtent;
+	TAttribute<FVector2f> ViewOrigin;
+	TAttribute<FVector2f> LockedViewExtent;
 	TAttribute<UTexture2D*> ReferenceTexture;
 	TAttribute<float> ReferenceOpacity;
 	FText DragTransactionDescription;
@@ -151,7 +161,7 @@ private:
 
 	int32 DraggingPoint = INDEX_NONE;
 	mutable int32 HoveredPoint = INDEX_NONE;
-	mutable float ViewExtent = 1.0f;
+	mutable FVector2f ViewExtent = FVector2f(1.0f, 1.0f);
 	TUniquePtr<FScopedTransaction> ActiveTransaction;
 
 	/** Rebuilt lazily when the texture changes; mutable because OnPaint is const. */

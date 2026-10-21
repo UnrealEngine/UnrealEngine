@@ -43,7 +43,7 @@ private:
 
 	// Point canvas bindings; the canvas drives change notification around these.
 	ENiagaraPoint2DCanvasShape GetCanvasShape() const;
-	float GetCanvasLockedViewExtent() const;
+	FVector2f GetCanvasLockedViewExtent() const;
 	int32 GetVertexCount() const;
 	FVector2f GetVertexPosition(int32 Index) const;
 	TOptional<FVector2f> GetVertexNormal(int32 Index) const;
@@ -65,7 +65,7 @@ private:
 	bool CanPasteVertices() const;
 
 	// Selection.
-	int32 GetSelectedVertex() const { return SelectedVertex; }
+	int32 GetSelectedVertex() const;
 	void SetSelectedVertex(int32 Index);
 	bool HasSelection() const;
 
