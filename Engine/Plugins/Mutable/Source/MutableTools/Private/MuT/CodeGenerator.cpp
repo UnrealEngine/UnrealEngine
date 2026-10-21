@@ -33,7 +33,6 @@
 #include "MuT/ASTOpMeshMaskClipMesh.h"
 #include "MuT/ASTOpMeshMaskClipUVMask.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
-#include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
@@ -50,7 +49,6 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeColor.h"
-#include "MuT/NodeColorConstant.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeComponentVariation.h"
@@ -1411,7 +1409,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(NodeObjectNew);
 
 		// There is always at least a null parent
-		bool bIsChildObject = Options.ParentObjectNode != nullptr;
+		const bool bIsChildObject = Options.ParentObjectNode != nullptr;
 
 		// Add this object as current parent
 		FObjectGenerationOptions ChildOptions = Options;
@@ -1460,32 +1458,31 @@ namespace UE::Mutable::Private
             }
         }
 
-		// If we didn't generate anything, make sure we don't use the placeholder.
-		if (LastCompOp == PlaceholderOp)
-		{
-			LastCompOp = nullptr;
-			PlaceholderOp = nullptr;
-		}
-
 		// Add the components from child objects
 		FObjectGenerationResult::FAdditionalComponentKey ThisKey;
 		ThisKey.ObjectNode = InNode;
 		TArray<TArray<FObjectGenerationResult::FAdditionalComponentData>> MultiAdditionalComponents;
 		OutResult.AdditionalComponents.MultiFind(ThisKey, MultiAdditionalComponents, true);
 
-		if (!MultiAdditionalComponents.IsEmpty())
+		for (const TArray<FObjectGenerationResult::FAdditionalComponentData>& ThisAdditionalComponents : MultiAdditionalComponents)
 		{
-			for (TArray<FObjectGenerationResult::FAdditionalComponentData> ThisAdditionalComponents : MultiAdditionalComponents)
+			for (const FObjectGenerationResult::FAdditionalComponentData& Additional : ThisAdditionalComponents)
 			{
-				for (const FObjectGenerationResult::FAdditionalComponentData& Additional : ThisAdditionalComponents)
-				{
-					check(Additional.PlaceholderOp);
-					ASTOp::Replace(Additional.PlaceholderOp, LastCompOp);
-					LastCompOp = Additional.ComponentOp;
-				}
+				check(Additional.PlaceholderOp);
+				ASTOp::Replace(Additional.PlaceholderOp, LastCompOp);
+				LastCompOp = Additional.ComponentOp;
 			}
 		}
 
+		// If we didn't generate anything (neither own nor child components), make sure we don't use the placeholder.
+		// This must be done after adding the child object components, otherwise an object without components of its own
+		// would discard its placeholder and pass a null placeholder to its parent.
+		if (LastCompOp == PlaceholderOp)
+		{
+			LastCompOp = nullptr;
+			PlaceholderOp = nullptr;
+		}
+		
 		// Store this chain of components for use in parent objects if necessary
 		if (LastCompOp && bIsChildObject)
 		{
