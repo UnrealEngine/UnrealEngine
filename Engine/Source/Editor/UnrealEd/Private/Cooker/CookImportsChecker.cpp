@@ -1124,8 +1124,13 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 						RF_ClassDefaultObject /* Exclusion Flags */);
 					for (UObject* Object : ObjectsInPackage)
 					{
-						UClass* Class = Object->GetClass();
-						FTopLevelAssetPath ClassPath = Class->GetClassPathName();
+						UClass* ClosestNativeClass = Object->GetClass();
+						while (!ClosestNativeClass->HasAnyClassFlags(CLASS_Native))
+						{
+							ClosestNativeClass = ClosestNativeClass->GetSuperClass();
+						}
+
+						FTopLevelAssetPath ClassPath = ClosestNativeClass->GetClassPathName();
 						if (NeedsCookReportedClasses.Contains(ClassPath))
 						{
 							continue;
@@ -1133,8 +1138,8 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 						// If the class claims its cook-need is uniform across instances (it does not declare
 						// UCLASS(NeedsCookRequiresInstanceData)) but the verdict actually differs between this instance
 						// and the class default object, a soft reference to an unloaded instance of it is misclassified.
-						if (!Class->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData)
-							&& UE::Cook::Private::DoesNeedsCookVaryForInstance(Class, Object, TargetPlatform))
+						if (!ClosestNativeClass->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData)
+							&& UE::Cook::Private::DoesNeedsCookVaryForInstance(ClosestNativeClass, Object, TargetPlatform))
 						{
 							NeedsCookReportedClasses.Add(ClassPath);
 							UE::FLogRecord Record;
@@ -1149,7 +1154,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 							{
 								FCbWriter Writer;
 								Writer.BeginObject();
-								Writer << "ClassPath" << Class->GetPathName();
+								Writer << "ClassPath" << ClosestNativeClass->GetPathName();
 								Writer << "ObjectPath" << Object->GetPathName();
 								Writer.EndObject();
 								Record.SetFields(Writer.Save().AsObject());

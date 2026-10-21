@@ -1274,7 +1274,7 @@ static FName GetSoftPathOwningPackage(const FSoftObjectPath& Path)
 	return Path.GetLongPackageFName();
 }
 
-void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus)
+void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus)
 {
 	check(InOutStatus); // Caller must provide the initial value
 	if (InOutStatus->bClassDataIsSet)
@@ -1289,7 +1289,7 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 		{
 			InOutStatus->ClassPathOfTarget.Reset();
 			InOutStatus->bClassPathDataIsSet = true;
-			InOutStatus->ClassOfTarget = nullptr;
+			InOutStatus->ClosestNativeClassOfTarget = nullptr;
 			InOutStatus->bClassDataIsSet = true;
 			return;
 		}
@@ -1298,7 +1298,7 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 			// A package, so the class is UPackage
 			InOutStatus->ClassPathOfTarget = UPackage::StaticClass()->GetClassPathName();
 			InOutStatus->bClassPathDataIsSet = true;
-			InOutStatus->ClassOfTarget = UPackage::StaticClass();
+			InOutStatus->ClosestNativeClassOfTarget = UPackage::StaticClass();
 			InOutStatus->bClassDataIsSet = true;
 			return;
 		}
@@ -1344,17 +1344,16 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 	const FTopLevelAssetPath& ClassPath = InOutStatus->ClassPathOfTarget;
 	if (ClassPath.IsNull())
 	{
-		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->ClosestNativeClassOfTarget = nullptr;
 		InOutStatus->bClassDataIsSet = true;
 		return;
 	}
 
-	// Resolve the class from its cached class path. If the class is a native/script class it is already in memory;
-	// otherwise (e.g. a Blueprint-generated class) it is loaded in EndSave, see FSaveContext::AddDeferredSoftPathClass.
+	// Resolve the closest native class from the cached class path.
 	// A redirector target's class is UObjectRedirector; do not follow redirector chains on disk in this version.
 	if (ClassPath == UObjectRedirector::StaticClass()->GetClassPathName())
 	{
-		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->ClosestNativeClassOfTarget = nullptr;
 		InOutStatus->bClassDataIsSet = true;
 		return;
 	}
@@ -1366,19 +1365,22 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 		ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(ClassPath));
 	const FString RedirectedClassPath = RedirectedClassName.ToString();
 
-	UClass* ResolvedClass = FindObject<UClass>(nullptr, *RedirectedClassPath);
-	if (!ResolvedClass)
+	// Harvest does not load, so harvests on workers (where a load can't flush async loading) and on the game thread
+	// behave the same. We therefore report the closest native if the class is a BlueprintGeneratedClass, and an
+	// unloaded BPGC is resolved to its closest native superclass through the AssetRegistry's class inheritance data.
+	UClass* ClosestNativeClass = FindObject<UClass>(nullptr, *RedirectedClassPath);
+	if (ClosestNativeClass)
 	{
-		// Harvest does not load, so harvests on workers (where a load can't flush async loading) and on the game thread
-		// behave the same. Inclusion ignores the class; EndSave loads it for the NativeClass dependency.
-		SaveContext.AddDeferredSoftPathClass(RedirectedClassPath);
-		InOutStatus->ClassOfTarget = nullptr;
-		InOutStatus->bClassLoadDeferred = true;
-		InOutStatus->bClassDataIsSet = true;
-		return;
+		while (!ClosestNativeClass->HasAnyClassFlags(CLASS_Native))
+		{
+			ClosestNativeClass = ClosestNativeClass->GetSuperClass();
+		}
 	}
-
-	InOutStatus->ClassOfTarget = ResolvedClass;
+	else if (IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr())
+	{
+		ClosestNativeClass = AssetRegistry->FindClosestNativeClass(FTopLevelAssetPath(RedirectedClassPath));
+	}
+	InOutStatus->ClosestNativeClassOfTarget = ClosestNativeClass;
 	InOutStatus->bClassDataIsSet = true;
 }
 

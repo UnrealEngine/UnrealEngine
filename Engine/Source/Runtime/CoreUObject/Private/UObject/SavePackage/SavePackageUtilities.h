@@ -250,11 +250,11 @@ void HarvestCookRuntimeDependencies(FObjectSaveContextData& Data, UObject* Harve
 
 #if WITH_EDITOR
 /**
- * Finds the class of the target of a soft object path for cook classification and sets it (and its availability flags)
- * on InOutStatus. The SaveContext's SoftObjectStatusCache might be modified during this function; if so, InOutStatus
- * is recalculated.
+ * Finds the closest native class of the target of a soft object path for cook classification and sets it (and its
+ * availability flags) on InOutStatus. The SaveContext's SoftObjectStatusCache might be modified during this function;
+ * if so, InOutStatus is recalculated.
  */
-void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus);
+void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Path, FSoftObjectStatus*& InOutStatus);
 #endif
 
 } // namespace UE::SavePackageUtilities

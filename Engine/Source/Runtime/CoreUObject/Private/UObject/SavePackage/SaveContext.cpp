@@ -6,7 +6,6 @@
 #include "Algo/Find.h"
 #include "Algo/Unique.h"
 #include "Cooker/CookDependency.h"
-#include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
@@ -791,40 +790,6 @@ void FSaveContext::UpdateEditorRealmPackageBuildDependencies()
 	{
 		NamesReferencedFromPackageHeader.Add(PackageBuildDependency.GetDisplayIndex());
 	}
-#endif
-}
-
-void FSaveContext::ResolveDeferredSoftPathClassDependencies()
-{
-#if WITH_EDITOR
-	if (DeferredSoftPathClassPaths.IsEmpty())
-	{
-		return;
-	}
-	ensureMsgf(IsInGameThread(), TEXT("Deferred soft path classes must be resolved on the game thread; loading them anyway."));
-
-	TArray<UE::Cook::FCookDependency>& SaveDependencies =
-		ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
-	for (const FString& ClassPath : DeferredSoftPathClassPaths)
-	{
-		UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
-		if (!Class)
-		{
-			// Silent: a soft reference can legitimately target a class that is not present in this cook (e.g. an
-			// editor-only or removed class); that leaves the reference unclassified.
-			Class = LoadObject<UClass>(nullptr, *ClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-		}
-		if (Class)
-		{
-			if (!Class->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
-			{
-				UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Class->GetDefaultObject(), GetTargetCapabilities(),
-					GetTargetPlatform());
-			}
-			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(Class));
-		}
-	}
-	DeferredSoftPathClassPaths.Empty();
 #endif
 }
 

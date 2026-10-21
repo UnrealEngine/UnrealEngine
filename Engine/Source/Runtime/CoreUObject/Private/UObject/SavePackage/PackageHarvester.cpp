@@ -1254,10 +1254,6 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 
 	using namespace UE::SavePackageUtilities;
 
-	// During initial submit leave the new behavior toggled off so that we can verify the framework does not
-	// unintentionally change behavior.
-	constexpr bool bEnableRemovingReferences = false;
-
 	// Calculate bIncludedInRealm based on the properties of the TargetObject, if not already calculated.
 	// This value is independent of the data from the referencing callstack such as bCollectable. 
 	bool bIncludeInRealm = false;
@@ -1278,26 +1274,24 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			if (UObject* TargetObject = bTargetIsGeneratedPackage ? nullptr : Value.ResolveObject(); TargetObject)
 			{
 				// The target object is already loaded, read Class from GetClass rather than package on disk.
-				TargetStatus->ClassOfTarget = TargetObject->GetClass();
+				UClass* ClosestNativeClass = TargetObject->GetClass();
+				while (!ClosestNativeClass->HasAnyClassFlags(CLASS_Native))
+				{
+					ClosestNativeClass = ClosestNativeClass->GetSuperClass();
+				}
+				TargetStatus->ClosestNativeClassOfTarget = ClosestNativeClass;
 				TargetStatus->bClassDataIsSet = true;
 			}
 			else
 			{
 				// The target object is not loaded. Try to find its class from its package header on disk.
-				UE::SavePackageUtilities::TryFindClassOfSoftPath(SaveContext, Value, TargetStatus);
+				UE::SavePackageUtilities::TryFindNativeClassOfSoftPath(SaveContext, Value, TargetStatus);
 				// Note that TargetStatus pointer may have changed, because we may have added other values to
 				// SaveContext's SoftObjectStatus map.
 			}
 		}
 
-		if (TargetStatus->bClassLoadDeferred)
-		{
-			// The class is loaded in EndSave, so it is unknown here. Every target is included whatever its class while
-			// bEnableRemovingReferences is false; removing references would need the class at this point.
-			static_assert(!bEnableRemovingReferences, "Removing soft path references needs the class that deferral leaves unknown.");
-			bIncludeInRealm = true;
-		}
-		else if (!TargetStatus->ClassOfTarget)
+		if (!TargetStatus->ClosestNativeClassOfTarget)
 		{
 			// If we can't find the class, treat it conservatively as NeedsCook=true
 
@@ -1316,7 +1310,7 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			}
 			bIncludeInRealm = true;
 		}
-		else if (TargetStatus->ClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
+		else if (TargetStatus->ClosestNativeClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
 		{
 			// For a SoftObjectPath to a class that requires instance data to know NeedsCook, even if we have it loaded,
 			// we always mark it conservatively as NeedsCook=true.
@@ -1328,7 +1322,7 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			// Call NeedsLoadForTargetPlatform et al on the Class's default object to decide whether
 			// it NeedsCook.
 			bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
-				TargetStatus->ClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
+				TargetStatus->ClosestNativeClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
 				SaveContext.GetTargetPlatform());
 			bIncludeInRealm = bNeedsCook;
 
@@ -1348,16 +1342,16 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 		// at the end of harvesting, since bCollectable can be different between Serialize calls.
 		TargetStatus->SetIncludedInRealm(ESaveRealm::Game, bIncludeInRealm);
 
-		// Make the soft path's target class a Save build dependency so that changing the class's cook
+		// Make the soft path's native class a Save build dependency so that changing the class's cook
 		// behavior (the predicates ComputeNeedsCook derives its verdict from, or its instance-data requirement)
 		// and bumping the class's schema retriggers a recook of this package, mirroring the hard-reference handling in
 		// FSaveContext::ResolveForSave.
-		if (TargetStatus->ClassOfTarget)
+		if (TargetStatus->ClosestNativeClassOfTarget)
 		{
 			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 			TArray<UE::Cook::FCookDependency>& SaveDependencies =
 				ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
-			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClassOfTarget));
+			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(TargetStatus->ClosestNativeClassOfTarget));
 		}
 	}
 

@@ -4258,11 +4258,6 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::EndSave);
 
-	if (SaveContext.Result == ESavePackageResult::Success)
-	{
-		SaveContext.ResolveDeferredSoftPathClassDependencies();
-	}
-
 	// PostSave Package - edit in memory package and send events if save was successful
 	if (SlowTask)
 	{
@@ -4503,11 +4498,6 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 		SCOPED_SAVETIMER(UPackage_SaveConcurrent_PostSave);
 		for (FSaveContext& SaveContext : PackageSaveContexts)
 		{
-			if (SaveContext.Result == ESavePackageResult::Success)
-			{
-				SaveContext.ResolveDeferredSoftPathClassDependencies();
-			}
-
 			// PostSave Asset
 			if (SaveContext.GetAsset())
 			{

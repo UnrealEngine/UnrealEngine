@@ -95,7 +95,7 @@ struct FSoftObjectStatus
 {
 	/** Object path of the target's class, read from the target package's export table. Null if unknown / not an export. */
 	FTopLevelAssetPath ClassPathOfTarget;
-	UClass* ClassOfTarget = nullptr;
+	UClass* ClosestNativeClassOfTarget = nullptr;
 	bool bIncludedInRealm[(uint32) ESaveRealm::RealmCount]{ false };
 	bool bCookInclusionDataIsSet : 1 = false;
 	bool bIncludedInRealmIsSet : 1 = false;
@@ -103,8 +103,6 @@ struct FSoftObjectStatus
 	bool bReportToCookImportChecker : 1 = false;
 	bool bClassDataIsSet : 1 = false;
 	bool bClassPathDataIsSet : 1 = false;
-	/** ClassOfTarget is null because loading the class was deferred to FSaveContext::ResolveDeferredSoftPathClassDependencies. */
-	bool bClassLoadDeferred : 1 = false;
 
 	bool IsIncludedInRealm(ESaveRealm SaveRealm) const
 	{
@@ -1049,24 +1047,6 @@ public:
 
 	void AddExportedClassesToDependencies();
 
-#if WITH_EDITOR
-	/**
-	 * Records the class path of a soft object path target whose class is not in memory. Harvest never loads it, on any
-	 * thread; ResolveDeferredSoftPathClassDependencies does.
-	 */
-	void AddDeferredSoftPathClass(FString ClassPath)
-	{
-		DeferredSoftPathClassPaths.Add(MoveTemp(ClassPath));
-	}
-#endif
-
-	/**
-	 * Loads the classes recorded by AddDeferredSoftPathClass, makes the class queries the harvest makes for classes it
-	 * finds in memory, and adds the same NativeClass Save build dependencies. Must be called on the game thread, after
-	 * InnerSave and before GetFinalResult.
-	 */
-	void ResolveDeferredSoftPathClassDependencies();
-
 	const TMap<TObjectPtr<UObject>, TArray<FName>>& GetSearchableNamesObjectMap() const
 	{
 		return GetHarvestedRealm().GetSearchableNamesObjectMap();
@@ -1447,10 +1427,6 @@ private:
 #endif
 	// Results remembered by GetExportPreloadDependencies.
 	TMap<const UObject*, TArray<UObject*>> PreloadDependenciesByExport;
-#if WITH_EDITOR
-	// Class paths recorded by AddDeferredSoftPathClass, consumed by ResolveDeferredSoftPathClassDependencies.
-	TSet<FString> DeferredSoftPathClassPaths;
-#endif
 
 	// List of package build dependencies reported from PreSave or Serialize functions
 	TArray<FName> PackageBuildDependencies;
