@@ -103,7 +103,7 @@ FAutoConsoleVariableRef CVarNetSkipReplicatorForDestructionInfos(
 	TEXT("If enabled, skip creation of object replicator in SetChannelActor when we know there is no content payload and we're going to immediately destroy the actor."));
 
 // Fairly large number, and probably a bad idea to even have a bunch this size, but want to be safe for now and not throw out legitimate data
-static int32 NetMaxConstructedPartialBunchSizeBytes = 1024 * 64;
+static int32 NetMaxConstructedPartialBunchSizeBytes = 1024 * 256;
 static FAutoConsoleVariableRef CVarNetMaxConstructedPartialBunchSizeBytes(
 	TEXT("net.MaxConstructedPartialBunchSizeBytes"),
 	NetMaxConstructedPartialBunchSizeBytes,
