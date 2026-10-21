@@ -6,46 +6,24 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
-#include "Containers/Array.h"
-#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
-#include "MountInspectorTypes.h"
+#include "ViewModel/MountInspectorBundlesViewModel.h"
+#include "ViewModel/MountInspectorContainersViewModel.h"
+#include "ViewModel/MountInspectorViewModelTypes.h"
 
 class FMountInspectorModel;
+struct FMountInspectorSnapshot;
 
-/** What the user asked for, independent of the device and of the renderer that is drawing the panel. */
-enum class EMountInspectorAction : uint8
+enum class EMountInspectorTab : uint8
 {
-	Up,
-	Down,
-	PageUp,
-	PageDown,
-	/** Changes the selected option in the options menu. */
-	Activate,
-	CycleStateFilter,
-	/** Includes a disk scan. */
-	Refresh,
-	OpenOptions,
-	/** Cancels a pending action, closes a menu, or closes the panel when nothing else is open. */
-	Cancel,
-};
-
-enum class EMountInspectorStateFilter : uint8
-{
-	All = 0,
-	/** At least one file is mounted. */
-	Mounted,
-	/** At least one file exists on disk and is not mounted. A container whose files are all missing is not included. */
-	Unmounted,
-	/** At least one file was reported by a provider but is not on disk. */
-	Missing,
-	/** At least one file is pending or failed to mount. */
-	Problems,
+	Containers = 0,
+	/** Only available when the snapshot has a bundle manager. */
+	Bundles,
 	Num,
 };
 
-const TCHAR* LexToString(EMountInspectorStateFilter Filter);
+const TCHAR* LexToString(EMountInspectorTab Tab);
 
 /** Toggles in the options menu. Each one is backed by a console variable of the same name under MountInspector. */
 enum class EMountInspectorOption : uint8
@@ -61,25 +39,10 @@ enum class EMountInspectorOption : uint8
 
 const TCHAR* LexToString(EMountInspectorOption Option);
 
-/** One visible line. */
-struct FMountInspectorRow
-{
-	/** Index into FMountInspectorSnapshot::Containers. */
-	int32 DataIndex = INDEX_NONE;
-};
-
-/** Counts for the header line. NumShown counts only the rows that pass the filters. The other counts cover the whole snapshot. */
-struct FMountInspectorSummary
-{
-	int32 NumContainers = 0;
-	int32 NumShown = 0;
-	int32 NumMounted = 0;
-	int32 NumProblems = 0;
-};
-
 /**
- * All state and behavior of the panel. Renderers read it and forward input to it, and never keep state of their own.
- * Game thread only.
+ * The panel: which tab is active, the options menu, refreshing the model, and routing input to the active tab. Each tab has
+ * its own view model with its own rows, filters and selection. Renderers read these and forward input to them, and never keep
+ * state of their own. Game thread only.
  */
 class FMountInspectorViewModel
 {
@@ -89,17 +52,25 @@ public:
 	/** Called when the panel opens. Does a full refresh. It only scans the disk if the ScanOnOpen option is on. */
 	void Open();
 
-	/** Re-gathers from the model every MountInspector.RefreshInterval seconds and rebuilds the rows when the snapshot changed. */
+	/** Re-gathers from the model every MountInspector.RefreshInterval seconds and rebuilds the tabs when the snapshot changed. */
 	void Tick(double CurrentTime);
 
-	/** Returns true if the action did something. The input processor consumes a keyboard key only when this returns true, so other focused widgets get the rest. Gamepad keys are always consumed. */
+	/**
+	 * Returns true if the action did something. The input processor consumes a keyboard key only when this returns true, so
+	 * other focused widgets get the rest. Gamepad keys are always consumed.
+	 */
 	bool HandleAction(EMountInspectorAction Action);
 
-	void SetFilterText(FStringView Text);
-	void SetStateFilter(EMountInspectorStateFilter Filter);
+	/** Does nothing if the tab isn't available. */
+	void SetActiveTab(EMountInspectorTab Tab);
+	EMountInspectorTab GetActiveTab() const;
+	bool IsTabAvailable(EMountInspectorTab Tab) const;
 
-	/** RowIndex is an index into GetRows(). INDEX_NONE clears the selection. */
-	void SelectRow(int32 RowIndex);
+	FMountInspectorContainersViewModel& GetContainersView();
+	FMountInspectorBundlesViewModel& GetBundlesView();
+
+	/** The active tab, for the controls every tab shares: the name filter, the state filter and the selection. */
+	FMountInspectorListViewModel& GetActiveView();
 
 	bool GetOptionValue(EMountInspectorOption Option) const;
 	void SetOptionValue(EMountInspectorOption Option, bool bValue);
@@ -108,64 +79,32 @@ public:
 	void ResetOptions();
 
 	bool IsOptionsOpen() const;
-
 	int32 GetSelectedOptionRow() const;
 
-	/** The directory text for a row in GetRows(), following the FullPaths option. */
-	const FString& GetRowDirectory(int32 RowIndex) const;
-
-	const FString& GetFilterText() const;
-	EMountInspectorStateFilter GetStateFilter() const;
-
-	TConstArrayView<FMountInspectorRow> GetRows() const;
-	const FMountInspectorSummary& GetSummary() const;
 	const FMountInspectorSnapshot& GetSnapshot() const;
-
-	/** INDEX_NONE if nothing is selected. Selection is kept across snapshot rebuilds by container name and directory. */
-	int32 GetSelectedRow() const;
-	const FMountInspectorContainer* GetSelectedContainer() const;
-
-	/**
-	 * True once after the selection was moved by keyboard or gamepad. The renderer calls this once per frame and scrolls
-	 * the selected row into view when it returns true.
-	 */
-	bool ConsumeScrollSelectionIntoView();
-
-	/** Incremented every time the snapshot is rebuilt. */
 
 	/** Fired when the user asks to close the panel. The host closes it, so this must not close it directly. */
 	FSimpleDelegate OnCloseRequested;
 
 private:
 	void RefreshNow(bool bScanDisk);
-	void RebuildRows();
-	bool PassesFilters(const FMountInspectorContainer& Container) const;
-	/** Returns false if there are no rows to move over. */
-	bool MoveSelection(int32 Delta);
-	void SyncRows();
-	void SetSelectedRow(int32 RowIndex);
+	void RebuildViews();
+	/** Rebuilds the tabs if something else refreshed the shared model since the last rebuild, which leaves their rows pointing into the old snapshot. */
+	void SyncViews();
+	bool CycleTab(int32 Delta);
 	bool HandleOptionsAction(EMountInspectorAction Action);
 
 	FMountInspectorModel& Model;
 	double LastRefreshTime = 0.0;
 	uint32 LastSnapshotVersion = 0;
+	bool bViewsUseFullPaths = false;
 
-	FString FilterText;
-	EMountInspectorStateFilter StateFilter = EMountInspectorStateFilter::All;
-
-	TArray<FMountInspectorRow> Rows;
-	/** Parallel to Rows. */
-	TArray<FString> RowDirectories;
-	FMountInspectorSummary Summary;
-	bool bRowDirectoriesAreFull = false;
+	EMountInspectorTab ActiveTab = EMountInspectorTab::Containers;
+	FMountInspectorContainersViewModel ContainersView;
+	FMountInspectorBundlesViewModel BundlesView;
 
 	bool bOptionsOpen = false;
 	int32 SelectedOptionRow = 0;
-
-	int32 SelectedRow = INDEX_NONE;
-	FString SelectedName;
-	FString SelectedDirectory;
-	bool bScrollSelectionIntoView = false;
 };
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

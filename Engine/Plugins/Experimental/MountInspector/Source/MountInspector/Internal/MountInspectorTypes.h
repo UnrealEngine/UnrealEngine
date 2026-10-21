@@ -55,6 +55,11 @@ struct FMountInspectorFileEntry
 	int32 Order = INDEX_NONE;
 	/** Display-only extras from the providers that reported the file. */
 	TArray<TPair<FString, FString>> Details;
+	/**
+	 * The install bundle whose config FileRegex claims this file, NAME_None if none does. Like the bulk bundle source, the first
+	 * bundle by Order that matches owns the file, so a file has at most one owner.
+	 */
+	FName OwningBundle;
 };
 
 /** The .pak, .utoc and .uondemandtoc files that share a directory and base filename. */
@@ -85,11 +90,52 @@ struct FMountInspectorProviderInfo
 	int32 NumFiles = 0;
 };
 
+/** Mirrors EInstallBundleInstallState, so modules that read the snapshot don't need the InstallBundleManager module. */
+enum class EMountInspectorBundleState : uint8
+{
+	/** The bundle is only known from config, or the bundle manager hasn't finished initializing. */
+	Unknown = 0,
+	NotInstalled,
+	NeedsUpdate,
+	UpToDate,
+};
+
+UE_API const TCHAR* LexToString(EMountInspectorBundleState State);
+
+/** One file a bundle supplies. */
+struct FMountInspectorBundleFileRef
+{
+	/** Index into FMountInspectorSnapshot::Containers. */
+	int32 ContainerIndex = INDEX_NONE;
+	EMountInspectorFileType FileType = EMountInspectorFileType::Pak;
+};
+
+struct FMountInspectorBundle
+{
+	FName Name;
+	EMountInspectorBundleState State = EMountInspectorBundleState::Unknown;
+	bool bMounted = false;
+	bool bIoStoreOnDemand = false;
+	/** Set while a request for the bundle is in flight. 0 to 1, download and install combined. */
+	TOptional<float> Progress;
+	/** The files this bundle owns, in container order. Usually not every file of a container, because FileRegex patterns can match by extension. */
+	TArray<FMountInspectorBundleFileRef> Files;
+};
+
 struct FMountInspectorSnapshot
 {
 	/** Sorted by name, then directory. */
 	TArray<FMountInspectorContainer> Containers;
 	TArray<FMountInspectorProviderInfo> Providers;
+	/** Sorted by name. Empty when there is no bundle manager, or when it is the null interface. */
+	TArray<FMountInspectorBundle> Bundles;
+	/** False when there is no bundle manager, or when it is the null interface. Tools hide their bundle views then. */
+	bool bBundleManagerAvailable = false;
+	/**
+	 * True while some files are still being matched to bundles on a background task. Those files have no OwningBundle yet.
+	 * FMountInspectorModel::UpdateBackgroundWork rebuilds the snapshot when the task finishes.
+	 */
+	bool bBundleOwnershipPending = false;
 	/** Folders the last disk scan covered. Empty if the disk hasn't been scanned. */
 	TArray<FString> ScannedFolders;
 	/** FPlatformTime::Seconds() when the snapshot was built. */

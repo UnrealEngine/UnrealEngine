@@ -7,11 +7,13 @@
 #include "Containers/Set.h"
 #include "Misc/Paths.h"
 #include "MountDebugInfoGatherer.h"
+#include "MountInspectorBundleGatherer.h"
 #include "MountInspectorDiskScan.h"
 #include "MountInspectorSnapshotBuilder.h"
 
 FMountInspectorModel::FMountInspectorModel()
 	: Gatherer(MakeUnique<FMountDebugInfoGatherer>())
+	, BundleGatherer(MakeUnique<FMountInspectorBundleGatherer>())
 {
 }
 
@@ -20,6 +22,7 @@ FMountInspectorModel::~FMountInspectorModel() = default;
 void FMountInspectorModel::Refresh(bool bScanDisk)
 {
 	Gatherer->Gather();
+	BundleGatherer->Gather();
 
 	if (bScanDisk)
 	{
@@ -27,6 +30,30 @@ void FMountInspectorModel::Refresh(bool bScanDisk)
 	}
 
 	Rebuild();
+}
+
+bool FMountInspectorModel::UpdateBackgroundWork()
+{
+	if (!BundleGatherer->IsOwnershipReady())
+	{
+		return false;
+	}
+
+	Rebuild();
+	return true;
+}
+
+void FMountInspectorModel::WaitForBackgroundWork()
+{
+	/**
+	 * A task launched by an earlier refresh doesn't cover the paths that refresh hadn't seen, so its rebuild can launch
+	 * another. Each pass launches at most one task covering every unmatched path, so this ends.
+	 */
+	while (Snapshot.bBundleOwnershipPending)
+	{
+		BundleGatherer->WaitForOwnership();
+		Rebuild();
+	}
 }
 
 void FMountInspectorModel::ScanDisk()
@@ -82,6 +109,7 @@ void FMountInspectorModel::Rebuild()
 	}
 
 	FMountInspectorSnapshotBuilder::Build(Gatherer->GetReports(), DiskFiles, ReportedFilesOnDisk, ScannedFolders, Snapshot);
+	BundleGatherer->ApplyToSnapshot(Snapshot);
 	++SnapshotVersion;
 }
 

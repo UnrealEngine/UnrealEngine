@@ -31,8 +31,10 @@ public:
 private:
 
 	void DrawPanel();
+	void DrawTabs();
 	void DrawToolbar();
 	void DrawContainerTable();
+	void DrawBundleTable();
 	void DrawOptions();
 	void DrawDetails();
 

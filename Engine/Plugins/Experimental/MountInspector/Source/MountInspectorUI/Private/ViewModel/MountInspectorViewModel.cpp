@@ -7,7 +7,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/Paths.h"
 #include "MountInspectorModel.h"
 
 namespace UE::MountInspector::Private
@@ -70,91 +69,16 @@ static bool GetOptionDefault(EMountInspectorOption Option)
 	}
 }
 
-/** Directory text for a row. The root directory is the one that holds the Engine and game folders. */
-static FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths)
-{
-	if (bFullPaths)
-	{
-		return Directory;
-	}
-
-	static const FString RootDirectory = []()
-	{
-		FString RootDirectoryPath = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
-		FPaths::NormalizeDirectoryName(RootDirectoryPath);
-		return RootDirectoryPath + TEXT("/");
-	}();
-
-	if (Directory.StartsWith(RootDirectory, ESearchCase::IgnoreCase))
-	{
-		return Directory.RightChop(RootDirectory.Len());
-	}
-
-	return Directory;
-}
-
-/** How far PageUp and PageDown move the selection. */
-constexpr int32 PageRowCount = 10;
-
-static bool IsProblemState(EMountInspectorEntryState State)
-{
-	return State == EMountInspectorEntryState::PendingEncryptionKey
-		|| State == EMountInspectorEntryState::PendingHostGroup
-		|| State == EMountInspectorEntryState::MountFailed;
-}
-
-static bool HasFileInState(const FMountInspectorContainer& Container, bool (*StatePredicate)(EMountInspectorEntryState))
-{
-	for (const TOptional<FMountInspectorFileEntry>& File : Container.Files)
-	{
-		if (File.IsSet() && StatePredicate(File->State))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-static bool HasProblem(const FMountInspectorContainer& Container)
-{
-	return HasFileInState(Container, &IsProblemState);
-}
-
-static bool HasUnmountedFile(const FMountInspectorContainer& Container)
-{
-	return HasFileInState(Container,
-		[](EMountInspectorEntryState State)
-		{
-			return State == EMountInspectorEntryState::Unmounted;
-		});
-}
-
-static bool HasMissingFile(const FMountInspectorContainer& Container)
-{
-	return HasFileInState(Container,
-		[](EMountInspectorEntryState State)
-		{
-			return State == EMountInspectorEntryState::Missing;
-		});
-}
-
 } // namespace UE::MountInspector::Private
 
-const TCHAR* LexToString(EMountInspectorStateFilter Filter)
+const TCHAR* LexToString(EMountInspectorTab Tab)
 {
-	switch (Filter)
+	switch (Tab)
 	{
-	case EMountInspectorStateFilter::All:
-		return TEXT("All");
-	case EMountInspectorStateFilter::Mounted:
-		return TEXT("Mounted");
-	case EMountInspectorStateFilter::Unmounted:
-		return TEXT("Unmounted");
-	case EMountInspectorStateFilter::Missing:
-		return TEXT("Missing");
-	case EMountInspectorStateFilter::Problems:
-		return TEXT("Problems");
+	case EMountInspectorTab::Containers:
+		return TEXT("Containers");
+	case EMountInspectorTab::Bundles:
+		return TEXT("Install Bundles");
 	default:
 		return TEXT("Unknown");
 	}
@@ -177,6 +101,8 @@ const TCHAR* LexToString(EMountInspectorOption Option)
 
 FMountInspectorViewModel::FMountInspectorViewModel(FMountInspectorModel& InModel)
 	: Model(InModel)
+	, ContainersView(InModel)
+	, BundlesView(InModel)
 {
 }
 
@@ -195,16 +121,19 @@ void FMountInspectorViewModel::Tick(double CurrentTime)
 		LastRefreshTime = CurrentTime;
 	}
 
+	// Also with LiveRefresh off, so files matched to bundles in the background show up without a manual refresh.
+	Model.UpdateBackgroundWork();
+
 	// The option can also be changed from the console while the panel is open.
-	if (Model.GetSnapshotVersion() != LastSnapshotVersion || GetOptionValue(EMountInspectorOption::FullPaths) != bRowDirectoriesAreFull)
+	if (Model.GetSnapshotVersion() != LastSnapshotVersion || GetOptionValue(EMountInspectorOption::FullPaths) != bViewsUseFullPaths)
 	{
-		RebuildRows();
+		RebuildViews();
 	}
 }
 
 bool FMountInspectorViewModel::HandleAction(EMountInspectorAction Action)
 {
-	SyncRows();
+	SyncViews();
 
 	if (Action == EMountInspectorAction::OpenOptions)
 	{
@@ -220,21 +149,11 @@ bool FMountInspectorViewModel::HandleAction(EMountInspectorAction Action)
 
 	switch (Action)
 	{
-	case EMountInspectorAction::Up:
-		return MoveSelection(-1);
+	case EMountInspectorAction::NextTab:
+		return CycleTab(1);
 
-	case EMountInspectorAction::Down:
-		return MoveSelection(1);
-
-	case EMountInspectorAction::PageUp:
-		return MoveSelection(-UE::MountInspector::Private::PageRowCount);
-
-	case EMountInspectorAction::PageDown:
-		return MoveSelection(UE::MountInspector::Private::PageRowCount);
-
-	case EMountInspectorAction::CycleStateFilter:
-		SetStateFilter(static_cast<EMountInspectorStateFilter>((static_cast<uint8>(StateFilter) + 1) % static_cast<uint8>(EMountInspectorStateFilter::Num)));
-		return true;
+	case EMountInspectorAction::PrevTab:
+		return CycleTab(-1);
 
 	case EMountInspectorAction::Refresh:
 		RefreshNow(/*bScanDisk*/ true);
@@ -245,37 +164,57 @@ bool FMountInspectorViewModel::HandleAction(EMountInspectorAction Action)
 		return true;
 
 	default:
+		return ActiveTab == EMountInspectorTab::Bundles ? BundlesView.HandleAction(Action) : ContainersView.HandleAction(Action);
+	}
+}
+
+void FMountInspectorViewModel::SetActiveTab(EMountInspectorTab Tab)
+{
+	if (Tab == ActiveTab || !IsTabAvailable(Tab))
+	{
+		return;
+	}
+
+	ActiveTab = Tab;
+	GetActiveView().RequestScrollSelectionIntoView();
+}
+
+EMountInspectorTab FMountInspectorViewModel::GetActiveTab() const
+{
+	return ActiveTab;
+}
+
+bool FMountInspectorViewModel::IsTabAvailable(EMountInspectorTab Tab) const
+{
+	switch (Tab)
+	{
+	case EMountInspectorTab::Containers:
+		return true;
+	case EMountInspectorTab::Bundles:
+		return Model.GetSnapshot().bBundleManagerAvailable;
+	default:
 		return false;
 	}
 }
 
-void FMountInspectorViewModel::SetFilterText(FStringView Text)
+FMountInspectorContainersViewModel& FMountInspectorViewModel::GetContainersView()
 {
-	if (FStringView(FilterText).Equals(Text, ESearchCase::CaseSensitive))
-	{
-		return;
-	}
-
-	FilterText = FString(Text);
-	RebuildRows();
+	return ContainersView;
 }
 
-void FMountInspectorViewModel::SetStateFilter(EMountInspectorStateFilter Filter)
+FMountInspectorBundlesViewModel& FMountInspectorViewModel::GetBundlesView()
 {
-	if (StateFilter == Filter)
-	{
-		return;
-	}
-
-	StateFilter = Filter;
-	RebuildRows();
+	return BundlesView;
 }
 
-void FMountInspectorViewModel::SelectRow(int32 RowIndex)
+FMountInspectorListViewModel& FMountInspectorViewModel::GetActiveView()
 {
-	SyncRows();
+	if (ActiveTab == EMountInspectorTab::Bundles)
+	{
+		return BundlesView;
+	}
 
-	SetSelectedRow(Rows.IsValidIndex(RowIndex) ? RowIndex : INDEX_NONE);
+	return ContainersView;
 }
 
 bool FMountInspectorViewModel::GetOptionValue(EMountInspectorOption Option) const
@@ -312,120 +251,57 @@ int32 FMountInspectorViewModel::GetSelectedOptionRow() const
 	return SelectedOptionRow;
 }
 
-const FString& FMountInspectorViewModel::GetRowDirectory(int32 RowIndex) const
-{
-	static const FString NoDirectory;
-	return RowDirectories.IsValidIndex(RowIndex) ? RowDirectories[RowIndex] : NoDirectory;
-}
-
-const FString& FMountInspectorViewModel::GetFilterText() const
-{
-	return FilterText;
-}
-
-EMountInspectorStateFilter FMountInspectorViewModel::GetStateFilter() const
-{
-	return StateFilter;
-}
-
-TConstArrayView<FMountInspectorRow> FMountInspectorViewModel::GetRows() const
-{
-	return Rows;
-}
-
-const FMountInspectorSummary& FMountInspectorViewModel::GetSummary() const
-{
-	return Summary;
-}
-
 const FMountInspectorSnapshot& FMountInspectorViewModel::GetSnapshot() const
 {
 	return Model.GetSnapshot();
-}
-
-int32 FMountInspectorViewModel::GetSelectedRow() const
-{
-	return SelectedRow;
-}
-
-const FMountInspectorContainer* FMountInspectorViewModel::GetSelectedContainer() const
-{
-	if (!Rows.IsValidIndex(SelectedRow))
-	{
-		return nullptr;
-	}
-
-	const TArray<FMountInspectorContainer>& Containers = Model.GetSnapshot().Containers;
-	const int32 DataIndex = Rows[SelectedRow].DataIndex;
-	return Containers.IsValidIndex(DataIndex) ? &Containers[DataIndex] : nullptr;
-}
-
-bool FMountInspectorViewModel::ConsumeScrollSelectionIntoView()
-{
-	const bool bScroll = bScrollSelectionIntoView;
-	bScrollSelectionIntoView = false;
-	return bScroll;
-}
-
-void FMountInspectorViewModel::SyncRows()
-{
-	// Something else can refresh the shared model between two ticks, which leaves the row indices pointing into the old snapshot.
-	if (Model.GetSnapshotVersion() != LastSnapshotVersion)
-	{
-		RebuildRows();
-	}
 }
 
 void FMountInspectorViewModel::RefreshNow(bool bScanDisk)
 {
 	Model.Refresh(bScanDisk);
 	LastRefreshTime = FPlatformTime::Seconds();
-	RebuildRows();
+	RebuildViews();
 }
 
-void FMountInspectorViewModel::RebuildRows()
+void FMountInspectorViewModel::RebuildViews()
 {
-	const FMountInspectorSnapshot& Snapshot = Model.GetSnapshot();
 	LastSnapshotVersion = Model.GetSnapshotVersion();
+	bViewsUseFullPaths = GetOptionValue(EMountInspectorOption::FullPaths);
 
-	bRowDirectoriesAreFull = GetOptionValue(EMountInspectorOption::FullPaths);
-
-	Rows.Reset();
-	RowDirectories.Reset();
-	Summary = FMountInspectorSummary();
-	Summary.NumContainers = Snapshot.Containers.Num();
-
-	SelectedRow = INDEX_NONE;
-	for (int32 ContainerIndex = 0; ContainerIndex < Snapshot.Containers.Num(); ++ContainerIndex)
+	// The bundle manager can go away, or a refresh can find it null.
+	if (!IsTabAvailable(ActiveTab))
 	{
-		const FMountInspectorContainer& Container = Snapshot.Containers[ContainerIndex];
-
-		if (Container.IsAnyFileMounted())
-		{
-			++Summary.NumMounted;
-		}
-
-		if (UE::MountInspector::Private::HasProblem(Container))
-		{
-			++Summary.NumProblems;
-		}
-
-		if (!PassesFilters(Container))
-		{
-			continue;
-		}
-
-		if (Container.Name.Equals(SelectedName, ESearchCase::IgnoreCase) && Container.Directory.Equals(SelectedDirectory, ESearchCase::IgnoreCase))
-		{
-			SelectedRow = Rows.Num();
-		}
-
-		FMountInspectorRow& Row = Rows.AddDefaulted_GetRef();
-		Row.DataIndex = ContainerIndex;
-		RowDirectories.Add(UE::MountInspector::Private::MakeDisplayDirectory(Container.Directory, bRowDirectoriesAreFull));
+		ActiveTab = EMountInspectorTab::Containers;
 	}
 
-	Summary.NumShown = Rows.Num();
+	// Both tabs are rebuilt, so switching tabs never shows rows from an old snapshot.
+	ContainersView.Rebuild(bViewsUseFullPaths);
+	BundlesView.Rebuild(bViewsUseFullPaths);
+}
+
+void FMountInspectorViewModel::SyncViews()
+{
+	if (Model.GetSnapshotVersion() != LastSnapshotVersion)
+	{
+		RebuildViews();
+	}
+}
+
+bool FMountInspectorViewModel::CycleTab(int32 Delta)
+{
+	constexpr int32 NumTabs = static_cast<int32>(EMountInspectorTab::Num);
+	for (int32 Step = 1; Step < NumTabs; ++Step)
+	{
+		const int32 TabIndex = ((static_cast<int32>(ActiveTab) + Delta * Step) % NumTabs + NumTabs) % NumTabs;
+		const EMountInspectorTab Tab = static_cast<EMountInspectorTab>(TabIndex);
+		if (IsTabAvailable(Tab))
+		{
+			SetActiveTab(Tab);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool FMountInspectorViewModel::HandleOptionsAction(EMountInspectorAction Action)
@@ -465,66 +341,6 @@ bool FMountInspectorViewModel::HandleOptionsAction(EMountInspectorAction Action)
 
 	default:
 		return false;
-	}
-}
-
-bool FMountInspectorViewModel::PassesFilters(const FMountInspectorContainer& Container) const
-{
-	if (!FilterText.IsEmpty() && !Container.Name.Contains(FilterText))
-	{
-		return false;
-	}
-
-	switch (StateFilter)
-	{
-	case EMountInspectorStateFilter::Mounted:
-		return Container.IsAnyFileMounted();
-	case EMountInspectorStateFilter::Unmounted:
-		return UE::MountInspector::Private::HasUnmountedFile(Container);
-	case EMountInspectorStateFilter::Missing:
-		return UE::MountInspector::Private::HasMissingFile(Container);
-	case EMountInspectorStateFilter::Problems:
-		return UE::MountInspector::Private::HasProblem(Container);
-	default:
-		return true;
-	}
-}
-
-bool FMountInspectorViewModel::MoveSelection(int32 Delta)
-{
-	if (Rows.IsEmpty())
-	{
-		return false;
-	}
-
-	int32 NewRow;
-	if (SelectedRow == INDEX_NONE)
-	{
-		NewRow = Delta > 0 ? 0 : Rows.Num() - 1;
-	}
-	else
-	{
-		NewRow = FMath::Clamp(SelectedRow + Delta, 0, Rows.Num() - 1);
-	}
-
-	SetSelectedRow(NewRow);
-	bScrollSelectionIntoView = true;
-	return true;
-}
-
-void FMountInspectorViewModel::SetSelectedRow(int32 RowIndex)
-{
-	SelectedRow = RowIndex;
-
-	if (const FMountInspectorContainer* Container = GetSelectedContainer())
-	{
-		SelectedName = Container->Name;
-		SelectedDirectory = Container->Directory;
-	}
-	else
-	{
-		SelectedName.Reset();
-		SelectedDirectory.Reset();
 	}
 }
 

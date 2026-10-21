@@ -26,6 +26,22 @@ static bool TryGetGamepadAction(const FKey& Key, EMountInspectorAction& OutActio
 	{
 		OutAction = EMountInspectorAction::Down;
 	}
+	else if (Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left)
+	{
+		OutAction = EMountInspectorAction::Collapse;
+	}
+	else if (Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right)
+	{
+		OutAction = EMountInspectorAction::Expand;
+	}
+	else if (Key == EKeys::Gamepad_LeftShoulder)
+	{
+		OutAction = EMountInspectorAction::PrevTab;
+	}
+	else if (Key == EKeys::Gamepad_RightShoulder)
+	{
+		OutAction = EMountInspectorAction::NextTab;
+	}
 	else if (Key == EKeys::Gamepad_LeftTrigger)
 	{
 		OutAction = EMountInspectorAction::PageUp;
@@ -113,6 +129,18 @@ static bool TryGetKeyboardAction(const FKeyEvent& KeyEvent, EMountInspectorActio
 	{
 		OutAction = EMountInspectorAction::PageDown;
 	}
+	else if (Key == EKeys::Left)
+	{
+		OutAction = EMountInspectorAction::Collapse;
+	}
+	else if (Key == EKeys::Right)
+	{
+		OutAction = EMountInspectorAction::Expand;
+	}
+	else if (Key == EKeys::Tab && KeyEvent.IsControlDown())
+	{
+		OutAction = KeyEvent.IsShiftDown() ? EMountInspectorAction::PrevTab : EMountInspectorAction::NextTab;
+	}
 	else if (Key == EKeys::Enter)
 	{
 		OutAction = EMountInspectorAction::Activate;
@@ -174,9 +202,11 @@ bool FMountInspectorInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateA
 		return false;
 	}
 
+	// A repeat can stop mapping to an action when a modifier is released, such as Ctrl after Ctrl+Tab. Its press was consumed,
+	// so the repeat is consumed too, or Slate would see repeats and a release without the press.
 	if (!UE::MountInspector::Private::TryGetKeyboardAction(InKeyEvent, Action))
 	{
-		return false;
+		return InKeyEvent.IsRepeat() && ConsumedKeys.Contains(InKeyEvent.GetKey());
 	}
 
 	// A repeat of a one-shot action does nothing, and is consumed only if the first press was.

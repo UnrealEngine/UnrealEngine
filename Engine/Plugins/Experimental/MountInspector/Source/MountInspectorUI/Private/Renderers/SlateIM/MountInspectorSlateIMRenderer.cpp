@@ -28,6 +28,27 @@ static constexpr EMountInspectorFileType ColumnFileTypes[] =
 /** Wide enough for the longest container names, such as pakchunk100ondemand-epic-WindowsClient. */
 constexpr float ContainerColumnWidth = 460.0f;
 
+/**
+ * Column widths. SlateIM text always wraps, and a table cell can be laid out narrower than its column, so every cell sets
+ * its column width as a minimum. SlateIM only applies a column width when the column is created, and has no fit-to-content.
+ */
+constexpr float FileStateColumnWidth = 120.0f;
+constexpr float OrderColumnWidth = 60.0f;
+/** Wide enough for one long bundle name, such as FortniteBRHighOptionalInstall. */
+constexpr float BundleColumnWidth = 260.0f;
+/** Wide enough for a container's files under a bundle, such as "pak Mounted, utoc Mounted, uondemandtoc Mounted". */
+constexpr float BundleStateColumnWidth = 380.0f;
+constexpr float FlagColumnWidth = 80.0f;
+constexpr float ProgressColumnWidth = 120.0f;
+/** The last column fills the rest of the table. This only stops short text wrapping in it. */
+constexpr float FilesColumnMinWidth = 320.0f;
+
+/** The toolbar summary text wraps for the same reason, and holds up to "104 of 104 bundles - 43 mounted - matching files to bundles...". */
+constexpr float SummaryMinWidth = 480.0f;
+
+/** How far containers are indented under their bundle on the Bundles tab. Also the room left for the expand button. */
+constexpr float TreeIndentWidth = 32.0f;
+
 static FSlateColor GetStateColor(EMountInspectorEntryState State)
 {
 	switch (State)
@@ -46,15 +67,27 @@ static FSlateColor GetStateColor(EMountInspectorEntryState State)
 	}
 }
 
+/**
+ * Draws the text of a table cell. Filling the cell makes the text wrap at the column width, so it re-wraps when the column is
+ * resized. Left aligned, it would only get its own desired width and stay wrapped at whatever width it was first laid out at.
+ * MinWidth stops the first layout pass, before the column has a width, from wrapping text that fits.
+ */
+static void DrawCellText(FStringView Text, float MinWidth, FSlateColor Color = FSlateColor::UseForeground())
+{
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::MinWidth(MinWidth);
+	SlateIM::Text(Text, Color);
+}
+
 static void DrawFileState(const TOptional<FMountInspectorFileEntry>& File)
 {
 	if (!File.IsSet())
 	{
-		SlateIM::Text(TEXTVIEW("-"), FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f)));
+		DrawCellText(TEXTVIEW("-"), FileStateColumnWidth, FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f)));
 		return;
 	}
 
-	SlateIM::Text(LexToString(File->State), GetStateColor(File->State));
+	DrawCellText(LexToString(File->State), FileStateColumnWidth, GetStateColor(File->State));
 }
 
 /** Appends a one line description of a file to OutDescription, or nothing if the container has no such file. */
@@ -77,9 +110,69 @@ static void DescribeFile(const FMountInspectorContainer& Container, EMountInspec
 		OutDescription.Appendf(TEXT(" mountId=%s"), *File->MountId);
 	}
 
+	if (!File->OwningBundle.IsNone())
+	{
+		OutDescription << TEXT(" bundle=") << File->OwningBundle;
+	}
+
 	for (const TPair<FString, FString>& Detail : File->Details)
 	{
 		OutDescription.Appendf(TEXT(" %s=%s"), *Detail.Key, *Detail.Value);
+	}
+}
+
+/** The distinct owning bundles of the container's files, comma separated, or "-" if none. */
+static void DescribeOwningBundles(const FMountInspectorContainer& Container, FStringBuilderBase& OutDescription)
+{
+	TArray<FName, TInlineAllocator<2>> OwningBundles;
+	for (const TOptional<FMountInspectorFileEntry>& File : Container.Files)
+	{
+		if (File.IsSet() && !File->OwningBundle.IsNone())
+		{
+			OwningBundles.AddUnique(File->OwningBundle);
+		}
+	}
+
+	if (OwningBundles.IsEmpty())
+	{
+		OutDescription << TEXT('-');
+		return;
+	}
+
+	for (int32 BundleIndex = 0; BundleIndex < OwningBundles.Num(); ++BundleIndex)
+	{
+		if (BundleIndex > 0)
+		{
+			OutDescription << TEXT(", ");
+		}
+		OutDescription << OwningBundles[BundleIndex];
+	}
+}
+
+static FSlateColor GetBundleStateColor(EMountInspectorBundleState State)
+{
+	switch (State)
+	{
+	case EMountInspectorBundleState::UpToDate:
+		return FSlateColor(FLinearColor(0.3f, 0.9f, 0.4f));
+	case EMountInspectorBundleState::NeedsUpdate:
+		return FSlateColor(FLinearColor(1.0f, 0.9f, 0.3f));
+	case EMountInspectorBundleState::NotInstalled:
+		return FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f));
+	default:
+		return FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f));
+	}
+}
+
+static void DescribeBundle(const FMountInspectorBundle& Bundle, FStringBuilderBase& OutDescription)
+{
+	OutDescription.Appendf(TEXT("state=%s mounted=%s ondemand=%s"),
+		LexToString(Bundle.State),
+		Bundle.bMounted ? TEXT("true") : TEXT("false"),
+		Bundle.bIoStoreOnDemand ? TEXT("true") : TEXT("false"));
+	if (Bundle.Progress.IsSet())
+	{
+		OutDescription.Appendf(TEXT(" progress=%.0f%%"), *Bundle.Progress * 100.0f);
 	}
 }
 
@@ -137,13 +230,52 @@ void FMountInspectorSlateIMRenderer::DrawPanel()
 	SlateIM::BeginBorder(&BackgroundBrush, EOrientation::Orient_Vertical, /*bAbsorbMouse*/ false, FMargin(16.0f));
 	SlateIM::BeginVerticalStack(/*bMaximizeContent*/ true);
 
+	DrawTabs();
 	DrawToolbar();
-	DrawContainerTable();
+	if (ViewModel->GetActiveTab() == EMountInspectorTab::Bundles)
+	{
+		// SlateIM matches widgets by call position and keeps a table's columns, widths included, for as long as the table
+		// widget lives. The extra stack gives the bundle table its own widget instead of reusing the container table's.
+		SlateIM::Fill();
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::BeginVerticalStack(/*bMaximizeContent*/ true);
+		DrawBundleTable();
+		SlateIM::EndVerticalStack();
+	}
+	else
+	{
+		DrawContainerTable();
+	}
 	DrawOptions();
 	DrawDetails();
 
 	SlateIM::EndVerticalStack();
 	SlateIM::EndBorder();
+}
+
+void FMountInspectorSlateIMRenderer::DrawTabs()
+{
+	SlateIM::AutoSize();
+	SlateIM::BeginHorizontalStack();
+
+	// The Bundles tab is last, so the widgets before it keep their place when it comes and goes.
+	for (uint8 TabIndex = 0; TabIndex < static_cast<uint8>(EMountInspectorTab::Num); ++TabIndex)
+	{
+		const EMountInspectorTab Tab = static_cast<EMountInspectorTab>(TabIndex);
+		if (!ViewModel->IsTabAvailable(Tab))
+		{
+			continue;
+		}
+
+		// SlateIM has no toggle button, so the active tab is shown as a disabled button.
+		if (SlateIM::Button(LexToString(Tab), /*bEnabled*/ Tab != ViewModel->GetActiveTab()))
+		{
+			ViewModel->SetActiveTab(Tab);
+		}
+	}
+
+	SlateIM::EndHorizontalStack();
 }
 
 void FMountInspectorSlateIMRenderer::DrawToolbar()
@@ -153,17 +285,19 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 	SlateIM::VAlign(VAlign_Center);
 	SlateIM::Text(TEXTVIEW("MountInspector"));
 
-	FString FilterText = ViewModel->GetFilterText();
+	FMountInspectorListViewModel& ActiveView = ViewModel->GetActiveView();
+
+	FString FilterText = ActiveView.GetFilterText();
 	SlateIM::MinWidth(240.0f);
 	if (SlateIM::EditableText(FilterText, {.HintText = TEXTVIEW("Filter by name")}))
 	{
-		ViewModel->SetFilterText(FilterText);
+		ActiveView.SetFilterText(FilterText);
 	}
 
-	int32 StateFilterIndex = static_cast<int32>(ViewModel->GetStateFilter());
+	int32 StateFilterIndex = static_cast<int32>(ActiveView.GetStateFilter());
 	if (SlateIM::ComboBox(StateFilterItems, StateFilterIndex))
 	{
-		ViewModel->SetStateFilter(static_cast<EMountInspectorStateFilter>(StateFilterIndex));
+		ActiveView.SetStateFilter(static_cast<EMountInspectorStateFilter>(StateFilterIndex));
 	}
 
 	if (SlateIM::Button(TEXTVIEW("Refresh")))
@@ -176,17 +310,49 @@ void FMountInspectorSlateIMRenderer::DrawToolbar()
 		ViewModel->HandleAction(EMountInspectorAction::OpenOptions);
 	}
 
-	const FMountInspectorSummary& Summary = ViewModel->GetSummary();
-	SlateIM::VAlign(VAlign_Center);
-	SlateIM::Text(FString::Printf(TEXT("%d of %d containers - %d mounted - %d problems"),
-		Summary.NumShown, Summary.NumContainers, Summary.NumMounted, Summary.NumProblems));
+	const TCHAR* PendingText = ViewModel->GetSnapshot().bBundleOwnershipPending ? TEXT(" - matching files to bundles...") : TEXT("");
+	if (ViewModel->GetActiveTab() == EMountInspectorTab::Bundles)
+	{
+		FMountInspectorBundlesViewModel& BundlesView = ViewModel->GetBundlesView();
+		if (SlateIM::Button(TEXTVIEW("Expand all")))
+		{
+			BundlesView.SetAllExpanded(true);
+		}
+
+		if (SlateIM::Button(TEXTVIEW("Collapse all")))
+		{
+			BundlesView.SetAllExpanded(false);
+		}
+
+		bool bShowEmptyBundles = BundlesView.GetShowEmptyBundles();
+		SlateIM::VAlign(VAlign_Center);
+		if (SlateIM::CheckBox(bShowEmptyBundles, {.Label = TEXTVIEW("Show empty bundles")}))
+		{
+			BundlesView.SetShowEmptyBundles(bShowEmptyBundles);
+		}
+
+		const FMountInspectorBundlesSummary& Summary = BundlesView.GetSummary();
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::MinWidth(UE::MountInspector::Private::SummaryMinWidth);
+		SlateIM::Text(FString::Printf(TEXT("%d of %d bundles - %d mounted%s"),
+			Summary.NumShown, Summary.NumBundles, Summary.NumMounted, PendingText));
+	}
+	else
+	{
+		const FMountInspectorContainersSummary& Summary = ViewModel->GetContainersView().GetSummary();
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::MinWidth(UE::MountInspector::Private::SummaryMinWidth);
+		SlateIM::Text(FString::Printf(TEXT("%d of %d containers - %d mounted - %d problems%s"),
+			Summary.NumShown, Summary.NumContainers, Summary.NumMounted, Summary.NumProblems, PendingText));
+	}
 
 	SlateIM::EndHorizontalStack();
 }
 
 void FMountInspectorSlateIMRenderer::DrawContainerTable()
 {
-	const bool bScrollToSelection = ViewModel->ConsumeScrollSelectionIntoView();
+	FMountInspectorContainersViewModel& ContainersView = ViewModel->GetContainersView();
+	const bool bScrollToSelection = ContainersView.ConsumeScrollSelectionIntoView();
 	const FMountInspectorSnapshot& Snapshot = ViewModel->GetSnapshot();
 
 	SlateIM::Fill();
@@ -198,14 +364,22 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 	SlateIM::AddTableColumn("Container", {.Label = TEXTVIEW("Container")});
 	for (const EMountInspectorFileType FileType : UE::MountInspector::Private::ColumnFileTypes)
 	{
-		SlateIM::InitialTableColumnWidth(120.0f);
+		SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::FileStateColumnWidth);
 		SlateIM::AddTableColumn(FName(LexToString(FileType)), {.Label = LexToString(FileType)});
 	}
-	SlateIM::InitialTableColumnWidth(60.0f);
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::OrderColumnWidth);
 	SlateIM::AddTableColumn("Order", {.Label = TEXTVIEW("Order")});
+
+	// Changes the column set at most once, when a bundle manager appears or goes away.
+	const bool bShowBundles = Snapshot.bBundleManagerAvailable;
+	if (bShowBundles)
+	{
+		SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::BundleColumnWidth);
+		SlateIM::AddTableColumn("Bundle", {.Label = TEXTVIEW("Bundle(s)")});
+	}
 	SlateIM::AddTableColumn("Directory", {.Label = TEXTVIEW("Directory")});
 
-	const TConstArrayView<FMountInspectorRow> Rows = ViewModel->GetRows();
+	const TConstArrayView<FMountInspectorContainerRow> Rows = ContainersView.GetRows();
 	if (Rows.IsEmpty())
 	{
 		// SlateIM only discards the previous frame's rows when the body begins, and NextTableCell is what normally begins it.
@@ -213,18 +387,20 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 		SlateIM::EndTableBody();
 	}
 
+	const int32 SelectedRow = ContainersView.GetSelectedRow();
 	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
 	{
-		const FMountInspectorContainer& Container = Snapshot.Containers[Rows[RowIndex].DataIndex];
+		const FMountInspectorContainerRow& Row = Rows[RowIndex];
+		const FMountInspectorContainer& Container = Snapshot.Containers[Row.ContainerIndex];
 
 		// The view model owns the selection. SlateIM is told what it is, and reports clicks through bPressed.
-		bool bSelected = RowIndex == ViewModel->GetSelectedRow();
+		bool bSelected = RowIndex == SelectedRow;
 		bool bPressed = false;
 		const bool bContentsRequired = SlateIM::NextTableCell(&bSelected, &bPressed);
 
 		// Rows far from the visible part don't need their contents, and those are the ones that need to be scrolled to.
 		// The row exists either way, so the scroll request is made whether or not the contents are required.
-		if (RowIndex == ViewModel->GetSelectedRow() && bScrollToSelection)
+		if (RowIndex == SelectedRow && bScrollToSelection)
 		{
 			SlateIM::ScrollTableRowIntoView();
 		}
@@ -232,13 +408,12 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 		if (bContentsRequired)
 		{
 			// SlateIM text wraps, and without a minimum width the cell collapses and wraps names that fit the column.
-			SlateIM::MinWidth(UE::MountInspector::Private::ContainerColumnWidth);
-			SlateIM::Text(Container.Name);
+			UE::MountInspector::Private::DrawCellText(Container.Name, UE::MountInspector::Private::ContainerColumnWidth);
 		}
 
 		if (bPressed)
 		{
-			ViewModel->SelectRow(RowIndex);
+			ContainersView.SelectRow(RowIndex);
 		}
 
 		for (const EMountInspectorFileType FileType : UE::MountInspector::Private::ColumnFileTypes)
@@ -252,16 +427,182 @@ void FMountInspectorSlateIMRenderer::DrawContainerTable()
 		if (SlateIM::NextTableCell())
 		{
 			const int32 Order = Container.GetOrder();
-			SlateIM::Text(Order != INDEX_NONE ? LexToString(Order) : FString(TEXT("-")));
+			UE::MountInspector::Private::DrawCellText(Order != INDEX_NONE ? LexToString(Order) : FString(TEXT("-")), UE::MountInspector::Private::OrderColumnWidth);
+		}
+
+		if (bShowBundles && SlateIM::NextTableCell())
+		{
+			TStringBuilder<256> OwningBundles;
+			UE::MountInspector::Private::DescribeOwningBundles(Container, OwningBundles);
+			UE::MountInspector::Private::DrawCellText(OwningBundles.ToView(), UE::MountInspector::Private::BundleColumnWidth);
 		}
 
 		if (SlateIM::NextTableCell())
 		{
-			SlateIM::Text(ViewModel->GetRowDirectory(RowIndex));
+			UE::MountInspector::Private::DrawCellText(Row.Directory, UE::MountInspector::Private::FilesColumnMinWidth);
 		}
 	}
 
 	SlateIM::EndTable();
+}
+
+void FMountInspectorSlateIMRenderer::DrawBundleTable()
+{
+	FMountInspectorBundlesViewModel& BundlesView = ViewModel->GetBundlesView();
+	const bool bScrollToSelection = BundlesView.ConsumeScrollSelectionIntoView();
+	const FMountInspectorSnapshot& Snapshot = ViewModel->GetSnapshot();
+
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::BeginTable({.SelectionMode = ESelectionMode::Single});
+
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::ContainerColumnWidth);
+	SlateIM::AddTableColumn("BundleName", {.Label = TEXTVIEW("Bundle / container")});
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::BundleStateColumnWidth);
+	SlateIM::AddTableColumn("BundleState", {.Label = TEXTVIEW("State")});
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::FlagColumnWidth);
+	SlateIM::AddTableColumn("BundleMounted", {.Label = TEXTVIEW("Mounted")});
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::FlagColumnWidth);
+	SlateIM::AddTableColumn("BundleOnDemand", {.Label = TEXTVIEW("OnDemand")});
+	SlateIM::InitialTableColumnWidth(UE::MountInspector::Private::ProgressColumnWidth);
+	SlateIM::AddTableColumn("BundleProgress", {.Label = TEXTVIEW("Progress")});
+	SlateIM::AddTableColumn("BundleFiles", {.Label = TEXTVIEW("Files / directory")});
+
+	const TConstArrayView<FMountInspectorBundleRow> Rows = BundlesView.GetRows();
+	if (Rows.IsEmpty())
+	{
+		SlateIM::BeginTableBody();
+		SlateIM::EndTableBody();
+	}
+
+	const FSlateColor DimColor(FLinearColor(0.5f, 0.5f, 0.5f));
+	TStringBuilder<256> Text;
+
+	// Applied after the table is drawn, because toggling rebuilds the rows this loop is reading.
+	int32 RowToToggle = INDEX_NONE;
+	const int32 SelectedRow = BundlesView.GetSelectedRow();
+	for (int32 RowIndex = 0; RowIndex < Rows.Num(); ++RowIndex)
+	{
+		const FMountInspectorBundleRow& Row = Rows[RowIndex];
+		const bool bBundleRow = Row.Kind == EMountInspectorBundleRowKind::Bundle;
+
+		bool bSelected = RowIndex == SelectedRow;
+		bool bPressed = false;
+		const bool bContentsRequired = SlateIM::NextTableCell(&bSelected, &bPressed);
+
+		if (RowIndex == SelectedRow && bScrollToSelection)
+		{
+			SlateIM::ScrollTableRowIntoView();
+		}
+
+		// The view model flattens the tree, so the arrow and the indentation are drawn here rather than with SlateIM's own tree rows.
+		if (bContentsRequired)
+		{
+			SlateIM::BeginHorizontalStack();
+			if (bBundleRow)
+			{
+				SlateIM::VAlign(VAlign_Center);
+				if (SlateIM::Button(Row.bExpanded ? TEXTVIEW("v") : TEXTVIEW(">"), /*bEnabled*/ !Row.bExpansionForced))
+				{
+					RowToToggle = RowIndex;
+				}
+
+				SlateIM::VAlign(VAlign_Center);
+				// Stack slots size to their content, so the name has to fill the rest of the row to follow the column width.
+				SlateIM::Fill();
+				UE::MountInspector::Private::DrawCellText(Snapshot.Bundles[Row.BundleIndex].Name.ToString(), UE::MountInspector::Private::ContainerColumnWidth - UE::MountInspector::Private::TreeIndentWidth);
+			}
+			else
+			{
+				SlateIM::Spacer(FVector2D(UE::MountInspector::Private::TreeIndentWidth, 0.0f));
+				SlateIM::VAlign(VAlign_Center);
+				SlateIM::Fill();
+				UE::MountInspector::Private::DrawCellText(Snapshot.Containers[Row.ContainerIndex].Name, UE::MountInspector::Private::ContainerColumnWidth - UE::MountInspector::Private::TreeIndentWidth);
+			}
+			SlateIM::EndHorizontalStack();
+		}
+
+		if (bPressed)
+		{
+			BundlesView.SelectRow(RowIndex);
+		}
+
+		if (bBundleRow)
+		{
+			const FMountInspectorBundle& Bundle = Snapshot.Bundles[Row.BundleIndex];
+
+			if (SlateIM::NextTableCell())
+			{
+				UE::MountInspector::Private::DrawCellText(LexToString(Bundle.State), UE::MountInspector::Private::BundleStateColumnWidth, UE::MountInspector::Private::GetBundleStateColor(Bundle.State));
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				UE::MountInspector::Private::DrawCellText(Bundle.bMounted ? TEXTVIEW("Yes") : TEXTVIEW("No"), UE::MountInspector::Private::FlagColumnWidth);
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				UE::MountInspector::Private::DrawCellText(Bundle.bIoStoreOnDemand ? TEXTVIEW("Yes") : TEXTVIEW("No"), UE::MountInspector::Private::FlagColumnWidth);
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				if (Bundle.Progress.IsSet())
+				{
+					SlateIM::HAlign(HAlign_Fill);
+					SlateIM::MinWidth(UE::MountInspector::Private::ProgressColumnWidth);
+					SlateIM::ProgressBar(Bundle.Progress);
+				}
+				else
+				{
+					UE::MountInspector::Private::DrawCellText(TEXTVIEW("-"), UE::MountInspector::Private::ProgressColumnWidth, DimColor);
+				}
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				UE::MountInspector::Private::DrawCellText(BundlesView.GetBundleSummary(Row.BundleIndex), UE::MountInspector::Private::FilesColumnMinWidth);
+			}
+		}
+		else
+		{
+			const FMountInspectorContainer& Container = Snapshot.Containers[Row.ContainerIndex];
+
+			// Only the files this bundle owns. The container's other files can belong to another bundle.
+			if (SlateIM::NextTableCell())
+			{
+				Text.Reset();
+				for (const EMountInspectorFileType FileType : UE::MountInspector::Private::ColumnFileTypes)
+				{
+					const TOptional<FMountInspectorFileEntry>& File = Container.GetFile(FileType);
+					if (Row.IsFileFromBundle(FileType) && File.IsSet())
+					{
+						Text.Appendf(TEXT("%s%s %s"), Text.Len() > 0 ? TEXT(", ") : TEXT(""), LexToString(FileType), LexToString(File->State));
+					}
+				}
+				UE::MountInspector::Private::DrawCellText(Text.ToView(), UE::MountInspector::Private::BundleStateColumnWidth);
+			}
+
+			for (int32 EmptyCellIndex = 0; EmptyCellIndex < 3; ++EmptyCellIndex)
+			{
+				SlateIM::NextTableCell();
+			}
+
+			if (SlateIM::NextTableCell())
+			{
+				UE::MountInspector::Private::DrawCellText(Row.Directory, UE::MountInspector::Private::FilesColumnMinWidth, DimColor);
+			}
+		}
+	}
+
+	SlateIM::EndTable();
+
+	if (RowToToggle != INDEX_NONE)
+	{
+		BundlesView.ToggleExpanded(RowToToggle);
+	}
 }
 
 void FMountInspectorSlateIMRenderer::DrawOptions()
@@ -306,21 +647,40 @@ void FMountInspectorSlateIMRenderer::DrawOptions()
 
 void FMountInspectorSlateIMRenderer::DrawDetails()
 {
-	const FMountInspectorContainer* Container = ViewModel->GetSelectedContainer();
+	const bool bBundlesTab = ViewModel->GetActiveTab() == EMountInspectorTab::Bundles;
+	const FMountInspectorContainer* Container = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedContainer() : ViewModel->GetContainersView().GetSelectedContainer();
+	const FMountInspectorBundle* Bundle = bBundlesTab ? ViewModel->GetBundlesView().GetSelectedBundle() : nullptr;
+
+	TStringBuilder<512> Line;
+	if (Container != nullptr)
+	{
+		Line << Container->Name;
+	}
+	else if (Bundle != nullptr)
+	{
+		Line << Bundle->Name;
+	}
+	else
+	{
+		Line << TEXT("Nothing selected");
+	}
 
 	SlateIM::AutoSize();
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::MinWidth(UE::MountInspector::Private::ContainerColumnWidth);
-	SlateIM::Text(Container != nullptr ? FStringView(Container->Name) : TEXTVIEW("No container selected"));
+	SlateIM::Text(Line.ToView());
 
-	// One line per file type, always emitted, so the call sequence is the same whatever is selected.
-	TStringBuilder<512> Line;
+	// One line per file type, always emitted, so the call sequence is the same whatever is selected. A bundle uses the first line.
 	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
 	{
 		Line.Reset();
 		if (Container != nullptr)
 		{
 			UE::MountInspector::Private::DescribeFile(*Container, static_cast<EMountInspectorFileType>(FileTypeIndex), Line);
+		}
+		else if (Bundle != nullptr && FileTypeIndex == 0)
+		{
+			UE::MountInspector::Private::DescribeBundle(*Bundle, Line);
 		}
 
 		SlateIM::AutoSize();
@@ -330,7 +690,7 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 
 	SlateIM::AutoSize();
 	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Text(TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    View: options    Up / Down: select    Esc / B: close"));
+	SlateIM::Text(TEXTVIEW("F5 / Y: refresh    F2 / X: state filter    Ctrl+Tab / RB, LB: tab    Left / Right: collapse, expand    View: options    Up / Down: select    Esc / B: close"));
 }
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

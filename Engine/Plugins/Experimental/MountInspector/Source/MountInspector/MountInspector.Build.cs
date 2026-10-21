@@ -8,6 +8,11 @@ public class MountInspector : ModuleRules
 	{
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
-		PrivateDependencyModuleNames.Add("Core");
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"InstallBundleManager",
+			}
+		);
 	}
 }

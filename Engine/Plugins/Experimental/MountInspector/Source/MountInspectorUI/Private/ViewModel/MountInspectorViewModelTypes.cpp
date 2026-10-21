@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ViewModel/MountInspectorViewModelTypes.h"
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
+#include "Misc/Paths.h"
+#include "MountInspectorTypes.h"
+
+namespace UE::MountInspector::Private
+{
+
+static bool IsProblemState(EMountInspectorEntryState State)
+{
+	return State == EMountInspectorEntryState::PendingEncryptionKey
+		|| State == EMountInspectorEntryState::PendingHostGroup
+		|| State == EMountInspectorEntryState::MountFailed;
+}
+
+static bool HasFileInState(const FMountInspectorContainer& Container, bool (*StatePredicate)(EMountInspectorEntryState))
+{
+	for (const TOptional<FMountInspectorFileEntry>& File : Container.Files)
+	{
+		if (File.IsSet() && StatePredicate(File->State))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool HasProblem(const FMountInspectorContainer& Container)
+{
+	return HasFileInState(Container, &IsProblemState);
+}
+
+bool PassesStateFilter(const FMountInspectorContainer& Container, EMountInspectorStateFilter StateFilter)
+{
+	switch (StateFilter)
+	{
+	case EMountInspectorStateFilter::Mounted:
+		return Container.IsAnyFileMounted();
+	case EMountInspectorStateFilter::Unmounted:
+		return HasFileInState(Container,
+			[](EMountInspectorEntryState State)
+			{
+				return State == EMountInspectorEntryState::Unmounted;
+			});
+	case EMountInspectorStateFilter::Missing:
+		return HasFileInState(Container,
+			[](EMountInspectorEntryState State)
+			{
+				return State == EMountInspectorEntryState::Missing;
+			});
+	case EMountInspectorStateFilter::Problems:
+		return HasProblem(Container);
+	default:
+		return true;
+	}
+}
+
+FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths)
+{
+	if (bFullPaths)
+	{
+		return Directory;
+	}
+
+	static const FString RootDirectory = []()
+	{
+		FString RootDirectoryPath = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+		FPaths::NormalizeDirectoryName(RootDirectoryPath);
+		return RootDirectoryPath + TEXT("/");
+	}();
+
+	if (Directory.StartsWith(RootDirectory, ESearchCase::IgnoreCase))
+	{
+		return Directory.RightChop(RootDirectory.Len());
+	}
+
+	return Directory;
+}
+
+} // namespace UE::MountInspector::Private
+
+const TCHAR* LexToString(EMountInspectorStateFilter Filter)
+{
+	switch (Filter)
+	{
+	case EMountInspectorStateFilter::All:
+		return TEXT("All");
+	case EMountInspectorStateFilter::Mounted:
+		return TEXT("Mounted");
+	case EMountInspectorStateFilter::Unmounted:
+		return TEXT("Unmounted");
+	case EMountInspectorStateFilter::Missing:
+		return TEXT("Missing");
+	case EMountInspectorStateFilter::Problems:
+		return TEXT("Problems");
+	default:
+		return TEXT("Unknown");
+	}
+}
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO

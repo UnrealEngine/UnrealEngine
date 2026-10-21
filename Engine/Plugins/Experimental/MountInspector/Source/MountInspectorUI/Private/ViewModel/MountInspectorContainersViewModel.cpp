@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ViewModel/MountInspectorContainersViewModel.h"
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
+#include "MountInspectorTypes.h"
+
+bool FMountInspectorContainersViewModel::HandleAction(EMountInspectorAction Action)
+{
+	return HandleListAction(Action);
+}
+
+TConstArrayView<FMountInspectorContainerRow> FMountInspectorContainersViewModel::GetRows() const
+{
+	return Rows;
+}
+
+const FMountInspectorContainersSummary& FMountInspectorContainersViewModel::GetSummary() const
+{
+	return Summary;
+}
+
+const FMountInspectorContainer* FMountInspectorContainersViewModel::GetSelectedContainer() const
+{
+	if (!Rows.IsValidIndex(SelectedRow))
+	{
+		return nullptr;
+	}
+
+	const TArray<FMountInspectorContainer>& Containers = GetSnapshot().Containers;
+	const int32 ContainerIndex = Rows[SelectedRow].ContainerIndex;
+	return Containers.IsValidIndex(ContainerIndex) ? &Containers[ContainerIndex] : nullptr;
+}
+
+void FMountInspectorContainersViewModel::RebuildRows()
+{
+	const FMountInspectorSnapshot& Snapshot = GetSnapshot();
+
+	Rows.Reset();
+	Summary = FMountInspectorContainersSummary();
+	Summary.NumContainers = Snapshot.Containers.Num();
+
+	for (int32 ContainerIndex = 0; ContainerIndex < Snapshot.Containers.Num(); ++ContainerIndex)
+	{
+		const FMountInspectorContainer& Container = Snapshot.Containers[ContainerIndex];
+
+		if (Container.IsAnyFileMounted())
+		{
+			++Summary.NumMounted;
+		}
+
+		if (UE::MountInspector::Private::HasProblem(Container))
+		{
+			++Summary.NumProblems;
+		}
+
+		if (!PassesFilters(Container))
+		{
+			continue;
+		}
+
+		if (Container.Name.Equals(SelectedName, ESearchCase::IgnoreCase) && Container.Directory.Equals(SelectedDirectory, ESearchCase::IgnoreCase))
+		{
+			SelectedRow = Rows.Num();
+		}
+
+		FMountInspectorContainerRow& Row = Rows.AddDefaulted_GetRef();
+		Row.ContainerIndex = ContainerIndex;
+		Row.Directory = UE::MountInspector::Private::MakeDisplayDirectory(Container.Directory, bFullPaths);
+	}
+
+	Summary.NumShown = Rows.Num();
+}
+
+int32 FMountInspectorContainersViewModel::GetNumRows() const
+{
+	return Rows.Num();
+}
+
+void FMountInspectorContainersViewModel::UpdateSelectionKey()
+{
+	if (const FMountInspectorContainer* Container = GetSelectedContainer())
+	{
+		SelectedName = Container->Name;
+		SelectedDirectory = Container->Directory;
+	}
+	else
+	{
+		SelectedName.Reset();
+		SelectedDirectory.Reset();
+	}
+}
+
+bool FMountInspectorContainersViewModel::PassesFilters(const FMountInspectorContainer& Container) const
+{
+	if (!FilterText.IsEmpty() && !Container.Name.Contains(FilterText))
+	{
+		return false;
+	}
+
+	return UE::MountInspector::Private::PassesStateFilter(Container, StateFilter);
+}
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO

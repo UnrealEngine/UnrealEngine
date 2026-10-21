@@ -42,6 +42,22 @@ const TCHAR* LexToString(EMountInspectorFileType FileType)
 	}
 }
 
+const TCHAR* LexToString(EMountInspectorBundleState State)
+{
+	switch (State)
+	{
+	case EMountInspectorBundleState::NotInstalled:
+		return TEXT("NotInstalled");
+	case EMountInspectorBundleState::NeedsUpdate:
+		return TEXT("NeedsUpdate");
+	case EMountInspectorBundleState::UpToDate:
+		return TEXT("UpToDate");
+	case EMountInspectorBundleState::Unknown:
+	default:
+		return TEXT("Unknown");
+	}
+}
+
 int32 FMountInspectorContainer::GetOrder() const
 {
 	for (const TOptional<FMountInspectorFileEntry>& File : Files)
