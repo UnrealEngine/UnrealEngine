@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
+#include "Templates/Function.h"
 
 class IProcessSentinel;
 
@@ -12,6 +13,19 @@ class IProcessSentinel;
 namespace UE::UnrealConsole { enum class EUnrealConsoleBootMode : uint8; }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogUnrealConsole, Log, All);
+
+namespace UE::UnrealConsole
+{
+	/**
+	 * Register how a system cleans up, from the function that starts it, so its startup and shutdown live in
+	 * one place rather than as separate steps in FUnrealConsole::Startup and Shutdown. Shutdown runs each
+	 * cleanup once, most recently registered first, before the engine and modules shut down, so a cleanup
+	 * can still use everything that was running when its system started. A cleanup may itself register
+	 * another, which runs next.
+	 * Game thread only. Name identifies the cleanup in the log.
+	 */
+	void AddShutdownCleanup(const TCHAR* Name, TUniqueFunction<void()>&& Cleanup);
+}
 
 /**
  * Top-level program object for UnrealConsole. Owns the lifecycle of the

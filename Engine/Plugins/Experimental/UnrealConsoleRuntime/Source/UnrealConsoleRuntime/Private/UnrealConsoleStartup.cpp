@@ -541,6 +541,22 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		GEngine = MinimalEngine;
 		GEditor = MinimalEngine;
 		GEngine->Init(&NullEngineLoop);
+		UE::UnrealConsole::AddShutdownCleanup(TEXT("minimal engine"), []()
+		{
+			// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
+			// in-flight loading afterwards crashes. Shutdown's later flush stays for the rest of shutdown.
+			FlushAsyncLoading();
+
+			// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
+			// this host sets - and GEditor is a real UEditorEngine, so editor-side listeners have
+			// teardown to run before the editor subsystems go away.
+			if (GIsEditor)
+			{
+				FEditorDelegates::OnEditorPreExit.Broadcast();
+			}
+
+			GEngine->PreExit();
+		});
 
 		// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
 		// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
@@ -562,6 +578,43 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	WriteStartupProfileJson(StartupTimings, Mode);
 }
 
+namespace UE::UnrealConsole
+{
+	namespace Private
+	{
+		struct FShutdownCleanup
+		{
+			FString Name;
+			TUniqueFunction<void()> Cleanup;
+		};
+		static TArray<FShutdownCleanup> ShutdownCleanups;
+		static bool bShutdownCleanupsRan = false;
+
+		static void RunShutdownCleanups()
+		{
+			check(IsInGameThread());
+			while (ShutdownCleanups.Num() > 0)
+			{
+				FShutdownCleanup Entry = ShutdownCleanups.Pop(EAllowShrinking::No);
+				UE_LOGF(LogUnrealConsole, Log, "Shutdown cleanup: %ls", *Entry.Name);
+				Entry.Cleanup();
+			}
+			bShutdownCleanupsRan = true;
+		}
+	} // namespace Private
+
+	void AddShutdownCleanup(const TCHAR* Name, TUniqueFunction<void()>&& Cleanup)
+	{
+		check(IsInGameThread());
+		// Nothing is left to run it, so the system would stay up through the rest of shutdown
+		if (!ensureMsgf(!Private::bShutdownCleanupsRan, TEXT("'%s' registered a shutdown cleanup after the cleanups ran; it won't run"), Name))
+		{
+			return;
+		}
+		Private::ShutdownCleanups.Add({ Name, MoveTemp(Cleanup) });
+	}
+} // namespace UE::UnrealConsole
+
 void FUnrealConsole::Shutdown()
 {
 	RequestEngineExit(TEXT("Quitting"));
@@ -572,26 +625,11 @@ void FUnrealConsole::Shutdown()
 		MCP->StopServer();
 	}
 
-	// The engine tears down before the app-level delegates, which is the order FEngineLoop::Exit uses:
-	// it reaches GEngine->PreExit() long before AppPreExit() broadcasts OnPreExit. Doing it the other
-	// way round would run every OnPreExit/OnExit listener's teardown while the subsystem collections
-	// and the editor world were still standing, then tear those down afterwards.
-	if (GEngine != nullptr)
-	{
-		// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
-		// in-flight loading afterwards crashes. The later flush below stays for the rest of shutdown.
-		FlushAsyncLoading();
-
-		// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
-		// this host sets - and with an engine present GEditor is a real UEditorEngine, so editor-side
-		// listeners have teardown to run before the editor subsystems go away.
-		if (GIsEditor)
-		{
-			FEditorDelegates::OnEditorPreExit.Broadcast();
-		}
-
-		GEngine->PreExit();
-	}
+	// Runs the engine's teardown too. Everything here goes before the app-level delegates, which is the order
+	// FEngineLoop::Exit uses: it reaches GEngine->PreExit() long before AppPreExit() broadcasts OnPreExit.
+	// The other way round, every OnPreExit/OnExit listener's teardown would run while the subsystem
+	// collections and the editor world were still standing.
+	UE::UnrealConsole::Private::RunShutdownCleanups();
 
 	FCoreDelegates::OnPreExit.Broadcast();
 	FCoreDelegates::OnExit.Broadcast();
