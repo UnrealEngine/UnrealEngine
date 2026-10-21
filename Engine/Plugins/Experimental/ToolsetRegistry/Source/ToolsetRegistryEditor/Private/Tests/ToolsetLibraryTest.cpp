@@ -1676,7 +1676,7 @@ void FToolsetLibrarySpec::Define()
 			Loc->SetNumberField(TEXT("y"), 2.0);
 			Loc->SetNumberField(TEXT("z"), 3.0);
 			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
-			Xform->SetObjectField(TEXT("location"), Loc);
+			Xform->SetObjectField(TEXT("translation"), Loc);
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetObjectField(TEXT("transformProp"), Xform);
 
@@ -1691,12 +1691,12 @@ void FToolsetLibrarySpec::Define()
 			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
 			TSharedPtr<FJsonObject> Loc = MakeShared<FJsonObject>();
 			Loc->SetNumberField(TEXT("x"), 1.0);
-			Xform->SetObjectField(TEXT("location"), Loc);
-			Xform->SetStringField(TEXT("locaton"), TEXT("typo"));   // unknown key in FToolsetTransform
+			Xform->SetObjectField(TEXT("translation"), Loc);
+			Xform->SetStringField(TEXT("translaton"), TEXT("typo"));   // unknown key in FTransform
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetObjectField(TEXT("transformProp"), Xform);
 
-			AddExpectedErrorPlain(TEXT("TransformProp.(...).locaton"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedErrorPlain(TEXT("TransformProp.(...).translaton"), EAutomationExpectedErrorFlags::Contains, 1);
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([&]()
 			{
@@ -1705,7 +1705,7 @@ void FToolsetLibrarySpec::Define()
 			});
 			const FString Msg = ExceptionHandler.GetException();
 			TestTrue(FString::Printf(TEXT("sentinel path present, got: %s"), *Msg),
-				Msg.Contains(TEXT("TransformProp.(...).locaton")));
+				Msg.Contains(TEXT("TransformProp.(...).translaton")));
 			TestTrue(TEXT("uses no-such-field form"), Msg.Contains(TEXT("no such field")));
 		});
 
@@ -2738,31 +2738,38 @@ void FToolsetLibrarySpec::Define()
 		// so the import must be delegated to the converter via JsonDataToProperty.
 		// ---------------------------------------------------------------------
 
-		// Builds {"location": {x, y, z}} — the FToolsetTransform JSON form that
-		// FToolsetTransformConverter understands for FTransform properties.
-		auto TransformLocationJson = [](double X, double Y, double Z) -> TSharedPtr<FJsonObject>
+		// Builds {"translation": {x, y, z}, "rotation": {pitch: 0, yaw: 90, roll: 0}} — the JSON form
+		// FToolsetTransformConverter understands for FTransform properties. The rotation is a rotator,
+		// not the quaternion of FTransform's own Rotation member, so it only imports through the converter.
+		auto TransformJson = [](double X, double Y, double Z) -> TSharedPtr<FJsonObject>
 		{
 			TSharedPtr<FJsonObject> Loc = MakeShared<FJsonObject>();
 			Loc->SetNumberField(TEXT("x"), X);
 			Loc->SetNumberField(TEXT("y"), Y);
 			Loc->SetNumberField(TEXT("z"), Z);
 			TSharedPtr<FJsonObject> Xform = MakeShared<FJsonObject>();
-			Xform->SetObjectField(TEXT("location"), Loc);
+			Xform->SetObjectField(TEXT("translation"), Loc);
+			TSharedPtr<FJsonObject> Rot = MakeShared<FJsonObject>();
+			Rot->SetNumberField(TEXT("pitch"), 0.0);
+			Rot->SetNumberField(TEXT("yaw"), 90.0);
+			Rot->SetNumberField(TEXT("roll"), 0.0);
+			Xform->SetObjectField(TEXT("rotation"), Rot);
 			return Xform;
 		};
 
 		It(TEXT("delegates to the registered converter for a top-level FTransform property."),
-			[this, TransformLocationJson]()
+			[this, TransformJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
-			Root->SetObjectField(TEXT("transformProp"), TransformLocationJson(10.0, 20.0, 30.0));
+			Root->SetObjectField(TEXT("transformProp"), TransformJson(10.0, 20.0, 30.0));
 
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
 				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
 
 			TestEqual(TEXT("Translation"), Obj->TransformProp.GetTranslation(), FVector(10.0, 20.0, 30.0));
+			TestTrue(TEXT("Rotation"), Obj->TransformProp.Rotator().Equals(FRotator(0.0, 90.0, 0.0), UE_KINDA_SMALL_NUMBER));
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
 			TestEqual(TEXT("ChangeType"),
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
@@ -2773,10 +2780,11 @@ void FToolsetLibrarySpec::Define()
 		// Regression test for the silent failure on struct arrays whose element
 		// type has a registered ToolsetJson converter. Pre-fix, HandleContainerElement
 		// unconditionally recursed into the element via ImportStructFieldsWithNotify,
-		// which tried to FindFProperty("location") on FTransform — no match, so the
-		// write silently no-op'd while SetObjectProperties still returned true.
+		// which walked FTransform's native members: the translation imports that way, but the
+		// rotator-shaped rotation does not fit the quaternion member, so the write silently
+		// no-op'd for it while SetObjectProperties still returned true.
 		It(TEXT("delegates to the registered converter for FTransform array elements."),
-			[this, TransformLocationJson]()
+			[this, TransformJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 			Obj->TransformArray.AddDefaulted();
@@ -2784,7 +2792,7 @@ void FToolsetLibrarySpec::Define()
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetArrayField(TEXT("transformArray"),
 				TArray<TSharedPtr<FJsonValue>>{
-					MakeShared<FJsonValueObject>(TransformLocationJson(1.0, 2.0, 3.0)) });
+					MakeShared<FJsonValueObject>(TransformJson(1.0, 2.0, 3.0)) });
 
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
 				Obj, UE::ToolsetRegistry::Internal::JsonToString(Root.ToSharedRef())));
@@ -2792,6 +2800,8 @@ void FToolsetLibrarySpec::Define()
 			if (!TestEqual(TEXT("Array size"), Obj->TransformArray.Num(), 1)) return;
 			TestEqual(TEXT("Element translation"),
 				Obj->TransformArray[0].GetTranslation(), FVector(1.0, 2.0, 3.0));
+			TestTrue(TEXT("Element rotation"),
+				Obj->TransformArray[0].Rotator().Equals(FRotator(0.0, 90.0, 0.0), UE_KINDA_SMALL_NUMBER));
 
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
 			const FRecordedChangeEvent& Evt = Obj->RecordedNotifications[0];

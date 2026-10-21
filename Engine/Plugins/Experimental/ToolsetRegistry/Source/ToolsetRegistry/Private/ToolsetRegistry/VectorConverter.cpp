@@ -104,8 +104,8 @@ namespace UE::ToolsetRegistry
 	{
 		bool bIsScale = false;
 		TryGetIsScale(Property, bIsScale);
-		FVector& OutVector = *static_cast<FVector*>(OutValue);
-		if (JsonToVector(JsonValue, OutVector, bIsScale, Context.OutDiagnostics))
+		FVector& InOutVector = *static_cast<FVector*>(OutValue);
+		if (JsonToVector(JsonValue, InOutVector, bIsScale, Context.OutDiagnostics, Context.ImportFlags))
 		{
 			return true;
 		}

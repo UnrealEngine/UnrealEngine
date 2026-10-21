@@ -5,34 +5,12 @@
 #include "CoreMinimal.h"
 #include "ToolsetRegistry/SpatialConverter.h"
 
-#include "TransformConverter.generated.h"
-
-/// Represents a 3D transformation with optional location, rotation, and scale.
-/// Unset fields mean "identity" when creating objects and "don't change" when modifying existing ones.
-USTRUCT(BlueprintType, MinimalAPI)
-struct FToolsetTransform
-{
-	GENERATED_BODY()
-public:
-	/// The world-space location, always in engine (FRU) space. LUF conversion happens only at the
-	/// JSON boundary (see FToolsetTransformConverter::BuildJsonObject/ParseJsonObject).
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FVector> Location;
-
-	/// The world-space rotation, always in engine (FRU) space, the same as Location.
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FRotator> Rotation;
-
-	/// The scale, always in engine (FRU) space. Its JSON fields relabel the same as Location's, but
-	/// the value is never negated: a scale isn't directional.
-	UPROPERTY(BlueprintReadWrite, Category = "Transform")
-	TOptional<FVector> Scale;
-};
-
 namespace UE::ToolsetRegistry
 {
-	/// Converts FTransform properties to/from JSON using optional translation, rotation, and scale
-	/// fields, matching the semantics of the Python Transform struct's to_ue / from_ue methods.
+	/// Converts FTransform properties to/from JSON using FTransform's own member names (translation,
+	/// rotation, scale3D), except that rotation is a rotator rather than a quaternion. All three
+	/// members go through the spatial converters, so they follow the display axis convention
+	/// (x/y/z or left/up/forward). A field omitted from the JSON keeps its existing value.
 	class FToolsetTransformConverter : public FSpatialConverter
 	{
 	public:
@@ -54,19 +32,14 @@ namespace UE::ToolsetRegistry
 			void* OutValue, const FToolsetJsonImportContext& Context) override;
 
 	private:
-		// Equivalent to Python's to_ue: applies set fields on top of Base, leaves unset fields
-		// at their Base values.
-		static FTransform ToUE(const FToolsetTransform& Transform,
-			const FTransform& Base = FTransform::Identity);
+		// Builds the JSON for Transform, always with all three fields.
+		static TSharedPtr<FJsonObject> BuildJsonObject(const FTransform& Transform);
 
-		// Equivalent to Python's from_ue: always populates all three fields from the transform.
-		static FToolsetTransform FromUE(const FTransform& Transform);
-
-		// Converts a FToolsetTransform to/from its JSON representation: an object with optional
-		// "location", "rotation", and "scale" fields.
-		static TSharedPtr<FJsonObject> BuildJsonObject(const FToolsetTransform& Transform);
+		// Applies the fields present in JsonObject onto InOutTransform, leaving the others as they are.
+		// Each vector/rotator is seeded from the transform's current value before parsing, so axes
+		// omitted from a partial field keep that value.
 		static bool ParseJsonObject(
-			const TSharedPtr<FJsonObject>& JsonObject, FToolsetTransform& OutTransform,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics);
+			const TSharedPtr<FJsonObject>& JsonObject, FTransform& InOutTransform,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
 	};
 }

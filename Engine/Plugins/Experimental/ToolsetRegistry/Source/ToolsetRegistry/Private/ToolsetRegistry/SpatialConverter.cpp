@@ -9,6 +9,8 @@
 #include "Math/Quat.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "ToolsetRegistry/RaiseScriptError.h"
+#include "UObject/PropertyOptional.h"
 
 namespace
 {
@@ -80,22 +82,21 @@ namespace
 		OutForwardDeg = EulerDegLUF.Z;
 	}
 
-	// Shared shape for both Vector's and Rotator's LUF-mode JSON: three required number fields.
+	// Shared shape for both Vector's and Rotator's LUF-mode JSON: three number fields, each defaulting
+	// to 0 like the x/y/z and pitch/yaw/roll schemas the generic generator produces.
 	TSharedPtr<FJsonObject> BuildLeftUpForwardSchema()
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		Schema->SetStringField(TEXT("type"), TEXT("object"));
 		TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
-		TArray<TSharedPtr<FJsonValue>> Required;
 		for (const TCHAR* FieldName : { TEXT("left"), TEXT("up"), TEXT("forward") })
 		{
 			TSharedPtr<FJsonObject> NumberSchema = MakeShared<FJsonObject>();
 			NumberSchema->SetStringField(TEXT("type"), TEXT("number"));
+			NumberSchema->SetNumberField(TEXT("default"), 0.0);
 			Properties->SetObjectField(FieldName, NumberSchema);
-			Required.Add(MakeShared<FJsonValueString>(FieldName));
 		}
 		Schema->SetObjectField(TEXT("properties"), Properties);
-		Schema->SetArrayField(TEXT("required"), Required);
 		return Schema;
 	}
 
@@ -110,6 +111,55 @@ namespace
 		if (Schema.IsValid())
 		{
 			Schema->RemoveField(TEXT("default"));
+		}
+		return Schema;
+	}
+
+	// Removes "default" from every member below Schema, at any depth. Schema's own default is kept.
+	void RemoveNestedDefaults(const TSharedPtr<FJsonObject>& Schema)
+	{
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (!Schema.IsValid() || !Schema->TryGetObjectField(TEXT("properties"), Properties))
+		{
+			return;
+		}
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Member : (*Properties)->Values)
+		{
+			const TSharedPtr<FJsonObject>* MemberSchema = nullptr;
+			if (Member.Value.IsValid() && Member.Value->TryGetObject(MemberSchema) && MemberSchema)
+			{
+				(*MemberSchema)->RemoveField(TEXT("default"));
+				RemoveNestedDefaults(*MemberSchema);
+			}
+		}
+	}
+
+	// The value of an optional has no value of its own, so the optional's schema stops at its default
+	// (null) and nothing inside it advertises one. Matches what the generator does for the members of an
+	// unset optional, which it can't do here because this converter builds the value's schema itself.
+	TSharedPtr<FJsonObject> StopAtOptionalDefault(TNotNull<const FProperty*> Property, TSharedPtr<FJsonObject> Schema)
+	{
+		if (Property->GetOwner<FOptionalProperty>())
+		{
+			RemoveNestedDefaults(Schema);
+		}
+		return Schema;
+	}
+
+	// Lists every member of Schema as required. A vector or rotator is rejected when imported for a
+	// function parameter unless complete, so its schema says so. Done here, rather than by the schema
+	// generator's strict-for-immutable-structs option, because this converter builds its own schemas.
+	TSharedPtr<FJsonObject> RequireAllMembers(TSharedPtr<FJsonObject> Schema)
+	{
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (Schema.IsValid() && Schema->TryGetObjectField(TEXT("properties"), Properties))
+		{
+			TArray<TSharedPtr<FJsonValue>> Required;
+			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Member : (*Properties)->Values)
+			{
+				Required.Add(MakeShared<FJsonValueString>(FString(Member.Key.ToView())));
+			}
+			Schema->SetArrayField(TEXT("required"), Required);
 		}
 		return Schema;
 	}
@@ -164,22 +214,23 @@ namespace UE::ToolsetRegistry
 			: CVarEnableLUFSpatialConversion.GetValueOnAnyThread();
 	}
 
+
 	TSharedPtr<FJsonObject> FSpatialConverter::VectorJsonSchema()
 	{
-		return IsLUFSpatialConversionActive()
+		return RequireAllMembers(IsLUFSpatialConversionActive()
 			? BuildLeftUpForwardSchema()
-			: ToolsetStructToJsonSchema(TBaseStructure<FVector>::Get());
+			: ToolsetStructToJsonSchema(TBaseStructure<FVector>::Get()));
 	}
 
 	TSharedPtr<FJsonObject> FSpatialConverter::VectorJsonSchema(TNotNull<const FProperty*> Property)
 	{
 		if (!IsLUFSpatialConversionActive())
 		{
-			return PlainPropertySchema(Property);
+			return RequireAllMembers(StopAtOptionalDefault(Property, PlainPropertySchema(Property)));
 		}
 		TSharedPtr<FJsonObject> Schema = BuildLeftUpForwardSchema();
 		ApplyPropertyDescription(Schema, Property);
-		return Schema;
+		return RequireAllMembers(StopAtOptionalDefault(Property, Schema));
 	}
 
 	TSharedPtr<FJsonValue> FSpatialConverter::VectorToJson(const FVector& EngineVector, bool bIsScale)
@@ -199,8 +250,9 @@ namespace UE::ToolsetRegistry
 	}
 
 	bool FSpatialConverter::JsonToVector(
-		const TSharedPtr<FJsonValue>& JsonValue, FVector& OutVector, bool bIsScale,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics)
+		const TSharedPtr<FJsonValue>& JsonValue, FVector& InOutVector, bool bIsScale,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics,
+		EJsonObjectImportFlags ImportFlags)
 	{
 		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
 		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
@@ -208,34 +260,87 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 		const TSharedPtr<FJsonObject>& JsonObject = *ParsedObject;
+		const bool bStrict = EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
+
+		// Omitted axes keep InOutVector's current value, same as omitted x/y/z do.
 		double Left = 0.0, Up = 0.0, Forward = 0.0;
-		if (JsonObject->TryGetNumberField(TEXT("left"), Left) &&
-			JsonObject->TryGetNumberField(TEXT("up"), Up) &&
-			JsonObject->TryGetNumberField(TEXT("forward"), Forward))
+		VectorToLUFComponents(InOutVector, Left, Up, Forward, bIsScale);
+
+		const TCHAR* Names[] = { TEXT("left"), TEXT("up"), TEXT("forward") };
+		double* Values[] = { &Left, &Up, &Forward };
+		TArray<FString> Missing;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
 		{
-			OutVector = VectorFromLUFComponents(Left, Up, Forward, bIsScale);
+			if (!JsonObject->HasField(Names[Index]))
+			{
+				Missing.Add(Names[Index]);
+			}
+			else if (!JsonObject->TryGetNumberField(Names[Index], *Values[Index]))
+			{
+				return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FVector>::Get(), &InOutVector, OutDiagnostics, ImportFlags);
+			}
+		}
+
+		// An empty object names no axes, so it only counts as left/up/forward when that is the display mode.
+		const bool bAnyPresent = Missing.Num() < UE_ARRAY_COUNT(Names);
+		const bool bEmptyInLeftUpForward = JsonObject->Values.IsEmpty() && IsLUFSpatialConversionActive();
+		if (bStrict && !Missing.IsEmpty() && (bAnyPresent || bEmptyInLeftUpForward))
+		{
+			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+				TEXT("A vector needs all of left, up and forward, but is missing: %s."), *FString::Join(Missing, TEXT(", "))));
+			return false;
+		}
+		if (bAnyPresent)
+		{
+			// Anything else in the object is not left/up/forward, so report it rather than drop it.
+			if (OutDiagnostics)
+			{
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : JsonObject->Values)
+				{
+					const FString Key(Pair.Key.ToView());
+					if (Key != TEXT("left") && Key != TEXT("up") && Key != TEXT("forward"))
+					{
+						OutDiagnostics->Add(FJsonImportDiagnostic{
+							EJsonImportDiagnosticKind::UnmatchedKey, Key, TBaseStructure<FVector>::Get(), nullptr, Key, EJson::None });
+					}
+				}
+			}
+			InOutVector = VectorFromLUFComponents(Left, Up, Forward, bIsScale);
 			return true;
 		}
-		return ToolsetJsonDataToStruct(
-			JsonObject.ToSharedRef(), TBaseStructure<FVector>::Get(), &OutVector, OutDiagnostics);
+		return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FVector>::Get(), &InOutVector, OutDiagnostics, ImportFlags);
 	}
+
+	bool FSpatialConverter::ImportSpatialStruct(
+		const TSharedRef<FJsonObject>& JsonObject, const UScriptStruct* Struct, void* Out,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
+	{
+		FText FailReason;
+		const bool bImported = ToolsetJsonDataToStruct(JsonObject, Struct, Out, OutDiagnostics, nullptr, ImportFlags, &FailReason);
+		if (!bImported && EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs) && !FailReason.IsEmpty())
+		{
+			UE::ToolsetRegistry::RaiseScriptError(FailReason.ToString());
+		}
+		return bImported;
+	}
+
 
 	TSharedPtr<FJsonObject> FSpatialConverter::RotatorJsonSchema()
 	{
-		return IsLUFSpatialConversionActive()
+		return RequireAllMembers(IsLUFSpatialConversionActive()
 			? BuildLeftUpForwardSchema()
-			: ToolsetStructToJsonSchema(TBaseStructure<FRotator>::Get());
+			: ToolsetStructToJsonSchema(TBaseStructure<FRotator>::Get()));
 	}
 
 	TSharedPtr<FJsonObject> FSpatialConverter::RotatorJsonSchema(TNotNull<const FProperty*> Property)
 	{
 		if (!IsLUFSpatialConversionActive())
 		{
-			return PlainPropertySchema(Property);
+			return RequireAllMembers(StopAtOptionalDefault(Property, PlainPropertySchema(Property)));
 		}
 		TSharedPtr<FJsonObject> Schema = BuildLeftUpForwardSchema();
 		ApplyPropertyDescription(Schema, Property);
-		return Schema;
+		return RequireAllMembers(StopAtOptionalDefault(Property, Schema));
 	}
 
 	void FSpatialConverter::ApplyPropertyDescription(
@@ -271,8 +376,9 @@ namespace UE::ToolsetRegistry
 	}
 
 	bool FSpatialConverter::JsonToRotator(
-		const TSharedPtr<FJsonValue>& JsonValue, FRotator& OutRotator,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics)
+		const TSharedPtr<FJsonValue>& JsonValue, FRotator& InOutRotator,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics,
+		EJsonObjectImportFlags ImportFlags)
 	{
 		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
 		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
@@ -280,15 +386,55 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 		const TSharedPtr<FJsonObject>& JsonObject = *ParsedObject;
+		const bool bStrict = EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
+
+		// Omitted axes keep the values reported for InOutRotator's current rotation (the same decomposition
+		// RotatorToJson uses), as omitted pitch/yaw/roll keep theirs.
 		double Left = 0.0, Up = 0.0, Forward = 0.0;
-		if (JsonObject->TryGetNumberField(TEXT("left"), Left) &&
-			JsonObject->TryGetNumberField(TEXT("up"), Up) &&
-			JsonObject->TryGetNumberField(TEXT("forward"), Forward))
+		RotatorToLUFDegrees(InOutRotator, Left, Up, Forward);
+
+		const TCHAR* Names[] = { TEXT("left"), TEXT("up"), TEXT("forward") };
+		double* Values[] = { &Left, &Up, &Forward };
+		TArray<FString> Missing;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
 		{
-			OutRotator = RotatorFromLUFDegrees(Left, Up, Forward);
+			if (!JsonObject->HasField(Names[Index]))
+			{
+				Missing.Add(Names[Index]);
+			}
+			else if (!JsonObject->TryGetNumberField(Names[Index], *Values[Index]))
+			{
+				return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FRotator>::Get(), &InOutRotator, OutDiagnostics, ImportFlags);
+			}
+		}
+
+		// An empty object names no axes, so it only counts as left/up/forward when that is the display mode.
+		const bool bAnyPresent = Missing.Num() < UE_ARRAY_COUNT(Names);
+		const bool bEmptyInLeftUpForward = JsonObject->Values.IsEmpty() && IsLUFSpatialConversionActive();
+		if (bStrict && !Missing.IsEmpty() && (bAnyPresent || bEmptyInLeftUpForward))
+		{
+			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+				TEXT("A rotator needs all of left, up and forward, but is missing: %s."), *FString::Join(Missing, TEXT(", "))));
+			return false;
+		}
+		if (bAnyPresent)
+		{
+			// Anything else in the object is not left/up/forward, so report it rather than drop it.
+			if (OutDiagnostics)
+			{
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : JsonObject->Values)
+				{
+					const FString Key(Pair.Key.ToView());
+					if (Key != TEXT("left") && Key != TEXT("up") && Key != TEXT("forward"))
+					{
+						OutDiagnostics->Add(FJsonImportDiagnostic{
+							EJsonImportDiagnosticKind::UnmatchedKey, Key, TBaseStructure<FRotator>::Get(), nullptr, Key, EJson::None });
+					}
+				}
+			}
+			InOutRotator = RotatorFromLUFDegrees(Left, Up, Forward);
 			return true;
 		}
-		return ToolsetJsonDataToStruct(
-			JsonObject.ToSharedRef(), TBaseStructure<FRotator>::Get(), &OutRotator, OutDiagnostics);
+		return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FRotator>::Get(), &InOutRotator, OutDiagnostics, ImportFlags);
 	}
 }

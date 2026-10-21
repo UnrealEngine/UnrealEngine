@@ -8,6 +8,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "ScopedSpatialConverterAxisOverride.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/VectorConverter.h"
 
@@ -21,6 +22,96 @@ void FToolsetVectorConverterSpec::Define()
 {
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+
+	It("Requires every axis of a provided vector when asked to, in FRU display mode", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::XYZ);
+
+		FProperty* Property = FVectorConverterTest::StaticStruct()->FindPropertyByName("SpatialVector");
+		const TSharedRef<FJsonObject> Partial = MakeShared<FJsonObject>();
+		Partial->SetNumberField(TEXT("x"), 2.0);
+		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
+		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+
+		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
+		FVectorConverterTest Value;
+		Value.SpatialVector = FVector(7.0, 8.0, 9.0);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImported = true;
+		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
+		{
+			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, Strict);
+		});
+		TestFalse("Rejected", bImported);
+		TestTrue("Names the missing member", Handler.GetException().Contains(TEXT("Missing JSON value named Y")));
+		// An empty object is just as incomplete.
+		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
+		bool bEmptyImported = true;
+		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
+		{
+			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, Strict);
+		});
+		TestFalse("Empty rejected", bEmptyImported);
+		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("Missing JSON value named X")));
+
+		// Without the flag the same input still merges into the existing value.
+		Value.SpatialVector = FVector(7.0, 8.0, 9.0);
+		TestTrue("Merged", Converter.JsonDataToProperty(
+			MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, UE::ToolsetRegistry::FToolsetJsonImportContext()));
+		TestEqual("Only X is overwritten", Value.SpatialVector, FVector(2.0, 8.0, 9.0));
+	});
+
+	It("Requires every axis of a provided vector when asked to, in LeftUpForward display mode", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+
+		FProperty* Property = FVectorConverterTest::StaticStruct()->FindPropertyByName("SpatialVector");
+		const TSharedRef<FJsonObject> Partial = MakeShared<FJsonObject>();
+		Partial->SetNumberField(TEXT("left"), 2.0);
+		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
+		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+
+		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
+		FVectorConverterTest Value;
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImported = true;
+		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
+		{
+			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, Strict);
+		});
+		TestFalse("Rejected", bImported);
+		TestTrue("Names the missing axes", Handler.GetException().Contains(TEXT("missing: up, forward")));
+		// An empty object is just as incomplete.
+		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
+		bool bEmptyImported = true;
+		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
+		{
+			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, Strict);
+		});
+		TestFalse("Empty rejected", bEmptyImported);
+		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("missing: left, up, forward")));
+	});
+
+	It("Reports an unknown key beside left/up/forward keys instead of dropping it", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+
+		FProperty* Property = FVectorConverterTest::StaticStruct()->FindPropertyByName("SpatialVector");
+		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetNumberField(TEXT("left"), 2.0);
+		Json->SetNumberField(TEXT("upp"), 3.0);
+		TArray<FJsonImportDiagnostic> Diagnostics;
+		UE::ToolsetRegistry::FToolsetJsonImportContext Context;
+		Context.OutDiagnostics = &Diagnostics;
+
+		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
+		FVectorConverterTest Value;
+		TestTrue("Imported", Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.SpatialVector, Context));
+		if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+		{
+			TestEqual("Unmatched key", Diagnostics[0].JsonKey, FString(TEXT("upp")));
+		}
+	});
 
 	It("Claims a meta=(Spatial) FVector property", [this]()
 	{
@@ -47,6 +138,64 @@ void FToolsetVectorConverterSpec::Define()
 
 		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
 		TestFalse("Plain vector not claimed", Converter.CanConvertProperty(Property));
+	});
+
+	It("Vector schema differs between display modes only in axis names", [this]()
+	{
+		// Y/Z/X are left/up/forward. Everything else (optionality, defaults) must match.
+		const TCHAR* AxisPairs[][2] = { { TEXT("y"), TEXT("left") }, { TEXT("z"), TEXT("up") }, { TEXT("x"), TEXT("forward") } };
+
+		UStruct* Struct = FVectorConverterTest::StaticStruct();
+		for (const TCHAR* PropertyName : { TEXT("SpatialVector"), TEXT("SpatialScaleVector") })
+		{
+			FProperty* Property = Struct->FindPropertyByName(PropertyName);
+
+			TSharedPtr<FJsonObject> FRUSchema;
+			{
+				UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::XYZ);
+				FRUSchema = PropertyToJsonSchema(Property);
+			}
+			TSharedPtr<FJsonObject> LUFSchema;
+			{
+				UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+				LUFSchema = PropertyToJsonSchema(Property);
+			}
+			if (!TestTrue(PropertyName, FRUSchema.IsValid() && LUFSchema.IsValid())) continue;
+
+			const TSharedPtr<FJsonObject>* FRUProperties = nullptr;
+			const TSharedPtr<FJsonObject>* LUFProperties = nullptr;
+			if (!(FRUSchema->TryGetObjectField(TEXT("properties"), FRUProperties) &&
+				LUFSchema->TryGetObjectField(TEXT("properties"), LUFProperties)))
+			{
+				AddError(FString::Printf(TEXT("%s schema has no properties"), PropertyName));
+				continue;
+			}
+			TestEqual(*FString::Printf(TEXT("%s axis count"), PropertyName), (*LUFProperties)->Values.Num(), (*FRUProperties)->Values.Num());
+			TestEqual(*FString::Printf(TEXT("%s has required"), PropertyName), LUFSchema->HasField(TEXT("required")), FRUSchema->HasField(TEXT("required")));
+			for (const TSharedPtr<FJsonObject>& Schema : { FRUSchema, LUFSchema })
+			{
+				TArray<FString> RequiredAxes;
+				Schema->TryGetStringArrayField(TEXT("required"), RequiredAxes);
+				TestEqual(*FString::Printf(TEXT("%s requires every axis"), PropertyName), RequiredAxes.Num(), Schema->GetObjectField(TEXT("properties"))->Values.Num());
+			}
+
+			for (const TCHAR* const (&Pair)[2] : AxisPairs)
+			{
+				const TSharedPtr<FJsonObject>* FRUAxis = nullptr;
+				const TSharedPtr<FJsonObject>* LUFAxis = nullptr;
+				if (!(TestTrue(*FString::Printf(TEXT("%s.%s"), PropertyName, Pair[0]), (*FRUProperties)->TryGetObjectField(Pair[0], FRUAxis)) &&
+					TestTrue(*FString::Printf(TEXT("%s.%s"), PropertyName, Pair[1]), (*LUFProperties)->TryGetObjectField(Pair[1], LUFAxis))))
+				{
+					continue;
+				}
+				double FRUDefault = 0.0, LUFDefault = 0.0;
+				const bool bFRUHasDefault = (*FRUAxis)->TryGetNumberField(TEXT("default"), FRUDefault);
+				const bool bLUFHasDefault = (*LUFAxis)->TryGetNumberField(TEXT("default"), LUFDefault);
+				TestEqual(*FString::Printf(TEXT("%s.%s has default"), PropertyName, Pair[1]), bLUFHasDefault, bFRUHasDefault);
+				// Equal as 0 is the same value in both spaces.
+				TestEqual(*FString::Printf(TEXT("%s.%s default"), PropertyName, Pair[1]), LUFDefault, FRUDefault);
+			}
+		}
 	});
 
 	It("Claims an untagged FVector UFunction parameter", [this]()

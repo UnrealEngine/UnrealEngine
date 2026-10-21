@@ -111,7 +111,8 @@ bool CustomJsonSchema(
 // has its own bRejected local, so nested invocations don't poison each other.
 bool CustomImport(
 	const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value,
-	UObject* Outer, bool& bRejected, TArray<FJsonImportDiagnostic>* OutDiagnostics)
+	UObject* Outer, bool& bRejected, TArray<FJsonImportDiagnostic>* OutDiagnostics,
+	EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None)
 {
 	ensureAlways(JsonValue.IsValid());
 	RequiredModules::EnsureLoaded();
@@ -125,6 +126,7 @@ bool CustomImport(
 			FToolsetJsonImportContext Context;
 			Context.Outer = Outer;
 			Context.OutDiagnostics = &ConverterDiagnostics;
+			Context.ImportFlags = ImportFlags;
 			if (!Converter->JsonDataToProperty(JsonValue, Property, Value, Context))
 			{
 				bRejected = true;
@@ -186,6 +188,7 @@ TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property
 	CustomCallback.BindStatic(CustomJsonSchema);
 	FJsonSchemaPropertyFilter PropertyFilter;
 	PropertyFilter.CustomCb = &CustomCallback;
+	PropertyFilter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 	return FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Property, PropertyFilter);
 }
 
@@ -232,6 +235,7 @@ TSharedPtr<FJsonObject> StructToJsonSchema(
 	CustomCallback.BindStatic(CustomJsonSchema);
 	FJsonSchemaPropertyFilter PropertyFilter;
 	PropertyFilter.CustomCb = &CustomCallback;
+	PropertyFilter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 	PropertyFilter.CheckFlags = GetCheckFlags(UserVisiblePropertiesOnly);
 	PropertyFilter.SkipFlags = CPF_Deprecated;
 	PropertyFilter.SkipPropertyMemberPaths = InSkipAuthoredNames;
@@ -257,20 +261,20 @@ TSharedPtr<FJsonObject> StructToJsonData(
 
 bool JsonDataToStruct(
 	const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition, TNotNull<void*> OutStruct,
-	TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer)
+	TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer, EJsonObjectImportFlags ImportFlags, FText* OutFailReason)
 {
 	RequiredModules::EnsureLoaded();
 	bool bRejected = false;
 	FJsonObjectConverter::CustomImportCallback CustomImportCallback;
 	CustomImportCallback.BindLambda(
-		[Outer, &bRejected, OutDiagnostics](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+		[Outer, &bRejected, OutDiagnostics, ImportFlags](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 		{
-			return CustomImport(JsonValue, Property, Value, Outer, bRejected, OutDiagnostics);
+			return CustomImport(JsonValue, Property, Value, Outer, bRejected, OutDiagnostics, ImportFlags);
 		});
 	// See note in JsonDataToProperty.
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogJson, ELogVerbosity::Fatal);
 	const bool bOk = FJsonObjectConverter::JsonObjectToUStruct(
-		JsonObject, StructDefinition, OutStruct, 0, 0, false, nullptr, &CustomImportCallback, OutDiagnostics);
+		JsonObject, StructDefinition, OutStruct, 0, 0, false, OutFailReason, &CustomImportCallback, OutDiagnostics, ImportFlags);
 	return bOk && !bRejected;
 }
 

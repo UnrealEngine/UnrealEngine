@@ -13,8 +13,8 @@ namespace UE::ToolsetRegistry
 	 * A position/direction (meta=(Spatial), or a bare UFunction parameter/return) is negated in LUF
 	 * mode; a scale/size (meta=(SpatialScale)) relabels the same way but is never negated.
 	 *
-	 * FVector properties inside FToolsetTransform (see TransformConverter.h) are handled separately by
-	 * FToolsetTransformConverter, which knows whether a given field is a location or a scale; this
+	 * FVector properties inside an FTransform (see TransformConverter.h) are handled separately by
+	 * FToolsetTransformConverter, which knows whether a given field is a translation or a scale; this
 	 * converter is only for standalone FVector properties.
 	 */
 	class FToolsetVectorConverter : public FSpatialConverter

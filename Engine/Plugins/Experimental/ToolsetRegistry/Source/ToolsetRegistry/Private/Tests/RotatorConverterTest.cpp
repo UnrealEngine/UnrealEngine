@@ -8,6 +8,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "ScopedSpatialConverterAxisOverride.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/RotatorConverter.h"
 
@@ -22,6 +23,90 @@ void FToolsetRotatorConverterSpec::Define()
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
 
+	It("Reports an unknown key beside left/up/forward keys instead of dropping it", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+
+		FProperty* Property = FRotatorConverterTest::StaticStruct()->FindPropertyByName("TestRotator");
+		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetNumberField(TEXT("left"), 2.0);
+		Json->SetNumberField(TEXT("upp"), 3.0);
+		TArray<FJsonImportDiagnostic> Diagnostics;
+		UE::ToolsetRegistry::FToolsetJsonImportContext Context;
+		Context.OutDiagnostics = &Diagnostics;
+
+		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
+		FRotatorConverterTest Value;
+		TestTrue("Imported", Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.TestRotator, Context));
+		if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+		{
+			TestEqual("Unmatched key", Diagnostics[0].JsonKey, FString(TEXT("upp")));
+		}
+	});
+
+	It("Requires every axis of a provided rotator when asked to, in FRU display mode", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::XYZ);
+
+		FProperty* Property = FRotatorConverterTest::StaticStruct()->FindPropertyByName("TestRotator");
+		const TSharedRef<FJsonObject> Partial = MakeShared<FJsonObject>();
+		Partial->SetNumberField(TEXT("yaw"), 60.0);
+		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
+		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+
+		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
+		FRotatorConverterTest Value;
+		Value.TestRotator = FRotator(10.0, 20.0, 30.0);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImported = true;
+		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
+		{
+			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, Strict);
+		});
+		TestFalse("Rejected", bImported);
+		TestTrue("Names the missing member", Handler.GetException().Contains(TEXT("Missing JSON value named Pitch")));
+		// An empty object is just as incomplete.
+		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
+		bool bEmptyImported = true;
+		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
+		{
+			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, Strict);
+		});
+		TestFalse("Empty rejected", bEmptyImported);
+		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("Missing JSON value named Pitch")));
+	});
+
+	It("Requires every axis of a provided rotator when asked to, in LeftUpForward display mode", [this]()
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(EAxisList::LeftUpForward);
+
+		FProperty* Property = FRotatorConverterTest::StaticStruct()->FindPropertyByName("TestRotator");
+		const TSharedRef<FJsonObject> Partial = MakeShared<FJsonObject>();
+		Partial->SetNumberField(TEXT("up"), 60.0);
+		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
+		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+
+		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
+		FRotatorConverterTest Value;
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImported = true;
+		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
+		{
+			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, Strict);
+		});
+		TestFalse("Rejected", bImported);
+		TestTrue("Names the missing axes", Handler.GetException().Contains(TEXT("missing: left, forward")));
+		// An empty object is just as incomplete.
+		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
+		bool bEmptyImported = true;
+		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
+		{
+			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, Strict);
+		});
+		TestFalse("Empty rejected", bEmptyImported);
+		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("missing: left, up, forward")));
+	});
+
 	It("Claims every FRotator property, unconditionally", [this]()
 	{
 		UStruct* Struct = FRotatorConverterTest::StaticStruct();
@@ -29,6 +114,40 @@ void FToolsetRotatorConverterSpec::Define()
 
 		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
 		TestTrue("Rotator claimed", Converter.CanConvertProperty(Property));
+	});
+
+	// An optional's schema stops at its own default, so the axes of the rotator inside it carry none.
+	auto TestNoAxisDefaultsUnderOptional = [this](EAxisList::Type DisplayMode, const TArray<FString>& AxisNames)
+	{
+		UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride Override(DisplayMode);
+
+		UStruct* Struct = FRotatorConverterTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestOptionalRotator");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Property);
+		const TSharedPtr<FJsonObject>* Axes = nullptr;
+		if (!TestTrue("Schema", Schema.IsValid()) ||
+			!TestTrue("Axes", Schema->TryGetObjectField(TEXT("properties"), Axes)))
+		{
+			return;
+		}
+		for (const FString& Name : AxisNames)
+		{
+			const TSharedPtr<FJsonObject>* Axis = nullptr;
+			if (TestTrue(*Name, (*Axes)->TryGetObjectField(Name, Axis)))
+			{
+				TestFalse(*(Name + TEXT(" has no default")), (*Axis)->HasField(TEXT("default")));
+			}
+		}
+	};
+
+	It("Advertises no axis defaults under an optional FRotator in FRU display mode", [this, TestNoAxisDefaultsUnderOptional]()
+	{
+		TestNoAxisDefaultsUnderOptional(EAxisList::XYZ, { TEXT("pitch"), TEXT("yaw"), TEXT("roll") });
+	});
+
+	It("Advertises no axis defaults under an optional FRotator in LeftUpForward display mode", [this, TestNoAxisDefaultsUnderOptional]()
+	{
+		TestNoAxisDefaultsUnderOptional(EAxisList::LeftUpForward, { TEXT("left"), TEXT("up"), TEXT("forward") });
 	});
 
 	It("Round-trips an FRotator through JSON in FRU display mode", [this]()

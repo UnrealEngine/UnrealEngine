@@ -48,8 +48,8 @@ namespace UE::ToolsetRegistry
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
-		FRotator& OutRotator = *static_cast<FRotator*>(OutValue);
-		if (JsonToRotator(JsonValue, OutRotator, Context.OutDiagnostics))
+		FRotator& InOutRotator = *static_cast<FRotator*>(OutValue);
+		if (JsonToRotator(JsonValue, InOutRotator, Context.OutDiagnostics, Context.ImportFlags))
 		{
 			return true;
 		}

@@ -81,10 +81,13 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param OutStruct The UStruct instance to modify.
 	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
 	 * @param Outer Threaded into nested converters' FToolsetJsonImportContext::Outer.
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs to reject a partial FVector, FQuat, ... for a fresh value.
+	 * @param OutFailReason If non-null, receives why the import failed.
 	 * @return True if the data was applied successfully.
 	 */
 	bool JsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
-		UObject* Outer = nullptr);
+		UObject* Outer = nullptr,
+		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None, FText* OutFailReason = nullptr);
 }  // namespace UE::ToolsetRegistry::Internal::ToolsetJson

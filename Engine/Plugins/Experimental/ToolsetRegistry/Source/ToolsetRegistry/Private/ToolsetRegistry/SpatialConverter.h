@@ -54,14 +54,15 @@ namespace UE::ToolsetRegistry
 		// The Property-taking overload additionally carries over Property's own authored schema
 		// description (e.g. a UPARAM's doc comment), which the shape alone wouldn't have. Use the
 		// no-argument overload instead when there's no single real property to describe -- e.g.
-		// FToolsetTransformConverter's Location/Scale fields, which are the same shape for every
+		// FToolsetTransformConverter's translation/scale3D fields, which are the same shape for every
 		// FTransform property regardless of what that property's own description says.
 		static TSharedPtr<FJsonObject> VectorJsonSchema();
 		static TSharedPtr<FJsonObject> VectorJsonSchema(TNotNull<const FProperty*> Property);
 		static TSharedPtr<FJsonValue> VectorToJson(const FVector& EngineVector, bool bIsScale = false);
 		static bool JsonToVector(
-			const TSharedPtr<FJsonValue>& JsonValue, FVector& OutVector, bool bIsScale = false,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+			const TSharedPtr<FJsonValue>& JsonValue, FVector& InOutVector, bool bIsScale = false,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
+			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 		// Same idea for FRotator: {left, up, forward} degrees when LUF spatial conversion is active
 		// (matching the Details panel's own Forward/Left/Up rotation-widget labels), else {pitch, yaw, roll}.
@@ -69,8 +70,9 @@ namespace UE::ToolsetRegistry
 		static TSharedPtr<FJsonObject> RotatorJsonSchema(TNotNull<const FProperty*> Property);
 		static TSharedPtr<FJsonValue> RotatorToJson(const FRotator& EngineRotator);
 		static bool JsonToRotator(
-			const TSharedPtr<FJsonValue>& JsonValue, FRotator& OutRotator,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics);
+			const TSharedPtr<FJsonValue>& JsonValue, FRotator& InOutRotator,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics,
+			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 		// Copies Property's own authored schema description onto Schema, if it has one. For use when
 		// Schema was built by hand rather than derived from Property's own reflection (e.g. the
@@ -80,6 +82,12 @@ namespace UE::ToolsetRegistry
 			const TSharedPtr<FJsonObject>& Schema, TNotNull<const FProperty*> Property);
 
 	private:
+		// Imports JsonObject into Out through the generic struct importer. With StrictForImmutableStructs, an
+		// import that fails because a member is missing raises the importer's reason, which names it.
+		static bool ImportSpatialStruct(
+			const TSharedRef<FJsonObject>& JsonObject, const UScriptStruct* Struct, void* Out,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+
 		friend class UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride;
 
 		static bool IsLUFAxisDisplay();

@@ -14,4 +14,7 @@ struct FRotatorConverterTest
 public:
 	UPROPERTY()
 	FRotator TestRotator = FRotator::ZeroRotator;
+
+	UPROPERTY()
+	TOptional<FRotator> TestOptionalRotator;
 };

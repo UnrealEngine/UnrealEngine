@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "JsonObjectConverter.h"
 #include "Misc/NotNull.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
@@ -28,6 +29,9 @@ namespace UE::ToolsetRegistry
 	{
 		UObject* Outer = nullptr;
 		TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr;
+		/// Import options, e.g. StrictForImmutableStructs when a converter is filling a fresh value that has no
+		/// existing one to keep omitted members from (a function parameter), so it should require them.
+		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None;
 	};
 
 	/// Base class for custom conversion between FProperty and JSON.
@@ -113,7 +117,8 @@ namespace UE::ToolsetRegistry
 		static UE_API bool ToolsetJsonDataToStruct(
 			const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 			TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
-			UObject* Outer = nullptr);
+			UObject* Outer = nullptr,
+			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None, FText* OutFailReason = nullptr);
 	};
 }
 

@@ -23,6 +23,7 @@ public class ToolsetRegistry : ModuleRules
 				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
+				"JsonUtilities",
 				"ToolsetCore",
 			}
 			);
@@ -36,7 +37,6 @@ public class ToolsetRegistry : ModuleRules
 				"ImageCore",
 				"ImageWrapper",
 				"Json",
-				"JsonUtilities",
 				"Projects",
 			}
 			);

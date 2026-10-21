@@ -461,9 +461,14 @@ namespace UE::ToolsetRegistry
 
 		// Convert JSON params into the function's frame memory. FrameMemory is null for
 		// zero-parameter functions; with nothing to convert we shortcut to success.
+		// A parameter is a fresh slot with no existing value to keep the missing members of a partial
+		// immutable struct (FQuat, an optional's FVector, ...) from, so require them all.
+		FText ConversionFailReason;
 		const bool bJsonConversionOk = !FrameMemory ||
 			ToolsetJson::JsonDataToStruct(
-				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory);
+				FunctionInputParamsJsonObject.ToSharedRef(), LiveFunction, FrameMemory,
+				/*OutDiagnostics=*/nullptr, /*Outer=*/nullptr, EJsonObjectImportFlags::StrictForImmutableStructs,
+				&ConversionFailReason);
 
 		// Prefer the converter-raised script error (specific, e.g. "X is not a valid Y for
 		// property 'Z'") over the generic conversion-failure path below. Param converters
@@ -479,14 +484,19 @@ namespace UE::ToolsetRegistry
 		if (!bJsonConversionOk)
 		{
 			// Caller error. Ill-formed incoming function input params JSON.
+			const FString Reason = ConversionFailReason.IsEmpty()
+				? FString()
+				: FString::Printf(TEXT("Reason: %s\n"), *ConversionFailReason.ToString());
 			return FJsonValueOrErrorFuture::MakeError(FString::Printf(TEXT(
 				"Function \"%s\", "
 				"could not convert incoming function input params Json to a UStruct. "
 				"Incoming function input params Json may be incorrect or contain unsupported "
 				"types.\n"
+				"%s"
 				"Function input params Json -\n"
 				"%s"),
 				*FunctionName,
+				*Reason,
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
 		}
 

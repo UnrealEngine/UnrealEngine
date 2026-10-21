@@ -237,6 +237,47 @@ void FObjectFunctionToolCallTest::Define()
 					}));
 		});
 
+		It(TEXT("should reject a partial vector for a TOptional parameter"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithTOptionalParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			// A parameter has no existing value to keep y and z from, so {"x": 2} must not become (2, 0, 0).
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"InOpt": {"x": 2}})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+						TestTrue(
+							TEXT("Names the missing member"),
+							ToolCallResult.GetError().Contains(TEXT("Missing JSON value named")));
+					}));
+		});
+
+		It(TEXT("should accept a complete vector for a TOptional parameter"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithTOptionalParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"InOpt": {"x": 1, "y": 2, "z": 3}})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						TSharedPtr<FJsonObject> JsonObject =
+							TestHasReturnValueField(*this, ToolCallResult, EJson::Boolean);
+						if (!JsonObject) return;
+						TestEqual(TEXT("TOptional is set"), JsonObject->GetBoolField(TEXT("returnValue")), true);
+					}));
+		});
+
 		It(TEXT("should execute an asynchronous function"), [this]()
 		{
 			auto ToolCallRef =

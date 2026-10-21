@@ -9,6 +9,43 @@
 
 namespace UE::ToolsetRegistry
 {
+	namespace
+	{
+		const TCHAR* const TranslationKey = TEXT("translation");
+		const TCHAR* const RotationKey = TEXT("rotation");
+		const TCHAR* const ScaleKey = TEXT("scale3D");
+
+		// Sets each axis default under FieldSchemas (translation/rotation/scale3D) to the matching axis of
+		// DefaultJson, so the schema advertises the default the transform actually takes rather than
+		// the generic per-axis 0 (wrong for scale).
+		void SetAxisDefaults(const TSharedPtr<FJsonObject>& FieldSchemas, const TSharedPtr<FJsonObject>& DefaultJson)
+		{
+			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Field : DefaultJson->Values)
+			{
+				const TSharedPtr<FJsonObject>* DefaultAxes = nullptr;
+				const TSharedPtr<FJsonObject>* FieldSchema = nullptr;
+				const TSharedPtr<FJsonObject>* AxisSchemas = nullptr;
+				if (!Field.Value->TryGetObject(DefaultAxes) ||
+					!FieldSchemas->TryGetObjectField(FString(Field.Key.ToView()), FieldSchema) ||
+					!(*FieldSchema)->TryGetObjectField(TEXT("properties"), AxisSchemas))
+				{
+					continue;
+				}
+				for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Axis : (*DefaultAxes)->Values)
+				{
+					double Default = 0.0;
+					const TSharedPtr<FJsonObject>* AxisSchema = nullptr;
+					if (Axis.Value->TryGetNumber(Default) &&
+						(*AxisSchemas)->TryGetObjectField(FString(Axis.Key.ToView()), AxisSchema))
+					{
+						// The identity rotation's roll comes back as -0; don't advertise that.
+						(*AxisSchema)->SetNumberField(TEXT("default"), Default == 0.0 ? 0.0 : Default);
+					}
+				}
+			}
+		}
+	}
+
 	FString FToolsetTransformConverter::GetName() const
 	{
 		static FString Name(TEXT("TransformConverter"));
@@ -33,9 +70,10 @@ namespace UE::ToolsetRegistry
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		Schema->SetStringField(TEXT("type"), TEXT("object"));
 		TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
-		Properties->SetObjectField(TEXT("location"), VectorJsonSchema());
-		Properties->SetObjectField(TEXT("rotation"), RotatorJsonSchema());
-		Properties->SetObjectField(TEXT("scale"), VectorJsonSchema());
+		Properties->SetObjectField(TranslationKey, VectorJsonSchema());
+		Properties->SetObjectField(RotationKey, RotatorJsonSchema());
+		Properties->SetObjectField(ScaleKey, VectorJsonSchema());
+		SetAxisDefaults(Properties, PropertyToDefault(Property, FString())->AsObject());
 		Schema->SetObjectField(TEXT("properties"), Properties);
 		ApplyPropertyDescription(Schema, Property);
 		return Schema;
@@ -49,14 +87,13 @@ namespace UE::ToolsetRegistry
 		{
 			Property->ImportText_Direct(*DefaultString, &DefaultTransform, nullptr, PPF_None);
 		}
-		return MakeShared<FJsonValueObject>(BuildJsonObject(FromUE(DefaultTransform)));
+		return MakeShared<FJsonValueObject>(BuildJsonObject(DefaultTransform));
 	}
 
 	TSharedPtr<FJsonValue> FToolsetTransformConverter::PropertyToJsonData(
 		TNotNull<FProperty*> Property, const void* Value)
 	{
-		const FTransform& Transform = *static_cast<const FTransform*>(Value);
-		return MakeShared<FJsonValueObject>(BuildJsonObject(FromUE(Transform)));
+		return MakeShared<FJsonValueObject>(BuildJsonObject(*static_cast<const FTransform*>(Value)));
 	}
 
 	bool FToolsetTransformConverter::JsonDataToProperty(
@@ -74,117 +111,78 @@ namespace UE::ToolsetRegistry
 			return false;
 		}
 
-		FToolsetTransform ToolsetTransform;
-		if (!ParseJsonObject(*ParsedObject, ToolsetTransform, Context.OutDiagnostics))
+		// Parse into a copy so a rejected value leaves the property untouched.
+		FTransform& OutTransform = *static_cast<FTransform*>(OutValue);
+		FTransform Parsed = OutTransform;
+		if (!ParseJsonObject(*ParsedObject, Parsed, Context.OutDiagnostics, Context.ImportFlags))
 		{
 			return false;
 		}
-
-		FTransform& OutTransform = *static_cast<FTransform*>(OutValue);
-		OutTransform = ToUE(ToolsetTransform, OutTransform);
+		OutTransform = Parsed;
 		return true;
 	}
 
-	TSharedPtr<FJsonObject> FToolsetTransformConverter::BuildJsonObject(const FToolsetTransform& Transform)
+	TSharedPtr<FJsonObject> FToolsetTransformConverter::BuildJsonObject(const FTransform& Transform)
 	{
+		// Kept in engine (FRU) space until here; VectorToJson/RotatorToJson do the LUF conversion.
 		TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-		if (Transform.Location.IsSet())
-		{
-			JsonObject->SetField(TEXT("location"), VectorToJson(Transform.Location.GetValue()));
-		}
-		if (Transform.Rotation.IsSet())
-		{
-			JsonObject->SetField(TEXT("rotation"), RotatorToJson(Transform.Rotation.GetValue()));
-		}
-		if (Transform.Scale.IsSet())
-		{
-			JsonObject->SetField(TEXT("scale"), VectorToJson(Transform.Scale.GetValue(), /*bIsScale=*/true));
-		}
+		JsonObject->SetField(TranslationKey, VectorToJson(Transform.GetTranslation()));
+		JsonObject->SetField(RotationKey, RotatorToJson(Transform.GetRotation().Rotator()));
+		JsonObject->SetField(ScaleKey, VectorToJson(Transform.GetScale3D(), /*bIsScale=*/true));
 		return JsonObject;
 	}
 
 	bool FToolsetTransformConverter::ParseJsonObject(
-		const TSharedPtr<FJsonObject>& JsonObject, FToolsetTransform& OutTransform,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics)
+		const TSharedPtr<FJsonObject>& JsonObject, FTransform& InOutTransform,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
 	{
-		if (const TSharedPtr<FJsonValue> LocationValue = JsonObject->TryGetField(TEXT("location")))
+		// JsonToVector/JsonToRotator do the LUF conversion when parsing and leave axes absent from the
+		// JSON as they were passed in, so each is seeded from the transform's current value.
+		if (const TSharedPtr<FJsonValue> TranslationValue = JsonObject->TryGetField(TranslationKey))
 		{
-			FVector Location = FVector::ZeroVector;
-			if (!JsonToVector(LocationValue, Location, /*bIsScale=*/false, OutDiagnostics))
+			FVector Translation = InOutTransform.GetTranslation();
+			if (!JsonToVector(TranslationValue, Translation, /*bIsScale=*/false, OutDiagnostics, ImportFlags))
 			{
 				return false;
 			}
-			OutTransform.Location = Location;
+			InOutTransform.SetTranslation(Translation);
 		}
-		if (const TSharedPtr<FJsonValue> RotationValue = JsonObject->TryGetField(TEXT("rotation")))
+		if (const TSharedPtr<FJsonValue> RotationValue = JsonObject->TryGetField(RotationKey))
 		{
-			FRotator Rotation = FRotator::ZeroRotator;
-			if (!JsonToRotator(RotationValue, Rotation, OutDiagnostics))
+			FRotator Rotation = InOutTransform.GetRotation().Rotator();
+			if (!JsonToRotator(RotationValue, Rotation, OutDiagnostics, ImportFlags))
 			{
 				return false;
 			}
-			OutTransform.Rotation = Rotation;
+			InOutTransform.SetRotation(Rotation.Quaternion());
 		}
-		if (const TSharedPtr<FJsonValue> ScaleValue = JsonObject->TryGetField(TEXT("scale")))
+		if (const TSharedPtr<FJsonValue> ScaleValue = JsonObject->TryGetField(ScaleKey))
 		{
-			FVector Scale = FVector::ZeroVector;
-			if (!JsonToVector(ScaleValue, Scale, /*bIsScale=*/true, OutDiagnostics))
+			FVector Scale = InOutTransform.GetScale3D();
+			if (!JsonToVector(ScaleValue, Scale, /*bIsScale=*/true, OutDiagnostics, ImportFlags))
 			{
 				return false;
 			}
-			OutTransform.Scale = Scale;
+			InOutTransform.SetScale3D(Scale);
 		}
 
-		// The fields above are pulled out by name rather than via generic struct reflection (see the
-		// header comment on ParseJsonObject), so anything else in the object was never checked against
-		// FToolsetTransform's actual fields; surface it the same way the reflection path would.
+		// The fields above are pulled out by name rather than via generic struct reflection, so anything
+		// else in the object was never checked against FTransform's members; surface it the same way
+		// the reflection path would.
 		if (OutDiagnostics)
 		{
 			for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : JsonObject->Values)
 			{
 				const FString Key(Pair.Key.ToView());
-				if (Key != TEXT("location") && Key != TEXT("rotation") && Key != TEXT("scale"))
+				if (Key != TranslationKey && Key != RotationKey && Key != ScaleKey)
 				{
 					OutDiagnostics->Add(FJsonImportDiagnostic{
-						EJsonImportDiagnosticKind::UnmatchedKey, Key, FToolsetTransform::StaticStruct(),
+						EJsonImportDiagnosticKind::UnmatchedKey, Key, TBaseStructure<FTransform>::Get(),
 						nullptr, Key, EJson::None });
 				}
 			}
 		}
 
 		return true;
-	}
-
-	FTransform FToolsetTransformConverter::ToUE(
-		const FToolsetTransform& Transform, const FTransform& Base)
-	{
-		// Location/Rotation are already engine (FRU) space here: JsonToVector/JsonToRotator (called
-		// by ParseJsonObject) do the LUF conversion when parsing, so no further conversion happens
-		// on this side.
-		FTransform Result = Base;
-		if (Transform.Location.IsSet())
-		{
-			Result.SetTranslation(Transform.Location.GetValue());
-		}
-		if (Transform.Rotation.IsSet())
-		{
-			Result.SetRotation(Transform.Rotation.GetValue().Quaternion());
-		}
-		if (Transform.Scale.IsSet())
-		{
-			Result.SetScale3D(Transform.Scale.GetValue());
-		}
-		return Result;
-	}
-
-	FToolsetTransform FToolsetTransformConverter::FromUE(const FTransform& Transform)
-	{
-		// Kept in engine (FRU) space here; VectorToJson/RotatorToJson (called by BuildJsonObject) do
-		// the LUF conversion when building the JSON.
-		FToolsetTransform Result;
-		Result.Location = Transform.GetTranslation();
-		Result.Rotation = Transform.GetRotation().Rotator();
-		Result.Scale = Transform.GetScale3D();
-		return Result;
 	}
 }

@@ -43,9 +43,11 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetJsonConverter::ToolsetJsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
-		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer)
+		TNotNull<void*> OutStruct, TArray<FJsonImportDiagnostic>* OutDiagnostics, UObject* Outer,
+		EJsonObjectImportFlags ImportFlags, FText* OutFailReason)
 	{
-		return Internal::ToolsetJson::JsonDataToStruct(JsonObject, StructDefinition, OutStruct, OutDiagnostics, Outer);
+		return Internal::ToolsetJson::JsonDataToStruct(
+			JsonObject, StructDefinition, OutStruct, OutDiagnostics, Outer, ImportFlags, OutFailReason);
 	}
 
 }  // namespace UE::ToolsetRegistry
