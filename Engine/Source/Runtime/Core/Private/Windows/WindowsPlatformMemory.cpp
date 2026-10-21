@@ -227,6 +227,12 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 		GMallocDoubleFreeFinderEnabled = true;
 	}
 
+#elif MIMALLOC_ENABLED
+	// In shipping, only allow -mimalloc so it can be used without rebuilding the engine
+	if (FCString::Stristr(::GetCommandLineW(), TEXT("-mimalloc")))
+	{
+		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
+	}
 #endif // !UE_BUILD_SHIPPING
 
 	switch (AllocatorToUse)
