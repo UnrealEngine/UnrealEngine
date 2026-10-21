@@ -8,6 +8,7 @@
 #include "HttpPath.h"
 #include "HttpRouteHandle.h"
 #include "IHttpRouter.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "HttpServerModule.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializerMacros.h"
@@ -27,6 +28,8 @@
  *
  *  -----------------------------------------------------------------------
  */
+
+DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnection, Log, All);
 
 extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
 
@@ -264,6 +267,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server validates request C
 	};
 	for (const TCHAR* RequestText : InvalidRequests)
 	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
 		INFO(TCHAR_TO_UTF8(*FString(RequestText).ReplaceCharWithEscapedChar()));
 		const int32 PreviousHandledRequests = HandledRequests;
 		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, RequestText);
@@ -298,7 +302,10 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server validates request C
 			CHECK(FMemory::Memcmp(CapturedBody.GetData(), "hello", 5) == 0);
 		}
 	}
-	CHECK(SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("POST /length HTTP/1.1\r\n\r\n")).StartsWith(TEXT("HTTP/1.1 411")));
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+		CHECK(SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("POST /length HTTP/1.1\r\n\r\n")).StartsWith(TEXT("HTTP/1.1 411")));
+	}
 	CHECK(SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, TEXT("GET /length HTTP/1.1\r\n\r\n"), TEXT("ok")).StartsWith(TEXT("HTTP/1.1 200")));
 }
 
@@ -323,6 +330,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server rejects malformed r
 	};
 	for (const TCHAR* RequestText : InvalidRequests)
 	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
 		INFO(TCHAR_TO_UTF8(*FString(RequestText).ReplaceCharWithEscapedChar()));
 		const FString Output = SendRequestAndReadResponse(HttpServerModule, TickFrequency, LocalHttpServerPort, RequestText);
 		CHECK(Output.Contains(TEXT(" 400\r\n")));
