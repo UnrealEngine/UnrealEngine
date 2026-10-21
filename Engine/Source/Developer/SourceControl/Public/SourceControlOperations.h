@@ -1806,6 +1806,116 @@ private:
 	FString Author;
 };
 
+/**
+ * Operation used to get the revision that the workspace is synced to (eg, a Perforce changelist number).
+ * The revision is an opaque string: don't assume anything about its format (eg, that revisions are incrementing numbers).
+ * The revision is for the whole workspace: any given files are ignored.
+ * Note: This can be slow, as some providers have to look at every file the workspace has synced (eg, about a minute for
+ * a large Perforce workspace). Avoid it when the revision is already known (eg, passed in by a build system that synced it).
+ */
+class FGetWorkspaceRevision : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "GetWorkspaceRevision";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_GetWorkspaceRevision", "Getting the workspace revision from Revision Control...");
+	}
+
+	const FString& GetRevision() const
+	{
+		return Revision;
+	}
+
+	/**
+	 * Do not call outside of source control implementations. Used to add the results
+	 * so that the caller can get access to it.
+	 */
+	void InternalSetRevision(FString InRevision)
+	{
+		Revision = MoveTemp(InRevision);
+	}
+
+private:
+	FString Revision;
+};
+
+/**
+ * Operation used to list the files that changed between a base revision and a target revision (eg, as returned by FGetWorkspaceRevision):
+ * the actions describe how to go from the base revision to the target revision.
+ * The base revision is expected to be older than the target revision: if it isn't, the operation fails.
+ * Only the given files are considered (directories must end with a '/'); if no files are given, the whole workspace is considered.
+ */
+class FGetChangedFiles : public FSourceControlOperationBase
+{
+public:
+	/** How a file changed between the two revisions (a move is reported as the old file being deleted and the new file being added) */
+	enum class EAction : uint8
+	{
+		Added,
+		Modified,
+		Deleted,
+	};
+
+	struct FChangedFile
+	{
+		/** Absolute path to the local file */
+		FString Filename;
+		EAction Action = EAction::Modified;
+	};
+
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "GetChangedFiles";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_GetChangedFiles", "Getting changed files from Revision Control...");
+	}
+
+	void SetRevisions(FString InBaseRevision, FString InTargetRevision)
+	{
+		BaseRevision = MoveTemp(InBaseRevision);
+		TargetRevision = MoveTemp(InTargetRevision);
+	}
+
+	const FString& GetBaseRevision() const
+	{
+		return BaseRevision;
+	}
+
+	const FString& GetTargetRevision() const
+	{
+		return TargetRevision;
+	}
+
+	const TArray<FChangedFile>& GetChangedFiles() const
+	{
+		return ChangedFiles;
+	}
+
+	/**
+	 * Do not call outside of source control implementations. Used to add the results
+	 * so that the caller can get access to it.
+	 */
+	void InternalSetChangedFiles(TArray<FChangedFile>&& InChangedFiles)
+	{
+		ChangedFiles = MoveTemp(InChangedFiles);
+	}
+
+private:
+	FString BaseRevision;
+	FString TargetRevision;
+	TArray<FChangedFile> ChangedFiles;
+};
+
 /** 
  * Operation used to create a new workspace if the source control system supports this functionality.
  */
