@@ -30,7 +30,7 @@
 
 int32 USoundCue::CachedQualityLevel = -1;
 
-static bool GRefreshSoundCueWaveDependentAggregatesAtRuntime = true;
+static bool GRefreshSoundCueWaveDependentAggregatesAtRuntime = false;
 static FAutoConsoleVariableRef CVarRefreshSoundCueWaveDependentAggregatesAtRuntime(
 	TEXT("au.SoundCue.RefreshWaveDependentAggregatesAtRuntime"),
 	GRefreshSoundCueWaveDependentAggregatesAtRuntime,
