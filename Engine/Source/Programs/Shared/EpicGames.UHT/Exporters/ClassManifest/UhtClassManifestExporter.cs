@@ -1,0 +1,99 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading.Tasks;
+using EpicGames.UHT.Serialization;
+using EpicGames.UHT.Tables;
+using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
+
+namespace EpicGames.UHT.Exporters.ClassManifest;
+
+/// <summary>
+/// Writes each module's reflected type names to its .classes.json file.
+/// </summary>
+/// <remarks>
+/// UnrealBuildTool aggregates these per binaries directory into a BuildId-stamped .uclasses
+/// manifest, a sibling of the .modules manifest, so runtime demand-load tooling can answer "which
+/// unloaded module defines this class?" without loading modules or parsing binaries.
+///
+/// Emission is a pure projection of what the headers already declare: no policy, no timestamps,
+/// deterministic bytes. Targets that share a module's intermediate directory therefore produce
+/// identical files, by the same argument that lets them share generated code.
+/// </remarks>
+[UnrealHeaderTool]
+internal sealed class UhtClassManifestExporter
+{
+	[UhtExporter(Name = "ClassManifest", Description = "Per-module manifest of reflected type names for demand-load tooling", Options = UhtExporterOptions.Default)]
+	public static void ClassManifestExporter(IUhtExportFactory factory)
+	{
+		List<Task?> moduleTasks = new(factory.Session.Modules.Count);
+		foreach (UhtModule module in factory.Session.Modules)
+		{
+			// A precompiled module's output directory belongs to the installed build, not to this
+			// one, and nothing may be written there. Leaving the module out records it as unknown:
+			// UHT parses its headers to resolve types, but this build does not own its type list.
+			if (!module.Module.SaveExportedHeaders)
+			{
+				continue;
+			}
+			moduleTasks.Add(factory.CreateTask(
+				taskFactory =>
+				{
+					UhtModuleClasses manifest = new();
+					foreach (UhtPackage package in module.Packages)
+					{
+						Collect(manifest, package);
+					}
+					// Deterministic output: type discovery order follows header processing order,
+					// which is not contractual.
+					manifest.Classes.Sort(System.StringComparer.Ordinal);
+					manifest.Structs.Sort(System.StringComparer.Ordinal);
+					manifest.Enums.Sort(System.StringComparer.Ordinal);
+					// Always written, even when empty: an EMPTY entry is authoritative ("this
+					// module defines no reflected types"), and skipping the write would leave a
+					// stale file from an earlier header set for the aggregation to trust.
+					string manifestPath = taskFactory.MakePath(module, UhtModuleClasses.FileExtension);
+					taskFactory.CommitOutput(manifestPath, JsonSerializer.Serialize(manifest, UhtJsonSerializerContext.Default.UhtModuleClasses));
+				}));
+		}
+
+		List<Task> pendingTasks = new(moduleTasks.Count);
+		foreach (Task? moduleTask in moduleTasks)
+		{
+			if (moduleTask != null)
+			{
+				pendingTasks.Add(moduleTask);
+			}
+		}
+		Task.WaitAll([.. pendingTasks]);
+	}
+
+	private static void Collect(UhtModuleClasses manifest, UhtType type)
+	{
+		switch (type)
+		{
+			// The C++ IFoo half of a UINTERFACE shares the UFoo interface's engine name, so
+			// recording both would list every interface twice.
+			case UhtClass { ClassType: UhtClassType.NativeInterface }:
+				break;
+			case UhtClass classType:
+				manifest.Classes.Add(classType.EngineName);
+				break;
+			case UhtScriptStruct structType:
+				manifest.Structs.Add(structType.EngineName);
+				break;
+			case UhtEnum enumType:
+				manifest.Enums.Add(enumType.EngineName);
+				break;
+			default:
+				break;
+		}
+
+		foreach (UhtType child in type.Children)
+		{
+			Collect(manifest, child);
+		}
+	}
+}

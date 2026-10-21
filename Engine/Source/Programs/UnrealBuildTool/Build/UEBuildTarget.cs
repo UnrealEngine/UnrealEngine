@@ -12,12 +12,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Core.Pools;
+using EpicGames.UHT.Serialization;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.DependencyGraphs;
+using UnrealBuildTool.Manifests;
 
 namespace UnrealBuildTool
 {
@@ -2358,6 +2360,65 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Per .uclasses manifest, map each of its modules to the .classes.json file the UHT
+		/// ClassManifest exporter writes for it, or to null when the module has no reflected
+		/// types. The WriteMetadata action aggregates these AFTER the build, since the per-module
+		/// files do not exist at makefile time.
+		/// </summary>
+		/// <remarks>
+		/// Derived from the module manifests so the two cannot disagree about which directories 
+		/// exist or which modules each one holds.
+		///
+		/// A module mapped to null is authoritative-empty. A module left out of the map entirely
+		/// stays unknown to consumers. Precompiled modules are always left out: their output
+		/// directories belong to the installed build, so the exporter writes nothing for them and
+		/// this build has no answer for them, and HasUObjects cannot tell a module that declares
+		/// nothing from one whose headers were never shipped.
+		/// </remarks>
+		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareClassManifestInputs(Dictionary<FileReference, ModuleManifest> fileNameToModuleManifest)
+		{
+			Dictionary<string, UEBuildModuleCPP> nameToModule = [];
+			foreach (UEBuildBinary binary in Binaries)
+			{
+				foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
+				{
+					nameToModule[module.Name] = module;
+				}
+			}
+
+			Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = [];
+			foreach ((FileReference modulesFile, ModuleManifest manifest) in fileNameToModuleManifest)
+			{
+				FileReference classManifestFile = modulesFile.ChangeExtension(NativeClassManifest.FileExtension);
+
+				// WriteMetadataMode never writes an installed manifest, so listing one as a build
+				// product would put a file in the receipt that is never created.
+				if (Unreal.IsFileInstalled(classManifestFile))
+				{
+					continue;
+				}
+
+				Dictionary<string, FileReference?> moduleToClassesJson = [];
+				foreach (string moduleName in manifest.ModuleNameToFileName.Keys)
+				{
+					if (!nameToModule.TryGetValue(moduleName, out UEBuildModuleCPP? module) || module.Rules.bUsePrecompiled)
+					{
+						continue;
+					}
+					moduleToClassesJson[moduleName] = module.HasUObjects && module.GeneratedCodeDirectoryUHT != null
+						? FileReference.Combine(module.GeneratedCodeDirectoryUHT, module.Name + UhtModuleClasses.FileExtension)
+						: null;
+				}
+
+				if (moduleToClassesJson.Count > 0)
+				{
+					fileNameToClassManifestInputs.Add(classManifestFile, moduleToClassesJson);
+				}
+			}
+			return fileNameToClassManifestInputs;
+		}
+
+		/// <summary>
 		/// Prepare all the module manifests for this target
 		/// </summary>
 		/// <returns>Dictionary mapping from filename to module manifest</returns>
@@ -3391,6 +3452,10 @@ namespace UnrealBuildTool
 				Dictionary<FileReference, ModuleManifest> fileNameToModuleManifest = PrepareModuleManifests();
 				buildProducts.AddRange(fileNameToModuleManifest.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
 
+				// Prepare the native-class manifest inputs (aggregated by the WriteMetadata action)
+				Dictionary<FileReference, Dictionary<string, FileReference?>> fileNameToClassManifestInputs = PrepareClassManifestInputs(fileNameToModuleManifest);
+				buildProducts.AddRange(fileNameToClassManifestInputs.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
+
 				// Prepare load order manifests (if needed), and add them to the list of build products.
 				Dictionary<FileReference, LoadOrderManifest> fileNameToLoadOrderManifest = PrepareLoadOrderManifests(logger);
 				buildProducts.AddRange(fileNameToLoadOrderManifest.Select(x => new KeyValuePair<FileReference, BuildProductType>(x.Key, BuildProductType.RequiredResource)));
@@ -3401,7 +3466,7 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (versionFile == null)
 				{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs);
 					FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
@@ -3429,6 +3494,21 @@ namespace UnrealBuildTool
 						}
 					}
 
+					Dictionary<FileReference, Dictionary<string, FileReference?>> engineFileToClassManifestInputs = [];
+					Dictionary<FileReference, Dictionary<string, FileReference?>> targetFileToClassManifestInputs = [];
+
+					foreach ((FileReference file, Dictionary<string, FileReference?> inputs) in fileNameToClassManifestInputs)
+					{
+						if (file.IsUnderDirectory(Unreal.EngineDirectory))
+						{
+							engineFileToClassManifestInputs.Add(file, inputs);
+						}
+						else
+						{
+							targetFileToClassManifestInputs.Add(file, inputs);
+						}
+					}
+
 					List<FileItem> enginePrereqItems = [];
 					List<FileItem> targetPrereqItems = [];
 
@@ -3446,14 +3526,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules);
+					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs);
 						FileReference engineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string engineInfoName = TargetName.Equals(versionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? versionFile.GetFileName() : $"{versionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(makefileBuilder, engineInfoName, engineInfoFile, engineInfo, enginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs);
 						FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(makefileBuilder, ReceiptFileName.GetFileName(), targetInfoFile, targetInfo, targetPrereqItems);
 					}));
@@ -4115,7 +4195,7 @@ namespace UnrealBuildTool
 
 		void CreateWriteMetadataAction(TargetMakefileBuilder makefileBuilder, string statusDescription, FileReference infoFile, WriteMetadataTargetInfo info, IEnumerable<FileItem> prerequisiteItems)
 		{
-			List<FileReference> producedItems = [.. info.FileToManifest.Keys, .. info.FileToLoadOrderManifest.Keys];
+			List<FileReference> producedItems = [.. info.FileToManifest.Keys, .. info.FileToLoadOrderManifest.Keys, .. info.FileToClassManifestInputs.Keys];
 
 			if (info.Version != null && info.VersionFile != null)
 			{

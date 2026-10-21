@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Misc/CString.h"
+#include "UObject/NameTypes.h"
+
+/*
+ * Native-class index: which UNLOADED module defines a given UHT class? Modular builds publish
+ * the mapping at build time - UHT's ClassManifest exporter feeds a BuildId-stamped .uclasses
+ * manifest beside each binaries directory's .modules file. The index enumerates unloaded
+ * modules by reading the .modules manifests directly (the public form of the module manager's own enumeration -
+ * FModuleManager keeps its path lookup private) and takes their classes from those manifests.
+ * A module no manifest covers is unknown. No module gets loaded. This answers the question
+ * the deferred-script registry cannot: a BARE class name (no /Script/ package in sight) that
+ * fails to resolve is indistinguishable from a typo without knowing which module would
+ * define it.
+ *
+ * NOT SUPPORTED: types in modules built without a manifest, typically binary-only plugins
+ * built elsewhere (Marketplace/Fab, vendor drops) by a UBT that didn't write .uclasses. Their
+ * types can't be found by name, so a caller must name the module (Module.Class,
+ * /Script/Module.Class). Covering them would mean reading class names out of the binaries
+ * themselves; a Windows-only PE export scan that did this was dropped when this came over
+ * from Dev-AI-Experiments (CL 57065261 there) and could be revived per platform if needed.
+ * The index logs how many unloaded modules it couldn't cover.
+ *
+ * Built lazily on the first query - a bare-name miss is rare, and module DLLs do not change
+ * under a running process, so the index is built once and never refreshed. It therefore covers
+ * every module the manifests describe, loaded or not, and the loaded ones are filtered out at
+ * QUERY time: a module loaded when the index was built may be unloaded by the time it is asked
+ * about, and an index that had skipped it could never answer for it. Game thread only.
+ */
+namespace UE::UnrealConsole::NativeClassIndex
+{
+	/**
+	 * Fills OutModules with the not-currently-loaded modules that define class ClassName (the
+	 * UHT class name WITHOUT the U/A prefix, matched case-insensitively) and returns OutModules.Num().
+	 * Adds nothing, with no side effects, off the game thread and in monolithic builds (every linked
+	 * class registers at startup - nothing is resolvable by loading).
+	 */
+	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules);
+
+	/**
+	 * As FindModulesForClass, for any reflected type: classes, structs and enums, by UHT name (classes and
+	 * structs without their U/A/F prefix, enums with their E). For callers that have only a bare name and no idea what kind of type it is (Python's
+	 * unreal.<Name>). CaseSensitive matches only the exact UHT spelling, for callers whose own lookup is
+	 * case-sensitive and would otherwise start a module for a name it then can't find.
+	 */
+	int32 FindModulesForType(const FString& TypeName, TArray<FName>& OutModules, ESearchCase::Type SearchCase = ESearchCase::IgnoreCase);
+
+	/** As FindModulesForType, case-sensitive and for enums only (UHT name, E prefix included) */
+	int32 FindModulesForEnum(const FString& EnumName, TArray<FName>& OutModules);
+}

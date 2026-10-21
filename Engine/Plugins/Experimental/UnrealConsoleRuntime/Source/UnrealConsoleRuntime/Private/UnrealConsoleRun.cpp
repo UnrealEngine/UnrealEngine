@@ -10,6 +10,7 @@
 #include "Common/TcpSocketBuilder.h"
 #include "Containers/Ticker.h"
 #include "ForeignContentMount.h"
+#include "NativeClassIndex.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -1233,12 +1234,75 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 	// its StartupModule with IsRunningCommandlet() true, and in the long-lived daemon/interactive loops that module
 	// state outlives the guard below — later non-commandlet dispatches would run against modules left configured
 	// for commandlet mode.
-	UClass* CommandletClass = FindFirstObject<UClass>(*CommandletName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("looking for commandlet"));
 	int32 PeriodIdx;
-	if (!CommandletClass && CommandletName.FindChar(TEXT('.'), PeriodIdx))
+	const bool bModuleQualified = CommandletName.FindChar(TEXT('.'), PeriodIdx);
+	UClass* CommandletClass = FindFirstObject<UClass>(*CommandletName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("looking for commandlet"));
+	if (!CommandletClass && bModuleQualified)
 	{
-		FModuleManager::Get().LoadModule(*CommandletName.Left(PeriodIdx));
-		CommandletClass = FindFirstObject<UClass>(*CommandletName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("looking for commandlet"));
+		const FString QualifyingModule = CommandletName.Left(PeriodIdx);
+		FModuleManager::Get().LoadModule(*QualifyingModule);
+		// Look the class up by its path, so the module the caller named is honoured. A bare-name
+		// search would key on the leaf alone and could return a same-named class from any other
+		// loaded module, silently running a different commandlet than the one asked for - with the
+		// caller's arguments, which may modify files. Naming a module that cannot supply the class
+		// is an error, never licence to search elsewhere.
+		CommandletClass = FindObject<UClass>(FTopLevelAssetPath(*(TEXT("/Script/") + QualifyingModule), *CommandletName.Mid(PeriodIdx + 1)));
+	}
+	else if (!CommandletClass)
+	{
+		// Bare-name resolution: the commandlet's class lives in a module this boot never loaded,
+		// and without a module name there is nothing to fault in - the native-class index maps
+		// the class name to the unloaded module(s) that define it. Loading here is safe
+		// for the same reason the qualified load above is: top of the driver, before commandlet
+		// mode is flagged. Name collisions warn and stop at the first candidate that supplies a
+		// usable commandlet, so the remaining candidates are never started.
+		TArray<FName> CandidateModules;
+		if (UE::UnrealConsole::NativeClassIndex::FindModulesForClass(CommandletName, CandidateModules) > 0)
+		{
+			if (CandidateModules.Num() > 1)
+			{
+				UE_LOGF(LogUnrealConsole, Warning,
+					"Class '%ls' is exported by %d unloaded modules; the first that supplies a commandlet is used.",
+					*CommandletName, CandidateModules.Num());
+			}
+			// Each candidate is resolved inside the module the index named, never by bare name
+			// afterwards. Once more than one candidate has loaded, several same-named classes can
+			// be in memory and a bare search returns an arbitrary one: that could be a
+			// non-commandlet from an unrelated module, or a different commandlet than the index
+			// pointed at, which would then run with the caller's arguments.
+			UClass* FallbackClass = nullptr;
+			for (FName CandidateModule : CandidateModules)
+			{
+				EModuleLoadResult LoadResult = EModuleLoadResult::Success;
+				if (!FModuleManager::Get().LoadModuleWithFailureReason(CandidateModule, LoadResult))
+				{
+					UE_LOGF(LogUnrealConsole, Warning,
+						"Failed to load module '%ls' for commandlet class '%ls' (EModuleLoadResult %d).",
+						*CandidateModule.ToString(), *CommandletName, static_cast<int32>(LoadResult));
+					continue;
+				}
+				UE_LOGF(LogUnrealConsole, Display,
+					"Loaded module '%ls' for commandlet class '%ls' (native-class index).",
+					*CandidateModule.ToString(), *CommandletName);
+
+				UClass* CandidateClass = FindObject<UClass>(FTopLevelAssetPath(*(TEXT("/Script/") + CandidateModule.ToString()), *CommandletName));
+				if (CandidateClass == nullptr)
+				{
+					continue;
+				}
+				if (CandidateClass->IsChildOf(UCommandlet::StaticClass()) && !CandidateClass->HasAnyClassFlags(CLASS_Abstract))
+				{
+					CommandletClass = CandidateClass;
+					break;
+				}
+				// An abstract base, or a class that shares the name but is not a commandlet.
+				// Keeping the first means the specific errors below still name the problem when
+				// nothing usable turns up, while a concrete commandlet in a later candidate
+				// module still wins.
+				FallbackClass = FallbackClass != nullptr ? FallbackClass : CandidateClass;
+			}
+			CommandletClass = CommandletClass != nullptr ? CommandletClass : FallbackClass;
+		}
 	}
 	if (!CommandletClass)
 	{
@@ -1248,6 +1312,15 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 	if (!CommandletClass->IsChildOf(UCommandlet::StaticClass()))
 	{
 		UE_LOGF(LogUnrealConsole, Error, "Class '%ls' is not a UCommandlet subclass", *CommandletName);
+		return 1;
+	}
+	// UCommandlet itself and other abstract bases pass the IsChildOf test but cannot be
+	// constructed: NewObject on them returns null in editor builds and fails a checkf elsewhere,
+	// either of which would take down the long-lived daemon. Reachable through the bare-name
+	// index, and through a trailing-period spelling like -run=Module. that resolves to the base.
+	if (CommandletClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE_LOGF(LogUnrealConsole, Error, "Commandlet class '%ls' is abstract and cannot be run", *CommandletClass->GetPathName());
 		return 1;
 	}
 

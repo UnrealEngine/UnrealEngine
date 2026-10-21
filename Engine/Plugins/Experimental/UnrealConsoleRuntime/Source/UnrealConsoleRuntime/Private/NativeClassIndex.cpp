@@ -1,0 +1,390 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "NativeClassIndex.h"
+
+#include "Containers/Map.h"
+#include "Async/ParallelFor.h"
+#include "CoreGlobals.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
+#include "Logging/LogMacros.h"
+#include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Modules/ModuleManifest.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogUnrealConsoleClassIndex, Log, All);
+
+namespace UE::UnrealConsole::NativeClassIndex
+{
+
+#if IS_MONOLITHIC
+
+	// Every linked class registers at startup, so a bare-name miss means the class does not
+	// exist - nothing is resolvable by loading.
+	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules)
+	{
+		return OutModules.Num();
+	}
+
+	int32 FindModulesForType(const FString& TypeName, TArray<FName>& OutModules, ESearchCase::Type SearchCase)
+	{
+		return OutModules.Num();
+	}
+
+	int32 FindModulesForEnum(const FString& EnumName, TArray<FName>& OutModules)
+	{
+		return OutModules.Num();
+	}
+
+#else // !IS_MONOLITHIC
+
+namespace Private
+{
+	// A module's reflected type names, as UHT ENGINE names (the U/A/F prefix already stripped).
+	struct FModuleTypeNames
+	{
+		TArray<FString> Classes;
+		TArray<FString> Structs;
+		TArray<FString> Enums;
+	};
+
+	// UHT name (prefix stripped; case-insensitive, as FString map keys are) -> modules that define it,
+	// classes apart from structs and enums so class-only lookups (commandlets) never match a struct of
+	// the same name. EVERY module the manifests describe is recorded, loaded or not; the load state
+	// is applied at query time by AddUnloadedModules. Do not filter by load state here - a module
+	// loaded when the index was built may be unloaded by the time it is asked about, and an entry
+	// skipped now never returns.
+	using FNameToModules = TMap<FString, TArray<FName, TInlineAllocator<1>>>;
+	static FNameToModules GClassToModules;
+	static FNameToModules GStructOrEnumToModules;
+
+	struct FCaseSensitiveKeyFuncs : TDefaultMapKeyFuncs<FString, TArray<FName, TInlineAllocator<1>>, false>
+	{
+		static bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+		static uint32 GetKeyHash(const FString& Key) { return FCrc::StrCrc32(*Key); }
+	};
+	// Every indexed type name (classes, structs, enums) in its exact UHT spelling -> modules defining that spelling
+	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactTypeToModules;
+	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactEnumToModules;
+
+	static void AddTypeNames(FName ModuleName, const FModuleTypeNames& Types)
+	{
+		for (const FString& ClassName : Types.Classes)
+		{
+			GClassToModules.FindOrAdd(ClassName).AddUnique(ModuleName);
+			GExactTypeToModules.FindOrAdd(ClassName).AddUnique(ModuleName);
+		}
+		for (const TArray<FString>* Names : { &Types.Structs, &Types.Enums })
+		{
+			for (const FString& Name : *Names)
+			{
+				GStructOrEnumToModules.FindOrAdd(Name).AddUnique(ModuleName);
+				GExactTypeToModules.FindOrAdd(Name).AddUnique(ModuleName);
+			}
+		}
+		for (const FString& EnumName : Types.Enums)
+		{
+			GExactEnumToModules.FindOrAdd(EnumName).AddUnique(ModuleName);
+		}
+	}
+
+	static void AddUnloadedModules(const TArray<FName, TInlineAllocator<1>>* Found, TArray<FName>& OutModules)
+	{
+		if (Found)
+		{
+			for (FName ModuleName : *Found)
+			{
+				// A module loaded since the build defines the type already; loading it again
+				// resolves nothing new.
+				if (!FModuleManager::Get().IsModuleLoaded(ModuleName))
+				{
+					OutModules.AddUnique(ModuleName);
+				}
+			}
+		}
+	}
+	static bool bIndexBuilt = false;
+
+	static void BuildIndex()
+	{
+		const double StartTime = FPlatformTime::Seconds();
+
+		// Modules are enumerated from the same manifests FModuleManager reads (its FindModulePaths
+		// is private), in the same order: every engine-side directory (the engine modules directory,
+		// the enterprise root, engine plugins) before every project-side one (the project root,
+		// project plugins), matching its engine pass then game pass. With the later directory
+		// winning a duplicate name, that is what makes a project module override an engine plugin
+		// module of the same name. Duplicate module names resolve by its rule, stated and
+		// implemented at the ownership loop below. Each directory is searched recursively, because a module
+		// built into a BinariesSubFolder keeps its manifests in that subdirectory and the module
+		// manager recurses to find them. Plugins without a Binaries directory just fail the
+		// manifest read and contribute nothing.
+		//
+		// Each directory's classes come from its build-time native-class manifest (.uclasses,
+		// written by the WriteMetadata action from UHT's ClassManifest exporter): a module LISTED
+		// there is authoritative, even with an empty class list; a module absent from every
+		// manifest (e.g. a precompiled module UHT never ran for) is unknown and resolves nothing.
+		// A .uclasses whose BuildId does not match its sibling .modules is stale and ignored
+		// wholesale.
+		TArray<FName> UncoveredModules;
+		int32 NumManifestModules = 0;
+		{
+			// bGameFolder mirrors FModuleManager's bIsGameProjectFolder: it only changes the manifest
+			// NAME under a DebugGame configuration (UnrealEditor-DebugGame.modules), where game-project
+			// directories carry the DebugGame variant and engine directories stay unsuffixed - pass the
+			// wrong flag there and every project module silently vanishes from the index.
+			//
+			// FModuleManager reads the engine directory a SECOND time with the game flag set under
+			// DebugGame, to pick up the Debug manifest beside the Development one. That read is
+			// inside its own !WITH_EDITOR guard and this is an editor-only module, so there is no
+			// configuration where this host would need it.
+			struct FBinariesDirectory
+			{
+				FString Path;
+				bool bGameFolder = false;
+			};
+			TArray<FBinariesDirectory> SearchRoots;
+			SearchRoots.Add({ FPlatformProcess::GetModulesDirectory(), false });
+			// An enterprise project adds its own binaries root, under the same condition the
+			// engine loop registers it with FModuleManager. The curated boot skips that
+			// registration, so a module found only here may still fail to load; the caller
+			// reports that rather than the lookup missing silently.
+			if (IProjectManager::Get().IsEnterpriseProject() && FPaths::DirectoryExists(FPaths::EnterpriseDir()))
+			{
+				SearchRoots.Add({ FPaths::Combine(FPaths::EnterpriseDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory()), false });
+			}
+			// Discovered, not enabled. This host enables almost nothing through IPluginManager, yet
+			// FModuleManager still finds and loads those plugins' modules, so filtering to enabled
+			// plugins indexes no plugin at all here. What keeps unloadable modules out is the
+			// BuildId check below: a directory not built by this build is skipped, and one that
+			// was is loadable. A module that still fails to load is reported by the caller.
+			const TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
+			auto AddPluginRoots = [&SearchRoots, &Plugins](bool bProjectPlugins)
+			{
+				for (const TSharedRef<IPlugin>& Plugin : Plugins)
+				{
+					if ((Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project) == bProjectPlugins)
+					{
+						SearchRoots.Add({ Plugin->GetBaseDir() / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory(), bProjectPlugins });
+					}
+				}
+			};
+			AddPluginRoots(/*bProjectPlugins*/ false);
+			if (FApp::HasProjectName())
+			{
+				SearchRoots.Add({ FPaths::ProjectDir() / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory(), true });
+			}
+			AddPluginRoots(/*bProjectPlugins*/ true);
+
+			// Expand each root to itself plus its subdirectories, keeping the root's order, so a
+			// module in a BinariesSubFolder is reachable and the engine root still comes first.
+			TArray<FBinariesDirectory> BinariesDirectories;
+			BinariesDirectories.Reserve(SearchRoots.Num());
+			for (const FBinariesDirectory& Root : SearchRoots)
+			{
+				BinariesDirectories.Add(Root);
+				TArray<FString> SubDirectories;
+				IFileManager::Get().FindFilesRecursive(SubDirectories, *Root.Path, TEXT("*"), /*Files*/ false, /*Directories*/ true);
+				for (const FString& SubDirectory : SubDirectories)
+				{
+					BinariesDirectories.Add({ SubDirectory, Root.bGameFolder });
+				}
+			}
+
+			// Directories from other builds are skipped exactly as FModuleManager skips them (FindModulePathsInDirectory):
+			// their modules can't load, so indexing them would only name modules that fail. The running build's id is
+			// the engine modules directory's.
+			FModuleManifest EngineModuleManifest;
+			const FString EngineModuleManifestPath = FModuleManifest::GetFileName(FPlatformProcess::GetModulesDirectory(), /*bIsGameFolder*/ false);
+			if (!FModuleManifest::TryRead(EngineModuleManifestPath, EngineModuleManifest))
+			{
+				// Every directory is matched against this id, so without it only the directories
+				// exempt from the check survive and almost nothing resolves by bare name. Say so,
+				// or the only evidence is a near-zero count in the summary below.
+				UE_LOGF(LogUnrealConsoleClassIndex, Warning, "Could not read the engine module manifest '%ls'. No build id is available to validate against, so the native-class index will cover almost nothing and bare class names will not resolve.", *EngineModuleManifestPath);
+			}
+			const FString CurrentBuildId = EngineModuleManifest.BuildId;
+
+			// Read + parse every directory's manifests in parallel (independent per directory,
+			// dominated by JSON parse of the large aggregates); resolve ownership sequentially
+			// afterwards in directory order so the precedence stays deterministic.
+			struct FDirectoryManifests
+			{
+				FModuleManifest ModuleManifest;
+				TSharedPtr<FJsonObject> ClassModules;
+				bool bHasModuleManifest = false;
+			};
+			TArray<FDirectoryManifests> DirectoryManifests;
+			DirectoryManifests.SetNum(BinariesDirectories.Num());
+			ParallelFor(BinariesDirectories.Num(), [&BinariesDirectories, &DirectoryManifests, &CurrentBuildId](int32 DirectoryIndex)
+			{
+				FDirectoryManifests& Result = DirectoryManifests[DirectoryIndex];
+				const FString ModuleManifestPath = FModuleManifest::GetFileName(BinariesDirectories[DirectoryIndex].Path, BinariesDirectories[DirectoryIndex].bGameFolder);
+
+				// Same exemption FModuleManager makes for Bridge's prebuilt binaries
+				if (!FModuleManifest::TryRead(ModuleManifestPath, Result.ModuleManifest) ||
+					(Result.ModuleManifest.BuildId != CurrentBuildId && !BinariesDirectories[DirectoryIndex].Path.Contains(TEXT("/Engine/Plugins/Bridge/"))))
+				{
+					return;
+				}
+				Result.bHasModuleManifest = true;
+
+				FString ClassManifestText;
+				FString ClassManifestBuildId;
+				TSharedPtr<FJsonObject> ClassManifest;
+				if (FFileHelper::LoadFileToString(ClassManifestText, *FPaths::ChangeExtension(ModuleManifestPath, TEXT("uclasses"))) &&
+					FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ClassManifestText), ClassManifest) &&
+					ClassManifest.IsValid() &&
+					ClassManifest->TryGetStringField(TEXT("BuildId"), ClassManifestBuildId) &&
+					ClassManifestBuildId == Result.ModuleManifest.BuildId)
+				{
+					const TSharedPtr<FJsonObject>* ModulesObject = nullptr;
+					if (ClassManifest->TryGetObjectField(TEXT("Modules"), ModulesObject))
+					{
+						Result.ClassModules = *ModulesObject;
+					}
+				}
+			});
+
+			// Which directory owns each module, by FModuleManager's rule (FindModulePathsInDirectory):
+			// a later directory replaces an earlier one, EXCEPT that nothing outside the engine
+			// modules directory may displace an entry already taken from it. Resolved before any
+			// types are recorded, because the loser's types must never reach the maps.
+			const FString EngineModulesDirectory = FPlatformProcess::GetModulesDirectory();
+			TMap<FName, int32> ModuleToOwningDirectory;
+			for (int32 DirectoryIndex = 0; DirectoryIndex < BinariesDirectories.Num(); ++DirectoryIndex)
+			{
+				if (!DirectoryManifests[DirectoryIndex].bHasModuleManifest)
+				{
+					continue;
+				}
+				const bool bIsEngineModulesDirectory = BinariesDirectories[DirectoryIndex].Path == EngineModulesDirectory;
+				for (const TPair<FString, FString>& NameToFile : DirectoryManifests[DirectoryIndex].ModuleManifest.ModuleNameToFileName)
+				{
+					const FName ModuleName(*NameToFile.Key);
+					if (const int32* OwningDirectory = ModuleToOwningDirectory.Find(ModuleName))
+					{
+						if (!bIsEngineModulesDirectory && BinariesDirectories[*OwningDirectory].Path == EngineModulesDirectory)
+						{
+							continue;
+						}
+					}
+					ModuleToOwningDirectory.Add(ModuleName, DirectoryIndex);
+				}
+			}
+
+			for (int32 DirectoryIndex = 0; DirectoryIndex < BinariesDirectories.Num(); ++DirectoryIndex)
+			{
+				const FDirectoryManifests& Directory = DirectoryManifests[DirectoryIndex];
+				if (!Directory.bHasModuleManifest)
+				{
+					continue;
+				}
+				for (const TPair<FString, FString>& NameToFile : Directory.ModuleManifest.ModuleNameToFileName)
+				{
+					const FName ModuleName(*NameToFile.Key);
+					if (ModuleToOwningDirectory[ModuleName] != DirectoryIndex)
+					{
+						continue;
+					}
+
+					const TSharedPtr<FJsonObject>* ModuleEntry = nullptr;
+					if (Directory.ClassModules.IsValid() && Directory.ClassModules->TryGetObjectField(NameToFile.Key, ModuleEntry))
+					{
+						FModuleTypeNames Types;
+						(*ModuleEntry)->TryGetStringArrayField(TEXT("Classes"), Types.Classes);
+						(*ModuleEntry)->TryGetStringArrayField(TEXT("Structs"), Types.Structs);
+						(*ModuleEntry)->TryGetStringArrayField(TEXT("Enums"), Types.Enums);
+						AddTypeNames(ModuleName, Types);
+						++NumManifestModules;
+					}
+					else
+					{
+						UncoveredModules.Add(ModuleName);
+					}
+				}
+			}
+		}
+
+		UE_LOGF(LogUnrealConsoleClassIndex, Display,
+			"Native-class index built: %d classes and %d structs/enums from %d modules in %.0fms.",
+			GClassToModules.Num(), GStructOrEnumToModules.Num(), NumManifestModules, (FPlatformTime::Seconds() - StartTime) * 1000.0);
+
+		// Not supported, by design: modules built without a class manifest, typically binary-only plugins built
+		// elsewhere (Marketplace/Fab, vendor drops). Their types can't be found by name; the module must be named.
+		if (!UncoveredModules.IsEmpty())
+		{
+			UE_LOGF(LogUnrealConsoleClassIndex, Display,
+				"%d modules have no class manifest (e.g. binary-only third-party plugins); their types can't be resolved by name. -LogCmds=\"LogUnrealConsoleClassIndex Verbose\" lists them.",
+				UncoveredModules.Num());
+			for (FName ModuleName : UncoveredModules)
+			{
+				UE_LOGF(LogUnrealConsoleClassIndex, Verbose, "  no class manifest: %ls", *ModuleName.ToString());
+			}
+		}
+	}
+
+	// The lazy build and the maps are unsynchronized, and every consumer is a game-thread driver;
+	// off-thread callers get "no entry" rather than a race.
+	static bool EnsureIndexBuilt()
+	{
+		if (!IsInGameThread())
+		{
+			return false;
+		}
+		if (!bIndexBuilt)
+		{
+			BuildIndex();
+			bIndexBuilt = true;
+		}
+		return true;
+	}
+} // namespace Private
+
+	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules)
+	{
+		if (Private::EnsureIndexBuilt())
+		{
+			Private::AddUnloadedModules(Private::GClassToModules.Find(ClassName), OutModules);
+		}
+		return OutModules.Num();
+	}
+
+	int32 FindModulesForType(const FString& TypeName, TArray<FName>& OutModules, ESearchCase::Type SearchCase)
+	{
+		if (Private::EnsureIndexBuilt())
+		{
+			if (SearchCase == ESearchCase::CaseSensitive)
+			{
+				Private::AddUnloadedModules(Private::GExactTypeToModules.Find(TypeName), OutModules);
+			}
+			else
+			{
+				Private::AddUnloadedModules(Private::GClassToModules.Find(TypeName), OutModules);
+				Private::AddUnloadedModules(Private::GStructOrEnumToModules.Find(TypeName), OutModules);
+			}
+		}
+		return OutModules.Num();
+	}
+
+	int32 FindModulesForEnum(const FString& EnumName, TArray<FName>& OutModules)
+	{
+		if (Private::EnsureIndexBuilt())
+		{
+			Private::AddUnloadedModules(Private::GExactEnumToModules.Find(EnumName), OutModules);
+		}
+		return OutModules.Num();
+	}
+
+#endif // !IS_MONOLITHIC
+
+} // namespace UE::UnrealConsole::NativeClassIndex
