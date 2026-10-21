@@ -1171,6 +1171,13 @@ void FSequencer::Tick(float InDeltaTime)
 		}
 	}
 
+	// The focused sequence can also disappear when the root was recompiled outside of Tick (ie. a sub section was pointed at a different sequence
+	// and the root was evaluated or saved before we ticked), in which case the compiled data is no longer dirty and the check above is skipped.
+	if (ActiveTemplateIDs.Num() > 1 && (!GetFocusedMovieSceneSequence() || !GetFocusedMovieSceneSequence()->GetMovieScene()))
+	{
+		PopToSequenceInstance(MovieSceneSequenceID::Root);
+	}
+
 	if (bNeedTreeRefresh || NodeTree->NeedsFilterUpdate())
 	{
 		EMovieScenePlayerStatus::Type StoredPlaybackState = GetPlaybackStatus();
@@ -3043,7 +3050,8 @@ TOptional<TRange<FFrameNumber>> FSequencer::GetSubSequenceRange() const
 
 TRange<FFrameNumber> FSequencer::GetSelectionRange() const
 {
-	UMovieScene* FocusedMovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
+	UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
 	if (!FocusedMovieScene)
 	{
 		return TRange<FFrameNumber>();
