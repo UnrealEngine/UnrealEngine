@@ -760,7 +760,7 @@ struct FNaniteTraversalClusterCullCallback
 				const float2 Min = NaniteView.MaterialCacheUnwrapMinAndInvSize.xy;
 				const float2 Max = Min + rcp(NaniteView.MaterialCacheUnwrapMinAndInvSize.zw);
 				
-				const bool bIsInUVDomain = any(ClusterCacheUVMinMax.zw >= Min) && any(ClusterCacheUVMinMax.xy <= Max);
+				const bool bIsInUVDomain = all(ClusterCacheUVMinMax.zw >= Min) && all(ClusterCacheUVMinMax.xy <= Max);
 				Cull.bIsVisible = (bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF)) && bIsInUVDomain;
 #else // MATERIAL_CACHE
 			#if VIRTUAL_TEXTURE_TARGET
