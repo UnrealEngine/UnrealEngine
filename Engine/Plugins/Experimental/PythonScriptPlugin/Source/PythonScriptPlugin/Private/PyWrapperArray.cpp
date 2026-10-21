@@ -309,6 +309,12 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext&
 
 void FPyWrapperArray::Deinit(FPyWrapperArray* InSelf)
 {
+	InvalidateOwnedInstance(InSelf);
+	InSelf->OwnerContext.Reset();
+}
+
+void FPyWrapperArray::InvalidateOwnedInstance(FPyWrapperArray* InSelf)
+{
 	if (InSelf->ArrayInstance)
 	{
 		FPyWrapperArrayFactory::Get().UnmapInstance(InSelf->ArrayInstance, Py_TYPE(InSelf));
@@ -322,7 +328,6 @@ void FPyWrapperArray::Deinit(FPyWrapperArray* InSelf)
 		}
 		FMemory::Free(InSelf->ArrayInstance);
 	}
-	InSelf->OwnerContext.Reset();
 	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
 	InSelf->bOwnsArrayInstance = false;
@@ -1744,6 +1749,13 @@ void FPyWrapperArrayMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Insta
 	FPyWrapperArray* Self = static_cast<FPyWrapperArray*>(Instance);
 	if (Self->ArrayProp && Self->ArrayInstance && Self->bOwnsArrayInstance)
 	{
+		// If the struct is being purged then the elements can't outlive it, so destroy them (while the struct is still valid) and invalidate this wrapper
+		if (FPyReferenceCollector::DoesPropertyReferencePurgedStruct(Collector, Self->ArrayProp))
+		{
+			FPyWrapperArray::InvalidateOwnedInstance(Self);
+			return;
+		}
+
 		Self->ArrayProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->ArrayProp, Self->ArrayInstance);
 	}

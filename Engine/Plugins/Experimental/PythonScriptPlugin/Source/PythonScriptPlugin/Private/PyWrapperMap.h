@@ -47,6 +47,9 @@ struct FPyWrapperMap : public FPyWrapperBase
 	/** Deinitialize this wrapper instance (called via Init and Free to restore the instance to its New state) */
 	static void Deinit(FPyWrapperMap* InSelf);
 
+	/** Destroy any owned map instance and invalidate this wrapper (so ValidateInternalState fails), without releasing any Python references (so is safe to call while the reference collector is iterating the wrapped instances) */
+	static void InvalidateOwnedInstance(FPyWrapperMap* InSelf);
+
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperMap* InSelf);
 

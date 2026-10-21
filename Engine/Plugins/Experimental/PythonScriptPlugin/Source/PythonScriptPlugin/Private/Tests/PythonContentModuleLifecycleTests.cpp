@@ -881,6 +881,7 @@ protected:
 	TArray<FString> PluginCleanupRoots;
 
 	bool RunAdditionalPathBehavior(const FString& Parameters);
+	bool RunPurgedStructContainers(const FString& Parameters);
 	bool RunAdditionalPathPluginUnmount(const FString& Parameters);
 	bool RunContentModuleImportAndGlobalCleanup(const FString& Parameters);
 	bool PrepareScriptGlobalCleanup(
@@ -996,6 +997,97 @@ bool FPythonContentModuleLifecycleTestBase::RunAdditionalPathBehavior(const FStr
 			TestFalse(TEXT("Removed path is no longer searched"), PyUtil::GetSystemPaths().Contains(Fixture.GetPythonDir()));
 		}
 	}
+	return true;
+}
+
+bool FPythonContentModuleLifecycleTestBase::RunPurgedStructContainers(const FString& Parameters)
+{
+	using namespace PythonContentModuleLifecycleTests;
+	IPythonScriptPlugin* Python = GetInitializedPython(*this);
+	if (!Python)
+	{
+		return true;
+	}
+	FContentModuleFixture Fixture(TEXT("PurgedStructContainers"));
+	IPythonAdditionalPaths& Paths = Python->GetAdditionalPathsInterface();
+	const FName Owner(*Fixture.GetTag());
+	const FString NamingRoot = TEXT("/Engine/") + Fixture.GetTag();
+	const FString ModuleFilename = Fixture.GetPythonDir() / Fixture.GetModuleName() + TEXT(".py");
+	const FString State = FString::Printf(TEXT("__import__('builtins')._pycontenttest_%s"), *Fixture.GetTag());
+
+	// Owned containers of the generated struct outlive the module (they're held by builtins), as a script global or a leaked reference could
+	const FString Module = FString::Printf(TEXT(
+		"import builtins, unreal\n"
+		"state = builtins._pycontenttest_%s = {}\n"
+		"@unreal.ustruct()\n"
+		"class %sStruct(unreal.StructBase):\n"
+		"    a = unreal.uproperty(int)\n"
+		"array = unreal.Array(%sStruct)\n"
+		"array.append(%sStruct())\n"
+		"fixed_array = unreal.FixedArray(%sStruct, 2)\n"
+		"map = unreal.Map(int, %sStruct)\n"
+		"map[1] = %sStruct()\n"
+		"state['containers'] = {'array': array, 'fixed_array': fixed_array, 'map': map}\n"),
+		*Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag(), *Fixture.GetTag());
+	if (!TestTrue(TEXT("Container module written"), FFileHelper::SaveStringToFile(Module, *ModuleFilename)))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Paths.RemoveAdditionalPaths(Owner);
+		Python->ExecPythonCommand(*FString::Printf(TEXT("__import__('builtins').__dict__.pop('_pycontenttest_%s', None); __import__('sys').modules.pop('%s', None)"), *Fixture.GetTag(), *Fixture.GetModuleName()));
+		FPyReferenceCollector::Get().PurgeUnrealGeneratedTypesForPath(NamingRoot + TEXT("/"));
+	};
+
+	TestTrue(TEXT("Named path added"), EvalBool(*this, *Python, FString::Printf(TEXT("__import__('unreal').PythonScriptLibrary.add_additional_path(r'%s', '%s', '%s')"), *Fixture.GetPythonDir(), *Owner.ToString(), *NamingRoot)));
+	if (!Exec(*this, *Python, FString::Printf(TEXT("import %s"), *Fixture.GetModuleName())))
+	{
+		return false;
+	}
+
+	const FString CanUse = TEXT("def can_use(container):\n"
+		"    try:\n"
+		"        container.copy()\n"
+		"    except Exception:\n"
+		"        return False\n"
+		"    return True\n");
+	const TCHAR* ContainerNames[] = { TEXT("array"), TEXT("fixed_array"), TEXT("map") };
+	for (const TCHAR* ContainerName : ContainerNames)
+	{
+		TestTrue(FString::Printf(TEXT("'%s' is usable before its struct is purged"), ContainerName), Exec(*this, *Python, FString::Printf(TEXT("%s\nassert can_use(%s['containers']['%s'])\n"), *CanUse, *State, ContainerName)));
+	}
+
+	// Purging the struct while the containers hold elements of it must not read the nulled struct on the container properties
+	TestTrue(TEXT("Named path removed"), EvalBool(*this, *Python, FString::Printf(TEXT("__import__('unreal').PythonScriptLibrary.remove_additional_paths('%s')"), *Owner.ToString())));
+	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypesForPath(NamingRoot + TEXT("/"));
+
+	for (const TCHAR* ContainerName : ContainerNames)
+	{
+		TestTrue(FString::Printf(TEXT("'%s' is invalid once its struct is purged"), ContainerName), Exec(*this, *Python, FString::Printf(TEXT("%s\nassert not can_use(%s['containers']['%s'])\n"), *CanUse, *State, ContainerName)));
+	}
+
+	// Releasing the invalidated wrappers must not destroy elements of the purged struct a second time. The module's globals and the console's
+	// binding of the module also reference the wrappers, so drop those as well as the state, and check that nothing else still references them
+	// (they don't support weak references) before releasing them.
+	const FString Release = FString::Printf(TEXT(
+		"def release_purged_struct_containers():\n"
+		"    import gc, sys\n"
+		"    state = %s\n"
+		"    held = list(state['containers'].values())\n"
+		"    globals().pop('%s', None)\n"
+		"    sys.modules.pop('%s', None)\n"
+		"    state.clear()\n"
+		"    gc.collect()\n"
+		"    only_held = all(sys.getrefcount(held[index]) == 2 for index in range(len(held)))\n"
+		"    held.clear()\n"
+		"    gc.collect()\n"
+		"    return only_held\n"
+		"released = release_purged_struct_containers()\n"
+		"del release_purged_struct_containers\n"),
+		*State, *Fixture.GetModuleName(), *Fixture.GetModuleName());
+	TestTrue(TEXT("Invalidated containers can be released"), Exec(*this, *Python, Release) && EvalBool(*this, *Python, TEXT("released")));
+	Exec(*this, *Python, TEXT("del released\n"));
 	return true;
 }
 
@@ -5014,6 +5106,7 @@ bool FPythonNamingAndPathsTest::RunTest(const FString& Parameters)
 	using namespace PythonContentModuleLifecycleTests;
 	RunPhase(TEXT("ContentRoot.IndexedPathReservations"), &FPythonNamingAndPathsTest::RunContentModulePathIndex);
 	RunPhase(TEXT("AdditionalPaths.SearchAndNamingOnly"), &FPythonNamingAndPathsTest::RunAdditionalPathBehavior);
+	RunPhase(TEXT("AdditionalPaths.PurgedStructContainers"), &FPythonNamingAndPathsTest::RunPurgedStructContainers);
 	RunPhase(TEXT("AdditionalPaths.SharedAndNestedNamingRoots"), &FPythonNamingAndPathsTest::RunAdditionalPathNaming);
 	RunPhase(TEXT("ContentRoot.ContentOverlapCannotPurgeAcceptedContentModule"), &FPythonNamingAndPathsTest::RunContentModuleOverlappingContentPaths);
 	IPythonScriptPlugin* Python = GetInitializedPython(*this);

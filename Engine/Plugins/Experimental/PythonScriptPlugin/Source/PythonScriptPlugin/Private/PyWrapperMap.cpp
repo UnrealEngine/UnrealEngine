@@ -165,7 +165,8 @@ struct TPyWrapperMapIterator
 			return false;
 		}
 
-		return true;
+		// The map may have been invalidated since this iterator was created (eg, if its struct type was purged)
+		return FPyWrapperMap::ValidateInternalState(InSelf->IterInstance);
 	}
 
 	/** Given a sparse index, get the first element index from this point in the map (including the given index) */
@@ -812,6 +813,12 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const FPyWrapperOwnerContext& InO
 
 void FPyWrapperMap::Deinit(FPyWrapperMap* InSelf)
 {
+	InvalidateOwnedInstance(InSelf);
+	InSelf->OwnerContext.Reset();
+}
+
+void FPyWrapperMap::InvalidateOwnedInstance(FPyWrapperMap* InSelf)
+{
 	if (InSelf->MapInstance)
 	{
 		FPyWrapperMapFactory::Get().UnmapInstance(InSelf->MapInstance, Py_TYPE(InSelf));
@@ -825,7 +832,6 @@ void FPyWrapperMap::Deinit(FPyWrapperMap* InSelf)
 		}
 		FMemory::Free(InSelf->MapInstance);
 	}
-	InSelf->OwnerContext.Reset();
 	InSelf->MapProp.Reset();
 	InSelf->MapInstance = nullptr;
 	InSelf->bOwnsMapInstance = false;
@@ -2018,6 +2024,13 @@ void FPyWrapperMapMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instanc
 	FPyWrapperMap* Self = static_cast<FPyWrapperMap*>(Instance);
 	if (Self->MapProp && Self->MapInstance && Self->bOwnsMapInstance)
 	{
+		// If the struct is being purged then the elements can't outlive it, so destroy them (while the struct is still valid) and invalidate this wrapper
+		if (FPyReferenceCollector::DoesPropertyReferencePurgedStruct(Collector, Self->MapProp))
+		{
+			FPyWrapperMap::InvalidateOwnedInstance(Self);
+			return;
+		}
+
 		Self->MapProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->MapProp, Self->MapInstance);
 	}

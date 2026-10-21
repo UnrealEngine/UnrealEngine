@@ -108,6 +108,12 @@ public:
 	/** Utility function to ARO the given property instance */
 	static void AddReferencedObjectsFromProperty(FReferenceCollector& InCollector, const FProperty* InProp, void* InBaseAddr, const EPyReferenceCollectorFlags InFlags = EPyReferenceCollectorFlags::IncludeAll);
 
+	/**
+	 * Test whether the given property (or any property nested within it) references a struct that the given collector is purging, by running a local reference to each struct through the collector.
+	 * This must be called before the property itself is passed to the collector, as a purging collector will null the struct on the property.
+	 */
+	static bool DoesPropertyReferencePurgedStruct(FReferenceCollector& InCollector, const FProperty* InProp);
+
 private:
 	/** Utility function to ARO all properties on a struct instance */
 	static void AddReferencedObjectsFromStructInternal(FReferenceCollector& InCollector, const UStruct* InStruct, void* InStructAddr, const EPyReferenceCollectorFlags InFlags, bool& OutValueChanged);

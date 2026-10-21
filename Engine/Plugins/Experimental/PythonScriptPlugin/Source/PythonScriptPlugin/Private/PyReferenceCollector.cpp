@@ -453,6 +453,45 @@ void FPyReferenceCollector::AddReferencedObjectsFromProperty(FReferenceCollector
 	AddReferencedObjectsFromPropertyInternal(InCollector, InProp, InBaseAddr, InFlags, bUnused);
 }
 
+bool FPyReferenceCollector::DoesPropertyReferencePurgedStruct(FReferenceCollector& InCollector, const FProperty* InProp)
+{
+	if (const FStructProperty* StructProp = CastField<FStructProperty>(InProp))
+	{
+		// Use a local reference so that the property isn't modified, and see if the collector cleared or replaced it (eg, because it is being purged)
+		UScriptStruct* Struct = StructProp->Struct;
+		if (!Struct)
+		{
+			return true;
+		}
+
+		TObjectPtr<UObject> StructObject = Struct;
+		InCollector.AddReferencedObject(StructObject);
+		return StructObject != Struct;
+	}
+
+	if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(InProp))
+	{
+		return DoesPropertyReferencePurgedStruct(InCollector, ArrayProp->Inner);
+	}
+
+	if (const FSetProperty* SetProp = CastField<FSetProperty>(InProp))
+	{
+		return DoesPropertyReferencePurgedStruct(InCollector, SetProp->ElementProp);
+	}
+
+	if (const FMapProperty* MapProp = CastField<FMapProperty>(InProp))
+	{
+		return DoesPropertyReferencePurgedStruct(InCollector, MapProp->KeyProp) || DoesPropertyReferencePurgedStruct(InCollector, MapProp->ValueProp);
+	}
+
+	if (const FOptionalProperty* OptionalProp = CastField<FOptionalProperty>(InProp))
+	{
+		return DoesPropertyReferencePurgedStruct(InCollector, OptionalProp->GetValueProperty());
+	}
+
+	return false;
+}
+
 void FPyReferenceCollector::AddReferencedObjectsFromStructInternal(FReferenceCollector& InCollector, const UStruct* InStruct, void* InStructAddr, const EPyReferenceCollectorFlags InFlags, bool& OutValueChanged)
 {
 	for (TFieldIterator<const FProperty> PropIt(InStruct); PropIt; ++PropIt)

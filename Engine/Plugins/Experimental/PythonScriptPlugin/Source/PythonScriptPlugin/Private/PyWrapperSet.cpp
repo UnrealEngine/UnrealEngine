@@ -81,7 +81,8 @@ struct FPyWrapperSetIterator
 			return false;
 		}
 
-		return true;
+		// The set may have been invalidated since this iterator was created (eg, if its struct type was purged)
+		return FPyWrapperSet::ValidateInternalState(InSelf->IterInstance);
 	}
 
 	/** Given a sparse index, get the first element index from this point in the set (including the given index) */
@@ -437,6 +438,12 @@ int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const FPyWrapperOwnerContext& InO
 
 void FPyWrapperSet::Deinit(FPyWrapperSet* InSelf)
 {
+	InvalidateOwnedInstance(InSelf);
+	InSelf->OwnerContext.Reset();
+}
+
+void FPyWrapperSet::InvalidateOwnedInstance(FPyWrapperSet* InSelf)
+{
 	if (InSelf->SetInstance)
 	{
 		FPyWrapperSetFactory::Get().UnmapInstance(InSelf->SetInstance, Py_TYPE(InSelf));
@@ -450,7 +457,6 @@ void FPyWrapperSet::Deinit(FPyWrapperSet* InSelf)
 		}
 		FMemory::Free(InSelf->SetInstance);
 	}
-	InSelf->OwnerContext.Reset();
 	InSelf->SetProp.Reset();
 	InSelf->SetInstance = nullptr;
 	InSelf->bOwnsSetInstance = false;
@@ -1771,6 +1777,13 @@ void FPyWrapperSetMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instanc
 	FPyWrapperSet* Self = static_cast<FPyWrapperSet*>(Instance);
 	if (Self->SetProp && Self->SetInstance && Self->bOwnsSetInstance)
 	{
+		// If the struct is being purged then the elements can't outlive it, so destroy them (while the struct is still valid) and invalidate this wrapper
+		if (FPyReferenceCollector::DoesPropertyReferencePurgedStruct(Collector, Self->SetProp))
+		{
+			FPyWrapperSet::InvalidateOwnedInstance(Self);
+			return;
+		}
+
 		Self->SetProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->SetProp, Self->SetInstance);
 	}
