@@ -20,7 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponentMass, Log, All);
 
 namespace UE::SceneGraphConfig
 {
-	static bool bMassAutoISMRenderingEnabled = true;
+	static bool bMassAutoISMRenderingEnabled = false;
 	static FAutoConsoleVariableRef CVarMassAutoISMRenderingEnabled(
 		MassAutoISMRenderingEnabledCVarName, bMassAutoISMRenderingEnabled,
 		TEXT("Whether to enable mass auto instanced static mesh rendering or not which will create one scene proxy per entity.")
@@ -47,6 +47,13 @@ namespace UE::SceneGraphMass
 		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component.GetCustomPrimitiveData().Data.IsEmpty();
 		return !bUsesCustomPrimitiveData;
 	}
+
+	// An invisible mesh still gets a render state when it casts a hidden shadow or affects indirect lighting while hidden,
+	// the two flags FMassPrimitiveRenderStateHelper::ShouldCreateRenderState honors on a hidden primitive.
+	static bool ShouldPublishVisualization(const verse::mesh_component& Component)
+	{
+		return Component.IsVisible() || Component.GetCastHiddenShadow() || Component.GetAffectIndirectLightingWhileHidden();
+	}
 } // UE::SceneGraphMass
 
 void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Entity)
@@ -60,13 +67,16 @@ void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 		UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(StaticMeshFragment));
 
 		// Mesh information
-		if (Component->IsVisible())
+		if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
 		{
 			SetupVisualizationMeshFragment(Entity, Component);
 
 #if WITH_EDITOR
 			SetupEditorVisualizationMeshFragment(Entity);
-			UE::SceneGraphMass::EditorPresentation::PublishTypedElement(Entity);
+			if (Component->IsVisible())
+			{
+				UE::SceneGraphMass::EditorPresentation::PublishTypedElement(Entity);
+			}
 #endif // WITH_EDITOR
 
 		}
@@ -153,13 +163,24 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	verse::entity* Entity = Component->GetEntity();
 
 	bool bChanged = false;
-	if (Component->IsVisible())
+	if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
 	{
 		bChanged = SetupVisualizationMeshFragment(Entity, Component);
+
+#if WITH_EDITOR
+		// The editor hides an invisible mesh through bHiddenInEditor, so that flag follows Visible.
+		const FMassEditorVisualizationFragment EditorFragment = BuildEditorVisualizationFragment();
+		const FMassEntityView EditorView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		const FMassEditorVisualizationFragment* LiveEditorFragment = EditorView.IsValid() ? EditorView.GetConstSharedFragmentDataPtr<FMassEditorVisualizationFragment>() : nullptr;
+		if (LiveEditorFragment ? LiveEditorFragment->bHiddenInEditor != EditorFragment.bHiddenInEditor : EditorFragment.bHiddenInEditor)
+		{
+			UpdateEditorVisualizationMeshFragment(UE::Mass::Signals::MeshVisualPropertyChanged);
+		}
+#endif // WITH_EDITOR
 	}
 	else
 	{
-		// An invisible mesh carries no visualization fragments, matching the composition InitializeMass builds for one.
+		// A mesh that is invisible and neither casts a hidden shadow nor affects indirect lighting carries no visualization fragments, matching the composition InitializeMass builds for one.
 		// Their removal dispatches the render-state destroy observers, so nothing is left to signal.
 		UE::SceneGraphAPI::Mass::RemoveElements<FMassVisualizationMeshFragment, FMassOverrideMaterialsFragment>(Entity);
 	}
@@ -288,7 +309,7 @@ FMassEditorVisualizationFragment FMeshEntityComponentImpl_Mass::BuildEditorVisua
 {
 	FMassEditorVisualizationFragment EditorFragment;
 	EditorFragment.bShouldRenderSelected = bRenderAsSelected;
-	EditorFragment.bHiddenInEditor = bHiddenInEditor;
+	EditorFragment.bHiddenInEditor = bHiddenInEditor || !GetMeshComponentChecked()->IsVisible();
 	EditorFragment.bLevelInstanceEditingState = bLevelInstanceEditingState;
 	return EditorFragment;
 }
@@ -366,7 +387,8 @@ bool FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(TArray<TOb
 void FMeshEntityComponentImpl_Mass::BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component,
 	FMassVisualizationMeshFragment& OutFragment)
 {
-	OutFragment.HiddenInGame = Component->GetHiddenInGame();
+	// An invisible mesh reaches here only to keep its hidden shadow or hidden indirect lighting, so it is not drawn.
+	OutFragment.HiddenInGame = Component->GetHiddenInGame() || !Component->IsVisible();
 	OutFragment.CastShadow = Component->GetCastShadow();
 	OutFragment.CastShadowAsTwoSided = Component->GetCastShadowAsTwoSided();
 	OutFragment.CastHiddenShadow = Component->GetCastHiddenShadow();
