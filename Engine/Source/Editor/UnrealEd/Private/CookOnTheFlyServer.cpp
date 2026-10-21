@@ -106,6 +106,7 @@
 #include "Interfaces/IProjectManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Common/TargetPlatformSettingsBase.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Internationalization/Culture.h"
@@ -786,6 +787,23 @@ void UCookOnTheFlyServer::InitializeShadersForCookOnTheFly(const TArrayView<ITar
 	SaveGlobalShaderMapFiles(NewTargetPlatforms, ODSCRecompileCommand::Global);
 }
 
+namespace UE::Cook
+{
+	/** Target platforms read their [TargetPlatformCustomConfig] CustomConfig only when created, for the -TargetPlatform platforms */
+	static void WarnAboutUnappliedTargetCustomConfigs(TConstArrayView<ITargetPlatform*> TargetPlatforms)
+	{
+		for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
+		{
+			const FString CustomConfig = UE::TargetPlatform::GetUnappliedTargetCustomConfig(*TargetPlatform);
+			if (!CustomConfig.IsEmpty())
+			{
+				UE_LOGF(LogCook, Warning, "Cooking %ls without its CustomConfig %ls, which is applied only to platforms given by -TargetPlatform when the process starts.",
+					*TargetPlatform->PlatformName(), *CustomConfig);
+			}
+		}
+	}
+}
+
 void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform* TargetPlatform)
 {
 	UE::Cook::FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
@@ -796,6 +814,7 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	}
 
 	FBeginCookContext BeginContext = CreateAddPlatformContext(TargetPlatform);
+	UE::Cook::WarnAboutUnappliedTargetCustomConfigs(BeginContext.TargetPlatforms);
 
 	// Initialize systems and settings that the rest of AddCookOnTheFlyPlatformFromGameThread depends on
 	// Functions in this section are ordered and can depend on the functions before them
@@ -10852,6 +10871,7 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
 	SetNeverCookPackageConfigSettings(BeginContext, Settings);
+	UE::Cook::WarnAboutUnappliedTargetCustomConfigs(BeginContext.TargetPlatforms);
 	UE::Cook::CVarControl::UpdateCVars(BeginContext, OverrideDeviceProfileName, OverrideCookCVarControl);
 
 	DiffModeHelper->Initialize();

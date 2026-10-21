@@ -28,6 +28,7 @@
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/ChunkDependencyInfo.h"
@@ -253,8 +254,7 @@ bool FAssetRegistryGenerator::ShouldPlatformGenerateStreamingInstallManifest(con
 {
 	if (Platform)
 	{
-		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *Platform->IniPlatformName());
+		const FConfigFile& PlatformIniFile = *Platform->GetConfigSystem()->FindConfigFile(GGameIni);
 		FString ConfigString;
 		if (PlatformIniFile.GetString(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bGenerateChunks"), ConfigString))
 		{
@@ -270,8 +270,7 @@ static TMap<int64, int64> GetMaxChunkSizeOverrideFromChunkIndex(const ITargetPla
 	TMap<int64, int64> MaxChunkSizeOverrideFromChunkIndex;
 	if (Platform)
 	{
-		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *Platform->IniPlatformName());
+		const FConfigFile& PlatformIniFile = *Platform->GetConfigSystem()->FindConfigFile(GGameIni);
 		TArray<FString> ConfigStringArray;
 		if (PlatformIniFile.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxChunkSizeOverrideFromChunkIndex"), ConfigStringArray))
 		{
@@ -326,8 +325,7 @@ int64 FAssetRegistryGenerator::GetMaxChunkSizePerPlatform(const ITargetPlatform*
 {
 	if (Platform)
 	{
-		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *Platform->IniPlatformName());
+		const FConfigFile& PlatformIniFile = *Platform->GetConfigSystem()->FindConfigFile(GGameIni);
 		FString ConfigString;
 		if (PlatformIniFile.GetString(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("MaxChunkSize"), ConfigString))
 		{
@@ -402,8 +400,14 @@ static void AssignLayerChunkDelegate(const FAssignLayerChunkMap* ChunkManifest, 
 	TUniquePtr<TMap<int32, int32>>& ChunkLayerAssignment = PlatformChunkLayerAssignments.FindOrAdd(Platform);
 	if (!ChunkLayerAssignment)
 	{
-		FConfigFile PlatformIniFile;
-		FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *Platform);
+		// Platform is a target platform name (e.g. LinuxClient), not an ini platform name
+		const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().FindTargetPlatform(Platform);
+		FConfigFile LocalPlatformIniFile;
+		if (!TargetPlatform)
+		{
+			FConfigCacheIni::LoadLocalIniFile(LocalPlatformIniFile, TEXT("Game"), true, *Platform);
+		}
+		const FConfigFile& PlatformIniFile = TargetPlatform ? *TargetPlatform->GetConfigSystem()->FindConfigFile(GGameIni) : LocalPlatformIniFile;
 		TArray<FString> ChunkLayerAssignmentArray;
 		PlatformIniFile.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("ChunkLayerAssignment"), ChunkLayerAssignmentArray);
 
@@ -449,8 +453,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 		return false;
 	}
 
-	FConfigFile PlatformIniFile;
-	FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *TargetPlatform->IniPlatformName());
+	const FConfigFile& PlatformIniFile = *TargetPlatform->GetConfigSystem()->FindConfigFile(GGameIni);
 
 	// Update manifests for any encryption groups that contain non-asset files
 	if (!TargetPlatform->HasSecurePackageFormat())
@@ -1292,10 +1295,7 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	bool bTagAllCollections = false;
 	TArray<FString> CollectionsToIncludeOrExclude;
 	{
-		const FString PlatformIniName = TargetPlatform->IniPlatformName();
-
-		FConfigFile PlatformEngineIni;
-		FConfigCacheIni::LoadLocalIniFile(PlatformEngineIni, TEXT("Engine"), true, (!PlatformIniName.IsEmpty() ? *PlatformIniName : ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName())));
+		const FConfigFile& PlatformEngineIni = *TargetPlatform->GetConfigSystem()->FindConfigFile(GEngineIni);
 
 		// The list of collections will either be a inclusive or a exclusive depending on the value of bTagAllCollections
 		PlatformEngineIni.GetBool(TEXT("AssetRegistry"), TEXT("bTagAllCollections"), bTagAllCollections);
@@ -2862,8 +2862,7 @@ void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookS
 		}
 	}
 
-	FConfigFile PlatformIniFile;
-	FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Engine"), true, *TargetPlatform->IniPlatformName());
+	const FConfigFile& PlatformIniFile = *TargetPlatform->GetConfigSystem()->FindConfigFile(GEngineIni);
 	bool bSkipResolveChunkDependencyGraph = false;
 	{
 		const bool bIsSkipResolveChunkDependencyGraphConfigured = PlatformIniFile.GetBool(TEXT("/Script/CoreUObject.ChunkDependencyInfo"), TEXT("bSkipResolveChunkDependencyGraph"), bSkipResolveChunkDependencyGraph);
@@ -3408,8 +3407,7 @@ bool FAssetRegistryGenerator::UpdateAssetPackageFlags(const FName& PackageName, 
 
 void FAssetRegistryGenerator::InitializeChunkIdPakchunkIndexMapping()
 {
-	FConfigFile PlatformIniFile;
-	FConfigCacheIni::LoadLocalIniFile(PlatformIniFile, TEXT("Game"), true, *TargetPlatform->IniPlatformName());
+	const FConfigFile& PlatformIniFile = *TargetPlatform->GetConfigSystem()->FindConfigFile(GGameIni);
 	TArray<FString> ChunkMapping;
 	PlatformIniFile.GetArray(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("ChunkIdPakchunkIndexMapping"), ChunkMapping);
 

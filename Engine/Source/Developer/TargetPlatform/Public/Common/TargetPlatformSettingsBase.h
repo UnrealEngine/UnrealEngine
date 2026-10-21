@@ -10,6 +10,19 @@ namespace Audio
 	class FAudioFormatSettings;
 }
 
+class ITargetPlatform;
+
+namespace UE::TargetPlatform
+{
+	/**
+	 * Returns the CustomConfig name that [TargetPlatformCustomConfig] gives for TargetPlatform, if it was not applied: this can happen
+	 * if the platform was not in -TargetPlatform when the process started, e.g. a platform added later by cook-on-the-fly, because
+	 * the CustomConfig is applied only when the platform is created (see FTargetPlatformSettingsBase::ApplyTargetCustomConfig).
+	 * Returns an empty string if there is none, if it was applied, or if it is the process CustomConfig.
+	 */
+	TARGETPLATFORM_API FString GetUnappliedTargetCustomConfig(const ITargetPlatform& TargetPlatform);
+}
+
 class FTargetPlatformSettingsBase
 	: public ITargetPlatformSettings
 {
@@ -77,6 +90,14 @@ protected:
 
 	TARGETPLATFORM_API ERayTracingRuntimeMode ParseRuntimeRayTracingMode(const TCHAR* SectionName) const;
 
+	/**
+	 * When PlatformName is being cooked (-TargetPlatform), applies the CustomConfig its target runs with, from
+	 * [TargetPlatformCustomConfig] <PlatformName>=<CustomConfig> in the Engine config, by adding
+	 * Config/<IniPlatform>/Custom/<CustomConfig> as dynamic layers to the ini platform's config, and to GConfig when
+	 * that is the host's ini platform. Must run before the platform reads its config.
+	 */
+	TARGETPLATFORM_API void ApplyTargetCustomConfig(const TCHAR* PlatformName);
+
 	FTargetPlatformSettingsBase() {};
 };
 
@@ -89,6 +110,7 @@ public:
 		: FTargetPlatformSettingsBase()
 	{
 		IniPlatformNameValue = OverrideIniPlatformName != nullptr ? FString(OverrideIniPlatformName): FString(TPlatformProperties::IniPlatformName());
+		ApplyTargetCustomConfig(ANSI_TO_TCHAR(TPlatformProperties::PlatformName()));
 	}
 
 	virtual FString IniPlatformName() const override
