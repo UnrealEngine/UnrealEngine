@@ -1431,7 +1431,7 @@ namespace verse {
 						}
 					}
 #endif
-#if !WITH_VERSE_VM
+					// Natively bound parts are plain object properties on both VMs
 					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 					{
 						if (ObjectProperty->PropertyClass->IsChildOf<mesh_part>())
@@ -1439,7 +1439,6 @@ namespace verse {
 							return Cast<mesh_part>(ObjectProperty->GetObjectPtrPropertyValue_InContainer(this));
 						}
 					}
-#endif
 					return nullptr;
 				};
 				if (verse::mesh_part* MeshPart = ExtractMeshPartPropertyValue())
