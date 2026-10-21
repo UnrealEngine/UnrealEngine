@@ -3,6 +3,7 @@
 #include "MotionWarpingComponent.h"
 
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
@@ -54,6 +55,15 @@ void UMotionWarpingUtilities::ExtractLocalSpacePose(const UAnimSequenceBase* Ani
 	{
 		const FAnimTrack& AnimTrack = AnimMontage->SlotAnimTracks[0].AnimTrack;
 		AnimTrack.GetAnimationPose(AnimationPoseData, Context);
+	}
+	else if (const UAnimComposite* AnimComposite = Cast<UAnimComposite>(Animation))
+	{
+		AnimComposite->AnimationTrack.GetAnimationPose(AnimationPoseData, Context);
+	}
+	else
+	{
+		// SetBoneContainer leaves the transforms uninitialized; callers read bones from OutPose regardless of asset type.
+		OutPose.ResetToRefPose();
 	}
 }
 
