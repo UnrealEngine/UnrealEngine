@@ -14,6 +14,8 @@ namespace UE
 
 /**
  * A one-byte mutex that is not fair and does not support recursive locking.
+ *
+ * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
 class FMutex final
 {

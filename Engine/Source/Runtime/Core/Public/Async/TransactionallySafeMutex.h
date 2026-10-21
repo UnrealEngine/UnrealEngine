@@ -41,6 +41,8 @@ namespace UE
 // Thus with this approach we will hold this lock for the *entirety* of the transactional nest should
 // we take the lock during the transaction, thus preventing non-transactional code from seeing any
 // modifications we should make.
+//
+// Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
 struct FTransactionallySafeMutex final
 {
 	FTransactionallySafeMutex() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())

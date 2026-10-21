@@ -84,6 +84,8 @@ concept CAllowsIsLockShared = requires(MutexType& M)
 //   Unlock          -------------
 //   -----------     SharedLock      <- Invalid because the transaction can potentially observe side
 //                                      effects of the open-thread's writes!
+//
+// Prefer TUniqueLock/TDynamicUniqueLock and, if LockType supports shared locking, TSharedLock/TDynamicSharedLock as the lock types for this mutex.
 template <typename LockType>
 struct TTransactionallySafeMutex
 {

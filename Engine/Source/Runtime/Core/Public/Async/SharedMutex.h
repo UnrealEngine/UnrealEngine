@@ -18,6 +18,8 @@ namespace UE
  * Prefer FMutex when shared locking is not required.
  * All new shared locks will wait when any thread is waiting to take an exclusive lock.
  * An exclusive lock and a shared lock may not be simultaneously held by the same thread.
+ *
+ * Prefer TUniqueLock/TDynamicUniqueLock and TSharedLock/TDynamicSharedLock as the lock types for this mutex.
  */
 class FSharedMutex final
 {

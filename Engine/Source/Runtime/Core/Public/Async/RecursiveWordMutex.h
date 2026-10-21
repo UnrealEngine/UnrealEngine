@@ -18,6 +18,8 @@ namespace UE
  *
  * This type is valuable when a mutex must be trivially constructible, trivially
  * destructible, or must be functional before or after static initialization.
+ *
+ * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
 class FRecursiveWordMutex final
 {

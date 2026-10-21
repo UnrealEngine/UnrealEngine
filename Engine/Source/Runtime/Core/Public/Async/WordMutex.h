@@ -16,6 +16,8 @@ namespace UE
  *
  * Prefer FMutex to FWordMutex whenever possible.
  * This mutex is not fair and does not support recursive locking.
+ *
+ * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
 class FWordMutex final
 {

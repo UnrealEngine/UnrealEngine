@@ -15,6 +15,8 @@ namespace UE
  * An eight-byte mutex that is not fair and supports recursive locking.
  *
  * Prefer FMutex when recursive locking is not required.
+ *
+ * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
 class FRecursiveMutex final
 {

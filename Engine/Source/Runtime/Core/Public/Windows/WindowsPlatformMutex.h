@@ -15,6 +15,8 @@ namespace UE
  * A mutex that supports recursive locking.
  *
  * Prefer FRecursiveMutex.
+ *
+ * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
 class FWindowsRecursiveMutex final
 {
@@ -58,6 +60,8 @@ private:
  * Prefer FSharedMutex.
  *
  * SRWLOCK: https://learn.microsoft.com/en-us/windows/win32/sync/slim-reader-writer--srw--locks
+ *
+ * Prefer TUniqueLock/TDynamicUniqueLock and TSharedLock/TDynamicSharedLock as the lock types for this mutex.
  */
 class FWindowsSharedMutex final
 {
