@@ -12,6 +12,7 @@
 #include "UAFTestsUtilities.h"
 #include "CQTest.h"
 #include "Asset/UAFAnimGraphAssetData.h"
+#include "AssetRegistry/AssetData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Traits/SequencePlayerTraitData.h"
@@ -555,6 +556,52 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 			{
 				UE::UAF::FAssetDataFactory::UnregisterAsset(TestObjectClassPath);
 				UE::UAF::FAssetDataFactory::UnregisterAsset(ChildASubobjectClassPath);
+			});
+	}
+
+	FTopLevelAssetPath FilteredClassPath;
+	TEST_METHOD(Verify_Asset_Filter)
+	{
+		TestCommandBuilder
+		.Do(TEXT("Register a test type with an asset filter"), [&]()
+			{
+				UUAFAssetDataTestObject* AllowedObject = NewObject<UUAFAssetDataTestObject>(GetTransientPackage(),
+					MakeUniqueObjectName(GetTransientPackage(), UUAFAssetDataTestObject::StaticClass(), TEXT("AssetFilterTest_Allowed")));
+				UUAFAssetDataTestObject* RefusedObject = NewObject<UUAFAssetDataTestObject>(GetTransientPackage(),
+					MakeUniqueObjectName(GetTransientPackage(), UUAFAssetDataTestObject::StaticClass(), TEXT("AssetFilterTest_Refused")));
+				UUAFAssetDataTestObject_ChildB* AllowedChildObject = NewObject<UUAFAssetDataTestObject_ChildB>(GetTransientPackage(),
+					MakeUniqueObjectName(GetTransientPackage(), UUAFAssetDataTestObject_ChildB::StaticClass(), TEXT("AssetFilterTest_Allowed")));
+
+				// The factory allows no asset of a class that it does not know
+				ASSERT_THAT(IsFalse(UE::UAF::FAssetDataFactory::IsAssetAllowed(FAssetData(AllowedObject))));
+
+				// The filter reads the registry data only, so it decides here on the name of the asset
+				FilteredClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>(
+					TFunction<TInstancedStruct<FUAFGraphFactoryAsset_Test>(const UUAFAssetDataTestObject*)>([](const UUAFAssetDataTestObject*)
+						{
+							return TInstancedStruct<FUAFGraphFactoryAsset_Test>::Make();
+						}),
+					[](const FAssetData& AssetData)
+						{
+							return AssetData.AssetName.ToString().StartsWith(TEXT("AssetFilterTest_Allowed"));
+						});
+
+				ASSERT_THAT(IsTrue(UE::UAF::FAssetDataFactory::IsAssetAllowed(FAssetData(AllowedObject))));
+				ASSERT_THAT(IsFalse(UE::UAF::FAssetDataFactory::IsAssetAllowed(FAssetData(RefusedObject))));
+
+				// The filter of a class also decides for a subclass that has no registration of its own
+				ASSERT_THAT(IsTrue(UE::UAF::FAssetDataFactory::IsAssetAllowed(FAssetData(AllowedChildObject))));
+
+				// A filter refuses an asset, and leaves its class registered for the pickers that list by class
+				ASSERT_THAT(IsTrue(UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(UUAFAssetDataTestObject::StaticClass())));
+			})
+		.OnTearDown(TEXT("Unregister the test type"), [&]()
+			{
+				if (FilteredClassPath.IsValid())
+				{
+					UE::UAF::FAssetDataFactory::UnregisterAsset(FilteredClassPath);
+					FilteredClassPath.Reset();
+				}
 			});
 	}
 

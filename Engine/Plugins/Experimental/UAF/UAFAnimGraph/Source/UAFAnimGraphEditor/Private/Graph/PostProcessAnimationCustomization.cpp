@@ -14,7 +14,9 @@ namespace UE::UAF::Editor
 	bool FPostProcessAnimationCustomization::OnShouldFilterPostProcessAnimation(const FAssetData& AssetData)
 	{
 		static TArray<UClass*> AllowedClasses(FAssetDataFactory::GetRegisteredObjectClasses());
-		return (AllowedClasses.Contains(AssetData.GetClass()) == false);
+
+		// The class can also refuse an asset, for example an anim tree that needs an input pose
+		return (AllowedClasses.Contains(AssetData.GetClass()) == false) || !FAssetDataFactory::IsAssetAllowed(AssetData);
 	}
 
 	FString FPostProcessAnimationCustomization::GetCurrentPostProcessAnimationPath(USkeletalMesh* SkeletalMesh)

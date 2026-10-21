@@ -47,7 +47,8 @@ namespace UE::UAF::ChooserEditor
 
 					if (UClass* Class = AssetData.GetClass())
 					{
-						return !UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(Class);
+						// The class can also refuse an asset, for example an anim tree that needs an input pose
+						return !UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(Class) || !UE::UAF::FAssetDataFactory::IsAssetAllowed(AssetData);
 					}
 
 					return true;

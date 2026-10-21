@@ -59,6 +59,7 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFAnimGraph",
 				"UAFAnimGraphEditor",
 				"UAFAnimNode",
+				"UAFAnimNodeEditor",
 				"UAFUncookedOnly",
 				"RigVM",
 				"RigVMDeveloper",
