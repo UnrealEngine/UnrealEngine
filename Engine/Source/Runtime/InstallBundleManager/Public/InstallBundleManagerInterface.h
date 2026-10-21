@@ -113,6 +113,20 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleCompleteMultiDelegate, FInstal
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundlePausedMultiDelegate, FInstallBundlePauseInfo);
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleReleasedMultiDelegate, FInstallBundleReleaseRequestResultInfo);
 
+struct FInstallBundlePaksMountingInfo
+{
+	FName BundleName;
+	TConstArrayView<TPair<FString, FPakMountOptions>> PakPaths;
+};
+DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundlePaksMountingMultiDelegate, const FInstallBundlePaksMountingInfo&);
+
+struct FInstallBundlePaksUnmountingInfo
+{
+	FName BundleName;
+	TConstArrayView<TPair<FString, FPakMountOptions>> PakPaths;
+};
+DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundlePaksUnmountingMultiDelegate, const FInstallBundlePaksUnmountingInfo&);
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerOnPatchCheckComplete, EInstallBundleManagerPatchCheckResult);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerReportingDelegate, const FInstallManagerBundleReport&);
@@ -133,6 +147,8 @@ public:
 	static INSTALLBUNDLEMANAGER_API FInstallBundleCompleteMultiDelegate InstallBundleCompleteDelegate; // Called when a content request is complete
 	static INSTALLBUNDLEMANAGER_API FInstallBundlePausedMultiDelegate PausedBundleDelegate;
 	static INSTALLBUNDLEMANAGER_API FInstallBundleReleasedMultiDelegate ReleasedDelegate; // Called when content release request is complete
+	static INSTALLBUNDLEMANAGER_API FInstallBundlePaksMountingMultiDelegate PaksMountingDelegate; // Called on the game thread right before a content request mounts its paks
+	static INSTALLBUNDLEMANAGER_API FInstallBundlePaksUnmountingMultiDelegate PaksUnmountingDelegate; // Called on the game thread right before a release request unmounts its paks
 	static INSTALLBUNDLEMANAGER_API FInstallBundleManagerOnPatchCheckComplete PatchCheckCompleteDelegate;
 	static INSTALLBUNDLEMANAGER_API FInstallBundleManagerReportingDelegate ReportingDelegate;
 	static INSTALLBUNDLEMANAGER_API FInstallBundleManagerAllDownloadsCompleted AllDownloadsCompletedDelegate; // Called when all content downloads completed

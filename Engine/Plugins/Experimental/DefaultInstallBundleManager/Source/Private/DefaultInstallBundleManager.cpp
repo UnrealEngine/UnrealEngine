@@ -1709,12 +1709,13 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	// Set waiting flag in case aysnc work happens
 	Request->StepResult = EContentRequestStepResult::Waiting;
 
+	TArray<TPair<FString, FPakMountOptions>> ContentPaths = GetPakMountList(Request, BundleInfo);
+
 	auto MountPaksWorkFunc =
-		[ContentPaths = GetPakMountList(Request, BundleInfo)
-		, PakOrder = BundleInfo.ContentPaths.PakOrder
-		, LogVerbosityOverride = Request->LogVerbosityOverride](TValueOrError<void, UE::UnifiedError::FError>& OutResult) mutable -> bool
+		[PakOrder = BundleInfo.ContentPaths.PakOrder
+		, LogVerbosityOverride = Request->LogVerbosityOverride](TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult) mutable -> bool
 	{
-		return MountPaksInList(ContentPaths, OutResult, LogVerbosityOverride, PakOrder);
+		return MountPaksInList(Paths, OutResult, LogVerbosityOverride, PakOrder);
 	};
 
 	auto OnPakMountCompleteFunc = [this, WeakThis = AsWeak(), Request](bool bMountedPaks, const TValueOrError<void, UE::UnifiedError::FError>& MountResult) mutable
@@ -1772,29 +1773,35 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	};
 
 	const bool bIsAsyncMount = EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::AsyncMount);
-	TUniqueFunction<void()> StartMountPaksFunc = 
-		[MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
+	TUniqueFunction<void()> StartMountPaksFunc =
+		[ContentPaths = MoveTemp(ContentPaths)
+		, BundleName = Request->BundleName
+		, MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
 		, OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)
 		, OnPakMountingFunc = MoveTemp(OnPakMountingFunc)
 		, bIsAsyncMount]() mutable
 	{
+		check(IsInGameThread());
+		IInstallBundleManager::PaksMountingDelegate.Broadcast(FInstallBundlePaksMountingInfo{ .BundleName = BundleName, .PakPaths = ContentPaths });
+
 		if (!bIsAsyncMount)
 		{
 			TValueOrError<void, UE::UnifiedError::FError> MountResult = MakeValue();
 			OnPakMountingFunc();
-			const bool bMountedPaks = MountPaksWorkFunc(MountResult);
+			const bool bMountedPaks = MountPaksWorkFunc(ContentPaths, MountResult);
 			OnPakMountCompleteFunc(bMountedPaks, MountResult);
 		}
 		else
 		{
 			InstallBundleUtil::StartInstallBundleAsyncIOTask(
-				[MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
+				[ContentPaths = MoveTemp(ContentPaths)
+				, MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
 				, OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)
 				, OnPakMountingFunc = MoveTemp(OnPakMountingFunc)]() mutable
 			{
 				TValueOrError<void, UE::UnifiedError::FError> MountResult = MakeValue();
 				OnPakMountingFunc();
-				const bool bMountedPaks = MountPaksWorkFunc(MountResult);
+				const bool bMountedPaks = MountPaksWorkFunc(ContentPaths, MountResult);
 				ExecuteOnGameThread(UE_SOURCE_LOCATION, 
 					[OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)
 					, MountResult = MoveTemp(MountResult)
@@ -1987,6 +1994,8 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 
 	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, "Unmounting Paks for Release Request %ls", *BundleInfo.BundleNameString);
+
+	IInstallBundleManager::PaksUnmountingDelegate.Broadcast(FInstallBundlePaksUnmountingInfo{ .BundleName = Request->BundleName, .PakPaths = BundleInfo.ContentPaths.ContentPaths });
 
 	if (FCoreDelegates::OnUnmountPak.IsBound())
 	{

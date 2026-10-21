@@ -14,6 +14,10 @@ FInstallBundlePausedMultiDelegate IInstallBundleManager::PausedBundleDelegate;
 
 FInstallBundleReleasedMultiDelegate IInstallBundleManager::ReleasedDelegate;
 
+FInstallBundlePaksMountingMultiDelegate IInstallBundleManager::PaksMountingDelegate;
+
+FInstallBundlePaksUnmountingMultiDelegate IInstallBundleManager::PaksUnmountingDelegate;
+
 FInstallBundleManagerOnPatchCheckComplete IInstallBundleManager::PatchCheckCompleteDelegate;
 
 FInstallBundleManagerReportingDelegate IInstallBundleManager::ReportingDelegate;

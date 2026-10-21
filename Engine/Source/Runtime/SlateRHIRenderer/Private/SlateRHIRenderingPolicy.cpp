@@ -77,6 +77,12 @@ static TAutoConsoleVariable<int32> CVarSlateSceneTintBatching(
 	TEXT("Batch consecutive Modulate/Additive UI materials that blend against the HDR scene into one compose, material and write-back pass per run. 0 processes each material on its own."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarSlateMaterialRequireShaders(
+	TEXT("slate.MaterialShaderRequired"),
+	true,
+	TEXT("Slate RHI will request shaders with bIsRequired flag."),
+	ECVF_RenderThreadSafe);
+
 static int32 GetSlateMaterialShaderMode(EShaderPlatform ShaderPlatform)
 {
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("slate.MaterialShaderMode"));
@@ -1521,7 +1527,7 @@ void DrawSlateRenderBatch(
 		SLATE_DRAW_EVENTF(RHICmdList, MaterialBatch, TEXT("Slate Material: %s"), *RenderBatchOp.MaterialName);
 
 		State.GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = RenderBatchOp.InstanceBuffer ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
-		const bool bIsRequired = false; //TODO FORT-1096704: Setting bIsRequired to false is necessary to avoid triggering a fatal log in FShaderMapResource_SharedCode::CreateRHIShaderOrCrash, until the bug is fixed properly.
+		const bool bIsRequired = CVarSlateMaterialRequireShaders.GetValueOnRenderThread(); // Pixel and Vert shaders are required to render Slate UI.
 		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader(bIsRequired);
 		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader(bIsRequired);
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);

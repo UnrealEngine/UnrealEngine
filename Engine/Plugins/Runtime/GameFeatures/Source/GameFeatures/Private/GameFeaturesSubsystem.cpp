@@ -13,6 +13,7 @@
 #include "Async/ParallelFor.h"
 #include "BundlePrereqCombinedStatusHelper.h"
 #include "Containers/Array.h"
+#include "Containers/Ticker.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Dom/JsonValue.h"
 #include "GameFeaturePluginOperationResult.h"
@@ -31,6 +32,7 @@
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -47,6 +49,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/AssetManagerSettings.h"
+#include "InstallBundleManagerInterface.h"
 #include "InstallBundleTypes.h"
 #include "RenderAssetUpdate.h"
 
@@ -156,14 +159,26 @@ namespace UE::GameFeatures
 	static FAutoConsoleVariable CVarDisablePluginUnloadBatchingDuringTermination(
 		TEXT("GameFeaturePlugin.DisablePluginUnloadBatchingDuringTermination"),
 		false,
-		TEXT("Development only: Disables the plugin manager unload batchinig, ")
+		TEXT("Development only: Disables the plugin manager unload batching, ")
 		TEXT("so every unload of GFP plugin will trigger Garbage collection. Happens during batch Termination."));
 
 	static FAutoConsoleVariable CVarDisablePluginUnloadBatchingDuringUnload(
 		TEXT("GameFeaturePlugin.DisablePluginUnloadBatchingDuringUnload"),
 		false,
-		TEXT("Development only: Disables the plugin manager unload batchinig, ")
+		TEXT("Development only: Disables the plugin manager unload batching, ")
 		TEXT("so every unload of GFP plugin will trigger Garbage collection. Happens during batch Unload."));
+
+	static FAutoConsoleVariable CVarDisablePluginUnloadBatchingDuringRelease(
+		TEXT("GameFeaturePlugin.DisablePluginUnloadBatchingDuringRelease"),
+		false,
+		TEXT("Development only: Disables the plugin manager unload batching, ")
+		TEXT("so every unload of GFP plugin will trigger schedule pak unmounting after the batched plugin unload. ")
+		TEXT("Happens during batch Release."));
+
+	static FAutoConsoleVariable CVarDisablePakUnloadBatching(
+		TEXT("GameFeaturePlugin.DisablePakUnmountBatching"),
+		false,
+		TEXT("Development only: Disables pak unload batching, only makes sense if PluginUnloadBatching is disabled as well."));
 
 	static FAutoConsoleVariable CVarTransitionContextSuspendStreamingManager(
 		TEXT("GameFeaturePlugin.TransitionContextSuspendStreamingManager"),
@@ -565,9 +580,16 @@ UGameFeaturesSubsystem::UGameFeaturesSubsystem(const FObjectInitializer& ObjectI
 	}
 }
 
+namespace GameFeaturesSubsystem
+{
+	void StartupPakUnmountBatching();
+	void ShutdownPakUnmountBatching();
+}
+
 void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	UE_LOGF(LogGameFeatures, Log, "Initializing game features subsystem");
+	GameFeaturesSubsystem::StartupPakUnmountBatching();
 
 	// Create the game-specific policy manager
 	check(!bInitializedPolicyManager && (GameSpecificPolicies == nullptr));
@@ -781,6 +803,9 @@ void UGameFeaturesSubsystem::Deinitialize()
 			}
 		}
 	}
+
+	// After the state machines are gone so any transition context they held has already finished its batch
+	GameFeaturesSubsystem::ShutdownPakUnmountBatching();
 }
 
 void UGameFeaturesSubsystem::OnAssetManagerCreated()
@@ -2241,6 +2266,225 @@ namespace GameFeaturesSubsystem
 		bool bWasSuspended = false;
 	};
 
+	// Defers pak unmounts requested while a batch is active until after the batched plugin unload and GC ran.
+	// FCoreDelegates::MountPaksEx is never touched: paks are mounted on worker threads so swapping it races with FDefaultInstallBundleManager::MountPaksInList.
+	// A bundle mounted again while its paks are deferred is still mounted, so the pak layer reports nothing; the game thread IInstallBundleManager::PaksMountingDelegate is the signal instead.
+	// Only install bundle unmounts are deferred, announced by IInstallBundleManager::PaksUnmountingDelegate. Other callers such as the hotfix manager unmount and remount through the raw pak delegates and must not be delayed.
+	struct FSuspendPakUnmounts
+	{
+		UE_NODISCARD_CTOR FSuspendPakUnmounts()
+		{
+			check(IsInGameThread());
+			if (++BatchCount == 1 && !bShutdown)
+			{
+				if (!PaksMountingHandle.IsValid())
+				{
+					PaksMountingHandle = IInstallBundleManager::PaksMountingDelegate.AddStatic(&FSuspendPakUnmounts::OnPaksMounting);
+				}
+				if (!PaksUnmountingHandle.IsValid())
+				{
+					PaksUnmountingHandle = IInstallBundleManager::PaksUnmountingDelegate.AddStatic(&FSuspendPakUnmounts::OnPaksUnmounting);
+				}
+				if (!HookDelegate.IsBound())
+				{
+					HookDelegate = FOnUnmountPakDelegate::CreateStatic(&FSuspendPakUnmounts::OnBatchUnmount);
+				}
+				if (FCoreDelegates::OnUnmountPak.GetHandle() == HookDelegate.GetHandle())
+				{
+					// Something else put our hook back after the previous batch restored the real handler, OldUnmountDelegate still holds it
+					bInstalledUnmountHook = true;
+				}
+				else if (FCoreDelegates::OnUnmountPak.IsBound())
+				{
+					OldUnmountDelegate = FCoreDelegates::OnUnmountPak;
+					FCoreDelegates::OnUnmountPak = HookDelegate;
+					bInstalledUnmountHook = true;
+				}
+				else
+				{
+					bInstalledUnmountHook = false;
+				}
+			}
+		}
+
+		~FSuspendPakUnmounts()
+		{
+			check(IsInGameThread());
+			if (--BatchCount == 0 && !bShutdown)
+			{
+				RestoreUnmountDelegate();
+				ExpectedBundleUnmounts.Reset();
+				if (!PaksToUnmount.IsEmpty() && !FlushTickerHandle.IsValid())
+				{
+					// PluginManager defers the GC via CoreTicker, here we schedule the unmount to run after it is done.
+					FlushTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSuspendPakUnmounts::OnFlushTick));
+				}
+			}
+		}
+
+		static void Startup()
+		{
+			check(IsInGameThread());
+			bShutdown = false;
+		}
+
+		// Called from UGameFeaturesSubsystem::Deinitialize so no static function of this module stays bound to core delegates or the ticker after the module unloads.
+		// A batch still alive at this point keeps counting but no longer defers, its destructor does nothing.
+		static void Shutdown()
+		{
+			check(IsInGameThread());
+			bShutdown = true;
+			RestoreUnmountDelegate();
+			if (PaksMountingHandle.IsValid())
+			{
+				IInstallBundleManager::PaksMountingDelegate.Remove(PaksMountingHandle);
+				PaksMountingHandle.Reset();
+			}
+			if (PaksUnmountingHandle.IsValid())
+			{
+				IInstallBundleManager::PaksUnmountingDelegate.Remove(PaksUnmountingHandle);
+				PaksUnmountingHandle.Reset();
+			}
+			ExpectedBundleUnmounts.Reset();
+			if (FlushTickerHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(FlushTickerHandle);
+				FlushTickerHandle.Reset();
+			}
+			Flush();
+		}
+
+	private:
+		using FOnUnmountPakDelegate = TDelegate<bool(const FString&)>;
+
+		static inline int32 BatchCount = 0;
+		static inline bool bShutdown = false;
+		static inline bool bInstalledUnmountHook = false;
+		static inline FOnUnmountPakDelegate HookDelegate;
+		static inline FOnUnmountPakDelegate OldUnmountDelegate;
+		static inline FDelegateHandle PaksMountingHandle;
+		static inline FDelegateHandle PaksUnmountingHandle;
+		static inline FTSTicker::FDelegateHandle FlushTickerHandle;
+		static inline TSet<FString> PaksToUnmount;
+		static inline TSet<FString> ExpectedBundleUnmounts;
+
+		static void RestoreUnmountDelegate()
+		{
+			if (bInstalledUnmountHook)
+			{
+				// Only put the real handler back if the delegate still holds our hook, something else may have taken it during the batch
+				if (FCoreDelegates::OnUnmountPak.GetHandle() == HookDelegate.GetHandle())
+				{
+					FCoreDelegates::OnUnmountPak = OldUnmountDelegate;
+				}
+				bInstalledUnmountHook = false;
+			}
+		}
+
+		static bool OnBatchUnmount(const FString& PakName)
+		{
+			if (BatchCount == 0 || bShutdown)
+			{
+				// Something else swapped FCoreDelegates::OnUnmountPak and restored our hook after the batch ended
+				return ForwardUnmount(PakName);
+			}
+			if (ExpectedBundleUnmounts.Remove(PakName) == 0)
+			{
+				// Not an install bundle unmount, the caller may remount through the raw pak delegates so it cannot be deferred
+				return ForwardUnmount(PakName);
+			}
+			UE_LOGF(LogGameFeatures, Log, "Deferring unmount of pak \"%ls\" until the GFP batch completes", *PakName);
+			PaksToUnmount.Add(PakName);
+			// when batching we can't tell if it is going to fail yet, so report it as success
+			return true;
+		}
+
+		static bool ForwardUnmount(const FString& PakName)
+		{
+			const bool bCanForward = OldUnmountDelegate.IsBound() && OldUnmountDelegate.GetHandle() != HookDelegate.GetHandle();
+			return bCanForward ? OldUnmountDelegate.Execute(PakName) : false;
+		}
+
+		static void OnPaksUnmounting(const FInstallBundlePaksUnmountingInfo& Info)
+		{
+			check(IsInGameThread());
+			if (BatchCount == 0 || bShutdown)
+			{
+				return;
+			}
+			for (const TPair<FString, FPakMountOptions>& Pair : Info.PakPaths)
+			{
+				ExpectedBundleUnmounts.Add(Pair.Key);
+			}
+		}
+
+		static void OnPaksMounting(const FInstallBundlePaksMountingInfo& Info)
+		{
+			// A bundle requested again while its paks are deferred must keep them mounted
+			check(IsInGameThread());
+			if (PaksToUnmount.IsEmpty())
+			{
+				return;
+			}
+			for (const TPair<FString, FPakMountOptions>& Pair : Info.PakPaths)
+			{
+				if (PaksToUnmount.Remove(Pair.Key) > 0)
+				{
+					UE_LOGF(LogGameFeatures, Log, "Bundle %ls is mounting pak \"%ls\" again, dropping its deferred unmount", *Info.BundleName.ToString(), *Pair.Key);
+				}
+			}
+		}
+
+		static bool OnFlushTick(float)
+		{
+			check(IsInGameThread());
+			FlushTickerHandle.Reset();
+			if (BatchCount > 0)
+			{
+				// A new batch started before we ran, its destructor will schedule the flush again
+				return false;
+			}
+			Flush();
+			// One shot
+			return false;
+		}
+
+		static void Flush()
+		{
+			TSet<FString> Paks = MoveTemp(PaksToUnmount);
+			PaksToUnmount.Reset();
+			if (Paks.IsEmpty())
+			{
+				return;
+			}
+			if (FCoreDelegates::OnUnmountPak.IsBound())
+			{
+				UE_LOGF(LogGameFeatures, Log, "Unmounting %d paks deferred by GFP batch", Paks.Num());
+				for (const FString& PakName : Paks)
+				{
+					if (!FCoreDelegates::OnUnmountPak.Execute(PakName))
+					{
+						UE_LOGF(LogGameFeatures, Error, "During batch unmount could not unmount \"%ls\"", *PakName);
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogGameFeatures, Warning, "Dropping %d deferred pak unmounts, FCoreDelegates::OnUnmountPak is not bound", Paks.Num());
+			}
+		}
+	};
+
+	void StartupPakUnmountBatching()
+	{
+		FSuspendPakUnmounts::Startup();
+	}
+
+	void ShutdownPakUnmountBatching()
+	{
+		FSuspendPakUnmounts::Shutdown();
+	}
+
 	enum class ETransitionOptions
 	{
 		None							= 0,
@@ -2249,7 +2493,8 @@ namespace GameFeaturesSubsystem
 		SuspendAssetRegistry			= 1 << 2,
 		NotifyObservers					= 1 << 3,
 		SuspendRenderAssetStreamer		= 1 << 4,
-		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer,
+		SuspendPakUnmounts				= 1 << 5,
+		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer | SuspendPakUnmounts,
 	};
 	ENUM_CLASS_FLAGS(ETransitionOptions)
 
@@ -2259,7 +2504,8 @@ namespace GameFeaturesSubsystem
 		FMultipleGameFeaturePluginsReleased CompleteDelegate;
 		int32 NumPluginsTransitioned = 0;
 
-		TOptional<FSuspendRenderAssetStreamer> SuspendRenderAssetStreamer; 
+		TOptional<FSuspendRenderAssetStreamer> SuspendRenderAssetStreamer;
+		TOptional<FSuspendPakUnmounts> SuspendPakUnmounts;
 		TOptional<FSuspendPluginManager> SuspendPluginManager;
 		TOptional<FSuspendGameplayTagTreeChangedBroadcast> SuspendGameplayTagTreeBroadcast;
 		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
@@ -2272,6 +2518,14 @@ namespace GameFeaturesSubsystem
 				if (!IsEngineExitRequested())
 				{
 					SuspendRenderAssetStreamer.Emplace();
+				}
+			}
+
+			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::SuspendPakUnmounts))
+			{
+				if (!IsEngineExitRequested())
+				{
+					SuspendPakUnmounts.Emplace();
 				}
 			}
 
@@ -2311,6 +2565,9 @@ namespace GameFeaturesSubsystem
 			SuspendAssetRegistry.Reset();
 			SuspendGameplayTagTreeBroadcast.Reset();
 			SuspendPluginManager.Reset();
+			// Execute batched pak unmounts after plugin released all content and shadermaps it reference
+			// so it is safe to unmap shaderlibraries and finally unmount paks.
+			SuspendPakUnmounts.Reset();
 			SuspendRenderAssetStreamer.Reset();
 		}
 	};
@@ -2389,6 +2646,10 @@ void UGameFeaturesSubsystem::UnloadGameFeaturePlugin(TConstArrayView<FString> Pl
 	{
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPluginManager);
 	}
+	if (UE::GameFeatures::CVarDisablePakUnloadBatching->GetBool())
+	{
+		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPakUnmounts);
+	}
 	if (!UE::GameFeatures::CVarTransitionContextSuspendStreamingManager->GetBool())
 	{
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendRenderAssetStreamer);
@@ -2435,7 +2696,21 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(const FString& PluginURL, 
 
 void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate)
 {
-	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>();
+	GameFeaturesSubsystem::ETransitionOptions TransitionOptions = GameFeaturesSubsystem::ETransitionOptions::All;
+	if (UE::GameFeatures::CVarDisablePluginUnloadBatchingDuringRelease->GetBool())
+	{
+		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPluginManager);
+	}
+	if (UE::GameFeatures::CVarDisablePakUnloadBatching->GetBool())
+	{
+		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPakUnmounts);
+	}
+	if (!UE::GameFeatures::CVarTransitionContextSuspendStreamingManager->GetBool())
+	{
+		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendRenderAssetStreamer);
+	}
+
+	TSharedRef<GameFeaturesSubsystem::FTransitionContext> TransitionContext = MakeShared<GameFeaturesSubsystem::FTransitionContext>(TransitionOptions);
 	TransitionContext->CompleteDelegate = CompleteDelegate;
 
 	TransitionContext->Results.Reserve(PluginURLs.Num());
@@ -2611,6 +2886,10 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(TConstArrayView<FString>
 	if (UE::GameFeatures::CVarDisablePluginUnloadBatchingDuringTermination->GetBool())
 	{
 		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPluginManager);
+	}
+	if (UE::GameFeatures::CVarDisablePakUnloadBatching->GetBool())
+	{
+		EnumRemoveFlags(TransitionOptions, GameFeaturesSubsystem::ETransitionOptions::SuspendPakUnmounts);
 	}
 	if (!UE::GameFeatures::CVarTransitionContextSuspendStreamingManager->GetBool())
 	{
