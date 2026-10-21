@@ -227,6 +227,8 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 
 	if (FileBlockRequest->ErrorCode == EIoErrorCode::Cancelled)
 	{
+		IO_DEBUGLOGF("FileBlockRequest: Skip read FileBlock=%p, BlockId=%u, ErrorCode=%ls",
+			FileBlockRequest, FileBlockRequest->BlockKey.GetBlockId(), GetIoErrorText(FileBlockRequest->ErrorCode));
 		EnqueueCompletedFileBlock(*FileBlockRequest);
 	}
 	else

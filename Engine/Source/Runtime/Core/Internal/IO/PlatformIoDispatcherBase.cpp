@@ -679,6 +679,8 @@ bool FPlatformIoDispatcherRequestMgr::TryCancelReadRequest(FIoPlatformReadReques
 				}
 				if (bCancelEncodedBlock)
 				{
+					IO_DEBUGLOGF("EncodedBlockRequest: Cancelled EncodedBlock=%p, BlockId=%u, Request=%p",
+						EncodedBlockRequest, EncodedBlockRequest->BlockKey.GetBlockId(), &ReadRequest);
 					EncodedBlockRequest->ErrorCode = EIoErrorCode::Cancelled;
 					EncodedBlockLookup.Remove(EncodedBlockRequest->BlockKey);
 				}
@@ -686,6 +688,8 @@ bool FPlatformIoDispatcherRequestMgr::TryCancelReadRequest(FIoPlatformReadReques
 
 			if (bCancelFileBlock)
 			{
+				IO_DEBUGLOGF("FileBlockRequest: Cancelled FileBlock=%p, BlockId=%u, Request=%p",
+					FileBlockRequest, FileBlockRequest->BlockKey.GetBlockId(), &ReadRequest);
 				FileBlockRequest->ErrorCode = EIoErrorCode::Cancelled;
 				FileBlockLookup.Remove(FileBlockRequest->BlockKey);
 				bAnyBlockCancelled = true;
@@ -718,10 +722,14 @@ bool FPlatformIoDispatcherRequestMgr::TryCancelAllReadRequests(FIoFileHandle Fil
 				ScatterTarget.SizeInBlock = 0;
 			}
 
+			IO_DEBUGLOGF("EncodedBlockRequest: Cancelled (all) EncodedBlock=%p, BlockId=%u",
+				EncodedBlockRequest, EncodedBlockRequest->BlockKey.GetBlockId());
 			EncodedBlockRequest->ErrorCode = EIoErrorCode::Cancelled;
 			EncodedBlockLookup.Remove(EncodedBlockRequest->BlockKey);
 		}
 
+		IO_DEBUGLOGF("FileBlockRequest: Cancelled (all) FileBlock=%p, BlockId=%u",
+			FileBlockRequest, FileBlockRequest->BlockKey.GetBlockId());
 		FileBlockRequest->ErrorCode = EIoErrorCode::Cancelled;
 		FileBlockLookup.Remove(FileBlockRequest->BlockKey);
 	}
@@ -734,6 +742,7 @@ void FPlatformIoDispatcherRequestMgr::Destroy(FIoPlatformReadRequest& ReadReques
 	check(ReadRequest.RefCount > 0);
 	if (--ReadRequest.RefCount == 0)
 	{
+		IO_DEBUGLOGF("ScatterGather: Destroy Request=%p", &ReadRequest);
 		DestroyBlockLinkChain(ReadRequest.FileBlockLink);
 		ReadRequestAllocator.Destroy(&ReadRequest);
 	}
@@ -838,11 +847,13 @@ void FPlatformIoDispatcherRequestMgr::Destroy(FIoFileBlockRequest& Request)
 			FileBlockLookup.Empty(128);
 		}
 	}
+	IO_DEBUGLOGF("FileBlockRequest: Destroy FileBlock=%p, BlockId=%u", &Request, Request.BlockKey.GetBlockId());
 	FileBlockAllocator.Destroy(&Request);
 }
 
 void FPlatformIoDispatcherRequestMgr::Destroy(FIoEncodedBlockRequest& Request)
 {
+	IO_DEBUGLOGF("EncodedBlockRequest: Destroy EncodedBlock=%p, BlockId=%u", &Request, Request.BlockKey.GetBlockId());
 	if (Request.FileBlockCount > 1 && Request.EncodedData != nullptr)
 	{
 		FMemory::Free(Request.EncodedData);
@@ -1019,6 +1030,9 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 		++ReadRequest.RefCount;
 		RequestHandle = FIoFileReadRequest(UPTRINT(&ReadRequest));
 
+		IO_DEBUGLOGF("ScatterGather: Request=%p, FileId=%u, DstSize=%llu, Blocks=%d, Priority=%d, UserData=%p",
+			&ReadRequest, FileInfo.FileId, Params.DestinationSize, Params.Params.Num(), Params.Priority, Params.UserData);
+
 		for (FIoScatterGatherRequestParams::FScatterParams& ScatterParams : Params.Params)
 		{
 			const FIoBlockKey			EncodedBlockKey				= FIoBlockKey(FileInfo.FileId, ScatterParams.BlockIndex);
@@ -1034,6 +1048,10 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 				.SizeInBlock	= IntCastChecked<uint32>(ScatterParams.ScatterSize)
 			});
 			ReadRequest.RemainingBlocks.fetch_add(1, std::memory_order_relaxed);
+
+			IO_DEBUGLOGF("ScatterGather: Scatter Request=%p, EncodedBlock=%p, BlockId=%u, Created=%d, OffsetInDst=%llu, OffsetInBlock=%u, SizeInBlock=%u",
+				&ReadRequest, &BlockRequest, ScatterParams.BlockIndex, bEncodedBlockRequestCreated ? 1 : 0,
+				ScatterParams.DestinationOffset, IntCastChecked<uint32>(ScatterParams.ScatterOffset), IntCastChecked<uint32>(ScatterParams.ScatterSize));
 
 			// The encoded/compressed block size are always aligned to AES block size typically 16B
 			const uint64 EncodedBlockFileSize	= Align(ScatterParams.BlockCompressedSize, FAES::AESBlockSize);
@@ -1069,6 +1087,10 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 			BlockRequest.CompressionMethod		= ScatterParams.CompressionMethod;
 			BlockRequest.HashFunction			= ScatterParams.HashFunction;
 
+			IO_DEBUGLOGF("EncodedBlockRequest: Created EncodedBlock=%p, FileId=%u, BlockId=%u, FileOffset=%llu, CompressedSize=%u, UncompressedSize=%u, Compression=%ls",
+				&BlockRequest, FileInfo.FileId, ScatterParams.BlockIndex, BlockRequest.FileOffset, BlockRequest.BlockCompressedSize,
+				BlockRequest.BlockUncompressedSize, *ScatterParams.CompressionMethod.ToString());
+
 			for (uint64 FileBlockIndex = FirstFileBlockIndex; FileBlockIndex <= LastFileBlockIndex; ++FileBlockIndex)
 			{
 				check(FileInfo.FileSize > 0);
@@ -1089,6 +1111,10 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 					FileBlockRequest.FileSize		= FileInfo.FileSize;
 					FileBlockRequest.Size			= LocalFileBlockSize;
 					FileBlockRequest.Priority		= Params.Priority;
+
+					IO_DEBUGLOGF("FileBlockRequest: Created FileBlock=%p, FileId=%u, BlockId=%u, FileOffset=%llu, Size=%llu, Priority=%d, Request=%p",
+						&FileBlockRequest, FileInfo.FileId, IntCastChecked<uint32>(FileBlockIndex), FileBlockRequest.FileOffset,
+						FileBlockRequest.Size, FileBlockRequest.Priority, &ReadRequest);
 
 					CreatedFileBlockRequests.AddTail(&FileBlockRequest);
 				}
@@ -1133,12 +1159,14 @@ void FPlatformIoDispatcherBase::CancelRequest(FIoFileReadRequest Request)
 	FIoPlatformReadRequest& ReadRequest = *reinterpret_cast<FIoPlatformReadRequest*>(Request.Value());
 	if (ReadRequest.RemainingBlocks.load(std::memory_order_relaxed) == 0)
 	{
+		IO_DEBUGLOGF("CancelRequest: Request=%p ignored, already completed", &ReadRequest);
 		return;
 	}
 
 	EIoErrorCode Expected = EIoErrorCode::Ok;
 	if (ReadRequest.ErrorCode.compare_exchange_strong(Expected, EIoErrorCode::Cancelled) == false)
 	{
+		IO_DEBUGLOGF("CancelRequest: Request=%p ignored, ErrorCode=%ls", &ReadRequest, GetIoErrorText(Expected));
 		return;
 	}
 
@@ -1148,10 +1176,13 @@ void FPlatformIoDispatcherBase::CancelRequest(FIoFileReadRequest Request)
 		TUniqueLock QueueLock(IoQueue);
 
 		bool bAnyBlockCancelled = false;
-		if (RequestMgr.TryCancelReadRequest(ReadRequest, bAnyBlockCancelled))
+		const bool bCompleteReadRequest = RequestMgr.TryCancelReadRequest(ReadRequest, bAnyBlockCancelled);
+		if (bCompleteReadRequest)
 		{
 			OnCompleted = MoveTemp(ReadRequest.OnCompleted);
 		}
+		IO_DEBUGLOGF("CancelRequest: Request=%p, CompleteImmediately=%d, AnyFileBlockCancelled=%d",
+			&ReadRequest, bCompleteReadRequest ? 1 : 0, bAnyBlockCancelled ? 1 : 0);
 		if (bAnyBlockCancelled)
 		{
 			IoQueue.ReprioritizeCancelled();
@@ -1160,10 +1191,11 @@ void FPlatformIoDispatcherBase::CancelRequest(FIoFileReadRequest Request)
 
 	if (OnCompleted)
 	{
+		IO_DEBUGLOGF("CompleteRequest: Request=%p, ErrorCode=%ls (cancelled before any read)", &ReadRequest, GetIoErrorText(EIoErrorCode::Cancelled));
 		OnCompleted(FIoFileReadResult
 		{
 			.UserData	= ReadRequest.UserData,
-			.ErrorCode	= EIoErrorCode::Cancelled 
+			.ErrorCode	= EIoErrorCode::Cancelled
 		});
 	}
 }
@@ -1271,7 +1303,11 @@ void FPlatformIoDispatcherBase::ReadFileBlockFromFile(
 {
 	FileBlockRequest.ErrorCode = EIoErrorCode::Ok;
 
-	if (FileBlockCache.Get(FileBlockRequest) == false)
+	const bool bFileBlockCacheHit = FileBlockCache.Get(FileBlockRequest);
+	IO_DEBUGLOGF("FileBlockRequest: Read FileBlock=%p, BlockId=%u, FileOffset=%llu, Size=%llu, CacheHit=%d",
+		&FileBlockRequest, FileBlockRequest.BlockKey.GetBlockId(), FileBlockRequest.FileOffset, FileBlockRequest.Size, bFileBlockCacheHit ? 1 : 0);
+
+	if (bFileBlockCacheHit == false)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ReadBlockFromFile);
 
@@ -1334,6 +1370,8 @@ void FPlatformIoDispatcherBase::ReadFileBlockFromFile(
 			break;
 		}
 		Stats.OnFileBlockReadCompleted(FileBlockRequest);
+		IO_DEBUGLOGF("FileBlockRequest: Read done FileBlock=%p, BlockId=%u, ErrorCode=%ls, Attempts=%d",
+			&FileBlockRequest, FileBlockRequest.BlockKey.GetBlockId(), GetIoErrorText(FileBlockRequest.ErrorCode), RetryCount);
 	}
 
 	EnqueueCompletedFileBlock(FileBlockRequest);
@@ -1370,6 +1408,8 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 	{
 		TUniqueLock Lock(RequestMgr);
 		EncodedBlockRequests = MoveTemp(FileBlockRequest.EncodedBlockRequests);
+		IO_DEBUGLOGF("FileBlockRequest: Completed FileBlock=%p, BlockId=%u, ErrorCode=%ls, EncodedBlocks=%d",
+			&FileBlockRequest, FileBlockRequest.BlockKey.GetBlockId(), GetIoErrorText(FileBlockErrorCode), EncodedBlockRequests.Num());
 		RequestMgr.Destroy(FileBlockRequest);
 
 		EncodedBlockStatus.Reserve(EncodedBlockRequests.Num());
@@ -1564,6 +1604,9 @@ void FPlatformIoDispatcherBase::ScatterDecodedBlock(FIoEncodedBlockRequest& Enco
 			Dst.CopyFrom(Src);
 			Stats.OnBytesScattered(ScatterTarget.SizeInBlock);
 		}
+		IO_DEBUGLOGF("EncodedBlockRequest: Scatter EncodedBlock=%p, BlockId=%u, Request=%p, Scattered=%d, Bytes=%u, ErrorCode=%ls",
+			&EncodedBlockRequest, EncodedBlockRequest.BlockKey.GetBlockId(), &Request, bScatterBlock ? 1 : 0,
+			bScatterBlock ? ScatterTarget.SizeInBlock : 0u, GetIoErrorText(EncodedBlockRequest.ErrorCode));
 	}
 }
 
@@ -1591,6 +1634,8 @@ void FPlatformIoDispatcherBase::CompleteDecodedBlock(FIoEncodedBlockRequest& Enc
 			FIoFileReadRequestCompleted OnCompleted = MoveTemp(Request.OnCompleted);
 			if (OnCompleted)
 			{
+				IO_DEBUGLOGF("CompleteRequest: Request=%p, ErrorCode=%ls, FailedBlockId=%u, UserData=%p",
+					&Request, GetIoErrorText(Request.ErrorCode.load(std::memory_order_relaxed)), Request.FailedBlockId, Request.UserData);
 				OnCompleted(FIoFileReadResult
 				{
 					.UserData		= Request.UserData,

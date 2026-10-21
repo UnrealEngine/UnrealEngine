@@ -20,6 +20,16 @@
 
 #include <atomic>
 
+#if !defined(UE_IO_DEBUGLOG_ENABLED)
+#define UE_IO_DEBUGLOG_ENABLED 0
+#endif
+
+#if UE_IO_DEBUGLOG_ENABLED
+#define IO_DEBUGLOGF(Format, ...) UE_LOGF(LogPlatformIoDispatcher, VeryVerbose, Format, ##__VA_ARGS__)
+#else
+#define IO_DEBUGLOGF(Format, ...)
+#endif // UE_IO_DEBUGLOG_ENABLED
+
 class IFileHandle;
 class IPlatformFile;
 
