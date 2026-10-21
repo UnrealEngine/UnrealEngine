@@ -6,23 +6,23 @@
 #include "Containers/Map.h"
 #include "Templates/NonNullPointer.h"
 #include "Containers/Set.h"
+#include "Misc/NotNull.h"
 #include "Perception/AIPerceivableInterface.h"
 #include "Perception/AIPerceptionSpatialRegistry.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "SpatialSenseProxy.generated.h"
 
 class USpatialSenseProxyRegistry;
+enum ECollisionChannel : int;
 
 namespace verse
 {
 	class component;
 	class entity;
-	class collision_point;
 	class physics_scene_component;
 }
 
@@ -93,7 +93,6 @@ private:
 	/** Whether this run has been reported, so it is stated once rather than per transition. */
 	bool bReportedAbortRun = false;
 
-
 };
 
 /**
@@ -110,7 +109,6 @@ public:
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	//~ Begin USubsystem interface
-	VERSEPERCEPTION_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	VERSEPERCEPTION_API virtual void Deinitialize() override;
 	VERSEPERCEPTION_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End USubsystem interface
@@ -191,9 +189,10 @@ public:
 
 	/**
 	 * Whether Entity's queryable geometry contains Point. Cached, so one shape query serves every
-	 * participant asking about that point within a pass.
+	 * participant asking about that point within a pass. Bodies are matched by object type, not collision
+	 * response; RegionObjectType is the object type of Entity's body.
 	 */
-	bool IsPointContainedBy(const verse::component* SceneComp, const FVector3f& Point, const verse::entity* Entity) const;
+	bool IsPointContainedBy(TNotNull<verse::entity*> Entity, const FVector3f& Point, ECollisionChannel RegionObjectType) const;
 
 private:
 	/** Component -> its proxy. Keys are weak; values are kept alive by AddReferencedObjects. */
@@ -206,11 +205,8 @@ private:
 	 */
 	TObjectPtr<USpatialSenseProxy> QueryProxy;
 
-	/** Shared zero-radius query shape, created in Initialize and owned outright. */
-	TStrongObjectPtr<UObject> PointQueryShape;
-
-	/** The point query shape, narrowed. Null before Initialize / after Deinitialize. */
-	verse::collision_point* GetPointQueryShape() const;
+	/** Bitmask of the object types the containment query searches. Widening it invalidates PointContainerCache. */
+	mutable int64 RegionObjectTypeMask = 0;
 
 	/**
 	 * Containment answers for this frame, keyed on the scene AND the queried point - the scene because the

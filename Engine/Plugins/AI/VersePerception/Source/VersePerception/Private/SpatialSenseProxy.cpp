@@ -5,11 +5,13 @@
 #include "AutoRTFM.h"
 #include "Bounded.h"
 #include "Collision/CollisionQuery.h"
-#include "Collision/CollisionVolume.h"
+#include "CollisionQueryParams.h"
 #include "Component.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "ExecutionEngine.h"
 #include "GenericTeamAgentInterface.h"
 #include "Math/Box.h"
 #include "MeshEntityComponent.h"
@@ -17,6 +19,8 @@
 #include "Perception.sense_detection_state.gen.h"
 #include "Perception.spatial_sense_detector.gen.h"
 #include "Perception.spatial_sense_emitter.gen.h"
+#include "Physics/VersePhysicsScene.h"
+#include "Physics/VerseRigidBody.h"
 #include "PhysicsSceneComponent.h"
 #include "SimulationEntity.h"
 #include "TransformEntityComponent.h"
@@ -111,13 +115,15 @@ bool USpatialSenseProxy::SenseRegionContainsPoint(const FVector3f& Point) const
 		return false;
 	}
 	verse::entity* Entity = Comp->GetEntity();
-	if (!Entity)
+	verse::mesh_component* Mesh = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+	const verse::FVerseRigidBody* Body = Mesh ? Mesh->GetVerseRigidBody() : nullptr;
+	if (!Body)
 	{
 		return false;
 	}
 
 	// Answered from a shared cache, so one point asked about repeatedly costs one shape query.
-	return Reg->IsPointContainedBy(Comp, Point, Entity);
+	return Reg->IsPointContainedBy(Entity, Point, Body->GetCollisionChannel());
 }
 
 bool USpatialSenseProxy::OnSpatialTransition(const FPerceptionTarget& Other, bool bBegan, bool bInstant)
@@ -227,17 +233,8 @@ void USpatialSenseProxyRegistry::AddReferencedObjects(UObject* InThis, FReferenc
 	}
 }
 
-void USpatialSenseProxyRegistry::Initialize(FSubsystemCollectionBase& Collection)
-{
-	Super::Initialize(Collection);
-
-	// One shared zero-radius query shape for every containment query this registry answers.
-	PointQueryShape.Reset(NewObject<verse::collision_point>());
-}
-
 void USpatialSenseProxyRegistry::Deinitialize()
 {
-	PointQueryShape.Reset();
 	Proxies.Empty();
 	PointContainerCache.Empty();
 
@@ -313,11 +310,6 @@ USpatialSenseProxyRegistry* USpatialSenseProxyRegistry::Get(verse::component* Co
 	}
 	const UWorld* World = Comp->GetWorld();
 	return World ? World->GetSubsystem<USpatialSenseProxyRegistry>() : nullptr;
-}
-
-verse::collision_point* USpatialSenseProxyRegistry::GetPointQueryShape() const
-{
-	return Cast<verse::collision_point>(PointQueryShape.Get());
 }
 
 bool USpatialSenseProxyRegistry::ClaimLanguageAbortReport(verse::component* Comp, ESpatialAbortHandler Handler)
@@ -559,12 +551,12 @@ void USpatialSenseProxyRegistry::ForceRefreshAndSweep() const
 }
 
 bool USpatialSenseProxyRegistry::IsPointContainedBy(
-	const verse::component* SceneComp,
+	TNotNull<verse::entity*> Entity,
 	const FVector3f& Point,
-	const verse::entity* Entity) const
+	ECollisionChannel RegionObjectType) const
 {
 	const UWorld* World = GetWorld();
-	if (!World || !SceneComp || !Entity)
+	if (!World)
 	{
 		return false;
 	}
@@ -577,10 +569,17 @@ bool USpatialSenseProxyRegistry::IsPointContainedBy(
 		CacheFrame = ThisFrame;
 	}
 
+	// Anything cached before this object type was added to the query cannot include its bodies.
+	const int64 RegionObjectTypeBit = static_cast<int64>(ECC_TO_BITFIELD(RegionObjectType));
+	if ((RegionObjectTypeMask & RegionObjectTypeBit) == 0)
+	{
+		RegionObjectTypeMask |= RegionObjectTypeBit;
+		PointContainerCache.Reset();
+	}
+
 	// Resolved before the lookup, because it is half the key.
-	verse::entity* SceneEntity = SceneComp->GetEntity();
 	// Looked up rather than GetForEntity, which creates a scene: this runs mid-sweep and must not add components.
-	verse::simulation_entity* SceneSim = SceneEntity ? ASimulationEntity::GetSimulationEntity(SceneEntity) : nullptr;
+	verse::simulation_entity* SceneSim = ASimulationEntity::GetSimulationEntity(Entity);
 	verse::physics_scene_component* Scene = SceneSim ? SceneSim->GetComponentByType<verse::physics_scene_component>() : nullptr;
 
 	const TTuple<const verse::physics_scene_component*, FVector3f> CacheKey(Scene, Point);
@@ -591,20 +590,32 @@ bool USpatialSenseProxyRegistry::IsPointContainedBy(
 
 	TSet<verse::entity*>& Containers = PointContainerCache.Add(CacheKey);
 
-	verse::collision_point* Shape = GetPointQueryShape();
-	if (!Scene || !Shape)
+	verse::FVersePhysicsScene* PhysicsScene = Scene ? Scene->GetPhysicsScene() : nullptr;
+	if (!PhysicsScene)
 	{
 		return false;
 	}
+	
+	// Force update to ensure accurate overlap checks.
+	UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
 
-	// The shape sits AT the point: the question is whose geometry contains it, not who asked.
-	TArray<verse::overlap_hit> Hits;
-	Scene->FindShapeOverlaps(Shape, VerseSpatialMath::CreateFromFTransform(FTransform(FVector(Point))), Hits);
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.SetObjectTypesToQuery(RegionObjectTypeMask);
+
+	TArray<FOverlapResult> Hits;
+	World->OverlapMultiByObjectType(
+		Hits,
+		FVector(Point),
+		FQuat::Identity,
+		ObjectParams,
+		FCollisionShape::MakeSphere(0.f),
+		FCollisionQueryParams(SCENE_QUERY_STAT(SpatialSenseContainment)));
+
+	ICollisionQueryActorConvertor* QueryConvertor = PhysicsScene->GetQueryConvertor();
 	Containers.Reserve(Hits.Num());
-	for (const verse::overlap_hit& Hit : Hits)
+	for (const FOverlapResult& Hit : Hits)
 	{
-		// TargetComponent is a TNonNullPtr and cannot be bool-tested; guard on GetEntity() alone.
-		if (verse::entity* HitEntity = Hit.TargetComponent->GetEntity())
+		if (verse::entity* HitEntity = verse::ResolveOverlapTargetEntity(Hit, QueryConvertor))
 		{
 			Containers.Add(HitEntity);
 		}
