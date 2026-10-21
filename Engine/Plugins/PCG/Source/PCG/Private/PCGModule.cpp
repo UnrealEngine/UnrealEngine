@@ -28,6 +28,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
 
 #if WITH_EDITOR
 #include "Elements/PCGDifferenceElement.h"
@@ -136,6 +137,14 @@ namespace PCGModule
 	constexpr FGuid PCGApplyHitResultAttributes_PrimitiveComponent(0xA1F51F3D, 0x0B78435C, 0x8AAC7FF6, 0xF1CF6582);
 }
 
+#if WITH_EDITOR
+FString FPCGModule::GetPluginBaseDir()
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("PCG"));
+	return Plugin ? Plugin->GetBaseDir() : FString();
+}
+#endif
+
 FPCGModule& FPCGModule::GetPCGModuleChecked()
 {
 	check(PCGModule::PCGModulePtr);
@@ -179,7 +188,7 @@ void FPCGModule::StartupModule()
 
 	FEngineShowFlags::RegisterCustomShowFlag(PCGEngineShowFlags::Debug, /*DefaultEnabled=*/true, EShowFlagGroup::SFG_Developer, LOCTEXT("ShowFlagDisplayName", "PCG Debug"));
 
-	const FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("PCG"))->GetBaseDir(), TEXT("Shaders"));
+	const FString PluginShaderDir = FPaths::Combine(GetPluginBaseDir(), TEXT("Shaders"));
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/PCG"), PluginShaderDir);
 
 	CreateDefaultKernelSources();
