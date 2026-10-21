@@ -408,16 +408,20 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 			SetSlateClipping(RHICmdList, ClippingOp, ClippingElementsViewRect);
 		}
 
-		// SetViewport also re-derives the scissor from the viewport, which is what bounds the oversized-triangle
-		// draw to the output rect in the unclipped and stencil-clipped cases (no scissor is set below for those).
 		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
+
+		// Bound the oversized triangle explicitly; RHI-generated scissors may extend outside the texture.
+		FIntRect ScissorBounds = OutputViewport.Rect;
+		ScissorBounds.Clip(FIntRect(FIntPoint::ZeroValue, OutputViewport.Extent));
 
 		if (ClippingOp && ClippingOp->Method == EClippingMethod::Scissor)
 		{
-			// The scissor is what bounds the oversized-triangle draw, so keep it within the output rect.
-			FIntRect ScissorBounds = ClippingElementsViewRect;
-			ScissorBounds.Clip(OutputViewport.Rect);
+			ScissorBounds.Clip(ClippingElementsViewRect);
 			SetSlateClipping(RHICmdList, ClippingOp, ScissorBounds);
+		}
+		else
+		{
+			RHICmdList.SetScissorRect(true, ScissorBounds.Min.X, ScissorBounds.Min.Y, ScissorBounds.Max.X, ScissorBounds.Max.Y);
 		}
 
 		SetScreenPassPipelineState(RHICmdList, PipelineState);
@@ -796,6 +800,11 @@ FScreenPassTexture AddSlatePostProcessOldGaussianBlur(FRDGBuilder& GraphBuilder,
 
 void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessBlurPassInputs& Inputs)
 {
+	if (!Inputs.OutputRect.Intersect(FIntRect(FIntPoint::ZeroValue, Inputs.OutputTexture->Desc.Extent)))
+	{
+		return;
+	}
+
 	RDG_EVENT_SCOPE(GraphBuilder, "GaussianBlur");
 	CSV_CUSTOM_STAT(Slate, PostProcessBlurPassCount, 1, ECsvCustomStatOp::Accumulate);
 

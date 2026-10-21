@@ -168,6 +168,19 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 					const FIntPoint OutputTextureTopLeft = (WorldTopLeft - InputOffset + OutputOffset).IntPoint();
 					const FIntPoint OutputTextureBottomRight = (WorldBottomRight - InputOffset + OutputOffset).IntPoint();
 					OutputTexture.ViewRect = FIntRect(OutputTextureTopLeft, OutputTextureBottomRight.ComponentMax(OutputTextureTopLeft + ViewRectMinimumSize));
+
+					// Paint geometry can extend off-screen; preserve the source mapping when clipping.
+					const FIntRect OriginalOutputRect = OutputTexture.ViewRect;
+					OutputTexture.ViewRect.Clip(FIntRect(FIntPoint::ZeroValue, OutputTexture.Texture->Desc.Extent));
+					if (OutputTexture.ViewRect.Area() == 0)
+					{
+						continue;
+					}
+					if (OutputTexture.ViewRect != OriginalOutputRect)
+					{
+						const FIntPoint OutputToInputOffset = InputTexture.ViewRect.Min - DownscalePt * OriginalOutputRect.Min;
+						InputTexture.ViewRect = FIntRect(DownscalePt * OutputTexture.ViewRect.Min + OutputToInputOffset, DownscalePt * OutputTexture.ViewRect.Max + OutputToInputOffset);
+					}
 				}
 
 				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture, HDRContext);
