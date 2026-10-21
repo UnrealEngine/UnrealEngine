@@ -112,6 +112,30 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBinkMediaPlayerMediaReachedEnd);
 /** Multicast delegate that is invoked when a media event occurred in the player. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBinkMediaPlayerMediaEvent);
 
+/** Playback info for a Bink media player; same layout as the Bink SDK's BINKHLINFO so callers do not need the SDK header. */
+struct FBinkMediaPlayerInfo
+{
+	uint32 Width;
+	uint32 Height;
+	uint32 TextureBufferYAWidth;
+	uint32 TextureBufferYAHeight;
+	uint32 TextureBufferChWidth;
+	uint32 TextureBufferChHeight;
+	uint32 TextureDrawIndex;
+	uint32 TextureDrawFrame;
+	int32 NeedAlpha;
+	int32 NeedHDR;
+	uint32 Frames;
+	uint32 FrameNum;
+	uint32 FrameRate;
+	uint32 FrameRateDiv;
+	uint32 LoopsRemaining;
+	uint32 ReadError;
+	uint32 NumTracksOpened;
+	uint32 PlaybackState;
+	float ColorSpace[16];
+};
+
 /**
  * Implements a media player asset that can play movies and other media.
  *
@@ -367,6 +391,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
 	void Draw(UTexture *texture, bool tonemap=false, int out_nits=10000, float alpha=1, bool srgb_decode=false, bool hdr=false);
 
+	/** Fills OutInfo with this player's playback info; left zeroed when no video is open. */
+	BINKMEDIAPLAYER_API void GetInfo(FBinkMediaPlayerInfo& OutInfo) const;
+
+	/** Moves to picture Frame (from 1), decoding at most MaxFramesPerProcess pictures per decode step. */
+	BINKMEDIAPLAYER_API void GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess);
+
+	/** Pauses or resumes the video's clock without changing IsPaused; resuming restarts the clock at the current picture. */
+	BINKMEDIAPLAYER_API void Pause(bool bPaused);
+
+	/** Stores a caller-owned pointer in one of the player's user data slots (0-7); the player never reads or frees it. */
+	BINKMEDIAPLAYER_API void SetUserData(int32 Slot, void* Data);
+
+	/** Returns the pointer stored in a user data slot (0-7), or null. */
+	BINKMEDIAPLAYER_API void* GetUserData(int32 Slot) const;
+
 	/** Gets an event delegate that is invoked when media has been opened or closed. */
 	DECLARE_EVENT(UBinkMediaPlayer, FOnMediaChanged)
 	BINKMEDIAPLAYER_API FOnMediaChanged& OnMediaChanged();
@@ -502,6 +541,12 @@ public:
 
 	// True from an open with PrimeFirstFrame until Bink decodes the first frame or playback is changed.
 	bool bPrimingFirstFrame = false;
+
+	// Number of user data slots on each player.
+	static constexpr int32 NumUserDataSlots = 8;
+
+	// Caller-owned pointers set with SetUserData.
+	void* UserData[NumUserDataSlots] = {};
 	FDelegateHandle overlayHook;
 
 };

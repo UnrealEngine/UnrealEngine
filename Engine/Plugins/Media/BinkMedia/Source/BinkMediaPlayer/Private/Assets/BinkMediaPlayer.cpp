@@ -660,6 +660,49 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 	});
 }
 
+void UBinkMediaPlayer::GetInfo(FBinkMediaPlayerInfo& OutInfo) const
+{
+	static_assert(sizeof(FBinkMediaPlayerInfo) == sizeof(BINKHLINFO), "FBinkMediaPlayerInfo must match BINKHLINFO.");
+
+	OutInfo = {};
+
+	if (bnk)
+	{
+		BINKHLINFO Info = {};
+		BinkHLGetInfo(bnk, &Info);
+		FMemory::Memcpy(&OutInfo, &Info, sizeof(Info));
+	}
+}
+
+void UBinkMediaPlayer::GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess)
+{
+	if (bnk)
+	{
+		BinkHLGoto(bnk, Frame, MaxFramesPerProcess);
+	}
+}
+
+void UBinkMediaPlayer::Pause(bool bPaused)
+{
+	if (bnk)
+	{
+		BinkHLPause(bnk, bPaused ? 1 : 0);
+	}
+}
+
+void UBinkMediaPlayer::SetUserData(int32 Slot, void* Data)
+{
+	if (Slot >= 0 && Slot < NumUserDataSlots)
+	{
+		UserData[Slot] = Data;
+	}
+}
+
+void* UBinkMediaPlayer::GetUserData(int32 Slot) const
+{
+	return (Slot >= 0 && Slot < NumUserDataSlots) ? UserData[Slot] : nullptr;
+}
+
 FIntPoint UBinkMediaPlayer::GetDimensions() const
 {
 	if (bnk)
