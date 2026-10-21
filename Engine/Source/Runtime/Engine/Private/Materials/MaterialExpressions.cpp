@@ -442,37 +442,50 @@ bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction)
 /** Parses a string into multiple lines, for use with tooltips. */
 void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip)
 {
-	int32 CurrentPosition = 0;
-	int32 LastPosition = 0;
 	OutToolTip.Empty(1);
 
-	while (CurrentPosition < InToolTip.Len())
+	TArray<FString> SourceLines;
+	InToolTip.ParseIntoArrayLines(SourceLines, /*InCullEmpty = */false);
+
+	for (const FString& SourceLine : SourceLines)
 	{
-		// Move to the target position
-		CurrentPosition += TargetLineLength;
+		int32 CurrentPosition = 0;
+		int32 LastPosition = 0;
 
-		if (CurrentPosition < InToolTip.Len())
+		if (SourceLine.IsEmpty())
 		{
-			// Keep moving until we get to a space, or the end of the string
-			while (CurrentPosition < InToolTip.Len() && InToolTip[CurrentPosition] != TCHAR(' '))
-			{
-				CurrentPosition++;
-			}
-
-			// Move past the space
-			if (CurrentPosition < InToolTip.Len() && InToolTip[CurrentPosition] == TCHAR(' '))
-			{
-				CurrentPosition++;
-			}
-
-			// Add a new line, ending just after the space we just found
-			OutToolTip.Add(InToolTip.Mid(LastPosition, CurrentPosition - LastPosition));
-			LastPosition = CurrentPosition;
+			OutToolTip.Add(SourceLine);
+			continue;
 		}
-		else
+
+		while (CurrentPosition < SourceLine.Len())
 		{
-			// Add a new line, right up to the end of the input string
-			OutToolTip.Add(InToolTip.Mid(LastPosition, InToolTip.Len() - LastPosition));
+			// Move to the target position
+			CurrentPosition += TargetLineLength;
+
+			if (CurrentPosition < SourceLine.Len())
+			{
+				// Keep moving until we get to a space, or the end of the string
+				while (CurrentPosition < SourceLine.Len() && SourceLine[CurrentPosition] != TCHAR(' '))
+				{
+					CurrentPosition++;
+				}
+
+				// Move past the space
+				if (CurrentPosition < SourceLine.Len() && SourceLine[CurrentPosition] == TCHAR(' '))
+				{
+					CurrentPosition++;
+				}
+
+				// Add a new line, ending just after the space we just found
+				OutToolTip.Add(SourceLine.Mid(LastPosition, CurrentPosition - LastPosition));
+				LastPosition = CurrentPosition;
+			}
+			else
+			{
+				// Add a new line, right up to the end of the input string
+				OutToolTip.Add(SourceLine.Mid(LastPosition, SourceLine.Len() - LastPosition));
+			}
 		}
 	}
 }
