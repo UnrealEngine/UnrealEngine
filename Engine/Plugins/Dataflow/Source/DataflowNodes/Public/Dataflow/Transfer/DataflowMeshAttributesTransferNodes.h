@@ -109,15 +109,15 @@ struct FDataflowPolygroupProxy: public FDataflowAttributeProxy
 {
 	GENERATED_BODY()
 	
-	/** Determines whether all polygroup layers are transferred or only the one named by Source. */
+	/** Determines whether all polygroup layers (and the default polygroup) are transferred or only the one named by Source. */
 	UPROPERTY(EditAnywhere, Category = AttributeProxy)
 	EProxySourceType SourceType = EProxySourceType::All;
-	
-	/** Name of the polygroup layer to read from the source mesh. */
+
+	/** Name of the polygroup layer to read from the source mesh. None reads the default polygroup. */
 	UPROPERTY(EditAnywhere, Category = AttributeProxy, meta = (EditCondition = "SourceType!=EProxySourceType::All"))
 	FName Source = NAME_None;
-	
-	/** Name to assign the polygroup layer on the destination mesh. */
+
+	/** Name to assign the polygroup layer on the destination mesh. None writes the default polygroup. */
 	UPROPERTY(EditAnywhere, Category = AttributeProxy, meta = (EditCondition = "SourceType!=EProxySourceType::All"))
 	FName Destination = NAME_None;
 };
@@ -202,8 +202,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = Options)
 	EDataflowTransferMeshAttributesMethod TransferMethod = EDataflowTransferMeshAttributesMethod::ClosestPointOnSurface;
 
-	/** Radius for searching the closest source point. If negative, all points are considered. */
-	UPROPERTY(EditAnywhere, Category = Options, Meta = (UIMin = -1, UIMax = 2, ClampMin = -1, ClampMax = 2, EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
+	/**
+	 * Search radius expressed as a fraction of the target mesh bounding box diagonal, not as an absolute distance.
+	 * For example, 0.05 searches within 5% of the diagonal and 1 within the full diagonal.
+	 * Source points farther away than the radius are not considered a match, and the values of unmatched vertices are inpainted.
+	 * If negative, all points are considered.
+	 */
+	UPROPERTY(EditAnywhere, Category = Options, Meta = (DisplayName = "Search Radius Percentage", UIMin = -1, UIMax = 2, ClampMin = -1, ClampMax = 2, EditCondition = "TransferMethod == EDataflowTransferMeshAttributesMethod::Inpaint", EditConditionHides))
 	float SearchRadius = 0.05f;
 
 	/** Maximum angle (in degrees) between target and source point normals for a match. If negative, normals are ignored. */

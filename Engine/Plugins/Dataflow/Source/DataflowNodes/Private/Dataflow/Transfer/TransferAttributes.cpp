@@ -104,6 +104,11 @@ namespace UE::Transfer::Private
 		{
 			return Proxy.GetOrCreateDestAttribute(DstMesh);
 		}
+
+		bool operator()(FDefaultPolygroupProxy& Proxy) const
+		{
+			return Proxy.GetOrCreateDestAttribute(DstMesh);
+		}
 		
 		bool operator()(FTriangleLabelProxy& Proxy) const
 		{
@@ -298,7 +303,12 @@ namespace UE::Transfer::Private
 		{
 			Proxy.Transfer(Sample.TriID, ElementID);
 		}
-		
+
+		void operator()(FDefaultPolygroupProxy& Proxy) const
+		{
+			Proxy.Transfer(Sample.TriID, ElementID);
+		}
+
 		void operator()(const FTriangleLabelProxy& Proxy) const
 		{
 			Proxy.Transfer(Sample.TriID, ElementID);
@@ -423,6 +433,27 @@ int32 FTransferAttributes::TransferVerticesUsingClosestPoint(FDynamicMesh3& InOu
 	return PackMatchedFlags(MatchedFlags, MatchedVertices);
 }
 
+namespace UE::Transfer::Private
+{
+	struct FFinalizeTriangleProxy
+	{
+		explicit FFinalizeTriangleProxy(FDynamicMesh3& InDstMesh)
+			: DstMesh(InDstMesh)
+		{}
+
+		void operator()(FDefaultPolygroupProxy& Proxy) const
+		{
+			Proxy.FinalizeDestAttribute(DstMesh);
+		}
+
+		template<typename ProxyType>
+		void operator()(ProxyType&) const
+		{}
+
+		FDynamicMesh3& DstMesh;
+	};
+}
+
 int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InOutTargetMesh)
 {
 	using namespace Transfer::Private;
@@ -462,6 +493,13 @@ int32 FTransferAttributes::TransferTrianglesUsingClosestPoint(FDynamicMesh3& InO
 		}
 
 	}, bUseParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+
+	// proxies that cannot be written from the parallel loop apply their buffered values here
+	FFinalizeTriangleProxy Finalize(InOutTargetMesh);
+	for (FTriangleProxy& Proxy: TriangleProxies)
+	{
+		Visit(Finalize, Proxy);
+	}
 
 	return PackMatchedFlags(MatchedFlags, MatchedTriangles);
 }
