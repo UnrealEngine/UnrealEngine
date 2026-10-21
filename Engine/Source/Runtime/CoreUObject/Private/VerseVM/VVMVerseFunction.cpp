@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMVerseFunction.h"
+
 #include "HAL/IConsoleManager.h"
+#include "Misc/VersePath.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -48,6 +51,57 @@ bool IsStrippedClientCook(const ITargetPlatform* TargetPlatform, int32 StripMode
 }
 } // namespace
 #endif
+
+void UVerseFunction::SetVersePathRegistryPayloadAndPath(UE::VersePathRegistry::UVersePathRegistryPayload* Registry, const UE::Core::FStrongVersePath& VersePath)
+{
+	VersePathData.SetVersePathRegistryPayloadAndPath(Registry, VersePath);
+}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+namespace
+{
+// In the VM config a function's registered path lives on its VProcedure/VNativeProcedure cell (reached through the callee
+// VFunction). This UObject's own FVersePathData is only stamped on the BPVM path. Returns the cell's path data, or null.
+Verse::FVersePathData* GetCalleeVersePathData(const Verse::TWriteBarrier<Verse::VFunction>& Callee)
+{
+	if (Verse::VFunction* Function = Callee.Get())
+	{
+		Verse::VValue Procedure = Function->Procedure.Get();
+		if (Verse::VProcedure* Proc = Procedure.DynamicCast<Verse::VProcedure>())
+		{
+			return &Proc->VersePathData;
+		}
+		if (Verse::VNativeProcedure* NativeProc = Procedure.DynamicCast<Verse::VNativeProcedure>())
+		{
+			return &NativeProc->VersePathData;
+		}
+	}
+	return nullptr;
+}
+} // namespace
+#endif
+
+UE::Core::FWeakVersePath UVerseFunction::GetWeakVersePath() const
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Verse::FVersePathData* CellData = GetCalleeVersePathData(Callee))
+	{
+		return CellData->GetWeakVersePath();
+	}
+#endif
+	return VersePathData.GetWeakVersePath();
+}
+
+UE::VersePathRegistry::FPathHandle UVerseFunction::GetVersePathHandle() const
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Verse::FVersePathData* CellData = GetCalleeVersePathData(Callee))
+	{
+		return CellData->GetVersePathHandle();
+	}
+#endif
+	return VersePathData.GetVersePathHandle();
+}
 
 #if WITH_VERSE_BPVM
 // Walks the thread-local tracking chain (which, unlike PreviousFrame, crosses C++<->VM boundaries during `ProcessEvent()`)
@@ -170,15 +224,21 @@ void UVerseFunction::Serialize(FArchive& Ar)
 
 	Ar << AlternateName;
 	Ar << CoercedOriginalName;
+
+	VersePathData.Serialize(Ar);
 }
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseFunction::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseFunction* This = static_cast<UVerseFunction*>(InThis);
+	This->VersePathData.AddReferencedObjects(Collector);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Collector.AddReferencedVerseValue(This->Callee);
+#endif
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 namespace
 {

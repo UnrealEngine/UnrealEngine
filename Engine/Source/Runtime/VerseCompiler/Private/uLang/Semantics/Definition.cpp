@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/Definition.h"
+
+#include "Misc/VersePath.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SemanticTypes.h"
@@ -35,6 +38,26 @@ SQualifier SQualifier::GetConstrainedQualifier() const
         return SQualifier::LogicalScope(ConstrainedLogicalScope);
     }
     return *this;
+}
+
+UE::Core::FStrongVersePath CDefinition::GetVersePath() const
+{
+    CUTF8StringBuilder Builder;
+    if (const CLogicalScope* AsScope = DefinitionAsLogicalScopeNullable())
+    {
+        AsScope->GetScopePath(Builder, '/', CScope::EPathMode::PrefixSeparator);
+    }
+    else
+    {
+        // Data/TypeAlias are not scopes so we must append the leaf name from their enclosing scope's path.
+        // We intentionally do not call CDataDefinition::GetScopePath (which hardcodes '.' and is not a valid Verse path).
+        _EnclosingScope.GetScopePath(Builder, '/', CScope::EPathMode::PrefixSeparator);
+        check(!Builder.IsEmpty());
+        Builder.AppendFormat("/%s", AsNameCString());
+    }
+
+    const CUTF8StringView PathView = Builder.ToStringView();
+    return UE::Core::FStrongVersePath(FUtf8StringView((const UTF8CHAR*)PathView.Data(), PathView.ByteLen()));
 }
 
 CDefinition::CDefinition(EKind Kind, CScope& EnclosingScope, const CSymbol& Name)

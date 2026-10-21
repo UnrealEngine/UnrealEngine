@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Misc/VersePath.h"
 #include "Templates/Function.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Misc/Optional.h"
@@ -315,6 +316,9 @@ public:
 
     // If this definition has a corresponding scope, yield it.
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const { return nullptr; }
+
+    // Returns the canonical Verse path of this definition. For definitions with no Verse path (e.g. local functions), returns an invalid verse path.
+    UE_API UE::Core::FStrongVersePath GetVersePath() const;
 
     // These classes of functions are helpers to get to the scope of where
     // the definition or definition's var access scope is defined. In Verse,

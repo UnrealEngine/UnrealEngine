@@ -2,12 +2,15 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMNativeProcedure.h"
+
+#include "Misc/VersePath.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMValuePrinting.h"
+#include "Verse/VersePathRegistry.h"
 
 namespace Verse
 {
@@ -19,7 +22,7 @@ template <typename TVisitor>
 void VNativeProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
+	VersePathData.VisitReferences(Visitor);
 }
 
 void VNativeProcedure::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
@@ -47,7 +50,7 @@ void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArch
 {
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
+	VersePathData.Serialize(Visitor);
 }
 
 void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)

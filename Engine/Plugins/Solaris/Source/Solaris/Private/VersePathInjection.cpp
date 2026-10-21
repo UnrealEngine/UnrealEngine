@@ -244,12 +244,12 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessModule(const uLang::CModule
 	using namespace uLang;
 	check(Module);
 
-	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(Module->GetScopePath('/', CScope::EPathMode::PrefixSeparator)));
+	UE::Core::FStrongVersePath ScopePath = Module->GetVersePath();
 	if (RegistryBuilder.Contains(ScopePath))
 	{
 		return ScopePath;
 	}
-	
+
 	FRegistryBuilder::FPathDesc PathDesc;
 	SetAccessLevel(Module->DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
 	PathDesc.Path = MoveTemp(ScopePath);
@@ -274,7 +274,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 
 	const bool bIsInterface = Class->IsInterface();
 	const CClass* ClassDefinition = Class->_Generalized;
-	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(Class->GetScopePath('/', CScope::EPathMode::PrefixSeparator)));
+	UE::Core::FStrongVersePath ScopePath = Class->GetVersePath();
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *ClassDefinition))
 	{
 		return ScopePath;
@@ -368,8 +368,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessFunction(const uLang::CFunc
 		return {};
 	}
 
-	CUTF8String FunctionPath = Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(FunctionPath));
+	UE::Core::FStrongVersePath ScopePath = Function->GetVersePath();
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *Function))
 	{
 		return ScopePath;
@@ -395,28 +394,13 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefi
 	using namespace uLang;
 	check(DataDefinition);
 
-	// An <override> sets the value of a field declared elsewhere; it doesn't declare a new field,
-	// so it keeps the declaring definition's path.
+	// An <override> sets the value of a field declared elsewhere so skip it as it's not a new definition
 	if (DataDefinition->GetOverriddenDefinition())
 	{
 		return {};
 	}
 
-	// CDataDefinition::GetScopePath has a hardcoded `.` for the data member delimiter, which isn't 
-	// a valid verse path. We cannot change this without breaking persistence data so we generate 
-	// a grammar conforming path here until we can move FStrongVersePath into the compiler properly
-	CUTF8StringBuilder PathBuilder;
-	DataDefinition->_EnclosingScope.GetScopePath(PathBuilder, '/', CScope::EPathMode::PrefixSeparator);
-	if (PathBuilder.IsEmpty())
-	{
-		PathBuilder.AppendFormat("%s", DataDefinition->AsNameCString());
-	}
-	else
-	{
-		PathBuilder.AppendFormat("/%s", DataDefinition->AsNameCString());
-	}
-
-	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStringViewToFUtf8StringView(PathBuilder.ToStringView()));
+	UE::Core::FStrongVersePath ScopePath = DataDefinition->GetVersePath();
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, *DataDefinition))
 	{
 		return ScopePath;
@@ -461,7 +445,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTyp
 	}
 
 	const CTypeAlias& TypeDefinition = PositiveType->AsAliasType()->GetDefinition();
-	UE::Core::FStrongVersePath ScopePath(FULangConversionUtils::ULangStrToFUtf8StringView(TypeDefinition.GetPath(UTF8Char('/'), EPathMode::PrefixSeparator)));
+	UE::Core::FStrongVersePath ScopePath = TypeDefinition.GetVersePath();
 	if (RegistryBuilder.Contains(ScopePath) || !IsDefinitionFromPackage(*VisitedPackage, TypeDefinition))
 	{
 		return ScopePath;
@@ -768,11 +752,11 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 				continue;
 			}
 
-			::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
 			const FUtf8StringView VersePackageName = FULangConversionUtils::ULangStrToFUtf8StringView(Package->_Name);
 			FName PackagePath(Verse::Names::GetUPackagePath(VersePackageName));
 			FRegistryBuilder RegistryBuilder(PackagePath);
 
+			::TSet<::TPair<FString, FString>> ClassToImportedClassPath;
 			FVersePathVisitor Visitor(SemanticProgram, ClassToImportedClassPath, RegistryBuilder);
 			Visitor.SetPackage(Package);
 
@@ -785,14 +769,12 @@ bool FVersePathInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& Se
 					PackageNameToClassPathPairs.Add(RegistryBuilder.GetPackageName(), MoveTemp(ClassToImportedClassPath));
 				}
 
-				// When cooking, create the payload object now with a temporary outer and name so the VM backends 
-				// can store references to it on generated procedures/functions. We will rename the payload into 
-				// the appropriate Verse UPackage once compilation finishes.
-				if (IsRunningCookCommandlet() || IsRunningCookOnTheFly())
-				{
-					UVersePathRegistryPayload* Payload = NewObject<UVersePathRegistryPayload>(GetTransientPackage());
-					Registry.RegisterCompilationPayload(RegistryBuilder.GetPackageName(), Payload);
-				}
+				// Create the payload object now with a transient outer so VM backends can store references to it on procedures/functions. 
+				// When cooking, FSolarisIde::UpdateVersePathRegistry re-outers this payload into the package's Verse UPackage 
+				// and makes it saveable so it serializes with the cooked package. 
+				UVersePathRegistryPayload* Payload = NewObject<UVersePathRegistryPayload>(GetTransientPackage());
+				Payload->SetBuilder(RegistryBuilder);
+				Registry.RegisterCompilationPayload(RegistryBuilder.GetPackageName(), Payload);
 
 				PackageRegistryBuilders.Add(MoveTemp(RegistryBuilder));
 			}

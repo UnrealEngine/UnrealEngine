@@ -5,7 +5,9 @@
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVersePathData.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 #include "VVMVerseFunction.generated.h"
@@ -73,10 +75,18 @@ public:
 
 	FName CoercedOriginalName = {};
 
-	// UVersePathRegistryPayload UObject this function owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all UVerseFunctions from this package are GC'd we will implicitly unregister the paths from the registry.
-	UPROPERTY()
-	TObjectPtr<UObject> PathRegistryPayload;
+	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
+	Verse::FVersePathData VersePathData;
+
+	// Sets both PathRegistryPayload and the stored blob index together (the index is looked up from Registry by VersePath),
+	// so the two are never set independently. Registry must be non-null.
+	COREUOBJECT_API void SetVersePathRegistryPayloadAndPath(UE::VersePathRegistry::UVersePathRegistryPayload* Registry, const UE::Core::FStrongVersePath& VersePath);
+
+	// Returns this object's Verse path, or an invalid handle if it has no addressable Verse path.
+	COREUOBJECT_API UE::Core::FWeakVersePath GetWeakVersePath() const;
+
+	// Returns this object's VersePathRegistry handle, or FPathHandle::Null if it has no addressable Verse path.
+	COREUOBJECT_API UE::VersePathRegistry::FPathHandle GetVersePathHandle() const;
 
 	bool IsUHTNative()
 	{
@@ -102,10 +112,10 @@ public:
 		return false;
 	}
 
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	COREUOBJECT_API static FName GetUFunctionFName(Verse::VFunction& Callee);
-
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	Verse::TWriteBarrier<Verse::VFunction> Callee;
 #endif

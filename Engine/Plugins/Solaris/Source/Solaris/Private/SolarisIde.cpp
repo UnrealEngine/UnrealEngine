@@ -1732,29 +1732,42 @@ void FSolarisIde::UpdateVersePathRegistry(bool bBuildSuccess)
 			// Before appending, add any prefabs that were imported. Since we are past linking, all imported prefabs should be in memory now.
 			VersePathInjection->PopulatePrefabRegistry(RegistryBuilder);
 
-			// Find the _Verse (or _Verse/Assets) UPackage to outer our payload to.
-			// The payload was created during FVersePathInjection::Ingest (with a temporary outer) so codegen could reference it from 
-			// the package's procedures/functions. Now that codegen has produced the _Verse UPackage, re-outer it into that package
+			// Refresh the payload created during FVersePathInjection::Ingest with the now prefab-inclusive builder so its
+			// committed paths cover every registered path. Prefab paths are appended with append-stable indices, so the
+			// indices codegen already stamped onto the VM objects stay valid.
+			UVersePathRegistryPayload* Payload = Registry.FindCompilationPayload(RegistryBuilder.GetPackageName());
+			if (!Payload)
+			{
+				continue;
+			}
+			// While we may have a builder already (or even set this builder before) set it again since we may have extended the builder 
+			// with more paths after calling PopulatePrefabRegistry.
+			Payload->SetBuilder(RegistryBuilder);
+
+			// Unless we are going to be saving our payloads, we are done
+			if (!(IsRunningCookCommandlet() || IsRunningCookOnTheFly()))
+			{
+				continue;
+			}
+
+			// Find the _Verse (or _Verse/Assets) UPackage to outer our payload to. Now that codegen has produced the
+			// _Verse UPackage, re-outer the payload into it and mark it saveable so it serializes with the cooked package.
 			if (UPackage* VerseUPackage = FindPackage(nullptr /*Outer*/, *RegistryBuilder.GetPackageName().ToString()))
 			{
-				if (UVersePathRegistryPayload* Payload = Registry.FindCompilationPayload(RegistryBuilder.GetPackageName()))
+				const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+				if (UVersePathRegistryPayload* ExistingPayload = FindObject<UVersePathRegistryPayload>(VerseUPackage, UVersePathRegistryPayload::PayloadObjectName))
 				{
-					const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
-					if (UVersePathRegistryPayload* ExistingPayload = FindObject<UVersePathRegistryPayload>(VerseUPackage, UVersePathRegistryPayload::PayloadObjectName))
-					{
-						UE_CLOGF(ExistingPayload->HasAnyFlags(RF_WasLoaded), LogSolarisIde, Warning,
-							"Replacing the VersePaths for loaded payload '%ls'. It is unexpected to be compiling the source for an already loaded verse package.",
-							*ExistingPayload->GetPathName());
+					UE_CLOGF(ExistingPayload->HasAnyFlags(RF_WasLoaded), LogSolarisIde, Warning,
+						"Replacing the VersePaths for loaded payload '%ls'. It is unexpected to be compiling the source for an already loaded verse package.",
+						*ExistingPayload->GetPathName());
 
-						// Move any existing payload we compiled to the side as we are replacing it.
-						ExistingPayload->Rename(nullptr/*NewName*/, GetTransientPackage(), RenameFlags);
-						ExistingPayload->ClearFlags(RF_Standalone|RF_WasLoaded);
-					}
-					Payload->Rename(UVersePathRegistryPayload::PayloadObjectName, VerseUPackage, RenameFlags);
-					Payload->SetBuilder(RegistryBuilder);
-					Payload->SetFlags(RF_Public);
-					Payload->SetFlags(RF_Standalone);
+					// Move any existing payload we compiled to the side as we are replacing it.
+					ExistingPayload->Rename(nullptr/*NewName*/, GetTransientPackage(), RenameFlags);
+					ExistingPayload->ClearFlags(RF_Standalone|RF_WasLoaded);
 				}
+				Payload->Rename(UVersePathRegistryPayload::PayloadObjectName, VerseUPackage, RenameFlags);
+				Payload->SetFlags(RF_Public);
+				Payload->SetFlags(RF_Standalone);
 			}
 		}
 

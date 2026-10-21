@@ -2,6 +2,9 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMProcedure.h"
+
+#include "Misc/VersePath.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMBytecode.h"
@@ -24,7 +27,7 @@ void VProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
+	VersePathData.VisitReferences(Visitor);
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParams"));
 	Visitor.Visit(GetConstantsBegin(), GetConstantsEnd(), TEXT("Constants"));
 	ForEachOpCode([&Visitor](auto& Op) {
@@ -185,7 +188,7 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 {
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(PathRegistryPayload, TEXT("PathRegistryPayload"));
+	VersePathData.Serialize(Visitor);
 	Visitor.Visit(NumRegisters, TEXT("NumRegisters"));
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(bCanAccessEpicInternal, TEXT("bCanAccessEpicInternal"));

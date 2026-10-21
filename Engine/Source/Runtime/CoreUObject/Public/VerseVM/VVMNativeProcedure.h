@@ -6,10 +6,12 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
+#include "Verse/VersePathRegistry.h"
 #include "VVMFalse.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMScope.h"
 #include "VVMType.h"
+#include "VVMVersePathData.h"
 #include "VerseVM/VVMNames.h"
 
 namespace Verse
@@ -40,9 +42,8 @@ struct AUTORTFM_DISABLE VNativeProcedure : VCell
 
 	TWriteBarrier<VUniqueString> Name;
 
-	// UVersePathRegistryPayload UObject this procedure owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all referers from this package are GC'd the payload object will implicitly unregister the payload paths from the path registry.
-	TWriteBarrier<VValue> PathRegistryPayload;
+	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
+	FVersePathData VersePathData;
 
 	static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{

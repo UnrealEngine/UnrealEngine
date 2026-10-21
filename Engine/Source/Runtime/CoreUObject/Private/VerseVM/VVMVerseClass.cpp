@@ -5,6 +5,7 @@
 #include "Containers/VersePath.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
+#include "Misc/VersePath.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -13,6 +14,7 @@
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
@@ -125,6 +127,35 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	ensure(UE::Core::FVersePath::TryMake(Result, FString(ScopeName)));
 	return Result;
 #endif
+}
+
+void UVerseClass::SetVersePathRegistryPayloadAndPath(UE::VersePathRegistry::UVersePathRegistryPayload* Registry, const UE::Core::FStrongVersePath& VersePath)
+{
+	VersePathData.SetVersePathRegistryPayloadAndPath(Registry, VersePath);
+}
+
+UE::Core::FWeakVersePath UVerseClass::GetWeakVersePath() const
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// In the VM config the registered path lives on the VClass cell. This UObject's own FVersePathData is only stamped on
+	// the BPVM path, so delegate to the cell.
+	if (Verse::VClass* Cell = Class.Get())
+	{
+		return Cell->GetWeakVersePath();
+	}
+#endif
+	return VersePathData.GetWeakVersePath();
+}
+
+UE::VersePathRegistry::FPathHandle UVerseClass::GetVersePathHandle() const
+{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Verse::VClass* Cell = Class.Get())
+	{
+		return Cell->GetVersePathHandle();
+	}
+#endif
+	return VersePathData.GetVersePathHandle();
 }
 
 EStructPropertyLinkFlags UVerseClass::GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const
@@ -298,6 +329,18 @@ void UVerseClass::Serialize(FArchive& Ar)
 	{
 		Super::Serialize(Ar);
 	}
+
+	VersePathData.Serialize(Ar);
+}
+
+void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+	UVerseClass* This = static_cast<UVerseClass*>(InThis);
+	This->VersePathData.AddReferencedObjects(Collector);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Collector.AddReferencedVerseValue(This->Shape);
+#endif
 }
 
 void UVerseClass::PreloadChildren(FArchive& Ar)
@@ -1920,13 +1963,6 @@ void UVerseClass::VisitMembers(Verse::FAllocationContext Context, UObject* Objec
 			Visitor.Visit(UVerseClass::LoadField(Context, Object, &It->Value), It->Key->AsStringView());
 		}
 	});
-}
-
-void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(InThis, Collector);
-	UVerseClass* This = static_cast<UVerseClass*>(InThis);
-	Collector.AddReferencedVerseValue(This->Shape);
 }
 #endif
 

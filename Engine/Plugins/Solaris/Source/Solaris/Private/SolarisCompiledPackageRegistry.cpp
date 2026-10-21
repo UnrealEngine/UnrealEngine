@@ -5,6 +5,7 @@
 #include "SolarisRuntime.h"
 #include "UObject/MetaData.h"
 #include "ULangUEUtils.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseDigest.h"
 
@@ -274,6 +275,16 @@ void FCompiledPackageRegistry::ReleasePackage(FName VersePackageName)
 	{
 		CompiledPackage->ReleaseGeneratedTypes(VersePackageName);
 		Packages.Remove(VersePackageName);
+
+		// In the editor only force unloading of paths when we release the package.
+		// For processes loading registry data from disk we want to allow the UVersePathRegistryPayload to manage unregistering instead
+#if WITH_EDITOR
+		TUtf8StringBuilder<256> Builder;
+		VersePackageName.ToString(Builder);
+		const FUtf8StringView PackageNameView = Builder.ToView();
+		FName PackagePath(Verse::Names::GetUPackagePath(PackageNameView));
+		UE::VersePathRegistry::FVersePathRegistry::Get().UnregisterPackagePaths(PackagePath);
+#endif
 	}
 }
 

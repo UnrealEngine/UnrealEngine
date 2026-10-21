@@ -15,6 +15,7 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "VerseVM/VVMVersePathData.h"
 
 class UObject;
 class UVerseClass;
@@ -280,6 +281,15 @@ struct AUTORTFM_DISABLE VClass : VNamedType
 	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 	VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
+	AUTORTFM_ENABLE UE::Core::FWeakVersePath GetWeakVersePath() const
+	{
+		return VersePathData.GetWeakVersePath();
+	}
+	AUTORTFM_ENABLE UE::VersePathRegistry::FPathHandle GetVersePathHandle() const
+	{
+		return VersePathData.GetVersePathHandle();
+	}
+
 private:
 	COREUOBJECT_API VClass(
 		FAllocationContext Context,
@@ -344,6 +354,9 @@ private:
 	/// When this is made weak, `VProcedure::VisitReferencesImpl` must be updated to keep OpNewObjectICArchetype's cached emergent type alive.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
 	TWriteBarrier<VEmergentType> NativeConstructorEmergentType;
+
+	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
+	FVersePathData VersePathData;
 
 	/// The in-order list of superclasses that this class inherits from.
 	TWriteBarrier<VClass> Inherited[];

@@ -10,7 +10,9 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/ScriptMacros.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMPersistence.h"
+#include "VerseVM/VVMVersePathData.h"
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #include "VerseVM/VVMVersePropertyMetadata.h"
@@ -206,6 +208,17 @@ public:
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
 	//~ End UObjectBaseUtility interface
 
+	// Sets both PathRegistryPayload and the stored blob index together (the index is looked up from Registry by VersePath),
+	// so the two are never set independently. Registry must be non-null.
+	COREUOBJECT_API void SetVersePathRegistryPayloadAndPath(UE::VersePathRegistry::UVersePathRegistryPayload* Registry, const UE::Core::FStrongVersePath& VersePath);
+
+	// Returns this object's Verse path, or an invalid handle if it has no addressable Verse path.
+	COREUOBJECT_API UE::Core::FWeakVersePath GetWeakVersePath() const;
+
+	// Returns this object's VersePathRegistry handle, or FPathHandle::Null if it has no addressable Verse path. Resolved
+	// on demand from the stored blob index via the payload and the registry.
+	COREUOBJECT_API UE::VersePathRegistry::FPathHandle GetVersePathHandle() const;
+
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
 
@@ -302,6 +315,9 @@ public:
 	UPROPERTY()
 	FString PackageRelativeVersePath;
 
+	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
+	Verse::FVersePathData VersePathData;
+
 	//~ This map is technically wrong since the FName is caseless...
 	UPROPERTY()
 	TMap<FName, FName> DisplayNameToUENameFunctionMap;
@@ -374,9 +390,9 @@ public:
 	AUTORTFM_DISABLE COREUOBJECT_API static Verse::VValue PeekField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
 
 	AUTORTFM_DISABLE COREUOBJECT_API static void VisitMembers(Verse::FAllocationContext, UObject* Object, Verse::FDebuggerVisitor& Visitor);
+#endif
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-#endif
 
 	/**
 	 * Renames default sub-objects on a CDO so that they're unique (named after properties they are assigned to)

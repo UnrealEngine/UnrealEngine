@@ -1,0 +1,18 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Validates scoped access specifiers: a class scoped to a module records EVerseAccessLevel::Scoped plus the exact scope
+# path set in the registry.
+
+incremental_compilation
+{
+    vpackage(P0, /A, ?Scope:=InternalUser):
+        snippet:
+            ScopeModule := module:
+                Helper<public>():int = 0
+            ScopedClass<scoped{ScopeModule}> := class<concrete>{}
+    build_packages{}
+    expected_rebuild_set := array{ "P0" }
+
+    assert_access_specifier{"/A/ScopedClass", scoped, array{ "/A/ScopeModule" }}
+    expected_path_handles := array{ "/A/ScopedClass" }
+}

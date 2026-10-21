@@ -6,11 +6,13 @@
 
 #include "Misc/StructBuilder.h"
 #include "Templates/TypeCompatibleBytes.h"
+#include "Verse/VersePathRegistry.h"
 #include "VVMBytecode.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMRegisterName.h"
 #include "VVMType.h"
 #include "VVMUniqueString.h"
+#include "VVMVersePathData.h"
 #include "VVMWriteBarrier.h"
 
 namespace Verse
@@ -59,9 +61,8 @@ struct AUTORTFM_DISABLE VProcedure : VCell
 	// Used by the debugger when showing stack frames
 	TWriteBarrier<VUniqueString> Name;
 
-	// UVersePathRegistryPayload UObject this procedure owns to keep the VersePathRegistry paths for this verse package registered.
-	// Once all referers from this package are GC'd the payload object will implicitly unregister the payload paths from the path registry.
-	TWriteBarrier<VValue> PathRegistryPayload;
+	// This object's Verse path and associated UVersePathRegistryPayload maintaining the path's lifetime
+	FVersePathData VersePathData;
 
 	// TODO: Replace this with 'VersePath' and implement 'can Verse path A access Verse path B'
 	bool bCanAccessEpicInternal = false;

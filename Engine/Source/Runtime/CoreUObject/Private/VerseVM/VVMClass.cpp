@@ -6,6 +6,7 @@
 
 #include "AutoRTFM.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/VersePath.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GarbageCollectionSchema.h"
@@ -15,6 +16,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -195,6 +197,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Blocks, TEXT("Blocks"));
 	Visitor.Visit(NativeConstructorEmergentType, TEXT("NativeConstructorEmergentType"));
+	VersePathData.VisitReferences(Visitor);
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
 	FCellUniqueLock Lock(Mutex);
@@ -225,6 +228,7 @@ void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Blocks, TEXT("Blocks"));
+	VersePathData.Serialize(Visitor);
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 }
 
@@ -305,6 +309,9 @@ VClass::VClass(
 			CurrentEntry.Value.Set(Context, VFunction::NewUnbound(Context, CurrentEntry.Value.Get(), ClassScope));
 		}
 	}
+
+	// Adopt the Verse path data stamped onto the class body constructor procedure. That Verse path data is for this class's path.
+	VersePathData = InConstructor.VersePathData;
 }
 
 VClass::VClass(FAllocationContext Context, int32 InNumInherited)

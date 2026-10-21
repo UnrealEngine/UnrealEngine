@@ -71,6 +71,10 @@
 #include "VerseTestScriptCmd.serialization_version.gen.h"
 #if WITH_VERSE_BPVM
 #include "ScriptDisassembler.h"
+#include "Verse/VersePathRegistry.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseFunction.h"
+#include "UObject/UObjectIterator.h"
 #else // !WITH_VERSE_BPVM
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TestSamplingProfiler.h"
@@ -3221,12 +3225,12 @@ struct FBuildPackagesOptions
     bool bSimulateProcessRestart = false;
 };
 
-// Reads FNames from an array{"a", "b", ...} macro node's string-literal elements (order preserved)
+// Reads strings from an array{"a", "b", ...} macro node's string-literal elements (order preserved)
 AUTORTFM_DISABLE bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArrayMacro,
                                               const char* FieldDesc,
                                               const uLang::SBuildContext& BuildContext,
                                               const Verse::Vst::Node& ErrorLocus,
-                                              ::TArray<FName>& OutNames)
+                                              ::TArray<FString>& OutStrings)
 {
     const Verse::Vst::Node* Cursor = &MaybeArrayMacro;
     while (Cursor && !IsMacroIdentifier(*Cursor, "array") && Cursor->GetChildCount() == 1)
@@ -3254,7 +3258,7 @@ AUTORTFM_DISABLE bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArray
                     uLang::CUTF8String("`%s` entries must be string literals.", FieldDesc), BuildContext, *Elem);
                 return false;
             }
-            OutNames.Add(FULangConversionUtils::ULangStrToFName(Lit->GetSourceText()));
+            OutStrings.Add(FULangConversionUtils::ULangStrToFString(Lit->GetSourceText()));
         }
     }
     return true;
@@ -3612,12 +3616,15 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
 
 // Confirms which packages were compiled based on the Scope's LastOutcomes. Reports a diagnostic on mismatch.
 AUTORTFM_DISABLE void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
-                                              const ::TArray<FName>& ExpectedNames,
+                                              const ::TArray<FString>& ExpectedNames,
                                               const uLang::SBuildContext& BuildContext,
                                               const Verse::Vst::Node& ErrorLocus)
 {
     ::TSet<FName> ExpectedRebuildSet;
-    ExpectedRebuildSet.Append(ExpectedNames);
+    for (const FString& ExpectedName : ExpectedNames)
+    {
+        ExpectedRebuildSet.Emplace(ExpectedName);
+    }
 
     bool bMatched = true;
     CUTF8StringBuilder MismatchBuilder;
@@ -3662,7 +3669,7 @@ AUTORTFM_DISABLE void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
 // whether they came from compiling a package or from the cache of one that was skipped. Compares sets:
 // auto-qualification compiles a package's source twice, so a code can legitimately arrive more than once.
 AUTORTFM_DISABLE void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
-                                               const ::TArray<FName>& ExpectedCodes,
+                                               const ::TArray<FString>& ExpectedCodes,
                                                const uLang::SBuildContext& BuildContext,
                                                const Verse::Vst::Node& ErrorLocus)
 {
@@ -3695,9 +3702,8 @@ AUTORTFM_DISABLE void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
 
     ::TArray<uint16> Expected;
     Expected.Reserve(ExpectedCodes.Num());
-    for (const FName& ExpectedCode : ExpectedCodes)
+    for (const FString& CodeString : ExpectedCodes)
     {
-        const FString CodeString = ExpectedCode.ToString();
         // Digits only and in range: `IsNumeric` accepts signs and decimal points, and a value above
         // MAX_uint16 would silently wrap to a code the test author never wrote.
         const bool bIsDigits = !CodeString.IsEmpty() && CodeString.FindLastCharByPredicate([](TCHAR Char) {
@@ -3710,10 +3716,10 @@ AUTORTFM_DISABLE void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrToolchain_Injection,
                               uLang::CUTF8String("`%s` entries must be diagnostic reference codes in "
-                                                 "0..%u, e.g. \"2009\"; got \"%s\".",
+                                                 "0..%u, e.g. \"2009\"; got \"%ls\".",
                                                  FieldName,
                                                  static_cast<unsigned>(MAX_uint16),
-                                                 FULangConversionUtils::FStringToULangStr(CodeString).AsCString())),
+                                                 *CodeString)),
                 SGlitchLocus(&ErrorLocus));
             return;
         }
@@ -3738,7 +3744,7 @@ AUTORTFM_DISABLE void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
 
 // Confirms the last build's statistics against `"<name>=<count>"` entries. Only the named fields are asserted.
 AUTORTFM_DISABLE void CheckExpectedStatistics(const FIncrementalScope& Scope,
-                                              const ::TArray<FName>& ExpectedEntries,
+                                              const ::TArray<FString>& ExpectedEntries,
                                               const uLang::SBuildContext& BuildContext,
                                               const Verse::Vst::Node& ErrorLocus)
 {
@@ -3761,9 +3767,8 @@ AUTORTFM_DISABLE void CheckExpectedStatistics(const FIncrementalScope& Scope,
     };
 
     CUTF8StringBuilder MismatchBuilder;
-    for (const FName& ExpectedEntry : ExpectedEntries)
+    for (const FString& EntryString : ExpectedEntries)
     {
-        const FString EntryString = ExpectedEntry.ToString();
         FString FieldPart;
         FString CountPart;
         if (!EntryString.Split(TEXT("="), &FieldPart, &CountPart))
@@ -3834,8 +3839,8 @@ AUTORTFM_DISABLE void CheckExpectedStatistics(const FIncrementalScope& Scope,
 // accessor the cook and analytics paths read through is covered too.
 // A named package absent from that build is a test-authoring error. Reports on mismatch.
 AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& Scope,
-                                                      const ::TArray<FName>& TargetPackages,
-                                                      const ::TArray<FName>& ExpectedPaths,
+                                                      const ::TArray<FString>& TargetPackages,
+                                                      const ::TArray<FString>& ExpectedPaths,
                                                       const uLang::SBuildContext& BuildContext,
                                                       const Verse::Vst::Node& ErrorLocus)
 {
@@ -3877,9 +3882,8 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
     }
 
     ::TArray<FName> ActualWeakMaps;
-    for (const FName TargetPackage : TargetPackages)
+    for (const FString& TargetName : TargetPackages)
     {
-        const FString TargetName = TargetPackage.ToString();
         const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
             [&TargetName](const FVersePackageContainer& Pkg) { return Pkg.Name == TargetName; });
         if (!bInProject)
@@ -3888,8 +3892,8 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(
                     EDiagnostic::ErrToolchain_Injection,
-                    uLang::CUTF8String("`expected_persistent_weak_maps`: package `%s` was not built in this scope.",
-                                       FULangConversionUtils::FNameToULangStr(TargetPackage).AsCString())),
+                    uLang::CUTF8String("`expected_persistent_weak_maps`: package `%ls` was not built in this scope.",
+                                       *TargetName)),
                 SGlitchLocus(&ErrorLocus));
             return;
         }
@@ -3900,8 +3904,9 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
         }
     }
 
-    const ::TArray<FString> Expected = SortedPaths(ExpectedPaths);
-    const ::TArray<FString> Actual = SortedPaths(MoveTemp(ActualWeakMaps));
+    ::TArray<FString> Expected = ExpectedPaths;
+    Expected.Sort();
+    ::TArray<FString> Actual = SortedPaths(MoveTemp(ActualWeakMaps));
     if (Expected != Actual)
     {
         ++GState.NumErrors;
@@ -3919,8 +3924,8 @@ AUTORTFM_DISABLE void CheckExpectedPersistentWeakMaps(const FIncrementalScope& S
 // Confirms the union of the used-asset dependencies of the named package(s) against the expected asset-path set.
 // A named package absent from that build is a test-authoring error. Reports on mismatch.
 AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
-                                              const ::TArray<FName>& TargetPackages,
-                                              const ::TArray<FName>& ExpectedAssetPaths,
+                                              const ::TArray<FString>& TargetPackages,
+                                              const ::TArray<FString>& ExpectedAssetPaths,
                                               const uLang::SBuildContext& BuildContext,
                                               const Verse::Vst::Node& ErrorLocus)
 {
@@ -3936,9 +3941,8 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
     }
 
     ::TSet<FName> ActualUsedAssets;
-    for (const FName TargetPackage : TargetPackages)
+    for (const FString& TargetName : TargetPackages)
     {
-        const FString TargetName = TargetPackage.ToString();
         const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
             [&TargetName](const FVersePackageContainer& Pkg) { return Pkg.Name == TargetName; });
         if (!bInProject)
@@ -3946,8 +3950,8 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
             ++GState.NumErrors;
             BuildContext._Diagnostics->AppendGlitch(
                 SGlitchResult(EDiagnostic::ErrToolchain_Injection,
-                              uLang::CUTF8String("`expected_used_assets`: package `%s` was not built in this scope.",
-                                                 FULangConversionUtils::FNameToULangStr(TargetPackage).AsCString())),
+                              uLang::CUTF8String("`expected_used_assets`: package `%ls` was not built in this scope.",
+                                                 *TargetName)),
                 SGlitchLocus(&ErrorLocus));
             return;
         }
@@ -3961,7 +3965,10 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
     }
 
     ::TSet<FName> ExpectedSet;
-    ExpectedSet.Append(ExpectedAssetPaths);
+    for (const FString& ExpectedAssetPath : ExpectedAssetPaths)
+    {
+        ExpectedSet.Emplace(ExpectedAssetPath);
+    }
     bool bMatched = (ActualUsedAssets.Num() == ExpectedSet.Num());
     if (bMatched)
     {
@@ -4081,6 +4088,185 @@ RunTestPackages(FIncrementalScope& Scope, const uLang::SBuildContext& BuildConte
                                                      Assert.AssertFunctionName.AsCString())),
                     SGlitchLocus(&ErrorLocus));
             }
+        }
+    }
+}
+// Maps a Verse access-specifier identifier (e.g. "public", "scoped") to EVerseAccessLevel. Returns false if unknown.
+bool TryParseAccessLevel(const FString& Name, EVerseAccessLevel& OutLevel)
+{
+    if (Name == TEXT("public"))        { OutLevel = EVerseAccessLevel::Public;       return true; }
+    if (Name == TEXT("private"))       { OutLevel = EVerseAccessLevel::Private;      return true; }
+    if (Name == TEXT("protected"))     { OutLevel = EVerseAccessLevel::Protected;    return true; }
+    if (Name == TEXT("internal"))      { OutLevel = EVerseAccessLevel::Internal;     return true; }
+    if (Name == TEXT("epic_internal")) { OutLevel = EVerseAccessLevel::EpicInternal; return true; }
+    if (Name == TEXT("scoped"))        { OutLevel = EVerseAccessLevel::Scoped;       return true; }
+    return false;
+}
+
+// UTF-8 spelling of an access level for diagnostics. Returns a `const char*` (not a TCHAR_TO_UTF8 temporary) so it is
+// safe to pass through CUTF8String's varargs.
+const char* LexAccessLevelUtf8(EVerseAccessLevel Level)
+{
+    switch (Level)
+    {
+    case EVerseAccessLevel::Public:       return "public";
+    case EVerseAccessLevel::Private:      return "private";
+    case EVerseAccessLevel::Protected:    return "protected";
+    case EVerseAccessLevel::Internal:     return "internal";
+    case EVerseAccessLevel::EpicInternal: return "epic_internal";
+    case EVerseAccessLevel::Scoped:       return "scoped";
+    default:                              return "<unknown>";
+    }
+}
+
+// Asserts the access specifier the compiler recorded for PathStr in the registry: its read-access level, and (only when
+// LevelStr is "scoped") the exact set of scope paths granted access. Drives `assert_access_specifier`.
+AUTORTFM_DISABLE void CheckAccessSpecifier(const FString& PathStr,
+                          const FString& LevelStr,
+                          const ::TArray<FString>& ScopePaths,
+                          const uLang::SBuildContext& BuildContext,
+                          const Verse::Vst::Node& ErrorLocus)
+{
+    using namespace UE::VersePathRegistry;
+    const FVersePathRegistry& Registry = FVersePathRegistry::Get();
+
+    auto Report = [&BuildContext, &ErrorLocus](uLang::CUTF8String Message) {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection, MoveTemp(Message)), SGlitchLocus(&ErrorLocus));
+    };
+
+    EVerseAccessLevel ExpectedLevel;
+    if (!TryParseAccessLevel(LevelStr, ExpectedLevel))
+    {
+        Report(uLang::CUTF8String("`assert_access_specifier`: unknown access level \"%s\" (expected public, private, "
+                                  "protected, internal, epic_internal, or scoped).",
+                                  FULangConversionUtils::FStringToULangStr(LevelStr).AsCString()));
+        return;
+    }
+
+    const UE::Core::FStrongVersePath Path{FWideStringView(PathStr)};
+    FPathData PathData;
+    if (!Registry.TryGetPathData(Path, PathData))
+    {
+        Report(uLang::CUTF8String("`assert_access_specifier`: \"%s\" is not registered in the VersePathRegistry.",
+                                  FULangConversionUtils::FStringToULangStr(PathStr).AsCString()));
+        return;
+    }
+
+    if (PathData.ReadAccess != ExpectedLevel)
+    {
+        Report(uLang::CUTF8String("`assert_access_specifier`: \"%s\" has read access `%s`, expected `%s`.",
+                                  FULangConversionUtils::FStringToULangStr(PathStr).AsCString(),
+                                  LexAccessLevelUtf8(PathData.ReadAccess),
+                                  LexAccessLevelUtf8(ExpectedLevel)));
+        return;
+    }
+
+    if (ExpectedLevel != EVerseAccessLevel::Scoped)
+    {
+        return;
+    }
+
+    // For the scoped level, assert the exact set of scope paths the compiler recorded (order-independent). The registry
+    // stores scopes as handles, so resolve each back to its path before comparing against the expected paths.
+    if (PathData.ReadScopeAccessPaths.Num() != ScopePaths.Num())
+    {
+        Report(uLang::CUTF8String("`assert_access_specifier`: \"%s\" has %d scope path(s), expected %d.",
+                                  FULangConversionUtils::FStringToULangStr(PathStr).AsCString(),
+                                  PathData.ReadScopeAccessPaths.Num(),
+                                  ScopePaths.Num()));
+        return;
+    }
+
+    ::TArray<UE::Core::FWeakVersePath> ActualScopes;
+    for (const FPathHandle ScopeHandle : PathData.ReadScopeAccessPaths)
+    {
+        FPathData ScopeData;
+        if (Registry.TryGetPathData(ScopeHandle, ScopeData))
+        {
+            ActualScopes.Add(ScopeData.Path);
+        }
+    }
+    for (const FString& ScopePath : ScopePaths)
+    {
+        const UE::Core::FStrongVersePath ExpectedScope{FWideStringView(ScopePath)};
+        if (!ActualScopes.Contains(ExpectedScope.ToWeak()))
+        {
+            Report(uLang::CUTF8String("`assert_access_specifier`: \"%s\" scope set does not grant access to \"%s\".",
+                                      FULangConversionUtils::FStringToULangStr(PathStr).AsCString(),
+                                      FULangConversionUtils::FStringToULangStr(ScopePath).AsCString()));
+            return;
+        }
+    }
+}
+
+
+// Confirms that each listed Verse path (a class or function) is both registered in the VersePathRegistry and returned by
+// some compiled VM object's GetWeakVersePath(). This is the end-to-end check that the handle a VM object resolves maps
+// directly onto the registry entry the compiler produced for that definition.
+AUTORTFM_DISABLE void CheckExpectedPathHandles(const ::TArray<FString>& ExpectedPaths,
+                              const uLang::SBuildContext& BuildContext,
+                              const Verse::Vst::Node& ErrorLocus)
+{
+    using namespace UE::VersePathRegistry;
+    const FVersePathRegistry& Registry = FVersePathRegistry::Get();
+
+    auto ReportPathError = [&BuildContext, &ErrorLocus](uLang::CUTF8String Message) {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection, MoveTemp(Message)), SGlitchLocus(&ErrorLocus));
+    };
+
+    for (const FString& ExpectedPath : ExpectedPaths)
+    {
+        const UE::Core::FStrongVersePath Expected{FWideStringView(ExpectedPath)};
+        if (!Expected.IsValidHandle())
+        {
+            ReportPathError(uLang::CUTF8String("`expected_path_handles` entry \"%s\" is not a valid Verse path.",
+                                               FULangConversionUtils::FStringToULangStr(ExpectedPath).AsCString()));
+            continue;
+        }
+
+        FPathData PathData;
+        if (!Registry.TryGetPathData(Expected, PathData))
+        {
+            ReportPathError(uLang::CUTF8String(
+                "`expected_path_handles`: \"%s\" is not registered in the VersePathRegistry after compilation.",
+                FULangConversionUtils::FStringToULangStr(ExpectedPath).AsCString()));
+            continue;
+        }
+
+        // A matching handle plus the registry lookup above proves the VM object's GetWeakVersePath() resolves onto the
+        // same registry entry the compiler produced. Modules/data members have no VM object, so only classes and
+        // functions are valid entries here.
+        const UE::Core::FWeakVersePath ExpectedWeak = Expected.ToWeak();
+        bool bFoundHandle = false;
+        for (TObjectIterator<UVerseClass> ClassIt; ClassIt; ++ClassIt)
+        {
+            if (ClassIt->GetWeakVersePath() == ExpectedWeak)
+            {
+                bFoundHandle = true;
+                break;
+            }
+        }
+        if (!bFoundHandle)
+        {
+            for (TObjectIterator<UVerseFunction> FunctionIt; FunctionIt; ++FunctionIt)
+            {
+                if (FunctionIt->GetWeakVersePath() == ExpectedWeak)
+                {
+                    bFoundHandle = true;
+                    break;
+                }
+            }
+        }
+        if (!bFoundHandle)
+        {
+            ReportPathError(uLang::CUTF8String(
+                "`expected_path_handles`: no compiled class or function returns \"%s\" from GetWeakVersePath() "
+                "(the VM object's payload/registry path mapping is broken or the definition was not compiled).",
+                FULangConversionUtils::FStringToULangStr(ExpectedPath).AsCString()));
         }
     }
 }
@@ -5982,8 +6168,11 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ", `expected_diagnostics := array{\"2009\", ...}`"
                     ", `expected_statistics := array{\"classes=1\", ...}`"
                     ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"Mod/Global\", ...}`"
+                    ", `expected_path_handles := array{\"/Pkg/Mod/Class\", ...}`"
+                    ", `assert_access_specifier{\"/path\", <public|private|protected|internal|epic_internal|scoped>, "
+                    "?array{\"/scope\", ...}}`"
                     ", or a `test_package(Name, ?Dependencies:=(...)): <asserts>` declaration"
-                    ". Each `expected_*` runs "
+                    ". Each assertion runs "
                     "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumIncrementalCompilationCommands;
@@ -6010,18 +6199,24 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         ExpectUsedAssets,
                         ExpectDiagnostics,
                         ExpectStatistics,
-                        ExpectPersistentWeakMaps
+                        ExpectPersistentWeakMaps,
+                        ExpectPathHandles,
+                        AssertAccessSpecifier
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
                         VPackages;                      // Build: vpackages to overlay this phase
                     FBuildPackagesOptions BuildOptions; // Build
-                    ::TArray<FName> TargetPackages;     // ExpectUsedAssets: package(s) to inspect
+                    ::TArray<FString> TargetPackages;   // ExpectUsedAssets: package(s) to inspect
                     // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths;
                     // ExpectDiagnostics: diagnostic reference codes; ExpectStatistics: "<name>=<count>"
                     // ExpectPersistentWeakMaps: full Verse weak-map paths of TargetPackages
-                    ::TArray<FName> ExpectedNames;
+                    ::TArray<FString> ExpectedNames;
                     ::TArray<FPendingTestPackage> TestPackages; // Build: test_package declarations this phase
+                    // ExpectPathHandles: the Verse paths to validate. AssertAccessSpecifier: the scope paths (when scoped)
+                    ::TArray<FString> StringArgs;
+                    FString Path0;  // AssertAccessSpecifier: subject path
+                    FString Token;  // AssertAccessSpecifier: access level
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
                 ::TArray<FIncrementalStep> Steps;
@@ -6413,6 +6608,91 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (ValidateDefinition(*Child, "expected_path_handles"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_path_handles` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Macro> RhsMacro =
+                            Child->As<Verse::Vst::Definition>().GetOperandRight().As<Verse::Vst::Macro>();
+                        if (!RhsMacro || RhsMacro->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectPathHandles;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(
+                                *RhsMacro->GetChildren()[0], "expected_path_handles", BuildContext, *Child, Step.StringArgs))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
+                    if (IsMacroIdentifier(*Child, "assert_access_specifier"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`assert_access_specifier` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        // assert_access_specifier("/path", <level>, ?array{"/scope", ...})
+                        const Verse::Vst::Macro& SpecifierMacro = Child->As<Verse::Vst::Macro>();
+                        if (SpecifierMacro.GetChildCount() < 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgsClause = SpecifierMacro.GetClause(0);
+                        if (ArgsClause->GetChildCount() < 2)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> PathLit =
+                            ArgsClause->GetChildren()[0].As<Verse::Vst::StringLiteral>();
+                        const Verse::Vst::Identifier* LevelId =
+                            ArgsClause->GetChildren()[1]->AsNullable<Verse::Vst::Identifier>();
+                        if (!PathLit || !LevelId)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::AssertAccessSpecifier;
+                        Step.ErrorLocus = &*Child;
+                        Step.Path0 = FULangConversionUtils::ULangStrToFString(PathLit->GetSourceText());
+                        Step.Token = FULangConversionUtils::ULangStrToFString(LevelId->GetSourceText());
+                        if (ArgsClause->GetChildCount() >= 3
+                            && !ParseStringLiteralArray(*ArgsClause->GetChildren()[2],
+                                                                 "assert_access_specifier scopes",
+                                                                 BuildContext,
+                                                                 *Child,
+                                                                 Step.StringArgs))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
                     ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
                     bParseError = true;
                     break;
@@ -6492,6 +6772,12 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     case FIncrementalStep::EKind::ExpectPersistentWeakMaps:
                         CheckExpectedPersistentWeakMaps(
                             Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectPathHandles:
+                        CheckExpectedPathHandles(Step.StringArgs, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::AssertAccessSpecifier:
+                        CheckAccessSpecifier(Step.Path0, Step.Token, Step.StringArgs, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)
@@ -9010,7 +9296,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                      GState.NumAssertRoundtripCommands + GState.NumAssertDigestGeneratedCommands +
                      GState.NumAssertUsedAssetsCommands + GState.NumAssertPersistenceSnapshotCommands +
                      GState.NumAssertBytecodeCommands + GState.NumIncrementalCompilationCommands +
-                     GState.NumAssertFingerprintDeterminismCommands + GState.NumAssertOrRuntimeError) > 0;
+                     GState.NumAssertFingerprintDeterminismCommands +
+                     GState.NumAssertOrRuntimeError) > 0;
                 if (!DidRunAnyAsserts)
                 {
                     AlwaysLog("*** Warning: test had zero asserts in it ***");

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Containers/VersePath.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/TransactionCommon.h"
 #include "UObject/FastReferenceCollector.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "ISolarisIde.h"
@@ -26,6 +28,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/PropertyTag.h"
 #include "UObject/VerseValueProperty.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFunction.h"
@@ -516,6 +519,121 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_TRUE(bWasCompileSuccessful);
 			return;
 		}
+	});
+
+	// Ensure paths VersePaths work outside of cooked builds
+	Describe("VersePathRegistry compilation payloads (non-cook build)", [this]() {
+		It("stay transient and unsaveable so they cannot double-register paths", [this]() {
+			using namespace UE::VersePathRegistry;
+			int32 NumPayloads = 0;
+			for (TObjectIterator<UVersePathRegistryPayload> PayloadIt; PayloadIt; ++PayloadIt)
+			{
+				UVersePathRegistryPayload* Payload = *PayloadIt;
+				++NumPayloads;
+				SOL_TEST_TRUE(!Payload->HasAnyFlags(RF_Standalone | RF_Public));
+				SOL_TEST_TRUE(Payload->GetOutermost() == GetTransientPackage());
+			}
+			// The VerseRuntimeTests project has source packages, so compiling it must now produce at least one payload.
+			SOL_TEST_TRUE(NumPayloads > 0);
+		});
+
+#if WITH_VERSE_BPVM
+		It("resolve GetVersePathHandle() to each class's own registered path, and only return null when the class has no Verse path", [this]() {
+			using namespace UE::VersePathRegistry;
+			FVersePathRegistry& Registry = FVersePathRegistry::Get();
+			int32 NumResolvedHandles = 0;
+			for (TObjectIterator<UVerseClass> ClassIt; ClassIt; ++ClassIt)
+			{
+				const FPathHandle Handle = ClassIt->GetVersePathHandle();
+				const UE::Core::FWeakVersePath WeakPath = ClassIt->GetWeakVersePath();
+
+				if (Handle.IsNull())
+				{
+					// A null handle is only acceptable when the class genuinely has no Verse path to resolve (e.g.
+					// native/VNI classes with no compilation payload). A class that reports a valid weak path but fails
+					// to resolve a handle is a broken half-resolution.
+					SOL_TEST_TRUE(!WeakPath.IsValidHandle());
+					continue;
+				}
+				++NumResolvedHandles;
+
+				// A resolved handle must come with a valid weak path.
+				SOL_TEST_TRUE(WeakPath.IsValidHandle());
+
+				// The payload-derived weak path must equal the class's own independently-computed Verse
+				// path, proving the stored blob index points at THIS class's path and not merely some
+				// other valid path.
+				const UE::Core::FVersePath SelfVersePath = ClassIt->GetVersePath();
+				if (SOL_TEST_TRUE(SelfVersePath.IsValid()))
+				{
+					const UE::Core::FStrongVersePath SelfPath{ FWideStringView(SelfVersePath.ToString()) };
+					SOL_TEST_TRUE(SelfPath.IsValidHandle());
+					SOL_TEST_TRUE(WeakPath == SelfPath.ToWeak());
+				}
+
+				// An independent registry lookup of the weak path must return the same handle.
+				SOL_TEST_TRUE(Registry.FindPath(WeakPath).UEOpEquals(Handle));
+
+				// The registry's data for the handle must round-trip back to the same weak path and carry
+				// a real (classified) path kind.
+				FPathData PathData;
+				if (SOL_TEST_TRUE(Registry.TryGetPathData(Handle, PathData)))
+				{
+					SOL_TEST_TRUE(PathData.Path.IsValidHandle());
+					SOL_TEST_TRUE(PathData.Path == WeakPath);
+					SOL_TEST_TRUE(PathData.Kind != EPathKind::Unknown);
+				}
+			}
+			// With payloads created outside of cook, compiled Verse classes must round-trip through the registry.
+			SOL_TEST_TRUE(NumResolvedHandles > 0);
+		});
+#endif // WITH_VERSE_BPVM
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// A VClass resolves its Verse path from the blob index stamped onto its FVersePathData at construction (plumbed in
+		// via the class-body constructor procedure). This confirms that stamped path (a) round-trips through the live
+		// registry and (b) stays in sync with the path independently derived from the class scope (AppendScopeName, via
+		// GetVersePath) -- so the stamped blob index and the scope agree, and the UObject accessors delegate to the cell.
+		It("VClass resolves a registry path that matches its scope-derived path", [this]() {
+			const UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
+			int32 NumResolved = 0;
+			for (TObjectIterator<UVerseClass> ClassIt; ClassIt; ++ClassIt)
+			{
+				Verse::VClass* Cell = ClassIt->Class.Get();
+				if (Cell == nullptr)
+				{
+					continue;
+				}
+
+				// The UObject accessors delegate to the cell in the VM config, so they must return the same path/handle.
+				const UE::Core::FWeakVersePath CellPath = Cell->GetWeakVersePath();
+				SOL_TEST_TRUE(ClassIt->GetWeakVersePath() == CellPath);
+				SOL_TEST_TRUE(ClassIt->GetVersePathHandle().UEOpEquals(Cell->GetVersePathHandle()));
+
+				const UE::VersePathRegistry::FPathHandle Handle = Cell->GetVersePathHandle();
+				if (Handle.IsNull())
+				{
+					continue;
+				}
+				++NumResolved;
+
+				// (a) The stamped path round-trips through the registry.
+				SOL_TEST_TRUE(Registry.GetPath(Handle) == CellPath);
+
+				// (b) It matches the path independently derived from the class scope, proving the stamped blob index and
+				// AppendScopeName stay in sync.
+				const UE::Core::FVersePath ScopePath = ClassIt->GetVersePath();
+				if (SOL_TEST_TRUE(ScopePath.IsValid()))
+				{
+					const UE::Core::FStrongVersePath ScopeStrong{ FWideStringView(ScopePath.ToString()) };
+					SOL_TEST_TRUE(CellPath == ScopeStrong.ToWeak());
+				}
+			}
+			// If this fires, the VM test environment registered no classes, so there is nothing to resolve here and the
+			// check belongs in a VM end-to-end harness (e.g. VerseTestScriptCmdVM) instead.
+			SOL_TEST_TRUE(NumResolved > 0);
+		});
+#endif // WITH_VERSE_VM
 	});
 
 	Describe("Instantiating script objects in native code", [this]() {

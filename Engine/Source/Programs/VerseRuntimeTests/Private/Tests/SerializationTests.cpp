@@ -12,8 +12,11 @@
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "Misc/VersePath.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "Verse/VersePathRegistry.h"
 #include "VerseRuntimeTests.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -27,7 +30,9 @@
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
@@ -1208,6 +1213,81 @@ void FVerseVMSerializationTestFixture::Define()
 					ERuntimeDiagnostic::ErrRuntime_InvalidFunctionCall};
 				check(TransactThenInvoke(Context, *FuncJson, VFunction::Args{}).IsError());
 				check(TransactThenInvoke(Context, *FuncBinary, VFunction::Args{}).IsError());
+			});
+		});
+	});
+
+	Describe("Verse path index serialization", [this]() FORCENOINLINE {
+		It("round-trips the VProcedure PathBlobIndex", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				VProcedure& Proc = SerializerTest::CreateSample<VProcedure>(Context);
+				Proc.VersePathData.PathStorage.SetBlobIndex(7);
+
+				TArray<uint8> BuffBinary = SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Proc);
+				VProcedure* ProcBinary = (VProcedure*)SerializerTest::TestSerializationIn<FBinaryArchiveFormatter>(Context, BuffBinary);
+				check(ProcBinary->VersePathData.PathStorage.GetBlobIndex() == 7);
+
+				TArray<uint8> BuffJson = SerializerTest::TestSerializationOut<FJsonArchiveOutputFormatter>(Context, &Proc);
+				VProcedure* ProcJson = (VProcedure*)SerializerTest::TestSerializationIn<FJsonArchiveInputFormatter>(Context, BuffJson);
+				check(ProcJson->VersePathData.PathStorage.GetBlobIndex() == 7);
+			});
+		});
+
+		It("round-trips the VNativeProcedure PathBlobIndex", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				VUniqueString& Name = VUniqueString::New(Context, "NativeFn");
+				VNativeProcedure& Proc = VNativeProcedure::New(Context, /*NumPositionalParameters*/ 0, /*Thunk*/ nullptr, Name);
+				Proc.VersePathData.PathStorage.SetBlobIndex(9);
+
+				TArray<uint8> BuffBinary = SerializerTest::TestSerializationOut<FBinaryArchiveFormatter>(Context, &Proc);
+				VNativeProcedure* ProcBinary = (VNativeProcedure*)SerializerTest::TestSerializationIn<FBinaryArchiveFormatter>(Context, BuffBinary);
+				check(ProcBinary->VersePathData.PathStorage.GetBlobIndex() == 9);
+
+				TArray<uint8> BuffJson = SerializerTest::TestSerializationOut<FJsonArchiveOutputFormatter>(Context, &Proc);
+				VNativeProcedure* ProcJson = (VNativeProcedure*)SerializerTest::TestSerializationIn<FJsonArchiveInputFormatter>(Context, BuffJson);
+				check(ProcJson->VersePathData.PathStorage.GetBlobIndex() == 9);
+			});
+		});
+
+		// GetVersePathHandle() resolves PathBlobIndex -> this object's Verse path (via the payload) -> a live FPathHandle
+		// in the global registry. Registering into the global registry goes through the compiler / payload-load path so positive resolution 
+		// against a live registry is covered end-to-end in VerseNativeTests. Here we cover the structural behaviour without registration. Specifically,
+		// a pathless object returns a null handle, and an object whose path isn't registered resolves to null without crashing,
+		// exercising the full ExtractUObject -> GetCommittedPath -> FindPath path for both cell and UObject carriers.
+		It("returns a null VersePath handle when the object's path is not registered", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				using namespace UE::Core;
+				using namespace UE::VersePathRegistry;
+
+				const FStrongVersePath Module("/me@fortnite.com");
+				const FStrongVersePath FunctionPath("/me@fortnite.com/Class/Function");
+
+				FRegistryBuilder Builder(TEXT("me@fortnite.com-PackageA"));
+				Builder.RegisterPath({ .Path { Module }, .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Public });
+				Builder.RegisterPath({ .Path { FunctionPath }, .Parent { Module }, .Kind = EPathKind::Function, .ReadAccess = EVerseAccessLevel::Public });
+
+				TStrongObjectPtr<UVersePathRegistryPayload> Payload(NewObject<UVersePathRegistryPayload>());
+				Payload->SetBuilder(Builder);
+				const int32 Index = Payload->GetPathIndex(FunctionPath);
+				check(Index != INDEX_NONE);
+
+				// Pathless cell (no recorded index) -> null handle.
+				check(SerializerTest::CreateSample<VProcedure>(Context).VersePathData.GetVersePathHandle().IsNull());
+
+				// Cell with an index + payload, but the path isn't registered in the global registry -> null (no crash).
+				VProcedure& Proc = SerializerTest::CreateSample<VProcedure>(Context);
+				Proc.VersePathData.PathRegistryPayload = Payload.Get();
+				Proc.VersePathData.PathStorage.SetBlobIndex(Index);
+				check(Proc.VersePathData.GetVersePathHandle().IsNull());
+
+				// UObject carrier (UVerseFunction) behaves identically.
+				TStrongObjectPtr<UVerseFunction> Func(NewObject<UVerseFunction>(GetTransientPackage()));
+				Func->VersePathData.PathRegistryPayload = Payload.Get();
+				Func->VersePathData.PathStorage.SetBlobIndex(Index);
+				check(Func->GetVersePathHandle().IsNull());
+
+				TStrongObjectPtr<UVerseFunction> Anon(NewObject<UVerseFunction>(GetTransientPackage()));
+				check(Anon->GetVersePathHandle().IsNull());
 			});
 		});
 	});

@@ -38,7 +38,8 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		FName UPackageName(Verse::Names::GetUPackagePath(Package->GetName().AsStringView()));
 		if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
 		{
-			Procedure.PathRegistryPayload.Set(Context, VValue(PathRegistryPayload));
+			// We can assign the payload here but we don't have a CFunction so we cannot assign the VersePath yet
+			Procedure.VersePathData.PathRegistryPayload = PathRegistryPayload;
 		}
 	}
 

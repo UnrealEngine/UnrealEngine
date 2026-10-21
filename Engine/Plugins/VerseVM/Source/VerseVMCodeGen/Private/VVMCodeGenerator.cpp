@@ -5133,6 +5133,18 @@ public:
 				AttributeIndices,
 				Attributes);
 			Constructor = &CodeGenerator.MakeProcedure();
+
+			// Stamp the class-body constructor procedure with the class's Verse path data. The VClass
+			// constructor adopts this, so the class resolves its path from the stamped blob index on 
+			// both creation paths(VClass::New below and NewClass interpreter op).
+			{
+				FName ClassUPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
+				if (UE::VersePathRegistry::UVersePathRegistryPayload* ClassPathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(ClassUPackageName))
+				{
+					Constructor->VersePathData.SetVersePathRegistryPayloadAndPath(ClassPathRegistryPayload, Definition.GetVersePath());
+				}
+			}
+
 			if (!CVarUObjectLeniency.GetValueOnAnyThread())
 			{
 				if (Kind == VClass::EKind::Class)
@@ -5861,6 +5873,13 @@ public:
 			VProcedure& Code = CodeGenerator.MakeProcedure();
 			Package.AddDefinition(Config.Context, ProcedurePath, Code);
 
+			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
+			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
+			if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
+			{
+				Code.VersePathData.SetVersePathRegistryPayloadAndPath(PathRegistryPayload, Function.GetVersePath());
+			}
+
 			NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, VValue(), Code));
 		}
 		else if (Function.IsNative())
@@ -5876,11 +5895,11 @@ public:
 				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
 
-			// Assign the registry payload for the procedure's package, if any (only produced when cooking)
+			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
 			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
 			if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
 			{
-				NativeProcedure.PathRegistryPayload.Set(Config.Context, VValue(PathRegistryPayload));
+				NativeProcedure.VersePathData.SetVersePathRegistryPayloadAndPath(PathRegistryPayload, Function.GetVersePath());
 			}
 
 			uint32 NumPosParams = FVmCodeGeneratorImpl::NumPositionalParams(Function);
@@ -6010,6 +6029,13 @@ public:
 			VProcedure& Code = CodeGenerator.MakeProcedure();
 			Package.AddDefinition(Config.Context, ProcedurePath, Code);
 
+			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
+			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
+			if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
+			{
+				Code.VersePathData.SetVersePathRegistryPayloadAndPath(PathRegistryPayload, Function.GetVersePath());
+			}
+
 			FunctionResult = CCodeResult(VFunction::New(Config.Context, Code, GlobalFalse()));
 		}
 		else if (Function.IsNative())
@@ -6025,11 +6051,11 @@ public:
 				FunctionName);
 			Package.AddDefinition(Config.Context, FunctionPath, NativeProcedure);
 
-			// Assign the registry payload for the procedure's package, if any (only produced when cooking)
+			// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
 			FName UPackageName(Verse::Names::GetUPackagePath(Package.GetName().AsStringView()));
 			if (UE::VersePathRegistry::UVersePathRegistryPayload* PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UPackageName))
 			{
-				NativeProcedure.PathRegistryPayload.Set(Config.Context, VValue(PathRegistryPayload));
+				NativeProcedure.VersePathData.SetVersePathRegistryPayloadAndPath(PathRegistryPayload, Function.GetVersePath());
 			}
 
 			uint32 NumPosParams = FVmCodeGeneratorImpl::NumPositionalParams(Function);

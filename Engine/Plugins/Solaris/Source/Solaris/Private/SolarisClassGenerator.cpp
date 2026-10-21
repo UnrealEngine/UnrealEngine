@@ -623,9 +623,15 @@ UFunction* FSolClassGenerator::MakeSignatureFunction(UPackage* Package, const uL
 			|  CLASS_Hidden        // Prevents the class from showing up in the editor (e.g. when choosing a base class for a new blueprint)
 			|  CLASS_HideDropDown; // Not sure how this is different from CLASS_Hidden, but it can't hurt.
 	}
-	UFunction* NewFunction = NewObject<UVerseFunction>(PackageInfo.SignatureFunctionOuter, NAME_None, RF_Public);
+	UVerseFunction* NewFunction = NewObject<UVerseFunction>(PackageInfo.SignatureFunctionOuter, NAME_None, RF_Public);
 	ULANG_ASSERTF(NewFunction->GetOwnerClass()->GetClass()->IsChildOf<UVerseClass>(), "Only UVerseClass types should contain UFunctions from Verse code.");
-	CastChecked<UVerseFunction>(NewFunction)->PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName());
+
+	// Store a reference to the payload so the package's paths are unregistered when this function is collected
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName()))
+	{
+		// Signature functions are synthetic delegate signatures with no addressable Verse path
+		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
+	}
 
 	NewFunction->FunctionFlags |= FUNC_Delegate;
 	return NewFunction;
@@ -903,6 +909,12 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 			PackageVersePath = FName(Verse::Names::Private::MangleCasedName(FPath, FPath));
 		}
 		InitOrValidate.SetValue(VerseClass->MangledPackageVersePath, PackageVersePath, TEXT("MangledPackageVersePath"));
+
+		// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
+		if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(VerseClass->GetOutermost()->GetFName()))
+		{
+			VerseClass->SetVersePathRegistryPayloadAndPath(Payload, Definition->GetVersePath());
+		}
 	}
 }
 
@@ -2081,7 +2093,12 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 				// Create Update function
 				UpdateFunction = NewObject<UVerseFunction>(TaskClass, "Update", RF_Public);
 				ULANG_ASSERTF(UpdateFunction->GetOwnerClass()->GetClass()->IsChildOf<UVerseClass>(), "Only UVerseClass types should contain UFunctions from Verse code.");
-				CastChecked<UVerseFunction>(UpdateFunction)->PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UpdateFunction->GetOutermost()->GetFName());
+				// Store a reference to the payload so the package's paths are unregistered when this function is collected
+				if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UpdateFunction->GetOutermost()->GetFName()))
+				{
+					// The task's Update method represents the coroutine's body, so give it the coroutine's Verse path.
+					CastChecked<UVerseFunction>(UpdateFunction)->SetVersePathRegistryPayloadAndPath(Payload, SemanticFunction->GetVersePath());
+				}
 
 				GetUObjectGenerator().AddBindAndLinkTask(UpdateFunction, Locus);
 				UpdateFunction->SetSuperStruct(nullptr);
@@ -2169,8 +2186,11 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 	UVerseFunction* NewFunction = NewObject<UVerseFunction>(OwningClass, NewMangledName, RF_Public);
 	ULANG_ASSERTF(NewFunction->GetOwnerClass()->GetClass()->IsChildOf<UVerseClass>(), "Only UVerseClass types should contain UFunctions from Verse code.");
 
-	// Store reference to VersePathPayload so that we may unregister our paths when the function is collected implicitly
-	NewFunction->PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName());
+	// Store reference to VersePathPayload so that we may tie the payload lifetime to this object, as well as lookup this object's registry data at runtime
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName()))
+	{
+		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, SemanticFunction->GetVersePath());
+	}
 
 	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, Locus);
 
@@ -2449,8 +2469,12 @@ UFunction* FSolClassGenerator::FindOrCreateClassFunction(UClass* UeClass, FName 
 	UFunction* ClassFunction = NewObject<UVerseFunction>(UeClass, ClassFunctionName, RF_Public);
 	ULANG_ASSERTF(ClassFunction->GetOwnerClass()->GetClass()->IsChildOf<UVerseClass>(), "Only UVerseClass types should contain UFunctions from Verse code.");
 
-	// Store reference to VersePathPayload so that we may unregister our paths when the function is collected implicitly (e.g. data-only module)
-	CastChecked<UVerseFunction>(ClassFunction)->PathRegistryPayload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(ClassFunction->GetOutermost()->GetFName());
+	// Store a reference to the payload so the package's paths are unregistered when this function is collected
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(ClassFunction->GetOutermost()->GetFName()))
+	{
+		// There's no semantic definition here, so there's no Verse path to record 
+		CastChecked<UVerseFunction>(ClassFunction)->SetVersePathRegistryPayloadAndPath(Payload, {});
+	}
 
 	ClassFunction->Next = UeClass->Children;
 	UeClass->Children = ClassFunction;
