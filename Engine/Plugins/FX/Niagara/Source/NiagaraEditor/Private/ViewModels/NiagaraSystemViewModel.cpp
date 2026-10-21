@@ -518,7 +518,7 @@ void FNiagaraSystemViewModel::SetCompileForEdit(bool bNewState)
 {
 	if (bSupportCompileForEdit && bIsCompileForEdit != bNewState)
 	{
-		check(System->GetCompileForEdit() == bIsCompileForEdit);
+		ensureMsgf(System->GetCompileForEdit() == bIsCompileForEdit, TEXT("Compile-for-edit on %s is %d but this view model expected %d; another view model drove the asset flag."), *System->GetPathName(), System->GetCompileForEdit(), bIsCompileForEdit);
 		bIsCompileForEdit = bNewState;
 
 		System->SetCompileForEdit(bNewState);
@@ -1281,7 +1281,7 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 	// we want to save without compile for edit turned on for best results, but make sure to turn in back on again after save is done
 	if (bIsOutermostSave && bSupportCompileForEdit && bIsCompileForEdit)
 	{
-		check(System->GetCompileForEdit());
+		ensureMsgf(System->GetCompileForEdit(), TEXT("Compile-for-edit on %s was turned off by another view model before this save."), *System->GetPathName());
 		System->SetCompileForEdit(false);
 		System->RequestCompile(false);
 		System->WaitForCompilationComplete(true);
@@ -1301,7 +1301,7 @@ void FNiagaraSystemViewModel::NotifyPostSave()
 	// we compile for edit again after having it turned off for PreSave. This should fetch DDC data and must not update the ChangeID
 	if (bIsOutermostSave && bSupportCompileForEdit && bIsCompileForEdit)
 	{
-		check(!System->GetCompileForEdit());
+		ensureMsgf(!System->GetCompileForEdit(), TEXT("Compile-for-edit on %s was turned back on by another view model during this save."), *System->GetPathName());
 		System->SetCompileForEdit(true);
 		System->RequestCompile(false);
 		System->WaitForCompilationComplete(true);
