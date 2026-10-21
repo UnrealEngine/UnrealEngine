@@ -173,8 +173,12 @@ namespace UnrealBuildBase
 			string? scriptsForProjectFileName, List<string>? additionalScriptsFolders, List<string>? automationProjectIncludeFilter, bool forceCompile, bool noCompile, bool useBuildRecords,
 			out bool buildSuccess, ILogger logger)
 		{
-			HashSet<FileReference> foundProjects = FindScriptModuleProjects(rulesFileType, scriptsForProjectFileName, additionalScriptsFolders, automationProjectIncludeFilter,
-				out List<DirectoryReference> baseDirectories, logger);
+			if (!TryFindScriptModuleProjects(rulesFileType, scriptsForProjectFileName, additionalScriptsFolders, automationProjectIncludeFilter,
+				out HashSet<FileReference> foundProjects, out List<DirectoryReference> baseDirectories, logger))
+			{
+				buildSuccess = false;
+				return [];
+			}
 
 			BuildFlags buildFlags = BuildFlags.None;
 			if (forceCompile)
@@ -258,7 +262,7 @@ namespace UnrealBuildBase
 		/// <param name="automationProjectIncludeFilter"></param>
 		/// <param name="protectedDirectories">Directories that cannot be deleted (including their ancestors)</param>
 		/// <param name="logger">Logger for output</param>
-		/// <returns>True if every project was evaluated and everything to be deleted was actually deleted</returns>
+		/// <returns>True if every requested project was found and evaluated, and everything to be deleted was actually deleted</returns>
 		public static bool CleanScriptModules(
 			Rules.RulesFileType rulesFileType,
 			string? scriptsForProjectFileName,
@@ -273,13 +277,17 @@ namespace UnrealBuildBase
 				return false;
 			}
 
-			HashSet<FileReference> foundProjects = FindScriptModuleProjects(
+			if (!TryFindScriptModuleProjects(
 				rulesFileType,
 				scriptsForProjectFileName,
 				additionalScriptsFolders,
 				automationProjectIncludeFilter,
+				out HashSet<FileReference> foundProjects,
 				out _,
-				logger);
+				logger))
+			{
+				return false;
+			}
 
 			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
 			// the next build deletes it.
@@ -291,8 +299,9 @@ namespace UnrealBuildBase
 		/// Finds the script module projects to build, and the base directories whose Intermediate folders hold their build
 		/// records
 		/// </summary>
-		static HashSet<FileReference> FindScriptModuleProjects(Rules.RulesFileType rulesFileType, string? scriptsForProjectFileName, List<string>? additionalScriptsFolders,
-			List<string>? automationProjectIncludeFilter, out List<DirectoryReference> baseDirectories, ILogger logger)
+		/// <returns>False if a project named by the include filter was not found</returns>
+		static bool TryFindScriptModuleProjects(Rules.RulesFileType rulesFileType, string? scriptsForProjectFileName, List<string>? additionalScriptsFolders,
+			List<string>? automationProjectIncludeFilter, out HashSet<FileReference> foundProjects, out List<DirectoryReference> baseDirectories, ILogger logger)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			List<DirectoryReference> gameDirectories = GetGameDirectories(scriptsForProjectFileName, logger);
@@ -310,17 +319,25 @@ namespace UnrealBuildBase
 			logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", baseDirectories.Count, timer.Elapsed.TotalSeconds);
 
 			timer.Restart();
-			HashSet<FileReference> foundProjects =
+			foundProjects =
 				[.. Rules.FindAllRulesSourceFiles(rulesFileType,
 				// Project scripts require source engine builds
 				gameFolders: Unreal.IsEngineInstalled() ? gameDirectories : [],
 				foreignPlugins: null, additionalSearchPaths: [.. additionalDirectories, .. gameBuildDirectories])];
+			bool foundIncludedProjects = true;
 			if (automationProjectIncludeFilter != null && automationProjectIncludeFilter.Count > 0)
 			{
 				foundProjects = [.. foundProjects.Where(x => (automationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
+
+				HashSet<string> foundProjectNames = new(foundProjects.Select(x => x.GetFileNameWithoutAnyExtensions()), StringComparer.OrdinalIgnoreCase);
+				foreach (string projectName in automationProjectIncludeFilter.Where(x => !foundProjectNames.Contains(x)))
+				{
+					logger.LogError("Script module project \"{ProjectName}\" was requested but not found", projectName);
+					foundIncludedProjects = false;
+				}
 			}
 			logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, timer.Elapsed.TotalSeconds);
-			return foundProjects;
+			return foundIncludedProjects;
 		}
 
 		/// <summary>
