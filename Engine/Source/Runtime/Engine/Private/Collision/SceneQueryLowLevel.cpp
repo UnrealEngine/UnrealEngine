@@ -97,11 +97,7 @@ void LowLevelRaycastImpl(const TAccelContainer& Container, const FVector& Start,
 	if (const typename TTraits::TAccelStructure* SolverAccelerationStructure = TTraits::GetSpatialAccelerationFromContainer(Container))
 	{
 		FGenericChaosSQAccelerator<typename TTraits::TAccelStructure::TPayload> SQAccelerator(*SolverAccelerationStructure);
-		double Time = 0.0;
-		{
-			FScopedDurationTimer Timer(Time);
-			SQAccelerator.Raycast(Start, Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
-		}
+		SQAccelerator.Raycast(Start, Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
 	}
 }
 
@@ -113,13 +109,7 @@ void LowLevelSweepImpl(const TAccelContainer& Container, const FPhysicsGeometry&
 	if (const typename TTraits::TAccelStructure* SolverAccelerationStructure = TTraits::GetSpatialAccelerationFromContainer(Container))
 	{
 		FGenericChaosSQAccelerator<typename TTraits::TAccelStructure::TPayload> SQAccelerator(*SolverAccelerationStructure);
-		{
-			double Time = 0.0;
-			{
-				FScopedDurationTimer Timer(Time);
-				SQAccelerator.Sweep(QueryGeom, StartTM, Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
-			}
-		}
+		SQAccelerator.Sweep(QueryGeom, StartTM, Dir, DeltaMag, HitBuffer, OutputFlags, CommonParams);
 	}
 }
 
@@ -131,11 +121,7 @@ void LowLevelOverlapImpl(const TAccelContainer& Container, const FPhysicsGeometr
 	if (const typename TTraits::TAccelStructure* SolverAccelerationStructure = TTraits::GetSpatialAccelerationFromContainer(Container))
 	{
 		FGenericChaosSQAccelerator<typename TTraits::TAccelStructure::TPayload> SQAccelerator(*SolverAccelerationStructure);
-		double Time = 0.0;
-		{
-			FScopedDurationTimer Timer(Time);
-			SQAccelerator.Overlap(QueryGeom, GeomPose, HitBuffer, CommonParams);
-		}
+		SQAccelerator.Overlap(QueryGeom, GeomPose, HitBuffer, CommonParams);
 	}
 }
 
