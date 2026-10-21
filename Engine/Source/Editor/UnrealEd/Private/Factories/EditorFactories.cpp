@@ -4679,8 +4679,6 @@ bool UTextureExporterGeneric::SupportsObject(UObject* Object) const
 		{
 			if ( ! Texture->Source.IsValid() )
 			{
-				// should not get here
-				check(0);
 				return false;
 			}
 
