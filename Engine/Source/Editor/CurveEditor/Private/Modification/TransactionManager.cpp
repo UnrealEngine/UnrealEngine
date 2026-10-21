@@ -13,8 +13,12 @@
 namespace UE::CurveEditor
 {
 FTransactionManager::FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor)
-	: DummyTransactionObject(NewObject<UCurveEditorTransactionObject>(GetTransientPackage(), UCurveEditorTransactionObject::StaticClass(), NAME_None, RF_Transient | RF_Transactional))
+	: DummyTransactionObject(NewObject<UCurveEditorTransactionObject>(GetTransientPackage(), UCurveEditorTransactionObject::StaticClass(), NAME_None, RF_Transient))
 {
+	// RF_Transactional is set after construction: if it were passed to NewObject while a transaction is open (e.g. Sequencer being opened
+	// as part of an undoable action), the creation would be recorded in that transaction. Undoing it would then mark the object as garbage,
+	// and GC would null DummyTransactionObject while the curve editor still uses it.
+	DummyTransactionObject->SetFlags(RF_Transactional);
 	DummyTransactionObject->OwningCurveEditor = MoveTemp(InCurveEditor);
 }
 
