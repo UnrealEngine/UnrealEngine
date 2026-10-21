@@ -615,13 +615,15 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 
 #endif // UE_MERGED_MODULES
 
-	// Do the actual loading
-	const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
+	// Do the actual loading. The memory used is only reported in a verbose log, and querying it is not cheap on every
+	// platform (on Windows, it gathers the full memory stats of the process and the system).
+	const bool bReportMemUsed = UE_LOG_ACTIVE(LogModuleManager, Verbose);
+	const uint64_t InitialMemUsed = bReportMemUsed ? FPlatformMemory::GetMemoryUsedFast() : 0;
 	{
 		TGuardValue<bool> IsLoadingDynamicLibraryGuard(bIsLoadingDynamicLibrary, true);
 		Handle = FPlatformProcess::GetDllHandle(*LibraryToLoad);
 	}
-	const uint64_t FinalMemUsed = FPlatformMemory::GetMemoryUsedFast();
+	const uint64_t FinalMemUsed = bReportMemUsed ? FPlatformMemory::GetMemoryUsedFast() : 0;
 
 #if UE_MERGED_MODULES
 
@@ -977,9 +979,10 @@ void FModuleManager::OnObjectCleanup()
 				UE::Delegates::LibraryRegistry::OnLibraryUnloaded(WriteToUtf8String<128>(LibraryAndModulesIterator.Key()));
 #endif // UE_MODULE_SAFE_DELEGATES
 
-				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
+				const bool bReportMemUsed = UE_LOG_ACTIVE(LogModuleManager, Verbose);
+				const uint64_t InitialMemUsed = bReportMemUsed ? FPlatformMemory::GetMemoryUsedFast() : 0;
 				FPlatformProcess::FreeDllHandle(*HandlePtr);
-				const uint64_t FinalMemUsed = FPlatformMemory::GetMemoryUsedFast();
+				const uint64_t FinalMemUsed = bReportMemUsed ? FPlatformMemory::GetMemoryUsedFast() : 0;
 
 				UE_LOGF(LogModuleManager, Verbose, "OnObjectCleanup: freed about %llu KB", (InitialMemUsed - FinalMemUsed) / 1024);
 				LibraryHandles.Remove(LibraryAndModulesIterator.Key());
