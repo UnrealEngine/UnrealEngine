@@ -4798,9 +4798,11 @@ static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImpor
 
 			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
 			{
-				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass))
+				const FCoreRedirectObjectName SuperTypeRedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { SuperTypeResource.TypeName, FName{}, SuperTypeResource.PackageName });
+				
+				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeRedirectedName.PackageName, EFindObjectFlags::ExactClass))
 				{
-					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeResource.TypeName, EFindObjectFlags::None);
+					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeRedirectedName.ObjectName, EFindObjectFlags::None);
 				}
 				
 				// If the type doesn't exist attempt to create a placeholder for it.
