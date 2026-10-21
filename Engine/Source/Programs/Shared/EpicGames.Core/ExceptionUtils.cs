@@ -64,6 +64,21 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Enumerates the context lines from an exception and the exceptions it wraps, innermost first
+		/// </summary>
+		/// <param name="ex">The exception to retrieve context from</param>
+		/// <returns>Sequence of context lines</returns>
+		public static IEnumerable<string> GetContextIncludingInnerExceptions(Exception ex)
+		{
+			List<Exception> exceptionStack = [];
+			for (Exception? currentEx = ex; currentEx != null; currentEx = currentEx.InnerException)
+			{
+				exceptionStack.Add(currentEx);
+			}
+			return Enumerable.Reverse(exceptionStack).SelectMany(GetContext);
+		}
+
+		/// <summary>
 		/// Formats an exception for display in the log, including additional lines of context that were attached to it.
 		/// </summary>
 		/// <param name="ex">The exception to format</param>
@@ -77,19 +92,23 @@ namespace EpicGames.Core
 				if (innerException != null)
 				{
 					errorMessage.Append(innerException.ToString());
-					foreach (string line in GetContext(innerException))
+					foreach (string line in GetContextIncludingInnerExceptions(innerException))
 					{
-						errorMessage.AppendFormat("\n  {0}", line);
+						errorMessage.Append($"\n  {line}");
 					}
+				}
+				foreach (string line in GetContext(ex))
+				{
+					errorMessage.Append($"\n{line}");
 				}
 			}
 			else
 			{
 				errorMessage.Append(ex.ToString());
-			}
-			foreach (string line in GetContext(ex))
-			{
-				errorMessage.AppendFormat("\n{0}", line);
+				foreach (string line in GetContextIncludingInnerExceptions(ex))
+				{
+					errorMessage.Append($"\n{line}");
+				}
 			}
 			return errorMessage.Replace("\r\n", "\n").ToString();
 		}
@@ -111,35 +130,46 @@ namespace EpicGames.Core
 			for (int idx = exceptionStack.Count - 1; idx >= 0; idx--)
 			{
 				Exception currentEx = exceptionStack[idx];
-				message.AppendFormat("{0}{1}: {2}\n{3}", (idx == exceptionStack.Count - 1) ? "" : "Wrapped by ", currentEx.GetType().Name, currentEx.Message, currentEx.StackTrace);
-
-				if (currentEx.Data.Count > 0)
+				if (idx < exceptionStack.Count - 1)
 				{
-					foreach (object? key in currentEx.Data.Keys)
+					message.Append("\nWrapped by ");
+				}
+				message.Append($"{currentEx.GetType().Name}: {currentEx.Message}");
+
+				if (!String.IsNullOrEmpty(currentEx.StackTrace))
+				{
+					message.Append($"\n{currentEx.StackTrace}");
+				}
+
+				foreach (string line in GetContext(currentEx))
+				{
+					message.Append($"\n{line}");
+				}
+
+				foreach (object? key in currentEx.Data.Keys)
+				{
+					if (key == null || ContextEntryName.Equals(key))
 					{
-						if (key == null)
-						{
-							continue;
-						}
-
-						object? value = currentEx.Data[key];
-						if (value == null)
-						{
-							continue;
-						}
-
-						string valueString;
-						if (value is List<string> valueList)
-						{
-							valueString = String.Format("({0})", String.Join(", ", valueList.Select(x => String.Format("\"{0}\"", x))));
-						}
-						else
-						{
-							valueString = value.ToString() ?? String.Empty;
-						}
-
-						message.AppendFormat("   data: {0} = {1}", key, valueString);
+						continue;
 					}
+
+					object? value = currentEx.Data[key];
+					if (value == null)
+					{
+						continue;
+					}
+
+					string valueString;
+					if (value is List<string> valueList)
+					{
+						valueString = $"({String.Join(", ", valueList.Select(x => $"\"{x}\""))})";
+					}
+					else
+					{
+						valueString = value.ToString() ?? String.Empty;
+					}
+
+					message.Append($"\n   data: {key} = {valueString}");
 				}
 			}
 			return message.Replace("\r\n", "\n").ToString();

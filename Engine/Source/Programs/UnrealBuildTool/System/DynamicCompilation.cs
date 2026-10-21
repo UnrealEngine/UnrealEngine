@@ -199,14 +199,9 @@ namespace UnrealBuildTool
 			{
 				return FileReference.Open(location, FileMode.Create);
 			}
-			catch (IOException ex)
+			catch (IOException ex) when (ExceptionUtils.GetContext(ex).Any())
 			{
-				string? lockInfo = FileUtils.GetFileLockInfo(location.FullName);
-				if (lockInfo == null)
-				{
-					throw;
-				}
-				throw new BuildLogEventException(ex, "{File} is out of date but cannot be overwritten because it is in use. Wait for the processes using it to exit and try again.\n{LockInfo}", location, lockInfo);
+				throw new BuildLogEventException(ex, "{File} is out of date but cannot be overwritten because it is in use. Wait for the processes using it to exit and try again.", location);
 			}
 		}
 

@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -54,8 +56,25 @@ namespace UnrealBuildBase
 		/// <inheritdoc/>
 		public override void LogException(ILogger logger)
 		{
-			logger.Log(Event.Level, Event.Id, Event, this, (s, e) => s.ToString());
+			LogEvent logEvent = GetEventWithContext();
+			logger.Log(logEvent.Level, logEvent.Id, logEvent, this, (s, e) => s.ToString());
 			logger.LogDebug(Event.Id, this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
+		}
+
+		/// <summary>
+		/// Gets the event with the context attached to this exception and the exceptions it wraps appended to its message
+		/// </summary>
+		protected LogEvent GetEventWithContext()
+		{
+			string context = String.Join('\n', ExceptionUtils.GetContextIncludingInnerExceptions(this));
+			if (context.Length == 0)
+			{
+				return Event;
+			}
+
+			string? format = (Event.Format == null) ? null : $"{Event.Format}\n{{ExceptionContext}}";
+			IEnumerable<KeyValuePair<string, object?>> properties = (Event.Properties ?? []).Append(KeyValuePair.Create<string, object?>("ExceptionContext", context));
+			return new LogEvent(Event.Time, Event.Frame, Event.Level, Event.Id, Event.LineIndex, Event.LineCount, $"{Event.Message}\n{context}", format, properties, Event.Exception);
 		}
 	}
 }

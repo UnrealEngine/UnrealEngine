@@ -109,7 +109,8 @@ namespace UnrealBuildBase
 		{
 			if (_hasMessage)
 			{
-				logger.Log(Event.Level, Event.Id, Event, this, (s, e) => s.ToString());
+				LogEvent logEvent = GetEventWithContext();
+				logger.Log(logEvent.Level, logEvent.Id, logEvent, this, (s, e) => s.ToString());
 			}
 			logger.LogDebug(Event.Id, this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
 		}
