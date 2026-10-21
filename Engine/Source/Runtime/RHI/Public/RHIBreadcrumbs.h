@@ -186,6 +186,9 @@ namespace UE::RHI::GPUProfiler
 		virtual void TraceBeginGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
 		virtual void TraceEndGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
 
+		// Allocates an unparented copy with the same name, values and GPU stat.
+		virtual FRHIBreadcrumbNode* Copy(FRHIBreadcrumbAllocator& Allocator) const = 0;
+
 		inline void TraceBeginCPU() const;
 		inline void TraceEndCPU() const;
 
@@ -242,6 +245,8 @@ namespace UE::RHI::GPUProfiler
 		// Constructor for the sentinel value
 		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data);
 		friend struct FRHIBreadcrumbList;
+
+		static inline void* AllocMemory(FRHIBreadcrumbAllocator& Allocator, SIZE_T Size, SIZE_T Alignment);
 	};
 
 	// Typedef for backwards compatibility. The FRHIBreadcrumb and FRHIBreadcrumbNode have been merged into one type.
@@ -280,6 +285,11 @@ namespace UE::RHI::GPUProfiler
 		bool bVisited = false;
 	#endif
 	};
+
+	inline void* FRHIBreadcrumbNode::AllocMemory(FRHIBreadcrumbAllocator& Allocator, SIZE_T Size, SIZE_T Alignment)
+	{
+		return Allocator.Inner.Alloc(Size, Alignment);
+	}
 
 	inline void FRHIBreadcrumbAllocatorArray::AddUnique(FRHIBreadcrumbAllocator* Allocator)
 	{
@@ -1159,7 +1169,27 @@ namespace UE::RHI::GPUProfiler
 				}
 			}
 
+			virtual FRHIBreadcrumbNode* Copy(FRHIBreadcrumbAllocator& InAllocator) const override
+			{
+				void* Addr = AllocMemory(InAllocator, sizeof(TRHIBreadcrumb), alignof(TRHIBreadcrumb));
+				return new (Addr) TRHIBreadcrumb(InAllocator, *this);
+			}
+
 		private:
+			TRHIBreadcrumb(FRHIBreadcrumbAllocator& InAllocator, TRHIBreadcrumb const& Source)
+				: FRHIBreadcrumbNode(Source.Desc, InAllocator)
+				, TDesc::TValuesTuple(static_cast<typename TDesc::TValuesTuple const&>(Source))
+				, Desc(Source.Desc)
+			{
+#if HAS_GPU_STATS
+				GPUStat = Source.GPUStat;
+#endif
+#if RHI_BREADCRUMBS_EMIT_CPU
+				TraceCpuSpecId = Source.TraceCpuSpecId;
+				TraceCpuMetadataId = Source.TraceCpuMetadataId;
+#endif
+			}
+
 			// Constructor for the sentinel value
 			TRHIBreadcrumb(TDesc const& Desc)
 				: FRHIBreadcrumbNode(Desc)
