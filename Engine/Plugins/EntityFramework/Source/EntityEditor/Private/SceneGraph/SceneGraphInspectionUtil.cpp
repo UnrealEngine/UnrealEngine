@@ -19,6 +19,7 @@
 #include "MeshEntityComponent.h"
 #include "Misc/NotNull.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphEditorUtil.h"
@@ -415,61 +416,33 @@ namespace UE::SceneGraphInspection
 	}
 
 	/**
-	 * The segment one node contributes to a readable property path. A node ID is not a path: for a property it is the
-	 * property name followed by the type-name nodes (FOverriddenPropertyNodeID's FProperty constructor), and for an
-	 * array element or an object map key it is "ID_<index>" with the object itself kept alongside. Take the property
-	 * name for the first and the object's name for the second.
+	 * The caller-facing path of a property: property names joined by dots, and a container element as its exported text,
+	 * the same text the override system keys a map element by. An element is only ever the last segment.
 	 */
-	static FString GetOverrideNodeSegment(const FOverriddenPropertyNodeID& InNodeID)
+	static FString BuildOverridePath(const FPropertyVisitorPath& Path, const FString& ElementText)
 	{
-		if (const UObject* Object = InNodeID.GetObject())
+		TStringBuilder<256> Builder;
+		const int32 Num = Path.Num();
+		for (int32 Index = 0; Index < Num; ++Index)
 		{
-			return Object->GetName();
-		}
-
-		const TArray<FName>& Names = InNodeID.GetPath().GetNames();
-		return Names.IsEmpty() ? FString() : Names[0].ToString();
-	}
-
-	/**
-	 * Every node under InNode that records an operation, in tree order, each with the path from the object's root.
-	 * Sub-nodes are keyed by their own ID alone and never by the parent's, so the ancestor chain has to be carried down
-	 * for a path to exist at all.
-	 *
-	 * A node whose operation only says "something below me changed" is still listed -- it names the property a reader
-	 * would open -- but is marked bIntermediate, so a count of overridden properties does not charge one changed leaf
-	 * to every ancestor above it.
-	 */
-	static void CollectOverrideNodes(const FOverriddenPropertyNode& InNode, UObject* InObject, const FString& InPrefix,
-		TArray<FSceneGraphOverrideEntry>& OutEntries)
-	{
-		for (const FOverriddenPropertyNode& SubNode : InNode.GetSubPropertyNodes())
-		{
-			const FString Segment = GetOverrideNodeSegment(SubNode.GetNodeID());
-			const FString Path = InPrefix.IsEmpty() ? Segment : InPrefix + TEXT(".") + Segment;
-
-			int32 EntryIndex = INDEX_NONE;
-			if (const TOptional<ESceneGraphOverrideOperation> Operation = ToSceneGraphOverrideOperation(SubNode.GetOperation()))
+			const FPropertyVisitorInfo& Info = Path.GetPath()[Index];
+			switch (Info.PropertyInfo)
 			{
-				EntryIndex = OutEntries.Num();
-
-				FSceneGraphOverrideEntry& Entry = OutEntries.AddDefaulted_GetRef();
-				Entry.Object = InObject;
-				Entry.PropertyPath = Path;
-				Entry.Operation = Operation.GetValue();
-				// The node id carries the element itself for an object array or map, which is the added or removed object.
-				Entry.SubObject = const_cast<UObject*>(SubNode.GetNodeID().GetObject());
-			}
-
-			CollectOverrideNodes(SubNode, InObject, Path, OutEntries);
-
-			// Anything the recursion added sits below this node, which makes this node an ancestor of a change rather
-			// than the change itself. Index rather than reference: the recursion reallocates OutEntries.
-			if (EntryIndex != INDEX_NONE)
-			{
-				OutEntries[EntryIndex].bIntermediate = OutEntries.Num() > EntryIndex + 1;
+			case EPropertyVisitorInfoType::None:
+			case EPropertyVisitorInfoType::StaticArrayIndex:
+				if (Builder.Len() > 0)
+				{
+					Builder.Append(TEXT("."));
+				}
+				Builder.Append(Info.Property->GetName());
+				break;
+			default:
+				Builder.Append(TEXT("."));
+				Builder.Append(ElementText);
+				break;
 			}
 		}
+		return Builder.ToString();
 	}
 
 	bool IsSerializationBookkeeping(const ESceneGraphOverrideOperation Operation)
@@ -488,20 +461,6 @@ namespace UE::SceneGraphInspection
 		return Count;
 	}
 
-	void ResolveTopLevelProperty(FSceneGraphOverrideEntry& Entry)
-	{
-		if (!Entry.PropertyPath.Split(TEXT("."), &Entry.TopLevelProperty, nullptr))
-		{
-			Entry.TopLevelProperty = Entry.PropertyPath;
-		}
-		const FProperty* Property = Entry.Object ? Entry.Object->GetClass()->FindPropertyByName(FName(*Entry.TopLevelProperty)) : nullptr;
-		if (Property == nullptr)
-		{
-			return;
-		}
-		SetTopLevelProperty(Entry, *Property);
-	}
-
 	void SetTopLevelProperty(FSceneGraphOverrideEntry& Entry, const FProperty& Property)
 	{
 		Entry.bTopLevelPropertyResolved = true;
@@ -512,8 +471,6 @@ namespace UE::SceneGraphInspection
 		Entry.bTopLevelAlwaysOverridden = Property.HasAnyPropertyFlags(CPF_ExperimentalAlwaysOverriden);
 	}
 
-	// Overrides are collected even when the caller did not request the lists, so leaf-operation counts stay available;
-	// the caller drops the list afterwards. Per-property effective operations are queried separately, including root Replace.
 	void DescribeOverrides(UObject* InObject, FString& OutState, TArray<FSceneGraphOverrideEntry>& OutEntries)
 	{
 		FOverridableManager* Manager = FOverridableManager::TryGet();
@@ -524,15 +481,66 @@ namespace UE::SceneGraphInspection
 		}
 
 		OutState = OverriddenStateToString(Manager->GetOverriddenState(InObject));
-
-		if (const FOverriddenPropertySet* OverriddenProperties = Manager->GetOverriddenProperties(InObject))
+		if (Manager->GetOverriddenProperties(InObject) == nullptr)
 		{
-			const int32 Begin = OutEntries.Num();
-			CollectOverrideNodes(OverriddenProperties->GetRootOverriddenPropertyNode(), InObject, FString(), OutEntries);
-			for (int32 Index = Begin; Index < OutEntries.Num(); ++Index)
+			return;
+		}
+
+		const int32 Begin = OutEntries.Num();
+		InObject->GetClass()->Visit(InObject, [Manager, InObject, &OutEntries](const FPropertyVisitorContext& Context)
+		{
+			const FPropertyVisitorInfo& Info = Context.Path.Top();
+			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Info.Property);
+
+			// A static array is one node and a map pair is keyed by its key, so these callbacks would repeat a node already visited.
+			if ((Info.PropertyInfo == EPropertyVisitorInfoType::StaticArrayIndex && Info.Index > 0) || Info.PropertyInfo == EPropertyVisitorInfoType::MapValue)
 			{
-				ResolveTopLevelProperty(OutEntries[Index]);
+				return EPropertyVisitorControlFlow::StepOver;
 			}
+
+			// Only a path ending on a recorded node is an override. The manager also answers Replace for an always-overridden
+			// property that has no node, and answers the parent's operation as inherited below a Replace; neither is listed.
+			bool bInherited = false;
+			const FOverriddenPropertyNode* EndNode = nullptr;
+			Manager->GetOverriddenPropertyOperation(InObject, Context.Path, &bInherited, &EndNode);
+			if (bInherited || EndNode == nullptr)
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			const EOverriddenPropertyOperation Recorded = EndNode->GetOperation();
+			const TOptional<ESceneGraphOverrideOperation> Operation = ToSceneGraphOverrideOperation(Recorded);
+			if (!Operation.IsSet())
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			const bool bContainerElement = Info.PropertyInfo != EPropertyVisitorInfoType::None && Info.PropertyInfo != EPropertyVisitorInfoType::StaticArrayIndex;
+			FString ElementText;
+			if (bContainerElement)
+			{
+				Info.Property->ExportTextItem_Direct(ElementText, Context.Data.PropertyData, /*DefaultValue*/ nullptr, /*Parent*/ nullptr, PPF_None);
+			}
+			UObject* ElementObject = ObjectProperty && bContainerElement ? ObjectProperty->GetObjectPropertyValue(Context.Data.PropertyData) : nullptr;
+
+			FSceneGraphOverrideEntry& Entry = OutEntries.AddDefaulted_GetRef();
+			Entry.Object = InObject;
+			Entry.PropertyPath = BuildOverridePath(Context.Path, ElementText);
+			Entry.Operation = Operation.GetValue();
+			Entry.SubObject = ElementObject;
+			const FProperty& TopLevel = *Context.Path.GetPath()[0].Property;
+			Entry.TopLevelProperty = TopLevel.GetName();
+			SetTopLevelProperty(Entry, TopLevel);
+
+			// Nothing below a Replace, another object or a container element is listed, so an element is always the last segment.
+			const bool bDescend = !ObjectProperty && !bContainerElement && Recorded != EOverriddenPropertyOperation::Replace;
+			return bDescend ? EPropertyVisitorControlFlow::StepInto : EPropertyVisitorControlFlow::StepOver;
+		});
+
+		// The visit is depth-first, so an entry's listed descendants follow it directly. An entry with none is the change
+		// itself, whatever the recorded node holds below it, which keeps the leaf count equal to the entries a caller can see.
+		for (int32 Index = Begin; Index < OutEntries.Num(); ++Index)
+		{
+			OutEntries[Index].bIntermediate = Index + 1 < OutEntries.Num() && OutEntries[Index + 1].PropertyPath.StartsWith(OutEntries[Index].PropertyPath + TEXT("."));
 		}
 	}
 

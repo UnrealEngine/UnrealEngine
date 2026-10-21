@@ -1303,6 +1303,197 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			ExpectRaise(TEXT("is not the root entity of a prefab instance"), [this, Entity]() { Subsystem->GetPrefabOverrides(Entity); });
 		});
 	});
+
+	Describe(TEXT("DescribeWorld"), [this]()
+	{
+		It(TEXT("Reports an entity added to a placed instance as an Add under the entities property, naming the added entity"), [this]()
+		{
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
+			ExpectNoException();
+			if (!Prefab.Prefab || !Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Prefab.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+			// Deleting the instance takes the added child with it.
+			UBaseEntity* Added = PlaceScratchEntity(verse::entity::StaticClass(), Instance);
+			ExpectNoException();
+			if (!Added)
+			{
+				return;
+			}
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Instance]() { Tree = Subsystem->DescribeWorld(Instance, /*MaxDepth=*/ 0); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance root is described"), Tree.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphEntityDescription& Root = Tree.Entities[0];
+			const FString EntitiesProperty = verse::entity::GetOwnedEntitiesPropertyFName().ToString();
+			const FSceneGraphOverrideEntry* AddEntry = Root.Overrides.FindByPredicate([Added](const FSceneGraphOverrideEntry& Entry) { return Entry.SubObject == Added; });
+			if (!TestNotNull(TEXT("The added entity is reported"), AddEntry))
+			{
+				return;
+			}
+			TestEqual(TEXT("The entry is an Add"), AddEntry->Operation, ESceneGraphOverrideOperation::Add);
+			TestFalse(TEXT("The Add is the change itself"), AddEntry->bIntermediate);
+			TestEqual(TEXT("The entry is pathed under the entities property by the entity's exported reference"), AddEntry->PropertyPath, EntitiesProperty + TEXT(".") + FObjectPropertyBase::GetExportPath(Added));
+			TestEqual(TEXT("The top-level property is the entities property"), AddEntry->TopLevelProperty, EntitiesProperty);
+			TestTrue(TEXT("The entities property itself is intermediate"), Root.Overrides.ContainsByPredicate(
+				[&EntitiesProperty](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == EntitiesProperty && Entry.bIntermediate; }));
+			// The override system never records a node for an always-overridden property, so none may be reported as a change.
+			const FString AlwaysOverriddenProperty = verse::entity::GetSaveOwnedEntitiesAsExternalFilesFName().ToString();
+			TestFalse(TEXT("An always-overridden property without a recorded change is not listed"), Root.Overrides.ContainsByPredicate(
+				[&AlwaysOverriddenProperty](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == AlwaysOverriddenProperty; }));
+		});
+
+		It(TEXT("Keeps entries on their own object and does not list a removed component"), [this]()
+		{
+			const FStructProperty* StructProperty = nullptr;
+			const FProperty* MemberProperty = nullptr;
+			UClass* ComponentClass = FindComponentClassWithEditableStructMember(StructProperty, MemberProperty);
+			ExpectNoException();
+			if (!TestNotNull(TEXT("The text display component has an editable struct member"), ComponentClass))
+			{
+				return;
+			}
+
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab || !Created.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphPrefabInfo Prefab;
+			RaisedErrors->CaptureErrorsIn([this, &Created, &Prefab, ComponentClass]()
+			{
+				Subsystem->AddComponent(Created.RootEntity, ComponentClass);
+				Subsystem->ApplyPrefabEdits(Created.Prefab);
+				Prefab = Subsystem->GetPrefab(Created.Prefab);
+			});
+			ExpectNoException();
+			if (!Prefab.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Prefab.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+			TArray<FSceneGraphEntityComponentInfo> Components;
+			RaisedErrors->CaptureErrorsIn([this, &Components, Instance]() { Components = Subsystem->GetComponents(Instance); });
+			ExpectNoException();
+			const FSceneGraphEntityComponentInfo* ComponentInfo = Components.FindByPredicate(
+				[ComponentClass](const FSceneGraphEntityComponentInfo& Candidate) { return Candidate.ComponentClass.Get() == ComponentClass; });
+			if (!TestNotNull(TEXT("The instance carries the prefab's component"), ComponentInfo))
+			{
+				return;
+			}
+			UObject* Component = ComponentInfo->Component.Get();
+
+			// Overriding the struct records it as Modified with every member below it, so the component has entries to check.
+			FPropertyVisitorPath StructPath;
+			StructPath.Push(FPropertyVisitorInfo(StructProperty));
+			FOverridableManager::Get().OverrideProperty(Component, StructPath);
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Instance]() { Tree = Subsystem->DescribeWorld(Instance, /*MaxDepth=*/ 0); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance root is described"), Tree.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphEntityDescription& Root = Tree.Entities[0];
+			const FSceneGraphComponentDescription* Described = Root.Components.FindByPredicate(
+				[Component](const FSceneGraphComponentDescription& Candidate) { return Candidate.Component.Component.Get() == Component; });
+			if (!TestNotNull(TEXT("The instance root describes the component"), Described))
+			{
+				return;
+			}
+			const FString StructName = StructProperty->GetName();
+			TestTrue(TEXT("The overridden struct is reported as an intermediate"), Described->Overrides.ContainsByPredicate(
+				[&StructName](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == StructName && Entry.bIntermediate; }));
+			TestTrue(TEXT("The struct's members are reported below it"), Described->Overrides.ContainsByPredicate(
+				[&StructName](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath.StartsWith(StructName + TEXT(".")) && !Entry.bIntermediate; }));
+			TestTrue(TEXT("Every entry on the root is recorded on the root"), !Root.Overrides.ContainsByPredicate(
+				[Instance](const FSceneGraphOverrideEntry& Entry) { return Entry.Object.Get() != Instance; }));
+			for (const FSceneGraphComponentDescription& ComponentDescription : Root.Components)
+			{
+				const UObject* Owner = ComponentDescription.Component.Component.Get();
+				TestTrue(TEXT("Every entry on a component is recorded on that component"), !ComponentDescription.Overrides.ContainsByPredicate(
+					[Owner](const FSceneGraphOverrideEntry& Entry) { return Entry.Object.Get() != Owner; }));
+			}
+
+			// Removing the prefab's component from the instance records a Remove the visitor cannot reach: only the
+			// components property reports that something below it changed.
+			FSceneGraphWorldTree AfterRemoval;
+			RaisedErrors->CaptureErrorsIn([this, &AfterRemoval, Instance, ComponentClass]()
+			{
+				Subsystem->RemoveComponent(Instance, ComponentClass);
+				AfterRemoval = Subsystem->DescribeWorld(Instance, /*MaxDepth=*/ 0);
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("The instance root is described after the removal"), AfterRemoval.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FString ComponentsProperty = verse::entity::GetComponentsPropertyFName().ToString();
+			TestFalse(TEXT("No Remove entry is listed"), AfterRemoval.Entities[0].Overrides.ContainsByPredicate(
+				[](const FSceneGraphOverrideEntry& Entry) { return Entry.Operation == ESceneGraphOverrideOperation::Remove; }));
+			TestTrue(TEXT("The components property reports a change below it"), AfterRemoval.Entities[0].Overrides.ContainsByPredicate(
+				[&ComponentsProperty](const FSceneGraphOverrideEntry& Entry) { return Entry.PropertyPath == ComponentsProperty && Entry.bIntermediate; }));
+		});
+
+		It(TEXT("Reports a plain entity's transform component as an Add under the components property, naming the component"), [this]()
+		{
+			UBaseEntity* Entity = PlaceScratchEntity(verse::entity::StaticClass());
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			TArray<FSceneGraphEntityComponentInfo> Components;
+			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The placed entity carries its transform component"), Components.Num(), 1))
+			{
+				return;
+			}
+			const UObject* Transform = Components[0].Component.Get();
+
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Entity]() { Tree = Subsystem->DescribeWorld(Entity, /*MaxDepth=*/ 0); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The entity is described"), Tree.Entities.Num(), 1))
+			{
+				return;
+			}
+			const FString ComponentsProperty = verse::entity::GetComponentsPropertyFName().ToString();
+			const FSceneGraphOverrideEntry* AddEntry = Tree.Entities[0].Overrides.FindByPredicate(
+				[Transform](const FSceneGraphOverrideEntry& Entry) { return Entry.SubObject == Transform; });
+			if (!TestNotNull(TEXT("The added component is reported"), AddEntry))
+			{
+				return;
+			}
+			TestEqual(TEXT("The entry is an Add"), AddEntry->Operation, ESceneGraphOverrideOperation::Add);
+			TestEqual(TEXT("The entry is pathed under the components property by the component's exported reference"), AddEntry->PropertyPath, ComponentsProperty + TEXT(".") + FObjectPropertyBase::GetExportPath(Transform));
+			TestTrue(TEXT("The Add is counted"), Tree.NumOverriddenProperties >= 1);
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -123,16 +123,10 @@ namespace UE::SceneGraphInspection
 	/** Entries that name a property a creator changed: not the ancestors recorded on the way down to one, and not serialization bookkeeping. */
 	ENTITYEDITOR_API int32 CountLeafOverrides(const TArray<FSceneGraphOverrideEntry>& InEntries);
 
-	/** Fills DisplayName and the TopLevel* fields from the first segment of Entry.PropertyPath, looked up on Entry.Object's class. */
-	ENTITYEDITOR_API void ResolveTopLevelProperty(FSceneGraphOverrideEntry& Entry);
-
 	/** Fills DisplayName and the TopLevel* fields from Property, for a producer that already holds the reflected property. */
 	ENTITYEDITOR_API void SetTopLevelProperty(FSceneGraphOverrideEntry& Entry, const FProperty& Property);
 
-	/**
-	 * Summary override state of the object and every override recorded on it, appended to OutEntries. Objects without
-	 * overridable serialization report NotOverridable and no entries.
-	 */
+	/** The object's recorded overrides, minus removed container elements and anything below an always-overridden property. */
 	ENTITYEDITOR_API void DescribeOverrides(UObject* InObject, FString& OutState, TArray<FSceneGraphOverrideEntry>& OutEntries);
 
 	/** Read access of the Verse field that owns InObject, whether InObject declares that field, and the access resolved at the declaration. */

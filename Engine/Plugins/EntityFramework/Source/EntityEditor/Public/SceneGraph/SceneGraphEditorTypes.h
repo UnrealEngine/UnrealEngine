@@ -172,7 +172,7 @@ struct FSceneGraphOverrideEntry
 
 	/**
 	 * Path from the object's root to the overridden property, dot separated, e.g. "LocalTransform" or
-	 * "LocalTransform.Translation". Elements of an object array or map appear under their object's name.
+	 * "LocalTransform.Translation". An element of an object array or map is its exported reference, Class'Path'.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString PropertyPath;
@@ -192,7 +192,7 @@ struct FSceneGraphOverrideEntry
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bIntermediate = false;
 
-	/** The added or removed object, for an Add or Remove on an object array or map; unset otherwise. */
+	/** The element, when the operation is recorded on an element of an object array or map. A removed element is not listed. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TObjectPtr<UObject> SubObject;
 
