@@ -66,6 +66,7 @@ class UEntityPrefabThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 private:
 
 	void OnBlueprintUnloaded(UBlueprint* Blueprint);
+	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BlueprintGeneratedClass);
 
 private:
 	TClassInstanceThumbnailScene<FEntityPrefabThumbnailScene, 1> ThumbnailScenes;

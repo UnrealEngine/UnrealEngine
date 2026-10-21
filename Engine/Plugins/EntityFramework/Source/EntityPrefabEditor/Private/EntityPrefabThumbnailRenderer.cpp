@@ -62,6 +62,7 @@ UEntityPrefabThumbnailRenderer::UEntityPrefabThumbnailRenderer(const FObjectInit
 {
 	// Delegate called when e.g. prefab asset is to be deleted
 	FKismetEditorUtilities::OnBlueprintUnloaded.AddUObject(this, &UEntityPrefabThumbnailRenderer::OnBlueprintUnloaded);
+	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.AddUObject(this, &UEntityPrefabThumbnailRenderer::OnBlueprintGeneratedClassUnloaded);
 }
 
 bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
@@ -152,6 +153,7 @@ void UEntityPrefabThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uin
 void UEntityPrefabThumbnailRenderer::BeginDestroy()
 {
 	FKismetEditorUtilities::OnBlueprintUnloaded.RemoveAll(this);
+	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.RemoveAll(this);
 	ThumbnailScenes.Clear();
 
 	Super::BeginDestroy();
@@ -185,6 +187,14 @@ void UEntityPrefabThumbnailRenderer::OnBlueprintUnloaded(UBlueprint* Blueprint)
 	}
 }
 
+void UEntityPrefabThumbnailRenderer::OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BlueprintGeneratedClass)
+{
+	// Cooked prefabs have no UBlueprint, so OnBlueprintUnloaded never fires for them
+	if (BlueprintGeneratedClass)
+	{
+		ThumbnailScenes.RemoveThumbnailScene(BlueprintGeneratedClass);
+	}
+}
 
 FEntityPrefabThumbnailScene::FEntityPrefabThumbnailScene()
 	: FThumbnailPreviewScene()
