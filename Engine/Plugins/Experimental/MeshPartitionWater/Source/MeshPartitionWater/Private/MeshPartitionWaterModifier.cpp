@@ -15,6 +15,7 @@
 #include "Logging/MessageLog.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/UObjectToken.h"
+#include "PrimitiveDrawingUtils.h"
 
 #define LOCTEXT_NAMESPACE "MegaMeshWaterModifier"
 
@@ -117,6 +118,15 @@ double UWaterModifier::GetMaxFalloffDistance(const UWaterBodyComponent& WaterBod
 	return FMath::Max(FalloffDistance, 0.);
 }
 
+FBox UWaterModifier::ComputeLocalBounds(const UWaterBodyComponent& WaterBodyComponent) const
+{
+	// Matches the ComputeBounds expansion, which is in world units, so undo the component scale
+	const FVector InvScale = FTransform::GetSafeScaleReciprocal(WaterBodyComponent.GetComponentScale().GetAbs());
+	const double FalloffDistance = GetMaxFalloffDistance(WaterBodyComponent);
+	const FVector Expansion = FVector(FalloffDistance, FalloffDistance, FalloffDistance + MaxZDistance) * InvScale;
+	return WaterBodyComponent.CalcBounds(FTransform::Identity).GetBox().ExpandBy(Expansion);
+}
+
 void UWaterModifier::PostProcessSection(AActor* InSection)
 {
 	if (InSection->GetComponentByClass(UWaterTerrainComponent::StaticClass()) == nullptr)
@@ -126,6 +136,30 @@ void UWaterModifier::PostProcessSection(AActor* InSection)
 		InSection->AddInstanceComponent(TerrainComponent);
 		TerrainComponent->OnComponentCreated();
 		MeshPartition::RegisterComponentIfOwnerRegistered(TerrainComponent);
+	}
+}
+
+void UWaterModifier::DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const
+{
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	constexpr float BoundsThickness = 1;
+	constexpr float DepthBias = 1;
+	constexpr bool bScreenSpace = true;
+
+	const UWaterBodyComponent* WaterBodyComponent = GetWaterBodyComponent();
+	if (bDrawLocalBounds && WaterBodyComponent)
+	{
+		DrawWireBox(PDI, WaterBodyComponent->GetComponentTransform().ToMatrixWithScale(), ComputeLocalBounds(*WaterBodyComponent),
+			FColor::Yellow, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
+	}
+
+	if (bDrawWorldBounds)
+	{
+		DrawWireBox(PDI, ComputeCombinedBounds(), FColor::Orange, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
 	}
 }
 
@@ -200,11 +234,19 @@ UWaterSplineComponent* UWaterModifier::GetWaterSpline() const
 
 void UWaterModifier::OnWaterBodyChanged(const IWaterBrushActorInterface::FWaterBrushActorChangedEventParams& OnBrushActorChanged)
 {
-	if (!IsEnabled())
+	if (OnBrushActorChanged.WaterBrushActor != GetWaterBodyActor())
 	{
 		return;
 	}
-	if (OnBrushActorChanged.WaterBrushActor != GetWaterBodyActor())
+
+	// Refresh the drawn bounds on any water body change, even when the modifier doesn't affect terrain
+	if (ShouldDrawBoundingBox())
+	{
+		UpdateBounds();
+		MarkRenderStateDirty();
+	}
+
+	if (!IsEnabled())
 	{
 		return;
 	}

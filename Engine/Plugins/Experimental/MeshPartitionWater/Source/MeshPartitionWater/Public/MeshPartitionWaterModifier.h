@@ -38,6 +38,7 @@ public:
 	// Begin MeshPartition::UModifierComponent Implementation
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
 	UE_API virtual void PostProcessSection(AActor* InSection) override;
+	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 	// End MeshPartition::UModifierComponent Implementation
 
 	UE_API bool IsEnabled() const;
@@ -56,6 +57,8 @@ protected:
 	static UE_API void RegisterWaterWeightmaps(const TMap<FName, FWaterBodyWeightmapSettings>& WeightMaps, FInstanceInfo& Instance);
 	/** @return Max horizontal distance outside the water shape affected by the height or weightmap falloffs */
 	UE_API double GetMaxFalloffDistance(const UWaterBodyComponent& WaterBodyComponent) const;
+	/** Affected box in the water body component's local space */
+	UE_API FBox ComputeLocalBounds(const UWaterBodyComponent& WaterBodyComponent) const;
 
 	/** Utilities functions to retrieve water components from the parent water body actor */
 	UE_API AWaterBody* GetWaterBodyActor() const;
@@ -73,6 +76,14 @@ protected:
 	/* Map check warns when angle falloff expands the bounds by more than this multiple of the water body's size */
 	UPROPERTY(EditAnywhere, Category = Terrain, meta = (EditCondition = "bWarnOnLargeAngleFalloffBounds", ClampMin = "0"))
 	float AngleFalloffBoundsWarningScale = 1.f;
+
+	/** When true, draws the affected area as a box aligned to the water body */
+	UPROPERTY(EditAnywhere, Category = "Modifier|Visualization")
+	bool bDrawLocalBounds = true;
+
+	/** When true, draws the affected area as an axis-aligned box */
+	UPROPERTY(EditAnywhere, Category = "Modifier|Visualization")
+	bool bDrawWorldBounds = false;
 
 	/* Name of the weight channel used to pass height blend info between overlapping water modifiers */
 	static UE_API FName InternalWaterWeightChannelName;
