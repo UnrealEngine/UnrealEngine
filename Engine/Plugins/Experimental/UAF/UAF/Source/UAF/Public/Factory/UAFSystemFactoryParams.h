@@ -68,7 +68,7 @@ struct FUAFSystemFactoryParams
 	template<typename StructType>
 	void AddPublicVariablesStruct()
 	{
-		static_assert(!TIsDerivedFrom<StructType, FUAFNativeInputVariablesBase>::Value, "Input structs are written with UUAFComponent::SetVariable, not factory params");
+		static_assert(!std::is_base_of_v<FUAFNativeInputVariablesBase, StructType>, "Input structs are written with UUAFComponent::SetVariable, not factory params");
 		FInstancedStruct InstancedStruct(TBaseStructure<StructType>::Get());
 		Builder.AddVariablesInstancedStruct(MoveTemp(InstancedStruct));
 	}
@@ -78,7 +78,7 @@ struct FUAFSystemFactoryParams
 	template<typename StructType>
 	TStructView<StructType> AddPublicVariablesStruct(const StructType& InStruct)
 	{
-		static_assert(!TIsDerivedFrom<StructType, FUAFNativeInputVariablesBase>::Value, "Input structs are written with UUAFComponent::SetVariable, not factory params");
+		static_assert(!std::is_base_of_v<FUAFNativeInputVariablesBase, StructType>, "Input structs are written with UUAFComponent::SetVariable, not factory params");
 		return Builder.AddVariablesStructView(InStruct);
 	}
 
