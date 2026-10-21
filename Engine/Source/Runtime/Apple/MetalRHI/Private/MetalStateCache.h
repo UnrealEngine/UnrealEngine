@@ -435,34 +435,7 @@ public:
 		return Desc;
 	}
 
-	void ReleaseDescriptor(RenderPassDescType* Desc)
-	{
-		// Both MTL and MTL4 RenderPassDescriptor use the same MTL:: attachment types
-		MTL::RenderPassColorAttachmentDescriptorArray* Attachments = Desc->colorAttachments();
-		for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
-		{
-			MTL::RenderPassColorAttachmentDescriptor* Color = Attachments->object(i);
-			Color->setTexture(nullptr);
-			Color->setResolveTexture(nullptr);
-			Color->setStoreAction(MTL::StoreActionStore);
-		}
-
-		MTL::RenderPassDepthAttachmentDescriptor* Depth = Desc->depthAttachment();
-		Depth->setTexture(nullptr);
-		Depth->setResolveTexture(nullptr);
-		Depth->setStoreAction(MTL::StoreActionStore);
-
-		MTL::RenderPassStencilAttachmentDescriptor* Stencil = Desc->stencilAttachment();
-		Stencil->setTexture(nullptr);
-		Stencil->setResolveTexture(nullptr);
-		Stencil->setStoreAction(MTL::StoreActionStore);
-
-		Desc->setVisibilityResultBuffer(nullptr);
-
-		Desc->setRenderTargetArrayLength(1);
-		
-		Cache.Push(Desc);
-	}
+	void ReleaseDescriptor(FMetalDevice& Device, RenderPassDescType* Desc);
 
 private:
 	TLockFreePointerListLIFO<RenderPassDescType> Cache;
@@ -519,17 +492,17 @@ public:
 		}
 	}
 
-	void ReleaseDescriptor(FMetalRenderPassDesc& Desc)
+	void ReleaseDescriptor(FMetalDevice& Device, FMetalRenderPassDesc& Desc)
 	{
 		if (Desc.IsValid())
 		{
 			if (Desc.IsMetal4())
 			{
-				GetMetal4RenderPassDescriptorPool().ReleaseDescriptor(Desc.GetMetal4());
+				GetMetal4RenderPassDescriptorPool().ReleaseDescriptor(Device, Desc.GetMetal4());
 			}
 			else
 			{
-				GetMetal3RenderPassDescriptorPool().ReleaseDescriptor(Desc.GetMetal3());
+				GetMetal3RenderPassDescriptorPool().ReleaseDescriptor(Device, Desc.GetMetal3());
 			}
 			Desc.Reset();
 		}

@@ -122,6 +122,42 @@ FORCEINLINE MTL::StoreAction GetConditionalMetalRTStoreAction(FMetalDevice& Devi
 	}	
 }
 
+template<typename RenderPassDescType>
+void TMetalRenderPassDescriptorPool<RenderPassDescType>::ReleaseDescriptor(FMetalDevice& Device, RenderPassDescType* Desc)
+{
+	// Both MTL and MTL4 RenderPassDescriptor use the same MTL:: attachment types
+	MTL::RenderPassColorAttachmentDescriptorArray* Attachments = Desc->colorAttachments();
+	for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
+	{
+		MTL::RenderPassColorAttachmentDescriptor* Color = Attachments->object(i);
+		Color->setTexture(nullptr);
+		Color->setResolveTexture(nullptr);
+		Color->setStoreAction(MTL::StoreActionStore);
+	}
+
+	MTL::RenderPassDepthAttachmentDescriptor* Depth = Desc->depthAttachment();
+	Depth->setTexture(nullptr);
+	Depth->setResolveTexture(nullptr);
+	Depth->setStoreAction(MTL::StoreActionStore);
+
+	MTL::RenderPassStencilAttachmentDescriptor* Stencil = Desc->stencilAttachment();
+	Stencil->setTexture(nullptr);
+	Stencil->setResolveTexture(nullptr);
+	Stencil->setStoreAction(MTL::StoreActionStore);
+
+	Desc->setVisibilityResultBuffer(nullptr);
+
+	if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+	{
+		Desc->setRenderTargetArrayLength(1);
+	}
+
+	Cache.Push(Desc);
+}
+
+template class TMetalRenderPassDescriptorPool<MTL::RenderPassDescriptor>;
+template class TMetalRenderPassDescriptorPool<MTL4::RenderPassDescriptor>;
+
 FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice)
 : Device(MetalDevice)
 , bIsMetal4Device(MetalDevice.IsMetal4Device())
@@ -273,7 +309,7 @@ void FMetalStateCache::Reset()
 	
 	if(RenderPassDesc.IsValid())
 	{
-		GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(RenderPassDesc);
+		GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Device, RenderPassDesc);
 	}
 
 	RenderPassDesc.Reset();
@@ -472,7 +508,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 		
 		if(RenderPassDesc.IsValid())
 		{
-			GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(RenderPassDesc);
+			GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Device, RenderPassDesc);
 		}
 		
 		// at this point, we need to fully set up an encoder/command buffer, so make a new one (autoreleased)
@@ -2883,7 +2919,7 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 
 void FMetalStateCache::ReleaseDescriptor(FMetalRenderPassDesc& Desc)
 {
-	GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Desc);
+	GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Device, Desc);
 }
 
 void FMetalStateCache::ClearPreviousComputeState()
