@@ -1174,7 +1174,7 @@ private:
 		}
 		for (int32 Index = 0; Index < MemberCount; ++Index)
 		{
-			if (!ReadString() || !ReadString() || !Skip(sizeof(uint64)) || !ReadMembers(Depth + 1))
+			if (!ReadString() || !ReadString() || !Skip(sizeof(uint64)) || !ReadMembers(Depth + 1)) //-V501 Each ReadString() consumes the next string: Name, then SerializerName.
 			{
 				return false;
 			}
