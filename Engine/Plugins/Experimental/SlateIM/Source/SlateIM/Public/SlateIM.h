@@ -14,6 +14,7 @@
 #include "Widgets/Layout/SSplitter.h"
 #if WITH_ENGINE
 #include "Engine/EngineTypes.h"
+#include "UObject/CoreReflectedTypeAccessors.h"
 #endif
 
 #if WITH_EDITOR
@@ -22,6 +23,7 @@ class IAssetViewport;
 #if WITH_ENGINE
 class FCanvasItem;
 class UCanvas;
+class UEnum;
 class UFont;
 class UGameViewportClient;
 class ULocalPlayer;
@@ -1082,7 +1084,41 @@ namespace SlateIM
 
 		return ComboBox(BuildComboBoxItems, InOutSelectedItemIndex, Params);
 	}
-	
+
+#if WITH_ENGINE
+	/**
+	 * Display a dropdown of the entries of an enum, using their display names
+	 * The _MAX entry and, when metadata is available, the hidden entries are not listed. Bitflags enums are not supported.
+	 *
+	 * @param Enum The enum whose entries the user can choose from
+	 * @param InOutValue The value of the currently selected entry
+	 * @param Params (optional) Additional parameter to create the combo box (set bForceRefresh to true for a frame when changing the enum)
+	 *
+	 * @return Whether the user changed the selected entry this frame
+	 */
+	SLATEIM_API bool EnumComboBox(const UEnum* Enum, int64& InOutValue, const FComboBoxParams& Params = FComboBoxParams());
+
+	/**
+	 * Display a dropdown of the entries of a reflected enum (UENUM), using their display names
+	 *
+	 * @param InOutValue The currently selected entry
+	 * @param Params (optional) Additional parameter to create the combo box
+	 *
+	 * @return Whether the user changed the selected entry this frame
+	 */
+	template<typename EnumType UE_REQUIRES(std::is_enum_v<EnumType>)>
+	bool EnumComboBox(EnumType& InOutValue, const FComboBoxParams& Params = FComboBoxParams())
+	{
+		int64 Value = static_cast<int64>(InOutValue);
+		if (EnumComboBox(StaticEnum<EnumType>(), Value, Params))
+		{
+			InOutValue = static_cast<EnumType>(Value);
+			return true;
+		}
+		return false;
+	}
+#endif
+
 	/**
 	 * Display a list of text options
 	 *

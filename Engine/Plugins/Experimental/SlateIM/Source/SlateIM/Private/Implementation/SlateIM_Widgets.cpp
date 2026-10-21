@@ -26,6 +26,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/SlateIMSlateResources.h"
 #include "SlateMaterialBrush.h"
+#include "UObject/Class.h"
 #endif
 
 namespace SlateIM
@@ -885,6 +886,53 @@ namespace SlateIM
 
 		return ComboBox_Impl(BuildComboBoxItems, InOutSelectedItemIndex, Params);
 	}
+
+#if WITH_ENGINE
+	bool EnumComboBox(const UEnum* Enum, int64& InOutValue, const FComboBoxParams& Params)
+	{
+		if (!ensure(Enum))
+		{
+			return false;
+		}
+
+		// Indices in the enum of the listed entries
+		TArray<int32, TInlineAllocator<32>> EnumIndices;
+		const int32 NumEntries = Enum->ContainsExistingMax() ? Enum->NumEnums() - 1 : Enum->NumEnums();
+		int32 SelectedItemIndex = INDEX_NONE;
+		for (int32 EnumIndex = 0; EnumIndex < NumEntries; ++EnumIndex)
+		{
+#if WITH_METADATA
+			if (Enum->HasMetaData(TEXT("Hidden"), EnumIndex))
+			{
+				continue;
+			}
+#endif
+			if (Enum->GetValueByIndex(EnumIndex) == InOutValue)
+			{
+				SelectedItemIndex = EnumIndices.Num();
+			}
+			EnumIndices.Add(EnumIndex);
+		}
+
+		auto BuildComboBoxItems = [&]()
+		{
+			TArray<TSharedPtr<FString>> Items;
+			Items.Reserve(EnumIndices.Num());
+			for (const int32 EnumIndex : EnumIndices)
+			{
+				Items.Add(MakeShared<FString>(Enum->GetDisplayNameTextByIndex(EnumIndex).ToString()));
+			}
+			return Items;
+		};
+
+		if (ComboBox(BuildComboBoxItems, SelectedItemIndex, Params) && EnumIndices.IsValidIndex(SelectedItemIndex))
+		{
+			InOutValue = Enum->GetValueByIndex(EnumIndices[SelectedItemIndex]);
+			return true;
+		}
+		return false;
+	}
+#endif
 
 	bool SelectionList(const TArray<FString>& ListItems, int32& InOutSelectedItemIndex, bool bForceRefresh, const FTableViewStyle* InStyle)
 	{
