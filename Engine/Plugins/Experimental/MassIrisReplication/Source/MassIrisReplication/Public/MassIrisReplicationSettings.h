@@ -36,9 +36,9 @@ public:
 	 * decision: an excluded fragment is absent from the profile, so its type is never sent and
 	 * the client never scans it.
 	 *
-	 * Picked by type from a base-filtered dropdown (FMassFragment and its derivatives, which
-	 * includes FMassSparseFragment). Only the chosen struct type is used - these entries hold no
-	 * instance data. Empty/unset entries are ignored.
+	 * Picked by type from a base-filtered dropdown of FMassFragment derivatives (FMassFragment itself excluded).
+	 * Sparse fragments are selectable but currently have no effect: archetype creation strips sparse elements, so they never reach the schema.
+	 * Only the chosen struct type is used - these entries hold no instance data. Empty/unset entries are ignored.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Replication Exclusions"
 		, meta = (BaseStruct = "/Script/MassCore.MassFragment", ExcludeBaseStruct))
