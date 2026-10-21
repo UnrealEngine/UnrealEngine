@@ -1614,6 +1614,19 @@ namespace
 		{
 			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>(FPlatformTime::Seconds(), InWarmupSeconds, InTimeoutSeconds);
 			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
+			Watcher->PIEFailedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				UE::Editor::PIE::OnStartupFailed,
+				UE::Editor::PIE::OnStartupFailed.AddLambda(
+					[WeakWatcher = Watcher->AsWeak()](const FText& FailureReason)
+					{
+						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
+						{
+							if (Pinned->StartupFailure.IsEmpty())
+							{
+								Pinned->StartupFailure = FailureReason.ToString();
+							}
+						}
+					}));
 
 			// Subscribe before kicking the play request to avoid missing the event.
 			Watcher->PIEStartedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
@@ -1643,6 +1656,13 @@ namespace
 		// Completes the tool result; false releases ticker ownership.
 		bool OnTick()
 		{
+			// Complete after the engine has unwound its failed startup.
+			if (!StartupFailure.IsEmpty())
+			{
+				Result->SetError(StartupFailure);
+				return false;
+			}
+
 			const UE::EditorToolset::EPIEStartupStatus Status = StartupState.Tick(
 				FPlatformTime::Seconds(), GEditor && GEditor->IsPlayingSessionInEditor(), GEditor && GEditor->PlayWorld);
 			switch (Status)
@@ -1669,6 +1689,8 @@ namespace
 		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
 		// Unsubscribes when the watcher is released.
 		UE::ToolsetRegistry::FDelegateHandleRaii PIEStartedHandle;
+		UE::ToolsetRegistry::FDelegateHandleRaii PIEFailedHandle;
+		FString StartupFailure;
 		UE::EditorToolset::FPIEStartupState StartupState;
 	};
 

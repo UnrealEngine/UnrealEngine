@@ -10,6 +10,7 @@ namespace UE::Editor::PIE
 	FOnPIEEvent OnPreBegin;
 	FOnPIEEvent OnBegin;
 	FOnPIEEvent OnPostStarted;
+	FOnPIEStartupFailed OnStartupFailed;
 	FOnPIEEvent OnPreEnd;
 	FOnPIEEvent OnEnd;
 	FOnPIEEvent OnShutdown;

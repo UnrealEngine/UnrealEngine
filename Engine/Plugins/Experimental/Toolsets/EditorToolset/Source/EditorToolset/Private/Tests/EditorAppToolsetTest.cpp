@@ -6,9 +6,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
+#include "Async/Future.h"
 #include "Blueprint/UserWidget.h"
 #include "CollectionManagerModule.h"
 #include "Components/StaticMeshComponent.h"
+#include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Engine/DataTable.h"
@@ -42,17 +44,22 @@
 #include "WidgetBlueprintFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/WorldSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Templates/UnrealTemplate.h"
+#include "Templates/ValueOrError.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
+#include "EditorAppToolsetTestFixtures.h"
 #include "PIEStartupState.h"
 #include "PlayInEditorDataTypes.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -1266,6 +1273,56 @@ void FEditorAppToolsetSpec::Define()
 			TestEqual(TEXT("Login remains pending"), State.Tick(1.0, true, false), EPIEStartupStatus::Waiting);
 			TestEqual(TEXT("World completes startup immediately"), State.Tick(2.0, true, true), EPIEStartupStatus::Ready);
 		});
+	});
+
+	It(TEXT("StartPIE returns the player spawn failure through its async result"), [this]()
+	{
+		if (!FApp::CanEverRender() || GIsBuildMachine || GEditor->IsPlaySessionInProgress())
+		{
+			AddInfo(TEXT("Skipped: PIE is unavailable or already running."));
+			return;
+		}
+
+		FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Templates/Template_Default"));
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!TestNotNull(TEXT("Editor world"), World))
+		{
+			return;
+		}
+
+		AWorldSettings* WorldSettings = World->GetWorldSettings();
+		const TSubclassOf<AGameModeBase> OriginalGameMode = WorldSettings->DefaultGameMode;
+		WorldSettings->DefaultGameMode = AEditorAppToolsetSpawnFailureGameMode::StaticClass();
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.0f;
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::StartPIE(Options);
+		TSharedRef<TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>> Future =
+			MakeShared<TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>>(
+				UAsyncFunctionResultFutureHandler::Create(Result)->GetValueAsJson());
+
+		AddCommand(new FFunctionLatentCommand(
+			[this, Future, WeakSettings = TWeakObjectPtr<AWorldSettings>(WorldSettings), OriginalGameMode]() -> bool
+			{
+				if (!Future->IsReady())
+				{
+					return false;
+				}
+
+				if (AWorldSettings* Settings = WeakSettings.Get())
+				{
+					Settings->DefaultGameMode = OriginalGameMode;
+				}
+
+				const TValueOrError<TSharedPtr<FJsonValue>, FString> Outcome = Future->Consume();
+				if (TestTrue(TEXT("Spawn failure reaches the async caller"), Outcome.HasError()))
+				{
+					TestEqual(TEXT("Original failure reason"), Outcome.GetError(),
+						FString(TEXT("Couldn't spawn player: Could not find a starting spot")));
+				}
+
+				TestFalse(TEXT("Failed session is cleaned up"), GEditor->IsPlaySessionInProgress());
+				return true;
+			}));
 	});
 
 	It(TEXT("StartPIE and StopPIE round-trip, IsPIERunning reflects state"), [this]()

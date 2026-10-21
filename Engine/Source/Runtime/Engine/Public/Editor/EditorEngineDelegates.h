@@ -13,6 +13,7 @@ class AActor;
 class UFactory;
 class UPackage;
 class UWorld;
+class FText;
 
 /**
  * Editor-triggered events that the Engine module itself needs to observe or broadcast.
@@ -22,6 +23,7 @@ namespace UE::Editor::PIE
 {
 	/** PIE event delegate (Params: bool bIsSimulating). */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPIEEvent, const bool);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPIEStartupFailed, const FText&);
 
 	/** Sent when a PIE session has been requested to Start. */
 	extern ENGINE_API FOnPIEEvent OnStart;
@@ -31,6 +33,8 @@ namespace UE::Editor::PIE
 	extern ENGINE_API FOnPIEEvent OnBegin;
 	/** Sent when a PIE session has fully started and after BeginPlay() has been called. */
 	extern ENGINE_API FOnPIEEvent OnPostStarted;
+	/** Sent when PIE initialization or startup fails, before the failed session is cleaned up. */
+	extern ENGINE_API FOnPIEStartupFailed OnStartupFailed;
 	/** Sent when a PIE session is ending, before anything else happens. */
 	extern ENGINE_API FOnPIEEvent OnPreEnd;
 	/** Sent when a PIE session is ending. */
