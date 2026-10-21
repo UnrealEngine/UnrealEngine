@@ -744,7 +744,7 @@ void FEditorAppToolsetSpec::Define()
 
 		const FVector TestLocation(100.f, 200.f, 300.f);
 		const FRotator TestRotation(10.f, 20.f, 0.f);
-		UEditorAppToolset::SetCameraTransform(FTransform(TestRotation, TestLocation));
+		UEditorAppToolset::SetCameraTransform(TestLocation, TestRotation);
 
 		FTransform Result = UEditorAppToolset::GetCameraTransform();
 		TestEqual("Camera location X", Result.GetLocation().X, TestLocation.X);
@@ -752,6 +752,18 @@ void FEditorAppToolsetSpec::Define()
 		TestEqual("Camera location Z", Result.GetLocation().Z, TestLocation.Z);
 		TestEqual("Camera rotation pitch", Result.Rotator().Pitch, TestRotation.Pitch);
 		TestEqual("Camera rotation yaw", Result.Rotator().Yaw, TestRotation.Yaw);
+
+		// A rotation-only update keeps the position.
+		UEditorAppToolset::SetCameraTransform({}, FRotator(30.f, 40.f, 0.f));
+		Result = UEditorAppToolset::GetCameraTransform();
+		TestTrue("Camera location kept", Result.GetLocation().Equals(TestLocation, UE_KINDA_SMALL_NUMBER));
+		TestEqual("Camera rotation yaw updated", Result.Rotator().Yaw, 40.0);
+
+		// A location-only update keeps the rotation.
+		UEditorAppToolset::SetCameraTransform(FVector(500.f, 600.f, 700.f), {});
+		Result = UEditorAppToolset::GetCameraTransform();
+		TestTrue("Camera location updated", Result.GetLocation().Equals(FVector(500.f, 600.f, 700.f), UE_KINDA_SMALL_NUMBER));
+		TestEqual("Camera rotation yaw kept", Result.Rotator().Yaw, 40.0);
 
 		// Restore original camera position.
 		Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);

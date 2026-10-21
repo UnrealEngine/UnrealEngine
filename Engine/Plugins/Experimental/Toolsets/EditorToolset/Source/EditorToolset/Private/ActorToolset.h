@@ -83,14 +83,19 @@ public:
 	static FTransform GetActorTransform(AActor* Actor);
 
 	/**
-	 * Updates the position, rotation, and/or scale of an actor.
+	 * Updates the position, rotation, and/or scale of an actor. Anything not provided keeps its
+	 * current value.
 	 * @param Actor The actor to modify.
-	 * @param Xform The new transform to apply to this actor.
-	 * @param bWorldSpace True means Xform is in world space. False means relative to parent. Has
-	 *        no effect on actors in blueprints, which only have a default relative transform.
+	 * @param Translation The new position, or unset to keep the current one.
+	 * @param Rotation The new rotation, or unset to keep the current one.
+	 * @param Scale The new scale, or unset to keep the current one.
+	 * @param bWorldSpace True means the values are in world space. False means relative to parent.
+	 *        Has no effect on actors in blueprints, which only have a default relative transform.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
-	static void SetActorTransform(AActor* Actor, const FTransform& Xform, bool bWorldSpace = true);
+	static void SetActorTransform(
+		AActor* Actor, TOptional<FVector> Translation, TOptional<FRotator> Rotation, TOptional<FVector> Scale,
+		bool bWorldSpace = true);
 
 	/**
 	 * Returns the position, rotation, and scale of a scene component.
@@ -103,16 +108,21 @@ public:
 	static FTransform GetComponentTransform(USceneComponent* Component);
 
 	/**
-	 * Updates the position, rotation, and/or scale of a scene component.
+	 * Updates the position, rotation, and/or scale of a scene component. Anything not provided keeps
+	 * its current value.
 	 * @param Component The component to modify. Can be the actor's root component or any other
 	 *        component in its hierarchy.
-	 * @param Xform The new transform to apply to this component.
-	 * @param bWorldSpace True means Xform is in world space, or for a blueprint's default
+	 * @param Translation The new position, or unset to keep the current one.
+	 * @param Rotation The new rotation, or unset to keep the current one.
+	 * @param Scale The new scale, or unset to keep the current one.
+	 * @param bWorldSpace True means the values are in world space, or for a blueprint's default
 	 *        component, relative to the actor. False means relative to the component's immediate
 	 *        attach parent, which may itself be offset from the actor's origin.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ActorToolset")
-	static void SetComponentTransform(USceneComponent* Component, const FTransform& Xform, bool bWorldSpace = true);
+	static void SetComponentTransform(
+		USceneComponent* Component, TOptional<FVector> Translation, TOptional<FRotator> Rotation,
+		TOptional<FVector> Scale, bool bWorldSpace = true);
 
 	/**
 	 * Rotates an actor so its forward vector points at a world-space position.

@@ -286,11 +286,13 @@ public:
 	static FTransform GetCameraTransform();
 
 	/*
-	 * Sets the position and rotation of the level viewport camera.
-	 * @param Transform The transform to apply to the viewport camera.
+	 * Sets the position and/or rotation of the level viewport camera. Anything not provided keeps its
+	 * current value.
+	 * @param Translation The new camera position, or unset to keep the current one.
+	 * @param Rotation The new camera rotation, or unset to keep the current one.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static void SetCameraTransform(const FTransform& Transform);
+	static void SetCameraTransform(TOptional<FVector> Translation, TOptional<FRotator> Rotation);
 
 	/*
 	 * Repositions the level editor camera to focus on the specified actors.

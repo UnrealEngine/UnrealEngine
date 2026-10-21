@@ -253,13 +253,18 @@ public:
 	static FTransform GetSocketTransform(USkeletalMesh* Mesh, const FString& SocketName);
 
 	/**
-	 * Sets the local transform of a socket relative to its parent bone.
+	 * Sets the local transform of a socket relative to its parent bone. Anything not provided keeps
+	 * its current value.
 	 * @param Mesh The skeletal mesh asset to modify.
 	 * @param SocketName The name of the socket to modify.
-	 * @param Transform The new local transform for the socket.
+	 * @param Translation The new local position, or unset to keep the current one.
+	 * @param Rotation The new local rotation, or unset to keep the current one.
+	 * @param Scale The new local scale, or unset to keep the current one.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SkeletalMeshToolset")
-	static void SetSocketTransform(USkeletalMesh* Mesh, const FString& SocketName, const FTransform& Transform);
+	static void SetSocketTransform(
+		USkeletalMesh* Mesh, const FString& SocketName, TOptional<FVector> Translation, TOptional<FRotator> Rotation,
+		TOptional<FVector> Scale);
 
 	/**
 	 * Removes a named socket from a skeletal mesh.

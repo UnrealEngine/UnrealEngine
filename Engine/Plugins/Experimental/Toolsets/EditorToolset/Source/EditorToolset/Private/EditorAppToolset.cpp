@@ -854,20 +854,28 @@ FTransform UEditorAppToolset::GetCameraTransform()
 		GCurrentLevelEditingViewportClient->GetViewLocation());
 }
 
-void UEditorAppToolset::SetCameraTransform(const FTransform& Transform)
+void UEditorAppToolset::SetCameraTransform(TOptional<FVector> Translation, TOptional<FRotator> Rotation)
 {
 	if (!GCurrentLevelEditingViewportClient)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
 		return;
 	}
+	if (!Translation.IsSet() && !Rotation.IsSet())
+	{
+		return;
+	}
 	// TransitionToLocation with bInstant=true sets the position AND cancels any
 	// in-flight camera lerp (e.g. from a recent FocusOnActors call) — without this,
 	// the next tick's UpdateTransition would keep moving the camera toward the
-	// previous focus target.
+	// previous focus target. It's done even when only the rotation is set, with the
+	// current position, so that still holds.
 	GCurrentLevelEditingViewportClient->GetViewTransform().TransitionToLocation(
-		Transform.GetLocation(), nullptr, /*bInstant=*/true);
-	GCurrentLevelEditingViewportClient->SetViewRotation(Transform.Rotator());
+		Translation.Get(GCurrentLevelEditingViewportClient->GetViewLocation()), nullptr, /*bInstant=*/true);
+	if (Rotation.IsSet())
+	{
+		GCurrentLevelEditingViewportClient->SetViewRotation(Rotation.GetValue());
+	}
 }
 
 void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)

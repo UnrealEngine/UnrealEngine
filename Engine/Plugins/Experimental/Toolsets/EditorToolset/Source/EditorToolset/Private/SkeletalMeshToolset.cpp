@@ -329,7 +329,8 @@ FTransform USkeletalMeshToolset::GetSocketTransform(USkeletalMesh* Mesh, const F
 }
 
 void USkeletalMeshToolset::SetSocketTransform(
-	USkeletalMesh* Mesh, const FString& SocketName, const FTransform& Transform)
+	USkeletalMesh* Mesh, const FString& SocketName, TOptional<FVector> Translation, TOptional<FRotator> Rotation,
+	TOptional<FVector> Scale)
 {
 	if (!Mesh)
 	{
@@ -340,6 +341,19 @@ void USkeletalMeshToolset::SetSocketTransform(
 	if (!Socket)
 	{
 		return;
+	}
+	FTransform Transform(Socket->RelativeRotation.Quaternion(), Socket->RelativeLocation, Socket->RelativeScale);
+	if (Translation.IsSet())
+	{
+		Transform.SetTranslation(Translation.GetValue());
+	}
+	if (Rotation.IsSet())
+	{
+		Transform.SetRotation(Rotation.GetValue().Quaternion());
+	}
+	if (Scale.IsSet())
+	{
+		Transform.SetScale3D(Scale.GetValue());
 	}
 	Socket->SetSocketLocalTransform(Transform);
 }

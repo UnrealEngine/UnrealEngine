@@ -485,12 +485,18 @@ void FSkeletalMeshToolsetSpec::Define()
 
 			FTransform NewTransform = FTransform::Identity;
 			NewTransform.SetTranslation(FVector(10.0, 20.0, 30.0));
-			USkeletalMeshToolset::SetSocketTransform(Mesh, TEXT("TestSocket"), NewTransform);
+			USkeletalMeshToolset::SetSocketTransform(Mesh, TEXT("TestSocket"), NewTransform.GetTranslation(), {}, {});
 
 			const FTransform Updated = USkeletalMeshToolset::GetSocketTransform(Mesh, TEXT("TestSocket"));
 			TestEqual(TEXT("Translation X"), Updated.GetTranslation().X, 10.0);
 			TestEqual(TEXT("Translation Y"), Updated.GetTranslation().Y, 20.0);
 			TestEqual(TEXT("Translation Z"), Updated.GetTranslation().Z, 30.0);
+
+			// A rotation-only update keeps the translation.
+			USkeletalMeshToolset::SetSocketTransform(Mesh, TEXT("TestSocket"), {}, FRotator(0.0, 90.0, 0.0), {});
+			const FTransform Rotated = USkeletalMeshToolset::GetSocketTransform(Mesh, TEXT("TestSocket"));
+			TestEqual(TEXT("Translation kept"), Rotated.GetTranslation(), FVector(10.0, 20.0, 30.0));
+			TestTrue(TEXT("Rotation set"), Rotated.Rotator().Equals(FRotator(0.0, 90.0, 0.0), UE_KINDA_SMALL_NUMBER));
 		});
 
 		It(TEXT("RenameSocket changes the socket's name"), [this]()

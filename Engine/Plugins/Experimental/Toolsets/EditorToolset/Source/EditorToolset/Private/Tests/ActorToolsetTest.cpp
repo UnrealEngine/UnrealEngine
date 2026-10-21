@@ -241,7 +241,7 @@ void FActorToolsetSpec::Define()
 			if (TestNotNull(TEXT("Actor spawned"), Actor))
 			{
 				const FTransform NewTransform(FVector(1, 2, 3));
-				UActorToolset::SetActorTransform(Actor, NewTransform);
+				UActorToolset::SetActorTransform(Actor, NewTransform.GetTranslation(), {}, {});
 				TestEqual(TEXT("Location matches"), Actor->GetActorLocation(), NewTransform.GetTranslation());
 				TestEqual(TEXT("Get matches"),
 					UActorToolset::GetActorTransform(Actor).GetTranslation(), NewTransform.GetTranslation());
@@ -255,12 +255,65 @@ void FActorToolsetSpec::Define()
 			if (TestNotNull(TEXT("Blueprint CDO"), Cdo))
 			{
 				const FTransform NewTransform(FVector(11, 22, 33));
-				UActorToolset::SetActorTransform(Cdo, NewTransform);
+				UActorToolset::SetActorTransform(Cdo, NewTransform.GetTranslation(), {}, {});
 				// SetActorTransform recompiles the blueprint, regenerating the CDO.
 				Cdo = GetBlueprintCdo(Blueprint);
 				TestEqual(TEXT("Get matches"),
 					UActorToolset::GetActorTransform(Cdo).GetTranslation(), NewTransform.GetTranslation());
 			}
+		});
+	});
+
+	Describe(TEXT("Partial transform updates"), [this]()
+	{
+		It(TEXT("SetActorTransform keeps the location and scale when only the rotation is set"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			UActorToolset::SetActorTransform(Actor, FVector(1, 2, 3), FRotator(0, 30, 0), FVector(1.5, 1.5, 1.5));
+			UActorToolset::SetActorTransform(Actor, {}, FRotator(0, 60, 0), {});
+			const FTransform Result = UActorToolset::GetActorTransform(Actor);
+			TestEqual(TEXT("Location kept"), Result.GetTranslation(), FVector(1, 2, 3));
+			TestEqual(TEXT("Scale kept"), Result.GetScale3D(), FVector(1.5, 1.5, 1.5));
+			TestTrue(TEXT("Rotation set"), Result.Rotator().Equals(FRotator(0, 60, 0), UE_KINDA_SMALL_NUMBER));
+		});
+
+		It(TEXT("SetActorTransform keeps the location and rotation when only the scale is set"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			UActorToolset::SetActorTransform(Actor, FVector(1, 2, 3), FRotator(0, 30, 0), FVector(1.5, 1.5, 1.5));
+			UActorToolset::SetActorTransform(Actor, {}, {}, FVector(3, 3, 3));
+			const FTransform Result = UActorToolset::GetActorTransform(Actor);
+			TestEqual(TEXT("Location kept"), Result.GetTranslation(), FVector(1, 2, 3));
+			TestEqual(TEXT("Scale set"), Result.GetScale3D(), FVector(3, 3, 3));
+			TestTrue(TEXT("Rotation kept"), Result.Rotator().Equals(FRotator(0, 30, 0), UE_KINDA_SMALL_NUMBER));
+		});
+
+		It(TEXT("SetComponentTransform keeps the rotation and scale when only the location is set"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			USceneComponent* Child = Cast<USceneComponent>(
+				UActorToolset::AddComponent(Actor, USceneComponent::StaticClass(), TEXT("Child")));
+			if (!TestNotNull(TEXT("Child added"), Child))
+			{
+				return;
+			}
+			UActorToolset::SetComponentTransform(Child, FVector(1, 2, 3), FRotator(0, 30, 0), FVector(2, 2, 2), false);
+			UActorToolset::SetComponentTransform(Child, FVector(1, 2, 100), {}, {}, false);
+			TestEqual(TEXT("Location set"), Child->GetRelativeLocation(), FVector(1, 2, 100));
+			TestEqual(TEXT("Scale kept"), Child->GetRelativeScale3D(), FVector(2, 2, 2));
+			TestTrue(TEXT("Rotation kept"), Child->GetRelativeRotation().Equals(FRotator(0, 30, 0), UE_KINDA_SMALL_NUMBER));
 		});
 	});
 
@@ -283,7 +336,7 @@ void FActorToolsetSpec::Define()
 				return;
 			}
 			const FTransform NewWorld(FVector(100, 50, 0));
-			UActorToolset::SetComponentTransform(Child, NewWorld, true);
+			UActorToolset::SetComponentTransform(Child, NewWorld.GetTranslation(), {}, {}, true);
 			TestEqual(TEXT("Get matches"),
 				UActorToolset::GetComponentTransform(Child).GetTranslation().X, NewWorld.GetTranslation().X);
 			TestEqual(TEXT("World transform matches"),
@@ -306,7 +359,7 @@ void FActorToolsetSpec::Define()
 				return;
 			}
 			const FTransform NewRelative(FVector(50, 0, 0));
-			UActorToolset::SetComponentTransform(Child, NewRelative, false);
+			UActorToolset::SetComponentTransform(Child, NewRelative.GetTranslation(), {}, {}, false);
 			TestEqual(TEXT("Relative matches"), Child->GetRelativeLocation(), NewRelative.GetTranslation());
 			// World-space differs from the relative value because the parent is offset/rotated.
 			const FVector WorldTranslation = UActorToolset::GetComponentTransform(Child).GetTranslation();
@@ -321,7 +374,7 @@ void FActorToolsetSpec::Define()
 			{
 				return;
 			}
-			UActorToolset::SetActorTransform(Cdo, FTransform(FRotator(0, 90, 0), FVector(100, 0, 0)));
+			UActorToolset::SetActorTransform(Cdo, FVector(100, 0, 0), FRotator(0, 90, 0), {});
 			UActorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("Child"));
 			Cdo = GetBlueprintCdo(Blueprint);
 			auto FindChild = [this, Cdo]() -> USceneComponent*
@@ -341,7 +394,7 @@ void FActorToolsetSpec::Define()
 				return;
 			}
 			const FTransform NewActorRelative(FVector(100, 50, 0));
-			UActorToolset::SetComponentTransform(Child, NewActorRelative, true);
+			UActorToolset::SetComponentTransform(Child, NewActorRelative.GetTranslation(), {}, {}, true);
 			// SetComponentTransform recompiles the blueprint, regenerating the CDO - re-fetch.
 			Cdo = GetBlueprintCdo(Blueprint);
 			Child = FindChild();

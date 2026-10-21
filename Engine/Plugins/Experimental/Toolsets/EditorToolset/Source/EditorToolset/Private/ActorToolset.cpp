@@ -137,9 +137,48 @@ FTransform UActorToolset::GetActorTransform(AActor* Actor)
 	return Actor->GetActorTransform();
 }
 
-void UActorToolset::SetActorTransform(AActor* Actor, const FTransform& Xform, bool bWorldSpace)
+namespace
 {
-	UE::EditorToolset::SetActorTransform(Actor, Xform, bWorldSpace);
+	// Returns Current with whichever of Translation, Rotation and Scale are set replacing its parts.
+	FTransform WithOverrides(
+		const FTransform& Current, const TOptional<FVector>& Translation, const TOptional<FRotator>& Rotation,
+		const TOptional<FVector>& Scale)
+	{
+		FTransform Result = Current;
+		if (Translation.IsSet())
+		{
+			Result.SetTranslation(Translation.GetValue());
+		}
+		if (Rotation.IsSet())
+		{
+			Result.SetRotation(Rotation.GetValue().Quaternion());
+		}
+		if (Scale.IsSet())
+		{
+			Result.SetScale3D(Scale.GetValue());
+		}
+		return Result;
+	}
+}
+
+void UActorToolset::SetActorTransform(
+	AActor* Actor, TOptional<FVector> Translation, TOptional<FRotator> Rotation, TOptional<FVector> Scale,
+	bool bWorldSpace)
+{
+	if (!Actor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
+		return;
+	}
+	// Read the current transform in the space it's written in. GetActorTransform is already the root's
+	// relative transform for a blueprint actor, which only has that.
+	FTransform Current = GetActorTransform(Actor);
+	if (!bWorldSpace && !UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter()))
+	{
+		const USceneComponent* Root = Actor->GetRootComponent();
+		Current = Root ? Root->GetRelativeTransform() : FTransform::Identity;
+	}
+	UE::EditorToolset::SetActorTransform(Actor, WithOverrides(Current, Translation, Rotation, Scale), bWorldSpace);
 }
 
 FTransform UActorToolset::GetComponentTransform(USceneComponent* Component)
@@ -157,13 +196,19 @@ FTransform UActorToolset::GetComponentTransform(USceneComponent* Component)
 	return Component->GetComponentToWorld();
 }
 
-void UActorToolset::SetComponentTransform(USceneComponent* Component, const FTransform& Xform, bool bWorldSpace)
+void UActorToolset::SetComponentTransform(
+	USceneComponent* Component, TOptional<FVector> Translation, TOptional<FRotator> Rotation,
+	TOptional<FVector> Scale, bool bWorldSpace)
 {
 	if (!Component)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null."));
 		return;
 	}
+	// Read the current transform in the space it's written in.
+	const FTransform Xform = WithOverrides(
+		bWorldSpace ? GetComponentTransform(Component) : Component->GetRelativeTransform(),
+		Translation, Rotation, Scale);
 	if (!UE::EditorToolset::RequireEditable(Component))
 	{
 		return;
