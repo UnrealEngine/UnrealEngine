@@ -297,6 +297,10 @@ VValue VNativeRef::Peek(FAllocationContext Context, const void* Container, FProp
 		// Convert integer value to corresponding VEnumerator cell
 		UVerseEnum* VerseEnum = CastChecked<UVerseEnum>(UeEnum);
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
+		if (UNLIKELY(!Enumeration))
+		{
+			V_DIE("UVerseEnum `%ls` has no VEnumeration back-pointer; cannot convert a native enum value to a Verse enumerator", *VerseEnum->GetName());
+		}
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		const uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
 		return Enumeration->GetEnumeratorChecked(*NativeValue);

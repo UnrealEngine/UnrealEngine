@@ -213,10 +213,11 @@ void VPackage::ResetUETypes()
 		TArray<UObject*> ToMakeDead;
 		TArray<UVerseClass*> UhtClasses;
 		TArray<UVerseStruct*> UhtStructs;
+		TArray<UVerseEnum*> UhtEnums;
 
 		// Classify which objects need to be renamed and which UHT based objects need to be reset.
 		// The actual work is done outside of the ForEach call since it limits the things that can be done in the lambda.
-		ForEachObjectWithPackage(Package, [&ToMakeDead, &UhtClasses, &UhtStructs](UObject* Object) {
+		ForEachObjectWithPackage(Package, [&ToMakeDead, &UhtClasses, &UhtStructs, &UhtEnums](UObject* Object) {
 			if (Names::HasVerseDeadPrefix(Object->GetName()))
 			{
 				// Ignore anything that is already marked dead
@@ -245,7 +246,11 @@ void VPackage::ResetUETypes()
 			}
 			else if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Object))
 			{
-				if (!VerseEnum->IsUHTNative())
+				if (VerseEnum->IsUHTNative())
+				{
+					UhtEnums.Add(VerseEnum);
+				}
+				else
 				{
 					ToMakeDead.Add(Object);
 				}
@@ -266,6 +271,11 @@ void VPackage::ResetUETypes()
 		for (UVerseStruct* VerseStruct : UhtStructs)
 		{
 			VerseStruct->ResetUHTNative();
+		}
+
+		for (UVerseEnum* VerseEnum : UhtEnums)
+		{
+			VerseEnum->ResetUHTNative(*this);
 		}
 
 		ResetRedirects();

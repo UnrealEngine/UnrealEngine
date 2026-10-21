@@ -42,6 +42,18 @@ void UVerseEnum::Serialize(FArchive& Ar)
 #endif
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseEnum::ResetUHTNative(const Verse::VPackage& DyingPackage)
+{
+	// A replaced package shares this UVerseEnum with its successor, which may already have re-bound
+	// Enumeration during compilation. Only clear the back-pointer if it still belongs to the dying package.
+	if (Enumeration && &Enumeration->GetPackage() == &DyingPackage)
+	{
+		Enumeration.Reset();
+	}
+}
+#endif
+
 void UVerseEnum::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
