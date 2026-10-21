@@ -12,14 +12,15 @@
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
+#include "SphereLightEntityComponent.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
-#include "TextDisplayComponent.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -119,7 +120,7 @@ BEGIN_DEFINE_SPEC(
 	// engine component rather than a scan of every offered class: touching some classes' reflection logs warnings.
 	UClass* FindComponentClassWithEditableStructMember(const FStructProperty*& OutStructProperty, const FProperty*& OutMemberProperty)
 	{
-		UClass* Class = verse::text_display_component::StaticClass();
+		UClass* Class = FindObject<UClass>(verse::sphere_light_component::StaticClass()->GetOutermost(), TEXT("text_display_component"));
 		for (TFieldIterator<FStructProperty> StructIt(Class); StructIt; ++StructIt)
 		{
 			// A natively serialized struct is overridden as a whole, so its members never get a node of their own.
