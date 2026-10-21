@@ -586,8 +586,19 @@ SIZE_T FMemory::QuantizeSizeExternal(SIZE_T Count, uint32 Alignment)
 }	
 
 
+static bool GMemoryEnableMallocTrim = true;
+static FAutoConsoleVariableRef GMemoryEnableMallocTrimCVar(
+	TEXT("Memory.EnableMallocTrim"),
+	GMemoryEnableMallocTrim,
+	TEXT("When false, FMemory::Trim does nothing (enabled by default)."));
+
 void FMemory::Trim(bool bTrimThreadCaches)
 {
+	if (!GMemoryEnableMallocTrim)
+	{
+		return;
+	}
+
 	if (!UE::Private::GMalloc)
 	{
 		GCreateMalloc();
