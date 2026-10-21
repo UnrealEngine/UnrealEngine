@@ -20,7 +20,7 @@ int32 UTemplateSequenceSectionExtensions::AddPropertyScale(UTemplateSequenceSect
 		return INDEX_NONE;
 	}
 
-	UMovieSceneSequence* const SubSequence = Section->GetSequence();
+	UMovieSceneSequence* const SubSequence = Section->GetSequence(); //-V522
 	if (!SubSequence)
 	{
 		RaiseScriptingChannelError(TEXT("Cannot add a property multiplier to a section without a template sequence"));
@@ -124,7 +124,7 @@ void UTemplateSequenceSectionExtensions::RemovePropertyScale(UTemplateSequenceSe
 		return;
 	}
 
-	if (!Section->PropertyScales.IsValidIndex(Index))
+	if (!Section->PropertyScales.IsValidIndex(Index)) //-V522
 	{
 		RaiseScriptingChannelError(FString::Printf(TEXT("Property multiplier index %d is out of range"), Index));
 		return;
@@ -141,5 +141,5 @@ TArray<FTemplateSectionPropertyScale> UTemplateSequenceSectionExtensions::GetPro
 		return TArray<FTemplateSectionPropertyScale>();
 	}
 
-	return Section->PropertyScales;
+	return Section->PropertyScales; //-V522
 }
