@@ -7,21 +7,20 @@
 
 #include "EntityWorldTransformModuleComponent.generated.h"
 
-struct FMeshEntityComponentImpl_Skinned;
-
 namespace verse
 {
 class mesh_component;
 }
 
 // Pushes the bound entity's world transform into FUAFMeshTransformComponent each tick.
+// Entity-hosted rigs have no USceneComponent, so this is the only source of their world transform.
 USTRUCT()
 struct FEntityWorldTransformModuleComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
 	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
-	void SetMeshImpl(FMeshEntityComponentImpl_Skinned* InMeshImpl);
+	void SetMeshComponent(verse::mesh_component* InMeshComponent);
 
 private:
 	virtual void OnBeginExecution(float InDeltaTime) override;

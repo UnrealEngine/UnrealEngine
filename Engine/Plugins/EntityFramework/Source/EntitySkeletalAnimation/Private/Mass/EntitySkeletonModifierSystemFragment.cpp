@@ -4,12 +4,14 @@
 
 #include "EntityMeshReferenceModuleComponent.h"
 #include "EntitySkeletalAnimation.h"
+#include "EntityWorldTransformModuleComponent.h"
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentImpl_Skinned.h"
 #include "Graph/UAFIncomingPoseComponent.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UAF/UAFAssetData.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -53,6 +55,17 @@ FUAFWeakSystemReference FEntitySkeletonModifierSystemFragment::CreateSystem(TInt
 	System.QueueTask([WeakMeshComponent = TWeakObjectPtr<verse::mesh_component>(InMeshImpl->GetMeshComponent())](const FModuleTaskContext& InContext)
 	{
 		InContext.AccessComponent<FUAFEntityMeshReferenceModuleComponent>([&WeakMeshComponent](FUAFEntityMeshReferenceModuleComponent& InComponent)
+		{
+			InComponent.SetMeshComponent(WeakMeshComponent.Get());
+		});
+
+		// Entity-hosted rigs have no USceneComponent, so Control Rig reads its world transform from FUAFMeshTransformComponent.
+		// Add it here: the rig registers its data source on creation, and FEntityWorldTransformModuleComponent cannot add it later.
+		if (FAnimNextModuleInstance* ModuleInstance = InContext.GetModuleInstance())
+		{
+			(void)ModuleInstance->GetOrAddComponent<FUAFMeshTransformComponent>();
+		}
+		InContext.AccessComponent<FEntityWorldTransformModuleComponent>([&WeakMeshComponent](FEntityWorldTransformModuleComponent& InComponent)
 		{
 			InComponent.SetMeshComponent(WeakMeshComponent.Get());
 		});

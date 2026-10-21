@@ -3,23 +3,30 @@
 #include "EntityWorldTransformModuleComponent.h"
 
 #include "Components/ComponentInterfaces.h"
-#include "MeshEntityComponentImpl_Skinned.h"
+#include "MeshEntityComponent.h"
+#include "MeshEntityComponentImpl.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFMeshTransformComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityWorldTransformModuleComponent)
 
-void FEntityWorldTransformModuleComponent::SetMeshImpl(FMeshEntityComponentImpl_Skinned* InMeshImpl)
+void FEntityWorldTransformModuleComponent::SetMeshComponent(verse::mesh_component* InMeshComponent)
 {
-	OwnerComponent = InMeshImpl ? InMeshImpl->GetMeshComponent() : nullptr;
+	OwnerComponent = InMeshComponent;
 }
 
 void FEntityWorldTransformModuleComponent::OnBeginExecution(float InDeltaTime)
 {
 	verse::mesh_component* Owner = OwnerComponent.Get();
 	const IPrimitiveComponent* Prim = Owner ? Owner->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr;
-	if (Prim)
+	if (Prim == nullptr)
 	{
-		GetModuleInstance().GetOrAddComponent<FUAFMeshTransformComponent>().SetMeshTransform(Prim->GetTransform());
+		return;
+	}
+
+	// The module iterates its components while this runs, so adding one here is not safe. CreateSystem adds it up front.
+	if (FUAFMeshTransformComponent* MeshTransformComponent = GetModuleInstance().TryGetComponent<FUAFMeshTransformComponent>())
+	{
+		MeshTransformComponent->SetMeshTransform(Prim->GetTransform());
 	}
 }
