@@ -201,6 +201,10 @@ static void ConfigureElement(
 	}
 	OutElement.SetTransform(Transform);
 
+	// The generator runs CustomGeometryExportDelegate only on an element declaring custom geometry,
+	// as every static mesh component does.
+	OutElement.SetGeometryExportType(EHasCustomNavigableGeometry::Yes);
+
 	OutElement.NavigationDataExportDelegate.BindWeakLambda(Owner,
 		[NavigationRelevantParameters, WeakNavCollision = TWeakObjectPtr<UNavCollisionBase>(StaticMesh ? StaticMesh->GetNavCollision() : nullptr)]
 		(const FNavigationElement& Element, FNavigationRelevantData& OutNavigationRelevantData)
