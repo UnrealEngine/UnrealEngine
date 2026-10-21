@@ -8,6 +8,8 @@
 #include "AnimNextDebugDraw.h"
 #endif
 #include "AnimNextPool.h"
+#include "Component/AnimNextComponent.h"
+#include "Debug/UAFVariableOverrides.h"
 #include "Engine/World.h"
 #include "AnimNextStats.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -559,6 +561,14 @@ void FAnimNextModuleInstance::BeginExecution(float InDeltaTime)
 	{
 		BeginTask();
 	}
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Input variable overrides are applied once per tick at the start of update
+	if (const UUAFComponent* OverrideHost = Cast<UUAFComponent>(Object))
+	{
+		OverrideHost->ApplyVariableOverrides(*this, UE::UAF::Debug::EVariableOverrideApplyPhase::InputScope);
+	}
+#endif
 
 	// Give each component a chance to begin execution
 	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)

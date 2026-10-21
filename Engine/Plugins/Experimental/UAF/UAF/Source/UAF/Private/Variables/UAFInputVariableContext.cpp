@@ -424,6 +424,61 @@ void FUAFInputVariableContext::FlushDirtyInputs()
 	}
 }
 
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult FUAFInputVariableContext::DebugOverrideVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
+{
+	const UUAFRigVMAsset* ProviderAsset = Cast<UUAFRigVMAsset>(InVariable.GetObject());
+	if (ProviderAsset == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	TUniqueLock ScopeLock(Lock);
+
+	FEntryRecord* Record = Entries.Find(ProviderAsset);
+	if (Record == nullptr || !Record->Entry.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	FUAFInputVariableProviderEntry& Entry = *Record->Entry;
+	const int32* VariableIndex = Entry.NameToIndex.Find(InVariable.GetName());
+	if (VariableIndex == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	// Deliberately leaves the write buffers and dirty flags alone. A pending external write still flushes on its own schedule and momentarily wins
+	// The caller re-stomps every tick, so the override is what evaluation sees.
+	return Private::CopyValueToBagSlot(Entry.LiveValues, *VariableIndex, InType, InNewValue);
+}
+
+void FUAFInputVariableContext::DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&)> InFunction) const
+{
+	TSharedLock ScopeLock(Lock);
+
+	for (const TPair<TObjectKey<const UUAFRigVMAsset>, FEntryRecord>& Pair : Entries)
+	{
+		const TSharedPtr<FUAFInputVariableProviderEntry>& Entry = Pair.Value.Entry;
+		if (!Entry.IsValid() || Entry->ProviderAsset == nullptr)
+		{
+			continue;
+		}
+
+		const UPropertyBag* BagStruct = Entry->LiveValues.GetPropertyBagStruct();
+		if (BagStruct == nullptr)
+		{
+			continue;
+		}
+
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			InFunction(FAnimNextVariableReference::FromName(Desc.Name, Entry->ProviderAsset), FAnimNextParamType::FromPropertyBagPropertyDesc(Desc));
+		}
+	}
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
+
 void FUAFInputVariableContext::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TUniqueLock ScopeLock(Lock);

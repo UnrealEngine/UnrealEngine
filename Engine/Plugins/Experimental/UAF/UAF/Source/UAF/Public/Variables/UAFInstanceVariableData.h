@@ -5,6 +5,7 @@
 #include "AnimNextVariableReference.h"
 #include "StructUtils/PropertyBag.h"
 #include "Variables/UAFVariableScope.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 #include "UAFInstanceVariableData.generated.h"
 
 struct FRigVMExternalVariableDef;
@@ -94,6 +95,14 @@ private:
 
 	// Sets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	UAF_API EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Overwrites a variable's current value whatever its declared scope. Debug tooling only (variable overrides).
+	UAF_API EPropertyBagResult DebugSetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const;
+
+	// Enumerates every variable visible on this instance, paired with the asset or struct that declares it and its declared scope.
+	UAF_API void DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&, EUAFVariableScope)> InFunction) const;
+#endif
 
 	// Access the memory of the shared variable struct directly.
 	template<typename StructType>

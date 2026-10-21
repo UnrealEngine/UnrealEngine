@@ -10,6 +10,7 @@
 #include "Variables/StructDataCache.h"
 #include "VariableOverrides.h"
 #include "Logging/LogMacros.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 #include "Logging/StructuredLog.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "VariableOverridesCollection.h"
@@ -889,6 +890,83 @@ EPropertyBagResult FUAFInstanceVariableData::SetVariable(const FAnimNextVariable
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+EPropertyBagResult FUAFInstanceVariableData::DebugSetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
+{
+	using namespace UE::UAF;
+
+	FResolvedContainerSlot Slot;
+	if (ResolveContainerSlot(InVariable, Slot))
+	{
+		return Slot.Container->SetVariable(Slot.VariableIndex, InType, InNewValue);
+	}
+
+	const FAnimNextVariableReference Qualified = ResolveNameOnlyInputVariable(InVariable);
+	if (!IsInputDomainVariable(Qualified))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	// Input storage is shared by the whole asset tree and hangs off the root, not this instance
+	FAnimNextModuleInstance* RootInstance = OwningInstance != nullptr ? OwningInstance->GetRootInstance() : nullptr;
+	if (RootInstance == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const TSharedPtr<FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext();
+	if (!InputContext.IsValid())
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	return InputContext->DebugOverrideVariable(Qualified, InType, InNewValue);
+}
+
+void FUAFInstanceVariableData::DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&, EUAFVariableScope)> InFunction) const
+{
+	// Iterate Internal variables from the SaharedVariablesConteainers
+	for (const TWeakPtr<FUAFInstanceVariableContainer>& SharedVariableSet : AllSharedVariableContainers)
+	{
+		const TSharedPtr<FUAFInstanceVariableContainer> PinnedVariableSet = SharedVariableSet.Pin();
+		if (!PinnedVariableSet.IsValid())
+		{
+			continue;
+		}
+
+		const UObject* SourceObject = PinnedVariableSet->GetSourceObject();
+		if (SourceObject == nullptr)
+		{
+			// Override-only containers have no declaring asset, so nothing can be named
+			continue;
+		}
+
+		int32 VariableIndex = 0;
+		PinnedVariableSet->ForEachVariable([&InFunction, &PinnedVariableSet, SourceObject](FName InName, const FAnimNextParamType& InType, int32)
+		{
+			const EUAFVariableScope Scope = UE::UAF::Private::GetContainerVariableScope(*PinnedVariableSet, InName);
+			InFunction(FAnimNextVariableReference::FromName(InName, SourceObject), InType, Scope);
+			return true;
+		}, VariableIndex);
+	}
+
+	// Iterate Input variables from the InputVariablesContext
+	FAnimNextModuleInstance* RootInstance = OwningInstance != nullptr ? OwningInstance->GetRootInstance() : nullptr;
+	if (RootInstance == nullptr)
+	{
+		return;
+	}
+
+	if (const TSharedPtr<UE::UAF::FUAFInputVariableContext> InputContext = RootInstance->GetInputVariableContext())
+	{
+		InputContext->DebugForEachVariable([&InFunction](const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType)
+		{
+			InFunction(InVariable, InType, EUAFVariableScope::Input);
+		});
+	}
+}
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 
 bool FUAFInstanceVariableData::AccessVariablesStructInternal(const UScriptStruct* InStruct, TFunctionRef<void(FStructView)> InFunction) const
 {
