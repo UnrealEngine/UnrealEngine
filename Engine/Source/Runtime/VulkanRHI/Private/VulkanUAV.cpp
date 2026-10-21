@@ -6,53 +6,11 @@
 #include "VulkanLLM.h"
 #include "ClearReplacementShaders.h"
 #include "VulkanRayTracing.h"
-
-static VkImageViewType GetVkImageViewTypeForDimensionUAV(FRHIViewDesc::EDimension DescDimension, VkImageViewType TextureViewType)
-{
-	switch (DescDimension)
-	{
-	case FRHIViewDesc::EDimension::Texture2D:        return VK_IMAGE_VIEW_TYPE_2D;
-	case FRHIViewDesc::EDimension::Texture2DArray:   return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::Texture3D:        return VK_IMAGE_VIEW_TYPE_3D;
-	case FRHIViewDesc::EDimension::TextureCube:      return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::TextureCubeArray: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-	case FRHIViewDesc::EDimension::Unknown:          return TextureViewType;
-	default: break;
-	}
-
-	checkf(false, TEXT("Unknown texture dimension value!"));
-	return VK_IMAGE_VIEW_TYPE_MAX_ENUM;
-
-}
-
-inline ERHIDescriptorType GetUAVDescriptorType(const FRHIViewDesc& ViewDesc)
-{
-	if (ViewDesc.IsTexture())
-	{
-		return ERHIDescriptorType::TextureUAV;
-	}
-
-	switch (ViewDesc.Buffer.UAV.BufferType)
-	{
-	case FRHIViewDesc::EBufferType::Raw:
-	case FRHIViewDesc::EBufferType::Structured:
-		return ERHIDescriptorType::BufferUAV;
-
-	case FRHIViewDesc::EBufferType::Typed:
-		return ERHIDescriptorType::TypedBufferUAV;
-
-	case FRHIViewDesc::EBufferType::AccelerationStructure:
-		return ERHIDescriptorType::AccelerationStructure;
-
-	default:
-		checkNoEntry();
-		return ERHIDescriptorType::Invalid;
-	}
-}
+#include "VulkanViewUtils.h"
 
 FVulkanUnorderedAccessView::FVulkanUnorderedAccessView(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, FRHIViewableResource* InResource, FRHIViewDesc const& InViewDesc)
 	: FRHIUnorderedAccessView(InResource, InViewDesc)
-	, FVulkanLinkedView(InDevice, GetUAVDescriptorType(InViewDesc))
+	, FVulkanLinkedView(InDevice, UE::VulkanViewUtils::GetUAVDescriptorType(InViewDesc))
 {
 	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
 	{
@@ -117,25 +75,7 @@ void FVulkanUnorderedAccessView::UpdateView(const FVulkanContextArray& Contexts)
 		FVulkanTexture* Texture = ResourceCast(GetTexture());
 		auto const Info = ViewDesc.Texture.UAV.GetViewInfo(Texture);
 
-		uint32 ArrayFirst = Info.ArrayRange.First;
-		uint32 ArrayNum = Info.ArrayRange.Num;
-		if (Info.Dimension == FRHIViewDesc::EDimension::TextureCube || Info.Dimension == FRHIViewDesc::EDimension::TextureCubeArray)
-		{
-			ArrayFirst *= 6;
-			ArrayNum *= 6;
-			checkf((ArrayFirst + ArrayNum) <= Texture->GetNumberOfArrayLevels(), TEXT("View extends beyond original cube texture level count!"));
-		}
-
-		FVulkanTextureViewDesc VulkanViewDesc;
-		VulkanViewDesc.ViewType = GetVkImageViewTypeForDimensionUAV(Info.Dimension, Texture->GetViewType());
-		VulkanViewDesc.AspectFlags = Texture->GetPartialAspectMask();
-		VulkanViewDesc.UEFormat = Info.Format;
-		VulkanViewDesc.Format = UEToVkTextureFormat(Info.Format, false);
-		VulkanViewDesc.FirstMip = Info.MipLevel;
-		VulkanViewDesc.NumMips = 1;
-		VulkanViewDesc.ArraySliceIndex = ArrayFirst;
-		VulkanViewDesc.NumArraySlices = ArrayNum;
-		VulkanViewDesc.bUseIdentitySwizzle = true;
+		const FVulkanTextureViewDesc VulkanViewDesc = UE::VulkanViewUtils::TranslateDesc(Texture, Info);
 		InitAsTextureView(Contexts, Texture->Image, VulkanViewDesc);
 	}
 }

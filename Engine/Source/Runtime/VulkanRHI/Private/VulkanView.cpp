@@ -5,6 +5,7 @@
 #include "VulkanDevice.h"
 #include "VulkanLLM.h"
 #include "VulkanContext.h"
+#include "VulkanViewUtils.h"
 
 uint32 FVulkanTextureViewDesc::GetHash() const
 {
@@ -25,7 +26,6 @@ uint32 FVulkanTextureViewDesc::GetHash() const
 
 FVulkanView::FVulkanView(FVulkanDevice& InDevice, ERHIDescriptorType InDescriptorType)
 	: Device(InDevice)
-	, DescriptorType(InDescriptorType)
 {
 	// Some views might not want bindless handles (like views used strictly for framebuffers)
 	if (InDescriptorType != ERHIDescriptorType::Invalid)
@@ -91,33 +91,7 @@ void FVulkanView::InitAsTypedBufferView(const FVulkanContextArray& Contexts, FVu
 	Storage.Emplace<FTypedBufferView>();
 	FTypedBufferView& TBV = Storage.Get<FTypedBufferView>();
 
-	const uint32 TotalOffset = Buffer->GetOffset() + InOffset;
-
-	check(UEFormat != PF_Unknown);
-	const VkFormat Format = GVulkanBufferFormat[UEFormat];
-	check(Format != VK_FORMAT_UNDEFINED);
-
-	VkBufferViewCreateInfo ViewInfo;
-	ZeroVulkanStruct(ViewInfo, VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO);
-	ViewInfo.buffer = Buffer->GetHandle();
-	ViewInfo.offset = TotalOffset;
-	ViewInfo.format = Format;
-
-	const uint32 TypeSize = VulkanRHI::GetNumBitsPerPixel(Format) / 8u;
-	// View size has to be a multiple of element size
-	// Commented out because there are multiple places in the high level rendering code which re-purpose buffers for a new format while there are still
-	// views with the old format lying around, and then lock them with a size computed based on the new stride, triggering this assert when the old views
-	// are re-created. These places need to be fixed before re-enabling this check (UE-211785).
-	//check(IsAligned(InSize, TypeSize));
-
-	//#todo-rco: Revisit this if buffer views become VK_BUFFER_USAGE_STORAGE_BUFFER_BIT instead of VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
-	const VkPhysicalDeviceLimits& Limits = Device.GetLimits();
-	const uint64 MaxSize = (uint64)Limits.maxTexelBufferElements * TypeSize;
-	ViewInfo.range = FMath::Min<uint64>(InSize, MaxSize);
-	// TODO: add a check() for exceeding MaxSize, to catch code which blindly makes views without checking the platform limits.
-
-	check(Buffer->GetBufferUsageFlags() & (VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT));
-	check(IsAligned(InOffset, Limits.minTexelBufferOffsetAlignment));
+	const VkBufferViewCreateInfo ViewInfo = UE::VulkanViewUtils::TranslateTypedBufferDesc(Device, Buffer, UEFormat, InOffset, InSize);
 
 	TBV.Buffer = ViewInfo.buffer;
 	TBV.Offset = ViewInfo.offset;
@@ -188,76 +162,10 @@ void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage
 
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
 
-	VkImageViewCreateInfo ViewInfo;
-	ZeroVulkanStruct(ViewInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
-	ViewInfo.image = InImage;
-	ViewInfo.viewType = ViewDesc.ViewType;
-	ViewInfo.format = ViewDesc.Format;
-
-#if VULKAN_SUPPORTS_ASTC_DECODE_MODE
-	VkImageViewASTCDecodeModeEXT DecodeMode;
-	if (Device.GetOptionalExtensions().HasEXTASTCDecodeMode && IsAstcLdrFormat(ViewDesc.Format) && !IsAstcSrgbFormat(ViewDesc.Format))
-	{
-		ZeroVulkanStruct(DecodeMode, VK_STRUCTURE_TYPE_IMAGE_VIEW_ASTC_DECODE_MODE_EXT);
-		DecodeMode.decodeMode = VK_FORMAT_R8G8B8A8_UNORM;
-		DecodeMode.pNext = ViewInfo.pNext;
-		ViewInfo.pNext = &DecodeMode;
-	}
-#endif
-
-	VkSamplerYcbcrConversionInfo SamplerYcbcrConversionInfo;
-	if (ViewDesc.SamplerYcbcrConversion)
-	{
-		ZeroVulkanStruct(SamplerYcbcrConversionInfo, VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO);
-		SamplerYcbcrConversionInfo.conversion = ViewDesc.SamplerYcbcrConversion;
-		SamplerYcbcrConversionInfo.pNext = ViewInfo.pNext;
-		ViewInfo.pNext = &SamplerYcbcrConversionInfo;
-	}
-
-	if (ViewDesc.bUseIdentitySwizzle)
-	{
-		ViewInfo.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
-		ViewInfo.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
-	}
-	else
-	{
-		ViewInfo.components = Device.GetFormatComponentMapping(ViewDesc.UEFormat);
-	}
-
-	ViewInfo.subresourceRange.aspectMask = ViewDesc.AspectFlags;
-	ViewInfo.subresourceRange.baseMipLevel = ViewDesc.FirstMip;
-	ensure(ViewDesc.NumMips != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.levelCount = ViewDesc.NumMips;
-
-	ensure(ViewDesc.ArraySliceIndex != 0xFFFFFFFF);
-	ensure(ViewDesc.NumArraySlices != 0xFFFFFFFF);
-	ViewInfo.subresourceRange.baseArrayLayer = ViewDesc.ArraySliceIndex;
-	ViewInfo.subresourceRange.layerCount = ViewDesc.NumArraySlices;
-
-	//HACK.  DX11 on PC currently uses a D24S8 depthbuffer and so needs an X24_G8 SRV to visualize stencil.
-	//So take that as our cue to visualize stencil.  In the future, the platform independent code will have a real format
-	//instead of PF_DepthStencil, so the cross-platform code could figure out the proper format to pass in for this.
-	if (ViewDesc.UEFormat == PF_X24_G8)
-	{
-		ensure((ViewInfo.format == (VkFormat)GPixelFormats[PF_DepthStencil].PlatformFormat) && (ViewInfo.format != VK_FORMAT_UNDEFINED));
-		ViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-	}
-
-	// Inform the driver the view will only be used with a subset of usage flags (to help performance and/or compatibility)
-	VkImageViewUsageCreateInfo ImageViewUsageCreateInfo;
-	if (ViewDesc.ImageUsageFlags != 0)
-	{
-		ZeroVulkanStruct(ImageViewUsageCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO);
-		ImageViewUsageCreateInfo.usage = ViewDesc.ImageUsageFlags;
-
-		ImageViewUsageCreateInfo.pNext = (void*)ViewInfo.pNext;
-		ViewInfo.pNext = &ImageViewUsageCreateInfo;
-	}
+	const UE::VulkanViewUtils::FImageViewCreateInfo CreateInfo(Device, InImage, ViewDesc);
 
 	INC_DWORD_STAT(STAT_VulkanNumImageViews);
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateImageView(Device.GetHandle(), &ViewInfo, VULKAN_CPU_ALLOCATOR, &TV.View));
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateImageView(Device.GetHandle(), &CreateInfo.ViewInfo, VULKAN_CPU_ALLOCATOR, &TV.View));
 
 	TV.Image = InImage;
 
@@ -268,23 +176,7 @@ void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage
 
 	if (BindlessHandle.IsValid())
 	{
-		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
-		{
-			const bool bIsDepthStencil = VKHasAnyFlags(ViewDesc.AspectFlags, (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
-			const VkImageDescriptorInfoEXT ImageDescriptorInfo = {
-				.sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT,
-				.pNext = nullptr,
-				.pView = &ViewInfo,
-				.layout = (DescriptorType == ERHIDescriptorType::TextureUAV) ? VK_IMAGE_LAYOUT_GENERAL : bIsDepthStencil ? VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-			};
-
-			Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, ImageDescriptorInfo, bImmediateUpdate);
-		}
-		else
-		{
-			const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-			Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
-		}
+		UE::VulkanViewUtils::WriteImageDescriptor(Device, Contexts, BindlessHandle, CreateInfo, TV.View, bImmediateUpdate);
 	}
 }
 
@@ -313,12 +205,7 @@ void FVulkanView::InitAsStructuredBufferView(const FVulkanContextArray& Contexts
 	SBV.HandleId = Buffer->GetCurrentAllocation().HandleId;
 	SBV.Offset = TotalOffset;
 
-	// :todo-jn: Volatile buffers use temporary allocations that can be smaller than the buffer creation size.  Check if the savings are still worth it.
-	if (Buffer->IsVolatile())
-	{
-		InSize = FMath::Min<uint64>(InSize, Buffer->GetCurrentSize());
-	}
-
+	InSize = UE::VulkanViewUtils::GetStructuredBufferViewSize(Buffer, InSize);
 	SBV.Size = InSize;
 
 	Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, Buffer->GetHandle(), TotalOffset, InSize, bImmediateUpdate);

@@ -16,6 +16,7 @@
 #include "VulkanFramebuffer.h"
 #include "VulkanRenderpass.h"
 #include "VulkanResourceCollection.h"
+#include "VulkanDescriptorRange.h"
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"
 #include "Algo/IndexOf.h"
@@ -241,6 +242,12 @@ struct FVulkanResourceBinder
 		FVulkanResourceCollection* VulkanResourceCollection = ResourceCast(ResourceCollection);
 		SetSRV(VulkanResourceCollection->GetShaderResourceView(), Index);
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		const FRHIDescriptorRangeShaderData ShaderData = DescriptorRange->GetShaderData();
+		SetParameter(Offset, sizeof(ShaderData), &ShaderData);
+	}
 #endif
 
 	void SetUniformBlock(FRHIShaderResourceView* SRV, uint8 BindIndex)
@@ -356,6 +363,10 @@ static void SetShaderParametersOnBinder(
 			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
 				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
+			}
+			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
+			{
+				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{

@@ -187,6 +187,11 @@ inline FVulkanBindlessDescriptorManager::BindlessSetState& FVulkanBindlessDescri
 	return (RHIDescriptorType == ERHIDescriptorType::Sampler) ? SamplerState : ResourceState;
 }
 
+inline FVulkanBindlessDescriptorManager::BindlessSetState& FVulkanBindlessDescriptorManager::GetBindlessState(ERHIDescriptorTypeMask TypeMask)
+{
+	return EnumHasAnyFlags(TypeMask, ERHIDescriptorTypeMask::Sampler) ? SamplerState : ResourceState;
+}
+
 // Check all the requirements to be running in Bindless using Descriptor Heaps
 static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorHeapSupport(FVulkanDevice& Device)
 {
@@ -517,6 +522,9 @@ void FVulkanBindlessDescriptorManager::InitDescriptorHeaps()
 
 		ResourceState.Allocator = new FRHIHeapDescriptorAllocator(TypeMask, GVulkanBindlessMaxResourceDescriptorCount, TConstArrayView<TStatId>(AllocatorStats));
 	}
+
+	GRHIGlobals.DescriptorTypeGroups.Emplace(SamplerState.Allocator->GetTypeMask());
+	GRHIGlobals.DescriptorTypeGroups.Emplace(ResourceState.Allocator->GetTypeMask());
 
 	// Create the binding mappings
 	{
@@ -1113,12 +1121,15 @@ FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(ERHIDe
 	return FRHIDescriptorHandle();
 }
 
-TOptional<FRHIDescriptorAllocation> FVulkanBindlessDescriptorManager::AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount)
+TOptional<FRHIDescriptorAllocation> FVulkanBindlessDescriptorManager::AllocateDescriptors(ERHIDescriptorTypeMask TypeMask, uint32 DescriptorCount)
 {
 	if (IsSupported())
 	{
-		INC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), DescriptorCount);
-		return GetBindlessState(DescriptorType).Allocator->Allocate(DescriptorCount);
+		BindlessSetState& State = GetBindlessState(TypeMask);
+		if (State.Allocator->HandlesAllocations(TypeMask))
+		{
+			return State.Allocator->Allocate(DescriptorCount);
+		}
 	}
 
 	return TOptional<FRHIDescriptorAllocation>();
@@ -1141,13 +1152,11 @@ void FVulkanBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle Descr
 	}
 }
 
-void FVulkanBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorType DescriptorType)
+void FVulkanBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask)
 {
 	if (Allocation.Count > 0)
 	{
-		DEC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), Allocation.Count);
-
-		BindlessSetState& State = GetBindlessState(DescriptorType);
+		BindlessSetState& State = GetBindlessState(TypeMask);
 		State.Allocator->Free(Allocation);
 
 		if (UseDescriptorBuffers())
@@ -1177,55 +1186,10 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanCon
 	Info.data = DescriptorData;
 	VulkanRHI::vkGetDescriptorEXT(Device.GetHandle(), &Info, GetDescriptorTypeSize(Device, DescriptorType), CPUDescriptor);
 
-	if (bImmediateUpdate)
+	WriteDescriptorData(Contexts, State, ByteOffset, bImmediateUpdate, [CPUDescriptor, DescriptorSize = State.DescriptorSize](uint8* Dest)
 	{
-		FMemory::Memcpy(&State.MappedPointer[ByteOffset], CPUDescriptor, State.DescriptorSize);
-	}
-	else
-	{
-		if (FVulkanCommandListContext * Context = Contexts[ERHIPipeline::Graphics])
-		{
-			FVulkanCommandBuffer* CmdBuffer = Context->GetActiveCmdBuffer();
-
-			// :todo-jn:  Hack to avoid barriers/copies in renderpasses
-			if (CmdBuffer->IsInsideRenderPass())
-			{
-				FMemory::Memcpy(&State.MappedPointer[ByteOffset], CPUDescriptor, State.DescriptorSize);
-			}
-			else
-			{
-				VulkanRHI::FStagingBuffer* StagingBuffer = Device.GetStagingManager().AcquireBuffer(State.DescriptorSize);
-				FMemory::Memcpy(StagingBuffer->GetMappedPointer(), CPUDescriptor, State.DescriptorSize);
-
-				VkMemoryBarrier2 MemoryBarrier;
-				ZeroVulkanStruct(MemoryBarrier, VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
-				MemoryBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-				MemoryBarrier.srcAccessMask = VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT | VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-				MemoryBarrier.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-				MemoryBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-
-				VkDependencyInfo DependencyInfo;
-				ZeroVulkanStruct(DependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-				DependencyInfo.memoryBarrierCount = 1;
-				DependencyInfo.pMemoryBarriers = &MemoryBarrier;
-				VulkanRHI::vkCmdPipelineBarrier2KHR(CmdBuffer->GetHandle(), &DependencyInfo);
-
-				VkBufferCopy Region = {};
-				Region.srcOffset = 0;
-				Region.dstOffset = ByteOffset;
-				Region.size = State.DescriptorSize;
-				VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), StagingBuffer->GetHandle(), State.BufferHandle, 1, &Region);
-
-				MemoryBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-				MemoryBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-				MemoryBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-				MemoryBarrier.dstAccessMask = VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT;
-				VulkanRHI::vkCmdPipelineBarrier2KHR(CmdBuffer->GetHandle(), &DependencyInfo);
-
-				Device.GetStagingManager().ReleaseBuffer(Context, StagingBuffer);
-			}
-		}
-	}
+		FMemory::Memcpy(Dest, CPUDescriptor, DescriptorSize);
+	});
 }
 
 void FVulkanBindlessDescriptorManager::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler)
@@ -1419,63 +1383,87 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanCon
 
 		const uint32 ByteOffset = DescriptorHandle.GetIndex() * ResourceState.DescriptorSize;
 
-		// :todo-jn:  Hack to avoid barriers/copies in renderpasses
-		FVulkanCommandListContext* Context = Contexts[ERHIPipeline::Graphics];
-		const bool bIsInsideRenderPass = Context && Context->GetCommandBuffer().IsInsideRenderPass();
-
-		if (bImmediateUpdate || bIsInsideRenderPass)
+		WriteDescriptorData(Contexts, ResourceState, ByteOffset, bImmediateUpdate, [this, &ResourceDescriptorInfo](uint8* Dest)
 		{
 			const VkHostAddressRangeEXT HostAddressRangeEXT = {
-				.address = &ResourceState.MappedPointer[ByteOffset],
+				.address = Dest,
 				.size = ResourceState.DescriptorSize
 			};
 
 			VERIFYVULKANRESULT(VulkanRHI::vkWriteResourceDescriptorsEXT(Device.GetHandle(), 1 /*resourceCount*/, &ResourceDescriptorInfo, &HostAddressRangeEXT));
-		}
-		else
-		{
-			checkf(Context, TEXT("Context was NULL, could not update descriptor"));
-
-			VulkanRHI::FStagingBuffer* StagingBuffer = Device.GetStagingManager().AcquireBuffer(ResourceState.DescriptorSize);
-			const VkHostAddressRangeEXT HostAddressRangeEXT = {
-				.address = StagingBuffer->GetMappedPointer(),
-				.size = ResourceState.DescriptorSize
-			};
-			VERIFYVULKANRESULT(VulkanRHI::vkWriteResourceDescriptorsEXT(Device.GetHandle(), 1 /*resourceCount*/, &ResourceDescriptorInfo, &HostAddressRangeEXT));
-
-			VkMemoryBarrier2 MemoryBarrier = {
-				.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-				.pNext = nullptr,
-				.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-				.srcAccessMask = VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT | VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-				.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-				.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT
-			};
-
-			FVulkanCommandBuffer& CommandBuffer = Context->GetCommandBuffer();
-
-			VkDependencyInfo DependencyInfo;
-			ZeroVulkanStruct(DependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-			DependencyInfo.memoryBarrierCount = 1;
-			DependencyInfo.pMemoryBarriers = &MemoryBarrier;
-			VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
-
-			const VkBufferCopy Region = {
-				.srcOffset = 0,
-				.dstOffset = ByteOffset,
-				.size = ResourceState.DescriptorSize
-			};
-			VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), StagingBuffer->GetHandle(), ResourceState.BufferHandle, 1, &Region);
-
-			MemoryBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-			MemoryBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-			MemoryBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-			MemoryBarrier.dstAccessMask = VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT;
-			VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
-
-			Device.GetStagingManager().ReleaseBuffer(Context, StagingBuffer);
-		}
+		});
 	}
+}
+
+void FVulkanBindlessDescriptorManager::ClearDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, bool bImmediateUpdate)
+{
+	if (IsSupported())
+	{
+		BindlessSetState& State = GetBindlessState(DescriptorHandle.GetType());
+		const uint32 ByteOffset = DescriptorHandle.GetIndex() * State.DescriptorSize;
+
+		if (UseDescriptorBuffers())
+		{
+			FMemory::Memzero(&State.CPUDescriptorMemory[ByteOffset], State.DescriptorSize);
+		}
+
+		WriteDescriptorData(Contexts, State, ByteOffset, bImmediateUpdate, [DescriptorSize = State.DescriptorSize](uint8* Dest)
+		{
+			FMemory::Memzero(Dest, DescriptorSize);
+		});
+	}
+}
+
+void FVulkanBindlessDescriptorManager::WriteDescriptorData(const FVulkanContextArray& Contexts, BindlessSetState& State, uint32 ByteOffset, bool bImmediateUpdate, TFunctionRef<void(uint8*)> WriteData)
+{
+	// :todo-jn:  Hack to avoid barriers/copies in renderpasses
+	FVulkanCommandListContext* Context = Contexts[ERHIPipeline::Graphics];
+	const bool bIsInsideRenderPass = Context && Context->GetCommandBuffer().IsInsideRenderPass();
+
+	if (bImmediateUpdate || bIsInsideRenderPass)
+	{
+		WriteData(&State.MappedPointer[ByteOffset]);
+		return;
+	}
+
+	checkf(Context, TEXT("Context was NULL, could not update descriptor"));
+
+	VulkanRHI::FStagingBuffer* StagingBuffer = Device.GetStagingManager().AcquireBuffer(State.DescriptorSize);
+	WriteData((uint8*)StagingBuffer->GetMappedPointer());
+
+	const VkAccessFlags2 DescriptorReadAccess = UseDescriptorHeaps() ? VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT : VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT;
+
+	VkMemoryBarrier2 MemoryBarrier = {
+		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+		.pNext = nullptr,
+		.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+		.srcAccessMask = DescriptorReadAccess | VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+		.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+		.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT
+	};
+
+	FVulkanCommandBuffer& CommandBuffer = Context->GetCommandBuffer();
+
+	VkDependencyInfo DependencyInfo;
+	ZeroVulkanStruct(DependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+	DependencyInfo.memoryBarrierCount = 1;
+	DependencyInfo.pMemoryBarriers = &MemoryBarrier;
+	VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
+
+	const VkBufferCopy Region = {
+		.srcOffset = 0,
+		.dstOffset = ByteOffset,
+		.size = State.DescriptorSize
+	};
+	VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), StagingBuffer->GetHandle(), State.BufferHandle, 1, &Region);
+
+	MemoryBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+	MemoryBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	MemoryBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	MemoryBarrier.dstAccessMask = DescriptorReadAccess;
+	VulkanRHI::vkCmdPipelineBarrier2KHR(CommandBuffer.GetHandle(), &DependencyInfo);
+
+	Device.GetStagingManager().ReleaseBuffer(Context, StagingBuffer);
 }
 
 TConstArrayView<VkDescriptorSetAndBindingMappingEXT> FVulkanBindlessDescriptorManager::GetBindingMappings(EShaderFrequency Frequency, bool bHasGlobals) const

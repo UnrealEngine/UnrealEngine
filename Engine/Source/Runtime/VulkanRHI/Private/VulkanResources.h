@@ -566,7 +566,6 @@ private:
 
 	FVulkanDevice& Device;
 	FRHIDescriptorHandle BindlessHandle;
-	const ERHIDescriptorType DescriptorType;
 	TStorage Storage;
 };
 

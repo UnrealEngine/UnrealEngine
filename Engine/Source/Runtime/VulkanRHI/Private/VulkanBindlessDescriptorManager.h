@@ -8,6 +8,7 @@
 #include "VulkanMemory.h"
 #include "VulkanThirdParty.h"
 #include "RHIDescriptorAllocator.h"
+#include "Templates/Function.h"
 
 class FVulkanDevice;
 class FVulkanBuffer;
@@ -40,9 +41,12 @@ public:
 	void Deinit();
 
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
-	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount);
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorTypeMask TypeMask, uint32 DescriptorCount);
 	void FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
-	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorType DescriptorType);
+	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask);
+
+	// Zeroes the descriptor. Shaders must not access it until it is written again.
+	void ClearDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, bool bImmediateUpdate = true);
 
 	// Descriptor Heap update functions
 	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, const VkSamplerCreateInfo& SamplerCreateInfo);
@@ -171,6 +175,10 @@ private:
 	BindlessSetState ResourceState;
 
 	BindlessSetState& GetBindlessState(ERHIDescriptorType RHIDescriptorType);
+	BindlessSetState& GetBindlessState(ERHIDescriptorTypeMask TypeMask);
+
+	// Writes into the GPU visible memory directly when immediate, otherwise through a copy recorded on the graphics context.
+	void WriteDescriptorData(const FVulkanContextArray& Contexts, BindlessSetState& State, uint32 ByteOffset, bool bImmediateUpdate, TFunctionRef<void(uint8*)> WriteData);
 
 	// Descriptor Heap specific values
 	VkBindHeapInfoEXT SamplerBindHeapInfo;

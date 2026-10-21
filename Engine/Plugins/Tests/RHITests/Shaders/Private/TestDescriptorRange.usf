@@ -2,11 +2,14 @@
 
 #include "/Engine/Private/Common.ush"
 
-// Declare heap arrays for each resource type accessed via descriptor ranges.
-// Required on Vulkan; no-op on other platforms.
-DESCRIPTOR_RANGE_HEAP_DECL_SRV(Texture2D<float4>)
-DESCRIPTOR_RANGE_HEAP_DECL_SRV(Buffer<float4>)
-DESCRIPTOR_RANGE_HEAP_DECL_UAV(RWStructuredBuffer<float4>)
+// Some platforms paste the type into the heap array name, so templated types need a single identifier.
+typedef Texture2D<float4> FRangeTexture;
+typedef Buffer<float4> FRangeBuffer;
+typedef RWStructuredBuffer<float4> FRangeRWBuffer;
+
+DESCRIPTOR_RANGE_HEAP_DECL_SRV(FRangeTexture)
+DESCRIPTOR_RANGE_HEAP_DECL_SRV(FRangeBuffer)
+DESCRIPTOR_RANGE_HEAP_DECL_UAV(FRangeRWBuffer)
 
 FDescriptorRange DescriptorRange;
 
@@ -16,7 +19,7 @@ RWStructuredBuffer<float4> OutputUAV;
 void FillFromTextures(uint3 GroupID : SV_GroupID)
 {
 	uint ResourceIndex = GroupID.x;
-	Texture2D<float4> Tex = GetDescriptorRangeSRV(Texture2D<float4>, DescriptorRange, ResourceIndex);
+	Texture2D<float4> Tex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRange, ResourceIndex);
 	OutputUAV[ResourceIndex] = Tex.Load(uint3(0, 0, 0)).xyzw;
 }
 
@@ -24,7 +27,7 @@ void FillFromTextures(uint3 GroupID : SV_GroupID)
 void FillFromBuffers(uint3 GroupID : SV_GroupID)
 {
 	uint ResourceIndex = GroupID.x;
-	Buffer<float4> Buf = GetDescriptorRangeSRV(Buffer<float4>, DescriptorRange, ResourceIndex);
+	Buffer<float4> Buf = GetDescriptorRangeSRV(FRangeBuffer, DescriptorRange, ResourceIndex);
 	OutputUAV[ResourceIndex] = Buf[0];
 }
 
@@ -35,7 +38,7 @@ void WriteToUAVs(uint3 GroupID : SV_GroupID)
 {
 	uint ResourceIndex = GroupID.x;
 	float4 Value = InputSRV[ResourceIndex];
-	RWStructuredBuffer<float4> UAV = GetDescriptorRangeUAV(RWStructuredBuffer<float4>, DescriptorRange, ResourceIndex);
+	RWStructuredBuffer<float4> UAV = GetDescriptorRangeUAV(FRangeRWBuffer, DescriptorRange, ResourceIndex);
 	UAV[0] = Value;
 }
 
@@ -43,8 +46,8 @@ void WriteToUAVs(uint3 GroupID : SV_GroupID)
 void ReadSRVsWriteUAV(uint3 GroupID : SV_GroupID)
 {
 	uint ResourceIndex = GroupID.x;
-	RWStructuredBuffer<float4> UAV = GetDescriptorRangeUAV(RWStructuredBuffer<float4>, DescriptorRange, 0);
-	Texture2D<float4> Tex = GetDescriptorRangeSRV(Texture2D<float4>, DescriptorRange, ResourceIndex + 1);
+	RWStructuredBuffer<float4> UAV = GetDescriptorRangeUAV(FRangeRWBuffer, DescriptorRange, 0);
+	Texture2D<float4> Tex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRange, ResourceIndex + 1);
 	UAV[ResourceIndex] = Tex.Load(uint3(0, 0, 0)).xyzw;
 }
 
@@ -52,8 +55,8 @@ void ReadSRVsWriteUAV(uint3 GroupID : SV_GroupID)
 void FillFromMixedResources(uint3 GroupID : SV_GroupID)
 {
 	uint PairIndex = GroupID.x;
-	Texture2D<float4> Tex = GetDescriptorRangeSRV(Texture2D<float4>, DescriptorRange, PairIndex * 2);
-	Buffer<float4> Buf = GetDescriptorRangeSRV(Buffer<float4>, DescriptorRange, PairIndex * 2 + 1);
+	Texture2D<float4> Tex = GetDescriptorRangeSRV(FRangeTexture, DescriptorRange, PairIndex * 2);
+	Buffer<float4> Buf = GetDescriptorRangeSRV(FRangeBuffer, DescriptorRange, PairIndex * 2 + 1);
 	OutputUAV[PairIndex * 2] = Tex.Load(uint3(0, 0, 0)).xyzw;
 	OutputUAV[PairIndex * 2 + 1] = Buf[0];
 }
