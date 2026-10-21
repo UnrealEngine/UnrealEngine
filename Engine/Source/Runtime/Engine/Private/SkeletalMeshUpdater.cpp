@@ -2,6 +2,7 @@
 
 #include "SkeletalMeshUpdater.h"
 #include "GPUSkinCache.h"
+#include "Misc/CoreDelegates.h"
 #include "SceneInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderGraphBuilder.h"
@@ -18,6 +19,18 @@ static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
 	TEXT("Controls the maximum size of the skeletal mesh dynamic data pools, in KB. A value <=0 disables the pool.\n"),
 	ECVF_RenderThreadSafe);
 
+static int32 GSkeletalMeshDynamicDataPoolEmptyMode = 0;
+static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolEmptyMode(
+	TEXT("r.SkeletalMesh.DynamicDataPoolEmptyMode"),
+	GSkeletalMeshDynamicDataPoolEmptyMode,
+	TEXT("Controls when the skeletal mesh dynamic data pools (GPU skin, Nanite) delete every block in their free lists, ignoring r.SkeletalMesh.DynamicDataPoolBudget.\n")
+	TEXT(" 0: Never (default, stock behaviour). The pools only shrink while they are over budget.\n")
+	TEXT(" 1: On map load. After each UEngine::TrimMemory (map load GC purge, render/RHI flush and memory trim broadcast).\n")
+	TEXT(" 2: On every memory trim. Whenever FCoreDelegates::GetMemoryTrimDelegate is broadcast, which FMemory::Trim does at the end of every garbage collection purge, including mid-match, as well as at map load.\n"),
+	ECVF_Default);
+
+static FDelegateHandle GSkeletalMeshDynamicDataPoolMemoryTrimHandle;
+
 void FSkeletalMeshUpdateChannel::ReleaseDroppedOpDynamicData(const FOp& Op) const
 {
 	// The op is the only owner of its block: it was never replayed, so no mesh object or packet references it.
@@ -32,6 +45,50 @@ const FSkeletalMeshUpdater::FSubmitData FSkeletalMeshUpdater::FSubmitData::Empty
 int64 FSkeletalMeshDynamicDataPool::GetPoolBudget()
 {
 	return FMath::Max(0, GSkeletalMeshDynamicDataPoolBudget * 1024);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+void FSkeletalMeshUpdater::EmptyDynamicDataPools()
+{
+	// The backend list is only modified during static initialization, so it can be walked from any thread.
+	// Each pool only deletes blocks that their owners have already released, so no render flush is needed.
+	for (FSkeletalMeshUpdateChannel::FBackend& Backend : FSkeletalMeshUpdateChannel::FBackend::GetGlobalList().List)
+	{
+		Backend.EmptyPool();
+	}
+}
+
+// Mode 2. Runs on every FCoreDelegates::GetMemoryTrimDelegate broadcast: FMemory::Trim (called by garbage
+// collection at the end of every incremental or full purge, with rendering NOT flushed), UEngine::TrimMemory,
+// and platform low-memory handlers.
+void FSkeletalMeshUpdater::InitDynamicDataPoolEmptyMode()
+{
+	GSkeletalMeshDynamicDataPoolMemoryTrimHandle = FCoreDelegates::GetMemoryTrimDelegate().AddLambda([]
+	{
+		if (GSkeletalMeshDynamicDataPoolEmptyMode == 2)
+		{
+			EmptyDynamicDataPools();
+		}
+	});
+}
+
+// Called from FEngineModule::ShutdownModule. The handler must be removed before static destruction: destroyed
+// backends are not unlinked from the global list, so a later memory trim broadcast would walk freed backends.
+void FSkeletalMeshUpdater::ShutdownDynamicDataPoolEmptyMode()
+{
+	FCoreDelegates::GetMemoryTrimDelegate().Remove(GSkeletalMeshDynamicDataPoolMemoryTrimHandle);
+	GSkeletalMeshDynamicDataPoolMemoryTrimHandle.Reset();
+}
+
+// Mode 1. Called from UEngine::TrimMemory after its GC purge, render/RHI flush and memory trim broadcast.
+// In game that is once per map load (UEngine::LoadMap, or the deferred map load trim when paused GC resumes).
+void FSkeletalMeshUpdater::EmptyDynamicDataPoolsAfterTrimMemory()
+{
+	if (GSkeletalMeshDynamicDataPoolEmptyMode == 1)
+	{
+		EmptyDynamicDataPools();
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -110,6 +110,7 @@ class TSkeletalMeshDynamicData : public FSkeletalMeshDynamicData
 
 public:
 	static void TrimPool() {}
+	static void EmptyPool() {}
 
 	static MeshDynamicDataType* Acquire(int32 LODIndex)
 	{
@@ -211,6 +212,28 @@ public:
 		}
 	}
 
+	// Deletes every block currently in the free list, ignoring the pool budget. Safe to call from any
+	// thread, like Trim(): blocks are popped from the lock-free bucket lists, so each popped block is
+	// owned exclusively by this call. Blocks still checked out (acquired and not yet released) are
+	// never in a bucket list and are not touched.
+	void Empty()
+	{
+		for (int32 PoolBucketIndex = 0; PoolBucketIndex < NumPoolBuckets; ++PoolBucketIndex)
+		{
+			while (DynamicDataType* DynamicData = GetBucket(PoolBucketIndex).Pop())
+			{
+				// Account for each block as soon as it is popped, so a concurrent Trim() never sees free bytes
+				// that are no longer in the buckets (it loops while NumFreeBytes is over budget).
+				const int32 DynamicDataSize = DynamicData->PoolBucketSize;
+#if COUNTERSTRACE_ENABLED
+				AddStatsMemory(PoolBucketIndex, -DynamicDataSize);
+#endif
+				NumFreeBytes.fetch_sub(DynamicDataSize, std::memory_order_relaxed);
+				delete DynamicData;
+			}
+		}
+	}
+
 private:
 	static TLockFreePointerListFIFO<DynamicDataType, 0>& GetBucket(int32 BucketIndex)
 	{
@@ -233,6 +256,13 @@ public:
 	static void TrimPool()
 	{
 		Pool.Trim();
+	}
+
+	// Deletes every block in this type's free list, regardless of the pool budget.
+	// See TSkeletalMeshDynamicDataPool::Empty().
+	static void EmptyPool()
+	{
+		Pool.Empty();
 	}
 
 	static DynamicDataType* Acquire(int32 LODIndex)
@@ -451,6 +481,14 @@ public:
 	ENGINE_API UE::Tasks::FTask AddPushCommandsTask(const UE::Tasks::FTask& PrerequisiteTask);
 
 	//////////////////////////////////////////////////////////////////////////
+	// Dynamic Data Pool Methods
+
+	// r.SkeletalMesh.DynamicDataPoolEmptyMode. Called from engine module startup / shutdown and at the end of UEngine::TrimMemory.
+	static void InitDynamicDataPoolEmptyMode();
+	static void ShutdownDynamicDataPoolEmptyMode();
+	static void EmptyDynamicDataPoolsAfterTrimMemory();
+
+	//////////////////////////////////////////////////////////////////////////
 	// Render Thread Methods
 
 	class FSubmitData
@@ -520,6 +558,9 @@ public:
 
 private:
 	struct FTaskData;
+
+	// Empties the dynamic data pool of every registered skeletal mesh update backend.
+	static void EmptyDynamicDataPools();
 
 	FSceneInterface* Scene;
 	FGPUSkinCache* GPUSkinCache;
@@ -641,6 +682,9 @@ class FSkeletalMeshUpdateChannel
 		// Type-aware release of a dynamic data block owned only by an op that will never be replayed.
 		virtual void ReleaseDynamicData(FSkeletalMeshDynamicData* DynamicData) const = 0;
 
+		// Deletes every block in the free list of this backend's dynamic data pool, if it has one.
+		virtual void EmptyPool() const = 0;
+
 		int32 GlobalListIndex = INDEX_NONE;
 		TArray<FSkeletalMeshUpdateChannel*> Channels;
 	};
@@ -690,6 +734,11 @@ public:
 		{
 			using MeshDynamicDataType = typename SkeletalMeshUpdatePacketType::MeshDynamicDataType;
 			MeshDynamicDataType::Release(static_cast<MeshDynamicDataType*>(DynamicData));
+		}
+
+		void EmptyPool() const override
+		{
+			SkeletalMeshUpdatePacketType::MeshDynamicDataType::EmptyPool();
 		}
 
 		friend FSkeletalMeshUpdateChannel;

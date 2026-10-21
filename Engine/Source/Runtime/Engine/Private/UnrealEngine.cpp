@@ -95,6 +95,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "UObject/Stack.h"
 #include "VisualLogger/VisualLogger.h"
 #include "SkeletalMeshMerge.h"
+#include "SkeletalMeshUpdater.h"
 #include "ShaderCompiler.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateSoundDevice.h"
@@ -343,6 +344,7 @@ void FEngineModule::StartupModule()
 
 	InitScreenPercentage();
 	InitCustomDepth();
+	FSkeletalMeshUpdater::InitDynamicDataPoolEmptyMode();
 
 #if WITH_EDITOR
 	USkinnedMeshComponent::BindWorldDelegates();
@@ -446,6 +448,8 @@ void FEngineModule::ShutdownModule()
 #if WITH_EDITOR
 	FReferencerFinder::SetIsObjectCompilingFunction(nullptr);
 #endif
+
+	FSkeletalMeshUpdater::ShutdownDynamicDataPoolEmptyMode();
 
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
@@ -16584,6 +16588,9 @@ void UEngine::TrimMemory()
 
 	// Ask systems to trim memory where possible
 	FCoreDelegates::GetMemoryTrimDelegate().Broadcast();
+
+	// Systems that trim only here, after the flush, rather than on every GC memory trim
+	FSkeletalMeshUpdater::EmptyDynamicDataPoolsAfterTrimMemory();
 }
 
 void UEngine::BlockTillLevelStreamingCompleted(UWorld* InWorld)
