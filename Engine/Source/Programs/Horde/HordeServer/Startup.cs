@@ -52,6 +52,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -94,7 +95,7 @@ namespace HordeServer
 			ProtoBuf.Meta.RuntimeTypeModel.Default[typeof(StreamId)].SetSurrogate(typeof(StringIdProto<StreamId, StreamIdConverter>));
 		}
 
-		class GrpcExceptionInterceptor : Interceptor
+		internal sealed class GrpcExceptionInterceptor : Interceptor
 		{
 			readonly ILogger<GrpcExceptionInterceptor> _logger;
 
@@ -157,6 +158,12 @@ namespace HordeServer
 				{
 					_logger.LogDebug(ex, "Rpc call to {Method} was cancelled", context.Method);
 					throw;
+				}
+				catch (Exception ex) when (MongoOperationComments.IsTimeLimitExceeded(ex))
+				{
+					// A database operation ran past its server-side time limit (see DatabaseTimeoutConfig)
+					_logger.LogWarning(ex, "Database operation exceeded its time limit in call to {Method}: {Message}", context.Method, ex.Message);
+					throw new RpcException(new Status(StatusCode.DeadlineExceeded, $"A database operation exceeded its time limit: {ex.Message}"));
 				}
 				catch (StructuredRpcException ex)
 				{
@@ -366,6 +373,12 @@ namespace HordeServer
 
 			// Always run the hosted config service, regardless of the server role, so we receive updates on the latest config values.
 			services.AddHostedService(provider => provider.GetRequiredService<ConfigService>());
+
+			// Request time limits, driven by GlobalConfig.Timeouts. The timeout middleware reads its options from
+			// RequestTimeoutService on every request, so config changes apply without a restart.
+			services.AddRequestTimeouts();
+			services.AddSingleton<RequestTimeoutService>();
+			services.AddSingleton<IOptionsMonitor<RequestTimeoutOptions>>(sp => sp.GetRequiredService<RequestTimeoutService>());
 
 			// Auditing
 			services.AddSingleton(typeof(IAuditLogFactory<>), typeof(AuditLogFactory<>));
@@ -1034,11 +1047,16 @@ namespace HordeServer
 			app.UseAuthentication();
 			app.UseAuthorization();
 
+			// Must come after routing, to read the endpoint's timeout metadata. gRPC services are exempt: several are long
+			// polls or streams, so every gRPC mapping (including those of plugins) must call DisableRequestTimeout().
+			app.UseRequestTimeouts();
+			app.UseMiddleware<RequestTimeoutMiddleware>();
+
 			app.UseEndpoints(endpoints =>
 			{
-				endpoints.MapGrpcService<HealthService>();
+				endpoints.MapGrpcService<HealthService>().DisableRequestTimeout();
 
-				endpoints.MapGrpcReflectionService();
+				endpoints.MapGrpcReflectionService().DisableRequestTimeout();
 
 				endpoints.MapControllers();
 

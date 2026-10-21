@@ -51,10 +51,10 @@ namespace HordeServer
 		{
 			app.UseEndpoints(endpoints =>
 			{
-				endpoints.MapGrpcService<RpcService>();
-				endpoints.MapGrpcService<LogRpcService>();
-				endpoints.MapGrpcService<AgentRelayService>();
-				endpoints.MapGrpcService<EnrollmentRpc>();
+				endpoints.MapGrpcService<RpcService>().DisableRequestTimeout();
+				endpoints.MapGrpcService<LogRpcService>().DisableRequestTimeout();
+				endpoints.MapGrpcService<AgentRelayService>().DisableRequestTimeout();
+				endpoints.MapGrpcService<EnrollmentRpc>().DisableRequestTimeout();
 			});
 		}
 

@@ -64,6 +64,15 @@ namespace HordeServer.Server
 					throw;
 				}
 
+				// A database operation ran past its server-side time limit (see DatabaseTimeoutConfig). Expected once the
+				// limit is enforced; ExceptionController maps it to a 504.
+				if (MongoOperationComments.IsTimeLimitExceeded(ex))
+				{
+					_logger.LogWarning(ex, "Database operation exceeded its time limit for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
+					context.Items[LoggedContextKey] = true;
+					throw;
+				}
+
 				_logger.LogError(ex, "Unhandled exception for {Method} {Path}: {ExceptionMessage}", context.Request.Method, context.Request.Path, ex.Message);
 				context.Items[LoggedContextKey] = true;
 				throw;
@@ -95,6 +104,15 @@ namespace HordeServer.Server
 				const string Msg = "Exception handler path feature is missing or no error code.";
 				logEvent = LogEvent.Create(LogLevel.Error, Msg);
 				logger.LogError(Msg);
+			}
+			else if (MongoOperationComments.IsTimeLimitExceeded(feature.Error))
+			{
+				logEvent = LogEvent.Create(LogLevel.Warning, "Database operation exceeded its time limit: {Message}", feature.Error.Message);
+				statusCode = (int)HttpStatusCode.GatewayTimeout;
+				if (!wasAlreadyLogged)
+				{
+					logger.LogWarning(feature.Error, "Database operation exceeded its time limit on {Path}: {Message}", feature.Path, feature.Error.Message);
+				}
 			}
 			else if (feature.Error is StructuredHttpException structuredHttpEx)
 			{

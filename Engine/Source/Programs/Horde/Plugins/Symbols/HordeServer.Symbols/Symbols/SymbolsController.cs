@@ -4,9 +4,11 @@ using System.Net;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Symbols;
+using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Symbols;
 using HordeServer.Utilities;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -39,6 +41,7 @@ namespace HordeServer.Tools
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpGet]
 		[Route("/api/v1/symbols/{storeId}/{*path}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> ReadFileAsync(SymbolStoreId storeId, string path, CancellationToken cancellationToken)
 		{
 			SymbolStoreConfig? symbolStoreConfig;

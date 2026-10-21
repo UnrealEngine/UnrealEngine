@@ -22,12 +22,14 @@ using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Leases;
 using HordeServer.Jobs;
+using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Streams;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Logging;
@@ -266,6 +268,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> ReadArtifactBlobAsync(ArtifactId id, BlobLocator locator, CancellationToken cancellationToken = default)
 		{
 			IArtifact? artifact = await _artifactCollection.GetAsync(id, cancellationToken);
@@ -473,6 +476,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/browse/{*path}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public Task<ActionResult<object>> BrowseFileAsync(ArtifactId id, string path, CancellationToken cancellationToken = default)
 		{
 			return GetFileAsync(id, path, inline: true, cancellationToken);
@@ -488,6 +492,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/file")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<object>> GetFileAsync(ArtifactId id, [FromQuery] string path, [FromQuery] bool inline = false, CancellationToken cancellationToken = default)
 		{
 			IArtifact? artifact = await _artifactCollection.GetAsync(id, cancellationToken);
@@ -543,6 +548,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/download")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<object>> DownloadAsync(ArtifactId id, [FromQuery] DownloadArtifactFormat? format, [FromQuery(Name = "filter")] string[]? filter, CancellationToken cancellationToken = default)
 		{
 			return await DownloadInternalAsync(id, format, filter, cancellationToken);
@@ -558,6 +564,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpPost]
 		[Route("/api/v2/artifacts/{id}/download")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<object>> DownloadWithFilterAsync(ArtifactId id, [FromQuery] DownloadArtifactFormat? format, CreateZipRequest request, CancellationToken cancellationToken = default)
 		{
 			return await DownloadInternalAsync(id, format, request.Filter, cancellationToken);
@@ -678,6 +685,7 @@ namespace HordeServer.Artifacts
 		/// <returns>An unsync manifest stream</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/unsync")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetUnsyncManifestAsync(ArtifactId id, CancellationToken cancellationToken = default)
 		{
 			IArtifact? artifact = await _artifactCollection.GetAsync(id, cancellationToken);
@@ -711,6 +719,7 @@ namespace HordeServer.Artifacts
 		/// <returns>An unsync manifest stream</returns>
 		[HttpPost]
 		[Route("/api/v2/artifacts/{id}/unsync-blobs")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetUnsyncBlobsAsync(ArtifactId id, [FromBody] GetUnsyncDataRequest request, [FromQuery] bool compress = true, CancellationToken cancellationToken = default)
 		{
 			IArtifact? artifact = await _artifactCollection.GetAsync(id, cancellationToken);
@@ -925,6 +934,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v2/artifacts/{id}/zip")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetZipAsync(ArtifactId id, [FromQuery(Name = "filter")] string[]? filter, CancellationToken cancellationToken = default)
 		{
 			return await DownloadInternalAsync(id, DownloadArtifactFormat.Zip, filter, cancellationToken);
@@ -939,6 +949,7 @@ namespace HordeServer.Artifacts
 		/// <returns>Information about all the artifacts</returns>
 		[HttpPost]
 		[Route("/api/v2/artifacts/{id}/zip")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<object>> CreateZipFromFilterAsync(ArtifactId id, CreateZipRequest request, CancellationToken cancellationToken = default)
 		{
 			return await DownloadInternalAsync(id, DownloadArtifactFormat.Zip, request.Filter, cancellationToken);

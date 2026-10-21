@@ -2,7 +2,9 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
+using HordeServer.Server;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -80,6 +82,7 @@ namespace HordeServer.Agents.Software
 		[HttpGet]
 		[Obsolete("Agent software is now stored as a tool. This endpoint exists for backwards compatibility, but will be removed in the future.")]
 		[Route("/api/v1/agentsoftware/default/zip")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetArchiveAsync(CancellationToken cancellationToken)
 		{
 			if (!_computeConfig.Value.Authorize(AgentSoftwareAclAction.DownloadSoftware, User))

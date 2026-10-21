@@ -14,6 +14,7 @@ using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -120,6 +121,7 @@ namespace HordeServer.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpPost]
 		[Route("/api/v1/storage/{namespaceId}/blobs")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteBlobAsync(NamespaceId namespaceId, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
 			IStorageBackend? storageBackend = _storageService.TryCreateBackend(namespaceId);
@@ -144,6 +146,7 @@ namespace HordeServer.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpPut]
 		[Route("/api/v1/storage/{namespaceId}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteBlobAsync(NamespaceId namespaceId, BlobLocator locator, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
 			IStorageBackend? storageBackend = _storageService.TryCreateBackend(namespaceId);
@@ -233,6 +236,7 @@ namespace HordeServer.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpGet]
 		[Route("/api/v1/storage/{namespaceId}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> ReadBlobAsync(NamespaceId namespaceId, BlobLocator locator, CancellationToken cancellationToken = default)
 		{
 			IStorageBackend? backend = _storageService.TryCreateBackend(namespaceId);
@@ -523,6 +527,7 @@ namespace HordeServer.Storage
 		/// <returns></returns>
 		[HttpGet]
 		[Route("/api/v1/storage/{namespaceId}/nodes/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<object>> GetNodeAsync(NamespaceId namespaceId, BlobLocator locator, [FromQuery] string? pkt = null, [FromQuery] string? exp = null, [FromQuery] bool data = false, CancellationToken cancellationToken = default)
 		{
 			NamespaceConfig? namespaceConfig;

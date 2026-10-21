@@ -4,13 +4,17 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using HordeServer.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Search;
 using OpenTelemetry.Trace;
 
@@ -25,14 +29,18 @@ namespace HordeServer.Utilities
 	/// called - a startup probe confirms the database accepts operation comments first, since Amazon
 	/// DocumentDB support is not guaranteed.
 	///
-	/// Options objects passed by callers are stamped in place when they carry no comment; per-call options
-	/// (the norm, including those the Find fluent interface creates) attribute correctly, while a shared
-	/// options instance would retain the first request's comment.
+	/// Read operations issued while serving a request are also given a server-side time limit (maxTimeMS)
+	/// when <see cref="DatabaseTimeoutConfig"/> enables it, independently of the comment probe.
+	///
+	/// Options objects passed by callers are stamped in place when they carry no comment or time limit;
+	/// per-call options (the norm, including those the Find fluent interface creates) attribute correctly,
+	/// while a shared options instance would retain the first request's comment and time limit.
 	/// </summary>
 	static class MongoOperationComments
 	{
 		static IHttpContextAccessor? s_httpContextAccessor;
 		static volatile bool s_enabled;
+		static Func<DatabaseTimeoutConfig?>? s_getDatabaseTimeout;
 
 		/// <summary>
 		/// Sets the accessor used to resolve the ambient request
@@ -45,6 +53,81 @@ namespace HordeServer.Utilities
 		/// </summary>
 		public static void Enable()
 			=> s_enabled = true;
+
+		/// <summary>
+		/// Sets the callback returning the current database timeout config. It is called for every operation, so it must
+		/// not block, and should return null until the config has loaded.
+		/// </summary>
+		public static void ConfigureDatabaseTimeout(Func<DatabaseTimeoutConfig?>? getDatabaseTimeout)
+			=> s_getDatabaseTimeout = getDatabaseTimeout;
+
+		/// <summary>
+		/// Error code Amazon DocumentDB 5.0 returns when an operation exceeds its maxTimeMS ("operation was interrupted").
+		/// The driver does not map it, so it surfaces as a plain <see cref="MongoCommandException"/>.
+		/// </summary>
+		const int InterruptedErrorCode = 11601;
+
+		/// <summary>
+		/// Error code the DocumentDB 8.0 error code reference lists for operations cancelled for exceeding maxTimeMS (or for running
+		/// too long or out of memory). AWS warns that error codes may change between major versions, so this covers an engine upgrade.
+		/// MongoDB uses the same code for FileStreamFailed, so it only counts when the error comes from a DocumentDB server.
+		/// </summary>
+		const int DocumentDbExceededTimeLimitErrorCode = 39;
+
+		/// <summary>
+		/// Host name suffixes of Amazon DocumentDB cluster and instance endpoints, as used by the MongoDB drivers to detect it
+		/// </summary>
+		static readonly string[] s_documentDbHostSuffixes = { ".docdb.amazonaws.com", ".docdb-elastic.amazonaws.com" };
+
+		/// <summary>
+		/// Whether an exception means a database operation exceeded its server-side time limit. MongoDB reports it as code 50
+		/// (MaxTimeMSExpired), which the driver maps to <see cref="MongoExecutionTimeoutException"/>; DocumentDB uses its own
+		/// codes. Code 11601 is also returned for operations killed by an administrator, which is close enough to treat the same way.
+		/// </summary>
+		public static bool IsTimeLimitExceeded(Exception ex)
+		{
+			if (ex is MongoExecutionTimeoutException)
+			{
+				return true;
+			}
+			if (ex is MongoCommandException commandEx)
+			{
+				return commandEx.Code == InterruptedErrorCode || (commandEx.Code == DocumentDbExceededTimeLimitErrorCode && IsDocumentDbServer(commandEx.ConnectionId));
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Whether a connection is to an Amazon DocumentDB server. Replica set discovery connects to the instance endpoints the
+		/// cluster reports, so this holds even when the connection string names the cluster through a different host name.
+		/// </summary>
+		static bool IsDocumentDbServer(ConnectionId? connectionId)
+		{
+			string? host = connectionId?.ServerId?.EndPoint is DnsEndPoint dnsEndPoint ? dnsEndPoint.Host : null;
+			return host != null && s_documentDbHostSuffixes.Any(x => host.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+		}
+
+		/// <summary>
+		/// Gets the server-side time limit for an operation issued now. Read operations issued while serving a request
+		/// carry it as maxTimeMS, so the database aborts them when the limit expires. Cancelling an operation through its
+		/// cancellation token only stops the client waiting; the database keeps executing it.
+		///
+		/// Amazon DocumentDB enforces maxTimeMS late. MongoDB checks for interruption inline as the operation runs, so it
+		/// stops close to the limit. DocumentDB instead interrupts expired operations from a periodic sweeper (documented as
+		/// running at five minute granularity), so an operation runs past its limit until the next sweep, and one that
+		/// finishes before then is not interrupted at all. On the dev cluster, operations with a 1s limit were stopped after
+		/// 2 to 29 seconds. DocumentDB also applies the limit to the initial command and to each getMore separately, not to
+		/// the cursor as a whole. The limit is therefore a backstop for runaway operations, not a precise deadline.
+		/// </summary>
+		static TimeSpan? GetMaxTime()
+		{
+			DatabaseTimeoutConfig? config = s_getDatabaseTimeout?.Invoke();
+			if (config == null || config.Mode != DatabaseTimeoutMode.Enforce || s_httpContextAccessor?.HttpContext == null)
+			{
+				return null;
+			}
+			return config.Timeout;
+		}
 
 		static BsonValue? GetComment()
 		{
@@ -99,41 +182,47 @@ namespace HordeServer.Utilities
 			return comment;
 		}
 
-		/// <summary>Stamps find options with the ambient request comment</summary>
+		/// <summary>Stamps find options with the ambient request comment and time limit</summary>
 		[return: NotNullIfNotNull(nameof(options))]
 		public static FindOptions<TDocument, TProjection>? Stamp<TDocument, TProjection>(FindOptions<TDocument, TProjection>? options)
 		{
 			BsonValue? comment = GetComment();
-			if (comment != null)
+			TimeSpan? maxTime = GetMaxTime();
+			if (comment != null || maxTime != null)
 			{
 				options ??= new FindOptions<TDocument, TProjection>();
 				options.Comment ??= comment;
+				options.MaxTime ??= maxTime;
 			}
 			return options;
 		}
 
-		/// <summary>Stamps aggregate options with the ambient request comment</summary>
+		/// <summary>Stamps aggregate options with the ambient request comment and time limit</summary>
 		[return: NotNullIfNotNull(nameof(options))]
 		public static AggregateOptions? Stamp(AggregateOptions? options)
 		{
 			BsonValue? comment = GetComment();
-			if (comment != null)
+			TimeSpan? maxTime = GetMaxTime();
+			if (comment != null || maxTime != null)
 			{
 				options ??= new AggregateOptions();
 				options.Comment ??= comment;
+				options.MaxTime ??= maxTime;
 			}
 			return options;
 		}
 
-		/// <summary>Stamps count options with the ambient request comment</summary>
+		/// <summary>Stamps count options with the ambient request comment and time limit</summary>
 		[return: NotNullIfNotNull(nameof(options))]
 		public static CountOptions? Stamp(CountOptions? options)
 		{
 			BsonValue? comment = GetComment();
-			if (comment != null)
+			TimeSpan? maxTime = GetMaxTime();
+			if (comment != null || maxTime != null)
 			{
 				options ??= new CountOptions();
 				options.Comment ??= comment;
+				options.MaxTime ??= maxTime;
 			}
 			return options;
 		}
@@ -151,28 +240,32 @@ namespace HordeServer.Utilities
 			return options;
 		}
 
-		/// <summary>Stamps distinct options with the ambient request comment</summary>
+		/// <summary>Stamps distinct options with the ambient request comment and time limit</summary>
 		[return: NotNullIfNotNull(nameof(options))]
 		public static DistinctOptions? Stamp(DistinctOptions? options)
 		{
 			BsonValue? comment = GetComment();
-			if (comment != null)
+			TimeSpan? maxTime = GetMaxTime();
+			if (comment != null || maxTime != null)
 			{
 				options ??= new DistinctOptions();
 				options.Comment ??= comment;
+				options.MaxTime ??= maxTime;
 			}
 			return options;
 		}
 
-		/// <summary>Stamps estimated document count options with the ambient request comment</summary>
+		/// <summary>Stamps estimated document count options with the ambient request comment and time limit</summary>
 		[return: NotNullIfNotNull(nameof(options))]
 		public static EstimatedDocumentCountOptions? Stamp(EstimatedDocumentCountOptions? options)
 		{
 			BsonValue? comment = GetComment();
-			if (comment != null)
+			TimeSpan? maxTime = GetMaxTime();
+			if (comment != null || maxTime != null)
 			{
 				options ??= new EstimatedDocumentCountOptions();
 				options.Comment ??= comment;
+				options.MaxTime ??= maxTime;
 			}
 			return options;
 		}

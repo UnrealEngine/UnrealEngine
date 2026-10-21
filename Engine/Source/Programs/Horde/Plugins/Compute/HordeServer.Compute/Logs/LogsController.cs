@@ -9,9 +9,11 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Storage;
 using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
+using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -130,6 +132,7 @@ namespace HordeServer.Logs
 		/// </summary>
 		[HttpGet]
 		[Route("/api/v1/logs/{logId}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> ReadLogBlobAsync(LogId logId, BlobLocator locator, CancellationToken cancellationToken = default)
 		{
 			ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
@@ -159,6 +162,7 @@ namespace HordeServer.Logs
 		/// <returns>Information about the requested project</returns>
 		[HttpPost]
 		[Route("/api/v1/logs/{logId}/blobs")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		[ProducesResponseType(typeof(WriteBlobResponse), 200)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteLogBlobAsync(LogId logId, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
@@ -192,6 +196,7 @@ namespace HordeServer.Logs
 		/// <returns>Information about the requested project</returns>
 		[HttpPut]
 		[Route("/api/v1/logs/{logId}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		[ProducesResponseType(typeof(WriteBlobResponse), 200)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteLogBlobAsync(LogId logId, BlobLocator locator, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
@@ -224,6 +229,7 @@ namespace HordeServer.Logs
 		/// <returns>Raw log data for the requested range</returns>
 		[HttpGet]
 		[Route("/api/v1/logs/{logId}/data")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetLogDataAsync(
 			LogId logId,
 			[FromQuery] LogOutputFormat format = LogOutputFormat.Raw,
@@ -354,6 +360,7 @@ namespace HordeServer.Logs
 		/// <returns>Raw log data for the requested range</returns>
 		[HttpGet]
 		[Route("/api/v1/logs/{logId}/search")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<SearchLogResponse>> SearchLogAsync(
 			LogId logId,
 			[FromQuery] string text,

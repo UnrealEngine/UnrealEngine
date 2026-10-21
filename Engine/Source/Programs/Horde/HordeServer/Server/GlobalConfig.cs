@@ -76,6 +76,11 @@ namespace HordeServer.Server
 		public List<ScheduledDowntime> Downtime { get; set; } = new List<ScheduledDowntime>();
 
 		/// <summary>
+		/// Time limits for requests and the database operations they issue
+		/// </summary>
+		public TimeoutsConfig Timeouts { get; set; } = new TimeoutsConfig();
+
+		/// <summary>
 		/// Plugin config objects
 		/// </summary>
 		public PluginConfigCollection Plugins { get; set; } = new PluginConfigCollection();
@@ -172,6 +177,7 @@ namespace HordeServer.Server
 			}
 
 			Dashboard.PostLoad();
+			Timeouts.PostLoad();
 
 			_aclLookup.Clear();
 			BuildAclScopeLookup(Acl, _aclLookup);

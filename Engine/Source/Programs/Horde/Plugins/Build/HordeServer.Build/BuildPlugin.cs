@@ -78,7 +78,7 @@ namespace HordeServer
 		{
 			app.UseEndpoints(endpoints =>
 			{
-				endpoints.MapGrpcService<JobRpcService>();
+				endpoints.MapGrpcService<JobRpcService>().DisableRequestTimeout();
 			});
 		}
 

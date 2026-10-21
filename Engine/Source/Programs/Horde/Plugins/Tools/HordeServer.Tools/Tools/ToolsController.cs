@@ -5,10 +5,12 @@ using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
+using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Logging;
@@ -43,6 +45,7 @@ namespace HordeServer.Tools
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpPost]
 		[Route("/api/v1/tools/{id}/blobs")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteBlobAsync(ToolId id, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -77,6 +80,7 @@ namespace HordeServer.Tools
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpPut]
 		[Route("/api/v1/tools/{id}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<WriteBlobResponse>> WriteBlobAsync(ToolId id, BlobLocator locator, WriteBlobRequest request, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -106,6 +110,7 @@ namespace HordeServer.Tools
 		/// <returns>Identifier of the new deployment</returns>
 		[HttpPost]
 		[Route("/api/v1/tools/{id}/deployments")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult<CreateToolDeploymentResponse>> CreateDeploymentAsync(ToolId id, [FromForm] ToolDeploymentConfig options, [FromForm] IFormFile file, CancellationToken cancellationToken)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -301,6 +306,7 @@ namespace HordeServer.Tools
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetToolAsync(ToolId id, GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, [FromQuery] bool includeUnready = false, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -361,6 +367,7 @@ namespace HordeServer.Tools
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> FindDeploymentAsync(ToolId id, [FromQuery] double phase = 0.0, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -398,6 +405,7 @@ namespace HordeServer.Tools
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments/{deploymentId}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
@@ -564,6 +572,7 @@ namespace HordeServer.Tools
 		/// <returns>Information about all the artifacts</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/blobs/{*locator}")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> ReadToolBlobAsync(ToolId id, BlobLocator locator, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);

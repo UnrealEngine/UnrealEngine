@@ -11,6 +11,7 @@ Name | Description
 `macros` | [ConfigMacro](#configmacro)`[]`<br>Macros within the global scope
 `dashboard` | [DashboardConfig](Dashboard.md)<br>Settings for the dashboard
 `downtime` | [ScheduledDowntime](#scheduleddowntime)`[]`<br>List of scheduled downtime
+`timeouts` | [TimeoutsConfig](#timeoutsconfig)<br>Time limits for requests and the database operations they issue
 `plugins` | [GlobalPluginsConfig](#globalpluginsconfig)<br>Plugin config objects
 `parameters` | `object`<br>General parameters for other tools. Can be queried through the api/v1/parameters endpoint.
 `resolveSecrets` | `boolean`<br>Whether to enable resolving secrets in config properties
@@ -54,6 +55,54 @@ Name | Description
 `Once` | Once
 `Daily` | Every day
 `Weekly` | Every week
+
+## TimeoutsConfig
+
+Time limits for requests served by the server and the database operations they issue
+
+Name | Description
+---- | -----------
+`http` | [HttpTimeoutConfig](#httptimeoutconfig)<br>Time limit for HTTP requests
+`database` | [DatabaseTimeoutConfig](#databasetimeoutconfig)<br>Server-side time limit (maxTimeMS) for database operations issued while serving a request
+
+## HttpTimeoutConfig
+
+Time limit for HTTP requests. gRPC calls are always exempt. The limit is not applied while a debugger is attached.
+
+Name | Description
+---- | -----------
+`mode` | [HttpTimeoutMode](#httptimeoutmode-enum)<br>How the time limit is applied
+`timeout` | `string`<br>Time limit for regular requests
+`transferTimeout` | `string`<br>Time limit for endpoints that stream a body whose size is up to the caller (downloads, uploads)
+`exemptRoutes` | `string[]`<br>Route templates exempt from the time limit, e.g. "/api/v1/jobs/{jobId}". Compared case-insensitively.
+
+## HttpTimeoutMode (Enum)
+
+How the HTTP request time limit is applied
+
+Name | Description
+---- | -----------
+`Off` | No time limit
+`LogOnly` | Log requests that run past the time limit without cancelling them
+`Enforce` | Cancel requests that run past the time limit and respond with 504
+
+## DatabaseTimeoutConfig
+
+Server-side time limit for database reads (find, aggregate, count, distinct) issued while serving a request. Writes (including find-and-modify) and background operations are not limited. Amazon DocumentDB enforces the limit from a periodic sweeper rather than as the operation runs, so operations may run well past it before being stopped, and it applies to each cursor batch separately.
+
+Name | Description
+---- | -----------
+`mode` | [DatabaseTimeoutMode](#databasetimeoutmode-enum)<br>How the time limit is applied
+`timeout` | `string`<br>Time limit for a single database operation
+
+## DatabaseTimeoutMode (Enum)
+
+How the database operation time limit is applied
+
+Name | Description
+---- | -----------
+`Off` | No time limit
+`Enforce` | Send the time limit with each read operation, so the database aborts it when the limit expires
 
 ## GlobalPluginsConfig
 

@@ -11,6 +11,7 @@ using HordeServer.Streams;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -175,6 +176,7 @@ namespace HordeServer.Jobs
 		/// <returns>Async task</returns>
 		[HttpGet]
 		[Route("/api/v1/debug/job-timings")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetJobTimingsAsync(
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
@@ -331,6 +333,7 @@ namespace HordeServer.Jobs
 		/// </summary>
 		[HttpPost]
 		[Route("/api/v1/debug/repair-jobs")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> RepairJobsAsync([FromQuery] DateTime? minTime, [FromQuery] DateTime? maxTime)
 		{
 			if (!_buildConfig.Value.Authorize(ServerAclAction.Debug, User))

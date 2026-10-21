@@ -19,6 +19,7 @@ using JetBrains.Profiler.SelfApi;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -147,6 +148,7 @@ namespace HordeServer.Server
 		/// </summary>
 		[HttpGet]
 		[Route("/api/v1/debug/randomdata")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> GetDataAsync([FromQuery] string size = "1mb", CancellationToken cancellationToken = default)
 		{
 			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))
@@ -323,6 +325,7 @@ namespace HordeServer.Server
 		/// <returns>A .zip file containing the profiling snapshots</returns>
 		[HttpGet]
 		[Route("/api/v1/debug/profiler/cpu/download")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public ActionResult DownloadProfilingData()
 		{
 			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))
@@ -345,6 +348,7 @@ namespace HordeServer.Server
 		/// <returns>A .dmw file containing the memory snapshot</returns>
 		[HttpGet]
 		[Route("/api/v1/debug/profiler/mem/snapshot")]
+		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
 		public async Task<ActionResult> TakeMemorySnapshotAsync()
 		{
 			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))

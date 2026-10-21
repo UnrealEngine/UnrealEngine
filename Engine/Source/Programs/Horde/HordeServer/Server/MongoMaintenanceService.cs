@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using EpicGames.Horde.Telemetry;
 using EpicGames.Redis.Utility;
 using HordeServer.Auditing;
+using HordeServer.Configuration;
 using HordeServer.Telemetry;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -172,6 +173,15 @@ namespace HordeServer.Server
 			_logger = logger;
 
 			MongoOperationComments.Configure(httpContextAccessor);
+
+			// Read the config without blocking: operations issued before it has loaded (including those issued while
+			// loading it) must not wait for it, and get no time limit
+			ConfigService? configService = serviceProvider.GetService<ConfigService>();
+			if (configService != null)
+			{
+				MongoOperationComments.ConfigureDatabaseTimeout(() => configService.TryGetCurrentConfig(out GlobalConfig? globalConfig) ? globalConfig.Timeouts.Database : null);
+			}
+
 			MongoOperationTracker.Instance.Configure(mongoService.Settings.MongoSlowOperationTime, logger);
 		}
 

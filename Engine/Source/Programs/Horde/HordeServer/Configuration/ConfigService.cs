@@ -3,6 +3,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -420,6 +421,25 @@ namespace HordeServer.Configuration
 #pragma warning disable VSTHRD002 // Synchronous wait
 			return _stateTask.Result.GlobalConfig;
 #pragma warning restore VSTHRD002 // Synchronous wait
+		}
+
+		/// <summary>
+		/// Gets the current config without blocking. Returns false while the initial config is still loading (or failed
+		/// to load), unlike <see cref="Create(string)"/>, which waits for it.
+		/// </summary>
+		public bool TryGetCurrentConfig([NotNullWhen(true)] out GlobalConfig? globalConfig)
+		{
+			Task<ConfigState> stateTask = _stateTask;
+			if (stateTask.IsCompletedSuccessfully)
+			{
+#pragma warning disable VSTHRD002 // Synchronous wait; the task has already completed
+				globalConfig = stateTask.Result.GlobalConfig;
+#pragma warning restore VSTHRD002
+				return true;
+			}
+
+			globalConfig = null;
+			return false;
 		}
 
 		/// <inheritdoc/>
