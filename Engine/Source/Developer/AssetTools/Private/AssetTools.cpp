@@ -470,6 +470,27 @@ namespace UE::AssetTools::Private
 				UE_LOGF(LogAssetTools, Log, "Folder Write Permissions:\n%ls", *IAssetTools::Get().GetWritableFolderPermissionList()->ToString());
 			}));
 
+	bool IsCollapsedAbsolutePath(FStringView Path)
+	{
+		if (!Path.StartsWith(TEXT('/')))
+		{
+			return false;
+		}
+
+		Path.RemovePrefix(1);
+		if (Path.EndsWith(TEXT('/')) || Path.EndsWith(TEXT('\\')))
+		{
+			Path.RemoveSuffix(1);
+		}
+
+		bool bCollapsed = true;
+		FPathViews::IterateComponents(Path, [&bCollapsed](FStringView Component)
+		{
+			bCollapsed &= !Component.IsEmpty() && Component != TEXTVIEW(".") && Component != TEXTVIEW("..");
+		});
+		return bCollapsed;
+	}
+
 	static bool bEnablePublicAssetFeature = false;
 	static FAutoConsoleVariableRef CVarEnablePublicAssetFeature(
 		TEXT("AssetTools.EnablePublicAssetFeature"),
@@ -6867,7 +6888,7 @@ void UAssetToolsImpl::OnContentPathMounted(const FString& InAssetPath, const FSt
 
 TArray<UObject*> UAssetToolsImpl::ImportAssetsWithDialogImplementation(const FString& DestinationPath, bool bAllowAsyncImport)
 {
-	if (!GetWritableFolderPermissionList()->PassesStartsWithFilter(DestinationPath))
+	if (!AllPassWritableFolderFilter({ DestinationPath }))
 	{
 		NotifyBlockedByWritableFolderFilter();
 		return TArray<UObject*>();
@@ -7664,6 +7685,11 @@ bool UAssetToolsImpl::AllPassWritableFolderFilter(const TArray<FString>& InPaths
 	{
 		for (const FString& Path : InPaths)
 		{
+			if (!UE::AssetTools::Private::IsCollapsedAbsolutePath(Path))
+			{
+				return false;
+			}
+
 			if (!WritableFolderPermissionList->PassesStartsWithFilter(Path))
 			{
 				return false;
