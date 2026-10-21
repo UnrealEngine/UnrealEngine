@@ -47,4 +47,12 @@ public sealed class UhtModuleClasses
 	/// colon when declared inside a class (Actor:Foo__DelegateSignature).
 	/// </summary>
 	public List<string> Delegates { get; } = [];
+
+	/// <summary>
+	/// Script names the module's classes, structs and enums are exposed under when their ScriptName meta-data
+	/// renames them, mapped to the type's engine name. Every entry of a semicolon-separated ScriptName is listed:
+	/// the first is the current name and the rest are deprecated aliases. Types without ScriptName are exposed
+	/// under their engine name and have no entry.
+	/// </summary>
+	public SortedDictionary<string, string> ScriptNames { get; } = new(System.StringComparer.Ordinal);
 }

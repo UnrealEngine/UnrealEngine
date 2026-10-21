@@ -81,12 +81,15 @@ internal sealed class UhtClassManifestExporter
 				break;
 			case UhtClass classType:
 				manifest.Classes.Add(classType.EngineName);
+				CollectScriptNames(manifest, classType);
 				break;
 			case UhtScriptStruct structType:
 				manifest.Structs.Add(structType.EngineName);
+				CollectScriptNames(manifest, structType);
 				break;
 			case UhtEnum enumType:
 				manifest.Enums.Add(enumType.EngineName);
+				CollectScriptNames(manifest, enumType);
 				break;
 			case UhtFunction functionType when functionType.FunctionType.IsDelegate():
 				manifest.Delegates.Add(functionType.Outer is UhtClass owner
@@ -100,6 +103,23 @@ internal sealed class UhtClassManifestExporter
 		foreach (UhtType child in type.Children)
 		{
 			Collect(manifest, child);
+		}
+	}
+
+	private static void CollectScriptNames(UhtModuleClasses manifest, UhtType type)
+	{
+		if (!type.MetaData.TryGetValue(UhtNames.ScriptName, out string? scriptNames))
+		{
+			return;
+		}
+		foreach (string scriptName in scriptNames.Split(';', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries))
+		{
+			// Two types claiming one name is a conflict for the script layer too; keeping the ordinal-first
+			// engine name keeps the output deterministic
+			if (!manifest.ScriptNames.TryGetValue(scriptName, out string? existing) || System.StringComparer.Ordinal.Compare(type.EngineName, existing) < 0)
+			{
+				manifest.ScriptNames[scriptName] = type.EngineName;
+			}
 		}
 	}
 }

@@ -53,4 +53,18 @@ namespace UE::UnrealConsole::NativeClassIndex
 
 	/** As FindModulesForType, case-sensitive and for enums only (UHT name, E prefix included) */
 	int32 FindModulesForEnum(const FString& EnumName, TArray<FName>& OutModules);
+
+	/**
+	 * Adds the UHT engine names of the classes, structs and enums whose ScriptName meta-data exposes them under
+	 * ScriptName (case-sensitive), deprecated aliases included, whether or not their module is loaded. Types
+	 * without ScriptName are exposed under their engine name and aren't listed. Returns OutEngineNames.Num().
+	 * Adds nothing off the game thread and in monolithic builds.
+	 */
+	int32 FindEngineNamesForScriptName(const FString& ScriptName, TArray<FString>& OutEngineNames);
+
+	/**
+	 * Whether a class, struct or enum with this UHT engine name has ScriptName meta-data, so script layers expose it
+	 * only under its script names. False off the game thread and in monolithic builds.
+	 */
+	bool HasScriptName(const FString& EngineName);
 }

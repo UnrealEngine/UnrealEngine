@@ -39,6 +39,8 @@ public class NativeClassManifestTests
 		engine.Structs.Add("Vector");
 		engine.Enums.Add("EWorldType");
 		engine.Delegates.AddRange(["ActorPerceptionUpdatedDelegate__DelegateSignature", "Actor:ActorBeginOverlapSignature__DelegateSignature"]);
+		engine.ScriptNames["SystemLibrary"] = "KismetSystemLibrary";
+		engine.ScriptNames["DeprecatedSystemLibrary"] = "KismetSystemLibrary";
 		written.Modules.Add("Engine", engine);
 		// An authoritative-empty module must survive the round trip as empty, not as absent.
 		written.Modules.Add("Silent", new UhtModuleClasses());
@@ -53,6 +55,7 @@ public class NativeClassManifestTests
 		CollectionAssert.AreEqual(new[] { "Vector" }, read.Modules["Engine"].Structs);
 		CollectionAssert.AreEqual(new[] { "EWorldType" }, read.Modules["Engine"].Enums);
 		CollectionAssert.AreEqual(new[] { "ActorPerceptionUpdatedDelegate__DelegateSignature", "Actor:ActorBeginOverlapSignature__DelegateSignature" }, read.Modules["Engine"].Delegates);
+		CollectionAssert.AreEqual(new Dictionary<string, string> { ["DeprecatedSystemLibrary"] = "KismetSystemLibrary", ["SystemLibrary"] = "KismetSystemLibrary" }, read.Modules["Engine"].ScriptNames);
 		Assert.AreEqual(0, read.Modules["Silent"].Classes.Count);
 	}
 

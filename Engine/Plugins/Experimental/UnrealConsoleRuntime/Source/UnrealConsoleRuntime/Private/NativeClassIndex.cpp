@@ -45,18 +45,30 @@ namespace UE::UnrealConsole::NativeClassIndex
 		return OutModules.Num();
 	}
 
+	int32 FindEngineNamesForScriptName(const FString& ScriptName, TArray<FString>& OutEngineNames)
+	{
+		return OutEngineNames.Num();
+	}
+
+	bool HasScriptName(const FString& EngineName)
+	{
+		return false;
+	}
+
 #else // !IS_MONOLITHIC
 
 namespace Private
 {
 	// A module's reflected type names, as UHT ENGINE names (the U/A/F prefix already stripped). Delegate
 	// signatures are paths within the module's package: Foo__DelegateSignature, or Owner:Foo__DelegateSignature.
+	// ScriptNames maps each ScriptName a class, struct or enum is exposed under to its engine name.
 	struct FModuleTypeNames
 	{
 		TArray<FString> Classes;
 		TArray<FString> Structs;
 		TArray<FString> Enums;
 		TArray<FString> Delegates;
+		TMap<FString, FString> ScriptNames;
 	};
 
 	// UHT name (prefix stripped; case-insensitive, as FString map keys are) -> modules that define it,
@@ -69,14 +81,21 @@ namespace Private
 	static FNameToModules GClassToModules;
 	static FNameToModules GOtherTypeToModules;
 
-	struct FCaseSensitiveKeyFuncs : TDefaultMapKeyFuncs<FString, TArray<FName, TInlineAllocator<1>>, false>
+	template <typename ValueType>
+	struct TCaseSensitiveKeyFuncs : TDefaultMapKeyFuncs<FString, ValueType, false>
 	{
 		static bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
 		static uint32 GetKeyHash(const FString& Key) { return FCrc::StrCrc32(*Key); }
 	};
+	using FModuleList = TArray<FName, TInlineAllocator<1>>;
 	// Every indexed type name (classes, structs, enums, delegates) in its exact spelling -> modules defining that spelling
-	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactTypeToModules;
-	static TMap<FString, TArray<FName, TInlineAllocator<1>>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> GExactEnumToModules;
+	static TMap<FString, FModuleList, FDefaultSetAllocator, TCaseSensitiveKeyFuncs<FModuleList>> GExactTypeToModules;
+	static TMap<FString, FModuleList, FDefaultSetAllocator, TCaseSensitiveKeyFuncs<FModuleList>> GExactEnumToModules;
+
+	// ScriptName -> engine names of the types exposed under it, whether or not their module is loaded
+	using FEngineNameList = TArray<FString, TInlineAllocator<1>>;
+	static TMap<FString, FEngineNameList, FDefaultSetAllocator, TCaseSensitiveKeyFuncs<FEngineNameList>> GScriptNameToEngineNames;
+	static TSet<FString> GEngineNamesWithScriptName;
 
 	static void AddTypeNames(FName ModuleName, const FModuleTypeNames& Types)
 	{
@@ -96,6 +115,11 @@ namespace Private
 		for (const FString& EnumName : Types.Enums)
 		{
 			GExactEnumToModules.FindOrAdd(EnumName).AddUnique(ModuleName);
+		}
+		for (const TPair<FString, FString>& ScriptName : Types.ScriptNames)
+		{
+			GScriptNameToEngineNames.FindOrAdd(ScriptName.Key).AddUnique(ScriptName.Value);
+			GEngineNamesWithScriptName.Add(ScriptName.Value);
 		}
 	}
 
@@ -307,6 +331,18 @@ namespace Private
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Structs"), Types.Structs);
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Enums"), Types.Enums);
 						(*ModuleEntry)->TryGetStringArrayField(TEXT("Delegates"), Types.Delegates);
+						const TSharedPtr<FJsonObject>* ScriptNames = nullptr;
+						if ((*ModuleEntry)->TryGetObjectField(TEXT("ScriptNames"), ScriptNames))
+						{
+							for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ScriptName : (*ScriptNames)->Values)
+							{
+								FString EngineName;
+								if (ScriptName.Value.IsValid() && ScriptName.Value->TryGetString(EngineName))
+								{
+									Types.ScriptNames.Add(FString(FStringView(ScriptName.Key)), MoveTemp(EngineName));
+								}
+							}
+						}
 						AddTypeNames(ModuleName, Types);
 						++NumManifestModules;
 					}
@@ -386,6 +422,26 @@ namespace Private
 			Private::AddUnloadedModules(Private::GExactEnumToModules.Find(EnumName), OutModules);
 		}
 		return OutModules.Num();
+	}
+
+	int32 FindEngineNamesForScriptName(const FString& ScriptName, TArray<FString>& OutEngineNames)
+	{
+		if (Private::EnsureIndexBuilt())
+		{
+			if (const Private::FEngineNameList* EngineNames = Private::GScriptNameToEngineNames.Find(ScriptName))
+			{
+				for (const FString& EngineName : *EngineNames)
+				{
+					OutEngineNames.AddUnique(EngineName);
+				}
+			}
+		}
+		return OutEngineNames.Num();
+	}
+
+	bool HasScriptName(const FString& EngineName)
+	{
+		return Private::EnsureIndexBuilt() && Private::GEngineNamesWithScriptName.Contains(EngineName);
 	}
 
 #endif // !IS_MONOLITHIC

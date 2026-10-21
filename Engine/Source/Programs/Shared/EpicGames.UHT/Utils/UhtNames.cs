@@ -59,6 +59,7 @@ namespace EpicGames.UHT.Utils
 		public const string Pins = "Pins";
 		public const string PrioritizeCategories = "PrioritizeCategories";
 		public const string ReturnValue = "ReturnValue";
+		public const string ScriptName = "ScriptName";
 		public const string ShortToolTip = "ShortToolTip";
 		public const string ShowCategories = "ShowCategories";
 		public const string ShowFunctions = "ShowFunctions";
