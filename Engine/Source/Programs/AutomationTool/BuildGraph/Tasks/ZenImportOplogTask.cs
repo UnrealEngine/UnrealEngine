@@ -257,7 +257,12 @@ namespace AutomationTool.Tasks
 
 			string hostUrlArg = String.Format("--hosturl http://{0}:{1}", _parameters.HostName, _parameters.HostPort);
 			StringBuilder oplogImportCommandline = new StringBuilder();
-			oplogImportCommandline.AppendFormat("oplog-import {0} --cloud {1} --namespace {2} --bucket {3}", hostUrlArg, _parameters.CloudURL, _parameters.Namespace, bucketName);
+			string cloudUrl = !String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost) ? ZenEnvVars.CloudPublishHost : _parameters.CloudURL;
+			oplogImportCommandline.AppendFormat("oplog-import {0} --cloud {1} --namespace {2} --bucket {3}", hostUrlArg, cloudUrl, _parameters.Namespace, bucketName);
+			if (String.Equals(ZenEnvVars.CloudPublishHttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase))
+			{
+				oplogImportCommandline.Append(" --assume-http2");
+			}
 			oplogImportCommandline.AppendFormat(" {0}", _parameters.Key);
 
 			Logger.LogInformation("Running '{Arg0} {Arg1}'", CommandUtils.MakePathSafeToUseWithCommandLine(zenExe.FullName), oplogImportCommandline.ToString());

@@ -696,18 +696,21 @@ namespace AutomationTool.Tasks
 						storageTypeName = "builds";
 						storageIdentifierName = "builds-id";
 					}
-					oplogExportCommandline.AppendFormat(" --{0} {1} --namespace {2} --bucket {3}", storageTypeName, _parameters.DestinationCloudHost, _parameters.DestinationCloudNamespace, bucketName);
+					string exportHost = !String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost) ? ZenEnvVars.CloudPublishHost : _parameters.DestinationCloudHost;
+					oplogExportCommandline.AppendFormat(" --{0} {1} --namespace {2} --bucket {3}", storageTypeName, exportHost, _parameters.DestinationCloudNamespace, bucketName);
 
-					if (!String.IsNullOrEmpty(_parameters.DestinationCloudHttpVersion))
+					string httpVersion = _parameters.DestinationCloudHttpVersion;
+					if (String.IsNullOrEmpty(httpVersion))
 					{
-						if (_parameters.DestinationCloudHttpVersion.Equals("http2-only", StringComparison.OrdinalIgnoreCase))
+						string? httpVersionEnv = ZenEnvVars.CloudPublishHttpVersion;
+						if (!String.IsNullOrEmpty(httpVersionEnv))
 						{
-							oplogExportCommandline.Append(" --assume-http2");
+							httpVersion = httpVersionEnv;
 						}
-						else
-						{
-							throw new AutomationException("Unexpected destination cloud http version");
-						}
+					}
+					if (String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase))
+					{
+						oplogExportCommandline.Append(" --assume-http2");
 					}
 
 					exportIndex = 0;

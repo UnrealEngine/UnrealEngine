@@ -475,11 +475,15 @@ namespace AutomationTool.Tasks
 				switch (descriptor.Type)
 				{
 				case SnapshotStorageType.Cloud:
-					oplogImportCommandLine.AppendFormat(" --cloud {0}", descriptor.Host);
+					string cloudHost = !String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost) ? ZenEnvVars.CloudPublishHost : descriptor.Host;
+					oplogImportCommandLine.AppendFormat(" --cloud {0}", cloudHost);
 					oplogImportCommandLine.AppendFormat(" --namespace {0}", descriptor.Namespace);
 					oplogImportCommandLine.AppendFormat(" --bucket {0}", descriptor.Bucket);
 					oplogImportCommandLine.AppendFormat(" --key {0}", descriptor.Key);
-					oplogImportCommandLine.AppendFormat(" --assume-http2");
+					if (String.Equals(ZenEnvVars.CloudPublishHttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase))
+					{
+						oplogImportCommandLine.Append(" --assume-http2");
+					}
 					break;
 				case SnapshotStorageType.Zen:
 					oplogImportCommandLine.AppendFormat(" --zen {0}", descriptor.Host);
@@ -491,10 +495,15 @@ namespace AutomationTool.Tasks
 					oplogImportCommandLine.AppendFormat(" --name {0}", descriptor.Filename);
 					break;
 				case SnapshotStorageType.Builds:
-					oplogImportCommandLine.AppendFormat(" --builds {0}", descriptor.Host);
+					string buildsHost = !String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost) ? ZenEnvVars.CloudPublishHost : descriptor.Host;
+					oplogImportCommandLine.AppendFormat(" --builds {0}", buildsHost);
 					oplogImportCommandLine.AppendFormat(" --builds-id {0}", descriptor.BuildsId);
 					oplogImportCommandLine.AppendFormat(" --namespace {0}", descriptor.Namespace);
 					oplogImportCommandLine.AppendFormat(" --bucket {0}", descriptor.Bucket);
+					if (String.Equals(ZenEnvVars.CloudPublishHttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase))
+					{
+						oplogImportCommandLine.Append(" --assume-http2");
+					}
 					break;
 				default:
 					break;
