@@ -135,6 +135,18 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled we reset the pending Gameplay Effect tail pointer after Uninitialize drains the pending list, so it cannot be left pointing into a freed node."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<bool> CVarWarnOnUninitializeWhileLocked(
+		TEXT("AbilitySystem.Debug.WarnOnUninitializeWhileLocked"),
+		true,
+		TEXT("Default: True.  When enabled we log an error if an Active Gameplay Effects Container is Uninitialized while it is scope locked (e.g. its owner is destroyed from within ApplyGameplayEffectSpec), with a callstack for the first few occurrences (see AbilitySystem.Debug.UninitializeWhileLockedMaxStackDumps). Diagnostic only, does not change behavior."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarUninitializeWhileLockedMaxStackDumps(
+		TEXT("AbilitySystem.Debug.UninitializeWhileLockedMaxStackDumps"),
+		5,
+		TEXT("Default: 5.  Maximum number of callstacks logged per process by AbilitySystem.Debug.WarnOnUninitializeWhileLocked, applied separately to the locked-only case and to the in-use pending effects case. Stack walks are expensive, so keep this small. 0 disables the callstacks but keeps the error log."),
+		ECVF_Default);
+
 #if WITH_EDITOR
 	namespace EditorOnly
 	{
@@ -5305,6 +5317,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void FActiveGameplayEffectsContainer::Uninitialize()
 {
 	using namespace UE::GameplayEffect;
+
+	if (ScopedLockCount > 0 && CVarWarnOnUninitializeWhileLocked.GetValueOnAnyThread())
+	{
+		// Being uninitialized while locked means the Owner was destroyed from inside a scope lock (e.g. a callback during
+		// ApplyGameplayEffectSpec). That is a bug in the caller: the locking scope keeps operating on this container after
+		// we tear it down, and if it holds pointers into the pending nodes we delete below, it writes through freed memory.
+		const bool bHasInUsePendingEffects = PendingGameplayEffectHead && PendingGameplayEffectHead != *PendingGameplayEffectNext;
+		UE_LOGF(LogGameplayEffects, Error, "Uninitialize called on Active Gameplay Effects Container of %ls while scope locked (ScopedLockCount: %d, HasInUsePendingEffects: %d). Any in-use pending effects referenced by the locking scope will be deleted.",
+			*GetPathNameSafe(Owner), ScopedLockCount, bHasInUsePendingEffects);
+
+		// Stack walks are expensive, so cap them per process. The in-use pending case is the one that can double free, so it
+		// gets its own budget and cannot be starved by the more common locked-only case.
+		static int32 NumLockedStackDumps = 0;
+		static int32 NumPendingStackDumps = 0;
+		int32& NumStackDumps = bHasInUsePendingEffects ? NumPendingStackDumps : NumLockedStackDumps;
+		if (NumStackDumps < CVarUninitializeWhileLockedMaxStackDumps.GetValueOnAnyThread())
+		{
+			++NumStackDumps;
+			FDebug::DumpStackTraceToLog(bHasInUsePendingEffects
+				? TEXT("=== Active Gameplay Effects Container Uninitialize while scope locked with in-use pending effects ===")
+				: TEXT("=== Active Gameplay Effects Container Uninitialize while scope locked ==="), ELogVerbosity::Error);
+		}
+	}
 
 	UWorld* World = IsValid(Owner) ? Owner->GetWorld() : nullptr;
 	for (FActiveGameplayEffect& CurEffect : this)
