@@ -471,41 +471,66 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 
 namespace FPropertyNodeUtils
 {
-	void GetExpandedItems(const TSharedPtr<FPropertyNode>& InPropertyNode, FStringPrefixTree& OutExpandedItems)
+	/** Expansion-related flags that survive a RebuildChildren, keyed by qualified path (with array indices) */
+	struct FExpansionSnapshot
 	{
-		if (InPropertyNode->HasNodeFlags(EPropertyNodeFlags::Expanded))
+		FStringPrefixTree ExpandedItems;
+		FStringPrefixTree CollapsedWhileFilteredItems;
+
+		bool IsEmpty() const
+		{
+			return ExpandedItems.Size() == 0 && CollapsedWhileFilteredItems.Size() == 0;
+		}
+	};
+
+	void GetExpansionSnapshot(const TSharedPtr<FPropertyNode>& InPropertyNode, FExpansionSnapshot& OutSnapshot)
+	{
+		const bool bExpanded = InPropertyNode->HasNodeFlags(EPropertyNodeFlags::Expanded) != 0;
+		const bool bCollapsedWhileFiltered = InPropertyNode->HasNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered) != 0;
+		if (bExpanded || bCollapsedWhileFiltered)
 		{
 			constexpr bool bWithArrayIndex = true;
 			FString Path;
 			Path.Empty(128);
 			InPropertyNode->GetQualifiedName(Path, bWithArrayIndex);
 
-			OutExpandedItems.Insert(Path);
+			if (bExpanded)
+			{
+				OutSnapshot.ExpandedItems.Insert(Path);
+			}
+			if (bCollapsedWhileFiltered)
+			{
+				OutSnapshot.CollapsedWhileFilteredItems.Insert(Path);
+			}
 		}
 
 		for (int32 ChildIndex = 0; ChildIndex < InPropertyNode->GetNumChildNodes(); ++ChildIndex)
 		{
-			GetExpandedItems(InPropertyNode->GetChildNode(ChildIndex), OutExpandedItems);
+			GetExpansionSnapshot(InPropertyNode->GetChildNode(ChildIndex), OutSnapshot);
 		}
 	}
 
-	void SetExpandedItems(const TSharedPtr<FPropertyNode>& InPropertyNode, const FStringPrefixTree& InExpandedItems)
+	void ApplyExpansionSnapshot(const TSharedPtr<FPropertyNode>& InPropertyNode, const FExpansionSnapshot& InSnapshot)
 	{
 		constexpr bool bWithArrayIndex = true;
 		FString Path;
 		Path.Empty(128);
 		InPropertyNode->GetQualifiedName(Path, bWithArrayIndex);
 
-		if (InExpandedItems.Contains(Path))
+		if (InSnapshot.ExpandedItems.Contains(Path))
 		{
 			InPropertyNode->SetNodeFlags(EPropertyNodeFlags::Expanded, true);
 		}
+		if (InSnapshot.CollapsedWhileFilteredItems.Contains(Path))
+		{
+			InPropertyNode->SetNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered, true);
+		}
 
-		if (InExpandedItems.AnyStartsWith(Path))
+		if (InSnapshot.ExpandedItems.AnyStartsWith(Path) || InSnapshot.CollapsedWhileFilteredItems.AnyStartsWith(Path))
 		{
 			for (int32 NodeIndex = 0; NodeIndex < InPropertyNode->GetNumChildNodes(); ++NodeIndex)
 			{
-				SetExpandedItems(InPropertyNode->GetChildNode(NodeIndex), InExpandedItems);
+				ApplyExpansionSnapshot(InPropertyNode->GetChildNode(NodeIndex), InSnapshot);
 			}
 		}
 	}
@@ -518,9 +543,9 @@ void FPropertyNode::RebuildChildren(EArrayElementBuildMode ArrayElementBuildMode
 {
 	CachedReadAddresses.Reset();
 	
-	FStringPrefixTree ExpandedPropertyItemSet;
+	FPropertyNodeUtils::FExpansionSnapshot ExpansionSnapshot;
 	const TSharedRef<FPropertyNode> ThisAsSharedRef = AsShared();
-	FPropertyNodeUtils::GetExpandedItems(ThisAsSharedRef, ExpandedPropertyItemSet);
+	FPropertyNodeUtils::GetExpansionSnapshot(ThisAsSharedRef, ExpansionSnapshot);
 
 	constexpr bool bDestroySelf = false;
 	DestroyTree(bDestroySelf);
@@ -533,9 +558,9 @@ void FPropertyNode::RebuildChildren(EArrayElementBuildMode ArrayElementBuildMode
 		if (HasNodeFlags(EPropertyNodeFlags::CanBeExpanded) && (ChildNodes.Num() == 0))
 		{
 			InitChildNodesWithArrayBuildMode(ArrayElementBuildMode);
-			if (ExpandedPropertyItemSet.Size() > 0)
+			if (!ExpansionSnapshot.IsEmpty())
 			{
-				FPropertyNodeUtils::SetExpandedItems(ThisAsSharedRef, ExpandedPropertyItemSet);
+				FPropertyNodeUtils::ApplyExpansionSnapshot(ThisAsSharedRef, ExpansionSnapshot);
 			}
 		}
 	}

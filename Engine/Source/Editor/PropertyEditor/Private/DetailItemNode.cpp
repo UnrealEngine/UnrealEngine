@@ -191,8 +191,9 @@ void FDetailItemNode::InitPropertyEditor()
 		// at this point, and rows whose expansion is keyed off an unstable struct - a property bag's
 		// generated struct is named after a hash of its layout, so the node flags saved under it are
 		// orphaned as soon as that layout changes. Expansion keys carry the container index chain,
-		// so elements of the same array no longer collide here.
-		if (!bExpanded)
+		// so elements of the same array no longer collide here. A node the user collapsed while filtered
+		// keeps that choice; saved state may hold a stale expanded entry.
+		if (!bExpanded && !Customization.GetPropertyNode()->HasNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered))
 		{
 			bExpanded = ParentCategory.Pin()->GetSavedExpansionState(*this);
 		}
@@ -564,12 +565,16 @@ bool FDetailItemNode::ShouldBeExpanded() const
 	if( Customization.HasPropertyNode() )
 	{
 		FPropertyNode* PropertyNode = Customization.GetPropertyNode().Get();
-		bShouldBeExpanded = PropertyNode->HasNodeFlags( EPropertyNodeFlags::Expanded ) != 0;
-
-		// Matching descendants auto-expand unless the user collapsed this node during the current filter
-		if (!bShouldBeExpanded && !PropertyNode->HasNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered))
+		// A user collapse during the current filter wins over both auto-expansion for matching descendants
+		// and any Expanded flag merged back in from saved state
+		if (PropertyNode->HasNodeFlags(EPropertyNodeFlags::CollapsedWhileFiltered))
 		{
-			bShouldBeExpanded = PropertyNode->HasNodeFlags( EPropertyNodeFlags::IsSeenDueToChildFiltering ) != 0;
+			bShouldBeExpanded = false;
+		}
+		else
+		{
+			bShouldBeExpanded = PropertyNode->HasNodeFlags( EPropertyNodeFlags::Expanded ) != 0;
+			bShouldBeExpanded |= PropertyNode->HasNodeFlags( EPropertyNodeFlags::IsSeenDueToChildFiltering ) != 0;
 		}
 	}
 	return bShouldBeExpanded;

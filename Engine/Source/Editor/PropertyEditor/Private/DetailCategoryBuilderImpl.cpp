@@ -868,6 +868,12 @@ void FDetailCategoryImpl::SaveExpansionState(FDetailTreeNode& InTreeNode)
 	{
 		bool bIsExpanded = InTreeNode.ShouldBeExpanded();
 
+		// Persist Expanded, not filter-driven auto-expand from ShouldBeExpanded
+		if (TSharedPtr<FPropertyNode> PropertyNode = InTreeNode.GetPropertyNode())
+		{
+			bIsExpanded = PropertyNode->HasNodeFlags(EPropertyNodeFlags::Expanded) != 0;
+		}
+
 		ParentLayout->SaveExpansionState(MakeExpansionStateKey(CategoryPathName, InTreeNode), bIsExpanded);
 	}
 }
