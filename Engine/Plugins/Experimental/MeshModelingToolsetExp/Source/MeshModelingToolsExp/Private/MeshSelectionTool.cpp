@@ -760,6 +760,30 @@ void UMeshSelectionTool::OnEndDrag(const FRay& Ray)
 	}
 }
 
+void UMeshSelectionTool::OnCancelDrag()
+{
+	UDynamicMeshBrushTool::OnCancelDrag();
+
+	bInRemoveStroke = false;
+	bStampPending = false;
+
+	// roll back whatever the stroke already selected and discard its change record, so an interrupted stroke leaves no trace and the next stroke can begin cleanly
+	if (ActiveSelectionChange != nullptr)
+	{
+		RollBackActiveStrokeChange();
+	}
+}
+
+void UMeshSelectionTool::RollBackActiveStrokeChange()
+{
+	TUniquePtr<FToolCommandChange> Change = EndChange();
+	if (Change && Selection != nullptr)
+	{
+		Change->Revert(Selection);
+	}
+	LongTransactions.Close(GetToolManager());
+}
+
 
 bool UMeshSelectionTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
@@ -1022,7 +1046,10 @@ void UMeshSelectionTool::OnTick(float DeltaTime)
 
 void UMeshSelectionTool::BeginChange(bool bAdding)
 {
-	check(ActiveSelectionChange == nullptr);
+	if (!ensureMsgf(ActiveSelectionChange == nullptr, TEXT("UMeshSelectionTool::BeginChange: a previous selection change was never closed")))
+	{
+		RollBackActiveStrokeChange();
+	}
 	ActiveSelectionChange = new FMeshSelectionChangeBuilder(SelectionType, bAdding);
 }
 

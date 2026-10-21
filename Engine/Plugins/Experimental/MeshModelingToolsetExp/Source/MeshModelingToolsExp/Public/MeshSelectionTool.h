@@ -336,6 +336,7 @@ public:
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
 	UE_API virtual void OnEndDrag(const FRay& Ray) override;
+	UE_API virtual void OnCancelDrag() override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
 	// IInteractiveToolCameraFocusAPI implementation
@@ -438,6 +439,12 @@ protected:
 	UE_API void BeginChange(bool bAdding);
 	UE_API TUniquePtr<FToolCommandChange> EndChange();
 	UE_API void CancelChange();
+
+private:
+	void RollBackActiveStrokeChange();
+	friend class FMeshSelectionToolCancelDragTest;
+
+protected:
 
 
 	// actions
