@@ -82,12 +82,17 @@ private:
 	void AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::Queries::FBuilderScope& Scope,
 		UE::Editor::DataStorage::RowHandle TypeRowHandle, const UVerseClass* InVerseTypeInfo);
 
-	void AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		UE::Editor::DataStorage::Queries::FBuilderScope& Scope, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
-		const FProperty* InPropertyInfo);
+	void InitializePropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle TypeRowhandle,
+		UE::Editor::DataStorage::RowHandle PropertyRowhandle, const FProperty* InPropertyInfo);
 
 	bool bRefreshTypeInfoQueued = false;
 
 	UE::Editor::DataStorage::TableHandle PropertyTable = UE::Editor::DataStorage::InvalidTableHandle;
+	// Derived from PropertyTable with the hierarchy columns and tags already present, indexed by the bits below
+	static constexpr int32 PropertyTableMutableBit = 1;
+	static constexpr int32 PropertyTableVerseBit = 2;
+	UE::Editor::DataStorage::TableHandle PropertyTables[4] = {
+		UE::Editor::DataStorage::InvalidTableHandle, UE::Editor::DataStorage::InvalidTableHandle,
+		UE::Editor::DataStorage::InvalidTableHandle, UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::FHierarchyHandle PropertyHierarchyHandle;
 };

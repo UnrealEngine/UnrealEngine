@@ -119,6 +119,33 @@ void UTypeInfoFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvide
 	};
 
 	PropertyHierarchyHandle = DataStorage.RegisterHierarchy(PropertyHierarchyParams);
+
+	// Property rows are created with every column they end up with, so they never move between tables while being set up
+	TArray<const UScriptStruct*, TInlineAllocator<4>> HierarchyColumns;
+	if (const UScriptStruct* HierarchyDataColumn = DataStorage.GetHierarchyDataColumnType(PropertyHierarchyHandle))
+	{
+		HierarchyColumns.Add(HierarchyDataColumn);
+	}
+	if (const UScriptStruct* ChildTag = DataStorage.GetChildTagType(PropertyHierarchyHandle))
+	{
+		HierarchyColumns.Add(ChildTag);
+	}
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(PropertyTables); ++Index)
+	{
+		TArray<const UScriptStruct*, TInlineAllocator<4>> Columns = HierarchyColumns;
+		if (Index & PropertyTableVerseBit)
+		{
+			Columns.Add(FVersePropertyTag::StaticStruct());
+		}
+		if (Index & PropertyTableMutableBit)
+		{
+			Columns.Add(FPropertyMutableTag::StaticStruct());
+		}
+		const FName TableName(*FString::Printf(TEXT("%s (%s, %s)"), *TypeInfo::PropertyTableName.ToString(),
+			(Index & PropertyTableVerseBit) ? TEXT("Verse") : TEXT("Non-Verse"),
+			(Index & PropertyTableMutableBit) ? TEXT("Mutable") : TEXT("Read-only")));
+		PropertyTables[Index] = DataStorage.RegisterTable(Columns, TableName, FTableRegistrationOptions{ .SourceTable = PropertyTable });
+	}
 }
 
 void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -412,21 +439,48 @@ void UTypeInfoFactory::AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& D
 
 	// Use a TFieldIterator with IncludeSuper and IncludeInterface properties default off
 	// We only want to store the immediate properties per class and will reference interface and super through class hierarchy
+	TArray<const FProperty*, TInlineAllocator<64>> Properties;
 	for (TFieldIterator<FProperty> CurrentPropertyIt(InTypeInfo); CurrentPropertyIt; ++CurrentPropertyIt)
 	{
-		if (RowHandle PropertyRowHandle = DataStorage.AddRow(PropertyTable))
+		Properties.Add(*CurrentPropertyIt);
+	}
+
+	// Rows are added with one batch per table, then parented in declaration order
+	const int32 VerseBit = bIsVerseType ? PropertyTableVerseBit : 0;
+	TArray<RowHandle, TInlineAllocator<64>> PropertyRows;
+	PropertyRows.Init(InvalidRowHandle, Properties.Num());
+	for (const int32 MutableBit : { 0, PropertyTableMutableBit })
+	{
+		TArray<int32, TInlineAllocator<64>> PropertyIndices;
+		for (int32 PropertyIndex = 0; PropertyIndex < Properties.Num(); ++PropertyIndex)
+		{
+			if ((Properties[PropertyIndex]->HasAnyPropertyFlags(CPF_BlueprintReadOnly) ? 0 : PropertyTableMutableBit) == MutableBit)
+			{
+				PropertyIndices.Add(PropertyIndex);
+			}
+		}
+		if (PropertyIndices.IsEmpty())
+		{
+			continue;
+		}
+
+		int32 Cursor = 0;
+		DataStorage.BatchAddRow(PropertyTables[VerseBit | MutableBit], PropertyIndices.Num(),
+			[this, &DataStorage, OwnerTypeRowHandle, &Properties, &PropertyIndices, &PropertyRows, &Cursor](RowHandle Row)
+			{
+				const int32 PropertyIndex = PropertyIndices[Cursor++];
+				PropertyRows[PropertyIndex] = Row;
+				InitializePropertyColumns(DataStorage, OwnerTypeRowHandle, Row, Properties[PropertyIndex]);
+			});
+	}
+
+	for (const RowHandle PropertyRowHandle : PropertyRows)
+	{
+		if (PropertyRowHandle != InvalidRowHandle)
 		{
 			// TODO: Cleanup property rows when associated type row is destroyed
 			// We get away with it for now because Verse Properties are destroyed during compiles and we refresh the whole type info table then
 			DataStorage.SetParentRow(PropertyHierarchyHandle, PropertyRowHandle, OwnerTypeRowHandle);
-
-			Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(PropertyRowHandle);
-			if (bIsVerseType)
-			{
-				DataStorage.ChangeColumns(Scope).AddZeroed<FVersePropertyTag>().Commit();
-			}
-
-			AddCommonPropertyColumns(DataStorage, Scope, OwnerTypeRowHandle, *CurrentPropertyIt);
 		}
 	}
 }
@@ -581,9 +635,8 @@ void UTypeInfoFactory::AddIdoColumns(UE::Editor::DataStorage::ICoreProvider& Dat
 	}
 }
 
-void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-	UE::Editor::DataStorage::Queries::FBuilderScope& Scope, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
-	const FProperty* InPropertyInfo)
+void UTypeInfoFactory::InitializePropertyColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle OwnerTypeRowHandle,
+	UE::Editor::DataStorage::RowHandle PropertyRowHandle, const FProperty* InPropertyInfo)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -592,20 +645,12 @@ void UTypeInfoFactory::AddCommonPropertyColumns(UE::Editor::DataStorage::ICorePr
 	bool bNameWasMangled = false;
 	FString PropertyName = UE::Editor::DataStorage::Internal::UnmanglePropertyName(InPropertyInfo->GetFName(), bNameWasMangled);
 
+	// The property tables already hold these columns and the tags, so the values are written in place
 	UE::FPropertyTypeName PropertyTypeNameInfo(InPropertyInfo);
-	DataStorage.ChangeColumns(Scope)
-		.AddData(
-			FPropertyNameColumn{ .PropertyName = FName(PropertyName) },
-			FPropertyOwnerTypeRowHandleColumn{ .PropertyOwnerTypeRowHandle = OwnerTypeRowHandle },
-			FPropertyTypeNameColumn{ .PropertyTypeName = FText::FromString(PropertyTypeNameInfo.GetName().ToString()) },
-			FPropertyTypeNameInfoColumn{ .PropertyTypeNameInfo = PropertyTypeNameInfo })
-		.AddZeroed<FPropertyInfoTag>()
-		.Commit();
-
-	if (!InPropertyInfo->HasAnyPropertyFlags(CPF_BlueprintReadOnly))
-	{
-		DataStorage.ChangeColumns(Scope).AddZeroed<FPropertyMutableTag>().Commit();
-	}
+	DataStorage.GetColumn<FPropertyNameColumn>(PropertyRowHandle)->PropertyName = FName(PropertyName);
+	DataStorage.GetColumn<FPropertyOwnerTypeRowHandleColumn>(PropertyRowHandle)->PropertyOwnerTypeRowHandle = OwnerTypeRowHandle;
+	DataStorage.GetColumn<FPropertyTypeNameColumn>(PropertyRowHandle)->PropertyTypeName = FText::FromString(PropertyTypeNameInfo.GetName().ToString());
+	DataStorage.GetColumn<FPropertyTypeNameInfoColumn>(PropertyRowHandle)->PropertyTypeNameInfo = MoveTemp(PropertyTypeNameInfo);
 }
 
 template <class TagToClear>
