@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.Versioning;
@@ -34,7 +36,7 @@ namespace EpicGames.Core
 	/// <param name="processId">Process id</param>
 	/// <param name="fileName">Path to the process holding the lock</param>
 	/// <param name="appName">Name of the application</param>
-	/// <param name="startTime">Time at which the process started</param>
+	/// <param name="startTime">Time at which the process started (default if unavailable)</param>
 	/// <param name="commandLine">Command-line arguments (may be null if unavailable)</param>
 	/// <param name="parentProcessId">Parent process id (0 if unavailable)</param>
 	/// <param name="parentFileName">Path to the parent process (may be null)</param>
@@ -65,7 +67,7 @@ namespace EpicGames.Core
 		public string AppName => appName;
 
 		/// <summary>
-		/// Time at which the process started
+		/// Time at which the process started (default if unavailable)
 		/// </summary>
 		public DateTime StartTime => startTime;
 
@@ -95,7 +97,16 @@ namespace EpicGames.Core
 			StringBuilder sb = new ();
 
 			// Main process info
-			sb.Append($"{ProcessId}: {FileName ?? AppName} (started {StartTime})");
+			sb.Append($"{ProcessId}");
+			if (ProcessId == Environment.ProcessId)
+			{
+				sb.Append(" (this process)");
+			}
+			sb.Append($": {FileName ?? AppName}");
+			if (StartTime != default)
+			{
+				sb.Append($" (started {StartTime})");
+			}
 
 			// Command line on next line, indented
 			if (!String.IsNullOrEmpty(CommandLine))
@@ -222,15 +233,58 @@ namespace EpicGames.Core
 
 				if (lockInfoList != null && lockInfoList.Count > 0)
 				{
-					StringBuilder message = new("Processes with open handles to file:");
-					foreach (FileLockInfoWin32 lockInfo in lockInfoList)
-					{
-						message.Append($"\n  {lockInfo}");
-					}
-					return message.ToString();
+					return FormatFileLockInfo("Processes with open handles to file:", lockInfoList);
 				}
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// Attaches the processes holding a file or directory open to an error caused by it being in use. Returns false, for use as an exception filter.
+		/// </summary>
+		/// <param name="ex">The exception being thrown</param>
+		/// <param name="path">Path that the failed operation was on</param>
+		internal static bool AddFileLockContext(Exception ex, string path)
+		{
+			if (OperatingSystem.IsWindows() && IsInUseError(ex))
+			{
+				ExceptionUtils.AddContext(ex, GetFileLockContextWin32(path));
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Attaches the processes holding either side of a copy or move open to an error caused by it being in use. Returns false, for use as an exception filter.
+		/// </summary>
+		/// <param name="ex">The exception being thrown</param>
+		/// <param name="sourcePath">Source of the failed operation</param>
+		/// <param name="targetPath">Target of the failed operation</param>
+		internal static bool AddFileLockContext(Exception ex, string sourcePath, string targetPath)
+		{
+			if (OperatingSystem.IsWindows() && IsInUseError(ex))
+			{
+				ExceptionUtils.AddContext(ex, GetFileLockContextWin32(sourcePath));
+				if (Path.Exists(targetPath))
+				{
+					ExceptionUtils.AddContext(ex, GetFileLockContextWin32(targetPath));
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Attaches the processes holding a directory, or files left inside it, open to an error caused by it being in use. Returns false, for use as an exception filter.
+		/// </summary>
+		/// <param name="ex">The exception being thrown</param>
+		/// <param name="path">Directory that the failed operation was on</param>
+		/// <param name="recursive">Whether the operation included the directory's contents</param>
+		internal static bool AddDirectoryLockContext(Exception ex, string path, bool recursive)
+		{
+			if (OperatingSystem.IsWindows() && IsInUseError(ex))
+			{
+				ExceptionUtils.AddContext(ex, recursive ? GetDirectoryTreeLockContextWin32(path) : GetFileLockContextWin32(path));
+			}
+			return false;
 		}
 
 		/// <summary>
@@ -674,7 +728,9 @@ namespace EpicGames.Core
 		const int ERROR_PATH_NOT_FOUND = 3;
 		const int ERROR_ACCESS_DENIED = 5;
 		const int ERROR_SHARING_VIOLATION = 32;
+		const int ERROR_LOCK_VIOLATION = 33;
 		const int ERROR_DIR_NOT_EMPTY = 145;
+		const int ERROR_USER_MAPPED_FILE = 1224;
 #pragma warning restore IDE1006 // Naming Styles
 
 		[SupportedOSPlatform("windows")]
@@ -879,10 +935,7 @@ namespace EpicGames.Core
 
 				foreach (string file in remainingFiles)
 				{
-					// Strip \\?\ prefix for Restart Manager compatibility
-					string fileForLockInfo = StripRawPathPrefix(file);
-
-					string? lockInfo = GetFileLockInfo(fileForLockInfo);
+					string? lockInfo = GetFileLockInfo(file);
 					if (lockInfo != null)
 					{
 						if (message.Length > 0)
@@ -971,8 +1024,7 @@ namespace EpicGames.Core
 			}
 
 			// Build diagnostic ONCE - reused by both POSIX-log path and throw path. Single source of truth.
-			// cleanPath (\\?\ stripped) lets RmRegisterResources actually return lock info.
-			string diagnostic = BuildDeleteFailureDiagnostic(fileName, cleanPath, errorCode);
+			string diagnostic = BuildDeleteFailureDiagnostic(fileName, errorCode);
 
 			// Optional POSIX-delete fallback
 			string? posixFailureNote = null;
@@ -1013,18 +1065,16 @@ namespace EpicGames.Core
 		/// and the throw path so there is no duplication risk.
 		/// </summary>
 		/// <param name="fileName">Original path (may be \\?\-prefixed). Used for Win32 calls that support long paths.</param>
-		/// <param name="cleanPath">Path with \\?\ prefix stripped. Used for Restart Manager which rejects raw-path syntax.</param>
 		/// <param name="errorCode">DeleteFileW error code, gates lock-info lookup to AD/SV.</param>
 		[SupportedOSPlatform("windows")]
-		private static string BuildDeleteFailureDiagnostic(string fileName, string cleanPath, int errorCode)
+		private static string BuildDeleteFailureDiagnostic(string fileName, int errorCode)
 		{
 			StringBuilder sb = new();
 
 			// Lock info (only meaningful for AD/SV; other errors won't yield handles).
-			// Must use cleanPath - RmRegisterResources rejects \\?\-prefixed paths.
 			if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
 			{
-				string? lockInfo = GetFileLockInfo(cleanPath);
+				string? lockInfo = GetFileLockInfo(fileName);
 				if (lockInfo != null)
 				{
 					sb.Append(lockInfo);
@@ -1103,6 +1153,7 @@ namespace EpicGames.Core
 
 		private enum FILE_INFORMATION_CLASS
 		{
+			FileProcessIdsUsingFileInformation = 47,
 			FileDispositionInformationEx = 64
 		}
 #pragma warning restore IDE1006
@@ -1147,69 +1198,15 @@ namespace EpicGames.Core
 
 		#endregion
 
-		#region Win32 Restart Manager API
+		#region Win32 file lock queries
 #pragma warning disable IDE1006
-		[StructLayout(LayoutKind.Sequential)]
-		struct RM_UNIQUE_PROCESS
-		{
-			public int dwProcessId;
-			public FILETIME ProcessStartTime;
-		}
-
-		static readonly int RM_SESSION_KEY_LEN = Marshal.SizeOf<Guid>();
-		static readonly int CCH_RM_SESSION_KEY = RM_SESSION_KEY_LEN * 2;
-		const int CCH_RM_MAX_APP_NAME = 255;
-		const int CCH_RM_MAX_SVC_NAME = 63;
-
-		enum RM_APP_TYPE
-		{
-			RmUnknownApp = 0,
-			RmMainWindow = 1,
-			RmOtherWindow = 2,
-			RmService = 3,
-			RmExplorer = 4,
-			RmConsole = 5,
-			RmCritical = 1000
-		}
-
-		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-		struct RM_PROCESS_INFO
-		{
-			public RM_UNIQUE_PROCESS Process;
-
-			[MarshalAs(UnmanagedType.ByValTStr, SizeConst = CCH_RM_MAX_APP_NAME + 1)]
-			public string strAppName;
-
-			[MarshalAs(UnmanagedType.ByValTStr, SizeConst = CCH_RM_MAX_SVC_NAME + 1)]
-			public string strServiceShortName;
-
-			public RM_APP_TYPE ApplicationType;
-			public uint AppStatus;
-			public uint TSSessionId;
-
-			[MarshalAs(UnmanagedType.Bool)]
-			public bool bRestartable;
-		}
-
-		[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
-		static extern int RmRegisterResources(uint pSessionHandle, uint nFiles, string[] rgsFilenames, uint nApplications, [In] RM_UNIQUE_PROCESS[]? rgApplications, uint nServices, string[]? rgsServiceNames);
-
-		[DllImport("rstrtmgr.dll", CharSet = CharSet.Auto)]
-#pragma warning disable CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
-		static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, StringBuilder strSessionKey);
-#pragma warning restore CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
-
-		[DllImport("rstrtmgr.dll")]
-		static extern int RmEndSession(uint pSessionHandle);
-
-		[DllImport("rstrtmgr.dll")]
-		static extern int RmGetList(uint dwSessionHandle,
-									out uint pnProcInfoNeeded,
-									ref uint pnProcInfo,
-									[In, Out] RM_PROCESS_INFO[] rgAffectedApps,
-									ref uint lpdwRebootReasons);
+		[DllImport("ntdll.dll", ExactSpelling = true)]
+		[SupportedOSPlatform("windows")]
+		static extern int NtQueryInformationFile(SafeFileHandle FileHandle, out IO_STATUS_BLOCK IoStatusBlock,
+			[Out] byte[] FileInformation, uint Length, FILE_INFORMATION_CLASS FileInformationClass);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
+		[SupportedOSPlatform("windows")]
 		static extern SafeProcessHandle OpenProcess(
 			 int processAccess,
 			 bool bInheritHandle,
@@ -1217,108 +1214,205 @@ namespace EpicGames.Core
 		);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
+		[SupportedOSPlatform("windows")]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		static extern bool GetProcessTimes(SafeProcessHandle hProcess, out FILETIME
 		   lpCreationTime, out FILETIME lpExitTime, out FILETIME lpKernelTime,
 		   out FILETIME lpUserTime);
+
+		const uint FILE_READ_ATTRIBUTES = 0x00000080;
+		const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+
+		const int STATUS_BUFFER_OVERFLOW = unchecked((int)0x80000005);
+		const int STATUS_INFO_LENGTH_MISMATCH = unchecked((int)0xC0000004);
 #pragma warning restore IDE1006
 
 		/// <summary>
-		/// Gets a list of processes that have a handle to the given file open
+		/// Gets a list of processes that have a handle to the given file or directory open
 		/// </summary>
-		/// <param name="fileName">File to check</param>
-		/// <returns>List of processes with a lock open</returns>
+		/// <param name="fileName">File or directory to check</param>
+		/// <returns>List of processes with a handle open</returns>
 		[SupportedOSPlatform("windows")]
 		public static List<FileLockInfoWin32> GetFileLockInfoWin32(string fileName)
 		{
-			uint sessionHandle = 0;
+			List<FileLockInfoWin32> fileLocks = [];
+			foreach (int processId in GetProcessIdsUsingFileWin32(fileName))
+			{
+				fileLocks.Add(GetFileLockProcessInfoWin32(processId));
+			}
+			return fileLocks;
+		}
+
+		// Each query holds a handle to the file, which a concurrent query from another thread would report as this process
+		private static readonly Lock s_processIdsUsingFileLock = new();
+
+		[SupportedOSPlatform("windows")]
+		private static List<int> GetProcessIdsUsingFileWin32(string fileName)
+		{
+			byte[] buffer = new byte[1024];
+			lock (s_processIdsUsingFileLock)
+			{
+				// Share modes don't apply to attribute-only access, so this open succeeds however the file is locked
+				using SafeFileHandle handle = CreateFileW(fileName, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
+				if (handle.IsInvalid)
+				{
+					int errorCode = Marshal.GetLastWin32Error();
+					if (errorCode is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND)
+					{
+						return [];
+					}
+					throw new Win32Exception(errorCode, $"Unable to open {fileName} to query processes with handles to it");
+				}
+
+				for (; ; )
+				{
+					int status = NtQueryInformationFile(handle, out _, buffer, (uint)buffer.Length, FILE_INFORMATION_CLASS.FileProcessIdsUsingFileInformation);
+					if (status == 0)
+					{
+						break;
+					}
+					if (status is not (STATUS_BUFFER_OVERFLOW or STATUS_INFO_LENGTH_MISMATCH) || buffer.Length >= 65536)
+					{
+						throw new Win32Exception(RtlNtStatusToDosError(status), "Unable to query processes with open handles");
+					}
+					buffer = new byte[buffer.Length * 4];
+				}
+			}
+
+			// FILE_PROCESS_IDS_USING_FILE_INFORMATION is a ULONG count followed by a pointer-aligned ULONG_PTR array
+			ReadOnlySpan<nuint> processIdList = MemoryMarshal.Cast<byte, nuint>(buffer.AsSpan(IntPtr.Size));
+			int count = Math.Min(BitConverter.ToInt32(buffer, 0), processIdList.Length);
+			List<int> processIds = new(count);
+			for (int idx = 0; idx < count; idx++)
+			{
+				processIds.Add((int)processIdList[idx]);
+			}
+			return processIds;
+		}
+
+		[SupportedOSPlatform("windows")]
+		private static FileLockInfoWin32 GetFileLockProcessInfoWin32(int processId)
+		{
+			string? imageName = null;
+			DateTime startTime = default;
+			int parentPid = 0;
+			using (SafeProcessHandle hProcess = OpenProcess(ProcessUtils.PROCESS_QUERY_LIMITED_INFORMATION, false, processId))
+			{
+				if (hProcess is { IsInvalid: false })
+				{
+					if (GetProcessTimes(hProcess, out FILETIME createTime, out _, out _, out _))
+					{
+						startTime = DateTime.FromFileTime(FileTimeToTicks(createTime));
+					}
+					imageName = ProcessUtils.GetProcessImageName(hProcess);
+					parentPid = ProcessUtils.GetParentProcessId(hProcess);
+				}
+			}
+
+			// Reading the command line needs PROCESS_VM_READ, which protected processes such as antivirus refuse
+			string? commandLine = ProcessUtils.GetProcessCommandLine(processId);
+
+			string? parentFileName = null;
+			string? parentCommandLine = null;
+			if (parentPid > 0)
+			{
+				parentFileName = ProcessUtils.GetProcessImageName(parentPid);
+				parentCommandLine = ProcessUtils.GetProcessCommandLine(parentPid);
+			}
+
+			string appName = (imageName != null) ? Path.GetFileName(imageName) : GetProcessName(processId);
+			return new FileLockInfoWin32(processId, imageName, appName, startTime, commandLine, parentPid, parentFileName, parentCommandLine);
+		}
+
+		private static string GetProcessName(int processId)
+		{
+			// Works for processes that can't be opened at all, such as System
 			try
 			{
-				StringBuilder sessionKey = new(CCH_RM_SESSION_KEY + 1);
-
-				int result = RmStartSession(out sessionHandle, 0, sessionKey);
-				if (result != 0)
-				{
-					throw new Win32Exception(result, "Unable to open restart manager session");
-				}
-
-				result = RmRegisterResources(sessionHandle, 1, [fileName], 0, null, 0, null);
-				if (result != 0)
-				{
-					throw new Win32Exception(result, "Unable to register resource with restart manager");
-				}
-
-				uint nProcInfoNeeded = 0;
-				uint nProcInfo = 10;
-				uint reason = 0;
-				RM_PROCESS_INFO[] processInfoArray = new RM_PROCESS_INFO[nProcInfo];
-				result = RmGetList(sessionHandle, out nProcInfoNeeded, ref nProcInfo, processInfoArray, ref reason);
-				
-				// ERROR_MORE_DATA thrown when more processes have an open file handle
-				if (result == 234)
-				{
-					nProcInfo = Math.Min(nProcInfoNeeded, 256); // Cap to 256 processes just in case
-					processInfoArray = new RM_PROCESS_INFO[nProcInfo];
-					result = RmGetList(sessionHandle, out nProcInfoNeeded, ref nProcInfo, processInfoArray, ref reason);
-				}
-
-				if (result != 0)
-				{
-					throw new Win32Exception(result, $"(error {result}) - Unable to query processes with file handle open");
-				}
-
-				List<FileLockInfoWin32> fileLocks = [];
-				for (int idx = 0; idx < nProcInfo; idx++)
-				{
-					RM_PROCESS_INFO processInfo = processInfoArray[idx];
-					long startTimeTicks = FileTimeToTicks(processInfo.Process.ProcessStartTime);
-
-					string? imageName = null;
-					string? commandLine = null;
-					int parentPid = 0;
-					string? parentFileName = null;
-					string? parentCommandLine = null;
-
-					using (SafeProcessHandle hProcess = OpenProcess(ProcessUtils.PROCESS_QUERY_LIMITED_INFORMATION | ProcessUtils.PROCESS_VM_READ, false, processInfo.Process.dwProcessId))
-					{
-						if (hProcess is { IsInvalid: false })
-						{
-							FILETIME createTime, exitTime, kernelTime, userTime;
-							if (GetProcessTimes(hProcess, out createTime, out exitTime, out kernelTime, out userTime) && FileTimeToTicks(createTime) == startTimeTicks)
-							{
-								imageName = ProcessUtils.GetProcessImageName(hProcess);
-								commandLine = ProcessUtils.GetProcessCommandLine(hProcess);
-								parentPid = ProcessUtils.GetParentProcessId(hProcess);
-
-								// Get parent process info if parent is still running
-								if (parentPid > 0)
-								{
-									parentFileName = ProcessUtils.GetProcessImageName(parentPid);
-									parentCommandLine = ProcessUtils.GetProcessCommandLine(parentPid);
-								}
-							}
-						}
-					}
-
-					fileLocks.Add(new FileLockInfoWin32(
-						processInfo.Process.dwProcessId,
-						imageName,
-						processInfo.strAppName,
-						DateTime.FromFileTime(startTimeTicks),
-						commandLine,
-						parentPid,
-						parentFileName,
-						parentCommandLine));
-				}
-				return fileLocks;
+				using Process process = Process.GetProcessById(processId);
+				return process.ProcessName;
 			}
-			finally
+			catch (Exception)
 			{
-				if (sessionHandle != 0)
+				return "unknown";
+			}
+		}
+
+		private static bool IsInUseError(Exception ex)
+		{
+			// .NET reports Windows errors on IOException and UnauthorizedAccessException as HRESULT_FROM_WIN32
+			const int FacilityWin32HResult = unchecked((int)0x80070000);
+			return (ex.HResult & unchecked((int)0xFFFF0000)) == FacilityWin32HResult
+				&& (ex.HResult & 0xFFFF) is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION or ERROR_USER_MAPPED_FILE;
+		}
+
+		[SupportedOSPlatform("windows")]
+		private static string GetFileLockContextWin32(string path)
+			=> TryGetFileLockContextWin32(path) ?? $"Processes with open handles to {path}: none detected";
+
+		/// <summary>
+		/// Describes the processes holding a directory, or any of the first few files left inside it, open
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static string GetDirectoryTreeLockContextWin32(string path)
+		{
+			// A failed recursive delete still deletes every file it can, so the files left behind are the likely culprits
+			const int MaxFiles = 10;
+
+			List<string> messages = [];
+
+			// Query the directory before enumerating it, since the enumerator holds a handle to it
+			string? directoryMessage = TryGetFileLockContextWin32(path);
+			if (directoryMessage != null)
+			{
+				messages.Add(directoryMessage);
+			}
+
+			try
+			{
+				EnumerationOptions options = new() { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None };
+				foreach (string file in Directory.EnumerateFiles(path, "*", options).Take(MaxFiles))
 				{
-					RmEndSession(sessionHandle);
+					string? fileMessage = TryGetFileLockContextWin32(file);
+					if (fileMessage != null)
+					{
+						messages.Add(fileMessage);
+					}
 				}
 			}
+			catch (Exception ex)
+			{
+				messages.Add($"Failed to enumerate files in {path}: {ex.Message}");
+			}
+			return (messages.Count > 0) ? String.Join('\n', messages) : $"Processes with open handles to {path} or its contents: none detected";
+		}
+
+		/// <summary>
+		/// Describes the processes holding a file or directory open, or returns null if there are none
+		/// </summary>
+		[SupportedOSPlatform("windows")]
+		private static string? TryGetFileLockContextWin32(string path)
+		{
+			List<FileLockInfoWin32> lockInfoList;
+			try
+			{
+				lockInfoList = GetFileLockInfoWin32(path);
+			}
+			catch (Exception ex)
+			{
+				return $"Failed to query processes with open handles to {path}: {ex.Message}";
+			}
+			return (lockInfoList.Count > 0) ? FormatFileLockInfo($"Processes with open handles to {path}:", lockInfoList) : null;
+		}
+
+		private static string FormatFileLockInfo(string heading, List<FileLockInfoWin32> lockInfoList)
+		{
+			StringBuilder message = new(heading);
+			foreach (FileLockInfoWin32 lockInfo in lockInfoList)
+			{
+				message.Append($"\n  {lockInfo}");
+			}
+			return message.ToString();
 		}
 
 		private static long FileTimeToTicks(FILETIME fileTime)

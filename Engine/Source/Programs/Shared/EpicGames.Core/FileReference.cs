@@ -252,8 +252,9 @@ namespace EpicGames.Core
 		{
 			try
 			{
+				// Bypasses Open's lock diagnostics, since the error is discarded
 				Span<byte> span = stackalloc byte[4];
-				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
+				using (FileStream stream = File.Open(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
 					stream.ReadExactly(span);
 				}
@@ -283,8 +284,9 @@ namespace EpicGames.Core
 		{
 			try
 			{
+				// Bypasses Open's lock diagnostics, since the error is discarded
 				byte[] buffer = new byte[4];
-				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
+				using (FileStream stream = File.Open(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
 					await stream.ReadExactlyAsync(buffer, 0, 4, cancellationToken);
 				}
@@ -316,7 +318,17 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="sourceLocation">Location of the source file</param>
 		/// <param name="targetLocation">Location of the target file</param>
-		public static void Copy(FileReference sourceLocation, FileReference targetLocation) => File.Copy(sourceLocation.FullName, targetLocation.FullName);
+		public static void Copy(FileReference sourceLocation, FileReference targetLocation)
+		{
+			try
+			{
+				File.Copy(sourceLocation.FullName, targetLocation.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, sourceLocation.FullName, targetLocation.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Copies a file from one location to another
@@ -324,12 +336,32 @@ namespace EpicGames.Core
 		/// <param name="sourceLocation">Location of the source file</param>
 		/// <param name="targetLocation">Location of the target file</param>
 		/// <param name="bOverwrite">Whether to overwrite the file in the target location</param>
-		public static void Copy(FileReference sourceLocation, FileReference targetLocation, bool bOverwrite) => File.Copy(sourceLocation.FullName, targetLocation.FullName, bOverwrite);
+		public static void Copy(FileReference sourceLocation, FileReference targetLocation, bool bOverwrite)
+		{
+			try
+			{
+				File.Copy(sourceLocation.FullName, targetLocation.FullName, bOverwrite);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, sourceLocation.FullName, targetLocation.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Deletes this file
 		/// </summary>
-		public static void Delete(FileReference location) => File.Delete(location.FullName);
+		public static void Delete(FileReference location)
+		{
+			try
+			{
+				File.Delete(location.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Determines whether the given filename exists
@@ -363,7 +395,17 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="sourceLocation">Location of the source file</param>
 		/// <param name="targetLocation">Location of the target file</param>
-		public static void Move(FileReference sourceLocation, FileReference targetLocation) => File.Move(sourceLocation.FullName, targetLocation.FullName);
+		public static void Move(FileReference sourceLocation, FileReference targetLocation)
+		{
+			try
+			{
+				File.Move(sourceLocation.FullName, targetLocation.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, sourceLocation.FullName, targetLocation.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Moves a file from one location to another
@@ -371,7 +413,17 @@ namespace EpicGames.Core
 		/// <param name="sourceLocation">Location of the source file</param>
 		/// <param name="targetLocation">Location of the target file</param>
 		/// <param name="overwrite">Whether to overwrite the file in the target location</param>
-		public static void Move(FileReference sourceLocation, FileReference targetLocation, bool overwrite) => File.Move(sourceLocation.FullName, targetLocation.FullName, overwrite);
+		public static void Move(FileReference sourceLocation, FileReference targetLocation, bool overwrite)
+		{
+			try
+			{
+				File.Move(sourceLocation.FullName, targetLocation.FullName, overwrite);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, sourceLocation.FullName, targetLocation.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Opens a FileStream on the specified path with read/write access
@@ -379,7 +431,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="mode">Mode to use when opening the file</param>
 		/// <returns>New FileStream for the given file</returns>
-		public static FileStream Open(FileReference location, FileMode mode) => File.Open(location.FullName, mode);
+		public static FileStream Open(FileReference location, FileMode mode)
+		{
+			try
+			{
+				return File.Open(location.FullName, mode);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Opens a FileStream on the specified path
@@ -388,7 +450,17 @@ namespace EpicGames.Core
 		/// <param name="mode">Mode to use when opening the file</param>
 		/// <param name="access">Sharing mode for the new file</param>
 		/// <returns>New FileStream for the given file</returns>
-		public static FileStream Open(FileReference location, FileMode mode, FileAccess access) => File.Open(location.FullName, mode, access);
+		public static FileStream Open(FileReference location, FileMode mode, FileAccess access)
+		{
+			try
+			{
+				return File.Open(location.FullName, mode, access);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Opens a FileStream on the specified path
@@ -398,14 +470,34 @@ namespace EpicGames.Core
 		/// <param name="access">Access mode for the new file</param>
 		/// <param name="share">Sharing mode for the open file</param>
 		/// <returns>New FileStream for the given file</returns>
-		public static FileStream Open(FileReference location, FileMode mode, FileAccess access, FileShare share) => File.Open(location.FullName, mode, access, share);
+		public static FileStream Open(FileReference location, FileMode mode, FileAccess access, FileShare share)
+		{
+			try
+			{
+				return File.Open(location.FullName, mode, access, share);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Reads the contents of a file
 		/// </summary>
 		/// <param name="location">Location of the file</param>
 		/// <returns>Byte array containing the contents of the file</returns>
-		public static byte[] ReadAllBytes(FileReference location) => File.ReadAllBytes(location.FullName);
+		public static byte[] ReadAllBytes(FileReference location)
+		{
+			try
+			{
+				return File.ReadAllBytes(location.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Reads the contents of a file
@@ -413,7 +505,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Byte array containing the contents of the file</returns>
-		public static Task<byte[]> ReadAllBytesAsync(FileReference location, CancellationToken cancellationToken = default) => File.ReadAllBytesAsync(location.FullName, cancellationToken);
+		public static async Task<byte[]> ReadAllBytesAsync(FileReference location, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				return await File.ReadAllBytesAsync(location.FullName, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Reads the contents of a file
@@ -430,24 +532,31 @@ namespace EpicGames.Core
 		/// <returns>Contents of the file as a single string</returns>
 		public static string ReadAllText(FileReference location, Encoding encoding)
 		{
-			// Try to read the whole file into a buffer created by hand. This avoids a LOT of memory allocations which in turn reduces the
-			// GC stress on the system. Removing the StreamReader would be nice in the future.
-			using FileStream fs = new(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 4 * 1024, FileOptions.SequentialScan);
-			int fileLength = (int)Math.Clamp(fs.Length, 0, Int32.MaxValue);
-			if (fileLength == 0)
+			try
 			{
-				return String.Empty;
+				// Try to read the whole file into a buffer created by hand. This avoids a LOT of memory allocations which in turn reduces the
+				// GC stress on the system. Removing the StreamReader would be nice in the future.
+				using FileStream fs = new(location.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 4 * 1024, FileOptions.SequentialScan);
+				int fileLength = (int)Math.Clamp(fs.Length, 0, Int32.MaxValue);
+				if (fileLength == 0)
+				{
+					return String.Empty;
+				}
+
+				// stack allocate the buffer for small files 1k or less to prevent gc
+				Span<char> buffer = fileLength <= 1024 ? stackalloc char[fileLength] : new char[fileLength];
+
+				using StreamReader sr = new(fs, encoding);
+				int charsRead = sr.Read(buffer);
+
+				return sr.EndOfStream
+					? buffer[0..charsRead].ToString()
+					: String.Concat(buffer[0..charsRead], sr.ReadToEnd());
 			}
-
-			// stack allocate the buffer for small files 1k or less to prevent gc
-			Span<char> buffer = fileLength <= 1024 ? stackalloc char[fileLength] : new char[fileLength];
-
-			using StreamReader sr = new(fs, encoding);
-			int charsRead = sr.Read(buffer);
-
-			return sr.EndOfStream
-				? buffer[0..charsRead].ToString()
-				: String.Concat(buffer[0..charsRead], sr.ReadToEnd());
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
 		}
 
 		/// <summary>
@@ -465,7 +574,17 @@ namespace EpicGames.Core
 		/// <param name="encoding">Encoding of the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Contents of the file as a single string</returns>
-		public static Task<string> ReadAllTextAsync(FileReference location, Encoding encoding, CancellationToken cancellationToken = default) => File.ReadAllTextAsync(location.FullName, encoding, cancellationToken);
+		public static async Task<string> ReadAllTextAsync(FileReference location, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				return await File.ReadAllTextAsync(location.FullName, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Reads the contents of a file
@@ -480,7 +599,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <returns>String array containing the contents of the file</returns>
-		public static string[] ReadAllLines(FileReference location, Encoding encoding) => File.ReadAllLines(location.FullName, encoding);
+		public static string[] ReadAllLines(FileReference location, Encoding encoding)
+		{
+			try
+			{
+				return File.ReadAllLines(location.FullName, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Reads the contents of a file
@@ -497,7 +626,17 @@ namespace EpicGames.Core
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>String array containing the contents of the file</returns>
-		public static Task<string[]> ReadAllLinesAsync(FileReference location, Encoding encoding, CancellationToken cancellationToken = default) => File.ReadAllLinesAsync(location.FullName, encoding, cancellationToken);
+		public static async Task<string[]> ReadAllLinesAsync(FileReference location, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				return await File.ReadAllLinesAsync(location.FullName, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Sets the attributes for a file
@@ -539,14 +678,34 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
-		public static void WriteAllBytes(FileReference location, byte[] contents) => File.WriteAllBytes(location.FullName, contents);
+		public static void WriteAllBytes(FileReference location, byte[] contents)
+		{
+			try
+			{
+				File.WriteAllBytes(location.FullName, contents);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
 		/// </summary>
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
-		public static void WriteAllBytes(FileReference location, ReadOnlySpan<byte> contents) => File.WriteAllBytes(location.FullName, contents);
+		public static void WriteAllBytes(FileReference location, ReadOnlySpan<byte> contents)
+		{
+			try
+			{
+				File.WriteAllBytes(location.FullName, contents);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -554,7 +713,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task WriteAllBytesAsync(FileReference location, byte[] contents, CancellationToken cancellationToken = default) => File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
+		public static async Task WriteAllBytesAsync(FileReference location, byte[] contents, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -562,7 +731,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task WriteAllBytesAsync(FileReference location, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken = default) => File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
+		public static async Task WriteAllBytesAsync(FileReference location, ReadOnlyMemory<byte> contents, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.WriteAllBytesAsync(location.FullName, contents, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the data to the given file, if it's different from what's there already.
@@ -659,7 +838,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void WriteAllLines(FileReference location, IEnumerable<string> contents, Encoding encoding) => File.WriteAllLines(location.FullName, contents, encoding);
+		public static void WriteAllLines(FileReference location, IEnumerable<string> contents, Encoding encoding)
+		{
+			try
+			{
+				File.WriteAllLines(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -674,7 +863,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void WriteAllLines(FileReference location, string[] contents, Encoding encoding) => File.WriteAllLines(location.FullName, contents, encoding);
+		public static void WriteAllLines(FileReference location, string[] contents, Encoding encoding)
+		{
+			try
+			{
+				File.WriteAllLines(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -691,7 +890,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task WriteAllLinesAsync(FileReference location, IEnumerable<string> contents, Encoding encoding, CancellationToken cancellationToken = default) => File.WriteAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task WriteAllLinesAsync(FileReference location, IEnumerable<string> contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.WriteAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -708,7 +917,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task WriteAllLinesAsync(FileReference location, string[] contents, Encoding encoding, CancellationToken cancellationToken = default) => File.WriteAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task WriteAllLinesAsync(FileReference location, string[] contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.WriteAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -723,7 +942,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void WriteAllText(FileReference location, string contents, Encoding encoding) => File.WriteAllText(location.FullName, contents, encoding);
+		public static void WriteAllText(FileReference location, string contents, Encoding encoding)
+		{
+			try
+			{
+				File.WriteAllText(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Writes the contents of a file
@@ -740,7 +969,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents of the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task WriteAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default) => File.WriteAllTextAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task WriteAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.WriteAllTextAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -755,7 +994,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void AppendAllLines(FileReference location, IEnumerable<string> contents, Encoding encoding) => File.AppendAllLines(location.FullName, contents, encoding);
+		public static void AppendAllLines(FileReference location, IEnumerable<string> contents, Encoding encoding)
+		{
+			try
+			{
+				File.AppendAllLines(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -772,7 +1021,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task AppendAllLinesAsync(FileReference location, IEnumerable<string> contents, Encoding encoding, CancellationToken cancellationToken = default) => File.AppendAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task AppendAllLinesAsync(FileReference location, IEnumerable<string> contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.AppendAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -787,7 +1046,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void AppendAllLines(FileReference location, string[] contents, Encoding encoding) => File.AppendAllLines(location.FullName, contents, encoding);
+		public static void AppendAllLines(FileReference location, string[] contents, Encoding encoding)
+		{
+			try
+			{
+				File.AppendAllLines(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -804,7 +1073,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task AppendAllLinesAsync(FileReference location, string[] contents, Encoding encoding, CancellationToken cancellationToken = default) => File.AppendAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task AppendAllLinesAsync(FileReference location, string[] contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.AppendAllLinesAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -819,7 +1098,17 @@ namespace EpicGames.Core
 		/// <param name="location">Location of the file</param>
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
-		public static void AppendAllText(FileReference location, string contents, Encoding encoding) => File.AppendAllText(location.FullName, contents, encoding);
+		public static void AppendAllText(FileReference location, string contents, Encoding encoding)
+		{
+			try
+			{
+				File.AppendAllText(location.FullName, contents, encoding);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Appends the contents to a file
@@ -836,7 +1125,17 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task AppendAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default) => File.AppendAllTextAsync(location.FullName, contents, encoding, cancellationToken);
+		public static async Task AppendAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				await File.AppendAllTextAsync(location.FullName, contents, encoding, cancellationToken);
+			}
+			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, location.FullName))
+			{
+				throw;
+			}
+		}
 
 		#endregion
 	}

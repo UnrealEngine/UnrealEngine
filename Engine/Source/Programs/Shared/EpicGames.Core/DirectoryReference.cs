@@ -230,7 +230,16 @@ namespace EpicGames.Core
 		/// <param name="sourceDir">The source directory</param>
 		/// <param name="destinationDir">The destination directory</param>
 		public static void Move(DirectoryReference sourceDir, DirectoryReference destinationDir)
-			=> Directory.Move(sourceDir.FullName, destinationDir.FullName);
+		{
+			try
+			{
+				Directory.Move(sourceDir.FullName, destinationDir.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddDirectoryLockContext(ex, sourceDir.FullName, recursive: false))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Copies a directory from one location to another
@@ -243,7 +252,7 @@ namespace EpicGames.Core
 
 			foreach (string file in Directory.GetFiles(sourceDir.FullName))
 			{
-				File.Copy(file, Path.Combine(destinationDir.FullName, Path.GetFileName(file)), true);
+				FileReference.Copy(new FileReference(file, FileReference.Sanitize.None), FileReference.Combine(destinationDir, Path.GetFileName(file)), true);
 			}
 
 			foreach (string directory in Directory.GetDirectories(sourceDir.FullName))
@@ -325,14 +334,42 @@ namespace EpicGames.Core
 		/// Deletes a directory
 		/// </summary>
 		/// <param name="location">Location of the directory</param>
-		public static void Delete(DirectoryReference location) => Directory.Delete(location.FullName);
+		public static void Delete(DirectoryReference location)
+		{
+			try
+			{
+				Directory.Delete(location.FullName);
+			}
+			catch (Exception ex) when (FileUtils.AddDirectoryLockContext(ex, location.FullName, recursive: false))
+			{
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Deletes a directory
 		/// </summary>
 		/// <param name="location">Location of the directory</param>
 		/// <param name="bRecursive">Whether to remove directories recursively</param>
-		public static void Delete(DirectoryReference location, bool bRecursive) => Directory.Delete(location.FullName, bRecursive);
+		public static void Delete(DirectoryReference location, bool bRecursive)
+		{
+			if (!bRecursive)
+			{
+				Delete(location);
+				return;
+			}
+
+			try
+			{
+				Directory.Delete(location.FullName, true);
+			}
+			catch (Exception ex)
+			{
+				// Not a filter, because the delete's own search handle on the directory stays open until the stack unwinds
+				FileUtils.AddDirectoryLockContext(ex, location.FullName, recursive: true);
+				throw;
+			}
+		}
 
 		/// <summary>
 		/// Checks whether the directory exists

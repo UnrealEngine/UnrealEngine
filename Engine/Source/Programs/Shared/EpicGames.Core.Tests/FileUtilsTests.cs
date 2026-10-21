@@ -144,7 +144,7 @@ namespace EpicGames.Core.Tests
 				string msg = ex.Message;
 				Assert.Contains("locked_file.txt", msg, StringComparison.Ordinal);
 				Assert.Contains("Processes with open handles", msg, StringComparison.Ordinal);
-				Assert.Contains($"{Environment.ProcessId}: ", msg, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId} (this process): ", msg, StringComparison.Ordinal);
 				Assert.Contains("Command line:", msg, StringComparison.Ordinal);
 			}
 			finally
@@ -194,7 +194,7 @@ namespace EpicGames.Core.Tests
 				string msg = ex.Message;
 				Assert.Contains("locked.txt", msg, StringComparison.Ordinal);
 				Assert.Contains("Processes with open handles", msg, StringComparison.Ordinal);
-				Assert.Contains($"{Environment.ProcessId}: ", msg, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId} (this process): ", msg, StringComparison.Ordinal);
 			}
 			finally
 			{
@@ -259,7 +259,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void ForceDeleteFileWin32_PrefixedPath_LockedFile_GathersLockInfo()
 		{
-			// \\?\-prefixed paths strip the prefix before calling RmRegisterResources so lock info populates.
+			// Lock info is gathered for \\?\-prefixed paths too.
 			string filePath = Path.Join(_tempDir.FullName, "prefixed_locked.txt");
 			File.WriteAllText(filePath, "x");
 			string prefixed = @"\\?\" + filePath;
@@ -272,7 +272,7 @@ namespace EpicGames.Core.Tests
 					() => FileUtils.ForceDeleteFileWin32(prefixed));
 
 				Assert.Contains("Processes with open handles", ex.Message, StringComparison.Ordinal);
-				Assert.Contains($"{Environment.ProcessId}: ", ex.Message, StringComparison.Ordinal);
+				Assert.Contains($"{Environment.ProcessId} (this process): ", ex.Message, StringComparison.Ordinal);
 			}
 			finally
 			{
@@ -469,6 +469,67 @@ namespace EpicGames.Core.Tests
 			// Check multi-line formatting
 			string[] lines = lockString.Split('\n');
 			Assert.IsGreaterThanOrEqualTo(2, lines.Length);
+		}
+
+		[TestMethod]
+		public void GetFileLockInfoWin32_MissingFile_ReturnsEmpty()
+		{
+			Assert.IsEmpty(FileUtils.GetFileLockInfoWin32(Path.Join(_tempDir.FullName, "missing.txt")));
+		}
+
+		[TestMethod]
+		public void GetFileLockInfoWin32_ConcurrentQueries_ReportOnlyTheHolder()
+		{
+			// The child holds a handle to its working directory. Each query also holds a handle while it runs, which a
+			// concurrent query in this process would report as this process.
+			string dir = Path.Join(_tempDir.FullName, "ChildWorkingDir");
+			Directory.CreateDirectory(dir);
+			ProcessStartInfo startInfo = new("cmd.exe", "/d /c \"echo ready&set /p unused=\"")
+			{
+				WorkingDirectory = dir,
+				RedirectStandardInput = true,
+				RedirectStandardOutput = true,
+				UseShellExecute = false,
+				CreateNoWindow = true,
+			};
+			using Process child = Process.Start(startInfo)!;
+			try
+			{
+				Assert.AreEqual("ready", child.StandardOutput.ReadLine());
+
+				const int ThreadCount = 16;
+				List<int>[] results = new List<int>[ThreadCount];
+				using Barrier barrier = new(ThreadCount);
+				Thread[] threads = new Thread[ThreadCount];
+				for (int idx = 0; idx < ThreadCount; idx++)
+				{
+					int threadIdx = idx;
+					threads[idx] = new Thread(() =>
+					{
+						barrier.SignalAndWait();
+						results[threadIdx] = FileUtils.GetFileLockInfoWin32(dir).ConvertAll(x => x.ProcessId);
+					});
+					threads[idx].Start();
+				}
+				foreach (Thread thread in threads)
+				{
+					thread.Join();
+				}
+
+				foreach (List<int> processIds in results)
+				{
+					CollectionAssert.Contains(processIds, child.Id);
+					CollectionAssert.DoesNotContain(processIds, Environment.ProcessId);
+				}
+			}
+			finally
+			{
+				child.StandardInput.Close();
+				if (!child.WaitForExit(TimeSpan.FromSeconds(10)))
+				{
+					child.Kill();
+				}
+			}
 		}
 
 		// No BCL API creates an NTFS directory junction. mklink /J needs no privilege (unlike symlinks,
