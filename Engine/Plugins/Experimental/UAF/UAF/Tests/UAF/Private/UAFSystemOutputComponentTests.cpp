@@ -7,6 +7,7 @@
 #include "Graph/UAFSystemOutputComponent.h"
 #include "ISystemOutputAdapter.h"
 #include "ReferencePose.h"
+#include "Tests/EnsureScope.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -177,6 +178,28 @@ TEST_CASE("FUAFSystemOutputComponent.ValidPoseIsRead", "[UAF][unit][MustPass]")
 	CHECK(RenderResult.bWasRead);
 	CHECK(RenderResult.NumCallbacks == 1);
 	CHECK(RenderResult.ReadReferencePose == &ReferencePose);
+}
+
+// Regression coverage for UE-404567: a UAF component can register before its skeletal mesh is assigned, and the
+// system still writes a pose. That is a valid state, so producing no render data must not ensure.
+TEST_CASE("FUAFSystemOutputComponent.NoMeshIsNotRenderedAndDoesNotEnsure", "[UAF][unit][MustPass]")
+{
+	FReferencePose ReferencePose;
+	ReferencePose.ReferenceLocalTransforms.SetNum(1);
+	REQUIRE(ReferencePose.IsValid());
+
+	FUAFSystemOutputComponent Component;
+	FUAFSystemOutputComponentTests::SetPoseReferencePose(Component, ReferencePose);
+	FUAFSystemOutputComponentTests::WriteOutput(Component, FUAFValueBundle());
+
+	Private::FTestSystemOutputAdapter Adapter(nullptr);
+	FUAFSystemOutputComponentTests::BindForRender(Component, nullptr, Adapter);
+
+	FEnsureScope EnsureScope;
+	const FUAFSystemOutputComponentTests::FReadResult RenderResult = FUAFSystemOutputComponentTests::GenerateRenderData(Component);
+	CHECK_FALSE(RenderResult.bWasRead);
+	CHECK(RenderResult.NumCallbacks == 0);
+	CHECK(EnsureScope.GetCount() == 0);
 }
 
 } // namespace UE::UAF::Tests
