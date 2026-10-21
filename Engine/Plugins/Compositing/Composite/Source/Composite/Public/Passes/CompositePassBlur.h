@@ -3,6 +3,10 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "CoreTypes.h"
+#include "Math/IntPoint.h"
+#include "Passes/CompositeCorePassProxy.h"
+#include "UObject/ObjectMacros.h"
 
 #include "CompositePassBlur.generated.h"
 
@@ -25,30 +29,46 @@ class UCompositePassBlur : public UCompositePassBase
 	GENERATED_BODY()
 
 public:
-	/** Constructor */
 	UE_API UCompositePassBlur(const FObjectInitializer& ObjectInitializer);
 
-	/** Destructor */
 	UE_API ~UCompositePassBlur();
 
 	UE_API virtual bool GetIsActive() const override;
 
-	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
+	UE_API virtual FCompositeCorePassProxy* GetProxy(
+		const UE::CompositeCore::FPassInputDecl& InputDecl,
+		FCompositeTraversalContext& InContext,
+		FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	UE_API virtual void PostLoad() override;
+
+	/** Runtime bound as well as a details-panel limit. */
+	static constexpr int32 MaxRadius = 64;
 
 public:
 	/** Blur pass method. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	ECompositePassBlurMethod Method;
 
-	/** Blur radius in pixels (X = horizontal, Y = vertical). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "1", ClampMax = "64", UIMin = "1", UIMax = "64", AllowPreserveRatio))
+	/** Blur radius in source pixels (X = horizontal, Y = vertical). Zero disables blurring on that axis; resizing may still require a vertical draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "0", ClampMax = "64", UIMin = "0", UIMax = "64", AllowPreserveRatio))
 	FIntPoint RadiusXY = FIntPoint(1, 1);
 
 	/** Only blur the alpha channel, leaving RGB unchanged. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
 	bool bAlphaOnly = false;
+
+	/**
+	 * Decode input marked as gamma or sRGB to linear light before blurring, then re-encode the result.
+	 * On by default.
+	 *
+	 * No effect on input already in linear space, such as scene renders or plates already decoded by
+	 * Unreal. Disabling this does not convert linear input to gamma space.
+	 *
+	 * No effect under Alpha Only.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "!bAlphaOnly"))
+	bool bFilterInLinearSpace = true;
 
 #if WITH_EDITORONLY_DATA
 private:
@@ -75,16 +95,24 @@ namespace UE
 
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-				/** Adds the Gaussian blur RDG passes (horizontal then vertical) and returns the blurred output. */
-				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
+				/** Adds Gaussian blur passes (vertical then horizontal). Skips zero-radius axes unless resizing requires the vertical draw. */
+				virtual FPassTexture Add(
+					FRDGBuilder& GraphBuilder,
+					const FSceneView& InView,
+					const FPassInputArray& Inputs,
+					const FPassContext& PassContext) const override;
 
 				/** Blur kernel half-width in pixels (X = horizontal, Y = vertical). */
 				FIntPoint Radius = FIntPoint(1, 1);
 				/** When true, only the alpha channel is blurred; RGB is passed through unchanged. */
 				bool bAlphaOnly = false;
+
+				/** When true, the first active axis decodes and the last re-encodes. */
+				bool bFilterInLinearSpace = true;
 			};
 		}
 	}
 }
 
 #undef UE_API
+

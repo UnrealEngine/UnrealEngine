@@ -15,97 +15,168 @@ float2 Dir;
 float Radius;
 uint bInvertedAlpha;
 
+// Decode on the first active axis and encode on the last; intermediates remain linear.
+uint ReadEncoding;
+uint WriteEncoding;
+uint bReconstructInput;
+uint bUsePairedTaps;
+
 #if ALPHA_ONLY
-    #define BLUR_TYPE float
-    #define TO_BLUR_TYPE(x) (x).a
+	#define BLUR_TYPE float
+	#define TO_BLUR_TYPE(x) (x).a
 #else
-    #define BLUR_TYPE float4
-    #define TO_BLUR_TYPE(x) (x)
+	#define BLUR_TYPE float4
+	#define TO_BLUR_TYPE(x) (x)
 #endif
 
 float NormalDistribution1D(float X)
 {
-    float X2 = PI * max(X, 0.0);
-    return exp(-0.5 * X2 * X2);
+	float X2 = PI * max(X, 0.0);
+	return exp(-0.5 * X2 * X2);
 }
 
 float2 ClampInputUV(float2 UV)
 {
-    return clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
+	return clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
 }
 
-/** Samples the input texture, normalizing inverted alpha (e.g. UE scene color) to standard opacity for processing. */
+/** Samples the input texture, normalizing encoding and inverted alpha (e.g. UE scene color) for processing. */
+float4 SampleInputTexel(float2 UV)
+{
+	float4 Color = Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
+
+	// Gamma's fractional powers require nonnegative RGB; retain HDR values above one.
+	if (ReadEncoding == ESourceEncoding_Gamma)
+	{
+		Color.rgb = max(Color.rgb, 0.0);
+	}
+	Color.rgb = Decode(Color.rgb, ReadEncoding);
+	Color.a = InvertAlpha(Color.a, bInvertedAlpha);
+
+	return Color;
+}
+
+/** Interpolate decoded RGB and logical alpha when this draw also changes resolution. */
 float4 SampleInputTexture(float2 UV)
 {
-    float4 Color = Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
-    Color.a = InvertAlpha(Color.a, bInvertedAlpha);
-    
-    return Color;
+	BRANCH
+	if (bReconstructInput != 0)
+	{
+		// Texel centers have integer coordinates in this basis. Clamp each tap independently
+		// inside SampleInputTexel, so pooled-texture padding cannot leak into the reconstruction.
+		float2 Position = UV * Input_Extent - 0.5;
+		float2 Lower = floor(Position);
+		float2 Fraction = Position - Lower;
+		float2 BaseUV = (Lower + 0.5) * Input_ExtentInverse;
+		float4 Top = lerp(SampleInputTexel(BaseUV),
+			SampleInputTexel(BaseUV + float2(Input_ExtentInverse.x, 0)), Fraction.x);
+		float4 Bottom = lerp(SampleInputTexel(BaseUV + float2(0, Input_ExtentInverse.y)),
+			SampleInputTexel(BaseUV + Input_ExtentInverse), Fraction.x);
+		return lerp(Top, Bottom, Fraction.y);
+	}
+	// Equal-sized views land on texel centers; already-linear inputs use the hardware sampler.
+	return SampleInputTexel(UV);
 }
 
 BLUR_TYPE GaussianBlur(float2 UV)
 {
-    float2 Scale = Dir * Input_ViewportSizeInverse;
-    BLUR_TYPE Accum = (BLUR_TYPE)0;
-    float Total = 0.0;
-    float InvRadius = 1.0 / max(Radius, 1e-6);
+	float2 Scale = Dir * Input_ExtentInverse;
+	BLUR_TYPE Accum = (BLUR_TYPE)0;
+	float Total = 0.0;
+	float InvRadius = 1.0 / max(Radius, 1e-6);
 
-    // Handle center first
-    Accum += TO_BLUR_TYPE(SampleInputTexture(UV));
-    Total += 1.0;
+	Accum += TO_BLUR_TYPE(SampleInputTexture(UV));
+	Total += 1.0;
 
-    // Determine how many pairs we can process symmetrically with bilinear taps
-    int NumPairs = (int)floor(Radius / 2.0);
+	int NumPairs = (int)floor(Radius / 2.0);
 
-    // Want to replace two samples (Sample(d1) * w1) + (Sample(d2) * 22) with one Sample(O) * (w1 + w2).
-    // Per article, offset is the weighted average O = ((d1 * w1) + (d2 * w2)) / (w1 + w2).
-    // By replacing d2 with (d1 - 1) and simplifying, we get O = d1 - w2 / (w1 + w2).
-    LOOP
-    for (int Index = 0; Index < NumPairs; ++Index)
-    {
-        // Calculate distances for the two texels in this pair
-        float D1 = Radius - (Index * 2);
-        float D2 = D1 - 1.0f;
+	// Want to replace two samples (Sample(d1) * w1) + (Sample(d2) * w2) with one Sample(O) * (w1 + w2).
+	// Per article, offset is the weighted average O = ((d1 * w1) + (d2 * w2)) / (w1 + w2).
+	// By replacing d2 with (d1 - 1) and simplifying, we get O = d1 - w2 / (w1 + w2).
+	LOOP
+	for (int Index = 0; Index < NumPairs; ++Index)
+	{
+		float D1 = Radius - (Index * 2);
+		float D2 = D1 - 1.0f;
 
-        float W1 = NormalDistribution1D(D1 * InvRadius);
-        float W2 = NormalDistribution1D(D2 * InvRadius);
+		float W1 = NormalDistribution1D(D1 * InvRadius);
+		float W2 = NormalDistribution1D(D2 * InvRadius);
 
-        float CombinedWeight = W1 + W2;
-        float Offset = D1 - W2 / CombinedWeight;
-        float2 UVOffset = Scale * Offset;
+		float CombinedWeight = W1 + W2;
+		float Offset = D1 - W2 / CombinedWeight;
+		float2 UVOffset = Scale * Offset;
 
-        Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * CombinedWeight;
-        Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * CombinedWeight;
-        Total += CombinedWeight * 2.0;
-    }
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * CombinedWeight;
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * CombinedWeight;
+		Total += CombinedWeight * 2.0;
+	}
 
-    // Handle the leftover pixel if Radius is odd
-    if ((int)Radius % 2 != 0 && Radius >= 1.0)
-    {
-        float W = NormalDistribution1D(1.0 * InvRadius);
-        float2 UVOffset = Scale * 1.0;
+	if ((int)Radius % 2 != 0 && Radius >= 1.0)
+	{
+		float W = NormalDistribution1D(1.0 * InvRadius);
+		float2 UVOffset = Scale * 1.0;
 
-        Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * W;
-        Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * W;
-        Total += W * 2.0;
-    }
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * W;
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * W;
+		Total += W * 2.0;
+	}
 
-    return Accum / max(Total, 1e-6);
+	return Accum / max(Total, 1e-6);
+}
+
+/** Separate taps allow decoding before weighting and preserve interpolation across texel boundaries. */
+BLUR_TYPE GaussianBlurSeparateTaps(float2 UV)
+{
+	float2 Scale = Dir * Input_ExtentInverse;
+	BLUR_TYPE Accum = TO_BLUR_TYPE(SampleInputTexture(UV));
+	float Total = 1.0;
+	float InvRadius = 1.0 / max(Radius, 1e-6);
+
+	int NumTaps = (int)Radius;
+
+	LOOP
+	for (int Index = 1; Index <= NumTaps; ++Index)
+	{
+		float W = NormalDistribution1D(Index * InvRadius);
+		float2 UVOffset = Scale * (float)Index;
+
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * W;
+		Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * W;
+		Total += W * 2.0;
+	}
+
+	return Accum / max(Total, 1e-6);
 }
 
 void MainPS(
-    float4 SvPosition : SV_POSITION,
-    out float4 OutColor : SV_Target0
-    )
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0
+	)
 {
-    float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+	float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
 
-    BLUR_TYPE Blurred = GaussianBlur(InputUV);
+	BLUR_TYPE Blurred;
+	BRANCH
+	// Paired taps are exact only at texel centers on the blur axis and without decoding.
+	if (bUsePairedTaps != 0)
+	{
+		Blurred = GaussianBlur(InputUV);
+	}
+	else
+	{
+		Blurred = GaussianBlurSeparateTaps(InputUV);
+	}
 
-/** Restore original alpha convention on output (symmetric with SampleInputTexture). */
 #if ALPHA_ONLY
-    OutColor = float4(SampleInputTexture(InputUV).rgb, InvertAlpha(Blurred, bInvertedAlpha));
+	OutColor = float4(SampleInputTexture(InputUV).rgb, InvertAlpha(Blurred, bInvertedAlpha));
 #else
-    OutColor = float4(Blurred.rgb, InvertAlpha(Blurred.a, bInvertedAlpha));
+	OutColor = float4(Blurred.rgb, InvertAlpha(Blurred.a, bInvertedAlpha));
 #endif
+
+	if (WriteEncoding == ESourceEncoding_Gamma)
+	{
+		OutColor.rgb = max(OutColor.rgb, 0.0);
+	}
+	OutColor.rgb = Encode(OutColor.rgb, WriteEncoding);
 }
+
