@@ -112,6 +112,7 @@ bool FMoviePipelineCommandLineMissingAssetTest::RunTest(const FString& Parameter
 	using namespace MoviePipeline::CommandLine::Tests;
 
 	AddExpectedErrorPlain(TEXT("Failed to find Pipeline Configuration asset"));
+	AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/MoviePipelineCommandLineTest/DoesNotExist.DoesNotExist'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 
 	UMoviePipelineQueue* Queue = nullptr;
 	const uint8 ReturnCode = MoviePipeline::CommandLine::CreateQueueFromConfigArgument(
@@ -131,6 +132,7 @@ bool FMoviePipelineCommandLineMissingManifestTest::RunTest(const FString& Parame
 	using namespace MoviePipeline::CommandLine::Tests;
 
 	AddExpectedErrorPlain(TEXT("Could not parse text asset package"));
+	AddExpectedMessagePlain(TEXT("/Engine/MovieRenderPipeline/Editor/QueueManifest"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 
 	UMoviePipelineQueue* Queue = nullptr;
 	const uint8 ReturnCode = MoviePipeline::CommandLine::CreateQueueFromConfigArgument(

@@ -10,6 +10,7 @@
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
 #include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -473,7 +474,8 @@ const UMoviePipelineBasicConfig* UMoviePipelineBasicConfig::GetSavedDefault()
 
 	// Use FindPackage first to avoid triggering the async loading path if already in memory.
 	const UPackage* Package = FindPackage(nullptr, *DefaultBasicConfigPath);
-	if (!Package)
+	// Most users never save a default, and loading a package that isn't on disk logs a missing-package warning
+	if (!Package && FPackageName::DoesPackageExist(DefaultBasicConfigPath))
 	{
 		Package = LoadPackage(nullptr, *DefaultBasicConfigPath, LOAD_None);
 	}
