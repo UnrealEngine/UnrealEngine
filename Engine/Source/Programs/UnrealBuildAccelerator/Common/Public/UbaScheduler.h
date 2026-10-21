@@ -20,6 +20,7 @@ namespace uba
 	class RootPaths;
 	class SessionServer;
 	class WorkManagerImpl;
+	enum MessagePriority : u8;
 	struct NextProcessInfo;
 	struct ProcessStartInfoHolder;
 
@@ -245,6 +246,8 @@ namespace uba
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
 		u32 PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, u64 processReuseKey, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);
+		CacheFetchInfo* CreateCacheFetchInfo(ProcessStartInfo2& info, MessagePriority priority);
+		static CacheFetchInfo*& GetCacheFetchInfo(ProcessStartInfo2& info);
 		bool RunCacheQuery();
 		// preferredIdle: an idle process that keyed work it places goes to first. allowRace: start a racing process when nothing can be placed
 		bool RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, ExitProcessInfo* preferredIdle = nullptr, bool allowRace = true);
@@ -257,6 +260,7 @@ namespace uba
 		void RequeueAssignedEntry(u32 entryIndex);
 		void WakeIdleReuseProcesses();
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
+		void QueueRerunNoLock(ProcessEntry& entry, u32 entryIndex, float weight, bool ranRemote);
 		void SkipProcess(u32 processIndex, ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
 		void UpdateQueueCounter();

@@ -1640,18 +1640,14 @@ namespace uba
 		UBA_ASSERT(entry.dependencyCount == 0);
 		UBA_ASSERT(entry.info->cacheInfo);
 
-		entry.cacheStatus = CacheStatus_Success;
-		entry.runStatus = RunStatus_Success;
-		ProcessLink* firstDependent = entry.firstDependent;
-		entry.firstDependent = nullptr;
+		// Running while the exit callback decides: SkipAllQueued leaves it alone and new dependents wait on it
+		entry.runStatus = RunStatus_Running;
 		ProcessStartInfo2* si = entry.info;
-		TransitionStats(entry, StatsState_None, si->weight);
-		entry.info = nullptr;
+		auto cacheInfo = si->cacheInfo;
+		si->cacheInfo = nullptr;
 
 		entriesLock.Leave();
 
-		auto cacheInfo = si->cacheInfo;
-		si->cacheInfo = nullptr;
 		auto process = new CachedProcess(*si);
 		process->logLines.swap(cacheInfo->result.logLines);
 		delete cacheInfo;
@@ -1659,7 +1655,28 @@ namespace uba
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = si->exitedFunc)
 			func(si->userData, ph, exitedResponse);
-		UBA_ASSERT(exitedResponse == ProcessExitedResponse_None);
+
+		entriesLock.Enter();
+		auto& doneEntry = m_processEntries[idx];
+		if (exitedResponse != ProcessExitedResponse_None)
+		{
+			doneEntry.cacheStatus = CacheStatus_Failed;
+			doneEntry.runStatus = RunStatus_QueuedForRun;
+			doneEntry.canDetour = exitedResponse != ProcessExitedResponse_RerunNative;
+			QueueRerunNoLock(doneEntry, idx, si->weight, false);
+			entriesLock.Leave();
+			m_updateThreadWakeup.Set();
+			return true;
+		}
+
+		doneEntry.cacheStatus = CacheStatus_Success;
+		doneEntry.runStatus = RunStatus_Success;
+		ProcessLink* firstDependent = doneEntry.firstDependent;
+		doneEntry.firstDependent = nullptr;
+		TransitionStats(doneEntry, StatsState_None, si->weight);
+		doneEntry.info = nullptr;
+
+		entriesLock.Leave();
 
 		if (!m_cancelled)
 			UpdateDependents(RunStatus_Success, firstDependent, true); // hadCacheHit=true; per-dep re-acquire
@@ -1678,6 +1695,16 @@ namespace uba
 		FinishProcess(idx, ph);
 		delete si;
 		return true;
+	}
+
+	Scheduler::CacheFetchInfo* Scheduler::CreateCacheFetchInfo(ProcessStartInfo2& info, MessagePriority priority)
+	{
+		return new CacheFetchInfo(info, m_session, info.rootsHandle, priority);
+	}
+
+	Scheduler::CacheFetchInfo*& Scheduler::GetCacheFetchInfo(ProcessStartInfo2& info)
+	{
+		return info.cacheInfo;
 	}
 
 	bool Scheduler::RunCacheQuery()
@@ -1723,7 +1750,7 @@ namespace uba
 					ProcessStartInfo2& si = *info;
 
 					MessagePriority priority = AtomicStatsLoad(m_stats.activeCacheDownloads) != 0 ? HasPriority : NormalPriority;
-					auto cacheInfo = new CacheFetchInfo(si, m_session, si.rootsHandle, priority);
+					auto cacheInfo = CreateCacheFetchInfo(si, priority);
 
 					for (auto cacheClient : m_cacheClients)
 					{
@@ -1731,10 +1758,11 @@ namespace uba
 							continue;
 
 						cacheInfo->client = cacheClient;
-						info->cacheInfo = cacheInfo;
 
 						if (m_cancelled)
 							break;
+
+						info->cacheInfo = cacheInfo; // After the cancel check, which deletes cacheInfo below
 
 						SCOPED_FUTEX(m_processEntriesLock, lock);
 						auto& hitEntry = m_processEntries[entryToProcess];
@@ -1770,6 +1798,7 @@ namespace uba
 			m_cacheWorkManager->AddWork([this, info, entryToProcess](const WorkContext&)
 				{
 					auto cacheInfo = info->cacheInfo;
+					info->cacheInfo = nullptr; // Deleted below or parked again for DrainCompleteFromCache, and a rejected hit keeps info alive for its rerun
 
 					ProcessStartInfo2& si = *info;
 
@@ -1811,6 +1840,7 @@ namespace uba
 							// Park cacheInfo (which holds the log lines) in info; DrainCompleteFromCache
 							// will create the CachedProcess and clean up when the last dep finishes.
 							AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+							info->cacheInfo = cacheInfo;
 							entry.cacheStatus = CacheStatus_PendingCompletion;
 							lock.Leave();
 							m_updateThreadWakeup.Set();
@@ -2415,31 +2445,31 @@ namespace uba
 			}
 			else
 			{
-				UBA_ASSERT(!fromCache);
-				UBA_ASSERT(entry.cacheStatus == CacheStatus_Failed);
-
 				entry.canDetour = exitedResponse != ProcessExitedResponse_RerunNative;
-				entry.runStatus = RunStatus_QueuedForRun;
-				AddToQueue(GetReadyToRunQueue(entry), entryIndex);
-				StatsRunning(m_stats, info.runningCategory, -1, si->weight);
-				TransitionStats(entry, StatsState_None, si->weight);  // Active → None (old category)
-				entry.category = Category_Local;               // now can only run locally
-				TransitionStats(entry, StatsState_Ready, si->weight); // None → Queued (new category)
-			}
-
-			if (info.runningCategory == Category_Local)
-			{
 				if (fromCache)
 				{
-					UBA_ASSERT(isDone);
-					entry.cacheStatus = CacheStatus_Success;
-					AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+					UBA_ASSERT(entry.cacheStatus == CacheStatus_Downloading);
+					entry.cacheStatus = CacheStatus_Failed; // A rejected hit reruns as a cache miss
 				}
 				else
 				{
-					m_activeLocalProcessWeight -= info.weight;
-					info.weight = 0;
+					UBA_ASSERT(entry.cacheStatus == CacheStatus_Failed);
+					entry.runStatus = RunStatus_QueuedForRun;
+					StatsRunning(m_stats, info.runningCategory, -1, si->weight);
 				}
+				QueueRerunNoLock(entry, entryIndex, si->weight, !fromCache && info.runningCategory != Category_Local);
+			}
+
+			if (fromCache)
+			{
+				if (isDone)
+					entry.cacheStatus = CacheStatus_Success;
+				AtomicStatsAdd(m_stats.activeCacheQueries, -1);
+			}
+			else if (info.runningCategory == Category_Local)
+			{
+				m_activeLocalProcessWeight -= info.weight;
+				info.weight = 0;
 			}
 		} // lock released — entry reference is invalid after this since vector can realloc
 
@@ -2488,6 +2518,26 @@ namespace uba
 		}
 
 		ph.m_process = nullptr;
+	}
+
+	void Scheduler::QueueRerunNoLock(ProcessEntry& entry, u32 entryIndex, float weight, bool ranRemote)
+	{
+		TransitionStats(entry, StatsState_None, weight); // Leave the old category's bucket before the category can change
+
+		// SkipAllQueued misses an entry whose exit callback is running, and a cancelled scheduler never pops the run queues
+		if (m_cancelled || entry.shouldSkip)
+		{
+			AddToQueue(m_readyToSkip, entryIndex);
+			return;
+		}
+
+		// A remote failure retries on the host to rule out the remote environment, and a native rerun can only run on the host.
+		// Anything else keeps its category so a helper can take it when the host is busy or short on memory
+		if (ranRemote || !entry.canDetour)
+			entry.category = Category_Local;
+
+		TransitionStats(entry, StatsState_Ready, weight);
+		AddToQueue(GetReadyToRunQueue(entry), entryIndex); // After the category change, or a helper could take a host-only rerun
 	}
 
 	void Scheduler::SkipProcess(u32 processIndex, ProcessStartInfo2& info)

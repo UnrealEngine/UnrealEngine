@@ -5,6 +5,7 @@
 #include "UbaEnvironment.h"
 #include "UbaFile.h"
 #include "UbaFileAccessor.h"
+#include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
 #include "UbaProcess.h"
 #include "UbaScheduler.h"
@@ -61,6 +62,8 @@ namespace uba
 				}
 				return m_remote;
 			}
+			// LocalProcessExit reads ProcessImpl stats off any local handle that is not FromCache or Skipped, and this is not a ProcessImpl
+			ProcessExecutionType GetExecutionType() const override { return m_remote ? ProcessExecutionType_Remote : ProcessExecutionType_Skipped; }
 			bool Cancel() override
 			{
 				// A remote cancellation calls back inline. A local cancellation
@@ -252,7 +255,171 @@ namespace uba
 			CHECK_TRUE(pop(true, HostOperatingSystem) == ~0u);
 			return true;
 		}
+
+		enum RerunFrom { RerunFrom_Download, RerunFrom_Drain, RerunFrom_RemoteRun, RerunFrom_LocalRun };
+
+		static bool RunRerunRouting(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, RerunFrom from, bool cancelInCallback = false)
+		{
+			bool fromCache = from == RerunFrom_Download || from == RerunFrom_Drain;
+
+			SchedulerCreateInfo info(session);
+			info.memWatchdog = false;
+			Scheduler scheduler(info);
+			auto& stats = scheduler.m_stats;
+
+			auto finishAll = MakeGuard([&scheduler]()
+				{
+					SCOPED_FUTEX(scheduler.m_processEntriesLock, lock);
+					for (auto& entry : scheduler.m_processEntries)
+						if (entry.runStatus <= Scheduler::RunStatus_Running)
+							entry.runStatus = Scheduler::RunStatus_Skipped;
+				});
+
+			ProcessStartInfo processInfo;
+			processInfo.application = GetSystemApplication();
+			processInfo.arguments = GetSystemArguments();
+			processInfo.workingDir = workingDir;
+			processInfo.userData = cancelInCallback ? &scheduler : nullptr;
+			processInfo.exitedFunc = [](void* userData, const ProcessHandle&, ProcessExitedResponse& response)
+				{
+					if (userData)
+						((Scheduler*)userData)->Cancel();
+					response = ProcessExitedResponse_RerunLocal;
+				};
+			EnqueueProcessInfo enqueueInfo(processInfo);
+			u32 index = scheduler.EnqueueProcess(enqueueInfo);
+
+			auto pop = [&](bool isLocal)
+				{
+					SCOPED_FUTEX(scheduler.m_processEntriesLock, lock);
+					Scheduler::RunStatus prevStatus;
+					bool memoryBlocked;
+					Scheduler::ProcessLink* skipFirstDependent = nullptr;
+					return scheduler.PopProcessNoLock(isLocal, HostOperatingSystem, HostProcessorArchitecture, prevStatus, 0, memoryBlocked, skipFirstDependent);
+				};
+
+			Scheduler::ExitProcessInfo exitInfo;
+			exitInfo.scheduler = &scheduler;
+			exitInfo.startInfo = scheduler.m_processEntries[index].info;
+			exitInfo.processIndex = index;
+
+			if (fromCache)
+			{
+				auto& entry = scheduler.m_processEntries[index];
+				scheduler.EraseFromQueue(scheduler.GetReadyToRunQueue(entry), index);
+				scheduler.TransitionStats(entry, Scheduler::StatsState_Pending, 1.0f);
+				if (from == RerunFrom_Download)
+				{
+					entry.cacheStatus = Scheduler::CacheStatus_Downloading;
+					stats.activeCacheQueries = 1;
+				}
+				else
+				{
+					// A speculative hit whose dependencies have all finished
+					entry.cacheStatus = Scheduler::CacheStatus_PendingCompletion;
+					Scheduler::GetCacheFetchInfo(*entry.info) = scheduler.CreateCacheFetchInfo(*entry.info, NormalPriority);
+					scheduler.AddToQueue(scheduler.m_readyToCompleteFromCache, index);
+				}
+			}
+			else
+			{
+				bool ranRemote = from == RerunFrom_RemoteRun;
+				CHECK_TRUE(pop(!ranRemote) == index);
+				scheduler.TransitionStats(scheduler.m_processEntries[index], Scheduler::StatsState_Active, 1.0f);
+				exitInfo.runningCategory = ranRemote ? Scheduler::Category_Remote : Scheduler::Category_Local;
+				scheduler.StatsRunning(stats, exitInfo.runningCategory, 1, 1.0f);
+			}
+
+			if (from == RerunFrom_Drain)
+				CHECK_TRUE(scheduler.DrainCompleteFromCache());
+			else
+			{
+				auto process = new ReturningProcess(scheduler, processInfo, from == RerunFrom_RemoteRun);
+				ProcessHandle processHandle(process);
+				scheduler.ExitProcess(exitInfo, *process, fromCache ? 0 : 1, fromCache);
+			}
+
+			auto& entry = scheduler.m_processEntries[index];
+			CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_QueuedForRun);
+			CHECK_TRUE(entry.cacheStatus == Scheduler::CacheStatus_Failed);
+			CHECK_TRUE(entry.info && !Scheduler::GetCacheFetchInfo(*entry.info));
+			CHECK_TRUE(stats.pendingRemoteCount == 0 && stats.activeRemoteCount == 0);
+			CHECK_TRUE(stats.runningLocalCount == 0 && stats.runningRemoteCount == 0);
+			CHECK_TRUE(stats.activeCacheQueries == 0);
+			CHECK_TRUE(scheduler.m_activeLocalProcessWeight == 0.0f);
+			CHECK_TRUE(scheduler.GetQueueCount(scheduler.m_readyToCompleteFromCache) == 0);
+
+			float remoteWeight, crossArch, crossPlatform;
+			scheduler.GetProcessWeightThatCanRunRemotelyNow(remoteWeight, crossArch, crossPlatform);
+			if (cancelInCallback)
+			{
+				CHECK_TRUE(scheduler.GetQueueCount(scheduler.m_readyToSkip) == 1);
+				CHECK_TRUE(stats.readyLocalCount == 0 && stats.readyRemoteCount == 0 && stats.pendingLocalCount == 0);
+				CHECK_TRUE(remoteWeight == 0.0f);
+				CHECK_TRUE(pop(true) == index);
+				CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_Skipped);
+			}
+			else if (from != RerunFrom_RemoteRun)
+			{
+				// A rejected hit, or a host run asked to rerun, keeps its category so a helper can take it
+				CHECK_TRUE(entry.category == Scheduler::Category_Remote);
+				CHECK_TRUE(stats.readyRemoteCount == 1 && stats.readyLocalCount == 0);
+				CHECK_TRUE(remoteWeight == 1.0f);
+				CHECK_TRUE(pop(false) == index);
+			}
+			else
+			{
+				CHECK_TRUE(entry.category == Scheduler::Category_Local);
+				CHECK_TRUE(stats.readyLocalCount == 1 && stats.readyRemoteCount == 0);
+				CHECK_TRUE(remoteWeight == 0.0f);
+				CHECK_TRUE(pop(false) == ~0u);
+				CHECK_TRUE(pop(true) == index);
+			}
+			return true;
+		}
 	};
+
+	UBA_TEST(Scheduler, RejectedCacheHitStaysRemote)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_Download); });
+	}
+
+	UBA_TEST(Scheduler, RejectedSpeculativeCacheHitStaysRemote)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_Drain); });
+	}
+
+	UBA_TEST(Scheduler, RemoteFailureRerunsLocal)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_RemoteRun); });
+	}
+
+	UBA_TEST(Scheduler, LocalFailureRerunStaysRemote)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_LocalRun); });
+	}
+
+	UBA_TEST(Scheduler, RejectedCacheHitCancelledInCallbackIsSkipped)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_Download, true); });
+	}
+
+	UBA_TEST(Scheduler, RejectedSpeculativeCacheHitCancelledInCallbackIsSkipped)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_Drain, true); });
+	}
+
+	UBA_TEST(Scheduler, RemoteFailureRerunCancelledInCallbackIsSkipped)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunRerunRouting(logger, session, workingDir, SchedulerTestAccess::RerunFrom_RemoteRun, true); });
+	}
 
 	UBA_TEST(Scheduler, HostExcludedRouting)
 	{
