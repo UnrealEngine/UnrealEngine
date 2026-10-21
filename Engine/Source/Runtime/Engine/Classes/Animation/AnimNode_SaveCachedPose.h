@@ -59,12 +59,6 @@ struct FAnimNode_SaveCachedPose : public FAnimNode_Base
 private:
 	int32 NumActiveConsumers;
 
-	/** Set while the subgraph updates from PostGraphUpdate, so a subgraph that links back here cannot grow CachedUpdateContexts under the reference being read */
-	bool bIsUpdatingSubgraph;
-
-	/** Set while the subgraph evaluates, so a subgraph that links back here is caught before it recurses */
-	bool bIsEvaluatingSubgraph;
-
 protected:
 	struct FCachedUpdateContext
 	{
