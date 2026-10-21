@@ -31,6 +31,8 @@ extern TAutoConsoleVariable<int32> CVarDemoClientRecordAsyncEndOfFrame;
 extern TAutoConsoleVariable<float> CVarDemoRecordHz;
 extern TAutoConsoleVariable<float> CVarDemoMinRecordHz;
 
+static TAutoConsoleVariable<int32> CVarDemoDeferTearOffChannelClose(TEXT("demo.DeferTearOffChannelClose"), 1, TEXT("If true, when recording a replay on a client, keep a torn-off actor's channel open until ClientSetActorTornOff runs, instead of closing it as soon as bTearOff is received."));
+
 CSV_DECLARE_CATEGORY_EXTERN(Demo);
 
 FReplayHelper::FReplayHelper()
@@ -1807,7 +1809,16 @@ bool FReplayHelper::ReplicateActor(AActor* Actor, UNetConnection* Connection, bo
 			// Close the channel if this actor shouldn't have one
 			if (!bShouldHaveChannel)
 			{
-				if (Connection->ResendAllDataState == EResendAllDataState::None)		// Don't close the channel if we're forcing them to re-open for checkpoints
+				// When recording on a client, bTearOff can be received as a property before the tear-off itself is processed.
+				// Keep the channel open until ClientSetActorTornOff clears bReplicates, so the final replication forced by NotifyActorTornOff still has a channel to send on.
+				const bool bWaitingForClientTearOff = CVarDemoDeferTearOffChannelClose.GetValueOnAnyThread() != 0
+					&& Actor->GetTearOff()
+					&& Actor->GetIsReplicated()
+					&& Actor->GetLocalRole() == ROLE_Authority
+					&& Actor->GetWorld() != nullptr
+					&& Actor->GetWorld()->IsRecordingClientReplay();
+
+				if (Connection->ResendAllDataState == EResendAllDataState::None && !bWaitingForClientTearOff)		// Don't close the channel if we're forcing them to re-open for checkpoints
 				{
 					Channel->Close(Actor->GetTearOff() ? EChannelCloseReason::TearOff : EChannelCloseReason::Destroyed);
 				}
