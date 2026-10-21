@@ -15,12 +15,19 @@
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimStats.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_ControlRig)
 
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
+
+static TAutoConsoleVariable<int32> CVarAnimNodeControlRigLODThreshold(
+	TEXT("a.AnimNode.ControlRig.LODThreshold"),
+	-1,
+	TEXT("Max LOD that the Control Rig anim node is allowed to run on. Provides a global threshold that overrides the per-node LODThreshold property if lower. -1 (or any negative value) means no override."),
+	ECVF_Scalability);
 
 FAnimNode_ControlRig::FAnimNode_ControlRig()
 	: FAnimNode_ControlRigBase()
@@ -80,6 +87,21 @@ void FAnimNode_ControlRig::GatherDebugData(FNodeDebugData& DebugData)
 	DebugLine += FString::Printf(TEXT("(%s)"), *GetNameSafe(ControlRigAssetReference.Get()));
 	DebugData.AddDebugItem(DebugLine);
 	Source.GatherDebugData(DebugData.BranchFlow(1.f));
+}
+
+int32 FAnimNode_ControlRig::GetLODThreshold() const
+{
+	const int32 CVarLODThreshold = CVarAnimNodeControlRigLODThreshold.GetValueOnAnyThread();
+	// Any negative value means no override, otherwise e.g. -2 would disable the node at every LOD
+	if (CVarLODThreshold < 0)
+	{
+		return LODThreshold;
+	}
+	if (LODThreshold == INDEX_NONE)
+	{
+		return CVarLODThreshold;
+	}
+	return FMath::Min(LODThreshold, CVarLODThreshold);
 }
 
 void FAnimNode_ControlRig::Update_AnyThread(const FAnimationUpdateContext& Context)

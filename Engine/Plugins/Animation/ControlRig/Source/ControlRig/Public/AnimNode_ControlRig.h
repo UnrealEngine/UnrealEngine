@@ -40,7 +40,7 @@ public:
 	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	UE_API virtual void Evaluate_AnyThread(FPoseContext & Output) override;
-	virtual int32 GetLODThreshold() const override { return LODThreshold; }
+	UE_API virtual int32 GetLODThreshold() const override;
 
 	//void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
 	//FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
@@ -123,6 +123,7 @@ private:
 	 * For example if you have LODThreshold to be 2, it will run until LOD 2 (based on 0 index)
 	 * when the component LOD becomes 3, it will stop update/evaluate
 	 * currently transition would be issue and that has to be re-visited
+	 * The a.AnimNode.ControlRig.LODThreshold cvar can lower this further, e.g. from scalability settings
 	 */
 	UPROPERTY(EditAnywhere, Category = Performance, meta = (PinHiddenByDefault, DisplayName = "LOD Threshold"))
 	int32 LODThreshold;
