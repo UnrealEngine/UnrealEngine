@@ -7,6 +7,7 @@
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 
+class FNiagaraEmitterHandleViewModel;
 class FNiagaraSystemViewModel;
 class UNiagaraStackEntry;
 class UNiagaraSystem;
@@ -50,6 +51,9 @@ namespace UE::Niagara::Diff
 
 	/** Builds the focus for a diff entry from it and its ancestors, given as root-first. */
 	FNiagaraDiffStackFocus MakeStackFocus(TConstArrayView<const FNiagaraDiffEntry*> RootFirstChain);
+
+	/** Matched by id, then by name. */
+	TSharedPtr<FNiagaraEmitterHandleViewModel> FindFocusEmitterHandle(FNiagaraSystemViewModel& SystemViewModel, const FNiagaraDiffStackFocus& Focus);
 
 	/** Root entry of the emitter or system stack the focus belongs to, or null if it can't be found. */
 	UNiagaraStackEntry* FindFocusOwnerRoot(FNiagaraSystemViewModel& SystemViewModel, const FNiagaraDiffStackFocus& Focus);

@@ -10,6 +10,7 @@
 #include "Diff/NiagaraDiffStackFocus.h"
 #include "Diff/NiagaraDiffUtilities.h"
 #include "Diff/NiagaraSystemDiffer.h"
+#include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_Niagara.h"
 #include "FileHelpers.h"
@@ -1406,6 +1407,93 @@ namespace NiagaraDiffTestsPrivate
 		}
 		return false;
 	}
+
+	FString DescribeChangeColor(const TOptional<FLinearColor>& Color)
+	{
+		return Color.IsSet() ? Color->ToString() : FString(TEXT("none"));
+	}
+
+	void CheckChangeColouring(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath TemplatePath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion"));
+		UNiagaraSystem* OldSystem = LoadSystemCopy(TemplatePath);
+		UNiagaraSystem* NewSystem = LoadSystemCopy(TemplatePath);
+		FNiagaraEmitterHandle* NewHandle = NewSystem ? FindStandardEmitterHandle(*NewSystem) : nullptr;
+		if (OldSystem == nullptr || NewHandle == nullptr)
+		{
+			Check(TEXT("ChangeColouringSetup"), false, TEXT("could not load the template"));
+			return;
+		}
+		FMutationContext Context{ *NewSystem };
+		MutateLocalValue(Context);
+		MutateRendererAdded(Context);
+		const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
+
+		TArray<TArray<const FNiagaraDiffEntry*>> Chains;
+		TArray<const FNiagaraDiffEntry*> Chain;
+		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root->Children)
+		{
+			GatherLeafChains(*Child, Chain, Chains);
+		}
+		const TArray<const FNiagaraDiffEntry*>* ChangedInput = Chains.FindByPredicate([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Kind == ENiagaraDiffKind::Changed && Candidate.Last()->Category == ENiagaraDiffCategory::Input; });
+		const TArray<const FNiagaraDiffEntry*>* AddedRenderer = Chains.FindByPredicate([](const TArray<const FNiagaraDiffEntry*>& Candidate) { return Candidate.Last()->Kind == ENiagaraDiffKind::Added && Candidate.Last()->Category == ENiagaraDiffCategory::Renderer; });
+		if (ChangedInput == nullptr || AddedRenderer == nullptr)
+		{
+			Check(TEXT("ChangeColouringSetup"), false, TEXT("the mutations didn't produce a changed input and an added renderer"));
+			return;
+		}
+
+		const TSharedRef<SNiagaraSystemDiffStackPane> OldPane = SNew(SNiagaraSystemDiffStackPane).System(OldSystem);
+		const TSharedRef<SNiagaraSystemDiffStackPane> NewPane = SNew(SNiagaraSystemDiffStackPane).System(NewSystem);
+		OldPane->MarkChanges(*Root, true);
+		NewPane->MarkChanges(*Root, false);
+
+		const FNiagaraDiffStackFocus InputFocus = MakeStackFocus(*ChangedInput);
+		for (const bool bIsOldSide : { true, false })
+		{
+			const SNiagaraSystemDiffStackPane& Pane = bIsOldSide ? *OldPane : *NewPane;
+			UNiagaraStackEntry* Row = Pane.FindRowForFocus(InputFocus);
+			UNiagaraStackEntry* Parent = Row ? Row->GetTypedOuter<UNiagaraStackEntry>() : nullptr;
+			const TOptional<FLinearColor> RowColor = Row ? Pane.GetChangeColor(*Row) : TOptional<FLinearColor>();
+			const TOptional<FLinearColor> ParentColor = Parent ? Pane.GetChangeColor(*Parent) : TOptional<FLinearColor>();
+			const bool bPassed = RowColor.IsSet() && RowColor->A == 1.0f && ParentColor.IsSet() && ParentColor->A < 1.0f;
+			Check(bIsOldSide ? TEXT("ChangedInputMarkedOnOldSide") : TEXT("ChangedInputMarkedOnNewSide"), bPassed, FString::Printf(TEXT("row %s, parent %s"), *DescribeChangeColor(RowColor), *DescribeChangeColor(ParentColor)));
+		}
+
+		const FNiagaraDiffStackFocus RendererFocus = MakeStackFocus(*AddedRenderer);
+		UNiagaraStackEntry* NewRendererRow = NewPane->FindRowForFocus(RendererFocus);
+		const TOptional<FLinearColor> NewRendererColor = NewRendererRow ? NewPane->GetChangeColor(*NewRendererRow) : TOptional<FLinearColor>();
+		Check(TEXT("AddedRendererMarkedOnNewSide"), NewRendererColor.IsSet() && NewRendererColor->A == 1.0f, DescribeChangeColor(NewRendererColor));
+
+		TSet<FGuid> ChangedModuleGuids;
+		for (const TArray<const FNiagaraDiffEntry*>& ChangeChain : Chains)
+		{
+			for (const FNiagaraDiffEntry* Link : ChangeChain)
+			{
+				ChangedModuleGuids.Add(Link->Locator.ModuleNodeGuid);
+			}
+		}
+		const FStackModules SpawnModules = GetStackModules(*NewHandle, ENiagaraScriptUsage::ParticleSpawnScript);
+		UNiagaraNodeFunctionCall* const* UnchangedModule = SpawnModules.Modules.FindByPredicate([&ChangedModuleGuids](const UNiagaraNodeFunctionCall* Module) { return !ChangedModuleGuids.Contains(Module->NodeGuid); });
+		if (UnchangedModule == nullptr)
+		{
+			Check(TEXT("UnchangedModuleNotMarked"), false, TEXT("no unchanged particle spawn module to check"));
+			return;
+		}
+		FNiagaraDiffStackFocus UnchangedFocus;
+		UnchangedFocus.EmitterHandleId = NewHandle->GetId();
+		UnchangedFocus.EmitterName = NewHandle->GetName().ToString();
+		UnchangedFocus.ModuleNodeGuid = (*UnchangedModule)->NodeGuid;
+		for (const bool bIsOldSide : { true, false })
+		{
+			const SNiagaraSystemDiffStackPane& Pane = bIsOldSide ? *OldPane : *NewPane;
+			UNiagaraStackEntry* Row = Pane.FindRowForFocus(UnchangedFocus);
+			const TOptional<FLinearColor> RowColor = Row ? Pane.GetChangeColor(*Row) : TOptional<FLinearColor>();
+			Check(bIsOldSide ? TEXT("UnchangedModuleNotMarkedOnOldSide") : TEXT("UnchangedModuleNotMarkedOnNewSide"), Row != nullptr && !RowColor.IsSet(), Row ? DescribeChangeColor(RowColor) : FString(TEXT("row not found")));
+		}
+	}
 }
 
 namespace UE::Niagara::Diff::Tests
@@ -1666,6 +1754,8 @@ namespace UE::Niagara::Diff::Tests
 		Check(TEXT("LibraryDiffAgainstFile"), FileReport.Contains(NoDifferences), FileReport);
 
 		Check(TEXT("LibraryNullSystem"), UNiagaraDiffLibrary::DiffSystems(nullptr, Original).IsEmpty() && UNiagaraDiffLibrary::DiffSystemAgainstSaved(nullptr).IsEmpty(), TEXT("expected empty reports for a null system"));
+
+		CheckChangeColouring(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;

@@ -171,6 +171,11 @@ void SNiagaraSystemDiffStackPane::Focus(const FNiagaraDiffStackFocus& InFocus)
 {
 	using namespace SNiagaraSystemDiffStackPanePrivate;
 
+	const TSharedPtr<FNiagaraEmitterHandleViewModel> FocusedEmitterHandle = UE::Niagara::Diff::FindFocusEmitterHandle(*SystemViewModel, InFocus);
+	bFocusTargetsEmitter = !InFocus.IsEmpty() && !InFocus.bTargetsSystem;
+	FocusedEmitterHandleId = FocusedEmitterHandle.IsValid() ? FocusedEmitterHandle->GetId() : FGuid();
+	UpdatePreviewIsolation();
+
 	// User parameters live in their own panel in the system editor rather than in the stack.
 	const bool bShowUserParameters = InFocus.Section == ENiagaraDiffStackSection::UserParameters;
 	ContentSwitcher->SetActiveWidgetIndex(bShowUserParameters ? UserParametersViewIndex : StackViewIndex);
@@ -291,6 +296,7 @@ void SNiagaraSystemDiffStackPane::SetPreviewEnabled(bool bEnabled)
 		PreviewViewport.Reset();
 		PreviewContainer->SetContent(SNullWidget::NullWidget);
 		PreviewContainer->SetVisibility(EVisibility::Collapsed);
+		UpdatePreviewIsolation();
 		return;
 	}
 
@@ -315,6 +321,7 @@ void SNiagaraSystemDiffStackPane::SetPreviewEnabled(bool bEnabled)
 	PreviewViewport->GetViewportClient()->SetViewLocationForOrbiting(FVector::ZeroVector, PreviewCameraDistance);
 	PreviewContainer->SetContent(PreviewViewport.ToSharedRef());
 	PreviewContainer->SetVisibility(EVisibility::Visible);
+	UpdatePreviewIsolation();
 }
 
 void SNiagaraSystemDiffStackPane::SetPreviewPaused(bool bPaused)
@@ -333,6 +340,29 @@ void SNiagaraSystemDiffStackPane::RestartPreview()
 	}
 }
 
+void SNiagaraSystemDiffStackPane::SetPreviewIsolatesFocus(bool bIsolate)
+{
+	bPreviewIsolatesFocus = bIsolate;
+	UpdatePreviewIsolation();
+}
+
+void SNiagaraSystemDiffStackPane::UpdatePreviewIsolation()
+{
+	const bool bIsolate = bPreviewIsolatesFocus && bFocusTargetsEmitter && PreviewComponent.IsValid();
+	if (!bIsolate && !SystemViewModel->GetSystem().GetIsolateEnabled())
+	{
+		return;
+	}
+	TArray<FGuid> IsolatedEmitterHandleIds;
+	if (bIsolate && FocusedEmitterHandleId.IsValid())
+	{
+		IsolatedEmitterHandleIds.Add(FocusedEmitterHandleId);
+	}
+	SystemViewModel->IsolateEmitters(IsolatedEmitterHandleIds);
+	// IsolateEmitters disables isolation when no id matches, but an emitter missing on this side should render nothing.
+	SystemViewModel->SetSystenIsolationEnabled(bIsolate);
+}
+
 TSharedPtr<FEditorViewportClient> SNiagaraSystemDiffStackPane::GetPreviewViewportClient() const
 {
 	return PreviewViewport.IsValid() ? PreviewViewport->GetViewportClient() : nullptr;
@@ -342,6 +372,12 @@ TOptional<FLinearColor> SNiagaraSystemDiffStackPane::GetChangeColor(const UNiaga
 {
 	const FLinearColor* Color = ChangeColors.Find(&StackEntry);
 	return Color ? *Color : TOptional<FLinearColor>();
+}
+
+UNiagaraStackEntry* SNiagaraSystemDiffStackPane::FindRowForFocus(const FNiagaraDiffStackFocus& InFocus) const
+{
+	UNiagaraStackEntry* OwnerRoot = UE::Niagara::Diff::FindFocusOwnerRoot(*SystemViewModel, InFocus);
+	return OwnerRoot ? UE::Niagara::Diff::FindFocusRow(*OwnerRoot, InFocus) : nullptr;
 }
 
 EActiveTimerReturnType SNiagaraSystemDiffStackPane::SelectPendingRow(double InCurrentTime, float InDeltaTime)

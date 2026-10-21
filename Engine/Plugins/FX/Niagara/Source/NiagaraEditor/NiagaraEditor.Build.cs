@@ -14,6 +14,7 @@ public class NiagaraEditor : ModuleRules
 				"CoreUObject",
 				"TraceLog",
 				"CurveEditor",
+				"AssetRegistry",
 				"DerivedDataCache",
 				"ApplicationCore",
                 "InputCore",

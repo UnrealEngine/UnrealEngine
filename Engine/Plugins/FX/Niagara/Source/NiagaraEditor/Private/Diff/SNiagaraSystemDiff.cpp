@@ -2,19 +2,23 @@
 
 #include "Diff/SNiagaraSystemDiff.h"
 
+#include "AssetRegistry/PackageReader.h"
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 #include "NiagaraSystem.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "UObject/ObjectResource.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
@@ -35,6 +39,36 @@ namespace SNiagaraSystemDiffPrivate
 	const FName ColumnChange("Change");
 	const FName ColumnOld("Old");
 	const FName ColumnNew("New");
+
+	constexpr const TCHAR* ConfigSection = TEXT("NiagaraSystemDiff");
+
+	/** Live assets are skipped since their saved file may be out of date. */
+	void GatherMissingReferencedPackages(const UPackage& Package, TSet<FString>& OutMissingPackages)
+	{
+		const FString Filename = Package.GetLoadedPath().GetLocalFullPath();
+		FPackageReader Reader;
+		TArray<FObjectImport> Imports;
+		TArray<FName> ReferencedPackages;
+		if (!FPackageName::IsTempPackage(Package.GetName()) || Filename.IsEmpty() || !Reader.OpenPackageFile(Filename) || !Reader.GetImports(Imports) || !Reader.GetSoftPackageReferenceList(ReferencedPackages))
+		{
+			return;
+		}
+		for (const FObjectImport& Import : Imports)
+		{
+			if (Import.OuterIndex.IsNull())
+			{
+				ReferencedPackages.Add(Import.ObjectName);
+			}
+		}
+		for (const FName ReferencedPackage : ReferencedPackages)
+		{
+			const FString PackageName = ReferencedPackage.ToString();
+			if (!FPackageName::IsScriptPackage(PackageName) && !FPackageName::IsMemoryPackage(PackageName) && !FPackageName::DoesPackageExist(PackageName))
+			{
+				OutMissingPackages.Add(PackageName);
+			}
+		}
+	}
 
 	FSlateColor GetKindColor(const FNiagaraDiffEntry& Entry)
 	{
@@ -168,12 +202,20 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 	OldViewSystem = MakeIsolatedCopy(*OldSystem);
 	NewViewSystem = MakeIsolatedCopy(*NewSystem);
 
+	GConfig->GetBool(ConfigSection, TEXT("bPreviewEnabled"), bPreviewEnabled, GEditorPerProjectIni);
+	GConfig->GetBool(ConfigSection, TEXT("bLinkPreviewCameras"), bLinkPreviewCameras, GEditorPerProjectIni);
+	GConfig->GetBool(ConfigSection, TEXT("bIsolatePreviewSelection"), bIsolatePreviewSelection, GEditorPerProjectIni);
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(4.0f)
 		[
 			MakeToolbar()
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4.0f, 0.0f, 4.0f, 4.0f)
+		[
+			MakePreviewBanner()
 		]
 		+ SVerticalBox::Slot().FillHeight(1.0f)
 		[
@@ -227,7 +269,13 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 
 	OldPane->MarkChanges(*Root, true);
 	NewPane->MarkChanges(*Root, false);
+	OldPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
+	NewPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
 	RefreshTree();
+	if (bPreviewEnabled)
+	{
+		ApplyPreviewEnabled();
+	}
 }
 
 void SNiagaraSystemDiff::OpenDiffWindow(UNiagaraSystem& OldSystem, UNiagaraSystem& NewSystem, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision)
@@ -349,7 +397,7 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 			SNew(SCheckBox)
 			.IsChecked(this, &SNiagaraSystemDiff::GetPreviewState)
 			.OnCheckStateChanged(this, &SNiagaraSystemDiff::OnPreviewChanged)
-			.ToolTipText(LOCTEXT("PreviewTooltip", "Play both versions side by side. Off by default because it compiles and simulates both systems.\nBoth use the project's current materials, meshes and other referenced assets, and emitters that aren't deterministic can differ between runs."))
+			.ToolTipText(LOCTEXT("PreviewTooltip", "Play both versions side by side. Off by default because it compiles and simulates both systems."))
 			[
 				SNew(STextBlock).Text(LOCTEXT("Preview", "Preview"))
 			]
@@ -378,6 +426,17 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 			.ToolTipText(LOCTEXT("LinkPreviewCamerasTooltip", "Move both preview cameras together."))
 			[
 				SNew(STextBlock).Text(LOCTEXT("LinkPreviewCameras", "Link cameras"))
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked(this, &SNiagaraSystemDiff::GetIsolatePreviewSelectionState)
+			.OnCheckStateChanged(this, &SNiagaraSystemDiff::OnIsolatePreviewSelectionChanged)
+			.Visibility(this, &SNiagaraSystemDiff::GetPreviewControlsVisibility)
+			.ToolTipText(LOCTEXT("IsolatePreviewSelectionTooltip", "Only render the emitter of the selected difference. A side that doesn't have that emitter renders nothing."))
+			[
+				SNew(STextBlock).Text(LOCTEXT("IsolatePreviewSelection", "Isolate selection"))
 			]
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.0f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
@@ -524,10 +583,83 @@ ECheckBoxState SNiagaraSystemDiff::GetPreviewState() const
 void SNiagaraSystemDiff::OnPreviewChanged(ECheckBoxState NewState)
 {
 	bPreviewEnabled = NewState == ECheckBoxState::Checked;
+	GConfig->SetBool(SNiagaraSystemDiffPrivate::ConfigSection, TEXT("bPreviewEnabled"), bPreviewEnabled, GEditorPerProjectIni);
+	ApplyPreviewEnabled();
+}
+
+void SNiagaraSystemDiff::ApplyPreviewEnabled()
+{
 	bPreviewPaused = false;
 	OldPane->SetPreviewEnabled(bPreviewEnabled);
 	NewPane->SetPreviewEnabled(bPreviewEnabled);
+	if (bPreviewEnabled && !MissingPreviewAssets.IsSet())
+	{
+		TSet<FString> MissingPackages;
+		SNiagaraSystemDiffPrivate::GatherMissingReferencedPackages(*OldSystem->GetPackage(), MissingPackages);
+		SNiagaraSystemDiffPrivate::GatherMissingReferencedPackages(*NewSystem->GetPackage(), MissingPackages);
+		MissingPreviewAssets = MissingPackages.Array();
+		MissingPreviewAssets->Sort();
+	}
 	StartPreviewCameraSync();
+}
+
+TSharedRef<SWidget> SNiagaraSystemDiff::MakePreviewBanner()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(6.0f, 4.0f))
+		.Visibility(this, &SNiagaraSystemDiff::GetPreviewControlsVisibility)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 6.0f, 0.0f)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.Info")).ColorAndOpacity(FSlateColor::UseForeground())
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("PreviewExpectations", "Both previews use the materials, meshes and other referenced assets as they are in the project now, so an older revision may not look as it did. Emitters that aren't deterministic, such as GPU emitters, can differ between runs."))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 0.0f)
+			[
+				SNew(SHorizontalBox).Visibility(this, &SNiagaraSystemDiff::GetMissingPreviewAssetsVisibility)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 6.0f, 0.0f)
+				[
+					SNew(SImage).Image(FAppStyle::GetBrush("Icons.Warning"))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).AutoWrapText(true).Text(this, &SNiagaraSystemDiff::GetMissingPreviewAssetsText)
+				]
+			]
+		];
+}
+
+FText SNiagaraSystemDiff::GetMissingPreviewAssetsText() const
+{
+	const int32 NumMissing = MissingPreviewAssets.IsSet() ? MissingPreviewAssets->Num() : 0;
+	return FText::Format(LOCTEXT("MissingPreviewAssets", "{0} referenced {0}|plural(one=asset no longer exists,other=assets no longer exist), so the preview renders without {0}|plural(one=it,other=them): {1}"), NumMissing, FText::FromString(NumMissing > 0 ? FString::Join(MissingPreviewAssets.GetValue(), TEXT(", ")) : FString()));
+}
+
+EVisibility SNiagaraSystemDiff::GetMissingPreviewAssetsVisibility() const
+{
+	return MissingPreviewAssets.IsSet() && !MissingPreviewAssets->IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+ECheckBoxState SNiagaraSystemDiff::GetIsolatePreviewSelectionState() const
+{
+	return bIsolatePreviewSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SNiagaraSystemDiff::OnIsolatePreviewSelectionChanged(ECheckBoxState NewState)
+{
+	bIsolatePreviewSelection = NewState == ECheckBoxState::Checked;
+	GConfig->SetBool(SNiagaraSystemDiffPrivate::ConfigSection, TEXT("bIsolatePreviewSelection"), bIsolatePreviewSelection, GEditorPerProjectIni);
+	OldPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
+	NewPane->SetPreviewIsolatesFocus(bIsolatePreviewSelection);
 }
 
 ECheckBoxState SNiagaraSystemDiff::GetLinkPreviewCamerasState() const
@@ -538,6 +670,7 @@ ECheckBoxState SNiagaraSystemDiff::GetLinkPreviewCamerasState() const
 void SNiagaraSystemDiff::OnLinkPreviewCamerasChanged(ECheckBoxState NewState)
 {
 	bLinkPreviewCameras = NewState == ECheckBoxState::Checked;
+	GConfig->SetBool(SNiagaraSystemDiffPrivate::ConfigSection, TEXT("bLinkPreviewCameras"), bLinkPreviewCameras, GEditorPerProjectIni);
 	StartPreviewCameraSync();
 }
 

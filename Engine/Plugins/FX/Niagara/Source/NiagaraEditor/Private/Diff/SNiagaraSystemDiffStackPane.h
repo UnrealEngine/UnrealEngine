@@ -38,22 +38,26 @@ public:
 	/** Colours the rows of every difference that exists on this side, and marks their parents more faintly. */
 	void MarkChanges(const FNiagaraDiffEntry& Root, bool bIsOldSide);
 
+	TOptional<FLinearColor> GetChangeColor(const UNiagaraStackEntry& StackEntry) const;
+	UNiagaraStackEntry* FindRowForFocus(const FNiagaraDiffStackFocus& InFocus) const;
+
 	/** Simulates this side's copy of the system in a viewport above the stack; nothing is built or run until enabled. */
 	void SetPreviewEnabled(bool bEnabled);
 	void SetPreviewPaused(bool bPaused);
 	void RestartPreview();
+	/** An emitter only the other side has renders nothing. */
+	void SetPreviewIsolatesFocus(bool bIsolate);
 	/** Null while the preview is off. */
 	TSharedPtr<FEditorViewportClient> GetPreviewViewportClient() const;
 
 private:
-	TOptional<FLinearColor> GetChangeColor(const UNiagaraStackEntry& StackEntry) const;
-
 	/** The stack widget only rebuilds its tree on tick, so a row in a newly selected emitter can't be scrolled to until then. */
 	EActiveTimerReturnType SelectPendingRow(double InCurrentTime, float InDeltaTime);
 
 	/** Advanced rows are filtered out until their item shows advanced; returns true if any item had to be switched. */
 	bool RevealAdvancedAncestors(UNiagaraStackEntry& Row);
 	void SelectAll();
+	void UpdatePreviewIsolation();
 
 	TSharedRef<SWidget> MakeUserParametersView(UNiagaraSystem& System);
 
@@ -67,6 +71,10 @@ private:
 	TSharedPtr<SBox> PreviewContainer;
 	TSharedPtr<SNiagaraSimCacheViewport> PreviewViewport;
 	TWeakObjectPtr<UNiagaraComponent> PreviewComponent;
+	/** Invalid when only the other side has the emitter. */
+	FGuid FocusedEmitterHandleId;
+	bool bFocusTargetsEmitter = false;
+	bool bPreviewIsolatesFocus = false;
 	TSharedPtr<IDetailsView> UserParametersDetailsView;
 	FName HighlightedUserParameter;
 	TWeakPtr<FDetailTreeNode> HighlightedUserParameterNode;

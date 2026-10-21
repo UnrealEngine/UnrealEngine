@@ -190,11 +190,11 @@ namespace UE::Niagara::Diff
 		return Focus;
 	}
 
-	UNiagaraStackEntry* FindFocusOwnerRoot(FNiagaraSystemViewModel& SystemViewModel, const FNiagaraDiffStackFocus& Focus)
+	TSharedPtr<FNiagaraEmitterHandleViewModel> FindFocusEmitterHandle(FNiagaraSystemViewModel& SystemViewModel, const FNiagaraDiffStackFocus& Focus)
 	{
 		if (Focus.bTargetsSystem)
 		{
-			return SystemViewModel.GetSystemStackViewModel()->GetRootEntry();
+			return nullptr;
 		}
 
 		TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = SystemViewModel.GetEmitterHandleViewModelById(Focus.EmitterHandleId);
@@ -209,6 +209,17 @@ namespace UE::Niagara::Diff
 				}
 			}
 		}
+		return EmitterHandleViewModel;
+	}
+
+	UNiagaraStackEntry* FindFocusOwnerRoot(FNiagaraSystemViewModel& SystemViewModel, const FNiagaraDiffStackFocus& Focus)
+	{
+		if (Focus.bTargetsSystem)
+		{
+			return SystemViewModel.GetSystemStackViewModel()->GetRootEntry();
+		}
+
+		const TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = FindFocusEmitterHandle(SystemViewModel, Focus);
 		return EmitterHandleViewModel.IsValid() ? EmitterHandleViewModel->GetEmitterStackViewModel()->GetRootEntry() : nullptr;
 	}
 

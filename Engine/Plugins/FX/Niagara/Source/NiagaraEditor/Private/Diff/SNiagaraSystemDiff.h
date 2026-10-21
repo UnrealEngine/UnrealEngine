@@ -4,6 +4,7 @@
 
 #include "AssetDefinition.h"
 #include "Diff/NiagaraDiffTypes.h"
+#include "Misc/Optional.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
@@ -58,9 +59,15 @@ private:
 	ECheckBoxState GetShowCosmeticState() const;
 	void OnShowCosmeticChanged(ECheckBoxState NewState);
 
+	TSharedRef<SWidget> MakePreviewBanner();
 	ECheckBoxState GetPreviewState() const;
 	void OnPreviewChanged(ECheckBoxState NewState);
+	void ApplyPreviewEnabled();
 	EVisibility GetPreviewControlsVisibility() const;
+	ECheckBoxState GetIsolatePreviewSelectionState() const;
+	void OnIsolatePreviewSelectionChanged(ECheckBoxState NewState);
+	FText GetMissingPreviewAssetsText() const;
+	EVisibility GetMissingPreviewAssetsVisibility() const;
 	FText GetPausePreviewText() const;
 	FReply TogglePreviewPaused();
 	FReply RestartPreview();
@@ -88,10 +95,13 @@ private:
 	TSharedPtr<STreeView<FEntryRef>> TreeView;
 	int32 NumCosmeticDifferences = 0;
 	int32 NumDifferences = 0;
+	/** Unset until the preview is first enabled. */
+	TOptional<TArray<FString>> MissingPreviewAssets;
 	TSharedPtr<FActiveTimerHandle> PreviewCameraSyncTimer;
 	FVector LastPreviewCameraLocation = FVector::ZeroVector;
 	FVector LastPreviewCameraLookAt = FVector::ZeroVector;
 	FRotator LastPreviewCameraRotation = FRotator::ZeroRotator;
+	bool bIsolatePreviewSelection = true;
 	bool bLinkPreviewCameras = true;
 	bool bPreviewEnabled = false;
 	bool bPreviewPaused = false;
