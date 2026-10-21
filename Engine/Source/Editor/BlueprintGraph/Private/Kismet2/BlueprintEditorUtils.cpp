@@ -50,6 +50,7 @@
 #include "Dialogs/Dialogs.h"
 #include "Dialog/SCustomDialog.h"
 #include "UnrealEdGlobals.h"
+#include "AssetCompilingManager.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -10500,6 +10501,9 @@ void FBlueprintEditorUtils::BuildComponentInstancingData(UActorComponent* Compon
 {
 	if (ComponentTemplate)
 	{
+		// A pending asset compile can still change the template (e.g. static mesh collision), so finish it before taking the delta.
+		FAssetCompilingManager::Get().FinishCompilationForObjects({ ComponentTemplate });
+
 		UClass* ComponentTemplateClass = ComponentTemplate->GetClass();
 		const UObject* ComponentDefaults = bUseTemplateArchetype ? ComponentTemplate->GetArchetype() : ComponentTemplateClass->GetDefaultObject(false);
 
