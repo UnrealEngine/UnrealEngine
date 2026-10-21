@@ -59,7 +59,7 @@ struct FMetalShaderData
     uint64 LibrarySeed = 0;
     
     // Compiled MTLFunctions keyed by spec const hash (0 = unspecialized).
-    TMap<uint32, MTLFunctionPtr> Functions;
+    TMap<uint64, MTLFunctionPtr> Functions;
 
     // Guards concurrent access to Functions.
     mutable FRWLock FunctionsLock;
@@ -192,12 +192,22 @@ public:
 protected:
 	bool bIsExtendedBytecode = 0;
 
-	// Ray tracing entry points in one .usf share a DXIL library, so length/CRC alone collide.
-	uint32 FunctionNameHash = 0;
+#if METAL_RHI_RAYTRACING
+	/** 64-bit hash of GetFunctionName() captured at Init, so cache keys built later match the one the function was cached under. */
+	uint64 FunctionNameHash = 0;
+#endif
 
-	FMetalCompiledShaderKey GetCompiledShaderKey(uint32 SpecConstHash) const
+	FMetalCompiledShaderKey GetCompiledShaderKey(uint64 SpecConstHash) const
 	{
-		return FMetalCompiledShaderKey(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, HashCombine(SpecConstHash, FunctionNameHash));
+		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, LibrarySeed, SpecConstHash);
+#if METAL_RHI_RAYTRACING
+		Key.FunctionNameHash = FunctionNameHash;
+		Key.bIsExtendedBytecode = bIsExtendedBytecode;
+#endif
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		Key.LibraryFunctionIndex = (int32)LibraryFunctionIndex;
+#endif
+		return Key;
 	}
 
 	FMetalDevice& Device;
@@ -324,7 +334,13 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	bool bNeedsCompiling = false;
 
-	FunctionNameHash = GetTypeHash(GetFunctionName());
+#if METAL_RHI_RAYTRACING
+	// Only ray tracing shaders override GetFunctionName(); every other name is derived from SourceLen/SourceCRC, which the key already holds.
+	if (IsRayTracingShaderFrequency((EShaderFrequency)ShaderType))
+	{
+		FunctionNameHash = GetMetalFunctionNameHash(GetFunctionName());
+	}
+#endif
 
 	const FMetalCompiledShaderKey Key = GetCompiledShaderKey(0);
 
@@ -551,11 +567,11 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 	checkf(NumSpecializationConstants == 0 || SpecConstants.Num() == NumSpecializationConstants,
 		TEXT("Shader expects %d specialization constants but %d were provided."), NumSpecializationConstants, SpecConstants.Num());
 
-	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+	const uint64 SpecConstHash = GetMetalSpecializationConstantsHash(SpecConstants);
 
 	// FunctionIndex selects an entry point by index, used by the MSC path for geometry emulation.
 	// Only relevant when there are no spec constants — if the requested index has changed, evict
-	// the cached function so a new entry point is compiled.
+	// the cached functions so a new entry point is compiled.
 	const bool bNeedToRecreateFunction = SpecConstants.IsEmpty() && (LibraryFunctionIndex != FunctionIndex);
 
 	// Fast path: read lock — covers the common case where the function is already compiled.
@@ -572,9 +588,13 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 
 	if (bNeedToRecreateFunction)
 	{
-		// Evict any previously cached function for this hash (no-op if absent) since
-		// the requested FunctionIndex has changed and we need to compile a new entry point.
-		Functions.Remove(SpecConstHash);
+		// Every function cached so far was built for the old entry point: drop them locally and from the
+		// global cache (whose keys use the old index) before switching, so none are returned or orphaned.
+		for (const auto& Entry : Functions)
+		{
+			GetMetalCompiledShaderCache().Remove(GetCompiledShaderKey(Entry.Key));
+		}
+		Functions.Empty();
 		LibraryFunctionIndex = FunctionIndex;
 	}
 	else if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))

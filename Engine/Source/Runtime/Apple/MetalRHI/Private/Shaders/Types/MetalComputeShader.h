@@ -53,7 +53,7 @@ public:
 
 private:
 	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
-	TMap<uint32, FMetalShaderPipelinePtr> Pipelines;
+	TMap<uint64, FMetalShaderPipelinePtr> Pipelines;
 
 	FCriticalSection PipelineCS;
 };

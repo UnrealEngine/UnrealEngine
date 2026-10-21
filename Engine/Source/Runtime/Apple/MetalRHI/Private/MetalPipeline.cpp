@@ -23,6 +23,8 @@
 #include "MetalCommandQueue.h"
 #include "MetalCommandBuffer.h"
 #include "RenderUtils.h"
+#include "Hash/CityHash.h"
+#include "Shaders/MetalCompiledShaderKey.h"
 #include "Misc/ScopeRWLock.h"
 #include "HAL/Event.h"
 #include "PSOMetrics.h"
@@ -295,6 +297,9 @@ struct FMetalGraphicsPipelineKey
 #endif
 	FShaderHash PixelFunction;
 
+	// 64-bit hash of all active shader stages' specialization constants (0 when unspecialized).
+	uint64 SpecConstantsHash = 0;
+
 	template<typename Type>
 	inline void SetHashValue(uint32 Offset, uint32 NumBits, Type Value)
 	{
@@ -320,9 +325,10 @@ struct FMetalGraphicsPipelineKey
         && MeshFunction == Other.MeshFunction
         && AmplificationFunction == Other.AmplificationFunction
 #endif
-		&& PixelFunction == Other.PixelFunction);
+		&& PixelFunction == Other.PixelFunction
+		&& SpecConstantsHash == Other.SpecConstantsHash);
 	}
-	
+
 	friend uint32 GetTypeHash(FMetalGraphicsPipelineKey const& Key)
 	{
 		uint32 H = FCrc::MemCrc32(&Key.RenderPipelineHash, sizeof(Key.RenderPipelineHash), GetTypeHash(Key.VertexDescriptorHash));
@@ -332,6 +338,7 @@ struct FMetalGraphicsPipelineKey
         H = FCrc::MemCrc32(&Key.AmplificationFunction.Hash, sizeof(Key.AmplificationFunction.Hash), H);
 #endif
 		H = FCrc::MemCrc32(&Key.PixelFunction.Hash, sizeof(Key.PixelFunction.Hash), H);
+		H = HashCombineFast(H, GetTypeHash(Key.SpecConstantsHash));
 		return H;
 	}
 	
@@ -410,10 +417,15 @@ struct FMetalGraphicsPipelineKey
         if (MeshShader)
         {
             Key.MeshFunction = MeshShader->GetHash();
+            Key.SpecConstantsHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.MeshShaderSpecializationConstants);
             FMetalAmplificationShader* AmplificationShader = (FMetalAmplificationShader*)Init.BoundShaderState.GetAmplificationShader();
             if (AmplificationShader)
             {
                 Key.AmplificationFunction = AmplificationShader->GetHash();
+                if (const uint64 AmpHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.AmplificationShaderSpecializationConstants))
+                {
+                    Key.SpecConstantsHash = CityHash128to64({ Key.SpecConstantsHash, AmpHash });
+                }
             }
         }
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
@@ -427,6 +439,11 @@ struct FMetalGraphicsPipelineKey
 
             FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
             Key.VertexFunction = VertexShader->GetHash();
+            Key.SpecConstantsHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.VertexShaderSpecializationConstants);
+            if (const uint64 GeoHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.GeometryShaderSpecializationConstants))
+            {
+                Key.SpecConstantsHash = CityHash128to64({ Key.SpecConstantsHash, GeoHash });
+            }
         }
 #endif
         else
@@ -434,14 +451,19 @@ struct FMetalGraphicsPipelineKey
         {
             FMetalVertexDeclaration* VertexDecl = (FMetalVertexDeclaration*)Init.BoundShaderState.VertexDeclarationRHI;
             Key.VertexDescriptorHash = VertexDecl->Layout;
-            
+
             FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
             Key.VertexFunction = VertexShader->GetHash();
+            Key.SpecConstantsHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.VertexShaderSpecializationConstants);
         }
 
 		if (PixelShader)
 		{
 			Key.PixelFunction = PixelShader->GetHash();
+			if (const uint64 PixelHash = GetMetalSpecializationConstantsHash(Init.BoundShaderState.PixelShaderSpecializationConstants))
+			{
+				Key.SpecConstantsHash = CityHash128to64({ Key.SpecConstantsHash, PixelHash });
+			}
 		}
 	}
 };

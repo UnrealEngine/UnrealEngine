@@ -51,7 +51,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationCo
 {
 	FScopeLock Lock(&PipelineCS);
 
-	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+	const uint64 SpecConstHash = GetMetalSpecializationConstantsHash(SpecConstants);
 
 	FMetalShaderPipelinePtr& Pipeline = Pipelines.FindOrAdd(SpecConstHash);
 	if (!Pipeline)
