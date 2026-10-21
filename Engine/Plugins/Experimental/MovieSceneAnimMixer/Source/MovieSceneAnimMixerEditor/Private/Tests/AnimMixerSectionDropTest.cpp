@@ -65,9 +65,10 @@ namespace UE::MovieScene::Tests::AnimMixerSectionDrop
 		{
 			return nullptr;
 		}
-		for (const TViewModelPtr<FAnimationMixerTrackModel>& TrackModel : Sequencer->GetViewModel()->GetRootModel()->GetDescendantsOfType<FAnimationMixerTrackModel>())
+		const TParentFirstChildIterator<FAnimationMixerTrackModel> TrackModels = Sequencer->GetViewModel()->GetRootModel()->GetDescendantsOfType<FAnimationMixerTrackModel>();
+		if (TrackModels)
 		{
-			return TrackModel;
+			return *TrackModels;
 		}
 		return nullptr;
 	}
