@@ -301,6 +301,13 @@ namespace UE::IREE::Compiler
 
 			const FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
 
+			// Target platforms commonly also target shader platforms without a build target (e.g. SM5), so only warn if none of them has one
+			const bool bHasAnyBuildTarget = ShaderPlatforms.ContainsByPredicate([this] (EShaderPlatform ShaderPlatform)
+				{
+					const FString ShaderPlatformName = LexToString(ShaderPlatform);
+					return BuildTargets.ContainsByPredicate([&ShaderPlatformName] (const FBuildTarget &Element) { return Element.ShaderPlatform == ShaderPlatformName; });
+				});
+
 			bool bResult = true;
 			for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 			{
@@ -309,7 +316,14 @@ namespace UE::IREE::Compiler
 				const FBuildTarget *Target = BuildTargets.FindByPredicate([ShaderPlatformName] (const FBuildTarget &Element) { return Element.ShaderPlatform == ShaderPlatformName; });
 				if (!Target)
 				{
-					UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find build target for shader platform %ls", *ShaderPlatformName);
+					if (bHasAnyBuildTarget)
+					{
+						UE_LOGF(LogIREEDriverRDG, Display, "IREECompilerRDG has no build target for shader platform %ls, skipping it for model %ls", *ShaderPlatformName, *InModelName);
+					}
+					else
+					{
+						UE_LOGF(LogIREEDriverRDG, Warning, "IREECompilerRDG could not find build target for shader platform %ls for model %ls", *ShaderPlatformName, *InModelName);
+					}
 					// Don't fail, model data will not be available...
 					// bResult = false;
 					continue;
