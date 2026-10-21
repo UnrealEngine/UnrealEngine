@@ -38,7 +38,7 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		// The function to call. It must take no arguments; any return value is discarded.
+		// The function to call and the values for its inputs. Any return value is discarded.
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (DisplayName = "Function"))
 		FUAFFunctionCall FunctionCall;
 
@@ -69,8 +69,8 @@ namespace UE::UAF
 	 * FUAFCallFunctionNode
 	 *
 	 * Calls a RigVM function at the configured update point. The input passes through untouched,
-	 * so the call is the node's only effect. The call is fire and forget: it takes no arguments and
-	 * consumes no return value.
+	 * so the call is the node's only effect. The call is fire and forget: its arguments are read from
+	 * the variables owner and it consumes no return value.
 	 */
 	struct FUAFCallFunctionNode : public FUAFModifierAnimNode
 	{
@@ -94,7 +94,7 @@ namespace UE::UAF
 
 		// The shared data this node was built from.
 		// Held by reference because a desc outlives every node instance it creates, and because copying
-		// the function reference would place its TObjectPtr outside reflection and require GC registration.
+		// the function call would place its object references outside reflection and require GC registration.
 		const FUAFCallFunctionNodeDesc& Desc;
 
 		// Whether the missing script component warning has already been issued for this node instance

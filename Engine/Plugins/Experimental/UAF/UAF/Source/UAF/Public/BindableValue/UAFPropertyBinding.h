@@ -21,7 +21,7 @@ enum class EUAFBindingSourceType : uint8
 	/** A dot-separated path into a struct-type UAF variable. */
 	SubProperty,
 
-	/** A 0-parameter RigVM function whose return value is used. */
+	/** A RigVM function whose return value is used. */
 	Function,
 };
 
@@ -49,7 +49,7 @@ struct FUAFPropertyBinding
 	FPropertyBindingPath SubPropertyPath;
 
 	/**
-	 * Reference to the parameterless RigVM function whose return value is used.
+	 * The RigVM function whose return value is used, and the values for its inputs.
 	 * Used only when SourceType is Function.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Binding")

@@ -9,16 +9,19 @@
 #include "Graph/RigUnit_UAFWriteSystemOutput.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
+#include "Misc/Optional.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/UAFMeshTransformComponent.h"
 #include "Module/UAFModuleInstanceComponent.h"
+#include "Param/ParamType.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/UAFInstanceVariableData.h"
 #include "Variables/UAFInputVariableContext.h"
 #include "Variables/UAFOutputVariableContext.h"
 #include "Variables/UAFVariableTypeConversion.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFRigVMComponent)
 
@@ -336,44 +339,104 @@ bool FUAFRigVMComponent::CallFunction(const UE::UAF::FFunctionCall& InCall)
 
 bool FUAFRigVMComponent::CallFunctionOnAsset(const FAnimNextRigVMFunctionData& Function, UUAFRigVMAsset& InTargetAsset, FRigVMExtendedExecuteContext& InTargetContext, const UE::UAF::FFunctionCall& InCall)
 {
-	// Fire-and-forget call (no inputs nor outputs)
-	const bool bIsVoid = InCall.Inputs.IsEmpty() && InCall.Outputs.IsEmpty();
-	
-	// Single return (output) value (current bindable type function bindings) 
-	const bool bIsSingleDefaultOutput = InCall.Inputs.IsEmpty() && InCall.Outputs.Num() == 1 && InCall.Outputs[0].Name.IsNone();
-	
-	// Otherwise rely on name-based argument matching
-	const bool bIsNameBased = !bIsVoid && !bIsSingleDefaultOutput;
-	
+	const int32 NumInputs = InCall.Inputs.Num();
+
+	// A single output named NAME_None receives the function's only output, whatever that output is called.
+	const bool bIsSingleDefaultOutput = InCall.Outputs.Num() == 1 && InCall.Outputs[0].Name.IsNone();
+
 	URigVM* VM = InTargetAsset.RigVM;
 	const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
 	const TArray<FRigVMExternalVariableRuntimeData>& ExternalVariableRuntimeData = InTargetContext.ExternalVariableRuntimeData;
 
-	if (bIsNameBased)
+	// Checks the storage of every argument up front, so the copies below can use it unchecked.
+	const int32 NumArguments = static_cast<int32>(Function.NumberOfArguments());
+	int32 NumDeclaredInputs = 0;
+	for (int32 ArgumentIndex = 0; ArgumentIndex < NumArguments; ++ArgumentIndex)
 	{
-		for (const UE::UAF::FFunctionArg& InputArgument : InCall.Inputs)
+		const FArgumentIndexAndDirection Argument = Function.ArgumentIndexAndDirection(ArgumentIndex);
+		const int32 ExternalVariableIndex = Argument.GetIndex();
+		if (!ExternalVariableDefs.IsValidIndex(ExternalVariableIndex) || !ExternalVariableRuntimeData.IsValidIndex(ExternalVariableIndex)
+			|| ExternalVariableDefs[ExternalVariableIndex].GetProperty() == nullptr || ExternalVariableRuntimeData[ExternalVariableIndex].Memory == nullptr)
 		{
-			// Retrieve index using provided argument name
-			const FArgumentIndexAndDirection ArgumentIndexAndDirection = Function.ArgumentIndexAndDirection(InputArgument.Name);
-			if (!ArgumentIndexAndDirection.IsInput())
-			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls.%ls' passed as input but function declares it as output", *Function.Name.ToString(), *InputArgument.Name.ToString());
-				return false;
-			}
-			const int32 ExternalVariableIndex = ArgumentIndexAndDirection.GetIndex();
-			if (!ExternalVariableDefs.IsValidIndex(ExternalVariableIndex) || !ExternalVariableRuntimeData.IsValidIndex(ExternalVariableIndex))
-			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: stale external-variable index %d for '%ls.%ls'", ExternalVariableIndex, *Function.Name.ToString(), *InputArgument.Name.ToString());
-				return false;
-			}
-			const FProperty* DestProp = ExternalVariableDefs[ExternalVariableIndex].GetProperty();
-			void* DestMem = ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: stale external-variable index %d for '%ls'", ExternalVariableIndex, *Function.Name.ToString());
+			return false;
+		}
+		NumDeclaredInputs += Argument.IsInput() ? 1 : 0;
+	}
 
-			if (!CopyInputArgument(InputArgument, DestProp, DestMem))
+	// A call that passes no arguments at all runs the function with whatever its input storage holds.
+	// Any other call must pass every declared input, and inputs are matched by name below, so a matching count means each one gets a value.
+	const bool bPassesNoArguments = NumInputs == 0 && InCall.Outputs.IsEmpty();
+	if (!bPassesNoArguments && NumInputs != NumDeclaredInputs)
+	{
+		UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls' declares %d inputs but %d were passed", *Function.Name.ToString(), NumDeclaredInputs, NumInputs);
+		return false;
+	}
+
+	auto MatchArgument = [&Function](FName InName, bool bInIsInput, TArray<int32, TInlineAllocator<8>>& InOutExternalVariableIndices)
+	{
+		const TOptional<FArgumentIndexAndDirection> Argument = Function.FindArgument(InName);
+		if (!Argument.IsSet())
+		{
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls.%ls' passed but function declares no such argument", *Function.Name.ToString(), *InName.ToString());
+			return false;
+		}
+		if (Argument->IsInput() != bInIsInput)
+		{
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls.%ls' passed as %ls but function declares it as %ls", *Function.Name.ToString(), *InName.ToString(),
+				bInIsInput ? TEXT("input") : TEXT("output"), bInIsInput ? TEXT("output") : TEXT("input"));
+			return false;
+		}
+		const int32 ExternalVariableIndex = Argument->GetIndex();
+		if (InOutExternalVariableIndices.Contains(ExternalVariableIndex))
+		{
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls.%ls' passed more than once", *Function.Name.ToString(), *InName.ToString());
+			return false;
+		}
+		InOutExternalVariableIndices.Add(ExternalVariableIndex);
+		return true;
+	};
+
+	TArray<int32, TInlineAllocator<8>> InputExternalVariableIndices;
+	for (const UE::UAF::FFunctionArg& InputArgument : InCall.Inputs)
+	{
+		if (!MatchArgument(InputArgument.Name, true, InputExternalVariableIndices))
+		{
+			return false;
+		}
+	}
+
+	TArray<int32, TInlineAllocator<8>> OutputExternalVariableIndices;
+	if (bIsSingleDefaultOutput)
+	{
+		const TOptional<FArgumentIndexAndDirection> SingleOutput = Function.FindSingleOutput();
+		if (!SingleOutput.IsSet())
+		{
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: single-output dispatch into '%ls' expects exactly one output arg", *Function.Name.ToString());
+			return false;
+		}
+		OutputExternalVariableIndices.Add(static_cast<int32>(SingleOutput->GetIndex()));
+	}
+	else
+	{
+		for (const UE::UAF::FFunctionArg& OutputArgument : InCall.Outputs)
+		{
+			if (!MatchArgument(OutputArgument.Name, false, OutputExternalVariableIndices))
 			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: input copy-in failed for '%ls.%ls'", *Function.Name.ToString(), *InputArgument.Name.ToString());
 				return false;
 			}
+		}
+	}
+
+	for (int32 InputIndex = 0; InputIndex < NumInputs; ++InputIndex)
+	{
+		const int32 ExternalVariableIndex = InputExternalVariableIndices[InputIndex];
+		const FProperty* DestProp = ExternalVariableDefs[ExternalVariableIndex].GetProperty();
+		void* DestMem = ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
+		if (!CopyInputArgument(InCall.Inputs[InputIndex], DestProp, DestMem))
+		{
+			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: input copy-in failed for '%ls.%ls'", *Function.Name.ToString(), *InCall.Inputs[InputIndex].Name.ToString());
+			return false;
 		}
 	}
 
@@ -384,50 +447,22 @@ bool FUAFRigVMComponent::CallFunctionOnAsset(const FAnimNextRigVMFunctionData& F
 
 	VM->ExecuteVM(InTargetContext, Function.EventName);
 
-	if (bIsSingleDefaultOutput)
+	for (int32 OutputIndex = 0; OutputIndex < InCall.Outputs.Num(); ++OutputIndex)
 	{
-		if (Function.NumberOfArguments() != 1 || !Function.ArgumentIndexAndDirection(0).IsOutput())
-		{
-			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: single-output dispatch into '%ls' expects exactly one output arg", *Function.Name.ToString());
-			return false;
-		}
-		const int32 ExternalVariableIndex = Function.ArgumentIndexAndDirection(0).GetIndex();
-		if (!ExternalVariableDefs.IsValidIndex(ExternalVariableIndex) || !ExternalVariableRuntimeData.IsValidIndex(ExternalVariableIndex))
-		{
-			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: stale external-variable index %d for single-output dispatch into '%ls'", ExternalVariableIndex, *Function.Name.ToString());
-			return false;
-		}
+		const int32 ExternalVariableIndex = OutputExternalVariableIndices[OutputIndex];
 		const FProperty* SrcProp = ExternalVariableDefs[ExternalVariableIndex].GetProperty();
 		const void* SrcMem = ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
-		if (!CopyOutputArgument(InCall.Outputs[0], SrcProp, SrcMem))
+		if (!CopyOutputArgument(InCall.Outputs[OutputIndex], SrcProp, SrcMem))
 		{
-			UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: single-output copy-out failed for '%ls'", *Function.Name.ToString());
+			if (bIsSingleDefaultOutput)
+			{
+				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: single-output copy-out failed for '%ls'", *Function.Name.ToString());
+			}
+			else
+			{
+				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: output copy-out failed for '%ls.%ls'", *Function.Name.ToString(), *InCall.Outputs[OutputIndex].Name.ToString());
+			}
 			return false;
-		}
-	}
-	else if (bIsNameBased)
-	{
-		for (const UE::UAF::FFunctionArg& OutputArgument : InCall.Outputs)
-		{
-			const FArgumentIndexAndDirection ArgumentIndexAndDirection = Function.ArgumentIndexAndDirection(OutputArgument.Name);
-			if (!ArgumentIndexAndDirection.IsOutput())
-			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: '%ls.%ls' passed as output but function declares it as input", *Function.Name.ToString(), *OutputArgument.Name.ToString());
-				return false;
-			}
-			const int32 ExternalVariableIndex = ArgumentIndexAndDirection.GetIndex();
-			if (!ExternalVariableDefs.IsValidIndex(ExternalVariableIndex) || !ExternalVariableRuntimeData.IsValidIndex(ExternalVariableIndex))
-			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: stale external-variable index %d for '%ls.%ls'", ExternalVariableIndex, *Function.Name.ToString(), *OutputArgument.Name.ToString());
-				return false;
-			}
-			const FProperty* SrcProp = ExternalVariableDefs[ExternalVariableIndex].GetProperty();
-			const void* SrcMem = ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
-			if (!CopyOutputArgument(OutputArgument, SrcProp, SrcMem))
-			{
-				UE_LOGF(LogAnimation, Error, "FUAFRigVMComponent::CallFunctionOnAsset: output copy-out failed for '%ls.%ls'", *Function.Name.ToString(), *OutputArgument.Name.ToString());
-				return false;
-			}
 		}
 	}
 
@@ -436,12 +471,26 @@ bool FUAFRigVMComponent::CallFunctionOnAsset(const FAnimNextRigVMFunctionData& F
 
 bool FUAFRigVMComponent::CopyArgumentCoerced(const FProperty* SrcProp, const void* SrcMem, int32 SrcSize, const FProperty* DstProp, void* DstMem, int32 DstSize)
 {
-	// Both sides reflected: convert exactly as variable and sub-property bindings do
+	// Both sides reflected: convert as variable and sub-property bindings do, plus the object downcast below.
 	if (SrcProp != nullptr && DstProp != nullptr)
 	{
 		if (UE::UAF::Private::CopyPropertyValueCoerced(SrcProp, SrcMem, DstProp, DstMem))
 		{
 			return true;
+		}
+
+		// Conversion only allows object upcasts, but a value typed as a base class can still reference an object of the destination's class.
+		// Only hard object references take this path, so class, soft and weak destinations keep the conversion's rules.
+		const FObjectProperty* SrcObject = CastField<FObjectProperty>(SrcProp);
+		const FObjectProperty* DstObject = CastField<FObjectProperty>(DstProp);
+		if (SrcObject != nullptr && DstObject != nullptr && !DstObject->IsA<FClassProperty>())
+		{
+			UObject* Object = SrcObject->GetObjectPropertyValue(SrcMem);
+			if (Object == nullptr || DstObject->PropertyClass == nullptr || Object->IsA(DstObject->PropertyClass))
+			{
+				DstObject->SetObjectPropertyValue(DstMem, Object);
+				return true;
+			}
 		}
 
 		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::CopyArgumentCoerced: '%ls' (%ls) can't convert to '%ls' (%ls).",
@@ -467,6 +516,25 @@ bool FUAFRigVMComponent::CopyArgumentCoerced(const FProperty* SrcProp, const voi
 
 bool FUAFRigVMComponent::CopyInputArgument(const UE::UAF::FFunctionArg& InputArg, const FProperty* ArgProperty, void* ArgMemory)
 {
+	if (InputArg.Struct != nullptr)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(ArgProperty);
+		if (StructProperty == nullptr || StructProperty->Struct == nullptr || !InputArg.Struct->IsChildOf(StructProperty->Struct))
+		{
+			return false;
+		}
+		StructProperty->Struct->CopyScriptStruct(ArgMemory, InputArg.Memory);
+		return true;
+	}
+
+	if (InputArg.Enum != nullptr)
+	{
+		// As with variables, an enum input only takes a value of its own enum.
+		const FAnimNextParamType EnumType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, InputArg.Enum);
+		return FAnimNextParamType::FromProperty(ArgProperty) == EnumType
+			&& UE::StructUtils::SetPropertyValueFromInt64(ArgProperty, ArgMemory, *static_cast<const int32*>(InputArg.Memory));
+	}
+
 	return CopyArgumentCoerced(InputArg.Property, InputArg.Memory, InputArg.Size, ArgProperty, ArgMemory, ArgProperty ? ArgProperty->GetElementSize() : 0);
 }
 

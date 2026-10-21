@@ -14,6 +14,7 @@
 
 #define UE_API UAF_API
 
+class UEnum;
 struct FAnimNextGraphInstance;
 struct FAnimNextModuleInstance;
 struct FUAFScriptContextData;
@@ -24,7 +25,7 @@ namespace UE::UAF
 
 // Per-arg binding for a function call.
 // Caller owns Memory.
-// Property, or Struct on a return value, selects the typed copy path.
+// Property, Struct or Enum selects the typed copy path.
 // Otherwise Memory is copied raw by Size, which is only done when the function's argument is plain old data of the same size.
 struct FFunctionArg
 {
@@ -42,6 +43,24 @@ struct FFunctionArg
 	static FFunctionArg StructReturnValue(TNotNull<const UScriptStruct*> InStruct, TNotNull<void*> InMemory)
 	{
 		return FFunctionArg(NAME_None, nullptr, InMemory, InStruct->GetStructureSize(), InStruct);
+	}
+
+	// Value for the input called InName, copied through InProperty and converted where needed.
+	static FFunctionArg TypedArgument(const FName& InName, TNotNull<const FProperty*> InProperty, TNotNull<void*> InMemory)
+	{
+		return FFunctionArg(InName, InProperty, InMemory, InProperty->GetElementSize());
+	}
+
+	// Value for the input called InName, held in an instance of InStruct, for struct values that have no FProperty.
+	static FFunctionArg StructArgument(const FName& InName, TNotNull<const UScriptStruct*> InStruct, TNotNull<void*> InMemory)
+	{
+		return FFunctionArg(InName, nullptr, InMemory, InStruct->GetStructureSize(), InStruct);
+	}
+
+	// Value of InEnum for the input called InName, held as an int32.
+	static FFunctionArg EnumArgument(const FName& InName, TNotNull<const UEnum*> InEnum, TNotNull<int32*> InMemory)
+	{
+		return FFunctionArg(InName, nullptr, InMemory, sizeof(int32), nullptr, InEnum);
 	}
 
 	// This assumes the property bag naming matches the function argument
@@ -86,23 +105,28 @@ struct FFunctionArg
 	FName Name;
 
 	// Optional typed property for typed copy + coercion.
-	// With no Property and no Struct, Memory is copied raw by Size.
+	// With no Property, Struct or Enum, Memory is copied raw by Size.
 	const FProperty* Property = nullptr;
 
-	// Optional struct type of a return value's Memory, for struct values that have no FProperty.
-	// The function must return this struct or a struct derived from it, and only this struct's part is copied.
+	// Optional struct type of Memory, for struct values that have no FProperty.
+	// A return value must be this struct or derive from it, and an input must be this struct or a struct it derives from.
+	// Only the part the two structs share is copied.
 	const UScriptStruct* Struct = nullptr;
+
+	// Optional enum type of an input's Memory, which then holds an int32.
+	// The function's input must be of this enum.
+	const UEnum* Enum = nullptr;
 
 	// Caller-owned memory the dispatch reads from (Inputs) or writes to (Outputs).
 	void* Memory = nullptr;
 
-	// Raw byte size, only used when Property and Struct are both null.
+	// Raw byte size, only used when Property, Struct and Enum are all null.
 	// For typed bindings the property's element size or the struct's size is authoritative.
 	int32 Size = 0;
 	
 	// TODO can reduce size of struct by union-ing size and name, needs protected variables + accessors
 protected:
-	FFunctionArg(const FName& InName, const FProperty* InProperty, void* InMemory, int32 InSize, const UScriptStruct* InStruct = nullptr) : Name(InName), Property(InProperty), Struct(InStruct), Memory(InMemory), Size(InSize)
+	FFunctionArg(const FName& InName, const FProperty* InProperty, void* InMemory, int32 InSize, const UScriptStruct* InStruct = nullptr, const UEnum* InEnum = nullptr) : Name(InName), Property(InProperty), Struct(InStruct), Enum(InEnum), Memory(InMemory), Size(InSize)
 	{
 		checkf(InMemory, TEXT("FFunctionArg requires a non-null Memory pointer."));
 		checkf(InProperty || InSize > 0, TEXT("FFunctionArg requires either a non-null Property or a non-zero Size."));

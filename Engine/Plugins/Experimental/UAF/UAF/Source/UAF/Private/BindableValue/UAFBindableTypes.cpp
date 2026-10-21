@@ -176,7 +176,7 @@ namespace UE::UAF::Private
 	}
 
 	/**
-	 * Executes a parameterless function binding and writes its return value into ReturnValue's memory.
+	 * Executes a function binding with its arguments and writes its return value into ReturnValue's memory.
 	 * Returns false if the instance has no script component, or the call or the copy of its return value fails.
 	 */
 	static bool TryResolveFunctionBinding(const FUAFPropertyBinding& Binding, FUAFAssetInstance& Instance, FFunctionArg ReturnValue)
@@ -191,6 +191,39 @@ namespace UE::UAF::Private
 		return Binding.FunctionCall.Call(Instance, *ScriptComponent, MakeArrayView(&ReturnValue, 1));
 	}
 
+	// Resolves the binding of a simple bindable, one whose GetValue returns its ConstantValue property's type, into OutMem.
+	// OutMem holds a value of ValueType, and ValueProperty describes it.
+	// Returns false when there is no binding or it can't be resolved, so the caller uses the constant instead.
+	static bool TryResolveSimpleBinding(
+		const FBindableValueBase&  Bindable,
+		const FAnimNextParamType&  ValueType,
+		const FProperty*           ValueProperty,
+		void*                      OutMem,
+		FUAFAssetInstance&         Instance)
+	{
+		const FUAFPropertyBinding* Binding = Bindable.GetBinding();
+		if (Binding == nullptr)
+		{
+			return false;
+		}
+
+		switch (Binding->SourceType)
+		{
+		case EUAFBindingSourceType::Variable:
+			return !Binding->SourceVariable.IsNone()
+				&& ResolveVariableToMem(Binding->SourceVariable, ValueType, OutMem, Instance, ValueProperty);
+		case EUAFBindingSourceType::SubProperty:
+			return ResolveSubPropertyToMem(*Binding, ValueProperty, OutMem, Instance);
+		case EUAFBindingSourceType::Function:
+			return !Binding->FunctionCall.IsNone()
+				&& TryResolveFunctionBinding(*Binding, Instance, FFunctionArg::TypedReturnValue(ValueProperty, OutMem));
+		default:
+			checkNoEntry();	// Unsupported binding type
+		}
+
+		return false;
+	}
+
 	/**
 	 * Shared resolution logic for all simple FBindableXxx types (scalars and math structs).
 	 * Handles Variable, SubProperty and Function binding modes, falling back to ConstantValue.
@@ -199,65 +232,51 @@ namespace UE::UAF::Private
 	template<typename T, typename BindableType>
 	static T ResolveBindableValue(const BindableType& Bindable, FUAFAssetInstance* Instance)
 	{
-		const auto ConstantValue = Bindable.GetConstantValue();
-
-		if (!Bindable.HasBinding() || !Instance)
+		if (Bindable.HasBinding() && Instance != nullptr)
 		{
-			return ConstantValue;
-		}
-		const FUAFPropertyBinding* Binding = Bindable.GetBinding();
-		if (!Binding)
-		{
-			return ConstantValue;
-		}
+			// ConstantValue's property is the typed target for every binding source
+			static const FProperty* CachedProp = GetConstantValueProperty<BindableType>();
 
-		// ConstantValue's property is the typed target for every binding source
-		static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
-
-		switch (Binding->SourceType)
-		{
-		case EUAFBindingSourceType::Variable:
+			T Out{};
+			if (TryResolveSimpleBinding(Bindable, FAnimNextParamType::GetType<T>(), CachedProp, &Out, *Instance))
 			{
-				if (Binding->SourceVariable.IsNone())
-				{
-					return ConstantValue;
-				}
-
-				T Out{};
-				if (!ResolveVariableToMem(Binding->SourceVariable, FAnimNextParamType::GetType<T>(), &Out, *Instance, CachedProp))
-				{
-					return ConstantValue;
-				}
 				return Out;
 			}
-		case EUAFBindingSourceType::SubProperty:
-			{
-				T Out{};
-				if (!ResolveSubPropertyToMem(*Binding, CachedProp, &Out, *Instance))
-				{
-					return ConstantValue;
-				}
-				return Out;
-			}
-		case EUAFBindingSourceType::Function:
-			{
-				if (Binding->FunctionCall.IsNone())
-				{
-					return ConstantValue;
-				}
-
-				T Out{};
-				if (!TryResolveFunctionBinding(*Binding, *Instance, FFunctionArg::TypedReturnValue(CachedProp, &Out)))
-				{
-					return ConstantValue;
-				}
-				return Out;
-			}
-		default:
-			checkNoEntry();	// Unsupported binding type
 		}
-		
-		return ConstantValue;
+
+		return Bindable.GetConstantValue();
+	}
+
+	const FProperty* FindSimpleValueProperty(const UScriptStruct* InBindableStruct)
+	{
+		static const TMap<const UScriptStruct*, const FProperty*> ValueProperties = []()
+		{
+			TMap<const UScriptStruct*, const FProperty*> Map;
+			Map.Add(FBindableBool::StaticStruct(), GetConstantValueProperty<FBindableBool>());
+			Map.Add(FBindableFloat::StaticStruct(), GetConstantValueProperty<FBindableFloat>());
+			Map.Add(FBindableDouble::StaticStruct(), GetConstantValueProperty<FBindableDouble>());
+			Map.Add(FBindableInt32::StaticStruct(), GetConstantValueProperty<FBindableInt32>());
+			Map.Add(FBindableInt64::StaticStruct(), GetConstantValueProperty<FBindableInt64>());
+			Map.Add(FBindableByte::StaticStruct(), GetConstantValueProperty<FBindableByte>());
+			Map.Add(FBindableName::StaticStruct(), GetConstantValueProperty<FBindableName>());
+			Map.Add(FBindableVector::StaticStruct(), GetConstantValueProperty<FBindableVector>());
+			Map.Add(FBindableQuat::StaticStruct(), GetConstantValueProperty<FBindableQuat>());
+			Map.Add(FBindableTransform::StaticStruct(), GetConstantValueProperty<FBindableTransform>());
+			return Map;
+		}();
+
+		return ValueProperties.FindRef(InBindableStruct);
+	}
+
+	void ResolveSimpleValueToMem(const FBindableValueBase& InBindable, TNotNull<const FProperty*> InValueProperty, void* OutMemory, FUAFAssetInstance* InInstance)
+	{
+		if (InBindable.HasBinding() && InInstance != nullptr
+			&& TryResolveSimpleBinding(InBindable, FAnimNextParamType::FromProperty(InValueProperty), InValueProperty, OutMemory, *InInstance))
+		{
+			return;
+		}
+
+		InValueProperty->CopyCompleteValue(OutMemory, InValueProperty->ContainerPtrToValuePtr<void>(&InBindable));
 	}
 	
 #if WITH_SERIALIZE_FROM_MISMATCHED_TAG
@@ -344,7 +363,7 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 	const FUAFPropertyBinding& ResolvedBinding = *OptBinding;
 
 	// ConstantValue's property is the typed target for the sub-property and function sources
-	static const FProperty* CachedProp = FBindableEnum::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableEnum, ConstantValue));
+	static const FProperty* CachedProp = UE::UAF::Private::GetConstantValueProperty<FBindableEnum>();
 	switch (ResolvedBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
@@ -481,7 +500,7 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 	}
 
 	// ConstantValue's property is the typed target for the sub-property and function sources
-	static const FProperty* CachedProp = FBindableObject::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableObject, ConstantValue));
+	static const FProperty* CachedProp = UE::UAF::Private::GetConstantValueProperty<FBindableObject>();
 	switch (OptBinding->SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
@@ -521,8 +540,11 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 			{
 				return ConstantValue;
 			}
-			TObjectPtr<UObject> Out = ConstantValue;
-			UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(CachedProp, &Out));
+			TObjectPtr<UObject> Out = nullptr;
+			if (!UE::UAF::Private::TryResolveFunctionBinding(*OptBinding, *Instance, UE::UAF::FFunctionArg::TypedReturnValue(CachedProp, &Out)))
+			{
+				return ConstantValue;
+			}
 			return Out;
 		}
 	default:
@@ -742,35 +764,7 @@ void FBindableContainer::GetValueToMem(FUAFAssetInstance* Instance, void* OutMem
 	ValueProperty->CopyCompleteValue(OutMem, GetConstantValueMemory());
 }
 
-namespace UE::UAF::Private
-{
-	// If InBindableStruct is TBindable's struct, sets OutType from its ConstantValue getter and return true
-	template<typename TBindable>
-	bool TryResolveBindableType(const UScriptStruct* InBindableStruct, FAnimNextParamType& OutType)
-	{
-		static_assert(std::is_base_of_v<FBindableValueBase, TBindable>, "TryResolveBindableType only resolves FBindableValueBase-derived bindables");
-
-		if (InBindableStruct == TBindable::StaticStruct())
-		{
-			OutType = FAnimNextParamType::GetType<std::decay_t<decltype(DeclVal<TBindable>().GetConstantValue())>>();
-			return true;
-		}
-
-		return false;
-	}
-
-	// Returns the param type of whichever pack bindable matches InBindableStruct (|| fold stops at the first returning true); invalid if none match
-	template<typename... TBindables>
-	FAnimNextParamType ResolveBindableType(const UScriptStruct* InBindableStruct)
-	{
-		static_assert((std::is_base_of_v<FBindableValueBase, TBindables> && ...), "ResolveBindableType only resolves FBindableValueBase-derived bindables");
-
-		FAnimNextParamType Result;
-		(TryResolveBindableType<TBindables>(InBindableStruct, Result) || ...);
-		return Result;
-	}
-}
-
+// Keep in step with FResolvedArguments::Add in UAFFunctionCall.cpp, which resolves every type here into a function argument.
 FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct* InBindableStruct, const FBindableValueBase* InBindableInstance)
 {
 	using EValueType = EPropertyBagPropertyType;
@@ -782,14 +776,10 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct*
 		return FAnimNextParamType();
 	}
 
-	// For most POD types deduce type from the ConstantValue getter (no per-type mapping). Enum/Struct/Object need extra handling to retrieve polymorphic type from the actual bindable instance
-	const FAnimNextParamType SimpleType = UE::UAF::Private::ResolveBindableType<
-			FBindableBool, FBindableFloat, FBindableDouble, FBindableInt32, FBindableInt64,
-			FBindableByte, FBindableName, FBindableVector, FBindableQuat, FBindableTransform>(InBindableStruct);
-
-	if (SimpleType.IsValid())
+	// A simple bindable's value has its ConstantValue property's type. Enum/Struct/Object need extra handling to retrieve polymorphic type from the actual bindable instance
+	if (const FProperty* SimpleValueProperty = UE::UAF::Private::FindSimpleValueProperty(InBindableStruct))
 	{
-		return SimpleType;
+		return FAnimNextParamType::FromProperty(SimpleValueProperty);
 	}
 
 	if (InBindableStruct == FBindableEnum::StaticStruct())
@@ -807,15 +797,9 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct*
 	{
 		if (const FBindableStruct* Bindable = static_cast<const FBindableStruct*>(InBindableInstance))
 		{
-			UScriptStruct* InnerStruct = Bindable->GetStructClass();
-			if (InnerStruct == nullptr)
+			if (const UScriptStruct* ValueStruct = Bindable->GetValueStruct())
 			{
-				InnerStruct = const_cast<UScriptStruct*>(Bindable->GetConstantValue().GetScriptStruct());
-			}
-
-			if (InnerStruct != nullptr)
-			{
-				return FAnimNextParamType(EValueType::Struct, EContainerType::None, InnerStruct);
+				return FAnimNextParamType(EValueType::Struct, EContainerType::None, ValueStruct);
 			}
 		}
 	}
@@ -1172,7 +1156,7 @@ bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 	{ \
 		if (IsPlainValueText(StructType::StaticStruct(), Buffer)) \
 		{ \
-			static const FProperty* ConstantValueProperty = StructType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(StructType, ConstantValue)); \
+			static const FProperty* ConstantValueProperty = UE::UAF::Private::GetConstantValueProperty<StructType>(); \
 			FOutputDeviceNull NullErrorText; \
 			const TCHAR* Result = ImportPlainValueText(*this, ConstantValueProperty, Buffer, Parent, PortFlags, ErrorText ? ErrorText : &NullErrorText); \
 			if (Result == nullptr) \

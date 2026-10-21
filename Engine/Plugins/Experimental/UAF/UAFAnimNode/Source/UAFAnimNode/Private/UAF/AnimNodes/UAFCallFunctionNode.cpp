@@ -33,6 +33,8 @@ namespace UE::UAF
 			return nullptr;
 		}
 		
+		// Returns false when no script component is reachable to dispatch the call.
+		// The call itself is fire and forget: it reports its own failures, which don't change the result.
 		static bool CallFunction(FUAFAnimGraphUpdateContext& Context, const FUAFFunctionCall& FunctionCall, bool bEnableWarnings)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_AnimNext_CallFunction);
@@ -49,7 +51,7 @@ namespace UE::UAF
 				return false;
 			}
 
-			// Fire and forget: no input args, no return value consumption
+			// Fire and forget: the arguments are read from the variables owner, and no return value is consumed
 			FunctionCall.Call(*VariablesOwner, *ScriptComponent, {});
 			return true;
 		}
@@ -81,10 +83,10 @@ namespace UE::UAF
 			return;
 		}
 		
-		bool bSuccess = Private::CallFunction(Context, Desc.FunctionCall, !bHasWarnedMissingScriptComponent);
+		const bool bFoundScriptComponent = Private::CallFunction(Context, Desc.FunctionCall, !bHasWarnedMissingScriptComponent);
 		
-		// disable warnings in following calls once we've fail once.
-		bHasWarnedMissingScriptComponent = !bSuccess;
+		// Warn once while no script component is reachable, rather than on every update.
+		bHasWarnedMissingScriptComponent = !bFoundScriptComponent;
 	}
 
 

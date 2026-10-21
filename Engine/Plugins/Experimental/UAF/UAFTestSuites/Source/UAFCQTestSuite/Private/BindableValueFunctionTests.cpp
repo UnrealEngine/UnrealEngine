@@ -19,12 +19,27 @@
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "RigVMCore/RigVMStruct.h"
+#include "RigVMFunctions/Math/RigVMFunction_MathInt.h"
+#include "RigVMModel/RigVMController.h"
+#include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
+#include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFFunctionCall.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "Module/AnimNextModuleInitMethod.h"
+#include "RigVMTypeUtils.h"
 #include "Script/UAFRigVMComponent.h"
+#include "Script/UAFScriptComponent.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/GCObject.h"
 #include "UAFAssetInstance.h"
 #include "UAFBindableArrayTestTypes.h"
 #include "UAFBindableBitfieldTestTypes.h"
@@ -72,16 +87,19 @@ namespace
 
 using FFixture = UE::UAF::Tests::FUAFBindingTestFixture;
 
+/** Creates an empty UUAFSystem asset for hosting test variables / functions. */
+UUAFSystem* CreateEmptySystemAsset()
+{
+	return CastChecked<UUAFSystem>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(GetTransientPackage()), UUAFSystem::StaticClass()));
+}
+
 UUAFSystem* CreateAssetWithParameterlessFunction(
 	const FString& InFunctionName,
 	const FString& InReturnCPPType,
 	const FString& InDefaultValue,
 	const FName& InReturnCPPTypeObjectPath = NAME_None)
 {
-	UUAFSystem* Asset = CastChecked<UUAFSystem>(
-		UAFTestsUtilities::CreateFactoryObject(
-			NewObject<UUAFSystemFactory>(GetTransientPackage()),
-			UUAFSystem::StaticClass()));
+	UUAFSystem* Asset = CreateEmptySystemAsset();
 
 	URigVMLibraryNode* FuncNode = UAFTestsUtilities::AddFunctionNode(Asset, InFunctionName);
 	UAFTestsUtilities::AddPin(Asset, FuncNode, ERigVMPinDirection::Output,
@@ -98,30 +116,164 @@ UUAFSystem* CreateAssetWithParameterlessFunction(
 	return Asset;
 }
 
-/** Creates a binding using EventName only (no GUID) — for backward compat testing. */
-FUAFPropertyBinding MakeFunctionBinding(FName InFunctionName, const UUAFRigVMAsset* InAsset)
+/** A function binding to InReference, passing InArguments. */
+FUAFPropertyBinding MakeFunctionBinding(const FAnimNextFunctionReference& InReference, TArray<FUAFFunctionArgument> InArguments = {})
 {
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset));
+	Binding.FunctionCall = FUAFFunctionCall(InReference, MoveTemp(InArguments));
 	return Binding;
+}
+
+/** A function binding to the function called InFunctionName on InAsset, found by its event name only (no GUID), passing InArguments. */
+FUAFPropertyBinding MakeFunctionBinding(FName InFunctionName, const UUAFRigVMAsset* InAsset, TArray<FUAFFunctionArgument> InArguments = {})
+{
+	return MakeFunctionBinding(FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset), MoveTemp(InArguments));
+}
+
+/** An argument holding InBindable for the function input called InName. */
+template<typename BindableType>
+FUAFFunctionArgument MakeArgument(FName InName, const BindableType& InBindable)
+{
+	// Names the concrete type, because Make(InBindable) can pick its variadic overload and construct the base type.
+	return FUAFFunctionArgument(InName, TInstancedStruct<FBindableValueBase>::Make<BindableType>(InBindable));
+}
+
+/** Builds a function reference that is not None, for tests that never call it. */
+FAnimNextFunctionReference MakeUncalledFunctionReference()
+{
+	FRigVMGraphFunctionHeader Header;
+	Header.Name = TEXT("UncalledFunction");
+	Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+	return FAnimNextFunctionReference::FromHeader(Header, nullptr);
+}
+
+/** Creates an asset holding a public function MeetsLOD(LODThreshold) that returns whether the int32 LODThreshold is greater than 4. */
+UUAFSystem* CreateAssetWithMeetsLODFunction()
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+
+	URigVMLibraryNode* FunctionNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("MeetsLOD"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
+		TEXT("LODThreshold"), TEXT("int32"), NAME_None, TEXT("3"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
+		TEXT("ReturnValue"), TEXT("bool"), NAME_None, TEXT("true"));
+
+	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMUnitNode* Compare = Controller->AddUnitNode(FRigVMFunction_MathIntGreater::StaticStruct());
+	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("LODThreshold")), Compare->FindPin(TEXT("A")));
+	Controller->SetPinDefaultValue(Compare->FindPin(TEXT("B"))->GetPinPath(), TEXT("4"));
+	Controller->AddLink(Compare->FindPin(TEXT("Result")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
+
+	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("MeetsLOD"));
+	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	return Asset;
+}
+
+/** Creates an asset holding a public function Identity(Input) that returns Input, which is of InCPPType and, for a struct, enum or object type, of InTypeObject. */
+UUAFSystem* CreateAssetWithIdentityFunction(const FString& InCPPType, const FString& InDefaultValue, const UObject* InTypeObject = nullptr)
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+
+	const FName TypePath = InTypeObject != nullptr ? FName(InTypeObject->GetPathName()) : NAME_None;
+	URigVMLibraryNode* FunctionNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("Identity"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
+		TEXT("Input"), InCPPType, TypePath, InDefaultValue);
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
+		TEXT("ReturnValue"), InCPPType, TypePath, InDefaultValue);
+
+	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Input")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
+
+	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("Identity"));
+	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	return Asset;
+}
+
+/**
+ * Creates an asset holding a public function GetInput(First, Second) that returns Second.
+ * Both inputs are int32.
+ * ReturnValue is declared between the inputs, so code that assumes the only output is the first or last argument fails.
+ */
+UUAFSystem* CreateAssetWithTwoInputFunction()
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+
+	URigVMLibraryNode* FunctionNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("GetInput"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
+		TEXT("First"), TEXT("int32"), NAME_None, TEXT("3"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
+		TEXT("ReturnValue"), TEXT("int32"), NAME_None, TEXT("0"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
+		TEXT("Second"), TEXT("int32"), NAME_None, TEXT("5"));
+
+	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Second")), FunctionNode->GetReturnNode()->FindPin(TEXT("ReturnValue")));
+
+	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetInput"));
+	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	return Asset;
+}
+
+/**
+ * Creates an asset holding a public function StoreInput(Input) that writes the int32 Input into the int32 variable Stored, which starts at -1.
+ * StoreInput has no outputs, so running it is only visible through Stored.
+ * Returns null when the function's graph can't be built.
+ */
+UUAFSystem* CreateAssetWithStoreInputFunction()
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+	UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<int32>(), TEXT("Stored"), TEXT("-1"));
+
+	URigVMLibraryNode* FunctionNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("StoreInput"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Input,
+		TEXT("Input"), TEXT("int32"), NAME_None, TEXT("3"));
+
+	URigVMController* Controller = UUAFTestBlueprintLibrary::GetController(Asset, FunctionNode->GetContainedGraph());
+	URigVMVariableNode* SetStored = Controller->AddVariableNode(TEXT("Stored"), TEXT("int32"), nullptr, /*bIsGetter=*/ false, FString(), FVector2D::ZeroVector, FString(), /*bSetupUndoRedo=*/ false);
+	const FString ExecuteContextName = FRigVMStruct::ExecuteContextName.ToString();
+	URigVMPin* EntryExecute = FunctionNode->GetEntryNode()->FindPin(ExecuteContextName);
+	URigVMPin* ReturnExecute = FunctionNode->GetReturnNode()->FindPin(ExecuteContextName);
+	if (SetStored == nullptr || EntryExecute == nullptr || ReturnExecute == nullptr)
+	{
+		return nullptr;
+	}
+
+	Controller->AddLink(EntryExecute, SetStored->FindPin(ExecuteContextName));
+	Controller->AddLink(SetStored->FindPin(ExecuteContextName), ReturnExecute);
+	Controller->AddLink(FunctionNode->GetEntryNode()->FindPin(TEXT("Input")), SetStored->FindPin(TEXT("Value")));
+
+	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("StoreInput"));
+	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	return Asset;
+}
+
+/** Creates an asset holding a public function GetPair() with the two int32 outputs First and Second. */
+UUAFSystem* CreateAssetWithTwoOutputFunction()
+{
+	UUAFSystem* Asset = CreateEmptySystemAsset();
+
+	URigVMLibraryNode* FunctionNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("GetPair"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
+		TEXT("First"), TEXT("int32"), NAME_None, TEXT("1"));
+	UAFTestsUtilities::AddPin(Asset, FunctionNode, ERigVMPinDirection::Output,
+		TEXT("Second"), TEXT("int32"), NAME_None, TEXT("2"));
+
+	UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetPair"));
+	UUAFTestBlueprintLibrary::RecompileVM(Asset);
+	return Asset;
 }
 
 /** Creates a binding using GUID + EventName (rename-robust). */
 FUAFPropertyBinding MakeFunctionBindingWithGuid(FName InFunctionName, const UUAFRigVMAsset* InAsset)
 {
-	FUAFPropertyBinding Binding;
-	Binding.SourceType = EUAFBindingSourceType::Function;
-
 	FGuid FunctionGuid = UUAFTestBlueprintLibrary::GetFunctionGuid(InAsset, InFunctionName);
 
 	// Build the reference with GUID via a temporary header
 	FRigVMGraphFunctionHeader TempHeader;
 	TempHeader.Name = InFunctionName;
 	TempHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FunctionGuid);
-	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(TempHeader, InAsset));
-
-	return Binding;
+	return MakeFunctionBinding(FAnimNextFunctionReference::FromHeader(TempHeader, InAsset));
 }
 
 /** Builds a minimal FRigVMGraphFunctionHeader with a single output argument of the given type. */
@@ -156,6 +308,22 @@ FRigVMGraphFunctionHeader ResolveHeaderByName(FName InFunctionName, const UUAFRi
 	return UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(NameReference);
 }
 
+/** Reports the objects held by Value to the garbage collector through native reference collection only. */
+struct FBindableReferenceOwner : FGCObject
+{
+	FInstancedStruct Value;
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+		Value.AddStructReferencedObjects(Collector);
+	}
+
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("FBindableReferenceOwner");
+	}
+};
+
 /** Builds a reference stamped with the legacy variant Guid, as FromHeader did before UE-387884 was fixed. */
 FAnimNextFunctionReference MakeStaleVariantGuidReference(const FRigVMGraphFunctionHeader& InHeader, const UUAFRigVMAsset* InAsset)
 {
@@ -177,10 +345,7 @@ const FName BitfieldBoolVariableName(TEXT("BitfieldBools"));
 /** Creates an asset hosting one FUAFBitfieldBoolTestStruct variable. */
 UUAFSystem* CreateAssetWithBitfieldBoolVariable()
 {
-	UUAFSystem* Asset = CastChecked<UUAFSystem>(
-		UAFTestsUtilities::CreateFactoryObject(
-			NewObject<UUAFSystemFactory>(GetTransientPackage()),
-			UUAFSystem::StaticClass()));
+	UUAFSystem* Asset = CreateEmptySystemAsset();
 	UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<FUAFBitfieldBoolTestStruct>(), BitfieldBoolVariableName.ToString());
 	UUAFTestBlueprintLibrary::RecompileVM(Asset);
 	return Asset;
@@ -231,10 +396,7 @@ uint8 ResolveBitfieldBoolRaw(FUAFAssetInstance& InInstance, const UUAFRigVMAsset
 /** Creates an asset hosting one variable of InType, recompiled so instances pick it up. */
 UUAFSystem* CreateAssetWithVariable(const FAnimNextParamType& InType, FName InName)
 {
-	UUAFSystem* Asset = CastChecked<UUAFSystem>(
-		UAFTestsUtilities::CreateFactoryObject(
-			NewObject<UUAFSystemFactory>(GetTransientPackage()),
-			UUAFSystem::StaticClass()));
+	UUAFSystem* Asset = CreateEmptySystemAsset();
 	UAFTestsUtilities::AddVariable(Asset, InType, InName.ToString());
 	UUAFTestBlueprintLibrary::RecompileVM(Asset);
 	return Asset;
@@ -792,14 +954,692 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 			});
 	}
 
+	TEST_METHOD(FunctionArguments_LiteralArgument_Dispatches)
+	{
+		TestCommandBuilder.Do(TEXT("A constant argument reaches the function"), [this]()
+		{
+			// MeetsLOD returns whether LODThreshold is greater than 4
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableBool Field;
+			Field.SetConstantValue(false);
+			Field.SetBinding(MakeFunctionBinding("MeetsLOD", Asset, { MakeArgument("LODThreshold", FBindableInt32(7)) }));
+			ASSERT_THAT(IsTrue(Field.GetValue(&Instance)));
+
+			Field.SetConstantValue(true);
+			Field.SetBinding(MakeFunctionBinding("MeetsLOD", Asset, { MakeArgument("LODThreshold", FBindableInt32(2)) }));
+			ASSERT_THAT(IsFalse(Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_BoundArgument_Dispatches)
+	{
+		TestCommandBuilder.Do(TEXT("An argument bound to another function resolves before the outer call"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithMeetsLODFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			URigVMLibraryNode* ThresholdNode = UAFTestsUtilities::AddFunctionNode(Asset, TEXT("GetThreshold"));
+			UAFTestsUtilities::AddPin(Asset, ThresholdNode, ERigVMPinDirection::Output,
+				TEXT("ReturnValue"), TEXT("int32"), NAME_None, TEXT("5"));
+			UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Asset, TEXT("GetThreshold"));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableInt32 Threshold(0);
+			Threshold.SetBinding(MakeFunctionBinding("GetThreshold", Asset));
+
+			FBindableBool Field;
+			Field.SetConstantValue(false);
+			Field.SetBinding(MakeFunctionBinding("MeetsLOD", Asset, { MakeArgument("LODThreshold", Threshold) }));
+			ASSERT_THAT(IsTrue(Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_MatchInputsByName)
+	{
+		TestCommandBuilder.Do(TEXT("Arguments reach the input with their name, whatever order the call lists them in"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableInt32 Field(-1);
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Second", FBindableInt32(11)) }));
+			ASSERT_THAT(AreEqual(11, Field.GetValue(&Instance)));
+
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("Second", FBindableInt32(11)), MakeArgument("First", FBindableInt32(7)) }));
+			ASSERT_THAT(AreEqual(11, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_NestedCallKeepsOuterInputs)
+	{
+		TestCommandBuilder.Do(TEXT("An argument that calls the same function does not change the inputs the outer call has already resolved"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableInt32 Inner(-1);
+			Inner.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(0)), MakeArgument("Second", FBindableInt32(100)) }));
+
+			// Second is resolved first, then resolving First calls GetInput again, which writes 100 into the storage of Second
+			FBindableInt32 Field(-1);
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("Second", FBindableInt32(7)), MakeArgument("First", Inner) }));
+			ASSERT_THAT(AreEqual(7, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_MismatchedArguments_FallBackToConstant)
+	{
+		TestCommandBuilder.Do(TEXT("A call whose arguments don't match the function's inputs fails and reports why"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableInt32 Field(-1);
+
+			// A binding made before the function had inputs passes none
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset));
+			TestRunner->AddExpectedError(TEXT("'GetInput' declares 2 inputs but 0 were passed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-1, Field.GetValue(&Instance)));
+
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("Second", FBindableInt32(11)) }));
+			TestRunner->AddExpectedError(TEXT("'GetInput' declares 2 inputs but 1 were passed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-1, Field.GetValue(&Instance)));
+
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("Third", FBindableInt32(11)) }));
+			TestRunner->AddExpectedError(TEXT("'GetInput.Third' passed but function declares no such argument"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-1, Field.GetValue(&Instance)));
+
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("First", FBindableInt32(11)) }));
+			TestRunner->AddExpectedError(TEXT("'GetInput.First' passed more than once"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-1, Field.GetValue(&Instance)));
+
+			Field.SetBinding(MakeFunctionBinding("GetInput", Asset, { MakeArgument("First", FBindableInt32(7)), MakeArgument("ReturnValue", FBindableInt32(11)) }));
+			TestRunner->AddExpectedError(TEXT("'GetInput.ReturnValue' passed as input but function declares it as output"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-1, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_VariableArgument_ReadsCaller)
+	{
+		TestCommandBuilder.Do(TEXT("An argument bound to a variable reads the calling instance, and falls back to its own constant"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0"));
+			ASSERT_THAT(IsNotNull(Asset));
+			UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<int32>(), TEXT("CallerValue"));
+			UUAFTestBlueprintLibrary::RecompileVM(Asset);
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+			ASSERT_THAT(IsTrue(Instance.SetVariable(FAnimNextVariableReference::FromName("CallerValue", Asset), 42) == EPropertyBagResult::Success));
+
+			FBindableInt32 Argument(19);
+			Argument.SetBinding(MakeVariableSourceBinding(EUAFBindingSourceType::Variable, "CallerValue", Asset));
+			FBindableInt32 Field(-1);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Argument) }));
+			ASSERT_THAT(AreEqual(42, Field.GetValue(&Instance)));
+
+			// A binding with no variable can't resolve
+			Argument.SetBinding(FUAFPropertyBinding());
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Argument) }));
+			ASSERT_THAT(AreEqual(19, Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_NestingPastLimit_FailsEveryCall)
+	{
+		TestCommandBuilder.Do(TEXT("Nesting up to the limit works, and one more call makes the whole evaluation fall back"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("int32"), TEXT("0"));
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableInt32 Value(17);
+			for (int32 Depth = 1; Depth <= FUAFFunctionCall::MaxCallDepth; ++Depth)
+			{
+				FBindableInt32 Outer(-Depth);
+				Outer.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Value) }));
+				Value = MoveTemp(Outer);
+				ASSERT_THAT(AreEqual(17, Value.GetValue(&Instance)));
+			}
+
+			FBindableInt32 TooDeep(-100);
+			TooDeep.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Value) }));
+			TestRunner->AddExpectedError(FString::Printf(TEXT("nests function calls more than %d deep"), FUAFFunctionCall::MaxCallDepth), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(AreEqual(-100, TooDeep.GetValue(&Instance)));
+
+			// The next evaluation starts again from the top
+			ASSERT_THAT(AreEqual(17, Value.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_StructArgument_Dispatches)
+	{
+		TestCommandBuilder.Do(TEXT("A struct argument that owns memory is copied into the function and back out"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("FUAFBindableArgumentTestStruct"), TEXT("()"), FUAFBindableArgumentTestStruct::StaticStruct());
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FUAFBindableArgumentTestStruct Input;
+			Input.Text = TEXT("argument");
+			Input.Number = 23;
+
+			FBindableStruct Field(FUAFBindableArgumentTestStruct::StaticStruct());
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableStruct(Input)) }));
+
+			FUAFBindableArgumentTestStruct Result;
+			Result.Text = TEXT("previous destination");
+			Field.GetValue(&Instance, Result);
+			ASSERT_THAT(AreEqual(FString(TEXT("argument")), Result.Text));
+			ASSERT_THAT(AreEqual(23, Result.Number));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_MismatchedStructArgument_FallsBackToConstant)
+	{
+		TestCommandBuilder.Do(TEXT("A struct argument that isn't of the input's struct type fails the call instead of passing a default value"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("FUAFBindableArgumentTestStruct"), TEXT("()"), FUAFBindableArgumentTestStruct::StaticStruct());
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FUAFBindableArgumentTestStruct Fallback;
+			Fallback.Text = TEXT("fallback");
+			FBindableStruct Field(Fallback);
+
+			TestRunner->AddExpectedError(TEXT("input copy-in failed for 'Identity.Input'"), EAutomationExpectedErrorFlags::Contains, 1);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableStruct(FVector(1.0, 2.0, 3.0))) }));
+			FUAFBindableArgumentTestStruct Result;
+			Field.GetValue(&Instance, Result);
+			ASSERT_THAT(AreEqual(FString(TEXT("fallback")), Result.Text));
+
+			// An argument with no struct type can't show that it matches the input
+			TestRunner->AddExpectedError(TEXT("argument 'Input' has no struct type"), EAutomationExpectedErrorFlags::Contains, 1);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableStruct()) }));
+			Result.Text = TEXT("previous destination");
+			Field.GetValue(&Instance, Result);
+			ASSERT_THAT(AreEqual(FString(TEXT("fallback")), Result.Text));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_StructArgument_ReachesABaseInput)
+	{
+		TestCommandBuilder.Do(TEXT("A struct argument reaches an input of its base struct, and an argument of a base struct doesn't reach an input of a derived struct"), [this]()
+		{
+			// The derived struct is larger than its base, so copying it whole into the base would write past the end
+			UScriptStruct* BaseStruct = FUAFArrayBindingSourceStruct::StaticStruct();
+			UUAFSystem* BaseAsset = CreateAssetWithIdentityFunction(BaseStruct->GetStructCPPName(), TEXT("()"), BaseStruct);
+			ASSERT_THAT(IsNotNull(BaseAsset));
+
+			FUAFAssetInstance BaseInstance;
+			FFixture::InitInstanceFromAsset(BaseInstance, BaseAsset);
+
+			FUAFDerivedArrayBindingSourceStruct Derived;
+			Derived.Floats = { 1.f, 2.f };
+			Derived.ExtraFloats = { 3.f };
+			FBindableStruct BaseField(BaseStruct);
+			BaseField.SetBinding(MakeFunctionBinding("Identity", BaseAsset, { MakeArgument("Input", FBindableStruct(Derived)) }));
+
+			FUAFArrayBindingSourceStruct BaseResult;
+			BaseField.GetValue(&BaseInstance, BaseResult);
+			ASSERT_THAT(IsTrue(BaseResult.Floats == TArray<float>{ 1.f, 2.f }));
+
+			UScriptStruct* DerivedStruct = FUAFDerivedArrayBindingSourceStruct::StaticStruct();
+			UUAFSystem* DerivedAsset = CreateAssetWithIdentityFunction(DerivedStruct->GetStructCPPName(), TEXT("()"), DerivedStruct);
+			ASSERT_THAT(IsNotNull(DerivedAsset));
+
+			FUAFAssetInstance DerivedInstance;
+			FFixture::InitInstanceFromAsset(DerivedInstance, DerivedAsset);
+
+			FUAFArrayBindingSourceStruct Base;
+			Base.Floats = { 1.f, 2.f };
+			FUAFDerivedArrayBindingSourceStruct Fallback;
+			Fallback.Floats = { 99.f };
+			FBindableStruct DerivedField(Fallback);
+			DerivedField.SetBinding(MakeFunctionBinding("Identity", DerivedAsset, { MakeArgument("Input", FBindableStruct(Base)) }));
+
+			TestRunner->AddExpectedError(TEXT("input copy-in failed for 'Identity.Input'"), EAutomationExpectedErrorFlags::Contains, 1);
+			FUAFDerivedArrayBindingSourceStruct DerivedResult;
+			DerivedField.GetValue(&DerivedInstance, DerivedResult);
+			ASSERT_THAT(IsTrue(DerivedResult.Floats == TArray<float>{ 99.f }));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_StructArgument_DestroysItsScratchValue)
+	{
+		TestCommandBuilder.Do(TEXT("A struct argument's scratch value is destroyed after every call"), [this]()
+		{
+			UScriptStruct* Struct = FUAFLiveCountTestStruct::StaticStruct();
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(Struct->GetStructCPPName(), TEXT("()"), Struct);
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FUAFLiveCountTestStruct Input;
+			Input.Value = 7;
+			FBindableStruct Field(Struct);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableStruct(Input)) }));
+
+			// The first call may set up memory that lives on, so only a later call is counted
+			FUAFLiveCountTestStruct Result;
+			Field.GetValue(&Instance, Result);
+			const int32 NumLiveBefore = FUAFLiveCountTestStruct::NumLive;
+			Field.GetValue(&Instance, Result);
+			ASSERT_THAT(AreEqual(NumLiveBefore, FUAFLiveCountTestStruct::NumLive));
+			ASSERT_THAT(AreEqual(7, Result.Value));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_NumericArgument_Converts)
+	{
+		TestCommandBuilder.Do(TEXT("A numeric argument converts to the input's numeric type, as a variable's value would"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("float"), TEXT("0.0"));
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableFloat Field(-1.0f);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableInt32(3)) }));
+			ASSERT_THAT(IsNear(Field.GetValue(&Instance), 3.0f, UE_KINDA_SMALL_NUMBER));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_ObjectArgument_ChecksTheObjectsClass)
+	{
+		TestCommandBuilder.Do(TEXT("An object argument reaches an input of a derived class when the object it references is of that class"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("TObjectPtr<UUAFSystem>"), FString(), UUAFSystem::StaticClass());
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			// FBindableObject holds a plain UObject, so passing it to a UUAFSystem input is a downcast
+			UUAFSystem* System = GetMutableDefault<UUAFSystem>();
+			FBindableObject Field;
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableObject(System)) }));
+			ASSERT_THAT(IsTrue(Field.GetValue(&Instance) == System));
+
+			TestRunner->AddExpectedError(TEXT("can't convert to"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestRunner->AddExpectedError(TEXT("input copy-in failed for 'Identity.Input'"), EAutomationExpectedErrorFlags::Contains, 1);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableObject(GetTransientPackage())) }));
+			ASSERT_THAT(IsNull(Field.GetValue(&Instance)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_EnumArgument_MatchesItsEnum)
+	{
+		TestCommandBuilder.Do(TEXT("An enum argument reaches an input of its own enum, and an argument of another enum doesn't"), [this]()
+		{
+			const UEnum* Enum = StaticEnum<EAnimNextModuleInitMethod>();
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(RigVMTypeUtils::CPPTypeFromEnum(Enum), TEXT("None"), Enum);
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableEnum Field(EAnimNextModuleInitMethod::None);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableEnum(EAnimNextModuleInitMethod::InitializeAndRun)) }));
+			ASSERT_THAT(IsTrue(Field.GetValue<EAnimNextModuleInitMethod>(&Instance) == EAnimNextModuleInitMethod::InitializeAndRun));
+
+			TestRunner->AddExpectedError(TEXT("input copy-in failed for 'Identity.Input'"), EAutomationExpectedErrorFlags::Contains, 1);
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableEnum(ERigVMPinDirection::Output)) }));
+			ASSERT_THAT(IsTrue(Field.GetValue<EAnimNextModuleInitMethod>(&Instance) == EAnimNextModuleInitMethod::None));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_ContainerArgument_Converts)
+	{
+		TestCommandBuilder.Do(TEXT("A container argument converts to the input's container type, as a variable's value would"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("TArray<double>"), TEXT("()"));
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FBindableContainer Argument = FBindableContainer::Make<TArray<float>>();
+			Argument.SetConstantValue(TArray<float>{ 1.0f, 2.0f });
+
+			FBindableContainer Field = FBindableContainer::Make<TArray<double>>();
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Argument) }));
+			ASSERT_THAT(IsTrue(Field.GetValue<TArray<double>>(&Instance) == TArray<double>{ 1.0, 2.0 }));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_NestedStructCallKeepsInnerResult)
+	{
+		TestCommandBuilder.Do(TEXT("A struct argument that calls the same function passes the inner result to the outer call"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("FUAFBindableArgumentTestStruct"), TEXT("()"), FUAFBindableArgumentTestStruct::StaticStruct());
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			FUAFBindableArgumentTestStruct InnerInput;
+			InnerInput.Text = TEXT("inner input");
+			InnerInput.Number = 41;
+
+			FUAFBindableArgumentTestStruct MiddleFallback;
+			MiddleFallback.Text = TEXT("middle fallback");
+			FBindableStruct Middle(MiddleFallback);
+			Middle.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", FBindableStruct(InnerInput)) }));
+
+			FBindableStruct Field(FUAFBindableArgumentTestStruct::StaticStruct());
+			Field.SetBinding(MakeFunctionBinding("Identity", Asset, { MakeArgument("Input", Middle) }));
+
+			FUAFBindableArgumentTestStruct Result;
+			Field.GetValue(&Instance, Result);
+			ASSERT_THAT(AreEqual(FString(TEXT("inner input")), Result.Text));
+			ASSERT_THAT(AreEqual(41, Result.Number));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_SurviveTextAndBinaryRoundTrip)
+	{
+		TestCommandBuilder.Do(TEXT("Nested arguments survive text export and import, and binary serialization"), [this]()
+		{
+			const FAnimNextFunctionReference Reference = MakeUncalledFunctionReference();
+
+			// A name holding struct text and quotes, so the import must not end the nested value early
+			const FBindableName Label(FName(TEXT("quoted \"(__Binding=())\" value")));
+			FBindableInt32 Nested(5);
+			Nested.SetBinding(MakeFunctionBinding(Reference, { MakeArgument("Label", Label) }));
+
+			FBindableBool Source;
+			Source.SetBinding(MakeFunctionBinding(Reference, { MakeArgument("Nested", Nested), MakeArgument("Number", FBindableInt32(37)) }));
+
+			// Proves that the comparisons below can see an argument's value
+			FBindableBool Different;
+			Different.SetBinding(MakeFunctionBinding(Reference, { MakeArgument("Nested", Nested), MakeArgument("Number", FBindableInt32(99)) }));
+			ASSERT_THAT(IsFalse(FBindableBool::StaticStruct()->CompareScriptStruct(&Source, &Different, PPF_None)));
+
+			// Passing the value as its own defaults exports every member
+			FString Text;
+			FBindableBool::StaticStruct()->ExportText(Text, &Source, &Source, nullptr, PPF_None, nullptr);
+			Text += TEXT(",Sibling=(ConstantValue=True)");
+			FBindableBool Imported;
+			const TCHAR* End = FBindableBool::StaticStruct()->ImportText(*Text, &Imported, nullptr, PPF_None, GLog, TEXT("FBindableBool"));
+			ASSERT_THAT(IsNotNull(End));
+			ASSERT_THAT(IsTrue(FString(End).StartsWith(TEXT(",Sibling="))));
+			ASSERT_THAT(IsTrue(FBindableBool::StaticStruct()->CompareScriptStruct(&Source, &Imported, PPF_None)));
+
+			TArray<uint8> Bytes;
+			FMemoryWriter MemoryWriter(Bytes);
+			FObjectAndNameAsStringProxyArchive Writer(MemoryWriter, false);
+			FBindableBool::StaticStruct()->SerializeItem(Writer, &Source, nullptr);
+
+			FBindableBool Loaded;
+			FMemoryReader MemoryReader(Bytes);
+			FObjectAndNameAsStringProxyArchive Reader(MemoryReader, false);
+			FBindableBool::StaticStruct()->SerializeItem(Reader, &Loaded, nullptr);
+			ASSERT_THAT(IsTrue(FBindableBool::StaticStruct()->CompareScriptStruct(&Source, &Loaded, PPF_None)));
+		});
+	}
+
+	TEST_METHOD(FunctionArguments_GCKeepsNestedObjectAlive)
+	{
+		TestCommandBuilder.Do(TEXT("Reference collection reaches an object held only by a nested argument"), [this]()
+		{
+			const FAnimNextFunctionReference Reference = MakeUncalledFunctionReference();
+			TWeakObjectPtr<UObject> WeakObject;
+			FBindableReferenceOwner Owner;
+			{
+				UObject* Object = NewObject<UUAFTestFunctionReferenceHolder>();
+				WeakObject = Object;
+
+				FBindableInt32 Nested;
+				Nested.SetBinding(MakeFunctionBinding(Reference, { MakeArgument("Object", FBindableObject(Object)) }));
+
+				FBindableBool Root;
+				Root.SetBinding(MakeFunctionBinding(Reference, { MakeArgument("Nested", Nested) }));
+				Owner.Value.InitializeAs<FBindableBool>(MoveTemp(Root));
+			}
+
+			CollectGarbage(RF_NoFlags);
+			ASSERT_THAT(IsTrue(WeakObject.IsValid()));
+
+			Owner.Value.Reset();
+			CollectGarbage(RF_NoFlags);
+			ASSERT_THAT(IsFalse(WeakObject.IsValid()));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_NamedArgumentsFromPropertyBag_Dispatch)
+	{
+		TestCommandBuilder.Do(TEXT("A call with inputs and outputs from a property bag, as a StateTree task makes, matches them by name"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			// Declared out of order, because only the names connect the bag to the function
+			FInstancedPropertyBag Parameters;
+			Parameters.AddProperties({
+				FPropertyBagPropertyDesc("ReturnValue", EPropertyBagContainerType::None, EPropertyBagPropertyType::Int32, nullptr, CPF_OutParm),
+				FPropertyBagPropertyDesc("Second", EPropertyBagPropertyType::Int32),
+				FPropertyBagPropertyDesc("First", EPropertyBagPropertyType::Int32) });
+			Parameters.SetValueInt32("First", 7);
+			Parameters.SetValueInt32("Second", 11);
+
+			TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Inputs;
+			TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Outputs;
+			ASSERT_THAT(IsTrue(UE::UAF::FFunctionArg::BuildFromBag(Parameters, Inputs, Outputs)));
+
+			const FAnimNextFunctionReference Function = MakeFunctionBinding("GetInput", Asset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& Component = Instance.GetOrAddComponent<FUAFRigVMComponent>();
+			ASSERT_THAT(IsTrue(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, Inputs, Outputs))));
+			ASSERT_THAT(AreEqual(11, Parameters.GetValueInt32("ReturnValue").GetValue()));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_PassingNothing_RunsOnStoredInputs)
+	{
+		TestCommandBuilder.Do(TEXT("A call that passes no inputs and no outputs runs a function that has inputs, with whatever its input storage holds"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithStoreInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			const FAnimNextFunctionReference Function = MakeFunctionBinding("StoreInput", Asset).FunctionCall.GetFunction();
+			const FAnimNextVariableReference Stored = FAnimNextVariableReference::FromName("Stored", Asset);
+			FUAFRigVMComponent& Component = Instance.GetOrAddComponent<FUAFRigVMComponent>();
+			int32 StoredValue = 0;
+
+			// Leaves 7 in the input storage
+			int32 InputValue = 7;
+			const UE::UAF::FFunctionArg Input = UE::UAF::FFunctionArg::NamedArgument("Input", &InputValue, sizeof(InputValue));
+			ASSERT_THAT(IsTrue(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, MakeArrayView(&Input, 1), {}))));
+			ASSERT_THAT(IsTrue(Instance.GetVariable(Stored, StoredValue) == EPropertyBagResult::Success));
+			ASSERT_THAT(AreEqual(7, StoredValue));
+
+			// The UAFAnimGraph call function trait makes this call
+			ASSERT_THAT(IsTrue(Instance.SetVariable(Stored, -1) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Component.CallFunction(UE::UAF::FFunctionCall::VoidFunctionCall(Function))));
+			ASSERT_THAT(IsTrue(Instance.GetVariable(Stored, StoredValue) == EPropertyBagResult::Success));
+			ASSERT_THAT(AreEqual(7, StoredValue));
+
+			// The call function node makes this call when it has no arguments
+			ASSERT_THAT(IsTrue(Instance.SetVariable(Stored, -1) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(FUAFFunctionCall(Function).Call(Instance, Component, {})));
+			ASSERT_THAT(IsTrue(Instance.GetVariable(Stored, StoredValue) == EPropertyBagResult::Success));
+			ASSERT_THAT(AreEqual(7, StoredValue));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_MismatchedOutputs_Fail)
+	{
+		TestCommandBuilder.Do(TEXT("A call whose outputs don't match the function's outputs fails and reports why"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithTwoInputFunction();
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			const FAnimNextFunctionReference Function = MakeFunctionBinding("GetInput", Asset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& Component = Instance.GetOrAddComponent<FUAFRigVMComponent>();
+
+			int32 First = 7;
+			int32 Second = 11;
+			const UE::UAF::FFunctionArg Inputs[] = {
+				UE::UAF::FFunctionArg::NamedArgument("First", &First, sizeof(First)),
+				UE::UAF::FFunctionArg::NamedArgument("Second", &Second, sizeof(Second)) };
+			auto CallWithOutputs = [&Component, &Function, &Inputs](TArrayView<UE::UAF::FFunctionArg> InOutputs)
+			{
+				return Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, MakeArrayView(Inputs), InOutputs));
+			};
+
+			int32 Output = -1;
+			UE::UAF::FFunctionArg Unknown = UE::UAF::FFunctionArg::NamedArgument("Missing", &Output, sizeof(Output));
+			TestRunner->AddExpectedError(TEXT("'GetInput.Missing' passed but function declares no such argument"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(CallWithOutputs(MakeArrayView(&Unknown, 1))));
+
+			UE::UAF::FFunctionArg InputAsOutput = UE::UAF::FFunctionArg::NamedArgument("First", &Output, sizeof(Output));
+			TestRunner->AddExpectedError(TEXT("'GetInput.First' passed as output but function declares it as input"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(CallWithOutputs(MakeArrayView(&InputAsOutput, 1))));
+
+			UE::UAF::FFunctionArg Duplicates[] = {
+				UE::UAF::FFunctionArg::NamedArgument("ReturnValue", &Output, sizeof(Output)),
+				UE::UAF::FFunctionArg::NamedArgument("ReturnValue", &Output, sizeof(Output)) };
+			TestRunner->AddExpectedError(TEXT("'GetInput.ReturnValue' passed more than once"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(CallWithOutputs(MakeArrayView(Duplicates))));
+			ASSERT_THAT(AreEqual(-1, Output));
+
+			// An untyped output must be the same size as the function's output
+			uint8 SmallOutput = 0;
+			UE::UAF::FFunctionArg TooSmall = UE::UAF::FFunctionArg::NamedArgument("ReturnValue", &SmallOutput, sizeof(SmallOutput));
+			TestRunner->AddExpectedError(TEXT("can't raw-copy"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestRunner->AddExpectedError(TEXT("output copy-out failed for 'GetInput.ReturnValue'"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(CallWithOutputs(MakeArrayView(&TooSmall, 1))));
+			ASSERT_THAT(IsTrue(SmallOutput == 0));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_SingleOutput_NeedsExactlyOneOutput)
+	{
+		TestCommandBuilder.Do(TEXT("A call that takes the function's only output fails when the function has no outputs or two outputs"), [this]()
+		{
+			int32 Output = -1;
+			UE::UAF::FFunctionArg ReturnValue = UE::UAF::FFunctionArg::ReturnValue(&Output, sizeof(Output));
+
+			// StoreInput has one input and no outputs
+			UUAFSystem* StoreAsset = CreateAssetWithStoreInputFunction();
+			ASSERT_THAT(IsNotNull(StoreAsset));
+
+			FUAFAssetInstance StoreInstance;
+			FFixture::InitInstanceFromAsset(StoreInstance, StoreAsset);
+
+			int32 InputValue = 7;
+			const UE::UAF::FFunctionArg Input = UE::UAF::FFunctionArg::NamedArgument("Input", &InputValue, sizeof(InputValue));
+			const FAnimNextFunctionReference StoreFunction = MakeFunctionBinding("StoreInput", StoreAsset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& StoreComponent = StoreInstance.GetOrAddComponent<FUAFRigVMComponent>();
+			TestRunner->AddExpectedError(TEXT("single-output dispatch into 'StoreInput' expects exactly one output arg"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(StoreComponent.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(StoreFunction, MakeArrayView(&Input, 1), MakeArrayView(&ReturnValue, 1)))));
+
+			// The outputs are matched before the function runs, so Stored keeps its default
+			int32 StoredValue = 0;
+			ASSERT_THAT(IsTrue(StoreInstance.GetVariable(FAnimNextVariableReference::FromName("Stored", StoreAsset), StoredValue) == EPropertyBagResult::Success));
+			ASSERT_THAT(AreEqual(-1, StoredValue));
+
+			// GetPair has two outputs
+			UUAFSystem* PairAsset = CreateAssetWithTwoOutputFunction();
+			ASSERT_THAT(IsNotNull(PairAsset));
+
+			FUAFAssetInstance PairInstance;
+			FFixture::InitInstanceFromAsset(PairInstance, PairAsset);
+
+			const FAnimNextFunctionReference PairFunction = MakeFunctionBinding("GetPair", PairAsset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& PairComponent = PairInstance.GetOrAddComponent<FUAFRigVMComponent>();
+			TestRunner->AddExpectedError(TEXT("single-output dispatch into 'GetPair' expects exactly one output arg"), EAutomationExpectedErrorFlags::Contains, 1);
+			ASSERT_THAT(IsFalse(PairComponent.CallFunction(UE::UAF::FFunctionCall::ReturnValueFunctionCall(PairFunction, ReturnValue))));
+			ASSERT_THAT(AreEqual(-1, Output));
+		});
+	}
+
+	TEST_METHOD(FunctionCall_ObjectOutput_KeepsClassAndSoftRules)
+	{
+		TestCommandBuilder.Do(TEXT("An object value reaches a class parameter only when it is a class of the parameter's meta class, and doesn't reach a soft parameter"), [this]()
+		{
+			UUAFSystem* Asset = CreateAssetWithIdentityFunction(TEXT("TObjectPtr<UObject>"), FString(), UObject::StaticClass());
+			ASSERT_THAT(IsNotNull(Asset));
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Asset);
+
+			const FAnimNextFunctionReference Function = MakeFunctionBinding("Identity", Asset).FunctionCall.GetFunction();
+			FUAFRigVMComponent& Component = Instance.GetOrAddComponent<FUAFRigVMComponent>();
+			TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Inputs;
+			TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Outputs;
+
+			// ReturnValue holds a class of UUAFSystem, as a StateTree parameter can
+			FInstancedPropertyBag Parameters;
+			Parameters.AddProperties({
+				FPropertyBagPropertyDesc("Input", EPropertyBagPropertyType::Object, UObject::StaticClass()),
+				FPropertyBagPropertyDesc("ReturnValue", EPropertyBagContainerType::None, EPropertyBagPropertyType::Class, UUAFSystem::StaticClass(), CPF_OutParm) });
+			ASSERT_THAT(IsTrue(UE::UAF::FFunctionArg::BuildFromBag(Parameters, Inputs, Outputs)));
+
+			Parameters.SetValueObject("Input", UUAFSystem::StaticClass());
+			ASSERT_THAT(IsTrue(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, Inputs, Outputs))));
+			ASSERT_THAT(IsTrue(Parameters.GetValueClass("ReturnValue").GetValue() == UUAFSystem::StaticClass()));
+
+			// UObject's class is a class, but not a class of UUAFSystem, so ReturnValue keeps the class from the call above
+			// Each of this and the soft case below logs one conversion warning and one copy-out error
+			Parameters.SetValueObject("Input", UObject::StaticClass());
+			TestRunner->AddExpectedError(TEXT("can't convert to"), EAutomationExpectedErrorFlags::Contains, 2);
+			TestRunner->AddExpectedError(TEXT("output copy-out failed for 'Identity.ReturnValue'"), EAutomationExpectedErrorFlags::Contains, 2);
+			ASSERT_THAT(IsFalse(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, Inputs, Outputs))));
+			ASSERT_THAT(IsTrue(Parameters.GetValueClass("ReturnValue").GetValue() == UUAFSystem::StaticClass()));
+
+			// A soft parameter only takes a soft value, as a soft variable does
+			FInstancedPropertyBag SoftParameters;
+			SoftParameters.AddProperties({
+				FPropertyBagPropertyDesc("Input", EPropertyBagPropertyType::Object, UObject::StaticClass()),
+				FPropertyBagPropertyDesc("ReturnValue", EPropertyBagContainerType::None, EPropertyBagPropertyType::SoftObject, UObject::StaticClass(), CPF_OutParm) });
+			ASSERT_THAT(IsTrue(UE::UAF::FFunctionArg::BuildFromBag(SoftParameters, Inputs, Outputs)));
+
+			SoftParameters.SetValueObject("Input", GetTransientPackage());
+			ASSERT_THAT(IsFalse(Component.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(Function, Inputs, Outputs))));
+			ASSERT_THAT(IsTrue(SoftParameters.GetValueSoftPath("ReturnValue").GetValue().IsNull()));
+		});
+	}
+
 	TEST_METHOD(FunctionCall_LoadsOldReferenceText)
 	{
 		TestCommandBuilder.Do(TEXT("A function reference saved as text before it became a function call loads into the call"), [this]()
 		{
-			FRigVMGraphFunctionHeader Header;
-			Header.Name = TEXT("OldFunction");
-			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
-			const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+			const FAnimNextFunctionReference Reference = MakeUncalledFunctionReference();
 
 			FString ReferenceText;
 			FAnimNextFunctionReference::StaticStruct()->ExportText(ReferenceText, &Reference, nullptr, nullptr, PPF_None, nullptr);
@@ -816,12 +1656,8 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 	{
 		TestCommandBuilder.Do(TEXT("A function reference saved as tagged data before it became a function call loads into the call"), [this]()
 		{
-			FRigVMGraphFunctionHeader Header;
-			Header.Name = TEXT("OldFunction");
-			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
-
 			FUAFLegacyFunctionBindingTestStruct Legacy;
-			Legacy.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+			Legacy.SourceFunction = MakeUncalledFunctionReference();
 			Legacy.SourceType = EUAFBindingSourceType::Function;
 
 			TArray<uint8> Bytes;
@@ -844,10 +1680,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 	{
 		TestCommandBuilder.Do(TEXT("A function binding saved in a bindable's legacy __Binding text loads into the call"), [this]()
 		{
-			FRigVMGraphFunctionHeader Header;
-			Header.Name = TEXT("OldFunction");
-			Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
-			const FAnimNextFunctionReference Reference = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+			const FAnimNextFunctionReference Reference = MakeUncalledFunctionReference();
 
 			FString ReferenceText;
 			FAnimNextFunctionReference::StaticStruct()->ExportText(ReferenceText, &Reference, nullptr, nullptr, PPF_None, nullptr);

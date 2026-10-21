@@ -7,7 +7,7 @@
 #include "AnimNextFunctionReference.generated.h"
 
 /**
- * A reference to a specific parameterless RigVM function on a UUAFRigVMAsset.
+ * A reference to a specific RigVM function on a UUAFRigVMAsset.
  *
  * Analogous to FAnimNextVariableReference but for functions instead of variables.
  * Stores the mangled event name used for VM execution and the owning asset for
