@@ -952,7 +952,7 @@ int FPyWrapperStruct::Setter_Impl(FPyWrapperStruct* InSelf, PyObject* InValue, v
 
 #if WITH_EDITOR
 	// When editor property access is enforced, 'foo.bar = 5' behaves as 'foo.set_editor_property("bar", 5)'
-	if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	if (PyUtil::ShouldEnforceEditorPropertyAccess())
 	{
 		return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData(), EPropertyAccessChangeNotifyMode::Default, PropertyAccessUtil::EditorReadOnlyFlags);
 	}

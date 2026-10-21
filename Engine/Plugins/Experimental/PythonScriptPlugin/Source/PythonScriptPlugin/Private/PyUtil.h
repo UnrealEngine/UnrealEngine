@@ -523,6 +523,12 @@ namespace PyUtil
 	bool IsWrappedValueMemoryValid(PyObject* InPyObj);
 
 	/**
+	 * Whether the property editor's edit gates apply to the running Python code: the Editor.Scripting.EnforceEditorPropertyAccess
+	 * CVar, unless the running context is inside an unreal.LegacyPropertyAccess scope. Must be called with the GIL held.
+	 */
+	bool ShouldEnforceEditorPropertyAccess();
+
+	/**
 	 * Validate that the given property can be read from the given struct, using the same gate as GetPropertyValue but without getting the value (will set an error state on failure).
 	 */
 	bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt);

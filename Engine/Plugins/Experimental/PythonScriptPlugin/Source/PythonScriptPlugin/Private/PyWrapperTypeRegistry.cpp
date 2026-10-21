@@ -4427,6 +4427,12 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 				bWriteDefaultInit = false;
 				bHasExportedClassData = true;
 			}
+			else if (PyType == &PyLegacyPropertyAccessType) // Type defined in PyEditor.cpp
+			{
+				ExportNoBodyMethod(TEXT("def __init__(self) -> None:"));
+				bWriteDefaultInit = false;
+				bHasExportedClassData = true;
+			}
 			else if (PyType == &PyActorIteratorType || PyType == &PySelectedActorIteratorType) // Type defined in PyEngine.cpp
 			{
 				// WARNING: Parameter names must match the ones from PyEngine.cpp to allow named parameters.

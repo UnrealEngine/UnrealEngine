@@ -589,7 +589,7 @@ int FPyWrapperObject::Setter_Impl(FPyWrapperObject* InSelf, PyObject* InValue, v
 	// When editor property access is enforced, 'foo.bar = 5' behaves as 'foo.set_editor_property("bar", 5)'. That writes the
 	// property directly, as the property editor does, so a setter function of the property is not called (an accessor that
 	// has a setter function but no property has nothing to write, so still calls it).
-	if (Closure->Prop.Prop && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	if (Closure->Prop.Prop && PyUtil::ShouldEnforceEditorPropertyAccess())
 	{
 		return SetEditorPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData(), EPropertyAccessChangeNotifyMode::Default);
 	}

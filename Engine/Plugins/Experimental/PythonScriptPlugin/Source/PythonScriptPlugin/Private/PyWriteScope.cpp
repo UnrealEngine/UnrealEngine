@@ -121,7 +121,7 @@ FWriteScope::FWriteScope(const UStruct* InOwnerStruct, const void* InOwnerData, 
 	// A value under construction has no editable identity yet: its EditConditions read from
 	// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
 	// dict into a struct whose members are all guarded by bOverride_ flags.
-	if (InWriteKind == EPropertyWriteKind::Edit && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	if (InWriteKind == EPropertyWriteKind::Edit && ShouldEnforceEditorPropertyAccess())
 	{
 		UE::PropertyEditor::FCanSetPropertyContext AccessContext;
 		AccessContext.Property = InProp;
@@ -155,7 +155,7 @@ FWriteScope::FWriteScope(const FPyWrapperOwnerContext& InContainerOwner, const E
 {
 #if WITH_EDITOR
 	PyObject* OwnerPyObject = InContainerOwner.GetOwnerObject();
-	if (!Property || !OwnerPyObject || !UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	if (!Property || !OwnerPyObject || !ShouldEnforceEditorPropertyAccess())
 	{
 		return;
 	}

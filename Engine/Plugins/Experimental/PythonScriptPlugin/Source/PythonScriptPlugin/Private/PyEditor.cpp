@@ -144,8 +144,113 @@ PyTypeObject InitializePyScopedEditorTransactionType()
 
 PyTypeObject PyScopedEditorTransactionType = InitializePyScopedEditorTransactionType();
 
+namespace
+{
+
+/** Number of LegacyPropertyAccess scopes the running context is inside. A context variable, as each asyncio task has its own context while all share a thread. */
+PyObject* GLegacyPropertyAccessDepthVar = nullptr;
+
+long GetLegacyPropertyAccessDepth()
+{
+	if (!GLegacyPropertyAccessDepthVar)
+	{
+		return 0;
+	}
+
+	PyObject* PyDepth = nullptr;
+	if (PyContextVar_Get(GLegacyPropertyAccessDepthVar, nullptr, &PyDepth) < 0)
+	{
+		PyErr_Clear();
+		return 0;
+	}
+
+	const long Depth = PyDepth ? PyLong_AsLong(PyDepth) : 0;
+	Py_XDECREF(PyDepth);
+	return Depth;
+}
+
+/** Enter (positive) or leave (negative) a scope. Returns false, with a Python error set, on failure. */
+bool AdjustLegacyPropertyAccessDepth(const long InDelta, const TCHAR* InErrorContext)
+{
+	if (!GLegacyPropertyAccessDepthVar)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InErrorContext, TEXT("LegacyPropertyAccess is not available because the editor Python module is not initialized"));
+		return false;
+	}
+
+	// Clamped, as an exit from a different context than the entry (eg, across an async generator) must not go negative
+	const long NewDepth = FMath::Max(0L, GetLegacyPropertyAccessDepth() + InDelta);
+
+	FPyObjectPtr PyNewDepth = FPyObjectPtr::StealReference(PyLong_FromLong(NewDepth));
+	if (!PyNewDepth)
+	{
+		return false;
+	}
+
+	// The depth is adjusted rather than restored from a token, so no per-entry state is kept
+	FPyObjectPtr PyToken = FPyObjectPtr::StealReference(PyContextVar_Set(GLegacyPropertyAccessDepthVar, PyNewDepth));
+	return PyToken.IsValid();
+}
+
+}
+
+PyTypeObject InitializePyLegacyPropertyAccessType()
+{
+	struct FMethods
+	{
+		static PyObject* EnterScope(FPyLegacyPropertyAccess* InSelf)
+		{
+			if (!AdjustLegacyPropertyAccessDepth(1, TEXT("__enter__")))
+			{
+				return nullptr;
+			}
+
+			Py_INCREF(InSelf);
+			return (PyObject*)InSelf;
+		}
+
+		static PyObject* ExitScope(FPyLegacyPropertyAccess* InSelf, PyObject* InArgs, PyObject* InKwds)
+		{
+			if (!AdjustLegacyPropertyAccessDepth(-1, TEXT("__exit__")))
+			{
+				return nullptr;
+			}
+
+			// Never suppresses the exception that is leaving the scope
+			Py_RETURN_NONE;
+		}
+	};
+
+	static PyMethodDef PyMethods[] = {
+		{ "__enter__", PyCFunctionCast(&FMethods::EnterScope), METH_NOARGS, "__enter__(self) -> LegacyPropertyAccess -- enter the scope" },
+		{ "__exit__", PyCFunctionCast(&FMethods::ExitScope), METH_VARARGS | METH_KEYWORDS, "__exit__(self, type: Optional[Type[BaseException]], value: Optional[BaseException], traceback: Optional[TracebackType]) -> bool -- leave the scope (never suppresses the exception)" },
+		{ nullptr, nullptr, 0, nullptr }
+	};
+
+	PyTypeObject PyType = {
+		PyVarObject_HEAD_INIT(nullptr, 0)
+		"LegacyPropertyAccess", /* tp_name */
+		sizeof(FPyLegacyPropertyAccess), /* tp_basicsize */
+	};
+
+	PyType.tp_new = &PyType_GenericNew;
+	PyType.tp_methods = PyMethods;
+
+	PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	PyType.tp_doc = "Scope that restores the legacy property access that Editor.Scripting.EnforceEditorPropertyAccess replaces: edit gates and reference policies are skipped, and attribute assignment calls setters and sends no change notifications. Applies to the asyncio task or thread that enters it (and tasks created within), so it is safe across an await.";
+
+	return PyType;
+}
+
+PyTypeObject PyLegacyPropertyAccessType = InitializePyLegacyPropertyAccessType();
+
 namespace PyEditor
 {
+
+bool IsLegacyPropertyAccessActive()
+{
+	return GetLegacyPropertyAccessDepth() > 0;
+}
 
 static PyObject* GetEngineSubsystem(FPyScopedEditorTransaction* InSelf, PyObject* InArgs)
 {
@@ -220,11 +325,27 @@ void InitializeModule()
 		NativePythonModule.AddType(&PyScopedEditorTransactionType);
 	}
 
+	if (PyType_Ready(&PyLegacyPropertyAccessType) == 0)
+	{
+		NativePythonModule.AddType(&PyLegacyPropertyAccessType);
+	}
+
+	{
+		FPyObjectPtr PyDefaultDepth = FPyObjectPtr::StealReference(PyLong_FromLong(0));
+		GLegacyPropertyAccessDepthVar = PyContextVar_New("unreal_legacy_property_access_depth", PyDefaultDepth);
+		if (!GLegacyPropertyAccessDepthVar)
+		{
+			PyUtil::LogPythonError();
+		}
+	}
+
 	FPyWrapperTypeRegistry::Get().RegisterNativePythonModule(MoveTemp(NativePythonModule));
 }
 
 void ShutdownModule()
 {
+	// Not released: the interpreter that owns it is finalized next
+	GLegacyPropertyAccessDepthVar = nullptr;
 }
 
 }

@@ -50,6 +50,7 @@
 #if WITH_EDITOR
 #include "EditorSubsystem.h"
 #include "PropertyAccessCheck.h"
+#include "PyEditor.h"
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY(LogPython);
@@ -1428,6 +1429,16 @@ void SetPropertyAccessError(const UStruct* InStruct, const FProperty* InProp, co
 
 } // namespace
 
+bool ShouldEnforceEditorPropertyAccess()
+{
+#if WITH_EDITOR
+	// The CVar goes first, so the Python context is only consulted when enforcing
+	return UE::PropertyEditor::ShouldEnforceEditorPropertyAccess() && !PyEditor::IsLegacyPropertyAccessActive();
+#else
+	return false;
+#endif // WITH_EDITOR
+}
+
 bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt)
 {
 	// Signal failure with a reason from SetPropertyAccessError.
@@ -1441,7 +1452,7 @@ bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InPro
 	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
 
 #if WITH_EDITOR
-	if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	if (ShouldEnforceEditorPropertyAccess())
 	{
 		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
 			UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp, bPythonMetaDataOnly);

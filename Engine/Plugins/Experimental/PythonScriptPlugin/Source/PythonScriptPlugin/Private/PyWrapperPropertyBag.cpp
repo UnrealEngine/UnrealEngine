@@ -268,7 +268,7 @@ namespace Private
 #if WITH_EDITOR
 		// The layout is the owner's to decide, but only when asked to enforce the editor's gates, as script that fills in a bag from code is the case FixedLayout exists to allow
 		const FProperty* OwnerProp = InSelf->OwnerContext.GetOwnerProperty();
-		if (OwnerProp && OwnerProp->HasMetaData(TEXT("FixedLayout")) && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+		if (OwnerProp && OwnerProp->HasMetaData(TEXT("FixedLayout")) && PyUtil::ShouldEnforceEditorPropertyAccess())
 		{
 			PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Property '%s' has a fixed layout, so its properties cannot be added, removed or changed"), *OwnerProp->GetName()));
 			return false;
@@ -276,7 +276,7 @@ namespace Private
 #endif
 
 		// A property typed to a class is a use of that class, like a value of it
-		if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+		if (PyUtil::ShouldEnforceEditorPropertyAccess())
 		{
 			for (const FPropertyBagPropertyDesc& Desc : InNewDescs)
 			{

@@ -25,7 +25,9 @@ namespace PyUtil
 	 * value fails its conversion and records the reason here, so the creator reports it instead of a
 	 * generic conversion error. Scopes nest; only armed ones are consulted, innermost first.
 	 *
-	 * This is a compatibility switch, not a security boundary: script can set the CVar.
+	 * Enforcement is decided by PyUtil::ShouldEnforceEditorPropertyAccess, which unreal.LegacyPropertyAccess turns off.
+	 *
+	 * This is a compatibility switch, not a security boundary: script can set the CVar or enter the scope.
 	 */
 	class FWriteScope
 	{
