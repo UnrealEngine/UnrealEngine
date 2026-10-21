@@ -14,6 +14,7 @@
 #include "ShowFlags.h"
 #include "SceneView.h"
 #include "Misc/App.h"
+#include "ObjectTools.h"
 #include "Editor/UnrealEdEngine.h"
 #include "UnrealEdGlobals.h"
 
@@ -54,6 +55,16 @@ namespace EntityPrefabThumbnailRendererLocals
 		}
 
 		return nullptr;
+	}
+
+	// A save keeps the old on-disk thumbnail of an asset it can't render, unless an empty one is cached
+	void EnsureEmptyThumbnail(UObject* Object)
+	{
+		const FObjectThumbnail* ExistingThumbnail = ThumbnailTools::GetThumbnailForObject(Object);
+		if (!ExistingThumbnail || !ExistingThumbnail->IsEmpty())
+		{
+			ThumbnailTools::CacheEmptyThumbnail(Object->GetFullName(), Object->GetOutermost());
+		}
 	}
 }
 
@@ -176,6 +187,11 @@ void UEntityPrefabThumbnailRenderer::PrefabChanged(UEntityPrefab* Prefab)
 				ThumbnailScene->PrefabChanged(Prefab);
 			}
 		}
+	}
+	else
+	{
+		// Nothing to render (e.g. geometry deleted), so don't let a save keep the old stale thumbnail
+		EntityPrefabThumbnailRendererLocals::EnsureEmptyThumbnail(Prefab);
 	}
 }
 
