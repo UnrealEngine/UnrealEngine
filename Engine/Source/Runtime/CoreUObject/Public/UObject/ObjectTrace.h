@@ -32,6 +32,7 @@ enum class EUObjectTraceFlags : uint32
 
 #include "Containers/UnrealString.h"
 #include "Trace/Trace.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
 #include <atomic>
@@ -49,13 +50,15 @@ public:
 	static bool IsCapturingSnapshot() { return bIsCapturingSnapshot; }
 	COREUOBJECT_API static void StartCapturingSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputBeginSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
-	COREUOBJECT_API static void OutputEndSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
+	COREUOBJECT_API static void OutputEndSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None, uint32 MetricsCollectionId = 0);
 	/**
 	 * Traces one object. Objects the engine's object iterators hide (unreachable, pending construction, being
 	 * async loaded) get only the base event, since calling their virtuals or reading their members is not safe.
 	 */
 	COREUOBJECT_API static bool OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputObjectRef(UObjectBase* Referencer, UObjectBase* Object);
+
+	COREUOBJECT_API static FName GetSnapshotMetricsReason();
 
 private:
 	static std::atomic<bool> bIsCapturingSnapshot;

@@ -10,11 +10,15 @@
 #include "HAL/ThreadHeartBeat.h"
 #include "Logging/LogCategory.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "ProfilingDebugging/MetricsTrace.h"
 #include "ProfilingDebugging/StringsTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Serialization/AsyncPackageLoader.h"
 #include "Trace/Config.h"
 #include "Trace/Trace.inl"
 #include "Templates/Casts.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -29,6 +33,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogUObjectTrace, Log, All);
 UE_TRACE_MINIMAL_CHANNEL_DEFINE(CoreUObjectChannel,
 	"Information about the currently loaded UObjects. Used by Object Profiler and Memory Snapshot to explore memory usage.",
 	false)
+
+#if UE_TRACE_METRICS_ENABLED
+// Defined in AsyncPackageLoader.cpp; not declared in a header. Null after ShutdownAsyncThread.
+extern TUniquePtr<IAsyncPackageLoader> GPackageLoader;
+#endif
 
 namespace UE::Trace
 {
@@ -50,6 +59,7 @@ UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, EndSnapshot, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, MetricsCollectionId)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(CoreUObject, ObjectSpec, NoSync)
@@ -150,6 +160,12 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 std::atomic<bool> FUObjectTrace::bIsCapturingSnapshot = false;
 EInternalObjectFlags FUObjectTrace::UnsafeObjectFlags = EInternalObjectFlags::None;
 
+FName FUObjectTrace::GetSnapshotMetricsReason()
+{
+	static const FName Reason(TEXT("MemorySnapshot"));
+	return Reason;
+}
+
 void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 {
 	check(IsInGameThread());
@@ -178,6 +194,12 @@ void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 	const uint64 StartTime = FPlatformTime::Cycles64();
 	bIsCapturingSnapshot = true;
 	OutputBeginSnapshot(Options);
+
+	uint32 MetricsCollectionId = 0;
+#if UE_TRACE_METRICS_ENABLED
+	// Collected before the walk, which allocates while measuring and would otherwise inflate the process figures.
+	MetricsCollectionId = FMetricsTrace::Collect(GetSnapshotMetricsReason(), EMetricsCollectFlags::EnableChannel);
+#endif
 
 	// Objects the engine's iterators hide are not fully constructed, are being written by the loading thread,
 	// or are already dead. They are skipped unless IncludeSkipped asks for them; OutputObjectSpec then limits
@@ -215,7 +237,7 @@ void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 		}
 	}
 
-	OutputEndSnapshot(Options);
+	OutputEndSnapshot(Options, MetricsCollectionId);
 	bIsCapturingSnapshot = false;
 	const uint64 EndTime = FPlatformTime::Cycles64();
 
@@ -252,11 +274,31 @@ void FUObjectTrace::OutputBeginSnapshot(EUObjectTraceFlags Options)
 	;
 }
 
-void FUObjectTrace::OutputEndSnapshot(EUObjectTraceFlags Options)
+void FUObjectTrace::OutputEndSnapshot(EUObjectTraceFlags Options, uint32 MetricsCollectionId)
 {
 	UE_TRACE_MINIMAL_LOG(CoreUObject, EndSnapshot, CoreUObjectChannel)
-		<< EndSnapshot.Cycle(FPlatformTime::Cycles64());
+		<< EndSnapshot.Cycle(FPlatformTime::Cycles64())
+		<< EndSnapshot.MetricsCollectionId(MetricsCollectionId);
 }
+
+#if UE_TRACE_METRICS_ENABLED
+static void OutputUObjectMetrics(const FMetricsCollectionContext& Context)
+{
+	Context.OutputMetric("UObject.ArrayCapacity", int64(GUObjectArray.GetObjectArrayCapacity()), EMetricUnit::Count);
+	Context.OutputMetric("UObject.ArrayAllocatedBytes", int64(GUObjectArray.GetAllocatedSize()), EMetricUnit::Bytes);
+	Context.OutputMetric("UObject.NumClusters", int64(GUObjectClusters.GetNumAllocatedClusters()), EMetricUnit::Count);
+	// Includes queued requests, which GetNumAsyncPackages leaves out.
+	if (GPackageLoader)
+	{
+		Context.OutputMetric("Loading.AsyncPackages", int64(GPackageLoader->GetNumQueuedPackages()) + GPackageLoader->GetNumAsyncPackages(), EMetricUnit::Count);
+	}
+}
+
+static FDelayedAutoRegisterHelper GRegisterUObjectMetrics(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		FMetricsTrace::AddContributor(NAME_None, FMetricsContributor::CreateStatic(&OutputUObjectMetrics));
+	});
+#endif // UE_TRACE_METRICS_ENABLED
 
 bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Options)
 {
