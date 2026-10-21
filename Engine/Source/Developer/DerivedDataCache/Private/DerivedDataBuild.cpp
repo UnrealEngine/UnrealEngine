@@ -19,6 +19,8 @@
 #include "DerivedDataPrivate.h"
 #include "Misc/Guid.h"
 
+#include <atomic>
+
 namespace UE::DerivedData
 {
 
@@ -117,6 +119,11 @@ public:
 		return *FunctionRegistry;
 	}
 
+	IBuildWorkerExecutor* GetWorkerExecutor() const final
+	{
+		return WorkerExecutor.load(std::memory_order_acquire);
+	}
+
 	IBuildWorkerRegistry& GetWorkerRegistry() const final
 	{
 		return *WorkerRegistry;
@@ -125,7 +132,8 @@ public:
 private:
 	ICache* Cache;
 	TUniquePtr<IBuildFunctionRegistry> FunctionRegistry{CreateBuildFunctionRegistry()};
-	TUniquePtr<IBuildWorkerRegistry> WorkerRegistry{CreateBuildWorkerRegistry()};
+	std::atomic<IBuildWorkerExecutor*> WorkerExecutor{nullptr};
+	TUniquePtr<IBuildWorkerRegistry> WorkerRegistry{CreateBuildWorkerRegistry(WorkerExecutor)};
 	TUniquePtr<IBuildScheduler> DefaultScheduler{CreateBuildScheduler()};
 	const FGuid Version{TEXT("17fe280d-ccd8-4be8-a9d1-89c944a70969")};
 };

@@ -19,7 +19,6 @@
 #include "DerivedDataBuildScheduler.h"
 #include "DerivedDataBuildTypes.h"
 #include "DerivedDataBuildWorker.h"
-#include "DerivedDataBuildWorkerRegistry.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
@@ -245,8 +244,6 @@ private:
 	IBuildScheduler& Scheduler;
 	/** Resolver for definitions and inputs. May be null for a job with nothing to resolve. */
 	IBuildInputResolver* InputResolver{};
-	/** Worker to use for remote execution. Available in [ExecuteRemote, ExecuteRemoteRetryWait]. */
-	FBuildWorker* Worker{};
 	/** Worker executor to use for remote execution. Available in [ExecuteRemote, ExecuteRemoteRetryWait]. */
 	IBuildWorkerExecutor* WorkerExecutor{};
 	/** Invoked exactly once when the job is complete. */
@@ -805,16 +802,12 @@ void FBuildJob::EnterExecuteRemote()
 		return AdvanceToState(EBuildJobState::ResolveInputData);
 	}
 
-	if (!Worker || !WorkerExecutor)
+	if (!WorkerExecutor)
 	{
-		Worker = BuildSystem.GetWorkerRegistry().FindWorker(
-			Action.Get().GetFunction(),
-			Action.Get().GetFunctionVersion(),
-			Action.Get().GetBuildSystemVersion(),
-			WorkerExecutor);
+		WorkerExecutor = BuildSystem.GetWorkerExecutor();
 	}
 
-	if (!Worker || !WorkerExecutor)
+	if (!WorkerExecutor)
 	{
 		return AdvanceToState(EBuildJobState::ResolveInputData);
 	}
@@ -823,7 +816,7 @@ void FBuildJob::EnterExecuteRemote()
 void FBuildJob::BeginExecuteRemote()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBuildJob::ExecuteRemote);
-	checkf(Worker && WorkerExecutor, TEXT("Job requires a worker in state %s for build of '%s' by %s."),
+	checkf(WorkerExecutor, TEXT("Job requires a worker executor in state %s for build of '%s' by %s."),
 		LexToString(State), *Name, *WriteToString<32>(FunctionName));
 	EnumAddFlags(BuildStatus, EBuildStatus::BuildTryRemote);
 
@@ -837,7 +830,7 @@ void FBuildJob::BeginExecuteRemote()
 		RemoteBuildPolicy = BuildPolicy.Transform([Mask](EBuildPolicy Policy) { return Policy & Mask; });
 	}
 
-	WorkerExecutor->Build(Action.Get(), Inputs, RemoteBuildPolicy, *Worker, BuildSystem, Owner,
+	WorkerExecutor->Build(Action.Get(), Inputs, RemoteBuildPolicy, BuildSystem, Owner,
 		[this](FBuildWorkerActionCompleteParams&& Params) { EndExecuteRemote(MoveTemp(Params)); });
 }
 
@@ -1100,7 +1093,6 @@ void FBuildJob::ExecuteTransition(EBuildJobState OldState, EBuildJobState NewSta
 	}
 	if (OldState <= EBuildJobState::ExecuteRemoteRetryWait && EBuildJobState::ExecuteRemoteRetryWait < NewState)
 	{
-		Worker = nullptr;
 		WorkerExecutor = nullptr;
 	}
 	if (OldState <= EBuildJobState::ResolveInputDataWait && EBuildJobState::ResolveInputDataWait < NewState)

@@ -2,16 +2,17 @@
 
 #include "DerivedDataBuildWorkerRegistry.h"
 
-#include "Algo/Find.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
+#include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "Containers/SharedString.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/StringView.h"
+#include "DerivedDataBuildPrivate.h"
 #include "DerivedDataBuildWorker.h"
 #include "Features/IModularFeatures.h"
-#include "Misc/Guid.h"
-#include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 namespace UE::DerivedData::Private
 {
@@ -19,16 +20,10 @@ namespace UE::DerivedData::Private
 class FBuildWorkerRegistry final : public IBuildWorkerRegistry
 {
 public:
-	FBuildWorkerRegistry();
+	explicit FBuildWorkerRegistry(std::atomic<IBuildWorkerExecutor*>& OutExecutor);
 	~FBuildWorkerRegistry();
 
 	void RegisterWorker(FBuildWorker&& Worker, TNotNull<IBuildWorkerFactory*> Factory) final;
-
-	FBuildWorker* FindWorker(
-		const FUtf8SharedString& Function,
-		const FGuid& FunctionVersion,
-		const FGuid& BuildSystemVersion,
-		IBuildWorkerExecutor*& OutWorkerExecutor) const final;
 
 	FBuildWorkerBuilder CreateWorker() const final { return {}; }
 
@@ -38,22 +33,24 @@ private:
 	void OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature);
 	void OnModularFeatureUnregistered(const FName& Type, IModularFeature* ModularFeature);
 
+	void SetExecutor(IBuildWorkerExecutor* NewExecutor);
+
 	void AddWorkers(IBuildWorkerFactory* Factory);
 	void RemoveWorkers(IBuildWorkerFactory* Factory);
 
 private:
-	IBuildWorkerExecutor* Executor = nullptr;
+	std::atomic<IBuildWorkerExecutor*>& Executor;
 	TMap<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>> Workers;
-	TMultiMap<TTuple<FUtf8SharedString, FGuid>, FBuildWorker*> Functions;
-	mutable FSharedMutex Mutex;
+	FMutex Mutex;
 };
 
-FBuildWorkerRegistry::FBuildWorkerRegistry()
+FBuildWorkerRegistry::FBuildWorkerRegistry(std::atomic<IBuildWorkerExecutor*>& OutExecutor)
+	: Executor(OutExecutor)
 {
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
 	if (ModularFeatures.IsModularFeatureAvailable(IBuildWorkerExecutor::FeatureName))
 	{
-		Executor = &ModularFeatures.GetModularFeature<IBuildWorkerExecutor>(IBuildWorkerExecutor::FeatureName);
+		Executor.store(&ModularFeatures.GetModularFeature<IBuildWorkerExecutor>(IBuildWorkerExecutor::FeatureName), std::memory_order_release);
 	}
 	for (IBuildWorkerFactory* Worker : ModularFeatures.GetModularFeatureImplementations<IBuildWorkerFactory>(IBuildWorkerFactory::FeatureName))
 	{
@@ -72,10 +69,9 @@ FBuildWorkerRegistry::~FBuildWorkerRegistry()
 
 void FBuildWorkerRegistry::OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
-	if (!Executor && Type == IBuildWorkerExecutor::FeatureName)
+	if (!Executor.load(std::memory_order_acquire) && Type == IBuildWorkerExecutor::FeatureName)
 	{
-		TUniqueLock Lock(Mutex);
-		Executor = static_cast<IBuildWorkerExecutor*>(ModularFeature);
+		SetExecutor(static_cast<IBuildWorkerExecutor*>(ModularFeature));
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
 	{
@@ -85,7 +81,7 @@ void FBuildWorkerRegistry::OnModularFeatureRegistered(const FName& Type, IModula
 
 void FBuildWorkerRegistry::OnModularFeatureUnregistered(const FName& Type, IModularFeature* ModularFeature)
 {
-	if (Executor == ModularFeature && Type == IBuildWorkerExecutor::FeatureName)
+	if (Executor.load(std::memory_order_acquire) == ModularFeature && Type == IBuildWorkerExecutor::FeatureName)
 	{
 		IModularFeature* NextExecutor = nullptr;
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();
@@ -93,12 +89,43 @@ void FBuildWorkerRegistry::OnModularFeatureUnregistered(const FName& Type, IModu
 		{
 			NextExecutor = &ModularFeatures.GetModularFeature<IBuildWorkerExecutor>(IBuildWorkerExecutor::FeatureName);
 		}
-		TUniqueLock Lock(Mutex);
-		Executor = static_cast<IBuildWorkerExecutor*>(NextExecutor);
+		SetExecutor(static_cast<IBuildWorkerExecutor*>(NextExecutor));
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
 	{
 		RemoveWorkers(static_cast<IBuildWorkerFactory*>(ModularFeature));
+	}
+}
+
+void FBuildWorkerRegistry::SetExecutor(IBuildWorkerExecutor* NewExecutor)
+{
+	TUniqueLock Lock(Mutex);
+	IBuildWorkerExecutor* OldExecutor = Executor.load(std::memory_order_acquire);
+	if (OldExecutor == NewExecutor)
+	{
+		return;
+	}
+	// Add workers before publishing the new executor so that it never builds without its workers.
+	if (NewExecutor)
+	{
+		for (const TPair<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>>& Pair : Workers)
+		{
+			for (const TUniquePtr<FBuildWorker>& Worker : Pair.Value)
+			{
+				NewExecutor->AddWorker(Worker.Get());
+			}
+		}
+	}
+	Executor.store(NewExecutor, std::memory_order_release);
+	if (OldExecutor)
+	{
+		for (const TPair<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>>& Pair : Workers)
+		{
+			for (const TUniquePtr<FBuildWorker>& Worker : Pair.Value)
+			{
+				OldExecutor->RemoveWorker(Worker.Get());
+			}
+		}
 	}
 }
 
@@ -114,12 +141,12 @@ void FBuildWorkerRegistry::RemoveWorkers(IBuildWorkerFactory* Factory)
 	TUniqueLock Lock(Mutex);
 	if (TArray<TUniquePtr<FBuildWorker>>* WorkerPtrs = Workers.Find(Factory))
 	{
-		for (TUniquePtr<FBuildWorker>& Worker : *WorkerPtrs)
+		if (IBuildWorkerExecutor* CurrentExecutor = Executor.load(std::memory_order_acquire))
 		{
-			Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
+			for (TUniquePtr<FBuildWorker>& Worker : *WorkerPtrs)
 			{
-				Functions.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
+				CurrentExecutor->RemoveWorker(Worker.Get());
+			}
 		}
 		Workers.Remove(Factory);
 	}
@@ -129,42 +156,16 @@ void FBuildWorkerRegistry::RegisterWorker(FBuildWorker&& InWorker, TNotNull<IBui
 {
 	TUniquePtr<FBuildWorker> Worker = MakeUnique<FBuildWorker>(MoveTemp(InWorker));
 	TUniqueLock Lock(Mutex);
-	Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
+	if (IBuildWorkerExecutor* CurrentExecutor = Executor.load(std::memory_order_acquire))
 	{
-		Functions.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-	});
+		CurrentExecutor->AddWorker(Worker.Get());
+	}
 	Workers.FindOrAdd(Factory).Emplace(MoveTemp(Worker));
 }
 
-FBuildWorker* FBuildWorkerRegistry::FindWorker(
-	const FUtf8SharedString& Function,
-	const FGuid& FunctionVersion,
-	const FGuid& BuildSystemVersion,
-	IBuildWorkerExecutor*& OutWorkerExecutor) const
+IBuildWorkerRegistry* CreateBuildWorkerRegistry(std::atomic<IBuildWorkerExecutor*>& OutExecutor)
 {
-	TSharedLock Lock(Mutex);
-	if (Executor)
-	{
-		TConstArrayView<FUtf8StringView> ExecutorHostPlatforms = Executor->GetHostPlatforms();
-		TArray<FBuildWorker*, TInlineAllocator<8>> FunctionWorkers;
-		Functions.MultiFind(MakeTuple(Function, FunctionVersion), FunctionWorkers);
-		for (FBuildWorker* Worker : FunctionWorkers)
-		{
-			if (Worker->GetBuildSystemVersion() == BuildSystemVersion &&
-				Algo::Find(ExecutorHostPlatforms, Worker->GetHostPlatform()))
-			{
-				OutWorkerExecutor = Executor;
-				return Worker;
-			}
-		}
-	}
-	OutWorkerExecutor = nullptr;
-	return nullptr;
-}
-
-IBuildWorkerRegistry* CreateBuildWorkerRegistry()
-{
-	return new FBuildWorkerRegistry();
+	return new FBuildWorkerRegistry(OutExecutor);
 }
 
 } // UE::DerivedData::Private

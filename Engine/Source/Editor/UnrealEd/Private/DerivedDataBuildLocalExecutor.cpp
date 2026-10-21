@@ -2,8 +2,11 @@
 
 #include "DerivedDataBuildLocalExecutor.h"
 
+#include "Algo/Find.h"
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Array.h"
@@ -82,15 +85,59 @@ public:
 		IModularFeatures::Get().UnregisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
 	}
 
+	void AddWorker(TNotNull<const FBuildWorker*> Worker) final
+	{
+		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
+		{
+			TUniqueLock Lock(FunctionWorkersMutex);
+			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
+			{
+				FunctionWorkers.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+			});
+		}
+	}
+
+	void RemoveWorker(TNotNull<const FBuildWorker*> Worker) final
+	{
+		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
+		{
+			TUniqueLock Lock(FunctionWorkersMutex);
+			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
+			{
+				FunctionWorkers.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+			});
+		}
+	}
+
+	[[nodiscard]] const FBuildWorker* FindWorker(const FBuildAction& Action) const
+	{
+		const TTuple<FUtf8SharedString, FGuid> Key(Action.GetFunction(), Action.GetFunctionVersion());
+		TSharedLock Lock(FunctionWorkersMutex);
+		for (auto It = FunctionWorkers.CreateConstKeyIterator(Key); It; ++It)
+		{
+			if (It.Value()->GetBuildSystemVersion() == Action.GetBuildSystemVersion())
+			{
+				return It.Value();
+			}
+		}
+		return nullptr;
+	}
+
 	void Build(
 		const FBuildAction& Action,
 		const FOptionalBuildInputs& Inputs,
 		const FBuildPolicy& Policy,
-		const FBuildWorker& Worker,
 		IBuild& BuildSystem,
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
+		const FBuildWorker* WorkerPtr = FindWorker(Action);
+		if (!WorkerPtr)
+		{
+			return OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+		}
+		const FBuildWorker& Worker = *WorkerPtr;
+
 		// Review build action inputs to determine if they need to be materialized/propagated
 		// (right now, they always will be)
 
@@ -359,6 +406,8 @@ private:
 	FString SandboxRoot = FPaths::EngineSavedDir() / TEXT("LocalExec");
 	TMap<FBuildWorkerKey, TUniquePtr<FManifestWorkerState>> ManifestingWorkers;
 	FMutex ManifestingWorkersMutex;
+	TMultiMap<TTuple<FUtf8SharedString, FGuid>, const FBuildWorker*> FunctionWorkers;
+	mutable FSharedMutex FunctionWorkersMutex;
 };
 
 } // UE::DerivedData

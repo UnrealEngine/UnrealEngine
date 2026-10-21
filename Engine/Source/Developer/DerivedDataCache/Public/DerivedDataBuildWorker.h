@@ -269,11 +269,14 @@ public:
 
 	virtual ~IBuildWorkerExecutor() = default;
 
+	// Called with the registry locked and must not call back into the registry.
+	virtual void AddWorker(TNotNull<const FBuildWorker*> Worker) {}
+	virtual void RemoveWorker(TNotNull<const FBuildWorker*> Worker) {}
+
 	virtual void Build(
 		const FBuildAction& Action,
 		const FOptionalBuildInputs& Inputs,
 		const FBuildPolicy& Policy,
-		const FBuildWorker& Worker,
 		IBuild& BuildSystem,
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) = 0;

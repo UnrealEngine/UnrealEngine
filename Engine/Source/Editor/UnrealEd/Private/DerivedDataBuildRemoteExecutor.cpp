@@ -3,6 +3,10 @@
 #include "DerivedDataBuildRemoteExecutor.h"
 
 #include "Algo/Find.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataBuild.h"
@@ -603,15 +607,59 @@ public:
 		}
 	}
 
+	void AddWorker(TNotNull<const FBuildWorker*> Worker) final
+	{
+		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
+		{
+			TUniqueLock Lock(FunctionWorkersMutex);
+			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
+			{
+				FunctionWorkers.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+			});
+		}
+	}
+
+	void RemoveWorker(TNotNull<const FBuildWorker*> Worker) final
+	{
+		if (Algo::Find(GetHostPlatforms(), Worker->GetHostPlatform()))
+		{
+			TUniqueLock Lock(FunctionWorkersMutex);
+			Worker->IterateFunctions([this, Worker](FUtf8StringView Name, const FGuid& Version)
+			{
+				FunctionWorkers.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+			});
+		}
+	}
+
+	[[nodiscard]] const FBuildWorker* FindWorker(const FBuildAction& Action) const
+	{
+		const TTuple<FUtf8SharedString, FGuid> Key(Action.GetFunction(), Action.GetFunctionVersion());
+		TSharedLock Lock(FunctionWorkersMutex);
+		for (auto It = FunctionWorkers.CreateConstKeyIterator(Key); It; ++It)
+		{
+			if (It.Value()->GetBuildSystemVersion() == Action.GetBuildSystemVersion())
+			{
+				return It.Value();
+			}
+		}
+		return nullptr;
+	}
+
 	void Build(
 		const FBuildAction& Action,
 		const FOptionalBuildInputs& Inputs,
 		const FBuildPolicy& Policy,
-		const FBuildWorker& Worker,
 		IBuild& BuildSystem,
 		IRequestOwner& Owner,
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
+		const FBuildWorker* Worker = FindWorker(Action);
+		if (!Worker)
+		{
+			OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+			return;
+		}
+
 		// Allocate a request id up front so HeuristicRejected events can correlate with
 		// any later RequestEnd (in the rare case Build is called more than once for the
 		// same logical action). Successful builds pass this id into the request ctor.
@@ -648,7 +696,7 @@ public:
 			}
 		}
 
-		new FRemoteBuildExecutionRequest(*this, NewRequestId, Action, Inputs, Policy, Worker, BuildSystem, Owner, MoveTemp(OnComplete));
+		new FRemoteBuildExecutionRequest(*this, NewRequestId, Action, Inputs, Policy, *Worker, BuildSystem, Owner, MoveTemp(OnComplete));
 	}
 
 	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
@@ -1021,6 +1069,9 @@ private:
 	// FStats counter is only updated when LimitingHeuristics.bEnableLimits is true, which
 	// makes it unreliable as a trace gauge. Emitted as the DDCRemoteExec::InFlight counter.
 	std::atomic<int32> InFlightCount{0};
+
+	TMultiMap<TTuple<FUtf8SharedString, FGuid>, const FBuildWorker*> FunctionWorkers;
+	mutable FSharedMutex FunctionWorkersMutex;
 };
 
 FRemoteBuildExecutionRequest::FRemoteBuildExecutionRequest(

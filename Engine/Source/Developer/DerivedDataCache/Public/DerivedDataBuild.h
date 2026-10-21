@@ -17,6 +17,7 @@ namespace UE::DerivedData { class FBuildSession; }
 namespace UE::DerivedData { class IBuildFunctionRegistry; }
 namespace UE::DerivedData { class IBuildInputResolver; }
 namespace UE::DerivedData { class IBuildScheduler; }
+namespace UE::DerivedData { class IBuildWorkerExecutor; }
 namespace UE::DerivedData { class IBuildWorkerRegistry; }
 
 namespace UE::DerivedData { enum class EPriority : uint8; }
@@ -107,6 +108,11 @@ public:
 	 * Returns the build function registry used by the build system.
 	 */
 	virtual IBuildFunctionRegistry& GetFunctionRegistry() const = 0;
+
+	/**
+	 * Returns the build worker executor used by the build system, or null if none is available.
+	 */
+	virtual IBuildWorkerExecutor* GetWorkerExecutor() const = 0;
 
 	/**
 	 * Returns the build worker registry used by the build system.

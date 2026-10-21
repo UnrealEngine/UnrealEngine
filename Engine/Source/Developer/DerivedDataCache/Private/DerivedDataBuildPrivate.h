@@ -6,6 +6,8 @@
 #include "DerivedDataBuildTypes.h"
 #include "Logging/LogMacros.h"
 
+#include <atomic>
+
 struct FGuid;
 
 template <typename FuncType> class TUniqueFunction;
@@ -23,6 +25,7 @@ namespace UE::DerivedData { class IBuild; }
 namespace UE::DerivedData { class IBuildFunctionRegistry; }
 namespace UE::DerivedData { class IBuildInputResolver; }
 namespace UE::DerivedData { class IBuildScheduler; }
+namespace UE::DerivedData { class IBuildWorkerExecutor; }
 namespace UE::DerivedData { class IBuildWorkerRegistry; }
 namespace UE::DerivedData { class ICache; }
 namespace UE::DerivedData { class IRequestOwner; }
@@ -48,7 +51,8 @@ bool IsValidBuildFunctionName(FUtf8StringView Function);
 void AssertValidBuildFunctionName(FUtf8StringView Function, FStringView Name);
 
 // Implemented in DerivedDataBuildWorkerRegistry.cpp
-IBuildWorkerRegistry* CreateBuildWorkerRegistry();
+// The registry stores the active executor in OutExecutor, which must outlive the registry.
+IBuildWorkerRegistry* CreateBuildWorkerRegistry(std::atomic<IBuildWorkerExecutor*>& OutExecutor);
 
 // Implemented in DerivedDataBuildScheduler.cpp
 IBuildScheduler* CreateBuildScheduler();
