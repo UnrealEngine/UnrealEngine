@@ -14,7 +14,8 @@ enum class EBPDependencyType
 	Asset,
 	Struct,
 	Class,
-	GameplayTag
+	GameplayTag,
+	Enum
 };
 
 USTRUCT()

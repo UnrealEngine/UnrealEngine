@@ -9,6 +9,7 @@
 #include "GameplayTagContainer.h"
 #include "GameplayTagsManager.h"
 #include "HAL/FileManager.h"
+#include "Hash/Blake3.h"
 #include "IO/IoHash.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectGraph/Stringify.h"
@@ -74,7 +75,7 @@ DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
 namespace UE::Private
 {
-constexpr int32 BlueprintCookDependenciesVersion = 6;
+constexpr int32 BlueprintCookDependenciesVersion = 7;
 
 // gathering helpers:
 static void GetAllImportedObjects(
@@ -95,10 +96,12 @@ static void GetAllDependencies(
 	TArray<FName>& AssetDependencies, 
 	TArray<const UClass*>& NativeClassDependencies,
 	TArray<const UScriptStruct*>& NativeStructDependencies,
+	TArray<const UEnum*>& NativeEnumDependencies,
 	TArray<FName>& GameplayTagsArray);
 
 // Native struct and class canonization:
 static FString HashNativeStruct(const UScriptStruct* Struct);
+static FString HashNativeEnum(const UEnum* Enum);
 static FString HashNativeClass( const UClass* NativeClass);
 // Asset canonization:
 static FString HashPackageFile(FName PackageName);
@@ -350,6 +353,7 @@ static void UE::Private::GetAllDependencies(
 	TArray<FName>& AssetDependencies, 
 	TArray<const UClass*>& NativeClassDependencies,
 	TArray<const UScriptStruct*>& NativeStructDependencies,
+	TArray<const UEnum*>& NativeEnumDependencies,
 	TArray<FName>& GameplayTagsArray)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::GetAllDependencies);
@@ -378,6 +382,18 @@ static void UE::Private::GetAllDependencies(
 		else if(const UFunction* AsFunction = Cast<UFunction>(Object))
 		{
 			AddClassDependencyImpl(AsFunction->GetOwnerClass(), ReferencedClasses);
+		}
+		else if(const UEnum* AsEnum = Cast<UEnum>(Object))
+		{
+			// Enum entries are baked into bytecode as literals, so a native enum is a dependency in its own right
+			if (Package->HasAnyPackageFlags(PKG_CompiledIn))
+			{
+				NativeEnumDependencies.AddUnique(AsEnum);
+			}
+			else
+			{
+				ReferencedAssets.Add(Package->GetFName());
+			}
 		}
 		else if (!Package->HasAnyPackageFlags(PKG_CompiledIn))
 		{
@@ -432,6 +448,7 @@ static void UE::Private::GetAllDependencies(
 	};
 	NativeStructDependencies.Sort(SortTopLevelObject);
 	NativeClassDependencies.Sort(SortTopLevelObject);
+	NativeEnumDependencies.Sort(SortTopLevelObject);
 	AssetDependencies.Sort([](FName A, FName B)
 	{
 		return A.LexicalLess(B);
@@ -439,6 +456,20 @@ static void UE::Private::GetAllDependencies(
 
 	GameplayTagsArray = TagNames.Array();
 	GameplayTagsArray.Sort(FNameLexicalLess());
+}
+
+static FString UE::Private::HashNativeEnum(const UEnum* Enum)
+{
+	FBlake3 Hasher;
+	for (int32 Index = 0; Index < Enum->NumEnums(); ++Index)
+	{
+		const FString EntryName = Enum->GetNameStringByIndex(Index);
+		const int64 EntryValue = Enum->GetValueByIndex(Index);
+		// The terminator frames each name so two entry lists cannot share a byte stream
+		Hasher.Update(*EntryName, EntryName.NumBytesWithNull());
+		Hasher.Update(&EntryValue, sizeof(EntryValue));
+	}
+	return LexToString(Hasher.Finalize());
 }
 
 static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
@@ -1043,6 +1074,30 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 				}
 				break;
 			}
+			case EBPDependencyType::Enum:
+			{
+				const UPackage* Package = FindObjectFast<UPackage>(nullptr, BPDep.PackageName);
+				if(!Package)
+				{
+					Context.LogInvalidated(
+						FString::Printf(TEXT("Native Package Missing: %s"), *BPDep.PackageName.ToString()));
+					return;
+				}
+				const UEnum* Enum = FindObjectFast<UEnum>(
+					const_cast<UPackage*>(Package), BPDep.NativeObjectName);
+				if(!Enum)
+				{
+					Context.LogInvalidated(
+						FString::Printf(TEXT("Native Enum Missing: %s"), *BPDep.NativeObjectName.ToString()));
+					return;
+				}
+				if(!BPDep.Hash.Equals(UE::Private::HashNativeEnum(Enum)))
+				{
+					Context.LogInvalidated(FString::Printf(TEXT("Native Enum Changed: %s"), *Enum->GetPathName()));
+					return;
+				}
+				break;
+			}
 			case EBPDependencyType::GameplayTag:
 			{
 				FBlake3 Hasher;
@@ -1067,8 +1122,9 @@ void UE::Private::GenerateBlueprintDependencies(const UBlueprint* ForBP, FBluepr
 	TArray<FName> AssetDependencies;
 	TArray<const UClass*> NativeClassDependencies;
 	TArray<const UScriptStruct*> NativeStructDependencies;
+	TArray<const UEnum*> NativeEnumDependencies;
 	TArray<FName> GameplayTagsArray;
-	UE::Private::GetAllDependencies(ForBP, AssetDependencies, NativeClassDependencies, NativeStructDependencies, GameplayTagsArray);
+	UE::Private::GetAllDependencies(ForBP, AssetDependencies, NativeClassDependencies, NativeStructDependencies, NativeEnumDependencies, GameplayTagsArray);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::GenerateBlueprintDependencies);
 	// MUST MATCH UE::Private::ValidateBPCookDependenciesImpl
@@ -1110,6 +1166,20 @@ void UE::Private::GenerateBlueprintDependencies(const UBlueprint* ForBP, FBluepr
 			.Hash = UE::Private::HashNativeStruct(Struct)
 		};
 		
+		OutDependencies.BlueprintDependencies.Emplace(
+			MoveTemp(Dependency)
+		);
+	}
+
+	for(const UEnum* Enum : NativeEnumDependencies)
+	{
+		FBlueprintDependency Dependency = {
+			.DependencyType = EBPDependencyType::Enum,
+			.PackageName = Enum->GetPackage()->GetFName(),
+			.NativeObjectName = Enum->GetFName(),
+			.Hash = UE::Private::HashNativeEnum(Enum)
+		};
+
 		OutDependencies.BlueprintDependencies.Emplace(
 			MoveTemp(Dependency)
 		);
