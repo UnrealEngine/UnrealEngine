@@ -309,9 +309,25 @@ namespace Gauntlet
 		#region ITargetDevice
 		public bool Connect()
 		{
+			return Connect(bForce: false);
+		}
+
+		/// <summary>Clears the cached bConnected flag on a failed (re)connect, so later plain Connect() calls don't trust a stale "connected" state.</summary>
+		private bool FailConnect()
+		{
+			if (ConnectedDevices.ContainsKey(UUID))
+			{
+				ConnectedDevices[UUID].bConnected = false;
+			}
+			return false;
+		}
+
+		/// <summary>bForce bypasses the cached bConnected=true state to force a re-pair, e.g. after detecting a dropped CoreDevice tunnel.</summary>
+		public bool Connect(bool bForce)
+		{
 			if (UseDeviceCtl)
 			{
-				if (ConnectedDevices.ContainsKey(UUID) && ConnectedDevices[UUID].bConnected)
+				if (!bForce && ConnectedDevices.ContainsKey(UUID) && ConnectedDevices[UUID].bConnected)
 				{
 					return true; // already connected
 				}
@@ -319,11 +335,16 @@ namespace Gauntlet
 				DeviceFarmProvider?.SetUpHostPairing(UUID);
 
 				IProcessResult ConnectResult = ExecuteDevicectlCommand("manage pair");
+				if (ConnectResult == null)
+				{
+					Log.Warning("Connecting to {0} failed to launch the devicectl process", UUID);
+					return FailConnect();
+				}
 				ConnectResult.WaitForExit();
 				if (ConnectResult.ExitCode != 0)
 				{
 					Log.Info("Connecting to {DeviceName} exited with code {ExitCode}:\n{Output}", UUID, ConnectResult.ExitCode, ConnectResult.Output);
-					return false;
+					return FailConnect();
 				}
 
 				// Wait after pair for device tunnel to establish before querying details
@@ -339,6 +360,16 @@ namespace Gauntlet
 					string DetailsFile = Path.GetTempFileName();
 					string DetailsCommand = string.Format("device info details -j {0}", DetailsFile);
 					IProcessResult DetailResult = ExecuteDevicectlCommand(DetailsCommand, 180);
+					if (DetailResult == null)
+					{
+						Log.Warning("Device info details attempt {0} failed to launch the devicectl process", attempt);
+						if (attempt < MaxRetries)
+						{
+							Thread.Sleep(10000);
+							continue;
+						}
+						return FailConnect();
+					}
 					DetailResult.WaitForExit();
 
 					if (DetailResult.ExitCode != 0)
@@ -355,7 +386,7 @@ namespace Gauntlet
 						else
 						{
 							Log.Warning("Device info details failed after {0} attempts", MaxRetries);
-							return false;
+							return FailConnect();
 						}
 					}
 
@@ -368,7 +399,7 @@ namespace Gauntlet
 							Thread.Sleep(10000);
 							continue;
 						}
-						return false;
+						return FailConnect();
 					}
 
 					FileInfo fileInfo = new FileInfo(DetailsFile);
@@ -380,7 +411,7 @@ namespace Gauntlet
 							Thread.Sleep(10000);
 							continue;
 						}
-						return false;
+						return FailConnect();
 					}
 
 					// Parse JSON and validate connection immediately with fresh data
@@ -409,7 +440,7 @@ namespace Gauntlet
 							else
 							{
 								Log.Warning("Device {0} connection validation failed after {1} attempts", UUID, MaxRetries);
-								return false;
+								return FailConnect();
 							}
 						}
 					}
@@ -421,6 +452,7 @@ namespace Gauntlet
 							Thread.Sleep(10000);
 							continue;
 						}
+						FailConnect();
 						throw;
 					}
 				}
@@ -428,7 +460,7 @@ namespace Gauntlet
 				if (JsonDevice == null)
 				{
 					Log.Warning("Failed to retrieve valid device details for {0} after {1} attempts", UUID, MaxRetries);
-					return false;
+					return FailConnect();
 				}
 
 				if (ConnectedDevices.ContainsKey(UUID))
@@ -446,6 +478,20 @@ namespace Gauntlet
 			}
 
 			return true;
+		}
+
+		/// <summary>Connect(bForce: true), but catches any exception so a forced reconnect can never escape a caller's retry loop (e.g. SaveArtifacts).</summary>
+		public bool TryForceReconnect()
+		{
+			try
+			{
+				return Connect(bForce: true);
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Forced reconnect threw an exception for device {0}: {1}", UUID, Ex.Message);
+				return false;
+			}
 		}
 
 		public bool Disconnect(bool bForce = false)
@@ -1753,39 +1799,169 @@ namespace Gauntlet
 			}
 			Directory.CreateDirectory(TempPath);
 
-			if (TargetDeviceIOS.UseDeviceCtl && !IOSDevice.UseIOSDeployForCopy)
+			bool bUseDeviceCtlCopy = TargetDeviceIOS.UseDeviceCtl && !IOSDevice.UseIOSDeployForCopy;
+			bool bAnySucceeded = false;
+			List<string> FailedFiles = new List<string>();
+			bool bListingFailed = false;
+
+			if (bUseDeviceCtlCopy)
 			{
-				// Use devicectl to copy artifacts from device
-				// devicectl requires paths without leading slashes
-				string DevicectlSource = SourceArtifactPath.TrimStart('/');
+				// Recursive 'device copy from' on a directory reliably trips a CoreDeviceService tunnel bug
+				// (reproduced across unrelated test types/devices) - copy files individually instead.
+				string DevicectlSourceRoot = SourceArtifactPath.TrimStart('/');
+				List<string> RelativeFilesToCopy = new List<string>();
+				// Set once a forced reconnect fails, confirming the device is unreachable rather than just
+				// momentarily slow - stops burning a full retry budget per remaining file/attempt.
+				bool bDeviceUnreachable = false;
 
-				string CopyCommand = string.Format("device copy from --device {0} --source {1} --destination {2} --domain-type appDataContainer --domain-identifier {3}",
-					IOSDevice.UUID, DevicectlSource, TempPath, Install.PackageName);
-				// Retry logic for devicectl copy from command due to intermittent connection issues
-				const int MaxRetries = 3;
-				for (int attempt = 1; attempt <= MaxRetries; attempt++)
+				// Caps total time across both the listing and per-file copy phases. Checked before every
+				// retry attempt in both loops (not just once per file) - a single file's own retry chain
+				// can otherwise run for the better part of 20 minutes before any check would fire.
+				TimeSpan MaxSaveDuration = TimeSpan.FromMinutes(10);
+				DateTime SaveStartTime = DateTime.UtcNow;
+				bool bSaveBudgetExceeded = false;
+
+				// Mirrors the per-file copy retry/reconnect below - this listing call hits the same
+				// CoreDeviceError class in practice.
+				const int ListMaxRetries = 5;
+				for (int listAttempt = 1; listAttempt <= ListMaxRetries; listAttempt++)
 				{
-					DownloadResult = IOSDevice.ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false, WaitTime: 180);
-
-					if (DownloadResult.ExitCode == 0)
+					if (DateTime.UtcNow - SaveStartTime > MaxSaveDuration)
 					{
-						Log.Verbose("Successfully copied artifacts from device on attempt {0}", attempt);
+						Log.Warning("Artifact save time budget ({0} min) exceeded during listing; aborting", (int)MaxSaveDuration.TotalMinutes);
+						bSaveBudgetExceeded = true;
+						bListingFailed = true;
 						break;
+					}
+
+					string ListFile = Path.GetTempFileName();
+					string ListCommand = string.Format("device info files --device {0} --domain-type appDataContainer --domain-identifier {1} --subdirectory \"{2}\" --recurse -j \"{3}\"",
+						IOSDevice.UUID, Install.PackageName, DevicectlSourceRoot, ListFile);
+					IProcessResult ListResult = IOSDevice.ExecuteDevicectlCommand(ListCommand, UseDeviceID: false, WaitTime: 60);
+					// ExecuteDeploymentCommand can return null if the process launch itself throws.
+					bool bListProcessFailed = ListResult == null || ListResult.ExitCode != 0 || !File.Exists(ListFile);
+
+					if (!bListProcessFailed)
+					{
+						try
+						{
+							JsonObject ListResultJson = JsonObject.Parse(File.ReadAllText(ListFile)).GetObjectField("result");
+							foreach (JsonObject Entry in ListResultJson.GetObjectArrayField("files"))
+							{
+								if (!Entry.GetObjectField("resources").GetBoolField("isDirectory"))
+								{
+									RelativeFilesToCopy.Add(Entry.GetStringField("relativePath"));
+								}
+							}
+							bListingFailed = false;
+							break;
+						}
+						catch (Exception Ex)
+						{
+							Log.Warning("Failed to parse device file listing for {0} on attempt {1}: {2}", SourceArtifactPath, listAttempt, Ex.Message);
+							bListingFailed = true;
+						}
 					}
 					else
 					{
-						Log.Warning("Copying artifacts from device attempt {0} failed with exit code {1}:\n{2}",
-							attempt, DownloadResult.ExitCode, DownloadResult.Output);
+						Log.Warning("Listing files under {0} on device attempt {1} failed with exit code {2}:\n{3}",
+							SourceArtifactPath, listAttempt, ListResult?.ExitCode, ListResult?.Output);
+						bListingFailed = true;
+					}
 
-						if (attempt < MaxRetries)
+					if (listAttempt < ListMaxRetries)
+					{
+						// Validate reachability whenever the devicectl process itself failed (timeout/kill
+						// included, not just a specific error string) - a hang is just as revealing as an
+						// explicit CoreDeviceError, and a pure JSON-parse exception doesn't warrant one.
+						if (bListProcessFailed && !IOSDevice.TryForceReconnect())
 						{
-							Log.Info("Retrying artifact copy after 5 second wait...");
-							Thread.Sleep(5000);
+							Log.Warning("Reconnect attempt failed; device {0} is unreachable, aborting remaining listing retries", IOSDevice.UUID);
+							bDeviceUnreachable = true;
+							break;
+						}
+
+						int BackoffSeconds = Math.Min(5 * (1 << (listAttempt - 1)), 60);
+						Log.Info("Retrying device file listing after {0} second wait...", BackoffSeconds);
+						Thread.Sleep(BackoffSeconds * 1000);
+					}
+					else
+					{
+						Log.Warning("Device file listing failed after {0} attempts", ListMaxRetries);
+					}
+				}
+
+				foreach (string RelativeFilePath in RelativeFilesToCopy)
+				{
+					if (bDeviceUnreachable || bSaveBudgetExceeded)
+					{
+						FailedFiles.Add(RelativeFilePath);
+						continue;
+					}
+
+					string DevicectlSource = string.Format("{0}/{1}", DevicectlSourceRoot, RelativeFilePath);
+					string LocalDestinationFile = Path.Combine(TempPath, RelativeFilePath.Replace('/', Path.DirectorySeparatorChar));
+					Directory.CreateDirectory(Path.GetDirectoryName(LocalDestinationFile));
+
+					string CopyCommand = string.Format("device copy from --device {0} --source \"{1}\" --destination \"{2}\" --domain-type appDataContainer --domain-identifier {3}",
+						IOSDevice.UUID, DevicectlSource, LocalDestinationFile, Install.PackageName);
+					// Retry logic for devicectl copy from command due to intermittent connection issues.
+					// Backoff is longer than other devicectl retries here because a failed copy is often
+					// caused by the developer disk image/CoreDevice tunnel needing to remount, which is
+					// slower to recover than a simple dropped connection.
+					const int MaxRetries = 5;
+					bool bFileSucceeded = false;
+					for (int attempt = 1; attempt <= MaxRetries; attempt++)
+					{
+						if (DateTime.UtcNow - SaveStartTime > MaxSaveDuration)
+						{
+							Log.Warning("Artifact save time budget ({0} min) exceeded while copying {1}; aborting remaining attempts/files", (int)MaxSaveDuration.TotalMinutes, RelativeFilePath);
+							bSaveBudgetExceeded = true;
+							break;
+						}
+
+						DownloadResult = IOSDevice.ExecuteDevicectlCommand(CopyCommand, UseDeviceID: false, WaitTime: 180);
+
+						if (DownloadResult != null && DownloadResult.ExitCode == 0)
+						{
+							Log.Verbose("Successfully copied {0} from device on attempt {1}", RelativeFilePath, attempt);
+							bFileSucceeded = true;
+							break;
 						}
 						else
 						{
-							Log.Warning("Artifact copy failed after {0} attempts", MaxRetries);
+							Log.Warning("Copying {0} from device attempt {1} failed with exit code {2}:\n{3}",
+								RelativeFilePath, attempt, DownloadResult?.ExitCode, DownloadResult?.Output);
+
+							if (attempt < MaxRetries)
+							{
+								// Validate reachability on any failure, including a timeout/kill with no error
+								// text to match - force a re-pair (bForce bypasses the cached bConnected state).
+								if (!IOSDevice.TryForceReconnect())
+								{
+									Log.Warning("Reconnect attempt failed; device {0} is unreachable, aborting remaining copy attempts and skipping any further files this save", IOSDevice.UUID);
+									bDeviceUnreachable = true;
+									break;
+								}
+
+								int BackoffSeconds = Math.Min(5 * (1 << (attempt - 1)), 60);
+								Log.Info("Retrying {0} copy after {1} second wait...", RelativeFilePath, BackoffSeconds);
+								Thread.Sleep(BackoffSeconds * 1000);
+							}
+							else
+							{
+								Log.Warning("{0} copy failed after {1} attempts", RelativeFilePath, MaxRetries);
+							}
 						}
+					}
+
+					if (bFileSucceeded)
+					{
+						bAnySucceeded = true;
+					}
+					else
+					{
+						FailedFiles.Add(RelativeFilePath);
 					}
 				}
 			}
@@ -1795,9 +1971,30 @@ namespace Gauntlet
 				string CopyCommand = string.Format("--bundle_id {0} --download={1} --to {2}",
 					Install.PackageName, SourceArtifactPath, TempPath);
 				DownloadResult = IOSDevice.ExecuteIOSDeployCommand(CopyCommand, 180);
+				bAnySucceeded = DownloadResult != null && DownloadResult.ExitCode == 0;
 			}
 
-			if (DownloadResult != null && DownloadResult.ExitCode != 0)
+			if (bUseDeviceCtlCopy)
+			{
+				if (bListingFailed)
+				{
+					Log.Error(KnownLogEvents.Gauntlet_DeviceEvent, string.Format("Failed to list files under {0} on device; artifacts will not be saved.", SourceArtifactPath));
+				}
+				else if (FailedFiles.Count > 0)
+				{
+					string Message = string.Format("Failed to copy {0} file(s) from device: {1}", FailedFiles.Count, string.Join(", ", FailedFiles));
+					if (bAnySucceeded)
+					{
+						// Partial loss, not total - the files that did come across are still useful.
+						Log.Warning(Message);
+					}
+					else
+					{
+						Log.Error(KnownLogEvents.Gauntlet_DeviceEvent, Message + "\nArtifacts will not be saved.");
+					}
+				}
+			}
+			else if (DownloadResult != null && DownloadResult.ExitCode != 0)
 			{
 				string Error = string.Format("Copying artifacts from device failed with code {0}:\n{1}\nArtifacts will not be saved.",
 					DownloadResult.ExitCode, DownloadResult.Output);
@@ -1814,9 +2011,10 @@ namespace Gauntlet
 					Log.Verbose("Moving artifacts from {0} to {1}", DocumentsPath, DestinationArtifactPath);
 					Directory.Move(DocumentsPath, DestinationArtifactPath);
 				}
-				else if (Directory.Exists(TempPath) && Directory.GetFileSystemEntries(TempPath).Length > 0)
+				else if (Directory.Exists(TempPath) && Directory.EnumerateFiles(TempPath, "*", SearchOption.AllDirectories).Any())
 				{
-					// devicectl case: files are directly in TempPath, move TempPath itself
+					// devicectl case: files land directly in TempPath; checked recursively since the per-file
+					// copy above pre-creates parent dirs even when a copy fails.
 					Log.Verbose("Moving artifacts from {0} to {1}", TempPath, DestinationArtifactPath);
 					Directory.Move(TempPath, DestinationArtifactPath);
 				}
