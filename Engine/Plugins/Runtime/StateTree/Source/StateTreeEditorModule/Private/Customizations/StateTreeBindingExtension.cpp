@@ -607,6 +607,15 @@ bool FStateTreeBindingExtension::IsPropertyExtendable(const UClass* InObjectClas
 
 void FStateTreeBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
 {
+	// A row of an object with no bindings owner among its outers, such as an asset sharing this details view, has nothing
+	// to bind, and the cached binding data below requires an owner
+	TArray<UObject*> OuterObjects;
+	InPropertyHandle->GetOuterObjects(OuterObjects);
+	if (OuterObjects.Num() != 1 || UE::PropertyBinding::FindBindingsOwner(OuterObjects[0]) == nullptr)
+	{
+		return;
+	}
+
 	if (Super::IsPropertyExtendable(InObjectClass, *(InPropertyHandle.Get())))
 	{
 		Super::ExtendWidgetRow(InWidgetRow, InDetailBuilder, InObjectClass, InPropertyHandle);
