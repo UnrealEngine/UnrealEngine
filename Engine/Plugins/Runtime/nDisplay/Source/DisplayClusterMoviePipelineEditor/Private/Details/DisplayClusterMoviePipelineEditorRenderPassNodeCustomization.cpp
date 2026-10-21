@@ -88,62 +88,6 @@ namespace UE::DisplayClusterMoviePipelineEditor::RenderPassNode
 			return PinEnabled.Get(true) && (!InEnabledCondition || InEnabledCondition());
 		}));
 	}
-
-	/**
-	 * Replaces the value widget of the string property row with the naming tokens text box used by MRG
-	 * for properties with the 'MrgTokenAutocomplete' metadata (only applied by MRG to the default rows of top-level categories).
-	 *
-	 * @param InPropertyRow     Property row to set up.
-	 * @param InPropertyHandle  String property of the row.
-	 */
-	static void AddNamingTokensWidget(IDetailPropertyRow& InPropertyRow, const TSharedRef<IPropertyHandle>& InPropertyHandle)
-	{
-		// The MRG namespace in Naming Tokens is private, so it must be included explicitly for the MRG tokens to show up.
-		FNamingTokenFilterArgs NamingTokenFilterArgs;
-		NamingTokenFilterArgs.AdditionalNamespacesToInclude.Add(UMovieRenderPipelineNamingTokens::TokenNamespace);
-
-		// Registered by the MRG editor module.
-		const ISlateStyle* MovieRenderPipelineStyle = FSlateStyleRegistry::FindSlateStyle(TEXT("MovieRenderPipelineStyle"));
-
-		InPropertyRow.CustomWidget()
-			.PropertyHandleList({ InPropertyHandle })
-			.NameContent()
-			[
-				InPropertyHandle->CreatePropertyNameWidget()
-			]
-			.ValueContent()
-			.MinDesiredWidth(200.f)
-			[
-				SNew(SNamingTokensEditableTextBox)
-				.Text_Lambda([WeakPropertyHandle = InPropertyHandle.ToWeakPtr()]()
-				{
-					FString Value;
-					if (const TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin())
-					{
-						PropertyHandle->GetValue(Value);
-					}
-
-					return FText::FromString(Value);
-				})
-				.OnTextCommitted_Lambda([WeakPropertyHandle = InPropertyHandle.ToWeakPtr()](const FText& InNewText, ETextCommit::Type InCommitType)
-				{
-					if (const TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin())
-					{
-						PropertyHandle->SetValueFromFormattedString(InNewText.ToString());
-					}
-				})
-				.Contexts({})
-				.FilterArgs(NamingTokenFilterArgs)
-				.NamespaceSuggestionPriority({ UMovieRenderPipelineNamingTokens::TokenNamespace })
-				.IsReadOnly(false)
-				.CanDisplayResolvedText(false)
-				.AllowMultiLine(false)
-				.EnableSuggestionDropdown(true)
-				.TextBoxPadding(FMargin(4.f))
-				.Style(MovieRenderPipelineStyle ? &MovieRenderPipelineStyle->GetWidgetStyle<FEditableTextBoxStyle>("MovieRenderPipeline.AutocompleteTextStyle") : nullptr)
-				.ArgumentStyle(MovieRenderPipelineStyle ? &MovieRenderPipelineStyle->GetWidgetStyle<FTextBlockStyle>("MovieRenderPipeline.AutocompleteArgumentTextStyle") : nullptr)
-			];
-	}
 }
 
 void FDisplayClusterMoviePipelineEditorRenderPassNodeCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

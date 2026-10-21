@@ -35,7 +35,7 @@ bool FDisplayClusterMoviePipelineViewportManager::OverrideViewportResource_Rende
 		return false;
 	}
 
-	FRHITexture* RenderTargetTexture = InRenderTarget ? InRenderTarget->GetRenderTargetTexture() : nullptr;
+	FRHITexture* RenderTargetTexture = InRenderTarget ? InRenderTarget->GetRenderTargetTexture().GetReference() : nullptr;
 	if (!RenderTargetTexture)
 	{
 		return false;
@@ -95,7 +95,7 @@ bool FDisplayClusterMoviePipelineViewportManager::CopyResourceToRenderTarget_Ren
 	}
 	const FIntRect& ViewportContentRect = InViewportProxy->GetContexts_RenderThread()[InContextNum].GetViewportContentRect();
 
-	FRHITexture* InOutRTT = InRenderTarget ? InRenderTarget->GetRenderTargetTexture() : nullptr;
+	FRHITexture* InOutRTT = InRenderTarget ? InRenderTarget->GetRenderTargetTexture().GetReference() : nullptr;
 	if (!InOutRTT)
 	{
 		return false;
