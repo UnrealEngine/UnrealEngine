@@ -16,6 +16,7 @@
 class FLinkerSave;
 class FStructuredArchiveRecord;
 class ITargetPlatform;
+class UClass;
 class UObject;
 class UPackage;
 struct FArchiveCookContext;
@@ -486,6 +487,13 @@ public:
 	 */
 	virtual bool EnumerateAssets(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
 		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags = UE::AssetRegistry::EEnumerateAssetsFlags::None) const = 0;
+
+	/**
+	 * Returns the first native class of the given class that can be found. Normally this uses FindObject and walks up
+	 * the SuperClasses to find CLASS_Native. If the class is an unloaded Blueprint class, GetAncestorClassNames is
+	 * used instead.
+	 */
+	virtual UClass* FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const = 0;
 
 	/** Register delegate for when assets are added to the registry */
 	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) = 0;

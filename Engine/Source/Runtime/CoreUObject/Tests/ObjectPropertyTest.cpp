@@ -335,6 +335,11 @@ public:
 		return true;
 	}
 
+	virtual UClass* FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const override
+	{
+		return nullptr;
+	}
+
 	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
 	{
 		return false;

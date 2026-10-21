@@ -61,6 +61,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/MetaData.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
@@ -311,6 +312,16 @@ public:
 			return false;
 		}
 		return AssetRegistry->EnumerateAssets(Filter, Callback, InEnumerateFlags);
+	}
+
+	virtual UClass* FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return nullptr;
+		}
+		return AssetRegistry->FindClosestNativeClass(ClassPathName);
 	}
 
 	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
@@ -3705,6 +3716,44 @@ void UAssetRegistryImpl::GetDerivedClassNames(const TArray<FTopLevelAssetPath>& 
 	const_cast<UAssetRegistryImpl*>(this)->GetInheritanceContextWithRequiredLock(
 		InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
 	GuardedData.GetSubClasses(InheritanceContext, ClassNames, ExcludedClassNames, OutDerivedClassNames);
+}
+
+UClass* UAssetRegistryImpl::FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const
+{
+	if (ClassPathName.IsNull())
+	{
+		return nullptr;
+	}
+
+	UClass* AssetClass = FindObject<UClass>(ClassPathName);
+	if (AssetClass == nullptr)
+	{
+		// Look for class redirectors
+		FString NewPath = FLinkerLoad::FindNewPathNameForClass(ClassPathName.ToString(), false);
+		if (!NewPath.IsEmpty())
+		{
+			AssetClass = FindObject<UClass>(nullptr, *NewPath);
+		}
+	}
+	if (AssetClass == nullptr)
+	{
+		TArray<FTopLevelAssetPath> AncestorClasses;
+		GetAncestorClassNames(ClassPathName, AncestorClasses);
+		for (const FTopLevelAssetPath& AncestorClassPath : AncestorClasses)
+		{
+			AssetClass = FindObject<UClass>(AncestorClassPath);
+			if (AssetClass)
+			{
+				break;
+			}
+		}
+	}
+	while (AssetClass && !AssetClass->HasAnyClassFlags(CLASS_Native))
+	{
+		AssetClass = AssetClass->GetSuperClass();
+	}
+
+	return AssetClass;
 }
 
 void UAssetRegistryImpl::GetAllCachedPaths(TArray<FString>& OutPathList) const

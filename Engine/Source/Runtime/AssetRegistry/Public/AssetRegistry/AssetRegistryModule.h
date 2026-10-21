@@ -126,6 +126,16 @@ public:
 		return AssetRegistry->EnumerateAssets(Filter, Callback, InEnumerateFlags);
 	}
 
+	virtual UClass* FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const override
+	{
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			return nullptr;
+		}
+		return AssetRegistry->FindClosestNativeClass(ClassPathName);
+	}
+
 	virtual bool RegisterOnAssetsAddedDelegate(const TFunction<void(TConstArrayView<FAssetData>)>& Function, FDelegateHandle& OutHandle) override
 	{
 		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();

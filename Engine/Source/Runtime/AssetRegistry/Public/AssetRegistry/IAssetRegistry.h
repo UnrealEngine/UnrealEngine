@@ -664,6 +664,13 @@ public:
 	virtual void GetDerivedClassNames(const TArray<FTopLevelAssetPath>& ClassNames,
 		const TSet<FTopLevelAssetPath>& ExcludedClassNames, TSet<FTopLevelAssetPath>& OutDerivedClassNames) const = 0;
 	
+	/**
+	 * Returns the first native class of the given class that can be found. Normally this uses FindObject and walks up
+	 * the SuperClasses to find CLASS_Native. If the class is an unloaded Blueprint class, GetAncestorClassNames is
+	 * used instead.
+	 */
+	virtual UClass* FindClosestNativeClass(FTopLevelAssetPath ClassPathName) const = 0;
+
 	/** Gets a list of all paths that are currently cached */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "AssetRegistry")
 	virtual void GetAllCachedPaths(TArray<FString>& OutPathList) const = 0;
