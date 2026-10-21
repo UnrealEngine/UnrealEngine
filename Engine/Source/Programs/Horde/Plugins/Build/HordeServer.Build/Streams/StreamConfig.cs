@@ -129,6 +129,12 @@ namespace HordeServer.Streams
 		public string? RepositoryName { get; set; }
 
 		/// <summary>
+		/// Address of this stream's repository in the version control system's web client (e.g.
+		/// "https://lore-web.example.com/org/repo"). Only used to build links from the dashboard.
+		/// </summary>
+		public string? RepositoryWebUrl { get; set; }
+
+		/// <summary>
 		/// Default branch name for version control systems that use branches (e.g., "main").
 		/// If not set, defaults to "main".
 		/// </summary>

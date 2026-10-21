@@ -54,6 +54,12 @@ namespace EpicGames.Horde.Streams
 		public string Vcs { get; set; } = String.Empty;
 
 		/// <summary>
+		/// Address of the stream's repository in the version control system's web client, used to link to
+		/// its commits. Empty if not set.
+		/// </summary>
+		public string RepositoryWebUrl { get; set; } = String.Empty;
+
+		/// <summary>
 		/// Order to display in the list
 		/// </summary>
 		public int Order { get; set; }

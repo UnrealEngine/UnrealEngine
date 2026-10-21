@@ -2568,6 +2568,9 @@ export type GetStreamResponse = {
 	 * Perforce -- an older server does not send this at all. */
 	vcs?: string;
 
+	/** Address of the stream's repository in the version control system's web client */
+	repositoryWebUrl?: string;
+
 	/**List of tabs to display for this stream*/
 	tabs: GetStreamTabResponse[];
 

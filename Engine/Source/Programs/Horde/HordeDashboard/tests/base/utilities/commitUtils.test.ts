@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { describe, expect, it } from 'vitest';
-import { getJobCommitHash, getPreflightCL, isRevisionSignature, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
+import { getJobCommitHash, getLoreRevisionUrl, getPreflightCL, isLoreVcs, isRevisionSignature, normalizePreflightRef } from 'horde/base/utilities/commitUtils';
 
 const signature = 'A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6A1B2';
 
@@ -19,6 +19,48 @@ describe('getJobCommitHash', () => {
       expect(getJobCommitHash({ name: '12345' })).toBeUndefined();
       expect(getJobCommitHash({ name: '' })).toBeUndefined();
       expect(getJobCommitHash(undefined)).toBeUndefined();
+   });
+});
+
+describe('getLoreRevisionUrl', () => {
+
+   const repo = 'https://lore-web.example.com/epic/Fortnite';
+
+   it('joins the stream repository address and the lowercased hash', () => {
+      expect(getLoreRevisionUrl(repo, signature)).toBe(`${repo}/revision/${signature.toLowerCase()}`);
+   });
+
+   it('uses whatever address the stream supplies', () => {
+      expect(getLoreRevisionUrl('https://other.example.com/horde/horde', signature)).toBe(`https://other.example.com/horde/horde/revision/${signature.toLowerCase()}`);
+   });
+
+   it('tolerates a trailing slash on the repository address', () => {
+      expect(getLoreRevisionUrl(repo + '/', signature)).toBe(`${repo}/revision/${signature.toLowerCase()}`);
+   });
+
+   it('returns undefined when the address or hash is missing', () => {
+      expect(getLoreRevisionUrl(undefined, signature)).toBeUndefined();
+      expect(getLoreRevisionUrl('', signature)).toBeUndefined();
+      expect(getLoreRevisionUrl(repo, undefined)).toBeUndefined();
+   });
+
+   it('returns undefined for anything but a full hash', () => {
+      expect(getLoreRevisionUrl(repo, '12345')).toBeUndefined();
+      expect(getLoreRevisionUrl(repo, signature.substring(0, 7))).toBeUndefined();
+   });
+});
+
+describe('isLoreVcs', () => {
+
+   it('matches Lore in any case', () => {
+      expect(isLoreVcs('Lore')).toBe(true);
+      expect(isLoreVcs('lore')).toBe(true);
+   });
+
+   it('does not match Perforce, another VCS or an absent value', () => {
+      expect(isLoreVcs('Perforce')).toBe(false);
+      expect(isLoreVcs('Git')).toBe(false);
+      expect(isLoreVcs(undefined)).toBe(false);
    });
 });
 

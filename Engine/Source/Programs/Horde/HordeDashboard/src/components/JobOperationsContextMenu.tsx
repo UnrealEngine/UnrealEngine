@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { GetJobResponse, JobState } from '../backend/Api';
 import dashboard from '../backend/Dashboard';
 import { projectStore } from '../backend/ProjectStore';
-import { getPreflightDisplay } from '../base/utilities/commitUtils';
+import { getJobCommitHash, getLoreRevisionUrl, getPreflightDisplay, isLoreVcs } from '../base/utilities/commitUtils';
 import { AbortJobModal } from './jobDetailsV2/AbortJobModal';
 // import { EditJobModal } from './EditJobModal';
 
@@ -62,7 +62,10 @@ export const JobOperationsContextMenu: React.FC<{ job: GetJobResponse, children?
       }
    ];
 
-   if (dashboard.swarmUrl) {
+   const jobStream = projectStore.streamById(job.streamId);
+
+   // Swarm browses Perforce changelists, so a Lore stream's commits have nothing to open there
+   if (dashboard.swarmUrl && !isLoreVcs(jobStream?.vcs)) {
       menuItems.push(...[
          {
             key: 'open_in_swarm', text: 'Open CL in Swarm', onClick: () => {
@@ -80,6 +83,14 @@ export const JobOperationsContextMenu: React.FC<{ job: GetJobResponse, children?
                window.open(rangeUrl)
             }
          }])
+   }
+
+   // A Lore commit opens in the Lore web client, where the Swarm items above do not apply
+   if (isLoreVcs(jobStream?.vcs)) {
+      const crowdUrl = getLoreRevisionUrl(jobStream?.repositoryWebUrl, job.preflightCommitId ?? getJobCommitHash(job.commitId));
+      if (crowdUrl) {
+         menuItems.push({ key: 'show_in_crowd', text: 'Show in Crowd', onClick: () => { window.open(crowdUrl) } });
+      }
    }
 
    const abortDisabled = job.state === JobState.Complete;

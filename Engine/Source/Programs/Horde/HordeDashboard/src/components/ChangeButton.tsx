@@ -5,7 +5,7 @@ import React, { MutableRefObject, useState } from 'react';
 import { GetBatchResponse, GetChangeSummaryResponse, GetJobStepRefResponse, GetThinUserInfoResponse, JobStepBatchError, JobStepBatchState, JobStepOutcome, JobStepState } from '../backend/Api';
 import dashboard, { StatusColor } from "../backend/Dashboard";
 import { projectStore } from '../backend/ProjectStore';
-import { getPreflightDisplay } from '../base/utilities/commitUtils';
+import { getJobCommitHash, getLoreRevisionUrl, getPreflightDisplay, isLoreVcs } from '../base/utilities/commitUtils';
 
 export type ChangeContextMenuTarget = {
 
@@ -19,6 +19,7 @@ export type JobParameters = {
    id?: string;
    streamId: string;
    change?: number;
+   commitId?: { name?: string; order?: number };
    preflightChange?: number;
    preflightCommitId?: string;
    preflightDescription?: string;
@@ -129,12 +130,14 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
       onClick: () => copyToClipboard(job?.preflightCommitId ?? change.replace("PF ", ""))
    });
 
-   if (dashboard.swarmUrl) {
+   const stream = job?.streamId ? projectStore.streamById(job.streamId) : undefined;
+
+   // Swarm browses Perforce changelists, so a Lore stream's commits have nothing to open there
+   if (dashboard.swarmUrl && !isLoreVcs(stream?.vcs)) {
 
       menuItems.push({ key: 'open_in_swarm', text: 'Open CL in Swarm', onClick: (ev) => { window.open(`${dashboard.swarmUrl}/changes/${change.replace("PF ", "")}`) } })
 
       // Stream-dependent options (history, range) only available when we have stream info
-      const stream = job?.streamId ? projectStore.streamById(job.streamId) : undefined;
       if (stream) {
          const project = projectStore.byId(stream.projectId);
          const name = project?.name === "Engine" ? "UE4" : project?.name;
@@ -149,6 +152,23 @@ export const ChangeContextMenu: React.FC<{ target: ChangeContextMenuTarget, onDi
             const rangeText = `Open CL Range ${lowCL} - ${highCL}`;
             menuItems.push({ key: 'open_in_swarm_range', text: rangeText, onClick: (ev) => { window.open(url) } })
          }
+      }
+   }
+
+   // A Lore commit opens in the Lore web client, where the Swarm items above do not apply
+   if (isLoreVcs(stream?.vcs)) {
+      // Only the job's own commit or preflight has a known hash. A step ref, or a commit row that is
+      // not the job's commit, names a commit this menu cannot resolve, so it gets no link rather than the wrong one.
+      let hash: string | undefined;
+      if (pfMenuDisplay) {
+         hash = job?.preflightCommitId;
+      } else if (!stepRef && job?.commitId && (job.commitId.order === undefined || job.commitId.order === jobChange)) {
+         hash = getJobCommitHash(job.commitId);
+      }
+
+      const crowdUrl = getLoreRevisionUrl(stream?.repositoryWebUrl, hash);
+      if (crowdUrl) {
+         menuItems.push({ key: 'show_in_crowd', text: 'Show in Crowd', onClick: () => { window.open(crowdUrl) } });
       }
    }
 

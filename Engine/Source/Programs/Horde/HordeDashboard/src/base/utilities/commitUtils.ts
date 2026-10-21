@@ -10,6 +10,26 @@ export function isRevisionSignature(value: string): boolean {
 }
 
 /**
+ * Whether a stream's version control system is Lore. Absent means Perforce: an older server does
+ * not send the field. Lore specifically, not just "not Perforce", since vcs is free-form.
+ */
+export function isLoreVcs(vcs?: string): boolean {
+	return vcs?.toLowerCase() === "lore";
+}
+
+/**
+ * Builds the Lore web client address of a revision: "{repositoryWebUrl}/revision/{hash}", where the
+ * repository address is the stream's own. Returns undefined unless both parts are present and the hash
+ * is a full signature, so a caller can use the result to decide whether to offer the link at all.
+ */
+export function getLoreRevisionUrl(repositoryWebUrl?: string, hash?: string): string | undefined {
+	if (!repositoryWebUrl || !hash || !REVISION_SIGNATURE_REGEX.test(hash)) {
+		return undefined;
+	}
+	return `${repositoryWebUrl.replace(/\/+$/, "")}/revision/${hash.toLowerCase()}`;
+}
+
+/**
  * Canonicalizes a preflight reference for a stream whose commits are content hashes.
  * Signatures are case-insensitive and fold to lowercase; anything else is a branch name, which
  * the server matches case-sensitively and must reach it verbatim.
