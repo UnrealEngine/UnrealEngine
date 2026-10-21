@@ -443,49 +443,38 @@ bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction)
 void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip)
 {
 	OutToolTip.Empty(1);
-
 	TArray<FString> SourceLines;
 	InToolTip.ParseIntoArrayLines(SourceLines, /*InCullEmpty = */false);
 
 	for (const FString& SourceLine : SourceLines)
 	{
-		int32 CurrentPosition = 0;
-		int32 LastPosition = 0;
-
-		if (SourceLine.IsEmpty())
+		const int32 Len = SourceLine.Len();
+		if (Len == 0)
 		{
 			OutToolTip.Add(SourceLine);
 			continue;
 		}
 
-		while (CurrentPosition < SourceLine.Len())
+		int32 LineStart = 0;
+		while (LineStart < Len)
 		{
-			// Move to the target position
-			CurrentPosition += TargetLineLength;
-
-			if (CurrentPosition < SourceLine.Len())
+			int32 LineEnd = LineStart + TargetLineLength;
+			if (LineEnd < Len)
 			{
-				// Keep moving until we get to a space, or the end of the string
-				while (CurrentPosition < SourceLine.Len() && SourceLine[CurrentPosition] != TCHAR(' '))
+				// Extend to the next space (inclusive), or the end of the string
+				while (LineEnd < Len && SourceLine[LineEnd] != TCHAR(' '))
 				{
-					CurrentPosition++;
+					++LineEnd;
 				}
-
-				// Move past the space
-				if (CurrentPosition < SourceLine.Len() && SourceLine[CurrentPosition] == TCHAR(' '))
+				if (LineEnd < Len)
 				{
-					CurrentPosition++;
+					++LineEnd;
 				}
+			}
+			LineEnd = FMath::Min(LineEnd, Len);
 
-				// Add a new line, ending just after the space we just found
-				OutToolTip.Add(SourceLine.Mid(LastPosition, CurrentPosition - LastPosition));
-				LastPosition = CurrentPosition;
-			}
-			else
-			{
-				// Add a new line, right up to the end of the input string
-				OutToolTip.Add(SourceLine.Mid(LastPosition, SourceLine.Len() - LastPosition));
-			}
+			OutToolTip.Add(SourceLine.Mid(LineStart, LineEnd - LineStart));
+			LineStart = LineEnd;
 		}
 	}
 }
