@@ -13,7 +13,6 @@
 #include "GameFramework/Actor.h"
 #include "GeometryCache.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
 #include "InterchangeAssetUserData.h"
 #include "InterchangeBlueprintPipelineBase.h"
@@ -261,23 +260,7 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		int32 RawMorphTargetShape = 0;
 		if (!CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations)
 		{
-			PipelineMeshesUtilities->GetAllSkinnedMeshInstance(SkeletalMeshes);
-			if (SkeletalMeshes.Num() == 0)
-			{
-				PipelineMeshesUtilities->GetAllSkinnedMeshGeometry(SkeletalMeshes);
-			}
-			
-			PipelineMeshesUtilities->GetAllStaticMeshInstance(StaticMeshes);
-			if (StaticMeshes.Num() == 0)
-			{
-				PipelineMeshesUtilities->GetAllStaticMeshGeometry(StaticMeshes);
-			}
-
-			PipelineMeshesUtilities->GetAllGeometryCacheInstance(GeometryCaches);
-			if (GeometryCaches.Num() == 0)
-			{
-				PipelineMeshesUtilities->GetAllGeometryCacheGeometry(GeometryCaches);
-			}
+			UE::Interchange::PipelineHelper::GetTranslatedMeshUids(PipelineMeshesUtilities, SkeletalMeshes, StaticMeshes, GeometryCaches);
 
 			InBaseNodeContainer->IterateNodesOfType<UInterchangeMeshNode>([&RawStaticMesh, &RawSkeletalMesh, &RawMorphTargetShape](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 				{
@@ -291,16 +274,6 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 					}
 				});
 		}
-
-		int32 RawAnimationNode = 0;
-		InBaseNodeContainer->IterateNodesOfType<UInterchangeAnimationTrackBaseNode>([&RawAnimationNode](const FString& NodeUid, UInterchangeAnimationTrackBaseNode* AnimationNode)
-			{
-				RawAnimationNode++;
-			});
-		InBaseNodeContainer->IterateNodesOfType<UInterchangeAnimationTrackSetNode>([&RawAnimationNode](const FString& NodeUid, UInterchangeAnimationTrackSetNode* AnimationNode)
-			{
-				RawAnimationNode++;
-			});
 
 		//Found which categories to hide
 		bool bHideStaticMeshes = false;
@@ -353,7 +326,7 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 			}
 		}
 
-		if (RawAnimationNode == 0)
+		if (!UE::Interchange::PipelineHelper::HasTranslatedAnimations(InBaseNodeContainer))
 		{
 			bHideAnimations = true;
 		}
@@ -444,25 +417,28 @@ bool UInterchangeGenericAssetsPipeline::IsPropertyChangeNeedRefresh(const FPrope
 	return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 }
 
-void UInterchangeGenericAssetsPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAssetsPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
 	if (MeshPipeline)
 	{
-		MeshPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		MeshPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 	if (GroomPipeline)
 	{
-		GroomPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		GroomPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 	if (MaterialPipeline)
 	{
-		MaterialPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		MaterialPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 	if (AnimationPipeline)
 	{
-		AnimationPipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		AnimationPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 }
+
 
 bool UInterchangeGenericAssetsPipeline::GetPropertyPossibleValues(const FName PropertyPath, TArray<FString>& PossibleValues)
 {

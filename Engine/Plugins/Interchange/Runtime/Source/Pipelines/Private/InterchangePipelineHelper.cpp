@@ -17,11 +17,15 @@
 #include "GroomCache.h"
 #include "FoliageType_InstancedStaticMesh.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangePipelineBase.h"
+#include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneImportAsset.h"
+#include "InterchangeSceneNode.h"
 #include "LevelSequence.h"
 #include "LevelVariantSets.h"
 #include "Materials/MaterialInterface.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -162,5 +166,53 @@ namespace UE::Interchange::PipelineHelper
 		}
 
 		return FactoryNode->SetCustomSubPath(FPaths::Combine(Prefix, Suffix));
+	}
+
+	void GetTranslatedMeshUids(const UInterchangePipelineMeshesUtilities* PipelineMeshesUtilities, TArray<FString>& OutSkeletalMeshUids, TArray<FString>& OutStaticMeshUids, TArray<FString>& OutGeometryCacheUids)
+	{
+		PipelineMeshesUtilities->GetAllSkinnedMeshInstance(OutSkeletalMeshUids);
+		if (OutSkeletalMeshUids.IsEmpty())
+		{
+			PipelineMeshesUtilities->GetAllSkinnedMeshGeometry(OutSkeletalMeshUids);
+		}
+
+		PipelineMeshesUtilities->GetAllStaticMeshInstance(OutStaticMeshUids);
+		if (OutStaticMeshUids.IsEmpty())
+		{
+			PipelineMeshesUtilities->GetAllStaticMeshGeometry(OutStaticMeshUids);
+		}
+
+		PipelineMeshesUtilities->GetAllGeometryCacheInstance(OutGeometryCacheUids);
+		if (OutGeometryCacheUids.IsEmpty())
+		{
+			PipelineMeshesUtilities->GetAllGeometryCacheGeometry(OutGeometryCacheUids);
+		}
+	}
+
+	bool HasTranslatedAnimations(const UInterchangeBaseNodeContainer* BaseNodeContainer)
+	{
+		if (BaseNodeContainer->HasNodeOfType<UInterchangeAnimationTrackBaseNode>()
+			|| BaseNodeContainer->HasNodeOfType<UInterchangeAnimationTrackSetNode>())
+		{
+			return true;
+		}
+
+		// The animation pipeline also creates an anim sequence for each mesh instance with morph target curve weights.
+		bool bHasMorphTargetCurveWeights = false;
+		BaseNodeContainer->BreakableIterateNodesOfType<UInterchangeSceneNode>([&bHasMorphTargetCurveWeights](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+			{
+				TMap<FString, float> MorphTargetCurveWeights;
+				SceneNode->GetMorphTargetCurveWeights(MorphTargetCurveWeights);
+				for (const TPair<FString, float>& MorphTargetCurveWeight : MorphTargetCurveWeights)
+				{
+					if (MorphTargetCurveWeight.Value != 0)
+					{
+						bHasMorphTargetCurveWeights = true;
+						break;
+					}
+				}
+				return bHasMorphTargetCurveWeights;
+			});
+		return bHasMorphTargetCurveWeights;
 	}
 }

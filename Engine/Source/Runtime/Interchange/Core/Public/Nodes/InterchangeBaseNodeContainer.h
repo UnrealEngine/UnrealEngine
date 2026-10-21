@@ -219,6 +219,20 @@ public:
 		}
 	}
 
+	/** Return true if the container has at least one node of type T. Stops at the first match. */
+	template <typename T>
+	bool HasNodeOfType() const
+	{
+		for (const TPair<FString, TObjectPtr<UInterchangeBaseNode>>& NodeKeyValue : Nodes)
+		{
+			if (Cast<T>(NodeKeyValue.Value))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Return all nodes that do not have any parent. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API void GetRoots(TArray<FString>& RootNodes) const;

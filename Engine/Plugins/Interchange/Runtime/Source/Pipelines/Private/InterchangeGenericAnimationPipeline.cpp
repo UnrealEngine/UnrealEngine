@@ -13,6 +13,7 @@
 #include "InterchangeAnimSequenceFactoryNode.h"
 #include "InterchangeHelper.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineObjectVersion.h"
 #include "InterchangeBoneNode.h"
@@ -288,11 +289,17 @@ bool UInterchangeGenericAnimationPipeline::IsPropertyChangeNeedRefresh(const FPr
 }
 
 
-void UInterchangeGenericAnimationPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAnimationPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-	PipelineSupportAssetClasses.Add(UAnimSequence::StaticClass());
-	PipelineSupportAssetClasses.Add(ULevelSequence::StaticClass());
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	if (UE::Interchange::PipelineHelper::HasTranslatedAnimations(InBaseNodeContainer))
+	{
+		PipelineSupportAssetClasses.Add(UAnimSequence::StaticClass());
+		PipelineSupportAssetClasses.Add(ULevelSequence::StaticClass());
+	}
 }
+
 
 #endif //WITH_EDITOR
 

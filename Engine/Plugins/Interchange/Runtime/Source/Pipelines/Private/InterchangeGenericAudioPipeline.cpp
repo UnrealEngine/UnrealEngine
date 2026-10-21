@@ -114,10 +114,7 @@ void UInterchangeGenericAudioPipeline::FilterPropertiesFromTranslatedData(UInter
 {
 	Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 
-	
-	TArray<FString> TempSoundWaveNodes;
-	InBaseNodeContainer->GetNodes(UInterchangeAudioSoundWaveNode::StaticClass(), TempSoundWaveNodes);
-	if (TempSoundWaveNodes.Num() == 0)
+	if (!InBaseNodeContainer->HasNodeOfType<UInterchangeAudioSoundWaveNode>())
 	{
 		//Filter out all Audio properties
 		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
@@ -127,10 +124,16 @@ void UInterchangeGenericAudioPipeline::FilterPropertiesFromTranslatedData(UInter
 	}
 }
 
-void UInterchangeGenericAudioPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAudioPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-	PipelineSupportAssetClasses.Add(USoundWave::StaticClass());
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	if (InBaseNodeContainer->HasNodeOfType<UInterchangeAudioSoundWaveNode>())
+	{
+		PipelineSupportAssetClasses.Add(USoundWave::StaticClass());
+	}
 }
+
 
 #endif //WITH_EDITOR
 

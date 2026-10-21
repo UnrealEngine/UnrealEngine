@@ -1650,10 +1650,18 @@ void SInterchangePipelineConfigurationDialog::OnPipelineSelectionChanged(TShared
 void SInterchangePipelineConfigurationDialog::UpdatePipelineSupportedAssetClasses()
 {
 	PipelineSupportAssetClasses.Reset();
-	for (TSharedPtr<FInterchangePipelineItemType> PipelineItem : PipelineListViewItems)
+	PipelineSupportedAssetData.Empty();
+	if (!BaseNodeContainer.IsValid())
 	{
+		return;
+	}
+
+	// Last pipelines are the ones with the most effect on the produced assets, so display their cards first.
+	for (int32 PipelineIndex = PipelineListViewItems.Num() - 1; PipelineIndex >= 0; --PipelineIndex)
+	{
+		const TSharedPtr<FInterchangePipelineItemType>& PipelineItem = PipelineListViewItems[PipelineIndex];
 		TArray<UClass*> PipelineSupportedClasses;
-		PipelineItem->Pipeline->GetSupportAssetClasses(PipelineSupportedClasses);
+		PipelineItem->Pipeline->GetSupportAssetClassesFromTranslatedData(BaseNodeContainer.Get(), PipelineSupportedClasses);
 		for (UClass* AssetClass : PipelineSupportedClasses)
 		{
 			if (!PipelineSupportAssetClasses.Contains(AssetClass))
@@ -1663,7 +1671,6 @@ void SInterchangePipelineConfigurationDialog::UpdatePipelineSupportedAssetClasse
 		}
 	}
 
-	PipelineSupportedAssetData.Empty();
 	for (UClass* SupportedClass : PipelineSupportAssetClasses)
 	{
 		PipelineSupportedAssetData.Emplace(SupportedClass, TSet<UClass*>());
@@ -1687,18 +1694,16 @@ void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClas
 			if (!ValidCardClasses.Contains(FactoryNode->GetClass())
 				&& NodeObjectClass)
 			{
-				bool bClassIsSupported = false;
+				// Pick the most derived supported class so the card order does not decide which card a node goes to.
 				UClass* AssetClass = nullptr;
 				for (UClass* SupportedClass : PipelineSupportAssetClasses)
 				{
-					if (NodeObjectClass->IsChildOf(SupportedClass))
+					if (NodeObjectClass->IsChildOf(SupportedClass) && (!AssetClass || SupportedClass->IsChildOf(AssetClass)))
 					{
 						AssetClass = SupportedClass;
-						bClassIsSupported = true;
-						break;
 					}
 				}
-				if (bClassIsSupported)
+				if (AssetClass)
 				{
 					ValidCardClasses.Add(FactoryNode->GetClass());
 					PipelineSupportedAssetData[AssetClass].FactoryNodeClasses.Add(FactoryNode->GetClass());
@@ -1742,26 +1747,24 @@ void SInterchangePipelineConfigurationDialog::FillAssetCardsList()
 		for (TPair<UClass*, FPerSupportedAssetClassData>& SupportedAssetDataPair : PipelineSupportedAssetData)
 		{
 			UClass* AssetClass = SupportedAssetDataPair.Key;
-			FPerSupportedAssetClassData AssetClassData = SupportedAssetDataPair.Value;
+			const FPerSupportedAssetClassData& AssetClassData = SupportedAssetDataPair.Value;
 
-			TSharedPtr<SInterchangeAssetCard> AssetCard;
 			if (AssetClassData.FactoryNodeClasses.IsEmpty())
 			{
-				AssetCard = SNew(SInterchangeAssetCard)
+				AssetCards.Add(SNew(SInterchangeAssetCard)
 					.PreviewNodeContainer(PreviewNodeContainer.Get())
 					.AssetClass(AssetClass)
 					.CardDisabled(true)
 					.ShouldImportAssetType_Lambda([](){return false;})
-					.OnImportAssetTypeChanged_Lambda([](bool bNewEnabledValue){});
+					.OnImportAssetTypeChanged_Lambda([](bool bNewEnabledValue){}));
 			}
 			else
 			{
 				for (UClass* FactoryNodeClass : AssetClassData.FactoryNodeClasses)
 				{
-					AssetClass = EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).ObjectClass;
-					AssetCard = SNew(SInterchangeAssetCard)
+					TSharedRef<SInterchangeAssetCard> AssetCard = SNew(SInterchangeAssetCard)
 						.PreviewNodeContainer(PreviewNodeContainer.Get())
-						.AssetClass(AssetClass)
+						.AssetClass(EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).ObjectClass)
 						.CardDisabled(false)
 						.ShouldImportAssetType_Lambda([this, FactoryNodeClass]()
 							{
@@ -1783,12 +1786,9 @@ void SInterchangePipelineConfigurationDialog::FillAssetCardsList()
 							}
 						}
 					}
-				}
-			}
 
-			if (AssetCard.IsValid())
-			{
-				AssetCards.Add(AssetCard);
+					AssetCards.Add(AssetCard);
+				}
 			}
 		}
 	}
@@ -1802,14 +1802,7 @@ void SInterchangePipelineConfigurationDialog::CreateCardsViewList()
 	}
 
 	FillAssetCardsList();
-	if (AssetCards.IsEmpty())
-	{
-		CardViewList = nullptr;
-	}
-	else
-	{
-		CardViewList = SNew(SInterchangeAssetCardList).AssetCards(&AssetCards);
-	}
+	CardViewList = SNew(SInterchangeAssetCardList).AssetCards(&AssetCards);
 }
 
 void SInterchangePipelineConfigurationDialog::RefreshCardsViewList()

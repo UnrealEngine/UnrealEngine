@@ -310,9 +310,7 @@ void UInterchangeSparseVolumeTexturePipeline::FilterPropertiesFromTranslatedData
 {
 	Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 
-	TArray<FString> TmpTextureNodes;
-	InBaseNodeContainer->GetNodes(UInterchangeVolumeNode::StaticClass(), TmpTextureNodes);
-	if (TmpTextureNodes.Num() == 0)
+	if (!InBaseNodeContainer->HasNodeOfType<UInterchangeVolumeNode>())
 	{
 		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 		{
@@ -321,10 +319,16 @@ void UInterchangeSparseVolumeTexturePipeline::FilterPropertiesFromTranslatedData
 	}
 }
 
-void UInterchangeSparseVolumeTexturePipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeSparseVolumeTexturePipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-	PipelineSupportAssetClasses.Add(USparseVolumeTexture::StaticClass());
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	if (InBaseNodeContainer->HasNodeOfType<UInterchangeVolumeNode>())
+	{
+		PipelineSupportAssetClasses.Add(USparseVolumeTexture::StaticClass());
+	}
 }
+
 #endif	  // WITH_EDITOR
 
 void UInterchangeSparseVolumeTexturePipeline::ExecutePipeline(

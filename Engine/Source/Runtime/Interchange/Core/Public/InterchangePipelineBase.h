@@ -456,12 +456,19 @@ public:
 		return false;
 	}
 
-	/** Fill the list of all asset this pipeline can create */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline", meta = (DeprecatedFunction, DeprecationMessage = "The import dialog now uses GetSupportAssetClassesFromTranslatedData."))
+	UE_DEPRECATED(6.0, "Override GetSupportAssetClassesFromTranslatedData instead.")
 	virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
 	{
 		return;
 	}
+
+	/**
+	 * Fill the list of assets this pipeline can create from the translated data. Overrides should only list a class when the
+	 * source contains data for it. The import dialog uses this to show a card per asset type. InBaseNodeContainer must be valid.
+	 * Overrides should call Super first, so subclasses that still override the deprecated GetSupportAssetClasses keep their cards.
+	 */
+	UE_API virtual void GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const;
 
 #endif //WITH_EDITOR
 

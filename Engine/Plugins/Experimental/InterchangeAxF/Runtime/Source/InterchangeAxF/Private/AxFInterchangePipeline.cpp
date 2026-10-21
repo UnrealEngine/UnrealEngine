@@ -499,12 +499,18 @@ void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
 	Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 }
 
-void UAxFInterchangePipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UAxFInterchangePipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
 	if (TexturePipeline)
 	{
-		TexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		TexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 
-	PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+	// ExecutePipeline only creates the material instance from an AxF material node.
+	if (InBaseNodeContainer->HasNodeOfType<UAxFMaterialObjectNode>())
+	{
+		PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+	}
 }

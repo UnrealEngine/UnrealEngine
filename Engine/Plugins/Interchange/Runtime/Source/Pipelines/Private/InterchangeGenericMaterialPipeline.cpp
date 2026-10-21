@@ -726,17 +726,21 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 }
 #if WITH_EDITOR
 
+namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
+{
+	bool HasTranslatedMaterials(const UInterchangeBaseNodeContainer* BaseNodeContainer)
+	{
+		return BaseNodeContainer->HasNodeOfType<UInterchangeShaderGraphNode>()
+			|| BaseNodeContainer->HasNodeOfType<UInterchangeMaterialInstanceNode>();
+	}
+}
+
 void UInterchangeGenericMaterialPipeline::FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer)
 {
 	Super::FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 
 	//Filter all material pipeline properties if there is no translated material.
-	TArray<FString> TmpMaterialNodes;
-	InBaseNodeContainer->GetNodes(UInterchangeShaderGraphNode::StaticClass(), TmpMaterialNodes);
-	uint32 MaterialCount = TmpMaterialNodes.Num();
-	InBaseNodeContainer->GetNodes(UInterchangeMaterialInstanceNode::StaticClass(), TmpMaterialNodes);
-	MaterialCount += TmpMaterialNodes.Num();
-	if (MaterialCount == 0)
+	if (!UE::Interchange::InterchangeGenericMaterialPipeline::Private::HasTranslatedMaterials(InBaseNodeContainer))
 	{
 		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 		{
@@ -773,20 +777,26 @@ bool UInterchangeGenericMaterialPipeline::IsPropertyChangeNeedRefresh(const FPro
 	return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 }
 
-void UInterchangeGenericMaterialPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericMaterialPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
 	if (TexturePipeline)
 	{
-		TexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		TexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 	if (SparseVolumeTexturePipeline)
 	{
-		SparseVolumeTexturePipeline->GetSupportAssetClasses(PipelineSupportAssetClasses);
+		SparseVolumeTexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
 	}
 
-	PipelineSupportAssetClasses.Add(UMaterial::StaticClass());
-	PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+	if (UE::Interchange::InterchangeGenericMaterialPipeline::Private::HasTranslatedMaterials(InBaseNodeContainer))
+	{
+		PipelineSupportAssetClasses.Add(UMaterial::StaticClass());
+		PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+	}
 }
+
 
 #endif //WITH_EDITOR
 

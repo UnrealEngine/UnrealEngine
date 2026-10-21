@@ -405,28 +405,53 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 
 #if WITH_EDITOR
 
-void UInterchangeGenericGroomPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+namespace UE::InterchangeGroomPipeline::Private
 {
-	PipelineSupportAssetClasses.Add(UGroomAsset::StaticClass());
-	PipelineSupportAssetClasses.Add(UGroomCache::StaticClass());
-	PipelineSupportAssetClasses.Add(UGroomBindingAsset::StaticClass());
+	void CountTranslatedGrooms(const UInterchangeBaseNodeContainer* BaseNodeContainer, int32& OutNumGroomNodes, int32& OutNumGroomCaches)
+	{
+		OutNumGroomNodes = 0;
+		OutNumGroomCaches = 0;
+		BaseNodeContainer->BreakableIterateNodesOfType<UInterchangeGroomNode>([&OutNumGroomNodes, &OutNumGroomCaches](const FString& NodeUid, UInterchangeGroomNode* GroomNode)
+		{
+			++OutNumGroomNodes;
+			const TOptional<FInterchangeGroomPayloadKey> PayloadKey = GroomNode->GetPayloadKey();
+			if (PayloadKey.IsSet() && PayloadKey->Type == EInterchangeGroomPayLoadType::ANIMATED)
+			{
+				++OutNumGroomCaches;
+				return true;
+			}
+			return false;
+		});
+	}
 }
+
+void UInterchangeGenericGroomPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+{
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	int32 NumGroomNodes = 0;
+	int32 NumGroomCaches = 0;
+	UE::InterchangeGroomPipeline::Private::CountTranslatedGrooms(InBaseNodeContainer, NumGroomNodes, NumGroomCaches);
+	if (NumGroomNodes > 0)
+	{
+		PipelineSupportAssetClasses.Add(UGroomAsset::StaticClass());
+	}
+	if (InBaseNodeContainer->HasNodeOfType<UInterchangeGroomBindingNode>())
+	{
+		PipelineSupportAssetClasses.Add(UGroomBindingAsset::StaticClass());
+	}
+	if (NumGroomCaches > 0)
+	{
+		PipelineSupportAssetClasses.Add(UGroomCache::StaticClass());
+	}
+}
+
 
 void UInterchangeGenericGroomPipeline::FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer)
 {
 	int32 NumGroomNodes = 0;
 	int32 NumGroomCaches = 0;
-	InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeGroomNode>([&NumGroomNodes, &NumGroomCaches](const FString& NodeUid, UInterchangeGroomNode* GroomNode)
-	{
-		++NumGroomNodes;
-		const TOptional<FInterchangeGroomPayloadKey> PayloadKey = GroomNode->GetPayloadKey();
-		if (PayloadKey.IsSet() && PayloadKey->Type == EInterchangeGroomPayLoadType::ANIMATED)
-		{
-			++NumGroomCaches;
-			return true;
-		}
-		return false;
-	});
+	UE::InterchangeGroomPipeline::Private::CountTranslatedGrooms(InBaseNodeContainer, NumGroomNodes, NumGroomCaches);
 
 	UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter();
 	if (NumGroomNodes == 0)

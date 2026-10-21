@@ -466,10 +466,16 @@ void UInterchangeGenericTexturePipeline::FilterPropertiesFromTranslatedData(UInt
 	}
 }
 
-void UInterchangeGenericTexturePipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericTexturePipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-	PipelineSupportAssetClasses.Add(UTexture::StaticClass());
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	if (InBaseNodeContainer->HasNodeOfType<UInterchangeTextureNode>())
+	{
+		PipelineSupportAssetClasses.Add(UTexture::StaticClass());
+	}
 }
+
 
 #endif //WITH_EDITOR
 

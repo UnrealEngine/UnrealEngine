@@ -12,6 +12,7 @@
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneNode.h"
@@ -359,20 +360,50 @@ bool UInterchangeGenericMeshPipeline::GetPropertyPossibleValues(const FName Prop
 	return Super::GetPropertyPossibleValues(PropertyPath, PossibleValues);
 }
 
-void UInterchangeGenericMeshPipeline::GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericMeshPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
 {
-	PipelineSupportAssetClasses.Add(UStaticMesh::StaticClass());
-	PipelineSupportAssetClasses.Add(USkeletalMesh::StaticClass());
-	if (bCreatePhysicsAsset && !PhysicsAsset.IsLoaded())
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+
+	bool bHasStaticMeshes = false;
+	bool bHasSkeletalMeshes = false;
+	bool bHasGeometryCaches = false;
+	if (!CommonMeshesProperties.IsValid())
 	{
-		PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
+		GetMeshesInformationFromTranslatedData(InBaseNodeContainer, bHasStaticMeshes, bHasSkeletalMeshes, bHasGeometryCaches);
+	}
+	else
+	{
+		TArray<FString> SkeletalMeshUids;
+		TArray<FString> StaticMeshUids;
+		TArray<FString> GeometryCacheUids;
+		UE::Interchange::PipelineHelper::GetTranslatedMeshUids(CreateMeshPipelineUtilities(InBaseNodeContainer, this), SkeletalMeshUids, StaticMeshUids, GeometryCacheUids);
+		bHasStaticMeshes = !StaticMeshUids.IsEmpty();
+		bHasSkeletalMeshes = !SkeletalMeshUids.IsEmpty();
+		bHasGeometryCaches = !GeometryCacheUids.IsEmpty();
 	}
 
-	if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+	if (bHasStaticMeshes)
 	{
-		PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
+		PipelineSupportAssetClasses.Add(UStaticMesh::StaticClass());
+	}
+	if (bHasSkeletalMeshes)
+	{
+		PipelineSupportAssetClasses.Add(USkeletalMesh::StaticClass());
+		if (bCreatePhysicsAsset && !PhysicsAsset.IsLoaded())
+		{
+			PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
+		}
+		if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+		{
+			PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
+		}
+	}
+	if (bHasGeometryCaches)
+	{
+		PipelineSupportAssetClasses.Add(UGeometryCache::StaticClass());
 	}
 }
+
 
 #endif
 
