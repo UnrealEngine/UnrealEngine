@@ -4355,10 +4355,10 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 		if (bDefrag)
 		{
 			// Attempt to defrag
-			const uint64 DefragBytesToPurge = TotalBytesToPurge - TotalPurgedBytes;
+			const uint64 DefragBytesToPurge = TotalBytesToPurge > TotalPurgedBytes ? TotalBytesToPurge - TotalPurgedBytes : 0;
 			Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, &DefragBytesToPurge);
 		}
-		else
+		else if (TotalPurgedBytes < TotalBytesToPurge)
 		{
 			FInstallCacheErrorState State = MakeInstallCacheErrorState(*CacheState, TotalCachedBytes, TotalBytesToPurge);
 			Result = MakeError(InstallCachePurgeError(MoveTemp(State)));
