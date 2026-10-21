@@ -1361,6 +1361,18 @@ bool FVulkanDevice::SupportsBindless() const
 	return BindlessDescriptorManager->IsSupported();
 }
 
+bool FVulkanDevice::SupportsShaderObjects() const
+{
+	// NOTE: No need to check individual dynamic state extension, they all get enabled by turning on shader objects
+	return OptionalDeviceExtensions.HasEXTShaderObject &&
+		// dynamic rendering removes need for renderpass at pipeline creation
+		OptionalDeviceExtensions.HasKHRDynamicRendering &&
+		// in bindless a single pipeline layout is needed
+		SupportsBindless() &&
+		// only use shader objects when the bindless manager chose descriptor heaps
+		BindlessDescriptorManager->UseDescriptorHeaps();
+}
+
 void FVulkanDevice::ChooseVariableRateShadingMethod()
 {
 	auto IsFragmentShadingRateAvailable = [](VkPhysicalDeviceFragmentShadingRateFeaturesKHR& FragmentShadingRateFeatures)

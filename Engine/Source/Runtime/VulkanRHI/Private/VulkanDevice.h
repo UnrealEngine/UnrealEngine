@@ -661,15 +661,7 @@ public:
 		return PipelineBinaryCacheManager;
 	}
 
-	bool SupportsShaderObjects() const
-	{
-		// NOTE: No need to check individual dynamic state extension, they all get enabled by turning on shader objects
-		return OptionalDeviceExtensions.HasEXTShaderObject &&
-			// dynamic rendering removes need for renderpass at pipeline creation
-			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
-			// in bindless a single pipeline layout is needed
-			SupportsBindless();
-	}
+	bool SupportsShaderObjects() const;
 
 	void SetupPresentQueue(VkSurfaceKHR Surface);
 
