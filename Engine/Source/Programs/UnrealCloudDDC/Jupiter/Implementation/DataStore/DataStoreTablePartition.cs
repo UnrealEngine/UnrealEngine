@@ -849,9 +849,12 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 				.SetAttribute("keyspace", _keyspaceId.ToString())
 				.SetAttribute("prefix", _prefix)
 			: null;
+		TagList waitTags = default;
 		if (measureRequestWait)
 		{
-			s_partitionHydrationWaits!.Add(1, _metricTags);
+			waitTags = new TagList(_metricTags);
+			waitTags.Add("datastore.prefix", _prefix);
+			s_partitionHydrationWaits!.Add(1, waitTags);
 		}
 
 		Lazy<Task> hydration = _hydration;
@@ -887,11 +890,9 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			if (measureRequestWait)
 			{
 				string role = startedHydration ? "initiator" : "joiner";
-				TagList tags = new TagList(_metricTags)
-				{
-					{ "datastore.hydration.role", role },
-					{ "datastore.hydration.outcome", outcome },
-				};
+				TagList tags = waitTags;
+				tags.Add("datastore.hydration.role", role);
+				tags.Add("datastore.hydration.outcome", outcome);
 				double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
 				s_partitionHydrationWaitDuration!.Record(elapsedMs, tags);
 				if (elapsedMs > 100.0)
