@@ -154,6 +154,8 @@ try {
 	Assert-True ($launcherFiles.Count -eq 1 -and ($launcherFiles[0][1] -replace '^.*\|', '') -eq 'UnrealToolbox.exe') 'Launcher lookup must require UnrealToolbox.exe'
 	$files = @(Read-Rows $database 'SELECT `FileName` FROM `File`' 1 | ForEach-Object { $_[0] -replace '^.*\|', '' })
 	Assert-True ($files -contains 'UnrealToolbox.exe' -and $files -contains 'UnrealToolbox.dll') 'MSI must include both launcher and managed application'
+	$shortcutAppIds = @(Read-Rows $database 'SELECT `Shortcut_`, `PropertyKey`, `PropVariantValue` FROM `MsiShortcutProperty`' 3 | Where-Object { $_[0] -eq 'UnrealToolboxShortcut' -and $_[1] -eq 'System.AppUserModel.ID' })
+	Assert-True ($shortcutAppIds.Count -eq 1 -and $shortcutAppIds[0][2] -eq 'Unreal Toolbox') 'Start menu shortcut must match the running Toolbox AppUserModelID'
 	Write-Output "PASS: version boundaries and read-only MSI upgrade checks for $expectedVersion ($($properties.ProductCode))"
 	Write-Output 'Installation, removal, rollback, running-process shutdown, and settings preservation require separate isolated-machine validation.'
 }
