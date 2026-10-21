@@ -273,9 +273,14 @@ public:
 			}
 		}
 
+		// An import that is strict for immutable structs rejects one missing any member, so all are required.
+		const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(static_cast<const UStruct*>(Struct));
+		const bool bRequireEveryMember = ScriptStruct && (ScriptStruct->StructFlags & STRUCT_Immutable) &&
+			EnumHasAnyFlags(PropertyFilter.ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
+
 		// If property is to be included - Adds property to JSON and possibly the required list, and also adds to the visitor stack for processing.
 		// Returns whether the property was included.
-		auto MaybeIncludeProperty = [this, PropertyFilter, Flags, bUseJsonRpcFormat, InstanceMemory](const FProperty* Property,
+		auto MaybeIncludeProperty = [this, PropertyFilter, Flags, bUseJsonRpcFormat, bRequireEveryMember, InstanceMemory](const FProperty* Property,
 			const TSharedRef<FJsonObject>& PropertiesSchema, TArray<TSharedPtr<FJsonValue>>& RequiredPropertiesArray) -> bool
 			{
 				const FString PropertyName = Property->GetAuthoredName();
@@ -313,9 +318,9 @@ public:
 				const bool bEnclosingDefaultOverridesStruct = EnumHasAnyFlags(Flags, EVisitorStackElementFlags::EnclosingDefaultOverridesStruct);
 				const TSharedPtr<FJsonObject> PropertyMetadata = GetPropertyMetadata(Property, PropertyFilter, bEnclosingDefaultOverridesStruct);
 
-				if (PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
+				if (bRequireEveryMember || PropertyFilter.IsPropertyMemberPathRequired(*EditorMetadata.CurrentPropertyMemberPath))
 				{
-					// Property has been explicitly required.
+					// Property has been explicitly required, or every member of this struct is.
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
 				else if (!(PropertyMetadata && PropertyMetadata->HasField(TEXT("default"))) &&
@@ -468,9 +473,11 @@ private:
 			? OptionalProperty.GetValuePointerForReadIfSet(InstanceMemory)
 			: nullptr;
 
+		// Without a value to describe, the optional's own default stands for what's inside it, so nothing below
+		// advertises one.
 		VisitorStack.Emplace(
 			FVisitorTarget(TInPlaceType<FValidConstFProperty>(), OptionalProperty.GetValueProperty()),
-			EVisitorStackElementFlags::None,
+			InnerInstanceMemory ? EVisitorStackElementFlags::None : EVisitorStackElementFlags::EnclosingDefaultOverridesStruct,
 			EditorMetadata.CurrentPropertyMemberPath,
 			PropertyFilter,
 			OutputSchema,

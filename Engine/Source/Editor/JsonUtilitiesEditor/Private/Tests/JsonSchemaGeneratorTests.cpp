@@ -1366,6 +1366,118 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should advertise an optional struct's own default, and none below it",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructDefaultFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					const TSharedPtr<FJsonObject>* AxisProperties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalDefault = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)) ||
+						!TestTrue(TEXT("Axis properties exist"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("properties"), AxisProperties)) ||
+						!TestTrue(TEXT("Optional default is the declared vector"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("default"), OptionalDefault)))
+					{
+						return;
+					}
+
+					// The declared default is on the optional itself, so the axes below it have none of their own.
+					const TCHAR* AxisNames[] = { TEXT("x"), TEXT("y"), TEXT("z") };
+					for (int32 AxisIndex = 0; AxisIndex < UE_ARRAY_COUNT(AxisNames); ++AxisIndex)
+					{
+						TestEqual(*FString::Printf(TEXT("Default %s"), AxisNames[AxisIndex]), (*OptionalDefault)->GetNumberField(AxisNames[AxisIndex]), static_cast<double>(AxisIndex + 1));
+						const TSharedPtr<FJsonObject>* AxisSchema = nullptr;
+						if (TestTrue(AxisNames[AxisIndex], (*AxisProperties)->TryGetObjectField(AxisNames[AxisIndex], AxisSchema)))
+						{
+							TestFalse(*FString::Printf(TEXT("%s has no default"), AxisNames[AxisIndex]), (*AxisSchema)->HasField(TEXT("default")));
+						}
+					}
+				});
+
+			It(
+				"Should leave the required members of a non-immutable struct alone when the import is strict for immutable ones",
+				[this]() -> void
+				{
+					FJsonSchemaPropertyFilter StrictFilter;
+					StrictFilter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+					UStruct* Struct = FJsonSchemaGeneratorFakeNestedStruct::StaticStruct();
+					const TSharedPtr<FJsonObject> Lenient = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct);
+					const TSharedPtr<FJsonObject> Strict = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct, StrictFilter);
+					if (!TestTrue(TEXT("Schemas exist"), Lenient.IsValid() && Strict.IsValid()))
+					{
+						return;
+					}
+
+					TArray<FString> LenientRequired;
+					TArray<FString> StrictRequired;
+					Lenient->TryGetStringArrayField(TEXT("required"), LenientRequired);
+					Strict->TryGetStringArrayField(TEXT("required"), StrictRequired);
+					TestEqual(TEXT("Required members are unchanged"), StrictRequired, LenientRequired);
+				});
+
+			It(
+				"Should stop an unset optional struct's schema at its null default",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					const TSharedPtr<FJsonObject>* AxisProperties = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)) ||
+						!TestTrue(TEXT("Axis properties exist"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("properties"), AxisProperties)))
+					{
+						return;
+					}
+					TestRequired(*this, *InputSchema, TArray<FString>());
+
+					// The optional's own default is null, and nothing below it advertises one.
+					const TSharedPtr<FJsonValue> OptionalDefault = (*OptionalVectorParameter)->TryGetField(TEXT("default"));
+					TestTrue(TEXT("Optional default is null"), OptionalDefault.IsValid() && OptionalDefault->IsNull());
+					for (const FString& Axis : TArray<FString>({ TEXT("x"), TEXT("y"), TEXT("z") }))
+					{
+						const TSharedPtr<FJsonObject>* AxisSchema = nullptr;
+						if (TestTrue(*Axis, (*AxisProperties)->TryGetObjectField(Axis, AxisSchema)))
+						{
+							TestFalse(*(Axis + TEXT(" has no default")), (*AxisSchema)->HasField(TEXT("default")));
+						}
+					}
+				});
+
+			It(
+				"Should require every member of an immutable struct when the import is strict for them",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructFunc"));
+					FJsonSchemaPropertyFilter Filter;
+					Filter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function, Filter);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)))
+					{
+						return;
+					}
+
+					// The optional parameter stays optional, but a vector provided for it must be complete.
+					TestRequired(*this, *InputSchema, TArray<FString>());
+					TestRequired(*this, *OptionalVectorParameter, TArray<FString>({ TEXT("x"), TEXT("y"), TEXT("z") }));
+				});
+
+			It(
 				"Should generate JSON schema from a UFunction with custom structs with defaults",
 				[this]() -> void
 				{

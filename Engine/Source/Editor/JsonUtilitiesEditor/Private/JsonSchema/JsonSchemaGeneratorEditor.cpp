@@ -121,10 +121,12 @@ public:
 				ResolveStructForRecursion(InnerStructProp->Struct, OptValueMemory, InnerStruct, InnerInstanceMemory);
 				if (InnerStruct)
 				{
+					// The generator reads this metadata back, so the defaults collected here must follow the same rule as
+					// BuildJsonForOptionalProperty.
 					VisitorStack.Emplace(
 						FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
-						EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
-						NewPropertyFilter, nullptr, InnerInstanceMemory);
+						OptValueMemory ? EVisitorStackElementFlags::None : EVisitorStackElementFlags::EnclosingDefaultOverridesStruct,
+						OutputEditorMetadata.CurrentPropertyMemberPath, NewPropertyFilter, nullptr, InnerInstanceMemory);
 				}
 			}
 		}

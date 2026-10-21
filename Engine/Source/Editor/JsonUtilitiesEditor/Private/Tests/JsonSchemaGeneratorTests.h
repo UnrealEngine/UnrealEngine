@@ -361,6 +361,24 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	}
 
 	/**
+	 * TestOptionalStructFuncDesc
+	 * @param OptionalVectorParam TestOptionalVectorParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main")
+	void TestOptionalStructFunc(TOptional<FVector> OptionalVectorParam)
+	{
+	}
+
+	/**
+	 * TestOptionalStructDefaultFuncDesc
+	 * @param OptionalVectorParam TestOptionalVectorDefaultParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (CPP_Default_OptionalVectorParam = "1.000000,2.000000,3.000000"))
+	void TestOptionalStructDefaultFunc(TOptional<FVector> OptionalVectorParam)
+	{
+	}
+
+	/**
 	 * TestEngineStructFuncDesc
 	 * @param Transform TestEngineStructFuncParamTransformDesc
 	 * @return TestEngineStructFuncReturnValueDesc
