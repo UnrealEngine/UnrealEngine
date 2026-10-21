@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Engine/DeveloperSettings.h"
+#include "UObject/ObjectPtr.h"
 
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -66,7 +68,7 @@ public:
 	FString UserContext;
 };
 
-/// Identifies the asset editor that the assistant is currently docked beside.
+/// Describes the UE tabs and editor in the window hosting the assistant.
 USTRUCT(BlueprintType)
 struct FAIAssistantDockContext
 {
@@ -79,6 +81,14 @@ public:
 	/// Human-readable name of the docked asset editor's toolkit, if any.
 	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
 	FString ToolkitName;
+
+	/// Label of the owning major or nomad tab, if any.
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	FString HostTabName;
+
+	/// Labels of the foreground tabs in this window; background tabs in each tab well are excluded.
+	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
+	TArray<FString> ForegroundTabNames;
 };
 
 /// These functions help the AI assistant inspect its state as it relates to the larger Unreal Editor.
@@ -92,14 +102,14 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode="Read"), Category = "AI Assistant")
 	static FAIAssistantContext GetProjectContext();
 
-	/// Returns which asset editor the assistant is currently docked beside.
-	/// If the assistant is closed or not docked to an asset editor, the result
-	/// is empty.
+	/// Returns the UE tab layout and editor context in the window hosting the assistant.
+	/// Tab information is available for tool windows with no asset editor.
+	/// The result is empty when the assistant is closed or detached from a window.
 	UFUNCTION(meta = (AICallable, AIAccessMode="Read"), Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
 
-	/// Resolves the docked context for a given host window: the asset editor (or level editor) that
-	/// owns the window. GetDockedContext() forwards the window the assistant browser is shown in.
+	/// Resolves the UE tabs and asset editor (or level editor) for a given host window.
+	/// GetDockedContext() forwards the window the assistant browser is shown in.
 	/// Exposed (not AICallable) so tests can drive it with a constructed window instead of the live
 	/// browser singleton.
 	static FAIAssistantDockContext GetDockedContextForWindow(const TSharedRef<SWindow>& HostWindow);

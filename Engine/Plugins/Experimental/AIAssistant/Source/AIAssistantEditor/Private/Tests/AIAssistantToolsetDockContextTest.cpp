@@ -14,6 +14,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -26,7 +27,7 @@ END_DEFINE_SPEC(FAssistantDockContextSpec)
 
 void FAssistantDockContextSpec::Define()
 {
-	// A window that hosts neither an asset editor nor the level editor produces no context.
+	// A window without UE tabs or an editor produces no context.
 	It("Returns empty for an unrelated window.", [this]()
 	{
 		TSharedRef<SWindow> Window = SNew(SWindow)
@@ -39,6 +40,95 @@ void FAssistantDockContextSpec::Define()
 
 		TestNull(TEXT("Asset"), Context.Asset.Get());
 		TestTrue(TEXT("No toolkit name"), Context.ToolkitName.IsEmpty());
+		TestTrue(TEXT("No host tab"), Context.HostTabName.IsEmpty());
+		TestTrue(TEXT("No foreground tabs"), Context.ForegroundTabNames.IsEmpty());
+
+		FSlateApplication::Get().RequestDestroyWindow(Window);
+	});
+
+	It("Reports host and panel tabs in a nomad window with no asset editor.", [this]()
+	{
+		TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("DockContext Nomad Window")))
+			.ClientSize(FVector2D(400, 200));
+		FSlateApplication::Get().AddWindow(Window);
+		Window->SetContent(
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			[
+				SNew(SDockTab)
+				.TabRole(ETabRole::NomadTab)
+				.Label(FText::FromString(TEXT("Test Tool")))
+			]
+			+ SVerticalBox::Slot()
+			[
+				SNew(SDockTab)
+				.TabRole(ETabRole::PanelTab)
+				.Label(FText::FromString(TEXT("Tool Panel")))
+			]);
+
+		const FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContextForWindow(Window);
+
+		TestNull(TEXT("No edited asset"), Context.Asset.Get());
+		TestTrue(TEXT("No toolkit"), Context.ToolkitName.IsEmpty());
+		TestEqual(TEXT("Host tab"), Context.HostTabName, FString(TEXT("Test Tool")));
+		TestEqual(TEXT("Foreground tab count"), Context.ForegroundTabNames.Num(), 2);
+		TestTrue(TEXT("Nomad tab is reported"), Context.ForegroundTabNames.Contains(TEXT("Test Tool")));
+		TestTrue(TEXT("Panel tab is reported"), Context.ForegroundTabNames.Contains(TEXT("Tool Panel")));
+
+		FSlateApplication::Get().RequestDestroyWindow(Window);
+	});
+
+	It("Excludes background tabs and follows the foreground tab in each stack.", [this]()
+	{
+		TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("DockContext Tab Stack Window")))
+			.ClientSize(FVector2D(400, 200));
+		FSlateApplication::Get().AddWindow(Window);
+		const TSharedPtr<SDockTab> PreviousActiveTab = FGlobalTabmanager::Get()->GetActiveTab();
+		TSharedRef<SDockTab> FirstTab = SNew(SDockTab)
+			.TabRole(ETabRole::PanelTab)
+			.Label(FText::FromString(TEXT("First Panel")));
+		TSharedRef<SDockTab> SecondTab = SNew(SDockTab)
+			.TabRole(ETabRole::PanelTab)
+			.Label(FText::FromString(TEXT("Second Panel")));
+		TSharedRef<SDockTab> OwnerTab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+		TSharedRef<FTabManager> TabManager = FGlobalTabmanager::Get()->NewTabManager(OwnerTab);
+		TabManager->RegisterTabSpawner("DockContextFirstPanel", FOnSpawnTab::CreateLambda(
+			[FirstTab](const FSpawnTabArgs&)
+			{
+				return FirstTab;
+			}));
+		TabManager->RegisterTabSpawner("DockContextSecondPanel", FOnSpawnTab::CreateLambda(
+			[SecondTab](const FSpawnTabArgs&)
+			{
+				return SecondTab;
+			}));
+		TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("DockContextTestLayout")
+			->AddArea(FTabManager::NewPrimaryArea()
+				->Split(FTabManager::NewStack()
+					->AddTab("DockContextFirstPanel", ETabState::OpenedTab)
+					->AddTab("DockContextSecondPanel", ETabState::OpenedTab)
+					->SetForegroundTab(FTabId("DockContextFirstPanel"))));
+		TSharedPtr<SWidget> RestoredLayout = TabManager->RestoreFrom(Layout, Window);
+		if (!TestTrue(TEXT("Tab layout restored"), RestoredLayout.IsValid()))
+		{
+			FSlateApplication::Get().RequestDestroyWindow(Window);
+			return;
+		}
+		Window->SetContent(RestoredLayout.ToSharedRef());
+
+		FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContextForWindow(Window);
+		TestEqual(TEXT("One foreground tab"), Context.ForegroundTabNames.Num(), 1);
+		TestTrue(TEXT("First panel is foreground"), Context.ForegroundTabNames.Contains(TEXT("First Panel")));
+		TestFalse(TEXT("Second panel is background"), Context.ForegroundTabNames.Contains(TEXT("Second Panel")));
+
+		SecondTab->ActivateInParent(ETabActivationCause::SetDirectly);
+		Context = UAIAssistantToolset::GetDockedContextForWindow(Window);
+		TestEqual(TEXT("One foreground tab after switching"), Context.ForegroundTabNames.Num(), 1);
+		TestTrue(TEXT("Second panel is now foreground"), Context.ForegroundTabNames.Contains(TEXT("Second Panel")));
+		TestFalse(TEXT("First panel is now background"), Context.ForegroundTabNames.Contains(TEXT("First Panel")));
+		FGlobalTabmanager::Get()->SetActiveTab(PreviousActiveTab);
 
 		FSlateApplication::Get().RequestDestroyWindow(Window);
 	});
@@ -70,6 +160,11 @@ void FAssistantDockContextSpec::Define()
 		UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
 		TestEqual(TEXT("Asset is the editor world"), Context.Asset.Get(), static_cast<UObject*>(EditorWorld));
 		TestEqual(TEXT("Toolkit name is the level editor"), Context.ToolkitName, FString(TEXT("Level Editor")));
+		if (LevelEditorTab->IsForeground())
+		{
+			TestEqual(TEXT("Level editor host tab"), Context.HostTabName, LevelEditorTab->GetTabLabel().ToString());
+			TestFalse(TEXT("Level editor foreground tabs"), Context.ForegroundTabNames.IsEmpty());
+		}
 	});
 
 	// Integration: open a real asset editor, resolve its window, and confirm the edited asset is the
@@ -106,6 +201,8 @@ void FAssistantDockContextSpec::Define()
 					const FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContextForWindow(AssetWindow.ToSharedRef());
 					TestEqual(TEXT("Asset matches the opened editor"), Context.Asset.Get(), Asset);
 					TestFalse(TEXT("Toolkit name is set"), Context.ToolkitName.IsEmpty());
+					TestEqual(TEXT("Asset editor host tab"), Context.HostTabName, OwnerTab->GetTabLabel().ToString());
+					TestFalse(TEXT("Asset editor foreground tabs"), Context.ForegroundTabNames.IsEmpty());
 					bResolvedWindow = true;
 				}
 			}

@@ -2,6 +2,7 @@
 
 #include "AIAssistantToolset.h"
 
+#include "Containers/Array.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -14,12 +15,76 @@
 #include "UObject/ObjectPtr.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/SWidget.h"
 
 #include "AIAssistant.h"
 #include "AIAssistantSubsystem.h"
+#include "AIAssistantSlateQuerierUtilsTypeSearch.h"
 #include "AIAssistantWebBrowser.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantToolset)
+
+
+namespace
+{
+	TArray<TSharedRef<SDockTab>> FindForegroundTabs(const TSharedRef<SWindow>& Window)
+	{
+		TArray<TSharedRef<SWidget>> TabWidgets;
+		UE::AIAssistant::SlateQuerier::Utility::FindChildWidgetsOfType(TabWidgets, Window, "SDockTab");
+
+		TArray<TSharedRef<SDockTab>> ForegroundTabs;
+		ForegroundTabs.Reserve(TabWidgets.Num());
+		for (const TSharedRef<SWidget>& TabWidget : TabWidgets)
+		{
+			TSharedRef<SDockTab> Tab = StaticCastSharedRef<SDockTab>(TabWidget);
+			if (Tab->IsForeground())
+			{
+				ForegroundTabs.Add(Tab);
+			}
+		}
+		return ForegroundTabs;
+	}
+
+	TSharedPtr<SDockTab> FindHostTab(
+		const TSharedPtr<FTabManager>& TabManager,
+		const TArray<TSharedRef<SDockTab>>& ForegroundTabs)
+	{
+		if (TabManager)
+		{
+			if (TSharedPtr<SDockTab> OwnerTab = TabManager->GetOwnerTab())
+			{
+				return OwnerTab;
+			}
+		}
+
+		// Torn-off nomad tabs are presented as major tabs without an asset editor's tab manager.
+		for (const TSharedRef<SDockTab>& Tab : ForegroundTabs)
+		{
+			if (Tab->GetVisualTabRole() == ETabRole::MajorTab)
+			{
+				return Tab;
+			}
+		}
+		return nullptr;
+	}
+
+	void SetTabContext(
+		FAIAssistantDockContext& OutContext,
+		const TSharedRef<SWindow>& Window,
+		const TSharedPtr<FTabManager>& TabManager)
+	{
+		const TArray<TSharedRef<SDockTab>> ForegroundTabs = FindForegroundTabs(Window);
+		OutContext.ForegroundTabNames.Reserve(ForegroundTabs.Num());
+		for (const TSharedRef<SDockTab>& Tab : ForegroundTabs)
+		{
+			OutContext.ForegroundTabNames.Add(Tab->GetTabLabel().ToString());
+		}
+		if (TSharedPtr<SDockTab> HostTab = FindHostTab(TabManager, ForegroundTabs))
+		{
+			OutContext.HostTabName = HostTab->GetTabLabel().ToString();
+		}
+	}
+}
 
 
 FAIAssistantContext UAIAssistantToolset::GetProjectContext()
@@ -85,6 +150,8 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContextForWindow(const TSh
 
 	// Asset editors own a sub-tab-manager that we can find via the host window.
 	const TSharedPtr<FTabManager> HostTabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(HostWindow);
+	FAIAssistantDockContext DockContext;
+	SetTabContext(DockContext, HostWindow, HostTabManager);
 	if (UAssetEditorSubsystem* AssetEditorSubsystem =
 			HostTabManager.IsValid() ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr)
 	{
@@ -93,7 +160,6 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContextForWindow(const TSh
 			IAssetEditorInstance* ThisEditor = AssetEditorSubsystem->FindEditorForAsset(ThisEditedAsset, false);
 			if (ThisEditor && ThisEditor->GetAssociatedTabManager() == HostTabManager)
 			{
-				FAIAssistantDockContext DockContext;
 				DockContext.Asset = ThisEditedAsset;
 				DockContext.ToolkitName = ThisEditor->GetEditorName().ToString();
 				return DockContext;
@@ -110,7 +176,6 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContextForWindow(const TSh
 			{
 				if (UObject* World = GEditor->GetEditorWorldContext().World())
 				{
-					FAIAssistantDockContext DockContext;
 					DockContext.Asset = World;
 					DockContext.ToolkitName = TEXT("Level Editor");
 					return DockContext;
@@ -119,5 +184,5 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContextForWindow(const TSh
 		}
 	}
 
-	return FAIAssistantDockContext();
+	return DockContext;
 }
