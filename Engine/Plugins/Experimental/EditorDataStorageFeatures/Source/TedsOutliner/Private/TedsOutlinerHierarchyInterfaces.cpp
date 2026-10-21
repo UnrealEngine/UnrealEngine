@@ -248,9 +248,19 @@ namespace UE::Editor::Outliner
 			GetChildrenRecursive(InRow);
 		}
 		
+		if (TraversalOrder == DataStorage::ICoreProvider::ETraversalOrder::PreOrder)
+		{
+			VisitFn(Storage, DataStorage::InvalidRowHandle, InRow);  // Top level row, no parent
+		}
+
 		for (DataStorage::RowHandle ChildRow : Children)
 		{
 			VisitFn(Storage, InRow, ChildRow);
+		}
+
+		if (TraversalOrder == DataStorage::ICoreProvider::ETraversalOrder::PostOrder)
+		{
+			VisitFn(Storage, DataStorage::InvalidRowHandle, InRow);  // Top level row, no parent
 		}
 	}
 
