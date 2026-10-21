@@ -198,6 +198,14 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Shallow Water", meta = (DisplayName = "Velocity Encode Percentile", ClampMin = "0.5", ClampMax = "1.0"))
 	float VelocityEncodePercentile = 0.99f;
 
+#if WITH_EDITORONLY_DATA
+	/** How far, in cm, foam extrapolates outward at bake time, for both the simulated and the painted foam. Peaks
+	 *  are kept as-is; around them foam falls off smoothly (Gaussian shoulder) to ~0 at this distance, so the
+	 *  material's coverage erosion gets a long, soft ramp instead of a hard 0/1 boundary. Changes apply on Bake. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water", meta = (DisplayName = "Foam Falloff Distance", ClampMin = "0.0", UIMax = "3000.0", Units = "cm"))
+	float FoamFalloffDistance = 0.f;
+#endif // WITH_EDITORONLY_DATA
+
 	/** Depth normalization scalar for the packed texture's R channel (world depth = R * BakedDepthMax). Computed per
 	 *  bake from DepthEncodePercentile, clamped to MaxEncodedDepth. */
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Shallow Water")
@@ -240,8 +248,9 @@ public:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> SimPaintTexture;
 
-	/** Editor-only non-virtual-texture companion to MaterialPaintTexture, baked only when that mask is a VT.
-	 *  Used solely to re-seed MaterialPaintRT on paint re-entry, since a VT cannot be Canvas-sampled. */
+	/** Editor-only unextrapolated, non-virtual-texture companion to MaterialPaintTexture, baked when that mask is a VT
+	 *  (which cannot be Canvas-sampled) or carries the foam falloff (which would compound on every re-seed). Used to
+	 *  re-seed MaterialPaintRT on paint re-entry, to source domain resamples, and to re-apply the falloff on Bake. */
 	UPROPERTY()
 	TObjectPtr<UTexture2D> MaterialPaintSeedTexture;
 
@@ -573,6 +582,10 @@ private:
 	 *  settings as a bake. When bUseVirtualTextures is set, MaterialPaintTexture is re-virtualized. A null canvas
 	 *  leaves the corresponding texture untouched. Shared by BakeInputPaintTextures() and the domain resample. */
 	void BuildPaintTexturesFromRTs(UTextureRenderTarget2D* SimRT, UTextureRenderTarget2D* MaterialRT);
+
+	/** Rebuild MaterialPaintTexture from its unextrapolated seed through a transient canvas, so a bake re-applies the
+	 *  current foam falloff when there is no working paint canvas this session. */
+	void RebuildMaterialPaintFromSeed();
 
 	/** Remap the baked input-paint textures from the domain they were authored in (Old*) into a new world-aligned
 	 *  sim domain (New*), so painted strokes stay fixed in world space when a Rebuild changes the bounding box.

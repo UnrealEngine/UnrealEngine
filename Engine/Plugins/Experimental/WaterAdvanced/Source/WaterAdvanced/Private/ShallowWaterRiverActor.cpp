@@ -6,6 +6,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
+#include "NiagaraDataInterfaceLandscape.h"
 
 #include "WaterBodyActor.h"
 #include "WaterBodyRiverComponent.h"
@@ -38,6 +39,7 @@
 #include "RenderUtils.h"
 #include "RHIGPUReadback.h"
 #include "ImageCore.h"
+#include "Async/ParallelFor.h"
 #include "Containers/Ticker.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ShallowWaterCommon.h"
@@ -50,6 +52,7 @@
 #include "Math/Float16Color.h"
 #include "Kismet/GameplayStatics.h"
 #include "Landscape.h"
+#include "LandscapeProxy.h"
 #include "LandscapeStreamingProxy.h"
 
 #include "EngineUtils.h"
@@ -835,6 +838,22 @@ void UShallowWaterRiverComponent::Rebuild()
 		FBoxSphereBounds LandscapeBottomContourBounds = InitializeCaptureDI("User.LandscapeBottomCapture", LandscapeBottomContourActorsRawPtr,
 			CaptureResolutionFor(LandscapeBottomContourActorsRawPtr));
 
+		// User.Landscape is the fallback for landscape collisions with incorrect depths
+		if (UNiagaraDataInterfaceLandscape* LandscapeDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceLandscape>(RiverSimSystem, "User.Landscape"))
+		{
+			for (AActor* LandscapeActor : LandscapeBottomContourActorsRawPtr)
+			{
+				ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(LandscapeActor);
+				if (ALandscape* SourceLandscape = LandscapeProxy ? LandscapeProxy->GetLandscapeActor() : nullptr)
+				{
+					LandscapeDI->SourceLandscape = SourceLandscape;
+					LandscapeDI->SourceMode = ENDILandscape_SourceMode::Source;
+					break;
+				}
+			}
+			LandscapeDI->bVirtualTexturesSupported = false;
+		}
+
 		// Dilated captures are always ShowOnly/inclusive
 		TArray<AActor*> DilatedBottomContourActorsRawPtr;
 		DilatedBottomContourActorsRawPtr.Add(nullptr);
@@ -905,6 +924,8 @@ void UShallowWaterRiverComponent::Rebuild()
 		RiverSimSystem->ReinitializeSystem();
 
 		RiverSimSystem->SetVariableFloat(FName("LandscapeCaptureOffset"), LandscapeBottomContourBounds.Origin.Z + LandscapeBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
+		// A landscape capture sample that resolves below this height is a miss (nothing drawn there), not terrain.
+		RiverSimSystem->SetVariableFloat(FName("LandscapeBottomContourMinZ"), LandscapeBottomContourBounds.Origin.Z - LandscapeBottomContourBounds.BoxExtent.Z);
 
 		RiverSimSystem->SetVariableFloat(FName("CaptureOffset"), CombinedBottomContourBounds.Origin.Z + CombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
 		RiverSimSystem->SetVariableFloat(FName("DilatedCaptureOffset"), DilatedCombinedBottomContourBounds.Origin.Z + DilatedCombinedBottomContourBounds.BoxExtent.Z + BottomContourCaptureOffset);
@@ -1869,6 +1890,80 @@ static float ComputeSortedPercentile(TArray<float>& Values, float Percentile)
 	return Values[FMath::Clamp(FMath::RoundToInt(Percentile * LastIndex), 0, LastIndex)];
 }
 
+/** Peak-preserving falloff extrapolation, in place, of a row-major SizeX x SizeY single-channel image (values >= 0):
+ *  Out(p) = max over q of In(q) * exp(-|p - q|^2 / (2 * Sigma^2)). Every texel keeps at least its own value, and foam
+ *  spreads outward with a Gaussian shoulder, falling to ~1% at 3 Sigma. Max distributes over non-negative products and
+ *  the Gaussian factors per axis, so this runs as two 1D passes and stays isotropic. RadiusTexels is the per-axis 3 Sigma
+ *  distance; an axis under one texel is left untouched. */
+static void ExtrapolateFoamChannel(TArray<float>& Values, int32 SizeX, int32 SizeY, const FVector2f& RadiusTexels)
+{
+	if (!ensure(Values.Num() == SizeX * SizeY))
+	{
+		return;
+	}
+
+	auto BuildKernel = [](float RadiusInTexels, TArray<float>& OutKernel) -> int32
+	{
+		const float Sigma = RadiusInTexels / 3.f;
+		const int32 Radius = FMath::CeilToInt32(RadiusInTexels);
+		OutKernel.SetNumUninitialized(2 * Radius + 1);
+		for (int32 Offset = -Radius; Offset <= Radius; ++Offset)
+		{
+			OutKernel[Offset + Radius] = FMath::Exp(-0.5f * FMath::Square(Offset / Sigma));
+		}
+		return Radius;
+	};
+
+	TArray<float> Scratch;
+	Scratch.SetNumUninitialized(Values.Num());
+	TArray<float> Kernel;
+
+	if (RadiusTexels.X >= 1.f)
+	{
+		const int32 Radius = BuildKernel(RadiusTexels.X, Kernel);
+		ParallelFor(SizeY, [&Values, &Scratch, &Kernel, Radius, SizeX](int32 Y)
+		{
+			const float* InRow = Values.GetData() + Y * SizeX;
+			float* OutRow = Scratch.GetData() + Y * SizeX;
+			for (int32 X = 0; X < SizeX; ++X)
+			{
+				float Peak = 0.f;
+				const int32 FirstOffset = FMath::Max(-Radius, -X);
+				const int32 LastOffset = FMath::Min(Radius, SizeX - 1 - X);
+				for (int32 Offset = FirstOffset; Offset <= LastOffset; ++Offset)
+				{
+					Peak = FMath::Max(Peak, Kernel[Offset + Radius] * InRow[X + Offset]);
+				}
+				OutRow[X] = Peak;
+			}
+		});
+		Swap(Values, Scratch);
+	}
+
+	if (RadiusTexels.Y >= 1.f)
+	{
+		const int32 Radius = BuildKernel(RadiusTexels.Y, Kernel);
+		// Offset-outer so the inner loop walks whole rows contiguously rather than striding down a column.
+		ParallelFor(SizeY, [&Values, &Scratch, &Kernel, Radius, SizeX, SizeY](int32 Y)
+		{
+			float* OutRow = Scratch.GetData() + Y * SizeX;
+			FMemory::Memzero(OutRow, SizeX * sizeof(float));
+			const int32 FirstOffset = FMath::Max(-Radius, -Y);
+			const int32 LastOffset = FMath::Min(Radius, SizeY - 1 - Y);
+			for (int32 Offset = FirstOffset; Offset <= LastOffset; ++Offset)
+			{
+				const float Weight = Kernel[Offset + Radius];
+				const float* InRow = Values.GetData() + (Y + Offset) * SizeX;
+				for (int32 X = 0; X < SizeX; ++X)
+				{
+					OutRow[X] = FMath::Max(OutRow[X], Weight * InRow[X]);
+				}
+			}
+		});
+		Swap(Values, Scratch);
+	}
+}
+
 void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat16Color>& SimGrid, const TArray<FFloat16>& FoamValues, int32 SizeX, int32 SizeY)
 {
 	const int32 NumTexels = SizeX * SizeY;
@@ -2175,6 +2270,13 @@ void UShallowWaterRiverComponent::Bake()
 	// normal blend mask is kept in sync. No-ops when nothing has been painted this session.
 	BakeInputPaintTextures();
 
+	// Without a canvas this session the painted mask would keep whatever falloff it was last baked with. A seed exists
+	// whenever the current mask could carry a stale falloff, so rebuilding from it covers both applying and removing.
+	if (MaterialPaintRT == nullptr && MaterialPaintTexture != nullptr && (FoamFalloffDistance > 0.f || MaterialPaintSeedTexture != nullptr))
+	{
+		RebuildMaterialPaintFromSeed();
+	}
+
 	SimRes = FVector2D(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
 	RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
 
@@ -2203,6 +2305,25 @@ void UShallowWaterRiverComponent::Bake()
 	// (see ReadFoamRenderTargetR16F for why ReadFloat16Pixels can't be used here).
 	TArray<FFloat16> FoamValues;
 	ReadFoamRenderTargetR16F(SizeX, SizeY, FoamValues);
+
+	// Extrapolated here rather than in BuildBakedSurfaceTextures so the legacy-layout migration doesn't apply a
+	// falloff to foam that was baked before this setting existed.
+	if (FoamFalloffDistance > 0.f && FoamValues.Num() == NumTexels && SimDx > UE_SMALL_NUMBER)
+	{
+		TArray<float> Foam;
+		Foam.SetNumUninitialized(NumTexels);
+		for (int32 Index = 0; Index < NumTexels; ++Index)
+		{
+			Foam[Index] = FMath::Max(FoamValues[Index].GetFloat(), 0.f);
+		}
+
+		ExtrapolateFoamChannel(Foam, SizeX, SizeY, FVector2f(FoamFalloffDistance / SimDx));
+
+		for (int32 Index = 0; Index < NumTexels; ++Index)
+		{
+			FoamValues[Index] = Foam[Index];
+		}
+	}
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing baked textures..."));
 
@@ -2678,6 +2799,42 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 			MaterialPaintTexture->Modify();
 			MaterialPaintTexture->PreEditChange(nullptr);
 
+			// Extrapolate only the foam channel (G). The canvas spans the sim domain, so its world size converts the
+			// cm falloff distance into texels per axis.
+			bool bExtrapolatedPaintedFoam = false;
+			FVector PaintDomainOrigin;
+			FVector2D PaintDomainWorldSize;
+			FIntPoint PaintDomainSimRes;
+			FImage PaintImage;
+			if (FoamFalloffDistance > 0.f
+				&& ComputeSimTransform(PaintDomainOrigin, PaintDomainWorldSize, PaintDomainSimRes)
+				&& MaterialPaintTexture->Source.GetMipImage(PaintImage, 0))
+			{
+				PaintImage.ChangeFormat(ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+				TArrayView64<FLinearColor> Pixels = PaintImage.AsRGBA32F();
+
+				TArray<float> Foam;
+				Foam.SetNumUninitialized(Pixels.Num());
+				for (int32 Index = 0; Index < Foam.Num(); ++Index)
+				{
+					Foam[Index] = FMath::Max(Pixels[Index].G, 0.f);
+				}
+
+				const FVector2f RadiusTexels(
+					FoamFalloffDistance * PaintImage.SizeX / PaintDomainWorldSize.X,
+					FoamFalloffDistance * PaintImage.SizeY / PaintDomainWorldSize.Y);
+				ExtrapolateFoamChannel(Foam, PaintImage.SizeX, PaintImage.SizeY, RadiusTexels);
+
+				for (int32 Index = 0; Index < Foam.Num(); ++Index)
+				{
+					Pixels[Index].G = Foam[Index];
+				}
+
+				PaintImage.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear);
+				MaterialPaintTexture->Source.Init(PaintImage);
+				bExtrapolatedPaintedFoam = true;
+			}
+
 			// The mask packs three independent 0-1 channels (R=normal, G=foam, B=custom) that the water
 			// material samples at render time. Compress as BC7 (LDR, linear) rather than the float RGBA that
 			// ConstructTexture2D derives from the canvas RT: ~8x smaller and VT-streamable via the PF_BC7 pool
@@ -2698,11 +2855,20 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 				MaterialPaintTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
 				MaterialPaintTexture->BlockOnAnyAsyncBuild();
 				FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
+			}
+			else
+			{
+				// Non-VT: rebuild so the BC7 setting takes effect.
+				MaterialPaintTexture->PostEditChange();
+				FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
+			}
 
-				// A VT can't be Canvas-sampled, so keep an editor-only non-VT copy to re-seed the paint canvas
-				// when re-entering paint after a bake (and to source future domain resamples). Left as
-				// ConstructTexture2D's float output (no BC7) so the re-seed stays exact. (Not needed in the non-VT
-				// case - MaterialPaintTexture is itself seedable.)
+			// Re-seeding the paint canvas on paint re-entry (and sourcing domain resamples and Bake's rebuild) needs
+			// an unextrapolated, Canvas-sampleable copy. MaterialPaintTexture can't serve when it is a VT, or when it
+			// carries the foam falloff, which would otherwise compound every paint session. Left as
+			// ConstructTexture2D's float output (no BC7) so the re-seed stays exact.
+			if (bUseVirtualTextures || bExtrapolatedPaintedFoam)
+			{
 				MaterialPaintSeedTexture = MaterialRT->ConstructTexture2D(this, TEXT("MaterialPaintSeedTexture"), TextureObjectFlags);
 				if (MaterialPaintSeedTexture)
 				{
@@ -2711,13 +2877,50 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 			}
 			else
 			{
-				// Non-VT: rebuild so the BC7 setting takes effect; seed directly from MaterialPaintTexture.
-				MaterialPaintTexture->PostEditChange();
-				FTextureCompilingManager::Get().FinishCompilation({ MaterialPaintTexture });
 				MaterialPaintSeedTexture = nullptr;
 			}
 		}
 	}
+}
+
+void UShallowWaterRiverComponent::RebuildMaterialPaintFromSeed()
+{
+	// Same seed rule as EnsureInputPaintCanvases: the companion when present, else the mask itself, which is then
+	// guaranteed to be non-VT and unextrapolated.
+	UTexture2D* Seed = MaterialPaintSeedTexture ? MaterialPaintSeedTexture.Get() : MaterialPaintTexture.Get();
+	if (Seed == nullptr || !Seed->Source.IsValid())
+	{
+		return;
+	}
+
+	if (Seed->VirtualTextureStreaming)
+	{
+		UE_LOGF(LogShallowWater, Warning, "%ls: the painted mask is a virtual texture with no non-VT companion, so the foam falloff can't be re-applied to painted foam. Enter and leave paint mode once to regenerate the companion, then re-bake.", *GetName());
+		return;
+	}
+
+	// A Canvas draw samples the GPU resource, so every mip must be resident or the copy comes out blurred.
+	FTextureCompilingManager::Get().FinishCompilation({ Seed });
+	Seed->SetForceMipLevelsToBeResident(30.f);
+	Seed->WaitForStreaming();
+
+	UTextureRenderTarget2D* SeedCanvas = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+	SeedCanvas->ClearColor = FLinearColor(0, 0, 0, 0);
+	SeedCanvas->bAutoGenerateMips = false;
+	SeedCanvas->InitCustomFormat(Seed->Source.GetSizeX(), Seed->Source.GetSizeY(), PF_FloatRGBA, /*bForceLinearGamma=*/true);
+	SeedCanvas->UpdateResourceImmediate(true);
+
+	UCanvas* Canvas = nullptr;
+	FVector2D CanvasSize(0, 0);
+	FDrawToRenderTargetContext Context;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, SeedCanvas, Canvas, CanvasSize, Context);
+	if (Canvas)
+	{
+		Canvas->K2_DrawTexture(Seed, FVector2D::ZeroVector, CanvasSize, FVector2D::ZeroVector, FVector2D(1, 1), FLinearColor::White, BLEND_Opaque);
+	}
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+
+	BuildPaintTexturesFromRTs(nullptr, SeedCanvas);
 }
 
 void UShallowWaterRiverComponent::ResampleInputPaintForNewDomain(const FVector& OldOrigin, const FVector2D& OldWorldSize, const FVector& NewOrigin, const FVector2D& NewWorldSize, const FIntPoint& NewRes)
@@ -2819,10 +3022,11 @@ void UShallowWaterRiverComponent::ResampleInputPaintForNewDomain(const FVector& 
 	ResampleInto(SimResampleRT, SimPaintTexture);
 
 	// MaterialPaintTexture may be a VT (bUseVirtualTextures), which Canvas cannot sample. Source it from the
-	// non-VT MaterialPaintSeedTexture companion (regenerated on every VT bake) when present, otherwise from
-	// MaterialPaintTexture directly (valid only when it is itself non-VT). If the only copy is a VT with no
-	// companion (a pre-companion legacy bake), skip the material remap rather than corrupt it - re-baking the
-	// paint regenerates the companion. Either way, BuildPaintTexturesFromRTs writes the result back as a VT.
+	// unextrapolated non-VT MaterialPaintSeedTexture companion (regenerated on every VT or foam-falloff bake) when
+	// present, otherwise from MaterialPaintTexture directly (valid only when it is itself non-VT and unextrapolated). If
+	// the only copy is a VT with no companion (a pre-companion legacy bake), skip the material remap rather than
+	// corrupt it - re-baking the paint regenerates the companion. Either way, BuildPaintTexturesFromRTs writes the
+	// result back as a VT.
 	UTexture2D* MaterialSource = MaterialPaintSeedTexture ? MaterialPaintSeedTexture.Get() : MaterialPaintTexture.Get();
 	if (MaterialSource != nullptr && MaterialSource->VirtualTextureStreaming)
 	{
