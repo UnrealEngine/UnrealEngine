@@ -12,6 +12,7 @@
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/FileManager.h"
+#include "HAL/ThreadManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Internationalization/Internationalization.h"
 #include "Logging/LogMacros.h"
@@ -36,6 +37,7 @@
 #include "Trace/Trace.inl"
 #include "Windows/WindowsSystemIncludes.h"
 
+#include <atomic>
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <shellapi.h>
 	#include <ShlObj.h>
@@ -872,11 +874,76 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		AttributeList
 	};
 	PROCESS_INFORMATION ProcessInformation;
+	FMemory::Memset(&ProcessInformation, 0, sizeof(PROCESS_INFORMATION));
 
-	if (!CreateProcess(nullptr, const_cast<TCHAR*>(*CommandLine), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
+	if (!FWindowsPlatformMisc::IsWine())
 	{
-		HandleError();
-		return {};
+		if (!CreateProcess(nullptr, const_cast<TCHAR*>(*CommandLine), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr, OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
+		{
+			HandleError();
+			return {};
+		}
+	}
+	else
+	{
+		// Retry workaround when CreateProcess intermittently fails under Wine.
+		// Based on approach in UbaProcess.cpp, with extra debug to help diagnose.
+		uint32 WineRetryCount = 0;
+		static std::atomic<int32> ProcsInFlight = 0;
+		while (true)
+		{
+			const double StartTime = FPlatformTime::Seconds();
+			const int32 InFlight = ++ProcsInFlight;
+
+			if (CreateProcess(nullptr, const_cast<TCHAR*>(*CommandLine), nullptr, nullptr, bInheritHandles || AttributeList, CreationFlags, nullptr,
+				OptionalWorkingDirectory, &StartupInfoEx.StartupInfo, &ProcessInformation))
+			{
+				--ProcsInFlight;
+				if (WineRetryCount > 0)
+				{
+					UE_LOGF(LogWindows, Warning, "CreateProcess succeeded on Wine retry %u, URL %ls", WineRetryCount, URL);
+				}
+				break;
+			}
+
+			--ProcsInFlight;
+			
+			const DWORD LastError = GetLastError();
+			if (LastError == ERROR_WAIT_1 && WineRetryCount < 5)
+			{
+				++WineRetryCount;
+
+				const double DurationMs = (FPlatformTime::Seconds() - StartTime) * 1000.0;
+				const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+				const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+
+				DWORD HandleCount = 0;
+				::GetProcessHandleCount(::GetCurrentProcess(), &HandleCount);
+
+				TCHAR ErrorMessage[512];
+				FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMessage, 512, LastError);
+
+				constexpr float MiBDivisor = 1024.f * 1024.f;
+				UE_LOGF(LogWindows, Display,
+					"CreateProcess Wine failure %ls 0x%08x. Reattempt %u: thread %u '%ls', "
+					"In-flight calls %d, Took %.1f ms, Handles %u, "
+					"Memory: Phys used %.0f MiB / Avail %.0f MiB, "
+					"Virt used %.0f MiB / Avail %.0f MiB, Command Line %ls",
+					ErrorMessage, LastError, WineRetryCount, ThreadId, *FThreadManager::GetThreadName(ThreadId),
+					InFlight, DurationMs, HandleCount,
+					Stats.UsedPhysical / MiBDivisor, Stats.AvailablePhysical / MiBDivisor,
+					Stats.UsedVirtual / MiBDivisor, Stats.AvailableVirtual / MiBDivisor,
+					*CommandLine);
+
+				Sleep(FMath::FRandRange(0.1f, 0.3f));
+				FMemory::Memset(&ProcessInformation, 0, sizeof(PROCESS_INFORMATION));
+
+				continue;
+			}
+
+			HandleError();
+			return {};
+		}
 	}
 
 	CloseHandle(ProcessInformation.hThread);
