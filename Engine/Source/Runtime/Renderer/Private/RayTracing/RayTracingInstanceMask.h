@@ -23,7 +23,7 @@ enum class ERayTracingType : uint8
 	LightMapTracing,
 };
 
-/** Compute the mask based on blend mode for different ray tracing mode */
+UE_DEPRECATED(6.0, "BlendModeToRayTracingInstanceMask is not a supported method for computing instance masks, migrate to ComputeRayTracingInstanceMaskAndFlags instead.")
 RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType);
 
 void SetupRayTracingMeshCommand(FRayTracingMeshCommand& MeshCommand, const FMeshBatch& MeshBatch, const FMaterial& MaterialResource);

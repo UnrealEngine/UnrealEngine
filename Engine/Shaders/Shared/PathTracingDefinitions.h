@@ -39,7 +39,6 @@
 #define PATHTRACER_MASK_REFLECTION_TRANSLUCENT              0x40			// Visible in Reflections and BlendMode=Translucent+others
 #define PATHTRACER_MASK_SSS_RANDOM_WALK                     0x80            // Visible to SSS random walks
 
-#define PATHTRACER_MASK_IGNORE                              0x00            // used when mapping general tracing mask to path tracing mask
 #define PATHTRACER_MASK_ALL                                 0xFF
 
 // Constants for light contribution types (AOV decomposition of the image)

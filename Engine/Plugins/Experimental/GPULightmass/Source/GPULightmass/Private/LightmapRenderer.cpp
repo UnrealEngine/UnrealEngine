@@ -39,8 +39,6 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveSceneShaderData.h"
 
-RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType);
-
 class FCopyConvergedLightmapTilesCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FCopyConvergedLightmapTilesCS)
@@ -659,8 +657,9 @@ struct FRayTracingMaskAndStatus
 			bAllSegmentsUnlit &= Material.GetShadingModels().HasOnlyShadingModel(MSM_Unlit) || !MeshBatch.CastShadow;
 			bAllSegmentsOpaque &= Material.GetBlendMode() == EBlendMode::BLEND_Opaque;
 			bAnySegmentsCastShadow |= bSegmentCastsShadow;
-			InstanceMask |= BlendModeToRayTracingInstanceMask(Material.GetBlendMode(), Material.IsDitherMasked(), bSegmentCastsShadow, ERayTracingType::LightMapTracing);
+			InstanceMask |= PATHTRACER_MASK_INDIRECT_OPAQUE; // Lightmap tracer does not distinguish between camera, indirect and reflection, so just one bit is enough
 		}
+		InstanceMask |= bAnySegmentsCastShadow ? PATHTRACER_MASK_SHADOW : 0;
 	}
 };
 
