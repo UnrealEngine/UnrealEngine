@@ -7,6 +7,7 @@
 #include "UObject/TextProperty.h"
 #include "Internationalization/Text.h"
 #include "Containers/UnrealString.h"
+#include "Templates/SubclassOf.h"
 #include "MoviePipelinePrimaryConfig.h"
 
 #include "MoviePipelineEditorBlueprintLibrary.generated.h"
@@ -127,6 +128,24 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API UMovieGraphConfig* SaveBasicConfigAsGraphConfigToAsset(UMoviePipelineExecutorJob* InJob, const FString& InAssetPath, const bool bInSwitchJobToGraph = true, const bool bInOverwriteExisting = false);
+
+	/**
+	 * Saves the current values of a Movie Render Pipeline settings class (its class default object) to config, the same
+	 * way Project Settings and Editor Preferences do. Changes made to settings from script otherwise only last for the
+	 * current editor session.
+	 *
+	 * Project-wide settings (eg, MovieRenderPipelineProjectSettings, MovieGraphProjectSettings) are written to the
+	 * project's Default*.ini for the class, which must be writable (checked out); no source control prompt is shown.
+	 * Per-user settings (eg, MovieRenderGraphEditorSettings) are written to the user's config.
+	 *
+	 * Raises a script error if the class isn't a config class from the Movie Render Pipeline plugin, or if its
+	 * Default*.ini is read-only.
+	 *
+	 * @param InSettingsClass  The settings class to save (eg, MovieRenderPipelineProjectSettings).
+	 * @return True if the settings were saved; false if an error was raised.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API bool SaveSettings(TSubclassOf<UObject> InSettingsClass);
 };
 
 #undef UE_API

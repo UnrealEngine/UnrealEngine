@@ -3,7 +3,9 @@
 #include "MoviePipelineEditorBlueprintLibrary.h"
 
 #include "UObject/Package.h"
+#include "UObject/Class.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
 #include "ObjectTools.h"
@@ -562,6 +564,50 @@ UMovieGraphConfig* UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphC
 	}
 
 	return SavedGraph;
+}
+
+bool UMoviePipelineEditorBlueprintLibrary::SaveSettings(TSubclassOf<UObject> InSettingsClass)
+{
+	if (!InSettingsClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SaveSettings: InSettingsClass is null."));
+		return false;
+	}
+
+	// All of the plugin's modules (MovieRenderPipelineCore, MovieRenderPipelineEditor, ...) share this script package prefix.
+	const bool bIsMoviePipelineClass = InSettingsClass->GetPackage()->GetName().StartsWith(TEXT("/Script/MovieRenderPipeline"));
+	if (!bIsMoviePipelineClass || !InSettingsClass->HasAnyClassFlags(CLASS_Config))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SaveSettings: '%s' isn't a Movie Render Pipeline config class."), *InSettingsClass->GetPathName()));
+		return false;
+	}
+
+	// Mirrors FSettingsSection::Save() so the settings land in the same file that Project Settings or Editor Preferences write.
+	UObject* Settings = InSettingsClass->GetDefaultObject();
+	if (InSettingsClass->HasAnyClassFlags(CLASS_DefaultConfig))
+	{
+		if (!Settings->TryUpdateDefaultConfigFile(FString(), false))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SaveSettings: '%s' is read-only. Check it out or make it writable, then try again."), *FPaths::ConvertRelativePathToFull(Settings->GetDefaultConfigFilename())));
+			return false;
+		}
+	}
+	else if (InSettingsClass->HasAnyClassFlags(CLASS_GlobalUserConfig))
+	{
+		Settings->UpdateGlobalUserConfigFile();
+	}
+	else if (InSettingsClass->HasAnyClassFlags(CLASS_ProjectUserConfig))
+	{
+		Settings->UpdateProjectUserConfigFile();
+	}
+	else
+	{
+		Settings->SaveConfig();
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelineEditorBlueprintLibrary"
