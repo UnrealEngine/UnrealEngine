@@ -223,7 +223,8 @@ public:
 		static FShaderPlatformCachedIniValue<bool> UseMobileConfig(TEXT("r.TemporalAA.UseMobileConfig"));
 		bool bUseMobileConfig = (UseMobileConfig.Get((EShaderPlatform)Parameters.Platform) != 0);
 
-		bool bIsMobileTiledGPU = RHIHasTiledGPU(Parameters.Platform) || IsSimulatedPlatform(Parameters.Platform);
+		// Desktop shader platforms can target tiled GPUs (Apple silicon) without taking the mobile TAA config.
+		bool bIsMobileTiledGPU = (IsMobilePlatform(Parameters.Platform) && RHIHasTiledGPU(Parameters.Platform)) || IsSimulatedPlatform(Parameters.Platform);
 
 		// There are some mobile specific shader optimizations need to be set in the shader, such as disable shared memory usage, disable stencil texture sampling.
 		OutEnvironment.SetDefine(TEXT("AA_MOBILE_CONFIG"), (bIsMobileTiledGPU || bUseMobileConfig) ? 1 : 0);
