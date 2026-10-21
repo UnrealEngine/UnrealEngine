@@ -209,6 +209,18 @@ public:
 	 */
 	static UE_API bool DiffAgainstShelvedFile(const FSourceControlStateRef& InFileState);
 
+	/**
+	 * Runs the steps the Changelists window performs before it submits a changelist, such as
+	 * virtualizing payloads. Call this before submitting files without going through the window.
+	 *
+	 * @param	InFileStates		States of the files being submitted
+	 * @param	InOutDescription	The submit description; steps may append description tags to it
+	 * @param	OutFailureMsg		Why the steps failed, when this returns false
+	 *
+	 * @return	true if the submit can proceed; false if a step failed and the submit must be abandoned
+	 */
+	static UE_API bool RunPreSubmitSteps(const TArray<FSourceControlStateRef>& InFileStates, FText& InOutDescription, FText& OutFailureMsg);
+
 protected:
 	/** Callback for ChoosePackagesToCheckIn(), continues to bring up UI once source control operations are complete */
 	static UE_API void ChoosePackagesToCheckInCallback(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FSourceControlWindowsOnCheckInComplete OnCompleteDelegate);

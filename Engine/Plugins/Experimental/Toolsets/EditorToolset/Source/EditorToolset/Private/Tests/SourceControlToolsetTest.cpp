@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "ISourceControlWindowsModule.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "FakeSourceControlProvider.h"
 #include "SourceControlToolset.h"
+#include "TestChangelistValidator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -42,6 +45,16 @@ BEGIN_DEFINE_SPEC(FSourceControlToolsetSpec, "AIAssistant.Toolsets.EditorToolset
 	}
 
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
+
+	// SubmitChangelist tests: the editor's real submit override, saved while a test's is bound,
+	// plus what the test's override was called with and what it replies.
+	FSubmitOverrideDelegate SavedSubmitOverride;
+	TArray<SSubmitOverrideParameters> SubmitOverrideCalls;
+	FSubmitOverrideReply SubmitOverrideReply = FSubmitOverrideReply::Handled;
+
+	// Makes changelist validation report Valid for the SubmitChangelist tests, rather than depending on
+	// whichever validators the editor has installed.
+	TUniquePtr<FScopedTestChangelistValidatorMode> ValidatorModeScope;
 END_DEFINE_SPEC(FSourceControlToolsetSpec)
 
 void FSourceControlToolsetSpec::Define()
@@ -286,6 +299,19 @@ void FSourceControlToolsetSpec::Define()
 				Result->Error.Contains(TEXT("no checked-in version")));
 		});
 
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::LoadAssetRevision(TestAssetPath, TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions query failure"),
+				Result->Error.Contains(TEXT("failed to query source control history")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
 		It(TEXT("Errors when the requested revision is not in history"), [this]()
 		{
 			// History contains revisions "1" and "2"; ask for "99".
@@ -402,6 +428,19 @@ void FSourceControlToolsetSpec::Define()
 				Result->Error.Contains(TEXT("no checked-in version")));
 		});
 
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UToolCallAsyncResultAssetRevisions> Result(
+				USourceControlToolset::ListAssetRevisions(TestAssetPath));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions query failure"),
+				Result->Error.Contains(TEXT("failed to query source control history")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
 		It(TEXT("Returns the revision history newest-first"), [this]()
 		{
 			// Stage two revisions with distinct fields, then check that all per-entry
@@ -494,14 +533,34 @@ void FSourceControlToolsetSpec::Define()
 				Result->Error.Contains(TEXT("description must not be empty")));
 		});
 
-		It(TEXT("Errors when asset list is empty"), [this]()
+		It(TEXT("Creates an empty changelist when no files are given"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().NextChangelistIdentifier = TEXT("987654");
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(
 				USourceControlToolset::CreateChangelist({}, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions empty list"),
-				Result->Error.Contains(TEXT("at least one asset path required")));
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Value is the new CL identifier"), Result->Value, FString(TEXT("987654")));
+			TestEqual(TEXT("No files moved"), Scoped.GetFake().LastMovedChangelistId, FString());
+		});
+
+		It(TEXT("Moves a local file path into the new changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString LocalFile = FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectSavedDir() / TEXT("FakeChangelistFile.cpp"));
+			FFakeSourceControlStateData Seed;
+			Seed.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(LocalFile, MoveTemp(Seed));
+			Scoped.GetFake().NextChangelistIdentifier = TEXT("987654");
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::CreateChangelist({ LocalFile }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Moved into the new changelist"),
+				Scoped.GetFake().LastMovedChangelistId, FString(TEXT("987654")));
+			TestEqual(TEXT("Moved the local file"), Scoped.GetFake().LastMovedFiles, TArray<FString>{ LocalFile });
 		});
 
 		It(TEXT("Errors when source control is unavailable"), [this]()
@@ -526,15 +585,15 @@ void FSourceControlToolsetSpec::Define()
 				Result->Error.Contains(TEXT("does not use changelists")));
 		});
 
-		It(TEXT("Errors when an asset does not exist"), [this]()
+		It(TEXT("Errors when an asset that does not exist has nothing pending"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(
 				USourceControlToolset::CreateChangelist(
 					{ TEXT("/Game/DoesNotExist/NoSuchAsset") }, TEXT("desc")));
 			TestTrue(TEXT("Completed"), Result->bIsComplete);
-			TestTrue(TEXT("Error mentions missing asset"),
-				Result->Error.Contains(TEXT("asset does not exist")));
+			TestTrue(TEXT("Error mentions nothing pending"),
+				Result->Error.Contains(TEXT("nothing pending")));
 		});
 
 		It(TEXT("Errors when an asset has nothing pending"), [this]()
@@ -573,6 +632,20 @@ void FSourceControlToolsetSpec::Define()
 				Result->Error.Contains(TEXT("failed to create new changelist")));
 		});
 
+		It(TEXT("Includes the provider's error messages when the new-changelist op fails"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions create failure"),
+				Result->Error.Contains(TEXT("failed to create new changelist")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
 		It(TEXT("Returns the new changelist identifier on success"), [this, &SeedCheckedOut]()
 		{
 			FScopedFakeSourceControl Scoped;
@@ -584,6 +657,663 @@ void FSourceControlToolsetSpec::Define()
 			TestEqual(TEXT("No error"), Result->Error, FString());
 			TestEqual(TEXT("Value is the new CL identifier"),
 				Result->Value, FString(TEXT("987654")));
+		});
+	});
+
+	Describe(TEXT("ValidateChangelist"), [this]()
+	{
+		It(TEXT("Raises when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ValidateChangelist(TEXT("12345"));
+			});
+			ExpectExceptionContains(TEXT("source control is not enabled or available"));
+		});
+
+		It(TEXT("Raises when the provider does not use changelists"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bUsesChangelists = false;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ValidateChangelist(TEXT("12345"));
+			});
+			ExpectExceptionContains(TEXT("does not use changelists"));
+		});
+
+		It(TEXT("Reports Invalid with the validator's error when validation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			FScopedTestChangelistValidatorMode FailMode(ETestChangelistValidatorMode::Fail);
+			AddExpectedError(UTestChangelistValidator::FailureText().ToString(), EAutomationExpectedErrorFlags::Contains, 0);
+			FChangelistValidationResult Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result = USourceControlToolset::ValidateChangelist(TEXT("111"));
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Verdict is Invalid"), Result.Verdict == EDataValidationResult::Invalid);
+			const FString ExpectedError = UTestChangelistValidator::FailureText().ToString();
+			TestTrue(TEXT("Errors include the validator's message"),
+				Result.Errors.ContainsByPredicate([&ExpectedError](const FString& Error)
+				{
+					return Error.Contains(ExpectedError);
+				}));
+		});
+
+		It(TEXT("Reports Valid with no errors when validation passes"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			FScopedTestChangelistValidatorMode PassMode(ETestChangelistValidatorMode::Pass);
+			FChangelistValidationResult Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result = USourceControlToolset::ValidateChangelist(TEXT("111"));
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Verdict is Valid"), Result.Verdict == EDataValidationResult::Valid);
+			TestEqual(TEXT("No errors"), Result.Errors.Num(), 0);
+		});
+
+		It(TEXT("Raises when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ValidateChangelist(TEXT("12345"));
+			});
+			ExpectExceptionContains(TEXT("Changelist does not exist"));
+		});
+	});
+
+	Describe(TEXT("ListChangelists"), [this]()
+	{
+		It(TEXT("Raises when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ListChangelists();
+			});
+			ExpectExceptionContains(TEXT("source control is not enabled or available"));
+		});
+
+		It(TEXT("Raises when the provider does not use changelists"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bUsesChangelists = false;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ListChangelists();
+			});
+			ExpectExceptionContains(TEXT("does not use changelists"));
+		});
+
+		It(TEXT("Raises when the changelists cannot be refreshed"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bSyncOperationFails = true;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ListChangelists();
+			});
+			ExpectExceptionContains(TEXT("failed to refresh the pending changelists"));
+		});
+
+		It(TEXT("Refreshes the changelists with their files and shelved files"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::ListChangelists();
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Requested files"), Scoped.GetFake().bLastChangelistsUpdateRequestedFiles);
+			TestTrue(TEXT("Requested shelved files"), Scoped.GetFake().bLastChangelistsUpdateRequestedShelvedFiles);
+		});
+
+		It(TEXT("Lists the pending changelists, including the default one"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData DefaultChangelist{ TEXT("default") };
+			DefaultChangelist.bIsDefault = true;
+			DefaultChangelist.bSupportsPersistentDescription = false;
+			DefaultChangelist.NumFiles = 3;
+			Scoped.GetFake().AddChangelist(MoveTemp(DefaultChangelist));
+			FFakeChangelistData Numbered{ TEXT("111"), TEXT("Fix the thing") };
+			Numbered.NumFiles = 1;
+			Scoped.GetFake().AddChangelist(MoveTemp(Numbered));
+
+			TArray<FChangelistInfo> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result = USourceControlToolset::ListChangelists();
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("Two changelists"), Result.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("Default identifier"), Result[0].Identifier, FString(TEXT("default")));
+			TestTrue(TEXT("Default is flagged"), Result[0].bIsDefault);
+			TestEqual(TEXT("Default file count"), Result[0].NumFiles, 3);
+			TestEqual(TEXT("Numbered identifier"), Result[1].Identifier, FString(TEXT("111")));
+			TestFalse(TEXT("Numbered is not default"), Result[1].bIsDefault);
+			TestEqual(TEXT("Numbered description"), Result[1].Description, FString(TEXT("Fix the thing")));
+			TestEqual(TEXT("Numbered file count"), Result[1].NumFiles, 1);
+		});
+	});
+
+	Describe(TEXT("GetChangelistFiles"), [this]()
+	{
+		It(TEXT("Raises when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::GetChangelistFiles(TEXT("111"));
+			});
+			ExpectExceptionContains(TEXT("source control is not enabled or available"));
+		});
+
+		It(TEXT("Raises when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::GetChangelistFiles(TEXT("111"));
+			});
+			ExpectExceptionContains(TEXT("Changelist does not exist"));
+		});
+
+		It(TEXT("Raises when the changelists cannot be refreshed"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bSyncOperationFails = true;
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::GetChangelistFiles(TEXT("111"));
+			});
+			ExpectExceptionContains(TEXT("failed to refresh the pending changelists"));
+		});
+
+		It(TEXT("Lists content and non-content files with their content paths"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString AssetFile = USourceControlHelpers::PackageFilename(TestAssetPath);
+			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), AssetFile.IsEmpty()))
+			{
+				return;
+			}
+			// Under the project's Source folder rather than Saved, which the engine mounts as a content root.
+			const FString SourceFile = FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectDir() / TEXT("Source/FakeChangelistFile.cpp"));
+			FFakeChangelistData Data{ TEXT("111"), TEXT("desc") };
+			Data.Files = { AssetFile, SourceFile };
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+
+			TArray<FChangelistFileInfo> Result;
+			ExceptionHandler->CaptureErrorsIn([&Result]()
+			{
+				Result = USourceControlToolset::GetChangelistFiles(TEXT("111"));
+			});
+			ExpectNoException();
+			if (!TestEqual(TEXT("Two files"), Result.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("Asset file path"), Result[0].FilePath, AssetFile);
+			TestEqual(TEXT("Asset content path"), Result[0].ContentPath, FString(TestAssetPath));
+			TestEqual(TEXT("Asset action"), Result[0].Action, FString(TEXT("edit")));
+			TestEqual(TEXT("Source file path"), Result[1].FilePath, SourceFile);
+			TestEqual(TEXT("Source file has no content path"), Result[1].ContentPath, FString());
+		});
+	});
+
+	Describe(TEXT("MoveFilesToChangelist"), [this]()
+	{
+		// Seeds the test asset as checked out by the user, so it has something pending to move.
+		auto SeedCheckedOut = [](FScopedFakeSourceControl& Scoped)
+		{
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			FFakeSourceControlStateData Seed;
+			Seed.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
+		};
+
+		It(TEXT("Errors when no files are given"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), {}));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions files"), Result->Error.Contains(TEXT("at least one file required")));
+		});
+
+		It(TEXT("Errors when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"), Result->Error.Contains(TEXT("source control")));
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"),
+				Result->Error.Contains(TEXT("changelist does not exist")));
+		});
+
+		It(TEXT("Errors when a file has nothing pending"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions nothing pending"), Result->Error.Contains(TEXT("nothing pending")));
+		});
+
+		It(TEXT("Errors when async dispatch fails"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bAsyncDispatchFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions dispatch"), Result->Error.Contains(TEXT("failed to dispatch")));
+		});
+
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions move failure"), Result->Error.Contains(TEXT("failed to move files")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
+		It(TEXT("Moves a content path into the changelist"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { TestAssetPath }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Moved into the changelist"), Scoped.GetFake().LastMovedChangelistId, FString(TEXT("111")));
+			if (TestEqual(TEXT("One file moved"), Scoped.GetFake().LastMovedFiles.Num(), 1))
+			{
+				TestTrue(TEXT("The asset's file was moved"),
+					Scoped.GetFake().LastMovedFiles[0].EndsWith(TEXT("DefaultMaterial.uasset")));
+			}
+		});
+
+		It(TEXT("Moves a local file path into the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString LocalFile = FPaths::ConvertRelativePathToFull(
+				FPaths::ProjectSavedDir() / TEXT("FakeChangelistFile.cpp"));
+			FFakeSourceControlStateData Seed;
+			Seed.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(LocalFile, MoveTemp(Seed));
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::MoveFilesToChangelist(TEXT("111"), { LocalFile }));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Moved the local file"), Scoped.GetFake().LastMovedFiles, TArray<FString>{ LocalFile });
+		});
+	});
+
+	Describe(TEXT("EditChangelistDescription"), [this]()
+	{
+		It(TEXT("Errors when description is empty"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("old") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions description"),
+				Result->Error.Contains(TEXT("description must not be empty")));
+		});
+
+		It(TEXT("Errors when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"),
+				Result->Error.Contains(TEXT("source control")));
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"),
+				Result->Error.Contains(TEXT("changelist does not exist")));
+		});
+
+		It(TEXT("Errors when the changelist cannot hold a description"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("default") };
+			Data.bSupportsPersistentDescription = false;
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("default"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error points at CreateChangelist"),
+				Result->Error.Contains(TEXT("CreateChangelist")));
+			TestEqual(TEXT("Nothing was edited"), Scoped.GetFake().LastEditedDescription, FString());
+		});
+
+		It(TEXT("Errors when async dispatch fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("old") });
+			Scoped.GetFake().bAsyncDispatchFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions dispatch"),
+				Result->Error.Contains(TEXT("failed to dispatch")));
+		});
+
+		It(TEXT("Errors when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("old") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions update failure"),
+				Result->Error.Contains(TEXT("failed to update the description")));
+		});
+
+		It(TEXT("Includes the provider's error messages when the async operation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("old") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no") };
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions update failure"),
+				Result->Error.Contains(TEXT("failed to update the description")));
+			TestTrue(TEXT("Error includes the provider's message"), Result->Error.Contains(TEXT("p4 says no")));
+		});
+
+		It(TEXT("Sets the new description on the changelist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("old") });
+			TStrongObjectPtr<UAsyncFunctionResultVoid> Result(
+				USourceControlToolset::EditChangelistDescription(TEXT("111"), TEXT("new description")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Edited changelist"), Scoped.GetFake().LastEditedChangelistId, FString(TEXT("111")));
+			TestEqual(TEXT("New description"), Scoped.GetFake().LastEditedDescription, FString(TEXT("new description")));
+		});
+	});
+
+	Describe(TEXT("SubmitChangelist"), [this]()
+	{
+		// The editor may already have a real Submit Tool bound to the submit override. Swap in
+		// the test's delegate (or none) for each test and restore the original afterwards.
+		BeforeEach([this]()
+		{
+			SavedSubmitOverride = ISourceControlWindowsModule::Get().SubmitOverrideDelegate;
+			ISourceControlWindowsModule::Get().SubmitOverrideDelegate.Unbind();
+			SubmitOverrideCalls.Reset();
+			SubmitOverrideReply = FSubmitOverrideReply::Handled;
+			ValidatorModeScope = MakeUnique<FScopedTestChangelistValidatorMode>(ETestChangelistValidatorMode::Pass);
+		});
+
+		AfterEach([this]()
+		{
+			ValidatorModeScope.Reset();
+			ISourceControlWindowsModule::Get().SubmitOverrideDelegate = SavedSubmitOverride;
+		});
+
+		auto BindSubmitOverride = [this]()
+		{
+			ISourceControlWindowsModule::Get().SubmitOverrideDelegate.BindLambda(
+				[this](const SSubmitOverrideParameters& Parameters)
+				{
+					SubmitOverrideCalls.Add(Parameters);
+					return SubmitOverrideReply;
+				});
+		};
+
+		It(TEXT("Errors when source control is unavailable"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"),
+				Result->Error.Contains(TEXT("source control is not enabled or available")));
+			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
+		});
+
+		It(TEXT("Errors when the changelist does not exist"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing changelist"),
+				Result->Error.Contains(TEXT("changelist does not exist")));
+			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
+		});
+
+		It(TEXT("Errors when the changelists cannot be refreshed"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bSyncOperationFails = true;
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions the refresh"),
+				Result->Error.Contains(TEXT("failed to refresh the pending changelists")));
+			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
+		});
+
+		It(TEXT("Errors when the changelist has no files"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			FFakeChangelistData Data{ TEXT("111"), TEXT("desc") };
+			Data.NumFiles = 0;
+			Scoped.GetFake().AddChangelist(MoveTemp(Data));
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions no files"), Result->Error.Contains(TEXT("no files to submit")));
+			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
+		});
+
+		It(TEXT("Errors when the submit override reports an error"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			SubmitOverrideReply = FSubmitOverrideReply::Error;
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions failure to start"), Result->Error.Contains(TEXT("failed to start")));
+			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
+		});
+
+		It(TEXT("Passes the changelist and its description to the submit override"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("Fix the thing") });
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestTrue(TEXT("Reports the changelist is not yet submitted"),
+				Result->Value.Contains(TEXT("not submitted yet")));
+			TestEqual(TEXT("Not submitted directly"), Scoped.GetFake().LastSubmittedChangelistId, FString());
+			if (!TestEqual(TEXT("Submit override called once"), SubmitOverrideCalls.Num(), 1))
+			{
+				return;
+			}
+			const SSubmitOverrideParameters& Parameters = SubmitOverrideCalls[0];
+			TestEqual(TEXT("Description"), Parameters.Description, FString(TEXT("Fix the thing")));
+			if (TestTrue(TEXT("Submits by changelist identifier"), Parameters.ToSubmit.HasSubtype<FString>()))
+			{
+				TestEqual(TEXT("Identifier"), Parameters.ToSubmit.GetSubtype<FString>(), FString(TEXT("111")));
+			}
+		});
+
+		It(TEXT("Submits directly when no submit override is registered"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("Fix the thing") });
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestTrue(TEXT("Reports the changelist as submitted"),
+				Result->Value.Contains(TEXT("Submitted changelist 111")));
+			TestEqual(TEXT("Submitted changelist"), Scoped.GetFake().LastSubmittedChangelistId, FString(TEXT("111")));
+			TestEqual(TEXT("Submitted description"), Scoped.GetFake().LastSubmittedDescription, FString(TEXT("Fix the thing")));
+		});
+
+		It(TEXT("Submits directly when the submit override does not support the provider"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("Fix the thing") });
+			SubmitOverrideReply = FSubmitOverrideReply::ProviderNotSupported;
+			BindSubmitOverride();
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Submit override was tried"), SubmitOverrideCalls.Num(), 1);
+			TestEqual(TEXT("Submitted changelist"), Scoped.GetFake().LastSubmittedChangelistId, FString(TEXT("111")));
+		});
+
+		It(TEXT("Errors on a direct submit when the changelist has no description"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("") });
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions description"), Result->Error.Contains(TEXT("has no description")));
+			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
+		});
+
+		It(TEXT("Errors with the validation errors and does not call the submit override when validation fails"), [this, BindSubmitOverride]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			BindSubmitOverride();
+			FScopedTestChangelistValidatorMode FailMode(ETestChangelistValidatorMode::Fail);
+			AddExpectedError(UTestChangelistValidator::FailureText().ToString(), EAutomationExpectedErrorFlags::Contains, 0);
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error says validation failed"), Result->Error.Contains(TEXT("did not pass validation")));
+			TestTrue(TEXT("Error includes the validator's message"),
+				Result->Error.Contains(UTestChangelistValidator::FailureText().ToString()));
+			TestEqual(TEXT("Submit override not called"), SubmitOverrideCalls.Num(), 0);
+			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
+		});
+
+		It(TEXT("Errors with the validation errors and does not submit directly when validation fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			FScopedTestChangelistValidatorMode FailMode(ETestChangelistValidatorMode::Fail);
+			AddExpectedError(UTestChangelistValidator::FailureText().ToString(), EAutomationExpectedErrorFlags::Contains, 0);
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error says validation failed"), Result->Error.Contains(TEXT("did not pass validation")));
+			TestTrue(TEXT("Error includes the validator's message"),
+				Result->Error.Contains(UTestChangelistValidator::FailureText().ToString()));
+			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
+		});
+
+		It(TEXT("Includes the provider's error messages when a direct submit fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			Scoped.GetFake().FailureErrorMessages = { INVTEXT("p4 says no"), INVTEXT("resolve required") };
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions submit failure"), Result->Error.Contains(TEXT("failed to submit")));
+			TestTrue(TEXT("Error includes the first provider message"), Result->Error.Contains(TEXT("p4 says no")));
+			TestTrue(TEXT("Error includes the second provider message"), Result->Error.Contains(TEXT("resolve required")));
+		});
+
+		It(TEXT("Errors on a direct submit when async dispatch fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bAsyncDispatchFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions dispatch"), Result->Error.Contains(TEXT("failed to dispatch")));
+		});
+
+		It(TEXT("Errors on a direct submit when the check-in fails"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().AddChangelist({ TEXT("111"), TEXT("desc") });
+			Scoped.GetFake().bAsyncOperationFails = true;
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				USourceControlToolset::SubmitChangelist(TEXT("111")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions submit failure"), Result->Error.Contains(TEXT("failed to submit")));
+			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
 		});
 	});
 }

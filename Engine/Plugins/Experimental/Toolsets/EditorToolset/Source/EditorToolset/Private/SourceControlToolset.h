@@ -6,6 +6,8 @@
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "Misc/DataValidation.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "SourceControlToolset.generated.h"
@@ -93,6 +95,69 @@ struct FAssetSourceControlState
 	FString CheckedOutBy;
 };
 
+/** The outcome of validating a pending changelist. */
+USTRUCT(BlueprintType)
+struct FChangelistValidationResult
+{
+	GENERATED_BODY()
+
+	/** Overall outcome across the changelist itself and every asset validated for it. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	EDataValidationResult Verdict = EDataValidationResult::NotValidated;
+
+	/** Errors found in the changelist or any of its assets. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	TArray<FString> Errors;
+
+	/** Warnings found in the changelist or any of its assets. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	TArray<FString> Warnings;
+};
+
+/** A pending changelist. Returned by USourceControlToolset::ListChangelists. */
+USTRUCT(BlueprintType)
+struct FChangelistInfo
+{
+	GENERATED_BODY()
+
+	/** Provider-specific identifier (e.g. the Perforce changelist number as a string). */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString Identifier;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString Description;
+
+	/**
+	 * Whether this is the default changelist, which collects files not placed in another changelist.
+	 * Its description cannot be edited.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	bool bIsDefault = false;
+
+	/** Number of files in the changelist. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	int32 NumFiles = 0;
+};
+
+/** A file in a pending changelist. Returned by USourceControlToolset::GetChangelistFiles. */
+USTRUCT(BlueprintType)
+struct FChangelistFileInfo
+{
+	GENERATED_BODY()
+
+	/** Absolute local path of the file. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString FilePath;
+
+	/** Content path of the asset in the file. Empty for files that are not content (source, config, etc.). */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString ContentPath;
+
+	/** What is pending for the file: "edit", "add", "delete" or "other". */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString Action;
+};
+
 /**
  * Provides source-control operations for assets, like status queries and revision history,
  * and the ability to temporarily load previous revisions of assets.
@@ -136,9 +201,10 @@ public:
 		const FString& AssetPath);
 
 	/**
-	 * Creates a new pending changelist and moves the specified assets into it.
+	 * Creates a new pending changelist and moves the specified files into it.
 	 *
-	 * @param AssetPaths Content paths of assets to move into the new changelist.
+	 * @param AssetPaths Files to move into the new changelist, as content paths or absolute local file
+	 *        paths. Each must have something pending. May be empty to create an empty changelist.
 	 * @param Description Description for the changelist.
 	 * @return Provider-specific identifier for the new changelist (e.g. the
 	 *         Perforce changelist number as a string).
@@ -158,6 +224,72 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
 	static TArray<FString> GetCheckedOutAssets();
+
+	/**
+	 * Validates a pending changelist the way the submit check does: the registered validators run
+	 * on the changelist itself and on the assets it contains. Use this rather than validating the
+	 * changelist's assets individually, which skips the changelist-level checks.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return The overall verdict with the errors and warnings found.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
+	static FChangelistValidationResult ValidateChangelist(const FString& ChangelistId);
+
+	/**
+	 * Lists the pending changelists, including the default changelist.
+	 *
+	 * @return The pending changelists.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
+	static TArray<FChangelistInfo> ListChangelists();
+
+	/**
+	 * Lists the files in a pending changelist, including files that are not content.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return The files in the changelist.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
+	static TArray<FChangelistFileInfo> GetChangelistFiles(const FString& ChangelistId);
+
+	/**
+	 * Moves files into an existing pending changelist.
+	 *
+	 * @param ChangelistId The identifier of the changelist to move the files into.
+	 * @param Files Files to move, as content paths or absolute local file paths. Each must have
+	 *        something pending.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SourceControlToolset")
+	static UAsyncFunctionResultVoid* MoveFilesToChangelist(
+		const FString& ChangelistId, const TArray<FString>& Files);
+
+	/**
+	 * Replaces the description of a pending changelist. Use this rather than running p4 commands
+	 * directly.
+	 *
+	 * The default changelist's description cannot be edited; to give its files a description, create
+	 * a changelist with CreateChangelist and move the files into it with MoveFilesToChangelist.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @param Description The new description. Must not be empty.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SourceControlToolset")
+	static UAsyncFunctionResultVoid* EditChangelistDescription(
+		const FString& ChangelistId, const FString& Description);
+
+	/**
+	 * Submits a pending changelist after validating it, and fails with the validation errors if it
+	 * does not pass. Invokes the Submit Tool when one is available, as the Submit action in the
+	 * Changelists window does; the user completes the submit there, so the changelist is not yet
+	 * submitted when this returns. Otherwise submits it directly. Use this rather than submitting by
+	 * any other route.
+	 *
+	 * @param ChangelistId The identifier of a pending changelist.
+	 * @return A message saying whether the changelist was submitted or the Submit Tool was invoked.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "SourceControlToolset")
+	static UAsyncFunctionResultString* SubmitChangelist(const FString& ChangelistId);
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

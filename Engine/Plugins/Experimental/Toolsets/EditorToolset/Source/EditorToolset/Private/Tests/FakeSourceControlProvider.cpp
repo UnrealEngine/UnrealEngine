@@ -76,6 +76,35 @@ namespace UE::EditorToolset::Testing
 	}
 
 	//
+	// FFakeSourceControlChangelistState
+	//
+
+	const TArray<FSourceControlStateRef> FFakeSourceControlChangelistState::GetFilesStates() const
+	{
+		TArray<FSourceControlStateRef> States;
+		if (!bFilesLoaded)
+		{
+			return States;
+		}
+		if (!Data.Files.IsEmpty())
+		{
+			for (const FString& File : Data.Files)
+			{
+				FFakeSourceControlStateData FileData;
+				FileData.Filename = File;
+				FileData.bIsCheckedOut = true;
+				States.Add(MakeShared<FFakeSourceControlState, ESPMode::ThreadSafe>(MoveTemp(FileData)));
+			}
+			return States;
+		}
+		for (int32 Index = 0; Index < Data.NumFiles; ++Index)
+		{
+			States.Add(MakeShared<FFakeSourceControlState, ESPMode::ThreadSafe>(FFakeSourceControlStateData{}));
+		}
+		return States;
+	}
+
+	//
 	// FFakeSourceControlProvider
 	//
 
@@ -122,10 +151,57 @@ namespace UE::EditorToolset::Testing
 		return ECommandResult::Succeeded;
 	}
 
+	void FFakeSourceControlProvider::AddChangelist(FFakeChangelistData InChangelist)
+	{
+		ChangelistData.Add(MoveTemp(InChangelist));
+	}
+
+	TArray<FSourceControlChangelistRef> FFakeSourceControlProvider::GetChangelists(EStateCacheUsage::Type InStateCacheUsage)
+	{
+		if (InStateCacheUsage == EStateCacheUsage::ForceUpdate)
+		{
+			bChangelistFilesLoaded = false;
+		}
+
+		TArray<FSourceControlChangelistRef> Changelists;
+		for (const FFakeChangelistData& Data : ChangelistData)
+		{
+			Changelists.Add(MakeShared<FFakeSourceControlChangelist, ESPMode::ThreadSafe>(Data.Identifier, Data.bIsDefault));
+		}
+		return Changelists;
+	}
+
+	ECommandResult::Type FFakeSourceControlProvider::GetState(
+		const TArray<FSourceControlChangelistRef>& InChangelists,
+		TArray<FSourceControlChangelistStateRef>& OutState,
+		EStateCacheUsage::Type InStateCacheUsage)
+	{
+		if (InStateCacheUsage == EStateCacheUsage::ForceUpdate)
+		{
+			bChangelistFilesLoaded = false;
+		}
+
+		OutState.Reset(InChangelists.Num());
+		for (const FSourceControlChangelistRef& Changelist : InChangelists)
+		{
+			const FFakeChangelistData* Found = ChangelistData.FindByPredicate(
+				[&Changelist](const FFakeChangelistData& Data)
+				{
+					return Data.Identifier == Changelist->GetIdentifier();
+				});
+			if (!Found)
+			{
+				return ECommandResult::Failed;
+			}
+			OutState.Add(MakeShared<FFakeSourceControlChangelistState, ESPMode::ThreadSafe>(*Found, Changelist, bChangelistFilesLoaded));
+		}
+		return ECommandResult::Succeeded;
+	}
+
 	ECommandResult::Type FFakeSourceControlProvider::Execute(
 		const FSourceControlOperationRef& InOperation,
-		FSourceControlChangelistPtr /*InChangelist*/,
-		const TArray<FString>& /*InFiles*/,
+		FSourceControlChangelistPtr InChangelist,
+		const TArray<FString>& InFiles,
 		EConcurrency::Type InConcurrency,
 		const FSourceControlOperationComplete& InOperationCompleteDelegate)
 	{
@@ -141,6 +217,20 @@ namespace UE::EditorToolset::Testing
 			(InConcurrency == EConcurrency::Asynchronous && bAsyncOperationFails)
 			? ECommandResult::Failed
 			: ECommandResult::Succeeded;
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("UpdateChangelistsStatus"))
+		{
+			const TSharedRef<FUpdatePendingChangelistsStatus, ESPMode::ThreadSafe> UpdateOp =
+				StaticCastSharedRef<FUpdatePendingChangelistsStatus>(InOperation);
+			bChangelistFilesLoaded = UpdateOp->ShouldUpdateFilesStates();
+			bLastChangelistsUpdateRequestedFiles = UpdateOp->ShouldUpdateFilesStates();
+			bLastChangelistsUpdateRequestedShelvedFiles = UpdateOp->ShouldUpdateShelvedFilesStates();
+		}
+		if (Outcome == ECommandResult::Failed && !FailureErrorMessages.IsEmpty())
+		{
+			FSourceControlResultInfo ResultInfo;
+			ResultInfo.ErrorMessages = FailureErrorMessages;
+			InOperation->AppendResultInfo(ResultInfo);
+		}
 		// Populate FNewChangelist with a fake handle when the op is going to be
 		// reported as successful. Production providers fill this from server state
 		// after the changelist is actually created; the fake just hands back an
@@ -151,6 +241,23 @@ namespace UE::EditorToolset::Testing
 				StaticCastSharedRef<FNewChangelist>(InOperation);
 			NewOp->SetNewChangelist(MakeShared<FFakeSourceControlChangelist, ESPMode::ThreadSafe>(
 				NextChangelistIdentifier));
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("EditChangelist") && InChangelist.IsValid())
+		{
+			LastEditedChangelistId = InChangelist->GetIdentifier();
+			LastEditedDescription =
+				StaticCastSharedRef<FEditChangelist>(InOperation)->GetDescription().ToString();
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("MoveToChangelist") && InChangelist.IsValid())
+		{
+			LastMovedChangelistId = InChangelist->GetIdentifier();
+			LastMovedFiles = InFiles;
+		}
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("CheckIn") && InChangelist.IsValid())
+		{
+			LastSubmittedChangelistId = InChangelist->GetIdentifier();
+			LastSubmittedDescription =
+				StaticCastSharedRef<FCheckIn>(InOperation)->GetDescription().ToString();
 		}
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, Outcome);
 		return ECommandResult::Succeeded;

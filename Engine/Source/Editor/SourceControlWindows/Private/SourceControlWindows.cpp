@@ -661,6 +661,11 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 }
 
 
+bool FSourceControlWindows::RunPreSubmitSteps(const TArray<FSourceControlStateRef>& InFileStates, FText& InOutDescription, FText& OutFailureMsg)
+{
+	return TryToVirtualizeFilesToSubmit(InFileStates, InOutDescription, OutFailureMsg);
+}
+
 bool FSourceControlWindows::PromptForCheckin(bool bUseSourceControlStateCache, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths, const TArray<FString>& InConfigFiles)
 {
 	FCheckinResultInfo ResultInfo;
