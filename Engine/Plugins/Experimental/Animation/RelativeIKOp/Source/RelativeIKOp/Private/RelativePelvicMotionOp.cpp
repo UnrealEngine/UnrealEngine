@@ -674,7 +674,7 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 	const FVector PelvisBaseLoc = PoseOverlay.GetBasePose()[TargetPelvisIdx].GetLocation();
 	const FVector PelvisUpdateLoc = PoseOverlay[TargetPelvisIdx].GetLocation();
 	
-	const FVector ApplyDelta = PelvisUpdateLoc - PelvisBaseLoc;
+	const FVector ApplyDelta = Settings.OpBlendAlpha*(PelvisUpdateLoc - PelvisBaseLoc);
 	
 	// Apply to pelvis
 	OutTargetPose[TargetPelvisIdx].AddToTranslation(ApplyDelta);
