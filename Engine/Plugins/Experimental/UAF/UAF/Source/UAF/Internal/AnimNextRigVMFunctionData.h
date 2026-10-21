@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
+
 #include "AnimNextRigVMFunctionData.generated.h"
 
 // Packed (direction|index) for a function's external variable: top bit = input/output, lower 31 bits = the external-variable index.
@@ -47,14 +49,15 @@ struct FAnimNextRigVMFunctionData
 	UPROPERTY()
 	bool bIsPublic = true;
 
-	FArgumentIndexAndDirection ArgumentIndexAndDirection(const FName& InName) const
-	{
-		const int32 ArgArrayIndex = ArgNames.IndexOfByKey(InName);
-		check(ArgArrayIndex != INDEX_NONE);
-		return FArgumentIndexAndDirection(ArgumentIndexAndDirections[ArgArrayIndex]);
-	}
+	// Unset when the function has no argument called InName.
+	TOptional<FArgumentIndexAndDirection> FindArgument(FName InName) const;
+
 	uint32 NumberOfArguments() const { return ArgumentIndexAndDirections.Num(); }
+
 	FArgumentIndexAndDirection ArgumentIndexAndDirection(int32 Index) const { return FArgumentIndexAndDirection(ArgumentIndexAndDirections[Index]); }
+
+	// The function's only output, or unset unless it declares exactly one.
+	TOptional<FArgumentIndexAndDirection> FindSingleOutput() const;
 
 protected:
 	// Packed (direction|index) into RigVM external variables for each arg.
@@ -66,3 +69,31 @@ protected:
 	UPROPERTY()
 	TArray<FName> ArgNames;
 };
+
+inline TOptional<FArgumentIndexAndDirection> FAnimNextRigVMFunctionData::FindArgument(FName InName) const
+{
+	const int32 ArgArrayIndex = ArgNames.IndexOfByKey(InName);
+	if (!ArgumentIndexAndDirections.IsValidIndex(ArgArrayIndex))
+	{
+		return TOptional<FArgumentIndexAndDirection>();
+	}
+	return FArgumentIndexAndDirection(ArgumentIndexAndDirections[ArgArrayIndex]);
+}
+
+inline TOptional<FArgumentIndexAndDirection> FAnimNextRigVMFunctionData::FindSingleOutput() const
+{
+	TOptional<FArgumentIndexAndDirection> Found;
+	for (const uint32 Value : ArgumentIndexAndDirections)
+	{
+		const FArgumentIndexAndDirection Argument(Value);
+		if (Argument.IsOutput())
+		{
+			if (Found.IsSet())
+			{
+				return TOptional<FArgumentIndexAndDirection>();
+			}
+			Found = Argument;
+		}
+	}
+	return Found;
+}

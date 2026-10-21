@@ -5,8 +5,22 @@
 #include "CoreTypes.h"
 #include "AnimNextFunctionReference.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "Containers/UnrealString.h"
 
 #include "BindableValueFunctionTests.generated.h"
+
+// A function input that owns memory, so passing it by copying its bytes would be wrong.
+USTRUCT()
+struct FUAFBindableArgumentTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	FString Text;
+
+	UPROPERTY(EditAnywhere, Category = "Test")
+	int32 Number = 0;
+};
 
 // The layout FUAFPropertyBinding had before its function reference became an FUAFFunctionCall.
 USTRUCT(meta = (Hidden))

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/NotNull.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/NonNullPointer.h"
 #include "StructUtils/PropertyBag.h"
@@ -89,21 +90,34 @@ protected:
 	TInstancedStruct<FUAFPropertyBinding> Binding;
 };
 
-// Forward-declare the shared resolution helper so the friend declaration in the macro below is valid.
 namespace UE::UAF::Private
 {
-	template<typename T, typename BindableType>
-	static T ResolveBindableValue(const BindableType& Bindable, FUAFAssetInstance* Instance);
+	// The ConstantValue property of the concrete bindable TBindable, found on first use.
+	// It holds a value of the bindable's own type for every bindable but FBindableStruct and FBindableContainer.
+	template<typename TBindable>
+	const FProperty* GetConstantValueProperty()
+	{
+		static const FProperty* Property = TBindable::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(TBindable, ConstantValue));
+		return Property;
+	}
+
+	// The ConstantValue property of InBindableStruct when GetValue returns that property's type, otherwise null.
+	// Those are the bool, number, name, vector, quat and transform bindables.
+	const FProperty* FindSimpleValueProperty(const UScriptStruct* InBindableStruct);
+
+	// Resolves InBindable into OutMemory, which holds a value of InValueProperty's type, as its GetValue would.
+	// InValueProperty must be what FindSimpleValueProperty returns for InBindable's struct.
+	void ResolveSimpleValueToMem(const FBindableValueBase& InBindable, TNotNull<const FProperty*> InValueProperty, void* OutMemory, FUAFAssetInstance* InInstance);
 }
 
 /**
  * Declares ImportTextItem on a concrete FBindableXxx type.
- * Also grants friend access to the shared ResolveBindableValue helper (uses GET_MEMBER_NAME_CHECKED on ConstantValue).
+ * Also grants friend access to UE::UAF::Private::GetConstantValueProperty (uses GET_MEMBER_NAME_CHECKED on ConstantValue).
  * Place inside the struct body. Implementation is provided by IMPLEMENT_BINDABLE_TEXT_SERIALIZATION in the .cpp.
  */
 #define DECLARE_BINDABLE_TEXT_SERIALIZATION(StructType) \
-	template<typename T, typename BT> \
-	friend T UE::UAF::Private::ResolveBindableValue(const BT&, FUAFAssetInstance*); \
+	template<typename TBindable> \
+	friend const FProperty* UE::UAF::Private::GetConstantValueProperty(); \
 	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, \
 		UObject* Parent, FOutputDevice* ErrorText);
 
@@ -515,7 +529,7 @@ DECLARE_BINDABLE_STRUCT_OPS(FBindableEnum)
  *   - No binding (or null Instance): copies ConstantValue into OutValue, or resets OutValue to its default value if ConstantValue is empty.
  *   - Variable binding: reads the named variable from Instance into OutValue.
  *   - SubProperty binding: reads the leaf sub-property from a struct variable into OutValue.
- *   - Function binding: calls the parameterless function and copies its return value into OutValue.
+ *   - Function binding: calls the function with the binding's arguments and copies its return value into OutValue.
  * A binding that fails falls back the same way as having no binding.
  *
  * T must be a USTRUCT.
@@ -563,6 +577,13 @@ struct FBindableStruct : public FBindableValueBase
 	void SetConstantValue(FInstancedStruct&& InValue) { ConstantValue = MoveTemp(InValue); }
 
 	UScriptStruct* GetStructClass() const { return StructClass; }
+
+	/** The struct of the value: StructClass, or the constant's struct when StructClass is unset. */
+	const UScriptStruct* GetValueStruct() const
+	{
+		return StructClass != nullptr ? StructClass.Get() : ConstantValue.GetScriptStruct();
+	}
+
 	// Sets the type filter; returns whether anything changed. Reinitializes ConstantValue for new non-compatible types
 	bool SetStructClass(UScriptStruct* InStructClass)
 	{

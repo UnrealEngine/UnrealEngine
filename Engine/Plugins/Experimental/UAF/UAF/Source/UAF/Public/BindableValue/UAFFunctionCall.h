@@ -3,11 +3,15 @@
 #pragma once
 
 #include "AnimNextFunctionReference.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/NameTypes.h"
 
 #include "UAFFunctionCall.generated.h"
 
 class UObject;
+struct FBindableValueBase;
 struct FUAFAssetInstance;
 struct FUAFScriptComponent;
 
@@ -21,15 +25,51 @@ namespace UE::UAF::Editor
 	class FUAFFunctionCallCustomization;
 }
 
-// A RigVM function to call.
+// A value for one of a function's inputs.
+USTRUCT()
+struct FUAFFunctionArgument
+{
+	GENERATED_BODY()
+
+	FUAFFunctionArgument() = default;
+
+	// InValue must hold a bindable whose value converts to the type of the input called InName, as a variable's value would.
+	FUAFFunctionArgument(FName InName, TInstancedStruct<FBindableValueBase> InValue);
+
+	[[nodiscard]] FName GetName() const;
+
+	[[nodiscard]] const TInstancedStruct<FBindableValueBase>& GetValue() const;
+
+#if WITH_EDITOR
+	bool operator==(const FUAFFunctionArgument& Other) const
+	{
+		return Name == Other.Name && Value == Other.Value;
+	}
+#endif
+
+private:
+	// The name of the function input this argument supplies.
+	UPROPERTY()
+	FName Name;
+
+	// A bindable, so the value can be a constant or come from a variable or another function call.
+	UPROPERTY()
+	TInstancedStruct<FBindableValueBase> Value;
+};
+
+// A RigVM function to call and the values for its inputs.
 USTRUCT()
 struct FUAFFunctionCall
 {
 	GENERATED_BODY()
 
+	// The most function calls that can evaluate at once on one thread, counting nested and re-entrant calls.
+	static constexpr int32 MaxCallDepth = 8;
+
 	FUAFFunctionCall() = default;
 
-	explicit FUAFFunctionCall(const FAnimNextFunctionReference& InFunction);
+	// InArguments must have one argument for each of the function's inputs.
+	explicit FUAFFunctionCall(const FAnimNextFunctionReference& InFunction, TArray<FUAFFunctionArgument> InArguments = {});
 
 	[[nodiscard]] bool IsNone() const;
 
@@ -39,15 +79,18 @@ struct FUAFFunctionCall
 
 	[[nodiscard]] const FAnimNextFunctionReference& GetFunction() const;
 
-	// Calls the function through InScriptComponent.
+	[[nodiscard]] TConstArrayView<FUAFFunctionArgument> GetArguments() const;
+
+	// Resolves every argument against InArgumentInstance, then calls the function through InScriptComponent, which converts each value into its input's type.
 	// InOutputs receive the function's outputs, and a single output named NAME_None receives its only output.
-	// Returns false when there is no function or the call fails.
+	// Returns false when there is no function, an argument can't be resolved or converted, the call fails, or nested calls go deeper than MaxCallDepth.
+	// Going deeper than MaxCallDepth also makes every enclosing call fail.
 	UAF_API bool Call(FUAFAssetInstance& InArgumentInstance, FUAFScriptComponent& InScriptComponent, TArrayView<UE::UAF::FFunctionArg> InOutputs) const;
 
 #if WITH_EDITOR
 	bool operator==(const FUAFFunctionCall& Other) const
 	{
-		return Function == Other.Function;
+		return Function == Other.Function && Arguments == Other.Arguments;
 	}
 #endif
 
@@ -57,10 +100,31 @@ private:
 	// The function to call.
 	UPROPERTY(EditAnywhere, Category = "Function")
 	FAnimNextFunctionReference Function;
+
+	// The values for the function's inputs, matched to them by name.
+	UPROPERTY()
+	TArray<FUAFFunctionArgument> Arguments;
 };
 
-inline FUAFFunctionCall::FUAFFunctionCall(const FAnimNextFunctionReference& InFunction)
+inline FUAFFunctionArgument::FUAFFunctionArgument(FName InName, TInstancedStruct<FBindableValueBase> InValue)
+	: Name(InName)
+	, Value(MoveTemp(InValue))
+{
+}
+
+inline FName FUAFFunctionArgument::GetName() const
+{
+	return Name;
+}
+
+inline const TInstancedStruct<FBindableValueBase>& FUAFFunctionArgument::GetValue() const
+{
+	return Value;
+}
+
+inline FUAFFunctionCall::FUAFFunctionCall(const FAnimNextFunctionReference& InFunction, TArray<FUAFFunctionArgument> InArguments)
 	: Function(InFunction)
+	, Arguments(MoveTemp(InArguments))
 {
 }
 
@@ -82,4 +146,9 @@ inline FString FUAFFunctionCall::GetDebugName() const
 inline const FAnimNextFunctionReference& FUAFFunctionCall::GetFunction() const
 {
 	return Function;
+}
+
+inline TConstArrayView<FUAFFunctionArgument> FUAFFunctionCall::GetArguments() const
+{
+	return Arguments;
 }

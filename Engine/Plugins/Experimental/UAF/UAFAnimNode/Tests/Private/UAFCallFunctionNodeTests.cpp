@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFPropertyBinding.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "UAFAnimNodeTests.h"
 #include "UAFAssetInstance.h"
@@ -10,6 +12,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFCallFunctionNode.h"
+#include "UObject/Package.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -53,6 +56,37 @@ namespace UE::UAF::CallFunctionNodeTests
 		Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
 
 		return FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	}
+
+	// An argument holding InBindable for the input called InName
+	template<typename BindableType>
+	static FUAFFunctionArgument MakeArgument(FName InName, const BindableType& InBindable)
+	{
+		return FUAFFunctionArgument(InName, TInstancedStruct<FBindableValueBase>::Make<BindableType>(InBindable));
+	}
+
+	// A function binding to InReference, passing InArguments
+	static FUAFPropertyBinding MakeFunctionBinding(const FAnimNextFunctionReference& InReference, TArray<FUAFFunctionArgument> InArguments = {})
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Function;
+		Binding.FunctionCall = FUAFFunctionCall(InReference, MoveTemp(InArguments));
+		return Binding;
+	}
+
+	// A bindable bound to a call of InReference whose argument is bound the same way, NumLevels deep
+	// The innermost call passes no arguments
+	static FBindableInt32 MakeNestedArgument(const FAnimNextFunctionReference& InReference, int32 NumLevels)
+	{
+		FBindableInt32 Argument(-1);
+		Argument.SetBinding(MakeFunctionBinding(InReference));
+		for (int32 Level = 1; Level < NumLevels; ++Level)
+		{
+			FBindableInt32 Outer(-1);
+			Outer.SetBinding(MakeFunctionBinding(InReference, { MakeArgument("Count", Argument) }));
+			Argument = MoveTemp(Outer);
+		}
+		return Argument;
 	}
 
 	// Owns the graph built from the call function descriptor, plus the asset instance that hosts
@@ -249,6 +283,288 @@ TEST_CASE("FUAFCallFunctionNode.DispatchesTheConfiguredFunction", "[UAF][UAFAnim
 	CHECK(Graph.Trace.DispatchedFunctions[0] == Reference.GetDebugName());
 
 	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.PassesItsArguments", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")), { MakeArgument("Count", FBindableInt32(5)) });
+
+	Graph.Build();
+
+	REQUIRE(Graph.Trace.DispatchedInputs.Num() == 1);
+	CHECK(Graph.Trace.DispatchedInputs[0] == TEXT("Count=5"));
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.ResolvesEachArgumentType", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	const FVector Location(1.0, 2.0, 3.0);
+	const FTransform Pose(FQuat(FVector::UpVector, 0.5), FVector(4.0, 5.0, 6.0), FVector(2.0));
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")), {
+		MakeArgument("bFlag", FBindableBool(true)),
+		MakeArgument("Weight", FBindableFloat(1.5f)),
+		MakeArgument("Time", FBindableDouble(2.5)),
+		MakeArgument("Big", FBindableInt64(int64(1) << 33)),
+		MakeArgument("Small", FBindableByte(7)),
+		MakeArgument("Label", FBindableName(FName("Label"))),
+		MakeArgument("Location", FBindableVector(Location)),
+		MakeArgument("Rotation", FBindableQuat(Pose.GetRotation())),
+		MakeArgument("Pose", FBindableTransform(Pose)),
+		MakeArgument("Mode", FBindableEnum(EUAFCallFunctionTestMode::Second)),
+		MakeArgument("Object", FBindableObject(GetTransientPackage())) });
+
+	Graph.Build();
+
+	REQUIRE(Graph.Trace.DispatchedInputs.Num() == 11);
+	for (const FString& Input : Graph.Trace.DispatchedInputs)
+	{
+		CHECK(!Input.EndsWith(TEXT("=")));
+	}
+
+	const FUAFCallFunctionTestInputs& Written = Graph.Trace.WrittenInputs;
+	CHECK(Written.bFlag);
+	CHECK(Written.Weight == 1.5f);
+	CHECK(Written.Time == 2.5);
+	CHECK(Written.Big == (int64(1) << 33));
+	CHECK(Written.Small == 7);
+	CHECK(Written.Label == FName("Label"));
+	CHECK(Written.Location == Location);
+	CHECK(Written.Rotation == Pose.GetRotation());
+	CHECK(Written.Pose.Equals(Pose, 0.0));
+	CHECK(Written.Mode == EUAFCallFunctionTestMode::Second);
+	CHECK(Written.Object == GetTransientPackage());
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.ArgumentThatCantResolveSkipsTheCall", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")), {
+		MakeArgument("Count", FBindableInt32(5)),
+		FUAFFunctionArgument("Weight", TInstancedStruct<FBindableValueBase>()) });
+
+	Graph.Build();
+
+	// An argument with no value can't resolve, so the function is never called
+	CHECK_EQUAL(Graph.NumCalls(), 0);
+	CHECK(Graph.Trace.DispatchedInputs.IsEmpty());
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.ArgumentWithNoTypeSkipsTheCall", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	// A container with no type, and a bindable type that arguments don't support
+	const FUAFFunctionArgument Arguments[] = {
+		MakeArgument("Count", FBindableContainer()),
+		FUAFFunctionArgument("Count", TInstancedStruct<FBindableValueBase>::Make<FBindableValueBase>()) };
+
+	for (const FUAFFunctionArgument& Argument : Arguments)
+	{
+		FTestGraph Graph;
+		Graph.AddScriptComponent();
+		Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+		Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")), { Argument });
+
+		Graph.Build();
+
+		CHECK_EQUAL(Graph.NumCalls(), 0);
+
+		Graph.Destroy();
+	}
+}
+
+TEST_CASE("FUAFCallFunctionNode.EnumArgumentWithoutAnEnumPassesAnInt32", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	FBindableEnum Value;
+	Value.SetConstantValue(5);
+
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(MakeTestFunctionReference(TEXT("TestFunction")), { MakeArgument("Count", Value) });
+
+	Graph.Build();
+
+	// With no enum class the value is a plain int32, so it reaches an int32 input
+	REQUIRE(Graph.Trace.DispatchedInputs.Num() == 1);
+	CHECK(Graph.Trace.DispatchedInputs[0] == TEXT("Count=5"));
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.ArgumentsResolveAgainstTheVariablesOwner", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	// Declared before the graph so that the trace outlives the host that writes to it
+	FCallTrace HostTrace;
+
+	FTestGraph Graph;
+
+	// The host dispatches the node's call, and the graph's own instance owns the variables
+	FUAFAssetInstance& Host = Graph.AddHost();
+	FTestGraph::AddScriptComponentTo(Host, HostTrace);
+
+	// The argument's own call can only dispatch through the variables owner, which has no script component, so it falls back to 7
+	const FAnimNextFunctionReference Reference = MakeTestFunctionReference(TEXT("TestFunction"));
+	FBindableInt32 Argument(7);
+	Argument.SetBinding(MakeFunctionBinding(Reference));
+
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(Reference, { MakeArgument("Count", Argument) });
+
+	Graph.Build();
+
+	// Resolving against the host would dispatch the argument's call there as well, and pass its result of 0
+	CHECK_EQUAL(HostTrace.DispatchedFunctions.Num(), 1);
+	REQUIRE(HostTrace.DispatchedInputs.Num() == 1);
+	CHECK(HostTrace.DispatchedInputs[0] == TEXT("Count=7"));
+
+	Graph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.NestingPastTheLimitDispatchesNothing", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	const FAnimNextFunctionReference Reference = MakeTestFunctionReference(TEXT("TestFunction"));
+
+	// With the node's own call, these arguments nest exactly MaxCallDepth calls, so every call dispatches
+	FTestGraph Graph;
+	Graph.AddScriptComponent();
+	Graph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	Graph.Desc.FunctionCall = FUAFFunctionCall(Reference, { MakeArgument("Count", MakeNestedArgument(Reference, FUAFFunctionCall::MaxCallDepth - 1)) });
+
+	Graph.Build();
+
+	CHECK_EQUAL(Graph.NumCalls(), FUAFFunctionCall::MaxCallDepth);
+
+	Graph.Destroy();
+
+	// One more level fails the innermost call before it dispatches, and no enclosing call dispatches with a fallback value
+	FTestGraph DeepGraph;
+	DeepGraph.AddScriptComponent();
+	DeepGraph.Desc.CallSite = EUAFCallFunctionSite::OnCreate;
+	DeepGraph.Desc.FunctionCall = FUAFFunctionCall(Reference, { MakeArgument("Count", MakeNestedArgument(Reference, FUAFFunctionCall::MaxCallDepth)) });
+
+	DeepGraph.Build();
+
+	CHECK_EQUAL(DeepGraph.NumCalls(), 0);
+
+	DeepGraph.Destroy();
+}
+
+TEST_CASE("FUAFCallFunctionNode.CallFromInsideACallCountsTowardsTheLimit", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	// Declared before the instance so that the trace outlives the script component that writes to it
+	FCallTrace Trace;
+
+	FUAFAssetInstance Instance;
+	FUAFCallFunctionTestScriptComponent& ScriptComponent = Instance.GetOrAddComponent<FUAFCallFunctionTestScriptComponent>();
+	ScriptComponent.Trace = &Trace;
+
+	const FUAFFunctionCall FunctionCall(MakeTestFunctionReference(TEXT("TestFunction")));
+
+	// Each dispatch calls the same function again, as a function that evaluates a function binding would
+	// The cap only stops the recursion if the limit fails to
+	// Once that chain has returned, the outermost dispatch makes one more call, which starts at a shallow depth
+	TArray<bool> NestedResults;
+	TOptional<bool> LaterResult;
+	Trace.OnCall = [&Trace, &Instance, &ScriptComponent, &FunctionCall, &NestedResults, &LaterResult]()
+	{
+		const bool bIsOutermostDispatch = Trace.DispatchedFunctions.Num() == 1;
+		if (Trace.DispatchedFunctions.Num() <= FUAFFunctionCall::MaxCallDepth)
+		{
+			NestedResults.Add(FunctionCall.Call(Instance, ScriptComponent, {}));
+		}
+
+		if (bIsOutermostDispatch)
+		{
+			LaterResult = FunctionCall.Call(Instance, ScriptComponent, {});
+		}
+	};
+
+	CHECK_FALSE(FunctionCall.Call(Instance, ScriptComponent, {}));
+
+	// Neither the call past the limit nor the later call dispatches, and every call that encloses the first one fails
+	CHECK_EQUAL(Trace.DispatchedFunctions.Num(), FUAFFunctionCall::MaxCallDepth);
+	REQUIRE(NestedResults.Num() == FUAFFunctionCall::MaxCallDepth);
+	for (const bool bNestedResult : NestedResults)
+	{
+		CHECK_FALSE(bNestedResult);
+	}
+
+	// Every call on the thread fails until the outermost one returns, even one that starts after the chain has unwound
+	REQUIRE(LaterResult.IsSet());
+	CHECK_FALSE(LaterResult.GetValue());
+}
+
+TEST_CASE("FUAFCallFunctionNode.ObjectBindingFallsBackWhenANestedCallGoesTooDeep", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::CallFunctionNodeTests;
+
+	// Declared before the instance so that the trace outlives the script component that writes to it
+	FCallTrace Trace;
+	Trace.ReturnedObject = GetTransientPackage();
+
+	FUAFAssetInstance Instance;
+	FUAFCallFunctionTestScriptComponent& ScriptComponent = Instance.GetOrAddComponent<FUAFCallFunctionTestScriptComponent>();
+	ScriptComponent.Trace = &Trace;
+
+	const FAnimNextFunctionReference Reference = MakeTestFunctionReference(TEXT("TestFunction"));
+	FBindableObject Bindable;
+	Bindable.SetBinding(MakeFunctionBinding(Reference));
+
+	// With nothing nested, the binding returns the object the function returns
+	CHECK(Bindable.GetValue(&Instance) == GetTransientPackage());
+
+	// The function nests calls one past the limit and still returns its object, as a function that evaluates function bindings would
+	const FUAFFunctionCall NestedCall(Reference);
+	int32 NumNestedCalls = 0;
+	Trace.OnCall = [&Instance, &ScriptComponent, &NestedCall, &NumNestedCalls]()
+	{
+		if (NumNestedCalls < FUAFFunctionCall::MaxCallDepth)
+		{
+			++NumNestedCalls;
+			NestedCall.Call(Instance, ScriptComponent, {});
+		}
+	};
+
+	// The binding's call fails, so the binding falls back to its constant rather than the object
+	CHECK(Bindable.GetValue(&Instance) == nullptr);
 }
 
 TEST_CASE("FUAFCallFunctionNode.NoFunctionMakesNoCall", "[UAF][UAFAnimNode][unit][MustPass]")
