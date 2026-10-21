@@ -373,27 +373,25 @@ struct TOptionalBinding : IItemRangeBinding
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
 		TOptional<T>& Opt = Ctx.Request.GetRange<TOptional<T>>();
-		Opt.Reset();
 
 		if (Ctx.Request.NumTotal() == 0)
 		{
+			Opt.Reset();
 			return;
 		}
 		
+		Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);
+
 		if constexpr (std::is_default_constructible_v<T>)
 		{
 			Opt.Emplace();
-			Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);
 		}
-		else if (Ctx.Request.IsFirstCall())
+		else
 		{
+			Opt.Reset();
 			Ctx.Items.SetUnconstructed();
-			Ctx.Items.RequestFinalCall();
-			Ctx.Items.Set(reinterpret_cast<T*>(&Opt), 1);	
-		}
-		else // Move-construct from self reference
-		{
-			Opt.Emplace(reinterpret_cast<T&&>(Opt));
+			// Intrusive optionals are marked set when T is constructed
+			MarkSetIfNonIntrusive(Opt);
 		}
 	}
 
@@ -402,6 +400,13 @@ struct TOptionalBinding : IItemRangeBinding
 		const TOptional<T>& Opt = Ctx.Request.GetRange<TOptional<T>>();
 		check(!Opt || reinterpret_cast<const T*>(&Opt) == &Opt.GetValue());
 		Ctx.Items.SetAll(reinterpret_cast<const T*>(Opt ? &Opt : nullptr), Opt ? 1 : 0);
+	}
+
+	static void MarkSetIfNonIntrusive(TOptional<T>& Opt) requires (HasIntrusiveUnsetOptionalState<T>()) {}
+	static void MarkSetIfNonIntrusive(TOptional<T>& Opt)
+	{
+		// Matches FOptionalPropertyLayout::GetIsSetPointer
+		*reinterpret_cast<bool*>(reinterpret_cast<T*>(&Opt) + 1) = true;
 	}
 };
 
