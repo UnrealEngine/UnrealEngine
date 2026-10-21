@@ -158,31 +158,31 @@ public:
 	 * Returns schema for a single module input in the stack.
 	 * Describes the type, metadata, and configuration options for a specific input parameter.
 	 *
-	 * @param InputReference Reference to the stack input to get the schema for
+	 * @param StackInputRef Reference to the stack input to get the schema for
 	 * @return Schema describing the input's type and available configuration
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
-	static FNiagaraExt_StackInputSchema GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference);
+	static FNiagaraExt_StackInputSchema GetStackInputSchema(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	/**
 	 * Returns schema for a module and all its inputs.
 	 * Call this after seeing a module in topology to understand what inputs it exposes.
 	 *
-	 * @param ModuleReference Reference to the module to get the schema for
+	 * @param ModuleRef Reference to the module to get the schema for
 	 * @return Schema describing the module's inputs and their types
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
-	static FNiagaraExt_ModuleSchema GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference);
+	static FNiagaraExt_ModuleSchema GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleRef);
 
 	/**
 	 * Returns schema for a dynamic input module in the stack.
 	 * Describes the inputs and configuration for a procedural value generator.
 	 *
-	 * @param DynamicInputReference Reference to the dynamic input to get the schema for
+	 * @param StackInputRef Reference to the dynamic input to get the schema for
 	 * @return Schema describing the dynamic input's parameters and their types
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
-	static FNiagaraExt_DynamicInputSchema GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference);
+	static FNiagaraExt_DynamicInputSchema GetDynamicInputSchema(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	/**
 	 * Returns schema for a module asset.
@@ -411,11 +411,11 @@ public:
 	 * Sets property values on a Niagara Emitter.
 	 * Applies new values to emitter-level properties based on the provided data structure.
 	 *
-	 * @param Emitter Reference to the emitter to modify
+	 * @param EmitterRef Reference to the emitter to modify
 	 * @param EmitterData Data structure containing the property values to set
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
-	static void SetEmitterData(const FNiagaraExt_StackItemReference& Emitter, const FNiagaraExt_EmitterData& EmitterData);
+	static void SetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef, const FNiagaraExt_EmitterData& EmitterData);
 
 	/**
 	 * Sets property values on a Niagara Renderer.
@@ -423,11 +423,11 @@ public:
 	 * Payload shape varies with the concrete renderer class; call GetRendererSchema for the
 	 * renderer's class to inspect valid properties before writing.
 	 *
-	 * @param Renderer Reference to the renderer to modify
+	 * @param RendererRef Reference to the renderer to modify
 	 * @param RendererData Data structure containing the property values to set
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
-	static void SetRendererData(const FNiagaraExt_StackItemReference& Renderer, const FNiagaraExt_RendererData& RendererData);
+	static void SetRendererData(const FNiagaraExt_StackItemReference& RendererRef, const FNiagaraExt_RendererData& RendererData);
 
 	/**
 	 * Adds or updates user variables on a system.
@@ -466,10 +466,10 @@ public:
 	 * Removes an emitter from a system.
 	 * Deletes the specified emitter and all its associated scripts, modules, and renderers.
 	 *
-	 * @param EmitterToRemove Reference to the emitter to remove from the system
+	 * @param EmitterRef Reference to the emitter to remove from the system
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
-	static void RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemove);
+	static void RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	/**
 	 * Adds a renderer to an emitter.
@@ -488,10 +488,10 @@ public:
 	 * Removes a renderer from an emitter.
 	 * Deletes the specified renderer from the emitter's renderer list.
 	 *
-	 * @param RendererToRemove Reference to the renderer to remove
+	 * @param RendererRef Reference to the renderer to remove
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
-	static void RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove);
+	static void RemoveRenderer(const FNiagaraExt_StackItemReference& RendererRef);
 
 	/**
 	 * Adds a module to a script stack.
@@ -509,10 +509,10 @@ public:
 	 * Removes a module from a script stack.
 	 * Deletes the specified module and all its inputs from the script's execution stack.
 	 *
-	 * @param ModuleToRemove Reference to the module to remove from the stack
+	 * @param ModuleRef Reference to the module to remove from the stack
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
-	static void RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove);
+	static void RemoveModule(const FNiagaraExt_StackItemReference& ModuleRef);
 
 	/**
 	 * Sets whether a module is enabled.
