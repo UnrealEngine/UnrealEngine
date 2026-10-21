@@ -133,6 +133,7 @@ private:
 	void PrintPeriodicLogging();
 	void UpdatePerFrameStats();
 	void UpdateHttpThroughputStats();
+	void UpdateHttpActivePeak();
 
 	void ResetOnScreenStatistics();
 

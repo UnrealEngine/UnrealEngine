@@ -820,6 +820,14 @@ void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
 		virtual uint32 GetRecvKiBps() const { return Perf.GetRecvKiBps(); }
 		virtual void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const { return Perf.GetRecvKiBps(Out); }
 		virtual uint32 GetTotalRecvKiB() const { return Perf.GetTotalRecvKiB(); }
+		virtual void GetActiveStats(FOnDemandHttpActiveStats& Out) const
+		{
+			const FLoopPerf::FActive& Active = Perf.GetActive();
+			Out.ActiveMs = Active.ActiveMs;
+			Out.PeriodCount = Active.PeriodCount;
+			Out.LastPeriodMs = Active.LastPeriodMs;
+			Out.LastPeriodKiB = Active.LastPeriodKiB;
+		}
 		virtual uint32 GetTimeToFirstByteMs() const { return Perf.GetTimeToFirstByteMs(); }
 		virtual uint32 GetRoundTripTimeMs() const { return Perf.GetRoundTripTimeMs(); }
 		virtual int32 GetRateLimitKiBPerSecond() const { return RateLimitKiBPerSecond; }

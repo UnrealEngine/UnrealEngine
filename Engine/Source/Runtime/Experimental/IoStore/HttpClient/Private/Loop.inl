@@ -21,6 +21,8 @@ class FRecvStats
 public:
 							FRecvStats() = default;
 	void					Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs, uint32 RttMs);
+	/** Credits the time since the previous call as active if requests were in flight, then records whether they still are. */
+	void					UpdateActive(uint32 NowMs, bool bNowActive);
 	void					Flush();
 	void					Sample(uint32 NowMs, FLoopPerf& Out) const;
 
@@ -48,16 +50,55 @@ private:
 	std::atomic<uint64>		TtfbSamples = 0;
 	std::atomic<uint64>		RttSamples = 0;
 	std::atomic<uint32>		TotalRecvKiB = 0;
+	std::atomic<uint32>		ActiveMs = 0;
+	std::atomic<uint32>		PeriodCount = 0;
+	std::atomic<uint64>		LastPeriod = 0; // Ms << 32 | RecvKiB
 	uint32					LastMs = 0;
+	uint32					ActiveMarkMs = 0;
+	uint32					PeriodStartMs = 0;
+	uint32					PeriodRecvKiB = 0;
+	bool					bActive = false;
 	uint8					Cursor = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
 void FRecvStats::Update(uint32 NowMs, uint32 RecvSizeKiB, uint32 TtfbMs, uint32 RttMs)
 {
+	PeriodRecvKiB += RecvSizeKiB;
+
 	UpdateRecv(NowMs, RecvSizeKiB);
 	UpdateTtfb(TtfbMs);
 	UpdateRtt(RttMs);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRecvStats::UpdateActive(uint32 NowMs, bool bNowActive)
+{
+	if (bActive)
+	{
+		ActiveMs.fetch_add(NowMs - ActiveMarkMs, std::memory_order_relaxed);
+	}
+
+	ActiveMarkMs = NowMs;
+
+	if (bNowActive == bActive)
+	{
+		return;
+	}
+
+	if (bNowActive)
+	{
+		PeriodStartMs = NowMs;
+		PeriodRecvKiB = 0;
+	}
+	else
+	{
+		// Only the most recent active period is kept, readers poll every frame
+		LastPeriod.store((uint64(NowMs - PeriodStartMs) << 32) | PeriodRecvKiB, std::memory_order_release);
+		PeriodCount.fetch_add(1, std::memory_order_release);
+	}
+
+	bActive = bNowActive;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -212,6 +253,13 @@ void FRecvStats::Sample(uint32 NowMs, FLoopPerf& Out) const
 	// not traffic arrived. A caller diffs it against a prior sample to learn how many buckets elapsed since. Idle
 	// buckets still advance it and read back as zero throughput above.
 	Out.RecvSampleMarker = NowQuantMs / BucketMs;
+
+	Out.Active.ActiveMs = ActiveMs.load(std::memory_order_relaxed);
+	Out.Active.PeriodCount = PeriodCount.load(std::memory_order_acquire);
+
+	const uint64 Period = LastPeriod.load(std::memory_order_acquire);
+	Out.Active.LastPeriodMs = uint32(Period >> 32);
+	Out.Active.LastPeriodKiB = uint32(Period);
 }
 
 
@@ -301,6 +349,12 @@ uint32 FLoopPerf::GetRoundTripTimeMs() const
 uint32 FLoopPerf::GetRecvSampleMarker() const
 {
 	return RecvSampleMarker;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+const FLoopPerf::FActive& FLoopPerf::GetActive() const
+{
+	return Active;
 }
 
 
@@ -1492,6 +1546,10 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 
 	ReceiveWork();
 
+	// Before the throttle, so the active period starts when work arrives. Throttled time counts as active as the
+	// peers keep sending while we wait.
+	RecvStats.UpdateActive(GetNowMs(), BusyCount > 0);
+
 	// We limit recv sizes as a way to control bandwidth use.
 	int32 RecvAllowance = Throttler.GetAllowance();
 	if (RecvAllowance <= 0)
@@ -1575,6 +1633,9 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 	{
 		Cancels.fetch_and(~Mask, std::memory_order_relaxed);
 	}
+
+	// Ends the active period when the last request completes, as there may be no further ticks until new work arrives
+	RecvStats.UpdateActive(GetNowMs(), BusyCount > 0);
 
 	// There is still some accounting in the stats object but there is no reason
 	// to get any further ticks. Make sure the accounting is externally visible.

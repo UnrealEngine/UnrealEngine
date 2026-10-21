@@ -30,6 +30,14 @@ uint32 FOnDemandHttpStats::GetTotalRecvKiB() const
 	return Internal.IsValid() ? Internal->GetTotalRecvKiB() : 0;
 }
 
+void FOnDemandHttpStats::GetActiveStats(FOnDemandHttpActiveStats& Out) const
+{
+	if (Internal.IsValid())
+	{
+		Internal->GetActiveStats(Out);
+	}
+}
+
 uint32 FOnDemandHttpStats::GetTimeToFirstByteMs() const
 {
 	return Internal.IsValid() ? Internal->GetTimeToFirstByteMs() : 0;

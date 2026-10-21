@@ -598,6 +598,16 @@ struct FOnDemandVerifyCacheResult
 /** Verify cache completion callback. */
 using FOnDemandVerifyCacheCompleted = TUniqueFunction<void(FOnDemandVerifyCacheResult)>;
 
+/** Time the http client has had requests in flight, including connecting, waiting for the first byte and rate limit waits. */
+struct FOnDemandHttpActiveStats
+{
+	uint32 ActiveMs = 0;
+	/** Monotonic count of completed active periods. Only the most recent one is kept, so diff against a prior value to tell whether LastPeriod is new. */
+	uint32 PeriodCount = 0;
+	uint32 LastPeriodMs = 0;
+	uint32 LastPeriodKiB = 0;
+};
+
 /** Container for http stats */
 class FOnDemandHttpStats
 {
@@ -608,6 +618,7 @@ public:
 	UE_API uint32 GetRecvKiBps() const;
 	UE_API void GetRecvKiBps(uint32 (&Out)[SAMPLE_COUNT]) const;
 	UE_API uint32 GetTotalRecvKiB() const;
+	UE_API void GetActiveStats(FOnDemandHttpActiveStats& Out) const;
 	UE_API uint32 GetTimeToFirstByteMs() const;
 	UE_API uint32 GetRoundTripTimeMs() const;
 	/** Current HTTP receive rate limit in KiB/s. Returns 0 (or negative) when uncapped. */

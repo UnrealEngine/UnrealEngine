@@ -703,6 +703,9 @@ FCounterInt				GHttpConnectCount(TEXT("Ias/HttpConnectCount"), TraceCounterDispl
 FCounterInt				GHttpDisconnectCount(TEXT("Ias/HttpDisconnectCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GHttpThroughputBytes(TEXT("Iax/HttpThroughputBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GHttpThroughputTimeMs(TEXT("Iax/HttpThroughputTimeMs"), TraceCounterDisplayHint_None);
+// Highest throughput since the last analytics report, bytes per second. Reset when reported.
+int64					GHttpThroughputRatePeakBPS = 0;
+double					GHttpActiveRatePeakBPS = 0.0;
 UE_IAX_COUNTER(HttpGetCount, FCounterInt);
 UE_IAX_COUNTER(HttpErrorCount, FCounterInt);
 UE_IAX_COUNTER(HttpDecodeErrorCount, FCounterAtomicInt);
@@ -1216,6 +1219,37 @@ void FOnDemandIoBackendStats::UpdatePerFrameStats()
 	GInstallerUnfulfilledRequests30s.Submit(InstallerCounters.InflightCount.Get());
 
 	UpdateHttpThroughputStats();
+	UpdateHttpActivePeak();
+}
+
+/** Raises the peak throughput if an active period completed since the last call and was faster than any before it. */
+void FOnDemandIoBackendStats::UpdateHttpActivePeak()
+{
+	IOnDemandIoStore* Store = TryGetOnDemandIoStore();
+	if (Store == nullptr)
+	{
+		return;
+	}
+
+	static FOnDemandHttpStats Stats;
+	static uint32 LastPeriodCount = 0;
+
+	Store->GetHttpStats(Stats);
+
+	FOnDemandHttpActiveStats Active;
+	Stats.GetActiveStats(Active);
+
+	// The http client only keeps the most recent period. Two completing within one frame are both too short to be the peak.
+	if (Active.PeriodCount == LastPeriodCount || Active.LastPeriodMs == 0)
+	{
+		LastPeriodCount = Active.PeriodCount;
+		return;
+	}
+
+	LastPeriodCount = Active.PeriodCount;
+
+	const double RateBPS = static_cast<double>(uint64(Active.LastPeriodKiB) << 10) / (static_cast<double>(Active.LastPeriodMs) / 1000.0);
+	GHttpActiveRatePeakBPS = FMath::Max(GHttpActiveRatePeakBPS, RateBPS);
 }
 
 /**
@@ -1271,6 +1305,7 @@ void FOnDemandIoBackendStats::UpdateHttpThroughputStats()
 
 		Bytes += int64(Samples[Index]) << 10;
 		TimeMs += HttpThroughputBucketMs;
+		GHttpThroughputRatePeakBPS = FMath::Max(GHttpThroughputRatePeakBPS, int64(Samples[Index]) << 10);
 	}
 
 	GHttpThroughputBytes.Add(Bytes);
@@ -2014,6 +2049,8 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 		uint32 TtfbMs = 0;
 		uint32 RttMs = 0;
+		int64 ActiveBytes = 0;
+		int64 ActiveTimeMs = 0;
 		if (IOnDemandIoStore* Store = TryGetOnDemandIoStore(); Store != nullptr)
 		{
 			FOnDemandHttpStats Stats;
@@ -2021,10 +2058,29 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 			TtfbMs = Stats.GetTimeToFirstByteMs();
 			RttMs = Stats.GetRoundTripTimeMs();
+
+			FOnDemandHttpActiveStats Active;
+			Stats.GetActiveStats(Active);
+
+			ActiveBytes = GDeltaTracking.Get(UE_DELTA_KEY(0), int64(Stats.GetTotalRecvKiB()) << 10);
+			ActiveTimeMs = GDeltaTracking.Get(UE_DELTA_KEY(0), int64(Active.ActiveMs));
 		}
 
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxTtfbMs"), TtfbMs);
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IaxRttMs"), RttMs);
+
+		// Throughput over only the time the http client had requests in flight, so idle time does not dilute it
+		const double ActiveRateBPS = ActiveTimeMs > 0 ? static_cast<double>(ActiveBytes) / (static_cast<double>(ActiveTimeMs) / 1000.0) : 0.0;
+
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			, TEXT("IaxHttpActiveBytes"), ActiveBytes
+			, TEXT("IaxHttpActiveTimeMs"), ActiveTimeMs
+			, TEXT("IaxHttpActiveRateMean"), ActiveRateBPS
+			, TEXT("IaxHttpActiveRatePeak"), GHttpActiveRatePeakBPS
+		);
+
+		// Only used for analytics so it can be reset here
+		GHttpActiveRatePeakBPS = 0.0;
 
 		const int64 ThroughputBytes = GDeltaTracking.Get(UE_DELTA_KEY(0), GHttpThroughputBytes.Get());
 		const int64 ThroughputTimeMs = GDeltaTracking.Get(UE_DELTA_KEY(0), GHttpThroughputTimeMs.Get());
@@ -2035,7 +2091,11 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 			, TEXT("IaxHttpThroughputBytes"), ThroughputBytes
 			, TEXT("IaxHttpThroughputTimeMs"), ThroughputTimeMs
 			, TEXT("IaxHttpThroughputRateMean"), ThroughputRateBPS
+			, TEXT("IaxHttpThroughputRatePeak"), GHttpThroughputRatePeakBPS
 		);
+
+		// Only used for analytics so it can be reset here
+		GHttpThroughputRatePeakBPS = 0;
 
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);

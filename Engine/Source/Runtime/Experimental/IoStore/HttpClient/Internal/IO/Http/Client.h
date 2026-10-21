@@ -238,6 +238,16 @@ class FLoopPerf
 public:
 	enum { RecvBucketCount = 8 };
 
+	/** Time the loop has had requests in flight, including connecting, waiting for the first byte and rate limit waits. */
+	struct FActive
+	{
+		uint32		ActiveMs;
+		/** Monotonic count of completed active periods. Only the most recent one is kept. */
+		uint32		PeriodCount;
+		uint32		LastPeriodMs;
+		uint32		LastPeriodKiB;
+	};
+
 	UE_API	uint32	GetTotalRecvKiB() const;
 	UE_API	uint32	GetRecvKiBpsCount() const;
 	UE_API	uint32	GetRecvKiBps(uint32 Index) const;
@@ -247,6 +257,7 @@ public:
 	UE_API	uint32	GetRoundTripTimeMs() const;
 	/** Monotonic count of one-second sample buckets on the loop clock. Advances every second even with no traffic. Compare against a prior sample to learn how many buckets elapsed since. */
 	UE_API	uint32	GetRecvSampleMarker() const;
+	UE_API	const FActive& GetActive() const;
 
 private:
 	friend			class FRecvStats;
@@ -255,6 +266,7 @@ private:
 	uint32			RecvKiB;
 	uint16			RecvKiBps[RecvBucketCount];
 	uint32			RecvSampleMarker;
+	FActive			Active;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
