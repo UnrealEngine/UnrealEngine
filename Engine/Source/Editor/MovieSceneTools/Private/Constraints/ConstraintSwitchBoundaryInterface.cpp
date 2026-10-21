@@ -232,6 +232,13 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		return; // no boundary at the current position -> nothing to recompensate
 	}
 
+	// A constraint without compensation (LookAt) has no T-1/T pair to carry and no swept keys to re-express.
+	const UTickableTransformConstraint* MovedConstraint = ResolveConstraint(InBoundary);
+	if (!MovedConstraint || !MovedConstraint->NeedsCompensation())
+	{
+		return;
+	}
+
 	// The switch's own pair follows it verbatim (shared helper); the swept keys are re-expressed into the now-active state.
 	const bool bForward = InNewFrame > InOldFrame;
 
