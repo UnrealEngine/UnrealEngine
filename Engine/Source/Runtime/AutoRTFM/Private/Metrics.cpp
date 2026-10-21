@@ -12,7 +12,7 @@ namespace AutoRTFM
 
 #if UE_AUTORTFM
 
-FAutoRTFMMetrics GAutoRTFMMetrics;
+thread_local FAutoRTFMMetrics GAutoRTFMMetrics{};
 
 void ResetAutoRTFMMetrics()
 {

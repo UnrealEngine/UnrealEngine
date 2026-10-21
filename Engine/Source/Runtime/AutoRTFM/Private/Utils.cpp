@@ -13,6 +13,7 @@
 #include "WindowsHeader.h"
 #include <dbghelp.h>
 #else
+#include <cstdlib>  // free, for the backtrace_symbols() result
 #include <execinfo.h>
 #endif
 

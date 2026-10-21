@@ -13,7 +13,16 @@ namespace AutoRTFM
 
 UE_AUTORTFM_FORCEINLINE FContext* FContext::Get()
 {
-	return FContext::Active.load(std::memory_order_acquire);
+	return Active;
+}
+
+UE_AUTORTFM_FORCEINLINE FContext* FContext::GetOrCreate()
+{
+	if (FContext* Context = Active)
+	{
+		return Context;
+	}
+	return CreateThreadState();
 }
 
 inline FContext::FTaskPool& FContext::GetTaskPool()

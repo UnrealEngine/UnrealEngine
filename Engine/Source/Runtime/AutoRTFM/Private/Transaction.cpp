@@ -13,6 +13,7 @@
 #include "Sanitizer.h"
 #include "Utils.h"
 
+#include <atomic>
 #include <cstdint>
 
 namespace AutoRTFM
@@ -20,14 +21,15 @@ namespace AutoRTFM
 
 void FTransaction::Resurrect(FContext* const InContext)
 {
-	static TransactionID NextID = 1;
+	// Assign transaction IDs across all threads.
+	static std::atomic<TransactionID> NextID = 1;
 
 	AUTORTFM_ASSERT(!IsActive())
 	AUTORTFM_ASSERT(IsFresh());
 	Context = InContext;
 	Parent = nullptr;
 	bIsInAllocateFn = false;
-	ID = NextID++;
+	ID = NextID.fetch_add(1, std::memory_order_relaxed);
 }
 
 void FTransaction::Suppress()

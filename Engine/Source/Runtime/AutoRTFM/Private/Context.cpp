@@ -23,44 +23,175 @@
 namespace AutoRTFM
 {
 
-std::atomic<FContext::FPools*> FContext::GlobalPools = nullptr;
-std::atomic<FContext*> FContext::Active = nullptr;
-FThreadID FContext::ActiveThreadId;
+// Pools and identity for one thread's transaction nest.
+struct FContext::FThreadState
+{
+	FPools Pools;
+
+	// Assigned a nonzero ID when the nest is created.
+	uint32_t NestId = 0;
+};
+
+namespace
+{
+
+std::atomic<bool> GContextInitialized = false;
+
+// Zero is reserved for threads without a nest.
+std::atomic<uint32_t> GNextNestId = 1;
+
+// Counts transactions run uninstrumented after nest teardown. Reported at Shutdown()
+// because dbghelp stack walking can abort during thread-local destruction.
+std::atomic<uint32_t> GNumTransactionsAfterThreadNestDestroyed = 0;
+
+enum class EThreadNestLifecycle : uint8_t
+{
+	// The thread has never had a nest.
+	None,
+	// The thread has a nest.
+	Live,
+	// The thread has destroyed its nest because it is exiting.
+	Destroyed,
+};
+
+thread_local EThreadNestLifecycle GThreadNestLifecycle = EThreadNestLifecycle::None;
+
+// Destroys the thread's nest when the thread exits.
+struct FThreadNestExitGuard
+{
+	~FThreadNestExitGuard()
+	{
+		FContext::DestroyThreadStateOnThreadExit();
+	}
+};
+
+}  // namespace
+
+thread_local FContext* FContext::Active = nullptr;
+thread_local FContext::FThreadState* FContext::ThreadState = nullptr;
 
 void FContext::Initialize()
 {
-	void* Memory = FAllocator::Allocate(sizeof(FPools), alignof(FPools));
-	FPools* Old = nullptr;
-	FPools* const New = new (Memory) FPools();
-	const bool bInstanceWasNull =
-		GlobalPools.compare_exchange_strong(Old, New, std::memory_order_release, std::memory_order_relaxed);
-	AUTORTFM_ENSURE(bInstanceWasNull);
+	const bool bWasInitialized = GContextInitialized.exchange(true);
+	AUTORTFM_ENSURE(!bWasInitialized);
 
-	PushContext();
+	AUTORTFM_ASSERT(GThreadNestLifecycle == EThreadNestLifecycle::None);
+	CreateThreadState();
 }
 
 void FContext::Shutdown()
 {
-	PopContext();
-
-	if (FPools* const Pools = GlobalPools)
-	{
-		AUTORTFM_ASSERT(Active == nullptr);
-		AUTORTFM_ASSERT(Pools->Task.GetNumInUse() == 0);
-		AUTORTFM_ASSERT(Pools->CallNest.GetNumInUse() == 0);
-		GlobalPools = nullptr;
-		Pools->~FPools();
-		FAllocator::Free(Pools, sizeof(*Pools));
-	}
-	else
+	if (!GContextInitialized)
 	{
 		AUTORTFM_FATAL("FContext::Shutdown() called twice");
 	}
+
+#if AUTORTFM_SANITIZER
+	if (size_t NumSanitizerIssues = Sanitizer::NumberOfIssuesFound())
+	{
+		AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
+	}
+#endif
+
+	DestroyThreadState();
+
+	const uint32_t NumUninstrumented = GNumTransactionsAfterThreadNestDestroyed.load(std::memory_order_relaxed);
+	AUTORTFM_ENSURE_MSG(NumUninstrumented == 0,
+		"%u transaction(s) started after their thread's nest was destroyed and ran uninstrumented: a thread-local "
+		"destructor ordered after the nest's exit guard is transacting",
+		NumUninstrumented);
+
+	GContextInitialized = false;
+}
+
+bool FContext::IsInitialized()
+{
+	return GContextInitialized;
+}
+
+FContext* FContext::CreateThreadState()
+{
+	AUTORTFM_FATAL_IF(!GContextInitialized, "AutoRTFM used before autortfm_initialize()");
+	AUTORTFM_ASSERT(ThreadState == nullptr);
+
+	switch (GThreadNestLifecycle)
+	{
+		case EThreadNestLifecycle::None:
+			break;
+		case EThreadNestLifecycle::Live:
+			AUTORTFM_FATAL("The thread's transaction nest was destroyed without notice");
+		case EThreadNestLifecycle::Destroyed:
+			GNumTransactionsAfterThreadNestDestroyed.fetch_add(1, std::memory_order_relaxed);
+			return nullptr;
+	}
+
+	// Destroys the nest at thread exit. Thread-local destructors that run after
+	// this guard transact without instrumentation.
+	thread_local FThreadNestExitGuard ExitGuard;
+	(void)ExitGuard;
+
+	void* Memory = FAllocator::Allocate(sizeof(FThreadState), alignof(FThreadState));
+	ThreadState = new (Memory) FThreadState();
+	uint32_t NestId = GNextNestId.fetch_add(1, std::memory_order_relaxed);
+	if (NestId == 0)
+	{
+		NestId = GNextNestId.fetch_add(1, std::memory_order_relaxed);
+	}
+	ThreadState->NestId = NestId;
+	GThreadNestLifecycle = EThreadNestLifecycle::Live;
+
+	return &PushContext();
+}
+
+uint32_t FContext::GetNumTransactionsAfterThreadNestDestroyed()
+{
+	return GNumTransactionsAfterThreadNestDestroyed.load(std::memory_order_relaxed);
+}
+
+void FContext::ResetNumTransactionsAfterThreadNestDestroyed()
+{
+	GNumTransactionsAfterThreadNestDestroyed.store(0, std::memory_order_relaxed);
+}
+
+uint32_t FContext::GetCurrentThreadNestId()
+{
+	return ThreadState ? ThreadState->NestId : 0;
+}
+
+void FContext::DestroyThreadState()
+{
+	FThreadState* const State = ThreadState;
+	if (!State)
+	{
+		return;
+	}
+
+	FContext* const Context = Active;
+	AUTORTFM_ASSERT(Context && Context->Parent == nullptr);
+	AUTORTFM_FATAL_IF(
+		Context->Status != EContextStatus::Idle, "A thread's transaction nest was destroyed while a transaction was in flight");
+	PopContext();
+	AUTORTFM_ASSERT(Active == nullptr);
+
+	AUTORTFM_ASSERT(State->Pools.Task.GetNumInUse() == 0);
+	AUTORTFM_ASSERT(State->Pools.CallNest.GetNumInUse() == 0);
+	ThreadState = nullptr;
+	State->~FThreadState();
+	FAllocator::Free(State, sizeof(*State));
+
+	GThreadNestLifecycle = EThreadNestLifecycle::Destroyed;
+}
+
+void FContext::DestroyThreadStateOnThreadExit()
+{
+	// Does nothing if Shutdown() already destroyed this thread's nest.
+	DestroyThreadState();
 }
 
 FContext& FContext::PushContext()
 {
-	return *(*GlobalPools).Context.Take();
+	AUTORTFM_ASSERT(ThreadState);
+	return *ThreadState->Pools.Context.Take();
 }
 
 void FContext::PopContext()
@@ -70,7 +201,7 @@ void FContext::PopContext()
 	Context->Pools.Context.Return(Context);
 }
 
-FContext::FContext() : Parent{Active}, Pools{*GlobalPools}, CompletionTasks{Pools.Task}, RetryTasks{Pools.Task}
+FContext::FContext() : Parent{Active}, Pools{ThreadState->Pools}, CompletionTasks{Pools.Task}, RetryTasks{Pools.Task}
 {
 	Reset();
 
@@ -79,16 +210,6 @@ FContext::FContext() : Parent{Active}, Pools{*GlobalPools}, CompletionTasks{Pool
 
 FContext::~FContext()
 {
-#if AUTORTFM_SANITIZER
-	if (!Parent)
-	{
-		if (size_t NumSanitizerIssues = Sanitizer::NumberOfIssuesFound())
-		{
-			AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
-		}
-	}
-#endif
-
 	Active = Parent;
 }
 
@@ -368,6 +489,9 @@ private:
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
+	// Only the owning thread's active context can transact.
+	AUTORTFM_ASSERT(Active == this);
+
 	switch (Status)
 	{
 		case EContextStatus::Idle:
@@ -411,22 +535,12 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	{
 		// Nested transaction
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
 	}
 	else
 	{
 		// Outer-most transaction
 		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
 		AUTORTFM_ASSERT(Stack == FStackRange{});
-		if (Parent == nullptr)
-		{
-			AUTORTFM_ASSERT(ActiveThreadId == FThreadID::Invalid);
-			ActiveThreadId = FThreadID::GetCurrent();
-		}
-		else
-		{
-			AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
-		}
 		Stack = GetThreadStackRange();
 	}
 
@@ -561,18 +675,6 @@ void FContext::CallCompletionTasks()
 
 void FContext::Reset()
 {
-	if (Parent == nullptr)
-	{
-		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent() || ActiveThreadId == FThreadID::Invalid);
-		ActiveThreadId = FThreadID::Invalid;
-	}
-	else
-	{
-		// A nested context is being reset; the base context still owns the nest,
-		// so ownership must remain published and name this thread.
-		AUTORTFM_ASSERT(ActiveThreadId == FThreadID::GetCurrent());
-	}
-
 	Stack = {};
 	CurrentMaterializedTransaction = nullptr;
 	CurrentNest = nullptr;

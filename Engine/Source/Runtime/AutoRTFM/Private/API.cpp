@@ -29,10 +29,11 @@ std::atomic<int> GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEna
 std::atomic<int> GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
 #endif  // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 
-int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
-int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
+// Runtime settings shared by all threads.
+std::atomic<int> GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
+std::atomic<int> GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
 
-bool GAutoRTFMEnsureOnInternalAbort = true;
+std::atomic<bool> GAutoRTFMEnsureOnInternalAbort = true;
 
 // A linked-list of open->closed function tables populated by
 // autortfm_register_open_to_closed_functions(). This is consumed by
@@ -47,7 +48,8 @@ int GNumRegisteredHeapRedirects = 0;
 
 AutoRTFM::FHeapRedirectCallbacks* FindHeapRedirectCallbacksForAddressSpace(uint32_t AddressSpace)
 {
-	static AutoRTFM::FHeapRedirectCallbacks* CachedRedirectCallbacks = nullptr;
+	// Cache the last heap redirect used by this thread.
+	thread_local AutoRTFM::FHeapRedirectCallbacks* CachedRedirectCallbacks = nullptr;
 
 	if (CachedRedirectCallbacks && (CachedRedirectCallbacks->AddressSpace == AddressSpace))
 	{
@@ -99,7 +101,15 @@ namespace AutoRTFM
 {
 AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
 {
-	return FContext::Get() != nullptr;
+	return FContext::IsInitialized();
+}
+
+// Requires the calling thread to have a context.
+AUTORTFM_INTERNAL static FContext* GetTransactingContext(const char* Caller)
+{
+	FContext* const Context = FContext::Get();
+	AUTORTFM_FATAL_IF(!Context, "%s called outside of a transaction", Caller);
+	return Context;
 }
 }
 #endif
@@ -213,7 +223,7 @@ bool IsAutoRTFMRuntimeEnabledInternal()
 void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
 {
 #if UE_AUTORTFM
-	GAutoRTFMInternalAbortAction = State;
+	GAutoRTFMInternalAbortAction.store(State, std::memory_order_relaxed);
 #else
 	UE_AUTORTFM_UNUSED(State);
 #endif
@@ -222,7 +232,7 @@ void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
 EAutoRTFMInternalAbortActionState GetInternalAbortAction()
 {
 #if UE_AUTORTFM
-	return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction);
+	return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction.load(std::memory_order_relaxed));
 #else
 	return Crash;
 #endif
@@ -231,7 +241,7 @@ EAutoRTFMInternalAbortActionState GetInternalAbortAction()
 bool GetEnsureOnInternalAbort()
 {
 #if UE_AUTORTFM
-	return GAutoRTFMEnsureOnInternalAbort;
+	return GAutoRTFMEnsureOnInternalAbort.load(std::memory_order_relaxed);
 #else
 	return false;
 #endif
@@ -240,16 +250,15 @@ bool GetEnsureOnInternalAbort()
 void SetEnsureOnInternalAbort([[maybe_unused]] bool bEnabled)
 {
 #if UE_AUTORTFM
-	GAutoRTFMEnsureOnInternalAbort = bEnabled;
+	GAutoRTFMEnsureOnInternalAbort.store(bEnabled, std::memory_order_relaxed);
 #endif
 }
 
 void SetRetryTransaction(EAutoRTFMRetryTransactionState State)
 {
 #if UE_AUTORTFM
-	if (GAutoRTFMRetryTransactions != State)
+	if (GAutoRTFMRetryTransactions.exchange(State, std::memory_order_relaxed) != State)
 	{
-		GAutoRTFMRetryTransactions = State;
 		if (GExternAPI.OnRetryTransactionsChanged)
 		{
 			GExternAPI.OnRetryTransactionsChanged();
@@ -263,16 +272,41 @@ void SetRetryTransaction(EAutoRTFMRetryTransactionState State)
 EAutoRTFMRetryTransactionState GetRetryTransaction()
 {
 #if UE_AUTORTFM
-	return static_cast<EAutoRTFMRetryTransactionState>(GAutoRTFMRetryTransactions);
+	return static_cast<EAutoRTFMRetryTransactionState>(GAutoRTFMRetryTransactions.load(std::memory_order_relaxed));
 #else
 	return NoRetry;
+#endif
+}
+
+uint32_t GetCurrentThreadNestId()
+{
+#if UE_AUTORTFM
+	return FContext::GetCurrentThreadNestId();
+#else
+	return 0;
+#endif
+}
+
+uint32_t GetNumTransactionsAfterThreadNestDestroyed()
+{
+#if UE_AUTORTFM
+	return FContext::GetNumTransactionsAfterThreadNestDestroyed();
+#else
+	return 0;
+#endif
+}
+
+void ResetNumTransactionsAfterThreadNestDestroyed()
+{
+#if UE_AUTORTFM
+	FContext::ResetNumTransactionsAfterThreadNestDestroyed();
 #endif
 }
 
 bool ShouldRetryNonNestedTransactions()
 {
 #if UE_AUTORTFM
-	switch (GAutoRTFMRetryTransactions)
+	switch (GAutoRTFMRetryTransactions.load(std::memory_order_relaxed))
 	{
 		default:
 			return false;
@@ -288,7 +322,7 @@ bool ShouldRetryNonNestedTransactions()
 bool ShouldRetryNestedTransactionsToo()
 {
 #if UE_AUTORTFM
-	switch (GAutoRTFMRetryTransactions)
+	switch (GAutoRTFMRetryTransactions.load(std::memory_order_relaxed))
 	{
 		default:
 			return false;
@@ -428,7 +462,7 @@ extern "C" autortfm_open_to_closed_table autortfm_external_mappings;
 
 extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
 {
-	AUTORTFM_ENSURE_MSG(!FContext::Get(), "AutoRTFM initialized twice");
+	AUTORTFM_ENSURE_MSG(!FContext::IsInitialized(), "AutoRTFM initialized twice");
 
 	autortfm_register_open_to_closed_functions(&autortfm_external_mappings);
 
@@ -452,7 +486,7 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 
 extern "C" void autortfm_shutdown() noexcept
 {
-	if (!FContext::Get())
+	if (!FContext::IsInitialized())
 	{
 		// autortfm_shutdown() was likely called before autortfm_initialize().
 		// This is a violation of the API, but can happen if the process errors
@@ -492,7 +526,13 @@ extern "C" autortfm_transaction_status autortfm_transact(
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return static_cast<autortfm_transaction_status>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
+		if (FContext* const Context = FContext::GetOrCreate())
+		{
+			return static_cast<autortfm_transaction_status>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
+		}
+
+		// After nest teardown, run uninstrumented and report committed.
+		// CreateThreadState() counts these calls for Shutdown() to report.
 	}
 
 	(*UninstrumentedWork)(Arg);
@@ -535,7 +575,7 @@ extern "C" void autortfm_abort_transaction() noexcept
 	}
 	else
 	{
-		FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByRequest);
+		AutoRTFM::GetTransactingContext("autortfm_abort_transaction")->AbortTransaction(ETransactionStatus::AbortedByRequest);
 	}
 }
 
@@ -553,7 +593,8 @@ extern "C" void autortfm_cascading_abort_transaction() noexcept
 	}
 	else
 	{
-		FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByCascadingAbort);
+		AutoRTFM::GetTransactingContext("autortfm_cascading_abort_transaction")
+			->AbortTransaction(ETransactionStatus::AbortedByCascadingAbort);
 	}
 }
 
@@ -571,18 +612,19 @@ extern "C" void autortfm_cascading_retry_transaction() noexcept
 	}
 	else
 	{
-		FContext::Get()->AbortTransaction(ETransactionStatus::AbortedByCascadingRetry);
+		AutoRTFM::GetTransactingContext("autortfm_cascading_retry_transaction")
+			->AbortTransaction(ETransactionStatus::AbortedByCascadingRetry);
 	}
 }
 
 extern "C" void autortfm_start_transaction() noexcept
 {
-	FContext::Get()->StartTransaction();
+	AutoRTFM::GetTransactingContext("autortfm_start_transaction")->StartTransaction();
 }
 
 extern "C" void autortfm_commit_transaction() noexcept
 {
-	FContext::Get()->CommitTransaction();
+	AutoRTFM::GetTransactingContext("autortfm_commit_transaction")->CommitTransaction();
 }
 
 // #jira SOL-9048: in theory we should be able to go back to using the .aem file for this.
@@ -644,9 +686,8 @@ extern "C" autortfm_transaction_status autortfm_close(void (*UninstrumentedWork)
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		AUTORTFM_FATAL_IF(!FContext::Get()->IsTransactional(), "Close called from an outside a transaction");
-
 		FContext* const Context = FContext::Get();
+		AUTORTFM_FATAL_IF(!Context || !Context->IsTransactional(), "Close called from an outside a transaction");
 
 		if (AUTORTFM_LIKELY(InstrumentedWork))
 		{

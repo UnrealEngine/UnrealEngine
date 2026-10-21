@@ -8,6 +8,7 @@
 #include "ScopedGuard.h"
 #include "Utils.h"
 
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -74,6 +75,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	void* Allocate(size_t Size, size_t Alignment, void* ReturnAddress)
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		void* NewAllocation = UnderlyingAllocator.Allocate(Size, Alignment);
 
 		if (bRecursionGuard)
@@ -93,6 +95,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	void* Reallocate(void* Pointer, size_t Size, size_t Alignment, size_t PreviousSize, void* ReturnAddress)
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		void* NewAllocation = UnderlyingAllocator.Reallocate(Pointer, Size, Alignment, PreviousSize);
 
 		if (bRecursionGuard)
@@ -130,6 +133,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	void* AllocateZeroed(size_t Size, size_t Alignment, void* ReturnAddress)
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		void* NewAllocation = UnderlyingAllocator.AllocateZeroed(Size, Alignment);
 
 		if (bRecursionGuard)
@@ -148,6 +152,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	void Free(void* Pointer, size_t AllocationSize)
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		UnderlyingAllocator.Free(Pointer, AllocationSize);
 
 		if (bRecursionGuard)
@@ -176,6 +181,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	size_t TotalBytesAllocated() const
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		size_t Total = 0;
 		for (auto It : Allocations)
 		{
@@ -186,6 +192,7 @@ struct AUTORTFM_DISABLE FTrackingAllocator::FState
 
 	void PrintAllocationCallstacks(size_t MaxCount) const
 	{
+		std::lock_guard<std::recursive_mutex> Lock(Mutex);
 		size_t Count = 0;
 		for (auto It : Allocations)
 		{
@@ -252,6 +259,8 @@ private:
 	decltype(autortfm_extern_api::Log) Log = nullptr;
 	decltype(autortfm_extern_api::LogCallstack) LogCallstack = nullptr;
 	decltype(autortfm_extern_api::CaptureCallstack) CaptureCallstack = nullptr;
+	// Protects allocation tracking. Recursive because capturing a callstack can allocate.
+	mutable std::recursive_mutex Mutex;
 	std::unordered_map<void*, FAllocationInfo> Allocations{};
 	bool bRecursionGuard = false;
 };

@@ -1275,6 +1275,16 @@ UE_AUTORTFM_API void SetRetryTransaction(EAutoRTFMRetryTransactionState State);
 // Returns whether we should retry transactions.
 UE_AUTORTFM_API EAutoRTFMRetryTransactionState GetRetryTransaction();
 
+// Returns the calling thread's transaction nest ID, or 0 if it has no nest.
+// The ID stays the same until the nest is destroyed. Callable in the open.
+UE_AUTORTFM_API uint32_t GetCurrentThreadNestId();
+
+// Counts transactions across all threads that ran after their nest was destroyed.
+// These run uninstrumented and report committed. autortfm_shutdown() checks for zero.
+// Reset clears the count for tests. Both functions are callable in the open.
+UE_AUTORTFM_API uint32_t GetNumTransactionsAfterThreadNestDestroyed();
+UE_AUTORTFM_API void ResetNumTransactionsAfterThreadNestDestroyed();
+
 // Returns true if we should retry non-nested transactions.
 UE_AUTORTFM_API bool ShouldRetryNonNestedTransactions();
 

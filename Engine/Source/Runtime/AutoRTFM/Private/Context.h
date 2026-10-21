@@ -12,7 +12,6 @@
 #include "Pool.h"
 #include "StackRange.h"
 #include "TaskArray.h"
-#include "ThreadID.h"
 #include "Transaction.h"
 #include "Utils.h"
 
@@ -21,6 +20,12 @@
 namespace AutoRTFM
 {
 
+// Each thread owns a transaction nest: a base context, child contexts and pools.
+// Callers must prevent transactions on different threads from accessing the same
+// memory if either transaction writes to it.
+//
+// The main thread's nest is created by Initialize() and destroyed by Shutdown().
+// Other threads create a nest on their first Transact() and destroy it on exit.
 class AUTORTFM_INTERNAL FContext final
 {
 public:
@@ -29,18 +34,35 @@ public:
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
 	using FCallNestPool = TPool<FCallNest, 16>;
 
-	// Initializes the FContext global state.
-	// Must be called once for the livetime of the application,
-	// before making any other FContext calls.
+	// Initializes the FContext global state and the calling thread's nest.
+	// Must be called once for the lifetime of the application, before making
+	// any other FContext calls.
 	static void Initialize();
 
-	// Shutdown the FContext global state.
-	// Must be called once for the livetime of the application, after
+	// Shuts down the calling thread's nest and the FContext global state.
+	// Must be called once for the lifetime of the application, after
 	// Initialize(). Once called, no other FContext calls can be made.
 	static void Shutdown();
 
-	// Returns the active context.
+	// Returns true between Initialize() and Shutdown().
+	static bool IsInitialized();
+
+	// Returns the calling thread's nest ID, or 0 if it has no nest.
+	static uint32_t GetCurrentThreadNestId();
+
+	// Counts transactions run uninstrumented after their thread's nest was destroyed.
+	static uint32_t GetNumTransactionsAfterThreadNestDestroyed();
+	static void ResetNumTransactionsAfterThreadNestDestroyed();
+
+	// Returns the calling thread's active context, or nullptr if it has no nest.
 	static FContext* Get();
+
+	// Returns the calling thread's active context, creating its nest if needed.
+	// Returns nullptr after nest teardown.
+	static FContext* GetOrCreate();
+
+	// Destroys the calling thread's nest at thread exit, if it still exists.
+	static void DestroyThreadStateOnThreadExit();
 
 	// This is public API
 	ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
@@ -127,16 +149,9 @@ public:
 		return CurrentMaterializedTransaction;
 	}
 
-	// Returns true if the caller's thread is the same as the thread associated
-	// with the transaction stack.
-	AUTORTFM_ENABLE inline bool IsContextThread() const
-	{
-		return ActiveThreadId == FThreadID::GetCurrent();
-	}
-
 	AUTORTFM_ENABLE inline EContextStatus GetStatus() const
 	{
-		return IsContextThread() ? Status : EContextStatus::Idle;
+		return Status;
 	}
 
 	AUTORTFM_ENABLE inline bool IsTransactional() const
@@ -193,14 +208,21 @@ public:
 private:
 	struct FAutoCommitOnException;
 	struct FPools;
+	struct FThreadState;
 
-	UE_AUTORTFM_API static std::atomic<FContext*> Active;
+	// The calling thread's active context. Only accessible within the AutoRTFM
+	// module because thread-local variables cannot be exported from a DLL.
+	static thread_local FContext* Active;
 
-	// The identifier of the thread that currently owns the active transaction
-	// nest, or FThreadID::Invalid when no transaction is in flight.
-	UE_AUTORTFM_API static FThreadID ActiveThreadId;
+	// The calling thread's nest, or nullptr if it has none.
+	static thread_local FThreadState* ThreadState;
 
-	UE_AUTORTFM_API static std::atomic<FPools*> GlobalPools;
+	// Creates the calling thread's nest. Returns nullptr if the thread has
+	// already destroyed its nest.
+	static FContext* CreateThreadState();
+
+	// Destroys the calling thread's nest, if it has one.
+	static void DestroyThreadState();
 
 	friend FContextPool;  // So the pool can call the private ctor / dtor
 

@@ -47,10 +47,10 @@ struct FAutoRTFMMetrics
 		"1024PB+,2048PB+,4096PB+,8192PB+";                             // Histogram[60..63]
 };
 
-/** Reset the internal metrics tracking back to zero. */
+/** Reset the calling thread's metrics to zero. */
 UE_AUTORTFM_API void ResetAutoRTFMMetrics();
 
-/** Get a snapshot of the current internal metrics. */
+/** Get a snapshot of the calling thread's metrics. */
 UE_AUTORTFM_API FAutoRTFMMetrics GetAutoRTFMMetrics();
 
 }
