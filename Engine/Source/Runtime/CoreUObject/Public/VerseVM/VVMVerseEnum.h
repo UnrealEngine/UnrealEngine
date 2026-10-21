@@ -77,6 +77,7 @@ public:
 	void SetNativeBound() { VerseEnumFlags |= EVerseEnumFlags::NativeBound; }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;
 #endif
 
