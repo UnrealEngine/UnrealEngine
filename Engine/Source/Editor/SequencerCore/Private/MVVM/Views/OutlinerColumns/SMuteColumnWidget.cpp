@@ -61,29 +61,12 @@ void SMuteColumnWidget::SetIsActive(const bool bInIsActive)
 		// If selected, modify all selected items
 		for (FViewModelPtr Selected : *Editor->GetSelection()->GetOutlinerSelection())
 		{
-			SetIsActive_Internal(Selected, bInIsActive);
+			SetOutlinerItemMuted(Selected, bInIsActive);
 		}
 	}
 	else
 	{
-		SetIsActive_Internal(OutlinerItem.AsModel(), bInIsActive);
-	}
-}
-
-void SMuteColumnWidget::SetIsActive_Internal(const FViewModelPtr& ViewModel, const bool bInIsActive)
-{
-	// If this is mutable, mute only this
-	if (const TViewModelPtr<IMutableExtension> Mutable = ViewModel.ImplicitCast())
-	{
-		Mutable->SetIsMuted(bInIsActive);
-	}
-	// Otherwise mute mutable children of this (if any)
-	else for (TViewModelPtr<IMutableExtension> Child : ViewModel->GetDescendantsOfType<IMutableExtension>())
-	{
-		if (Child->IsInheritable())
-		{
-			Child->SetIsMuted(bInIsActive);
-		}
+		SetOutlinerItemMuted(OutlinerItem.AsModel(), bInIsActive);
 	}
 }
 

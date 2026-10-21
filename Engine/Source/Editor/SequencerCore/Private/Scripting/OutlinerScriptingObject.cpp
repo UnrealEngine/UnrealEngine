@@ -177,11 +177,7 @@ void USequencerOutlinerScriptingObject::SetMuteNodes(const TArray<FSequencerView
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<IMutableExtension> MutableItem = Item.WeakViewModel.ImplicitPin();
-		if (MutableItem)
-		{
-			MutableItem->SetIsMuted(bInMuted);
-		}
+		SetOutlinerItemMuted(Item.WeakViewModel.Pin(), bInMuted);
 	}
 
 	if (TViewModelPtr<FOutlinerViewModel> Outliner = WeakOutliner.Pin())
@@ -261,11 +257,7 @@ void USequencerOutlinerScriptingObject::SetDeactivatedNodes(const TArray<FSequen
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<IDeactivatableExtension> DeactivatableItem = Item.WeakViewModel.ImplicitPin();
-		if (DeactivatableItem)
-		{
-			DeactivatableItem->SetIsDeactivated(bInDeactivated);
-		}
+		SetOutlinerItemDeactivated(Item.WeakViewModel.Pin(), bInDeactivated);
 	}
 }
 
@@ -298,11 +290,7 @@ void USequencerOutlinerScriptingObject::SetLockedNodes(const TArray<FSequencerVi
 
 	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
 	{
-		TViewModelPtr<ILockableExtension> LockableItem = Item.WeakViewModel.ImplicitPin();
-		if (LockableItem)
-		{
-			LockableItem->SetIsLocked(bInLocked);
-		}
+		SetOutlinerItemLocked(Item.WeakViewModel.Pin(), bInLocked);
 	}
 }
 

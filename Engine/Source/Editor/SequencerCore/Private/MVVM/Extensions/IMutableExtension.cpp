@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/Extensions/IMutableExtension.h"
+#include "MVVM/ViewModelPtr.h"
+#include "MVVM/ViewModels/ViewModel.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 namespace UE::Sequencer
 {
@@ -85,6 +88,29 @@ void FMuteStateCacheExtension::PostComputeChildrenFlags(const FViewModelPtr& Vie
 	if (bIsMutable)
 	{
 		OutPropagateToParentFlags |= ECachedMuteState::MutableChildren;
+	}
+}
+
+
+void SetOutlinerItemMuted(const FViewModelPtr& Item, bool bIsMuted)
+{
+	if (!Item)
+	{
+		return;
+	}
+
+	if (const TViewModelPtr<IMutableExtension> Mutable = Item.ImplicitCast())
+	{
+		Mutable->SetIsMuted(bIsMuted);
+		return;
+	}
+
+	for (const TViewModelPtr<IMutableExtension>& Child : Item->GetDescendantsOfType<IMutableExtension>())
+	{
+		if (Child->IsInheritable())
+		{
+			Child->SetIsMuted(bIsMuted);
+		}
 	}
 }
 

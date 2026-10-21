@@ -38,6 +38,14 @@ public:
 	virtual void SetIsLocked(bool bIsLocked) = 0;
 };
 
+/**
+ * Lock or unlock Item and every lockable view model below it, as the outliner's lock column does. What lies below is
+ * whatever the view models present as their children, such as the sections an expanded row shows on rows of their
+ * own, so this needs the view models of an open Sequencer. ILockableExtension::SetIsLocked on its own locks only
+ * what that one view model owns.
+ */
+UE_API void SetOutlinerItemLocked(const FViewModelPtr& Item, bool bIsLocked);
+
 enum class ECachedLockState
 {
 	None                     = 0,
