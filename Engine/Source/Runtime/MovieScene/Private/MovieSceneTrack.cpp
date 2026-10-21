@@ -422,7 +422,14 @@ void UMovieSceneTrack::OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRow
 	
 	TMap<int32, FMovieSceneTrackRowMetadata> NewTrackRowMetadata;
 
-	for (int32 NewRowIndex = 0; NewRowIndex <= GetMaxRowIndex(); ++NewRowIndex)
+	// A caller's remap can name rows that hold no section, such as an empty animation mixer layer, so walk those rows too.
+	int32 MaxNewRowIndex = GetMaxRowIndex();
+	for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+	{
+		MaxNewRowIndex = FMath::Max(MaxNewRowIndex, Pair.Key);
+	}
+
+	for (int32 NewRowIndex = 0; NewRowIndex <= MaxNewRowIndex; ++NewRowIndex)
 	{
 		int32 IndexToCopy = NewRowIndex;
 		if (const int32* OldRowIndex = NewToOldRowIndices.Find(NewRowIndex))

@@ -192,6 +192,13 @@ protected:
 	/** Shift all content at StartIndex and below down by 1 row */
 	UE_API virtual void ShiftRowsDownFromIndex(int32 StartIndex, const TSet<UMovieSceneSection*>& ExcludeSections);
 
+	/**
+	 * Whether the context and sidebar menus offer the generic Add Section entries, which add a section on row 1 and
+	 * move every section on that row or below down one row. A track whose rows carry more than their sections can
+	 * opt out and offer its own way to add sections.
+	 */
+	UE_API virtual bool CanAddSectionsFromTrackMenu() const;
+
 private:
 
 	UE_API bool FindBoundObjects(TArray<UObject*>& OutBoundObjects) const;

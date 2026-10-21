@@ -3,6 +3,7 @@
 #include "MovieSceneSection.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
@@ -607,6 +608,10 @@ void UMovieSceneSection::SetRowIndex(int32 NewRowIndex)
 	if (OldRowIndex != RowIndex)
 	{
 		EventHandlers.Trigger(&UE::MovieScene::ISectionEventHandler::OnRowChanged, this);
+		if (UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>())
+		{
+			Track->OnSectionRowChanged(*this, OldRowIndex);
+		}
 	}
 }
 

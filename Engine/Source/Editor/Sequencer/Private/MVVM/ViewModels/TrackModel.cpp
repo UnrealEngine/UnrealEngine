@@ -835,7 +835,7 @@ void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	WeakTracks.Add(Track);
 	SequencerHelpers::BuildEditTrackMenu(Sequencer, WeakTracks, MenuBuilder, true);
 
-	if (Track->GetSupportedBlendTypes().Num() > 0)
+	if (CanAddSectionsFromTrackMenu())
 	{
 		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}
@@ -851,6 +851,12 @@ void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	}
 
 	FOutlinerItemModel::BuildContextMenu(MenuBuilder);
+}
+
+bool FTrackModel::CanAddSectionsFromTrackMenu() const
+{
+	const UMovieSceneTrack* Track = GetTrack();
+	return Track && Track->GetSupportedBlendTypes().Num() > 0;
 }
 
 void FTrackModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
@@ -883,7 +889,7 @@ void FTrackModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 	SequencerHelpers::BuildEditTrackMenu(Sequencer, WeakTracks, MenuBuilder, false);
 
 
-	if (Track->GetSupportedBlendTypes().Num() > 0)
+	if (CanAddSectionsFromTrackMenu())
 	{
 		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}

@@ -86,6 +86,8 @@ protected:
 	// Override section drag functions to consider both sections AND child tracks
 	virtual void ShiftRowsDownFromIndex(int32 StartIndex, const TSet<UMovieSceneSection*>& ExcludeSections) override;
 
+	virtual bool CanAddSectionsFromTrackMenu() const override;
+
 private:
 	// Check if a row is occupied by a child track (prevents section drops on child track layers)
 	bool IsRowOccupiedByChildTrack(int32 RowIndex) const;
