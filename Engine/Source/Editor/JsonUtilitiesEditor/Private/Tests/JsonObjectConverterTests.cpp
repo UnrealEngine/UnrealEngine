@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Math/TwoVectors.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
@@ -1906,6 +1907,126 @@ void FJsonObjectConverterSpec::Define()
 			{
 				TestEqual("TestInnerMap[Key].TestA", Imported->TestA, 1);
 			}
+		});
+	});
+
+	Describe("StrictForImmutableStructs", [this]()
+	{
+		// {"x": 2} into an FVector, with the given import flags. Y and Z start as 8 and 9.
+		auto ImportPartialVector = [](EJsonObjectImportFlags ImportFlags, FVector& OutVector, FText& OutFailReason)
+		{
+			OutVector = FVector(7.0, 8.0, 9.0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 2.0);
+			return FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &OutVector, 0, 0, false, &OutFailReason, nullptr, nullptr, ImportFlags);
+		};
+
+		It("Keeps the members that are missing from an immutable struct by default", [this, ImportPartialVector]()
+		{
+			FVector Vector;
+			FText FailReason;
+			TestTrue("Imported", ImportPartialVector(EJsonObjectImportFlags::None, Vector, FailReason));
+			TestEqual("Only X is overwritten", Vector, FVector(2.0, 8.0, 9.0));
+		});
+
+		It("Fails on a missing member of an immutable struct when asked to", [this, ImportPartialVector]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector;
+			FText FailReason;
+			TestFalse("Rejected", ImportPartialVector(EJsonObjectImportFlags::StrictForImmutableStructs, Vector, FailReason));
+			TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named")));
+		});
+
+		It("Fails on an empty object for an immutable struct when asked to", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+			TestEqual("Value untouched", Vector, FVector(7.0, 8.0, 9.0));
+		});
+
+		It("Fails on an incomplete immutable struct nested inside another one", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// FTwoVectors is itself immutable, and its V2 is incomplete.
+			const TSharedRef<FJsonObject> V1 = MakeShared<FJsonObject>();
+			V1->SetNumberField(TEXT("x"), 1.0);
+			V1->SetNumberField(TEXT("y"), 2.0);
+			V1->SetNumberField(TEXT("z"), 3.0);
+			const TSharedRef<FJsonObject> V2 = MakeShared<FJsonObject>();
+			V2->SetNumberField(TEXT("x"), 4.0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("v1"), V1);
+			Json->SetObjectField(TEXT("v2"), V2);
+
+			const UScriptStruct* TwoVectorsStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.TwoVectors"));
+			if (!TestNotNull("FTwoVectors is reflected", TwoVectorsStruct))
+			{
+				return;
+			}
+			FTwoVectors Value;
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TwoVectorsStruct, &Value, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+
+			V2->SetNumberField(TEXT("y"), 5.0);
+			V2->SetNumberField(TEXT("z"), 6.0);
+			TestTrue("Accepted once complete", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TwoVectorsStruct, &Value, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+			TestEqual("V2 imported", Value.v2, FVector(4.0, 5.0, 6.0));
+		});
+
+		It("Leaves a struct that is not immutable lenient", [this]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			FText FailReason;
+			TestTrue("Empty object accepted", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false,
+				&FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictForImmutableStructs));
+		});
+	});
+
+	Describe("bStrictMode missing members", [this]()
+	{
+		It("Fails when a member after the last present key is missing", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			// X is the only key and the first member, so Y and Z used to go unchecked.
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 2.0);
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason));
+			TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named")));
+		});
+
+		It("Fails on an empty object", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason));
+		});
+
+		It("Accepts an object with every member", [this]()
+		{
+			FVector Vector;
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 1.0);
+			Json->SetNumberField(TEXT("y"), 2.0);
+			Json->SetNumberField(TEXT("z"), 3.0);
+			TestTrue("Accepted", FJsonObjectConverter::JsonObjectToUStruct(Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+			TestEqual("Imported", Vector, FVector(1.0, 2.0, 3.0));
 		});
 	});
 

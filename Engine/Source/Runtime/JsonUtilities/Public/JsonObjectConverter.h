@@ -54,6 +54,21 @@ enum class EJsonObjectConversionFlags
 
 ENUM_CLASS_FLAGS(EJsonObjectConversionFlags)
 
+/** Options for importing Json into a UStruct. The counterpart of EJsonObjectConversionFlags, whose flags all affect export. */
+enum class EJsonObjectImportFlags
+{
+	None = 0,
+
+	/**
+	 * Importing a Json object into an immutable struct (FVector, FRotator, FQuat, FIntPoint, ...) fails if any of
+	 * its members is missing, as bStrictMode does for every struct. These are values with nothing sensible to
+	 * keep a missing member from, so a partial one is almost always a mistake. Other structs stay lenient.
+	 */
+	StrictForImmutableStructs = 1 << 0,
+};
+
+ENUM_CLASS_FLAGS(EJsonObjectImportFlags)
+
 class FProperty;
 class UStruct;
 
@@ -261,10 +276,11 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
-	static JSONUTILITIES_API bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+	static JSONUTILITIES_API bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 	/**
 	 * Templated version of JsonObjectToUStruct
@@ -276,19 +292,20 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
 	template<typename OutStructType>
-	static bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr)
+	static bool JsonObjectToUStruct(const TSharedRef<FJsonObject>& JsonObject, OutStructType* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None)
 	{
 		if constexpr (TModels<CStaticClassProvider, OutStructType>::Value)
 		{
-			return JsonObjectToUStruct(JsonObject, OutStructType::StaticClass(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics);
+			return JsonObjectToUStruct(JsonObject, OutStructType::StaticClass(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, ImportFlags);
 		}
 		else
 		{
-			return JsonObjectToUStruct(JsonObject, OutStructType::StaticStruct(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics);
+			return JsonObjectToUStruct(JsonObject, OutStructType::StaticStruct(), OutStruct, CheckFlags, SkipFlags, bStrictMode, OutFailReason, ImportCb, OutDiagnostics, ImportFlags);
 		}
 	}
 
@@ -303,10 +320,11 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs
 	 *
 	 * @return False if any properties matched but failed to deserialize
 	 */
-	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+	static JSONUTILITIES_API bool JsonAttributesToUStruct(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 	/**
 	 * Converts a single JsonValue to the corresponding FProperty (this may recurse if the property is a UStruct for instance).
@@ -319,10 +337,11 @@ public: // JSON -> UStruct
 	 * @param bStrictMode Whether to strictly check the json attributes
 	 * @param OutFailReason Reason of the failure if any
 	 * @param ImportCb Optional callback to override import behaviour, if this returns false it will fallback to the default
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs
 	 *
 	 * @return False if the property failed to serialize
 	 */
-	static JSONUTILITIES_API bool JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+	static JSONUTILITIES_API bool JsonValueToUProperty(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, int64 CheckFlags = 0, int64 SkipFlags = 0, const bool bStrictMode = false, FText* OutFailReason = nullptr, const CustomImportCallback* ImportCb = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr, EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 	/**
 	 * Converts from a json string containing an object to a UStruct
