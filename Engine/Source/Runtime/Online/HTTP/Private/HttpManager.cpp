@@ -372,7 +372,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 
 	if (IsCurrentThreadCompletingRequest())
 	{
-		UE_LOGFMT(LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
+		checkf(false, TEXT("It's not supported to call Flush during http request complete delegate!"));
 		return;
 	}
 
