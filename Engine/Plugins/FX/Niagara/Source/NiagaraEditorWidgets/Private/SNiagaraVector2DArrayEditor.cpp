@@ -33,6 +33,9 @@ void SNiagaraVector2DArrayEditor::Construct(const FArguments& InArgs)
 	OriginHandle = InArgs._OriginHandle;
 	ExtentsHandle = InArgs._ExtentsHandle;
 
+	// Edits reach the runtime array only through the handle, via the data interface's PostEditChangeProperty.
+	check(ValuesHandle.IsValid());
+
 	PointCanvas = SNew(SNiagaraPoint2DCanvas)
 		.Domain(ENiagaraPoint2DCanvasDomain::Centered)
 		.Shape(TAttribute<ENiagaraPoint2DCanvasShape>::CreateSP(this, &SNiagaraVector2DArrayEditor::GetCanvasShape))
@@ -427,30 +430,17 @@ FReply SNiagaraVector2DArrayEditor::OnFitValues()
 
 void SNiagaraVector2DArrayEditor::NotifyPreChange()
 {
-	if (ValuesHandle.IsValid())
-	{
-		ValuesHandle->NotifyPreChange();
-	}
-	else if (UNiagaraDataInterfaceArrayFloat2* ArrayDataInterface = GetDataInterface())
-	{
-		ArrayDataInterface->Modify();
-	}
+	ValuesHandle->NotifyPreChange();
 }
 
 void SNiagaraVector2DArrayEditor::NotifyPostChange(EPropertyChangeType::Type ChangeType)
 {
-	if (ValuesHandle.IsValid())
-	{
-		ValuesHandle->NotifyPostChange(ChangeType);
-	}
+	ValuesHandle->NotifyPostChange(ChangeType);
 }
 
 void SNiagaraVector2DArrayEditor::NotifyFinished()
 {
-	if (ValuesHandle.IsValid())
-	{
-		ValuesHandle->NotifyFinishedChangingProperties();
-	}
+	ValuesHandle->NotifyFinishedChangingProperties();
 }
 
 #undef LOCTEXT_NAMESPACE
