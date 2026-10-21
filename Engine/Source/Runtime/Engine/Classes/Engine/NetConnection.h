@@ -1501,6 +1501,18 @@ public:
 	/** Sets whether we handle opening channels with an index that already exists, used by replays to fast forward the packet stream */
 	void SetAllowExistingChannelIndex(bool bAllow);
 
+	/**
+	 * Sets whether replay playback maps each recorded actor channel index to its own local channel index. Replay connections only.
+	 * The mapping itself is done by UDemoNetConnection.
+	 */
+	void SetRemapChannelIndices(bool bRemap);
+
+	/** Returns true if recorded actor channel indices are remapped to local ones, see SetRemapChannelIndices. */
+	bool IsRemappingChannelIndices() const
+	{
+		return bRemapChannelIndices;
+	}
+
 	/** Set to true if this connection's remote endpoint is a proxy. */
 	ENGINE_API virtual void SetProxyConnection(bool bEnabled);
 	ENGINE_API virtual bool IsProxyConnection() const;
@@ -1510,6 +1522,8 @@ private:
 	void HandleRawPacket(TArrayView<uint8> PacketData, bool bDeliver);
 
 	void RestoreRemappedChannel(const int32 ChIndex);
+
+	bool bRemapChannelIndices = false;
 
 	bool bIsProxyConnection = false;
 
@@ -1628,6 +1642,25 @@ public:
 
 	/** Called when an actor channel is open and knows its NetGUID. */
 	virtual void NotifyActorNetGUID(UActorChannel* Channel) {}
+
+	/**
+	 * Replay playback only. Rewrites Bunch.ChIndex from the recorded index to the local one while channel indices are remapped.
+	 * Sets bOutDropBunch for bunches that must not be processed.
+	 * @return False if the rest of the packet can't be parsed.
+	 */
+	virtual bool RemapRecordedChannelIndex(FBitReader& Reader, FInBunch& Bunch, bool bHasPartialCustomExportsFinalBit, bool& bOutDropBunch) { return true; }
+
+	/** Replay playback only. Called when a bunch closes the channel that the recorded index was remapped to. */
+	virtual void NotifyRecordedChannelClosed(int32 RecordedChIndex, int32 LocalChIndex) {}
+
+	/** Replay playback only. Called once the channel for an open bunch exists. */
+	virtual void NotifyRecordedChannelCreated(int32 RecordedChIndex, int32 LocalChIndex, UChannel& Channel) {}
+
+	/**
+	 * Replay playback only. Closes a channel whose actor has since opened on a newer channel, and keeps the actor.
+	 * Only valid while channel indices are remapped.
+	 */
+	virtual void CloseSupersededActorChannel(UActorChannel& Channel) {}
 
 	/**
 	 * Returns the current delinquency analytics and resets them.

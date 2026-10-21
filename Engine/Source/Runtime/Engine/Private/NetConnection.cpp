@@ -3882,10 +3882,21 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			}
 
 			const int32 CachedChIndex = Bunch.ChIndex;
+			const bool bRemapRecordedChannelIndex = IsInternalAck() && bRemapChannelIndices && (PacketEngineNetVer >= FEngineNetworkCustomVersion::ReplayDormancy);
+			bool bDropUnmappedBunch = false;
 
+			if (bRemapRecordedChannelIndex)
+			{
+				if (!RemapRecordedChannelIndex(Reader, Bunch, bHasPartialCustomExportsFinalBit, bDropUnmappedBunch))
+				{
+					// The rest of the bunch header hasn't been read, so the remainder of the packet can't be parsed.
+					bOutHasBunchErrors = true;
+					return;
+				}
+			}
 			// if flag is set, remap channel index values, we're fast forwarding a replay checkpoint
 			// and there should be no bunches for existing channels
-			if (IsInternalAck() && bAllowExistingChannelIndex && (PacketEngineNetVer >= FEngineNetworkCustomVersion::ReplayDormancy))
+			else if (IsInternalAck() && bAllowExistingChannelIndex && (PacketEngineNetVer >= FEngineNetworkCustomVersion::ReplayDormancy))
 			{
 				if (ChannelIndexMap.Contains(Bunch.ChIndex))
 				{
@@ -3931,7 +3942,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 							else
 							{
 								UE_LOGF(LogNetTraffic, Warning, "Unable to find free channel index");
-								continue;
+								bOutHasBunchErrors = true;
+								return;
 							}
 						}
 					}
@@ -4009,7 +4021,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			UChannel* Channel = Channels[Bunch.ChIndex];
 
 			// If there's an existing channel and the bunch specified it's channel type, make sure they match.
-			if (Channel && (Bunch.ChName != NAME_None) && (Bunch.ChName != Channel->ChName))
+			if (Channel && !bDropUnmappedBunch && (Bunch.ChName != NAME_None) && (Bunch.ChName != Channel->ChName))
 			{
 				UE_LOGF(LogNet, Error,
 						"Existing channel at index %d with type \"%ls\" differs from the incoming bunch's expected channel type, \"%ls\".",
@@ -4086,6 +4098,13 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 								Bunch.ChIndex);
 					}
 				}
+			}
+
+			// Dropped after the exports above, since later bunches may refer to the guids they carry.
+			if (bDropUnmappedBunch)
+			{
+				UE_LOGF(LogNetTraffic, Verbose, "Dropping bunch for recorded channel index %d, which has no local channel", CachedChIndex);
+				continue;
 			}
 
 			if (Bunch.bReliable)
@@ -4214,6 +4233,10 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					}
 				}
 			}
+			else if (bRemapRecordedChannelIndex && Bunch.bClose && (!Bunch.bPartial || Bunch.bPartialFinal))
+			{
+				NotifyRecordedChannelClosed(CachedChIndex, Bunch.ChIndex);
+			}
 
 			// Ignore if reliable packet has already been processed.
 			if ( Bunch.bReliable && Bunch.ChSequence <= InReliable[Bunch.ChIndex] )
@@ -4293,6 +4316,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				}
 
 				// peek for guid
+				// NOTE: IgnoredBunchChannels is keyed on a local index, so it does not work with remapping and delta checkpoints.
 				if (IsInternalAck() && bIgnoreActorBunches)
 				{
 					if (Bunch.bOpen && (!Bunch.bPartial || Bunch.bPartialInitial) && (Bunch.ChName == NAME_Actor))
@@ -4364,6 +4388,11 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					}
 					continue;
 				}
+			}
+
+			if (bRemapRecordedChannelIndex && Channel)
+			{
+				NotifyRecordedChannelCreated(CachedChIndex, Bunch.ChIndex, *Channel);
 			}
 
 			Bunch.bIgnoreRPCs = bIgnoreRPCs;
@@ -4522,6 +4551,13 @@ void UNetConnection::SetAllowExistingChannelIndex(bool bAllow)
 	}
 
 	ChannelIndexMap.Reset();
+}
+
+void UNetConnection::SetRemapChannelIndices(bool bRemap)
+{
+	check(IsInternalAck() && IsReplay());
+
+	bRemapChannelIndices = bRemap;
 }
 
 void UNetConnection::SetProxyConnection(bool bEnabled)

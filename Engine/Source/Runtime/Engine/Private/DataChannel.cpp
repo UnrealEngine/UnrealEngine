@@ -1029,7 +1029,8 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 				if (!ensure( OpenPacketId.First == INDEX_NONE && OpenPacketId.Last == INDEX_NONE ))
 				{
-					UE_LOGF( LogNetTraffic, Error, "Received channel open command for channel that was already opened locally. %ls", *Describe() );
+					UE_LOGF(LogNetTraffic, Error, "Received channel open command for channel that is already open. OpenedLocally: %d, OpenPacketId: [%d, %d], ChIndex: %d. %ls",
+						OpenedLocally ? 1 : 0, OpenPacketId.First, OpenPacketId.Last, ChIndex, *Describe() );
 
 					Bunch.SetError();
 					AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::AlreadyOpen);
@@ -2849,6 +2850,16 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 			ActorCollection->GetDemoNetDriver() != Connection->Driver)
 		{
 			UE_LOGF(LogNet, Verbose, "UActorChannel::SetChannelActor: actor %ls is not in the same level collection as the net driver (%ls)!", *GetFullNameSafe(InActor), *GetFullNameSafe(Connection->Driver));
+		}
+	}
+
+	// A replay never has one actor on two channels, so a channel the actor is still registered to has missed its close.
+	if (InActor && Connection->IsRemappingChannelIndices())
+	{
+		UActorChannel* PreviousChannel = Connection->FindActorChannelRef(InActor);
+		if (PreviousChannel && (PreviousChannel != this))
+		{
+			Connection->CloseSupersededActorChannel(*PreviousChannel);
 		}
 	}
 

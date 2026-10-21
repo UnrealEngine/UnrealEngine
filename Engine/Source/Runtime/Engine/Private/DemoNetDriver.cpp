@@ -23,6 +23,7 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "GameFramework/SpectatorPawnMovement.h"
 #include "Math/Interval.h"
+#include "Misc/EngineNetworkCustomVersion.h"
 #include "Net/UnrealNetwork.h"
 #include "UnrealEngine.h"
 #include "Net/NetworkProfiler.h"
@@ -92,6 +93,8 @@ static TAutoConsoleVariable<float> CVarDemoMinimumRepPrioritizeTime(TEXT("demo.M
 static TAutoConsoleVariable<float> CVarDemoMaximumRepPrioritizeTime(TEXT("demo.MaximumRepPrioritizePercent"), 0.7f, TEXT("Maximum percent of time that may be spent prioritizing actors, regardless of throttling."));
 
 static TAutoConsoleVariable<int32> CVarFastForwardLevelsPausePlayback(TEXT("demo.FastForwardLevelsPausePlayback"), 0, TEXT("If true, pause channels and playback while fast forward levels task is running."));
+static bool bGDemoRemapChannelIndices = true;
+static FAutoConsoleVariableRef CVarDemoRemapChannelIndices(TEXT("demo.RemapChannelIndices"), bGDemoRemapChannelIndices, TEXT("If true, replay playback maps each recorded actor channel index to its own local channel index. Read when playback starts."));
 
 namespace ReplayTaskNames
 {
@@ -389,33 +392,51 @@ public:
 	}
 };
 
-class FScopedAllowExistingChannelIndex
+class FScopedFastForwardChannels
 {
 public:
-	FScopedAllowExistingChannelIndex(FScopedAllowExistingChannelIndex&&) = delete;
-	FScopedAllowExistingChannelIndex(const FScopedAllowExistingChannelIndex&) = delete;
-	FScopedAllowExistingChannelIndex& operator=(const FScopedAllowExistingChannelIndex&) = delete;
-	FScopedAllowExistingChannelIndex& operator=(FScopedAllowExistingChannelIndex&&) = delete;
+	FScopedFastForwardChannels(FScopedFastForwardChannels&&) = delete;
+	FScopedFastForwardChannels(const FScopedFastForwardChannels&) = delete;
+	FScopedFastForwardChannels& operator=(const FScopedFastForwardChannels&) = delete;
+	FScopedFastForwardChannels& operator=(FScopedFastForwardChannels&&) = delete;
 
-	FScopedAllowExistingChannelIndex(UNetConnection* InConnection):
-		Connection(InConnection)
+	FScopedFastForwardChannels(UDemoNetConnection* InConnection, bool bInCaughtUpToLiveStream = true):
+		Connection(InConnection),
+		bCaughtUpToLiveStream(bInCaughtUpToLiveStream)
 	{
 		if (Connection.IsValid())
 		{
-			Connection->SetAllowExistingChannelIndex(true);
-		}	
+			if (Connection->IsRemappingChannelIndices())
+			{
+				Connection->BeginFastForwardChannelRemap();
+			}
+			else
+			{
+				constexpr bool bAllowExistingChannelIndex = true;
+				Connection->SetAllowExistingChannelIndex(bAllowExistingChannelIndex);
+			}
+		}
 	}
 
-	~FScopedAllowExistingChannelIndex()
+	~FScopedFastForwardChannels()
 	{
 		if (Connection.IsValid())
 		{
-			Connection->SetAllowExistingChannelIndex(false);
-		}	
+			if (Connection->IsRemappingChannelIndices())
+			{
+				Connection->EndFastForwardChannelRemap(bCaughtUpToLiveStream);
+			}
+			else
+			{
+				constexpr bool bAllowExistingChannelIndex = false;
+				Connection->SetAllowExistingChannelIndex(bAllowExistingChannelIndex);
+			}
+		}
 	}
 
 private:
-	TWeakObjectPtr<UNetConnection> Connection;
+	TWeakObjectPtr<UDemoNetConnection> Connection;
+	bool bCaughtUpToLiveStream;
 };
 
 class FJumpToLiveReplayTask : public FQueuedReplayTask
@@ -1048,6 +1069,12 @@ bool UDemoNetDriver::InitConnectInternal(FString& Error)
 
 	// Set network version on connection
 	ReplayHelper.SetPlaybackNetworkVersions(ServerConnection);
+
+	// Delta checkpoint loading doesn't support remapping yet, see the note on IgnoredBunchChannels.
+	// Replays recorded before FEngineNetworkCustomVersion::ReplayDormancy fast forward through the IgnoringChannels path instead, which remapping would turn off.
+	const bool bSupportsChannelRemap = !HasDeltaCheckpoints() &&
+		(ServerConnection->GetNetworkCustomVersion(FEngineNetworkCustomVersion::Guid) >= FEngineNetworkCustomVersion::ReplayDormancy);
+	ServerConnection->SetRemapChannelIndices(bGDemoRemapChannelIndices && bSupportsChannelRemap);
 
 	// Create fake control channel
 	CreateInitialClientChannels();
@@ -2577,6 +2604,14 @@ bool UDemoNetDriver::ShouldSkipPlaybackPacket(const FPlaybackPacket& Packet)
 	return false;
 }
 
+static void SetPlaybackPacketTime(UNetConnection* Connection, float TimeSeconds)
+{
+	if (Connection && Connection->IsRemappingChannelIndices())
+	{
+		CastChecked<UDemoNetConnection>(Connection)->SetPlaybackPacketTime(TimeSeconds);
+	}
+}
+
 bool UDemoNetDriver::ConditionallyProcessPlaybackPackets()
 {
 	if (!PlaybackPackets.IsValidIndex(PlaybackPacketIndex))
@@ -2601,6 +2636,7 @@ bool UDemoNetDriver::ConditionallyProcessPlaybackPackets()
 	}
 
 	++PlaybackPacketIndex;
+	SetPlaybackPacketTime(ServerConnection, CurPacket.TimeSeconds);
 	return ProcessPacket(CurPacket);
 }
 
@@ -2618,6 +2654,7 @@ void UDemoNetDriver::ProcessPlaybackPackets(TArrayView<FPlaybackPacket> Packets)
 	{
 		for (const FPlaybackPacket& PlaybackPacket : Packets)
 		{
+			SetPlaybackPacketTime(ServerConnection, PlaybackPacket.TimeSeconds);
 			ProcessPacket(PlaybackPacket);
 		}
 
@@ -3650,6 +3687,8 @@ bool UDemoNetDriver::ProcessFastForwardPackets(TArrayView<FPlaybackPacket> Packe
 
 			if (bCareAboutLevel)
 			{
+				SetPlaybackPacketTime(ServerConnection, Packet.TimeSeconds);
+
 				// If we tried to process the packet, but failed, then the replay will be in a broken state.
 				// ProcessPacket will have called StopDemo.
 				if (!ProcessPacket(Packet.Data.GetData(), Packet.Data.Num()))
@@ -3738,6 +3777,16 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 			return bErrorOccurred;
 		}
 
+		float GetLastReadTime() const
+		{
+			return LastReadTime;
+		}
+
+		float GetLastPacketTime() const
+		{
+			return LastPacketTime;
+		}
+
 		TArray<FPlaybackPacket> Packets;
 
 	private:
@@ -3761,6 +3810,7 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 
 	TArray<TInterval<int32>> DeltaCheckpointPacketIntervals;
 	const bool bDeltaCheckpoint = HasDeltaCheckpoints();
+	bool bStreamReadReachedTarget = true;
 
 	{
 		auto IgnoreReceivedExportGUIDs = Cast<UPackageMapClient>(ServerConnection->PackageMap)->ScopedIgnoreReceivedExportGUIDs();
@@ -3863,6 +3913,16 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 			return false;
 		}
 
+		// Packets the read didn't reach are never replayed for these levels, including any close bunches among them.
+		if (ReadPacketsHelper.GetLastReadTime() < ReadPacketsHelper.GetLastPacketTime())
+		{
+			bStreamReadReachedTarget = false;
+
+			UE_LOGF(LogDemo, Warning, "UDemoNetDriver::FastForwardLevels: Stream read stopped %.3f seconds short of %.3f (AtEnd: %d, IsDataAvailable: %d, Levels: %d)",
+				ReadPacketsHelper.GetLastPacketTime() - ReadPacketsHelper.GetLastReadTime(), ReadPacketsHelper.GetLastPacketTime(),
+				StreamingAr->AtEnd() ? 1 : 0, GetReplayStreamer()->IsDataAvailable() ? 1 : 0, ReplayHelper.LevelsPendingFastForward.Num());
+		}
+
 		if (bDeltaCheckpoint)
 		{
 			const int32 StreamPacketEndIndex = ReadPacketsHelper.Packets.Num() - 1;
@@ -3928,7 +3988,7 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 
 	{
 		TGuardValue<bool> FastForward(bIsFastForwarding, true);
-		FScopedAllowExistingChannelIndex ScopedAllowExistingChannelIndex(ServerConnection);
+		FScopedFastForwardChannels ScopedFastForwardChannels(CastChecked<UDemoNetConnection>(ServerConnection), bStreamReadReachedTarget);
 
 		if (bDeltaCheckpoint)
 		{
@@ -4091,6 +4151,8 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 		SpectatorControllers.Empty(CleanUpSplitscreenConnections(true) + 1);
 		SpectatorController = nullptr;
 
+		const bool bRemapChannelIndices = ServerConnection->IsRemappingChannelIndices();
+
 		ServerConnection->Close();
 		ServerConnection->CleanUp();
 
@@ -4101,6 +4163,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 		FURL ConnectURL;
 		ConnectURL.Map = ReplayHelper.DemoURL.Map;
 		ServerConnection->InitConnection(this, USOCK_Pending, ConnectURL, 1000000);
+		ServerConnection->SetRemapChannelIndices(bRemapChannelIndices);
 
 		GEngine->ForceGarbageCollection(true);
 
@@ -4275,6 +4338,9 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 	// Going to be recreating the splitscreen connections, but keep around the player controller.
 	CleanUpSplitscreenConnections(false);
+
+	const bool bRemapChannelIndices = ServerConnection->IsRemappingChannelIndices();
+
 	ServerConnection->Close();
 	ServerConnection->CleanUp();
 
@@ -4294,6 +4360,8 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 	// Set network version on connection
 	ReplayHelper.SetPlaybackNetworkVersions(ServerConnection);
+
+	ServerConnection->SetRemapChannelIndices(bRemapChannelIndices);
 
 	// Create fake control channel
 	CreateInitialClientChannels();
@@ -4870,6 +4938,15 @@ void UDemoNetConnection::InitConnection( UNetDriver* InDriver, EConnectionState 
 
 	InitSendBuffer();
 
+	StaticChannelIndices.Reset();
+	for (const FChannelDefinition& ChannelDefinition : Driver->ChannelDefinitions)
+	{
+		if (ChannelDefinition.StaticChannelIndex != INDEX_NONE)
+		{
+			StaticChannelIndices.AddUnique(ChannelDefinition.StaticChannelIndex);
+		}
+	}
+
 	// the driver must be a DemoRecording driver (GetDriver makes assumptions to avoid Cast'ing each time)
 	check( InDriver->IsA( UDemoNetDriver::StaticClass() ) );
 }
@@ -5071,14 +5148,359 @@ void UDemoNetConnection::NotifyActorNetGUID(UActorChannel* Channel)
 	}
 }
 
+void UDemoNetConnection::Tick(float DeltaSeconds)
+{
+	{
+		TGuardValue<bool> TickingChannelsGuard(bTickingChannels, true);
+		Super::Tick(DeltaSeconds);
+	}
+
+	CloseSupersededChannels();
+}
+
 void UDemoNetConnection::NotifyActorChannelCleanedUp(UActorChannel* Channel, EChannelCloseReason CloseReason)
 {
+	// A pooled channel could be reused before the deferred close, so a channel that closes some other way must not stay on the list.
+	SupersededChannels.RemoveAllSwap([Channel](const TWeakObjectPtr<UActorChannel>& SupersededChannel)
+	{
+		return SupersededChannel.Get() == Channel;
+	});
+
 	const UDemoNetDriver* const NetDriver = GetDriver();
 
 	if (Channel && NetDriver && NetDriver->HasDeltaCheckpoints())
 	{
 		GetOpenChannelMap().Remove(Channel->ActorNetGUID);
 	}
+}
+
+void UDemoNetConnection::BeginFastForwardChannelRemap()
+{
+	check(IsRemappingChannelIndices() && !bFastForwardingRemappedChannels);
+
+	bFastForwardingRemappedChannels = true;
+	FastForwardRemappedChannelIndices.Reset();
+}
+
+void UDemoNetConnection::EndFastForwardChannelRemap(bool bCaughtUpToLiveStream)
+{
+	check(bFastForwardingRemappedChannels);
+
+	bFastForwardingRemappedChannels = false;
+
+	for (const TPair<int32, FRemappedChannelIndex>& FastForwardPair : FastForwardRemappedChannelIndices.Entries)
+	{
+		if (!IsRemappedChannelLive(FastForwardPair.Value))
+		{
+			continue;
+		}
+
+		if (const FRemappedChannelIndex* LiveEntry = RemappedChannelIndices.Find(FastForwardPair.Key))
+		{
+			if (IsRemappedChannelLive(*LiveEntry))
+			{
+				UE_LOGF(LogNetTraffic, Verbose, "EndFastForwardChannelRemap: Recorded channel index %d is used by both %ls (opened at %.3f) and fast forwarded %ls (opened at %.3f)",
+					FastForwardPair.Key, *LiveEntry->Channel->Describe(), LiveEntry->OpenTimeSeconds, *FastForwardPair.Value.Channel->Describe(), FastForwardPair.Value.OpenTimeSeconds);
+
+				// The channel that was opened last is the one the recording still has open. Entries opened at the same time fall back to whether the fast forward caught up to the live stream.
+				bool bFastForwardIsNewer = bCaughtUpToLiveStream;
+				if (FastForwardPair.Value.OpenTimeSeconds > LiveEntry->OpenTimeSeconds)
+				{
+					bFastForwardIsNewer = true;
+				}
+				else if (FastForwardPair.Value.OpenTimeSeconds < LiveEntry->OpenTimeSeconds)
+				{
+					bFastForwardIsNewer = false;
+				}
+
+				if (!bFastForwardIsNewer)
+				{
+					CloseStaleRemappedChannel(FastForwardPair.Value, FastForwardPair.Key);
+					continue;
+				}
+
+				const FRemappedChannelIndex StaleEntry = *LiveEntry;
+				CloseStaleRemappedChannel(StaleEntry, FastForwardPair.Key);
+			}
+		}
+
+		RemappedChannelIndices.Add(FastForwardPair.Key, FastForwardPair.Value.LocalIndex) = FastForwardPair.Value;
+	}
+
+	FastForwardRemappedChannelIndices.Reset();
+}
+
+UDemoNetConnection::FRemappedChannelIndex& UDemoNetConnection::FRemappedChannelIndexTable::Add(int32 RecordedIndex, int32 LocalIndex)
+{
+	check(LocalIndex > 0);
+
+	Remove(RecordedIndex);
+	RemoveByLocalIndex(LocalIndex);
+
+	if (LocalIndex >= RecordedIndexByLocalIndex.Num())
+	{
+		const int32 OldNum = RecordedIndexByLocalIndex.Num();
+		RecordedIndexByLocalIndex.SetNumUninitialized(LocalIndex + 1);
+		for (int32 Index = OldNum; Index < LocalIndex; ++Index)
+		{
+			RecordedIndexByLocalIndex[Index] = INDEX_NONE;
+		}
+	}
+
+	RecordedIndexByLocalIndex[LocalIndex] = RecordedIndex;
+
+	FRemappedChannelIndex& NewEntry = Entries.Add(RecordedIndex);
+	NewEntry.LocalIndex = LocalIndex;
+	return NewEntry;
+}
+
+bool UDemoNetConnection::FRemappedChannelIndexTable::Remove(int32 RecordedIndex)
+{
+	FRemappedChannelIndex RemovedEntry;
+	if (!Entries.RemoveAndCopyValue(RecordedIndex, RemovedEntry))
+	{
+		return false;
+	}
+
+	if (RecordedIndexByLocalIndex.IsValidIndex(RemovedEntry.LocalIndex) && (RecordedIndexByLocalIndex[RemovedEntry.LocalIndex] == RecordedIndex))
+	{
+		RecordedIndexByLocalIndex[RemovedEntry.LocalIndex] = INDEX_NONE;
+	}
+
+	return true;
+}
+
+void UDemoNetConnection::FRemappedChannelIndexTable::RemoveByLocalIndex(int32 LocalIndex)
+{
+	if (RecordedIndexByLocalIndex.IsValidIndex(LocalIndex) && (RecordedIndexByLocalIndex[LocalIndex] != INDEX_NONE))
+	{
+		Entries.Remove(RecordedIndexByLocalIndex[LocalIndex]);
+		RecordedIndexByLocalIndex[LocalIndex] = INDEX_NONE;
+	}
+}
+
+void UDemoNetConnection::FRemappedChannelIndexTable::Reset()
+{
+	Entries.Reset();
+	RecordedIndexByLocalIndex.Reset();
+}
+
+UDemoNetConnection::FRemappedChannelIndexTable& UDemoNetConnection::GetActiveRemappedChannelIndices()
+{
+	return bFastForwardingRemappedChannels ? FastForwardRemappedChannelIndices : RemappedChannelIndices;
+}
+
+bool UDemoNetConnection::IsRemappedChannelLive(const FRemappedChannelIndex& Entry) const
+{
+	const UChannel* Channel = Entry.Channel.Get();
+	return (Channel != nullptr) && Channels.IsValidIndex(Entry.LocalIndex) && (Channels[Entry.LocalIndex] == Channel);
+}
+
+bool UDemoNetConnection::RemapRecordedChannelIndex(FBitReader& Reader, FInBunch& Bunch, bool bHasPartialCustomExportsFinalBit, bool& bOutDropBunch)
+{
+	FRemappedChannelIndexTable& ActiveRemappedChannelIndices = GetActiveRemappedChannelIndices();
+	const int32 RecordedIndex = Bunch.ChIndex;
+	bool bUnknownChannelName = false;
+
+	if (Bunch.bOpen)
+	{
+		FBitReaderMark Mark(Reader);
+
+		Reader.ReadBit(); // bHasPackageMapExports
+		Reader.ReadBit(); // bHasMustBeMappedGUIDs
+
+		const uint8 bPartial = Reader.ReadBit();
+		uint8 bPartialInitial = 0;
+
+		if (bPartial)
+		{
+			bPartialInitial = Reader.ReadBit();
+			if (bHasPartialCustomExportsFinalBit)
+			{
+				Reader.ReadBit(); // bPartialCustomExportsFinal
+			}
+			Reader.ReadBit(); // bPartialFinal
+		}
+
+		FName ChName;
+		UPackageMap::StaticSerializeName(Reader, ChName);
+
+		Mark.Pop(Reader);
+
+		const FChannelDefinition* ChannelDefinition = Driver->ChannelDefinitionMap.Find(ChName);
+		bUnknownChannelName = (ChannelDefinition == nullptr);
+		const bool bDynamicChannelIndex = (ChannelDefinition != nullptr) && (ChannelDefinition->StaticChannelIndex == INDEX_NONE);
+
+		if (bDynamicChannelIndex && (!bPartial || bPartialInitial))
+		{
+			// The recorder only reuses an index after closing its channel, so an existing entry means that close never reached us.
+			if (const FRemappedChannelIndex* ExistingEntry = ActiveRemappedChannelIndices.Find(RecordedIndex))
+			{
+				const FRemappedChannelIndex StaleEntry = *ExistingEntry;
+				ActiveRemappedChannelIndices.Remove(RecordedIndex);
+				CloseStaleRemappedChannel(StaleEntry, RecordedIndex);
+			}
+
+			const int32 LocalIndex = GetFreeRemappedChannelIndex();
+			if (LocalIndex == INDEX_NONE)
+			{
+				UE_LOGF(LogNetTraffic, Warning, "Unable to find free channel index for recorded channel index %d", RecordedIndex);
+				return false;
+			}
+
+			// Channels are pooled, so an entry left behind by a channel that was closed locally could otherwise match the new channel at this index.
+			RemoveRemappedChannelIndicesUsing(LocalIndex);
+
+			UE_LOGF(LogNetTraffic, Verbose, "Adding remapped channel index %d to %d", RecordedIndex, LocalIndex);
+
+			FRemappedChannelIndex& NewEntry = ActiveRemappedChannelIndices.Add(RecordedIndex, LocalIndex);
+			NewEntry.OpenTimeSeconds = PlaybackPacketTimeSeconds;
+			Bunch.ChIndex = LocalIndex;
+			return true;
+		}
+	}
+
+	if (const FRemappedChannelIndex* Entry = ActiveRemappedChannelIndices.Find(RecordedIndex))
+	{
+		if (IsRemappedChannelLive(*Entry))
+		{
+			Bunch.ChIndex = Entry->LocalIndex;
+		}
+		else
+		{
+			// The local channel was closed without a recorded close, for example because its level was unloaded.
+			ActiveRemappedChannelIndices.Remove(RecordedIndex);
+			bOutDropBunch = true;
+		}
+
+		return true;
+	}
+
+	// Without a remapped entry the recorded index can only be used as is by channels with a static index.
+	// An unknown channel name is not dropped, so the channel type check in ReceivedPacket still rejects it.
+	bOutDropBunch = !bUnknownChannelName && !StaticChannelIndices.Contains(RecordedIndex);
+	return true;
+}
+
+void UDemoNetConnection::NotifyRecordedChannelClosed(int32 RecordedChIndex, int32 LocalChIndex)
+{
+	if (GetActiveRemappedChannelIndices().Remove(RecordedChIndex))
+	{
+		UE_LOGF(LogNetTraffic, Verbose, "Removing remapped channel index %d to %d", RecordedChIndex, LocalChIndex);
+	}
+}
+
+void UDemoNetConnection::NotifyRecordedChannelCreated(int32 RecordedChIndex, int32 LocalChIndex, UChannel& Channel)
+{
+	FRemappedChannelIndex* Entry = GetActiveRemappedChannelIndices().Find(RecordedChIndex);
+	if (Entry && !Entry->Channel.IsValid() && (Entry->LocalIndex == LocalChIndex))
+	{
+		Entry->Channel = &Channel;
+	}
+}
+
+void UDemoNetConnection::CloseStaleRemappedChannel(const FRemappedChannelIndex& Entry, int32 RecordedIndex)
+{
+	if (!IsRemappedChannelLive(Entry))
+	{
+		return;
+	}
+
+	UChannel* Channel = Entry.Channel.Get();
+
+	UE_LOGF(LogNetTraffic, Log, "Closing channel that missed its close for recorded channel index %d: %ls", RecordedIndex, *Channel->Describe());
+
+	// If the actor has reopened on a newer channel, let go of it first so the close neither destroys it nor removes the newer channel's entry.
+	bool bForDestroy = false;
+	if (UActorChannel* ActorChannel = Cast<UActorChannel>(Channel))
+	{
+		const UActorChannel* ActorOwnerChannel = ActorChannel->GetActor() ? FindActorChannelRef(ActorChannel->GetActor()) : nullptr;
+		if (ActorOwnerChannel && (ActorOwnerChannel != ActorChannel))
+		{
+			constexpr bool bKeepReplicators = false;
+			ActorChannel->ReleaseReferences(bKeepReplicators);
+
+			// Parking this channel for its queued bunches would hold up the newer channel for the same actor.
+			bForDestroy = true;
+		}
+	}
+
+	// The recorded close reason is lost. LevelUnloaded keeps net startup actors, which may only have gone dormant, and destroys dynamic ones.
+	Channel->ConditionalCleanUp(bForDestroy, EChannelCloseReason::LevelUnloaded);
+}
+
+void UDemoNetConnection::CloseSupersededActorChannel(UActorChannel& Channel)
+{
+	check(IsRemappingChannelIndices());
+
+	UE_LOGF(LogNetTraffic, Verbose, "Closing channel whose actor reopened on a newer channel: %ls", *Channel.Describe());
+
+	if (AActor* Actor = Channel.GetActor())
+	{
+		RemoveActorChannel(Actor);
+	}
+
+	if (Channel.ChIndex != INDEX_NONE)
+	{
+		RemoveRemappedChannelIndicesUsing(Channel.ChIndex);
+	}
+
+	if (bTickingChannels)
+	{
+		UE_LOGF(LogNetTraffic, Verbose, "Closing the superseded channel after the channel tick: %ls", *Channel.Describe());
+
+		// A broken channel drops what it still has queued, and nothing else can reach the actor through it.
+		Channel.BreakAndReleaseReferences();
+		SupersededChannels.AddUnique(&Channel);
+		return;
+	}
+
+	constexpr bool bKeepReplicators = false;
+	Channel.ReleaseReferences(bKeepReplicators);
+
+	// Parking the channel for its queued bunches would hold up the newer channel for the same actor.
+	constexpr bool bForDestroy = true;
+	Channel.ConditionalCleanUp(bForDestroy, EChannelCloseReason::LevelUnloaded);
+}
+
+void UDemoNetConnection::CloseSupersededChannels()
+{
+	TArray<TWeakObjectPtr<UActorChannel>> ChannelsToClose = MoveTemp(SupersededChannels);
+	SupersededChannels.Reset();
+
+	for (const TWeakObjectPtr<UActorChannel>& WeakChannel : ChannelsToClose)
+	{
+		UActorChannel* Channel = WeakChannel.Get();
+		if (Channel && (Channel->Connection == this) && Channels.IsValidIndex(Channel->ChIndex) && (Channels[Channel->ChIndex] == Channel))
+		{
+			constexpr bool bForDestroy = true;
+			Channel->ConditionalCleanUp(bForDestroy, EChannelCloseReason::LevelUnloaded);
+		}
+	}
+}
+
+void UDemoNetConnection::RemoveRemappedChannelIndicesUsing(int32 LocalIndex)
+{
+	RemappedChannelIndices.RemoveByLocalIndex(LocalIndex);
+	FastForwardRemappedChannelIndices.RemoveByLocalIndex(LocalIndex);
+}
+
+int32 UDemoNetConnection::GetFreeRemappedChannelIndex()
+{
+	// Index 0 is the control channel.
+	const int32 NumIndices = Channels.Num() - 1;
+
+	for (int32 Offset = 0; Offset < NumIndices; ++Offset)
+	{
+		const int32 ChannelIndex = 1 + ((NextFreeRemappedChannelIndex - 1 + Offset) % NumIndices);
+		if ((Channels[ChannelIndex] == nullptr) && !StaticChannelIndices.Contains(ChannelIndex))
+		{
+			NextFreeRemappedChannelIndex = ChannelIndex + 1;
+			return ChannelIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 bool UDemoNetDriver::IsLevelInitializedForActor(const AActor* InActor, const UNetConnection* InConnection) const
