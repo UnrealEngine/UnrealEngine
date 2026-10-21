@@ -5,7 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 
-namespace UE::AgentPluginToolset::Private
+namespace UE::AgentCapability::Private
 {
 	/**
 	 * A parsed capability Markdown file: its name and description frontmatter fields and the Markdown body that follows them.
@@ -29,5 +29,5 @@ namespace UE::AgentPluginToolset::Private
 	 * @param bIncludeBody Whether OutFile includes the Markdown body.
 	 * @return False when the frontmatter block or a supported scalar is malformed.
 	 */
-	AGENTPLUGINTOOLSET_API bool TryParseCapabilityMarkdown(const FString& FileContents, FCapabilityMarkdownFile& OutFile, bool bIncludeBody = true);
+	AGENTCAPABILITY_API bool TryParseCapabilityMarkdown(const FString& FileContents, FCapabilityMarkdownFile& OutFile, bool bIncludeBody = true);
 }

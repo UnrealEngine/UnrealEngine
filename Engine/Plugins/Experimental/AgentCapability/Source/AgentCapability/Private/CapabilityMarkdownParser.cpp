@@ -6,7 +6,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Char.h"
 
-namespace UE::AgentPluginToolset::Private
+namespace UE::AgentCapability::Private
 {
 	constexpr TCHAR FrontmatterDelimiter[] = TEXT("---");
 	constexpr TCHAR FrontmatterTerminator[] = TEXT("...");

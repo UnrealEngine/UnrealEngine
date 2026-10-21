@@ -8,8 +8,6 @@ public class AgentPluginToolsetTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("AgentPluginToolset"), "Private"));
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

@@ -33,6 +33,10 @@
 		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true
+		},
+		{
+			"Name": "AgentCapability",
+			"Enabled": true
 		}
 	]
 }

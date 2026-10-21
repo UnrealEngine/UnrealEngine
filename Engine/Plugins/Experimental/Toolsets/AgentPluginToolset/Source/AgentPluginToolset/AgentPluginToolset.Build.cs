@@ -23,10 +23,10 @@ public class AgentPluginToolset : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AgentCapability",
 				"ApplicationCore",
 				"DesktopPlatform",
 				"InputCore",
-				"Json",
 			}
 		);
 	}
