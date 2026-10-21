@@ -75,6 +75,12 @@ namespace UE
 		int32 MaxSerializedNetExportsPerGroup = 128 * 1024;	// Gameplay tags will be exported into a single large group for replays
 		static FAutoConsoleVariableRef CVarMaxSerializedNetExportsPerGroup(TEXT("net.MaxSerializedNetExportsPerGroup"), MaxSerializedNetExportsPerGroup, TEXT("Maximum number of network exports in each group we would expect to receive in a bunch"));
 
+		int32 AsyncLoadingPriorityForNetGUIDCache = 0;
+		static FAutoConsoleVariableRef CVarAsyncLoadingPriorityForNetGUIDCache(
+			TEXT("net.AsyncLoadingPriorityForNetGUIDCache"),
+			AsyncLoadingPriorityForNetGUIDCache,
+			TEXT("Priority value to async-load packages with when they are required by a NetGUID cache object"));
+
 		static bool ObjectLevelHasFinishedLoading(UObject* Object, UNetDriver* Driver)
 		{
 			if (Object != nullptr && Driver != nullptr && Driver->GetWorld() != nullptr)
@@ -3662,7 +3668,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	});
 
-	LoadPackageAsync(CacheObject.PathName.ToString(), LoadPackageCompleteDelegate);
+	const TAsyncLoadPriority AsyncLoadPriority = static_cast<TAsyncLoadPriority>(UE::Net::AsyncLoadingPriorityForNetGUIDCache);
+	LoadPackageAsync(CacheObject.PathName.ToString(), LoadPackageCompleteDelegate, AsyncLoadPriority);
 }
 
 void FNetGUIDCache::AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
