@@ -45,6 +45,9 @@ public:
 	//////////////////////////////////////////////////
 	// Read operations
 
+	virtual void BeginRead() const override { Session.BeginRead(); }
+	virtual void EndRead() const override { Session.EndRead(); }
+
 	virtual uint64 GetMessageCount() const override { Session.ReadAccessCheck(); return Messages.Num(); }
 	virtual bool ReadMessage(uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
 	virtual void EnumerateMessagesByIndex(uint64 StartIndex, uint64 EndIndex, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
