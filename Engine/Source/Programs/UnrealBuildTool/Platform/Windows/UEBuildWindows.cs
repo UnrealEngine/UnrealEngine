@@ -1324,6 +1324,11 @@ namespace UnrealBuildTool
 			// Disable linking and ignore build outputs if we're using a static analyzer
 			if (Target.StaticAnalyzer != StaticAnalyzer.None)
 			{
+				if (Target.StaticAnalyzer == StaticAnalyzer.ClangTidy)
+				{
+					throw new BuildLogEventException("StaticAnalyzer.ClangTidy is not currently supported for {Platform}.", Platform);
+				}
+
 				Target.bDisableLinking = true;
 				Target.bIgnoreBuildOutputs = true;
 

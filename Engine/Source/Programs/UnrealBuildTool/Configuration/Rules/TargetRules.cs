@@ -271,6 +271,11 @@ namespace UnrealBuildTool
 		/// Use clang for static analysis. This forces the compiler to clang.
 		/// </summary>
 		Clang,
+
+		/// <summary>
+		/// Use clang-tidy for static analysis. This forces the compiler to clang.
+		/// </summary>
+		ClangTidy,
 	}
 
 	/// <summary>
@@ -2384,6 +2389,27 @@ namespace UnrealBuildTool
 		[CommandLine("-StaticAnalyzerMode")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public StaticAnalyzerMode StaticAnalyzerMode { get; set; } = StaticAnalyzerMode.Deep;
+
+		/// <summary>
+		/// The checks passed to clang-tidy's --checks option when using StaticAnalyzer.ClangTidy, in order. They come after the checks from the config file and the module static analyzer checkers, so they can override both.
+		/// </summary>
+		[CommandLine("-StaticAnalyzerClangTidyChecks=", ListSeparator = ',')]
+		public List<string> StaticAnalyzerClangTidyChecks { get; } = [];
+
+		/// <summary>
+		/// The config file passed to clang-tidy's --config-file option when using StaticAnalyzer.ClangTidy.
+		/// Defaults to a .clang-tidy file in the module directory when the module has one.
+		/// Without a config file, the analyzer checks are the ones clang --analyze enables by default.
+		/// </summary>
+		public FileReference? StaticAnalyzerClangTidyConfigFile { get; set; }
+
+		/// <summary>
+		/// Pass --fix to clang-tidy when using StaticAnalyzer.ClangTidy, which applies the suggested fixes to the analyzed files in place.
+		/// Files that are not writable are not fixed. Analysis runs locally and is not cached while this is enabled.
+		/// </summary>
+		[CommandLine("-StaticAnalyzerClangTidyFix")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool StaticAnalyzerClangTidyFix { get; set; } = false;
 
 		/// <summary>
 		/// The level of warnings to print when analyzing using PVS-Studio

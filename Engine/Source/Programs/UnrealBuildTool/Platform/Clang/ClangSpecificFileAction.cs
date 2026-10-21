@@ -60,8 +60,11 @@ namespace UnrealBuildTool
 			string dummyName = "SingleFile.cpp";
 			string uniqueDummyName = filename;
 
+			// clang-tidy actions start with the quoted source file, followed by the response file after --
+			bool isClangTidy = CommandPath.GetFileNameWithoutExtension().EndsWith("clang-tidy", System.StringComparison.OrdinalIgnoreCase);
+			int dummyPathStart = isClangTidy ? 1 : 2;
 			int fileNameIndex = CommandArguments.IndexOf(dummyName, System.StringComparison.Ordinal);
-			string dummyPath = CommandArguments.Substring(2, fileNameIndex + dummyName.Length - 2);
+			string dummyPath = CommandArguments.Substring(dummyPathStart, fileNameIndex + dummyName.Length - dummyPathStart);
 
 			List<string> newRspLines = [];
 
@@ -98,15 +101,26 @@ namespace UnrealBuildTool
 				newRspLines.Add(line);
 			}
 
-			int responseFileEnd = CommandArguments.StartsWith("@\"", System.StringComparison.Ordinal) ? CommandArguments.IndexOf('"', 2) : -1;
-			if (responseFileEnd == -1)
+			string commandArguments;
+			if (isClangTidy)
 			{
-				throw new BuildException("Unable to find response file argument in single file compile command line '{0}'", CommandArguments);
+				// The response file name extends the source name, while the source file argument ends with its closing quote
+				commandArguments = CommandArguments
+					.Replace($"{dummyName}.", $"{uniqueDummyName}.", System.StringComparison.Ordinal)
+					.Replace($"{dummyPath}\"", $"{SourceFile.FullName.Replace('\\', '/')}\"", System.StringComparison.Ordinal);
 			}
-			string responseFileArgument = CommandArguments.Substring(0, responseFileEnd + 1);
+			else
+			{
+				int responseFileEnd = CommandArguments.StartsWith("@\"", System.StringComparison.Ordinal) ? CommandArguments.IndexOf('"', 2) : -1;
+				if (responseFileEnd == -1)
+				{
+					throw new BuildException("Unable to find response file argument in single file compile command line '{0}'", CommandArguments);
+				}
+				commandArguments = CommandArguments.Substring(0, responseFileEnd + 1).Replace(dummyName, uniqueDummyName, System.StringComparison.Ordinal);
+			}
 
 			Action action = new(this);
-			action.CommandArguments = responseFileArgument.Replace(dummyName, uniqueDummyName, System.StringComparison.Ordinal);
+			action.CommandArguments = commandArguments;
 			action.DependencyListFile = null;
 			action.StatusDescription = SourceFile.Name;
 
@@ -122,8 +136,13 @@ namespace UnrealBuildTool
 				action.ProducedItems.Add(preprocessedItem);
 			}
 
-			FileReference responseFile = RootPaths.GetLocalPath(new(action.CommandArguments.Substring(1).Trim('"')));
-			File.WriteAllLines(responseFile.FullName, newRspLines);
+			int responseFileStart = commandArguments.IndexOf("@\"", System.StringComparison.Ordinal);
+			if (responseFileStart != -1)
+			{
+				int responseFilePathEnd = commandArguments.IndexOf('"', responseFileStart + 2);
+				FileReference responseFile = RootPaths.GetLocalPath(new(commandArguments[(responseFileStart + 2)..responseFilePathEnd]));
+				File.WriteAllLines(responseFile.FullName, newRspLines);
+			}
 
 			return action;
 		}

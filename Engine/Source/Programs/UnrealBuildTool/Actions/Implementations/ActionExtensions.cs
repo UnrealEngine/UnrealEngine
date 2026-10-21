@@ -36,6 +36,10 @@ internal static class ActionExtensions
 		writer.WriteValue("bIsClangCompiler", action.bIsClangCompiler);
 		writer.WriteValue("bDeleteProducedItemsOnError", action.bDeleteProducedItemsOnError);
 		writer.WriteValue("bForceWarningsAsError", action.bForceWarningsAsError);
+		if (!String.IsNullOrWhiteSpace(action.FailureOutputPattern))
+		{
+			writer.WriteValue("FailureOutputPattern", action.FailureOutputPattern);
+		}
 		writer.WriteValue("bShouldOutputStatusDescription", action.bShouldOutputStatusDescription);
 		writer.WriteValue("bShouldOutputLog", action.bShouldOutputLog);
 		writer.WriteValue("bProducesImportLibrary", action.bProducesImportLibrary);

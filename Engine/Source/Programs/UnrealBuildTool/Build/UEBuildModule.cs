@@ -363,7 +363,7 @@ namespace UnrealBuildTool
 			// disable AutoRTFM on this function the compiler would spit nails. But it'll happily consume the C-style attribute at that location and do
 			// the right thing, so we use that instead.
 			// Caution: Hard coded constant '1' in this string must be kept in sync with Engine/Source/Runtime/AutoRTFM/Public/AutoRTFM/Constants.h.
-			Debug.Assert(rules.Target.StaticAnalyzer == StaticAnalyzer.None || rules.Target.StaticAnalyzer == StaticAnalyzer.Default || rules.Target.StaticAnalyzer == StaticAnalyzer.PVSStudio);
+			Debug.Assert(rules.Target.StaticAnalyzer == StaticAnalyzer.None || rules.Target.StaticAnalyzer == StaticAnalyzer.Default || rules.Target.StaticAnalyzer == StaticAnalyzer.PVSStudio || rules.Target.StaticAnalyzer == StaticAnalyzer.ClangTidy);
 			bool nonClangSA = rules.Target.StaticAnalyzer != StaticAnalyzer.None && rules.Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && !rules.Target.WindowsPlatform.Compiler.IsClang();
 			// Under AutoRTFM.EnableModuleDefaults the module's .adm file publishes the default instead, which
 			// covers everything the module declares rather than only what it exports.

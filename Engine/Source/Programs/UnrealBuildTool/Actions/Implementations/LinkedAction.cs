@@ -73,6 +73,7 @@ internal class LinkedAction : IExternalAction
 	public bool bIsClangCompiler => Inner.bIsClangCompiler;
 	public bool bDeleteProducedItemsOnError => Inner.bDeleteProducedItemsOnError;
 	public bool bForceWarningsAsError => Inner.bForceWarningsAsError;
+	public string? FailureOutputPattern => Inner.FailureOutputPattern;
 	public bool bShouldOutputStatusDescription => Inner.bShouldOutputStatusDescription;
 	public bool bShouldOutputLog => Inner.bShouldOutputLog;
 	public bool bProducesImportLibrary => Inner.bProducesImportLibrary;

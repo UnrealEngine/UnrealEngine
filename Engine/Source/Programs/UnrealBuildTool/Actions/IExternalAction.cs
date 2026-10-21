@@ -130,6 +130,13 @@ interface IExternalAction
 	bool bForceWarningsAsError { get; }
 
 	/// <summary>
+	/// Regular expression that fails the action when an output line matches it and the exit code would otherwise be zero.
+	/// Used if the command to be run reports some errors without a failing exit code.
+	/// May not work for XGE, SN-DBS, and FASTBuild executors.
+	/// </summary>
+	string? FailureOutputPattern => null;
+
+	/// <summary>
 	/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 	/// but invoke tools without any console output.
 	/// </summary>

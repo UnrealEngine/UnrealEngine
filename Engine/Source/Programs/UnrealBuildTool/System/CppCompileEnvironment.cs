@@ -490,6 +490,16 @@ namespace UnrealBuildTool
 		public HashSet<string> StaticAnalyzerAdditionalCheckers;
 
 		/// <summary>
+		/// The clang-tidy checks passed to --checks, in order. This is only supported for StaticAnalyzer.ClangTidy.
+		/// </summary>
+		public List<string> StaticAnalyzerClangTidyChecks;
+
+		/// <summary>
+		/// The clang-tidy config file passed to --config-file. This is only supported for StaticAnalyzer.ClangTidy.
+		/// </summary>
+		public FileReference? StaticAnalyzerClangTidyConfigFile;
+
+		/// <summary>
 		/// The PVS Studio analysis warnings that should be disabled.
 		/// </summary>
 		public HashSet<string> StaticAnalyzerPVSDisabledErrors;
@@ -902,6 +912,7 @@ namespace UnrealBuildTool
 			StaticAnalyzerCheckers = [];
 			StaticAnalyzerDisabledCheckers = [];
 			StaticAnalyzerAdditionalCheckers = [];
+			StaticAnalyzerClangTidyChecks = [];
 			StaticAnalyzerPVSDisabledErrors = [];
 			FPassPlugins = [];
 			CppCompileWarnings = new CppCompileWarnings();
@@ -945,6 +956,8 @@ namespace UnrealBuildTool
 			StaticAnalyzerCheckers = new(other.StaticAnalyzerCheckers);
 			StaticAnalyzerDisabledCheckers = new(other.StaticAnalyzerDisabledCheckers);
 			StaticAnalyzerAdditionalCheckers = new(other.StaticAnalyzerAdditionalCheckers);
+			StaticAnalyzerClangTidyChecks = [.. other.StaticAnalyzerClangTidyChecks];
+			StaticAnalyzerClangTidyConfigFile = other.StaticAnalyzerClangTidyConfigFile;
 			StaticAnalyzerPVSDisabledErrors = new(other.StaticAnalyzerPVSDisabledErrors);
 			StaticAnalyzerExtensions = other.StaticAnalyzerExtensions;
 			StaticAnalyzerRulesets = new(other.StaticAnalyzerRulesets);

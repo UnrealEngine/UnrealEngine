@@ -295,7 +295,7 @@ namespace UnrealBuildTool
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer == StaticAnalyzer.Default)
+			if (Target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
 				Target.bDisableLinking = true;
 				Target.bIgnoreBuildOutputs = true;

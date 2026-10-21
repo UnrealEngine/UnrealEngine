@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -10,7 +11,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Generate a clang compile_commands file for a target
 	/// </summary>
-	internal sealed class GenerateClangDatabase : IToolMode<GenerateClangDatabase>
+	internal sealed partial class GenerateClangDatabase : IToolMode<GenerateClangDatabase>
 	{
 		public static string Name => "GenerateClangDatabase";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
@@ -49,6 +50,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-OutputDir=")]
 		public string OutputDir = Unreal.RootDirectory.ToString();
+
+		/// <summary>
+		/// Write response file arguments as they are. When disabled, each response file argument is replaced with the contents of the response file, for tools that do not read response files.
+		/// </summary>
+		[CommandLine("-ResponseFiles")]
+		[CommandLine("-NoResponseFiles", Value = "false")]
+		public bool UseResponseFiles = true;
 
 		/// <summary>
 		/// Execute the command
@@ -93,7 +101,7 @@ namespace UnrealBuildTool
 					// Disable PCHs and unity builds for the target
 					targetDescriptor.UseUnityBuild = false;
 					targetDescriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateClangDatabase;
-					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
+					targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-NoRadObj", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
 					// Default the compiler to clang
 					if (!targetDescriptor.AdditionalArguments.Any(x => x.StartsWith("-Compiler=", StringComparison.OrdinalIgnoreCase)))
 					{
@@ -152,12 +160,15 @@ namespace UnrealBuildTool
 							// Create the command
 							StringBuilder commandBuilder = new();
 							string commandPath = action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(action.CommandPath) : action.CommandPath.FullName;
-							commandBuilder.AppendFormat("{0} {1}", commandPath, action.CommandArguments);
+							commandBuilder.AppendFormat("{0} {1}", commandPath, UseResponseFiles ? action.CommandArguments : ExpandResponseFiles(action.CommandArguments, action.WorkingDirectory));
 
 							foreach (string extraArgument in GetExtraPlatformArguments(targetToolChain))
 							{
 								commandBuilder.AppendFormat(" {0}", extraArgument);
 							}
+
+							// Tools that only parse the command, such as clang-tidy, leave -c unused, and the commands can treat warnings as errors
+							commandBuilder.Append(" -Wno-unused-command-line-argument");
 
 							fileToCommand[Tuple.Create(sourceFile.FullName, outputFile.FullName)] = commandBuilder.ToString();
 						}
@@ -189,6 +200,29 @@ namespace UnrealBuildTool
 
 			return 0;
 		}
+
+		/// <summary>
+		/// Replaces each @response file argument with the contents of the response file, including response files referenced from within them.
+		/// </summary>
+		/// <param name="arguments">Command line arguments</param>
+		/// <param name="workingDirectory">Directory that relative response file paths are relative to</param>
+		/// <returns>The arguments without response files</returns>
+		private static string ExpandResponseFiles(string arguments, DirectoryReference workingDirectory)
+		{
+			return ResponseFileArgumentRegex().Replace(arguments, match =>
+			{
+				// The match can also be an @ inside a quoted argument, such as a definition
+				FileReference responseFile = FileReference.Combine(workingDirectory, match.Groups["path"].Value);
+				if (!FileReference.Exists(responseFile))
+				{
+					return match.Value;
+				}
+				return String.Join(' ', FileReference.ReadAllLines(responseFile).Select(line => ExpandResponseFiles(line, workingDirectory)));
+			});
+		}
+
+		[GeneratedRegex("(?<=^|\\s)@(?:\"(?<path>[^\"]+)\"|(?<path>[^\\s\"]+))")]
+		private static partial Regex ResponseFileArgumentRegex();
 
 		private static IEnumerable<string> GetExtraPlatformArguments(UEToolChain targetToolChain)
 		{

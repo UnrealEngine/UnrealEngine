@@ -1224,6 +1224,10 @@ namespace UnrealBuildTool
 						exitCode = 1;
 						processedLogLines = [.. processedLogLines.Select(x => x with { Text = ClangWarningSeverityRegex().Replace(x.Text, "${lead}error") })];
 					}
+					else if (!String.IsNullOrWhiteSpace(action.FailureOutputPattern) && processedLogLines.Any(x => Regex.IsMatch(x.Text, action.FailureOutputPattern)))
+					{
+						exitCode = 1;
+					}
 					else
 					{
 						if (executionType != ProcessExecutionType.Cache)

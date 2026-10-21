@@ -242,6 +242,7 @@ namespace UnrealBuildTool
 		protected StaticAnalyzer StaticAnalyzer = StaticAnalyzer.None;
 		protected StaticAnalyzerMode StaticAnalyzerMode = StaticAnalyzerMode.Deep;
 		protected StaticAnalyzerOutputType StaticAnalyzerOutputType = StaticAnalyzerOutputType.Text;
+		protected bool StaticAnalyzerClangTidyFix = false;
 		protected float CompileActionWeight = 1.0f;
 
 		public ClangToolChain(ClangToolChainOptions inOptions, ILogger inLogger)
@@ -386,6 +387,7 @@ namespace UnrealBuildTool
 			ShowIncludes = Target.bShowIncludes;
 			StaticAnalyzer = Target.StaticAnalyzer;
 			StaticAnalyzerMode = Target.StaticAnalyzerMode;
+			StaticAnalyzerClangTidyFix = Target.StaticAnalyzerClangTidyFix;
 			StaticAnalyzerOutputType = Target.StaticAnalyzerOutputType;
 			CompileActionWeight = Target.ClangCompileActionWeight;
 		}
@@ -510,7 +512,7 @@ namespace UnrealBuildTool
 			&& !compileEnvironment.DisableStaticAnalysis;
 
 		protected bool ShouldSkipCompile(CppCompileEnvironment compileEnvironment) =>
-				StaticAnalyzer == StaticAnalyzer.Default
+				StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy
 			&& compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
 			&& compileEnvironment.DisableStaticAnalysis;
 
@@ -690,7 +692,7 @@ namespace UnrealBuildTool
 		{
 			Arguments.AddRange(CompileEnvironment.Definitions.Select(definition => GetPreprocessorDefinitionArgument(definition)));
 
-			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create && StaticAnalyzer == StaticAnalyzer.Default)
+			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create && StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
 				Arguments.Add(GetPreprocessorDefinitionArgument("__clang_analyzer__"));
 			}
@@ -749,6 +751,11 @@ namespace UnrealBuildTool
 
         protected virtual string GetDepencenciesListFileArgument(FileItem DependencyListFile, CppCompileEnvironment CompileEnvironment)
 		{
+			if (IsTidying(CompileEnvironment))
+			{
+				// clang-tidy strips every argument starting with -M before running the driver, which still translates -Wp,-MD
+				return $"\"-Wp,-MD,{NormalizeCommandLinePath(DependencyListFile, CompileEnvironment.RootPaths)}\"";
+			}
 			return $"-MD -MF\"{NormalizeCommandLinePath(DependencyListFile, CompileEnvironment.RootPaths)}\"";
 		}
 
@@ -1210,6 +1217,10 @@ namespace UnrealBuildTool
 			{
 				GetCompileArguments_Analyze(CompileEnvironment, Arguments);
 			}
+			else if (IsTidying(CompileEnvironment))
+			{
+				GetCompileArguments_Tidy(CompileEnvironment, Arguments);
+			}
 		}
 
 		protected virtual string GetFileNameFromExtension(string AbsolutePath, string Extension)
@@ -1322,7 +1333,7 @@ namespace UnrealBuildTool
 				Arguments.Add("-E"); // Only run the preprocessor
 				Arguments.Add("-fuse-line-directives"); // Use #line in preprocessed output
 			}
-			else if (IsAnalyzing(CompileEnvironment))
+			else if (IsAnalyzing(CompileEnvironment) || IsTidying(CompileEnvironment))
 			{
 				// Clang analysis does not actually create an object, use the dependency list as the response filename
 				outputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(fileName, ".d")));
@@ -1355,8 +1366,13 @@ namespace UnrealBuildTool
 			// Add the output file to the produced item list.
 			CompileAction.ProducedItems.Add(outputFile);
 
-			// Add the source file path to the command-line.
-			Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
+			// clang-tidy takes the source file ahead of the compiler arguments
+			bool isTidying = IsTidying(CompileEnvironment);
+			if (!isTidying)
+			{
+				// Add the source file path to the command-line.
+				Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
+			}
 
 			// Generate the included header dependency list
 			{
@@ -1366,7 +1382,7 @@ namespace UnrealBuildTool
 				CompileAction.ProducedItems.Add(dependencyListFile);
 			}
 
-			if (!IsAnalyzing(CompileEnvironment))
+			if (!IsAnalyzing(CompileEnvironment) && !isTidying)
 			{
 				// Generate the timing info
 				if (CompileEnvironment.PrintTimingInfo)
@@ -1479,7 +1495,7 @@ namespace UnrealBuildTool
 			ClangSpecificFileActionGraphBuilder graphBuilder = new(Logger);
 			Action action = CompileCPPFile(CompileEnvironment, dummyFile, OutputDir, "<Unknown>", graphBuilder, globalArguments, result);
 			action.PrerequisiteItems.RemoveWhere(file => file.Name.Contains(dummyName, StringComparison.Ordinal));
-			action.bCanExecuteRemotely = true;
+			action.bCanExecuteRemotely = !(IsTidying(CompileEnvironment) && StaticAnalyzerClangTidyFix);
 			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.BuildLocallyWithSNDBS;
 			action.Weight = CompileActionWeight;
 
@@ -1578,7 +1594,22 @@ namespace UnrealBuildTool
 			FileItem compilerResponseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
 			string commandArguments = GetResponseFileArgument(compilerResponseFileItem, CompileEnvironment.RootPaths);
 
-			if (MergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
+			bool isTidying = IsTidying(CompileEnvironment);
+			if (isTidying)
+			{
+				List<string> tidyArguments = [];
+				GetClangTidyArguments(CompileEnvironment, SourceFile, tidyArguments);
+				tidyArguments.Add("--");
+				tidyArguments.Add(commandArguments);
+				commandArguments = String.Join(' ', tidyArguments);
+
+				if (CompileEnvironment.StaticAnalyzerClangTidyConfigFile != null)
+				{
+					compileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(CompileEnvironment.StaticAnalyzerClangTidyConfigFile));
+				}
+			}
+
+			if (MergeModules && !isTidying && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
 				commandArguments += $" {MergeModulesAdditionalOptions}";
 				FileItem symFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
@@ -1589,13 +1620,13 @@ namespace UnrealBuildTool
 			compileAction.PrerequisiteItems.Add(compilerResponseFileItem);
 
 			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			compileAction.CommandPath = Info.Clang;
+			compileAction.CommandPath = isTidying ? Info.ClangTidy : Info.Clang;
 			compileAction.CommandVersion = Info.CompilerBuildId != null ? $"{Info.ClangVersionString} {Info.CompilerBuildId}" : Info.ClangVersionString;
 			if (AllowUbaCompression)
 			{
 				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 			}
-			compileAction.CommandDescription = IsPreprocessing(CompileEnvironment) ? "Preprocess" : IsAnalyzing(CompileEnvironment) ? "Analyze" : "Compile";
+			compileAction.CommandDescription = IsPreprocessing(CompileEnvironment) ? "Preprocess" : IsAnalyzing(CompileEnvironment) || isTidying ? "Analyze" : "Compile";
 			UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(CompileEnvironment.Platform);
 			if (archConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
 			{
@@ -1624,7 +1655,23 @@ namespace UnrealBuildTool
 				compileAction.ArtifactMode |= ArtifactMode.AbsolutePath; // Unfortunately we require matching absolute paths for pch to be cached
 			}
 
-			if (IsAnalyzing(CompileEnvironment) && CompileEnvironment.WarningsAsErrors)
+			if (isTidying)
+			{
+				// clang-tidy writes the dependency file even when the action fails, which would leave the failed action up to date
+				compileAction.bDeleteProducedItemsOnError = true;
+
+				// --fix rewrites the source files, which a cache hit or a remote helper would not do to the local files
+				if (StaticAnalyzerClangTidyFix)
+				{
+					compileAction.bCanExecuteRemotely = false;
+					compileAction.ArtifactMode = ArtifactMode.None;
+
+					// clang-tidy reports fixes it cannot write but still exits with 0
+					compileAction.FailureOutputPattern = "^error: unable to overwrite file ";
+				}
+			}
+
+			if ((IsAnalyzing(CompileEnvironment) || isTidying) && CompileEnvironment.WarningsAsErrors)
 			{
 				compileAction.bForceWarningsAsError = true;
 				compileAction.bDeleteProducedItemsOnError = true;

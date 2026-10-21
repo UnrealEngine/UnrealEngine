@@ -123,6 +123,13 @@ internal class Action : IExternalAction
 	public bool bForceWarningsAsError { get; set; } = false;
 
 	/// <summary>
+	/// Regular expression that fails the action when an output line matches it and the exit code would otherwise be zero.
+	/// Used if the command to be run reports some errors without a failing exit code.
+	/// May not work for XGE, SN-DBS, and FASTBuild executors.
+	/// </summary>
+	public string? FailureOutputPattern { get; set; }
+
+	/// <summary>
 	/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 	/// but invoke tools without any console output.
 	/// </summary>
@@ -186,6 +193,7 @@ internal class Action : IExternalAction
 		bIsClangCompiler = inOther.bIsClangCompiler;
 		bDeleteProducedItemsOnError = inOther.bDeleteProducedItemsOnError;
 		bForceWarningsAsError = inOther.bForceWarningsAsError;
+		FailureOutputPattern = inOther.FailureOutputPattern;
 		bShouldOutputStatusDescription = inOther.bShouldOutputStatusDescription;
 		bShouldOutputLog = inOther.bShouldOutputLog;
 		bProducesImportLibrary = inOther.bProducesImportLibrary;
@@ -214,6 +222,7 @@ internal class Action : IExternalAction
 		bIsClangCompiler = reader.ReadBool();
 		bDeleteProducedItemsOnError = reader.ReadBool();
 		bForceWarningsAsError = reader.ReadBool();
+		FailureOutputPattern = reader.ReadString();
 		bShouldOutputStatusDescription = reader.ReadBool();
 		bShouldOutputLog = reader.ReadBool();
 		bProducesImportLibrary = reader.ReadBool();
@@ -269,6 +278,7 @@ internal class Action : IExternalAction
 		writer.WriteBool(bIsClangCompiler);
 		writer.WriteBool(bDeleteProducedItemsOnError);
 		writer.WriteBool(bForceWarningsAsError);
+		writer.WriteString(FailureOutputPattern);
 		writer.WriteBool(bShouldOutputStatusDescription);
 		writer.WriteBool(bShouldOutputLog);
 		writer.WriteBool(bProducesImportLibrary);
@@ -370,6 +380,11 @@ internal class Action : IExternalAction
 		if (Object.TryGetBoolField("bForceWarningsAsError", out bool forceWarningsAsError))
 		{
 			action.bForceWarningsAsError = forceWarningsAsError;
+		}
+
+		if (Object.TryGetStringField("FailureOutputPattern", out string? failureOutputPattern))
+		{
+			action.FailureOutputPattern = failureOutputPattern;
 		}
 
 		if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool shouldOutputStatusDescription))

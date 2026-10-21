@@ -2765,6 +2765,13 @@ namespace UnrealBuildTool
 				result.AutoRTFMRedirectionInstrumentation = target.bAutoRTFMRedirectionInstrumentation;
 			}
 
+			if (target.StaticAnalyzer == StaticAnalyzer.ClangTidy)
+			{
+				FileReference moduleClangTidyConfigFile = FileReference.Combine(ModuleDirectory, ".clang-tidy");
+				result.StaticAnalyzerClangTidyChecks = [.. target.StaticAnalyzerClangTidyChecks];
+				result.StaticAnalyzerClangTidyConfigFile = target.StaticAnalyzerClangTidyConfigFile ?? (FileReference.Exists(moduleClangTidyConfigFile) ? moduleClangTidyConfigFile : null);
+			}
+
 			// If the module overrides the C++ language version, override it on the compile environment
 			if (Rules.CppStandard != null)
 			{
