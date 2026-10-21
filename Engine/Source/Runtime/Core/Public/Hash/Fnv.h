@@ -67,7 +67,7 @@ namespace UE
 
 	/* Version taking a string literal. Use this version to force hashing at compile time. */
 	template<typename HashType, typename CharType, int32 Len>
-	UE_CONSTEVAL HashType HashStringFNV1a(const CharType(&StringLiteral)[Len])
+	consteval HashType HashStringFNV1a(const CharType(&StringLiteral)[Len])
 	{
 		return HashStringFNV1a<HashType>(MakeStringView(StringLiteral, Len - 1));
 	}
@@ -80,7 +80,7 @@ namespace UE
 	}
 
 	template<typename CharType, int32 Len>
-	UE_CONSTEVAL uint32 HashStringFNV1a32(const CharType(&StringLiteral)[Len])
+	consteval uint32 HashStringFNV1a32(const CharType(&StringLiteral)[Len])
 	{
 		return HashStringFNV1a<uint32>(StringLiteral);
 	}
@@ -93,7 +93,7 @@ namespace UE
 	}
 
 	template<typename CharType, int32 Len>
-	UE_CONSTEVAL uint64 HashStringFNV1a64(const CharType(&StringLiteral)[Len])
+	consteval uint64 HashStringFNV1a64(const CharType(&StringLiteral)[Len])
 	{
 		return HashStringFNV1a<uint64>(StringLiteral);
 	}

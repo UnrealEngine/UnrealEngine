@@ -38,7 +38,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	{
 		// return 8 if value was 0
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountLeadingZeros8(Value);
 		}
@@ -53,7 +53,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	static constexpr inline uint32 CountTrailingZeros(uint32 Value)
 	{
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountTrailingZeros(Value);
 		}
@@ -86,7 +86,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	static constexpr inline uint64 FloorLog2_64(uint64 Value)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::FloorLog2_64(Value);
 		}
@@ -99,7 +99,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	static constexpr inline uint64 FloorLog2NonZero_64(uint64 Value)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::FloorLog2NonZero_64(Value);
 		}
@@ -121,7 +121,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	static constexpr inline uint64 CountLeadingZeros64(uint64 Value)
 	{
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountLeadingZeros64(Value);
 		}
@@ -138,7 +138,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	static constexpr inline uint64 CountTrailingZeros64(uint64 Value)
 	{
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountTrailingZeros64(Value);
 		}
@@ -153,7 +153,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 	static constexpr inline uint32 CountLeadingZeros(uint32 Value)
 	{
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountLeadingZeros(Value);
 		}
@@ -168,7 +168,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	[[nodiscard]] static constexpr inline int32 CountBits(uint32 Bits)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountBits(Bits);
 		}
@@ -180,7 +180,7 @@ struct FMicrosoftPlatformMathBase : public TUnrealPlatformMathSSE4Base<FGenericP
 
 	[[nodiscard]] static constexpr inline int32 CountBits64(uint64 Bits)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FGenericPlatformMath::CountBits64(Bits);
 		}

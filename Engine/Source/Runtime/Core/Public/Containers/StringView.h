@@ -33,7 +33,7 @@ namespace UE::Core::Private
 		int32 Count = 0;
 		if (InString)
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				while (*InString++)
 				{

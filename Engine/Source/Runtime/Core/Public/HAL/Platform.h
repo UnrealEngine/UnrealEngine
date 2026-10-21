@@ -829,24 +829,10 @@
     #define UE_SELECT_ANY __attribute__((selectany))
 #endif
 
-/* Macro wrapper for the consteval keyword which isn't yet present on all compilers - constexpr
-   can be used as a workaround but is less strict and so may let some non-consteval code pass */
-#if defined(__cpp_consteval)
-	#define UE_CONSTEVAL consteval
-#else
-	#define UE_CONSTEVAL constexpr
-#endif
-
-/* Macro wrapper for the consteval if statement which isn't yet present on all compilers.
-   Can be used in place of std::is_constant_evaluated() which isn't yet available on all platforms.
-   Clang's static analyzer crashes on `if consteval`, so use the builtin form under analysis. */
-#if defined(__cpp_if_consteval) && !defined(__clang_analyzer__)
-	#define UE_IF_CONSTEVAL if consteval
-	#define UE_IF_NOT_CONSTEVAL if !consteval
-#else
-	#define UE_IF_CONSTEVAL if (__builtin_is_constant_evaluated())
-	#define UE_IF_NOT_CONSTEVAL if (!__builtin_is_constant_evaluated())
-#endif
+/* Deprecated wrappers for the consteval keyword and consteval if statement. Use the C++23 keywords directly. */
+#define UE_CONSTEVAL         UE_DEPRECATED_MACRO(6.0, "UE_CONSTEVAL has been deprecated and should be replaced with consteval.") consteval
+#define UE_IF_CONSTEVAL      UE_DEPRECATED_MACRO(6.0, "UE_IF_CONSTEVAL has been deprecated and should be replaced with if consteval.") if consteval
+#define UE_IF_NOT_CONSTEVAL  UE_DEPRECATED_MACRO(6.0, "UE_IF_NOT_CONSTEVAL has been deprecated and should be replaced with if !consteval.") if !consteval
 
 /* Use before a class data member declaration allow it to be overlapped with other non-static data members or base class subobjects of its class. */
 #if !defined(UE_NO_UNIQUE_ADDRESS) && defined(__has_cpp_attribute)

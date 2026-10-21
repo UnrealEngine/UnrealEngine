@@ -148,7 +148,7 @@ public:
 		const auto GuidView = MakeStringView(InGuidStr);
 		using CharType = typename decltype(GuidView)::ElementType;
 
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			const FGuid Parsed = ParseConstexpr(GuidView);
 			A = Parsed.A;

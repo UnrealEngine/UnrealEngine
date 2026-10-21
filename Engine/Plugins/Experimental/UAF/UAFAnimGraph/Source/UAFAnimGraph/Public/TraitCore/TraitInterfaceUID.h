@@ -38,7 +38,7 @@ namespace UE::UAF
 
 		// Constructs a trait UID from a string literal
 		template<typename CharType, int32 Len>
-		static UE_CONSTEVAL FTraitInterfaceUID MakeUID(const CharType(&InInterfaceName)[Len]) noexcept
+		static consteval FTraitInterfaceUID MakeUID(const CharType(&InInterfaceName)[Len]) noexcept
 		{
 			return FTraitInterfaceUID(UE::HashStringFNV1a<FTraitInterfaceUIDRaw>(MakeStringView(InInterfaceName, Len - 1)), InInterfaceName);
 		}

@@ -1096,7 +1096,7 @@ public:
 		/** Default constructor. */
 		constexpr ForElementType()
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				for (uint8& Byte : InlineData)
 				{

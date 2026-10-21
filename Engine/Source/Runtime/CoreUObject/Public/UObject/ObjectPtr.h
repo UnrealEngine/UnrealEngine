@@ -341,7 +341,7 @@ private:
 	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const FObjectPtr& InPtr) const
 	{
 #if UE_WITH_GC_BARRIER
-		UE_IF_NOT_CONSTEVAL
+		if !consteval
 		{
 			if (UE::GC::GIsIncrementalReachabilityPending && InPtr.IsResolved())
 			{
@@ -353,7 +353,7 @@ private:
 	FORCEINLINE constexpr void ConditionallyMarkAsReachable(const UObject* InObj) const
 	{
 #if UE_WITH_GC_BARRIER
-		UE_IF_NOT_CONSTEVAL
+		if !consteval
 		{
 			if (UE::GC::GIsIncrementalReachabilityPending)
 			{

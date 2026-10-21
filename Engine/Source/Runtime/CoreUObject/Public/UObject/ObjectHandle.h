@@ -124,7 +124,7 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && (USING_THREAD_SANITISER || USING_INSTRUMENTATION)
 		[[nodiscard]] constexpr FObjectHandlePrivate(const FObjectHandlePrivate& Other)
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				Pointer = Other.Pointer;
 			}
@@ -135,7 +135,7 @@ namespace UE::CoreUObject::Private
 		}
 		constexpr FObjectHandlePrivate& operator=(const FObjectHandlePrivate& Other)
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				Pointer = Other.Pointer;
 			}
@@ -229,7 +229,7 @@ namespace UE::CoreUObject::Private
 
 		explicit constexpr FRemoteObjectHandlePrivate(const UObject* Object)
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				// ensure that the handle type is zero so that we can just
 				// copy the pointer in and not need to worry about the
@@ -250,7 +250,7 @@ namespace UE::CoreUObject::Private
 
 		constexpr FRemoteObjectHandlePrivate& operator=(const FRemoteObjectHandlePrivate& Rhs)
 		{
-			UE_IF_CONSTEVAL
+			if consteval
 			{
 				// the remote heap doesn't exist at compile time so we can always
 				// just copy the payload
@@ -512,7 +512,7 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE 
 	inline constexpr FObjectHandle MakeObjectHandle(UObject* Object)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return FObjectHandle(Object);
 		}

@@ -405,7 +405,7 @@ class FFieldVariant
 
 	constexpr void ConditionallyMarkAsReachable()
 	{
-		UE_IF_NOT_CONSTEVAL
+		if !consteval
 		{
 			if (IsUObject() && ToUObjectUnsafe() && UE::GC::GIsIncrementalReachabilityPending)
 			{

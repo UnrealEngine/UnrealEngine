@@ -1833,7 +1833,7 @@ private:
 	template <typename CharType>
 	UE_REWRITE static constexpr uint32 ParseNumber(const CharType* Literal, int32 Len)
 	{
-		UE_IF_CONSTEVAL
+		if consteval
 		{
 			return UE::Core::Private::ParseNumberFromName(Literal, Len);
 		}

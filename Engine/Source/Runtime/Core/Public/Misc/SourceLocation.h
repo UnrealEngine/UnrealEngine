@@ -25,7 +25,7 @@ namespace UE
 	#else // __cpp_lib_source_location
 		struct FSourceLocationImpl
 		{
-			static UE_CONSTEVAL FSourceLocationImpl current(
+			static consteval FSourceLocationImpl current(
 				const uint_least32_t InLine = __builtin_LINE(),
 				const uint_least32_t InColumn = __builtin_COLUMN(),
 				const char* const InFile = __builtin_FILE(),
@@ -68,7 +68,7 @@ namespace UE
 	#endif // __cpp_lib_source_location
 #else // UE_INCLUDE_SOURCE_LOCATION
 		struct FSourceLocationImpl{
-			static UE_CONSTEVAL FSourceLocationImpl current() noexcept
+			static consteval FSourceLocationImpl current() noexcept
 			{
 				return {};
 			}
@@ -104,7 +104,7 @@ namespace UE
 		 *    UE_LOGF("My caller is %ls", *UE::SourceLocation::Full(Location).ToString());
 		 * }
 		 */
-		static UE_CONSTEVAL FSourceLocation Current(FSourceLocationImpl Impl = FSourceLocationImpl::current()) noexcept
+		static consteval FSourceLocation Current(FSourceLocationImpl Impl = FSourceLocationImpl::current()) noexcept
 		{
 			return FSourceLocation(MoveTemp(Impl));
 		}

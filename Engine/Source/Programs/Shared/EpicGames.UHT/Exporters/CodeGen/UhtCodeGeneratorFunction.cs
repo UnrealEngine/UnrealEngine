@@ -60,7 +60,7 @@ static class UhtCodeGeneratorFunction
 						&& functionObj.FunctionExportFlags.HasAllFlags(UhtFunctionExportFlags.CustomThunk))
 					{
 						// Add an accessor for the probably-private static member function ptr in the static struct which can be declared as a friend
-						builder.Append($"\tUE_CONSTEVAL static FNativeFuncPtr GetCustomThunk_{functionObj.SourceName}()\r\n")
+						builder.Append($"\tconsteval static FNativeFuncPtr GetCustomThunk_{functionObj.SourceName}()\r\n")
 							.Append("\t{\r\n")
 							.Append($"\t\treturn &{(functionObj.Outer as UhtClass)!.SelfOrNativeInterface.FullyQualifiedSourceName}::exec{functionObj.SourceName};\r\n")
 							.Append("\t}\r\n");
