@@ -98,8 +98,6 @@ void FUObjectItem::CreateStatID() const
 	{
 		delete[] StoragePtr;
 	}
-
-	StatID = TStatId(StatIDStringStorage);
 #endif
 }
 #endif

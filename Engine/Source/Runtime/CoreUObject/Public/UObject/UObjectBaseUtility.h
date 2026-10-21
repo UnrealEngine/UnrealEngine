@@ -794,6 +794,17 @@ public:
 	/*******
 	 * Stats
 	 *******/
+#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+	inline void ResetStatID()
+	{
+#if STATS
+		GUObjectArray.IndexToObject(InternalIndex)->StatID = TStatId();
+#endif
+#if ENABLE_STATNAMEDEVENTS_UOBJECT
+		GUObjectArray.IndexToObject(InternalIndex)->StatIDStringStorage = nullptr;
+#endif
+	}
+#endif
 	/**
 	  * Returns the stat ID of the object, used for profiling. This will create a stat ID if needed.
 	  *
@@ -821,12 +832,12 @@ public:
 				Result = TStatId(); // not doing stats at the moment, or ever
 			}
 #elif ENABLE_STATNAMEDEVENTS_UOBJECT
-			const TStatId& StatID = GUObjectArray.IndexToObject(InternalIndex)->StatID;
-			if (!StatID.IsValidStat() && (bForDeferredUse || GCycleStatsShouldEmitNamedEvents))
+			const FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
+			if (!ObjectItem->StatIDStringStorage && (bForDeferredUse || GCycleStatsShouldEmitNamedEvents))
 			{
 				CreateStatID();
 			}
-			Result = StatID;
+			Result = TStatId(ObjectItem->StatIDStringStorage);
 #else
 			Result = TStatId(); // not doing stats at the moment, or ever
 #endif // STATS

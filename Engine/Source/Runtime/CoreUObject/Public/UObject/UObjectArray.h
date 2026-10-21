@@ -90,14 +90,15 @@ public:
 	// UObject Owner Cluster Index
 	int32 ClusterRootIndex;
 
-#if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
+#if STATS
 	/** Stat id of this object, 0 if nobody asked for it yet */
 	mutable TStatId StatID;
+#endif
 
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
+	/** Named event string of this object, null if nobody asked for it yet. Without STATS this is also the object's TStatId. */
 	mutable PROFILER_CHAR* StatIDStringStorage;
 #endif
-#endif // STATS || ENABLE_STATNAMEDEVENTS
 
 	FUObjectItem()
 		: FlagsAndRefCount(0)
