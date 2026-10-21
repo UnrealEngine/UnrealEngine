@@ -39,7 +39,7 @@ easeout_impl_internal<epic_internal> := class<epic_internal>:
         Target := Animation
         EaseInWindow := EaseInWindow
         EaseOutWindow := EaseOutWindow
-    Cancelable := SkeletalAnimationInterface.SkeletalAnimation.AddModifier(EasingModifier, 0)
+    Cancelable := SkeletalAnimationInterface.SkeletalAnimation.AddModifier(EasingModifier)
 
     # Subscribe to ease out when animation is nearly done
     if(PreFinishEvent := Animation.PreFinishEvent[EaseOutWindow.Duration + EaseOutWindow.Offset]):

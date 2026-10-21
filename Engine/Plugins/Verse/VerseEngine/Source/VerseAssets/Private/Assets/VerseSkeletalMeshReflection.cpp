@@ -17,7 +17,6 @@
 #include "Animation/Skeleton.h"
 #include "Engine/AssetUserData.h"
 #include "UObject/SoftObjectPath.h"
-#include "VerseVM/VVMNativeRational.h"
 #include "VerseAssetReflection.h"
 #include "VerseAssetsModule.h"
 
@@ -208,8 +207,7 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 				}
 
 				const FStructProperty* AnimProp = CastField<FStructProperty>(ElemProp->Struct->FindPropertyByName(TEXT("AnimationAsset")));
-				const FStructProperty* PosProp  = CastField<FStructProperty>(ElemProp->Struct->FindPropertyByName(TEXT("Position")));
-				if (AnimProp == nullptr || PosProp == nullptr)
+				if (AnimProp == nullptr)
 				{
 					break;
 				}
@@ -243,15 +241,8 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 						continue;
 					}
 
-					const FVerseRational* Position = PosProp->ContainerPtrToValuePtr<FVerseRational>(ElemPtr);
-					const int64 Num = Position ? Position->Numerator : 0;
-					const int64 Den = Position ? Position->Denominator : 1;
-					const uLang::CUTF8String PositionStr = (Den == 1)
-						? uLang::CUTF8String("%lld", Num)
-						: uLang::CUTF8String("%lld/%lld", Num, Den);
-
 					ModifierAddLines.Add(uLang::CUTF8String(
-						"SkeletalAnimation.AddModifier(%s{}, %s)", *AnimDecl, *PositionStr));
+						"SkeletalAnimation.AddModifier(%s{})", *AnimDecl));
 				}
 				break;
 			}

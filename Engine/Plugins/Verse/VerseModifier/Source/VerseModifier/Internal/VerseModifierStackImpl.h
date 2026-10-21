@@ -48,11 +48,6 @@ struct FVerseModifierStackEntry
 	UE_API void OverrideModifierForNetworking() const;
 	UE_API static TOptional<TInterfaceInstance<verse::modifier>> OverrideModifierForNetworking(TInterfaceInstance<verse::modifier> InModifier, UObject* InOuter);
 
-	const FVerseRational& GetPosition() const
-	{
-		return Entry->Position;
-	}
-
 	TInterfaceInstance<verse::cancelable> GetCancelable() const
 	{
 		return Entry.Get();

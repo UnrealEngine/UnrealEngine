@@ -36,7 +36,6 @@ class modifier_stack_entry : public UObject
 	// Verse properties
 	TVal<TInterfaceInstance<verse::modifier>> Modifier{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
 	TVal<TNonNullPtr<verse::modifier_stack>> Stack{EDefaultConstructNonNullPtr::UnsafeDoNotUse};
-	TVal<FVerseRational> Position;
 
 	// Verse functions
 	UE_API TInterfaceInstance<verse::modifier> GetModifier(FVerseValue const& Type); // const;

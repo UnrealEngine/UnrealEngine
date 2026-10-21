@@ -8,9 +8,9 @@
 namespace verse
 {
 
-TInterfaceInstance<cancelable> FModifierStackTestUtils::AddModifier(TNonNullPtr<modifier_stack> InStack, TInterfaceInstance<modifier> InModifier, FVerseRational InPosition)
+TInterfaceInstance<cancelable> FModifierStackTestUtils::AddModifier(TNonNullPtr<modifier_stack> InStack, TInterfaceInstance<modifier> InModifier)
 {
-	return InStack->AddModifierInternal(InModifier, InPosition);
+	return InStack->AddModifierInternal(InModifier);
 }
 
 void FModifierStackTestUtils::CancelModifier(TInterfaceInstance<cancelable> InCancelable)

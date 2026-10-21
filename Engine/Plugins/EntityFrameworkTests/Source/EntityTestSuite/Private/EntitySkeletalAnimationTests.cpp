@@ -183,7 +183,7 @@ void FSkeletalAnimation_Basic::Define()
 			FlushAsyncLoading();
 			TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(ServerEntity.MeshComponent);
 			auto ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
-			Animation->Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, Animation, FVerseRational());
+			Animation->Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, Animation);
 			return Animation;
 		};
 
@@ -288,7 +288,7 @@ verse::test_skeletal_animation* ServerAddAnimationToMesh(FServerAddAnimationToMe
 	}
 	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(ServerEntity.MeshComponent);
 	auto ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
-	Animation->Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, Animation, FVerseRational());
+	Animation->Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, Animation);
 	return Animation;
 }
 
@@ -626,7 +626,7 @@ verse::easing_modifier* ServerAddEasingModifier(verse::test_skeletal_animation*&
 
 	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(ServerEntity.MeshComponent);
 	auto ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
-	TInterfaceInstance<verse::cancelable> Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, EasingModifier, FVerseRational());
+	TInterfaceInstance<verse::cancelable> Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, EasingModifier);
 	if (OutCancelable)
 	{
 		*OutCancelable = Cancelable;

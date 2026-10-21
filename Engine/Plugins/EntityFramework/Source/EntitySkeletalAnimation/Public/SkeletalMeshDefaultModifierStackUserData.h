@@ -6,7 +6,6 @@
 #include "Engine/AssetUserData.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/SoftObjectPath.h"
-#include "VerseVM/VVMNativeRational.h"
 
 #include "SkeletalMeshDefaultModifierStackUserData.generated.h"
 
@@ -30,9 +29,6 @@ struct FSkeletalMeshDefaultModifierDesc
 	// class through this path (FindVerseAssetDecl); the class itself is not addressable there.
 	UPROPERTY()
 	FSoftObjectPath AnimationAsset;
-
-	UPROPERTY()
-	FVerseRational Position;
 };
 
 /**
@@ -48,7 +44,7 @@ class USkeletalMeshDefaultModifierStackUserData : public UAssetUserData
 	GENERATED_BODY()
 
 public:
-	/** On-disk source of truth: one descriptor per authored default modifier. */
+	/** On-disk source of truth: one descriptor per authored default modifier, in stack order. */
 	UPROPERTY()
 	TArray<FSkeletalMeshDefaultModifierDesc> PersistedModifiers;
 

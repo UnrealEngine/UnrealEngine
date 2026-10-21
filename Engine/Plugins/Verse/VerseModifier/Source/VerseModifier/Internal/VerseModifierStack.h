@@ -8,7 +8,6 @@
 
 #define UE_API VERSEMODIFIER_API
 
-struct FVerseRational;
 class USkeletalMeshDefaultModifierStackUserData;
 struct FMeshEntityComponentImpl_Skinned;
 
@@ -88,13 +87,12 @@ protected:
 
 private:
 	// Verse functions
-	UE_API TInterfaceInstance<cancelable> AddModifierInternal(TInterfaceInstance<verse::modifier> Modifier, FVerseRational Position); // const;
+	UE_API TInterfaceInstance<cancelable> AddModifierInternal(TInterfaceInstance<verse::modifier> Modifier); // const;
+	UE_API TInterfaceInstance<cancelable> AddModifierToStart(TInterfaceInstance<verse::modifier> Modifier); // const;
 	UE_API void RemoveEntryInternal(TNonNullPtr<modifier_stack_entry> EntryToRemove); // const;
 	UE_API void OnRep_Entries();
 
 	// Verse fields
-	TPtr<FVerseRational> FirstPosition;
-	TPtr<FVerseRational> LastPosition;
 	TPtr<TArray<TNonNullPtr<modifier_stack_entry>>> Entries;
 
 private:
@@ -117,16 +115,15 @@ private:
 	// @return whether the stack impl should be informed of a change
 	bool NotifyEntryRemoved(TNonNullPtr<verse::modifier_stack_entry> InEntry, ENotifyChanged InNotifyModifiersChanged);
 
-	// Construct a modifier of the given class (outered to this stack) and add it at the given position.
+	// Create an entry for Modifier and insert it at InsertIndex in the stack, or at the end if InsertIndex is INDEX_NONE
+	TInterfaceInstance<cancelable> AddModifierAtIndex(TInterfaceInstance<verse::modifier> Modifier, int32 InsertIndex);
+
+	// Construct a modifier of the given class (outered to this stack) and add it to the end of the stack.
 	//
 	// NOT a general-purpose way to add modifiers, do not reuse this! It exists solely for the
 	// temporary skeletal-mesh default-modifier seeding bridge, which rebuilds a stack from persisted
 	// descriptor data. Expected to be made editor-only once virtual_class removes the runtime seeding bridge.
-	UE_API void AddModifierByClass(UClass* ModifierClass, FVerseRational const& Position);
-
-private:
-	void CheckSorted() const;
-	static bool RationalLessThan(const FVerseRational& A, const FVerseRational& B);
+	UE_API void AddModifierByClass(UClass* ModifierClass);
 };
 
 }

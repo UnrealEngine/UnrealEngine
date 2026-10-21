@@ -86,7 +86,6 @@ void USkeletalMeshDefaultModifierStackUserData::ReadFromStack()
 
 		FSkeletalMeshDefaultModifierDesc Desc;
 		Desc.ModifierClass = FSoftClassPath(ModifierObject->GetClass());
-		Desc.Position = Entry->GetPosition();
 
 		if (const verse::skeletal_animation* SkelAnim = Cast<verse::skeletal_animation>(ModifierObject))
 		{
@@ -121,7 +120,7 @@ bool USkeletalMeshDefaultModifierStackUserData::WriteToStack(verse::modifier_sta
 
 	for (int32 Index = 0; Index < PersistedModifiers.Num(); ++Index)
 	{
-		TargetStack->AddModifierByClass(ResolvedClasses[Index], PersistedModifiers[Index].Position);
+		TargetStack->AddModifierByClass(ResolvedClasses[Index]);
 	}
 	return true;
 }
