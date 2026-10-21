@@ -59,8 +59,16 @@ public:
 		HttpServerModule->StartAllListeners();
 	}
 
+	FSocket* ConnectTestClient();
+
 	~FLocalHttpServerFixture()
 	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		for (FSocket* ClientSocket : ClientSockets)
+		{
+			SocketSubsystem->DestroySocket(ClientSocket);
+		}
+
 		while (HasOngoingRequest())
 		{
 			HttpServerModule->Tick(TickFrequency);
@@ -79,6 +87,7 @@ public:
 	FHttpRouteHandle HttpRouteHandle;
 	FHttpServerModule* HttpServerModule = nullptr;
 	uint32 LocalHttpServerPort = 9000;
+	TArray<FSocket*> ClientSockets;
 };
 
 namespace SseTestHelpers
@@ -184,6 +193,16 @@ namespace SseTestHelpers
 		}
 		return false;
 	}
+}
+
+FSocket* FLocalHttpServerFixture::ConnectTestClient()
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = SseTestHelpers::ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ClientSockets.Add(ClientSocket);
+	return ClientSocket;
 }
 
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server preserves request header field lines", HTTP_TAG)
@@ -470,11 +489,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE open emits head
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_open HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -509,11 +524,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE mid-stream fram
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_mid HTTP/1.1\r\nHost: localhost\r\n\r\n"));
 
@@ -564,11 +575,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame clo
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_final HTTP/1.1\r\nHost: localhost\r\n\r\n"));
 
@@ -619,11 +626,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-inv
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_full HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -726,11 +729,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronou
 				return true;
 			}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_reentry_during_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -778,11 +777,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response uses c
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_chunked HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -873,11 +868,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response on HTT
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	// HTTP/1.0 + `Connection: Keep-Alive` is the load-bearing combination: pre-fix, `ResolveKeepAlive`
 	// would have set `bKeepAlive=true` and the server would have held the socket for 15s after a
@@ -961,11 +952,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue com
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_empty_complete HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -1010,11 +997,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on 
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	// HTTP/1.0 request: even if the client asked for Keep-Alive, the close-delimited streaming
 	// framing forces `Connection: close` on the response and matching teardown after EOF.
@@ -1077,11 +1060,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on 
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /queue_http10_empty HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
 
@@ -1124,11 +1103,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server streaming queue on 
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /queue_http11_multi HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -1197,11 +1172,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE single terminal
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_single_terminal HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -1245,11 +1216,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response honors
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	// Client explicitly asks for close.
 	SendRequest(ClientSocket, TEXT("GET /sse_client_close HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
@@ -1307,11 +1274,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unary response hono
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /unary_client_close HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
 
@@ -1351,11 +1314,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unary response on H
 			return true;
 		}));
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /unary_http10 HTTP/1.0\r\nHost: localhost\r\nConnection: Keep-Alive\r\n\r\n"));
 
@@ -1427,11 +1386,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps connection al
 		}));
 	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(UnaryHandle); };
 
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	REQUIRE(SocketSubsystem != nullptr);
-	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
-	REQUIRE(ClientSocket != nullptr);
-	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+	FSocket* ClientSocket = ConnectTestClient();
 
 	SendRequest(ClientSocket, TEXT("GET /sse_pipeline_stream HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
 
@@ -1479,6 +1434,305 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps connection al
 	// Follow-up requested close, so the server must tear down after it.
 	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
 	CHECK(bSocketClosed);
+}
+
+namespace ConnectionTimeoutTestHelpers
+{
+	static const TCHAR* const KeepAliveRequestText = TEXT("GET /keep_alive_timeout_frame HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+	// The token outlives each request on a keep-alive connection, and only its expiry tells a timeout close apart from an earlier close for another reason.
+	static FHttpRequestHandler MakeKeepAliveHandler(const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>>& CapturedLiveness)
+	{
+		return FHttpRequestHandler::CreateLambda([CapturedLiveness](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+		{
+			if (Request.ConnectionLiveness.IsSet())
+			{
+				*CapturedLiveness = Request.ConnectionLiveness.GetValue();
+			}
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("keep-alive-body")), TEXT("text/plain")));
+			return true;
+		});
+	}
+
+	// Returns the keep-alive timeout the server advertised on the first response, or 0 if the request was not served or the response had no keep-alive timeout.
+	static float ServeFirstKeepAliveRequest(FHttpServerModule* Module, float TickFrequency, FSocket* ClientSocket)
+	{
+		using namespace SseTestHelpers;
+
+		SendRequest(ClientSocket, KeepAliveRequestText);
+
+		FString Output;
+		TickUntil(Module, TickFrequency, 600, [&]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.Contains(TEXT("keep-alive-body"));
+		});
+
+		const TCHAR* const KeepAliveTimeoutField = TEXT("keep-alive: timeout=");
+		const int32 KeepAliveTimeoutIndex = Output.Find(KeepAliveTimeoutField);
+		if (!Output.Contains(TEXT("keep-alive-body")) || KeepAliveTimeoutIndex == INDEX_NONE)
+		{
+			return 0.0f;
+		}
+		return FCString::Atof(*Output.Mid(KeepAliveTimeoutIndex + FCString::Strlen(KeepAliveTimeoutField)));
+	}
+
+	// A peek fails on both end-of-file and reset, while an open idle socket answers `SE_EWOULDBLOCK`.
+	static bool HasServerClosed(FSocket* ClientSocket)
+	{
+		uint8 PeekedByte = 0;
+		int32 PeekedBytesRead = 0;
+		return !ClientSocket->Recv(&PeekedByte, 1, PeekedBytesRead, ESocketReceiveFlags::Peek);
+	}
+
+	static const TCHAR* const StreamRequestText = TEXT("GET /stream_timeout_frame HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+	// Windows accepts two non-blocking loopback sends of this size whole and stalls on the third; elsewhere the first send already stalls.
+	static constexpr int32 StreamChunkSize = 16 * 1024 * 1024;
+	static constexpr int32 StreamChunkCount = 3;
+
+	struct FStreamingBody
+	{
+		TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+		TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+	};
+
+	static FHttpRequestHandler MakeStreamHandler(const FStreamingBody& StreamingBody)
+	{
+		return FHttpRequestHandler::CreateLambda([StreamingBody](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+		{
+			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Content-Type"), { TEXT("text/plain") });
+			Response->StreamingBodyQueue = StreamingBody.Queue;
+			Response->StreamingBodyComplete = StreamingBody.StreamingBodyComplete;
+			OnComplete(MoveTemp(Response));
+			return true;
+		});
+	}
+
+	// One chunk for each tick, because the writer makes a single send for each tick and the stall needs separate sends.
+	static void StallStreamInWriting(FHttpServerModule* Module, float TickFrequency, FSocket* ClientSocket, const FStreamingBody& StreamingBody)
+	{
+		using namespace SseTestHelpers;
+
+		const auto EnqueueChunk = [&StreamingBody]()
+		{
+			TArray<uint8> Chunk;
+			Chunk.SetNumUninitialized(StreamChunkSize);
+			FMemory::Memset(Chunk.GetData(), 'd', StreamChunkSize);
+			StreamingBody.Queue->Enqueue(MoveTemp(Chunk));
+		};
+
+		// Waits for the first chunk to reach the client without reading it, so the next chunk cannot join the same send.
+		SendRequest(ClientSocket, StreamRequestText);
+		EnqueueChunk();
+		uint32 PendingDataSize = 0;
+		TickUntil(Module, TickFrequency, 600, [&]() { return ClientSocket->HasPendingData(PendingDataSize); });
+		REQUIRE(PendingDataSize > 0);
+
+		for (int32 Index = 1; Index < StreamChunkCount; ++Index)
+		{
+			EnqueueChunk();
+			Module->Tick(TickFrequency);
+		}
+
+		// The writer holds its idle clock at zero until the producer completes, so only now can the write timeout run.
+		*StreamingBody.StreamingBodyComplete = true;
+		Module->Tick(TickFrequency);
+	}
+
+	// Reads until the socket goes quiet or the server closes it; returns true on a close, after the server's queued bytes drained.
+	static bool DrainUntilIdleOrClosed(FSocket* ClientSocket, int64& OutBytesRead)
+	{
+		TArray<uint8> Buffer;
+		Buffer.SetNumUninitialized(64 * 1024);
+		while (ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(100)))
+		{
+			int32 BytesRead = 0;
+			if (!ClientSocket->Recv(Buffer.GetData(), Buffer.Num(), BytesRead))
+			{
+				return true;
+			}
+			OutBytesRead += BytesRead;
+		}
+		return false;
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes an idle keep-alive connection in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	// The first idle tick only starts the readable-socket clock, so the long frame must come second.
+	HttpServerModule->Tick(TickFrequency);
+	REQUIRE(Liveness->IsValid());
+	HttpServerModule->Tick(KeepAliveTimeout);
+	CHECK(!Liveness->IsValid());
+
+	// A connection kept past this frame is one a client can still write a request into, which the next tick then discards with a reset.
+	ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(100));
+	CHECK(HasServerClosed(ClientSocket));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server serves a keep-alive request that arrives in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	HttpServerModule->Tick(TickFrequency);
+
+	// Sent before the long frame, so a timeout charged before the read would close the connection with this request unread.
+	SendRequest(ClientSocket, KeepAliveRequestText);
+	HttpServerModule->Tick(KeepAliveTimeout);
+
+	FString Output;
+	bool bServerClosed = false;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		bServerClosed = HasServerClosed(ClientSocket);
+		return Output.Contains(TEXT("keep-alive-body")) || bServerClosed;
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("keep-alive-body")));
+	CHECK(!bServerClosed);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled request read in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	// The advertised keep-alive timeout is the longest connection timeout, so a frame this long expires the read timeout too.
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	// Incomplete headers leave the connection in `Reading` once a tick consumes them.
+	SendRequest(ClientSocket, TEXT("GET /keep_alive_timeout_frame HTTP/1.1\r\nHost: loc"));
+	HttpServerModule->Tick(TickFrequency);
+	REQUIRE(Liveness->IsValid());
+	HttpServerModule->Tick(KeepAliveTimeout);
+	CHECK(!Liveness->IsValid());
+
+	// A connection kept past this frame is one a client can still write the rest of its request into, which the next tick then discards with a reset.
+	ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(100));
+	CHECK(HasServerClosed(ClientSocket));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server reads request bytes that arrive in the frame its read timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	// Nagle holds the rest of the request until the server acknowledges the first part, and a delayed acknowledgement on Linux postpones that past the long frame.
+	REQUIRE(ClientSocket->SetNoDelay(true));
+
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	SendRequest(ClientSocket, TEXT("GET /keep_alive_timeout_frame HTTP/1.1\r\nHost: loc"));
+	HttpServerModule->Tick(TickFrequency);
+
+	// Sent before the long frame, so a timeout charged before the read would close the connection with the rest of this request unread.
+	SendRequest(ClientSocket, TEXT("alhost\r\n\r\n"));
+	HttpServerModule->Tick(KeepAliveTimeout);
+
+	FString Output;
+	bool bServerClosed = false;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		bServerClosed = HasServerClosed(ClientSocket);
+		return Output.Contains(TEXT("keep-alive-body")) || bServerClosed;
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("keep-alive-body")));
+	CHECK(!bServerClosed);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled response write in the frame its timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const FStreamingBody StreamingBody;
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+	const FHttpRouteHandle StreamHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(StreamHandle); };
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	// The advertised keep-alive timeout is the longest connection timeout, so a frame this long expires the write timeout too.
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	StallStreamInWriting(HttpServerModule, TickFrequency, ClientSocket, StreamingBody);
+	REQUIRE(Liveness->IsValid());
+	HttpServerModule->Tick(KeepAliveTimeout);
+	CHECK(!Liveness->IsValid());
+
+	// A connection kept past this frame is one whose client can still drain it, after which the next tick discards the write it made room for.
+	int64 BytesRead = 0;
+	CHECK(DrainUntilIdleOrClosed(ClientSocket, BytesRead));
+	CHECK(BytesRead < StreamChunkCount * StreamChunkSize);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response bytes that drain in the frame its write timeout expires", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const FStreamingBody StreamingBody;
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+	const FHttpRouteHandle StreamHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(StreamHandle); };
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+
+	StallStreamInWriting(HttpServerModule, TickFrequency, ClientSocket, StreamingBody);
+
+	// Drained before the long frame, so a timeout charged before the write would close the connection although the socket has room again.
+	int64 BytesReadBeforeFrame = 0;
+	REQUIRE(!DrainUntilIdleOrClosed(ClientSocket, BytesReadBeforeFrame));
+	REQUIRE(BytesReadBeforeFrame > 0);
+	HttpServerModule->Tick(KeepAliveTimeout);
+
+	int64 BytesReadAfterFrame = 0;
+	CHECK(!DrainUntilIdleOrClosed(ClientSocket, BytesReadAfterFrame));
+	CHECK(BytesReadAfterFrame > 0);
 }
 
 namespace DisconnectTestHelpers

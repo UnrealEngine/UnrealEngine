@@ -43,24 +43,23 @@ void FHttpConnection::Tick(float DeltaTime)
 	const float AwaitReadTimeout = bKeepAlive ?
 		ConnectionKeepAliveTimeout : ConnectionTimeout;
 
+	// Each state makes progress before it checks its timeout, because the idle clocks only advance inside that progress, so a check made first acts one tick late and closes a connection that became ready during that extra tick, with a reset when request bytes were already buffered.
 	switch (State)
 	{
 	case EHttpConnectionState::AwaitingRead:
-		if (ReadContext.GetElapsedIdleTime() > AwaitReadTimeout || ReadContext.GetSecondsWaitingForReadableSocket() > AwaitReadTimeout)
+		BeginRead(DeltaTime);
+		if (State == EHttpConnectionState::AwaitingRead && (ReadContext.GetElapsedIdleTime() > AwaitReadTimeout || ReadContext.GetSecondsWaitingForReadableSocket() > AwaitReadTimeout))
 		{
 			Destroy(EConnectionDestroyReason::AwaitReadTimeout);
-			return;
 		}
-		BeginRead(DeltaTime);
 		break;
 
 	case EHttpConnectionState::Reading:
-		if (ReadContext.GetElapsedIdleTime() > ConnectionTimeout)
+		ContinueRead(DeltaTime);
+		if (State == EHttpConnectionState::Reading && ReadContext.GetElapsedIdleTime() > ConnectionTimeout)
 		{
 			Destroy(EConnectionDestroyReason::ReadTimeout);
-			return;
 		}
-		ContinueRead(DeltaTime);
 		break;
 
 	case EHttpConnectionState::AwaitingProcessing:
@@ -72,12 +71,11 @@ void FHttpConnection::Tick(float DeltaTime)
 		break;
 
 	case EHttpConnectionState::Writing:
-		if (WriteContext.GetElapsedIdleTime() > ConnectionTimeout)
+		ContinueWrite(DeltaTime);
+		if (State == EHttpConnectionState::Writing && WriteContext.GetElapsedIdleTime() > ConnectionTimeout)
 		{
 			Destroy(EConnectionDestroyReason::WriteTimeout);
-			return;
 		}
-		ContinueWrite(DeltaTime);
 		break;
 
 	case EHttpConnectionState::Destroyed:
