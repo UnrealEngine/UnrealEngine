@@ -407,6 +407,12 @@ public:
 	*/
 	virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const {}
 
+	/**
+	Provides feedback on any particle binding that failed to resolve because the emitter authors that attribute with a different type.
+	Automatically called from GetRendererFeedback where OutFeedback results in Warnings
+	*/
+	NIAGARA_API void GetBindingTypeMismatchFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
+
 	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 	NIAGARA_API void GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const;
 

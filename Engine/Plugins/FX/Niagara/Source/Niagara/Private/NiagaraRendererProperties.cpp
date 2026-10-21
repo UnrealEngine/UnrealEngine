@@ -6,6 +6,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraParameterBinding.h"
+#include "NiagaraScript.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
@@ -209,11 +210,7 @@ bool FNiagaraRendererLayout::SetVariable(const FNiagaraDataSetCompiledData* Comp
 	const FNiagaraVariable& DataSetVariable = CompiledData->Variables[VariableIndex];
 	const FNiagaraTypeDefinition& VarType = DataSetVariable.GetType();
 
-	const bool bHalfVariable = VarType == FNiagaraTypeDefinition::GetHalfDef()
-		|| VarType == FNiagaraTypeDefinition::GetHalfVec2Def()
-		|| VarType == FNiagaraTypeDefinition::GetHalfVec3Def()
-		|| VarType == FNiagaraTypeDefinition::GetHalfVec4Def();
-
+	const bool bHalfVariable = FNiagaraTypeDefinition::IsHalfType(VarType);
 
 	const FNiagaraVariableLayoutInfo& DataSetVariableLayout = CompiledData->VariableLayouts[VariableIndex];
 	const int32 VarSize = bHalfVariable ? sizeof(FFloat16) : sizeof(float);
@@ -886,6 +883,56 @@ void UNiagaraRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmit
 	}
 
 	GetRendererMaterialUsageFeedback(OutWarnings);
+	GetBindingTypeMismatchFeedback(InEmitter, OutWarnings);
+}
+
+void UNiagaraRendererProperties::GetBindingTypeMismatchFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	UNiagaraEmitter* Emitter = InEmitter.Emitter;
+	const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
+	const UNiagaraScript* SpawnScript = EmitterData ? EmitterData->SpawnScriptProps.Script : nullptr;
+	if (Emitter == nullptr || SpawnScript == nullptr)
+	{
+		return;
+	}
+
+	const TArray<FNiagaraVariableBase>& Attributes = SpawnScript->GetVMExecutableData().Attributes;
+	for (const FNiagaraVariableAttributeBinding* AttributeBinding : AttributeBindings)
+	{
+		if (AttributeBinding->IsParticleBinding() == false || AttributeBinding->IsValid() == false)
+		{
+			continue;
+		}
+
+		// Resolve through the emitter rather than matching ourselves so that type fallbacks, i.e. Position to Vector, are honoured.
+		const FNiagaraVariableBase BindableVariable = AttributeBinding->GetDataSetBindableVariable();
+		FNiagaraTypeDefinition ResolvedType = BindableVariable.GetType();
+		if (Emitter->CanObtainParticleAttribute(BindableVariable, InEmitter.Version, ResolvedType))
+		{
+			continue;
+		}
+
+		const FNiagaraVariableBase* AuthoredAttribute = Attributes.FindByPredicate([&BindableVariable](const FNiagaraVariableBase& Attribute) { return Attribute.GetName() == BindableVariable.GetName(); });
+		if (AuthoredAttribute == nullptr)
+		{
+			continue;
+		}
+
+		// Compress Attributes rewrites float attributes to their half variant, which the data set accessors still read, so that is not a mismatch.
+		if (FNiagaraTypeDefinition::GetHalfVariant(BindableVariable.GetType()) == AuthoredAttribute->GetType())
+		{
+			continue;
+		}
+
+		OutFeedback.Emplace(
+			FText::Format(
+				LOCTEXT("BindingTypeMismatch_Desc", "Binding '{0}' requires type '{1}' but the emitter authors that attribute as '{2}'. The binding will be ignored and the renderer will use its default value instead."),
+				FText::FromName(AttributeBinding->GetName()),
+				BindableVariable.GetType().GetNameText(),
+				AuthoredAttribute->GetType().GetNameText()),
+			FText::Format(LOCTEXT("BindingTypeMismatch_Summary", "Binding '{0}' is ignored because the attribute is authored with the wrong type."), FText::FromName(AttributeBinding->GetName()))
+		);
+	}
 }
 
 void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TConstArrayView<EMaterialDomain> InvalidMaterialDomains, TArray<FNiagaraRendererFeedback>& OutFeedback) const
