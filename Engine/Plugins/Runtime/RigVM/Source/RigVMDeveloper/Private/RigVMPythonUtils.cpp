@@ -160,21 +160,21 @@ FString RigVMPythonUtils::TransformToPythonString(const FTransform& Transform)
 #if WITH_PYTHON
 	const UScriptStruct* TransformStruct = TBaseStructure<FTransform>::Get();
 
-	static constexpr TCHAR TransformFormat[] = TEXT("%s(%s=[%f,%f,%f],%s=[%f,%f,%f],%s=[%f,%f,%f])");
+	static constexpr TCHAR TransformFormat[] = TEXT("%s(%s=[%s,%s,%s],%s=[%s,%s,%s],%s=[%s,%s,%s])");
 	return FString::Printf(TransformFormat,
 	                       *StructToPythonName(TransformStruct),
 	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Location")),
-	                       Transform.GetLocation().X,
-	                       Transform.GetLocation().Y,
-	                       Transform.GetLocation().Z,
+	                       *FloatToPythonString(Transform.GetLocation().X),
+	                       *FloatToPythonString(Transform.GetLocation().Y),
+	                       *FloatToPythonString(Transform.GetLocation().Z),
 	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Rotation")),
-	                       Transform.Rotator().Pitch,
-	                       Transform.Rotator().Yaw,
-	                       Transform.Rotator().Roll,
+	                       *FloatToPythonString(Transform.Rotator().Pitch),
+	                       *FloatToPythonString(Transform.Rotator().Yaw),
+	                       *FloatToPythonString(Transform.Rotator().Roll),
 	                       *Private::MakeFunctionParameterToPythonName(TransformStruct, FName("Scale")),
-	                       Transform.GetScale3D().X,
-	                       Transform.GetScale3D().Y,
-	                       Transform.GetScale3D().Z);
+	                       *FloatToPythonString(Transform.GetScale3D().X),
+	                       *FloatToPythonString(Transform.GetScale3D().Y),
+	                       *FloatToPythonString(Transform.GetScale3D().Z));
 #else
 	return FString();
 #endif
@@ -183,11 +183,11 @@ FString RigVMPythonUtils::TransformToPythonString(const FTransform& Transform)
 FString RigVMPythonUtils::Vector2DToPythonString(const FVector2D& Vector)
 {
 #if WITH_PYTHON
-	static constexpr TCHAR Vector2DFormat[] = TEXT("%s(%f, %f)");
+	static constexpr TCHAR Vector2DFormat[] = TEXT("%s(%s, %s)");
 	return FString::Printf(Vector2DFormat,
 	                       *StructToPythonName(TBaseStructure<FVector2D>::Get()),
-	                       Vector.X,
-	                       Vector.Y);
+	                       *FloatToPythonString(Vector.X),
+	                       *FloatToPythonString(Vector.Y));
 #else
 	return FString();
 #endif
@@ -196,10 +196,13 @@ FString RigVMPythonUtils::Vector2DToPythonString(const FVector2D& Vector)
 FString RigVMPythonUtils::LinearColorToPythonString(const FLinearColor& Color)
 {
 #if WITH_PYTHON
-	static constexpr TCHAR LinearColorFormat[] = TEXT("%s(%f, %f, %f, %f)");
+	static constexpr TCHAR LinearColorFormat[] = TEXT("%s(%s, %s, %s, %s)");
 	return FString::Printf(LinearColorFormat,
 	                       *StructToPythonName(TBaseStructure<FLinearColor>::Get()),
-	                       Color.R, Color.G, Color.B, Color.A);
+	                       *FloatToPythonString(Color.R),
+	                       *FloatToPythonString(Color.G),
+	                       *FloatToPythonString(Color.B),
+	                       *FloatToPythonString(Color.A));
 #else
 	return FString();
 #endif
@@ -251,6 +254,45 @@ FString RigVMPythonUtils::PropertyToPythonName(const UStruct* InStruct, const FN
 #else
 	return FString();
 #endif
+}
+
+namespace RigVMPythonUtils::Private
+{
+	/** Returns the Python expression for InValue, which is infinity or NaN. */
+	FString NonFiniteToPythonString(const double InValue)
+	{
+		if (FMath::IsNaN(InValue))
+		{
+			return TEXT("float('nan')");
+		}
+
+		if (InValue > 0.0)
+		{
+			return TEXT("float('inf')");
+		}
+
+		return TEXT("float('-inf')");
+	}
+}
+
+FString RigVMPythonUtils::FloatToPythonString(const float InValue)
+{
+	if (!FMath::IsFinite(InValue))
+	{
+		return Private::NonFiniteToPythonString(InValue);
+	}
+
+	return FString::Printf(TEXT("%.9g"), InValue);
+}
+
+FString RigVMPythonUtils::FloatToPythonString(const double InValue)
+{
+	if (!FMath::IsFinite(InValue))
+	{
+		return Private::NonFiniteToPythonString(InValue);
+	}
+
+	return FString::Printf(TEXT("%.17g"), InValue);
 }
 
 FString RigVMPythonUtils::EnumValueToPythonString(UEnum* Enum, int64 Value)

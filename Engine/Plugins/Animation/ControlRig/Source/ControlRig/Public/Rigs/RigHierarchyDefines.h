@@ -530,58 +530,7 @@ public:
 	friend FArchive& operator <<(FArchive& Ar, FRigControlValue& Value);
 	friend uint32 GetTypeHash(const FRigControlValue& Value);
 
-	FString ToPythonString(ERigControlType InControlType) const
-	{
-		FString ValueStr;
-		
-		switch (InControlType)
-		{
-			case ERigControlType::Bool: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_bool(%s)"), Get<bool>() ? TEXT("True") : TEXT("False")); break;							
-			case ERigControlType::Float:
-			case ERigControlType::ScaleFloat:
-				ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_float(%.6f)"), Get<float>()); break;
-			case ERigControlType::Integer: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_int(%d)"), Get<int>()); break;
-			case ERigControlType::Position:
-			case ERigControlType::Scale:
-				ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_vector(unreal.Vector(%.6f, %.6f, %.6f))"),
-					Get<FVector3f>().X, Get<FVector3f>().Y, Get<FVector3f>().Z); break;
-			case ERigControlType::Rotator: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_rotator(unreal.Rotator(pitch=%.6f, roll=%.6f, yaw=%.6f))"),
-				Get<FVector3f>().X, Get<FVector3f>().Z, Get<FVector3f>().Y); break;
-			case ERigControlType::Transform: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				Get<FTransform_Float>().TranslationX,
-				Get<FTransform_Float>().TranslationY,
-				Get<FTransform_Float>().TranslationZ,
-				Get<FTransform_Float>().GetRotation().Rotator().Pitch,
-				Get<FTransform_Float>().GetRotation().Rotator().Yaw,
-				Get<FTransform_Float>().GetRotation().Rotator().Roll,
-				Get<FTransform_Float>().ScaleX,
-				Get<FTransform_Float>().ScaleY,
-				Get<FTransform_Float>().ScaleZ); break;
-			case ERigControlType::EulerTransform: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				Get<FEulerTransform_Float>().TranslationX,
-				Get<FEulerTransform_Float>().TranslationY,
-				Get<FEulerTransform_Float>().TranslationZ,
-				Get<FEulerTransform_Float>().RotationPitch,
-				Get<FEulerTransform_Float>().RotationYaw,
-				Get<FEulerTransform_Float>().RotationRoll,
-				Get<FEulerTransform_Float>().ScaleX,
-				Get<FEulerTransform_Float>().ScaleY,
-				Get<FEulerTransform_Float>().ScaleZ); break;
-			case ERigControlType::Vector2D: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_vector2d(unreal.Vector2D(%.6f, %.6f))"),
-				Get<FVector3f>().X, Get<FVector3f>().Y); break;
-			case ERigControlType::TransformNoScale: ValueStr = FString::Printf(TEXT("unreal.RigHierarchy.make_control_value_from_euler_transform(unreal.EulerTransform(location=[%.6f,%.6f,%.6f],rotation=[%.6f,%.6f,%.6f],scale=[%.6f,%.6f,%.6f]))"),
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.X,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.Y,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Location.Z,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().X,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().Y,
-				FEulerTransform(Get<FTransformNoScale_Float>().ToTransform().ToFTransform()).Rotation.Euler().Z,
-				1.f, 1.f, 1.f); break;
-			default: ensure(false);
-		}
-
-		return ValueStr;
-	}
+	UE_API FString ToPythonString(ERigControlType InControlType) const;
 
 	template<class T>
 	static FRigControlValue Make(T InValue)

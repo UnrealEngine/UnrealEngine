@@ -2687,19 +2687,15 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 					// Set Entry and Return nodes in the correct position
 					{
 						//bool SetNodePositionByName(const FName& InNodeName, const FVector2D& InPosition, bool bSetupUndoRedo = true, bool bMergeUndoAction = false);
-						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Entry', %s(%f, %f))"),
+						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Entry', %s)"),
 								*ControllerExpression,
 								*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodePositionByName),
-								*RigVMPythonUtils::StructToPythonName(TBaseStructure<FVector2D>::Get()),
-								EntryNode->GetPosition().X, 
-								EntryNode->GetPosition().Y));
+								*RigVMPythonUtils::Vector2DToPythonString(EntryNode->GetPosition())));
 
-						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Return', %s(%f, %f))"),
+						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Return', %s)"),
 								*ControllerExpression,
 								*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodePositionByName),
-								*RigVMPythonUtils::StructToPythonName(TBaseStructure<FVector2D>::Get()),
-								ReturnNode->GetPosition().X, 
-								ReturnNode->GetPosition().Y));
+								*RigVMPythonUtils::Vector2DToPythonString(ReturnNode->GetPosition())));
 					}
 					
 					// Add Exposed Pins

@@ -3000,9 +3000,9 @@ TArray<FString> URigHierarchyController::GetAddCurvePythonCommands(FRigCurveElem
 	URigHierarchy* Hierarchy = GetHierarchy();
 
 	// FRigElementKey AddCurve(FName InName, float InValue = 0.f, bool bSetupUndo = true);
-	return {FString::Printf(TEXT("hierarchy_controller.add_curve('%s', %f)"),
+	return {FString::Printf(TEXT("hierarchy_controller.add_curve('%s', %s)"),
 		*Curve->GetName(),
-		Hierarchy->GetCurveValue(Curve))};
+		*RigVMPythonUtils::FloatToPythonString(Hierarchy->GetCurveValue(Curve)))};
 }
 
 TArray<FString> URigHierarchyController::GetAddConnectorPythonCommands(FRigConnectorElement* Connector) const

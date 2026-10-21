@@ -39,6 +39,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns InString as a double-quoted Python string literal, with backslash, newline, carriage return, tab and both quotes escaped. */
 	RIGVMDEVELOPER_API FString StringToPythonString(const FString& InString);
 
+	/** Returns InValue as a Python literal that reads back as the same float, or float('inf'), float('-inf') or float('nan') when InValue isn't finite. */
+	RIGVMDEVELOPER_API FString FloatToPythonString(float InValue);
+
+	/** Returns InValue as a Python literal that reads back as the same double, or float('inf'), float('-inf') or float('nan') when InValue isn't finite. */
+	RIGVMDEVELOPER_API FString FloatToPythonString(double InValue);
+
 	RIGVMDEVELOPER_API FString EnumValueToPythonString(UEnum* Enum, int64 Value);
 	
 	template<typename T>

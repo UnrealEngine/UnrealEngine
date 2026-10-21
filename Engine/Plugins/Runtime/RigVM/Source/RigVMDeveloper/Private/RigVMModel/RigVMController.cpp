@@ -16527,13 +16527,12 @@ bool URigVMController::AddTagToFunctionVariant(const FName& InFunctionName, cons
 	{
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
 	
-		const FString TagPythonString = FString::Printf(TEXT("%s(name=%s, label=%s, tool_tip=%s, color=%s(r=%f, g=%f, b=%f, a=%f), show_in_user_interface=%s, marks_subject_as_invalid=%s)"),
+		const FString TagPythonString = FString::Printf(TEXT("%s(name=%s, label=%s, tool_tip=%s, color=%s, show_in_user_interface=%s, marks_subject_as_invalid=%s)"),
 			*RigVMPythonUtils::StructToPythonName(FRigVMTag::StaticStruct()),
 			*RigVMPythonUtils::StringToPythonString(InTag.Name.ToString()),
 			*RigVMPythonUtils::StringToPythonString(InTag.Label),
 			*RigVMPythonUtils::StringToPythonString(InTag.ToolTip.ToString()),
-			*RigVMPythonUtils::StructToPythonName(TBaseStructure<FLinearColor>::Get()),
-			InTag.Color.R, InTag.Color.G, InTag.Color.B, InTag.Color.A,
+			*RigVMPythonUtils::LinearColorToPythonString(InTag.Color),
 			(InTag.bShowInUserInterface) ? TEXT("True") : TEXT("False"),
 			(InTag.bMarksSubjectAsInvalid) ? TEXT("True") : TEXT("False"));
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
