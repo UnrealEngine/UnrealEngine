@@ -20,6 +20,8 @@ enum class EBuildPhase : uint8_t
     IrGeneration,
     CodeGen,
     Link,
+    // Additional build phases should go above this line.
+    Num,
 };
 
 enum class EBuildEvent

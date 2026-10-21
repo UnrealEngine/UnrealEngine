@@ -84,6 +84,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/PathViews.h"
+#include "Misc/ScopeExit.h"
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -3177,14 +3178,45 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 	IVerseWorkflowServerModule& VerseWorkflowServerModule = IVerseWorkflowServerModule::Get();
 	VerseWorkflowServerModule.UpdateBuildState(VerseWorkflowProtocol::EBuildState::Building);
 
-	// Adding a slow task with a single progress frame so that users know what the editor is doing.
-	// We should update this with better progress tracking once the Verse compiler can report progress.
-	FScopedSlowTask RebuildSlowTask(1, LOCTEXT("BuildScripts.SlowTask", "Compiling Verse..."));
+	// Adding a slow task so that users know what the editor is doing.
+	const int32 TotalPhases = static_cast<int32>(uLang::EBuildPhase::Num);
+	FScopedSlowTask RebuildSlowTask(TotalPhases, LOCTEXT("BuildScripts.SlowTask", "Compiling Verse..."));
 	if (ISolarisEditorModule::IsUserInitiated(BuildInstigator))
 	{
 		RebuildSlowTask.MakeDialog();
 	}
-	RebuildSlowTask.EnterProgressFrame(1);
+
+	const FDelegateHandle BuildStatisticHandle = CompilerModule.OnBuildStatistic().AddLambda(
+		[&RebuildSlowTask, TotalPhases](const TSharedRef<FSolBuildResults>&, const uLang::SBuildEventInfo& EventInfo)
+		{
+			if (EventInfo.Type != uLang::EBuildEvent::PhaseStarted)
+			{
+				return;
+			}
+
+			const int32 PhaseIndex = static_cast<int32>(EventInfo.Int32);
+			if (!ensure(PhaseIndex >= 0 && PhaseIndex < TotalPhases))
+			{
+				return;
+			}
+
+			if (IsInGameThread())
+			{
+				const float EnteredWork = RebuildSlowTask.CompletedWork + RebuildSlowTask.CurrentFrameScope;
+				const int32 Target = PhaseIndex + 1;
+				// Make sure to only increment progress when we're entering a later phase.
+				if (static_cast<float>(Target) > EnteredWork)
+				{
+					RebuildSlowTask.EnterProgressFrame(static_cast<float>(Target) - EnteredWork);
+				}
+			}
+		});
+
+	// Unbind on every exit path;
+	ON_SCOPE_EXIT
+	{
+		CompilerModule.OnBuildStatistic().Remove(BuildStatisticHandle);
+	};
 	bool bBuildSucceeded = false;
 
 	do
