@@ -557,10 +557,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 	public async Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
 	{
 		// list the remote files for this prefix from the object store (one listing for this prefix)
-		Dictionary<string, long> knownRemoteFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, DataStoreFile> knownRemoteFiles = new Dictionary<string, DataStoreFile>(StringComparer.OrdinalIgnoreCase);
 		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, _remotePathBase, cancellationToken))
 		{
-			knownRemoteFiles[file.Path] = file.Size;
+			knownRemoteFiles[file.Path] = file;
 		}
 
 		List<FileInfo> filesToUpload = new List<FileInfo>();
@@ -573,10 +573,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			Directory.CreateDirectory(stateDirectory.FullName);
 		}
 
-		foreach (KeyValuePair<string, long> knownRemoteFile in knownRemoteFiles)
+		foreach (KeyValuePair<string, DataStoreFile> knownRemoteFile in knownRemoteFiles)
 		{
 			string remoteFileName = knownRemoteFile.Key;
-			long size = knownRemoteFile.Value;
+			long size = knownRemoteFile.Value.Size;
 
 			FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, remoteFileName));
 			if (!fi.Exists || fi.Length != size)
@@ -610,12 +610,12 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 				}
 
 				bool shouldUpload = false;
-				if (knownRemoteFiles.TryGetValue(localFile.Name, out long fileSize))
+				if (knownRemoteFiles.TryGetValue(localFile.Name, out DataStoreFile? remoteFile))
 				{
 					// check if the known file size matches what we have, if it does not then schedule it for upload
 					FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, localFile.Name));
 
-					if (fi.Length != fileSize)
+					if (fi.Length != remoteFile.Size)
 					{
 						shouldUpload = true;
 					}
@@ -647,6 +647,15 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 			string remotePath = _remotePathBase + fi.Name;
 			if (!await _objectStore.GetFileAsync(_keyspaceId, remotePath, fi, token))
 			{
+				token.ThrowIfCancellationRequested();
+				// Another pod can collect a listed segment before its download. Check the cutoff now, since
+				// the segment may have expired while reconciliation was in progress.
+				DataStoreFile remoteFile = knownRemoteFiles[fi.Name];
+				if (remoteFile.LastModifiedUtc <= DateTime.UtcNow - _gcSettings.CurrentValue.LastAccessCutoff)
+				{
+					_logger.LogInformation("Skipping expired remote segment {Type} {Keyspace} {Prefix} {Path} with last modification {LastModifiedUtc} that disappeared during reconciliation", _type, _keyspaceId, _prefix, remotePath, remoteFile.LastModifiedUtc);
+					return;
+				}
 				throw new Exception($"Failed to download missing remote file {fi.Name} from location {remotePath}");
 			}
 		});

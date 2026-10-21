@@ -629,11 +629,6 @@ namespace Jupiter.Implementation
 					return false;
 				}
 
-				if (e.ErrorCode == "NoSuchBucket")
-				{
-					return false;
-				}
-
 				throw;
 			}
 			finally
