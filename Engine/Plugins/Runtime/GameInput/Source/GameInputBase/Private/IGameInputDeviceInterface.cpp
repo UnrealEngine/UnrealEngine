@@ -339,6 +339,11 @@ bool IGameInputDeviceInterface::IsGamepadAttached() const
 	return CurrentlyConnectedDeviceTypes & GameInputKindGamepad || CurrentlyConnectedDeviceTypes & GameInputKindController;
 }
 
+bool IGameInputDeviceInterface::IsKeyboardAttached() const
+{
+	return (CurrentlyConnectedDeviceTypes & GameInputKindKeyboard) != 0;
+}
+
 GameInputKind IGameInputDeviceInterface::GetCurrentGameInputKindSupport() const
 {
 	GameInputKind RegisterInputKindMask = GameInputKindUnknown;

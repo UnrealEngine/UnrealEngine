@@ -9,6 +9,8 @@
 // Provides FWindowsApplication, IWindowsMessageHandler, and the Windows types (HWND, RECT, POINT) used here.
 #include "Windows/WindowsApplication.h"
 
+#include <atomic>
+
 class FWindowsApplication;
 class FWindowsWindow;
 class FGenericWindow;
@@ -68,6 +70,7 @@ public:
 	virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override {}
 	virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& Values) override {}
 	virtual EInputDeviceThreadAffinity GetThreadAffinity() const override;
+	virtual bool IsKeyboardAttached() const override { return bIsKeyboardAttached; }
 	//~ End IInputDevice interface
 
 	//~ Begin IWindowsMessageHandler interface
@@ -161,6 +164,9 @@ private:
 	/** Unregisters raw input devices (or the worker thread) for high-precision mouse mode. */
 	void UnregisterHighPrecisionMouseMode();
 
+	/** Re-reads whether any keyboard is connected. Called on creation and on WM_DEVICECHANGE. */
+	void QueryConnectedKeyboards();
+
 	/** The owning Windows platform application. Only valid until DetachFromApplication. */
 	FWindowsApplication& WindowsApplication;
 
@@ -169,6 +175,9 @@ private:
 
 	/** Set by DetachFromApplication; afterwards WindowsApplication must not be touched. */
 	bool bDetachedFromApplication = false;
+
+	/** Written by the message pump, read by IsKeyboardAttached from any thread. */
+	std::atomic<bool> bIsKeyboardAttached = false;
 
 	/** High-precision (raw input) mouse mode registration state. (bUsingHighPrecisionMouseInput is owned by the app.) */
 	bool bCachedUseWorkerThreadForRawInput = false;

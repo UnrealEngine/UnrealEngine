@@ -408,6 +408,7 @@ public:
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bUsingHighPrecisionMouseInput; }
 	virtual bool IsMouseAttached() const override { return bIsMouseAttached; }
 	APPLICATIONCORE_API virtual bool IsGamepadAttached() const override;
+	APPLICATIONCORE_API virtual bool IsKeyboardAttached() const override;
 	APPLICATIONCORE_API virtual FModifierKeysState GetModifierKeys() const override;
 	APPLICATIONCORE_API virtual bool IsCursorDirectlyOverSlateWindow() const override;
 	APPLICATIONCORE_API virtual FPlatformRect GetWorkArea( const FPlatformRect& CurrentWindow ) const override;
@@ -534,6 +535,14 @@ private:
 	APPLICATIONCORE_API FPlatformRect GetWorkAreaFromOS(const FPlatformRect& CurrentWindow) const;
 
 public:
+	/**
+	 * Counts the connected raw input devices of the given RIM_TYPE*, skipping the placeholder device that Remote
+	 * Desktop registers under RemoteDesktopDeviceName (e.g. RDP_MOU). In a Remote Desktop session one device is
+	 * assumed present, because RDP devices can come back without a valid name. Public so the input device can
+	 * track keyboard presence.
+	 */
+	static APPLICATIONCORE_API int32 CountRawInputDevices(const DWORD DeviceType, const TCHAR* RemoteDesktopDeviceName);
+
 	/**
 	 * Re-reads the cached state of all modifier keys directly from the OS. Called when the modifier state may
 	 * have drifted (e.g. on activation, or when a disabled window consumes a keyboard message). Public so the

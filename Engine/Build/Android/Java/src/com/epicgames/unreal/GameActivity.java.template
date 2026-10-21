@@ -7734,6 +7734,28 @@ Trace.endSection();
 		return false;
 	}
 
+	public boolean AndroidThunkJava_IsKeyboardAttached()
+	{
+		int[] deviceIds = InputDevice.getDeviceIds();
+		for (int deviceIndex=0; deviceIndex < deviceIds.length; deviceIndex++)
+		{
+			InputDevice inputDevice = InputDevice.getDevice(deviceIds[deviceIndex]);
+			// possible device id is invalid by time we try to use it above
+			if (inputDevice == null)
+			{
+				continue;
+			}
+
+			// the virtual keyboard device is always present, so only a physical full keyboard counts
+			if (!inputDevice.isVirtual() && (inputDevice.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	public int[] AndroidThunkJava_GetSupportedNativeDisplayRefreshRates()
 	{
 		if(ANDROID_BUILD_VERSION >= 24)

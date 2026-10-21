@@ -148,6 +148,17 @@ bool FIOSApplication::IsMouseAttached() const
 	return bIsMouseAttached;
 }
 
+bool FIOSApplication::IsKeyboardAttached() const
+{
+	bool bIsAttached = InputInterface.IsValid() && InputInterface->IsAnyPhysicalKeyboardConnected();
+	ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
+	{
+		bIsAttached |= Device->IsKeyboardAttached();
+	});
+
+	return bIsAttached;
+}
+
 void FIOSApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )
 {
 	const TSharedRef< FIOSWindow > Window = StaticCastSharedRef< FIOSWindow >( InWindow );

@@ -97,6 +97,8 @@ public:
 
 	virtual bool IsGamepadAttached() const override;
 
+	virtual bool IsKeyboardAttached() const override;
+
 	bool GetNativeWindowResolution(int32_t& OutWidth, int32_t& OutHeight) const;
 
 	/** Returns the primary (first-created) Android window, or nullptr if none has been added yet. */

@@ -308,6 +308,8 @@ public:
 
 	virtual bool IsGamepadAttached() const;
 
+	virtual bool IsKeyboardAttached() const;
+
 	/** Returns a snapshot of every registered external IInputDevice (delegates to the owning application). */
 	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 

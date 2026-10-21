@@ -942,6 +942,11 @@ public:
 	bool IsGamepadAttached() const { return PlatformApplication.IsValid() ? PlatformApplication->IsGamepadAttached() : false; }
 
 	/**
+	 * @return True if there is a physical keyboard attached
+	 */
+	bool IsKeyboardAttached() const { return PlatformApplication.IsValid() ? PlatformApplication->IsKeyboardAttached() : false; }
+
+	/**
 	 * Sets the widget reflector.
 	 *
 	 * @param WidgetReflector The widget reflector to set.

@@ -1241,6 +1241,17 @@ bool FWindowsApplication::IsGamepadAttached() const
 	return bIsAttached;
 }
 
+bool FWindowsApplication::IsKeyboardAttached() const
+{
+	bool bIsAttached = false;
+	ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
+	{
+		bIsAttached |= Device->IsKeyboardAttached();
+	});
+
+	return bIsAttached;
+}
+
 FModifierKeysState FWindowsApplication::GetModifierKeys() const
 {
 	return FModifierKeysState(
@@ -3408,7 +3419,7 @@ void FWindowsApplication::RemoveMessageHandler(IWindowsMessageHandler& InMessage
 }
 
 
-void FWindowsApplication::QueryConnectedMice()
+int32 FWindowsApplication::CountRawInputDevices(const DWORD DeviceType, const TCHAR* RemoteDesktopDeviceName)
 {
 	TArray<RAWINPUTDEVICELIST> DeviceList;
 	UINT DeviceCount = 0;
@@ -3416,58 +3427,60 @@ void FWindowsApplication::QueryConnectedMice()
 	GetRawInputDeviceList(nullptr, &DeviceCount, sizeof(RAWINPUTDEVICELIST));
 	if (DeviceCount == 0)
 	{
-		bIsMouseAttached = false;
-		return;
+		return 0;
 	}
 
 	DeviceList.AddUninitialized(DeviceCount);
 	GetRawInputDeviceList(DeviceList.GetData(), &DeviceCount, sizeof(RAWINPUTDEVICELIST));
-	
-	int32 MouseCount = 0;
-	for (const auto& Device : DeviceList)
+
+	// The device name has a \??\ prefix on XP and a \\?\ prefix on Vista and later
+	const FString RemoteDesktopPrefixXP = FString::Printf(TEXT("\\??\\ROOT\\%s\\"), RemoteDesktopDeviceName);
+	const FString RemoteDesktopPrefix = FString::Printf(TEXT("\\\\?\\ROOT\\%s\\"), RemoteDesktopDeviceName);
+
+	int32 MatchingDeviceCount = 0;
+	for (const RAWINPUTDEVICELIST& Device : DeviceList)
 	{
-		UINT NameLen = 0;
-		TUniquePtr<char[]> Name;
-		if (Device.dwType != RIM_TYPEMOUSE)
+		if (Device.dwType != DeviceType)
+		{
 			continue;
+		}
 
 		//Force the use of ANSI versions of these calls
+		UINT NameLen = 0;
 		if (GetRawInputDeviceInfoA(Device.hDevice, RIDI_DEVICENAME, nullptr, &NameLen) == static_cast<UINT>(-1))
+		{
 			continue;
+		}
 
-		Name = MakeUnique<char[]>(NameLen+1);
+		TUniquePtr<char[]> Name = MakeUnique<char[]>(NameLen + 1);
 		if (GetRawInputDeviceInfoA(Device.hDevice, RIDI_DEVICENAME, Name.Get(), &NameLen) == static_cast<UINT>(-1))
+		{
 			continue;
+		}
 
 		Name[NameLen] = 0;
 		FString WName = ANSI_TO_TCHAR(Name.Get());
 		WName.ReplaceInline(TEXT("#"), TEXT("\\"), ESearchCase::CaseSensitive);
 
-		/*
-		 * Name XP starts with \??\, vista+ starts \\?\
-		 * In the device list exists a fake Mouse device with the device name of RDP_MOU
-		 * This is used for Remote Desktop so ignore it.
-		 */
-		if (WName.StartsWith(TEXT("\\??\\ROOT\\RDP_MOU\\")) || WName.StartsWith(TEXT("\\\\?\\ROOT\\RDP_MOU\\")))
+		if (WName.StartsWith(RemoteDesktopPrefixXP) || WName.StartsWith(RemoteDesktopPrefix))
 		{
 			continue;
 		}
 
-		++MouseCount;
+		++MatchingDeviceCount;
 	}
 
-	// If the session is a remote desktop session - assume that a mouse is present, it seems that you can end up
-	// in a situation where RDP mice don't have a valid name, so the code above fails to locate a valid mouse, 
-	// even though one is present.
-	if ( MouseCount == 0 )
+	if (MatchingDeviceCount == 0 && GetSystemMetrics(SM_REMOTESESSION))
 	{
-		if ( GetSystemMetrics(SM_REMOTESESSION) )
-		{
-			MouseCount++;
-		}
+		++MatchingDeviceCount;
 	}
 
-	bIsMouseAttached = MouseCount > 0;
+	return MatchingDeviceCount;
+}
+
+void FWindowsApplication::QueryConnectedMice()
+{
+	bIsMouseAttached = CountRawInputDevices(RIM_TYPEMOUSE, TEXT("RDP_MOU")) > 0;
 }
 
 void FTaskbarList::Initialize()

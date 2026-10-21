@@ -420,6 +420,13 @@ FWindowsMessageInputDevice::FWindowsMessageInputDevice(FWindowsApplication& InWi
 	WindowsApplication.AddMessageHandler(*this);
 	WindowsApplication.OnSetHighPrecisionMouseMode.BindRaw(this, &FWindowsMessageInputDevice::HandleSetHighPrecisionMouseMode);
 	WindowsApplication.OnPostPumpMessages.BindRaw(this, &FWindowsMessageInputDevice::HandlePostPumpMessages);
+
+	QueryConnectedKeyboards();
+}
+
+void FWindowsMessageInputDevice::QueryConnectedKeyboards()
+{
+	bIsKeyboardAttached = FWindowsApplication::CountRawInputDevices(RIM_TYPEKEYBOARD, TEXT("RDP_KBD")) > 0;
 }
 
 FWindowsMessageInputDevice::~FWindowsMessageInputDevice()
@@ -469,6 +476,13 @@ EInputDeviceThreadAffinity FWindowsMessageInputDevice::GetThreadAffinity() const
 bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam, int32& OutResult)
 {
 	OutResult = 0;
+
+	// Broadcast to every top-level window, so it is not tied to the input window lookup below. Never consumed.
+	if (msg == WM_DEVICECHANGE)
+	{
+		QueryConnectedKeyboards();
+		return false;
+	}
 
 	// All input we handle is associated with one of our windows. WM_INPUT targets the high-precision window.
 	const TSharedPtr<FWindowsWindow> Window = WindowsApplication.FindWindowByHWND(hwnd);

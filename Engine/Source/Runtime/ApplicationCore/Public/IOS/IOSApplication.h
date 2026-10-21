@@ -41,6 +41,8 @@ public:
 	
 	virtual bool IsMouseAttached() const override;
 
+	virtual bool IsKeyboardAttached() const override;
+
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 #if WITH_ACCESSIBILITY
 	virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler) override;

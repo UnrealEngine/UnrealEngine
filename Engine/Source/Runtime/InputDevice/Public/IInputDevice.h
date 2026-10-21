@@ -92,5 +92,11 @@ public:
 	{
 		return false;
 	}
+
+	/** @return true if this device currently has a physical keyboard attached. Polled by GenericApplication::IsKeyboardAttached(). */
+	virtual bool IsKeyboardAttached() const
+	{
+		return false;
+	}
 };
 

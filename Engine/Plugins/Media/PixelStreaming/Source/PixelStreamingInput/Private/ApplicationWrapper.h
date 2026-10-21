@@ -33,6 +33,7 @@ namespace UE::PixelStreamingInput
 		virtual bool IsUsingHighPrecisionMouseMode() const { return WrappedApplication->IsUsingHighPrecisionMouseMode(); }
 		virtual bool IsUsingTrackpad() const { return WrappedApplication->IsUsingTrackpad(); }
 		virtual bool IsGamepadAttached() const { return WrappedApplication->IsGamepadAttached(); }
+		virtual bool IsKeyboardAttached() const { return WrappedApplication->IsKeyboardAttached(); }
 		virtual void RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) { WrappedApplication->RegisterConsoleCommandListener(InListener); }
 		virtual void AddPendingConsoleCommand(const FString& InCommand) { WrappedApplication->AddPendingConsoleCommand(InCommand); }
 		virtual FPlatformRect GetWorkArea(const FPlatformRect& CurrentWindow) const { return WrappedApplication->GetWorkArea(CurrentWindow); }

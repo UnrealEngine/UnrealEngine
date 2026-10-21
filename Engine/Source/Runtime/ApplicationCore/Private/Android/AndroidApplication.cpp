@@ -145,6 +145,18 @@ bool FAndroidApplication::IsGamepadAttached() const
 	return false;
 }
 
+bool FAndroidApplication::IsKeyboardAttached() const
+{
+	FAndroidInputInterface* AndroidInputInterface = (FAndroidInputInterface*)InputInterface.Get();
+
+	if (AndroidInputInterface)
+	{
+		return AndroidInputInterface->IsKeyboardAttached();
+	}
+
+	return false;
+}
+
 bool FAndroidApplication::GetNativeWindowResolution(int32_t& OutWidth, int32_t& OutHeight) const
 {
 	if (Windows.IsEmpty()) return false;

@@ -279,6 +279,12 @@ public:
 
 	virtual bool IsGamepadAttached() const { return false; }
 
+	/**
+	 * @return true if a physical keyboard is attached. Platforms that cannot observe keyboard presence keep this
+	 * default and assume one is attached, matching IsMouseAttached().
+	 */
+	virtual bool IsKeyboardAttached() const { return true; }
+
 	virtual void RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) {}
 
 	virtual void AddPendingConsoleCommand(const FString& InCommand) {}

@@ -778,6 +778,26 @@ bool FAndroidInputInterface::IsGamepadAttached() const
 	return AndroidThunkCpp_IsGamepadAttached();
 }
 
+extern bool AndroidThunkCpp_IsKeyboardAttached();
+
+bool FAndroidInputInterface::IsKeyboardAttached() const
+{
+	bool bIsAttached = false;
+	if (GenericApplication* App = OwningApplication)
+	{
+		App->ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
+		{
+			bIsAttached |= Device->IsKeyboardAttached();
+		});
+	}
+	if (bIsAttached)
+	{
+		return true;
+	}
+
+	return AndroidThunkCpp_IsKeyboardAttached();
+}
+
 static FORCEINLINE int32 ConvertToByte(float Value)
 {
 	int32 Setting = (int32)(Value * 255.0f);

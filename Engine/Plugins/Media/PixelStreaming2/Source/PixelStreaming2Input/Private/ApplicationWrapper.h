@@ -35,6 +35,7 @@ namespace UE::PixelStreaming2Input
 		virtual bool						IsUsingHighPrecisionMouseMode() const override;
 		virtual bool						IsUsingTrackpad() const override;
 		virtual bool						IsGamepadAttached() const override;
+		virtual bool						IsKeyboardAttached() const override;
 		virtual void						RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener) override;
 		virtual void						AddPendingConsoleCommand(const FString& InCommand) override;
 		virtual FPlatformRect				GetWorkArea(const FPlatformRect& CurrentWindow) const override;

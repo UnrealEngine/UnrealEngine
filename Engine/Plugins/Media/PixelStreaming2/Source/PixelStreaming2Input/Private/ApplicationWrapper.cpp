@@ -113,6 +113,11 @@ namespace UE::PixelStreaming2Input
 		SAFE_CALL_WRAPPED_APPLICATION_WITH_RETVAL(false, IsGamepadAttached)
 	}
 
+	bool FPixelStreaming2ApplicationWrapper::IsKeyboardAttached() const
+	{
+		SAFE_CALL_WRAPPED_APPLICATION_WITH_RETVAL(false, IsKeyboardAttached)
+	}
+
 	void FPixelStreaming2ApplicationWrapper::RegisterConsoleCommandListener(const FOnConsoleCommandListener& InListener)
 	{
 		SAFE_CALL_WRAPPED_APPLICATION_VOID(RegisterConsoleCommandListener, InListener)

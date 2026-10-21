@@ -42,6 +42,7 @@ protected:
 	GAMEINPUTBASE_API virtual void SetChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value) override;
 	GAMEINPUTBASE_API virtual void SetChannelValues(int32 ControllerId, const FForceFeedbackValues& values) override;
 	GAMEINPUTBASE_API virtual bool IsGamepadAttached() const override;
+	GAMEINPUTBASE_API virtual bool IsKeyboardAttached() const override;
 	//~End IInputDevice interface
 
 	/** Returns a mask of the currently supported Game Input Kind that we want to get the reading of. */
