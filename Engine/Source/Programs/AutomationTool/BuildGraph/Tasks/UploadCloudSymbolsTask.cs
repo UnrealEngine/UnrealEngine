@@ -403,10 +403,12 @@ namespace AutomationTool.Tasks
 		{
 			TimeSpan backoff = TimeSpan.FromSeconds(initialBackoffSeconds);
 			TimeSpan maxBackoff = TimeSpan.FromSeconds(maxBackoffSeconds);
+			Exception? lastException = null;
 			
 			for (int attempt = 0; attempt < maxAttempts; attempt++)
 			{
 				HttpResponseMessage? result = null;
+				TimeSpan? retryAfter = null;
 
 				try
 				{
@@ -416,34 +418,51 @@ namespace AutomationTool.Tasks
 				}
 				catch (HttpRequestException e)
 				{
-					result?.Dispose();
-					
-					switch (e.StatusCode)
+					if (!IsRetryable(e))
 					{
-						case HttpStatusCode.RequestTimeout:
-						case HttpStatusCode.TooManyRequests:
-						case HttpStatusCode.InternalServerError:
-						case HttpStatusCode.BadGateway:
-						case HttpStatusCode.ServiceUnavailable:
-						case HttpStatusCode.GatewayTimeout:
-							{
-								Logger.LogDebug(
-									"Failed to call {Uri} with error {Error} status code {StatusCode} on attempt {Attempt} of {MaxAttempts}",
-									requestUri,
-									e.HttpRequestError,
-									e.StatusCode?.ToString() ?? "<none>",
-									attempt + 1,
-									maxAttempts);
-								break;
-							}
-						default:
-							throw new AutomationException("Response with status code {0} cannot be retried", e.StatusCode ?? 0);
+						result?.Dispose();
+						throw new AutomationException(e, "Request to {0} failed with status code {1} and cannot be retried: {2}", requestUri, e.StatusCode?.ToString() ?? "<none>", DescribeException(e));
 					}
+
+					// Must be read before the response is disposed
+					retryAfter = GetRetryAfter(result);
+					result?.Dispose();
+
+					lastException = e;
 				}
-				
+				catch (IOException e)
+				{
+					// The connection was dropped while sending the request or reading the response. The outcome on the server is unknown, but the requests are idempotent.
+					lastException = e;
+				}
+				catch (TimeoutException e)
+				{
+					lastException = e;
+				}
+				catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+				{
+					// Not a real cancellation; an HTTP timeout surfaces as a TaskCanceledException.
+					lastException = e;
+				}
+
 				if (attempt < maxAttempts - 1)
-				{	
-					await Task.Delay(backoff, cancellationToken);
+				{
+					// Honor Retry-After when the server provides it, otherwise add jitter so that parallel uploads do not retry in lockstep.
+					TimeSpan delay = retryAfter ?? backoff * (0.5 + Random.Shared.NextDouble());
+					if (delay > maxBackoff)
+					{
+						delay = maxBackoff;
+					}
+
+					Logger.LogWarning(
+						"Failed to call {Uri} on attempt {Attempt} of {MaxAttempts}: {Error}. Retrying in {Delay:F1}s",
+						requestUri,
+						attempt + 1,
+						maxAttempts,
+						DescribeException(lastException),
+						delay.TotalSeconds);
+
+					await Task.Delay(delay, cancellationToken);
 
 					backoff *= 2;
 
@@ -454,7 +473,70 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			throw new AutomationException("Exhausted retry attempts");
+			throw new AutomationException(lastException, "Exhausted {0} retry attempts calling {1}. Last error: {2}", maxAttempts, requestUri, lastException != null ? DescribeException(lastException) : "<none>");
+		}
+
+		/// <summary>
+		/// Determines whether a failed request is worth retrying. A missing status code means that no response was received (connection reset, DNS failure, etc.),
+		/// so the outcome is unknown and the idempotent upload requests can be safely repeated.
+		/// </summary>
+		private static bool IsRetryable(HttpRequestException e)
+		{
+			if (e.StatusCode == null)
+			{
+				return e.HttpRequestError != HttpRequestError.UserAuthenticationError && e.HttpRequestError != HttpRequestError.ConfigurationLimitExceeded;
+			}
+
+			switch (e.StatusCode)
+			{
+				case HttpStatusCode.RequestTimeout:
+				case HttpStatusCode.TooManyRequests:
+				case HttpStatusCode.InternalServerError:
+				case HttpStatusCode.BadGateway:
+				case HttpStatusCode.ServiceUnavailable:
+				case HttpStatusCode.GatewayTimeout:
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		private static TimeSpan? GetRetryAfter(HttpResponseMessage? response)
+		{
+			if (response == null || (response.StatusCode != HttpStatusCode.TooManyRequests && response.StatusCode != HttpStatusCode.ServiceUnavailable))
+			{
+				return null;
+			}
+
+			RetryConditionHeaderValue? retryAfter = response.Headers.RetryAfter;
+			if (retryAfter?.Delta is TimeSpan delta)
+			{
+				return delta > TimeSpan.Zero ? delta : TimeSpan.Zero;
+			}
+			if (retryAfter?.Date is DateTimeOffset date)
+			{
+				TimeSpan untilDate = date - DateTimeOffset.UtcNow;
+				return untilDate > TimeSpan.Zero ? untilDate : TimeSpan.Zero;
+			}
+
+			return null;
+		}
+
+		private static string DescribeException(Exception e)
+		{
+			string description = $"{e.GetType().Name}: {e.Message}";
+
+			if (e is HttpRequestException httpException)
+			{
+				description += $" (HttpRequestError={httpException.HttpRequestError}, StatusCode={httpException.StatusCode?.ToString() ?? "<none>"})";
+			}
+
+			if (e.InnerException != null)
+			{
+				description += $" -> {e.InnerException.GetType().Name}: {e.InnerException.Message}";
+			}
+
+			return description;
 		}
 
 		private static byte[] CreatePutSymbolsPayload(ChunkMetadata[] pdbChunks, string moduleName, string pdbIdentifier, int pdbAge, long pdbSize)
