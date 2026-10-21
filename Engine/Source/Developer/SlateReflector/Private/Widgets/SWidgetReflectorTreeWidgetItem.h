@@ -33,6 +33,18 @@ public:
 	static FName NAME_ForegroundColor;
 	static FName NAME_Address;
 	static FName NAME_ActualSize;
+	static FName NAME_DesiredSize;
+
+#if WITH_SLATE_DEBUGGING
+	enum class EWidgetUpdatePass : uint8
+	{
+		Paint,
+		Prepass,
+	};
+
+	/** @return True if the widget went through the given pass recently, accounting for widgets cached by fast path invalidation roots */
+	static bool IsWidgetRecentlyUpdated(const SWidget& InWidget, EWidgetUpdatePass InPass);
+#endif
 
 	SLATE_BEGIN_ARGS(SReflectorTreeWidgetItem)
 		: _WidgetReflector()
@@ -75,6 +87,27 @@ protected:
 
 	void HandleHyperlinkNavigate(bool bAttemptClassDebug);
 
+	/** @return The live widget if it still exists and live update of values is enabled in the reflector, else null */
+	TSharedPtr<SWidget> GetLiveUpdatedWidget() const;
+
+	/** @return False if the widget is live updated but was not painted recently, meaning its size is stale */
+	bool IsLiveWidgetPainted() const;
+
+	/** @return False if the widget is live updated but was not prepassed recently, meaning its desired size is stale */
+	bool IsLiveWidgetPrepassed() const;
+
+	/** @return The size of the widget, live from its last paint when live updated, else from when the item was populated */
+	FText GetActualSizeText() const;
+
+	/** @return The desired size of the widget, live when live updated, else from when the item was populated */
+	FText GetDesiredSizeText() const;
+
+	/** @return The visibility of the widget, live when live updated, else from when the item was populated */
+	FText GetVisibilityText() const;
+
+	/** @return Whether the widget is enabled, live when live updated, else from when the item was populated */
+	ECheckBoxState GetEnabledCheckState() const;
+
 	TSharedRef<SWidget> GenerateWidgetForColumn_Internal(const FName& ColumnName);
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -84,6 +117,7 @@ private:
 
 	/** The info about the widget that we are visualizing. */
 	TSharedPtr<FWidgetReflectorNodeBase> WidgetInfo;
+
 
 	FAccessSourceCode OnAccessSourceCode;
 	FAccessAsset OnAccessAsset;

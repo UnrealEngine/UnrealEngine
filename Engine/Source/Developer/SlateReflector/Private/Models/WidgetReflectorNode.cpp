@@ -102,6 +102,9 @@ TSharedRef<FLiveWidgetReflectorNode> FLiveWidgetReflectorNode::Create(const FArr
 FLiveWidgetReflectorNode::FLiveWidgetReflectorNode(const FArrangedWidget& InArrangedWidget)
 	: FWidgetReflectorNodeBase(InArrangedWidget)
 	, Widget(InArrangedWidget.Widget)
+	, PopulatedWidgetDesiredSize(FWidgetReflectorNodeUtils::GetWidgetDesiredSize(InArrangedWidget.Widget))
+	, PopulatedWidgetVisibilityText(FWidgetReflectorNodeUtils::GetWidgetVisibilityText(InArrangedWidget.Widget))
+	, bPopulatedWidgetEnabled(FWidgetReflectorNodeUtils::GetWidgetEnabled(InArrangedWidget.Widget))
 {
 }
 

@@ -197,6 +197,7 @@ public:
 	virtual ~SWidgetReflector();
 
 	virtual void UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn) override;
+	virtual bool IsLiveUpdateValuesEnabled() const override { return bLiveUpdateValues; }
 
 private:
 	virtual void Construct( const FArguments& InArgs) override;
@@ -505,6 +506,7 @@ private:
 
 	TSharedPtr<SReflectorTree> ReflectorTree;
 	TArray<FString> HiddenReflectorTreeColumns;
+	TArray<FString> DefaultHiddenReflectorTreeColumns;
 
 	TSharedPtr<SBreadcrumbTrail<TSharedRef<FWidgetReflectorNodeBase>> > BreadCrumb;
 	/** Node that are currently selected */
@@ -554,6 +556,7 @@ private:
 	float SnapshotDelay;
 	bool bIsPendingDelayedSnapshot;
 	bool bRequestNavigationSimulation;
+	bool bLiveUpdateValues;
 #if WITH_EDITOR
 	bool bTransactedPIEObject;
 #endif
@@ -566,11 +569,14 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 {
 	// If saved, LoadSettings will override these variables.
 	LastPickingMode = EWidgetPickingMode::HitTesting;
-	HiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_Enabled.ToString());
-	HiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_Volatile.ToString());
-	HiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_HasActiveTimer.ToString());
-	HiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_ActualSize.ToString());
-	HiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_LayerId.ToString());
+	bLiveUpdateValues = false;
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_Enabled.ToString());
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_Volatile.ToString());
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_HasActiveTimer.ToString());
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_ActualSize.ToString());
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_DesiredSize.ToString());
+	DefaultHiddenReflectorTreeColumns.Add(SReflectorTreeWidgetItem::NAME_LayerId.ToString());
+	HiddenReflectorTreeColumns = DefaultHiddenReflectorTreeColumns;
 
 	LoadSettings();
 
@@ -1060,90 +1066,87 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabAr
 						.ExternalScrollbar(HorizontalScrollBar)
 						.Orientation(Orient_Horizontal)
 						.ScrollBarAlwaysVisible(true)
+						.ConsumeMouseWheel(EConsumeMouseWheel::Never)
 						
 						+ SScrollBox::Slot()
 						.AutoSize()
 						.HAlign(HAlign_Fill)
 						.VAlign(VAlign_Fill)
 						[
-							SNew(SScrollBox)
+							// The tree view that shows all the info that we capture.
+							SAssignNew(ReflectorTree, SReflectorTree)
 							.ExternalScrollbar(VerticalScrollBar)
-							.Orientation(Orient_Vertical)
-							.ScrollBarAlwaysVisible(true)
+							.TreeItemsSource(&FilteredTreeRoot)
+							.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
+							.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
+							.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
+							.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
+							.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
+							.HighlightParentNodesForSelection(true)
+							.ScrollBarStyle(&FWidgetReflectorStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar.Hidden"))
+							.HeaderRow
+							(
+								SNew(SHeaderRow)
+								.CanSelectGeneratedColumn(true)
+								.HiddenColumnsList(HiddenColumnsList)
+								.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
 
-							+ SScrollBox::Slot()
-							.AutoSize()
-							.HAlign(HAlign_Fill)
-							.VAlign(VAlign_Fill)
-							[
-								// The tree view that shows all the info that we capture.
-								SAssignNew(ReflectorTree, SReflectorTree)
-								.TreeItemsSource(&FilteredTreeRoot)
-								.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
-								.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
-								.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
-								.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
-								.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
-								.HighlightParentNodesForSelection(true)
-								.ScrollBarStyle(&FWidgetReflectorStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar.Hidden"))
-								.HeaderRow
-								(
-									SNew(SHeaderRow)
-									.CanSelectGeneratedColumn(true)
-									.HiddenColumnsList(HiddenColumnsList)
-									.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
+								.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))								
+								.ShouldGenerateWidget(true)
+								.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetName, 100.f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
-									.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))								
-									.ShouldGenerateWidget(true)
-									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetName, 100.f)
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
+								.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
+								.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
+								.FixedWidth(24.0f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
-									.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
-									.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
-									.FixedWidth(24.0f)
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
+								.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
+								.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility of the widget, updated live when Live Update Values is enabled in Options"))
+								.FixedWidth(125.0f)
+					
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
+								.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
+								.DefaultTooltip(LOCTEXT("EnabledToolTip", "Whether the widget is enabled, updated live when Live Update Values is enabled in Options"))
+								.FixedWidth(28.0f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
-									.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
-									.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility"))
-									.FixedWidth(125.0f)
-						
-									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
-									.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
-									.DefaultTooltip(LOCTEXT("EnabledToolTip", "Enabled"))
-									.FixedWidth(28.0f)
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
+								.DefaultLabel(LOCTEXT("Focus", "Focus"))
+								.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
+								.FixedWidth(28.0f)
 
-									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
-									.DefaultLabel(LOCTEXT("Focus", "Focus"))
-									.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
-									.FixedWidth(28.0f)
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
+								.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
+								.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
+								.FixedWidth(28.0f)
 
-									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
-									.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
-									.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
-									.FixedWidth(28.0f)
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
+								.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
+								.FixedWidth(36.0f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
-									.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
-									.FixedWidth(36.0f)
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
+								.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
+								.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_LayerId, 100.f)
 
-									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
-									.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
-									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_LayerId, 100.f)
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
+								.DefaultLabel(LOCTEXT("ActualSize", "Size"))
+								.DefaultTooltip(LOCTEXT("ActualSizeTooltip", "Size of the widget, updated live when Live Update Values is enabled in Options (greyed out when the widget is no longer painted)"))
+								.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_ActualSize, 100.f)
 
-									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
-									.DefaultLabel(LOCTEXT("ActualSize", "Size"))
-									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_ActualSize, 100.f)
+								+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_DesiredSize)
+								.DefaultLabel(LOCTEXT("DesiredSize", "Desired Size"))
+								.DefaultTooltip(LOCTEXT("DesiredSizeTooltip", "Desired size of the widget, updated live when Live Update Values is enabled in Options (greyed out when the widget is no longer prepassed)"))
+								.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_DesiredSize, 100.f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
-									.DefaultLabel(LOCTEXT("Source", "Source" ))
-									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetInfo, 200.f)
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
+								.DefaultLabel(LOCTEXT("Source", "Source" ))
+								.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetInfo, 200.f)
 
-									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
-									.DefaultLabel( LOCTEXT("Address", "Address") )
-									.FixedWidth(150.f)
-								)
-							]
+								+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
+								.DefaultLabel( LOCTEXT("Address", "Address") )
+								.FixedWidth(150.f)
+							)
 						]
 					]
 				]
@@ -1306,7 +1309,9 @@ void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManage
 void SWidgetReflector::SaveSettings()
 {
 	GConfig->SetArray(TEXT("WidgetReflector"), TEXT("HiddenReflectorTreeColumns"), HiddenReflectorTreeColumns, *GEditorPerProjectIni);
+	GConfig->SetArray(TEXT("WidgetReflector"), TEXT("KnownDefaultHiddenReflectorTreeColumns"), DefaultHiddenReflectorTreeColumns, *GEditorPerProjectIni);
 	GConfig->SetInt(TEXT("WidgetReflector"), TEXT("LastPickingMode"), static_cast<int32>(LastPickingMode), *GEditorPerProjectIni);
+	GConfig->SetBool(TEXT("WidgetReflector"), TEXT("LiveUpdateValues"), bLiveUpdateValues, *GEditorPerProjectIni);
 }
 
 
@@ -1323,6 +1328,21 @@ void SWidgetReflector::LoadSettings()
 		}
 
 		GConfig->GetArray(TEXT("WidgetReflector"), TEXT("HiddenReflectorTreeColumns"), HiddenReflectorTreeColumns, *GEditorPerProjectIni);
+
+		TArray<FString> KnownDefaultHiddenColumns;
+		if (GConfig->GetArray(TEXT("WidgetReflector"), TEXT("KnownDefaultHiddenReflectorTreeColumns"), KnownDefaultHiddenColumns, *GEditorPerProjectIni) == 0)
+		{
+			KnownDefaultHiddenColumns = DefaultHiddenReflectorTreeColumns;
+			KnownDefaultHiddenColumns.Remove(SReflectorTreeWidgetItem::NAME_DesiredSize.ToString());
+		}
+		for (const FString& Column : DefaultHiddenReflectorTreeColumns)
+		{
+			if (!KnownDefaultHiddenColumns.Contains(Column))
+			{
+				HiddenReflectorTreeColumns.AddUnique(Column);
+			}
+		}
+		GConfig->GetBool(TEXT("WidgetReflector"), TEXT("LiveUpdateValues"), bLiveUpdateValues, *GEditorPerProjectIni);
 	}
 }
 
@@ -1727,7 +1747,14 @@ int32 SWidgetReflector::VisualizeSelectedNodesAsRectangles( const TArray<TShared
 		// and get us back into Window Space.
 		// This is nonstandard so we have to go through some hoops and a specially exposed method 
 		// in FPaintGeometry to allow appending layout transforms.
-		FPaintGeometry WindowSpaceGeometry(NodeToDraw->GetAccumulatedLayoutTransform(), NodeToDraw->GetAccumulatedRenderTransform(), NodeToDraw->GetLocalSize(), NodeToDraw->GetGeometry().HasRenderTransform());
+		TSharedPtr<SWidget> LiveWidget = bLiveUpdateValues ? NodeToDraw->GetLiveWidget() : nullptr;
+#if WITH_SLATE_DEBUGGING
+		if (LiveWidget.IsValid() && !SReflectorTreeWidgetItem::IsWidgetRecentlyUpdated(*LiveWidget, SReflectorTreeWidgetItem::EWidgetUpdatePass::Paint))
+		{
+			LiveWidget.Reset();
+		}
+#endif
+		FPaintGeometry WindowSpaceGeometry = LiveWidget.IsValid() ? LiveWidget->GetTickSpaceGeometry().ToPaintGeometry() : FPaintGeometry(NodeToDraw->GetAccumulatedLayoutTransform(), NodeToDraw->GetAccumulatedRenderTransform(), NodeToDraw->GetLocalSize(), NodeToDraw->GetGeometry().HasRenderTransform());
 		WindowSpaceGeometry.AppendTransform(TransformCast<FSlateLayoutTransform>(Inverse(VisualizeInWindow->GetPositionInScreen())));
 
 		DrawWidgetVisualization(WindowSpaceGeometry, NodeToDraw->GetTint(), OutDrawElements, LayerId);
@@ -2009,6 +2036,24 @@ TSharedRef<SWidget> SWidgetReflector::HandleSnapshotOptionsTreeContextMenu()
 			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) { bRequestNavigationSimulation = NewState == ECheckBoxState::Checked; })
 		];
 
+	TSharedRef<SWidget> LiveUpdateValuesWidget = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("LiveUpdateValuesLabel", "Live Update Values"))
+			.ToolTipText(LOCTEXT("LiveUpdateValuesTooltip", "Continuously update values such as Size, Desired Size, Visibility and Enabled of the live widgets in the tree, instead of showing the values at the time the tree was populated."))
+		]
+		+ SHorizontalBox::Slot()
+		.Padding(FMargin(4.f, 0.f))
+		.HAlign(HAlign_Right)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this]() { return bLiveUpdateValues ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) { bLiveUpdateValues = NewState == ECheckBoxState::Checked; SaveSettings(); })
+		];
+
 	return SNew(SVerticalBox)
 	+ SVerticalBox::Slot()
 	.Padding(2.f)
@@ -2019,6 +2064,11 @@ TSharedRef<SWidget> SWidgetReflector::HandleSnapshotOptionsTreeContextMenu()
 	.Padding(2.f)
 	[
 		NavigationEventSimulationWidget
+	]
+	+ SVerticalBox::Slot()
+	.Padding(2.f)
+	[
+		LiveUpdateValuesWidget
 	]
 	+ SVerticalBox::Slot()
 	.Padding(2.f)

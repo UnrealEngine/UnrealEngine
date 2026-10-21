@@ -6,6 +6,8 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/SInvalidationPanel.h"
+#include "FastUpdate/SlateInvalidationRoot.h"
+#include "Widgets/SWindow.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SWidgetReflector.h"
 
@@ -29,7 +31,53 @@ FName SReflectorTreeWidgetItem::NAME_Clipping(TEXT("Clipping"));
 FName SReflectorTreeWidgetItem::NAME_LayerId(TEXT("LayerId"));
 FName SReflectorTreeWidgetItem::NAME_ForegroundColor(TEXT("ForegroundColor"));
 FName SReflectorTreeWidgetItem::NAME_ActualSize(TEXT("ActualSize"));
+FName SReflectorTreeWidgetItem::NAME_DesiredSize(TEXT("DesiredSize"));
 FName SReflectorTreeWidgetItem::NAME_Address(TEXT("Address"));
+
+namespace UE::WidgetReflector::Private
+{
+FText FormatWidgetReflectorSize(const FVector2f& InSize)
+{
+	FNumberFormattingOptions NumberFormattingOptions;
+	NumberFormattingOptions.UseGrouping = false;
+	NumberFormattingOptions.MinimumFractionalDigits = 1;
+	NumberFormattingOptions.MaximumFractionalDigits = 1;
+	return FText::Format(LOCTEXT("WidgetSizeFormat", "{0} x {1}"), FText::FromString(FText::AsNumber(InSize.X, &NumberFormattingOptions).ToString().LeftPad(6)), FText::FromString(FText::AsNumber(InSize.Y, &NumberFormattingOptions).ToString().LeftPad(6)));
+}
+} // namespace UE::WidgetReflector::Private
+
+#if WITH_SLATE_DEBUGGING
+bool SReflectorTreeWidgetItem::IsWidgetRecentlyUpdated(const SWidget& InWidget, EWidgetUpdatePass InPass)
+{
+	const uint32 LastFrame = InPass == EWidgetUpdatePass::Paint ? InWidget.Debug_GetLastPaintFrame() : InWidget.Debug_GetLastPrepassFrame();
+	if (GFrameNumber - LastFrame <= 1)
+	{
+		return true;
+	}
+
+	auto IsUpdatedWithVisibility = [InPass](EVisibility InVisibility) { return InPass == EWidgetUpdatePass::Paint ? InVisibility.IsVisible() : InVisibility != EVisibility::Collapsed; };
+
+	bool bVisibleInHierarchy = IsUpdatedWithVisibility(InWidget.GetVisibility());
+	for (TSharedPtr<SWidget> Parent = InWidget.GetParentWidget(); Parent.IsValid() && bVisibleInHierarchy; Parent = Parent->GetParentWidget())
+	{
+		if (const FSlateInvalidationRoot* InvalidationRoot = Parent->Advanced_AsInvalidationRoot())
+		{
+			if (InvalidationRoot->GetLastPaintType() != ESlateInvalidationPaintType::Fast)
+			{
+				return false;
+			}
+			if (Parent->Advanced_IsWindow())
+			{
+				const TSharedPtr<SWindow> Window = StaticCastSharedPtr<SWindow>(Parent);
+				return Window->IsVisible() && !Window->IsWindowMinimized();
+			}
+			return IsWidgetRecentlyUpdated(*Parent, InPass);
+		}
+		bVisibleInHierarchy = IsUpdatedWithVisibility(Parent->GetVisibility());
+	}
+	return false;
+}
+#endif
 
 void SReflectorTreeWidgetItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
@@ -55,7 +103,8 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 	if (ColumnName == NAME_WidgetName
 		|| ColumnName == NAME_WidgetInfo
 		|| ColumnName == NAME_LayerId
-		|| ColumnName == NAME_ActualSize)
+		|| ColumnName == NAME_ActualSize
+		|| ColumnName == NAME_DesiredSize)
 	{
 		ColumnsToUpdate.Add(ColumnName);
 	}
@@ -66,7 +115,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(const FName& ColumnName)
 {
 	SReflectorTreeWidgetItem* Self = this;
-	auto BuildCheckBox = [Self](bool bIsChecked)
+	auto BuildCheckBoxWithState = [Self](const TAttribute<ECheckBoxState>& InCheckState)
 		{
 			return SNew(SBox)
 				.HAlign(HAlign_Center)
@@ -75,8 +124,12 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(c
 				[
 					SNew(SCheckBox)
 					.Style(FCoreStyle::Get(), TEXT("WidgetReflector.FocusableCheck"))
-					.IsChecked(bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+					.IsChecked(InCheckState)
 				];
+		};
+	auto BuildCheckBox = [BuildCheckBoxWithState](bool bIsChecked)
+		{
+			return BuildCheckBoxWithState(bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
 		};
 
 	if (ColumnName == NAME_WidgetName )
@@ -280,8 +333,8 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(c
 			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(STextBlock)
-				.Text(WidgetInfo->GetWidgetVisibilityText())
-					.Justification(ETextJustify::Center)
+				.Text(this, &SReflectorTreeWidgetItem::GetVisibilityText)
+				.Justification(ETextJustify::Center)
 			];
 	}
 	else if (ColumnName == NAME_Focusable)
@@ -290,7 +343,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(c
 	}
 	else if (ColumnName == NAME_Enabled)
 	{
-		return BuildCheckBox(WidgetInfo->GetWidgetEnabled());
+		return BuildCheckBoxWithState(TAttribute<ECheckBoxState>::CreateSP(this, &SReflectorTreeWidgetItem::GetEnabledCheckState));
 	}
 	else if (ColumnName == NAME_Volatile)
 	{
@@ -347,7 +400,21 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(c
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(WidgetInfo->GetLocalSize().ToString()))
+				.Text(this, &SReflectorTreeWidgetItem::GetActualSizeText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
+				.IsEnabled(this, &SReflectorTreeWidgetItem::IsLiveWidgetPainted)
+			];
+	}
+	else if (ColumnName == NAME_DesiredSize)
+	{
+		return SNew(SBox)
+			.Padding(FMargin(4.f, 0.f))
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(this, &SReflectorTreeWidgetItem::GetDesiredSizeText)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
+				.IsEnabled(this, &SReflectorTreeWidgetItem::IsLiveWidgetPrepassed)
 			];
 	}
 	else if (ColumnName == NAME_Address )
@@ -404,6 +471,59 @@ int32 SReflectorTreeWidgetItem::OnPaint(const FPaintArgs& Args, const FGeometry&
 	}
 
 	return NewLayerId;
+}
+
+TSharedPtr<SWidget> SReflectorTreeWidgetItem::GetLiveUpdatedWidget() const
+{
+	const TSharedPtr<SWidgetReflector> WidgetReflector = WidgetReflectorWeak.Pin();
+	if (WidgetReflector.IsValid() && WidgetReflector->IsLiveUpdateValuesEnabled())
+	{
+		return WidgetInfo->GetLiveWidget();
+	}
+	return nullptr;
+}
+
+bool SReflectorTreeWidgetItem::IsLiveWidgetPainted() const
+{
+#if WITH_SLATE_DEBUGGING
+	const TSharedPtr<SWidget> LiveWidget = GetLiveUpdatedWidget();
+	return !LiveWidget.IsValid() || IsWidgetRecentlyUpdated(*LiveWidget, EWidgetUpdatePass::Paint);
+#else
+	return true;
+#endif
+}
+
+bool SReflectorTreeWidgetItem::IsLiveWidgetPrepassed() const
+{
+#if WITH_SLATE_DEBUGGING
+	const TSharedPtr<SWidget> LiveWidget = GetLiveUpdatedWidget();
+	return !LiveWidget.IsValid() || IsWidgetRecentlyUpdated(*LiveWidget, EWidgetUpdatePass::Prepass);
+#else
+	return true;
+#endif
+}
+
+FText SReflectorTreeWidgetItem::GetActualSizeText() const
+{
+	const TSharedPtr<SWidget> LiveWidget = GetLiveUpdatedWidget();
+	return UE::WidgetReflector::Private::FormatWidgetReflectorSize(LiveWidget.IsValid() ? FVector2f(LiveWidget->GetPaintSpaceGeometry().GetLocalSize()) : WidgetInfo->GetLocalSize());
+}
+
+FText SReflectorTreeWidgetItem::GetDesiredSizeText() const
+{
+	const TSharedPtr<SWidget> LiveWidget = GetLiveUpdatedWidget();
+	return UE::WidgetReflector::Private::FormatWidgetReflectorSize(LiveWidget.IsValid() ? FVector2f(LiveWidget->GetDesiredSize()) : FVector2f(WidgetInfo->GetPopulatedWidgetDesiredSize()));
+}
+
+FText SReflectorTreeWidgetItem::GetVisibilityText() const
+{
+	return GetLiveUpdatedWidget().IsValid() ? WidgetInfo->GetWidgetVisibilityText() : WidgetInfo->GetPopulatedWidgetVisibilityText();
+}
+
+ECheckBoxState SReflectorTreeWidgetItem::GetEnabledCheckState() const
+{
+	const bool bEnabled = GetLiveUpdatedWidget().IsValid() ? WidgetInfo->GetWidgetEnabled() : WidgetInfo->GetPopulatedWidgetEnabled();
+	return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SReflectorTreeWidgetItem::HandleHyperlinkNavigate(bool bAttemptClassDebug)

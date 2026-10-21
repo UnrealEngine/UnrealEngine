@@ -191,6 +191,21 @@ public:
 	virtual bool GetWidgetEnabled() const = 0;
 
 	/**
+	 * @return The desired size of the widget at the time this node was populated
+	 */
+	virtual FVector2D GetPopulatedWidgetDesiredSize() const { return GetWidgetDesiredSize(); }
+
+	/**
+	 * @return The visibility string of the widget at the time this node was populated
+	 */
+	virtual FText GetPopulatedWidgetVisibilityText() const { return GetWidgetVisibilityText(); }
+
+	/**
+	 * @return True if the widget was enabled at the time this node was populated
+	 */
+	virtual bool GetPopulatedWidgetEnabled() const { return GetWidgetEnabled(); }
+
+	/**
 	 * @return True if the widget is live, and local and can potentially be manipulated in real-time.
 	 */
 	virtual bool IsWidgetLive() const = 0;
@@ -326,6 +341,9 @@ public:
 	virtual bool GetWidgetEnabled() const override;
 	virtual bool IsWidgetLive() const override { return true; }
 	virtual UObject* GetWidgetSourceObject() const override;
+	virtual FVector2D GetPopulatedWidgetDesiredSize() const override { return PopulatedWidgetDesiredSize; }
+	virtual FText GetPopulatedWidgetVisibilityText() const override { return PopulatedWidgetVisibilityText; }
+	virtual bool GetPopulatedWidgetEnabled() const override { return bPopulatedWidgetEnabled; }
 
 private:
 	/**
@@ -336,6 +354,11 @@ private:
 private:
 	/** The widget this node is watching */
 	TWeakPtr<SWidget> Widget;
+
+	/** Values of the widget at the time this node was populated */
+	FVector2D PopulatedWidgetDesiredSize;
+	FText PopulatedWidgetVisibilityText;
+	bool bPopulatedWidgetEnabled;
 };
 
 /** 

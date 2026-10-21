@@ -33,5 +33,6 @@ public:
 	virtual ~SWidgetReflector() = default;
 
 	virtual void UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn) = 0;
+	virtual bool IsLiveUpdateValuesEnabled() const = 0;
 };
 
