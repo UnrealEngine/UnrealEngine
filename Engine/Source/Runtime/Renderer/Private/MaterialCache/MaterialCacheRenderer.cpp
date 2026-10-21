@@ -23,6 +23,7 @@
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheSceneExtension.h"
 #include "MaterialCache/MaterialCacheStackProvider.h"
+#include "MaterialCache/MaterialCacheStats.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -132,6 +133,15 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMaterialCacheUniformParameters, "Materia
 DECLARE_GPU_STAT(MaterialCacheCompositePages);
 DECLARE_GPU_STAT(MaterialCacheFinalize);
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("Tags"), STAT_MaterialCacheTags, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Batches"), STAT_MaterialCacheBatches, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Layers"), STAT_MaterialCacheLayers, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Pages"), STAT_MaterialCachePages, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Hardware pages"), STAT_MaterialCacheHardwarePages, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Nanite pages"), STAT_MaterialCacheNanitePages, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Vertex-invariant pages"), STAT_MaterialCacheVertexInvariantPages, STATGROUP_MaterialCachePages);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Hardware draws"), STAT_MaterialCacheHardwareDraws, STATGROUP_MaterialCachePages);
+
 enum class EMaterialCacheRenderPath
 {
 	/**
@@ -184,7 +194,8 @@ struct FMaterialCacheGenericCSMaterialBatch
 
 struct FMaterialCacheGenericCSBatch
 {
-	FRDGBufferRef PageIndirectionBuffer;
+	/** Page index per primitive batch page */
+	FRDGBufferRef PageIndirectionBuffer = nullptr;
 
 	uint32 PageCount = 0;
 
@@ -623,6 +634,12 @@ static FMaterialCachePageAllocation AllocateMaterialCacheRenderPathPage(FMateria
 
 void CreatePageIndirectionBuffer(FRDGBuilder& GraphBuilder, FMaterialCacheGenericCSBatch& Batch)
 {
+	// No pages on this path? Nothing reads it
+	if (!Batch.PageCount)
+	{
+		return;
+	}
+
 	FRDGUploadData<uint32> PageIndirectionsData(GraphBuilder, Batch.PageCount);
 
 	uint32 IndirectionOffset = 0;
@@ -682,6 +699,7 @@ static int32 GetMaterialCacheMaxBatchPages()
 static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, FRDGBuilder& GraphBuilder, FMaterialCacheSceneExtension& SceneExtension, FMaterialCacheRenderData& RenderData, int32 BatchStart)
 {
 	int32 ProducedPages = 0;
+	int32 ResumeIndex   = RenderData.Bucket->PendingEntries.Num();
 	
 	const int32 MaxProducedPages = GetMaterialCacheMaxBatchPages();
 	
@@ -708,10 +726,11 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 			continue;
 		}
 		
-		// Out of pages? Resume at the current index
+		// Out of pages? Resume at the current index, the batch still needs its indirections
 		if (ProducedPages + Entry.Pages.Num() > MaxProducedPages)
 		{
-			return EntryIndex;
+			ResumeIndex = EntryIndex;
+			break;
 		}
 		
 		ProducedPages += Entry.Pages.Num();
@@ -818,9 +837,8 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 		CreatePageIndirectionBuffer(GraphBuilder, LayerRenderData.Nanite.GenericCSBatch);
 		CreatePageIndirectionBuffer(GraphBuilder, LayerRenderData.VertexInvariant.GenericCSBatch);
 	}
-	
-	// Last batch completed
-	return RenderData.Bucket->PendingEntries.Num();
+
+	return ResumeIndex;
 }
 
 static FIntPoint GetMaterialCacheRenderTileSize()
@@ -1161,7 +1179,7 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 	}
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Hardware Batch (%u pages)", Collection.Pages.Num()),
+		RDG_EVENT_NAME("Hardware Batch (%u pages, %u draws)", Collection.Pages.Num(), LayerRenderData.Hardware.MeshCommands.Num()),
 		MeshPassParameters,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
 		[
@@ -1249,7 +1267,8 @@ static void MaterialCacheRenderNanitePages(FSceneRendererBase* Renderer, FRDGBui
 {
 	const FMaterialCachePageCollection& Collection = RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::NaniteRaster)];
 
-	if (Collection.Pages.IsEmpty())
+	// Nothing on this path, or none of it in this layer?
+	if (Collection.Pages.IsEmpty() || !LayerRenderData.Nanite.GenericCSBatch.PageCount)
 	{
 		return;
 	}
@@ -1267,7 +1286,7 @@ static void MaterialCacheRenderNanitePages(FSceneRendererBase* Renderer, FRDGBui
 	}
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Nanite Batch (%u pages)", Collection.Pages.Num()),
+		RDG_EVENT_NAME("Nanite Batch (%u pages, %u materials)", LayerRenderData.Nanite.GenericCSBatch.PageCount, LayerRenderData.Nanite.GenericCSBatch.MaterialBatches.Num()),
 		Params,
 		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 		[
@@ -1350,7 +1369,8 @@ static void MaterialCacheRenderVertexInvariantPages(FSceneRendererBase* Renderer
 {
 	const FMaterialCachePageCollection& Collection = RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::VertexInvariant)];
 
-	if (Collection.Pages.IsEmpty())
+	// Nothing on this path, or none of it in this layer?
+	if (Collection.Pages.IsEmpty() || !LayerRenderData.VertexInvariant.GenericCSBatch.PageCount)
 	{
 		return;
 	}
@@ -1369,7 +1389,7 @@ static void MaterialCacheRenderVertexInvariantPages(FSceneRendererBase* Renderer
 	}
 	
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Vertex-Invariant Batch (%u)", Collection.Pages.Num()),
+		RDG_EVENT_NAME("Vertex-Invariant Batch (%u pages, %u materials)", LayerRenderData.VertexInvariant.GenericCSBatch.PageCount, LayerRenderData.VertexInvariant.GenericCSBatch.MaterialBatches.Num()),
 		Params,
 		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 		[
@@ -1695,7 +1715,7 @@ static void MaterialCacheBorderFillHardwarePages(FSceneRendererBase* Renderer, F
 		return;
 	}
 
-	RDG_EVENT_SCOPE(GraphBuilder, "Border Fill Hardware Pages");
+	RDG_EVENT_SCOPE(GraphBuilder, "Border Fill Hardware Pages (%u pages)", Collection.Pages.Num());
 	
 	FRDGUploadData<UE::HLSL::FMaterialCachePageWriteData> PageWriteDataArray(GraphBuilder, Collection.Pages.Num());
 	for (int32 i = 0; i < Collection.Pages.Num(); i++)
@@ -1749,7 +1769,7 @@ static void MaterialCacheBorderFillHardwarePages(FSceneRendererBase* Renderer, F
 
 static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder& GraphBuilder, FMaterialCacheSceneExtension& SceneExtension, FMaterialCacheRenderData& RenderData)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Finalize Pages");
+	RDG_EVENT_SCOPE(GraphBuilder, "Finalize Pages (%u pages)", RenderData.ABuffer.Pages.Num());
 
 	if (!RenderData.ABuffer.Pages.Num())
 	{
@@ -1960,13 +1980,31 @@ static void SetMaterialCacheABufferParameters(FRDGBuilder& GraphBuilder, FMateri
 	}
 }
 
+static void MaterialCacheReportPageStats(const FMaterialCacheRenderData& RenderData)
+{
+	int32 HardwareDraws = 0;
+	for (const FMaterialCacheLayerRenderData& Layer : RenderData.Layers)
+	{
+		HardwareDraws += Layer.Hardware.MeshCommands.Num();
+	}
+
+	INC_DWORD_STAT(STAT_MaterialCacheBatches);
+	INC_DWORD_STAT_BY(STAT_MaterialCacheLayers, RenderData.Layers.Num());
+	INC_DWORD_STAT_BY(STAT_MaterialCachePages, RenderData.ABuffer.Pages.Num());
+	INC_DWORD_STAT_BY(STAT_MaterialCacheHardwarePages, RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::HardwareRaster)].Pages.Num());
+	INC_DWORD_STAT_BY(STAT_MaterialCacheNanitePages, RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::NaniteRaster)].Pages.Num());
+	INC_DWORD_STAT_BY(STAT_MaterialCacheVertexInvariantPages, RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::VertexInvariant)].Pages.Num());
+	INC_DWORD_STAT_BY(STAT_MaterialCacheHardwareDraws, HardwareDraws);
+}
+
 static void MaterialCacheRenderLayers(FSceneRendererBase* Renderer, FRDGBuilder& GraphBuilder, FMaterialCacheSceneExtension& SceneExtension, FMaterialCacheRenderData& RenderData)
 {
+	MaterialCacheReportPageStats(RenderData);
 	MaterialCacheCreateABuffer(GraphBuilder, RenderData);
 
 	// Scope for timings, composite all pages
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheCompositePages, "MaterialCacheCompositePages");
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheCompositePages, "MaterialCacheCompositePages (%u pages, %u layers)", RenderData.ABuffer.Pages.Num(), RenderData.Layers.Num());
 
 		FMaterialCacheHardwareContext HardwareContext;
 		MaterialCacheSetupHardwareContext(Renderer, GraphBuilder, SceneExtension, RenderData, HardwareContext);
@@ -1995,7 +2033,7 @@ static void MaterialCacheRenderLayers(FSceneRendererBase* Renderer, FRDGBuilder&
 		}
 	}
 
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheFinalize, "MaterialCacheFinalize");
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheFinalize, "MaterialCacheFinalize (%u pages)", RenderData.ABuffer.Pages.Num());
 
 	MaterialCacheFinalizePages(Renderer, GraphBuilder, SceneExtension, RenderData);
 }
@@ -2107,7 +2145,8 @@ void MaterialCacheRenderPages(FRDGBuilder& GraphBuilder)
 	// TODO: Is is worth it to "try" to batch for matching tag layouts, over tag guids? It would increase complexity
 	for (auto&& [Guid, Bucket] : SceneExtension.TagBuckets)
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "MaterialCache");
+		RDG_EVENT_SCOPE(GraphBuilder, "MaterialCache (%u entries)", Bucket.PendingEntries.Num());
+		INC_DWORD_STAT(STAT_MaterialCacheTags);
 		
 		for (int32_t Offset = 0; Offset < Bucket.PendingEntries.Num();)
 		{

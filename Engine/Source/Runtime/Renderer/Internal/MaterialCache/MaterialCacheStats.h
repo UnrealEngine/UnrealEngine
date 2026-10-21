@@ -9,6 +9,7 @@
 DECLARE_STATS_GROUP(TEXT("Material Cache CPU"), STATGROUP_MaterialCacheCPU, STATCAT_Advanced);
 DECLARE_STATS_GROUP(TEXT("Material Cache GPU"), STATGROUP_MaterialCacheGPU, STATCAT_Advanced);
 DECLARE_STATS_GROUP(TEXT("Material Cache GPU Grid"), STATGROUP_MaterialCacheGPUGrid, STATCAT_Advanced);
+DECLARE_STATS_GROUP(TEXT("Material Cache Pages"), STATGROUP_MaterialCachePages, STATCAT_Advanced);
 
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Total"), STAT_MaterialCacheCpu, STATGROUP_MaterialCacheCPU, );
 DECLARE_MEMORY_STAT_POOL_EXTERN(TEXT("Total"), STAT_MaterialCacheGpu, STATGROUP_MaterialCacheGPU, FPlatformMemory::MCR_GPU, );

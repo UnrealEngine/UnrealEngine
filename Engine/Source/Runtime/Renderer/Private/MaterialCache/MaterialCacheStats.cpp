@@ -30,6 +30,7 @@ protected:
 		GEngine->Exec(InWorld, TEXT("stat MaterialCacheCPU"), Ar);
 		GEngine->Exec(InWorld, TEXT("stat MaterialCacheGPU"), Ar);
 		GEngine->Exec(InWorld, TEXT("stat MaterialCacheGPUGrid"), Ar);
+		GEngine->Exec(InWorld, TEXT("stat MaterialCachePages"), Ar);
 
 		return true;
 	}
