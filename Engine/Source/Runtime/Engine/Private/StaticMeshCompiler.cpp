@@ -328,7 +328,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(StaticMesh));
 	
 	// If AsyncTask is null here, the task got canceled so we don't need to do anything
-	if (StaticMesh->AsyncTask && !IsEngineExitRequested())
+	if (StaticMesh->AsyncTask)
 	{
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(PostCompilation);
@@ -365,8 +365,10 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				}
 			}
 
-			// Do not do anything else if the staticmesh is being garbage collected or has been canceled
-			if (bWasCanceled || StaticMesh->IsUnreachable())
+			// Do not do anything else if the staticmesh is being garbage collected or has been canceled.
+			// Results are also discarded once engine exit is requested, to avoid notifying components and other systems
+			// during exit. The async task must still be released, as callers stop tracking the static mesh after this.
+			if (bWasCanceled || StaticMesh->IsUnreachable() || IsEngineExitRequested())
 			{
 				{
 					FStaticMeshAsyncBuildScope AsyncBuildScope(StaticMesh);
