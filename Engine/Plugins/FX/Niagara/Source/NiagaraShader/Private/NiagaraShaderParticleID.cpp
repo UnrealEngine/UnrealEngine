@@ -56,7 +56,7 @@ void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, EShaderPlatform Shade
 	Parameters.NumNewElements		= NumNewElements;
 	Parameters.NumExistingElements	= ExistingBufferNumElements;
 
-	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumThreadGroups, 1, 1));
+	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -100,6 +100,7 @@ class NiagaraComputeFreeIDsCS : public FGlobalShader
 		SHADER_PARAMETER_UAV(RWBuffer<int>,	RWFreeIDList)
 		SHADER_PARAMETER_UAV(RWBuffer<int>,	RWFreeIDListSizes)
 		SHADER_PARAMETER(uint32,			FreeIDListIndex)
+		SHADER_PARAMETER(uint32,			NumIDs)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -124,8 +125,9 @@ void NiagaraComputeGPUFreeIDs(FRHICommandList& RHICmdList, EShaderPlatform Shade
 	Parameters.RWFreeIDList			= FreeIDUAV;
 	Parameters.RWFreeIDListSizes	= FreeIDListSizesUAV;
 	Parameters.FreeIDListIndex		= FreeIDListIndex;
+	Parameters.NumIDs				= NumIDs;
 
-	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumThreadGroups, 1, 1));
+	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -162,7 +164,7 @@ void NiagaraFillGPUIntBuffer(FRHICommandList& RHICmdList, EShaderPlatform Shader
 	Parameters.NumElements	= NumElements;
 	Parameters.FillValue	= FillValue;
 
-	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumThreadGroups, 1, 1));
+	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups));
 }
 
 void NiagaraInitGPUFreeIDList(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, FRHIUnorderedAccessView* NewBufferUAV, uint32 NewBufferNumElements, FRHIShaderResourceView* ExistingBufferSRV, uint32 ExistingBufferNumElements)

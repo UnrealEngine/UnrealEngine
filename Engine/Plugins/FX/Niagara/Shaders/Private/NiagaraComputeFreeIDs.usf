@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 
 // ID mapping table produced by the simulate step.
 Buffer<int> IDToIndexTable;
@@ -14,6 +15,8 @@ RWBuffer<int> RWFreeIDListSizes;
 // Index of the free list that's being computed by this invocation. The current size of the
 // list is at RWFreeIDListSizes[FreeIDListIndex].
 uint FreeIDListIndex;
+// Always a multiple of THREADGROUP_SIZE, so out of range groups exit uniformly before any barriers.
+uint NumIDs;
 
 #if USE_WAVE_INTRINSICS
 
@@ -21,10 +24,15 @@ uint FreeIDListIndex;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ComputeFreeIDs(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint InputStart = GroupId.x * WaveGetLaneCount();
+	uint InputStart = GetUnWrappedDispatchGroupId(GroupId) * WaveGetLaneCount();
 	uint Thread = GroupThreadId.x;
 
 	uint ParticleID = InputStart + Thread;
+	if(ParticleID >= NumIDs)
+	{
+		return;
+	}
+
 	uint IsFree = (IDToIndexTable[ParticleID] == -1) ? 1 : 0;
 	
 	// Count how many predicates are true across all lanes.
@@ -67,9 +75,13 @@ groupshared uint GroupWriteStart;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ComputeFreeIDs(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint InputStart = GroupId.x * THREADGROUP_SIZE;
+	uint InputStart = GetUnWrappedDispatchGroupId(GroupId) * THREADGROUP_SIZE;
 	uint Thread = GroupThreadId.x;
 	uint ParticleID = InputStart + Thread;
+	if(InputStart >= NumIDs)
+	{
+		return;
+	}
 
 	int OutBuffer = 0, InBuffer = 1;
 

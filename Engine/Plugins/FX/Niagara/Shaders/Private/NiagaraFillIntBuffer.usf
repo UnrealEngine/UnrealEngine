@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 
 RWBuffer<int>	BufferUAV;
 uint			NumElements;
 int				FillValue;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void FillIntBuffer(uint3 DispatchThreadId : SV_DispatchThreadID)
+void FillIntBuffer(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 {
-	uint Index = DispatchThreadId.x;
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 	if(Index < NumElements)
 	{
 		BufferUAV[Index] = FillValue;
