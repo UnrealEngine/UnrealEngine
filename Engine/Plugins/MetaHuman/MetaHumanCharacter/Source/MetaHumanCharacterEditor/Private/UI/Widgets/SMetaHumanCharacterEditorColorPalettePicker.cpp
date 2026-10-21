@@ -36,7 +36,7 @@ class SCustomColorPicker : public SColorPicker
 public:
 	void UpdateColor(const FLinearColor& InNewColor)
 	{
-		SetNewTargetColorRGB(InNewColor);
+		SetNewTargetColor(InNewColor);
 	}
 };
 

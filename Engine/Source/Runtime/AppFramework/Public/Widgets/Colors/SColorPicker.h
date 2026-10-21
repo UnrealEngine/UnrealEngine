@@ -235,6 +235,20 @@ public:
 	/** Creates a standalone eye dropper button that functions identically to the button within the color picker */
 	static APPFRAMEWORK_API TSharedRef<SButton> CreateStandaloneEyeDropperButton(const FEyeDropperButtonArgs& InArgs);
 
+	enum class ESetNewTargetColorFlags : uint8
+	{
+		None = 0,
+		/** The new color is in HSV (RGB otherwise) */
+		ColorSpaceHSV = 1 << 0,
+		/** Commit the color even if the picker is set to only refresh on mouse up or if updating is too slow */
+		ForceUpdate = 1 << 1,
+		/** Only update the displayed color, without committing it */
+		DisplayColorOnly = 1 << 2,
+	};
+
+	/** Sets new color, in HSV if ColorSpaceHSV is set, RGB otherwise. Returns true if the color was committed */
+	APPFRAMEWORK_API bool SetNewTargetColor(const FLinearColor& NewValue, ESetNewTargetColorFlags Flags = ESetNewTargetColorFlags::None);
+
 	// Begin SWidget overrides
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	APPFRAMEWORK_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -258,8 +272,9 @@ protected:
 	/** Calls the user defined delegate for when the color changes are discarded */
 	APPFRAMEWORK_API void DiscardColor();
 
-	/** Sets new color in ether RGB or HSV */
+	UE_DEPRECATED(6.0, "SetNewTargetColorRGB is deprecated. Use SetNewTargetColor instead.")
 	APPFRAMEWORK_API bool SetNewTargetColorRGB(const FLinearColor& NewValue, bool bForceUpdate = false);
+	UE_DEPRECATED(6.0, "SetNewTargetColorHSV is deprecated. Use SetNewTargetColor instead.")
 	APPFRAMEWORK_API bool SetNewTargetColorHSV(const FLinearColor& NewValue, bool bForceUpdate = false);
 
 	APPFRAMEWORK_API void UpdateColorPick();
@@ -541,6 +556,8 @@ private:
 	/** The Color Wheel widget embedded in this picker */
 	TSharedPtr<SColorWheel> ColorWheel;
 };
+
+ENUM_CLASS_FLAGS(SColorPicker::ESetNewTargetColorFlags);
 
 
 struct FColorPickerArgs

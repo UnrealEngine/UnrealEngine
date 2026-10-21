@@ -50,6 +50,7 @@ protected:
 		, bIsInteractive(false)
 		, bIsInBlueprint(false)
 		, bDontUpdateWhileEditing(false)
+		, bIsSettingColorFromPicker(false)
 	{
 	}
 
@@ -145,6 +146,11 @@ protected:
 	UE_API void OnColorPickerInteractiveEnd();
 
 	/**
+	 * Called when the property value was changed by something other than the color picker (e.g. the R, G, B and A rows, or a reset to default)
+	 */
+	UE_API void OnColorPropertyChangedExternally();
+
+	/**
 	 * @return The color that should be displayed in the color block                                                              
 	 */
 	UE_API FLinearColor OnGetColorForColorBlock() const;
@@ -229,7 +235,13 @@ protected:
 	/** The value won;t be updated while editing */
 	bool bDontUpdateWhileEditing;
 
-	TOptional<int32> TransactionIndex;	
+	/** True while the property is being set from the color picker */
+	bool bIsSettingColorFromPicker;
+
+	/** The inline color picker, if any */
+	TWeakPtr<SColorPicker> InlineColorPicker;
+
+	TOptional<int32> TransactionIndex;
 };
 
 #undef UE_API

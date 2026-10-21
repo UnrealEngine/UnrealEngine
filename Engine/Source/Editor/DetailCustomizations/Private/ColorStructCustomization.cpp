@@ -388,7 +388,12 @@ TSharedRef<SColorPicker> FColorStructCustomization::CreateInlineColorPicker(TWea
 	const bool bRefreshOnlyOnOk = /*bDontUpdateWhileEditing ||*/ StructPropertyHandle->HasMetaData("DontUpdateWhileEditing");
 	const bool bOnlyRefreshOnMouseUp = StructPropertyHandle->HasMetaData("OnlyUpdateOnInteractionEnd");
 
-	return SNew(SColorPicker)
+	const FSimpleDelegate OnColorPropertyChanged = FSimpleDelegate::CreateSP(this, &FColorStructCustomization::OnColorPropertyChangedExternally);
+	StructPropertyHandle->SetOnPropertyValueChanged(OnColorPropertyChanged);
+	StructPropertyHandle->SetOnChildPropertyValueChanged(OnColorPropertyChanged);
+	StructPropertyHandle->SetOnPropertyResetToDefault(OnColorPropertyChanged);
+
+	const TSharedRef<SColorPicker> ColorPicker = SNew(SColorPicker)
 		.DisplayInlineVersion(true)
 		.OnlyRefreshOnMouseUp(bOnlyRefreshOnMouseUp)
 		.OnlyRefreshOnOk(bRefreshOnlyOnOk)
@@ -401,6 +406,24 @@ TSharedRef<SColorPicker> FColorStructCustomization::CreateInlineColorPicker(TWea
 		.sRGBOverride(sRGBOverride)
 		.TargetColorAttribute(InitialColor)
 		.IsEnabled(this, &FColorStructCustomization::IsValueEnabled, StructWeakHandlePtr);
+
+	InlineColorPicker = ColorPicker;
+	return ColorPicker;
+}
+
+void FColorStructCustomization::OnColorPropertyChangedExternally()
+{
+	if (bIsSettingColorFromPicker)
+	{
+		return;
+	}
+
+	if (const TSharedPtr<SColorPicker> ColorPicker = InlineColorPicker.Pin())
+	{
+		FLinearColor Color;
+		GetColorAsLinear(Color);
+		ColorPicker->SetNewTargetColor(Color, SColorPicker::ESetNewTargetColorFlags::DisplayColorOnly);
+	}
 }
 
 void FColorStructCustomization::SetLastPickerColorString(const FLinearColor NewColor)
@@ -428,6 +451,7 @@ void FColorStructCustomization::OnSetColorFromColorPicker(FLinearColor NewColor)
 
 	EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
 	PropertyFlags |= (bIsInteractive || bIsInBlueprint) ? EPropertyValueSetFlags::InteractiveChange : 0;
+	TGuardValue<bool> SettingColorFromPickerGuard(bIsSettingColorFromPicker, true);
 	StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
 }
 
@@ -517,6 +541,7 @@ void FColorStructCustomization::OnColorPickerInteractiveEnd()
 		{
 			EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
 			PropertyFlags |= bIsInBlueprint ? EPropertyValueSetFlags::InteractiveChange : 0;
+			TGuardValue<bool> SettingColorFromPickerGuard(bIsSettingColorFromPicker, true);
 			StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
 		}
 	}

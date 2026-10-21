@@ -555,26 +555,42 @@ void SColorPicker::DiscardColor()
 	}
 	else
 	{	
-		SetNewTargetColorHSV(OldColor, true);
+		SetNewTargetColor(OldColor, ESetNewTargetColorFlags::ColorSpaceHSV | ESetNewTargetColorFlags::ForceUpdate);
 	}
+}
+
+
+bool SColorPicker::SetNewTargetColor(const FLinearColor& NewValue, ESetNewTargetColorFlags Flags /*= ESetNewTargetColorFlags::None*/)
+{
+	if (EnumHasAnyFlags(Flags, ESetNewTargetColorFlags::ColorSpaceHSV))
+	{
+		CurrentColorHSV = NewValue;
+		CurrentColorRGB = NewValue.HSVToLinearRGB().GetClamped(0.0f, FLT_MAX);
+	}
+	else
+	{
+		CurrentColorRGB = NewValue.GetClamped(0.0f, FLT_MAX);
+		CurrentColorHSV = NewValue.LinearRGBToHSV();
+	}
+
+	if (EnumHasAnyFlags(Flags, ESetNewTargetColorFlags::DisplayColorOnly))
+	{
+		return false;
+	}
+
+	return ApplyNewTargetColor(EnumHasAnyFlags(Flags, ESetNewTargetColorFlags::ForceUpdate));
 }
 
 
 bool SColorPicker::SetNewTargetColorHSV( const FLinearColor& NewValue, bool bForceUpdate /*= false*/ )
 {
-	CurrentColorHSV = NewValue;
-	CurrentColorRGB = NewValue.HSVToLinearRGB().GetClamped(0.0f, FLT_MAX);
-
-	return ApplyNewTargetColor(bForceUpdate);
+	return SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV | (bForceUpdate ? ESetNewTargetColorFlags::ForceUpdate : ESetNewTargetColorFlags::None));
 }
 
 
 bool SColorPicker::SetNewTargetColorRGB( const FLinearColor& NewValue, bool bForceUpdate /*= false*/ )
 {
-	CurrentColorRGB = NewValue.GetClamped(0.0f, FLT_MAX);
-	CurrentColorHSV = NewValue.LinearRGBToHSV();
-
-	return ApplyNewTargetColor(bForceUpdate);
+	return SetNewTargetColor(NewValue, bForceUpdate ? ESetNewTargetColorFlags::ForceUpdate : ESetNewTargetColorFlags::None);
 }
 
 
@@ -1011,7 +1027,7 @@ void SColorPicker::HandleThemeBarColorSelected(FLinearColor NewValue)
 		NewValue.A = 1.0f;
 	}
 
-	SetNewTargetColorHSV(NewValue, true);
+	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV | ESetNewTargetColorFlags::ForceUpdate);
 }
 
 
@@ -1056,13 +1072,13 @@ void SColorPicker::HandleColorWheelValueChanged(FLinearColor NewValue)
 	{
 		NewValue.A = 1.0f;
 	}
-	SetNewTargetColorHSV(NewValue);
+	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV);
 }
 
 
 void SColorPicker::HandleColorSpectrumValueChanged(FLinearColor NewValue)
 {
-	SetNewTargetColorHSV(NewValue);
+	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV);
 }
 
 
@@ -1109,14 +1125,7 @@ void SColorPicker::HandleColorSpinBoxValueChanged( float NewValue, EColorPickerC
 
 	NewColor.Component(ComponentIndex) = NewValue;
 
-	if (IsHSV)
-	{
-		SetNewTargetColorHSV(NewColor, !bIsInteractive);
-	}
-	else
-	{
-		SetNewTargetColorRGB(NewColor, !bIsInteractive);
-	}
+	SetNewTargetColor(NewColor, (IsHSV ? ESetNewTargetColorFlags::ColorSpaceHSV : ESetNewTargetColorFlags::None) | (bIsInteractive ? ESetNewTargetColorFlags::None : ESetNewTargetColorFlags::ForceUpdate));
 }
 
 void SColorPicker::HandleEyeDropperButtonBegin()
@@ -1140,7 +1149,7 @@ void SColorPicker::HandleEyeDropperButtonComplete(bool bCancelled)
 
 	if (bCancelled)
 	{
-		SetNewTargetColorHSV(OldColor, true);
+		SetNewTargetColor(OldColor, ESetNewTargetColorFlags::ColorSpaceHSV | ESetNewTargetColorFlags::ForceUpdate);
 	}
 
 	if (bOnlyRefreshOnMouseUp || bPerfIsTooSlowToUpdate)
@@ -1181,7 +1190,7 @@ void SColorPicker::HandleHexInputTextCommitted(const FText& Text, ETextCommit::T
 			Blue = Blue <= 0.04045f ? Blue / 12.92f : FMath::Pow((Blue + 0.055f) / 1.055f, 2.4f);
 		}
 
-		SetNewTargetColorRGB(FLinearColor(Red, Green, Blue, Alpha), false);
+		SetNewTargetColor(FLinearColor(Red, Green, Blue, Alpha));
 	}
 }
 
@@ -1248,7 +1257,7 @@ void SColorPicker::OnHexModeSelected(EColorPickerHexMode InHexMode)
 
 void SColorPicker::HandleHSVColorChanged( FLinearColor NewValue )
 {
-	SetNewTargetColorHSV(NewValue);
+	SetNewTargetColor(NewValue, ESetNewTargetColorFlags::ColorSpaceHSV);
 }
 
 
@@ -1429,7 +1438,7 @@ void SColorPicker::HandleParentWindowClosed( const TSharedRef<SWindow>& Window )
 
 void SColorPicker::HandleRGBColorChanged( FLinearColor NewValue )
 {
-	SetNewTargetColorRGB(NewValue);
+	SetNewTargetColor(NewValue);
 }
 
 
