@@ -6,6 +6,7 @@
 #include "AnimationAsset.h"
 #include "Animation/TransformProviderData.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
+#include "HAL/CriticalSection.h"
 #include "HLOD/HLODBatchingPolicy.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
@@ -234,6 +235,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual void ClearAllCachedCookedPlatformData() override;
 
 	virtual bool GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive = true) override;
@@ -290,6 +292,17 @@ private:
 	FIoHash DataKeyHash;
 	TMap<FIoHash, TUniquePtr<FAnimBankData>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<FAnimBankBuildAsyncCacheTask>> CacheTasksByKeyHash;
+
+	/**
+	 * Cooked data per platform, published on the game thread when IsCachedCookedPlatformDataLoaded succeeds. Cook saves,
+	 * which may run on worker threads, only read it. Published data is never rebuilt or freed until its platform is cleared.
+	 */
+	TMap<const ITargetPlatform*, const FAnimBankData*> CookedDataByPlatform;
+	FRWLock CookedDataLock;
+	void PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash);
+	/** Key of a running platform build that went into DataByPlatformKeyHash because Data was published, leaving Data stale. */
+	FIoHash DivertedRunningPlatformKeyHash;
+	void RebuildDivertedRunningPlatformData();
 
 	FOnGPUDataChanged OnGPUDataChanged;
 

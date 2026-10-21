@@ -38,6 +38,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Experimental/Misc/ExecutionResource.h"
+#include "Misc/ScopeRWLock.h"
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -685,13 +686,34 @@ void UAnimBank::Serialize(FArchive& Ar)
 	#if WITH_EDITOR
 		if (Ar.IsCooking())
 		{
-			if (IsCompiling())
+			const FAnimBankData* CookedData = nullptr;
 			{
-				FAnimBankCompilingManager::Get().FinishCompilation({this});
+				FReadScopeLock ReadLock(CookedDataLock);
+				CookedData = CookedDataByPlatform.FindRef(Ar.CookingTarget());
 			}
 
-			FAnimBankData& CookedData = CacheDerivedData(Ar.CookingTarget());
-			Ar << CookedData;
+			if (!CookedData && IsInGameThread())
+			{
+				// Nothing is published for objects the cooker never polled, such as objects created during another object's
+				// PreSave. Saves on the game thread build the data synchronously.
+				if (IsCompiling())
+				{
+					FAnimBankCompilingManager::Get().FinishCompilation({this});
+				}
+				CookedData = &CacheDerivedData(Ar.CookingTarget());
+			}
+
+			if (CookedData)
+			{
+				// A saving archive does not write to the data.
+				Ar << const_cast<FAnimBankData&>(*CookedData);
+			}
+			else
+			{
+				UE_LOGF(LogAnimBank, Error, "Animation bank '%ls' (%ls) has no cooked data for %ls; it was saved off the game thread before IsCachedCookedPlatformDataLoaded succeeded.",
+					*GetPathName(), *GetClass()->GetName(), *Ar.CookingTarget()->PlatformName());
+				Ar.SetError();
+			}
 		}
 		else
 	#endif
@@ -848,24 +870,67 @@ void UAnimBank::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPla
 
 bool UAnimBank::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
-	if (KeyHash.IsZero())
+	// Starts the build if the inputs changed after BeginCacheForCookedPlatformData, so the data published below is the data
+	// a save would build.
+	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
+	if (!KeyHash.IsZero())
 	{
-		return true;
-	}
+		if (!PollCacheDerivedData(KeyHash))
+		{
+			return false;
+		}
 
-	if (PollCacheDerivedData(KeyHash))
-	{
 		EndCacheDerivedData(KeyHash);
-		return true;
 	}
 
-	return false;
+	PublishCookedData(TargetPlatform, KeyHash);
+	return true;
+}
+
+void UAnimBank::PublishCookedData(const ITargetPlatform* TargetPlatform, const FIoHash& KeyHash)
+{
+	// Resolves the key the way CacheDerivedData does. A zero key that is not the main data's key has empty data.
+	static const FAnimBankData EmptyCookedData{};
+	const FAnimBankData* CookedData = KeyHash.IsZero() ? &EmptyCookedData : nullptr;
+	if (DataKeyHash == KeyHash)
+	{
+		CookedData = &Data;
+	}
+	else if (const TUniquePtr<FAnimBankData>* PlatformData = DataByPlatformKeyHash.Find(KeyHash))
+	{
+		CookedData = PlatformData->Get();
+	}
+
+	FWriteScopeLock WriteLock(CookedDataLock);
+	if (CookedData)
+	{
+		CookedDataByPlatform.Add(TargetPlatform, CookedData);
+	}
+	else
+	{
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+}
+
+void UAnimBank::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::ClearCachedCookedPlatformData(TargetPlatform);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Remove(TargetPlatform);
+	}
+	RebuildDivertedRunningPlatformData();
 }
 
 void UAnimBank::ClearAllCachedCookedPlatformData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimBank::ClearAllCachedCookedPlatformData);
+
+	{
+		FWriteScopeLock WriteLock(CookedDataLock);
+		CookedDataByPlatform.Empty();
+	}
 
 	if (!TryCancelAsyncTasks())
 	{
@@ -880,6 +945,29 @@ void UAnimBank::ClearAllCachedCookedPlatformData()
 
 	DataByPlatformKeyHash.Empty();
 	Super::ClearAllCachedCookedPlatformData();
+	RebuildDivertedRunningPlatformData();
+}
+
+void UAnimBank::RebuildDivertedRunningPlatformData()
+{
+	if (DivertedRunningPlatformKeyHash.IsZero() || CookedDataByPlatform.FindKey(&Data) != nullptr)
+	{
+		return;
+	}
+
+	const FIoHash KeyHash = DivertedRunningPlatformKeyHash;
+	const TUniquePtr<FAnimBankData>* RunningPlatformData = DataByPlatformKeyHash.Find(KeyHash);
+	if (RunningPlatformData && CookedDataByPlatform.FindKey(RunningPlatformData->Get()) != nullptr)
+	{
+		// Another platform with the same key still publishes it; retried when that platform is cleared.
+		return;
+	}
+
+	// Only the game thread writes CookedDataByPlatform, so nothing reads Data or the entry now.
+	DivertedRunningPlatformKeyHash = FIoHash();
+	EndCacheDerivedData(KeyHash);
+	DataByPlatformKeyHash.Remove(KeyHash);
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 }
 
 bool UAnimBank::GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive)
@@ -1071,21 +1159,31 @@ FIoHash UAnimBank::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
 	// Make sure we finish the previous build before starting another one
 	FAnimBankCompilingManager::Get().FinishCompilation({ this });
 
-	// Make sure the GPU is no longer referencing the current GPU resource data.
-	ReleaseResources();
-	ReleaseResourcesFence.Wait();
-	Data = {};
+	// Published data must not change while cook saves may read it, so a new key builds into its own entry instead.
+	// Only the game thread writes CookedDataByPlatform.
+	const bool bDataPublished = CookedDataByPlatform.FindKey(&Data) != nullptr;
+	if (!bDataPublished)
+	{
+		// Make sure the GPU is no longer referencing the current GPU resource data.
+		ReleaseResources();
+		ReleaseResourcesFence.Wait();
+		Data = {};
 
-	NotifyOnGPUDataChanged();
+		NotifyOnGPUDataChanged();
+	}
 
 	FAnimBankData* TargetData = nullptr;
-	if (TargetPlatform->IsRunningPlatform())
+	if (TargetPlatform->IsRunningPlatform() && !bDataPublished)
 	{
 		DataKeyHash = KeyHash;
 		TargetData = &Data;
 	}
 	else
 	{
+		if (TargetPlatform->IsRunningPlatform())
+		{
+			DivertedRunningPlatformKeyHash = KeyHash;
+		}
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimBankData>()).Get();
 	}
 
