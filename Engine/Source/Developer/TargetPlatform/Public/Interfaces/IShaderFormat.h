@@ -37,6 +37,12 @@ public:
 	 * @param OutFormats Will hold the list of formats.
 	 */
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const = 0;
+
+	/** Reads the embedded platform hash from full decompressed library code. Packed entries (see GetPackedShaderKey) return false; pass each part instead. False leaves OutHash unchanged. */
+	virtual bool GetPlatformShaderHash(FName Format, TConstArrayView<uint8> ShaderCode, TArray<uint8>& OutHash) const { return false; }
+
+	/** Builds symbol file keys for a platform hash. DXC uses lowercase hex PDB names in the full-symbols ShaderSymbols DDC. False leaves OutNames unchanged. */
+	virtual bool GetShaderSymbolNames(FName Format, TConstArrayView<uint8> PlatformHash, TArray<FString>& OutNames) const { return false; }
 	
 
 	/**

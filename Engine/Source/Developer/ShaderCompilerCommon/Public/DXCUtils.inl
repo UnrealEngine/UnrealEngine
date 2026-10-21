@@ -7,7 +7,7 @@
 	#define DXCUTILS_HAS_DXCCREATEINSTANCE 1
 #endif
 
-#include <String/BytesToHex.h>
+#include "ShaderCompilerCommon.h"
 
 #if DXCUTILS_HAS_DXCCREATEINSTANCE
 static void DumpDebugBlobDetail(IDxcBlob* Blob, const TCHAR* BlobName)
@@ -107,10 +107,9 @@ static HRESULT RetrieveDebugNameAndBlob(TRefCountPtr<IDxcResult>& CompileResult,
 	{
 		// If the PDB blob is not available, or if we don't need to return it, we can reconstruct the name 
 		// the PDB would have used from the Shader Hash
-		TStringBuilder<128> PdbNameBuilder;
-		UE::String::BytesToHex(TConstArrayView<uint8>(ShaderHash.HashDigest, sizeof(ShaderHash.HashDigest)), PdbNameBuilder);
-		PdbNameBuilder << TEXT(".pdb");
-		OutDebugBlobName = PdbNameBuilder.ToString();
+		TArray<FString> SymbolNames;
+		UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(TConstArrayView<uint8>(ShaderHash.HashDigest, sizeof(ShaderHash.HashDigest)), SymbolNames);
+		OutDebugBlobName = SymbolNames[0];
 	}
 	return Result;
 }

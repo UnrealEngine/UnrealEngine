@@ -11,6 +11,8 @@
 #include "HAL/FileManager.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "String/BytesToHex.h"
+#include "String/HexToBytes.h"
 #include "String/RemoveFrom.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderPreprocessor.h"
@@ -23,6 +25,161 @@
 #include "Serialization/JsonSerializer.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ShaderCompilerCommon);
+
+bool UE::ShaderCompilerCommon::GetShaderCodeRange(TConstArrayView<uint8> ShaderCode, int64& OutCodeStart, int64& OutCodeEnd)
+{
+	if (ShaderCode.Num() < sizeof(int32))
+	{
+		return false;
+	}
+
+	// Same steps the RHIs use to find the platform code (e.g. D3D12Util.cpp).
+	const int64 CodeSize = FShaderCodeReader(ShaderCode).GetActualShaderCodeSize();
+	FMemoryReaderView Ar(ShaderCode.Left(CodeSize), true);
+	FShaderResourceTable SRT;
+	Ar << SRT;
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	OutCodeStart = Ar.Tell();
+	OutCodeEnd = CodeSize;
+	return true;
+}
+
+bool UE::ShaderCompilerCommon::GetDXBCShaderHash(TConstArrayView<uint8> ShaderCode, TArray<uint8>& OutHash)
+{
+	int64 CodeStart = 0;
+	int64 CodeEnd = 0;
+	if (!GetShaderCodeRange(ShaderCode, CodeStart, CodeEnd))
+	{
+		return false;
+	}
+	TConstArrayView<uint8> Code = ShaderCode.Slice(CodeStart, CodeEnd - CodeStart);
+
+	// DXIL container layout, from DxilContainerHeader, DxilPartHeader and DxilShaderHash in DXC's dxc/DxilContainer/DxilContainer.h.
+	// Parsed here instead of with RHICore's ShaderBinaryUtilities.h, so ShaderCompileWorker doesn't load RHICore.
+	struct FContainerHeader
+	{
+		uint8 Magic[4]; // "DXBC"
+		uint8 Digest[16];
+		uint16 MajorVersion;
+		uint16 MinorVersion;
+		uint32 ContainerSize;
+		uint32 PartCount; // Followed by one uint32 offset per part.
+	};
+	struct FHashPart
+	{
+		uint8 FourCC[4]; // "HASH"
+		uint32 PartSize;
+		uint32 Flags;
+		uint8 Digest[16]; // Digest of the DXIL, also the PDB name.
+	};
+	// FXC (ES31, SM5) writes no HASH part. With /Zsb its ILDN part holds the PDB name, "<32 lowercase hex digits>.pdb".
+	struct FDebugNamePart
+	{
+		uint8 FourCC[4]; // "ILDN"
+		uint32 PartSize;
+		uint16 Flags;
+		uint16 NameLength; // Followed by the UTF-8 name.
+	};
+	static_assert(sizeof(FContainerHeader) == 32 && sizeof(FHashPart) == 28 && sizeof(FDebugNamePart) == 12, "Unexpected DXBC layout");
+
+	const auto IsDXBC = [](TConstArrayView<uint8> Bytes)
+	{
+		return Bytes.Num() >= int32(sizeof(FContainerHeader)) && FMemory::Memcmp(Bytes.GetData(), "DXBC", 4) == 0;
+	};
+	// The entry doesn't record the shader frequency: no container right after the SRT means a ray-tracing header comes first.
+	if (!IsDXBC(Code))
+	{
+		// Written by PostSRTWriterCallback (D3DShaderCompilerDXC.cpp), read like FD3D12DynamicRHI::RHICreateRayTracingShader.
+		FMemoryReaderView Ar(Code, true);
+		FString EntryPoint;
+		FString AnyHitEntryPoint;
+		FString IntersectionEntryPoint;
+		uint32 PayloadType = 0;
+		uint32 PayloadSize = 0;
+		Ar << EntryPoint << AnyHitEntryPoint << IntersectionEntryPoint << PayloadType << PayloadSize;
+		if (Ar.IsError())
+		{
+			return false;
+		}
+		Code.RightChopInline(Ar.Tell());
+		if (!IsDXBC(Code))
+		{
+			return false;
+		}
+	}
+
+	FContainerHeader Header;
+	FMemory::Memcpy(&Header, Code.GetData(), sizeof(Header));
+	const TConstArrayView<uint8> PartOffsets = Code.RightChop(sizeof(Header));
+	if (int64(Header.PartCount) * int64(sizeof(uint32)) > PartOffsets.Num())
+	{
+		return false;
+	}
+
+	uint8 DebugNameDigest[16];
+	bool bHasDebugNameDigest = false;
+	for (uint32 PartIndex = 0; PartIndex < Header.PartCount; ++PartIndex)
+	{
+		uint32 PartOffset = 0;
+		FMemory::Memcpy(&PartOffset, PartOffsets.GetData() + PartIndex * sizeof(uint32), sizeof(PartOffset));
+		if (int64(PartOffset) + int64(sizeof(FHashPart)) <= Code.Num())
+		{
+			FHashPart Part;
+			FMemory::Memcpy(&Part, Code.GetData() + PartOffset, sizeof(Part));
+			if (FMemory::Memcmp(Part.FourCC, "HASH", 4) == 0)
+			{
+				OutHash.Reset();
+				OutHash.Append(Part.Digest, UE_ARRAY_COUNT(Part.Digest));
+				return true;
+			}
+		}
+
+		constexpr int32 HexLength = 2 * UE_ARRAY_COUNT(DebugNameDigest); // Two hex digits per byte.
+		constexpr int32 NameLength = HexLength + 4; // ".pdb"
+		if (!bHasDebugNameDigest && int64(PartOffset) + int64(sizeof(FDebugNamePart)) + NameLength <= Code.Num())
+		{
+			FDebugNamePart Part;
+			FMemory::Memcpy(&Part, Code.GetData() + PartOffset, sizeof(Part));
+			const UTF8CHAR* Name = reinterpret_cast<const UTF8CHAR*>(Code.GetData() + PartOffset + sizeof(Part));
+			if (FMemory::Memcmp(Part.FourCC, "ILDN", 4) == 0 && Part.NameLength == NameLength && FMemory::Memcmp(Name + HexLength, ".pdb", 4) == 0)
+			{
+				// HexToBytes doesn't validate, so only accept names that convert back to the same lowercase hex.
+				UTF8CHAR Hex[HexLength];
+				UE::String::HexToBytes(FUtf8StringView(Name, HexLength), DebugNameDigest);
+				UE::String::BytesToHexLower(DebugNameDigest, Hex);
+				bHasDebugNameDigest = FMemory::Memcmp(Hex, Name, HexLength) == 0;
+			}
+		}
+	}
+
+	if (bHasDebugNameDigest)
+	{
+		OutHash.Reset();
+		OutHash.Append(DebugNameDigest, UE_ARRAY_COUNT(DebugNameDigest));
+	}
+	return bHasDebugNameDigest;
+}
+
+bool UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(TConstArrayView<uint8> PlatformHash, TArray<FString>& OutNames, bool bIncludeDXIL)
+{
+	if (PlatformHash.Num() != 16)
+	{
+		return false;
+	}
+	TStringBuilder<40> HashName;
+	UE::String::BytesToHexLower(PlatformHash, HashName);
+	OutNames.Reset(bIncludeDXIL ? 2 : 1);
+	OutNames.Add(FString::Printf(TEXT("%s.pdb"), *HashName));
+	if (bIncludeDXIL)
+	{
+		OutNames.Add(FString::Printf(TEXT("%s.dxil"), *HashName));
+	}
+	return true;
+}
 
 int16 GetNumUniformBuffersUsed(const FShaderCompilerResourceTable& InSRT)
 {

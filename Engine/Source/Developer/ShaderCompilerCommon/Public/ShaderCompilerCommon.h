@@ -67,6 +67,15 @@ extern SHADERCOMPILERCOMMON_API int16 GetNumUniformBuffersUsed(const FShaderComp
 
 namespace UE::ShaderCompilerCommon
 {
+	/** Finds the platform code in a library entry: OutCodeStart is past the serialized SRT, OutCodeEnd is before the optional-data tail. Trusts the entry like the RHIs do; false if the SRT doesn't fit. */
+	extern SHADERCOMPILERCOMMON_API bool GetShaderCodeRange(TConstArrayView<uint8> ShaderCode, int64& OutCodeStart, int64& OutCodeEnd);
+
+	/** Reads the 16-byte PDB name digest after the serialized SRT and optional ray-tracing header: the DXC HASH part, or the FXC ILDN name. False leaves OutHash unchanged. */
+	extern SHADERCOMPILERCOMMON_API bool GetDXBCShaderHash(TConstArrayView<uint8> ShaderCode, TArray<uint8>& OutHash);
+
+	/** Builds DXC's lowercase hex PDB name used by the full-symbols ShaderSymbols DDC; optionally adds its DXIL companion. False leaves OutNames unchanged. */
+	extern SHADERCOMPILERCOMMON_API bool GetDXCShaderSymbolNames(TConstArrayView<uint8> PlatformHash, TArray<FString>& OutNames, bool bIncludeDXIL = false);
+
 	extern SHADERCOMPILERCOMMON_API void BuildShaderResourceTable(const FShaderCompilerResourceTable& GenericSRT, FShaderResourceTable& OutSRT, bool bGenerateEmptyTokenStreamIfNoResources = false);
 
 	extern SHADERCOMPILERCOMMON_API bool ExecuteShaderPreprocessingSteps(

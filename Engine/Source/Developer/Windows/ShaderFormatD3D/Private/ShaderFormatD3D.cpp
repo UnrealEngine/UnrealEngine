@@ -2,6 +2,7 @@
 
 #include "ShaderFormatD3D.h"
 #include "ShaderCompilerCommon.h"
+#include "Containers/ArrayView.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
 #include "Modules/ModuleInterface.h"
@@ -77,6 +78,17 @@ public:
 		}
 		checkf(0, TEXT("Unknown Format %s"), *Format.ToString());
 		return 0;
+	}
+
+	virtual bool GetPlatformShaderHash(FName Format, TConstArrayView<uint8> ShaderCode, TArray<uint8>& OutHash) const override
+	{
+		return UE::ShaderCompilerCommon::GetDXBCShaderHash(ShaderCode, OutHash);
+	}
+
+	virtual bool GetShaderSymbolNames(FName Format, TConstArrayView<uint8> PlatformHash, TArray<FString>& OutNames) const override
+	{
+		// DXC also writes a .dxil file. FXC writes only the .pdb, and compiles all of ES31 and most of SM5 (SM5 ray tracing uses DXC).
+		return UE::ShaderCompilerCommon::GetDXCShaderSymbolNames(PlatformHash, OutNames, Format == NAME_PCD3D_SM6);
 	}
 
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const
