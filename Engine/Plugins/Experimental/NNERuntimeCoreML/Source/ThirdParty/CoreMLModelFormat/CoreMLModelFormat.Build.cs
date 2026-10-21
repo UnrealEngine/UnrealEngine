@@ -21,8 +21,9 @@ public class CoreMLModelFormat : ModuleRules
 		{
 			string Arch = Target.Architectures.Contains(UnrealArch.X64) ? "x64" : "arm64";
 			string BinaryPath = Path.Combine(BinaryBasePath, "Win64", Arch, "MLModelParser.dll");
+			string OutputDirectory = (Target.Architecture == UnrealArch.Arm64) ? "$(TargetOutputDir)/arm64" : "$(TargetOutputDir)";
 
-			RuntimeDependencies.Add("$(TargetOutputDir)/MLModelParser.dll", BinaryPath);
+			RuntimeDependencies.Add(OutputDirectory + "/MLModelParser.dll", BinaryPath);
 			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "lib", "Win64", Arch, "MLModelParser.lib"));
 		}
 		else if(Target.Platform == UnrealTargetPlatform.Mac)

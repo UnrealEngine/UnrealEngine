@@ -36,7 +36,7 @@ static FAutoConsoleVariableRef CVarPatchPlugInfoFilesAtStartup(
 	TEXT("USD.PatchPlugInfoFilesAtStartup"),
 	GPatchPlugInfoFilesAtStartup,
 	TEXT("When true, forces UnrealUSDWrapper to rewrite the LibraryPath fields of the USD plugInfo.json files "
-		 "at startup to point at the executable folder. This is normally unnecessary because the shipped files "
+		 "at startup to point at the folder the USD SDK libraries are deployed to. This is normally unnecessary because the shipped files "
 		 "already contain correct runtime-relative paths; it exists as an extra safety fallback."),
 	ECVF_ReadOnly
 );
@@ -1201,7 +1201,7 @@ public:
 		
 		// Path to USD base plugins
 #if PLATFORM_WINDOWS
-		// On Windows the USD SDK libraries are deployed next to the executable, and the checked-in
+		// On Windows the USD SDK libraries are deployed next to the executable (in its arm64 private assembly folder on Arm64), and the checked-in
 		// plugInfo.json files carry runtime-relative LibraryPaths meant to resolve against that same
 		// executable folder. Anchor the resources to the executable directory explicitly instead of
 		// relying on FPlatformProcess::BaseDir() (which is what ConvertRelativePathToFull uses for
@@ -1260,13 +1260,16 @@ public:
 		// emergency/testing fallback.
 		if (GPatchPlugInfoFilesAtStartup)
 		{
-			// Folder the LibraryPath fields should point at: next to the executable on Windows (where the
+			// Folder the LibraryPath fields should point at: next to the executable on Windows, or its arm64 private assembly folder on Arm64 (where the
 			// USD SDK libraries are deployed), or the plugin's ThirdParty folder on Linux/Mac (where they
 			// are referenced in place, for both the default and Unique editors).
 #if PLATFORM_WINDOWS
 			FString TargetDllFolder = FPlatformProcess::ExecutablePath();
 			FPaths::NormalizeFilename(TargetDllFolder);
 			TargetDllFolder = FPaths::GetPath(TargetDllFolder);
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+			TargetDllFolder /= TEXT("arm64");
+#endif
 #else
 			FString TargetDllFolder = FPaths::Combine(
 				IPluginManager::Get().FindPlugin(TEXT("USDCore"))->GetBaseDir(),
