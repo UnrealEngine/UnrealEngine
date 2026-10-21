@@ -424,7 +424,7 @@ namespace UE::DataTable::Private
 		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("DataTable"));
 		Upgrader.UpgradeFn = &UpgradeAssetRegistryTags;
 		// This fixup only affects content saved before class paths in tags to not use Short Paths
-		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		Upgrader.RunForPackagesSavedBefore = UE::AssetRegistry::ShortClassPathTagsFixedVersion;
 		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
 	});
 }

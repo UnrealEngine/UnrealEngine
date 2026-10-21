@@ -147,9 +147,9 @@ void FTagUpgraderRegistry::Register(const FTagUpgrader& Upgrader)
 
 bool PackageMayNeedReflectionBasedTagFixup(FPackageFileVersion PackageFileVersionUE)
 {
-	// Tag upgrades via ThreadedPostLoadAssetRegistryTagsOverride was added prior to TRACK_OBJECT_EXPORT_IS_INHERITED, so anything >= that version has 
-	// been resaved with normalized tags. A default/invalid version compares as older, so it is treated conservatively as possibly needing the fixup.
-	return PackageFileVersionUE < EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+	// Anything saved at or after ShortClassPathTagsFixedVersion has been saved with normalized tags. A default/invalid version compares as
+	// older, so it is treated conservatively as possibly needing the fixup.
+	return PackageFileVersionUE < ShortClassPathTagsFixedVersion;
 }
 
 void FTagUpgraderRegistry::FindForClass(FTopLevelAssetPath ClassPath, TArray<FTagUpgrader>& OutUpgraders) const

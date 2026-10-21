@@ -19,6 +19,12 @@
 namespace UE::AssetRegistry
 {
 
+/**
+ * First UE5 object version whose saves always write full class paths in registry tags.
+ * Short-class-path upgraders and PackageMayNeedReflectionBasedTagFixup must gate on this version.
+ */
+inline constexpr EUnrealEngineObjectUE5Version ShortClassPathTagsFixedVersion = EUnrealEngineObjectUE5Version::FSOFTOBJECTPATH_REMOVE_ASSET_PATH_FNAMES;
+
 /** Context handed to a Asset Registry tag upgrader. */
 struct FTagUpgradeContext
 {

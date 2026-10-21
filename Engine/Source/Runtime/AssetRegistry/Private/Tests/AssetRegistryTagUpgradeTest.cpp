@@ -125,15 +125,20 @@ bool FAssetRegistryTagUpgradeReflectionVersionGateTest::RunTest(const FString& P
 	using namespace UE::AssetRegistry;
 
 	const FPackageFileVersion LegacyVersion(0,
-		(EUnrealEngineObjectCurrentVersion)((int32)EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED - 1));
+		(EUnrealEngineObjectCurrentVersion)((int32)ShortClassPathTagsFixedVersion - 1));
 	TestTrue(TEXT("Legacy package may need reflection-based fixup"), PackageMayNeedReflectionBasedTagFixup(LegacyVersion));
 
+	// Packages saved at this version can still contain short class names in their tags (class paths in tags came later).
+	const FPackageFileVersion TrackObjectExportIsInheritedVersion(0, EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED);
+	TestTrue(TEXT("Package saved at TRACK_OBJECT_EXPORT_IS_INHERITED may still have short class names"),
+		PackageMayNeedReflectionBasedTagFixup(TrackObjectExportIsInheritedVersion));
+
 	const FPackageFileVersion AtVersion(0,
-		(EUnrealEngineObjectCurrentVersion)((int32)EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED));
+		(EUnrealEngineObjectCurrentVersion)((int32)ShortClassPathTagsFixedVersion));
 	TestFalse(TEXT("Package at the normalization version does not need reflection-based fixup"), PackageMayNeedReflectionBasedTagFixup(AtVersion));
 
 	const FPackageFileVersion NewerVersion(0,
-		(EUnrealEngineObjectCurrentVersion)((int32)EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED + 1));
+		(EUnrealEngineObjectCurrentVersion)((int32)ShortClassPathTagsFixedVersion + 1));
 	TestFalse(TEXT("Newer package does not need reflection-based fixup"), PackageMayNeedReflectionBasedTagFixup(NewerVersion));
 
 	TestTrue(TEXT("Unknown package version conservatively needs reflection-based fixup"), PackageMayNeedReflectionBasedTagFixup(FPackageFileVersion()));
@@ -151,8 +156,8 @@ bool FAssetRegistryTagUpgradeVersionGatesTest::RunTest(const FString& Parameters
 	using namespace UE::AssetRegistry::TagUpgradeTest;
 
 	// File versions either side of the format-normalization milestone that the engine upgraders gate on.
-	const FPackageFileVersion OldFileVersion(0, (EUnrealEngineObjectCurrentVersion)((int32)EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED - 1));
-	const FPackageFileVersion AtFileVersion(0, (EUnrealEngineObjectCurrentVersion)((int32)EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED));
+	const FPackageFileVersion OldFileVersion(0, (EUnrealEngineObjectCurrentVersion)((int32)ShortClassPathTagsFixedVersion - 1));
+	const FPackageFileVersion AtFileVersion(0, (EUnrealEngineObjectCurrentVersion)((int32)ShortClassPathTagsFixedVersion));
 	// The latest shipped file version, representing fully up-to-date content.
 	const FPackageFileVersion LatestFileVersion(0, EUnrealEngineObjectUE5Version::AUTOMATIC_VERSION);
 	const FGuid CustomGuid(0x11111111, 0x22222222, 0x33333333, 0x44444444);
@@ -177,7 +182,7 @@ bool FAssetRegistryTagUpgradeVersionGatesTest::RunTest(const FString& Parameters
 		FTagUpgrader FileGated;
 		FileGated.ClassPath = UpgraderTestClassPath;
 		FileGated.UpgradeFn = &UpgradeTestTag;
-		FileGated.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		FileGated.RunForPackagesSavedBefore = ShortClassPathTagsFixedVersion;
 
 		TestTrue(TEXT("File-gated upgrader runs for a package saved before the milestone"), ShouldRun(NoCustom, OldFileVersion, FileGated));
 		TestFalse(TEXT("File-gated upgrader is skipped for a package saved at the milestone"), ShouldRun(NoCustom, AtFileVersion, FileGated));
@@ -198,7 +203,7 @@ bool FAssetRegistryTagUpgradeVersionGatesTest::RunTest(const FString& Parameters
 		FTagUpgrader AllGated;
 		AllGated.ClassPath = UpgraderTestClassPath;
 		AllGated.UpgradeFn = &UpgradeTestTag;
-		AllGated.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		AllGated.RunForPackagesSavedBefore = ShortClassPathTagsFixedVersion;
 		AllGated.VersionGuid = CustomGuid;
 		AllGated.RunIfVersionBelow = 10;
 
