@@ -766,6 +766,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = MultiTextureFormats, meta = (DisplayName = "Enable ASTC RDO", ConfigHierarchyEditable))
 	bool bASTCUseRDO; // This name must match for all ASTC platforms so it's the same string in the ini
 
+	/** Cook volume textures as ETC2 instead of ASTC in ASTC cooks. ETC2 3D is supported by Vulkan drivers without ASTC 3D (e.g. PowerVR), but not on GLES. */
+	UPROPERTY(Config, EditAnywhere, Category = MultiTextureFormats, meta = (DisplayName = "Cook volume textures as ETC2", ConfigHierarchyEditable))
+	bool bCookVolumeTexturesAsETC2;
+
 	// Which SDK to package and compile Java with (a specific version or (without quotes) 'latest' for latest version on disk, or 'matchndk' to match the NDK API Level)
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Project SDK Override", Meta = (DisplayName = "SDK API Level (specific version, 'latest', or 'matchndk' - see tooltip)"))
 	FString SDKAPILevelOverride;

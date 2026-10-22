@@ -546,6 +546,10 @@ void FAndroid_ASTCTargetPlatformControls::GetTextureFormats(const UTexture* Text
 	// L+A mode for normal map compression
 	const bool bSupportsNormalLA = GetTargetPlatformSettings()->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
 
+	// Read from the target platform config so per-platform overrides (e.g. Android/AndroidEngine.ini) apply.
+	bool bCookVolumeTexturesAsETC2 = true;
+	GetTargetPlatformSettings()->GetConfigSystem()->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bCookVolumeTexturesAsETC2"), bCookVolumeTexturesAsETC2, GEngineIni);
+
 	// perform any remapping away from defaults
 	TArray<FName>& LayerFormats = OutFormats.Last();
 	for (FName& TextureFormatName : LayerFormats)
@@ -565,7 +569,7 @@ void FAndroid_ASTCTargetPlatformControls::GetTextureFormats(const UTexture* Text
 			}
 		}
 
-		if (Texture && Texture->GetTextureClass() == ETextureClass::Volume)
+		if (bCookVolumeTexturesAsETC2 && Texture && Texture->GetTextureClass() == ETextureClass::Volume)
 		{
 			// Fallback to ETC for 3D textures, as ASTC for volume textures is unsupported on certain devices like the Pixel 10
 			const static FName VolumeTexRemap[][2] =
