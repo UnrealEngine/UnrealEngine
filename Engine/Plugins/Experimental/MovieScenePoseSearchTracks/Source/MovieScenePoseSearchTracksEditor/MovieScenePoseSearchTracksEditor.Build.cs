@@ -32,6 +32,15 @@ namespace UnrealBuildTool.Rules
 					"PoseSearch"
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AsyncFunctionResult",
+					"MovieSceneAnimMixerScripting",
+					"ToolsetCore",
+				}
+			);
 		}
 	}
 }

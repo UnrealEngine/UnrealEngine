@@ -4,11 +4,15 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "MovieSceneBindingProxy.h"
+#include "Templates/SubclassOf.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieSceneMixedControlRigEditorLibrary.generated.h"
 
+class UControlRig;
 class ULevelSequence;
 class UMovieSceneAnimationMixerTrack;
+class UMovieSceneAnimMixerTrackAsyncResult;
 class UMovieSceneTrack;
 
 #define UE_API MOVIESCENEMIXEDCONTROLRIGEDITOR_API
@@ -20,7 +24,7 @@ class UMovieSceneTrack;
  * ControlRigEditor cannot depend on it; this module already depends on both.
  */
 UCLASS(MinimalAPI, meta=(ScriptName="MovieSceneMixedControlRigLibrary"))
-class UMovieSceneMixedControlRigEditorLibrary : public UBlueprintFunctionLibrary
+class UMovieSceneMixedControlRigEditorLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 public:
@@ -78,6 +82,20 @@ public:
 		UMovieSceneAnimationMixerTrack* MixerTrack,
 		int32 LayerIndex,
 		bool bIsLayeredControlRig = true);
+
+	/**
+	 * Add a Control Rig of ControlRigClass as the child track of an animation mixer layer, as the layer's Control Rig menu
+	 * does: the rig, its track and section are set up by FindOrCreateControlRigTrackInMixerLayer, with the sequence and
+	 * binding taken from Track. The child track occupies the whole layer, so LayerIndex identifies an empty layer or equals
+	 * the layer count to append one. Completes once the editor has ticked, so a Sequencer showing the track shows the rig;
+	 * without a running editor UI it completes immediately.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UMovieSceneAnimMixerTrackAsyncResult* AddControlRigToLayerAsync(
+		UMovieSceneAnimationMixerTrack* Track,
+		int32 LayerIndex,
+		TSubclassOf<UControlRig> ControlRigClass,
+		bool bIsLayeredControlRig);
 };
 
 #undef UE_API

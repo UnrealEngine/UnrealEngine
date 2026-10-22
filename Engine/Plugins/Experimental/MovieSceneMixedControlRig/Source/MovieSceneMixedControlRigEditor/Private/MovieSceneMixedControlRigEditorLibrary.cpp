@@ -6,9 +6,13 @@
 #include "ControlRigSequencerEditorLibrary.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimMixerScriptingAsync.h"
+#include "MovieSceneAnimMixerTrackExtensions.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneMixedControlRigEditorLibrary)
 
 
 UMovieSceneTrack* UMovieSceneMixedControlRigEditorLibrary::FindOrCreateControlRigTrackInMixerLayer(
@@ -181,4 +185,44 @@ UMovieSceneTrack* UMovieSceneMixedControlRigEditorLibrary::FindOrCreateControlRi
 	// RigRef was built above so the find step matches on the same resolved identity.
 	return UControlRigSequencerEditorLibrary::AddControlRigToBinding(
 		LevelSequence, RigRef, InBinding.BindingID, nullptr, bIsLayeredControlRig, MoveTemp(Callback));
+}
+
+UMovieSceneAnimMixerTrackAsyncResult* UMovieSceneMixedControlRigEditorLibrary::AddControlRigToLayerAsync(
+	UMovieSceneAnimationMixerTrack* Track,
+	int32 LayerIndex,
+	TSubclassOf<UControlRig> ControlRigClass,
+	bool bIsLayeredControlRig)
+{
+	using namespace UE::MovieSceneAnimMixerScripting;
+	ULevelSequence* LevelSequence = nullptr;
+	FGuid Binding;
+	return AddToLayerAsync<UMovieSceneAnimMixerTrackAsyncResult, UMovieSceneTrack>(TEXT("AddControlRigToLayer"), Track, LayerIndex,
+		EMixerLayerItem::ChildTrack, NSLOCTEXT("MovieSceneMixedControlRigEditorLibrary", "AddControlRigToLayer", "Add Control Rig to Animation Mixer Layer"),
+		[Track, ControlRigClass, &LevelSequence, &Binding](FString& OutError)
+		{
+			const UClass* RigClass = ControlRigClass.Get();
+			if (!RigClass || RigClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+			{
+				OutError = TEXT("the Control Rig class must be a nonabstract Control Rig");
+				return false;
+			}
+			LevelSequence = Track->GetTypedOuter<ULevelSequence>();
+			if (!LevelSequence)
+			{
+				OutError = TEXT("the animation mixer track is not in a level sequence");
+				return false;
+			}
+			Binding = FindOwningBinding(Track, OutError);
+			return Binding.IsValid();
+		},
+		[Track, LayerIndex, ControlRigClass, bIsLayeredControlRig, &LevelSequence, &Binding](FString& OutError) -> UMovieSceneTrack*
+		{
+			UMovieSceneTrack* RigTrack = FindOrCreateControlRigTrackInMixerLayer(LevelSequence, ControlRigClass.Get(),
+				FMovieSceneBindingProxy(Binding, LevelSequence), Track, LayerIndex, bIsLayeredControlRig);
+			if (!RigTrack)
+			{
+				OutError = TEXT("unable to add the Control Rig to the layer; the log has the reason");
+			}
+			return RigTrack;
+		});
 }
