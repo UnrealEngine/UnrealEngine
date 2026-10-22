@@ -6,28 +6,11 @@
 
 class FScene;
 
-struct FMobileDistortionAccumulateInputs
-{
-	FScreenPassTexture SceneColor;
-};
+// Accumulates distortion offsets and applies them to SceneColor, returning a new distorted scene color
+FScreenPassTexture AddMobileDistortionPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, const FScreenPassTexture& SceneColor);
 
-struct FMobileDistortionAccumulateOutputs
-{
-	FScreenPassTexture DistortionAccumulate;
-};
+// Returns whether distortion is enabled and there are primitives to draw. When true, the renderer keeps a resolved SceneDepth for it.
+bool ShouldRenderMobileDistortion(const FViewInfo& View);
 
-FMobileDistortionAccumulateOutputs AddMobileDistortionAccumulatePass(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo& View, const FMobileDistortionAccumulateInputs& Inputs);
-
-struct FMobileDistortionMergeInputs
-{
-	FScreenPassTexture SceneColor;
-	FScreenPassTexture DistortionAccumulate;
-};
-
-FScreenPassTexture AddMobileDistortionMergePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMobileDistortionMergeInputs& Inputs);
-
-// Returns whether distortion is enabled and there primitives to draw
-bool IsMobileDistortionActive(const FViewInfo& View);
-
-// Returns if the distortion is render before the translucent pass
-bool IsMobileDistortionBeforeTranslucency();
+// Distortion is rendered before translucency with multi-pass deferred shading, otherwise in the post-process chain
+bool IsMobileDistortionBeforeTranslucency(EShaderPlatform ShaderPlatform);

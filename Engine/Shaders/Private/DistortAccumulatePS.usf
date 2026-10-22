@@ -11,6 +11,8 @@
 	#define SceneTexturesStruct MobileDistortionPass.SceneTextures
 	#define DistortionParams MobileDistortionPass.DistortionParams
 	#define SubstrateStruct MobileDistortionPass.Substrate
+	// Mobile distortion only runs when a resolved SceneDepth is available
+	#define FORCE_DEPTH_TEXTURE_READS 1
 #else
 	#define SceneTexturesStruct DistortionPass.SceneTextures
 	#define DistortionParams DistortionPass.DistortionParams
@@ -40,12 +42,6 @@
 #if SUBSTRATE_ENABLED
 #include "Substrate/SubstrateEvaluation.ush"
 #endif
-
-void ClipOccludedPixel(float PixelZ, float SceneZ)
-{
-	float ClipDepth = PixelZ - SceneZ;
-	clip(ClipDepth);
-}
 
 /** output distortion offsets as color so they can be accumulated (via blending) */
 void Main(
@@ -89,14 +85,6 @@ void Main(
 	}
 #endif
 
-#if SHADING_PATH_MOBILE && MATERIAL_SHOULD_DISABLE_DEPTH_TEST==0
-	// Mobile specific: 
-	// distortion primtitives rendered without depth testing
-	// discard pixels that are hidden by manually comparing them to a scene depth
-	float2 BufferUV = SvPositionToBufferUV(SvPosition);
-	ClipOccludedPixel(SvPosition.z, LookupDeviceZ(BufferUV));
-#endif
-	
 	// material distortion offset
 	half3 Normal = GetMaterialNormal(MaterialParameters, PixelMaterialInputs);
 

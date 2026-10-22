@@ -463,7 +463,7 @@ static bool PostProcessUsesSceneDepth(const FViewInfo& View)
 		}
 	}
 	
-	return IsMobileDistortionActive(View) || View.bIsSceneCapture;
+	return View.bIsSceneCapture;
 }
 
 struct FRenderViewContext
@@ -823,12 +823,22 @@ void FMobileSceneRenderer::InitViews(
 	const bool bRequireSeparateViewPass = Views.Num() > 1 && !Views[0].bIsMobileMultiViewEnabled;
 	bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
 	const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
+	bool bDistortionRequiresSceneDepth = false;
+	if (!bTonemapSubpass)
+	{
+		for (const FViewInfo& View : Views)
+		{
+			const bool bDistortionPassRuns = IsMobileDistortionBeforeTranslucency(ShaderPlatform) || IsPostProcessingEnabled(View);
+			bDistortionRequiresSceneDepth |= bDistortionPassRuns && ShouldRenderMobileDistortion(View);
+		}
+	}
 
 	bKeepDepthContent =
 		bRequiresMultiPass ||
 		bForceDepthResolve ||
 		bSeparateTranslucencyActive ||
 		Views[0].bIsReflectionCapture ||
+		bDistortionRequiresSceneDepth ||
 		(bDeferredShading && bPostProcessUsesSceneDepth) ||
 		(bDeferredShading && bSceneDepthCapture) ||
 		Views[0].AntiAliasingMethod == AAM_TemporalAA ||
@@ -3467,7 +3477,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			}
 		}
 
-		if (IsMobileDistortionBeforeTranslucency())
+		if (IsMobileDistortionBeforeTranslucency(ShaderPlatform) && ShouldRenderMobileDistortion(View))
 		{
 			RenderDistortion(GraphBuilder, View, SceneTextures.Color.Target, SceneTextures.Depth.Target);
 		}

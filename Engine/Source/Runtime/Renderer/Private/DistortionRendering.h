@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "MeshPassProcessor.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraphFwd.h"
 #include "SceneRenderingAllocator.h"
 
 class FPrimitiveSceneProxy;
@@ -23,6 +24,20 @@ class FMaterialRenderProxy;
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(Distortion);
 
 extern void SetupDistortionParams(FVector4f& DistortionParams, const FViewInfo& View);
+
+EPixelFormat GetDistortionOffsetFormat(EShaderPlatform ShaderPlatform);
+
+FRDGTextureRef CreateDistortionOffsetTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent, uint8 NumSamples, EShaderPlatform ShaderPlatform, ETextureCreateFlags ExtraFlags = TexCreate_None);
+
+// Whether distortion primitives mark their pixels in stencil so Apply and Merge only process distorted pixels.
+// Mobile post-process distortion has no stencil available and applies to every pixel of a new scene color instead.
+bool UseDistortionStencilMask(const FStaticShaderPlatform ShaderPlatform);
+
+// Writes SceneColor distorted by the accumulated offsets into OutputTexture. With a StencilMaskDepthTexture only stencil-marked pixels are written.
+void AddDistortionApplyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture, FRDGTextureRef DistortionTexture, FRDGTextureRef OutputTexture, FRDGTextureRef StencilMaskDepthTexture);
+
+// Copies stencil-marked pixels of DistortedSceneColorTexture back into SceneColorTexture and clears the stencil mask.
+void AddDistortionMergePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DistortedSceneColorTexture, FRDGTextureRef SceneColorTexture, FRDGTextureRef StencilMaskDepthTexture);
 
 class FDistortionMeshProcessor : public FSceneRenderingAllocatorObject<FDistortionMeshProcessor>, public FMeshPassProcessor
 {

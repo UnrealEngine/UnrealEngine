@@ -3110,7 +3110,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		bool bUseTAA = View.AntiAliasingMethod == AAM_TemporalAA;
 		ensure(View.AntiAliasingMethod != AAM_TSR);
 
-		bool bUseDistortion = IsMobileDistortionActive(View) && !IsMobileDistortionBeforeTranslucency();
+		bool bUseDistortion = !IsMobileDistortionBeforeTranslucency(View.GetShaderPlatform()) && ShouldRenderMobileDistortion(View);
 
 		bool bUseSeparateTranslucency = IsMobileSeparateTranslucencyActive(View);
 
@@ -3169,16 +3169,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		if (PassSequence.IsEnabled(EPass::Distortion))
 		{
 			PassSequence.AcceptPass(EPass::Distortion);
-			FMobileDistortionAccumulateInputs DistortionAccumulateInputs;
-			DistortionAccumulateInputs.SceneColor = SceneColor;
-
-			FMobileDistortionAccumulateOutputs DistortionAccumulateOutputs = AddMobileDistortionAccumulatePass(GraphBuilder, Scene, View, DistortionAccumulateInputs);
-
-			FMobileDistortionMergeInputs DistortionMergeInputs;
-			DistortionMergeInputs.SceneColor = SceneColor;
-			DistortionMergeInputs.DistortionAccumulate = DistortionAccumulateOutputs.DistortionAccumulate;
-
-			SceneColor = AddMobileDistortionMergePass(GraphBuilder, View, DistortionMergeInputs);
+			SceneColor = AddMobileDistortionPasses(GraphBuilder, Scene, View, SceneColor);
 		}
 
 		if (SceneViewExtensionDelegates[static_cast<uint32>(ISceneViewExtension::EPostProcessingPass::BeforeDOF)].Num())

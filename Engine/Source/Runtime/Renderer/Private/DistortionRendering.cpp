@@ -230,6 +230,12 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			return !PermutationVector.Get<FUseMSAADim>() 
+				&& !PermutationVector.Get<FUseRoughRefractionDim>() 
+				&& !PermutationVector.Get<FCompositedStandardTranslucentDim>();
+		}
 		return !PermutationVector.Get<FUseMSAADim>() || IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 
@@ -258,6 +264,105 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDistortionMergeScreenPS, "/Engine/Private/DistortApplyScreenPS.usf", "Merge", SF_Pixel);
+
+EPixelFormat GetDistortionOffsetFormat(EShaderPlatform ShaderPlatform)
+{
+	return GetRefractionOffsetQuality(ShaderPlatform) > 0 ? PF_FloatRGBA : PF_B8G8R8A8;
+}
+
+FRDGTextureRef CreateDistortionOffsetTexture(FRDGBuilder& GraphBuilder, FIntPoint Extent, uint8 NumSamples, EShaderPlatform ShaderPlatform, ETextureCreateFlags ExtraFlags)
+{
+	// R = positive X offset
+	// G = positive Y offset
+	// B = negative X offset
+	// A = negative Y offset
+	return GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(
+			Extent,
+			GetDistortionOffsetFormat(ShaderPlatform),
+			FClearValueBinding::Transparent,
+			GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource | ExtraFlags,
+			1,
+			NumSamples),
+		TEXT("Distortion"));
+}
+
+bool UseDistortionStencilMask(const FStaticShaderPlatform ShaderPlatform)
+{
+	return !IsMobilePlatform(ShaderPlatform) || IsMobileDistortionBeforeTranslucency(ShaderPlatform);
+}
+
+void AddDistortionApplyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture, FRDGTextureRef DistortionTexture, FRDGTextureRef OutputTexture, FRDGTextureRef StencilMaskDepthTexture)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Apply);
+
+	TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
+	TShaderMapRef<FDistortionApplyScreenPS> PixelShader(View.ShaderMap, FDistortionScreenPS::FPermutationDomain());
+
+	FDistortionScreenPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDistortionScreenPS::FParameters>();
+	PassParameters->View = View.GetShaderParameters();
+	PassParameters->SceneColorTexture = SceneColorTexture;
+	PassParameters->SceneColorTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters->DistortionTexture = DistortionTexture;
+	PassParameters->DistortionTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction);
+
+	FScreenPassPipelineState PipelineState(VertexShader, PixelShader);
+	if (StencilMaskDepthTexture)
+	{
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(StencilMaskDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
+
+		// Test against stencil mask but don't clear.
+		PipelineState.DepthStencilState = TStaticDepthStencilState<
+			false, CF_Always,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI();
+		PipelineState.StencilRef = DISTORTION_STENCIL_MASK_BIT;
+	}
+
+	const FScreenPassTextureViewport Viewport(SceneColorTexture, View.ViewRect);
+
+	ClearUnusedGraphResources(PixelShader, PassParameters);
+	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Apply"), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+		[PixelShader, PassParameters](FRHICommandList& RHICmdList)
+		{
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+		});
+}
+
+void AddDistortionMergePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DistortedSceneColorTexture, FRDGTextureRef SceneColorTexture, FRDGTextureRef StencilMaskDepthTexture)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Merge);
+
+	TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
+	TShaderMapRef<FDistortionMergeScreenPS> PixelShader(View.ShaderMap, FDistortionScreenPS::FPermutationDomain());
+
+	FDistortionScreenPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDistortionScreenPS::FParameters>();
+	PassParameters->View = View.GetShaderParameters();
+	PassParameters->SceneColorTexture = DistortedSceneColorTexture;
+	PassParameters->SceneColorTextureSampler = TStaticSamplerState<>::GetRHI();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(StencilMaskDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+
+	FScreenPassPipelineState PipelineState(VertexShader, PixelShader);
+	// Test against stencil mask and clear it.
+	PipelineState.DepthStencilState = TStaticDepthStencilState<
+		false, CF_Always,
+		true, CF_Equal, SO_Keep, SO_Keep, SO_Zero,
+		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+		DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI();
+	PipelineState.StencilRef = DISTORTION_STENCIL_MASK_BIT;
+
+	const FScreenPassTextureViewport Viewport(SceneColorTexture, View.ViewRect);
+
+	ClearUnusedGraphResources(PixelShader, PassParameters);
+	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Merge"), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+		[PixelShader, PassParameters](FRHICommandList& RHICmdList)
+		{
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+		});
+}
 
 class FDistortionMeshVS : public FMeshMaterialShader
 {
@@ -298,8 +403,6 @@ public:
 	{
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		// Skip the material clip if depth test should not be done
-		OutEnvironment.SetDefine(TEXT("MATERIAL_SHOULD_DISABLE_DEPTH_TEST"), Parameters.MaterialParameters.bShouldDisableDepthTest ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("ADAPTIVE_VOLUMETRIC_SHADOW_MAP"), !IsMobilePlatform(Parameters.Platform) && ShouldCompositeHeterogeneousVolumesWithTranslucency());
 	}
 };
@@ -759,21 +862,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Accumulate);
 
-		// Use RGBA8 light target for accumulating distortion offsets.
-		// R = positive X offset
-		// G = positive Y offset
-		// B = negative X offset
-		// A = negative Y offset
-
-		DistortionTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(
-				SceneDepthTexture->Desc.Extent,
-				GetRefractionOffsetQuality(ShaderPlatform) > 0 ? PF_FloatRGBA : PF_B8G8R8A8,
-				FClearValueBinding::Transparent,
-				GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource,
-				1,
-				SceneDepthTexture->Desc.NumSamples),
-			TEXT("Distortion"));
+		DistortionTexture = CreateDistortionOffsetTexture(GraphBuilder, SceneDepthTexture->Desc.Extent, SceneDepthTexture->Desc.NumSamples, ShaderPlatform);
 
 		if (bUseRoughRefraction)
 		{
@@ -1077,19 +1166,21 @@ void FDistortionMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig
 		
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
-	AddRenderTargetInfo(GetRefractionOffsetQuality(SceneTexturesConfig.ShaderPlatform) > 0 ? PF_FloatRGBA : PF_B8G8R8A8, GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
-	if (GetSubstrateEnabledUseRoughRefraction())
+	AddRenderTargetInfo(GetDistortionOffsetFormat(ShaderPlatform), GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
+	if (!IsMobilePlatform(ShaderPlatform) && GetSubstrateEnabledUseRoughRefraction())
 	{
+		AddRenderTargetInfo(PF_G16R16F, GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 		AddRenderTargetInfo(PF_R16F, GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 	}
-	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
-	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
-		ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
+
+	const FExclusiveDepthStencil DepthStencilAccess = UseDistortionStencilMask(ShaderPlatform) ? FExclusiveDepthStencil::DepthRead_StencilWrite : FExclusiveDepthStencil::DepthRead_StencilNop;
+	SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
+		ERenderTargetLoadAction::ELoad, DepthStencilAccess, RenderTargetsInfo);
 
 	AddGraphicsPipelineStateInitializer(
 		VertexFactoryData,
 		Material,
-		PassDrawRenderState,
+		Material.ShouldDisableDepthTest() ? PassDrawRenderStateNoDepthTest : PassDrawRenderState,
 		RenderTargetsInfo,
 		DistortionPassShaders,
 		MeshFillMode,
@@ -1187,65 +1278,49 @@ FDistortionMeshProcessor::FDistortionMeshProcessor(
 FMeshPassProcessor* CreateDistortionPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	FMeshPassProcessorRenderState DistortionPassState;
-	
-	// test against depth and write stencil mask
-	DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<
-		false, CF_DepthNearOrEqual,
-		true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
-		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-		DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI());
+	FMeshPassProcessorRenderState DistortionPassStateNoDepthTest;
+	EShaderPlatform ShaderPlatform = (Scene ? Scene->GetShaderPlatform() : GetFeatureLevelShaderPlatform(FeatureLevel));
 
-	DistortionPassState.SetStencilRef(DISTORTION_STENCIL_MASK_BIT);
-
-	if (GetSubstrateEnabledUseRoughRefraction())
+	if (UseDistortionStencilMask(ShaderPlatform))
 	{
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-															CW_RED,  BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
+		// test against depth and write stencil mask
+		DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<
+			false, CF_DepthNearOrEqual,
+			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI());
+		DistortionPassState.SetStencilRef(DISTORTION_STENCIL_MASK_BIT);
+
+		DistortionPassStateNoDepthTest.SetDepthStencilState(TStaticDepthStencilState<
+			false, CF_Always,
+			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI());
+		DistortionPassStateNoDepthTest.SetStencilRef(DISTORTION_STENCIL_MASK_BIT);
+	}
+	else
+	{
+		DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
+		DistortionPassStateNoDepthTest.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
+	}
+
+	FRHIBlendState* BlendState = nullptr;
+	if (!IsMobilePlatform(ShaderPlatform) && GetSubstrateEnabledUseRoughRefraction())
+	{
+		BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+										CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+										CW_RED,  BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI();
 	}
 	else
 	{
 		// additive blending of offsets (or complexity if the shader complexity viewmode is enabled)
-		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+		BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 	}
-
-	FMeshPassProcessorRenderState DistortionPassStateNoDepthTest = DistortionPassState;
-	DistortionPassStateNoDepthTest.SetDepthStencilState(TStaticDepthStencilState<
-		false, CF_Always,
-		true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
-		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-		DISTORTION_STENCIL_MASK_BIT, DISTORTION_STENCIL_MASK_BIT>::GetRHI());
-	DistortionPassStateNoDepthTest.SetStencilRef(DISTORTION_STENCIL_MASK_BIT);
+	DistortionPassState.SetBlendState(BlendState);
+	DistortionPassStateNoDepthTest.SetBlendState(BlendState);
 
 	return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassStateNoDepthTest, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMobileDistortionPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
-{
-	if (IsMobileDistortionBeforeTranslucency())
-	{
-		return CreateDistortionPassProcessor(FeatureLevel, Scene, InViewIfDynamicMeshCommand, InDrawListContext);
-	}
-	else
-	{
-		FMeshPassProcessorRenderState DistortionPassState;
-		// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
-		DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
-
-		if (GetSubstrateEnabledUseRoughRefraction())
-		{
-			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-				CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-				CW_RED, BO_Min, BF_One, BF_One, BO_Min, BF_One, BF_One>::GetRHI());
-		}
-		else
-		{
-			// additive blending of offsets
-			DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
-		}
-		return new FDistortionMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, DistortionPassState, DistortionPassState, InDrawListContext);
-	}
-}
-
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(DistortionPass, CreateDistortionPassProcessor, EShadingPath::Deferred, EMeshPass::Distortion, EMeshPassFlags::MainView);
-REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MobileDistortionPass, CreateMobileDistortionPassProcessor, EShadingPath::Mobile, EMeshPass::Distortion, EMeshPassFlags::MainView);
+REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MobileDistortionPass, CreateDistortionPassProcessor, EShadingPath::Mobile, EMeshPass::Distortion, EMeshPassFlags::MainView);
