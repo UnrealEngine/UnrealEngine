@@ -3,7 +3,10 @@
 #include "IShaderRuntimeModule.h"
 #include "ShaderRuntimeRegistry.h"
 #include "Modules/ModuleManager.h"
+
+#if WITH_SHADER_RUNTIME_D3D
 #include "D3D/ShaderRuntimeD3D.h"
+#endif // WITH_SHADER_RUNTIME_D3D
 
 class FShaderRuntimeModule : public IShaderRuntimeModule
 {
@@ -14,20 +17,27 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if WITH_SHADER_RUNTIME_D3D
 		RuntimeD3D = MakeUnique<FShaderRuntimeD3D>();
 
 		FShaderRuntimeRegistry& Registry = FShaderRuntimeRegistry::Get();
 		Registry.Register(SP_PCD3D_SM6, RuntimeD3D.Get());
+#endif // WITH_SHADER_RUNTIME_D3D
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_SHADER_RUNTIME_D3D
 		FShaderRuntimeRegistry& Registry = FShaderRuntimeRegistry::Get();
 		Registry.Deregister(SP_PCD3D_SM6);
+#endif // WITH_SHADER_RUNTIME_D3D
 	}
 
 private:
+#if WITH_SHADER_RUNTIME_D3D
+	/** D3D runtime registered for SM6 */
 	TUniquePtr<FShaderRuntimeD3D> RuntimeD3D;
+#endif // WITH_SHADER_RUNTIME_D3D
 };
 
 IMPLEMENT_MODULE(FShaderRuntimeModule, ShaderRuntime);

@@ -154,6 +154,9 @@ class FIoStoreShaderLibraryProcessor
 	TArray<FShaderGroupIoChunk> CodeIoChunks;
 	TArray<FShaderGroupIoChunkMap> CodeIoChunkMaps; // Maps from shadermap index to shader group IoChunks
 
+	/** Converted fallback twins to append once the conversion pass no longer holds target file pointers */
+	TArray<FContainerTargetFile> PendingFallbackTargetFiles;
+
 #if WITH_EDITORONLY_DATA
 	// Intermediate data for chunk re-assignment
 	TMap<FString, TUniquePtr<FEditorShaderCodeArchive>> AllMonolithicShaderArchives; // Shader format to archive
@@ -216,6 +219,10 @@ public:
 private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
 
+	bool WantsFallbackArchive(const FShaderLibraryNameInfo& LibraryNameInfo) const;
+
+	void ConvertFallbackShaderLibrary(FContainerTargetSpec* ContainerTarget, const FString& SourcePath, const FSerializedShaderArchiveBuffer& SerializedShaders, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
+
 #if WITH_EDITORONLY_DATA
 	// Reads [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entries from GEngineIni, resolves each
 	// referenced container against ContainerTarget->Name, validates that the configured format is one the cook
@@ -264,10 +271,10 @@ private:
 	bool LoadSerializedShaders(const FContainerTargetFile& TargetFile, FSerializedShaderArchiveBuffer& OutSerializedShaders, bool bIncludeTypeInfo = false, FShaderLibraryNameInfo* OutNameInfo = nullptr);
 
 	// Converts the *.ushaderbytecode file of the specified target to an IoStore shader code library.
-	bool ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders, const FString& ProjectDir);
+	bool ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders, const FString& ProjectDir, const FString* FallbackOfChunkName);
 
 	// Flushes all generated shader code IoChunks to the output.
-	void FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType);
+	void FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType, bool bLinkShaderMaps);
 
 	void UpdatePackageStoreShaders(FCookedPackage* Package, const FName& ContainerTargetName);
 	void AddAllReferencedShadersToContainerTarget(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output);

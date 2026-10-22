@@ -146,6 +146,13 @@ struct FShaderCodeEntry
 static_assert(std::is_standard_layout_v<FShaderCodeEntry>);
 static_assert(std::is_trivially_copyable_v<FShaderCodeEntry>);
 
+enum class EIoStoreShaderCodeArchiveFlags : uint32
+{
+	None = 0,
+	Dematerialized = 1 << 0
+};
+ENUM_CLASS_FLAGS(EIoStoreShaderCodeArchiveFlags);
+
 /**
  * Stores information about a shader library name.
  * This splits the filename into names for chunk, shader format, and platform format.
@@ -683,6 +690,12 @@ namespace ShaderCodeArchive
 	// We decompression, group, and recompress shaders when they are added to iostore containers in UnrealPak, where we don't have access to cvars - so there's no way 
 	// to configure - so we force Oodle and allow specification of the parameters here.
 	RENDERCORE_API bool CompressShaderWithOodle(uint8* OutCompressedShader, int64& OutCompressedSize, const uint8* InUncompressedShaderCode, int64 InUncompressedSize, FOodleDataCompression::ECompressor InOodleCompressor, FOodleDataCompression::ECompressionLevel InOodleLevel);
+
+	/** Library name without its _Chunk<N>[Suffix] tail */
+	RENDERCORE_API FString GetBaseLibraryName(const FString& LibraryName);
+
+	/** Name of the fallback twin, the suffix sits before any _Chunk<N>[Suffix] tail */
+	RENDERCORE_API FString GetFallbackLibraryName(const FString& LibraryName);
 }
 
 /** Descriptor of a shader map. This concept exists in run time, so this class describes the information stored in the library for a particular FShaderMap */
@@ -800,6 +813,9 @@ public:
 	  * This is also used by the shader groups.
 	  */
 	TArray<uint32> ShaderIndices;
+
+	/** Library level flags */
+	EIoStoreShaderCodeArchiveFlags Flags = EIoStoreShaderCodeArchiveFlags::None;
 
 	friend RENDERCORE_API FArchive& operator <<(FArchive& Ar, FIoStoreShaderCodeArchiveHeader& Ref);
 
@@ -1011,7 +1027,7 @@ protected:
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
 
-	static constexpr uint32 CurrentVersion = 1;
+	static constexpr uint32 CurrentVersion = 2;
 
 private:
 

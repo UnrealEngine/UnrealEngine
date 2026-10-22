@@ -14,8 +14,9 @@
 #include "GPUReshape/LLVM/LLVMRecordReader.h"
 #include "D3D/Materialization/LLVMTableHandler.h"
 #include "D3D/Materialization/LLVMUtils.h"
+#include "ShaderRuntimeMaterializerDXILInternal.h"
+#include "ShaderRuntimeClusteringDXIL.h"
 #include "Hash/xxhash.h" 
-
 /**
  * LLVM-DXIL Module De-Materialization through Canonicalization
  * 
@@ -102,6 +103,41 @@ static TAutoConsoleVariable<float> CVarDXILMaterializerBudgetMB(
 	ECVF_Default
 );
 
+static TAutoConsoleVariable<bool> CVarDXILMaterializerClustering(
+	TEXT("r.ShaderRuntime.Materializer.DXIL.Clustering"),
+	false,
+	TEXT("Cluster function instructions into shape references on dematerialization"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<bool> CVarDXILMaterializerClusteringVerify(
+	TEXT("r.ShaderRuntime.Materializer.DXIL.ClusteringVerify"),
+	false,
+	TEXT("Expand every clustered function block on dematerialization and compare it with the original records"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<float> CVarDXILMaterializerShapeBudgetMB(
+	TEXT("r.ShaderRuntime.Materializer.DXIL.ShapeBudgetMB"),
+	4.0f,
+	TEXT("Budget in MB for the clustering shape table"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<float> CVarDXILMaterializerShapeMinGain(
+	TEXT("r.ShaderRuntime.Materializer.DXIL.ShapeMinGain"),
+	4.0f,
+	TEXT("Bytes a shape must save over the sample per resident table byte to be admitted"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<float> CVarDXILMaterializerPartsBudgetMB(
+	TEXT("r.ShaderRuntime.Materializer.DXIL.PartsBudgetMB"),
+	4.0f,
+	TEXT("Budget in MB for the deduplicated DXBC container parts table"),
+	ECVF_Default
+);
+
 /** Standard DXIL Triple */
 constexpr const char* LLVMDXILTargetTriple = "dxil-ms-dx";
 
@@ -113,7 +149,6 @@ static constexpr uint32 ValueRecordNonCanonicalBit = 1u << 31;
 
 /** Unique identifiers for canonical header records */
 static constexpr uint32 CanonicalKindHeaderRecordId    = 318373;
-static constexpr uint32 CanonicalGenericHeaderRecordId = 318372;
 
 /** TODO: Why is this separate from the above? */
 static constexpr uint64_t OperandCanonicalBit = 1ull << 63;
@@ -122,58 +157,6 @@ static constexpr uint64_t OperandCanonicalMask = ~OperandCanonicalBit;
 /** To differentiate between inline symbols, we append a VBR6-friendly terminator */
 static constexpr uint32 SymbolInlineTerminator = 1;
 
-enum class EMaterializationValueType
-{
-	/** The value has been canonicalized, and removed from the module */
-	Canonical,
-	
-	/** The value has not been canonicalized, and remains part of the module */
-	Runtime
-};
-
-struct FMaterializationValue
-{
-	/** Type of this value */
-	EMaterializationValueType Type{};
-	
-	/** Owning bucket depends on Type */
-	uint32 ValueIndex{UINT32_MAX};
-};
-
-struct FMaterializationUnresolvedOperand
-{
-	/** Source record */
-	LLVMRecord* Record = nullptr;
-	
-	/** Operand offset we're concerned with */
-	uint32_t RecordOffset = 0;
-
-	/** Indexing anchors */
-	uint32_t Anchor = 0;
-	uint32_t AnchorDemat = 0;
-	
-	/** Is this using signed rotations? */
-	bool bIsSigned = false;
-};
-
-struct FMaterializationValueHeads
-{
-	/** Local head of the inline values */
-	uint32_t DematerializedValueAllocator = 0;
-	
-	/** Max number of inline values */
-	uint32_t MaxDematerializedValueAllocator = 0;
-	
-	/** Local head of the materialized module */
-	uint32_t LinearValueAllocator = 0;
-	
-	/** Local head of intermediate canonical indices */
-	uint32_t LinearCanonicalAllocator = 0;
-	
-	/** The current bias used to differentiate local value indexing from canonical value indexing */
-	uint32 CanonicalBias = 0;
-};
-
 struct FDematerializationValueHeads
 {
 	/** Local head of the inline values, i.e., not de-materialized */
@@ -181,43 +164,6 @@ struct FDematerializationValueHeads
 	
 	/** The current bias used to differentiate local value indexing from canonical value indexing */
 	uint32 CanonicalBias = 0;
-};
-
-struct FMaterializationTableContext
-{
-	/** Assigned block for emitting */
-	LLVMBlock* EmitterBlock = nullptr;
-	
-	/** Inlined (i.e., not de-materialized) records to materialized ids */
-	TArray<uint32, TArenaAllocator<>> InlineToLocalIds;
-	
-	/** Canonical indices to materialized ids */
-	TArray<uint32, TArenaAllocator<>> CanonicalToLocalIds;
-	
-	/** All heads used for indexing */
-	FMaterializationValueHeads ValueHeads;
-	
-	/** Inline value remapping, i.e., de-materialized value indexing -> materialized value indexing */
-	TArray<uint32, TArenaAllocator<>> ValueRemap;
-
-	/** Canonical value remapping, i.e., materialized canonical indices -> materialized value indexing */
-	TArray<uint32, TArenaAllocator<>> CanonicalRemap;
-
-	/** All pending resolves */
-	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedOperands;
-	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedAbsoluteOperands;
-};
-
-struct FMaterializationTypeTableContext : FMaterializationTableContext
-{
-	/** Mask representing which types that "value carry", i.e., whose dependent records will conditionally allocate a value from */
-	TBitArray<> TypeValueCarryMask;
-};
-
-struct FMaterializationValueTableContext : FMaterializationTableContext
-{	
-	/** Last canonical type used for emitting */
-	uint32 LastCanonicalType = UINT32_MAX;
 };
 
 struct FDematerializationTableContext
@@ -242,30 +188,15 @@ struct FDematerializationTypeTableContext : FDematerializationTableContext
 	
 	/** Mask representing which types that "value carry", i.e., whose dependent records will conditionally allocate a value from */
 	TBitArray<> TypeValueCarryMask;
+
+	/** Parameter count per type */
+	TArray<uint32> TypeParameterCounts;
 };
 
 struct FDematerializationMetaTableContext : FDematerializationTableContext
 {
 	/** Name pending assignment */
 	FAnsiString PendingName;
-};
-
-struct FModuleMaterializationContext
-{
-	/** Canonical table being materialized from */
-	FShaderRuntimeMaterializerDXIL::FCanonicalTable* Table = nullptr;
-    
-	/** Shared allocator for records */
-	LinearBlockAllocator<sizeof(uint64_t) * 4096u> RecordAllocator{FBitcodeArena::Get()};
-	
-	/** Child tables */
-	FMaterializationTypeTableContext  TypeTable;
-	FMaterializationValueTableContext ValueTable;
-	FMaterializationTableContext      MetaTable;
-	FMaterializationTableContext      KindTable;
-	
-	/** All globals pending resolves */
-	TArray<FMaterializationUnresolvedOperand, TArenaAllocator<>> UnresolvedGlobals;
 };
 
 struct FModuleDematerializationContext
@@ -281,6 +212,15 @@ struct FModuleDematerializationContext
 	FDematerializationTableContext     ValueTable;
 	FDematerializationMetaTableContext MetaTable;
 	FDematerializationTableContext     KindTable;
+
+	/** Parameter count per function body */
+	TArray<uint32> FunctionBodyParameterCounts;
+
+	/** Function bodies dematerialized so far */
+	int32 DematerializedFunctionBodies = 0;
+
+	/** Values of the migrated constants per function body */
+	TMap<LLVMBlock*, TArray<FMaterializationValue>> FunctionConstantValues;
 };
 
 template<typename T, typename A>
@@ -316,29 +256,52 @@ static uint32 GetOperandRangeCount(TConstArrayView<uint8> BitRange)
 	return Reader.VBR<uint32>(4);
 }
 
-template<typename A>
-static void UnpackOperandRange(TConstArrayView<uint8> BitRange, TArray<uint64_t, A>& Operands)
+namespace Indexing
 {
-	LLVMBitStreamReader Reader(BitRange.GetData(), BitRange.Num());
-	
-	int32 Count = Reader.VBR<uint32>(4);
-	Operands.SetNumUninitialized(Count);
-	
-	for (int32 Index = 0; Index < Count; Index++)
+	static uint64_t EncodeCanonicalValue(FDematerializationTableContext& Table, uint64_t Index)
 	{
-		Operands[Index] = Reader.VBR<uint64_t>(6);
+		// All canonical indices are effectively just v+bias, this results in roughly symmetric VBRs
+		// See summary for details
+		return Index + Table.ValueHeads.CanonicalBias;
 	}
-}
 
-static void UnpackOperandRange(TConstArrayView<uint8> BitRange, uint64_t* Operands)
-{
-	LLVMBitStreamReader Reader(BitRange.GetData(), BitRange.Num());
-	
-	int32 Count = Reader.VBR<uint32>(4);
-	
-	for (int32 Index = 0; Index < Count; Index++)
+	static uint32_t EncodeValue(FDematerializationTableContext& Table, const FMaterializationValue& Value)
 	{
-		Operands[Index] = Reader.VBR<uint64_t>(6);
+		// If runtime, use the inline value index
+		if (Value.Type == EMaterializationValueType::Runtime)
+		{
+			return Value.ValueIndex;
+		}
+	
+		// Otherwise we need to encode it
+		return EncodeCanonicalValue(Table, Value.ValueIndex);
+	}
+
+	static uint32_t EncodeValue(FDematerializationTableContext& Table, uint32_t ValueIndex)
+	{
+		FMaterializationValue& Value = Table.Values[ValueIndex];
+		return EncodeValue(Table, Value);
+	}
+
+	static LLVMRecord CreateRecord(FModuleDematerializationContext& Context)
+	{
+		// Store all the canonical biases for local value indexing
+		LLVMRecord HeaderRecord;
+		HeaderRecord.id = CanonicalGenericHeaderRecordId;
+		HeaderRecord.opCount = 3;
+		HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
+		HeaderRecord.ops[0] = Context.TypeTable.ValueHeads.CanonicalBias;
+		HeaderRecord.ops[1] = Context.ValueTable.ValueHeads.CanonicalBias;
+		HeaderRecord.ops[2] = Context.MetaTable.ValueHeads.CanonicalBias;
+		return HeaderRecord;
+	}
+
+	static void HandleRecord(FModuleMaterializationContext& Context, const LLVMRecord& Record)
+	{
+		// Read back the biases
+		Context.TypeTable.ValueHeads.CanonicalBias  = Record.ops[0];
+		Context.ValueTable.ValueHeads.CanonicalBias = Record.ops[1];
+		Context.MetaTable.ValueHeads.CanonicalBias  = Record.ops[2];
 	}
 }
 
@@ -447,70 +410,6 @@ static void BuildDecodedCanonicalView(FShaderRuntimeMaterializerDXIL::FCanonical
 	AccumulateDecodedBucket(Table->DecodedSymbols, RecordCount, OperandCount, NameCount, AllocatedBytes);
 
 	UE_LOGF(LogShaderRuntime, Display, "Decoded canonical view: %d records, %d operands, %d name characters, %.2f MiB", RecordCount, OperandCount, NameCount, static_cast<double>(AllocatedBytes) / (1024.0 * 1024.0));
-}
-
-namespace Indexing
-{
-	static uint64_t EncodeCanonicalValue(FDematerializationTableContext& Table, uint64_t Index)
-	{
-		// All canonical indices are effectively just v+bias, this results in roughly symmetric VBRs
-		// See summary for details
-		return Index + Table.ValueHeads.CanonicalBias;
-	}
-
-	static uint32_t EncodeValue(FDematerializationTableContext& Table, const FMaterializationValue& Value)
-	{
-		// If runtime, use the inline value index
-		if (Value.Type == EMaterializationValueType::Runtime)
-		{
-			return Value.ValueIndex;
-		}
-	
-		// Otherwise we need to encode it
-		return EncodeCanonicalValue(Table, Value.ValueIndex);
-	}
-
-	static uint32_t EncodeValue(FDematerializationTableContext& Table, uint32_t ValueIndex)
-	{
-		FMaterializationValue& Value = Table.Values[ValueIndex];
-		return EncodeValue(Table, Value);
-	}
-
-	template<typename T>
-	static bool IsCanonical(T& Context, uint64_t Index)
-	{
-		// We basically reserve a small post-value window, but do not intersect with the forward references
-		// TODO: Really, this can be encoded in the function header record
-		return Index >= Context.ValueHeads.CanonicalBias && Index < UINT32_MAX / 2;
-	}
-
-	template<typename T>
-	static uint64_t GetCanonicalIndex(T& Context, uint64_t Index)
-	{
-		checkSlow(Index >= Context.ValueHeads.CanonicalBias);
-		return Index - Context.ValueHeads.CanonicalBias;
-	}
-
-	static LLVMRecord CreateRecord(FModuleDematerializationContext& Context)
-	{
-		// Store all the canonical biases for local value indexing
-		LLVMRecord HeaderRecord;
-		HeaderRecord.id = CanonicalGenericHeaderRecordId;
-		HeaderRecord.opCount = 3;
-		HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
-		HeaderRecord.ops[0] = Context.TypeTable.ValueHeads.CanonicalBias;
-		HeaderRecord.ops[1] = Context.ValueTable.ValueHeads.CanonicalBias;
-		HeaderRecord.ops[2] = Context.MetaTable.ValueHeads.CanonicalBias;
-		return HeaderRecord;
-	}
-
-	static void HandleRecord(FModuleMaterializationContext& Context, const LLVMRecord& Record)
-	{
-		// Read back the biases
-		Context.TypeTable.ValueHeads.CanonicalBias  = Record.ops[0];
-		Context.ValueTable.ValueHeads.CanonicalBias = Record.ops[1];
-		Context.MetaTable.ValueHeads.CanonicalBias  = Record.ops[2];
-	}
 }
 
 namespace Dematerialize
@@ -945,6 +844,40 @@ FShaderRuntimeMaterializerDXIL::~FShaderRuntimeMaterializerDXIL()
 	
 }
 
+FShaderRuntimeMaterializerDXIL::FCanonicalTable::FCanonicalTable()
+	: Cluster(MakeUnique<FLLVMClusterTable>())
+{
+}
+
+void FShaderRuntimeMaterializerDXIL::FCanonicalTable::Clear()
+{
+	CanonicalType.Records.Empty();
+	CanonicalType.Ids.Empty();
+
+	CanonicalConstant.Records.Empty();
+	CanonicalConstant.Ids.Empty();
+
+	CanonicalMetadata.Records.Empty();
+	CanonicalMetadata.Ids.Empty();
+
+	CanonicalSymbols.Records.Empty();
+	CanonicalSymbols.Ids.Empty();
+
+	CanonicalModuleFunctions.Records.Empty();
+	CanonicalModuleFunctions.Ids.Empty();
+
+	CanonicalModuleFunctions.Records.Empty();
+	CanonicalModuleFunctions.Ids.Empty();
+
+	DecodedType.Reset();
+	DecodedConstant.Reset();
+	DecodedMetadata.Reset();
+	DecodedModuleFunctions.Reset();
+	DecodedSymbols.Reset();
+
+	Cluster->Reset();
+}
+
 FShaderRuntimeCanonicalTable* FShaderRuntimeMaterializerDXIL::CreateCanonicalTable()
 {
 	auto* Table = new FCanonicalTable();
@@ -983,19 +916,324 @@ void FShaderRuntimeMaterializerDXIL::Discard(FShaderRuntimeCanonicalTable* Table
 	delete Table;
 }
 
+inline constexpr SIZE_T GMaterializationHintUnitBytes = 64 * 1024;
+inline constexpr uint32 GMaterializationHintOutputShift = 16;
+inline constexpr uint32 GMaterializationHintUnitMask = 0xFFFF;
+
+static std::atomic<bool> GMaterializationHintClampLogged{false};
+
+static uint32 PackMaterializationHint(SIZE_T ArenaBytes, SIZE_T OutputBytes)
+{
+	// Output units high, arena units low, rounded up and saturated; a nonzero output half marks the word as a hint
+	const uint64 ArenaUnits = FMath::Min<uint64>((ArenaBytes + GMaterializationHintUnitBytes - 1) / GMaterializationHintUnitBytes, GMaterializationHintUnitMask);
+	const uint64 OutputUnits = FMath::Clamp<uint64>((OutputBytes + GMaterializationHintUnitBytes - 1) / GMaterializationHintUnitBytes, 1, GMaterializationHintUnitMask);
+
+	return static_cast<uint32>((OutputUnits << GMaterializationHintOutputShift) | ArenaUnits);
+}
+
+static bool UnpackMaterializationHint(uint32 Word, SIZE_T& OutArenaBytes, SIZE_T& OutOutputBytes)
+{
+	constexpr SIZE_T ClampBytes = 64 * 1024 * 1024;
+
+	// The plain container version has an empty output half
+	const uint32 OutputUnits = Word >> GMaterializationHintOutputShift;
+	if (OutputUnits == 0)
+	{
+		return false;
+	}
+
+	OutArenaBytes = static_cast<SIZE_T>(Word & GMaterializationHintUnitMask) * GMaterializationHintUnitBytes;
+	OutOutputBytes = static_cast<SIZE_T>(OutputUnits) * GMaterializationHintUnitBytes;
+
+	// Corrupt hint?
+	if (OutArenaBytes > ClampBytes || OutOutputBytes > ClampBytes)
+	{
+		if (!GMaterializationHintClampLogged.exchange(true))
+		{
+			UE_LOGF(LogShaderRuntime, Warning, "Materialization size hint of %llu arena and %llu output bytes clamped to %llu", static_cast<uint64>(OutArenaBytes), static_cast<uint64>(OutOutputBytes), static_cast<uint64>(ClampBytes));
+		}
+
+		OutArenaBytes = FMath::Min(OutArenaBytes, ClampBytes);
+		OutOutputBytes = FMath::Min(OutOutputBytes, ClampBytes);
+	}
+
+	return true;
+}
+
 bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
 {
+	return DematerializeModule(ShaderCode, static_cast<FCanonicalTable*>(OpaqueTable), Info, Out, nullptr);
+}
+
+bool FShaderRuntimeMaterializerDXIL::SurveyShapes(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* CommittedTable, FShaderRuntimeCanonicalTable* WorkerTable, const FShaderRuntimeMaterializationInfo& Info)
+{
+#if WITH_EDITORONLY_DATA
+	// Each worker owns a census
+	auto* Worker = static_cast<FCanonicalTable*>(WorkerTable);
+	if (!Worker->Cluster->Census)
+	{
+		Worker->Cluster->Census = MakeUnique<FLLVMClusterCensus>();
+	}
+
+	// Surveying never writes the module back
+	TArray<uint8> Unused;
+
+	return DematerializeModule(ShaderCode, static_cast<FCanonicalTable*>(CommittedTable), Info, Unused, Worker);
+#else
+	return false;
+#endif
+}
+
+bool FShaderRuntimeMaterializerDXIL::HasShapeTable(FShaderRuntimeCanonicalTable* OpaqueTable)
+{
+	const FCanonicalTable* Table = static_cast<const FCanonicalTable*>(OpaqueTable);
+
+	return Table->Cluster->bCommitted && !Table->Cluster->Shapes.IsEmpty();
+}
+
+static bool FindCanonicalTypeBias(const LLVMBlock& Root, uint32& OutTypeBias)
+{
+	// The type table header carries the bias every function block numbers its types against
+	for (const LLVMBlock* Block : Root.blocks)
+	{
+		if (!Block->Is(LLVMReservedBlock::Type))
+		{
+			continue;
+		}
+
+		for (const LLVMRecord& Record : Block->records)
+		{
+			if (Record.id == CanonicalGenericHeaderRecordId && Record.opCount >= 1)
+			{
+				OutTypeBias = static_cast<uint32>(Record.ops[0]);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+static void CollectInlineTypes(const LLVMBlock& Root, TArray<const LLVMRecord*, TArenaAllocator<>>& OutInlineTypes)
+{
+	// Inline type ids count the value carrying records of the dematerialized type table in order
+	for (const LLVMBlock* Block : Root.blocks)
+	{
+		if (!Block->Is(LLVMReservedBlock::Type))
+		{
+			continue;
+		}
+
+		for (const LLVMRecord& Record : Block->records)
+		{
+			switch (Record.id)
+			{
+				case CanonicalGenericHeaderRecordId:
+				case static_cast<uint32>(LLVMTypeRecord::StructName):
+				case static_cast<uint32>(LLVMTypeRecord::NumEntry):
+					break;
+				default:
+					OutInlineTypes.Add(&Record);
+					break;
+			}
+		}
+	}
+}
+
+static bool TypeRefIsVoid(const FShaderRuntimeMaterializerDXIL::FCanonicalTable& Table, const TArray<const LLVMRecord*, TArenaAllocator<>>& InlineTypes, uint32 TypeBias, uint32 TypeRef)
+{
+	// Type references in the dematerialized type table use the same bias split as the function blocks
+	if (TypeRef >= TypeBias && TypeRef < UINT32_MAX / 2)
+	{
+		const int32 CanonicalIndex = static_cast<int32>(TypeRef - TypeBias);
+
+		return Table.CanonicalType.Records.IsValidIndex(CanonicalIndex) && Table.CanonicalType.Records[CanonicalIndex].Id == static_cast<uint32>(LLVMTypeRecord::Void);
+	}
+
+	return InlineTypes.IsValidIndex(static_cast<int32>(TypeRef)) && InlineTypes[static_cast<int32>(TypeRef)]->id == static_cast<uint32>(LLVMTypeRecord::Void);
+}
+
+static bool InlineTypeHasValue(const FShaderRuntimeMaterializerDXIL::FCanonicalTable& Table, const TArray<const LLVMRecord*, TArenaAllocator<>>& InlineTypes, uint32 TypeBias, uint32 InlineId)
+{
+	if (!InlineTypes.IsValidIndex(static_cast<int32>(InlineId)))
+	{
+		return false;
+	}
+
+	// Non function types carry a value unless void, a function type carries its return type's
+	const LLVMRecord& Type = *InlineTypes[static_cast<int32>(InlineId)];
+	if (Type.id != static_cast<uint32>(LLVMTypeRecord::Function))
+	{
+		return Type.id != static_cast<uint32>(LLVMTypeRecord::Void);
+	}
+
+	if (Type.opCount < 2)
+	{
+		return false;
+	}
+
+	return !TypeRefIsVoid(Table, InlineTypes, TypeBias, Type.Op32(1));
+}
+
+static void ResolveCallValues(LLVMBlock& Function, const FShaderRuntimeMaterializerDXIL::FCanonicalTable& Table, const TArray<const LLVMRecord*, TArenaAllocator<>>& InlineTypes, uint32 TypeBias)
+{
+	// The scan does not know which calls return a value, answer like the materializer will
+	for (LLVMRecord& Record : Function.records)
+	{
+		if (Record.id != static_cast<uint32>(LLVMFunctionRecord::InstCall) && Record.id != static_cast<uint32>(LLVMFunctionRecord::InstCall2))
+		{
+			continue;
+		}
+
+		if (Record.opCount <= GClusterCallFunctionTypeOperand)
+		{
+			continue;
+		}
+
+		// Canonical function types answer from the table, inline ones from the type block
+		const uint32 TypeRef = Record.Op32(GClusterCallFunctionTypeOperand);
+		if (TypeRef >= TypeBias && TypeRef < UINT32_MAX / 2)
+		{
+			const uint32 CanonicalIndex = TypeRef - TypeBias;
+			Record.hasValue = Table.Cluster->FunctionTypeHasValue.IsValidIndex(static_cast<int32>(CanonicalIndex)) && Table.Cluster->FunctionTypeHasValue[static_cast<int32>(CanonicalIndex)];
+		}
+		else
+		{
+			Record.hasValue = InlineTypeHasValue(Table, InlineTypes, TypeBias, TypeRef);
+		}
+	}
+}
+
+bool FShaderRuntimeMaterializerDXIL::Cluster(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
+{
+	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
+
+	// Clustering needs a sealed shape table
+	if (!Table->Cluster->bCommitted || !CVarDXILMaterializerClustering.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
 	FBitcodeArena& Arena = FBitcodeArena::Get();
 	FBitcodeArenaMark Mark(Arena);
-	
+
 	// Get the standard chunks
 	FShaderFormatChunksDXBC Chunks;
 	DecomposeShaderChunksDXBC(ShaderCode, Info.Frequency, Chunks);
-	
+
+	// Scan the DXBC container
+	DXBCPhysicalBlockScan DXBCScan(Arena);
+	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, malformed DXBC chunks");
+		return false;
+	}
+
+	// Must have a DXIL block
+	DXBCPhysicalBlock* DXILBlock = DXBCScan.GetPhysicalBlock(DXBCPhysicalBlockType::DXIL);
+	if (!DXILBlock)
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, no DXIL block");
+		return false;
+	}
+
+	// Scan the dematerialized module
+	DXILPhysicalBlockScan Scan(Arena);
+	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
+	if (!Scan.Scan(DXILBlock->ptr, DXILBlock->length))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, malformed LLVM module");
+		return false;
+	}
+
+	LLVMBlock& Root = Scan.GetRoot();
+
+	// Numbering the writer and reader share
+	uint32 TypeBias = 0;
+	if (!FindCanonicalTypeBias(Root, TypeBias))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, no dematerialized type table header");
+		return false;
+	}
+
+	TArray<const LLVMRecord*, TArenaAllocator<>> InlineTypes;
+	CollectInlineTypes(Root, InlineTypes);
+
+	const bool bVerify = CVarDXILMaterializerClusteringVerify.GetValueOnAnyThread();
+
+	// Cluster every function block
+	for (LLVMBlock* Block : Root.blocks)
+	{
+		if (!Block->Is(LLVMReservedBlock::Function) || Block->records.IsEmpty())
+		{
+			continue;
+		}
+
+		ResolveCallValues(*Block, *Table, InlineTypes, TypeBias);
+
+		// The function header is the last record and carries the value bias
+		const LLVMRecord& Header = Block->records.Last();
+		if (Header.id != CanonicalGenericHeaderRecordId || Header.opCount < 1)
+		{
+			UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, function block without a dematerialized header");
+			return false;
+		}
+
+		const FClusterNumbering Numbering{ TypeBias, static_cast<uint32>(Header.ops[0]) };
+		if (!bVerify)
+		{
+			FShaderRuntimeClusteringDXIL::ClusterFunctionBlock(*Block, *Table->Cluster, Numbering, Info.bDestByteAlignedRecords);
+			continue;
+		}
+
+		// Snapshot the plain records, cluster, then expand a copy and compare
+		TArray<LLVMRecord, TArenaAllocator<>> OriginalRecords = Block->records;
+		TArray<LLVMBlockElement, TArenaAllocator<>> OriginalElements = Block->elements;
+		if (FShaderRuntimeClusteringDXIL::ClusterFunctionBlock(*Block, *Table->Cluster, Numbering, Info.bDestByteAlignedRecords))
+		{
+			FShaderRuntimeClusteringDXIL::VerifyFunctionBlock(OriginalRecords, OriginalElements, *Block, *Table->Cluster, TypeBias);
+		}
+	}
+
+	// Container parts the table knows become tokens
+	FShaderRuntimeClusteringDXIL::DedupeParts(DXBCScan, *Table->Cluster);
+
+	// Stitch back into the DXIL block
+	Scan.SetRecordByteAlignment(Info.bDestByteAlignedRecords);
+	Scan.Stitch(DXILBlock->stream);
+
+	DXStream Stream;
+	Stream.Reserve(ShaderCode.Num());
+
+	// Stitch the clustered module, signing is irrelevant here
+	if (!DXBCScan.Stitch(Stream, false))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Failed to cluster, malformed DXBC container");
+		return false;
+	}
+
+	Out.Empty();
+
+	// Re-compose the shader chunks
+	Chunks.ShaderChunk = TConstArrayView<uint8>(Stream.GetData(), Stream.GetByteSize());
+	ComposeShaderChunksDXBC(Chunks, Info.Frequency, Out);
+
+	return true;
+}
+
+bool FShaderRuntimeMaterializerDXIL::DematerializeModule(const TConstArrayView<uint8>& ShaderCode, FCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out, FCanonicalTable* SurveyTable)
+{
+	FBitcodeArena& Arena = FBitcodeArena::Get();
+	FBitcodeArenaMark Mark(Arena);
+
+	// Get the standard chunks
+	FShaderFormatChunksDXBC Chunks;
+	DecomposeShaderChunksDXBC(ShaderCode, Info.Frequency, Chunks);
+
 	// Setup shared context
 	FModuleDematerializationContext Context;
-	Context.Table = static_cast<FCanonicalTable*>(OpaqueTable);
-	
+	Context.Table = Table;
+
 	// Try to scan the DXBC container
 	DXBCPhysicalBlockScan DXBCScan(Arena);
 	if (!DXBCScan.Scan(Chunks.ShaderChunk.GetData(), Chunks.ShaderChunk.Num()))
@@ -1060,7 +1298,22 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 				}
 				case LLVMReservedBlock::Function:
 				{
+					// Constants of all bodies migrate ahead of the first, in emission order
+					if (Context.DematerializedFunctionBodies == 0)
+					{
+						DematerializeFunctionConstants(Context, Root);
+					}
+
 					DematerializeFunctionTableReferences(Context, Block);
+
+#if WITH_EDITORONLY_DATA
+					if (SurveyTable)
+					{
+						// Surveying sees the dematerialized function in place
+						const FClusterNumbering Numbering{ Context.TypeTable.ValueHeads.CanonicalBias, Context.ValueTable.ValueHeads.CanonicalBias };
+						FShaderRuntimeShapeCensusDXIL::SurveyFunction(*Block, *Table->Cluster, *SurveyTable->Cluster->Census, Numbering, Info.bDestByteAlignedRecords);
+					}
+#endif
 					break;
 				}
 				case LLVMReservedBlock::Constants:
@@ -1144,13 +1397,27 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 		}
 	}
 	
+#if WITH_EDITORONLY_DATA
+	// Surveying only observes, the part census runs before parts are selected
+	if (SurveyTable)
+	{
+		SurveyTable->Cluster->Census->ModuleCount++;
+		if (!Table->Cluster->bSelected)
+		{
+			FShaderRuntimeShapeCensusDXIL::SurveyParts(DXBCScan, *SurveyTable->Cluster->Census);
+		}
+
+		return true;
+	}
+#endif
+
 	// Stitch back into the DXIL block
 	Scan.SetRecordByteAlignment(Info.bDestByteAlignedRecords);
 	Scan.Stitch(DXILBlock->stream);
-	
+
 	DXStream Stream;
 	Stream.Reserve(ShaderCode.Num());
-	
+
 	// Stitch the de-materialized module
 	// Signing is irrelevant here
 	if (!DXBCScan.Stitch(Stream, false))
@@ -1158,7 +1425,7 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 		UE_LOGF(LogShaderRuntime, Error, "Failed to dematerialize, malformed DXBC container");
 		return false;
 	}
-	
+
 	Out.Empty();
 	
 	// Re-compose the shader chunks
@@ -1175,12 +1442,23 @@ bool FShaderRuntimeMaterializerDXIL::Dematerialize(const TConstArrayView<uint8>&
 
 bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* OpaqueTable, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out)
 {
+	constexpr uint32 ContainerVersion = 1;
+
 	FBitcodeArena& Arena = FBitcodeArena::Get();
 	FBitcodeArenaMark Mark(Arena);
-	
+
 	// Get the standard chunks
 	FShaderFormatChunksDXBC Chunks;
 	DecomposeShaderChunksDXBC(ShaderCode, Info.Frequency, Chunks);
+
+	// The cook wrote the arena and output sizes into the container version field
+	SIZE_T HintArenaBytes = 0;
+	SIZE_T HintOutputBytes = 0;
+	if (Chunks.ShaderChunk.Num() >= static_cast<int32>(sizeof(DXBCHeader)) && UnpackMaterializationHint(reinterpret_cast<const DXBCHeader*>(Chunks.ShaderChunk.GetData())->reserved, HintArenaBytes, HintOutputBytes))
+	{
+		Arena.Reserve(HintArenaBytes);
+		Out.Reserve(static_cast<int32>(HintOutputBytes));
+	}
 
 	// Setup the shared context
 	FModuleMaterializationContext Context;
@@ -1201,9 +1479,15 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 		UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, no DXIL block");
 		return false;
 	}
-	
+
+	// Tokens back into container parts
+	FShaderRuntimeClusteringDXIL::RestoreParts(DXBCScan, *Context.Table->Cluster);
+
+	// The materialized container carries the plain version again
+	DXBCScan.header.reserved = ContainerVersion;
+
 	// TODO: You could ignore some blocks
-	
+
 	// Scan the DXIL-LLVM module in its entirety
 	DXILPhysicalBlockScan Scan(Arena);
 	Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
@@ -1214,7 +1498,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 	}
 
 	LLVMBlock& Root = Scan.GetRoot();
-		
+
 	// Set the materialization emitter blocks
 	Context.TypeTable.EmitterBlock  = Root.GetBlock(LLVMReservedBlock::Type);
 	Context.ValueTable.EmitterBlock = Root.GetBlock(LLVMReservedBlock::Constants);
@@ -1238,6 +1522,14 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 					}
 					case LLVMReservedBlock::Function:
 					{
+						// Clustered blocks expand before their records are materialized
+						const FClusterExpandContext Expand{ Context.TypeTable.ValueHeads.CanonicalBias, &Context };
+						if (FShaderRuntimeClusteringDXIL::IsClustered(*Block) && !FShaderRuntimeClusteringDXIL::ExpandFunctionBlock(*Block, *Context.Table->Cluster, Expand))
+						{
+							UE_LOGF(LogShaderRuntime, Error, "Failed to materialize, malformed clustered function block");
+							return false;
+						}
+
 						MaterializeFunctionTableReferences(Context, &Root, Block);
 						break;
 					}
@@ -1245,7 +1537,7 @@ bool FShaderRuntimeMaterializerDXIL::Materialize(const TConstArrayView<uint8>& S
 					{
 						MaterializeMetadataTableReferences(Context, &Root, Block);
 						break;
-					}
+}
 					case LLVMReservedBlock::Type:
 					{
 						MaterializeTypeTableReferences(Context, &Root, Block);
@@ -1554,6 +1846,9 @@ bool FShaderRuntimeMaterializerDXIL::PrecomputeContainerHash(TArrayView<uint8> S
 
 	// Just copy over the final checksum
 	FMemory::Memcpy(DestHeader->privateChecksum, SignedHeader->privateChecksum, sizeof(DestHeader->privateChecksum));
+
+	// Arena bytes the materialization just peaked at and the bytes it produced, for the runtime to preallocate
+	DestHeader->reserved = PackMaterializationHint(FBitcodeArena::Get().GetLastScopePeakBytes(), static_cast<SIZE_T>(Reference.Num()));
 	return true;
 }
 
@@ -1569,20 +1864,42 @@ void FShaderRuntimeMaterializerDXIL::Serialize(FShaderRuntimeCanonicalTable* Opa
 	
 		TArray<uint8> Compressed;
 		ArCompressed << Compressed;
-	
+
+		// Truncated?
+		if (ArCompressed.IsError())
+		{
+			Table->Clear();
+			return;
+		}
+
 		TArray<uint8> Data;
 		Data.SetNum(DecompressedSize);
-	
-		FOodleDataCompression::Decompress(
+
+		const bool bDecompressed = FOodleDataCompression::Decompress(
 			Data.GetData(),
 			DecompressedSize,
-			Compressed.GetData(), 
+			Compressed.GetData(),
 			Compressed.Num()
 		);
-	
+
+		// Corrupt?
+		if (!bDecompressed)
+		{
+			ArCompressed.SetError();
+			Table->Clear();
+			return;
+		}
+
 		// Serialize the compressed table
 		FMemoryReader Ar(Data);
 		Ar << *Table;
+
+		// The caller only sees the outer archive
+		if (Ar.IsError())
+		{
+			ArCompressed.SetError();
+			return;
+		}
 
 		// Decode for materialization
 		BuildDecodedCanonicalView(Table);
@@ -1618,9 +1935,45 @@ void FShaderRuntimeMaterializerDXIL::Serialize(FShaderRuntimeCanonicalTable* Opa
 	}
 }
 
+void FShaderRuntimeMaterializerDXIL::FCanonicalTable::Serialize(FArchive& Ar)
+{
+	constexpr uint32 GShaderRuntimeCanonicalTableMagic   = 0x544E4143;
+	constexpr uint32 GShaderRuntimeCanonicalTableVersion = 1;
+	
+	uint32 Magic = GShaderRuntimeCanonicalTableMagic;
+	uint32 Version = GShaderRuntimeCanonicalTableVersion;
+	Ar << Magic;
+	Ar << Version;
+
+	// Older tables carry no header and must be recaptured
+	if (Magic != GShaderRuntimeCanonicalTableMagic || Version != GShaderRuntimeCanonicalTableVersion)
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Canonical table version mismatch (magic 0x%08X version %u, expected 0x%08X version %u), regenerate the table", Magic, Version, GShaderRuntimeCanonicalTableMagic, GShaderRuntimeCanonicalTableVersion);
+		Ar.SetError();
+		Clear();
+		return;
+	}
+
+	// Sections, the shape section last
+	Ar << bCommitted;
+
+	Ar << CanonicalType;
+	Ar << CanonicalConstant;
+	Ar << CanonicalMetadata;
+	Ar << CanonicalSymbols;
+	Ar << CanonicalModuleFunctions;
+	Ar << *Cluster;
+
+	// Lookups are derived, never stored
+	if (Ar.IsLoading())
+	{
+		BuildClusterLookups();
+	}
+}
+
 void FShaderRuntimeMaterializerDXIL::Dump(FShaderRuntimeCanonicalTable* OpaqueTable, bool bVerbose)
 {
-	auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
+auto* Table = static_cast<FCanonicalTable*>(OpaqueTable);
 	
 	TStringBuilder<1024> Builder;
 	Builder << "Canonical Table " << FString::Printf(TEXT("0x%p"), Table) << "\n";
@@ -1685,6 +2038,10 @@ void FShaderRuntimeMaterializerDXIL::Dump(FShaderRuntimeCanonicalTable* OpaqueTa
 		Builder << FString::Printf(TEXT("%ub (%u mod-functions)\n"), Data.Num(), Table->CanonicalModuleFunctions.Records.Num());
 	}
 	
+#if WITH_EDITORONLY_DATA
+	FShaderRuntimeShapeCensusDXIL::Describe(*Table->Cluster, Builder);
+#endif
+
 	Builder << "\tTotal Size: ";
 	{
 		TArray<uint8> Data;
@@ -1692,7 +2049,7 @@ void FShaderRuntimeMaterializerDXIL::Dump(FShaderRuntimeCanonicalTable* OpaqueTa
 		Serialize(Table, Ar);
 		Builder << FString::Printf(TEXT("%ub\n"), Data.Num());
 	}
-	
+
 	Builder << "\tStats: \n";
 	{
 		Builder << FString::Printf(TEXT("\t\tShader Bytes: %llub\n"), Stats.ShaderByteCount.load());
@@ -1703,8 +2060,9 @@ void FShaderRuntimeMaterializerDXIL::Dump(FShaderRuntimeCanonicalTable* OpaqueTa
 		{
 			Builder << FString::Printf(TEXT("\t\t     Avg(ms): %f\n"), FPlatformTime::ToMilliseconds64(Stats.MaterializationCycleCount / Stats.MaterializationCount));
 		}
+
 	}
-	
+
 	UE_LOGF(LogShaderRuntime, Display, "\tMaterialization Details:\n%ls", Builder.ToString());
 }
 
@@ -1879,10 +2237,20 @@ void FShaderRuntimeMaterializerDXIL::Prune(FShaderRuntimeCanonicalTable* DestOpa
 	}
 
 	UE_LOGF(
-		LogShaderRuntime, Display, 
+		LogShaderRuntime, Display,
 		"Prune: budget %.1fMB, accepted %d entries (%.1fKB), evicted %d entries, %.2fMB inlined back, %.2fMB saved",
 		BudgetMB, LocalStats.AcceptedCount, UsedBytes / 1024.0f, LocalStats.EvictedCount, LocalStats.InlinedBytes / (1024.0f * 1024.0f), LocalStats.SavedBytes / (1024.0f * 1024.0f)
 	);
+
+#if WITH_EDITORONLY_DATA
+	// Shape and part selection under their own budgets
+	if (Source->Cluster->Census)
+	{
+		const int64 ShapeBudgetBytes = static_cast<int64>(CVarDXILMaterializerShapeBudgetMB.GetValueOnAnyThread() * 1024.0f * 1024.0f);
+		const int64 PartsBudgetBytes = static_cast<int64>(CVarDXILMaterializerPartsBudgetMB.GetValueOnAnyThread() * 1024.0f * 1024.0f);
+		FShaderRuntimeShapeCensusDXIL::Select(*Dest->Cluster, *Source->Cluster->Census, ShapeBudgetBytes, PartsBudgetBytes, CVarDXILMaterializerShapeMinGain.GetValueOnAnyThread());
+	}
+#endif
 }
 
 void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* OpaqueTable)
@@ -1895,6 +2263,13 @@ void FShaderRuntimeMaterializerDXIL::Commit(FShaderRuntimeCanonicalTable* Opaque
 
 	// Decode for materialization
 	BuildDecodedCanonicalView(Table);
+
+#if WITH_EDITORONLY_DATA
+	// Seal the shape section too
+	FShaderRuntimeShapeCensusDXIL::Commit(*Table->Cluster, static_cast<int64>(CVarDXILMaterializerShapeBudgetMB.GetValueOnAnyThread() * 1024.0f * 1024.0f));
+#endif
+
+	Table->BuildClusterLookups();
 }
 
 void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCanonicalTable* OpaqueTable)
@@ -1934,13 +2309,15 @@ void FShaderRuntimeMaterializerDXIL::BuildDematerializationTree(FShaderRuntimeCa
 	// Build mod-functions
 	{
 		Table->CanonicalModuleFunctions.Ids.Empty(Table->CanonicalModuleFunctions.Records.Num());
-		
+
 		for (int32 CanonicalIndex = 0; CanonicalIndex < Table->CanonicalModuleFunctions.Records.Num(); CanonicalIndex++)
 		{
 			FStructuralIdentityHash Hash = GetFunctionIdentityHash(Table, Table->CanonicalModuleFunctions.Records[CanonicalIndex]);
 			Table->CanonicalModuleFunctions.Ids.Add(Hash, static_cast<uint32>(CanonicalIndex));
 		}
 	}
+
+	Table->BuildClusterLookups();
 }
 
 void FShaderRuntimeMaterializerDXIL::DumpConstantTable(FCanonicalTable* Table, FStringBuilderBase& Builder)
@@ -2414,7 +2791,13 @@ void FShaderRuntimeMaterializerDXIL::DematerializeCanonicalTableBlock(
 void FShaderRuntimeMaterializerDXIL::DematerializeModuleFunctionRecord(FModuleDematerializationContext& Context, LLVMRecord& Record)
 {
 	uint32 TypeOperand = Record.Op32(0);
-	
+
+	// Bodies follow the defined functions in order
+	if (!Record.Op32(2))
+	{
+		Context.FunctionBodyParameterCounts.Add(Context.TypeTable.TypeParameterCounts[TypeOperand]);
+	}
+
 	// If the referenced type is inline, so is this
 	FMaterializationValue& Value = Context.TypeTable.Values[TypeOperand];
 	if (Value.Type == EMaterializationValueType::Runtime)
@@ -2525,8 +2908,50 @@ void FShaderRuntimeMaterializerDXIL::MaterializeModuleFunctionRecord(FModuleMate
 		);
 	}
 	
+	// Bodies follow the defined functions in order
+	if (!Record.Op32(2))
+	{
+		uint32 TypeIndex = Record.Op32(0);
+		if (TypeIndex & ValueRecordNonCanonicalBit)
+		{
+			TypeIndex = Context.TypeTable.InlineToLocalIds[TypeIndex & ~ValueRecordNonCanonicalBit];
+		}
+
+		Context.FunctionBodyParameterCounts.Add(Context.TypeTable.TypeParameterCounts[TypeIndex]);
+	}
+
 	// Allocate value
 	Record.sourceAnchor = Context.ValueTable.ValueHeads.DematerializedValueAllocator++;
+}
+
+void FShaderRuntimeMaterializerDXIL::DematerializeFunctionConstants(FModuleDematerializationContext& Context, LLVMBlock& Root)
+{
+	int32 BodyIndex = 0;
+	for (const LLVMBlockElement& Element : Root.elements)
+	{
+		if (!Element.Is(LLVMBlockElementType::Block) || Root.blocks[Element.id]->id != static_cast<uint32>(LLVMReservedBlock::Function))
+		{
+			continue;
+		}
+
+		LLVMBlock* Block = Root.blocks[Element.id];
+
+		// Parameters precede the constants, constants never reference them
+		const int32 ModuleBase = Context.ValueTable.Values.Num();
+		const int32 ConstantBase = ModuleBase + static_cast<int32>(Context.FunctionBodyParameterCounts[BodyIndex++]);
+		Context.ValueTable.Values.SetNum(ConstantBase);
+
+		for (LLVMBlock* ChildBlock : Block->blocks)
+		{
+			if (ChildBlock->id == static_cast<uint32>(LLVMReservedBlock::Constants))
+			{
+				DematerializeConstantTableBlock(Context, ChildBlock);
+			}
+		}
+
+		Context.FunctionConstantValues.Add(Block, TArray<FMaterializationValue>(Context.ValueTable.Values.GetData() + ConstantBase, Context.ValueTable.Values.Num() - ConstantBase));
+		Context.ValueTable.Values.SetNum(ModuleBase);
+	}
 }
 
 void FShaderRuntimeMaterializerDXIL::DematerializeFunctionTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block)
@@ -2540,11 +2965,6 @@ void FShaderRuntimeMaterializerDXIL::DematerializeFunctionTableReferences(FModul
 			{
 				break;
 			}
-			case LLVMReservedBlock::Constants:
-			{
-				DematerializeConstantTableBlock(Context, ChildBlock);
-				break;
-			}
 			case LLVMReservedBlock::MetadataAttachment:
 			{
 				DematerializeAttachmentTableReferences(Context, ChildBlock);
@@ -2552,6 +2972,22 @@ void FShaderRuntimeMaterializerDXIL::DematerializeFunctionTableReferences(FModul
 			}
 		}
 	}
+
+	// Function locals restart at the module value count
+	const int32 ModuleBase = Context.ValueTable.Values.Num();
+	const uint32 ModuleDematBase = Context.ValueTable.ValueHeads.LinearDematerializedValueAllocator;
+
+	// Parameters, then the constants migrated up front
+	const uint32 NumParameters = Context.FunctionBodyParameterCounts[Context.DematerializedFunctionBodies++];
+	for (uint32 i = 0; i < NumParameters; i++)
+	{
+		Context.ValueTable.Values.Add(FMaterializationValue {
+			EMaterializationValueType::Runtime,
+			Context.ValueTable.ValueHeads.LinearDematerializedValueAllocator++
+		});
+	}
+
+	Context.ValueTable.Values.Append(Context.FunctionConstantValues.FindChecked(Block));
 
 	// Set the current canonical bias base
 	uint32_t AnchorBase = Context.ValueTable.Values.Num();
@@ -2652,16 +3088,37 @@ void FShaderRuntimeMaterializerDXIL::DematerializeFunctionTableReferences(FModul
 	// Cleanup
 	Context.ValueTable.UnresolvedOperands.Empty();
 	
-	// Post-fix header record
+	// Post-fix header record, the trailing flags are set by clustering
 	LLVMRecord HeaderRecord;
 	HeaderRecord.id = CanonicalGenericHeaderRecordId;
-	HeaderRecord.opCount = 1;
+	HeaderRecord.opCount = 2;
 	HeaderRecord.ops = Context.RecordAllocator.AllocateArray<uint64_t>(HeaderRecord.opCount);
 	HeaderRecord.ops[0] = Context.ValueTable.ValueHeads.CanonicalBias;
+	HeaderRecord.ops[1] = 0;
 	Block->AddRecord(HeaderRecord);
-	
+
+	// Local symbols name values of this body, keep them in dematerialized space
+	for (LLVMBlock* ChildBlock : Block->blocks)
+	{
+		if (ChildBlock->id != static_cast<uint32>(LLVMReservedBlock::ValueSymTab))
+		{
+			continue;
+		}
+
+		for (LLVMRecord& Record : ChildBlock->records)
+		{
+			if (Record.Is(LLVMSymTabRecord::Entry))
+			{
+				const FMaterializationValue& Value = Context.ValueTable.Values[Record.Op32(0)];
+				checkSlow(Value.Type == EMaterializationValueType::Runtime);
+				Record.ops[0] = Value.ValueIndex;
+			}
+		}
+	}
+
 	// Reset the value indexing for modules with multiple functions
-	Context.ValueTable.Values.SetNum(AnchorBase);
+	Context.ValueTable.Values.SetNum(ModuleBase);
+	Context.ValueTable.ValueHeads.LinearDematerializedValueAllocator = ModuleDematBase;
 	
 	// Make sure that existing literal and fixed abbreviation operands can accomodate
 	InflateAbbreviations(Block);
@@ -2671,7 +3128,11 @@ void FShaderRuntimeMaterializerDXIL::MaterializeFunctionTableReferences(FModuleM
 {
 	// Base dematerialized anchor
 	uint32_t AnchorBase = Context.ValueTable.ValueHeads.DematerializedValueAllocator;
-	
+
+	// Parameters take the first values of the body
+	Context.FunctionBodyParameterBases.Add(AnchorBase);
+	Context.ValueTable.ValueHeads.DematerializedValueAllocator += Context.FunctionBodyParameterCounts[Context.FunctionBodyParameterBases.Num() - 1];
+
 	// Materialize nested blocks
 	for (LLVMBlock* SubBlock : Block->blocks)
 	{
@@ -3453,6 +3914,12 @@ void FShaderRuntimeMaterializerDXIL::DematerializeTypeTableBlock(FModuleDemateri
 					Context.TypeTable.TypeValueCarryMask.Add(bHasCarry);
 					break;
 			}
+
+			// Function types list the vararg flag and return type before the parameters
+			if (Context.TypeTable.TypeParameterCounts.Num() < Context.TypeTable.TypeValueCarryMask.Num())
+			{
+				Context.TypeTable.TypeParameterCounts.Add(Record.Is(LLVMTypeRecord::Function) ? Record.opCount - 2 : 0);
+			}
 				
 			// Actual handler
 			EMaterializationResult Result = Table::TypeRecord(
@@ -3865,6 +4332,16 @@ void FShaderRuntimeMaterializerDXIL::DematerializeMetaTableBlock(FModuleDemateri
 
 void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationContext& Context, LLVMBlock* Block)
 {
+	// Function locals restart at the module value count
+	const uint32 AnchorBase = Context.ValueTable.ValueHeads.LinearValueAllocator;
+
+	// Parameters take the first values of the body
+	const int32 BodyIndex = Context.StitchedFunctionBodies++;
+	for (uint32 i = 0; i < Context.FunctionBodyParameterCounts[BodyIndex]; i++)
+	{
+		Context.ValueTable.ValueRemap[Context.FunctionBodyParameterBases[BodyIndex] + i] = Context.ValueTable.ValueHeads.LinearValueAllocator++;
+	}
+
 	// Stitch nested blocks
 	for (LLVMBlock* ChildBlock : Block->blocks)
 	{
@@ -3964,8 +4441,29 @@ void FShaderRuntimeMaterializerDXIL::StitchFunctionTable(FModuleMaterializationC
 		);
 	}
 	
+	// Local symbols name values of this body
+	for (LLVMBlock* ChildBlock : Block->blocks)
+	{
+		if (ChildBlock->id != static_cast<uint32>(LLVMReservedBlock::ValueSymTab))
+		{
+			continue;
+		}
+
+		for (LLVMRecord& Record : ChildBlock->records)
+		{
+			if (Record.Is(LLVMSymTabRecord::Entry))
+			{
+				Record.ops[0] = Context.ValueTable.ValueRemap[Record.Op32(0)];
+			}
+		}
+
+		InflateAbbreviations(ChildBlock);
+	}
+
 	// Cleanup
 	Context.ValueTable.UnresolvedOperands.Reset();
+	Context.ValueTable.UnresolvedAbsoluteOperands.Reset();
+	Context.ValueTable.ValueHeads.LinearValueAllocator = AnchorBase;
 	
 	// Make sure that existing literal and fixed abbreviation operands can accomodate
 	InflateAbbreviations(Block);
@@ -4515,6 +5013,19 @@ void FShaderRuntimeMaterializerDXIL::Merge(FCanonicalTable* Dest, FCanonicalTabl
 		Logger(TEXT("Symbols"), i, Source->CanonicalSymbols.Records.Num());
 		MergeSymbolIdentity(Dest, Source, Source->CanonicalSymbols.Records[i], true);
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Shape census state merges by plain summation
+	if (Source->Cluster->Census)
+	{
+		if (!Dest->Cluster->Census)
+		{
+			Dest->Cluster->Census = MakeUnique<FLLVMClusterCensus>();
+		}
+
+		FShaderRuntimeShapeCensusDXIL::Merge(*Dest->Cluster->Census, *Source->Cluster->Census);
+	}
+#endif
 }
 
 uint32 FShaderRuntimeMaterializerDXIL::MergeTypeIdentity(FCanonicalTable* Dest, FCanonicalTable* Source, const LLVMCanonicalizedTypeRecord& SourceRecord, uint32 MemoizationCanonicalIndex, bool bRegisterHits)
@@ -4839,6 +5350,12 @@ EMaterializationResult FShaderRuntimeMaterializerDXIL::MaterializeTypeReferences
 			Context.TypeTable.TypeValueCarryMask.Add(bHasCarry);
 			break;
 		}
+	}
+
+	// Function types list the vararg flag and return type before the parameters
+	if (Context.TypeTable.TypeParameterCounts.Num() < Context.TypeTable.TypeValueCarryMask.Num())
+	{
+		Context.TypeTable.TypeParameterCounts.Add(Record.Is(LLVMTypeRecord::Function) ? Record.opCount - 2 : 0);
 	}
 	
 	return Result;

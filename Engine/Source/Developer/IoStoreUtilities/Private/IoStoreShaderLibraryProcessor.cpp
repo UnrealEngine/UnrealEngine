@@ -22,6 +22,7 @@
 #include "ShaderRuntimeRegistry.h"
 #include "ShaderRuntimeCommon.h"
 #include "IShaderRuntimeGroupCompression.h"
+#include "HAL/IConsoleManager.h"
 #include "RHIStrings.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
@@ -55,6 +56,24 @@ static TAutoConsoleVariable<float> CVarShaderLibraryFrozenCanonicalTableStaleRat
 	TEXT("r.ShaderCodeLibrary.FrozenCanonicalTableStaleRatio"),
 	1.5f,
 	TEXT("The actual/ideal ratio threshold for which the canonical table is considered stale")
+);
+
+static TAutoConsoleVariable<int32> CVarShaderLibraryDematerialization(
+	TEXT("r.ShaderCodeLibrary.Dematerialization"),
+	2,
+	TEXT("Which shader libraries are dematerialized when packaging\n")
+	TEXT(" 0: None\n")
+	TEXT(" 1: Libraries listed under [ShaderCodeLibrary.Dematerialization] Archives\n")
+	TEXT(" 2: All")
+);
+
+static TAutoConsoleVariable<int32> CVarShaderLibraryFallback(
+	TEXT("r.ShaderCodeLibrary.Fallback"),
+	0,
+	TEXT("Which dematerialized shader libraries also ship an untouched fallback twin\n")
+	TEXT(" 0: None\n")
+	TEXT(" 1: Libraries listed under [ShaderCodeLibrary.Fallback] Archives\n")
+	TEXT(" 2: All dematerialized libraries")
 );
 
 static const TCHAR* GProjectPackagingSettingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
@@ -182,6 +201,78 @@ static bool ShouldCompressShaderGroups(FStringView ContainerTargetChunkName, con
 	// Compress shader groups if filtering is disabled or if the container chunk name is included in the list of filtered containers
 	static FShaderGroupCompressionConfig ShaderGroupCompressionConfig(InProjectDir);
 	return !ShaderGroupCompressionConfig.bIsFiltered || ShaderGroupCompressionConfig.FilteredContainerNames.Contains(ContainerTargetChunkName);
+}
+
+enum class EShaderLibrarySelection
+{
+	None,
+	Select,
+	All
+};
+
+struct FShaderLibrarySelectionConfig
+{
+	FShaderLibrarySelectionConfig(const TAutoConsoleVariable<int32>& CVar, const TCHAR* Section)
+	{
+		Mode = static_cast<EShaderLibrarySelection>(FMath::Clamp(CVar.GetValueOnAnyThread(), 0, 2));
+		GConfig->GetArray(Section, TEXT("Archives"), Archives, GEngineIni);
+
+		if (Mode == EShaderLibrarySelection::Select && Archives.IsEmpty())
+		{
+			UE_LOGF(LogIoStore, Warning, "[%ls] selects archives but its Archives list is empty, nothing is selected", Section);
+		}
+	}
+
+	bool Selects(const FString& ArchiveName) const
+	{
+		switch (Mode)
+		{
+		case EShaderLibrarySelection::Select:
+			return Matches(ShaderCodeArchive::GetBaseLibraryName(ArchiveName));
+		case EShaderLibrarySelection::All:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	bool Matches(const FString& ArchiveName) const
+	{
+		for (const FString& Pattern : Archives)
+		{
+			if (ArchiveName.MatchesWildcard(Pattern, ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Which archives are selected */
+	EShaderLibrarySelection Mode = EShaderLibrarySelection::None;
+
+	/** Archive name patterns selected under Select */
+	TArray<FString> Archives;
+};
+
+static const FShaderLibrarySelectionConfig& GetShaderLibraryDematerializationConfig()
+{
+	static FShaderLibrarySelectionConfig Config(CVarShaderLibraryDematerialization, TEXT("ShaderCodeLibrary.Dematerialization"));
+
+	return Config;
+}
+
+static const FShaderLibrarySelectionConfig& GetShaderLibraryFallbackConfig()
+{
+	static FShaderLibrarySelectionConfig Config(CVarShaderLibraryFallback, TEXT("ShaderCodeLibrary.Fallback"));
+
+	return Config;
+}
+
+static bool ShouldDematerializeArchive(const FString& ArchiveName)
+{
+	return GetShaderLibraryDematerializationConfig().Selects(ArchiveName);
 }
 
 // Loads an *.assetinfo.json text file either from local file system or Zen store.
@@ -640,6 +731,8 @@ struct FShaderRuntimeRuntimeGroupCompressionStats
 {
 	std::atomic<uint64> AccumulatedOriginal{0};
 	std::atomic<uint64> AccumulatedRGC{0};
+	std::atomic<uint64> AccumulatedUnclustered{0};
+	std::atomic<uint64> AccumulatedClustered{0};
 };
 
 static void CompressShaderGroupRuntimes(
@@ -722,6 +815,75 @@ static void CompressShaderGroupRuntimes(
 	Stats.AccumulatedOriginal += Group.UncompressedSize;
 	Stats.AccumulatedRGC      += UncompressedGroupMemory.Num();
 	
+	Group.UncompressedSize = UncompressedGroupMemory.Num();
+}
+
+static void ClusterShaderGroup(
+	IShaderRuntimeMaterializer* Materializer,
+	FShaderRuntimeCanonicalTable* CanonicalTable,
+	FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
+	FIoStoreShaderGroupEntry& Group,
+	FShaderRuntimeRuntimeGroupCompressionStats& Stats,
+	TArray<uint8>& UncompressedGroupMemory)
+{
+	TArray<TArray<uint8>> Shaders;
+	Shaders.SetNum(Group.NumShaders);
+
+	// Cluster each shader of the group, a shader left alone keeps its bytes
+	bool bAnyClustered = false;
+	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
+	{
+		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
+		const FIoStoreShaderCodeEntry& Entry = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
+		const uint32 Offset = Entry.UncompressedOffsetInGroup;
+
+		uint32 Size;
+		if (IdxShader + 1 < Group.NumShaders)
+		{
+			const int32 NextShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader + 1];
+			Size = IoStoreLibraryHeader.ShaderEntries[NextShaderIndex].UncompressedOffsetInGroup - Offset;
+		}
+		else
+		{
+			Size = Group.UncompressedSize - Offset;
+		}
+
+		// Must match the materialization side
+		FShaderRuntimeMaterializationInfo Info;
+		Info.Frequency = static_cast<EShaderFrequency>(Entry.Frequency);
+		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+		Info.bDestByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+
+		const TConstArrayView<uint8> Source(UncompressedGroupMemory.GetData() + Offset, Size);
+		if (Materializer->Cluster(Source, CanonicalTable, Info, Shaders[IdxShader]))
+		{
+			bAnyClustered = true;
+		}
+		else
+		{
+			Shaders[IdxShader].Append(Source.GetData(), Source.Num());
+		}
+	}
+
+	// Nothing clustered, the group stays as it was
+	Stats.AccumulatedUnclustered += UncompressedGroupMemory.Num();
+	Stats.AccumulatedClustered += UncompressedGroupMemory.Num();
+	if (!bAnyClustered)
+	{
+		return;
+	}
+
+	// Flatten the output
+	UncompressedGroupMemory.Reset();
+	for (uint32 IdxShader = 0; IdxShader < Group.NumShaders; ++IdxShader)
+	{
+		const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShader];
+		IoStoreLibraryHeader.ShaderEntries[ShaderIndex].UncompressedOffsetInGroup = UncompressedGroupMemory.Num();
+		UncompressedGroupMemory.Append(Shaders[IdxShader]);
+	}
+
+	Stats.AccumulatedClustered -= Group.UncompressedSize;
+	Stats.AccumulatedClustered += UncompressedGroupMemory.Num();
 	Group.UncompressedSize = UncompressedGroupMemory.Num();
 }
 
@@ -840,7 +1002,7 @@ static void DematerializeArchiveShaders(
 	DestSerializedShaders.RebuildFromUncompressedShaders(DematerializedShaders);
 }
 
-bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SourceSerializedShaders, const FString& ProjectDir)
+bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SourceSerializedShaders, const FString& ProjectDir, const FString* FallbackOfChunkName)
 {
 	const TCHAR* InFilename = *TargetFile.NormalizedSourcePath;
 
@@ -855,9 +1017,13 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 
 	const EShaderPlatform LibraryPlatform = ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName);
 
-	// Dematerialize all tables against its canonical table, if any
+	// Dematerialize all tables against its canonical table, if any. Fallback twins and unselected archives ship as cooked
 	FSerializedShaderArchiveBuffer SerializedShaders;
-	const FSharedMaterializationContext* Ctx = SharedCanonicalTables.Find(LibraryPlatform);
+	const FSharedMaterializationContext* Ctx = nullptr;
+	if (!FallbackOfChunkName && ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+	{
+		Ctx = SharedCanonicalTables.Find(LibraryPlatform);
+	}
 	if (Ctx)
 	{
 		const int32 NumShaders = SourceSerializedShaders.ShaderEntries.Num();
@@ -916,6 +1082,10 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	// Create IoStore code archived for all serialized shaders. This will organize the shaders into groups.
 	FIoStoreShaderCodeArchiveHeader IoStoreLibraryHeader;
 	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryNameInfo.ShaderPlatformName, SerializedShaders, IoStoreLibraryHeader);
+	if (Ctx)
+	{
+		IoStoreLibraryHeader.Flags |= EIoStoreShaderCodeArchiveFlags::Dematerialized;
+	}
 	checkf(SerializedShaders.ShaderEntries.Num() == IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("IoStore header has different number of shaders (%d) than the original library (%d)"),
 		IoStoreLibraryHeader.ShaderEntries.Num(), SerializedShaders.ShaderEntries.Num());
 	checkf(SerializedShaders.ShaderMapEntries.Num() == IoStoreLibraryHeader.ShaderMapEntries.Num(), TEXT("IoStore header has different number of shadermaps (%d) than the original library (%d)"),
@@ -926,16 +1096,16 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	const int32 GroupCount = IoStoreLibraryHeader.ShaderGroupEntries.Num();
 	CodeIoChunks.SetNum(GroupCount);
 	
-	// Is shader group compression for this container target file enabled?
-	const bool bCompressShaderGroup = ShouldCompressShaderGroups(LibraryNameInfo.ChunkName, ProjectDir);
+	// Is shader group compression for this container target file enabled? A twin follows the library it shadows
+	const bool bCompressShaderGroup = ShouldCompressShaderGroups(FallbackOfChunkName ? *FallbackOfChunkName : LibraryNameInfo.ChunkName, ProjectDir);
 
 	// Compute the library's own ChunkId once so it can be captured by the parallel lambda below.
 	// This is the same value that will be assigned to TargetFile.ChunkId after the ParallelFor.
 	const FIoChunkId LibraryChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryNameInfo.ChunkName, FName(LibraryNameInfo.GetFormatAndPlatformName()));
 
-	// Runtime compression is optional
+	// Runtime compression is optional, and only materialization undoes it
 	IShaderRuntimeGroupCompression* RuntimeGroupCompression = nullptr;
-	if (IsShaderRuntimeGroupCompressionEnabled())
+	if (Ctx && IsShaderRuntimeGroupCompressionEnabled())
 	{
 		const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName);
 		if (IShaderRuntime* ShaderRuntime = FShaderRuntimeRegistry::Get().GetRuntime(ShaderPlatform))
@@ -966,7 +1136,13 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 				CompressShaderGroupRuntimes(RuntimeGroupCompression, IoStoreLibraryHeader, Group, RuntimeStats, UncompressedGroupMemory);
 			}
 
-			// Precompute the container hashes, after RGC to stay compliant
+			// Clustering follows RGC so the expanded records can take the group's abbreviations
+			if (Ctx != nullptr)
+			{
+				ClusterShaderGroup(Ctx->Materializer, Ctx->CanonicalTable, IoStoreLibraryHeader, Group, RuntimeStats, UncompressedGroupMemory);
+			}
+
+			// Precompute the container hashes, after RGC and clustering to stay compliant
 			if (Ctx != nullptr && !PrecomputeShaderGroupContainerHashes(Ctx->Materializer, Ctx->CanonicalTable, IoStoreLibraryHeader, Group, UncompressedGroupMemory))
 			{
 				bAnyContainerHashFailed = true;
@@ -1026,6 +1202,17 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			"Shader runtime group compression: %llu -> %llu bytes (%.1f%%)",
 			RuntimeStats.AccumulatedOriginal.load(), RuntimeStats.AccumulatedRGC.load(),
 			static_cast<float>(RuntimeStats.AccumulatedRGC.load()) / static_cast<float>(RuntimeStats.AccumulatedOriginal.load()) * 100.0f
+		);
+	}
+
+	// Clustering figures, only when it changed anything
+	if (RuntimeStats.AccumulatedClustered.load() != RuntimeStats.AccumulatedUnclustered.load())
+	{
+		UE_LOGF(
+			LogIoStore, Display,
+			"Shader runtime clustering: %llu -> %llu bytes (%.1f%%)",
+			RuntimeStats.AccumulatedUnclustered.load(), RuntimeStats.AccumulatedClustered.load(),
+			static_cast<float>(RuntimeStats.AccumulatedClustered.load()) / static_cast<float>(RuntimeStats.AccumulatedUnclustered.load()) * 100.0f
 		);
 	}
 
@@ -1216,9 +1403,14 @@ public:
 };
 
 // Returns true if the specified target file refers to a Global shadermap library
+static bool IsGlobalShaderLibraryPath(FStringView Path)
+{
+	return FPathViews::GetCleanFilename(Path).StartsWith(TEXT("ShaderArchive-Global-"));
+}
+
 static bool IsTargetFileGlobalShaderLibrary(const FContainerTargetFile& TargetFile)
 {
-	return FPathViews::GetCleanFilename(TargetFile.NormalizedSourcePath).StartsWith(TEXT("ShaderArchive-Global-"));
+	return IsGlobalShaderLibraryPath(TargetFile.NormalizedSourcePath);
 }
 
 // Generate shader chunk name from pakchunk.
@@ -1578,10 +1770,52 @@ static void DematerializeSurveyArchive(
 	});
 }
 
+
+static void SurveyClusterShapesArchive(
+	IShaderRuntimeMaterializer* Materializer,
+	FShaderRuntimeCanonicalTable* CommittedTable,
+	const FSerializedShaderArchiveBuffer& Archive,
+	TArrayView<FShaderRuntimeCanonicalTable*> WorkerTables,
+	int32 NumWorkers)
+{
+	const int32 NumShaders = Archive.ShaderEntries.Num();
+
+	volatile int32 ShaderHead = 0;
+	ParallelFor(NumWorkers, [&](int32 WorkerIndex)
+	{
+		FShaderRuntimeCanonicalTable* Worker = WorkerTables[WorkerIndex];
+		for (;;)
+		{
+			const int32 ShaderIndex = FPlatformAtomics::InterlockedAdd(&ShaderHead, 1);
+			if (ShaderIndex >= NumShaders)
+			{
+				break;
+			}
+
+			TArray<uint8> Uncompressed;
+			Archive.DecompressShaderFromLibraryBuffer(ShaderIndex, Uncompressed);
+
+			// Same records the group pass will dematerialize to
+			FShaderRuntimeMaterializationInfo Info;
+			Info.Frequency = Archive.ShaderEntries[ShaderIndex].GetFrequency();
+			Info.bDestByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+
+			Materializer->SurveyShapes(Uncompressed, CommittedTable, Worker, Info);
+		}
+	});
+}
+
+static bool IsShaderRuntimeClusteringEnabled()
+{
+	static const IConsoleVariable* ClusteringCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ShaderRuntime.Materializer.DXIL.Clustering"));
+
+	return ClusteringCVar && ClusteringCVar->GetBool();
+}
+
 void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(FContainerTargetFileIterator& TargetFileIterator, const FString& CookedDir, const FString& OutputDir)
 {
 	// Early out
-	if (!IsShaderRuntimeMaterializationEnabled())
+	if (!IsShaderRuntimeMaterializationEnabled() || GetShaderLibraryDematerializationConfig().Mode == EShaderLibrarySelection::None)
 	{
 		return;
 	}
@@ -1593,7 +1827,7 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 		// Try to parse name, append if valid
 		if (FShaderLibraryNameInfo NameInfo; ParseIoStoreShaderLibraryName(NameInfo, *TargetFile.NormalizedSourcePath))
 		{
-			if (const EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(NameInfo.ShaderFormatName); Platform != SP_NumPlatforms)
+			if (const EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(NameInfo.ShaderFormatName); Platform != SP_NumPlatforms && ShouldDematerializeArchive(NameInfo.ChunkName))
 			{
 				Platforms.Emplace(InPlace, NameInfo.ShaderFormatName, Platform);
 			}
@@ -1642,6 +1876,12 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 				
 			// Skip irrelevant archives
 			if (ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName) != Platform)
+			{
+				return;
+			}
+
+			// Unselected archives ship as cooked and stay out of the table
+			if (!ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
 			{
 				return;
 			}
@@ -1698,22 +1938,111 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 			{
 				FShaderRuntimeCanonicalTable* FrozenTable = Materializer->CreateCanonicalTable();
 				Materializer->Serialize(FrozenTable, *FrozenAr);
-				Materializer->BuildDematerializationTree(FrozenTable);
-				Materializer->Commit(FrozenTable);
-				
-				Context.CanonicalTable = FrozenTable;
-				Context.bUsingFrozenTable = true;
-				
-				UE_LOGF(LogIoStore, Display, "Loaded frozen canonical table from '%ls'", *FrozenTablePath);
+
+				// A frozen table from another engine revision is discarded, the local table ships instead
+				if (FrozenAr->IsError())
+				{
+					UE_LOGF(LogIoStore, Error, "Frozen canonical table '%ls' failed to deserialize, using the local table", *FrozenTablePath);
+					Materializer->Discard(FrozenTable);
+				}
+				else
+				{
+					Materializer->BuildDematerializationTree(FrozenTable);
+					Materializer->Commit(FrozenTable);
+
+					Context.CanonicalTable = FrozenTable;
+					Context.bUsingFrozenTable = true;
+
+					UE_LOGF(LogIoStore, Display, "Loaded frozen canonical table from '%ls'", *FrozenTablePath);
+				}
 			}
 		}
-		
+
 		if (!Context.bUsingFrozenTable)
 		{
 			Context.CanonicalTable = CanonicalTable;
 			UE_LOGF(LogIoStore, Display, "No frozen canonical table found at '%ls', using local", *FrozenTablePath);
 		}
-		
+
+		// Shape census against the shipping table, two strided sample passes, unless it already carries shapes
+		if (IsShaderRuntimeClusteringEnabled() && !Materializer->HasShapeTable(Context.CanonicalTable))
+		{
+			int32 ArchiveCount = 0;
+			TargetFileIterator.ForEachTargetFile([&](FContainerTargetFile& TargetFile)
+			{
+				FShaderLibraryNameInfo LibraryNameInfo;
+				if (ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath) && ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName) == Platform && ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+				{
+					ArchiveCount++;
+				}
+			});
+
+			UE_LOGF(LogIoStore, Display, "Shape census for platform %d: every shader of %d archives, %d workers", static_cast<int32>(Platform), ArchiveCount, NumWorkers);
+
+			TArray<FShaderRuntimeCanonicalTable*> ShapeWorkers;
+			ShapeWorkers.SetNum(NumWorkers);
+
+			// One pass over every dematerialized archive into fresh worker tables
+			auto SurveyPass = [&](const char* Name)
+			{
+				for (int32 i = 0; i < NumWorkers; i++)
+				{
+					ShapeWorkers[i] = Materializer->CreateCanonicalTable();
+				}
+
+				const double PassStart = FPlatformTime::Seconds();
+
+				TargetFileIterator.ForEachTargetFile([&](FContainerTargetFile& TargetFile)
+				{
+					// Only the archives that are dematerialized feed the shape census
+					FShaderLibraryNameInfo LibraryNameInfo;
+					if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath) || ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName) != Platform || !ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+					{
+						return;
+					}
+
+#if WITH_EDITORONLY_DATA
+					if (TUniquePtr<FSerializedShaderArchiveBuffer> const* Assigned = AllAssignedSerializedShaders.Find(&TargetFile))
+					{
+						SurveyClusterShapesArchive(Materializer, Context.CanonicalTable, **Assigned, ShapeWorkers, NumWorkers);
+						return;
+					}
+#endif
+
+					FShaderLibraryNameInfo FileNameInfo;
+					FSerializedShaderArchiveBuffer SerializedShaders;
+					if (LoadSerializedShaders(TargetFile, SerializedShaders, false, &FileNameInfo))
+					{
+						SurveyClusterShapesArchive(Materializer, Context.CanonicalTable, SerializedShaders, ShapeWorkers, NumWorkers);
+					}
+				});
+
+				UE_LOGF(LogIoStore, Display, "Shape census %s took %.1fs", Name, FPlatformTime::Seconds() - PassStart);
+			};
+
+			auto DiscardWorkers = [&]()
+			{
+				for (FShaderRuntimeCanonicalTable* Worker : ShapeWorkers)
+				{
+					Materializer->Discard(Worker);
+				}
+			};
+
+			// Pass one counts the windows, Prune selects the shapes
+			SurveyPass("Train Pass");
+			FShaderRuntimeCanonicalTable* CensusTable = Materializer->CreateCanonicalTable();
+			Materializer->Merge(CensusTable, ShapeWorkers);
+			Materializer->Prune(Context.CanonicalTable, CensusTable);
+			Materializer->Discard(CensusTable);
+			DiscardWorkers();
+
+			// Pass two tiles with the selected shapes and learns the predictors, Commit seals the section
+			SurveyPass("Predictor Pass");
+			Materializer->Merge(Context.CanonicalTable, ShapeWorkers);
+			Materializer->Commit(Context.CanonicalTable);
+			DiscardWorkers();
+		}
+
 		// Serialize the shipping table (frozen or local)
 		TArray<uint8> TableData;
 		FMemoryWriter TableAr(TableData);
@@ -2103,6 +2432,14 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		});
 	}
 
+	// Fallback twins are appended to their containers only now, the iterator above holds pointers into the target file arrays
+	for (FContainerTargetFile& FallbackTargetFile : PendingFallbackTargetFiles)
+	{
+		FContainerTargetSpec* FallbackContainerTarget = FallbackTargetFile.ContainerTarget;
+		FallbackContainerTarget->TargetFiles.Add(MoveTemp(FallbackTargetFile));
+	}
+	PendingFallbackTargetFiles.Empty();
+
 	// Append canonical table chunks directly to global.utoc and discard tables
 	for (auto& [Platform, Ctx] : SharedCanonicalTables)
 	{
@@ -2219,15 +2556,24 @@ bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FI
 	FContainerTargetSpec* ContainerTarget = TargetFile.ContainerTarget;
 	checkf(ContainerTarget, TEXT("Target file for shader library '%s' is missing its parent node (ContainerTarget is null)"), *TargetFile.NormalizedSourcePath);
 
+	FSerializedShaderArchiveBuffer LoadedSerializedShaders;
+	const FSerializedShaderArchiveBuffer* FallbackSerializedShaders = nullptr;
+
 	if (IsChunkOverrideEnabled(ProjectDir) && !IsTargetFileExcludedFromChunkReassignment(TargetFile))
 	{
 #if WITH_EDITORONLY_DATA
 		// Find shader archive that was assigned to the current target file and convert it into an IoStore shader library
 		if (TUniquePtr<FSerializedShaderArchiveBuffer> const* SerializedShaders = AllAssignedSerializedShaders.Find(&TargetFile))
 		{
-			if (!ConvertToIoStoreShaderLibrary(TargetFile, **SerializedShaders, ProjectDir))
+			if (!ConvertToIoStoreShaderLibrary(TargetFile, **SerializedShaders, ProjectDir, nullptr))
 			{
 				return false;
+			}
+
+			FShaderLibraryNameInfo LibraryNameInfo;
+			if (ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath) && WantsFallbackArchive(LibraryNameInfo))
+			{
+				FallbackSerializedShaders = SerializedShaders->Get();
 			}
 		}
 		else
@@ -2243,30 +2589,89 @@ bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FI
 	{
 		// Without chunk override, convert shader library directly from archive chunk to pakchunk
 		FShaderLibraryNameInfo LibraryNameInfo;
-		FSerializedShaderArchiveBuffer SerializedShaders;
-		if (!LoadSerializedShaders(TargetFile, SerializedShaders, false, &LibraryNameInfo))
+		if (!LoadSerializedShaders(TargetFile, LoadedSerializedShaders, false, &LibraryNameInfo))
 		{
 			return false;
 		}
-		ShaderMapAssetAssociations.Append(SerializedShaders.GetShaderMapAssetAssociations());
+		ShaderMapAssetAssociations.Append(LoadedSerializedShaders.GetShaderMapAssetAssociations());
 
 		// Keep track of old and new pakchunks if debug information is enabled (also for non-chunked targets)
 		if (IsChunkOverrideDebugEnabled())
 		{
-			AddShaderMapsToPakChunkDebugInfo(TargetFile, SerializedShaders, FName(LibraryNameInfo.GetFormatAndPlatformName()), ChunkAssignment_Old | ChunkAssignment_New);
+			AddShaderMapsToPakChunkDebugInfo(TargetFile, LoadedSerializedShaders, FName(LibraryNameInfo.GetFormatAndPlatformName()), ChunkAssignment_Old | ChunkAssignment_New);
 		}
 
-		if (!ConvertToIoStoreShaderLibrary(TargetFile, SerializedShaders, ProjectDir))
+		if (!ConvertToIoStoreShaderLibrary(TargetFile, LoadedSerializedShaders, ProjectDir, nullptr))
 		{
 			return false;
+		}
+
+		if (WantsFallbackArchive(LibraryNameInfo))
+		{
+			FallbackSerializedShaders = &LoadedSerializedShaders;
 		}
 	}
 
 	const bool bIsGlobalShaderLibrary = IsTargetFileGlobalShaderLibrary(TargetFile);
 	const FShaderInfo::EShaderType ShaderType = bIsGlobalShaderLibrary ? FShaderInfo::Global : FShaderInfo::Normal;
-	FlushCodeIoChunks(ContainerTarget, Output, ShaderType);
+	FlushCodeIoChunks(ContainerTarget, Output, ShaderType, true);
+
+	// The twin reuses the conversion scratch, so it follows the flush
+	if (FallbackSerializedShaders)
+	{
+		ConvertFallbackShaderLibrary(ContainerTarget, TargetFile.NormalizedSourcePath, *FallbackSerializedShaders, Output, ProjectDir);
+	}
 
 	return true;
+}
+
+bool FIoStoreShaderLibraryProcessor::WantsFallbackArchive(const FShaderLibraryNameInfo& LibraryNameInfo) const
+{
+	if (!GetShaderLibraryFallbackConfig().Selects(LibraryNameInfo.ChunkName))
+	{
+		return false;
+	}
+
+	// A twin of a library that keeps its original form is just a duplicate
+	if (!ShouldDematerializeArchive(LibraryNameInfo.ChunkName))
+	{
+		if (GetShaderLibraryFallbackConfig().Mode == EShaderLibrarySelection::Select)
+		{
+			UE_LOGF(LogIoStore, Warning, "Shader library '%ls' is selected for a fallback twin but is not dematerialized, no twin is shipped", *LibraryNameInfo.GetLibraryName());
+		}
+		return false;
+	}
+	return SharedCanonicalTables.Contains(ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName));
+}
+
+void FIoStoreShaderLibraryProcessor::ConvertFallbackShaderLibrary(FContainerTargetSpec* ContainerTarget, const FString& SourcePath, const FSerializedShaderArchiveBuffer& SerializedShaders, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir)
+{
+	FShaderLibraryNameInfo LibraryNameInfo;
+	if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, *SourcePath))
+	{
+		return;
+	}
+
+	// The runtime opens the twin by this name next to the dematerialized library
+	const FString FallbackFilename = FString::Printf(TEXT("ShaderArchive-%s-%s.ushaderbytecode"), *ShaderCodeArchive::GetFallbackLibraryName(LibraryNameInfo.ChunkName), *LibraryNameInfo.GetFormatAndPlatformName());
+	FContainerTargetFile FallbackTargetFile;
+	FallbackTargetFile.ContainerTarget = ContainerTarget;
+	FallbackTargetFile.NormalizedSourcePath = FPaths::GetPath(SourcePath) / FallbackFilename;
+	FallbackTargetFile.ChunkType = EContainerChunkType::ShaderCodeLibrary;
+	FallbackTargetFile.ChunkId = FIoChunkId::InvalidChunkId;
+
+	UE_LOGF(LogIoStore, Display, "Converting fallback shader library '%ls' for '%ls'", *FallbackTargetFile.NormalizedSourcePath, *LibraryNameInfo.GetLibraryName());
+	if (!ConvertToIoStoreShaderLibrary(FallbackTargetFile, SerializedShaders, ProjectDir, &LibraryNameInfo.ChunkName))
+	{
+		UE_LOGF(LogIoStore, Warning, "Failed converting fallback shader library '%ls'", *FallbackTargetFile.NormalizedSourcePath);
+		return;
+	}
+
+	// Global when the library it shadows is, and kept off the shadermaps so packages only link the primary copy
+	const FShaderInfo::EShaderType ShaderType = IsGlobalShaderLibraryPath(SourcePath) ? FShaderInfo::Global : FShaderInfo::Normal;
+	FlushCodeIoChunks(ContainerTarget, Output, ShaderType, false);
+
+	PendingFallbackTargetFiles.Add(MoveTemp(FallbackTargetFile));
 }
 
 #if WITH_EDITORONLY_DATA
@@ -3038,7 +3443,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 
 #endif // WITH_EDITORONLY_DATA
 
-void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType)
+void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType, bool bLinkShaderMaps)
 {
 	TSet<FShaderInfo*>& ContainerTargetShaderInfos = ContainerTargetToShaderLibrary.FindOrAdd(ContainerTarget);
 
@@ -3079,10 +3484,13 @@ void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* Con
 		ContainerTargetShaderInfos.Add(ShaderInfo);
 	}
 
-	for (FShaderGroupIoChunkMap& ShaderMap : CodeIoChunkMaps)
+	if (bLinkShaderMaps)
 	{
-		TArray<FIoChunkId>& ShaderMapChunkIds = ShaderMapToGroupChunkIds.FindOrAdd(ShaderMap.ShaderMapHash);
-		ShaderMapChunkIds.Append(MoveTemp(ShaderMap.ShaderGroupChunkIds));
+		for (FShaderGroupIoChunkMap& ShaderMap : CodeIoChunkMaps)
+		{
+			TArray<FIoChunkId>& ShaderMapChunkIds = ShaderMapToGroupChunkIds.FindOrAdd(ShaderMap.ShaderMapHash);
+			ShaderMapChunkIds.Append(MoveTemp(ShaderMap.ShaderGroupChunkIds));
+		}
 	}
 
 	// Reset intermediate data for processing target files

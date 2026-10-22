@@ -84,6 +84,13 @@ TSharedPtr<FShaderMaterializationTable> FShaderMaterializationTableRegistry::Fin
 	Table->CanonicalTable = Materializer->CreateCanonicalTable();
 	Materializer->Serialize(Table->CanonicalTable, Ar);
 
+	// A table from another engine revision cannot be used
+	if (Ar.IsError())
+	{
+		UE_LOGF(LogShaderLibrary, Error, "FShaderMaterializationTableRegistry: Canonical table for platform %d '%ls' failed to deserialize", static_cast<int32>(Platform), *PlatformName.ToString());
+		return nullptr;
+	}
+
 	// Keep track
 	Tables.Add(Platform, Table);
 

@@ -14,6 +14,7 @@ struct FMaterializationTableContext;
 struct FDematerializationTableContext;
 struct FModuleMaterializationContext;
 struct FModuleDematerializationContext;
+struct FLLVMClusterTable;
 enum class EMaterializationResult : uint8;
 
 class FShaderRuntimeMaterializerDXIL final : public IShaderRuntimeMaterializer
@@ -29,6 +30,9 @@ public:
 	virtual bool Dematerialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool Materialize(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual bool PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info) override;
+	virtual bool SurveyShapes(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* CommittedTable, FShaderRuntimeCanonicalTable* WorkerTable, const FShaderRuntimeMaterializationInfo& Info) override;
+	virtual bool HasShapeTable(FShaderRuntimeCanonicalTable* Table) override;
+	virtual bool Cluster(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) override;
 	virtual void Serialize(FShaderRuntimeCanonicalTable* Table, FArchive& Ar) override;
 	virtual void BuildDematerializationTree(FShaderRuntimeCanonicalTable* Table) override;
 	virtual void Dump(FShaderRuntimeCanonicalTable* Table, bool bVerbose) override;
@@ -298,43 +302,18 @@ public:
 
 	struct FCanonicalTable : FShaderRuntimeCanonicalTable
 	{
+		FCanonicalTable();
+
 		friend void operator<<(FArchive& Ar, FCanonicalTable& Table)
 		{
-			Ar << Table.bCommitted;
-			
-			Ar << Table.CanonicalType;
-			Ar << Table.CanonicalConstant;
-			Ar << Table.CanonicalMetadata;
-			Ar << Table.CanonicalSymbols;
-			Ar << Table.CanonicalModuleFunctions;
+			Table.Serialize(Ar);
 		}
 		
-		void Clear()
-		{
-			CanonicalType.Records.Empty();
-			CanonicalType.Ids.Empty();
+		void Serialize(FArchive& Ar);
 
-			CanonicalConstant.Records.Empty();
-			CanonicalConstant.Ids.Empty();
+		void BuildClusterLookups();
 
-			CanonicalMetadata.Records.Empty();
-			CanonicalMetadata.Ids.Empty();
-
-			CanonicalSymbols.Records.Empty();
-			CanonicalSymbols.Ids.Empty();
-
-			CanonicalModuleFunctions.Records.Empty();
-			CanonicalModuleFunctions.Ids.Empty();
-
-			CanonicalModuleFunctions.Records.Empty();
-			CanonicalModuleFunctions.Ids.Empty();
-
-			DecodedType.Reset();
-			DecodedConstant.Reset();
-			DecodedMetadata.Reset();
-			DecodedModuleFunctions.Reset();
-			DecodedSymbols.Reset();
-		}
+		void Clear();
 		
 		bool bCommitted = false;
 		
@@ -349,6 +328,9 @@ public:
 		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalNamedRecord> DecodedMetadata;
 		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalFunctionRecord> DecodedModuleFunctions;
 		LLVMDecodedCanonicalBucket<LLVMDecodedCanonicalSymbolRecord> DecodedSymbols;
+
+		/** Instruction clustering shapes and deduplicated container parts */
+		TUniquePtr<FLLVMClusterTable> Cluster;
 	};
 	
 private:
@@ -371,6 +353,9 @@ private:
 		auto&& Allocate
 	);
 
+	/** Shared body of dematerialization and shape surveying */
+	bool DematerializeModule(const TConstArrayView<uint8>& ShaderCode, FCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out, FCanonicalTable* SurveyTable);
+
 	/** Function record */
 	void DematerializeModuleFunctionRecord( FModuleDematerializationContext& Context, LLVMRecord& Record);
 	void MaterializeModuleFunctionRecord(FModuleMaterializationContext& Context, LLVMRecord& Record);
@@ -386,6 +371,7 @@ private:
 
 	/** Dematerialization */
 	void DematerializeFunctionTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block);
+	void DematerializeFunctionConstants(FModuleDematerializationContext& Context, LLVMBlock& Root);
 	void DematerializeAttachmentTableReferences(FModuleDematerializationContext& Context, LLVMBlock* Block);
 	void DematerializeMetaKindTypeTable(FModuleDematerializationContext& Context, LLVMBlock* Block);
 	void DematerializeSymbolTableBlock(FModuleDematerializationContext& Context, LLVMBlock* Block);

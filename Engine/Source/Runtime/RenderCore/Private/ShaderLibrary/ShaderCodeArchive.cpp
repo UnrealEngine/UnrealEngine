@@ -87,6 +87,15 @@ static FAutoConsoleVariableRef CVarShaderCodeLibraryMaxShaderPreloadWaitTime(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static constexpr const TCHAR* GShaderCodeLibraryFallbackSuffix = TEXT("Fallback");
+
+static TAutoConsoleVariable<bool> CVarShaderCodeLibraryUseFallbackLibraries(
+	TEXT("r.ShaderCodeLibrary.UseFallbackLibraries"),
+	false,
+	TEXT("Open the untouched fallback twin of a dematerialized shader library instead of the library"),
+	ECVF_ReadOnly
+);
+
 int32 GPreloadShaderPriority = 2;
 static FAutoConsoleVariableRef CVarPreloadShaderPriority(
 	TEXT("r.PreloadShaderPriority"),
@@ -1962,6 +1971,56 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	return Shader;
 }
 
+static int32 FindChunkTail(const FString& LibraryName)
+{
+	const FString ChunkTag = TEXT("_Chunk");
+	const int32 Tail = LibraryName.Find(ChunkTag, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	if (Tail == INDEX_NONE || Tail + ChunkTag.Len() >= LibraryName.Len())
+	{
+		return INDEX_NONE;
+	}
+
+	// Digits after the tag, then the pak chunk suffix letters
+	int32 i = Tail + ChunkTag.Len();
+	if (!FChar::IsDigit(LibraryName[i]))
+	{
+		return INDEX_NONE;
+	}
+
+	while (i < LibraryName.Len() && FChar::IsDigit(LibraryName[i]))
+	{
+		i++;
+	}
+
+	for (; i < LibraryName.Len(); i++)
+	{
+		if (!FChar::IsAlpha(LibraryName[i]))
+		{
+			return INDEX_NONE;
+		}
+	}
+
+	return Tail;
+}
+
+FString ShaderCodeArchive::GetBaseLibraryName(const FString& LibraryName)
+{
+	const int32 Tail = FindChunkTail(LibraryName);
+
+	return Tail == INDEX_NONE ? LibraryName : LibraryName.Left(Tail);
+}
+
+FString ShaderCodeArchive::GetFallbackLibraryName(const FString& LibraryName)
+{
+	const int32 Tail = FindChunkTail(LibraryName);
+	if (Tail == INDEX_NONE)
+	{
+		return LibraryName + GShaderCodeLibraryFallbackSuffix;
+	}
+
+	return LibraryName.Left(Tail) + GShaderCodeLibraryFallbackSuffix + LibraryName.Mid(Tail);
+}
+
 bool FShaderLibraryNameInfo::ParseFromFilename(const TCHAR* Filename)
 {
 	// Parse 
@@ -2590,6 +2649,7 @@ FArchive& operator <<(FArchive& Ar, FIoStoreShaderCodeArchiveHeader& Ref)
 	Ar << Ref.ShaderEntries;
 	Ar << Ref.ShaderGroupEntries;
 	Ar << Ref.ShaderIndices;
+	Ar << Ref.Flags;
 	return Ar;
 }
 
@@ -2678,7 +2738,19 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
 {
 	const FName PlatformName = FName(FDataDrivenShaderPlatformInfo::GetShaderFormat(InPlatform).ToString() + TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(InPlatform).ToString());
-	FIoChunkId ChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(InLibraryName, PlatformName);
+
+	// Fallback twin shipped? It stands in for the library
+	FString ArchiveName = InLibraryName;
+	if (CVarShaderCodeLibraryUseFallbackLibraries.GetValueOnAnyThread())
+	{
+		const FString FallbackName = ShaderCodeArchive::GetFallbackLibraryName(InLibraryName);
+		if (InIoDispatcher.DoesChunkExist(ShaderCodeArchive::GetShaderCodeArchiveChunkId(FallbackName, PlatformName)))
+		{
+			ArchiveName = FallbackName;
+		}
+	}
+
+	FIoChunkId ChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(ArchiveName, PlatformName);
 	if (InIoDispatcher.DoesChunkExist(ChunkId))
 	{
 		FIoBatch IoBatch = InIoDispatcher.NewBatch();
@@ -2703,6 +2775,19 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 				Library = new FIoStoreShaderCodeArchive(InPlatform, InLibraryName, InIoDispatcher);
 			}
 			Ar << Library->Header;
+
+			// Dematerialized? The shared table loads before any shader
+			if (EnumHasAnyFlags(Library->Header.Flags, EIoStoreShaderCodeArchiveFlags::Dematerialized))
+			{
+				Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher);
+				if (!Library->MaterializationTableRef)
+				{
+					UE_LOGF(LogShaderLibrary, Fatal, "Shader library '%ls' is dematerialized but its canonical table is missing", *InLibraryName);
+				}
+
+				UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
+			}
+
 			{
 				const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderMapHashes.Num()));
 				Library->ShaderMapHashTable.Clear(HashSize, Library->Header.ShaderMapHashes.Num());
@@ -2747,13 +2832,7 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 				}
 			}
 
-			// Try to load table, may not exist
-			if ((Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher)))
-			{
-				UE_LOGF(LogShaderLibrary, Display, "Using shared canonical table for shader library '%ls'", *InLibraryName);
-			}
-
-			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
+			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls (archive %ls). Total %d unique shaders.", *InLibraryName, *ArchiveName, Library->Header.ShaderEntries.Num());
 			INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
 			return Library;
 		}
@@ -3482,11 +3561,12 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	
 	uint64 ShaderSize = Header.GetShaderUncompressedSize(ShaderIndex);
 
-	// If this archive has a canonical table, the shader must be materialized
+	// Dematerialized libraries materialize against the table loaded at open
 	TArray<uint8> MaterializedData;
-	if (MaterializationTableRef)
+	if (EnumHasAnyFlags(Header.Flags, EIoStoreShaderCodeArchiveFlags::Dematerialized))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FIoStoreShaderCodeArchive::MaterializeShader);
+		check(MaterializationTableRef);
 
 		// Shader runtime compression produces byte aligned records
 		FShaderRuntimeMaterializationInfo Info;

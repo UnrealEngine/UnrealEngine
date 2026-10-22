@@ -7,6 +7,7 @@
 #include "GPUReshape/DXBC/DXBCPhysicalBlockScan.h"
 #include "GPUReshape/LibCommon/ArenaAllocator.h"
 #include "GPUReshape/LLVM/LLVMBlockMetadata.h"
+#include "ShaderRuntimeClusteringDXIL.h"
 #include <algorithm>
 #include <list>
 
@@ -953,12 +954,8 @@ struct FRuntimeGroupCompressionShaderData
 	TArray<LLVMBlock*, TArenaAllocator<>> FunctionBlocks;
 };
 
-bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Group, const FShaderRuntimeGroupCompressionInfo& Info)
+static bool ScanGroupShaders(FShaderRuntimeGroup& Group, bool bByteAlignedRecords, std::list<FRuntimeGroupCompressionShaderData>& Shaders)
 {
-	FBitcodeArenaMark Mark(FBitcodeArena::Get());
-	std::list<FRuntimeGroupCompressionShaderData> Shaders;
-
-	// Parse all inbound shaders
 	for (const FShaderRuntimeGroupEntry& Entry : Group.Entries)
 	{
 		FRuntimeGroupCompressionShaderData& Shader = Shaders.emplace_back();
@@ -982,7 +979,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		}
 
 		// Scan the DXIL module from the container
-		Shader.Scan.SetRecordByteAlignment(Info.bSourceByteAlignedRecords);
+		Shader.Scan.SetRecordByteAlignment(bByteAlignedRecords);
 		if (!Shader.Scan.Scan(DXILBlock->ptr, DXILBlock->length))
 		{
 			UE_LOGF(LogShaderRuntime, Error, "Failed to compress, malformed LLVM module");
@@ -990,7 +987,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		}
 
 		LLVMBlock& Root = Shader.Scan.GetRoot();
-		
+
 		// Add all function blocks
 		for (LLVMBlock* Block : Root.blocks)
 		{
@@ -1001,6 +998,11 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		}
 	}
 
+	return true;
+}
+
+static bool MineAbbreviations(const FShaderRuntimeGroupCompressionInfo& Info, std::list<FRuntimeGroupCompressionShaderData>& Shaders, IntData& Int)
+{
 	// ECLAT container, stores positional masks and related
 	ECLATData ECLAT;
 
@@ -1053,7 +1055,6 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 	WBCMaxAbbreviations = 12;
 
 	// Select the most valuable ones
-	IntData Int;
 	ReduceAbbreviationsCELF(Info, WBCMaxAbbreviations, ECLAT, Int);
 
 	// Fine tune the fixed or variable bit ranges
@@ -1068,61 +1069,50 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		}
 	}
 
-	// We emit once per metadata
-	TSet<LLVMBlockMetadata*> MetadataSet;
+	return true;
+}
 
-	for (FRuntimeGroupCompressionShaderData& Shader : Shaders)
+static void DefineAbbreviations(const FShaderRuntimeGroupCompressionInfo& Info, IntData& Int, LLVMBlockMetadata* Metadata)
+{
+	// Populate all abbreviations from the discovered set
+	for (auto&& [RecordID, Record] : Int.Records)
 	{
-		for (LLVMBlock* Block : Shader.FunctionBlocks)
+		for (IntRecordAbbrev& AbbrInfo : Record.Abbreviations)
 		{
-			Block->abbreviationSize = WBCFunctionRecordCodeLength;
+			LLVMAbbreviation Abbrev;
 
-			// Populate all abbreviations from the discovered set
-			if (!MetadataSet.Contains(Block->metadata))
+			Abbrev.parameters.Add(LLVMAbbreviationParameter{
+				LLVMAbbreviationEncoding::Literal,
+				RecordID
+			});
+
+			for (const IntAbbrevOp& AbbrOp : AbbrInfo.Operands)
 			{
-				for (auto&& [RecordID, Record] : Int.Records)
-				{
-					for (IntRecordAbbrev& AbbrInfo : Record.Abbreviations)
-					{
-						LLVMAbbreviation Abbrev;
-
-						Abbrev.parameters.Add(LLVMAbbreviationParameter{
-							LLVMAbbreviationEncoding::Literal,
-							RecordID
-						});
-
-						for (const IntAbbrevOp& AbbrOp : AbbrInfo.Operands)
-						{
-							Abbrev.parameters.Add(AbbrOp.Op);
-						}
-
-						if (AbbrInfo.WithVBRArray)
-						{
-							Abbrev.parameters.Add(LLVMAbbreviationParameter{
-								LLVMAbbreviationEncoding::Array,
-							});
-
-							Abbrev.parameters.Add(LLVMAbbreviationParameter{
-								LLVMAbbreviationEncoding::VBR,
-								Info.VBRArrayChunkSize
-							});
-						}
-
-						// Add abbreviation
-						int32 Index = Block->metadata->abbreviations.Add(Abbrev);
-						Block->metadata->elements.Add(LLVMBlockElement(LLVMBlockElementType::Abbreviation, Index));
-						AbbrInfo.MetadataEmitIDs.Add(Block->metadata, Index);
-					}
-				}
-
-				MetadataSet.Add(Block->metadata);
+				Abbrev.parameters.Add(AbbrOp.Op);
 			}
 
-			// Assign abbreviations to functions
-			AssignAbbreviations(Info, Block, Int);
+			if (AbbrInfo.WithVBRArray)
+			{
+				Abbrev.parameters.Add(LLVMAbbreviationParameter{
+					LLVMAbbreviationEncoding::Array,
+				});
+
+				Abbrev.parameters.Add(LLVMAbbreviationParameter{
+					LLVMAbbreviationEncoding::VBR,
+					Info.VBRArrayChunkSize
+				});
+			}
+
+			// Add abbreviation
+			int32 Index = Metadata->abbreviations.Add(Abbrev);
+			Metadata->elements.Add(LLVMBlockElement(LLVMBlockElementType::Abbreviation, Index));
+			AbbrInfo.MetadataEmitIDs.Add(Metadata, Index);
 		}
 	}
+}
 
+static bool WriteBackGroup(FShaderRuntimeGroup& Group, std::list<FRuntimeGroupCompressionShaderData>& Shaders, bool bByteAlignedRecords)
+{
 	// Iterators
 	auto GroupIt  = Group.Entries.begin();
 	auto ShaderIt = Shaders.begin();
@@ -1142,7 +1132,7 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 		}
 
 		// Stitch the DXIL back into the DXIL block
-		Shader.Scan.SetRecordByteAlignment(Info.bDestByteAlignedRecords);
+		Shader.Scan.SetRecordByteAlignment(bByteAlignedRecords);
 		Shader.Scan.Stitch(DXILBlock->stream);
 
 		// Stitch the DXBC-container
@@ -1165,4 +1155,48 @@ bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Gr
 	}
 
 	return true;
+}
+
+bool FShaderRuntimeGroupCompressionDXIL::CompressInPlace(FShaderRuntimeGroup& Group, const FShaderRuntimeGroupCompressionInfo& Info)
+{
+	constexpr uint32 AbbreviationWidth = 5;
+
+	FBitcodeArenaMark Mark(FBitcodeArena::Get());
+
+	// Parse all inbound shaders
+	std::list<FRuntimeGroupCompressionShaderData> Shaders;
+	if (!ScanGroupShaders(Group, Info.bSourceByteAlignedRecords, Shaders))
+	{
+		return false;
+	}
+
+	// Mine the group
+	IntData Int;
+	if (!MineAbbreviations(Info, Shaders, Int))
+	{
+		return false;
+	}
+
+	// We emit once per metadata
+	TSet<LLVMBlockMetadata*> MetadataSet;
+
+	// Define once per module, assign per block
+	for (FRuntimeGroupCompressionShaderData& Shader : Shaders)
+	{
+		for (LLVMBlock* Block : Shader.FunctionBlocks)
+		{
+			Block->abbreviationSize = AbbreviationWidth;
+
+			if (!MetadataSet.Contains(Block->metadata))
+			{
+				DefineAbbreviations(Info, Int, Block->metadata);
+				MetadataSet.Add(Block->metadata);
+			}
+
+			// Assign abbreviations to functions
+			AssignAbbreviations(Info, Block, Int);
+		}
+	}
+
+	return WriteBackGroup(Group, Shaders, Info.bDestByteAlignedRecords);
 }

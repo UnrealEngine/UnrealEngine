@@ -1,0 +1,1531 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ShaderRuntimeClusteringDXIL.h"
+#include "Materialization/LLVMClusterAbbreviations.h"
+#include "Materialization/LLVMClusterOperands.h"
+#include "ShaderRuntimeCommon.h"
+#include "Hash/xxhash.h"
+#include "GPUReshape/LLVM/LLVMBitStreamReader.h"
+#include "GPUReshape/LLVM/LLVMBitStreamWriter.h"
+#include "GPUReshape/DXStream.h"
+
+static constexpr uint32 GClusterBlobRecordId = 60;
+static constexpr uint64 GClusterHeaderFlagClustered = 1ull;
+static constexpr uint32 GClusterHeaderWidthShift = 8;
+static constexpr uint64 GClusterHeaderWidthMask = 0xFF;
+static constexpr uint32 GClusterCodePrevSlotEnd = 0x08;
+static constexpr uint32 GClusterCodeCacheBase = 0xC0;
+static constexpr uint32 GClusterCodeFarFirst = 0xFD;
+static constexpr uint32 GClusterCodeFarIndex = 0xFE;
+static constexpr uint32 GClusterRankDirectBase = 0x40;
+static constexpr uint32 GClusterRankTwoByteBase = 0x80;
+static constexpr uint32 GClusterRankThreeByteBase = 0xC0;
+static constexpr uint32 GClusterRankThreeByteMask = 0x2F;
+static constexpr uint32 GClusterRankDirectRange = 64;
+static constexpr uint32 GClusterOperandPoolChunk = 1024;
+static constexpr uint32 GClusterReserveRecordsPerTile = 4;
+static constexpr uint32 GClusterRankTwoByteRange = 16384;
+static constexpr uint32 GClusterInstructionFlagBits = 2;
+static constexpr uint32 GClusterHeaderVBRWidth = 6;
+
+bool FShaderRuntimeClusteringDXIL::IsInstructionRecord(uint32 Id)
+{
+	switch (static_cast<LLVMFunctionRecord>(Id))
+	{
+		case LLVMFunctionRecord::InstBinOp:
+		case LLVMFunctionRecord::InstCast:
+		case LLVMFunctionRecord::InstGEP:
+		case LLVMFunctionRecord::InstInBoundsGEP:
+		case LLVMFunctionRecord::InstSelect:
+		case LLVMFunctionRecord::InstVSelect:
+		case LLVMFunctionRecord::InstExtractELT:
+		case LLVMFunctionRecord::InstInsertELT:
+		case LLVMFunctionRecord::InstExtractVal:
+		case LLVMFunctionRecord::InstInsertVal:
+		case LLVMFunctionRecord::InstShuffleVec:
+		case LLVMFunctionRecord::InstCmp:
+		case LLVMFunctionRecord::InstCmp2:
+		case LLVMFunctionRecord::InstRet:
+		case LLVMFunctionRecord::InstBr:
+		case LLVMFunctionRecord::InstSwitch:
+		case LLVMFunctionRecord::InstUnreachable:
+		case LLVMFunctionRecord::InstPhi:
+		case LLVMFunctionRecord::InstAlloca:
+		case LLVMFunctionRecord::InstLoad:
+		case LLVMFunctionRecord::InstStore:
+		case LLVMFunctionRecord::InstStore2:
+		case LLVMFunctionRecord::InstCall:
+		case LLVMFunctionRecord::InstCall2:
+		case LLVMFunctionRecord::InstAtomicRW:
+		case LLVMFunctionRecord::InstCmpXchg:
+			return true;
+		default:
+			return false;
+	}
+}
+
+uint32 FShaderRuntimeClusteringDXIL::EstimateRecordBits(const LLVMBlock& Block, const LLVMRecord& Record)
+{
+	constexpr uint32 RecordVBRWidth = 6;
+
+	const uint32 AbbreviationWidth = Block.abbreviationSize != ~0u ? Block.abbreviationSize : GClusterDefaultAbbreviationWidth;
+	const LLVMAbbreviation* Abbreviation = FindAbbreviation(Block, Record);
+
+	// Unabbreviated, everything is VBR6
+	if (!Abbreviation)
+	{
+		uint32 Bits = AbbreviationWidth + VBRBits(Record.id, RecordVBRWidth) + VBRBits(Record.opCount, RecordVBRWidth);
+
+		for (uint32 i = 0; i < Record.opCount; i++)
+		{
+			Bits += VBRBits(Record.ops[i], RecordVBRWidth);
+		}
+
+		return Bits;
+	}
+
+	// Abbreviated, price each parameter
+	uint32 Bits = AbbreviationWidth;
+	uint32 OperandOffset = 0;
+
+	// First parameter encodes the record id
+	for (int32 i = 0; i < Abbreviation->parameters.Num(); i++)
+	{
+		const LLVMAbbreviationParameter& Parameter = Abbreviation->parameters[i];
+		const uint64 Operand = i == 0 ? Record.id : (OperandOffset < Record.opCount ? Record.ops[OperandOffset] : 0);
+
+		switch (Parameter.encoding)
+		{
+			case LLVMAbbreviationEncoding::Literal:
+			{
+				break;
+			}
+			case LLVMAbbreviationEncoding::Fixed:
+			{
+				Bits += Parameter.value;
+				break;
+			}
+			case LLVMAbbreviationEncoding::VBR:
+			{
+				Bits += VBRBits(Operand, Parameter.value);
+				break;
+			}
+			case LLVMAbbreviationEncoding::Char6:
+			{
+				Bits += 6;
+				break;
+			}
+			case LLVMAbbreviationEncoding::Array:
+			{
+				// The array takes every remaining operand
+				const LLVMAbbreviationParameter& Contained = Abbreviation->parameters[++i];
+				const uint32 Remaining = Record.opCount - FMath::Min(OperandOffset, Record.opCount);
+				Bits += VBRBits(Remaining, RecordVBRWidth);
+
+				for (uint32 j = OperandOffset; j < Record.opCount; j++)
+				{
+					switch (Contained.encoding)
+					{
+						case LLVMAbbreviationEncoding::Fixed:
+							Bits += Contained.value;
+							break;
+						case LLVMAbbreviationEncoding::VBR:
+							Bits += VBRBits(Record.ops[j], Contained.value);
+							break;
+						case LLVMAbbreviationEncoding::Char6:
+							Bits += 6;
+							break;
+						default:
+							break;
+					}
+				}
+
+				OperandOffset = Record.opCount;
+				continue;
+			}
+			default:
+			{
+				// Blob, a length and the bytes
+				Bits += VBRBits(Record.blobSize, RecordVBRWidth) + Record.blobSize * 8;
+				OperandOffset = Record.opCount;
+				continue;
+			}
+		}
+
+		// The id parameter consumes no operand
+		if (i > 0)
+		{
+			OperandOffset++;
+		}
+	}
+
+	return Bits;
+}
+
+bool FClusterFunction::Collect(const LLVMBlock& Block, const FClusterNumbering& Numbering, bool bByteAlignedRecords)
+{
+	Instructions.Reset();
+	Operands.Reset();
+	RuntimeLocals.Reset();
+	LocalValues = 0;
+
+	// Header record carries the canonical bias
+	if (Block.records.IsEmpty() || Block.records.Last().id != CanonicalGenericHeaderRecordId)
+	{
+		return false;
+	}
+
+	// Everything is appended in block order
+	Instructions.Reserve(Block.records.Num());
+	Operands.Reserve(Block.records.Num() * 4);
+
+	TArray<EClusterOperandClass, TInlineAllocator<24>> Classes;
+
+	uint32 ValuesBefore = 0;
+	uint32 CurrentBlock = 0;
+
+	// Walk every record but the header
+	for (int32 i = 0; i < Block.records.Num() - 1; i++)
+	{
+		const LLVMRecord& Record = Block.records[i];
+
+		// The block count has nothing to model
+		if (Record.id == static_cast<uint32>(LLVMFunctionRecord::DeclareBlocks))
+		{
+			continue;
+		}
+
+		// Anything not modelled makes the block unclusterable
+		if (!FShaderRuntimeClusteringDXIL::IsInstructionRecord(Record.id))
+		{
+			return false;
+		}
+
+		// Value and terminator flags up front
+		const LLVMFunctionRecord Kind = static_cast<LLVMFunctionRecord>(Record.id);
+		const bool bPhi = Kind == LLVMFunctionRecord::InstPhi;
+		const bool bHasValue = Record.hasValue || HasValueAllocation(Kind, Record.opCount);
+
+		FClusterInstruction& Instruction = Instructions.AddDefaulted_GetRef();
+		Instruction.RecordIndex = i;
+		Instruction.Id = Record.id;
+		Instruction.ValuesBefore = ValuesBefore;
+		Instruction.OperandOffset = Operands.Num();
+		Instruction.RuntimeOffset = RuntimeLocals.Num();
+		Instruction.bPhi = bPhi;
+		Instruction.Flags = (bHasValue ? GClusterInstructionHasValue : 0) | (IsTerminatorRecord(Record.id) ? GClusterInstructionTerminator : 0);
+
+		// Pack every operand by its kind
+		ClassifyOperands(Record, Classes);
+
+		for (uint32 OpIndex = 0; OpIndex < Record.opCount; OpIndex++)
+		{
+			const uint64 Op = Record.ops[OpIndex];
+
+			switch (Classes[OpIndex])
+			{
+				case EClusterOperandClass::Type:
+				{
+					// Canonical types sit above the bias, the rest is a literal
+					if (Op >= Numbering.TypeBias && Op < GClusterForwardReferenceThreshold)
+					{
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::CanonicalType, Op - Numbering.TypeBias));
+					}
+					else
+					{
+						if (!FitsOperand(Op))
+						{
+							return false;
+						}
+
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::Literal, Op));
+					}
+					break;
+				}
+				case EClusterOperandClass::RelativeValue:
+				{
+					// Phi operands are signed, anything at or above the bias is canonical
+					int64 Local;
+					if (bPhi)
+					{
+						const int64 Signed = DecodeSigned(Op);
+						if (Signed >= 0 && static_cast<uint64>(Signed) >= Numbering.ValueBias)
+						{
+							Operands.Add(ClusterPackOperand(EClusterOperandKind::CanonicalValue, static_cast<uint64>(Signed) - Numbering.ValueBias));
+							break;
+						}
+
+						Local = static_cast<int64>(ValuesBefore) - Signed;
+					}
+					else
+					{
+						const uint32 Ref = static_cast<uint32>(Op);
+						if (Ref >= Numbering.ValueBias && Ref < GClusterForwardReferenceThreshold)
+						{
+							Operands.Add(ClusterPackOperand(EClusterOperandKind::CanonicalValue, Ref - Numbering.ValueBias));
+							break;
+						}
+
+						Local = static_cast<int64>(ValuesBefore) - static_cast<int64>(static_cast<int32>(Ref));
+					}
+
+					// Local values resolve at tiling time by their absolute index
+					Operands.Add(ClusterPackOperand(EClusterOperandKind::Runtime, RuntimeLocals.Num() - Instruction.RuntimeOffset));
+					RuntimeLocals.Add(Local);
+					break;
+				}
+				case EClusterOperandClass::AbsoluteValue:
+				{
+					// Canonical constants above the bias, otherwise a literal
+					if (Op >= Numbering.ValueBias && Op < GClusterForwardReferenceThreshold)
+					{
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::CanonicalValue, Op - Numbering.ValueBias));
+					}
+					else
+					{
+						if (!FitsOperand(Op))
+						{
+							return false;
+						}
+
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::Literal, Op));
+					}
+					break;
+				}
+				default:
+				{
+					// Branch targets are relative to the current block
+					if (IsBlockIdOperand(Kind, OpIndex))
+					{
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::RelativeBlock, EncodeSigned(static_cast<int64>(Op) - static_cast<int64>(CurrentBlock))));
+					}
+					else
+					{
+						if (!FitsOperand(Op))
+						{
+							return false;
+						}
+
+						Operands.Add(ClusterPackOperand(EClusterOperandKind::Literal, Op));
+					}
+					break;
+				}
+			}
+		}
+
+		// Price the record as it stands in the block
+		Instruction.OperandCount = Operands.Num() - Instruction.OperandOffset;
+		Instruction.RuntimeCount = RuntimeLocals.Num() - Instruction.RuntimeOffset;
+
+		uint32 Bits = FShaderRuntimeClusteringDXIL::EstimateRecordBits(Block, Record);
+		if (bByteAlignedRecords)
+		{
+			Bits = Align(Bits, 8);
+		}
+		Instruction.Bits = Bits;
+
+		// Advance the value and block numbering
+		ValuesBefore += bHasValue;
+		CurrentBlock += Instruction.IsTerminator();
+	}
+
+	LocalValues = ValuesBefore;
+
+	return !Instructions.IsEmpty();
+}
+
+void FClusterWindow::Reset(const FClusterFunction& InFunction, int32 InStart)
+{
+	Function = &InFunction;
+	Start = InStart;
+	Length = 0;
+	Bits = 0;
+	Produced = 0;
+	Key.Reset();
+	ExternalLocals.Reset();
+}
+
+bool FClusterWindow::Extend()
+{
+	const int32 Index = Start + Length;
+	if (Index >= Function->Instructions.Num())
+	{
+		return false;
+	}
+
+	// Instruction head, then the operands
+	const FClusterInstruction& Instruction = Function->Instructions[Index];
+	const int64 TileValuesBefore = Function->Instructions[Start].ValuesBefore;
+
+	ClusterWriteVarUInt(Key, (static_cast<uint64>(Instruction.Id) << GClusterInstructionFlagBits) | Instruction.Flags);
+	ClusterWriteVarUInt(Key, Instruction.OperandCount);
+
+	// Operands other than runtime values go in as packed
+	for (int32 i = 0; i < Instruction.OperandCount; i++)
+	{
+		const uint64 Packed = Function->Operands[Instruction.OperandOffset + i];
+		if (static_cast<EClusterOperandKind>(Packed & GClusterOperandKindMask) != EClusterOperandKind::Runtime)
+		{
+			ClusterWriteVarUInt(Key, Packed);
+			continue;
+		}
+
+		// Produced inside the window so far, or an external port keyed by value identity
+		const int64 Local = Function->RuntimeLocals[Instruction.RuntimeOffset + static_cast<int32>(Packed >> GClusterOperandKindBits)];
+		if (Local >= TileValuesBefore && Local < TileValuesBefore + static_cast<int64>(Produced))
+		{
+			ClusterWriteVarUInt(Key, ClusterPackOperand(EClusterOperandKind::Internal, static_cast<uint64>(Local - TileValuesBefore)));
+			continue;
+		}
+
+		// External, one port per distinct value
+		int32 Slot = ExternalLocals.IndexOfByKey(Local);
+		if (Slot == INDEX_NONE)
+		{
+			Slot = ExternalLocals.Add(Local);
+		}
+
+		ClusterWriteVarUInt(Key, ClusterPackOperand(EClusterOperandKind::External, static_cast<uint64>(Slot)));
+	}
+
+	// Account for the instruction
+	Produced += Instruction.HasValue();
+	Bits += Instruction.Bits;
+	Length++;
+
+	return true;
+}
+
+uint64 FClusterWindow::Hash() const
+{
+	return FXxHash64::HashBuffer(Key.GetData(), Key.Num()).Hash;
+}
+
+int64 FClusterWindow::SavedBytes() const
+{
+	// Inline cost against the reference and its external ports
+	return static_cast<int64>(Bits / 8) - static_cast<int64>(GClusterReferenceBytes + GClusterExternalRefBytes * ExternalLocals.Num());
+}
+
+bool FShaderRuntimeClusteringDXIL::IsClustered(const LLVMBlock& Block)
+{
+	if (Block.records.IsEmpty())
+	{
+		return false;
+	}
+
+	// The header record carries the flag
+	const LLVMRecord& Header = Block.records.Last();
+
+	return Header.id == CanonicalGenericHeaderRecordId && Header.opCount >= 2 && (Header.ops[1] & GClusterHeaderFlagClustered) != 0;
+}
+
+bool FShaderRuntimeClusteringDXIL::ClusterFunctionBlock(LLVMBlock& Block, const FLLVMClusterTable& Table, const FClusterNumbering& Numbering, bool bByteAlignedRecords)
+{
+	constexpr uint32 CodeEscape = 0xFF;
+	constexpr uint32 ByteMask = 0xFF;
+
+	// Nothing to cluster against?
+	if (!Table.bCommitted || Table.RankOfHash.IsEmpty())
+	{
+		return false;
+	}
+
+	// Collect and tile
+	FClusterFunction Function;
+	if (!Function.Collect(Block, Numbering, bByteAlignedRecords))
+	{
+		return false;
+	}
+
+	TArray<FClusterTile> Tiles;
+	ClusterTileFunction(Function, Table, Tiles, FClusterIgnoreTemplate());
+	if (Tiles.IsEmpty())
+	{
+		return false;
+	}
+
+	const int32 InstructionCount = Function.Instructions.Num();
+
+	// Tile starts by instruction
+	TArray<int32> TileAtStart;
+	TileAtStart.Init(INDEX_NONE, InstructionCount);
+	for (int32 TileIndex = 0; TileIndex < Tiles.Num(); TileIndex++)
+	{
+		TileAtStart[Tiles[TileIndex].Start] = TileIndex;
+	}
+
+	// Items are tiles and untiled instructions in order, each producing zero or more values
+	TArray<FClusterValueHome> Homes;
+	Homes.SetNum(Function.LocalValues);
+
+	TBitArray<> IsUntiledRecord(false, Block.records.Num());
+	int32 ItemCount = 0;
+
+	for (int32 i = 0; i < InstructionCount;)
+	{
+		const int32 TileIndex = TileAtStart[i];
+		const int32 Length = TileIndex != INDEX_NONE ? Tiles[TileIndex].Length : 1;
+
+		// Values produced by the item take its ports in order
+		uint32 Port = 0;
+		for (int32 j = i; j < i + Length; j++)
+		{
+			if (Function.Instructions[j].HasValue())
+			{
+				Homes[Function.Instructions[j].ValuesBefore] = FClusterValueHome{ ItemCount, Port++ };
+			}
+		}
+
+		// Untiled instructions keep their record
+		if (TileIndex == INDEX_NONE)
+		{
+			IsUntiledRecord[Function.Instructions[i].RecordIndex] = true;
+		}
+
+		ItemCount++;
+		i += Length;
+	}
+
+	// One tag bit per item, a second for predicted slot masks
+	TArray<uint8> Tags;
+	Tags.SetNumZeroed((ItemCount + 8 - 1) / 8);
+
+	TArray<uint8> Tags2;
+	Tags2.SetNumZeroed(Tags.Num());
+
+	// Three streams, ranks, near codes and far values
+	TArray<uint8> RankStream;
+	TArray<uint8> NearStream;
+	TArray<uint8> FarStream;
+	RankStream.Reserve(Tiles.Num() * 2);
+	NearStream.Reserve(Tiles.Num() * 6);
+	FarStream.Reserve(Tiles.Num());
+
+	// Writer side state the reader mirrors
+	FClusterValueCache Cache;
+	Cache.Reserve(Function.LocalValues);
+
+	TMap<int64, uint32> FarDictionary;
+
+	const FClusterTile* PreviousTile = nullptr;
+	uint32 PreviousShape = ~0u;
+
+	// Encode every tile
+	int32 Item = 0;
+	for (int32 i = 0; i < InstructionCount;)
+	{
+		const int32 TileIndex = TileAtStart[i];
+		if (TileIndex == INDEX_NONE)
+		{
+			i++;
+			Item++;
+			continue;
+		}
+
+		// Tagged as a tile
+		const FClusterTile& Tile = Tiles[TileIndex];
+		const FLLVMClusterShape& Shape = Table.Shapes[Tile.Rank];
+		const int64 TileValuesBefore = Function.Instructions[Tile.Start].ValuesBefore;
+
+		Tags[Item / 8] |= 1u << (Item % 8);
+
+		// Rank as a successor of the previous shape, or by class
+		int32 Successor = INDEX_NONE;
+		if (PreviousShape != ~0u)
+		{
+			const FLLVMClusterShape& Previous = Table.Shapes[PreviousShape];
+			for (uint32 k = 0; k < Previous.SuccessorCount; k++)
+			{
+				if (Table.Successors[Previous.SuccessorOffset + k] == Tile.Rank)
+				{
+					Successor = static_cast<int32>(k);
+					break;
+				}
+			}
+		}
+
+		// One byte for successors and small ranks, two or three otherwise
+		if (Successor != INDEX_NONE)
+		{
+			RankStream.Add(static_cast<uint8>(Successor));
+		}
+		else if (Tile.Rank < GClusterRankDirectRange)
+		{
+			RankStream.Add(static_cast<uint8>(GClusterRankDirectBase + Tile.Rank));
+		}
+		else if (Tile.Rank < GClusterRankDirectRange + GClusterRankTwoByteRange)
+		{
+			const uint32 Rest = Tile.Rank - GClusterRankDirectRange;
+			RankStream.Add(static_cast<uint8>(GClusterRankTwoByteBase | (Rest >> 8)));
+			RankStream.Add(static_cast<uint8>(Rest & ByteMask));
+		}
+		else
+		{
+			const uint32 Rest = Tile.Rank - GClusterRankDirectRange - GClusterRankTwoByteRange;
+			RankStream.Add(static_cast<uint8>(GClusterRankThreeByteBase | ((Rest >> (2 * 8)) & GClusterRankThreeByteMask)));
+			RankStream.Add(static_cast<uint8>((Rest >> 8) & ByteMask));
+			RankStream.Add(static_cast<uint8>(Rest & ByteMask));
+		}
+
+		PreviousShape = Tile.Rank;
+
+		// Predicted slots, a mask byte when at least two arguments match their slot mode
+		uint8 PredictedMask = 0;
+		for (int32 ArgIndex = 0; ArgIndex < Tile.Locals.Num() && ArgIndex < GLLVMClusterSlotModeCount; ArgIndex++)
+		{
+			const int64 Local = Tile.Locals[ArgIndex];
+			if (Local < 0 || Local >= TileValuesBefore || Shape.SlotModes[ArgIndex] == 0)
+			{
+				continue;
+			}
+
+			const FClusterValueHome& Home = Homes[static_cast<int32>(Local)];
+			if (ClusterTileAddressCode(Item, Home.Item, Home.Port) == Shape.SlotModes[ArgIndex])
+			{
+				PredictedMask |= 1u << ArgIndex;
+			}
+		}
+
+		if (FMath::CountBits(PredictedMask) < 2)
+		{
+			PredictedMask = 0;
+		}
+
+		if (PredictedMask)
+		{
+			Tags2[Item / 8] |= 1u << (Item % 8);
+			NearStream.Add(PredictedMask);
+		}
+
+		// The arguments, cheapest code first
+		for (int32 ArgIndex = 0; ArgIndex < Tile.Locals.Num(); ArgIndex++)
+		{
+			const int64 Local = Tile.Locals[ArgIndex];
+			const bool bDefined = Local >= 0 && Local < TileValuesBefore;
+
+			// Predicted, nothing to write
+			if (ArgIndex < GLLVMClusterSlotModeCount && (PredictedMask & (1u << ArgIndex)))
+			{
+				Cache.Touch(Local);
+				continue;
+			}
+
+			// Same value as the previous tile's argument k
+			const int32 PreviousSlot = PreviousTile ? PreviousTile->Locals.IndexOfByKey(Local) : INDEX_NONE;
+			if (PreviousSlot != INDEX_NONE && PreviousSlot < static_cast<int32>(GClusterCodePrevSlotEnd))
+			{
+				NearStream.Add(static_cast<uint8>(PreviousSlot));
+				Cache.Touch(Local);
+				continue;
+			}
+
+			// Tile address
+			if (bDefined)
+			{
+				const FClusterValueHome& Home = Homes[static_cast<int32>(Local)];
+				const uint32 Code = ClusterTileAddressCode(Item, Home.Item, Home.Port);
+				if (Code != GClusterInvalidAddressCode)
+				{
+					NearStream.Add(static_cast<uint8>(Code));
+					Cache.Touch(Local);
+					continue;
+				}
+			}
+
+			// Cache
+			const int32 CacheIndex = Cache.Find(Local);
+			if (CacheIndex != INDEX_NONE)
+			{
+				NearStream.Add(static_cast<uint8>(GClusterCodeCacheBase + CacheIndex));
+				Cache.Touch(Local);
+				continue;
+			}
+
+			// Far dictionary
+			if (const uint32* Known = FarDictionary.Find(Local))
+			{
+				NearStream.Add(static_cast<uint8>(GClusterCodeFarIndex));
+				ClusterWriteVarUInt(FarStream, *Known);
+				Cache.Touch(Local);
+				continue;
+			}
+
+			// First far use by absolute local index, undefined values by their signed key
+			FarDictionary.Add(Local, FarDictionary.Num());
+			if (bDefined)
+			{
+				NearStream.Add(static_cast<uint8>(GClusterCodeFarFirst));
+				ClusterWriteVarUInt(FarStream, static_cast<uint64>(Local));
+			}
+			else
+			{
+				NearStream.Add(static_cast<uint8>(CodeEscape));
+				ClusterWriteVarUInt(FarStream, EncodeSigned(Local));
+			}
+
+			Cache.Touch(Local);
+		}
+
+		// Next item
+		PreviousTile = &Tile;
+		i += Tile.Length;
+		Item++;
+	}
+
+	// Blob: item count, stream lengths, tags, ranks, near, far, dword aligned throughout
+	DXStream HeaderStream;
+	LLVMBitStreamWriter Header(HeaderStream);
+	Header.VBR<uint32>(ItemCount, GClusterHeaderVBRWidth);
+	Header.AlignDWord();
+	Header.VBR<uint32>(RankStream.Num(), GClusterHeaderVBRWidth);
+	Header.VBR<uint32>(NearStream.Num(), GClusterHeaderVBRWidth);
+	Header.VBR<uint32>(FarStream.Num(), GClusterHeaderVBRWidth);
+	Header.AlignDWord();
+	Header.Close();
+
+	// Whole qwords, the reader walks the blob a qword at a time
+	constexpr int32 BlobAlignment = 8;
+	const int32 HeaderBytes = static_cast<int32>(HeaderStream.GetByteSize());
+	const int32 BlobBytes = Align(HeaderBytes + Tags.Num() + Tags2.Num() + RankStream.Num() + FarStream.Num() + NearStream.Num(), BlobAlignment);
+
+	// Lay the streams out back to back
+	FBitcodeArena& Arena = FBitcodeArena::Get();
+	uint8* BlobData = Arena.Allocate(FMath::Max<int32>(BlobAlignment, BlobBytes), BlobAlignment);
+	FMemory::Memzero(BlobData, BlobBytes);
+
+	uint8* Cursor = BlobData;
+	FMemory::Memcpy(Cursor, HeaderStream.GetData<uint8>(), HeaderBytes);
+	Cursor += HeaderBytes;
+	FMemory::Memcpy(Cursor, Tags.GetData(), Tags.Num());
+	Cursor += Tags.Num();
+	FMemory::Memcpy(Cursor, Tags2.GetData(), Tags2.Num());
+	Cursor += Tags2.Num();
+	FMemory::Memcpy(Cursor, RankStream.GetData(), RankStream.Num());
+	Cursor += RankStream.Num();
+	FMemory::Memcpy(Cursor, NearStream.GetData(), NearStream.Num());
+	Cursor += NearStream.Num();
+	FMemory::Memcpy(Cursor, FarStream.GetData(), FarStream.Num());
+
+	// Blob record behind a block local abbreviation defined after every existing one
+	LLVMAbbreviation& Abbreviation = Block.abbreviations.AddDefaulted_GetRef();
+	Abbreviation.parameters.Add(LLVMAbbreviationParameter{ LLVMAbbreviationEncoding::Literal, GClusterBlobRecordId });
+	Abbreviation.parameters.Add(LLVMAbbreviationParameter{ LLVMAbbreviationEncoding::Blob, 0 });
+	const int32 AbbreviationIndex = Block.abbreviations.Num() - 1;
+	const uint32 OriginalWidth = Block.abbreviationSize;
+	Block.abbreviationSize = GrowAbbreviationWidth(Block);
+
+	// The record itself
+	LLVMRecord BlobRecord;
+	BlobRecord.id = GClusterBlobRecordId;
+	BlobRecord.opCount = 0;
+	BlobRecord.blob = BlobData;
+	BlobRecord.blobSize = BlobBytes;
+	BlobRecord.abbreviation.type = LLVMRecordAbbreviationType::BlockLocal;
+	BlobRecord.abbreviation.abbreviationId = AbbreviationIndex;
+
+	// Instructions by record index
+	TBitArray<> IsInstruction(false, Block.records.Num());
+	for (const FClusterInstruction& Instruction : Function.Instructions)
+	{
+		IsInstruction[Instruction.RecordIndex] = true;
+	}
+
+	// The blob goes after the last abbreviation definition and no earlier than the first instruction
+	int32 AfterAbbreviations = 0;
+	int32 FirstInstruction = INDEX_NONE;
+	for (int32 ElementIndex = 0; ElementIndex < Block.elements.Num(); ElementIndex++)
+	{
+		const LLVMBlockElement& Element = Block.elements[ElementIndex];
+		if (Element.Is(LLVMBlockElementType::Abbreviation))
+		{
+			AfterAbbreviations = ElementIndex + 1;
+		}
+		else if (FirstInstruction == INDEX_NONE && Element.Is(LLVMBlockElementType::Record) && IsInstruction[Element.id])
+		{
+			FirstInstruction = ElementIndex;
+		}
+	}
+
+	const int32 InsertAt = FMath::Max(AfterAbbreviations, FirstInstruction);
+
+	TArray<LLVMRecord, TArenaAllocator<>> NewRecords;
+	TArray<LLVMBlockElement, TArenaAllocator<>> NewElements;
+
+	// Rebuild the element list around the blob
+	NewRecords.Reserve(Block.records.Num() + 1);
+	NewElements.Reserve(Block.elements.Num() + 2);
+
+	for (int32 ElementIndex = 0; ElementIndex <= Block.elements.Num(); ElementIndex++)
+	{
+		// Abbreviation definition first, then the blob
+		if (ElementIndex == InsertAt)
+		{
+			NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Abbreviation, AbbreviationIndex));
+			NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Record, NewRecords.Num()));
+			NewRecords.Add(BlobRecord);
+		}
+
+		if (ElementIndex == Block.elements.Num())
+		{
+			break;
+		}
+
+		const LLVMBlockElement& Element = Block.elements[ElementIndex];
+		if (!Element.Is(LLVMBlockElementType::Record))
+		{
+			NewElements.Add(Element);
+			continue;
+		}
+
+		// Tiled instructions leave, everything else keeps its place
+		if (IsInstruction[Element.id] && !IsUntiledRecord[Element.id])
+		{
+			continue;
+		}
+
+		NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Record, NewRecords.Num()));
+		NewRecords.Add(Block.records[Element.id]);
+	}
+
+	Block.records = MoveTemp(NewRecords);
+	Block.elements = MoveTemp(NewElements);
+
+	// Flag the header record, still last
+	LLVMRecord& HeaderRecord = Block.records.Last();
+
+	// Widen the header to carry the flags
+	if (HeaderRecord.opCount < 2)
+	{
+		uint64_t* Ops = reinterpret_cast<uint64_t*>(Arena.Allocate(2 * sizeof(uint64_t), static_cast<uint32>(alignof(uint64_t))));
+		Ops[0] = HeaderRecord.ops[0];
+		Ops[1] = 0;
+		HeaderRecord.ops = Ops;
+		HeaderRecord.opCount = 2;
+	}
+	HeaderRecord.ops[1] |= GClusterHeaderFlagClustered;
+	HeaderRecord.abbreviation = LLVMRecordAbbreviation();
+
+	// A widened abbreviation id field is undone on expansion
+	if (Block.abbreviationSize != OriginalWidth && OriginalWidth != ~0u)
+	{
+		HeaderRecord.ops[1] |= static_cast<uint64>(OriginalWidth & GClusterHeaderWidthMask) << GClusterHeaderWidthShift;
+	}
+
+	return true;
+}
+
+struct FClusterOperandPool
+{
+	uint64_t* Take(uint32 Count)
+	{
+		if (Count > static_cast<uint32>(End - Cursor))
+		{
+			// Oversize operands bypass the pool
+			if (Count > GClusterOperandPoolChunk)
+			{
+				return reinterpret_cast<uint64_t*>(Arena.Allocate(Count * sizeof(uint64_t), static_cast<uint32>(alignof(uint64_t))));
+			}
+
+			Cursor = reinterpret_cast<uint64_t*>(Arena.Allocate(GClusterOperandPoolChunk * sizeof(uint64_t), static_cast<uint32>(alignof(uint64_t))));
+			End = Cursor + GClusterOperandPoolChunk;
+		}
+
+		uint64_t* Operands = Cursor;
+		Cursor += Count;
+
+		return Operands;
+	}
+
+	/** Arena the chunks come from */
+	FBitcodeArena& Arena;
+
+	/** Next free operand of the chunk */
+	uint64_t* Cursor = nullptr;
+
+	/** End of the chunk */
+	uint64_t* End = nullptr;
+};
+
+static void CarryElement(const LLVMBlock& Block, const LLVMBlockElement& Element, const LLVMRecord* Blob, TArray<LLVMRecord, TArenaAllocator<>>& NewRecords, TArray<LLVMBlockElement, TArenaAllocator<>>& NewElements)
+{
+	// The blob abbreviation leaves with it
+	if (Element.Is(LLVMBlockElementType::Abbreviation))
+	{
+		if (Blob->abbreviation.type == LLVMRecordAbbreviationType::BlockLocal && Element.id == Blob->abbreviation.abbreviationId)
+		{
+			return;
+		}
+
+		NewElements.Add(Element);
+		return;
+	}
+
+	if (!Element.Is(LLVMBlockElementType::Record))
+	{
+		NewElements.Add(Element);
+		return;
+	}
+
+	// Instructions are re-emitted in stream order where the blob was
+	const LLVMRecord& Record = Block.records[Element.id];
+	if (FShaderRuntimeClusteringDXIL::IsInstructionRecord(Record.id))
+	{
+		return;
+	}
+
+	NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Record, NewRecords.Num()));
+	NewRecords.Add(Record);
+}
+
+static bool ExpandFailure(const TCHAR* Reason, uint32 Item)
+{
+	UE_LOGF(LogShaderRuntime, Error, "Clustered function block rejected at item %u: %ls", Item, Reason);
+
+	return false;
+}
+
+static bool UntiledHasValue(const LLVMRecord& Record, const FLLVMClusterTable& Table, const FClusterExpandContext& Expand)
+{
+	const LLVMFunctionRecord Kind = static_cast<LLVMFunctionRecord>(Record.id);
+	if (!IsCallRecord(Kind))
+	{
+		return HasValueAllocation(Kind, Record.opCount);
+	}
+
+	// Dematerialization time records carry the exact flag
+	if (!Expand.Materialization)
+	{
+		return Record.hasValue;
+	}
+
+	// Canonical function types answer from the table, runtime ones from the module's carry mask
+	FModuleMaterializationContext& Context = *Expand.Materialization;
+	const uint32 TypeRef = Record.Op32(GClusterCallFunctionTypeOperand);
+	if (Indexing::IsCanonical(Context.TypeTable, TypeRef))
+	{
+		const uint32 CanonicalIndex = static_cast<uint32>(Indexing::GetCanonicalIndex(Context.TypeTable, TypeRef));
+
+		return Table.FunctionTypeHasValue.IsValidIndex(CanonicalIndex) && Table.FunctionTypeHasValue[CanonicalIndex];
+	}
+
+	if (!Context.TypeTable.InlineToLocalIds.IsValidIndex(static_cast<int32>(TypeRef)))
+	{
+		return false;
+	}
+
+	const uint32 LocalId = Context.TypeTable.InlineToLocalIds[static_cast<int32>(TypeRef)];
+
+	return Context.TypeTable.TypeValueCarryMask.IsValidIndex(LocalId) && Context.TypeTable.TypeValueCarryMask[LocalId];
+}
+
+bool FShaderRuntimeClusteringDXIL::ExpandFunctionBlock(LLVMBlock& Block, const FLLVMClusterTable& Table, const FClusterExpandContext& Expand)
+{
+	constexpr uint32 RankSuccessorEnd = 0x40;
+	constexpr uint32 RankTwoByteHighMask = 0x3F;
+
+	// Find the blob and the records that stayed plain
+	const LLVMRecord* Blob = nullptr;
+
+	TArray<int32, TArenaAllocator<>> UntiledRecords;
+	UntiledRecords.Reserve(Block.records.Num());
+
+	for (const LLVMBlockElement& Element : Block.elements)
+	{
+		if (!Element.Is(LLVMBlockElementType::Record))
+		{
+			continue;
+		}
+
+		const LLVMRecord& Record = Block.records[Element.id];
+		if (Record.id == GClusterBlobRecordId)
+		{
+			Blob = &Record;
+		}
+		else if (IsInstructionRecord(Record.id))
+		{
+			UntiledRecords.Add(Element.id);
+		}
+	}
+
+	// No blob?
+	if (!Blob || !Blob->blob)
+	{
+		return ExpandFailure(TEXT("no blob record"), 0);
+	}
+
+	// Pops with the blob if it was the last definition
+	const bool bBlobAbbreviationLast = Blob->abbreviation.type == LLVMRecordAbbreviationType::BlockLocal && static_cast<int32>(Blob->abbreviation.abbreviationId) == Block.abbreviations.Num() - 1;
+
+	// Abbreviations the expanded records take
+	FClusterAbbreviationPicks Picks;
+	PickAbbreviations(Block, Picks);
+
+	// Header: item count, then the rank, near and far stream lengths
+	LLVMBitStreamReader Header(Blob->blob, (Blob->blobSize + sizeof(uint64) - 1) / sizeof(uint64));
+	const uint32 ItemCount = Header.VBR<uint32>(GClusterHeaderVBRWidth);
+	Header.AlignDWord();
+	const uint32 RankLength = Header.VBR<uint32>(GClusterHeaderVBRWidth);
+	const uint32 NearLength = Header.VBR<uint32>(GClusterHeaderVBRWidth);
+	const uint32 FarLength = Header.VBR<uint32>(GClusterHeaderVBRWidth);
+	Header.AlignDWord();
+
+	// Stream starts
+	const uint32 TagBytes = (ItemCount + 8 - 1) / 8;
+	const uint8* Tags = Header.GetSafeData();
+	const uint8* Tags2 = Tags + TagBytes;
+	const uint8* Rank = Tags2 + TagBytes;
+	const uint8* Near = Rank + RankLength;
+	const uint8* Far = Near + NearLength;
+
+	// Streams within the blob?
+	if (Far + FarLength > Blob->blob + Blob->blobSize)
+	{
+		return ExpandFailure(TEXT("stream lengths exceed the blob"), 0);
+	}
+
+	// The header record is still last, the materializer pops it afterwards
+	const uint32 TypeBias = Expand.TypeBias;
+	const uint32 ValueBias = static_cast<uint32>(Block.records.Last().ops[0]);
+
+	// Reader side state, kept in step with the writer
+	FClusterOperandPool Operands{ FBitcodeArena::Get() };
+
+	// Records ahead of the blob keep their place, the expansion follows, the rest trails
+	TArray<LLVMRecord, TArenaAllocator<>> NewRecords;
+	TArray<LLVMBlockElement, TArenaAllocator<>> NewElements;
+	// Tiles expand to a few records each, plain items to one
+	uint32 TileCount = 0;
+	for (uint32 i = 0; i < TagBytes; i++)
+	{
+		TileCount += FMath::CountBits(Tags[i]);
+	}
+
+	const int32 ExpectedRecords = Block.records.Num() + static_cast<int32>(ItemCount - TileCount + TileCount * GClusterReserveRecordsPerTile);
+	NewRecords.Reserve(ExpectedRecords);
+	NewElements.Reserve(Block.elements.Num() + ExpectedRecords);
+
+	int32 BlobElement = 0;
+	for (; BlobElement < Block.elements.Num(); BlobElement++)
+	{
+		const LLVMBlockElement& Element = Block.elements[BlobElement];
+		if (Element.Is(LLVMBlockElementType::Record) && &Block.records[Element.id] == Blob)
+		{
+			break;
+		}
+
+		CarryElement(Block, Element, Blob, NewRecords, NewElements);
+	}
+
+	TArray<uint32, TArenaAllocator<>> ItemFirstValue;
+	ItemFirstValue.Reserve(ItemCount);
+
+	FClusterValueCache Cache;
+	TArray<int64, TArenaAllocator<>> FarDictionary;
+	TArray<int64, TInlineAllocator<32>> Locals;
+	TArray<int64, TInlineAllocator<GClusterCodePrevSlotEnd>> PreviousLocals;
+
+	uint32 ValuesBefore = 0;
+	uint32 CurrentBlock = 0;
+	uint32 PreviousShape = ~0u;
+	int32 NextUntiled = 0;
+
+	// Decode every item
+	for (uint32 Item = 0; Item < ItemCount; Item++)
+	{
+		ItemFirstValue.Add(ValuesBefore);
+
+		// Untiled?
+		if (!((Tags[Item / 8] >> (Item % 8)) & 1u))
+		{
+			if (NextUntiled >= UntiledRecords.Num())
+			{
+				return ExpandFailure(TEXT("more untiled items than untiled records"), Item);
+			}
+
+			// Plain record, taken in order
+			const LLVMRecord& Record = Block.records[UntiledRecords[NextUntiled++]];
+			NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Record, NewRecords.Num()));
+			NewRecords.Add(Record);
+
+			ValuesBefore += UntiledHasValue(Record, Table, Expand);
+			CurrentBlock += IsTerminatorRecord(Record.id);
+			continue;
+		}
+
+		// Rank
+		uint32 ShapeRank;
+		const uint8 RankCode = *Rank++;
+		if (RankCode < RankSuccessorEnd)
+		{
+			if (PreviousShape == ~0u)
+			{
+				return ExpandFailure(TEXT("successor code without a previous shape"), Item);
+			}
+
+			const FLLVMClusterShape& Previous = Table.Shapes[PreviousShape];
+			if (RankCode >= Previous.SuccessorCount)
+			{
+				return ExpandFailure(TEXT("successor code beyond the list"), Item);
+			}
+
+			ShapeRank = Table.Successors[Previous.SuccessorOffset + RankCode];
+		}
+		else if (RankCode < GClusterRankTwoByteBase)
+		{
+			ShapeRank = RankCode - GClusterRankDirectBase;
+		}
+		else if (RankCode < GClusterRankThreeByteBase)
+		{
+			ShapeRank = GClusterRankDirectRange + ((static_cast<uint32>(RankCode & RankTwoByteHighMask) << 8) | Rank[0]);
+			Rank += 1;
+		}
+		else
+		{
+			ShapeRank = GClusterRankDirectRange + GClusterRankTwoByteRange + ((static_cast<uint32>(RankCode & GClusterRankThreeByteMask) << (2 * 8)) | (static_cast<uint32>(Rank[0]) << 8) | Rank[1]);
+			Rank += 2;
+		}
+
+		// Rank within the table?
+		if (!Table.Shapes.IsValidIndex(ShapeRank))
+		{
+			return ExpandFailure(TEXT("rank beyond the shape table"), Item);
+		}
+
+		const FLLVMClusterShape& Shape = Table.Shapes[ShapeRank];
+		PreviousShape = ShapeRank;
+
+		// Predicted slot mask?
+		uint8 PredictedMask = 0;
+		if ((Tags2[Item / 8] >> (Item % 8)) & 1u)
+		{
+			PredictedMask = *Near++;
+		}
+
+		// External arguments
+		Locals.SetNumUninitialized(Shape.ExternalCount);
+		for (uint32 ArgIndex = 0; ArgIndex < Shape.ExternalCount; ArgIndex++)
+		{
+			int64 Local;
+
+			if (ArgIndex < static_cast<uint32>(GLLVMClusterSlotModeCount) && (PredictedMask & (1u << ArgIndex)))
+			{
+				const uint32 Code = Shape.SlotModes[ArgIndex];
+				const uint32 TilesBack = Code >> GClusterTilesBackShift;
+				if (TilesBack == 0 || TilesBack > Item)
+				{
+					return ExpandFailure(TEXT("predicted slot address out of range"), Item);
+				}
+
+				Local = static_cast<int64>(ItemFirstValue[Item - TilesBack]) + (Code & GClusterMaxPort);
+			}
+			else
+			{
+				// Near code, the same ladder the writer walked
+				const uint8 Code = *Near++;
+				if (Code < GClusterCodePrevSlotEnd)
+				{
+					if (Code >= PreviousLocals.Num())
+					{
+						return ExpandFailure(TEXT("previous slot code out of range"), Item);
+					}
+
+					Local = PreviousLocals[Code];
+				}
+				else if (Code < GClusterCodeCacheBase)
+				{
+					const uint32 TilesBack = Code >> GClusterTilesBackShift;
+					if (TilesBack > Item)
+					{
+						return ExpandFailure(TEXT("tile address out of range"), Item);
+					}
+
+					Local = static_cast<int64>(ItemFirstValue[Item - TilesBack]) + (Code & GClusterMaxPort);
+				}
+				else if (Code < GClusterCodeFarFirst)
+				{
+					const int32 CacheIndex = Code - GClusterCodeCacheBase;
+					if (CacheIndex >= Cache.Num())
+					{
+						return ExpandFailure(TEXT("cache index out of range"), Item);
+					}
+
+					Local = Cache.At(CacheIndex);
+				}
+				else if (Code == GClusterCodeFarFirst)
+				{
+					Local = static_cast<int64>(ClusterReadVarUInt(Far));
+					FarDictionary.Add(Local);
+				}
+				else if (Code == GClusterCodeFarIndex)
+				{
+					const uint64 Index = ClusterReadVarUInt(Far);
+					if (Index >= static_cast<uint64>(FarDictionary.Num()))
+					{
+						return ExpandFailure(TEXT("far dictionary index out of range"), Item);
+					}
+
+					Local = FarDictionary[static_cast<int32>(Index)];
+				}
+				else
+				{
+					Local = DecodeSigned(ClusterReadVarUInt(Far));
+					FarDictionary.Add(Local);
+				}
+			}
+
+			// Every argument touches the cache
+			Locals[ArgIndex] = Local;
+			Cache.Touch(Local);
+		}
+
+		// Expand the template into plain records
+		const uint32 TileFirstValue = ValuesBefore;
+		const uint8* Template = Table.Templates.GetData() + Shape.TemplateOffset;
+
+		for (uint32 InstructionIndex = 0; InstructionIndex < Shape.InstructionCount; InstructionIndex++)
+		{
+			const uint64 Head = ClusterReadVarUInt(Template);
+			const uint32 Flags = static_cast<uint32>(Head & ((1u << GClusterInstructionFlagBits) - 1));
+			const uint32 OperandCount = static_cast<uint32>(ClusterReadVarUInt(Template));
+
+			// Head, then the operands
+			NewElements.Add(LLVMBlockElement(LLVMBlockElementType::Record, NewRecords.Num()));
+			LLVMRecord& Record = NewRecords.AddDefaulted_GetRef();
+			Record.id = static_cast<uint32>(Head >> GClusterInstructionFlagBits);
+			Record.opCount = OperandCount;
+			Record.ops = Operands.Take(FMath::Max<uint32>(1, OperandCount));
+			Record.hasValue = (Flags & GClusterInstructionHasValue) != 0;
+
+			const bool bPhi = Record.id == static_cast<uint32>(LLVMFunctionRecord::InstPhi);
+
+			// Operands by kind
+			for (uint32 OpIndex = 0; OpIndex < OperandCount; OpIndex++)
+			{
+				const uint64 Packed = ClusterReadVarUInt(Template);
+				const uint64 Value = Packed >> GClusterOperandKindBits;
+				const EClusterOperandKind Kind = static_cast<EClusterOperandKind>(Packed & GClusterOperandKindMask);
+
+				// Literal?
+				if (Kind == EClusterOperandKind::Literal)
+				{
+					Record.ops[OpIndex] = Value;
+					continue;
+				}
+
+				switch (Kind)
+				{
+					case EClusterOperandKind::RelativeBlock:
+					{
+						Record.ops[OpIndex] = static_cast<uint64>(static_cast<int64>(CurrentBlock) + DecodeSigned(Value));
+						break;
+					}
+					case EClusterOperandKind::CanonicalType:
+					{
+						Record.ops[OpIndex] = Value + TypeBias;
+						break;
+					}
+					case EClusterOperandKind::CanonicalValue:
+					{
+						Record.ops[OpIndex] = bPhi ? ((Value + ValueBias) << 1) : (Value + ValueBias);
+						break;
+					}
+					case EClusterOperandKind::Internal:
+					{
+						// Relative to the value being defined
+						const int64 Relative = static_cast<int64>(ValuesBefore) - static_cast<int64>(TileFirstValue + Value);
+						Record.ops[OpIndex] = bPhi ? EncodeSigned(Relative) : static_cast<uint64>(static_cast<uint32>(Relative));
+						break;
+					}
+					case EClusterOperandKind::External:
+					{
+						if (Value >= static_cast<uint64>(Locals.Num()))
+						{
+							return ExpandFailure(TEXT("external port beyond the tile arguments"), Item);
+						}
+
+						const int64 Relative = static_cast<int64>(ValuesBefore) - Locals[static_cast<int32>(Value)];
+						Record.ops[OpIndex] = bPhi ? EncodeSigned(Relative) : static_cast<uint64>(static_cast<uint32>(Relative));
+						break;
+					}
+					default:
+					{
+						Record.ops[OpIndex] = Value;
+						break;
+					}
+				}
+			}
+
+			// Tag it the way the writer of the original would
+			AssignAbbreviation(Block, Record, Picks);
+
+			ValuesBefore += (Flags & GClusterInstructionHasValue) != 0;
+			CurrentBlock += (Flags & GClusterInstructionTerminator) != 0;
+		}
+
+		// Previous slot codes refer to this tile
+		PreviousLocals.Reset();
+		PreviousLocals.Append(Locals.GetData(), FMath::Min<int32>(Locals.Num(), GClusterCodePrevSlotEnd));
+	}
+
+	// Every plain record consumed?
+	if (NextUntiled != UntiledRecords.Num())
+	{
+		return ExpandFailure(TEXT("untiled records left over"), ItemCount);
+	}
+
+	// Elements after the blob
+	for (int32 ElementIndex = BlobElement + 1; ElementIndex < Block.elements.Num(); ElementIndex++)
+	{
+		CarryElement(Block, Block.elements[ElementIndex], Blob, NewRecords, NewElements);
+	}
+
+	Block.records = MoveTemp(NewRecords);
+	Block.elements = MoveTemp(NewElements);
+
+	// The blob abbreviation leaves with the blob, the plain block never had it
+	if (bBlobAbbreviationLast)
+	{
+		Block.abbreviations.Pop(EAllowShrinking::No);
+	}
+
+	// Restore the abbreviation id width the blob may have widened
+	const uint32 OriginalWidth = static_cast<uint32>((Block.records.Last().ops[1] >> GClusterHeaderWidthShift) & GClusterHeaderWidthMask);
+	if (OriginalWidth != 0)
+	{
+		Block.abbreviationSize = OriginalWidth;
+	}
+
+	return true;
+}
+
+static void CollectInstructionRecords(const TArray<LLVMRecord, TArenaAllocator<>>& Records, const TArray<LLVMBlockElement, TArenaAllocator<>>& Elements, TArray<const LLVMRecord*, TArenaAllocator<>>& Out)
+{
+	for (const LLVMBlockElement& Element : Elements)
+	{
+		if (Element.Is(LLVMBlockElementType::Record) && FShaderRuntimeClusteringDXIL::IsInstructionRecord(Records[Element.id].id))
+		{
+			Out.Add(&Records[Element.id]);
+		}
+	}
+}
+
+bool FShaderRuntimeClusteringDXIL::VerifyFunctionBlock(const TArray<LLVMRecord, TArenaAllocator<>>& OriginalRecords, const TArray<LLVMBlockElement, TArenaAllocator<>>& OriginalElements, const LLVMBlock& Clustered, const FLLVMClusterTable& Table, uint32 TypeBias)
+{
+	// Expand a copy so the clustered block stays as written
+	LLVMBlock Copy;
+	Copy.id = Clustered.id;
+	Copy.uid = Clustered.uid;
+	Copy.abbreviationSize = Clustered.abbreviationSize;
+	Copy.metadata = Clustered.metadata;
+	Copy.records = Clustered.records;
+	Copy.elements = Clustered.elements;
+	Copy.abbreviations = Clustered.abbreviations;
+
+	const FClusterExpandContext Expand{ TypeBias, nullptr };
+	if (!ExpandFunctionBlock(Copy, Table, Expand))
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Cluster verify: expansion rejected the block just written");
+		return false;
+	}
+
+	// Instruction for instruction
+	TArray<const LLVMRecord*, TArenaAllocator<>> Original;
+	TArray<const LLVMRecord*, TArenaAllocator<>> Expanded;
+	CollectInstructionRecords(OriginalRecords, OriginalElements, Original);
+	CollectInstructionRecords(Copy.records, Copy.elements, Expanded);
+
+	if (Original.Num() != Expanded.Num())
+	{
+		UE_LOGF(LogShaderRuntime, Error, "Cluster verify: %d instructions expanded, %d expected", Expanded.Num(), Original.Num());
+		return false;
+	}
+
+	// Id, operand count, abbreviation, then the operands
+	for (int32 i = 0; i < Original.Num(); i++)
+	{
+		const LLVMRecord& A = *Original[i];
+		const LLVMRecord& B = *Expanded[i];
+
+		if (A.id != B.id || A.opCount != B.opCount)
+		{
+			UE_LOGF(LogShaderRuntime, Error, "Cluster verify: instruction %d is record %u with %u operands, expected record %u with %u operands", i, B.id, B.opCount, A.id, A.opCount);
+			return false;
+		}
+
+		if (A.abbreviation.type != B.abbreviation.type || (A.abbreviation.type != LLVMRecordAbbreviationType::None && A.abbreviation.abbreviationId != B.abbreviation.abbreviationId))
+		{
+			UE_LOGF(LogShaderRuntime, Error, "Cluster verify: instruction %d (record %u) has abbreviation %u/%u, expected %u/%u", i, A.id, static_cast<uint32>(B.abbreviation.type), B.abbreviation.abbreviationId, static_cast<uint32>(A.abbreviation.type), A.abbreviation.abbreviationId);
+			return false;
+		}
+
+		for (uint32 OpIndex = 0; OpIndex < A.opCount; OpIndex++)
+		{
+			if (A.ops[OpIndex] != B.ops[OpIndex])
+			{
+				UE_LOGF(LogShaderRuntime, Error, "Cluster verify: instruction %d (record %u) operand %u is %llu, expected %llu", i, A.id, OpIndex, B.ops[OpIndex], A.ops[OpIndex]);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+uint64 FShaderRuntimeClusteringDXIL::HashPart(const DXBCPhysicalBlock& Block)
+{
+	return FXxHash64::HashBuffer(Block.ptr, Block.length).Hash;
+}
+
+void FShaderRuntimeClusteringDXIL::DedupeParts(DXBCPhysicalBlockScan& Scan, const FLLVMClusterTable& Table)
+{
+	if (Table.Parts.IsEmpty())
+	{
+		return;
+	}
+
+	for (uint32 i = 0; i < Scan.GetSectionCount(); i++)
+	{
+		DXBCPhysicalBlock& Block = Scan.GetPhysicalBlock(i);
+		if (Scan.GetSectionType(i) == DXBCPhysicalBlockType::DXIL || Block.length < GClusterMinPartBytes)
+		{
+			continue;
+		}
+
+		// Known part of the same length?
+		const uint64 Hash = HashPart(Block);
+		const int32 PartIndex = Table.FindPart(Hash);
+		if (PartIndex == INDEX_NONE || Table.Parts[PartIndex].Length != Block.length)
+		{
+			continue;
+		}
+
+		// The token replaces the bytes
+		Block.stream.Clear();
+		Block.stream.Append(Hash);
+	}
+}
+
+void FShaderRuntimeClusteringDXIL::RestoreParts(DXBCPhysicalBlockScan& Scan, const FLLVMClusterTable& Table)
+{
+	if (Table.Parts.IsEmpty())
+	{
+		return;
+	}
+
+	for (uint32 i = 0; i < Scan.GetSectionCount(); i++)
+	{
+		DXBCPhysicalBlock& Block = Scan.GetPhysicalBlock(i);
+		if (Scan.GetSectionType(i) == DXBCPhysicalBlockType::DXIL || Block.length != GClusterPartTokenBytes)
+		{
+			continue;
+		}
+
+		// Token sized parts are looked up, anything else is real
+		uint64 Hash;
+		FMemory::Memcpy(&Hash, Block.ptr, sizeof(Hash));
+
+		const int32 PartIndex = Table.FindPart(Hash);
+		if (PartIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// The bytes come back from the table
+		const FLLVMClusterPart& Part = Table.Parts[PartIndex];
+		Block.stream.Clear();
+		Block.stream.AppendData(Table.PartBytes.GetData() + Part.Offset, Part.Length);
+	}
+}
+
+FLLVMClusterTable::FLLVMClusterTable() = default;
+
+FLLVMClusterTable::~FLLVMClusterTable() = default;
+
+void FLLVMClusterTable::Reset()
+{
+	Shapes.Empty();
+	Templates.Empty();
+	Successors.Empty();
+	Parts.Empty();
+	PartBytes.Empty();
+	FunctionTypeHasValue.Empty();
+	RankOfHash.Empty();
+#if WITH_EDITORONLY_DATA
+	Census.Reset();
+#endif
+	bSelected = false;
+	bCommitted = false;
+}
+
+int32 FLLVMClusterTable::FindPart(uint64 Hash) const
+{
+	// Parts are sorted by hash
+	int32 Low = 0;
+	int32 High = Parts.Num() - 1;
+
+	while (Low <= High)
+	{
+		const int32 Middle = Low + (High - Low) / 2;
+		const uint64 Candidate = Parts[Middle].Hash;
+
+		if (Candidate == Hash)
+		{
+			return Middle;
+		}
+
+		if (Candidate < Hash)
+		{
+			Low = Middle + 1;
+		}
+		else
+		{
+			High = Middle - 1;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+void FShaderRuntimeMaterializerDXIL::FCanonicalTable::BuildClusterLookups()
+{
+	// Function types answer whether a call allocates a value
+	Cluster->FunctionTypeHasValue.Init(false, CanonicalType.Records.Num());
+
+	TArray<uint64_t, TInlineAllocator<64>> Operands;
+	for (int32 CanonicalIndex = 0; CanonicalIndex < CanonicalType.Records.Num(); CanonicalIndex++)
+	{
+		const LLVMCanonicalizedTypeRecord& Record = CanonicalType.Records[CanonicalIndex];
+		if (Record.Id != static_cast<uint32>(LLVMTypeRecord::Function))
+		{
+			continue;
+		}
+
+		// The return type follows the vararg flag
+		UnpackOperandRange(Record.BitRange, Operands);
+		if (Operands.Num() < 2 || !CanonicalType.Records.IsValidIndex(static_cast<int32>(Operands[1])))
+		{
+			continue;
+		}
+
+		Cluster->FunctionTypeHasValue[CanonicalIndex] = CanonicalType.Records[static_cast<int32>(Operands[1])].Id != static_cast<uint32>(LLVMTypeRecord::Void);
+	}
+
+#if WITH_EDITORONLY_DATA
+	// Template hash -> rank for the cook side writer
+	Cluster->RankOfHash.Empty(Cluster->Shapes.Num());
+	if (Cluster->bCommitted)
+	{
+		for (int32 Rank = 0; Rank < Cluster->Shapes.Num(); Rank++)
+		{
+			const FLLVMClusterShape& Shape = Cluster->Shapes[Rank];
+			if (Shape.TemplateLength == 0)
+			{
+				continue;
+			}
+
+			Cluster->RankOfHash.Add(FXxHash64::HashBuffer(Cluster->Templates.GetData() + Shape.TemplateOffset, Shape.TemplateLength).Hash, static_cast<uint32>(Rank));
+		}
+	}
+#endif
+}

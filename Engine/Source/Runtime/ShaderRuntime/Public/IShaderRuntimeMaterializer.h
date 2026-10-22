@@ -65,6 +65,33 @@ public:
 	virtual bool PrecomputeContainerHash(TArrayView<uint8> ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info) = 0;
 
 	/**
+	 * Survey the instruction shapes of a shader, the shader is de-materialized against the committed table first
+	 * @param ShaderCode Shader to be surveyed
+	 * @param CommittedTable Committed table the shapes are hashed against
+	 * @param WorkerTable Uncommitted table receiving the census
+	 * @param Info General materialization info
+	 * @return Success code
+	 */
+	virtual bool SurveyShapes(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* CommittedTable, FShaderRuntimeCanonicalTable* WorkerTable, const FShaderRuntimeMaterializationInfo& Info) = 0;
+
+	/**
+	 * Check if a table carries a committed shape section
+	 * @param Table Table to check, may be committed
+	 * @return True if clustering can run against the table
+	 */
+	virtual bool HasShapeTable(FShaderRuntimeCanonicalTable* Table) = 0;
+
+	/**
+	 * Cluster a de-materialized shader, this replaces function block instructions with shape references from the committed table
+	 * @param ShaderCode De-materialized shader to be clustered
+	 * @param Table Committed table carrying the shape section
+	 * @param Info General materialization info
+	 * @param Out Destination byte-code
+	 * @return Success code, the shader is left as it is on failure
+	 */
+	virtual bool Cluster(const TConstArrayView<uint8>& ShaderCode, FShaderRuntimeCanonicalTable* Table, const FShaderRuntimeMaterializationInfo& Info, TArray<uint8>& Out) = 0;
+
+	/**
 	 * Merge a set of canonical tables, merging occurs through canonical identities
 	 */
 	virtual void Merge(FShaderRuntimeCanonicalTable* Dest, TConstArrayView<FShaderRuntimeCanonicalTable*> Tables) = 0;

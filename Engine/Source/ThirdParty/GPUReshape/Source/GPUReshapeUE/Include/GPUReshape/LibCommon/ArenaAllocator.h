@@ -14,6 +14,9 @@ struct FBitcodeArenaBlock
 
 	/** Block size in bytes */
 	SIZE_T Bytes = 0;
+
+	/** Whether the block is a page of the engine page pool */
+	bool bPage = false;
 };
 
 struct FBitcodeArenaPosition
@@ -26,13 +29,19 @@ struct FBitcodeArenaPosition
 
 	/** Bytes of the blocks consumed before the block */
 	SIZE_T BytesBeforeBlock = 0;
+
+	/** Bytes in use when the mark was pushed */
+	SIZE_T UsedBytes = 0;
+
+	/** Peak of the enclosing scope when the mark was pushed */
+	SIZE_T PeakUsedBytes = 0;
 };
 
 struct FBitcodeArena
 {
 	FBitcodeArena() = default;
 	GPURESHAPEUE_API ~FBitcodeArena();
-	
+
 	// No move
 	FBitcodeArena(const FBitcodeArena&) = delete;
 	FBitcodeArena& operator=(const FBitcodeArena&) = delete;
@@ -66,10 +75,17 @@ struct FBitcodeArena
 		Position.BlockIndex = BlockIndex;
 		Position.Top = Top;
 		Position.BytesBeforeBlock = BytesBeforeBlock;
+
+		// The scope peak starts here, the enclosing one is parked in the position
+		Position.UsedBytes = GetUsedBytes();
+		Position.PeakUsedBytes = PeakUsedBytes;
+		PeakUsedBytes = Position.UsedBytes;
 		return Position;
 	}
 
 	GPURESHAPEUE_API void Pop(const FBitcodeArenaPosition& Position);
+
+	GPURESHAPEUE_API void Reserve(SIZE_T Bytes);
 
 	SIZE_T GetUsedBytes() const
 	{
@@ -91,13 +107,18 @@ struct FBitcodeArena
 		return LastScopeBytes;
 	}
 
+	SIZE_T GetLastScopePeakBytes() const
+	{
+		return LastScopePeakBytes;
+	}
+
 private:
 	GPURESHAPEUE_API uint8* AllocateSlow(SIZE_T Bytes, uint32 Alignment);
 	uint8* EnterBlock(int32 Index, SIZE_T Bytes, uint32 Alignment);
 	void Rewind(const FBitcodeArenaPosition& Position);
-	void Trim();
+	void ReleaseBlocks();
 
-	/** Retained blocks in consumption order */
+	/** Blocks of the open scope in consumption order */
 	TArray<FBitcodeArenaBlock> Blocks;
 
 	/** Block the bump pointer is in */
@@ -112,7 +133,7 @@ private:
 	/** Bytes of the blocks consumed before the current block */
 	SIZE_T BytesBeforeBlock = 0;
 
-	/** Bytes of all retained blocks */
+	/** Bytes of all held blocks */
 	SIZE_T TotalBytes = 0;
 
 	/** Live marks */
@@ -120,6 +141,12 @@ private:
 
 	/** Bytes in use when the outermost mark was last released */
 	SIZE_T LastScopeBytes = 0;
+
+	/** Highest bytes in use since the innermost live mark was pushed */
+	SIZE_T PeakUsedBytes = 0;
+
+	/** Bytes the last released mark scope needed at its peak */
+	SIZE_T LastScopePeakBytes = 0;
 };
 
 struct FBitcodeArenaMark
