@@ -228,6 +228,9 @@ dotnet_diagnostic.IDE0390.severity = warning
 # IDE0391: Make method synchronous
 dotnet_diagnostic.IDE0391.severity = warning
 
+# IDE1005: Use conditional delegate call
+dotnet_diagnostic.IDE1005.severity = warning
+
 # IDE0011: Add braces
 csharp_prefer_braces = when_multiline:warning
 # NOTE: We need the below severity entry for Add Braces due to https://github.com/dotnet/roslyn/issues/44201

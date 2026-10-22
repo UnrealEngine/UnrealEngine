@@ -271,10 +271,7 @@ namespace UnrealBuildTool
 
 				if (hordeSession == null)
 				{
-					if (_updateStatus != null)
-					{
-						_updateStatus(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
-					}
+					_updateStatus?.Invoke(0, 6, reason, EpicGames.UBA.LogEntryType.Info, null);
 					continue;
 				}
 
