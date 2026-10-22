@@ -95,12 +95,14 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"ConvertToCustomBinding", "ChangeActorTemplateClass", "SaveDefaultSpawnableState",
 		"CopyBindingsToText", "CopyTracksToText", "CopySectionsToText", "CopyFoldersToText",
 		"PasteBindingsFromText", "PasteTracksFromText", "PasteSectionsFromText", "PasteFoldersFromText",
-			"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned"
+			"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned",
+		"SetPlaybackContext", "ResetPlaybackContext"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown",
 		"GetCustomBindingObjects", "GetCustomBindingsOfType", "GetCustomBindingType",
-			"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes"
+			"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
+		"GetPlaybackContextOptions", "GetPlaybackContext"
 	};
 	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes" };
 	int32 ToolCount = 0;
@@ -130,7 +132,9 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "CopyBindingsToText" || Name == "CopyTracksToText"
 			|| Name == "CopySectionsToText" || Name == "CopyFoldersToText"
 			|| Name == "PasteBindingsFromText" || Name == "PasteTracksFromText"
-			|| Name == "PasteSectionsFromText" || Name == "PasteFoldersFromText")
+			|| Name == "PasteSectionsFromText" || Name == "PasteFoldersFromText"
+			|| Name == "GetPlaybackContextOptions" || Name == "GetPlaybackContext"
+			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
@@ -140,7 +144,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			TestTrue(TEXT("Existing Blueprint signature remains callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
 		}
 	}
-	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 75);
+	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 79);
 	const UFunction* CreateCamera = SubsystemClass->FindFunctionByName("CreateCamera");
 	if (TestNotNull(TEXT("CreateCamera exists"), CreateCamera))
 	{
