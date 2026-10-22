@@ -142,11 +142,7 @@ bool FDetailGroup::GetExpansionState() const
 
 TOptional<FResetToDefaultOverride> FDetailGroup::GetCustomResetToDefault() const
 {
-	if (HeaderCustomization.IsValid())
-	{
-		return HeaderCustomization->PropertyRow->GetCustomResetToDefault();
-	}
-	return TOptional<FResetToDefaultOverride>();
+	return HeaderCustomization.IsValid() ? HeaderCustomization->GetCustomResetToDefault() : TOptional<FResetToDefaultOverride>();
 }
 
 void FDetailGroup::SetDisplayMode(EDetailGroupDisplayMode Mode)

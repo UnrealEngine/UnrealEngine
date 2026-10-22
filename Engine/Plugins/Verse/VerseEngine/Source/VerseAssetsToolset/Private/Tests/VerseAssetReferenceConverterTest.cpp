@@ -28,6 +28,8 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "VerseAssetEditorUtils.h"
+#include "VerseString.h"
+#include "VerseVM/VVMNames.h"
 
 namespace VerseAssetReferenceConverterTests
 {
@@ -113,11 +115,117 @@ namespace VerseAssetReferenceConverterTests
 
 		UEditorEngine::FOnMakeAssetReferenceFilter Original;
 	};
+
+	// Parameters of the stand-in reflected material classes below.  Tint_Amount is an accessor backing store, so its
+	// underscore also exercises the name decoding that matches parameters across classes.
+	const FName RoughnessName(TEXT("Roughness"));
+	const FName OtherParamName(TEXT("Other"));
+	const FName UnrelatedParamName(TEXT("Unrelated"));
+
+	FName AccessorStorageName(FStringView VerseName)
+	{
+		return FName(Verse::Names::VersePropToUEName(VerseName) + TEXT("__Internal"));
+	}
+
+	FName TintAmountName()
+	{
+		return AccessorStorageName(TEXT("Tint_Amount"));
+	}
+
+	// TVal has no assignment, as nothing native is meant to write a Verse field, so the fixture replaces it in place.
+	void SetBoundMaterialPath(verse::material& ClassDefaultObject, const FString& BoundMaterialPath)
+	{
+		TVal<verse::string>& BoundPathField = ClassDefaultObject.MaterialPath;
+		BoundPathField.~TVal<verse::string>();
+		new (&BoundPathField) TVal<verse::string>(FStringToVerseString(BoundMaterialPath));
+	}
+
+	/**
+	 * A stand-in for the class a Verse compile generates for one material, which project-less specs have no other way to
+	 * get.  Plain params are @editable floats, as reflected with getters and setters disabled; accessor params are the
+	 * non-editable "<mangled name>__Internal" backing stores reflected with them enabled.  The class is bound to its
+	 * material through the CDO's MaterialPath, the same fallback the lookups use for a freshly compiled class.  Pair with
+	 * RetireReflectedMaterialClass, so the binding doesn't outlive the spec.
+	 */
+	UClass* NewReflectedMaterialClass(const FString& BoundMaterialPath, TConstArrayView<FName> PlainParams, TConstArrayView<FName> AccessorParams)
+	{
+		UClass* SuperClass = verse::material::StaticClass();
+		UClass* TestClass = NewObject<UClass>(GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UClass::StaticClass(), TEXT("VerseAssetReferenceTestMaterial")), RF_Public | RF_Transient);
+
+		// Simulate creation as a non-native type, as in SubobjectInstancingTest
+		TestClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_Inherit) | CLASS_CompiledFromBlueprint;
+		TestClass->ClassCastFlags |= SuperClass->ClassCastFlags;
+
+		FField::FLinkedListBuilder PropertyListBuilder(&TestClass->ChildProperties);
+		const auto AddFloatProperty = [TestClass, &PropertyListBuilder](FName Name, EPropertyFlags Flags)
+		{
+			FFloatProperty* Property = new FFloatProperty(TestClass, Name);
+			Property->SetPropertyFlags(Flags);
+			PropertyListBuilder.AppendNoTerminate(*Property);
+		};
+		for (FName Name : PlainParams)
+		{
+			AddFloatProperty(Name, CPF_Edit);
+		}
+		for (FName Name : AccessorParams)
+		{
+			AddFloatProperty(Name, CPF_None);
+		}
+
+		TestClass->SetSuperStruct(SuperClass);
+		TestClass->Bind();
+		TestClass->StaticLink(/*bRelinkExistingProperties*/ true);
+		TestClass->AssembleReferenceTokenStream();
+
+		verse::material* ClassDefaultObject = CastChecked<verse::material>(TestClass->GetDefaultObject(/*bCreateIfNeeded*/ true));
+		SetBoundMaterialPath(*ClassDefaultObject, BoundMaterialPath);
+		TestClass->AddToRoot();
+		return TestClass;
+	}
+
+	// Unbinds the class and marks it superseded, which the lookups skip, so it never matches anything again.
+	void RetireReflectedMaterialClass(UClass* TestClass)
+	{
+		if (verse::material* ClassDefaultObject = Cast<verse::material>(TestClass->GetDefaultObject(/*bCreateIfNeeded*/ false)))
+		{
+			SetBoundMaterialPath(*ClassDefaultObject, FString());
+		}
+		TestClass->ClassFlags |= CLASS_NewerVersionExists;
+		TestClass->RemoveFromRoot();
+	}
+
+	UVerseAssetPtr* NewParamWrapper(UObject* Outer, const UClass* WrapperClass, const FString& AssetPath)
+	{
+		return UE::VerseAssetsEditor::NewVerseAsset(Outer, WrapperClass, FAssetData(FSoftObjectPath(AssetPath).TryLoad()));
+	}
+
+	// -1 when the wrapper has no such float, so a missing param can't pass for a zeroed one.
+	float GetFloatParam(const UObject* Wrapper, FName PropertyName)
+	{
+		const FFloatProperty* Property = Wrapper ? CastField<FFloatProperty>(Wrapper->GetClass()->FindPropertyByName(PropertyName)) : nullptr;
+		return Property ? Property->GetPropertyValue_InContainer(Wrapper) : -1.0f;
+	}
+
+	void SetFloatParam(UObject* Wrapper, FName PropertyName, float Value)
+	{
+		CastFieldChecked<FFloatProperty>(Wrapper->GetClass()->FindPropertyByName(PropertyName))->SetPropertyValue_InContainer(Wrapper, Value);
+	}
 }
 
 BEGIN_DEFINE_SPEC(FVerseAssetReferenceConverterSpec, "AIAssistant.Toolsets.VerseEngine.AssetReferences", VerseAssetReferenceConverterTests::TestFlags)
 
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
+
+	/** Stand-in reflected material classes made by the current spec, retired after it. */
+	TArray<UClass*> ReflectedMaterialClasses;
+
+	UClass* NewReflectedMaterialClass(const FString& BoundMaterialPath, TConstArrayView<FName> PlainParams, TConstArrayView<FName> AccessorParams = {})
+	{
+		UClass* TestClass = VerseAssetReferenceConverterTests::NewReflectedMaterialClass(BoundMaterialPath, PlainParams, AccessorParams);
+		ReflectedMaterialClasses.Add(TestClass);
+		return TestClass;
+	}
 
 	void ExpectNoException()
 	{
@@ -696,6 +804,229 @@ void FVerseAssetReferenceConverterSpec::Define()
 			TestFalse(TEXT("Conversion rejected"), bConverted);
 			ExpectExceptionContains(TEXT("owning object"));
 			TestNull(TEXT("No wrapper assigned"), Store->AssetRef.Get());
+		});
+	});
+
+	Describe(TEXT("Material parameters"), [this]()
+	{
+		AfterEach([this]()
+		{
+			for (UClass* TestClass : ReflectedMaterialClasses)
+			{
+				RetireReflectedMaterialClass(TestClass);
+			}
+			ReflectedMaterialClasses.Reset();
+		});
+
+		It(TEXT("chooses the unreflected class unless parameters carry over"), [this]()
+		{
+			UClass* MaterialClass = verse::material::StaticClass();
+			UClass* CurrentClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+			UClass* SharingClass = NewReflectedMaterialClass(OtherMaterialPath, { RoughnessName, OtherParamName });
+			const TArray<TObjectKey<UClass>> BaseClasses = { MaterialClass };
+			const FAssetData OtherMaterial(FSoftObjectPath(OtherMaterialPath).TryLoad());
+
+			bool bCopyMatchingParams = true;
+			TestTrue(TEXT("No current class: the base class"),
+				UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(nullptr, BaseClasses, OtherMaterial, bCopyMatchingParams) == MaterialClass);
+			TestFalse(TEXT("No current class: nothing to copy"), bCopyMatchingParams);
+
+			TestTrue(TEXT("Current class without params: the base class"),
+				UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(MaterialClass, BaseClasses, OtherMaterial, bCopyMatchingParams) == MaterialClass);
+			TestFalse(TEXT("Current class without params: nothing to copy"), bCopyMatchingParams);
+
+			TestTrue(TEXT("Shared params: the incoming asset's reflected class"),
+				UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(CurrentClass, BaseClasses, OtherMaterial, bCopyMatchingParams) == SharingClass);
+			TestTrue(TEXT("Shared params: copy them"), bCopyMatchingParams);
+
+			const FAssetData Texture(FSoftObjectPath(TexturePath).TryLoad());
+			TestNull(TEXT("An asset the property can't hold: nothing"),
+				UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(CurrentClass, BaseClasses, Texture, bCopyMatchingParams));
+			TestFalse(TEXT("An asset the property can't hold: nothing to copy"), bCopyMatchingParams);
+		});
+
+		It(TEXT("doesn't opt a field into the asset's reflected class when binding it"), [this]()
+		{
+			// A reflected class forces a MID per slot, so it's left to the Enable Parameters button.
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(MaterialPath)));
+			ExpectNoException();
+			TestTrue(TEXT("Wrapper is of the base class"), Store->AssetRef && Store->AssetRef->GetClass() == verse::material::StaticClass());
+		});
+
+		It(TEXT("keeps an enabled reflected class, and its values, when the same asset is written back"), [this]()
+		{
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* ReflectedClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			UVerseAssetPtr* Wrapper = NewParamWrapper(Store, ReflectedClass, MaterialPath);
+			SetFloatParam(Wrapper, RoughnessName, 0.25f);
+			Store->AssetRef = Wrapper;
+
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(MaterialPath)));
+			ExpectNoException();
+			TestTrue(TEXT("Same wrapper instance is kept"), Store->AssetRef == Wrapper);
+			TestTrue(TEXT("Reflected class is kept"), Store->AssetRef && Store->AssetRef->GetClass() == ReflectedClass);
+			TestEqual(TEXT("Parameter value is kept"), GetFloatParam(Store->AssetRef, RoughnessName), 0.25f);
+		});
+
+		It(TEXT("gives a wrapper of its own the reflected class and values of one the store does not own"), [this]()
+		{
+			// The shape a prefab instance takes when writing back the asset its template's wrapper holds.
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* ReflectedClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName }, { TintAmountName() });
+
+			UVerseAssetPtr* Shared = NewParamWrapper(GetTransientPackage(), ReflectedClass, MaterialPath);
+			SetFloatParam(Shared, RoughnessName, 0.25f);
+			SetFloatParam(Shared, TintAmountName(), 0.5f);
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			Store->AssetRef = Shared;
+
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(MaterialPath)));
+			ExpectNoException();
+			UVerseAssetPtr* Wrapper = Store->AssetRef;
+			TestTrue(TEXT("A new wrapper owned by the store"), Wrapper && Wrapper != Shared && Wrapper->IsIn(Store));
+			TestTrue(TEXT("Reflected class is kept"), Wrapper && Wrapper->GetClass() == ReflectedClass);
+			TestEqual(TEXT("Plain parameter value is copied"), GetFloatParam(Wrapper, RoughnessName), 0.25f);
+			TestEqual(TEXT("Accessor parameter value is copied"), GetFloatParam(Wrapper, TintAmountName()), 0.5f);
+		});
+
+		It(TEXT("keeps parameters enabled when swapping to an asset that shares some, carrying their values over"), [this]()
+		{
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* CurrentClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName }, { TintAmountName() });
+			UClass* SharingClass = NewReflectedMaterialClass(OtherMaterialPath, { RoughnessName, OtherParamName }, { TintAmountName() });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			UVerseAssetPtr* Previous = NewParamWrapper(Store, CurrentClass, MaterialPath);
+			SetFloatParam(Previous, RoughnessName, 0.25f);
+			SetFloatParam(Previous, TintAmountName(), 0.5f);
+			Store->AssetRef = Previous;
+
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(OtherMaterialPath)));
+			ExpectNoException();
+			UVerseAssetPtr* Wrapper = Store->AssetRef;
+			TestTrue(TEXT("Wrapper is of the incoming asset's reflected class"), Wrapper && Wrapper->GetClass() == SharingClass);
+			TestEqual(TEXT("Wrapper is bound to the incoming asset"), Wrapper ? Wrapper->AssetForEditor.ToString() : FString(), OtherMaterialPath);
+			TestEqual(TEXT("Shared plain parameter is carried over"), GetFloatParam(Wrapper, RoughnessName), 0.25f);
+			TestEqual(TEXT("Shared accessor parameter is carried over"), GetFloatParam(Wrapper, TintAmountName()), 0.5f);
+			TestEqual(TEXT("Parameter only the incoming class has is at its default"), GetFloatParam(Wrapper, OtherParamName), 0.0f);
+		});
+
+		It(TEXT("drops back to the base class when swapping to an asset that shares no parameters"), [this]()
+		{
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* CurrentClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+			NewReflectedMaterialClass(OtherMaterialPath, { UnrelatedParamName });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			Store->AssetRef = NewParamWrapper(Store, CurrentClass, MaterialPath);
+
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(OtherMaterialPath)));
+			ExpectNoException();
+			TestTrue(TEXT("Wrapper is of the base class"), Store->AssetRef && Store->AssetRef->GetClass() == verse::material::StaticClass());
+		});
+
+		It(TEXT("writes a slot parameter to the wrapper the owner holds"), [this]()
+		{
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* ReflectedClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			UVerseAssetPtr* Wrapper = NewParamWrapper(Store, ReflectedClass, MaterialPath);
+			Store->AssetRef = Wrapper;
+
+			UE::VerseAssetsEditor::FVerseAssetSlot Slot;
+			if (!TestTrue(TEXT("Slot found"), UE::VerseAssetsEditor::FindVerseAssetSlot(Store, AssetRefName, Slot)))
+			{
+				return;
+			}
+			TestTrue(TEXT("Write succeeded"), UE::VerseAssetsEditor::SetParamValueFromText(Slot, RoughnessName, TEXT("0.75")));
+			TestTrue(TEXT("Same wrapper instance is kept"), Store->AssetRef == Wrapper);
+			TestEqual(TEXT("Parameter written"), GetFloatParam(Wrapper, RoughnessName), 0.75f);
+		});
+
+		It(TEXT("gives a slot a wrapper of its own before writing a parameter of one it does not own"), [this]()
+		{
+			// Writing through to a prefab template's wrapper would change the parameter for every instance sharing it.
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* ReflectedClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName }, { TintAmountName() });
+
+			UVerseAssetPtr* Shared = NewParamWrapper(GetTransientPackage(), ReflectedClass, MaterialPath);
+			SetFloatParam(Shared, RoughnessName, 0.25f);
+			SetFloatParam(Shared, TintAmountName(), 0.5f);
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			Store->AssetRef = Shared;
+
+			UE::VerseAssetsEditor::FVerseAssetSlot Slot;
+			if (!TestTrue(TEXT("Slot found"), UE::VerseAssetsEditor::FindVerseAssetSlot(Store, AssetRefName, Slot)))
+			{
+				return;
+			}
+			TestTrue(TEXT("Write succeeded"), UE::VerseAssetsEditor::SetParamValueFromText(Slot, RoughnessName, TEXT("0.75")));
+			TestEqual(TEXT("Shared wrapper untouched"), GetFloatParam(Shared, RoughnessName), 0.25f);
+
+			UVerseAssetPtr* Wrapper = Store->AssetRef;
+			TestTrue(TEXT("A new wrapper owned by the store"), Wrapper && Wrapper != Shared && Wrapper->IsIn(Store));
+			TestTrue(TEXT("Reflected class is kept"), Wrapper && Wrapper->GetClass() == ReflectedClass);
+			TestEqual(TEXT("Wrapper is bound to the same asset"), Wrapper ? Wrapper->AssetForEditor.ToString() : FString(), MaterialPath);
+			TestEqual(TEXT("Parameter written to the new wrapper"), GetFloatParam(Wrapper, RoughnessName), 0.75f);
+			TestEqual(TEXT("Other parameter values carried over"), GetFloatParam(Wrapper, TintAmountName()), 0.5f);
+		});
+
+		It(TEXT("changes nothing when a slot parameter's text doesn't import"), [this]()
+		{
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			UClass* ReflectedClass = NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+
+			UVerseAssetPtr* Shared = NewParamWrapper(GetTransientPackage(), ReflectedClass, MaterialPath);
+			SetFloatParam(Shared, RoughnessName, 0.25f);
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			Store->AssetRef = Shared;
+
+			UE::VerseAssetsEditor::FVerseAssetSlot Slot;
+			if (!TestTrue(TEXT("Slot found"), UE::VerseAssetsEditor::FindVerseAssetSlot(Store, AssetRefName, Slot)))
+			{
+				return;
+			}
+			TestFalse(TEXT("Non-numeric text refused"), UE::VerseAssetsEditor::SetParamValueFromText(Slot, RoughnessName, TEXT("not a number")));
+			TestFalse(TEXT("Number with trailing text refused"), UE::VerseAssetsEditor::SetParamValueFromText(Slot, RoughnessName, TEXT("0.5abc")));
+			TestTrue(TEXT("Shared wrapper not replaced"), Store->AssetRef == Shared);
+			TestEqual(TEXT("Parameter unchanged"), GetFloatParam(Shared, RoughnessName), 0.25f);
+		});
+
+		It(TEXT("stays on the base class when swapping from a field without parameters enabled"), [this]()
+		{
+			FScopedAssetReferenceFilter AllowEverything(true);
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			NewReflectedMaterialClass(MaterialPath, { RoughnessName });
+			NewReflectedMaterialClass(OtherMaterialPath, { RoughnessName });
+
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			WriteField(Store, AssetRefName, RefValue(MaterialPath));
+			ExpectNoException();
+
+			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(OtherMaterialPath)));
+			ExpectNoException();
+			TestTrue(TEXT("Wrapper is of the base class"), Store->AssetRef && Store->AssetRef->GetClass() == verse::material::StaticClass());
 		});
 	});
 

@@ -12,11 +12,19 @@
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
+#include "Interfaces/IPluginManager.h"
+#include "IPropertyUtilities.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorClipboard.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
+#include "SolarisLoadCompilerModule.h"
+#include "Styling/AppStyle.h"
 #include "VerseAssetEditorUtils.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
@@ -39,7 +47,7 @@ namespace VerseAssetCustomizationBasePrivate
 	static FAutoConsoleVariableRef CVarShowVerseAssetAccessorParamsInline(
 		TEXT("Verse.UI.ShowVerseAssetAccessorParamsInline"),
 		GShowVerseAssetAccessorParamsInline,
-		TEXT("Show inline rows for getter/setter (accessor) backed verse asset parameters in the editor details panel")
+		TEXT("Show reflected verse asset parameters (getter/setter backed or plain vars) as inline rows, grouped under Material Parameters, in the editor details panel")
 	);
 
 	static bool ShowVerseAssetParamsInline(const TSharedRef<IPropertyHandle>& PropertyHandle)
@@ -67,9 +75,63 @@ namespace VerseAssetCustomizationBasePrivate
 		return false;
 	}
 
+	/**
+	 * True if Handle is a reflected material parameter (see GetMaterialParamPublicName), or a category handle with one
+	 * anywhere beneath it.
+	 */
+	static bool ContainsMaterialParam(const TSharedRef<IPropertyHandle>& Handle)
+	{
+		if (!Handle->IsCategoryHandle())
+		{
+			return !verse::MaterialReflection::GetMaterialParamPublicName(Handle->GetProperty()).IsNone();
+		}
+
+		uint32 NumChildren = 0;
+		Handle->GetNumChildren(NumChildren);
+		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			const TSharedPtr<IPropertyHandle> ChildHandle = Handle->GetChildHandle(ChildIndex);
+			if (ChildHandle && ContainsMaterialParam(ChildHandle.ToSharedRef()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Adds the rows for one child of the asset object's handle, leaving out plain var params, which AddMaterialParamRows
+	 * adds under the Material Parameters group instead.  The object's properties arrive grouped under category handles.
+	 */
+	static void AddChildRowsExceptMaterialParams(const TSharedRef<IPropertyHandle>& Handle, IDetailChildrenBuilder& ChildBuilder)
+	{
+		if (!ContainsMaterialParam(Handle))
+		{
+			// Non-param leaf property, or category with no params (added whole with heading)
+			ChildBuilder.AddProperty(Handle);
+			return;
+		}
+
+		if (Handle->IsCategoryHandle())
+		{
+			// Category with params, recurse into individual children
+			uint32 NumChildren = 0;
+			Handle->GetNumChildren(NumChildren);
+			for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+			{
+				if (const TSharedPtr<IPropertyHandle> ChildHandle = Handle->GetChildHandle(ChildIndex))
+				{
+					AddChildRowsExceptMaterialParams(ChildHandle.ToSharedRef(), ChildBuilder);
+				}
+			}
+		}
+	}
+
 	// Getter/setter reflection generates no FProperty for the public accessor var (its @editable is dropped by codegen); the only FProperty per param
-	// is the non-editable backing var. Synthesize rows for those so the params still inline, labeled with the public name.
-	static void AddAccessorBackedParamRows(const TSharedRef<IPropertyHandle>& PropertyHandle, IDetailChildrenBuilder& ChildBuilder)
+	// is the non-editable backing var. Synthesize rows for those so the params still inline, labeled with the public name.  Plain var reflection
+	// (getters and setters disabled) params are ordinary editable properties, which CustomizeChildren leaves to this function, so both kinds
+	// share the Material Parameters group.
+	static void AddMaterialParamRows(const TSharedRef<IPropertyHandle>& PropertyHandle, IDetailChildrenBuilder& ChildBuilder, const FSimpleDelegate& OnResetParameters)
 	{
 		TArray<void*> RawData;
 		PropertyHandle->AccessRawData(RawData);
@@ -101,33 +163,114 @@ namespace VerseAssetCustomizationBasePrivate
 		IDetailGroup* MaterialGroup = nullptr;
 		const FAddPropertyParams RowParams = FAddPropertyParams().ForceShowProperty();
 
+		// A field implementing an interface member is stored under its interface-qualified name, so two interfaces can
+		// technically declare the same member without colliding.  We fall back to the qualified name for duplicates
+		// (more than one instance of the same name), to make them distinguishable in the UX.
+		//
+		// TODO:  We may eventually want duplicates across interfaces to be a disallowed error condition.  The underlying
+		//        material on the rendering side receives parameter updates by the unqualified name only, so allowing
+		//        duplicates from different interfaces makes it arbitrary and unpredictable which copy wins (basically
+		//        whichever was last set).  Besides a Verse error, the other logical option would be to natively support
+		//        interface qualified parameters on the material side, but that's potentially a larger amount of work,
+		//        and could be confusing to end users, especially considering parameters in material functions.
+		TMap<FName, int32> PublicNameCounts;
+		for (TFieldIterator<FProperty> It(CommonClass); It; ++It)
+		{
+			const FName PublicName = verse::MaterialReflection::GetMaterialParamPublicName(*It);
+			if (!PublicName.IsNone())
+			{
+				++PublicNameCounts.FindOrAdd(PublicName);
+			}
+		}
+
 		for (TFieldIterator<FProperty> It(CommonClass); It; ++It)
 		{
 			const FProperty* Property = *It;
-			if (Property->HasAnyPropertyFlags(CPF_Edit) || Property->IsA<FObjectPropertyBase>())
-			{
-				continue;
-			}
-
-			const FName PublicName = verse::MaterialReflection::GetAccessorStoragePublicName(Property);
+			const FName PublicName = verse::MaterialReflection::GetMaterialParamPublicName(Property);
 			if (PublicName.IsNone())
 			{
 				continue;
 			}
 
+			const int32* PublicNameCount = PublicNameCounts.Find(PublicName);
+			const FName DisplayName = (PublicNameCount && *PublicNameCount > 1)
+				? verse::MaterialReflection::GetMaterialParamQualifiedName(Property)
+				: PublicName;
+
 			if (bUseMaterialGroup && !MaterialGroup)
 			{
 				MaterialGroup = &ChildBuilder.AddGroup("MaterialParameters", LOCTEXT("MaterialParametersCategory", "Material Parameters"), /*bStartExpanded*/ true);
-				MaterialGroup->SetDisplayMode(EDetailGroupDisplayMode::Category);
+
+				// We need to use a customized HeaderRow rather than the simpler SetDisplayMode(EDetailGroupDisplayMode::Category),
+				// as the latter doesn't support adding a reset-to-default widget.
+				MaterialGroup->HeaderRow()
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("MaterialParametersCategory", "Material Parameters"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.ToolTipText(LOCTEXT("MaterialParametersGroupTooltip", "Parameters from this material's Verse type. Resetting removes them all and returns the slot to a plain material reference."))
+					]
+					.OverrideResetToDefault(FResetToDefaultOverride::Create(
+						TAttribute<bool>(true),
+						OnResetParameters,
+						/*bPropagateToChildren*/ false));
 			}
 
 			IDetailPropertyRow* Row = MaterialGroup ? &MaterialGroup->AddExternalObjectProperty(AssetInstances, Property->GetFName(), EPropertyLocation::Default, RowParams)
 													: ChildBuilder.AddExternalObjectProperty(AssetInstances, Property->GetFName(), RowParams);
 			if (Row)
 			{
-				Row->DisplayName(FText::FromName(PublicName));
+				Row->DisplayName(FText::FromName(DisplayName));
 			}
 		}
+	}
+
+	/**
+	 * True if AssetPath lives in a mount that has a Verse path, i.e. content where Verse reflection is expected.
+	 * Designed to exclude /Game/ and /Engine/ materials, which are not expected to ever be Verse-reflected.
+	 */
+	static bool IsInVersePathMount(const FSoftObjectPath& AssetPath)
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(AssetPath.GetLongPackageName());
+		return Plugin.IsValid() && !Plugin->GetVersePath().IsEmpty();
+	}
+
+	/** Name-content widget for the Enable Parameters row, optionally prefixed with a warning icon. */
+	static TSharedRef<SWidget> MakeUnreflectedWrapperLabel(const FText& Label, const FText& ToolTip, bool bShowWarningIcon)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+			.ToolTipText(ToolTip);
+
+		if (bShowWarningIcon)
+		{
+			Row->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.WidthOverride(16.0f)
+					.HeightOverride(16.0f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+				];
+		}
+
+		Row->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(bShowWarningIcon ? 4.0f : 0.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+
+		return Row;
 	}
 
 	static FSoftObjectPath ConvertFilePathToAssetPath(const FString& FilePath)
@@ -217,9 +360,15 @@ namespace VerseAssetCustomizationBasePrivate
 	}
 } // namespace VerseAssetCustomizationBasePrivate
 
+FVerseAssetCustomizationBase::~FVerseAssetCustomizationBase()
+{
+	UnsubscribeFromVerseBuildComplete();
+}
+
 void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	PropertyHandle = InPropertyHandle;
+	PropertyUtils = CustomizationUtils.GetPropertyUtilities();
 	AssetPropertyHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor), true);
 
 	bHasCachedClipboardResult = false;
@@ -246,6 +395,7 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 
 	// One representative verse asset class per native asset class, consulted by the picker filter below.
 	// Verse types sharing a native class must implement identical IsAssetDataSupported checks (e.g. sound and sound_wave), since the representative is order-dependent.
+	// Purely for filtering: on commit, the wrapper class comes from FindUnreflectedVerseAssetClass, which doesn't need a path lookup map.
 	TSet<TObjectKey<const UClass>> NativeAssetClasses;
 	NativeAssetClasses.Reserve(VerseAssetClasses.Num());
 	TArray<TObjectKey<const UClass>> FilterVerseAssetClasses;
@@ -258,7 +408,6 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 			FilterVerseAssetClasses.Add(VerseAssetClass);
 		}
 	}
-	AssetPathToVerseClassMap = UE::VerseAssetsEditor::MakeAssetPathToVerseClassMap(VerseAssetClasses);
 
 	for (int32 Index = 0; Index < RawData.Num(); Index++)
 	{
@@ -322,44 +471,85 @@ void FVerseAssetCustomizationBase::OnAssetPicked(const FAssetData& AssetData) co
 		return;
 	}
 
-	TryApplyAsset(AssetData, LOCTEXT("SetAssetTransaction", "Edit asset"));
+	TryApplyAsset(AssetData, LOCTEXT("SetAssetTransaction", "Edit asset"), EParameterCarryOver::PreserveMatching);
 }
 
-bool FVerseAssetCustomizationBase::TryApplyAsset(const FAssetData& AssetData, const FText& TransactionText) const
+bool FVerseAssetCustomizationBase::TryApplyAsset(const FAssetData& AssetData, const FText& TransactionText, EParameterCarryOver CarryOver) const
 {
 	if (!PropertyHandle->IsValidHandle())
 	{
 		return false;
 	}
 
-	if (const UClass* VerseAssetPtrClass = UE::VerseAssetsEditor::FindVerseAssetClass(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap))
+	/**
+	* A slot that already has parameters enabled keeps them when the incoming material shares any, so swapping one
+	* material for another that implements the same interface does not silently discard values already set up.
+	* Other cases (no matching parameters, mixed selection) fall back to the plain base Verse class wrapper.
+	*/
+	const UClass* CurrentClass = nullptr;
+	if (CarryOver == EParameterCarryOver::PreserveMatching)
 	{
-		FScopedTransaction Transaction(TransactionText);
-		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData);
-		return true;
+		// The out class may be partially filled on failure (e.g. a mixed selection), so it's only trusted on success.
+		FSoftObjectPath CurrentAssetPath;
+		if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass))
+		{
+			CurrentClass = nullptr;
+		}
 	}
 
-	return false;
+	bool bCopyMatchingParams = false;
+	const UClass* VerseAssetPtrClass = UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(
+		CurrentClass, VerseAssetBaseClasses, AssetData, bCopyMatchingParams);
+	if (VerseAssetPtrClass == nullptr)
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(TransactionText);
+	SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData, bCopyMatchingParams);
+	return true;
 }
 
 void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
 	const TSharedRef<IPropertyHandle>& InPropertyHandle,
 	const UClass* VerseAssetPtrClass,
-	const FAssetData& AssetData) const
+	const FAssetData& AssetData,
+	bool bCopyMatchingParams) const
 {
 	TArray<UObject*> Outers;
 	InPropertyHandle->GetOuterObjects(Outers);
 
+	// The wrappers being replaced, index-aligned with Outers because both are per-selected-object.
+	TArray<void*> PreviousRawData;
+	if (bCopyMatchingParams)
+	{
+		InPropertyHandle->AccessRawData(PreviousRawData);
+	}
+	const bool bHasPrevious = bCopyMatchingParams && PreviousRawData.Num() == Outers.Num();
+
 	TArray<FString> PerObjectValues;
 	PerObjectValues.Reserve(Outers.Num());
 
-	for (UObject* OuterObject : Outers)
+	for (int32 OuterIndex = 0; OuterIndex < Outers.Num(); ++OuterIndex)
 	{
+		UObject* OuterObject = Outers[OuterIndex];
+
 		// If we are operating on an IDO, fetch the actual instance to use as outer for the verse asset.
 		UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
 		Outer = Outer ? Outer : OuterObject;
 
-		const UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData);
+		UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData);
+
+		if (bHasPrevious)
+		{
+			verse::asset** PreviousAssetPtr = static_cast<verse::asset**>(PreviousRawData[OuterIndex]);
+			const verse::asset* PreviousAsset = PreviousAssetPtr ? *PreviousAssetPtr : nullptr;
+			if (PreviousAsset)
+			{
+				UE::VerseAssetsEditor::CopyMatchingParams(PreviousAsset, Asset);
+			}
+		}
+
 		PerObjectValues.Push(Asset->GetPathName());
 	}
 
@@ -388,7 +578,7 @@ void FVerseAssetCustomizationBase::OnPaste() const
 		return;
 	}
 
-	TryApplyAsset(AssetData, NSLOCTEXT("UnrealEd", "PasteProperty", "Paste Property"));
+	TryApplyAsset(AssetData, NSLOCTEXT("UnrealEd", "PasteProperty", "Paste Property"), EParameterCarryOver::PreserveMatching);
 }
 
 bool FVerseAssetCustomizationBase::OnCanPaste() const
@@ -414,7 +604,7 @@ bool FVerseAssetCustomizationBase::TryResolveClipboardAsset(FAssetData& OutAsset
 		FAssetData AssetData;
 		bCachedClipboardCanPaste =
 			VerseAssetCustomizationBasePrivate::TryExtractAssetData(ClipText, AssetData)
-			&& UE::VerseAssetsEditor::FindVerseAssetClass(AssetData, VerseAssetBaseClasses, AssetPathToVerseClassMap);
+			&& UE::VerseAssetsEditor::FindUnreflectedVerseAssetClass(AssetData, VerseAssetBaseClasses);
 
 		CachedClipboardAssetData = MoveTemp(AssetData);
 		CachedClipboardText = MoveTemp(ClipText);
@@ -447,13 +637,219 @@ void FVerseAssetCustomizationBase::CustomizeChildren(TSharedRef<IPropertyHandle>
 	for (uint32 ChildIndex = 0; ChildIndex < SubNumChildren; ++ChildIndex)
 	{
 		TSharedPtr<IPropertyHandle> ChildHandle = SubAssetPropertyHandle->GetChildHandle(ChildIndex);
-		IDetailPropertyRow& PropertyRow = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+
+		// Plain var params get their row from AddMaterialParamRows instead, under the Material Parameters group.
+		if (VerseAssetCustomizationBasePrivate::GShowVerseAssetAccessorParamsInline)
+		{
+			VerseAssetCustomizationBasePrivate::AddChildRowsExceptMaterialParams(ChildHandle.ToSharedRef(), ChildBuilder);
+		}
+		else
+		{
+			ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+		}
 	}
 
 	if (VerseAssetCustomizationBasePrivate::GShowVerseAssetAccessorParamsInline)
 	{
-		VerseAssetCustomizationBasePrivate::AddAccessorBackedParamRows(InPropertyHandle, ChildBuilder);
+		VerseAssetCustomizationBasePrivate::AddMaterialParamRows(InPropertyHandle, ChildBuilder,
+			FSimpleDelegate::CreateSP(this, &FVerseAssetCustomizationBase::OnResetParametersClicked));
 	}
+
+	// A disabled Enable Parameters row is waiting on a Verse compile to generate the material's reflected class.  Need to refresh UX on compile.
+	if (AddBaseClassWrapperRow(InPropertyHandle, ChildBuilder))
+	{
+		if (!VerseBuildCompleteHandle.IsValid() && ISolarisLoadCompilerModule::IsLoaded())
+		{
+			VerseBuildCompleteHandle = ISolarisLoadCompilerModule::Get().OnBuildComplete().AddSP(this, &FVerseAssetCustomizationBase::OnVerseBuildComplete);
+		}
+	}
+	else
+	{
+		UnsubscribeFromVerseBuildComplete();
+	}
+}
+
+bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& OutAssetPath, const UClass*& OutWrapperClass) const
+{
+	OutAssetPath.Reset();
+	OutWrapperClass = nullptr;
+
+	if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+	{
+		return false;
+	}
+
+	TArray<void*> RawData;
+	PropertyHandle->AccessRawData(RawData);
+	if (RawData.IsEmpty())
+	{
+		return false;
+	}
+
+	// Only report state when the whole selection agrees; a single row cannot describe a mixed selection honestly.
+	// TODO:  Do we actually want to support mixed selections?  Could be added later...
+	for (void* Data : RawData)
+	{
+		verse::asset** AssetPtrRawData = static_cast<verse::asset**>(Data);
+		// Non-const because GetSoftObjectPtr mutates: see below.
+		verse::asset* Asset = AssetPtrRawData ? *AssetPtrRawData : nullptr;
+		if (Asset == nullptr)
+		{
+			return false;
+		}
+
+		/**
+		* GetSoftObjectPtr rather than the raw GetAssetPath: it runs UpdateSoftObjectPtr first, which back-fills an
+		* empty AssetPathName from AssetForEditor if necessary.
+		*/
+		const FSoftObjectPath AssetPath = Asset->GetSoftObjectPtr().ToSoftObjectPath();
+		if (OutWrapperClass == nullptr)
+		{
+			OutWrapperClass = Asset->GetClass();
+			OutAssetPath = AssetPath;
+		}
+		else if (OutWrapperClass != Asset->GetClass() || OutAssetPath != AssetPath)
+		{
+			return false;
+		}
+	}
+
+	// Only material slots carry reflected parameters.  Textures (the other class served by this customization) reflect none.
+	return !OutAssetPath.IsNull() && OutWrapperClass != nullptr && OutWrapperClass->IsChildOf<verse::material>();
+}
+
+bool FVerseAssetCustomizationBase::AddBaseClassWrapperRow(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& ChildBuilder) const
+{
+	using namespace VerseAssetCustomizationBasePrivate;
+
+	FSoftObjectPath CurrentAssetPath;
+	const UClass* CurrentClass = nullptr;
+	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass))
+	{
+		return false;
+	}
+
+	UClass* ReflectedClass = UE::VerseAssetsEditor::FindReflectedVerseAssetClass(VerseAssetBaseClasses, CurrentAssetPath);
+
+	// Nothing to offer once the slot is already on its reflected class, or when that class carries no parameters
+	if (ReflectedClass == CurrentClass || (ReflectedClass != nullptr && !verse::MaterialReflection::VerseAssetClassHasEditableParams(ReflectedClass)))
+	{
+		return false;
+	}
+
+	// A material with no reflected class available displays a warning icon, indicating it needs a Verse compile first.  Restricted to mounts with
+	// a Verse path: most /Game/ and /Engine/ materials will never be reflected, so annotating those would just cause needless noise in the UX.
+	const bool bHasReflectedClass = ReflectedClass != nullptr;
+	if (!bHasReflectedClass && !IsInVersePathMount(CurrentAssetPath))
+	{
+		return false;
+	}
+
+	const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(CurrentAssetPath);
+	if (!AssetData.IsValid())
+	{
+		return false;
+	}
+
+	const FText RowToolTip = bHasReflectedClass
+		? LOCTEXT("EnableParametersTooltip", "Upgrade this slot to dynamic, enabling editing of its parameters.")
+		: LOCTEXT("CannotEnableParametersTooltip", "Verse needs to be compiled before parameters can be enabled for this slot.");
+
+	ChildBuilder.AddCustomRow(LOCTEXT("EnableMaterialParametersFilter", "Enable Material Parameters"))
+		.NameContent()
+		[
+			MakeUnreflectedWrapperLabel(LOCTEXT("EnableParametersLabel", "Material Parameters"), RowToolTip, /*bShowWarningIcon*/ !bHasReflectedClass)
+		]
+		.ValueContent()
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("EnableMaterialParameters", "Enable Parameters"))
+			.ToolTipText(RowToolTip)
+			.IsEnabled(bHasReflectedClass)
+			.OnClicked(FOnClicked::CreateSP(this, &FVerseAssetCustomizationBase::OnUpgradeWrapperClicked, AssetData, TWeakObjectPtr<UClass>(ReflectedClass)))
+		];
+
+	return !bHasReflectedClass;
+}
+
+void FVerseAssetCustomizationBase::OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+	// One-shot: the rebuild runs CustomizeChildren again, which re-subscribes if the class is still missing (e.g. the compile failed).
+	UnsubscribeFromVerseBuildComplete();
+
+	if (const TSharedPtr<IPropertyUtilities> Utils = PropertyUtils.Pin())
+	{
+		Utils->RequestForceRefresh();
+	}
+}
+
+void FVerseAssetCustomizationBase::UnsubscribeFromVerseBuildComplete()
+{
+	if (VerseBuildCompleteHandle.IsValid())
+	{
+		if (ISolarisLoadCompilerModule::IsLoaded())
+		{
+			ISolarisLoadCompilerModule::Get().OnBuildComplete().Remove(VerseBuildCompleteHandle);
+		}
+		VerseBuildCompleteHandle.Reset();
+	}
+}
+
+void FVerseAssetCustomizationBase::OnResetParametersClicked() const
+{
+	if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	FSoftObjectPath CurrentAssetPath;
+	const UClass* CurrentClass = nullptr;
+	if (!TryGetUniformWrapperState(CurrentAssetPath, CurrentClass))
+	{
+		return;
+	}
+
+	const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(CurrentAssetPath);
+	if (!AssetData.IsValid())
+	{
+		return;
+	}
+
+	// Reassigning the same asset rebuilds the wrapper, and FindUnreflectedVerseAssetClass picks the base verse class wherever
+	// the property accepts it, so this implicitly drops the reflected class, and its parameters.  A property that can only
+	// hold the reflected class (e.g. interface-typed) keeps it, and this just resets its parameters to their defaults.
+	TryApplyAsset(AssetData, LOCTEXT("ResetParametersTransaction", "Reset material parameters"), EParameterCarryOver::Drop);
+
+	if (const TSharedPtr<IPropertyUtilities> Utils = PropertyUtils.Pin())
+	{
+		Utils->RequestForceRefresh();
+	}
+}
+
+FReply FVerseAssetCustomizationBase::OnUpgradeWrapperClicked(FAssetData AssetData, TWeakObjectPtr<UClass> ReflectedClass) const
+{
+	// Weak, because a Verse recompile between building this row and clicking it would reinstance the class out from
+	// under the payload.
+	UClass* ResolvedClass = ReflectedClass.Get();
+	if (ResolvedClass == nullptr || !PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+	{
+		return FReply::Handled();
+	}
+
+	// This is the one place that deliberately builds a wrapper of the reflected class rather than the base type, so it
+	// goes straight to SetValueAsNewVerseAsset instead of through FindUnreflectedVerseAssetClass.
+	{
+		FScopedTransaction Transaction(LOCTEXT("UpgradeWrapperTransaction", "Enable material parameters"));
+		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), ResolvedClass, AssetData, /*bCopyMatchingParams*/ false);
+	}
+
+	if (const TSharedPtr<IPropertyUtilities> Utils = PropertyUtils.Pin())
+	{
+		// The parameter rows are built from the wrapper's class, so they only exist after a rebuild
+		Utils->RequestForceRefresh();
+	}
+
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

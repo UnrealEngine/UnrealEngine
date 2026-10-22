@@ -144,9 +144,31 @@ namespace UE::VerseAssetReferenceConverter::Private
 				*TargetPath.ToString(), *Target->GetClass()->GetName(), *FieldName, *AcceptedClass->GetName()));
 		}
 
-		// Changing the asset path alone would keep the previous asset's Verse class and parameters.
+		// Changing the asset path alone would keep the previous asset's Verse class and parameters.  As with the picker, though,
+		// assigning an asset doesn't opt the field into the asset's reflected class: that forces a MID per slot, so it's left to
+		// the details panel's Enable Parameters button.  Writing back the asset a field already holds keeps whatever class it
+		// has, so parameters enabled on it survive.
 		const FAssetData TargetData(Target);
-		const UClass* WrapperClass = UE::VerseAssetsEditor::FindVerseAssetClass(TargetData, ObjectProperty->PropertyClass);
+		const bool bReplacesExistingAsset = Existing && Existing->AssetForEditor.ToSoftObjectPath() != TargetData.GetSoftObjectPath();
+		const bool bKeepsExistingClass = Existing && !bReplacesExistingAsset && Existing->IsA(ObjectProperty->PropertyClass);
+
+		// A kept class only reaches NewVerseAsset when Existing belongs to another outer, such as a prefab template's
+		// wrapper, so the new wrapper takes its parameter values along with its class.
+		bool bCopyMatchingParams = bKeepsExistingClass;
+
+		// Also as with the picker, a field that has parameters enabled keeps them when the incoming asset shares any, so
+		// swapping one material for another that implements the same interface doesn't discard values already set up.
+		const UClass* WrapperClass = nullptr;
+		if (bKeepsExistingClass)
+		{
+			WrapperClass = Existing->GetClass();
+		}
+		else
+		{
+			const TArray<TObjectKey<UClass>> BaseClasses = { UE::VerseAssetsEditor::GetVerseAssetBaseClass(ObjectProperty->PropertyClass) };
+			WrapperClass = UE::VerseAssetsEditor::ChooseWrapperClassForAssignment(
+				bReplacesExistingAsset ? Existing->GetClass() : nullptr, BaseClasses, TargetData, bCopyMatchingParams);
+		}
 		WrapperClass = WrapperClass ? WrapperClass : ObjectProperty->PropertyClass.Get();
 		if (WrapperClass->HasAnyClassFlags(CLASS_Abstract))
 		{
@@ -182,6 +204,10 @@ namespace UE::VerseAssetReferenceConverter::Private
 		// so a collided override is dropped once the template's namesake is replaced by a wrapper of another Verse class.
 		// The picker is exposed the same way: UE-402610.
 		OutNewWrapper = UE::VerseAssetsEditor::NewVerseAsset(Outer, WrapperClass, TargetData);
+		if (bCopyMatchingParams)
+		{
+			UE::VerseAssetsEditor::CopyMatchingParams(Existing, OutNewWrapper);
+		}
 		return true;
 	}
 }

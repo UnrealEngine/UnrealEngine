@@ -134,7 +134,8 @@ namespace MaterialReflection
 	// 1: unsupported texture types omitted.
 	// 2: colors of content uploaded at 44.00 or later keep the material's alpha.
 	// 3: a child also omits unsupported texture parameters that the Verse base class at the top of its chain omits.
-	static uint32 kMaterialReflectionVersion = 3;
+	// 4: VCE material instances now follow the same logic as auto-reflection, only emitting parameters marked override, and inheriting the rest.
+	static uint32 kMaterialReflectionVersion = 4;
 	 
 	static UObject* GetTextureValueIfUnsupported(const FMaterialParameterValue& ParameterValue)
 	{
@@ -763,8 +764,79 @@ namespace MaterialReflection
 				};
 
 			// Get the reflection fields
+			const int32 FirstFieldIndex = Output.ParametersFound.Num();
 			VerseReflectionData->GetReflectionProperties(Output, AssetResolver);
 
+#if WITH_EDITORONLY_DATA
+			/**
+			* Mirroring the auto-reflection branch, a child declares the fields whose material parameter it overrides,
+			* with the overridden value, and inherits the rest.
+			*/
+			if (bIsValidChild)
+			{
+				const FGatheredParameters Gathered = GatherEmittedParameters(Material, /*bAllowInheritedValueFallback*/ false, nullptr);
+
+				// The first overridden association of each name, matching which one ParametersFound would hold for layered materials.
+				TMap<FName, const FMaterialParameterMetadata*> OverriddenParameters;
+				for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& ParamInfo : Gathered.Considered)
+				{
+					if (ParamInfo.Value.bOverride)
+					{
+						OverriddenParameters.FindOrAdd(ParamInfo.Key.Name, &ParamInfo.Value);
+					}
+				}
+
+				TMap<FName, const FEmittedParameter*> EmittedByName;
+				for (const FEmittedParameter& Entry : Gathered.Emitted)
+				{
+					EmittedByName.Add(Entry.Info.Name, &Entry);
+				}
+
+				for (int32 FieldIndex = FirstFieldIndex; FieldIndex < Output.ParametersFound.Num(); ++FieldIndex)
+				{
+					FVerseProperty& Property = Output.ParametersFound[FieldIndex];
+					Property.bIsOverride = true;
+
+					// The generated setter pushes to the parameter named after the field, see SourcePropertyName in VersePropertyReflection.
+					const FName ParameterName(FULangConversionUtils::ULangStrToFString(Property.SourcePropertyName.Get(Property.Name)));
+					const FMaterialParameterMetadata* const* Overridden = OverriddenParameters.Find(ParameterName);
+					if (Overridden == nullptr)
+					{
+						InheritedParameterEntries.Emplace(FieldIndex, ParameterName);
+						continue;
+					}
+
+					const FEmittedParameter* const* Emitted = EmittedByName.Find(ParameterName);
+					if (Emitted && (*Emitted)->Property.Type == Property.Type)
+					{
+						Property.Value = (*Emitted)->Property.Value;
+						continue;
+					}
+
+					// Auto-reflection only emits vector parameters as color, but the Verse class editor can also declare one as
+					// color_alpha, which keeps the alpha, so the value is built from the parameter itself.
+					static const uLang::CUTF8String ColorAlphaType("(/Verse.org/Colors:)color_alpha");
+					const FMaterialParameterValue& OverriddenValue = (*Overridden)->Value;
+					if (Property.Type == ColorAlphaType && OverriddenValue.Type == EMaterialParameterType::Vector)
+					{
+						const verse::color_alpha VerseColorAlpha = verse::Colors::ToColorAlpha(OverriddenValue.AsLinearColor());
+						Property.Value = uLang::CUTF8String("%s{Color:=(/Verse.org/Colors:)color{R:=%f, G:=%f, B:=%f}, A:=%f}",
+							*ColorAlphaType, VerseColorAlpha.Color.R, VerseColorAlpha.Color.G, VerseColorAlpha.Color.B, VerseColorAlpha.A);
+						continue;
+					}
+
+					// Overridden, but the value doesn't convert to the field's type (a type mismatch, or a null texture), so
+					// the parent's value is inherited.
+					Output.DigestNotes.AppendFormat(
+						"\n%s<#> Field (%s) for (%s) is overridden by the material instance, but the parameter value doesn't convert to the field's type (%s), so the parent's value is used\n",
+						*Input.Indent,
+						*Property.Name,
+						*FULangConversionUtils::FStringToULangStr(Material->GetName()),
+						*Property.Type);
+					InheritedParameterEntries.Emplace(FieldIndex, ParameterName);
+				}
+			}
+#else
 			// Set as override if we are a child
 			if (bIsValidChild)
 			{
@@ -773,6 +845,7 @@ namespace MaterialReflection
 					Property.bIsOverride = true;
 				}
 			}
+#endif
 		}
 		else
 		{
@@ -1006,8 +1079,14 @@ namespace MaterialReflection
 			DuplicateNameCheck.Add(ParameterName);
 		}
 
-		//If the name isn't a duplicate, double check it also is a compatible property name.
-		if (!IsCompatibleNameIdentifier(Input.ReservedWords, ParameterName.ToString()))
+		/**
+		* If the name isn't a duplicate, double check it also is a compatible property name.  Names starting with "_L_2f" are valid
+		* identifiers, but are indistinguishable from mangled qualified names (see GetAccessorStorageVerseName), so reject those too.
+		* TODO:  Fields hand-written in VCE aren't validated here, so could still collide, need validation elsewhere...
+		*/
+		const FString ParameterNameString = ParameterName.ToString();
+		if (!IsCompatibleNameIdentifier(Input.ReservedWords, ParameterNameString)
+			|| ParameterNameString.StartsWith(TEXT("_L_2f"), ESearchCase::CaseSensitive))
 		{
 			if (Output)
 			{
@@ -1072,21 +1151,104 @@ namespace MaterialReflection
 	}
 
 #endif //WITH_VERSE_COMPILER
-	FName GetAccessorStoragePublicName(const FProperty* Property)
+	/**
+	* The Verse name of a getter/setter backing store, with any interface qualifier intact, or empty if Property isn't one.
+	* Generated storage vars are "<mangled public name>__Internal", and UEPropToVerseName only strips the "__verse_0x<CRC>_"
+	* adornment.  For a field that implements an interface member, what remains is the encoded interface-qualified name, e.g.
+	*
+	*   _L_2fsome_2ecom_2fModule_2fmy__interface_N_RMyField
+	*
+	* which decodes to "(/some.com/Module/my_interface:)MyField".  An encoded full qualified path thus always begins with
+	* "_L_2f", the encoding of "(/".  Any other name must not be decoded:  
+	*/
+	static FString GetAccessorStorageVerseName(const FProperty* Property)
 	{
-		// Generated storage vars are "<mangled public name>__Internal"
 		FString InternalName = Property->GetName();
 		if (InternalName.RemoveFromEnd(TEXT("__Internal"), ESearchCase::CaseSensitive))
 		{
 			bool bWasMangled = false;
-			const FString PublicName = Verse::Names::UEPropToVerseName(InternalName, &bWasMangled);
+			FString PublicName = Verse::Names::UEPropToVerseName(InternalName, &bWasMangled);
 			if (bWasMangled)
 			{
-				return FName(PublicName);
+				return PublicName.StartsWith(TEXT("_L_2f"), ESearchCase::CaseSensitive) ? Verse::Names::Private::DecodeName(PublicName) : MoveTemp(PublicName);
 			}
 		}
 
-		return NAME_None;
+		return FString();
+	}
+
+	FName GetAccessorStoragePublicName(const FProperty* Property)
+	{
+		/**
+		* Dropping the qualifier produces the member name as authored.  Note that if multiple interfaces declare the same
+		* parameter name, the short name returned here is ambiguous, and GetAccessorStorageQualifiedName can be used to
+		* display the qualified name instead.
+		*/
+		const FString VerseName = GetAccessorStorageVerseName(Property);
+		return VerseName.IsEmpty() ? NAME_None : FName(Verse::Names::RemoveQualifier(VerseName));
+	}
+
+	FName GetAccessorStorageQualifiedName(const FProperty* Property)
+	{
+		const FString VerseName = GetAccessorStorageVerseName(Property);
+		return VerseName.IsEmpty() ? NAME_None : FName(VerseName);
+	}
+
+	FName GetMaterialParamPublicName(const FProperty* Property)
+	{
+		// Texture parameters are object properties, which have no inline row.
+		if (Property == nullptr || Property->IsA<FObjectPropertyBase>())
+		{
+			return NAME_None;
+		}
+
+		// Only fields declared on a reflected material class are parameters.  Properties declared further up (verse::material
+		// and its bases, e.g. AssetForEditor) aren't, and neither are fields of any other Verse asset class.
+		const UClass* OwnerClass = Property->GetOwnerUObject() ? Property->GetOwnerClass() : nullptr;
+		if (OwnerClass == nullptr || OwnerClass == verse::material::StaticClass() || !OwnerClass->IsChildOf<verse::material>())
+		{
+			return NAME_None;
+		}
+
+		// Getter/setter reflection:  the accessor's backing store, which is not editable.
+		if (!Property->HasAnyPropertyFlags(CPF_Edit))
+		{
+			return GetAccessorStoragePublicName(Property);
+		}
+
+		// Plain var reflection:  an @editable var.
+		return Verse::Names::UEPropToVerseFName(Property->GetFName());
+	}
+
+	FName GetMaterialParamQualifiedName(const FProperty* Property)
+	{
+		const FName PublicName = GetMaterialParamPublicName(Property);
+		if (PublicName.IsNone())
+		{
+			return NAME_None;
+		}
+
+		// Only interface parameters carry a qualifier, and those always use accessors.
+		const FName QualifiedName = !Property->HasAnyPropertyFlags(CPF_Edit) ? GetAccessorStorageQualifiedName(Property) : NAME_None;
+		return QualifiedName.IsNone() ? PublicName : QualifiedName;
+	}
+
+	bool VerseAssetClassHasEditableParams(const UClass* VerseAssetClass)
+	{
+		if (VerseAssetClass == nullptr)
+		{
+			return false;
+		}
+
+		for (TFieldIterator<FProperty> It(VerseAssetClass); It; ++It)
+		{
+			if (!GetMaterialParamPublicName(*It).IsNone())
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// Getter/setter reflected classes store the value in the backing property; the material parameter is named after the public var

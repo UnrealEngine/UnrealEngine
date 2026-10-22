@@ -9,6 +9,7 @@
 #include "Assets/VersePropertyReflection.h"
 
 class UMaterialInstanceDynamic;
+class UClass;
 class FProperty;
 struct FMaterialParameterValue;
 
@@ -54,6 +55,28 @@ namespace MaterialReflection
 
 	/** If Property is a getter/setter reflection backing store, returns the unmangled public var name, otherwise NAME_None. */
 	VERSEASSETS_API FName GetAccessorStoragePublicName(const FProperty* Property);
+
+	/** Like GetAccessorStoragePublicName, but retains the "(/path/to/interface:)" qualifier on interface-sourced fields. */
+	VERSEASSETS_API FName GetAccessorStorageQualifiedName(const FProperty* Property);
+
+	/**
+	 * If Property holds a reflected material parameter, returns its displayed (unqualified) name, otherwise NAME_None.
+	 * Covers both reflection modes (see Valkyrie.Materials.EnableGetterSetterPropertyReflection):  the non-editable
+	 * accessor backing store, and the plain @editable var, which is what parameters reflect as with getters and setters
+	 * disabled.  Either way, only properties declared on a reflected verse::material subclass qualify.  Interface
+	 * parameters always use accessors.
+	 */
+	VERSEASSETS_API FName GetMaterialParamPublicName(const FProperty* Property);
+
+	/** Like GetMaterialParamPublicName, but retains the interface qualifier on interface-sourced (accessor) parameters. */
+	VERSEASSETS_API FName GetMaterialParamQualifiedName(const FProperty* Property);
+
+	/**
+	 * True if VerseAssetClass carries at least one reflected parameter (see GetMaterialParamPublicName), indicating a UX
+	 * wrapper of this class would show inline parameter rows.  Currently only material classes reflect @editable
+	 * parameters in practice.
+	 */
+	VERSEASSETS_API bool VerseAssetClassHasEditableParams(const UClass* VerseAssetClass);
 
 	void SetMaterialParametersFromVerseMaterial(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial);
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property);

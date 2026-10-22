@@ -36,6 +36,7 @@ public class VerseAssetsEditor : ModuleRules
 				"Solaris",
 				"SolarisBridge",
 				"SolarisEditor",
+				"SolarisLoadCompiler",
 				"ToolMenus",
 				"ToolWidgets",
 				"uLangCore",

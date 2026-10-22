@@ -3,12 +3,9 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
-#include "UObject/ObjectKey.h"
 
 class FModifierStackEntryCustomization : public IPropertyTypeCustomization
 {
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-
-	TMap<FString, TObjectKey<UClass>> AssetPathToVerseClassMap;
 };

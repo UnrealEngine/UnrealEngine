@@ -3,15 +3,95 @@
 #include "VerseAssetEditorUtils.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/VerseMaterialReflection.h"
+#include "Colors/VerseColor.h"
+#include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 #include "UObject/Class.h"
+#include "UObject/UnrealType.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/PropertyAccessUtil.h"
+#include "UObject/PropertyBagRepository.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
 #include "VerseString.h"
+#include "VerseVM/VVMNames.h"
+
+#define LOCTEXT_NAMESPACE "VerseAssetEditorUtils"
 
 namespace UE::VerseAssetsEditor
 {
+	namespace Private
+	{
+		/**
+		 * The asset a Verse asset class is bound to, read from its class default object.  A reflected class includes
+		 * an asset path, while a base class such as verse::material or verse::texture has none, which is how
+		 * FindUnreflectedVerseAssetClass recognizes an unreflected class.
+		 *
+		 * Falls back to MaterialPath if AssetPathName on the verse::asset is missing.  AssetPathName is initialized in a
+		 * deferred Tick, so a CDO observed before that Tick only has MaterialPath set, which is always the case straight
+		 * after the Verse compile that first generates the class.
+		 */
+		static FSoftObjectPath GetBoundAssetPath(const verse::asset& ClassDefaultObject)
+		{
+			const FName AssetPath = ClassDefaultObject.GetAssetPath();
+			if (!AssetPath.IsNone())
+			{
+				return FSoftObjectPath(AssetPath.ToString());
+			}
+
+			if (const verse::material* MaterialDefaultObject = Cast<verse::material>(&ClassDefaultObject))
+			{
+				const FString MaterialPath = VerseStringToFString(MaterialDefaultObject->MaterialPath.Get());
+				if (!MaterialPath.IsEmpty())
+				{
+					return FSoftObjectPath(MaterialPath);
+				}
+			}
+
+			return FSoftObjectPath();
+		}
+
+		/**
+		 * A reflected class's parameters keyed by the unqualified name.  Matching on that rather than on the mangled FName
+		 * generated for interfaces, as the same interface member on two different materials can carry a different CRC.  Or
+		 * the user may be swapping between materials with the same named parameters where one is from an interface, and
+		 * the other is not, and we'd like that to work too.
+		 *
+		 * Duplicate parameter names across interfaces are ambiguous, and dropped rather than guessed at.
+		 */
+		static TMap<FName, const FProperty*> GatherParamsByPublicName(const UClass* Class)
+		{
+			TMap<FName, const FProperty*> ByName;
+			TSet<FName> AmbiguousNames;
+			for (TFieldIterator<FProperty> It(Class); It; ++It)
+			{
+				const FProperty* Property = *It;
+
+				// Same filter as used in AddMaterialParamRows and VerseAssetClassHasEditableParams.
+				const FName PublicName = verse::MaterialReflection::GetMaterialParamPublicName(Property);
+				if (PublicName.IsNone() || AmbiguousNames.Contains(PublicName))
+				{
+					continue;
+				}
+
+				if (ByName.Contains(PublicName))
+				{
+					AmbiguousNames.Add(PublicName);
+					ByName.Remove(PublicName);
+					continue;
+				}
+
+				ByName.Add(PublicName, Property);
+			}
+
+			return ByName;
+		}
+	}
+
 	UClass* GetVerseAssetBaseClass(UClass* DeclaredClass)
 	{
 		return verse::asset::StaticClass()->IsChildOf(DeclaredClass) ? verse::asset::StaticClass() : DeclaredClass;
@@ -87,6 +167,83 @@ namespace UE::VerseAssetsEditor
 		return FindVerseAssetClass(AssetData, BaseClasses, MakeAssetPathToVerseClassMap(AllClasses));
 	}
 
+	UClass* FindReflectedVerseAssetClass(const UClass* BaseVerseAssetClass, const FSoftObjectPath& AssetPath)
+	{
+		if (BaseVerseAssetClass == nullptr || AssetPath.IsNull())
+		{
+			return nullptr;
+		}
+
+		// The base itself is a candidate too, for a property typed as one specific asset's class
+		TArray<UClass*> CandidateClasses;
+		GetDerivedClasses(BaseVerseAssetClass, CandidateClasses);
+		CandidateClasses.Add(const_cast<UClass*>(BaseVerseAssetClass));
+
+		for (UClass* CandidateClass : CandidateClasses)
+		{
+			// Abstract and superseded classes are never what a wrapper should be built from
+			if (CandidateClass->HasAnyClassFlags(CLASS_Abstract | CLASS_NewerVersionExists))
+			{
+				continue;
+			}
+
+			const verse::asset* CandidateCDO = Cast<verse::asset>(CandidateClass->GetDefaultObject(/*bCreateIfNeeded*/ false));
+			if (CandidateCDO == nullptr)
+			{
+				continue;
+			}
+
+			// Compare as paths rather than strings, as the two routes in GetBoundAssetPath are not guaranteed to be
+			// spelled identically
+			if (Private::GetBoundAssetPath(*CandidateCDO) == AssetPath)
+			{
+				return CandidateClass;
+			}
+		}
+
+		return nullptr;
+	}
+
+	UClass* FindReflectedVerseAssetClass(TConstArrayView<TObjectKey<UClass>> BaseClasses, const FSoftObjectPath& AssetPath)
+	{
+		for (const TObjectKey<UClass>& ClassKey : BaseClasses)
+		{
+			if (UClass* ReflectedClass = FindReflectedVerseAssetClass(ClassKey.ResolveObjectPtr(), AssetPath))
+			{
+				return ReflectedClass;
+			}
+		}
+
+		return nullptr;
+	}
+
+	UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, TConstArrayView<TObjectKey<UClass>> BaseClasses)
+	{
+		for (const TObjectKey<UClass>& ClassKey : BaseClasses)
+		{
+			UClass* VerseAssetBaseClass = ClassKey.ResolveObjectPtr();
+			if (VerseAssetBaseClass == nullptr)
+			{
+				continue;
+			}
+
+			const verse::asset* BaseCDO = VerseAssetBaseClass->GetDefaultObject<verse::asset>();
+			if (BaseCDO->IsAssetDataSupported(AssetData) && Private::GetBoundAssetPath(*BaseCDO).IsNull())
+			{
+				return VerseAssetBaseClass;
+			}
+		}
+
+		// In cases where no base class could be found (e.g. an interface-typed property), the reflected class must be returned
+		return FindReflectedVerseAssetClass(BaseClasses, AssetData.GetSoftObjectPath());
+	}
+
+	UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass)
+	{
+		const TArray<TObjectKey<UClass>> BaseClasses = { GetVerseAssetBaseClass(DeclaredClass) };
+		return FindUnreflectedVerseAssetClass(AssetData, BaseClasses);
+	}
+
 	UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData)
 	{
 		// A fresh wrapper per target keeps it a local subobject rather than a cross-prefab reference.
@@ -103,4 +260,474 @@ namespace UE::VerseAssetsEditor
 		}
 		return Asset;
 	}
+
+	UClass* FindParamPreservingClass(
+		const UClass* CurrentClass,
+		TConstArrayView<TObjectKey<UClass>> BaseClasses,
+		const FSoftObjectPath& NewAssetPath)
+	{
+		if (CurrentClass == nullptr || !verse::MaterialReflection::VerseAssetClassHasEditableParams(CurrentClass))
+		{
+			return nullptr;
+		}
+
+		UClass* ReflectedClass = FindReflectedVerseAssetClass(BaseClasses, NewAssetPath);
+		if (ReflectedClass == nullptr)
+		{
+			return nullptr;
+		}
+
+		const TMap<FName, const FProperty*> CurrentParams = Private::GatherParamsByPublicName(CurrentClass);
+		for (const TPair<FName, const FProperty*>& Candidate : Private::GatherParamsByPublicName(ReflectedClass))
+		{
+			const FProperty* const* CurrentProperty = CurrentParams.Find(Candidate.Key);
+			if (CurrentProperty != nullptr && (*CurrentProperty)->SameType(Candidate.Value))
+			{
+				return ReflectedClass;
+			}
+		}
+
+		return nullptr;
+	}
+
+	UClass* ChooseWrapperClassForAssignment(
+		const UClass* CurrentClass,
+		TConstArrayView<TObjectKey<UClass>> BaseClasses,
+		const FAssetData& AssetData,
+		bool& bOutCopyMatchingParams)
+	{
+		bOutCopyMatchingParams = false;
+
+		// Checked first so an asset the property can't hold is rejected (e.g. a type that doesn't match an interface typed slot)
+		UClass* UnreflectedClass = FindUnreflectedVerseAssetClass(AssetData, BaseClasses);
+		if (UnreflectedClass == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (UClass* PreservingClass = FindParamPreservingClass(CurrentClass, BaseClasses, AssetData.GetSoftObjectPath()))
+		{
+			bOutCopyMatchingParams = true;
+			return PreservingClass;
+		}
+
+		return UnreflectedClass;
+	}
+
+	int32 CopyMatchingParams(const UObject* From, UObject* To)
+	{
+		const TMap<FName, const FProperty*> SourceParams = Private::GatherParamsByPublicName(From->GetClass());
+		if (SourceParams.IsEmpty())
+		{
+			return 0;
+		}
+
+		int32 CopiedCount = 0;
+		for (const TPair<FName, const FProperty*>& TargetParam : Private::GatherParamsByPublicName(To->GetClass()))
+		{
+			const FProperty* const* SourceProperty = SourceParams.Find(TargetParam.Key);
+			if (SourceProperty == nullptr || !(*SourceProperty)->SameType(TargetParam.Value))
+			{
+				continue;
+			}
+
+			TargetParam.Value->CopyCompleteValue(
+				TargetParam.Value->ContainerPtrToValuePtr<void>(To),
+				(*SourceProperty)->ContainerPtrToValuePtr<void>(From));
+			++CopiedCount;
+		}
+
+		if (CopiedCount > 0)
+		{
+			/**
+			 * An empty change event is used to push the copied parameters to the MID (see verse::material::PostEditChangeProperty).
+			 * If the MID isn't initialized yet, this is a no-op, and the deferred InitializeMID picks up the copied values instead.
+			 */
+			To->PostEditChange();
+		}
+
+		return CopiedCount;
+	}
+
+	namespace Private
+	{
+		/**
+		 * Where the slot's wrapper pointer lives in its owner, for reading.  A slot declared optional in Verse (?material)
+		 * is an FOptionalProperty around the object property, and this function returns null for those when unset.
+		 */
+		static const void* GetSlotValueForRead(const FVerseAssetSlot& Slot)
+		{
+			const void* ValueAddress = Slot.Property->ContainerPtrToValuePtr<void>(Slot.Owner);
+			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Slot.Property))
+			{
+				ValueAddress = OptionalProperty->GetValuePointerForReadIfSet(ValueAddress);
+			}
+			return ValueAddress;
+		}
+
+		/** Where the slot's wrapper pointer lives in its owner, for writing.  An optional slot is marked set first. */
+		static void* GetSlotValueForWrite(const FVerseAssetSlot& Slot)
+		{
+			void* ValueAddress = Slot.Property->ContainerPtrToValuePtr<void>(Slot.Owner);
+			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Slot.Property))
+			{
+				ValueAddress = OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(ValueAddress);
+			}
+			return ValueAddress;
+		}
+
+		/**
+		 * The object property holding a Verse asset wrapper, looking through an optional (?asset) declaration to the
+		 * object property inside where applicable.  Null if Property doesn't hold a verse::asset.
+		 */
+		static const FObjectProperty* GetVerseAssetObjectProperty(const FProperty* Property)
+		{
+			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+			{
+				Property = OptionalProperty->GetValueProperty();
+			}
+
+			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+			return (ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf<verse::asset>())
+				? ObjectProperty
+				: nullptr;
+		}
+
+		static FAssetData GetWrapperAssetData(verse::asset& Wrapper)
+		{
+			// GetSoftObjectPtr rather than the raw path, as it back-fills an unsynced path from AssetForEditor first.
+			const FSoftObjectPath AssetPath = Wrapper.GetSoftObjectPtr().ToSoftObjectPath();
+			return AssetPath.IsNull() ? FAssetData() : IAssetRegistry::GetChecked().GetAssetByObjectPath(AssetPath);
+		}
+
+		/**
+		 * Replaces the slot's wrapper with a new one of WrapperClass, optionally carrying parameters over from the current one.
+		 * Same as FVerseAssetCustomizationBase::SetValueAsNewVerseAsset, but through the owner's change notifications
+		 * rather than a property handle.
+		 */
+		static bool CommitNewWrapper(const FVerseAssetSlot& Slot, const UClass* WrapperClass, const FAssetData& AssetData,
+			bool bCopyMatchingParams, const FText& TransactionText)
+		{
+			if (WrapperClass == nullptr || !AssetData.IsValid())
+			{
+				return false;
+			}
+
+			const verse::asset* PreviousWrapper = Slot.GetWrapper();
+
+			FScopedTransaction Transaction(TransactionText);
+			Slot.Owner->Modify();
+
+			const TUniquePtr<FPropertyAccessChangeNotify> Notify = PropertyAccessUtil::BuildBasicChangeNotify(
+				Slot.Property, Slot.Owner, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+			PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), /*InIdenticalValue*/ false);
+
+			// If the owner is an instance data object, the wrapper still belongs to the actual instance.
+			UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Slot.Owner));
+			Outer = Outer ? Outer : Slot.Owner;
+
+			UVerseAssetPtr* NewWrapper = NewVerseAsset(Outer, WrapperClass, AssetData);
+			if (bCopyMatchingParams && PreviousWrapper)
+			{
+				CopyMatchingParams(PreviousWrapper, NewWrapper);
+			}
+			Slot.ObjectProperty->SetObjectPropertyValue(GetSlotValueForWrite(Slot), NewWrapper);
+
+			PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), /*InIdenticalValue*/ false);
+			return true;
+		}
+	}
+
+	verse::asset* FVerseAssetSlot::GetWrapper() const
+	{
+		if (!IsValid())
+		{
+			return nullptr;
+		}
+
+		const void* ValueAddress = Private::GetSlotValueForRead(*this);
+		return ValueAddress ? Cast<verse::asset>(ObjectProperty->GetObjectPropertyValue(ValueAddress)) : nullptr;
+	}
+
+	bool FindVerseAssetSlot(UObject* Owner, FName SlotName, FVerseAssetSlot& OutSlot)
+	{
+		OutSlot = FVerseAssetSlot();
+		if (Owner == nullptr || SlotName.IsNone())
+		{
+			return false;
+		}
+
+		for (TFieldIterator<FProperty> It(Owner->GetClass()); It; ++It)
+		{
+			const FProperty* Property = *It;
+			if (Property->GetFName() != SlotName && ::Verse::Names::UEPropToVerseFName(Property->GetFName()) != SlotName)
+			{
+				continue;
+			}
+
+			const FObjectProperty* ObjectProperty = Private::GetVerseAssetObjectProperty(Property);
+			if (ObjectProperty == nullptr)
+			{
+				continue;
+			}
+
+			// Same base class rule as FVerseAssetCustomization for a property declared as a Verse asset type.
+			OutSlot.Owner = Owner;
+			OutSlot.Property = Property;
+			OutSlot.ObjectProperty = ObjectProperty;
+			OutSlot.BaseClasses.Add(GetVerseAssetBaseClass(ObjectProperty->PropertyClass));
+			return true;
+		}
+
+		return false;
+	}
+
+	TArray<FName> GetMaterialSlotNames(const UObject* Owner)
+	{
+		TArray<FName> SlotNames;
+		if (Owner == nullptr)
+		{
+			return SlotNames;
+		}
+
+		for (TFieldIterator<FProperty> It(Owner->GetClass()); It; ++It)
+		{
+			const FObjectProperty* ObjectProperty = Private::GetVerseAssetObjectProperty(*It);
+			if (ObjectProperty && ObjectProperty->PropertyClass->IsChildOf<verse::material>())
+			{
+				SlotNames.Add(::Verse::Names::UEPropToVerseFName(It->GetFName()));
+			}
+		}
+		return SlotNames;
+	}
+
+	bool HasEnabledParams(const verse::asset* Wrapper)
+	{
+		return Wrapper && verse::MaterialReflection::VerseAssetClassHasEditableParams(Wrapper->GetClass());
+	}
+
+	UClass* FindParamsEnablingClass(const FVerseAssetSlot& Slot)
+	{
+		verse::asset* Wrapper = Slot.GetWrapper();
+		if (Wrapper == nullptr || !Wrapper->IsA<verse::material>())
+		{
+			return nullptr;
+		}
+
+		UClass* ReflectedClass = FindReflectedVerseAssetClass(Slot.BaseClasses, Wrapper->GetSoftObjectPtr().ToSoftObjectPath());
+		const bool bOffered = ReflectedClass
+			&& ReflectedClass != Wrapper->GetClass()
+			&& verse::MaterialReflection::VerseAssetClassHasEditableParams(ReflectedClass);
+		return bOffered ? ReflectedClass : nullptr;
+	}
+
+	bool EnableSlotParams(const FVerseAssetSlot& Slot)
+	{
+		const UClass* ReflectedClass = FindParamsEnablingClass(Slot);
+		if (ReflectedClass == nullptr)
+		{
+			return false;
+		}
+
+		return Private::CommitNewWrapper(Slot, ReflectedClass, Private::GetWrapperAssetData(*Slot.GetWrapper()),
+			/*bCopyMatchingParams*/ false, LOCTEXT("EnableSlotParamsTransaction", "Enable material parameters"));
+	}
+
+	bool ResetSlotParams(const FVerseAssetSlot& Slot)
+	{
+		verse::asset* Wrapper = Slot.GetWrapper();
+		if (!HasEnabledParams(Wrapper))
+		{
+			return false;
+		}
+
+		// As with the details panel's reset, a property that can only hold the reflected class keeps it, and this just
+		// resets its parameters to their defaults.
+		const FAssetData AssetData = Private::GetWrapperAssetData(*Wrapper);
+		return Private::CommitNewWrapper(Slot, FindUnreflectedVerseAssetClass(AssetData, Slot.BaseClasses), AssetData,
+			/*bCopyMatchingParams*/ false, LOCTEXT("ResetSlotParamsTransaction", "Reset material parameters"));
+	}
+
+	bool SetSlotAsset(const FVerseAssetSlot& Slot, const FAssetData& AssetData, bool bPreserveMatchingParams)
+	{
+		if (!Slot.IsValid())
+		{
+			return false;
+		}
+
+		const verse::asset* CurrentWrapper = bPreserveMatchingParams ? Slot.GetWrapper() : nullptr;
+		bool bCopyMatchingParams = false;
+		const UClass* WrapperClass = ChooseWrapperClassForAssignment(
+			CurrentWrapper ? CurrentWrapper->GetClass() : nullptr, Slot.BaseClasses, AssetData, bCopyMatchingParams);
+
+		return Private::CommitNewWrapper(Slot, WrapperClass, AssetData, bCopyMatchingParams,
+			LOCTEXT("SetSlotAssetTransaction", "Edit asset"));
+	}
+
+	TArray<FName> GetParamNames(const verse::asset* Wrapper)
+	{
+		TArray<FName> Names;
+		if (Wrapper)
+		{
+			Private::GatherParamsByPublicName(Wrapper->GetClass()).GenerateKeyArray(Names);
+		}
+		return Names;
+	}
+
+	namespace Private
+	{
+		static const FProperty* FindParam(const verse::asset* Wrapper, FName ParamName)
+		{
+			// FindRef, not Find:  the map is a temporary, so a pointer into it dangles once this statement ends.
+			return Wrapper ? GatherParamsByPublicName(Wrapper->GetClass()).FindRef(ParamName) : nullptr;
+		}
+
+		/** The parameter if it's a Verse `color` or `color_alpha`, the native FVColor or FVColorAlpha. */
+		static const FStructProperty* FindColorParam(const verse::asset* Wrapper, FName ParamName)
+		{
+			const FStructProperty* StructProperty = CastField<FStructProperty>(FindParam(Wrapper, ParamName));
+			const bool bIsColor = StructProperty
+				&& (StructProperty->Struct == FVColor::StaticStruct() || StructProperty->Struct == FVColorAlpha::StaticStruct());
+			return bIsColor ? StructProperty : nullptr;
+		}
+
+		/**
+		 * The wrapper to write the slot's parameters to.  A wrapper the slot's owner doesn't own (e.g. a prefab template's,
+		 * shared by its instances) is first replaced with one of the owner's own, of the same class and with the same values,
+		 * as the reference converter does, so the edit can't reach every other object that references the shared one.
+		 */
+		static verse::asset* GetWrapperForWrite(const FVerseAssetSlot& Slot)
+		{
+			verse::asset* Wrapper = Slot.GetWrapper();
+			if (Wrapper == nullptr)
+			{
+				return nullptr;
+			}
+
+			// An instance data object's wrappers belong to the actual instance, see CommitNewWrapper.
+			const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Slot.Owner);
+			if (Wrapper->IsInOuter(Slot.Owner) || (Instance && Wrapper->IsInOuter(Instance)))
+			{
+				return Wrapper;
+			}
+
+			if (!CommitNewWrapper(Slot, Wrapper->GetClass(), GetWrapperAssetData(*Wrapper), /*bCopyMatchingParams*/ true,
+					LOCTEXT("SetSlotParamTransaction", "Set material parameter")))
+			{
+				return nullptr;
+			}
+			return Slot.GetWrapper();
+		}
+
+		/**
+		 * Runs Write on the slot's parameter as one transaction, between the wrapper's change notifications.  Write can't fail,
+		 * so callers validate the value beforehand, as a failure part way through couldn't be cleanly rolled back.
+		 */
+		static bool WriteParam(const FVerseAssetSlot& Slot, const FProperty& Property, TFunctionRef<void(verse::asset& Wrapper)> Write)
+		{
+			FScopedTransaction Transaction(LOCTEXT("SetSlotParamTransaction", "Set material parameter"));
+			verse::asset* Wrapper = GetWrapperForWrite(Slot);
+			if (Wrapper == nullptr)
+			{
+				Transaction.Cancel();
+				return false;
+			}
+
+			Wrapper->Modify();
+
+			// The wrapper's own notifications: verse::material::PostEditChangeProperty pushes the changed parameter to the MID.
+			const TUniquePtr<FPropertyAccessChangeNotify> Notify = PropertyAccessUtil::BuildBasicChangeNotify(
+				&Property, Wrapper, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+			PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), /*InIdenticalValue*/ false);
+			Write(*Wrapper);
+			PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), /*InIdenticalValue*/ false);
+			return true;
+		}
+	}
+
+	bool GetParamValueAsText(const verse::asset* Wrapper, FName ParamName, FString& OutValue)
+	{
+		OutValue.Reset();
+		const FProperty* Property = Private::FindParam(Wrapper, ParamName);
+		if (Property == nullptr)
+		{
+			return false;
+		}
+
+		Property->ExportTextItem_InContainer(OutValue, Wrapper, nullptr, const_cast<verse::asset*>(Wrapper), PPF_None);
+		return true;
+	}
+
+	bool SetParamValueFromText(const FVerseAssetSlot& Slot, FName ParamName, const FString& Value)
+	{
+		verse::asset* Wrapper = Slot.GetWrapper();
+		const FProperty* Property = Private::FindParam(Wrapper, ParamName);
+		if (Property == nullptr)
+		{
+			return false;
+		}
+
+		// Import into a scratch value first, so text that doesn't import changes nothing, not even part of a struct.
+		void* ScratchValue = FMemory::Malloc(Property->GetSize(), Property->GetMinAlignment());
+		Property->InitializeValue(ScratchValue);
+		ON_SCOPE_EXIT
+		{
+			Property->DestroyValue(ScratchValue);
+			FMemory::Free(ScratchValue);
+		};
+		// Numeric imports never fail, stopping at the first character they can't use (so "abc" imports as 0), so the text
+		// also has to be used up, other than trailing whitespace.
+		const TCHAR* ImportEnd = Property->ImportText_Direct(*Value, ScratchValue, Wrapper, PPF_None);
+		while (ImportEnd && FChar::IsWhitespace(*ImportEnd))
+		{
+			++ImportEnd;
+		}
+		if (ImportEnd == nullptr || *ImportEnd != TEXT('\0'))
+		{
+			return false;
+		}
+
+		return Private::WriteParam(Slot, *Property, [Property, ScratchValue](verse::asset& Target)
+		{
+			Property->CopyCompleteValue(Property->ContainerPtrToValuePtr<void>(&Target), ScratchValue);
+		});
+	}
+
+	bool GetColorParamValue(const verse::asset* Wrapper, FName ParamName, FLinearColor& OutValue)
+	{
+		const FStructProperty* Property = Private::FindColorParam(Wrapper, ParamName);
+		if (Property == nullptr)
+		{
+			return false;
+		}
+
+		OutValue = Property->Struct == FVColorAlpha::StaticStruct()
+			? verse::Colors::ToFLinearColor(*Property->ContainerPtrToValuePtr<FVColorAlpha>(Wrapper))
+			: verse::Colors::ToFLinearColor(*Property->ContainerPtrToValuePtr<FVColor>(Wrapper));
+		return true;
+	}
+
+	bool SetColorParamValue(const FVerseAssetSlot& Slot, FName ParamName, const FLinearColor& Value)
+	{
+		verse::asset* Wrapper = Slot.GetWrapper();
+		const FStructProperty* Property = Private::FindColorParam(Wrapper, ParamName);
+		if (Property == nullptr)
+		{
+			return false;
+		}
+
+		return Private::WriteParam(Slot, *Property, [Property, &Value](verse::asset& Target)
+		{
+			if (Property->Struct == FVColorAlpha::StaticStruct())
+			{
+				*Property->ContainerPtrToValuePtr<FVColorAlpha>(&Target) = verse::Colors::ToColorAlpha(Value);
+			}
+			else
+			{
+				*Property->ContainerPtrToValuePtr<FVColor>(&Target) = verse::Colors::ToColor(Value);
+			}
+		});
+	}
 }
+
+#undef LOCTEXT_NAMESPACE

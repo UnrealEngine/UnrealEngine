@@ -6,12 +6,22 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectKey.h"
 
+class FObjectProperty;
+class FProperty;
 class UClass;
 class UObject;
 class UVerseAssetPtr;
 struct FAssetData;
+struct FLinearColor;
+struct FSoftObjectPath;
+
+namespace verse
+{
+	class asset;
+}
 
 /** Class lookup and wrapper creation shared by Verse asset pickers and editor tools. */
 namespace UE::VerseAssetsEditor
@@ -45,10 +55,35 @@ namespace UE::VerseAssetsEditor
 		const TMap<FString, TObjectKey<UClass>>& AssetPathToVerseClass);
 
 	/**
-	 * Finds a wrapper class using the plain asset picker's rules for DeclaredClass.
+	 * Finds a wrapper class for DeclaredClass, preferring the asset's reflected class when one exists.
 	 * Builds a new class lookup map for each call.
 	 */
 	VERSEASSETSEDITOR_API UClass* FindVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass);
+
+	/**
+	 * Finds the Verse class generated for the asset at AssetPath: BaseVerseAssetClass itself or one of its subclasses.
+	 * Skips abstract and superseded (reinstanced) classes, and never creates a class default object.
+	 */
+	VERSEASSETSEDITOR_API UClass* FindReflectedVerseAssetClass(const UClass* BaseVerseAssetClass, const FSoftObjectPath& AssetPath);
+
+	/** FindReflectedVerseAssetClass, trying each of the base classes accepted by a property in turn. */
+	VERSEASSETSEDITOR_API UClass* FindReflectedVerseAssetClass(TConstArrayView<TObjectKey<UClass>> BaseClasses, const FSoftObjectPath& AssetPath);
+
+	/**
+	 * Finds a wrapper class for the selected asset without opting it into its reflected class.  A reflected class
+	 * forces a UMaterialInstanceDynamic per slot, so moving to one is a deliberate user choice (the details panel's
+	 * Enable Parameters button), not a side effect of assigning an asset.
+	 *
+	 * Falls back to the asset's own reflected class only when the property can't hold anything else, e.g. when it is
+	 * typed as a Verse interface, whose accepted base classes are only the reflected classes that implement it.
+	 *
+	 * @param BaseClasses The Verse asset base classes accepted by the target property.
+	 * @return The matching class, or nullptr if no class matches.
+	 */
+	VERSEASSETSEDITOR_API UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, TConstArrayView<TObjectKey<UClass>> BaseClasses);
+
+	/** FindUnreflectedVerseAssetClass, using the plain asset picker's base class for DeclaredClass. */
+	VERSEASSETSEDITOR_API UClass* FindUnreflectedVerseAssetClass(const FAssetData& AssetData, UClass* DeclaredClass);
 
 	/**
 	 * Creates a wrapper of VerseAssetClass, owned by Outer, initializes it from the asset's registry data and sets its asset reference.
@@ -56,4 +91,122 @@ namespace UE::VerseAssetsEditor
 	 * The caller is responsible for assigning the wrapper to the property.
 	 */
 	VERSEASSETSEDITOR_API UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData);
+
+	/**
+	 * The class to build the new wrapper from when replacing a wrapper of CurrentClass that has parameters enabled: the
+	 * incoming asset's reflected class, but only if it shares at least one parameter with the current one.  Otherwise
+	 * nullptr, leaving the assignment on the unreflected class, to avoid the overhead of generating a MID with all
+	 * defaults.  Pair with CopyMatchingParams to carry the shared values over, or use ChooseWrapperClassForAssignment,
+	 * which combines this with FindUnreflectedVerseAssetClass.
+	 *
+	 * @param BaseClasses The Verse asset base classes accepted by the target property.
+	 */
+	VERSEASSETSEDITOR_API UClass* FindParamPreservingClass(
+		const UClass* CurrentClass,
+		TConstArrayView<TObjectKey<UClass>> BaseClasses,
+		const FSoftObjectPath& NewAssetPath);
+
+	/**
+	 * The wrapper class to build when assigning AssetData to a property, shared by the asset picker, the reference converter,
+	 * and SetSlotAsset so they can't drift apart.  Normally FindUnreflectedVerseAssetClass, but when replacing a wrapper of
+	 * CurrentClass that has parameters enabled, FindParamPreservingClass's result instead, with bOutCopyMatchingParams set to
+	 * signal the caller should follow up with CopyMatchingParams from the old wrapper to the new one.
+	 *
+	 * @param CurrentClass The class of the wrapper being replaced, or null to not carry parameters over.
+	 * @param BaseClasses The Verse asset base classes accepted by the target property.
+	 * @return The class to build, or nullptr if the property accepts no wrapper for the asset.
+	 */
+	VERSEASSETSEDITOR_API UClass* ChooseWrapperClassForAssignment(
+		const UClass* CurrentClass,
+		TConstArrayView<TObjectKey<UClass>> BaseClasses,
+		const FAssetData& AssetData,
+		bool& bOutCopyMatchingParams);
+
+	/**
+	 * Copies every parameter the two wrappers share by displayed name and type, then pushes the copied values to the
+	 * new wrapper's MID if it has one.  Returns how many were copied.
+	 */
+	VERSEASSETSEDITOR_API int32 CopyMatchingParams(const UObject* From, UObject* To);
+
+	/**
+	 * A Verse asset property on an object (e.g. a material slot on a mesh component), resolved for editing outside a
+	 * details panel.  The slot edits below mirror the details panel:  each is one transaction, sends the owner the usual
+	 * pre/post property change notifications (which is also what records prefab instance overrides), and chooses wrapper
+	 * classes by the same rules as the asset picker and the Enable Parameters / Reset Parameters buttons.
+	 *
+	 * Only properties declared as a Verse asset type are supported, not interface-typed ones.
+	 */
+	struct FVerseAssetSlot
+	{
+		UObject* Owner = nullptr;
+
+		/** The property as declared on Owner:  ObjectProperty itself, or for a Verse ?asset slot, the FOptionalProperty around it. */
+		const FProperty* Property = nullptr;
+
+		/** The object property holding the wrapper pointer, the same as Property unless the slot is optional. */
+		const FObjectProperty* ObjectProperty = nullptr;
+
+		/** The Verse asset base classes the property accepts, the same set the asset picker uses. */
+		TArray<TObjectKey<UClass>> BaseClasses;
+
+		bool IsValid() const { return Owner && Property && ObjectProperty; }
+
+		/** The wrapper the slot currently holds.  Null if there is none, including when an optional slot is unset. */
+		VERSEASSETSEDITOR_API verse::asset* GetWrapper() const;
+	};
+
+	/** Resolves SlotName on Owner, matching either its Verse name or its UE property name.  False if no Verse asset property matches. */
+	VERSEASSETSEDITOR_API bool FindVerseAssetSlot(UObject* Owner, FName SlotName, FVerseAssetSlot& OutSlot);
+
+	/** The Verse names of Owner's material-typed properties. */
+	VERSEASSETSEDITOR_API TArray<FName> GetMaterialSlotNames(const UObject* Owner);
+
+	/** True if the wrapper's class carries editable reflected parameters, i.e. the slot shows inline parameter rows. */
+	VERSEASSETSEDITOR_API bool HasEnabledParams(const verse::asset* Wrapper);
+
+	/**
+	 * The reflected class Enable Parameters would switch the slot to:  the asset's own reflected class, when the slot isn't
+	 * already on it and it carries editable parameters.  Null otherwise, including when the asset has no reflected class
+	 * yet (needs a Verse compile).
+	 */
+	VERSEASSETSEDITOR_API UClass* FindParamsEnablingClass(const FVerseAssetSlot& Slot);
+
+	/** Same as the Enable Parameters button.  Returns false without changing anything if FindParamsEnablingClass finds nothing. */
+	VERSEASSETSEDITOR_API bool EnableSlotParams(const FVerseAssetSlot& Slot);
+
+	/** Same as the Material Parameters group's reset.  Returns false without changing anything if the slot has no enabled parameters. */
+	VERSEASSETSEDITOR_API bool ResetSlotParams(const FVerseAssetSlot& Slot);
+
+	/**
+	 * Same as picking AssetData in the slot's asset picker.  With bPreserveMatchingParams, a slot with parameters enabled
+	 * keeps them when the incoming asset shares any, and carries the shared values over (see ChooseWrapperClassForAssignment).
+	 */
+	VERSEASSETSEDITOR_API bool SetSlotAsset(const FVerseAssetSlot& Slot, const FAssetData& AssetData, bool bPreserveMatchingParams);
+
+	/** The displayed (unqualified) names of the wrapper's editable parameters.  Names ambiguous across interfaces are omitted. */
+	VERSEASSETSEDITOR_API TArray<FName> GetParamNames(const verse::asset* Wrapper);
+
+	/** Exports a parameter's value as property text, e.g. "0.500000" for a float.  False if the wrapper has no such parameter. */
+	VERSEASSETSEDITOR_API bool GetParamValueAsText(const verse::asset* Wrapper, FName ParamName, FString& OutValue);
+
+	/**
+	 * Imports a parameter's value from property text (the format GetParamValueAsText produces), as one transaction that
+	 * notifies the wrapper, which records the override and pushes the value to its MID.  If the slot holds a wrapper its
+	 * owner doesn't own (e.g. a prefab template's), the slot first gets one of its own carrying the same values, so the edit
+	 * doesn't reach other objects sharing the wrapper.  False, changing nothing, if the slot has no such parameter or the
+	 * text doesn't import.
+	 */
+	VERSEASSETSEDITOR_API bool SetParamValueFromText(const FVerseAssetSlot& Slot, FName ParamName, const FString& Value);
+
+	/**
+	 * Reads a Verse `color` or `color_alpha` parameter.  Colors need this rather than text, since FVColor's fields carry
+	 * mangled names (__verse_0x35184040_R), making it impractical to propagate them as a text version of the FVColor struct.
+	 * False if the wrapper has no such color parameter.
+	 */
+	VERSEASSETSEDITOR_API bool GetColorParamValue(const verse::asset* Wrapper, FName ParamName, FLinearColor& OutValue);
+
+	/**
+	 * Writes a Verse `color` or `color_alpha` parameter.  False if the slot has no such color parameter.
+	 */
+	VERSEASSETSEDITOR_API bool SetColorParamValue(const FVerseAssetSlot& Slot, FName ParamName, const FLinearColor& Value);
 }
