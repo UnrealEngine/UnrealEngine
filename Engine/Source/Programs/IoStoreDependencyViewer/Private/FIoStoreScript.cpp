@@ -90,6 +90,8 @@ bool FIoStoreScript::LoadFromFile(const FString& FilePath, FIoStoreScript& OutSc
 			Action = EIoStoreScriptAction::SetReferencerDepth;
 		else if (ActionStr == TEXT("SetMatchTags"))
 			Action = EIoStoreScriptAction::SetMatchTags;
+		else if (ActionStr == TEXT("SetAssetSearch"))
+			Action = EIoStoreScriptAction::SetAssetSearch;
 		else if (ActionStr == TEXT("SetGraphSearch"))
 			Action = EIoStoreScriptAction::SetGraphSearch;
 		else if (ActionStr == TEXT("ZoomToFit"))

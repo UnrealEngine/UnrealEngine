@@ -131,16 +131,66 @@ public:
 
 	/**
 	 * Multi-circle layout: each coupled group on its own ring, the biggest ring in the middle and
-	 * the rest orbiting it. Handles cycles, which is the point -- a ring needs no topological
-	 * order, so mutually dependent containers stop being a special case.
+	 * the rest orbiting by how hard they pull on what is already placed. Handles cycles, which is
+	 * the point -- a ring needs no topological order, so mutually dependent nodes stop being a
+	 * special case.
+	 *
+	 * @param DisplayNodeFor maps a node index in InContainerGraph to the node that stands for it,
+	 *        which is not one-to-one -- a collapsed cycle draws several as one, and a caller may
+	 *        have no node for an index at all.
 	 */
-	void LayoutContainerClusters(const FContainerGraph& InContainerGraph);
+	void LayoutContainerClusters(
+		const FContainerGraph& InContainerGraph,
+		TFunctionRef<TSharedPtr<FGraphNode>(int32)> DisplayNodeFor);
 
 	/** Lay the collapsed container graph out in layers. Valid only once cycles are collapsed. */
 	void LayoutContainerGraph();
 
 	/** Rebuild graph showing container dependencies, over every asset in the bound graph. */
 	void RebuildGraphContainers();
+
+	/**
+	 * Move the selection within the graph already built, without rebuilding it.
+	 *
+	 * All Assets draws the whole build, so rebuilding per selection would mean materialising
+	 * millions of nodes on every click in the asset list.
+	 *
+	 * @return false if there is no graph yet, in which case the caller still has to build one.
+	 */
+	bool SelectBuiltAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset);
+
+	/** Drop the selection and its path highlighting without touching the graph. */
+	void ClearSelectionInGraph();
+
+	int32 GetGraphRebuildCount() const { return GraphRebuildCount; }
+	int32 GetHighlightedNodeCount() const { return FilterHighlightedNodes.Num(); }
+
+	/**
+	 * Re-run the active view's layout after a layout control changes.
+	 *
+	 * Positions-only for All Assets; the container view has no positions-only path, so it rebuilds
+	 * its nodes and drops the selection, hover and highlight sets with them.
+	 */
+	void RebuildForLayoutChange();
+
+	/** Position the all-assets nodes, clustered or layered. Does not change which nodes exist. */
+	void LayoutAllAssets();
+
+	/** Centre the view on this asset's node at a readable zoom, and select it. No-op if absent. */
+	void FocusOnAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset);
+
+	/**
+	 * Highlight these assets, drawn like a regex search hit but held in its own set so the two
+	 * cannot overwrite each other.
+	 *
+	 * All Assets draws the whole build regardless of the list on the left, so the left-hand filter
+	 * has to show up as highlighting rather than by removing nodes.
+	 *
+	 * @param bHasActiveFilter false clears the highlight. The caller owns this decision because
+	 *        only it knows whether the list it passed is a filter result or the whole build;
+	 *        an unfiltered list would otherwise light up every node and mean nothing.
+	 */
+	void HighlightAssets(const TArray<TSharedPtr<FIoStoreAssetInfo>>& Assets, bool bHasActiveFilter);
 
 	/** Zoom to fit all nodes */
 	void ZoomToFit();
@@ -204,6 +254,30 @@ private:
 	void CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNode, TSharedPtr<FIoStoreAssetInfo> ChildAsset,
 		int32 CurrentDepth, int32 MaxDepth, TMap<FPackageId, TSharedPtr<FGraphNode>>& CreatedNodes,
 		float& CurrentX, float& CurrentY, bool bIsRootCall = false);
+
+	/**
+	 * Whether a node or an edge needs drawing this frame.
+	 *
+	 * Bounds the draw elements emitted, not the work done: OnPaint still walks every node and
+	 * every edge to test them. That walk is cheap next to emitting a draw element, which costs
+	 * ~37 KB of render data for a node's outline against ~2 KB for its box, which is what
+	 * exhausted memory on a whole-build graph.
+	 * IoStoreViewer::IsBoxVisible holds the arithmetic, and the tests.
+	 */
+	bool IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect) const;
+
+	/** Cull margin for the current zoom, large enough to cover how far a spline bows off its chord. */
+	float SegmentCullMargin() const;
+	bool IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect) const;
+
+	/**
+	 * Narrower than this on screen and a node draws as a plain box: no outline, no label lines.
+	 *
+	 * The outline is an antialiased polyline costing ~37 KB of render data per node, far more than
+	 * the box, so a zoomed-out whole-build graph cannot afford one per node. At this size the
+	 * outline is indistinguishable from the box anyway, and the detail returns on zoom in.
+	 */
+	static constexpr float MinLabelNodeWidthPixels = 40.0f;
 
 	/** Draw a node */
 	void DrawNode(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
@@ -286,6 +360,17 @@ private:
 	/** True when the nodes currently held are containers rather than assets. */
 	bool bShowingContainers = false;
 
+	/** True when AllNodes holds the whole-build graph, which no selection change invalidates. */
+	bool bShowingAllAssets = false;
+
+	/**
+	 * Times the all-assets graph has actually been constructed.
+	 *
+	 * Exported so a script can hold the "a selection change moves the selection, it does not
+	 * rebuild" guarantee: the widget's own build counter counts calls, which tick either way.
+	 */
+	int32 GraphRebuildCount = 0;
+
 	/** The graph every lookup goes through. Shared, so holding it is enough to keep it valid. */
 	TSharedPtr<const IAssetGraph> Graph;
 
@@ -344,6 +429,9 @@ private:
 	FText GraphSearchText;
 	TSet<TSharedPtr<FGraphNode>> MatchedNodes;
 
+	/** Nodes matching the asset-list filter. Separate from MatchedNodes, which the regex owns. */
+	TSet<TSharedPtr<FGraphNode>> FilterHighlightedNodes;
+
 	/** Path highlighting state - nodes that can reach matched nodes */
 	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeCanReachMatched;
 	mutable TMap<TSharedPtr<FGraphNode>, bool> NodeReachableFromSelected;
@@ -358,6 +446,7 @@ private:
 	static constexpr float NodeHeight = 80.0f;
 	static constexpr float HorizontalSpacing = 250.0f;
 	static constexpr float VerticalSpacing = 120.0f;
+
 	static constexpr int32 MaxClipboardDepth = 50;  // Maximum depth for clipboard copy operations
 
 	/** Current depth limits for copy functions */

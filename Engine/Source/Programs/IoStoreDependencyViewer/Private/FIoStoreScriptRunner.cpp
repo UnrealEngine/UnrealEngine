@@ -494,6 +494,15 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 			return true;
 		}
 
+		case EIoStoreScriptAction::SetAssetSearch:
+		{
+			// Empty clears the filter, same as SetGraphSearch, so an absent value is not rejected.
+			// The filter is debounced and runs on a worker, so a script reading the result needs a
+			// Wait after this step.
+			Viewer->SetAssetSearch(Step.Params.FindRef(TEXT("text")));
+			return true;
+		}
+
 		case EIoStoreScriptAction::SetGraphSearch:
 		{
 			// An empty pattern is meaningful here -- it clears the filter -- so this does not

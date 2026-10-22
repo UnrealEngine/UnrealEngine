@@ -331,6 +331,85 @@ namespace ViewModelTest
 		CheckLocked(TEXT("ResolvePreferredVariant on an invalid asset"),
 			[&Graph]() { return !Graph.ResolvePreferredVariant(nullptr, EContainerVariantPreference::Utoc).IsValid(); });
 	}
+	/**
+	 * IsBoxVisible decides what the graph panel draws, and the whole-build view depends on it
+	 * excluding nearly everything: a node costs tens of KB of render data to draw, so a view that
+	 * draws what it cannot show runs the process out of memory.
+	 */
+	void RunVisibilityTests(FTestResult& Result)
+	{
+		UE_LOGF(LogViewModelTest, Display, "IsBoxVisible");
+
+		// A 100x100 view, used by every case below.
+		const float VL = 0.0f, VT = 0.0f, VR = 100.0f, VB = 100.0f;
+
+		Result.Report(TEXT("A box inside the view is visible"),
+			IsBoxVisible(10, 10, 50, 50, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A box past the right edge is not"),
+			!IsBoxVisible(200, 10, 260, 50, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A box past the bottom edge is not"),
+			!IsBoxVisible(10, 500, 50, 560, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A box above and left of the view is not"),
+			!IsBoxVisible(-300, -300, -200, -200, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A box straddling an edge is visible"),
+			IsBoxVisible(80, 80, 180, 180, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A box larger than the view, containing it, is visible"),
+			IsBoxVisible(-500, -500, 500, 500, VL, VT, VR, VB));
+
+		Result.Report(TEXT("Touching the edge counts as visible"),
+			IsBoxVisible(100, 50, 150, 60, VL, VT, VR, VB));
+
+		// The margin exists for labels and arrowheads drawn outside the node box. Documented as
+		// growing the rect on all sides, so all four are checked -- the zoom-scaled margin for
+		// curved edges rests on this.
+		Result.Report(TEXT("Expand pulls in a box past the right edge"),
+			!IsBoxVisible(150, 50, 160, 60, VL, VT, VR, VB)
+			&& IsBoxVisible(150, 50, 160, 60, VL, VT, VR, VB, 64.0f));
+
+		Result.Report(TEXT("Expand pulls in a box past the left edge"),
+			!IsBoxVisible(-60, 50, -50, 60, VL, VT, VR, VB)
+			&& IsBoxVisible(-60, 50, -50, 60, VL, VT, VR, VB, 64.0f));
+
+		Result.Report(TEXT("Expand pulls in a box above the top edge"),
+			!IsBoxVisible(50, -60, 60, -50, VL, VT, VR, VB)
+			&& IsBoxVisible(50, -60, 60, -50, VL, VT, VR, VB, 64.0f));
+
+		Result.Report(TEXT("Expand pulls in a box below the bottom edge"),
+			!IsBoxVisible(50, 150, 60, 160, VL, VT, VR, VB)
+			&& IsBoxVisible(50, 150, 60, 160, VL, VT, VR, VB, 64.0f));
+
+		// The cull margin for curved edges has to cover how far a spline leaves its chord. These
+		// pin the formula against DrawConnection's bow, which is the thing it must agree with.
+		Result.Report(TEXT("Cull margin never drops below the floor"),
+			SplineCullMargin(0.0f) == MinCullMarginPixels
+			&& SplineCullMargin(0.5f) == MinCullMarginPixels,
+			FString::Printf(TEXT("%.1f at zoom 0.5"), SplineCullMargin(0.5f)));
+
+		Result.Report(TEXT("Cull margin grows with zoom once past the floor"),
+			SplineCullMargin(3.0f) > MinCullMarginPixels
+			&& SplineCullMargin(3.0f) >= SplineBowReach * SplineBowCapPixels * 3.0f,
+			FString::Printf(TEXT("%.1f at the 3.0 zoom cap"), SplineCullMargin(3.0f)));
+
+		// An edge drawn from a lower-right node to an upper-left one gives a reversed box;
+		// culling that would drop real content.
+		Result.Report(TEXT("A reversed box is normalised, not dropped"),
+			IsBoxVisible(50, 50, 10, 10, VL, VT, VR, VB));
+
+		// An unmeasured or collapsed panel must not be treated as showing everything.
+		Result.Report(TEXT("An empty view shows nothing"),
+			!IsBoxVisible(10, 10, 50, 50, 0, 0, 0, 0));
+
+		Result.Report(TEXT("An inverted view shows nothing"),
+			!IsBoxVisible(10, 10, 50, 50, 100, 100, 0, 0));
+
+		Result.Report(TEXT("Expand cannot inflate an empty view into a visible one"),
+			!IsBoxVisible(10, 10, 50, 50, 0, 0, 0, 0, 1000.0f));
+	}
 }
 
 bool RunTestViewModelUnit()
@@ -345,6 +424,7 @@ bool RunTestViewModelUnit()
 	ViewModelTest::RunVariantRefreshTests(Result);
 	ViewModelTest::RunAssetGraphTests(Result);
 	ViewModelTest::RunEdgeThicknessTests(Result);
+	ViewModelTest::RunVisibilityTests(Result);
 
 	UE_LOGF(LogViewModelTest, Display, "========================================");
 	UE_LOGF(LogViewModelTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

@@ -44,6 +44,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	int32 ReferencerDepthLimit)
 {
 	bShowingContainers = false;
+	bShowingAllAssets = false;
 	// Clear existing graph
 	AllNodes.Empty();
 	RootNode.Reset();
@@ -51,6 +52,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	HoveredNode.Reset();
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
+	FilterHighlightedNodes.Empty();
 	NodeCanReachMatched.Empty();
 	NodeReachableFromSelected.Empty();
 	NodeReachableFromMatched.Empty();
@@ -320,6 +322,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 	TSharedPtr<FIoStoreAssetInfo> SelectedAsset)
 {
 	bShowingContainers = false;
+	bShowingAllAssets = true;
 	// Clear existing graph
 	AllNodes.Empty();
 	RootNode.Reset();
@@ -327,6 +330,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 	HoveredNode.Reset();
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
+	FilterHighlightedNodes.Empty();
 	NodeCanReachMatched.Empty();
 	NodeReachableFromSelected.Empty();
 	NodeReachableFromMatched.Empty();
@@ -337,46 +341,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 		return;
 	}
 
-	// Build a set of all asset package IDs for quick lookup
-	TSet<FPackageId> AssetPackageIds;
-	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets)
-	{
-		if (Asset.IsValid() && Asset->PackageId.IsValid())
-		{
-			AssetPackageIds.Add(Asset->PackageId);
-		}
-	}
-
-	// Find root assets (assets with no dependencies to other assets in the filtered set)
-	TArray<TSharedPtr<FIoStoreAssetInfo>> RootAssets;
-	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets)
-	{
-		if (!Asset.IsValid())
-		{
-			continue;
-		}
-
-		bool bHasDependencyInSet = false;
-		for (const FAssetDependency& Dep : Asset->HardDependencies)
-		{
-			if (AssetPackageIds.Contains(Dep.PackageId))
-			{
-				bHasDependencyInSet = true;
-				break;
-			}
-		}
-
-		if (!bHasDependencyInSet)
-		{
-			RootAssets.Add(Asset);
-		}
-	}
-
-	// If no root assets found, just use all assets as roots
-	if (RootAssets.Num() == 0)
-	{
-		RootAssets = Assets;
-	}
+	++GraphRebuildCount;
 
 	// Create nodes for all assets first
 	TMap<FPackageId, TSharedPtr<FGraphNode>> CreatedNodes;
@@ -437,73 +402,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 		}
 	}
 
-	// Layout nodes in layers from left to right
-	TSet<TSharedPtr<FGraphNode>> VisitedNodes;
-	TArray<TArray<TSharedPtr<FGraphNode>>> Layers;
-
-	// Start with root assets in layer 0
-	TArray<TSharedPtr<FGraphNode>> CurrentLayer;
-	for (const TSharedPtr<FIoStoreAssetInfo>& RootAsset : RootAssets)
-	{
-		if (RootAsset.IsValid() && RootAsset->PackageId.IsValid())
-		{
-			TSharedPtr<FGraphNode>* NodePtr = CreatedNodes.Find(RootAsset->PackageId);
-			if (NodePtr)
-			{
-				CurrentLayer.Add(*NodePtr);
-				VisitedNodes.Add(*NodePtr);
-			}
-		}
-	}
-
-	// Build layers
-	while (CurrentLayer.Num() > 0)
-	{
-		Layers.Add(CurrentLayer);
-		TArray<TSharedPtr<FGraphNode>> NextLayer;
-
-		for (const TSharedPtr<FGraphNode>& Node : CurrentLayer)
-		{
-			// Add all dependencies to next layer
-			for (const TWeakPtr<FGraphNode>& WeakDepNode : Node->HardDependencies)
-			{
-				if (TSharedPtr<FGraphNode> DepNode = WeakDepNode.Pin())
-				{
-					if (!VisitedNodes.Contains(DepNode))
-					{
-						NextLayer.AddUnique(DepNode);
-						VisitedNodes.Add(DepNode);
-					}
-				}
-			}
-			for (const TWeakPtr<FGraphNode>& WeakDepNode : Node->SoftDependencies)
-			{
-				if (TSharedPtr<FGraphNode> DepNode = WeakDepNode.Pin())
-				{
-					if (!VisitedNodes.Contains(DepNode))
-					{
-						NextLayer.AddUnique(DepNode);
-						VisitedNodes.Add(DepNode);
-					}
-				}
-			}
-		}
-
-		CurrentLayer = NextLayer;
-	}
-
-	// Position nodes in layers
-	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
-	{
-		const TArray<TSharedPtr<FGraphNode>>& Layer = Layers[LayerIndex];
-		float X = LayerIndex * HorizontalSpacing;
-
-		for (int32 NodeIndex = 0; NodeIndex < Layer.Num(); ++NodeIndex)
-		{
-			float Y = NodeIndex * VerticalSpacing;
-			Layer[NodeIndex]->Position = FVector2D(X, Y);
-		}
-	}
+	LayoutAllAssets();
 
 	// Build reverse edge map for efficient referencer queries
 	BuildReverseEdges();
@@ -520,6 +419,7 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 	HoveredNode.Reset();
 	RightClickedNode.Reset();
 	MatchedNodes.Empty();
+	FilterHighlightedNodes.Empty();
 	NodeCanReachMatched.Empty();
 	NodeReachableFromSelected.Empty();
 	NodeReachableFromMatched.Empty();
@@ -531,6 +431,7 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 	ReverseEdges.Empty();
 
 	bShowingContainers = true;
+	bShowingAllAssets = false;
 
 	if (!Graph.IsValid())
 	{
@@ -706,7 +607,10 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 
 	if (ContainerLayout == EContainerLayout::Clustered)
 	{
-		LayoutContainerClusters(CG);
+		LayoutContainerClusters(CG, [&DisplayNodeFor](int32 Index)
+		{
+			return DisplayNodeFor.IsValidIndex(Index) ? DisplayNodeFor[Index] : nullptr;
+		});
 	}
 	else
 	{
@@ -725,10 +629,7 @@ void SDependencyGraphPanel::SetClusterCouplingThreshold(int64 InThreshold)
 	if (ClusterCouplingThreshold != Clamped)
 	{
 		ClusterCouplingThreshold = Clamped;
-		if (bShowingContainers)
-		{
-			RebuildGraphContainers();
-		}
+		RebuildForLayoutChange();
 	}
 }
 
@@ -738,10 +639,97 @@ void SDependencyGraphPanel::SetMaxVisibleEdges(int32 InMax)
 	if (MaxVisibleEdges != Clamped)
 	{
 		MaxVisibleEdges = Clamped;
+		// Only RebuildGraphContainers reads MaxVisibleEdges, so rebuilding the all-assets layout
+		// here would be a whole-build relayout for a control that cannot change what it draws.
+		// The toolbar hides the control outside the container view, but the script action does not.
 		if (bShowingContainers)
 		{
 			RebuildGraphContainers();
 		}
+	}
+}
+
+void SDependencyGraphPanel::LayoutAllAssets()
+{
+	// Laid out the same way as the container view: assets cluster by how tightly they reference
+	// each other, and the layered alternative is the same longest-path layering.
+	if (ContainerLayout != EContainerLayout::Clustered)
+	{
+		LayoutContainerGraph();
+		return;
+	}
+
+	// ClusterByCoupling reads only Nodes.Num() and Edges, so the mirror carries nothing else: a
+	// name or a size per node would outweigh the rest of it on a whole-build graph. Duplicate
+	// edges are left in rather than deduplicated -- ClusterByCoupling sums coupling per pair
+	// itself, so the extra entries change no result. This trades duplicated edge storage for
+	// not allocating a dedup map here; it saves no hash lookups, because ClusterByCoupling
+	// does a FindOrAdd per edge either way.
+	FContainerGraph Mirror;
+	Mirror.Nodes.AddDefaulted(AllNodes.Num());
+
+	TMap<const FGraphNode*, int32> IndexOfNode;
+	IndexOfNode.Reserve(AllNodes.Num());
+	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
+	{
+		if (AllNodes[Index].IsValid())
+		{
+			IndexOfNode.Add(AllNodes[Index].Get(), Index);
+		}
+	}
+
+	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
+	{
+		const TSharedPtr<FGraphNode>& Node = AllNodes[Index];
+		if (!Node.IsValid())
+		{
+			continue;
+		}
+		auto AddEdges = [&](const TArray<TWeakPtr<FGraphNode>>& Deps, bool bHard)
+		{
+			for (const TWeakPtr<FGraphNode>& Weak : Deps)
+			{
+				TSharedPtr<FGraphNode> Dep = Weak.Pin();
+				if (!Dep.IsValid())
+				{
+					continue;
+				}
+				const int32* Target = IndexOfNode.Find(Dep.Get());
+				if (!Target || *Target == Index)
+				{
+					continue;
+				}
+				FContainerEdge& Edge = Mirror.Edges.AddDefaulted_GetRef();
+				Edge.FromIndex = Index;
+				Edge.ToIndex = *Target;
+				(bHard ? Edge.HardCount : Edge.SoftCount) += 1;
+			}
+		};
+		AddEdges(Node->HardDependencies, true);
+		AddEdges(Node->SoftDependencies, false);
+	}
+
+	LayoutContainerClusters(Mirror, [this](int32 Index)
+	{
+		return AllNodes.IsValidIndex(Index) ? AllNodes[Index] : nullptr;
+	});
+}
+
+void SDependencyGraphPanel::RebuildForLayoutChange()
+{
+	// Both the container view and the all-assets view lay out through this code, so a layout
+	// control has to rebuild whichever of them is on screen. Keying it on the container view
+	// alone left the controls visible but inert in All Assets.
+	if (bShowingContainers)
+	{
+		RebuildGraphContainers();
+	}
+	else if (bShowingAllAssets)
+	{
+		// The node set is unchanged, so this keeps the selection, the filter highlight and the
+		// zoom across a layout change. It is not free -- it still rebuilds the index map and the
+		// edge mirror and re-runs clustering -- but it skips reallocating every node.
+		LayoutAllAssets();
 	}
 }
 
@@ -750,29 +738,14 @@ void SDependencyGraphPanel::SetContainerLayout(EContainerLayout InLayout)
 	if (ContainerLayout != InLayout)
 	{
 		ContainerLayout = InLayout;
-		if (bShowingContainers)
-		{
-			RebuildGraphContainers();
-		}
+		RebuildForLayoutChange();
 	}
 }
 
-void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InContainerGraph)
+void SDependencyGraphPanel::LayoutContainerClusters(
+	const FContainerGraph& InContainerGraph,
+	TFunctionRef<TSharedPtr<FGraphNode>(int32)> DisplayNodeFor)
 {
-	// Node index -> the display node standing for it. A collapsed cycle maps several containers
-	// onto one node, so this is a lookup rather than a parallel array.
-	TMap<FString, TSharedPtr<FGraphNode>> NodeByContainer;
-	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
-	{
-		if (Node.IsValid())
-		{
-			NodeByContainer.Add(Node->ContainerName, Node);
-			for (const FString& Member : Node->ClusterMembers)
-			{
-				NodeByContainer.Add(Member, Node);
-			}
-		}
-	}
 
 	const TArray<FContainerCluster> Clusters = ClusterByCoupling(InContainerGraph, ClusterCouplingThreshold);
 	if (Clusters.Num() == 0)
@@ -803,9 +776,9 @@ void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InCon
 		const int32 Count = Cluster.Members.Num();
 		if (Count == 1)
 		{
-			if (TSharedPtr<FGraphNode>* Node = NodeByContainer.Find(InContainerGraph.Nodes[Cluster.Members[0]].Name))
+			if (const TSharedPtr<FGraphNode> Node = DisplayNodeFor(Cluster.Members[0]))
 			{
-				(*Node)->Position = Centre;
+				Node->Position = Centre;
 			}
 			return;
 		}
@@ -813,9 +786,9 @@ void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InCon
 		for (int32 i = 0; i < Count; ++i)
 		{
 			const float Angle = (2.0f * PI * i) / Count;
-			if (TSharedPtr<FGraphNode>* Node = NodeByContainer.Find(InContainerGraph.Nodes[Cluster.Members[i]].Name))
+			if (const TSharedPtr<FGraphNode> Node = DisplayNodeFor(Cluster.Members[i]))
 			{
-				(*Node)->Position = Centre + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
+				Node->Position = Centre + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
 			}
 		}
 	};
@@ -823,32 +796,44 @@ void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InCon
 	// Containers left with no visible edge are parked in a column to the side. They are real and
 	// worth showing, but giving them equal billing in the middle buries the structure -- most of
 	// the canvas was spent on them before.
+	// Referenced set built in one pass. The obvious form -- for each dependency-less node, scan
+	// every other node for a reference to it -- is quadratic, which is invisible at a few dozen
+	// containers and unusable at the millions of nodes an asset graph brings.
+	TSet<const FGraphNode*> Referenced;
+	Referenced.Reserve(AllNodes.Num());
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (!Node.IsValid())
+		{
+			continue;
+		}
+		auto MarkAll = [&Referenced, &Node](const TArray<TWeakPtr<FGraphNode>>& Deps)
+		{
+			for (const TWeakPtr<FGraphNode>& Weak : Deps)
+			{
+				if (TSharedPtr<FGraphNode> Dep = Weak.Pin())
+				{
+					// A self-reference does not make a node connected to anything else.
+					if (Dep != Node)
+					{
+						Referenced.Add(Dep.Get());
+					}
+				}
+			}
+		};
+		MarkAll(Node->HardDependencies);
+		MarkAll(Node->SoftDependencies);
+	}
+
 	TArray<TSharedPtr<FGraphNode>> Unconnected;
 	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
 	{
-		if (Node.IsValid() && Node->HardDependencies.Num() == 0 && Node->SoftDependencies.Num() == 0)
+		if (Node.IsValid()
+			&& Node->HardDependencies.Num() == 0
+			&& Node->SoftDependencies.Num() == 0
+			&& !Referenced.Contains(Node.Get()))
 		{
-			bool bReferenced = false;
-			for (const TSharedPtr<FGraphNode>& Other : AllNodes)
-			{
-				auto Mentions = [&Node](const TArray<TWeakPtr<FGraphNode>>& Deps)
-				{
-					for (const TWeakPtr<FGraphNode>& Weak : Deps)
-					{
-						if (Weak.Pin() == Node) { return true; }
-					}
-					return false;
-				};
-				if (Other != Node && (Mentions(Other->HardDependencies) || Mentions(Other->SoftDependencies)))
-				{
-					bReferenced = true;
-					break;
-				}
-			}
-			if (!bReferenced)
-			{
-				Unconnected.Add(Node);
-			}
+			Unconnected.Add(Node);
 		}
 	}
 
@@ -859,27 +844,53 @@ void SDependencyGraphPanel::LayoutContainerClusters(const FContainerGraph& InCon
 
 	// Coupling from each remaining cluster to the centre, so the strongly tied ones are placed
 	// first and land nearest.
-	TMap<int32, int64> ToCentre;
-	TSet<int32> CentreMembers(Clusters[0].Members);
-	for (int32 ClusterIndex = 1; ClusterIndex < Clusters.Num(); ++ClusterIndex)
+	// One pass over the edges, not one pass per cluster. Rescanning every edge for each cluster is
+	// O(clusters x edges), which is nothing for a few dozen containers and unreachable for an asset
+	// graph, where no pair of assets clears the coupling threshold and every node is its own
+	// cluster.
+	TArray<int32> ClusterOfNode;
+	ClusterOfNode.Init(INDEX_NONE, InContainerGraph.Nodes.Num());
+	for (int32 ClusterIndex = 0; ClusterIndex < Clusters.Num(); ++ClusterIndex)
 	{
-		TSet<int32> Members(Clusters[ClusterIndex].Members);
-		int64 Weight = 0;
-		for (const FContainerEdge& Edge : InContainerGraph.Edges)
+		for (int32 Member : Clusters[ClusterIndex].Members)
 		{
-			const bool bAcross =
-				(Members.Contains(Edge.FromIndex) && CentreMembers.Contains(Edge.ToIndex)) ||
-				(CentreMembers.Contains(Edge.FromIndex) && Members.Contains(Edge.ToIndex));
-			if (bAcross)
+			if (ClusterOfNode.IsValidIndex(Member))
 			{
-				Weight += static_cast<int64>(Edge.HardCount) + Edge.SoftCount;
+				ClusterOfNode[Member] = ClusterIndex;
 			}
 		}
-		ToCentre.Add(ClusterIndex, Weight);
+	}
+
+	// Dense array, not a map: cluster indices are 1..Clusters.Num()-1, and with one cluster per
+	// node the sort below would otherwise do several hash lookups per comparison, millions of
+	// times over.
+	TArray<int64> ToCentre;
+	ToCentre.Init(0, Clusters.Num());
+	for (const FContainerEdge& Edge : InContainerGraph.Edges)
+	{
+		if (!ClusterOfNode.IsValidIndex(Edge.FromIndex) || !ClusterOfNode.IsValidIndex(Edge.ToIndex))
+		{
+			continue;
+		}
+		const int32 FromCluster = ClusterOfNode[Edge.FromIndex];
+		const int32 ToCluster = ClusterOfNode[Edge.ToIndex];
+		// Exactly one end in the centre cluster: an edge inside the centre, or between two
+		// satellites, says nothing about how hard this satellite pulls towards the middle.
+		const int32 Satellite =
+			(FromCluster == 0 && ToCluster > 0) ? ToCluster :
+			(ToCluster == 0 && FromCluster > 0) ? FromCluster : INDEX_NONE;
+		if (ToCentre.IsValidIndex(Satellite))
+		{
+			ToCentre[Satellite] += static_cast<int64>(Edge.HardCount) + Edge.SoftCount;
+		}
 	}
 
 	TArray<int32> Satellites;
-	ToCentre.GetKeys(Satellites);
+	Satellites.Reserve(FMath::Max(0, Clusters.Num() - 1));
+	for (int32 ClusterIndex = 1; ClusterIndex < Clusters.Num(); ++ClusterIndex)
+	{
+		Satellites.Add(ClusterIndex);
+	}
 	Satellites.Sort([&ToCentre, &Clusters](int32 A, int32 B)
 	{
 		if (ToCentre[A] != ToCentre[B])
@@ -972,9 +983,13 @@ void SDependencyGraphPanel::LayoutContainerGraph()
 	// Layering is in ContainerGraph.h, where it is tested: it removes cycle-closing edges first, so
 	// this is correct even when a cycle has been expanded here and the display graph is not a DAG.
 	TMap<FGraphNode*, int32> IndexOf;
+	IndexOf.Reserve(AllNodes.Num());
 	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
 	{
-		IndexOf.Add(AllNodes[Index].Get(), Index);
+		if (AllNodes[Index].IsValid())
+		{
+			IndexOf.Add(AllNodes[Index].Get(), Index);
+		}
 	}
 
 	TArray<TPair<int32, int32>> Edges;
@@ -993,6 +1008,10 @@ void SDependencyGraphPanel::LayoutContainerGraph()
 				}
 			}
 		};
+		if (!AllNodes[Index].IsValid())
+		{
+			continue;
+		}
 		AddEdges(AllNodes[Index]->HardDependencies);
 		AddEdges(AllNodes[Index]->SoftDependencies);
 	}
@@ -1002,9 +1021,104 @@ void SDependencyGraphPanel::LayoutContainerGraph()
 	TMap<int32, int32> CountInLayer;
 	for (int32 Index = 0; Index < AllNodes.Num(); ++Index)
 	{
+		if (!AllNodes[Index].IsValid())
+		{
+			continue;
+		}
 		const int32 Layer = Layers[Index];
 		const int32 Row = CountInLayer.FindOrAdd(Layer)++;
 		AllNodes[Index]->Position = FVector2D(Layer * HorizontalSpacing * 1.5f, Row * VerticalSpacing);
+	}
+}
+
+void SDependencyGraphPanel::ClearSelectionInGraph()
+{
+	// A deselect in a view whose node set does not depend on the selection: drop the selection
+	// and its path highlighting, keep the graph.
+	SelectedNode.Reset();
+	NodeReachableFromSelected.Empty();
+	NodeCanReachSelected.Empty();
+}
+
+bool SDependencyGraphPanel::SelectBuiltAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset)
+{
+	// Only the all-assets graph is selection-independent. Any other graph on screen -- containers,
+	// or one asset's neighbourhood -- is built around something else and has to be rebuilt.
+	if (!bShowingAllAssets || AllNodes.Num() == 0)
+	{
+		return false;
+	}
+
+	SelectedNode.Reset();
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid() && Node->AssetInfo == Asset)
+		{
+			SelectedNode = Node;
+			break;
+		}
+	}
+
+	ComputePathsToMatchedNodes();
+	return true;
+}
+
+void SDependencyGraphPanel::FocusOnAsset(const TSharedPtr<FIoStoreAssetInfo>& Asset)
+{
+	if (!Asset.IsValid())
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid() && Node->AssetInfo == Asset)
+		{
+			// Readable zoom rather than the fitted one: focusing is how a single asset is found in
+			// a graph too large to fit, so arriving zoomed out to the whole build would defeat it.
+			ZoomLevel = 1.0f;
+			// Zero before the first paint; centring against that puts the asset in the corner.
+			const FVector2D ViewSize = GetTickSpaceGeometry().GetLocalSize();
+			if (ViewSize.X > 0.0f && ViewSize.Y > 0.0f)
+			{
+				ViewOffset = ViewSize * 0.5f - (Node->Position + Node->Size * 0.5f) * ZoomLevel;
+			}
+			SelectedNode = Node;
+			// Same bookkeeping every other selection path does, so path highlighting is not stale.
+			ComputePathsToMatchedNodes();
+			return;
+		}
+	}
+}
+
+void SDependencyGraphPanel::HighlightAssets(const TArray<TSharedPtr<FIoStoreAssetInfo>>& Assets, bool bHasActiveFilter)
+{
+	// Its own set, not MatchedNodes: the graph's regex search owns that one, and the two are set
+	// by different events -- a rebuild re-runs the search, so sharing meant whichever ran last
+	// wiped the other, and the path sets computed for one applied to the other.
+	FilterHighlightedNodes.Empty();
+	// An empty filter matches the whole list; lighting up every node says nothing.
+	if (Assets.Num() == 0 || !bHasActiveFilter)
+	{
+		return;
+	}
+
+	TSet<const FIoStoreAssetInfo*> Wanted;
+	Wanted.Reserve(Assets.Num());
+	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets)
+	{
+		if (Asset.IsValid())
+		{
+			Wanted.Add(Asset.Get());
+		}
+	}
+
+	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+	{
+		if (Node.IsValid() && Node->AssetInfo.IsValid() && Wanted.Contains(Node->AssetInfo.Get()))
+		{
+			FilterHighlightedNodes.Add(Node);
+		}
 	}
 }
 
@@ -1057,6 +1171,12 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// Enable clipping to prevent drawing outside this panel
 	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry));
 
+	// Node positions are local to this panel (Position * Zoom + ViewOffset), so culling has to
+	// test against the local rect. MyCullingRect is in absolute desktop space and comparing the
+	// two silently passes everything.
+	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
+	const FSlateRect VisibleRect(0.0f, 0.0f, LocalSize.X, LocalSize.Y);
+
 	// Draw background
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
@@ -1089,6 +1209,13 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 			FVector2D EndPos = GetNodeScreenPosition(DepNode);
 			EndPos += DepNode->Size * ZoomLevel * 0.5f;
+
+			// An edge is culled by its own bounding box rather than by its endpoints, so a line
+			// crossing the view with both ends outside it is still drawn.
+			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect))
+			{
+				continue;
+			}
 
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.0f, 0.8f, 0.0f); // Default green
@@ -1186,6 +1313,11 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			FVector2D EndPos = GetNodeScreenPosition(DepNode);
 			EndPos += DepNode->Size * ZoomLevel * 0.5f;
 
+			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect))
+			{
+				continue;
+			}
+
 			// Determine line color - Blue if this edge is on a path from selected to matched
 			FLinearColor LineColor = FLinearColor(0.9f, 0.6f, 0.0f); // Default orange
 
@@ -1246,6 +1378,10 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// Draw nodes
 	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
 	{
+		if (!IsNodeVisible(Node, VisibleRect))
+		{
+			continue;
+		}
 		DrawNode(AllottedGeometry, OutDrawElements, LayerId, Node);
 	}
 
@@ -1253,6 +1389,42 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	OutDrawElements.PopClip();
 
 	return LayerId;
+}
+
+float SDependencyGraphPanel::SegmentCullMargin() const
+{
+	// The arithmetic and the constants live in IoStoreViewer, where they are tested: they have to
+	// agree with DrawConnection's bow below, and nothing else would catch them drifting apart.
+	return IoStoreViewer::SplineCullMargin(ZoomLevel);
+}
+
+bool SDependencyGraphPanel::IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect) const
+{
+	if (!Node.IsValid())
+	{
+		return false;
+	}
+
+	const FVector2D TopLeft = GetNodeScreenPosition(Node);
+	const FVector2D BottomRight = TopLeft + Node->Size * ZoomLevel;
+
+	// Margin rather than the bare box: a node sitting just off screen still has edges drawn to it
+	// whose arrowheads land inside the view.
+	return IoStoreViewer::IsBoxVisible(
+		TopLeft.X, TopLeft.Y, BottomRight.X, BottomRight.Y,
+		CullingRect.Left, CullingRect.Top, CullingRect.Right, CullingRect.Bottom,
+		SegmentCullMargin());
+}
+
+bool SDependencyGraphPanel::IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect) const
+{
+	// The bounding box of the two endpoints: conservative for a diagonal line (it can keep a line
+	// whose box overlaps the view while the line itself misses it), which is the safe direction.
+	// The margin covers the spline's bow away from that chord -- see SegmentCullMargin.
+	return IoStoreViewer::IsBoxVisible(
+		Start.X, Start.Y, End.X, End.Y,
+		CullingRect.Left, CullingRect.Top, CullingRect.Right, CullingRect.Bottom,
+		SegmentCullMargin());
 }
 
 void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
@@ -1342,7 +1514,7 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	{
 		NodeColor = FLinearColor(0.0f, 0.7f, 0.0f); // Green for selected
 	}
-	else if (MatchedNodes.Contains(Node))
+	else if (MatchedNodes.Contains(Node) || FilterHighlightedNodes.Contains(Node))
 	{
 		NodeColor = FLinearColor(0.0f, 0.4f, 0.9f); // Blue for search matches
 	}
@@ -1364,6 +1536,18 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 		ESlateDrawEffect::None,
 		NodeColor
 	);
+
+	// An antialiased polyline is by far the most expensive thing a node draws -- ~37 KB of render
+	// data each, against ~2 KB for the box -- so a graph with thousands of nodes on screen cannot
+	// afford one per node.
+	//
+	// Gated on apparent size: zoomed out the outline is indistinguishable from the filled box, so
+	// dropping it costs nothing to read and keeps a whole-build graph affordable. Zoom in and the
+	// detail comes back for the nodes actually being inspected.
+	if (ScreenSize.X < MinLabelNodeWidthPixels)
+	{
+		return;
+	}
 
 	// Draw node border as an outline
 	TArray<FVector2D> BorderPoints;
@@ -1466,7 +1650,7 @@ void SDependencyGraphPanel::DrawConnection(const FGeometry& AllottedGeometry, FS
 		const FVector2D Along = End - Start;
 		const FVector2D Normal = FVector2D(-Along.Y, Along.X).GetSafeNormal();
 		// Bow proportional to span, so short hops stay near-straight and long chords curve most.
-		const float Bow = FMath::Min(Along.Size() * 0.22f, 260.0f * ZoomLevel);
+		const float Bow = FMath::Min(Along.Size() * 0.22f, IoStoreViewer::SplineBowCapPixels * ZoomLevel);
 		const FVector2D Control = Mid + Normal * Bow;
 
 		// Kept for the arrowhead below: it must point along the curve where it arrives, not along

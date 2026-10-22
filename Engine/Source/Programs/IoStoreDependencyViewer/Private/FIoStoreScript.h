@@ -25,6 +25,7 @@ enum class EIoStoreScriptAction
 	SetGraphDepth,       // Set the "Graph Depth:" spinner
 	SetReferencerDepth,  // Set the "Referencer Depth:" spinner
 	SetMatchTags,        // Toggle the "Match tags" checkbox
+	SetAssetSearch,      // Set the asset list's search filter
 	SetGraphSearch,      // Set the graph regex filter
 	ZoomToFit,           // Press Zoom to Fit
 	ToggleCluster,       // Open or close a collapsed dependency cycle in the container view

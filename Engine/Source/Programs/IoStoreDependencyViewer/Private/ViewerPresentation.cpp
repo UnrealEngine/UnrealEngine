@@ -54,6 +54,35 @@ namespace IoStoreViewer
 			MaxContainerEdgeThickness);
 	}
 
+	float SplineCullMargin(float ZoomLevel)
+	{
+		return FMath::Max(MinCullMarginPixels, SplineBowReach * SplineBowCapPixels * ZoomLevel);
+	}
+
+	bool IsBoxVisible(
+		float BoxLeft, float BoxTop, float BoxRight, float BoxBottom,
+		float ViewLeft, float ViewTop, float ViewRight, float ViewBottom,
+		float Expand)
+	{
+		// An inverted or empty visible rect means there is nothing to draw into. Checked before
+		// expanding, so a zero-area rect cannot be inflated into a visible one.
+		if (ViewRight <= ViewLeft || ViewBottom <= ViewTop)
+		{
+			return false;
+		}
+
+		// Normalised so a box given as (right, left) or with a negative size still tests correctly.
+		const float Left = FMath::Min(BoxLeft, BoxRight);
+		const float Right = FMath::Max(BoxLeft, BoxRight);
+		const float Top = FMath::Min(BoxTop, BoxBottom);
+		const float Bottom = FMath::Max(BoxTop, BoxBottom);
+
+		return Right >= ViewLeft - Expand
+			&& Left <= ViewRight + Expand
+			&& Bottom >= ViewTop - Expand
+			&& Top <= ViewBottom + Expand;
+	}
+
 	FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo)
 	{
 		if (!AssetInfo.IsValid())

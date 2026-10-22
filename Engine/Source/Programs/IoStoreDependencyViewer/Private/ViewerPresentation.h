@@ -66,6 +66,42 @@ namespace IoStoreViewer
 	inline constexpr float MaxContainerEdgeThickness = 9.0f;
 
 	/**
+	 * How far outside the visible rect a curved edge can still show, at this zoom.
+	 *
+	 * An edge is culled by the bounding box of its endpoints, but the spline bows away from that
+	 * chord, so the margin has to cover the bulge or a long curve is dropped with its middle on
+	 * screen. The bow is capped at SplineBowCapPixels * zoom and a cubic reaches
+	 * SplineBowReach of its control offset, hence the product.
+	 *
+	 * @return at least MinCullMarginPixels, so a small zoom still tolerates labels and arrowheads.
+	 */
+	float SplineCullMargin(float ZoomLevel);
+
+	inline constexpr float MinCullMarginPixels = 256.0f;
+	inline constexpr float SplineBowCapPixels = 260.0f;
+	inline constexpr float SplineBowReach = 0.45f;
+
+	/**
+	 * Whether an axis-aligned box overlaps the visible rectangle, so a caller can skip work for
+	 * what is off screen.
+	 *
+	 * Draw-element emission has to be bounded by what is on screen rather than by graph size: a
+	 * node's outline alone costs ~37 KB of render data against ~2 KB for its box, which at
+	 * millions of nodes exhausts memory before a frame finishes. The walk that tests them is
+	 * still linear in the graph; it is the emission that had to stop.
+	 *
+	 * Takes plain coordinates rather than Slate types so it stays testable without a window.
+	 * Touching edges count as visible; an empty or inverted visible rect hides everything.
+	 *
+	 * @param Expand grows the visible rect on all sides, so partly-visible content and anything
+	 *        drawn slightly outside a box (labels, arrowheads) is not clipped early.
+	 */
+	bool IsBoxVisible(
+		float BoxLeft, float BoxTop, float BoxRight, float BoxBottom,
+		float ViewLeft, float ViewTop, float ViewRight, float ViewBottom,
+		float Expand = 0.0f);
+
+	/**
 	 * Tint for an asset's container variant. Matches the graph panel's node colours so the tree
 	 * and the lists read as one scheme.
 	 *

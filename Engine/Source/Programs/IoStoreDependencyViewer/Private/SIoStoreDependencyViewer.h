@@ -98,6 +98,9 @@ public:
 	/** The "Match tags" checkbox next to the search box. */
 	void SetMatchTags(bool bEnabled);
 
+	/** The asset list's search box, which drives FilteredAssets and the All Assets highlight. */
+	void SetAssetSearch(const FString& Text);
+
 	/** The graph's regex filter box. */
 	void SetGraphSearch(const FString& Pattern);
 
@@ -175,6 +178,10 @@ private:
 	int32 GetCurrentReferencerDepth() const { return CurrentReferencerDepth; }
 	FReply OnZoomToFitClicked();
 
+	/** Centre the graph on the selected asset; disabled when nothing is selected. */
+	FReply OnFocusSelectedClicked();
+	bool IsFocusSelectedEnabled() const;
+
 public:
 	/** Open or close a collapsed dependency cycle in the container view. @return false if absent. */
 	bool ToggleContainerCluster(const FString& Label);
@@ -190,8 +197,14 @@ private:
 	TArray<TSharedPtr<FString>> ContainerLayoutOptions;
 	TSharedRef<SWidget> OnGenerateContainerLayoutWidget(TSharedPtr<FString> InOption);
 	void OnContainerLayoutChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo);
-	/** The layout and edge controls only mean anything in the container view. */
+	/** Layout controls: shown wherever the shared layout code runs. */
 	EVisibility GetContainerControlsVisibility() const;
+
+	/** Controls that only the container graph can act on. */
+	EVisibility GetContainerOnlyControlsVisibility() const;
+
+	/** Controls that only bound the per-asset walk. */
+	EVisibility GetDepthControlsVisibility() const;
 
 public:
 	FText GetCurrentContainerLayoutText() const;
@@ -223,6 +236,9 @@ private:
 	void UpdateAssetList();
 	void UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo> AssetInfo);
 	void BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset);
+
+	/** Build the whole-build graph. Separate because a layout change rebuilds it without a selection. */
+	void BuildDependencyGraphForAllAssets();
 
 	// Navigation
 	FReply OnNavigateBackClicked();
@@ -324,6 +340,15 @@ private:
 	void LaunchAsyncSearchFilter();
 	void DrainSearchPendingResult();
 	void ApplyFilteredResultDisplay();
+
+	/**
+	 * Repaint the All Assets filter highlight from the current FilteredAssets.
+	 *
+	 * Every path that reassigns FilteredAssets has to call this, not just the async one: the
+	 * synchronous paths through UpdateAssetList (match-tags toggle, search-mode change, scripted
+	 * SelectAsset) otherwise leave the previous filter's nodes lit.
+	 */
+	void RefreshFilterHighlight();
 
 	// Graph view mode -- the enum lives in ViewerPresentation.h, shared with the presentation
 	// decisions that switch on it.

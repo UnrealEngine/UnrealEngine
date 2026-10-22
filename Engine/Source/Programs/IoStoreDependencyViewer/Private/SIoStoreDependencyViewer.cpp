@@ -605,7 +605,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 							.Text(this, &SIoStoreDependencyViewer::GetCurrentContainerVariantText)
 						]
 					]
-					// Container-view controls. Only these two make the pak graph readable: the
+					// Layout controls, shared by the container and all-assets graphs: the
 					// layout decides whether cycles are ringed or collapsed, and the edge count
 					// decides whether you see structure or a mesh -- on a real build 130 edges
 					// span five orders of magnitude and the top 20 carry 83% of the weight.
@@ -628,7 +628,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
 						.ToolTipText(LOCTEXT("ContainerLayoutTooltip",
 							"Clustered rings each tightly coupled group and orbits the rest around the "
-							"largest. Layered stacks containers in dependency order, which needs cycles "
+							"largest. Layered stacks them in dependency order, which needs cycles "
 							"collapsed first."))
 						.Content()
 						[
@@ -668,7 +668,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("MaxEdgesLabel", "Edges:"))
-						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerOnlyControlsVisibility)
 					]
 					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
@@ -683,7 +683,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						// thread.
 						.OnValueCommitted(this, &SIoStoreDependencyViewer::OnMaxContainerEdgesCommitted)
 						.OnEndSliderMovement(this, &SIoStoreDependencyViewer::SetMaxContainerEdgesFromSlider)
-						.Visibility(this, &SIoStoreDependencyViewer::GetContainerControlsVisibility)
+						.Visibility(this, &SIoStoreDependencyViewer::GetContainerOnlyControlsVisibility)
 						.ToolTipText(LOCTEXT("MaxEdgesTooltip",
 							"How many of the heaviest pak-to-pak dependencies to draw. 0 draws all of "
 							"them, which on a real build is a mesh."))
@@ -694,6 +694,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("DepthLabel", "Graph Depth:"))
+						.Visibility(this, &SIoStoreDependencyViewer::GetDepthControlsVisibility)
 					]
 					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
@@ -703,6 +704,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.MaxValue(10)
 						.Value(this, &SIoStoreDependencyViewer::GetCurrentDepth)
 						.OnValueChanged(this, &SIoStoreDependencyViewer::OnDepthChanged)
+						.Visibility(this, &SIoStoreDependencyViewer::GetDepthControlsVisibility)
 					]
 					+ SWrapBox::Slot()
 					.VAlign(VAlign_Center)
@@ -710,6 +712,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("ReferencerDepthLabel", "Referencer Depth:"))
+						.Visibility(this, &SIoStoreDependencyViewer::GetDepthControlsVisibility)
 					]
 					+ SWrapBox::Slot()
 					.Padding(4.0f, 0.0f)
@@ -719,6 +722,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.MaxValue(10)
 						.Value(this, &SIoStoreDependencyViewer::GetCurrentReferencerDepth)
 						.OnValueChanged(this, &SIoStoreDependencyViewer::OnReferencerDepthChanged)
+						.Visibility(this, &SIoStoreDependencyViewer::GetDepthControlsVisibility)
 					]
 					+ SWrapBox::Slot()
 					.Padding(10.0f, 0.0f)
@@ -726,6 +730,16 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						SNew(SButton)
 						.Text(LOCTEXT("ZoomToFit", "Zoom to Fit"))
 						.OnClicked(this, &SIoStoreDependencyViewer::OnZoomToFitClicked)
+					]
+					+ SWrapBox::Slot()
+					.Padding(4.0f, 0.0f)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("FocusSelected", "Focus Selected"))
+						.ToolTipText(LOCTEXT("FocusSelectedTip",
+							"Centre the graph on the selected asset. All Assets draws the whole build, so this is how a selection is found in it."))
+						.IsEnabled(this, &SIoStoreDependencyViewer::IsFocusSelectedEnabled)
+						.OnClicked(this, &SIoStoreDependencyViewer::OnFocusSelectedClicked)
 					]
 				]
 
@@ -1261,6 +1275,9 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 		{
 			AssetListView->RequestListRefresh();
 		}
+		// Emptying the list is itself a filter change, so the highlight has to follow it out of
+		// this branch too -- otherwise the guarantee below holds on every path but this one.
+		RefreshFilterHighlight();
 		return;
 	}
 
@@ -1308,6 +1325,16 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 	if (SearchSummaryPanel.IsValid())
 	{
 		SearchSummaryPanel->RequestRecompute(FilteredAssets);
+	}
+
+	RefreshFilterHighlight();
+}
+
+void SIoStoreDependencyViewer::RefreshFilterHighlight()
+{
+	if (GraphPanel.IsValid() && CurrentGraphViewMode == EGraphViewMode::AllAssets)
+	{
+		GraphPanel->HighlightAssets(FilteredAssets, !CurrentSearchText.IsEmpty());
 	}
 }
 
@@ -1422,6 +1449,30 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 	}
 }
 
+void SIoStoreDependencyViewer::BuildDependencyGraphForAllAssets()
+{
+	if (!GraphPanel.IsValid())
+	{
+		return;
+	}
+
+	// Every loaded asset, not FilteredAssets: this view answers "where does this sit in the whole
+	// build", which a filtered graph cannot. The filter becomes a highlight instead, so narrowing
+	// the list on the left still points at the right nodes on the right.
+	TArray<TSharedPtr<FIoStoreAssetInfo>> EveryAsset;
+	if (Loader.IsValid())
+	{
+		const TSharedRef<const IAssetGraph> Graph = Loader->ActiveGraph();
+		Graph->ForEachAsset([&EveryAsset](const TSharedPtr<FIoStoreAssetInfo>& Asset)
+		{
+			EveryAsset.Add(Asset);
+		});
+	}
+	GraphPanel->RebuildGraphAllAssets(EveryAsset, CurrentSelectedAsset);
+	// After the rebuild, not before: the highlight resolves against the panel's new node set.
+	RefreshFilterHighlight();
+}
+
 void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset)
 {
 	++GraphBuildCount;
@@ -1447,7 +1498,10 @@ void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo
 		break;
 
 	case EGraphViewMode::AllAssets:
-		GraphPanel->RebuildGraphAllAssets(FilteredAssets, CurrentSelectedAsset);
+		// Always rebuilds. Callers that only moved the selection take the fast path themselves,
+		// via GraphPanel->SelectBuiltAsset -- putting it here instead swallowed the rebuild that a
+		// container-variant change needs, because that routes through this function too.
+		BuildDependencyGraphForAllAssets();
 		break;
 
 	case EGraphViewMode::ContainerDependencies:
@@ -1752,9 +1806,31 @@ void SIoStoreDependencyViewer::OnContainerLayoutChanged(TSharedPtr<FString> NewV
 	}
 }
 
+EVisibility SIoStoreDependencyViewer::GetDepthControlsVisibility() const
+{
+	// Depth bounds the walk out from one asset; the other views do not walk from anything.
+	return CurrentGraphViewMode == EGraphViewMode::SelectedAssetDependencies
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
+EVisibility SIoStoreDependencyViewer::GetContainerOnlyControlsVisibility() const
+{
+	// Edge ranking is derived per container pair in the container graph; the all-assets graph
+	// draws every edge, so the control has nothing to act on there and showing it would promise
+	// something the view does not do.
+	return CurrentGraphViewMode == EGraphViewMode::ContainerDependencies
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
 EVisibility SIoStoreDependencyViewer::GetContainerControlsVisibility() const
 {
-	return CurrentGraphViewMode == EGraphViewMode::ContainerDependencies
+	// All Assets lays out through the same clustered and layered code as the container view, so
+	// it needs the layout controls. Without them the view was stuck on whichever layout the
+	// container view was left in, with a coupling threshold tuned for paks.
+	return (CurrentGraphViewMode == EGraphViewMode::ContainerDependencies
+		|| CurrentGraphViewMode == EGraphViewMode::AllAssets)
 		? EVisibility::Visible
 		: EVisibility::Collapsed;
 }
@@ -1910,16 +1986,31 @@ void SIoStoreDependencyViewer::OnAssetListSelectionChanged(TSharedPtr<FIoStoreAs
 	if (AssetInfo.IsValid())
 	{
 		UpdateAssetInfoPanel(AssetInfo);
-		BuildDependencyGraph(AssetInfo);
+		// The all-assets graph does not depend on which asset is selected, so move the selection
+		// inside it rather than rebuilding millions of nodes per click. Falls through to a build
+		// when there is no such graph yet, including on the first switch into the mode.
+		if (!(CurrentGraphViewMode == EGraphViewMode::AllAssets
+			&& GraphPanel.IsValid()
+			&& GraphPanel->SelectBuiltAsset(AssetInfo)))
+		{
+			BuildDependencyGraph(AssetInfo);
+		}
 		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Selected: %s"),
 			*ResolveDisplayName(AssetInfo))));
 	}
 	else
 	{
 		UpdateAssetInfoPanel(nullptr);
-		if (GraphPanel.IsValid())
+		// Only the per-asset view is built around the selection. Clearing the graph in the other
+		// modes threw away a whole-build or container graph that a deselect does not invalidate,
+		// left a blank panel, and made the next click pay for a full rebuild.
+		if (GraphPanel.IsValid() && CurrentGraphViewMode == EGraphViewMode::SelectedAssetDependencies)
 		{
 			GraphPanel->RebuildGraph(nullptr, 0);
+		}
+		else if (GraphPanel.IsValid())
+		{
+			GraphPanel->ClearSelectionInGraph();
 		}
 	}
 }
@@ -1994,7 +2085,10 @@ void SIoStoreDependencyViewer::OnDependencyListSelectionChanged(TSharedPtr<FAsse
 void SIoStoreDependencyViewer::OnDepthChanged(int32 NewDepth)
 {
 	CurrentTreeDepth = NewDepth;
-	if (CurrentSelectedAsset.IsValid())
+	// Only the per-asset graph is built to a depth. These fire once per step of a spinner drag,
+	// so rebuilding the all-assets graph here would be a whole-build rebuild per step, to no
+	// visible effect.
+	if (CurrentSelectedAsset.IsValid() && CurrentGraphViewMode == EGraphViewMode::SelectedAssetDependencies)
 	{
 		BuildDependencyGraph(CurrentSelectedAsset);
 	}
@@ -2003,10 +2097,27 @@ void SIoStoreDependencyViewer::OnDepthChanged(int32 NewDepth)
 void SIoStoreDependencyViewer::OnReferencerDepthChanged(int32 NewDepth)
 {
 	CurrentReferencerDepth = NewDepth;
-	if (CurrentSelectedAsset.IsValid())
+	if (CurrentSelectedAsset.IsValid() && CurrentGraphViewMode == EGraphViewMode::SelectedAssetDependencies)
 	{
 		BuildDependencyGraph(CurrentSelectedAsset);
 	}
+}
+
+bool SIoStoreDependencyViewer::IsFocusSelectedEnabled() const
+{
+	// Container nodes carry no asset, so focusing would silently do nothing there.
+	return CurrentSelectedAsset.IsValid()
+		&& GraphPanel.IsValid()
+		&& CurrentGraphViewMode != EGraphViewMode::ContainerDependencies;
+}
+
+FReply SIoStoreDependencyViewer::OnFocusSelectedClicked()
+{
+	if (GraphPanel.IsValid())
+	{
+		GraphPanel->FocusOnAsset(CurrentSelectedAsset);
+	}
+	return FReply::Handled();
 }
 
 FReply SIoStoreDependencyViewer::OnZoomToFitClicked()
@@ -2347,6 +2458,10 @@ void SIoStoreDependencyViewer::DrainSearchPendingResult()
 	}
 
 	FilteredAssets = MoveTemp(Picked->Filtered);
+	// The All Assets graph draws the whole build, so a filter change moves the highlight rather
+	// than the node set: repaint it here instead of waiting for some later rebuild. This path
+	// assigns FilteredAssets directly rather than through UpdateAssetList, so it repaints itself.
+	RefreshFilterHighlight();
 	ApplyFilteredResultDisplay();
 }
 
@@ -2638,6 +2753,10 @@ bool SIoStoreDependencyViewer::ExportViewStateToJson(const FString& OutputPath) 
 	Root->SetStringField(TEXT("selectedAsset"),
 		CurrentSelectedAsset.IsValid() ? ResolveDisplayName(CurrentSelectedAsset) : FString());
 	Root->SetNumberField(TEXT("graphNodeCount"), GraphPanel.IsValid() ? GraphPanel->GetNodeCount() : 0);
+	// Distinct from graphBuildCount, which counts calls into the build dispatch whether or not a
+	// graph was constructed. This one only moves when the all-assets graph is actually rebuilt.
+	Root->SetNumberField(TEXT("graphRebuildCount"), GraphPanel.IsValid() ? GraphPanel->GetGraphRebuildCount() : 0);
+	Root->SetNumberField(TEXT("highlightedNodeCount"), GraphPanel.IsValid() ? GraphPanel->GetHighlightedNodeCount() : 0);
 	Root->SetNumberField(TEXT("graphBuildCount"), GraphBuildCount);
 	Root->SetNumberField(TEXT("filteredAssetCount"), FilteredAssets.Num());
 
@@ -2670,6 +2789,19 @@ void SIoStoreDependencyViewer::SetMatchTags(bool bEnabled)
 	}
 	bSearchIncludeTags = bEnabled;
 	UpdateAssetList();
+}
+
+void SIoStoreDependencyViewer::SetAssetSearch(const FString& Text)
+{
+	// The asset-list filter, not the graph regex -- SetGraphSearch drives the other box. Set the
+	// box so the filter runs the debounced async path a user typing would, which means callers
+	// have to let it settle before reading the result.
+	if (SearchBox.IsValid())
+	{
+		SearchBox->SetText(FText::FromString(Text));
+		return;
+	}
+	OnSearchTextChanged(FText::FromString(Text));
 }
 
 void SIoStoreDependencyViewer::SetGraphSearch(const FString& Pattern)
