@@ -475,9 +475,11 @@ namespace UE::Learning
 					Array::Copy(
 						Observations[Index].Slice(StepNum, PartialStepNum),
 						EpisodeBuffer.ObservationArrays[Index][InstanceIdx].Slice(0, PartialStepNum));
+
+					// The final observation of a partial episode is the one just after the cut, not the end of the full episode
 					Array::Copy(
 						EpisodeFinalObservations[Index][EpisodeNum],
-						InEpisodeFinalObservations[Index][InstanceIdx]);
+						EpisodeBuffer.ObservationArrays[Index][InstanceIdx][PartialStepNum]);
 				}
 
 				for (int32 Index = 0; Index < Actions.Num(); Index++)
@@ -499,9 +501,11 @@ namespace UE::Learning
 					Array::Copy(
 						MemoryStates[Index].Slice(StepNum, PartialStepNum),
 						EpisodeBuffer.MemoryStateArrays[Index][InstanceIdx].Slice(0, PartialStepNum));
+
+					// Same for the final memory state
 					Array::Copy(
 						EpisodeFinalMemoryStates[Index][EpisodeNum],
-						InEpisodeFinalMemoryStates[Index][InstanceIdx]);
+						EpisodeBuffer.MemoryStateArrays[Index][InstanceIdx][PartialStepNum]);
 				}
 
 				for (int32 Index = 0; Index < Rewards.Num(); Index++)
