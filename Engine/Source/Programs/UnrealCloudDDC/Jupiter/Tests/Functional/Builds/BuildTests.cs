@@ -431,7 +431,8 @@ namespace Jupiter.FunctionalTests.Builds
 			await response.EnsureSuccessStatusCodeWithMessageAsync();
 			CopyBuildResponse? copy = await response.Content.ReadFromJsonAsync<CopyBuildResponse>();
 			Assert.IsNotNull(copy);
-			CollectionAssert.AreEqual(selected, await contentIds.ResolveAsync(targetNamespace, contentId));
+			// Scylla stores chunks in a set, so their enumeration order need not match insertion order.
+			CollectionAssert.AreEquivalent(selected, await contentIds.ResolveAsync(targetNamespace, contentId));
 			foreach (BlobId blob in selected)
 			{
 				Assert.IsTrue(await blobs.ExistsAsync(targetNamespace, blob));
@@ -449,7 +450,7 @@ namespace Jupiter.FunctionalTests.Builds
 				List<ContentIdMapping> copiedMappings = await contentIds.GetContentIdMappingsAsync(targetNamespace, contentId).ToListAsync();
 				Assert.AreEqual(1, copiedMappings.Count);
 				Assert.AreEqual(20, copiedMappings[0].Weight);
-				CollectionAssert.AreEqual(selected, copiedMappings[0].ReferencedBlobs);
+				CollectionAssert.AreEquivalent(selected, copiedMappings[0].ReferencedBlobs);
 				Assert.IsFalse(await blobs.ExistsAsync(targetNamespace, available[3]), "The unused complete alternative should not be copied.");
 			}
 		}
