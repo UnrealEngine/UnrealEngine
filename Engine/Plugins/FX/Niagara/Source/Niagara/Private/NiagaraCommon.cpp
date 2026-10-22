@@ -347,6 +347,18 @@ void FNiagaraSystemUpdateContext::AddComponentsWithMatchingSystem(bool bReInit, 
 
 	AddHostedInstancesWithMatchingSystem(bReInit, SystemMatches);
 
+	// Make sure to flag for a recache even if no instances found, as there is the potential to use a system before we recache otherwise
+	if (bReInit || bDestroySystemSim)
+	{
+		for (const UNiagaraSystem* System : SystemList)
+		{
+			if (System && SystemMatches(System))
+			{
+				SystemSimsToRecache.AddUnique(const_cast<UNiagaraSystem*>(System));
+			}
+		}
+	}
+
 	// The sweeps above only find systems something is running. A stopped componentless host is found by neither, so
 	// its system has to be found directly for IsBuiltAgainstStaleSystem to catch it on the next activation. Only a reinit
 	// invalidates a kept instance; a reset-only update leaves a component's emitters in place even after a recache.
