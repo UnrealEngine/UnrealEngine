@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, ContextualMenuItemType, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, IDropdownOption, ITag, Icon, IconButton, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField, TooltipHost, ValidationState, ITextFieldStyles } from "@fluentui/react";
+import { Callout, Checkbox, ComboBox, ContextualMenuItemType, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, IDropdownOption, ITag, Icon, IconButton, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField, TooltipHost, ValidationState, ITextFieldStyles } from "@fluentui/react";
 import { ITextField } from "@fluentui/react/lib-commonjs/TextField";
 import Markdown from "markdown-to-jsx";
 import { action, makeObservable, observable } from "mobx";
@@ -15,6 +15,7 @@ import templateCache from "../../backend/TemplateCache";
 import { copyToClipboard, copyToClipboardAsync } from "../../base/utilities/clipboard";
 import { getJobCommitHash, getPreflightCL, isRevisionSignature, normalizePreflightRef } from "../../base/utilities/commitUtils";
 import { getHordeStyling } from "../../styles/Styles";
+import { getHordeTheme } from "../../styles/theme";
 import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
 import { JobDetailsV2 } from "../jobDetailsV2/JobDetailsViewCommon";
@@ -507,6 +508,35 @@ class BuildOptions {
       this.showAllTemplates = value;
       this.filterTemplates();
       this.setChanged();
+   }
+
+   // templates the template filter searches: every runnable template in the stream rather than only the current tab,
+   // unless this is a clone locked to the source job's template
+   getFilterableTemplates(): GetTemplateRefResponse[] {
+      if (this.jobDetails && new URLSearchParams(window.location.search).get("allowtemplatechange") !== "true") {
+         const template = this.allTemplates.find(t => t.name === this.jobDetails?.template?.name);
+         if (template) {
+            return [template];
+         }
+      }
+
+      let templates = this.allTemplates.filter(t => !!t.canRun);
+
+      const aliasTemplates = this.construction.aliasTemplates;
+      if (aliasTemplates && aliasTemplates.length > 0) {
+         const aliasTemplateSet = new Set(aliasTemplates);
+         templates = templates.filter(t => aliasTemplateSet.has(t.id));
+      }
+
+      return templates;
+   }
+
+   // selecting a template outside the current tab switches the menu to all templates, so the selection is listed there
+   onFilteredTemplateSelected(templateId: string) {
+      if (!this.templates.find(t => t.id === templateId)) {
+         this.setShowAllTemplates(true);
+      }
+      this.onTemplateChange(templateId);
    }
 
    @observable
@@ -1744,6 +1774,11 @@ const TemplateSelector: React.FC = () => {
 
    const options = BuildOptions.get();
 
+   const [filterOpen, setFilterOpen] = useState(false);
+   const [filter, setFilter] = useState("");
+   const [highlight, setHighlight] = useState(0);
+   const filterRef = React.useRef<HTMLDivElement>(null);
+
    let templateOptions: IContextualMenuItem[] = [];
 
    if (!options.showAllTemplates) {
@@ -1814,9 +1849,128 @@ const TemplateSelector: React.FC = () => {
       templateName += "...";
    }
 
+   const closeFilter = () => {
+      setFilterOpen(false);
+      setFilter("");
+      setHighlight(0);
+   }
+
+   // every whitespace separated term must match the template name or id
+   const terms = filter.toLowerCase().split(/\s+/).filter(t => !!t);
+   const filtered: { category: string, templates: GetTemplateRefResponse[] }[] = [];
+   const matches: GetTemplateRefResponse[] = [];
+
+   if (filterOpen && terms.length) {
+
+      const matched = options.getFilterableTemplates().filter(t => {
+         const text = `${t.name} ${t.id}`.toLowerCase();
+         return terms.every(term => text.includes(term));
+      });
+
+      // group by the first jobs tab listing the template, so each match appears once
+      const categories = new Map<string, GetTemplateRefResponse[]>();
+      const jobTabs = options.stream.tabs.filter(tab => tab.type === TabType.Jobs).map(tab => tab as GetJobsTabResponse).sort((a, b) => a.title < b.title ? -1 : 1);
+      matched.forEach(t => {
+         const category = jobTabs.find(tab => tab.templates?.includes(t.id))?.title ?? "Other";
+         if (!categories.has(category)) {
+            categories.set(category, []);
+         }
+         categories.get(category)!.push(t);
+      });
+
+      Array.from(categories.keys()).sort((a, b) => a === "Other" ? 1 : b === "Other" ? -1 : a < b ? -1 : 1).forEach(category => {
+         const templates = categories.get(category)!.sort((a, b) => a.name < b.name ? -1 : 1);
+         filtered.push({ category: category, templates: templates });
+         matches.push(...templates);
+      });
+   }
+
+   const selectTemplate = (templateId: string) => {
+      closeFilter();
+      options.onFilteredTemplateSelected(templateId);
+   }
+
+   const theme = getHordeTheme();
+
+   // The filter icon sits on the label row, at the right end of the 280px field, so it adds no width
+   // to the row of fields below. It shares the ref with the field, so a click on it counts as inside the filter.
    return <Stack>
-      <Label>Template</Label>
-      <DefaultButton style={{ width: 280, textAlign: "left" }} disabled={options.readOnly} menuProps={templateMenuProps} text={templateName ?? "Error"} />
+      <div ref={filterRef}>
+         <Stack horizontal verticalAlign="center" horizontalAlign="space-between" style={{ width: 280 }}>
+            <Label>Template</Label>
+            <IconButton
+               iconProps={{ iconName: filterOpen ? "Cancel" : "Filter", styles: { root: { fontSize: 14 } } }}
+               title={filterOpen ? "Close filter" : "Filter all templates"}
+               disabled={options.readOnly}
+               styles={{ root: { height: 24, width: 24 } }}
+               onClick={() => filterOpen ? closeFilter() : setFilterOpen(true)}
+            />
+         </Stack>
+         <Stack horizontal>
+            {!filterOpen && <DefaultButton style={{ width: 280, textAlign: "left" }} disabled={options.readOnly} menuProps={templateMenuProps} text={templateName ?? "Error"} />}
+            {filterOpen && <TextField
+               autoFocus
+               value={filter}
+               spellCheck={false}
+               autoComplete="off"
+               style={{ width: 280 }}
+               placeholder="Filter all templates..."
+               onChange={(ev, newValue) => { setFilter(newValue ?? ""); setHighlight(0); }}
+               onKeyDown={(ev) => {
+                  if (ev.key === "Escape") {
+                     ev.preventDefault();
+                     ev.stopPropagation();
+                     closeFilter();
+                  } else if (ev.key === "ArrowDown" && matches.length) {
+                     ev.preventDefault();
+                     setHighlight((highlight + 1) % matches.length);
+                  } else if (ev.key === "ArrowUp" && matches.length) {
+                     ev.preventDefault();
+                     setHighlight((highlight - 1 + matches.length) % matches.length);
+                  } else if (ev.key === "Enter" && matches.length) {
+                     ev.preventDefault();
+                     selectTemplate(matches[Math.min(highlight, matches.length - 1)].id);
+                  }
+               }}
+            />}
+         </Stack>
+      </div>
+      {filterOpen && terms.length > 0 && filterRef.current && <Callout
+         target={filterRef.current}
+         directionalHint={DirectionalHint.bottomLeftEdge}
+         isBeakVisible={false}
+         setInitialFocus={false}
+         onDismiss={(ev) => {
+            // clicks in the filter row are handled there
+            if (ev?.target instanceof Node && filterRef.current?.contains(ev.target)) {
+               return;
+            }
+            closeFilter();
+         }}
+         styles={{ root: { width: 420 } }}
+      >
+         <div style={{ maxHeight: 360, overflowY: "auto", padding: "4px 0" }}>
+            {!matches.length && <Stack style={{ padding: "8px 12px" }}><Text variant="small" styles={{ root: { color: "#888" } }}>No matching templates</Text></Stack>}
+            {filtered.map(({ category, templates }) => <Stack key={category}>
+               <Stack style={{ padding: "6px 12px 2px 12px" }}>
+                  <Text variant="smallPlus" styles={{ root: { fontWeight: 600, color: dashboard.darktheme ? "#ABABAB" : "#575757" } }}>{category}</Text>
+               </Stack>
+               {templates.map(t => {
+                  const index = matches.indexOf(t);
+                  return <Stack key={t.id} horizontal verticalAlign="center"
+                     style={{ padding: "4px 12px 4px 20px", cursor: "pointer", backgroundColor: index === highlight ? theme.semanticColors.menuItemBackgroundHovered : undefined }}
+                     onMouseEnter={() => setHighlight(index)}
+                     onMouseDown={(ev) => ev.preventDefault()}
+                     onClick={() => selectTemplate(t.id)}>
+                     <Text variant="small" styles={{ root: { fontWeight: t.id === options.template?.id ? 600 : undefined } }}>{t.name}</Text>
+                  </Stack>
+               })}
+            </Stack>)}
+         </div>
+         {matches.length > 0 && <Stack style={{ padding: "4px 12px", borderTop: `1px solid ${theme.semanticColors.bodyDivider}` }}>
+            <Text variant="tiny" styles={{ root: { color: "#888", lineHeight: "20px" } }}>{matches.length} match{matches.length !== 1 ? "es" : ""} · Enter to select · Esc to close</Text>
+         </Stack>}
+      </Callout>}
    </Stack>
 }
 
