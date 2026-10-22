@@ -2,6 +2,7 @@
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Plugin/Doodle/Private/DoodleErase.ush"
 
 /** Geometry space to clip space. */
 float4x4 CanvasTransform;
@@ -21,18 +22,38 @@ float DisplayGamma;
 /** Depth between one primitive and the next. */
 float PrimitiveDepthStep;
 
-void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1, in uint InPrimitiveIndex : ATTRIBUTE2, out float4 OutColor : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
+	, in uint InPrimitiveIndex : ATTRIBUTE2
+	, out float4 OutColor : TEXCOORD0
+	, out float2 OutLocalPosition : TEXCOORD1
+	, nointerpolation out uint OutPrimitiveIndex : TEXCOORD2
+	, out float4 OutPosition : SV_POSITION)
 {
 	const float2 Position = InPosition + PrimitiveTransforms[InPrimitiveIndex];
 
 	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
 	OutPosition.z = float(InPrimitiveIndex + 1) * PrimitiveDepthStep * OutPosition.w;
 	OutColor = InColor * ColorScale + ColorOffset;
+
+	// Erasers are in the primitive's own space, so that they move with it
+	OutLocalPosition = InPosition;
+	OutPrimitiveIndex = InPrimitiveIndex;
 }
 
-void MainPS(in float4 InColor : TEXCOORD0, out float4 OutColor : SV_Target0)
+void MainPS(in float4 InColor : TEXCOORD0
+	, in float2 InLocalPosition : TEXCOORD1
+	, in nointerpolation uint InPrimitiveIndex : TEXCOORD2
+	, out float4 OutColor : SV_Target0
+#if DOODLE_ERASE
+	, out uint OutCoverage : SV_Coverage
+#endif
+	)
 {
 	OutColor = InColor;
+
+#if DOODLE_ERASE
+	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, ddx(InLocalPosition), ddy(InLocalPosition));
+#endif
 
 	if (DisplayGamma != 1.0f)
 	{

@@ -1,9 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSceneFunctions.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "DoodleScene.h"
+#include "Math/Vector.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
+#include "Polyline.h"
+#include "Primitives/DoodleEraser.h"
+#include "Primitives/DoodlePrimitive.h"
 #include "Primitives/DoodleSceneTransform.h"
 #include "Templates/Function.h"
 
@@ -60,6 +66,26 @@ bool OffsetPrimitives(InContainerType& InOutContainer, InRangeType&& InPrimitive
 	return bOffset;
 }
 
+/** Adds the offsets of the primitives with the given descs and scene transforms that match the given ids */
+void AddPrimitiveOffsets(TMap<FGuid, FVector2f>& OutOffsets, const FDoodlePrimitiveDescs& InDescs, const FDoodleSceneTransforms& InSceneTransforms, const TSet<FGuid>& InPrimitiveIds)
+{
+	const TConstArrayView<FVector2f> Offsets = InSceneTransforms.GetOffsets();
+	const TConstArrayView<FGuid> PrimitiveIds = InDescs.GetPrimitiveIds();
+
+	if (!ensure(Offsets.Num() == PrimitiveIds.Num()))
+	{
+		return;
+	}
+
+	for (const auto& [PrimitiveId, Offset] : UE::Zip(PrimitiveIds, Offsets))
+	{
+		if (InPrimitiveIds.Contains(PrimitiveId))
+		{
+			OutOffsets.Add(PrimitiveId, Offset);
+		}
+	}
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -88,6 +114,7 @@ bool AppendPrimitives(FDoodleScene& InOutTargetScene, FDoodleScene&& InOtherScen
 	InOutTargetScene.Rectangles.Append(MoveTemp(InOtherScene.Rectangles));
 	InOutTargetScene.Triangles.Append(MoveTemp(InOtherScene.Triangles));
 	InOutTargetScene.Arrows.Append(MoveTemp(InOtherScene.Arrows));
+	InOutTargetScene.Erasers.Append(MoveTemp(InOtherScene.Erasers));
 
 	ResetPrimitives(InOtherScene);
 	InOtherScene.MarkDirty();
@@ -118,6 +145,7 @@ bool RemovePrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 
 	if (bRemoved)
 	{
+		InOutTargetScene.Erasers.RemoveErasers(InPrimitiveIds);
 		InOutTargetScene.MarkDirty();
 	}
 	return bRemoved;
@@ -145,6 +173,80 @@ bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 		InOutTargetScene.MarkDirty(ESceneChangeType::Transform);
 	}
 	return bOffset;
+}
+
+bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, float InSize)
+{
+	if (!InEraserId.IsValid() || InSize <= 0.f || InPaths.IsEmpty())
+	{
+		return false;
+	}
+
+	TSet<FGuid> PrimitiveIds;
+	PrimitiveIds.Reserve(InPaths.Num());
+	for (const FErasePath& Path : InPaths)
+	{
+		PrimitiveIds.Add(Path.PrimitiveId);
+	}
+
+	// The erasers keep their paths relative to their primitive's offset
+	TMap<FGuid, FVector2f> Offsets;
+	Offsets.Reserve(PrimitiveIds.Num());
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Lines.GetDescs()     , InOutTargetScene.Lines.GetSceneTransforms()     , PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.FreeLines.GetDescs() , InOutTargetScene.FreeLines.GetSceneTransforms() , PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Lassos.GetDescs()    , InOutTargetScene.Lassos.GetSceneTransforms()    , PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Ellipses.GetDescs()  , InOutTargetScene.Ellipses.GetSceneTransforms()  , PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Rectangles.GetDescs(), InOutTargetScene.Rectangles.GetSceneTransforms(), PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Triangles.GetDescs() , InOutTargetScene.Triangles.GetSceneTransforms() , PrimitiveIds);
+	Private::AddPrimitiveOffsets(Offsets, InOutTargetScene.Arrows.GetDescs()    , InOutTargetScene.Arrows.GetSceneTransforms()    , PrimitiveIds);
+
+	bool bChanged = false;
+
+	for (const FErasePath& Path : InPaths)
+	{
+		const FVector2f* const Offset = Offsets.Find(Path.PrimitiveId);
+		if (!Offset || Path.Points.IsEmpty())
+		{
+			continue;
+		}
+
+		// The radius is a third axis, so that simplifying keeps the points where only the width changes
+		TArray<FVector3f> LocalPoints;
+		LocalPoints.Reserve(Path.Points.Num());
+		for (int32 PointIndex = 0; PointIndex < Path.Points.Num(); ++PointIndex)
+		{
+			const FVector2f LocalPoint = Path.Points[PointIndex] - *Offset;
+			const float Scale = Path.Scales.IsValidIndex(PointIndex) ? Path.Scales[PointIndex] : 1.f;
+			LocalPoints.Emplace(LocalPoint.X, LocalPoint.Y, InSize * Scale * 0.5f);
+		}
+
+		constexpr float ClusterTolerance = 0.f;
+		constexpr float SimplifyToleranceWidthFraction = 0.015625f;
+
+		UE::Geometry::TPolyline<float, 3> Polyline(LocalPoints);
+		Polyline.Simplify(ClusterTolerance, InSize * SimplifyToleranceWidthFraction);
+
+		TArray<FVector2f> Points;
+		Points.Reserve(Polyline.VertexCount());
+
+		TArray<float> Scales;
+		Scales.Reserve(Polyline.VertexCount());
+
+		for (const FVector3f& Vertex : Polyline.GetVertices())
+		{
+			Points.Emplace(Vertex.X, Vertex.Y);
+			Scales.Add(Vertex.Z * 2.f / InSize);
+		}
+
+		InOutTargetScene.Erasers.AddEraser(InEraserId, Path.PrimitiveId, Points, Scales, InSize);
+		bChanged = true;
+	}
+
+	if (bChanged)
+	{
+		InOutTargetScene.MarkDirty(ESceneChangeType::Erase);
+	}
+	return bChanged;
 }
 
 void ResetPrimitives(FDoodleScene& InOutScene)

@@ -66,9 +66,27 @@ void FEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::None
 		, FInputChord());
 
+	UI_COMMAND(EraserToolsCategory
+		, "Eraser Tools"
+		, "All the eraser tools available"
+		, EUserInterfaceActionType::None
+		, FInputChord());
+
+	UI_COMMAND(EraserSizesCategory
+		, "Eraser Sizes"
+		, "All the eraser sizes available"
+		, EUserInterfaceActionType::None
+		, FInputChord());
+
 	UI_COMMAND(ToolSelect
 		, "Select"
 		, "Select tool can be used to pick individual elements to move around or delete."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraser
+		, "Eraser"
+		, "Erase parts of the drawings. The erased parts move with the drawings."
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord());
 
@@ -135,6 +153,24 @@ void FEditorCommands::RegisterCommands()
 	UI_COMMAND(BrushLarge
 		, "Large"
 		, "Set the brush stroke thickness to large."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(EraserSmall
+		, "Small"
+		, "Set the eraser size to small."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(EraserMedium
+		, "Medium"
+		, "Set the eraser size to medium."
+		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(EraserLarge
+		, "Large"
+		, "Set the eraser size to large."
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord());
 

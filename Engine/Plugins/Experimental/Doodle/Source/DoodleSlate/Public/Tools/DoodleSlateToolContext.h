@@ -6,6 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "DoodleView.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "Geometry/DoodleGeoOverlap.h"
 #include "Internationalization/Text.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
@@ -52,9 +53,13 @@ public:
 
 	/**
 	 * Invokes the given functor for the id of each primitive overlapping the given canvas local space box, in reverse draw order.
-	 * The operation is stopped if the functor returns false.
+	 * The options pick which geometry counts. The operation is stopped if the functor returns false.
+	 * Can be called from several threads at once while the canvas doesn't change.
 	 */
-	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc) const = 0;
+	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions = FGeometryOverlapOptions()) const = 0;
+
+	/** Gets the transform mapping the scene's view box space to the canvas' local space */
+	virtual FViewTransform GetViewTransform() const = 0;
 
 	/** Notifies that the selection started being moved, so that all of the movement can be transacted as one change */
 	virtual void BeginMoveSelection() = 0;

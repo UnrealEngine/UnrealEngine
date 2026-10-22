@@ -5,10 +5,36 @@
 #include "DoodleSceneFunctions.h"
 #include "DoodleView.h"
 #include "Misc/Zip.h"
+#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleSceneTransform.h"
+#include "Templates/Function.h"
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+/** Copies the source erasers into the target, passing their points and brush sizes through the given functions */
+void TransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, TFunctionRef<FVector2f(FVector2f)> InTransformPoint, TFunctionRef<float(float)> InTransformScalar)
+{
+	OutTarget = InSource;
+
+	// Relative to their primitive's offset, which is added after the transform, so they still transform as points
+	for (FVector2f& Point : OutTarget.GetAllPointsMutable())
+	{
+		Point = InTransformPoint(Point);
+	}
+
+	for (float& BrushSize : OutTarget.GetBrushSizesMutable())
+	{
+		BrushSize = InTransformScalar(BrushSize);
+	}
+}
+
+} // Anonymous namespace
+} // Private
 
 void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
 {
@@ -38,7 +64,21 @@ void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, c
 			}
 		});
 
+	ViewTransformErasers(OutTarget.Erasers, InSource.Erasers, InViewTransform);
 	ViewTransformSceneTransforms(OutTarget, InSource, InViewTransform);
+}
+
+void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform)
+{
+	Private::TransformErasers(OutTarget, InSource,
+		[&InViewTransform](FVector2f InPoint)
+		{
+			return InViewTransform.TransformPoint(InPoint);
+		},
+		[&InViewTransform](float InScalar)
+		{
+			return InViewTransform.TransformScalar(InScalar);
+		});
 }
 
 void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
@@ -80,6 +120,16 @@ void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSo
 			{
 				TargetBrushSize = InViewTransform.InverseTransformScalar(SourceBrushSize);
 			}
+		});
+
+	Private::TransformErasers(OutTarget.Erasers, InSource.Erasers,
+		[&InViewTransform](FVector2f InPoint)
+		{
+			return InViewTransform.InverseTransformPoint(InPoint);
+		},
+		[&InViewTransform](float InScalar)
+		{
+			return InViewTransform.InverseTransformScalar(InScalar);
 		});
 
 	// A scene transform's offset is a displacement vector of the built geometry

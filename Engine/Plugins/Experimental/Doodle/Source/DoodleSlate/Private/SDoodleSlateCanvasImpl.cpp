@@ -89,6 +89,35 @@ void UpdateSelectedPrimitives(FSlateSceneInstance& Instance, const TSet<FGuid>& 
 		});
 }
 
+/** Builds the erase data of the scene from its view scene's erasers and the geometry already built, handing it to the drawer */
+void BuildSceneErase(FSlateSceneInstance& Instance, const FDoodleScene& InSourceScene)
+{
+	Instance.EraseChangeId = InSourceScene.GetEraseChangeId();
+
+	const TSharedRef<FGeometrySceneErase> GeometryErase = MakeShared<FGeometrySceneErase>();
+	BuildGeometrySceneErase(*GeometryErase, Instance.GeometryCache, Instance.GeometryPrimitives, Instance.ViewScene);
+
+	Instance.GeometryErase = GeometryErase;
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateSceneEraseUpdate)(
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), GeometryErase=Instance.GeometryErase](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
+			{
+				Drawer->SetGeometryErase_RenderThread(MoveTemp(GeometryErase));
+			}
+		});
+}
+
+/** Rebuilds the erase data of the scene through the given transform */
+void RebuildSceneErase(FSlateSceneInstance& Instance, const FDoodleScene& InSourceScene, const FViewTransform& InGeometryTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::RebuildSceneErase);
+
+	ViewTransformErasers(Instance.ViewScene.Erasers, InSourceScene.Erasers, InGeometryTransform);
+	BuildSceneErase(Instance, InSourceScene);
+}
+
 /**
  * Builds the geometry of the scene through the given transform and places it, handing both to the drawer.
  * The primitives are only gathered again when the geometry of the scene changed, rather than only the transform.
@@ -104,7 +133,7 @@ void RebuildSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InS
 		GatherGeometryScenePrimitives(Instance.GeometryPrimitives, InSourceScene);
 	}
 
-	Instance.SceneChangeId = InSourceScene.GetChangeId();
+	Instance.TransformChangeId = InSourceScene.GetTransformChangeId();
 
 	// Transform points and vectors from scene into TransformedScene
 	ViewTransformScene(Instance.ViewScene, InSourceScene, InGeometryTransform);
@@ -125,14 +154,17 @@ void RebuildSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InS
 				Drawer->SetGeometryScene_RenderThread(MoveTemp(GeometryScene), MoveTemp(PrimitiveTransforms));
 			}
 		});
+
+	// The erase data indexes into the primitives and keeps only what is near their geometry, so it has to follow it
+	BuildSceneErase(Instance, InSourceScene);
 }
 
-/** Places the geometry already built through the scene transforms of the scene, for when nothing else of the scene changed */
+/** Places the geometry already built through the scene transforms of the scene */
 void PlaceSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InSourceScene, const FViewTransform& InGeometryTransform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::PlaceSceneGeometry);
 
-	Instance.SceneChangeId = InSourceScene.GetChangeId();
+	Instance.TransformChangeId = InSourceScene.GetTransformChangeId();
 
 	ViewTransformSceneTransforms(Instance.ViewScene, InSourceScene, InGeometryTransform);
 	PlaceGeometryScenePrimitives(Instance.GeometryPlacement, *Instance.GeometryScene, Instance.GeometryPrimitives, Instance.ViewScene);
@@ -176,13 +208,14 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	InDrawParams.GeometryOffset = ViewTransform.TransformPoint(ViewTransform.GetViewBox().Position);
 
 	const bool bGeometryChanged = !Instance.GeometryChangeId.IsSet() || InSourceScene.GetGeometryChangeId() != *Instance.GeometryChangeId;
-	const bool bSceneChanged = !Instance.SceneChangeId.IsSet() || InSourceScene.GetChangeId() != *Instance.SceneChangeId;
+	const bool bEraseChanged = !Instance.EraseChangeId.IsSet() || InSourceScene.GetEraseChangeId() != *Instance.EraseChangeId;
+	const bool bTransformChanged = !Instance.TransformChangeId.IsSet() || InSourceScene.GetTransformChangeId() != *Instance.TransformChangeId;
 	const bool bGeometryTransformChanged = !Instance.GeometryTransform.IsSet() || !Instance.GeometryTransform->Equals(GeometryTransform);
 	const bool bDrawParamsChanged = !Instance.DrawParams.Equals(InDrawParams);
 
-	// A scene whose geometry is unchanged only needs placing anew, as only its scene transforms changed
+	// A scene whose geometry is unchanged only needs placing anew when its scene transforms changed
 	const bool bGeometryRebuilt = bGeometryChanged || bGeometryTransformChanged;
-	const bool bGeometryPlaced = !bGeometryRebuilt && bSceneChanged;
+	const bool bGeometryPlaced = !bGeometryRebuilt && bTransformChanged;
 
 	Instance.DrawParams = InDrawParams;
 	Instance.GeometryTransform = GeometryTransform;
@@ -191,9 +224,18 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	{
 		RebuildSceneGeometry(Instance, InSourceScene, GeometryTransform, InOptions, bGeometryChanged);
 	}
-	else if (bGeometryPlaced)
+	else
 	{
-		PlaceSceneGeometry(Instance, InSourceScene, GeometryTransform);
+		// Erasing leaves the geometry as built, so only the erase data needs building again
+		if (bEraseChanged)
+		{
+			RebuildSceneErase(Instance, InSourceScene, GeometryTransform);
+		}
+
+		if (bGeometryPlaced)
+		{
+			PlaceSceneGeometry(Instance, InSourceScene, GeometryTransform);
+		}
 	}
 
 	if (bGeometryRebuilt || bDrawParamsChanged)
@@ -475,7 +517,7 @@ FBox2f SSlateCanvasImpl::GetSelectionBox() const
 	return SelectionBox;
 }
 
-void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc) const
+void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions) const
 {
 	// Reverse order so that the topmost scene is hit first, matching the reverse draw order within a scene
 	for (const FSlateCanvasSceneEntry& SceneEntry : ReverseIterate(SceneEntries))
@@ -488,6 +530,7 @@ void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFu
 		bool bContinue = true;
 
 		ForEachOverlappingPrimitive(*SceneEntry.Instance.GeometryScene
+			, *SceneEntry.Instance.GeometryErase
 			, SceneEntry.Instance.GeometryPlacement
 			, SceneEntry.Instance.GeometryPrimitives
 			, Private::LocalBoxToGeometry(SceneEntry.Instance.DrawParams, InLocalBox)
@@ -495,13 +538,19 @@ void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFu
 			{
 				bContinue = InFunc(InPrimitiveId);
 				return bContinue;
-			});
+			}
+			, InOptions);
 
 		if (!bContinue)
 		{
 			break;
 		}
 	}
+}
+
+FViewTransform SSlateCanvasImpl::GetViewTransform() const
+{
+	return MakeViewTransform(GetPaintSpaceGeometry());
 }
 
 void SSlateCanvasImpl::BeginMoveSelection()

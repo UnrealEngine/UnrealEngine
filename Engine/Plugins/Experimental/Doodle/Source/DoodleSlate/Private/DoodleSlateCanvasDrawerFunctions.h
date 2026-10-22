@@ -28,6 +28,7 @@ namespace UE::Doodle
 {
 
 struct FGeometryScene;
+struct FGeometrySceneErase;
 struct FSlateSceneDrawParams;
 
 /** GPU copy of a geometry scene, uploaded once and drawn from until the scene is replaced. */
@@ -54,6 +55,23 @@ struct FGeometrySceneBuffers
 	uint32 NumVertices = 0;
 };
 
+/** GPU copy of the erase data of a geometry scene */
+struct FGeometryEraseBuffers
+{
+	bool IsValid() const
+	{
+		return PrimitiveFields.IsValid() && PrimitiveTileStarts.IsValid() && TileSlots.IsValid() && TileValues.IsValid();
+	}
+
+	FShaderResourceViewRHIRef PrimitiveFields;
+	FShaderResourceViewRHIRef PrimitiveTileStarts;
+	FShaderResourceViewRHIRef TileSlots;
+	FShaderResourceViewRHIRef TileValues;
+
+	/** Number of primitives the fields cover */
+	uint32 PrimitiveCount = 0;
+};
+
 /** Consecutive triangles to draw from the scene index buffer. */
 struct FGeometryIndexRange
 {
@@ -72,6 +90,9 @@ struct FGeometryDraw
 
 	/** Transforms placing each primitive of the scene */
 	FShaderResourceViewRHIRef PrimitiveTransforms;
+
+	/** Erase data of the scene, or invalid to draw every primitive whole */
+	FGeometryEraseBuffers EraseBuffers;
 
 	/** Triangle ranges to draw. Has to outlive the render pass, so is expected to be allocated by the graph. */
 	TConstArrayView<FGeometryIndexRange> Ranges;
@@ -117,7 +138,7 @@ FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneD
 /** Creates the depth stencil a multisampled pass binds, or null when MSAA Sample Count <= 1 */
 FRDGTexture* CreateMSAACoverageStencil(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InMSAASampleCount);
 
-/** Creates the depth target a geometry pass orders its primitives in. See FGeometryRenderState::DepthPrimitiveCount. */
+/** Creates the depth target a geometry pass orders its primitives in */
 FRDGTexture* CreatePrimitiveDepth(FRDGBuilder& InGraphBuilder, FRDGTexture* InTargetTexture, uint16 InSampleCount);
 
 /** Adds a raster pass drawing the given batched elements into the target. */
@@ -141,6 +162,9 @@ void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, co
 
 /** Uploads the geometry scene into buffers for the GPU to draw from. Returns invalid buffers when the scene has nothing to draw. */
 FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdList, const FGeometryScene& InGeometryScene);
+
+/** Uploads the erase data of a geometry scene for the GPU to read. Returns invalid buffers when nothing is erased. */
+FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdList, const FGeometrySceneErase& InGeometryErase);
 
 /** Uploads the transforms placing each primitive of a geometry scene for the GPU to read. Returns an invalid view when there are none. */
 FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& InRHICmdList, TConstArrayView<FTransform2f> InPrimitiveTransforms);

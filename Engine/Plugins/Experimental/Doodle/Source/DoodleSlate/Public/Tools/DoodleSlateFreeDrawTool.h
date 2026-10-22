@@ -6,8 +6,8 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
-#include "Misc/Optional.h"
 #include "Tools/DoodleSlatePressureCurve.h"
+#include "Tools/DoodleSlateStrokeCapture.h"
 
 #define UE_API DOODLESLATE_API
 
@@ -55,20 +55,8 @@ private:
 	/** Gets the primitive count of the current free draw tool type */
 	int32 GetPrimitiveCount(const FSlateToolContext& InContext) const;
 
-	/** Appends the context's intermediate points and then its point. Returns the index of the first raw point that changed, or INDEX_NONE if none did. */
-	int32 AddContextPoints(const FSlateToolContext& InContext);
-
-	/**
-	 * Appends a point and its pressure to the raw points.
-	 * Returns the index of the raw point that changed, or INDEX_NONE if none did.
-	 */
-	int32 AddRawPoint(const FVector2f& InPoint, float InPressure);
-
 	/** Rebuilds the smoothed points from the raw points. The first points [0, InUnchangedRawPointCount) remain unchanged. */
 	void RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InUnchangedRawPointCount);
-
-	/** Stroke scale the stroke being drawn is at for the given pressure */
-	float GetStrokeScale(float InPressure) const;
 
 	/** Type of the free draw tool */
 	ESlateFreeDrawToolType Type = ESlateFreeDrawToolType::Freeform;
@@ -79,23 +67,14 @@ private:
 	/** Index to the added primitive */
 	int32 Index = INDEX_NONE;
 
-	/** Curve of the stroke being drawn, unset until it is drawn with pressure */
-	TOptional<ESlatePressureCurve> StrokePressureCurve;
-
-	/** Brush size of the stroke being drawn */
-	float StrokeBrushSize = 0.f;
-
 	/** Width of the stroke at its last point, under the cursor */
 	float StrokeTipWidth = 0.f;
 
-	/** Raw captured points before simplification/smoothing. */
-	TArray<FVector2f> RawPoints;
-
-	/** Pressure of each raw captured point */
-	TArray<float> RawPressures;
+	/** Raw captured points and pressures of the stroke being drawn, before smoothing */
+	FSlateStrokeCapture RawStroke;
 
 	/**
-	 * Points deriving from RawPoints that got smoothed out, one entry per smoothing pass with the last holding the result.
+	 * Points deriving from the raw points that got smoothed out, one entry per smoothing pass with the last holding the result.
 	 * Stored as a class member to avoid per-update allocations.
 	 */
 	TArray<FVector2f> SmoothedPoints[SmoothIterations];

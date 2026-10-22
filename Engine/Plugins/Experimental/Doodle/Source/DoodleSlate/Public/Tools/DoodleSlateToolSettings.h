@@ -24,9 +24,10 @@ enum class EDoodleSlateToolType : uint8
 	Ellipse,
 	Rectangle,
 	Triangle,
+	Eraser,
 };
 
-/** Brush sizes to pick from. See GetBrushSize for the size each stands for. */
+/** Brush and eraser sizes to pick from. See GetBrushSize for the size each stands for. */
 UENUM()
 enum class EDoodleSlateBrushSize : uint8
 {
@@ -61,6 +62,10 @@ struct FDoodleSlateToolSettings
 	/** Color of the brush the tool draws with */
 	UPROPERTY(EditAnywhere, Category="Brush")
 	FLinearColor BrushColor = FLinearColor::White;
+
+	/** Size of the eraser. Separate from the brush size. */
+	UPROPERTY(EditAnywhere, Category="Eraser")
+	EDoodleSlateBrushSize EraserSize = EDoodleSlateBrushSize::Medium;
 
 	/** Stroke opacity for the primitives the draw tools make */
 	UPROPERTY(EditAnywhere, Category="Tool", meta=(ClampMin=0, ClampMax=1))

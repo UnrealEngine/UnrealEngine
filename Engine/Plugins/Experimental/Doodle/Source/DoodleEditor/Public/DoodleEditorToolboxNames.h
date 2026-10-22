@@ -34,6 +34,8 @@ UE_API extern const FLazyName LineDrawToolsSectionName;
 UE_API extern const FLazyName LineDrawSettingsSectionName;
 UE_API extern const FLazyName ShapeDrawToolsSectionName;
 UE_API extern const FLazyName ShapeDrawSettingsSectionName;
+UE_API extern const FLazyName EraserToolsSectionName;
+UE_API extern const FLazyName EraserSizesSectionName;
 
 /** Brush Style subsections */
 UE_API extern const FLazyName BrushSizesSectionName;

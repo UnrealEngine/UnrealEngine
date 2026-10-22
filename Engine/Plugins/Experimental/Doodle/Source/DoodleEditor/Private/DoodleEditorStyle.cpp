@@ -45,6 +45,7 @@ FEditorStyle::FEditorStyle()
 
 	// Tool commands
 	Set("DoodleEditorCommands.ToolSelect"   , new IMAGE_BRUSH_SVG("Toolbox/Select"      , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraser"   , new IMAGE_BRUSH_SVG("Toolbox/Eraser"      , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolFreeDraw" , new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolLasso"    , new IMAGE_BRUSH_SVG("Toolbox/Lasso"       , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolLine"     , new IMAGE_BRUSH_SVG("Toolbox/Line"        , CoreStyleConstants::Icon16x16));
@@ -55,6 +56,9 @@ FEditorStyle::FEditorStyle()
 	Set("DoodleEditorCommands.BrushSmall"   , new IMAGE_BRUSH_SVG("Toolbox/BrushSmall"  , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.BrushMedium"  , new IMAGE_BRUSH_SVG("Toolbox/BrushMedium" , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.BrushLarge"   , new IMAGE_BRUSH_SVG("Toolbox/BrushLarge"  , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.EraserSmall"  , new IMAGE_BRUSH_SVG("Toolbox/BrushSmall"  , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.EraserMedium" , new IMAGE_BRUSH_SVG("Toolbox/BrushMedium" , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.EraserLarge"  , new IMAGE_BRUSH_SVG("Toolbox/BrushLarge"  , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Reset"        , new IMAGE_BRUSH_SVG("Toolbox/Reset"       , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Exit"         , new IMAGE_BRUSH_SVG("Toolbox/Exit"        , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Share"        , new IMAGE_BRUSH_SVG("Toolbox/Share"       , CoreStyleConstants::Icon16x16));

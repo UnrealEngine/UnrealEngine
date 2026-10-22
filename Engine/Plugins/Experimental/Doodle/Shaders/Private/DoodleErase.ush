@@ -1,0 +1,130 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+
+// FDoodleGeometryPS sets this from FGeometryEraseField::TileSize.
+#ifndef DOODLE_ERASE_TILE_SIZE
+#define DOODLE_ERASE_TILE_SIZE 16
+#endif
+
+/** Number of samples per pixel of the target */
+uint EraseSampleCount;
+
+/** Number of primitives the erase buffers below cover. Zero when nothing is erased. */
+uint ErasePrimitiveCount;
+
+/** Erase field of each primitive. xy is the point at the corner of the first tile, z is one over the spacing, and w is the width in tiles. */
+Buffer<float4> PrimitiveEraseFields;
+
+/** First erase tile of each primitive, then one more entry for the end of the last primitive's tiles. A primitive nothing erases has no tiles. */
+Buffer<uint> PrimitiveEraseTileStarts;
+
+/** One entry per tile. For a tile with values, it is the number of its block in EraseTileValues. Otherwise it is ShownEraseTile or ErasedEraseTile. */
+Buffer<int> EraseTileSlots;
+
+/** Values of the tiles that have them, stored as 8-bit signed numbers. Negative inside the erased area. */
+Buffer<int> EraseTileValues;
+
+/** Squares along each side of a tile. A square lies between 4 neighboring points. */
+static const uint EraseTileSize = DOODLE_ERASE_TILE_SIZE;
+
+/** Points along each side of a tile. Neighboring tiles share their border points. */
+static const uint EraseTileRowLength = EraseTileSize + 1;
+
+/** Entries of a tile nothing erases and of a fully erased tile. They must match FGeometryEraseField::ShownTile and ErasedTile. */
+static const int ShownEraseTile = -1;
+static const int ErasedEraseTile = -2;
+
+/** Gets the erase field value at the given point of the given primitive, in its own space. It is negative where the point is erased. SampleEraseField in DoodleGeoScene.cpp must give the same sign. */
+float SampleEraseField(uint InPrimitiveIndex, float2 InPoint)
+{
+	const uint TileStart = PrimitiveEraseTileStarts[InPrimitiveIndex];
+	const uint TileCount = PrimitiveEraseTileStarts[InPrimitiveIndex + 1] - TileStart;
+	if (TileCount == 0)
+	{
+		return 1.0f;
+	}
+
+	const float4 Field = PrimitiveEraseFields[InPrimitiveIndex];
+	const uint Width = uint(Field.w);
+	const uint2 FieldSize = uint2(Width, TileCount / Width);
+
+	// A sample on the geometry's edge can land just outside the field, for example through the rasterizer's snapping. It reads the edge instead.
+	const float2 LatticePosition = clamp((InPoint - Field.xy) * Field.z, 0.0f, float2(FieldSize * EraseTileSize));
+
+	const uint2 Tile = min(uint2(LatticePosition / EraseTileSize), FieldSize - 1);
+	const int Slot = EraseTileSlots[TileStart + Tile.y * Width + Tile.x];
+	if (Slot == ShownEraseTile)
+	{
+		return 1.0f;
+	}
+	if (Slot == ErasedEraseTile)
+	{
+		return -1.0f;
+	}
+
+	const float2 InTile = LatticePosition - float2(Tile * EraseTileSize);
+	const uint2 Cell = min(uint2(InTile), EraseTileSize - 1);
+	const float2 Blend = InTile - float2(Cell);
+
+	const uint Corner = uint(Slot) * EraseTileRowLength * EraseTileRowLength + Cell.y * EraseTileRowLength + Cell.x;
+	const float Top = lerp(float(EraseTileValues[Corner]), float(EraseTileValues[Corner + 1]), Blend.x);
+	const float Bottom = lerp(float(EraseTileValues[Corner + EraseTileRowLength]), float(EraseTileValues[Corner + EraseTileRowLength + 1]), Blend.x);
+	return lerp(Top, Bottom, Blend.y);
+}
+
+/** Offset of the given sample from the center of its pixel, in pixels */
+float2 GetSampleOffset(uint InSampleCount, uint InSampleIndex)
+{
+	static const float2 Offsets2[2] = { float2(4, 4), float2(-4, -4) };
+	static const float2 Offsets4[4] = { float2(-2, -6), float2(6, -2), float2(-6, 2), float2(2, 6) };
+	static const float2 Offsets8[8] = { float2(1, -3), float2(-1, 3), float2(5, 1), float2(-3, -5), float2(-5, 5), float2(-7, -1), float2(3, 7), float2(7, -7) };
+
+	// The positions are in sixteenths of a pixel
+	switch (InSampleCount)
+	{
+	case 2:
+		return Offsets2[InSampleIndex] / 16.0f;
+	case 4:
+		return Offsets4[InSampleIndex] / 16.0f;
+	case 8:
+		return Offsets8[InSampleIndex] / 16.0f;
+	default:
+		return float2(0.0f, 0.0f);
+	}
+}
+
+/**
+ * Mask of the samples of the pixel at the given point of the given primitive's own space that aren't erased, given how the point changes from one pixel to the next.
+ * Matches IsErased in DoodleGeoScene.cpp at each sample.
+ */
+uint GetUnerasedCoverage(uint InPrimitiveIndex, float2 InPoint, float2 InPointDx, float2 InPointDy)
+{
+	// Primitives nothing erases skip the test at each sample. Checked one after the other, as HLSL can evaluate both sides of a '||'.
+	if (InPrimitiveIndex >= ErasePrimitiveCount)
+	{
+		return 0xFFFFFFFFu;
+	}
+
+	if (PrimitiveEraseTileStarts[InPrimitiveIndex + 1] == PrimitiveEraseTileStarts[InPrimitiveIndex])
+	{
+		return 0xFFFFFFFFu;
+	}
+
+	uint Coverage = 0;
+	const uint SampleCount = max(EraseSampleCount, 1u);
+
+	LOOP
+	for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
+	{
+		const float2 Offset = GetSampleOffset(SampleCount, SampleIndex);
+		if (SampleEraseField(InPrimitiveIndex, InPoint + InPointDx * Offset.x + InPointDy * Offset.y) >= 0.0f)
+		{
+			Coverage |= 1u << SampleIndex;
+		}
+	}
+
+	return Coverage;
+}

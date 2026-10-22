@@ -8,7 +8,20 @@ namespace UE::Doodle
 
 FSlateCanvasDrawerBase::FSlateCanvasDrawerBase()
 	: GeometryScene(MakeShared<FGeometryScene>())
+	, GeometryErase(MakeShared<FGeometrySceneErase>())
 {
+}
+
+void FSlateCanvasDrawerBase::SetGeometryErase_RenderThread(TSharedRef<const FGeometrySceneErase> InGeometryErase)
+{
+	if (!ensureMsgf(!bGeometrySceneGuard, TEXT("Tried to set GeometryErase while it is being processed by another function in this drawer")))
+	{
+		return;
+	}
+
+	GeometryErase = MoveTemp(InGeometryErase);
+	GeometryEraseBuffers = FGeometryEraseBuffers();
+	bGeometryEraseUploaded = false;
 }
 
 void FSlateCanvasDrawerBase::SetDrawParams_RenderThread(FSlateSceneDrawParams InDrawParams)
@@ -83,6 +96,17 @@ const FGeometrySceneBuffers& FSlateCanvasDrawerBase::GetGeometrySceneBuffers_Ren
 		GeometrySceneBuffers = CreateGeometrySceneBuffers(InRHICmdList, GeometryScene.Get());
 	}
 	return GeometrySceneBuffers;
+}
+
+const FGeometryEraseBuffers& FSlateCanvasDrawerBase::GetGeometryEraseBuffers_RenderThread(FRHICommandListBase& InRHICmdList)
+{
+	// Erase data that erases nothing stays without buffers, so it is only tried once
+	if (!bGeometryEraseUploaded)
+	{
+		GeometryEraseBuffers = CreateGeometryEraseBuffers(InRHICmdList, GeometryErase.Get());
+		bGeometryEraseUploaded = true;
+	}
+	return GeometryEraseBuffers;
 }
 
 const FShaderResourceViewRHIRef& FSlateCanvasDrawerBase::GetPrimitiveTransformsBuffer_RenderThread(FRHICommandListBase& InRHICmdList)

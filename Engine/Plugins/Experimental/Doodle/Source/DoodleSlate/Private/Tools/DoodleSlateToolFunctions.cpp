@@ -11,7 +11,7 @@
 namespace UE::Doodle
 {
 
-int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs, TOptional<float> InSize)
+int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs, TOptional<float> InSize, TOptional<FLinearColor> InFillColor)
 {
 	if (!InArgs.CursorPosition.IsSet())
 	{
@@ -30,6 +30,11 @@ int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs, TOptional<float> InSiz
 	FLinearColor BorderColor = FLinearColor::White;
 	FLinearColor FillColor = BrushStyle.Color;
 	FillColor.A = 1.f;
+
+	if (InFillColor.IsSet())
+	{
+		FillColor = *InFillColor;
+	}
 
 	const bool bLightColor = FillColor.GetLuminance() > 0.5f;
 	if (bLightColor)

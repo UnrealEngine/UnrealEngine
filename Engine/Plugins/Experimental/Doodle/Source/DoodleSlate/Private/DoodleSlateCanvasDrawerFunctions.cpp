@@ -12,6 +12,7 @@
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
+#include "Math/Vector4.h"
 #include "MeshPassProcessor.h"
 #include "Misc/Zip.h"
 #include "PipelineStateCache.h"
@@ -100,6 +101,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FLinearColor, ColorOffset)
 	SHADER_PARAMETER(float, DisplayGamma)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
+	SHADER_PARAMETER(uint32, EraseSampleCount)
+	SHADER_PARAMETER(uint32, ErasePrimitiveCount)
+	SHADER_PARAMETER_SRV(Buffer<float4>, PrimitiveEraseFields)
+	SHADER_PARAMETER_SRV(Buffer<uint>, PrimitiveEraseTileStarts)
+	SHADER_PARAMETER_SRV(Buffer<int>, EraseTileSlots)
+	SHADER_PARAMETER_SRV(Buffer<int>, EraseTileValues)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -124,12 +131,49 @@ public:
 	using FParameters = FDoodleGeometryParameters;
 	SHADER_USE_PARAMETER_STRUCT(FDoodleGeometryPS, FGlobalShader);
 
+	/** Whether the draw erases its primitives */
+	class FErase : SHADER_PERMUTATION_BOOL("DOODLE_ERASE");
+	using FPermutationDomain = TShaderPermutationDomain<FErase>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return ShouldCompileShader(Parameters);
 	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("DOODLE_ERASE_TILE_SIZE"), FGeometryEraseField::TileSize);
+	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleGeometryPS, "/Plugin/Doodle/Private/DoodleGeometry.usf", "MainPS", SF_Pixel);
+
+/** Uploads the given array into a typed buffer for shaders to read */
+template<typename InElementType>
+FShaderResourceViewRHIRef CreateTypedBufferView(FRHICommandListBase& InRHICmdList, const TCHAR* InName, TConstArrayView<InElementType> InElements, EPixelFormat InFormat)
+{
+	constexpr EBufferUsageFlags BufferUsage = EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource;
+
+	const FBufferRHIRef Buffer = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, InName, BufferUsage, InElements);
+
+	return InRHICmdList.CreateShaderResourceView(Buffer
+		, FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(InFormat));
+}
+
+/** Copies the given range starts, followed by the given end */
+TArray<uint32> MakeShaderRangeStarts(TConstArrayView<int32> InStarts, int32 InEnd)
+{
+	TArray<uint32> Starts;
+	Starts.Reserve(InStarts.Num() + 1);
+	for (const int32 Start : InStarts)
+	{
+		Starts.Add(static_cast<uint32>(Start));
+	}
+	Starts.Add(static_cast<uint32>(InEnd));
+	return Starts;
+}
 
 class FGeometryVertexDeclaration : public FRenderResource
 {
@@ -437,6 +481,38 @@ FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdLi
 	return Buffers;
 }
 
+FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdList, const FGeometrySceneErase& InGeometryErase)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreateGeometryEraseBuffers);
+
+	if (InGeometryErase.TileSlots.IsEmpty())
+	{
+		return {};
+	}
+
+	// Erase field of each primitive. xy is the point at the corner of the first tile, z is one over the spacing, and w is the width in tiles.
+	TArray<FVector4f> PrimitiveFields;
+	PrimitiveFields.Reserve(InGeometryErase.PrimitiveFields.Num());
+	for (const FGeometryEraseField& Field : InGeometryErase.PrimitiveFields)
+	{
+		PrimitiveFields.Emplace(Field.Origin.X, Field.Origin.Y, Field.Spacing > 0.f ? 1.f / Field.Spacing : 0.f, static_cast<float>(Field.Width));
+	}
+
+	// A buffer can't be empty. There are no values when every tile is fully erased.
+	constexpr int8 NoTileValue = 0;
+	const TConstArrayView<int8> TileValues = InGeometryErase.TileValues.IsEmpty() ? MakeConstArrayView(&NoTileValue, 1) : MakeConstArrayView(InGeometryErase.TileValues);
+
+	const TArray<uint32> PrimitiveTileStarts = Private::MakeShaderRangeStarts(InGeometryErase.PrimitiveTileStarts, InGeometryErase.TileSlots.Num());
+
+	FGeometryEraseBuffers Buffers;
+	Buffers.PrimitiveFields = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodlePrimitiveEraseFields"), MakeConstArrayView(PrimitiveFields), PF_A32B32G32R32F);
+	Buffers.PrimitiveTileStarts = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodlePrimitiveEraseTileStarts"), MakeConstArrayView(PrimitiveTileStarts), PF_R32_UINT);
+	Buffers.TileSlots = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseTileSlots"), MakeConstArrayView(InGeometryErase.TileSlots), PF_R32_SINT);
+	Buffers.TileValues = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleEraseTileValues"), TileValues, PF_R8_SINT);
+	Buffers.PrimitiveCount = static_cast<uint32>(InGeometryErase.PrimitiveFields.Num());
+	return Buffers;
+}
+
 FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& InRHICmdList, TConstArrayView<FTransform2f> InPrimitiveTransforms)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreatePrimitiveTransformsBuffer);
@@ -554,8 +630,11 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
+	Private::FDoodleGeometryPS::FPermutationDomain PixelShaderPermutation;
+	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FErase>(InDraw.EraseBuffers.IsValid());
+
 	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap);
-	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap);
+	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap, PixelShaderPermutation);
 
 	Private::FDoodleGeometryParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleGeometryParameters>();
 	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
@@ -565,6 +644,15 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	PassParams->DisplayGamma = InDisplayGamma;
 	PassParams->PrimitiveDepthStep = bWritesPrimitiveDepth ? 1.f / static_cast<float>(InRenderState.DepthPrimitiveCount + 1) : 0.f;
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);
+
+	// Null for draws without erase data, whose pixel shader permutation doesn't read them
+	const FGeometryEraseBuffers& EraseBuffers = InDraw.EraseBuffers;
+	PassParams->EraseSampleCount = InTargetTexture->Desc.NumSamples;
+	PassParams->ErasePrimitiveCount = EraseBuffers.PrimitiveCount;
+	PassParams->PrimitiveEraseFields = EraseBuffers.PrimitiveFields.GetReference();
+	PassParams->PrimitiveEraseTileStarts = EraseBuffers.PrimitiveTileStarts.GetReference();
+	PassParams->EraseTileSlots = EraseBuffers.TileSlots.GetReference();
+	PassParams->EraseTileValues = EraseBuffers.TileValues.GetReference();
 
 	if (InDepthStencilTexture)
 	{

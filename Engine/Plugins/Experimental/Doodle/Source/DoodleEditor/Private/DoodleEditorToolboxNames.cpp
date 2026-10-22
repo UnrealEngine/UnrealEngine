@@ -17,6 +17,8 @@ const FLazyName LineDrawToolsSectionName("LineDrawTools");
 const FLazyName LineDrawSettingsSectionName("LineDrawSettings");
 const FLazyName ShapeDrawToolsSectionName("ShapeDrawTools");
 const FLazyName ShapeDrawSettingsSectionName("ShapeDrawSettings");
+const FLazyName EraserToolsSectionName("EraserTools");
+const FLazyName EraserSizesSectionName("EraserSizes");
 const FLazyName BrushSizesSectionName("BrushSizes");
 
 } // UE::Doodle

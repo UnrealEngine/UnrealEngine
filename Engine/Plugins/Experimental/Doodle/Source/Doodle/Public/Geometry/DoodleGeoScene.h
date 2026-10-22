@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DoodleGeo.h"
+#include "DoodleGeoOverlap.h"
 #include "DoodleScene.h"
 #include "Containers/StaticArray.h"
 #include "Math/Box2D.h"
@@ -112,6 +113,41 @@ struct FGeometryPrimitives
 	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
 };
 
+/**
+ * Grid of points over a primitive, in its own space. Each point stores how far it is from the erased area. The value is negative inside the erased area.
+ * The grid is split into square tiles. A spot between points blends the 4 points around it.
+ */
+struct FGeometryEraseField
+{
+	/** Squares along each side of a tile. A square lies between 4 neighboring points. Neighboring tiles share their border points, so a tile holds (TileSize + 1)^2 values. */
+	static constexpr int32 TileSize = 16;
+
+	/** Number of values a tile holds */
+	static constexpr int32 TileValueCount = (TileSize + 1) * (TileSize + 1);
+
+	/** Assigned to a tile slot when nothing erases it */
+	static constexpr int32 ShownTile = INDEX_NONE;
+
+	/** Assigned to a tile slot when it is fully erased */
+	static constexpr int32 ErasedTile = -2;
+
+	/** Largest value. Points at least ClampSpacings spacings away from the erased area store it. */
+	static constexpr int32 MaxValue = 127;
+
+	/** Values stop growing this many spacings away from the erased area */
+	static constexpr float ClampSpacings = 2.f;
+
+	/** Point at the corner of the first tile */
+	FVector2f Origin = FVector2f::ZeroVector;
+
+	/** Distance between neighboring points */
+	float Spacing = 0.f;
+
+	/** Number of tiles along each axis. Zero when nothing erases the primitive. */
+	int32 Width = 0;
+	int32 Height = 0;
+};
+
 /** Geometry of every primitive of a scene. */
 struct FGeometryScene
 {
@@ -130,7 +166,7 @@ struct FGeometryScene
 	/** Bounding boxes of each primitive */
 	TArray<FBox2f> PrimitiveLocalBoundingBoxes;
 
-	/** All the vertices in the scene, each in its primitive's own space. See FGeometryScenePlacement. */
+	/** All the vertices in the scene, each in its primitive's own space */
 	TArray<FVector2f> Vertices;
 
 	/** All the vertex colors in the scene, parallel to Vertices. */
@@ -144,6 +180,25 @@ struct FGeometryScene
 	};
 	/** All the triangles in the scene */
 	TArray<FTriangle> Triangles;
+};
+
+/** Erase data of every primitive in a geometry scene. Drawing and hit tests use it to know which parts of each primitive are erased. */
+struct FGeometrySceneErase
+{
+	/** Erase field of each primitive, parallel to the primitives of the geometry scene */
+	TArray<FGeometryEraseField> PrimitiveFields;
+
+	/** Erase state of each primitive's geometry, parallel to the primitives of the geometry scene */
+	TArray<EGeometryEraseState> PrimitiveEraseStates;
+
+	/** Index of each primitive's first tile in TileSlots. A primitive's tiles end where the next primitive's start. The tiles of a field go row by row. */
+	TArray<int32> PrimitiveTileStarts;
+
+	/** One slot per tile. For a tile with values, it is the number of its block in TileValues. Otherwise it is ShownTile or ErasedTile. */
+	TArray<int32> TileSlots;
+
+	/** Values of the tiles that have them, TileValueCount per tile, row by row. A value is the distance from the erased area in steps of ClampSpacings * Spacing / MaxValue. */
+	TArray<int8> TileValues;
 };
 
 /** Places the primitives of a geometry scene. Updated on its own when only the scene transforms of the primitives change. */
@@ -173,6 +228,27 @@ struct FGeometryPrimitiveCache
 
 	/** All the triangles of a primitive */
 	TArray<FGeometryScene::FTriangle> Triangles;
+
+	/** Hash of the erasers the erase data below was built with, or 0 for a primitive without erasers */
+	uint32 EraseHash = 0;
+
+	/** Number of erasers the erase data below was built with. They are the primitive's first erasers. */
+	int32 EraseEraserCount = 0;
+
+	/** Smallest radius of those erasers. It sets the spacing of the erase field. */
+	float EraseMinRadius = 0.f;
+
+	/** Erase state of the primitive's geometry */
+	EGeometryEraseState EraseState = EGeometryEraseState::Shown;
+
+	/** Erase field of the primitive, over its geometry */
+	FGeometryEraseField EraseField;
+
+	/** One slot per tile of the erase field, row by row. For a tile with values, it is the number of its block in EraseTileValues. Otherwise it is ShownTile or ErasedTile. */
+	TArray<int32> EraseTileSlots;
+
+	/** Values of the erase field's tiles that have them, TileValueCount per tile */
+	TArray<int8> EraseTileValues;
 };
 
 /** Holds a cache of the primitives that have been built to re-use the generated geometry of primitives whose geometry properties have not changed. */
@@ -201,16 +277,28 @@ UE_API void BuildGeometryScene(FGeometryScene& OutGeometryScene, const FGeometry
  */
 UE_API void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutCache, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene, const FGeometryOptions& InOptions);
 
+/**
+ * Builds the erase data of the primitives.
+ * The cache has to come from the last geometry rebuild of the given primitives, and is updated to match the result.
+ */
+UE_API void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOutCache, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene);
+
+/**
+ * Returns whether the given point of the primitive at the given index is erased, in the primitive's own space.
+ * Matches what the drawing erases.
+ */
+UE_API bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint);
+
 /** Places the primitives of the geometry scene through the scene transforms of the scene the geometry was built from. */
 UE_API void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene);
 
 /**
- * Invokes the given functor for the ids of the primitives that overlap with the given box.
+ * Invokes the given functor for the ids of the primitives overlapping the given box. The options pick which geometry counts. Erased parts match what is drawn.
  * The primitives are iterated in reverse draw order.
  * If the functor returns false, the operation is stopped (early return).
  * The box should be in the space the placement places the primitives in.
  */
-UE_API void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometryScenePlacement& InPlacement, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc);
+UE_API void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometrySceneErase& InErase, const FGeometryScenePlacement& InPlacement, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions = FGeometryOverlapOptions());
 
 } // UE::Doodle
 

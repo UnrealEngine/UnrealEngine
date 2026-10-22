@@ -5,6 +5,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Primitives/DoodleArrow.h"
 #include "Primitives/DoodleEllipse.h"
+#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleFreeLine.h"
 #include "Primitives/DoodleLasso.h"
 #include "Primitives/DoodleLine.h"
@@ -26,11 +27,14 @@ enum class ESceneChangeType : uint8
 	/** The scene transforms of primitives changed. */
 	Transform = 1 << 0,
 
+	/** The erase data changed. */
+	Erase = 1 << 1,
+
 	/** Anything may have changed, so it counts as every type of change */
 	Unknown = 0xFF,
 
 	/** Types of change that affect the geometry change id */
-	Geometry = Unknown & ~Transform,
+	Geometry = Unknown & ~Transform & ~Erase,
 };
 ENUM_CLASS_FLAGS(ESceneChangeType);
 
@@ -51,6 +55,12 @@ struct FDoodleScene
 
 	/** Changes with every geometry change to the scene. */
 	UE_API FGuid GetGeometryChangeId() const;
+
+	/** Changes with every change to the erasers of the scene. */
+	UE_API FGuid GetEraseChangeId() const;
+
+	/** Changes with every change to the scene transforms of the primitives of the scene. */
+	UE_API FGuid GetTransformChangeId() const;
 
 	UE_API void MarkDirty(ESceneChangeType InChangeType = ESceneChangeType::Unknown);
 
@@ -78,6 +88,10 @@ struct FDoodleScene
 	UPROPERTY()
 	FDoodleArrows Arrows;
 
+	/** Hide areas of the primitives of this scene. Not counted in GetPrimitiveCount. */
+	UPROPERTY()
+	FDoodleErasers Erasers;
+
 private:
 	UPROPERTY()
 	FGuid ChangeId;
@@ -85,6 +99,14 @@ private:
 	/** Caches the id of the last change that affected geometry. If invalid, GetGeometryChangeId() returns ChangeId instead. */
 	UPROPERTY()
 	FGuid GeometryChangeId;
+
+	/** Caches the id of the last change that affected the erasers. If invalid, GetEraseChangeId() returns ChangeId instead. */
+	UPROPERTY()
+	FGuid EraseChangeId;
+
+	/** Caches the id of the last change that affected the scene transforms. If invalid, GetTransformChangeId() returns ChangeId instead. */
+	UPROPERTY()
+	FGuid TransformChangeId;
 };
 
 /** Wrapper object for the scene */

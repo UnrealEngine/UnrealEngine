@@ -3,6 +3,7 @@
 #include "Tools/DoodleSlateToolSettings.h"
 #include "Math/UnrealMathUtility.h"
 #include "Tools/DoodleSlateAreaDrawTool.h"
+#include "Tools/DoodleSlateEraseTool.h"
 #include "Tools/DoodleSlateFreeDrawTool.h"
 #include "Tools/DoodleSlateSelectionTool.h"
 
@@ -83,6 +84,9 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings)
 
 	case EDoodleSlateToolType::Triangle:
 		return Private::MakeAreaDrawTool(ESlateAreaDrawToolType::Triangle, InSettings);
+
+	case EDoodleSlateToolType::Eraser:
+		return FSlateEraseTool(FSlateEraseToolOptions{ .Size = Private::GetBrushSize(InSettings.EraserSize) });
 	}
 
 	checkNoEntry();

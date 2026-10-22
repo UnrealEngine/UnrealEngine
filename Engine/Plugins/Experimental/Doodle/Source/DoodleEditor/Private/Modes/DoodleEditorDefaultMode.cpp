@@ -277,6 +277,34 @@ void FDefaultMode::InitializeToolbox()
 
 	ToolboxCategories->SetCategories(
 	{
+		// Eraser Tools
+		{
+			.ParentSectionName = ToolsSectionName,
+			.CategoryName = EraserToolsSectionName,
+			.ToolSection =
+				{
+					.Name = EraserToolsSectionName,
+					.Info = Commands.EraserToolsCategory,
+					.Commands =
+					{
+						Commands.ToolEraser,
+					},
+				},
+			.OtherSections =
+				{
+					{
+						.Name = EraserSizesSectionName,
+						.Info = Commands.EraserSizesCategory,
+						.Commands =
+						{
+							Commands.EraserSmall,
+							Commands.EraserMedium,
+							Commands.EraserLarge,
+						},
+					},
+				},
+			.CurrentToolIndex = 0,
+		},
 		// Free Draw Tools
 		{
 			.ParentSectionName = ToolsSectionName,
@@ -419,6 +447,7 @@ void FDefaultMode::BindCommands()
 	const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
 	MapToolCommand(Commands.ToolSelect, EDoodleSlateToolType::Select);
+	MapToolCommand(Commands.ToolEraser, EDoodleSlateToolType::Eraser);
 
 	BindAreaDrawToolCommands(Commands);
 	BindFreeDrawToolCommands(Commands);
@@ -486,6 +515,22 @@ void FDefaultMode::BindBrushCommands(const FEditorCommands& InCommands)
 	MapBrushSize(InCommands.BrushSmall , EDoodleSlateBrushSize::Small);
 	MapBrushSize(InCommands.BrushMedium, EDoodleSlateBrushSize::Medium);
 	MapBrushSize(InCommands.BrushLarge , EDoodleSlateBrushSize::Large);
+
+	auto MapEraserSize = [This=this](const TSharedPtr<FUICommandInfo>& InCommand, EDoodleSlateBrushSize InEraserSize)
+		{
+			This->GetCommandList()->MapAction(InCommand
+				, FExecuteAction::CreateSP(This, &FDefaultMode::SetEraserSize, InEraserSize)
+				, FCanExecuteAction()
+				, FIsActionChecked::CreateSPLambda(This,
+					[This, InEraserSize]()->bool
+					{
+						return This->ToolSettings.EraserSize == InEraserSize;
+					}));
+		};
+
+	MapEraserSize(InCommands.EraserSmall , EDoodleSlateBrushSize::Small);
+	MapEraserSize(InCommands.EraserMedium, EDoodleSlateBrushSize::Medium);
+	MapEraserSize(InCommands.EraserLarge , EDoodleSlateBrushSize::Large);
 }
 
 void FDefaultMode::MapToolCommand(const TSharedPtr<FUICommandInfo>& InCommand, EDoodleSlateToolType InToolType)
@@ -553,6 +598,20 @@ void FDefaultMode::SetBrushSize(EDoodleSlateBrushSize InBrushSize)
 		UpdateCanvasBrushStyle();
 		UpdateToolboxLatestTools();
 		RequestSaveToolSettings();
+	}
+}
+
+void FDefaultMode::SetEraserSize(EDoodleSlateBrushSize InEraserSize)
+{
+	if (ToolSettings.EraserSize != InEraserSize)
+	{
+		ToolSettings.EraserSize = InEraserSize;
+		RequestSaveToolSettings();
+
+		if (IsToolActive(EDoodleSlateToolType::Eraser))
+		{
+			ReactivateActiveTool();
+		}
 	}
 }
 

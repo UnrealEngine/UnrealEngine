@@ -20,27 +20,22 @@ FSlateFreeDrawTool::FSlateFreeDrawTool(ESlateFreeDrawToolType InType, FSlateFree
 
 void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 {
-	if (!InContext.Point.IsSet())
+	FBrushStyle BrushStyle = InContext.Canvas.GetBrushStyle();
+	BrushStyle.Color.A = Options.StrokeOpacity;
+
+	if (!RawStroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = BrushStyle.Size, .PressureCurve = Options.PressureCurve }))
 	{
 		return;
 	}
 
-	FBrushStyle BrushStyle = InContext.Canvas.GetBrushStyle();
-	BrushStyle.Color.A = Options.StrokeOpacity;
-
 	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
 
-	StrokePressureCurve = InContext.Pressure.IsSet() ? TOptional<ESlatePressureCurve>(Options.PressureCurve) : TOptional<ESlatePressureCurve>();
-	StrokeBrushSize = BrushStyle.Size;
-
-	const float Pressure = InContext.Pressure.Get(1.f);
-	const ESlatePressureCurve PressureCurve = StrokePressureCurve.Get(ESlatePressureCurve::None);
-	const float StrokeScale = GetStrokeScale(Pressure);
-	StrokeTipWidth = StrokeBrushSize * StrokeScale;
+	const float StrokeScale = RawStroke.GetStrokeScale(RawStroke.GetPressures()[0]);
+	StrokeTipWidth = BrushStyle.Size * StrokeScale;
 
 	// Without pressure, the stroke stays at the brush size
 	TArray<float> StrokeScales;
-	if (PressureCurve != ESlatePressureCurve::None)
+	if (RawStroke.HasPressure())
 	{
 		StrokeScales.Add(StrokeScale);
 	}
@@ -73,11 +68,6 @@ void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 		return;
 	}
 
-	RawPoints.Reset();
-	RawPoints.Add(*InContext.Point);
-	RawPressures.Reset();
-	RawPressures.Add(Pressure);
-
 	// The smoothing keeps what it built last update, so a new stroke has to start it from nothing
 	for (TArray<FVector2f>& PassOutput : SmoothedPoints)
 	{
@@ -99,7 +89,7 @@ void FSlateFreeDrawTool::OnUpdate(const FSlateToolContext& InContext)
 	}
 
 	// Only the tail from the first changed point needs smoothing again
-	const int32 FirstChangedRawPointIndex = AddContextPoints(InContext);
+	const int32 FirstChangedRawPointIndex = RawStroke.AddContextPoints(InContext);
 	if (FirstChangedRawPointIndex != INDEX_NONE)
 	{
 		RebuildSmoothedPoints(InContext, FirstChangedRawPointIndex);
@@ -114,7 +104,7 @@ void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
 	}
 
 	// Late packets still belong to the stroke
-	const int32 FirstChangedRawPointIndex = AddContextPoints(InContext);
+	const int32 FirstChangedRawPointIndex = RawStroke.AddContextPoints(InContext);
 	if (FirstChangedRawPointIndex != INDEX_NONE)
 	{
 		RebuildSmoothedPoints(InContext, FirstChangedRawPointIndex);
@@ -124,10 +114,8 @@ void FSlateFreeDrawTool::OnCommit(const FSlateToolContext& InContext)
 void FSlateFreeDrawTool::OnEnd(const FSlateToolContext& InContext)
 {
 	Index = INDEX_NONE;
-	StrokePressureCurve.Reset();
 
-	RawPoints.Empty();
-	RawPressures.Empty();
+	RawStroke.Reset();
 	SmoothedStrokeScales.Empty();
 	for (TArray<FVector2f>& PassOutput : SmoothedPoints)
 	{
@@ -168,81 +156,6 @@ int32 FSlateFreeDrawTool::GetPrimitiveCount(const FSlateToolContext& InContext) 
 	return 0;
 }
 
-int32 FSlateFreeDrawTool::AddContextPoints(const FSlateToolContext& InContext)
-{
-	int32 FirstChangedIndex = INDEX_NONE;
-	auto AddChangedIndex = [&FirstChangedIndex](int32 InChangedIndex)
-		{
-			if (InChangedIndex != INDEX_NONE && (FirstChangedIndex == INDEX_NONE || InChangedIndex < FirstChangedIndex))
-			{
-				FirstChangedIndex = InChangedIndex;
-			}
-		};
-
-	const bool bHasIntermediatePressures = InContext.Pressure.IsSet() && InContext.IntermediatePressures.Num() == InContext.IntermediatePoints.Num();
-
-	// Points drawn before the stroke's first reported pressure take that pressure
-	if (!StrokePressureCurve.IsSet() && InContext.Pressure.IsSet())
-	{
-		StrokePressureCurve = Options.PressureCurve;
-
-		const float FirstPressure = bHasIntermediatePressures && !InContext.IntermediatePressures.IsEmpty()
-			? InContext.IntermediatePressures[0]
-			: *InContext.Pressure;
-
-		for (float& RawPressure : RawPressures)
-		{
-			RawPressure = FirstPressure;
-		}
-		AddChangedIndex(0);
-	}
-
-	// A context without pressure keeps the last pressure drawn with
-	const float FallbackPressure = RawPressures.IsEmpty() ? 1.f : RawPressures.Last();
-
-	for (int32 PointIndex = 0; PointIndex < InContext.IntermediatePoints.Num(); ++PointIndex)
-	{
-		const float Pressure = bHasIntermediatePressures ? InContext.IntermediatePressures[PointIndex] : FallbackPressure;
-		AddChangedIndex(AddRawPoint(InContext.IntermediatePoints[PointIndex], Pressure));
-	}
-
-	if (InContext.Point.IsSet())
-	{
-		AddChangedIndex(AddRawPoint(*InContext.Point, InContext.Pressure.Get(FallbackPressure)));
-	}
-
-	return FirstChangedIndex;
-}
-
-int32 FSlateFreeDrawTool::AddRawPoint(const FVector2f& InPoint, float InPressure)
-{
-	if (!RawPoints.IsEmpty())
-	{
-		// Fraction of the stroke's width a new point must be from the previous for it to be considered.
-		constexpr float MinPointDistanceWidthFraction = 0.35f;
-		// Minimum point distance in view box space so very thin strokes still filter out sub-pixel jitter
-		constexpr float MinPointDistanceFloor = 0.25f;
-
-		const float StrokeWidth = StrokeBrushSize * FMath::Max(GetStrokeScale(RawPressures.Last()), GetStrokeScale(InPressure));
-		const float MinPointDistance = FMath::Max(StrokeWidth * MinPointDistanceWidthFraction, MinPointDistanceFloor);
-
-		// Skip points too close to the last. Only consider pressures greater than the existing
-		if (FVector2f::DistSquared(RawPoints.Last(), InPoint) < FMath::Square(MinPointDistance))
-		{
-			if (StrokePressureCurve.Get(ESlatePressureCurve::None) == ESlatePressureCurve::None || InPressure <= RawPressures.Last())
-			{
-				return INDEX_NONE;
-			}
-			RawPressures.Last() = InPressure;
-			return RawPressures.Num() - 1;
-		}
-	}
-
-	RawPoints.Add(InPoint);
-	RawPressures.Add(InPressure);
-	return RawPoints.Num() - 1;
-}
-
 void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContext, int32 InUnchangedRawPointCount)
 {
 	if (!FMath::IsWithin(Index, 0, GetPrimitiveCount(InContext)))
@@ -250,25 +163,23 @@ void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContex
 		return;
 	}
 
-	SmoothPoints(RawPoints, InUnchangedRawPointCount, SmoothedPoints);
+	SmoothPoints(RawStroke.GetPoints(), InUnchangedRawPointCount, SmoothedPoints);
 	const TConstArrayView<FVector2f> Result = SmoothedPoints[SmoothIterations - 1];
 
 	// Without pressure or a curve, the stroke stays at the brush size
-	const ESlatePressureCurve PressureCurve = StrokePressureCurve.Get(ESlatePressureCurve::None);
-
 	TConstArrayView<float> ResultStrokeScales;
-	if (PressureCurve != ESlatePressureCurve::None)
+	if (RawStroke.HasPressure())
 	{
-		SmoothPointScalars(RawPressures, InUnchangedRawPointCount, SmoothedPressures);
-		SmoothedStrokeScales.Reset();
+		SmoothPointScalars(RawStroke.GetPressures(), InUnchangedRawPointCount, SmoothedPressures);
+		SmoothedStrokeScales.Reset(SmoothedPressures[SmoothIterations - 1].Num());
 		for (const float Pressure : SmoothedPressures[SmoothIterations - 1])
 		{
-			SmoothedStrokeScales.Add(GetStrokeScale(Pressure));
+			SmoothedStrokeScales.Add(RawStroke.GetStrokeScale(Pressure));
 		}
 		ResultStrokeScales = SmoothedStrokeScales;
 	}
 
-	StrokeTipWidth = StrokeBrushSize * (ResultStrokeScales.IsEmpty() ? 1.f : ResultStrokeScales.Last());
+	StrokeTipWidth = RawStroke.GetBrushSize() * (ResultStrokeScales.IsEmpty() ? 1.f : ResultStrokeScales.Last());
 
 	FDoodleScene& SceneRef = InContext.Canvas.GetPreviewScene();
 
@@ -287,11 +198,6 @@ void FSlateFreeDrawTool::RebuildSmoothedPoints(const FSlateToolContext& InContex
 	}
 
 	SceneRef.MarkDirty();
-}
-
-float FSlateFreeDrawTool::GetStrokeScale(float InPressure) const
-{
-	return EvaluatePressureCurve(StrokePressureCurve.Get(ESlatePressureCurve::None), InPressure);
 }
 
 } // UE::Doodle

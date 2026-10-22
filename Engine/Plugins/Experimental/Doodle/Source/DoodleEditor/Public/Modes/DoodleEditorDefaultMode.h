@@ -96,6 +96,9 @@ private:
 	/** Sets the tool settings brush size */
 	void SetBrushSize(EDoodleSlateBrushSize InBrushSize);
 
+	/** Sets the tool settings eraser size */
+	void SetEraserSize(EDoodleSlateBrushSize InEraserSize);
+
 	/** Called when the color has changed */
 	void OnColorChanged(const FDoodleEditorColor& InColor);
 

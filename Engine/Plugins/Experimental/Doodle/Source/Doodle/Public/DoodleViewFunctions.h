@@ -10,6 +10,7 @@
 namespace UE::Doodle
 {
 
+struct FDoodleErasers;
 struct FDoodleScene;
 struct FViewTransform;
 
@@ -25,6 +26,9 @@ UE_API void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSo
  * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
  */
 UE_API void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
+
+/** Replaces the target erasers with the source erasers, transformed from view box space into viewport space according to the given view transform */
+UE_API void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource, const FViewTransform& InViewTransform);
 
 /**
  * Transforms the source scene in viewport space into the target scene in view box space according to the given view transform.

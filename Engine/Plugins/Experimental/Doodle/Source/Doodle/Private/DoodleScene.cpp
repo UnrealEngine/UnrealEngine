@@ -14,6 +14,20 @@ FGuid FDoodleScene::GetGeometryChangeId() const
 		: ChangeId;
 }
 
+FGuid FDoodleScene::GetEraseChangeId() const
+{
+	return EraseChangeId.IsValid()
+		? EraseChangeId
+		: ChangeId;
+}
+
+FGuid FDoodleScene::GetTransformChangeId() const
+{
+	return TransformChangeId.IsValid()
+		? TransformChangeId
+		: ChangeId;
+}
+
 void FDoodleScene::MarkDirty(ESceneChangeType InChangeType)
 {
 	if (InChangeType == ESceneChangeType::None)
@@ -22,11 +36,23 @@ void FDoodleScene::MarkDirty(ESceneChangeType InChangeType)
 	}
 
 	GeometryChangeId = GetGeometryChangeId();
+	EraseChangeId = GetEraseChangeId();
+	TransformChangeId = GetTransformChangeId();
 	ChangeId = FGuid::NewGuid();
 
 	if (EnumHasAnyFlags(InChangeType, ESceneChangeType::Geometry))
 	{
 		GeometryChangeId = ChangeId;
+	}
+
+	if (EnumHasAnyFlags(InChangeType, ESceneChangeType::Erase))
+	{
+		EraseChangeId = ChangeId;
+	}
+
+	if (EnumHasAnyFlags(InChangeType, ESceneChangeType::Transform))
+	{
+		TransformChangeId = ChangeId;
 	}
 }
 
@@ -38,7 +64,8 @@ SIZE_T FDoodleScene::GetAllocatedSize() const
 		+ Ellipses.GetAllocatedSize()
 		+ Rectangles.GetAllocatedSize()
 		+ Triangles.GetAllocatedSize()
-		+ Arrows.GetAllocatedSize();
+		+ Arrows.GetAllocatedSize()
+		+ Erasers.GetAllocatedSize();
 }
 
 const FDoodleScene& UDoodleSceneObject::GetScene() const

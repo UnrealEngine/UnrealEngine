@@ -38,6 +38,12 @@ struct FSlateSceneInstance
 	/** Caches the geometry scene primitives to skip geometry building on primitives that have not changed. */
 	FGeometryCache GeometryCache;
 
+	/** Immutable erase data of the geometry scene, shared with the canvas drawer */
+	TSharedRef<const FGeometrySceneErase> GeometryErase = MakeShared<FGeometrySceneErase>();
+
+	/** Erase change id of the scene the erase data was built from */
+	TOptional<FGuid> EraseChangeId;
+
 	/** Transform the last geometry was built through, or unset if not yet built */
 	TOptional<FViewTransform> GeometryTransform;
 
@@ -47,8 +53,8 @@ struct FSlateSceneInstance
 	/** Geometry change id of the scene the geometry was built from. Used to determine whether the geometry of the scene has changed. */
 	TOptional<FGuid> GeometryChangeId;
 
-	/** Change id of the scene the geometry was placed from. Used to determine whether anything of the scene has changed. */
-	mutable TOptional<FGuid> SceneChangeId;
+	/** Transform change id of the scene the geometry was placed from */
+	mutable TOptional<FGuid> TransformChangeId;
 
 	/** Bounding box of the selection in the space the geometry is placed in, or invalid if there is no selection */
 	FBox2f SelectionBoundingBox;
@@ -98,7 +104,8 @@ public:
 	virtual const TSet<FGuid>& GetSelectedPrimitives() const override;
 	virtual void SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds) override;
 	virtual FBox2f GetSelectionBox() const override;
-	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc) const override;
+	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions) const override;
+	virtual FViewTransform GetViewTransform() const override;
 	virtual void BeginMoveSelection() override;
 	virtual void EndMoveSelection() override;
 	//~ End ISlateToolContextCanvas

@@ -32,6 +32,12 @@ public:
 	/** Sets the transforms placing each primitive of the current geometry scene, for when only the placement of the primitives changed */
 	void SetPrimitiveTransforms_RenderThread(TArray<FTransform2f> InPrimitiveTransforms);
 
+	/**
+	 * Sets the erase data of the geometry scene to draw from here on. Ignored while a draw is reading the current scene.
+	 * The erase data set from here must be immutable after this call.
+	 */
+	void SetGeometryErase_RenderThread(TSharedRef<const FGeometrySceneErase> InGeometryErase);
+
 	/** Sets which of the geometry primitives draw as selected. */
 	virtual void SetSelectedPrimitives_RenderThread(TArray<int32> InSelectedPrimitives)
 	{
@@ -44,6 +50,9 @@ protected:
 	/** Gets the GPU copy of the primitive transforms, uploading them on the first draw after they were set. */
 	const FShaderResourceViewRHIRef& GetPrimitiveTransformsBuffer_RenderThread(FRHICommandListBase& InRHICmdList);
 
+	/** Gets the GPU copy of the erase data. Invalid when nothing is erased. */
+	const FGeometryEraseBuffers& GetGeometryEraseBuffers_RenderThread(FRHICommandListBase& InRHICmdList);
+
 	/** Render thread copy of how the draw should be performed */
 	FSlateSceneDrawParams DrawParams;
 
@@ -52,6 +61,9 @@ protected:
 
 	/** Render thread copy of the transform placing each primitive of the geometry scene */
 	TArray<FTransform2f> PrimitiveTransforms;
+
+	/** Immutable ref to the erase data of the geometry scene. */
+	TSharedRef<const FGeometrySceneErase> GeometryErase;
 
 	/** Set to true while geometry scene is being accessed */
 	bool bGeometrySceneGuard = false;
@@ -62,6 +74,12 @@ private:
 
 	/** GPU copy of the primitive transforms, invalid until the first draw after they were set uploads them */
 	FShaderResourceViewRHIRef PrimitiveTransformsBuffer;
+
+	/** GPU copy of the erase data. Invalid until uploaded, or when nothing is erased. */
+	FGeometryEraseBuffers GeometryEraseBuffers;
+
+	/** Whether the current erase data was uploaded, whether or not it erases anything */
+	bool bGeometryEraseUploaded = false;
 };
 
 } // UE::Doodle
