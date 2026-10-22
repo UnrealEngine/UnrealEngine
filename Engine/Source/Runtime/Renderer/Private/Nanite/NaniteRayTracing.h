@@ -212,6 +212,9 @@ namespace Nanite
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;
 
+			// Upper bound of the clusters any cut request of this geometry can emit (see FResources::MaxRayTracingCutClusters).
+			uint32 MaxCutClusters = 0;
+
 			TArray<uint32> BLASClusterCapacities;
 
 			uint32 PrimitiveId;

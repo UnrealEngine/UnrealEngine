@@ -189,6 +189,7 @@ struct FResourceMeshInfo
 	uint32 NumAssemblyTransforms = 0;
 
 	uint32 NumResidentClusters = 0;
+	uint32 MaxRayTracingCutClusters = 0;
 
 	bool bAssembly = false;
 

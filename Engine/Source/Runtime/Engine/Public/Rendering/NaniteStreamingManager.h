@@ -126,6 +126,11 @@ public:
 		return MoveTemp(ModifiedRayTracingResources);
 	}
 
+	UE_INTERNAL TMap<uint32, uint32> GetAndClearModifiedMaxRayTracingCutClusters()
+	{
+		return MoveTemp(ModifiedMaxRayTracingCutClusters);
+	}
+
 	UE_INTERNAL void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
 	{
 		OutInstalledPages = MoveTemp(InstalledPages);
@@ -294,6 +299,7 @@ private:
 		FPageKey	Key;
 		uint8		MaxHierarchyDepth	= 0xFF;
 		EClasState	ClasState			= EClasState::None;
+		uint16		NumInitialRayTracingLeafClusters = 0;	// Clusters with the ray tracing leaf flag baked at upload. Added to FResources::MaxRayTracingCutClusters on CLAS install.
 		uint32		ClasDependentCount	= 0;	// Number of CLAS requested resident pages that depend on this page.
 	};
 
@@ -302,6 +308,7 @@ private:
 		FFixupChunk*	FixupChunk				= nullptr;
 		uint8			MaxHierarchyDepth		= 0xFF;
 		EClasState		ClasState				= EClasState::None;
+		uint16			NumInitialRayTracingLeafClusters = 0;	// Same as FResidentPage::NumInitialRayTracingLeafClusters.
 
 		// Per-resource properties.
 		// This could be moved to a separate struct, but probably isn't worth the indirection as there is typically one root page per resource.
@@ -365,6 +372,7 @@ private:
 	
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
 	TSet<uint32>						ModifiedRayTracingResources;		// RuntimeResourceIDs whose ray tracing flags on the hierarchy changed.
+	TMap<uint32, uint32>				ModifiedMaxRayTracingCutClusters;	// Key = RuntimeResourceID, Value = MaxRayTracingCutClusters
 	TSet<FPageInfo>						InstalledPages;
 	TSet<FPageInfo>						UninstalledPages;
 
@@ -441,7 +449,7 @@ private:
 	void CompactLRU();
 	void VerifyLRU();
 
-	void ApplyFixups(const FFixupChunk& FixupChunk, const FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall, bool bRayTracing);
+	void ApplyFixups(const FFixupChunk& FixupChunk, FResources& Resources, const TSet<uint32>* NoWriteGPUPages, uint32 NumStreamingPages, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bUninstall, bool bAllowReconsider, bool bAllowReinstall, bool bRayTracing);
 	void VerifyFixupState();
 #if DO_CHECK
 	void VerifyRayTracingGroupFixups();
@@ -461,12 +469,14 @@ private:
 	
 	void UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStreamingPages, const TSet<uint32>* NoWriteGPUPages, bool bApplyFixup);
 	void UninstallAllResidentPages(uint32 NumStreamingPages);
+	void UninstallAllRootPageClas();
 
 	// Enumerate the currently-resident (streaming) dependency pages of Resources[PageIndex].
 	void ForEachResidentDependency(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, TFunctionRef<void(uint32 DependencyResidentPageIndex)> Func);
 
 	// Adjust ClasDependentCount of a page's (streaming) dependencies.
 	void AdjustClasDependentCounts(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bIncrement);
+	void AdjustMaxRayTracingCutClusters(FResources& Resources, int32 Delta);
 #if !UE_BUILD_SHIPPING
 	bool IsRayTracingPageInstallDelayed(uint32 GPUPageIndex, bool bDelayableRootPage);
 #endif

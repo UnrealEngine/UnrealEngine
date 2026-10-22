@@ -556,6 +556,7 @@ struct FResources
 	uint32	NumHierarchyNodes		= 0;
 	uint32	NumHierarchyDwords		= 0;
 	uint32	NumResidentClusters		= 0;
+	uint32	MaxRayTracingCutClusters	= 0;	// Upper bound of the clusters any ray tracing cut can emit from the CLAS-installed pages.
 	uint32	NumAssemblyTransforms	= 0;
 	uint32	PersistentHash			= NANITE_INVALID_PERSISTENT_HASH;
 

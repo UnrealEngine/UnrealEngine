@@ -336,6 +336,12 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Reclaimed"), STAT_NaniteRayTracingCLASRecl
 DECLARE_FLOAT_COUNTER_STAT(TEXT("CLAS Quality Scale"), STAT_NaniteRayTracingCLASQualityScale, STATGROUP_NaniteRayTracing);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Builds"), STAT_NaniteRayTracingBLASBuilds, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Resident Clusters"), STAT_NaniteRayTracingBLASResidentClusters, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Max Cut Clusters"), STAT_NaniteRayTracingBLASMaxCutClusters, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Max Total CLAS Count"), STAT_NaniteRayTracingBLASMaxTotalCLASCount, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Max CLAS Per BLAS Count"), STAT_NaniteRayTracingBLASMaxCLASPerBLASCount, STATGROUP_NaniteRayTracing);
+DECLARE_MEMORY_STAT(TEXT("BLAS Build Result Max Size"), STAT_NaniteRayTracingBLASBuildResultMaxSize, STATGROUP_NaniteRayTracing);
+DECLARE_MEMORY_STAT(TEXT("BLAS Build Scratch Size"), STAT_NaniteRayTracingBLASBuildScratchSize, STATGROUP_NaniteRayTracing);
 
 static constexpr uint32 GMinAuxiliaryBufferEntries = 4 * 1024 * 1024; // buffer size will be 16MB
 static constexpr uint32 GDisabledMinAuxiliaryBufferEntries = 8; // used when Nanite Ray Tracing is not enabled
@@ -1461,6 +1467,7 @@ namespace Nanite
 
 			Data->NumResidentClusters = 0;
 			Data->NumResidentClustersUpdate = MeshInfo.NumResidentClusters;
+			Data->MaxCutClusters = MeshInfo.MaxRayTracingCutClusters;
 			Data->BLASClusterCapacities.SetNumZeroed(Data->GetNumBLAS());
 
 			Data->PrimitiveId = INDEX_NONE;
@@ -2199,6 +2206,19 @@ namespace Nanite
 								}
 							}
 						}
+					}
+				}
+			}
+
+			{
+				// Pulled after all of this frame's ray tracing fixups were applied, so the counts never undershoot the hierarchy state the cut traverses.
+				const TMap<uint32, uint32> ModifiedMaxCutClusters = Nanite::GStreamingManager.GetAndClearModifiedMaxRayTracingCutClusters();
+				for (const TPair<uint32, uint32>& Entry : ModifiedMaxCutClusters)
+				{
+					const uint32* GeometryId = ResourceToRayTracingIdMap.Find(Entry.Key);
+					if (GeometryId && Geometries.IsValidIndex(*GeometryId))
+					{
+						Geometries[*GeometryId]->MaxCutClusters = Entry.Value;
 					}
 				}
 			}
@@ -3869,7 +3889,7 @@ namespace Nanite
 						continue;
 					}
 
-					Data->BLASClusterCapacities[BLASIndex] = FMath::Clamp(ObservedClusters, 0u, Data->NumResidentClustersUpdate);
+					Data->BLASClusterCapacities[BLASIndex] = ObservedClusters;
 				}
 
 				ReadbackData.ReadbackBuffer->Unlock();
@@ -3921,21 +3941,33 @@ namespace Nanite
 
 		auto GetMaxEmittedClusters = [](const FInternalData& Data, uint32 BLASIndex) -> uint32
 			{
+				// Clamped to 1 as requests must reserve at least one address (the cut emits nothing until the root page is installed).
+				const uint32 CutClusterBound = FMath::Max(Data.MaxCutClusters, 1u);
+
 				if (BLASIndex == 0)
 				{
-					return Data.NumResidentClustersUpdate;
+					// MaxCutClusters doesn't bound the base mesh cut of an assembly: base groups can contain instanced assembly part root clusters,
+					// so refining one can replace its base parent clusters with fewer base clusters. The base mesh emits each resident cluster at most once.
+					if (Data.NumAssemblyTransforms > 0)
+					{
+						return FMath::Max(Data.NumResidentClustersUpdate, 1u);
+					}
+
+					return CutClusterBound;
 				}
 				else
 				{
 					const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[BLASIndex];
 					const uint32 Headroom = FMath::Max(8u, ExpectedNumberOfClusters / 4u);
-					return ExpectedNumberOfClusters + Headroom;
+					return FMath::Min(ExpectedNumberOfClusters + Headroom, CutClusterBound);
 				}
 			};
 
 		uint32 MaxCLASPerBLASCount = 0;
 		uint32 MaxTotalCLASCount = 0;
 		uint32 TotalBLAS = 0;
+		uint32 TotalResidentClusters = 0;
+		uint32 TotalMaxCutClusters = 0;
 
 		// TODO: Only process VisibleGeometries?
 		// However BLASDataBuffer and ResourceDataBuffer are currently cleared every frame and rely on all geometries being processed.
@@ -3955,7 +3987,15 @@ namespace Nanite
 
 			// One BLAS build slot (and one cut request) per assembly part.
 			TotalBLAS += Data->GetNumBLAS();
+
+			TotalResidentClusters += Data->NumResidentClustersUpdate;
+			TotalMaxCutClusters += Data->MaxCutClusters;
 		}
+
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASResidentClusters, TotalResidentClusters);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASMaxCutClusters, TotalMaxCutClusters);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASMaxTotalCLASCount, MaxTotalCLASCount);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASMaxCLASPerBLASCount, MaxCLASPerBLASCount);
 
 		// Every geometry contributes at least its base part, so any excess means at least one geometry is an assembly.
 		bHasAssemblyGeometries = TotalBLAS > uint32(Geometries.Num());
@@ -4085,6 +4125,8 @@ namespace Nanite
 		BLASOpInitializer.Operation.BLAS.MaxTotalCLASCount = MaxTotalCLASCount;
 
 		FRayTracingClusterOperationSize BLASOpSize = RHICalcRayTracingClusterOperationSize(BLASOpInitializer);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingBLASBuildResultMaxSize, BLASOpSize.ResultMaxSizeInBytes);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingBLASBuildScratchSize, BLASOpSize.ScratchSizeInBytes);
 		// TODO: properly handle this
 		check(BLASOpSize.ResultMaxSizeInBytes < GResourceLimitSize);
 		check(BLASOpSize.ScratchSizeInBytes < GResourceLimitSize);
