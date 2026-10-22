@@ -3,16 +3,13 @@
 #pragma once
 
 #include "IMeshPaintComponentAdapter.h"
-#include "TMeshPaintOctree.h"
-#include "MeshAdapter.h"
 #include "Spatial/MeshAABBTree3.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/GCObject.h"
 
 #define UE_API MESHPAINTINGTOOLSET_API
 
-typedef UE::Geometry::TIndexMeshArrayAdapter<uint32, double> FIndexMeshArrayAdapterd;
-
-/** Base mesh paint geometry adapter, handles basic sphere intersection using a Octree */
+/** Base mesh paint geometry adapter. */
 class FBaseMeshPaintComponentAdapter : public IMeshPaintComponentAdapter, public FGCObject, public TSharedFromThis<FBaseMeshPaintComponentAdapter>
 {
 public:
@@ -35,15 +32,13 @@ public:
 
 	virtual bool InitializeVertexData() = 0;
 protected:
-	UE_API bool BuildOctree();
+	UE_API bool BuildAccelerationStructure();
 protected:
 	/** Index and Vertex data populated by derived classes in InitializeVertexData */
 	TArray<FVector> MeshVertices;
 	TArray<uint32> MeshIndices;
-	/** Octree used for reducing the cost of sphere intersecting with triangles / vertices */
-	TUniquePtr<FMeshPaintTriangleOctree> MeshTriOctree;
-	FIndexMeshArrayAdapterd Adapter;
-	TUniquePtr<UE::Geometry::TMeshAABBTree3<const FIndexMeshArrayAdapterd>> AABBTree;
+	/** Accelerates ray and sphere queries. Null if it failed to build, in which case queries take a slow path. */
+	TPimplPtr<class FMeshPaintAccelerationStructure> AccelerationStructure;
 };
 
 #undef UE_API

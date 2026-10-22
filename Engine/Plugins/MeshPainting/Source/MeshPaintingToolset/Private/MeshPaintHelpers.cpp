@@ -1281,7 +1281,7 @@ bool UMeshPaintingSubsystem::ApplyPerTrianglePaintAction(IMeshPaintComponentAdap
 
 	int32 TriangleIndices[3];
 
-	const TArray<uint32> VertexIndices = Adapter->GetMeshIndices();
+	const TArray<uint32>& VertexIndices = Adapter->GetMeshIndices();
 	for (uint32 TriangleIndex : InfluencedTriangles)
 	{
 		// Grab the vertex indices and points for this triangle

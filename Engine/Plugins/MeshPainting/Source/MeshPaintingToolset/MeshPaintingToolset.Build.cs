@@ -33,6 +33,8 @@ namespace UnrealBuildTool.Rules
 					"GeometryCore",
                 }
             );
+
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "Embree");
         }
     }
 }
