@@ -83,16 +83,13 @@ public:
 	}
 	virtual uint32 GetVersion(FName Format) const override final
 	{
-		// If there's no compiler on this machine, this is irrelevant so just return 0
-		if (!FMetalCompilerToolchain::Get()->IsCompilerAvailable())
-		{
-			return 0;
-		}
+		return GetVersion(Format, ShouldUseFullMetalVersion(Format));
+	}
 
+	static bool ShouldUseFullMetalVersion(FName Format)
+	{
 		bool bUseFullMetalVersion = false;
-		EShaderPlatform ShaderPlatform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(Format);
-
-		if (FMetalCompilerToolchain::IsMobile(ShaderPlatform))
+		if (FMetalCompilerToolchain::IsMobile(FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(Format)))
 		{
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("UseFullMetalVersionInShaderVersion"), bUseFullMetalVersion, GEngineIni);
 		}
@@ -100,6 +97,17 @@ public:
 		{
 			GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("UseFullMetalVersionInShaderVersion"), bUseFullMetalVersion, GEngineIni);
 		}
+		return bUseFullMetalVersion;
+	}
+
+	uint32 GetVersion(FName Format, bool bUseFullMetalVersion) const
+	{
+		if (!FMetalCompilerToolchain::Get()->IsCompilerAvailable())
+		{
+			return 0;
+		}
+
+		EShaderPlatform ShaderPlatform = FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(Format);
 
 		FMetalCompilerToolchain::PackedVersion MetalVersionNumber = FMetalCompilerToolchain::Get()->GetCompilerVersion(ShaderPlatform);
 		uint16 HashValue = MetalVersionNumber.Major;
@@ -566,8 +574,24 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
-		BuildFunctions.Register(Singleton, UE_SHADER_METAL_BUILD_VER);
+		FMetalShaderFormat* ShaderFormat = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
+		Singleton = ShaderFormat;
+
+		// Workers have no config and cannot read the setting for whether to use the full version.
+		// Register both versions when the config is not available to make both available in the same worker.
+		TArray<FName> SupportedFormats;
+		ShaderFormat->GetSupportedFormats(SupportedFormats);
+		TArray<UE::ShaderBuild::FShaderBuildFunctionFormat> Formats;
+		for (const FName Format : SupportedFormats)
+		{
+#if UE_ENABLE_CONFIG_SYSTEM
+			Formats.Add({Format, ShaderFormat->GetVersion(Format)});
+#else
+			Formats.Add({Format, ShaderFormat->GetVersion(Format, false)});
+			Formats.Add({Format, ShaderFormat->GetVersion(Format, true)});
+#endif
+		}
+		BuildFunctions.Register(ShaderFormat, UE_SHADER_METAL_BUILD_VER, Formats);
 	}
 
 	virtual void ShutdownModule() override
