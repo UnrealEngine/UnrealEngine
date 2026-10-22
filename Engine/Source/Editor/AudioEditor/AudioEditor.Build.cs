@@ -59,6 +59,7 @@ public class AudioEditor : ModuleRules
 			new string[]
 			{
 				"AssetTools",
+				"DerivedDataCache",
 				"WorkspaceMenuStructure",
 			}
 		);
