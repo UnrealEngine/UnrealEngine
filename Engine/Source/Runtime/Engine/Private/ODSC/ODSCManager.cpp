@@ -43,6 +43,14 @@ static TAutoConsoleVariable<int32> CVarODSCAcceptServerSend(
 	TEXT("1 (default) recompiles the edited materials and the instances that depend on them\n")
 	);
 
+static float GODSCHeartbeatSeconds = 30.0f;
+static FAutoConsoleVariableRef CVarODSCHeartbeatSeconds(
+	TEXT("ODSC.HeartbeatSeconds"),
+	GODSCHeartbeatSeconds,
+	TEXT("How often this client logs whether it is connected to the ODSC server and how many requests are pending.\n")
+	TEXT("30 (default). 0 turns the periodic line off\n")
+);
+
 static int32 GODSCUseDefaultMaterialOnRecompile = 0;
 static FAutoConsoleVariableRef CVarODSCUseDefaultMaterialOnRecompile(
 	TEXT("ODSC.usedefaultmaterialonrecompile"),
@@ -75,6 +83,73 @@ public:
 				StrOut.CategorizedLogf(LogODSC.GetCategoryName(), ELogVerbosity::Error, TEXT("ODSC missed material: %s"), *MaterialKey);
 			}
 		}
+#endif
+	}
+
+	// Connects to a server for the first time and starts requesting. A failed attempt leaves nothing behind, so it can be retried with another address.
+	static void ODSCConnect(const TArray<FString>& Args)
+	{
+#if WITH_ODSC
+		if (!GODSCManager)
+		{
+			return;
+		}
+		if (Args.Num() != 1)
+		{
+			UE_LOGF(LogODSC, Display, "Usage: ODSC.Connect <address>");
+			return;
+		}
+		if (GODSCManager->Thread)
+		{
+			UE_LOGF(LogODSC, Warning, "ODSC already has a connection to %ls, ODSC.Connect can only be used once, and not at all with -odschost", *GODSCManager->Thread->GetODSCHostIP());
+			return;
+		}
+
+		UE_LOGF(LogODSC, Display, "Connecting to the ODSC server at %ls", *Args[0]);
+		if (!GODSCManager->ConnectToHost(Args[0], true))
+		{
+			UE_LOGF(LogODSC, Warning, "Could not connect to %ls, ODSC.Connect can be tried again", *Args[0]);
+			return;
+		}
+		GODSCManager->StartRequests();
+#endif
+	}
+
+	static void ODSCStart()
+	{
+#if WITH_ODSC
+		if (GODSCManager)
+		{
+			GODSCManager->StartRequests();
+		}
+#endif
+	}
+
+	static void ODSCStop()
+	{
+#if WITH_ODSC
+		if (GODSCManager)
+		{
+			GODSCManager->StopRequests();
+		}
+#endif
+	}
+
+	static void ODSCStatus()
+	{
+#if WITH_ODSC
+		if (!GODSCManager || !GODSCManager->Thread)
+		{
+			UE_LOGF(LogODSC, Display, "ODSC is not connected, use ODSC.Connect <address>");
+			return;
+		}
+
+		bool bIsConnectedToODSCServer;
+		bool bHasPendingGlobalShaders;
+		uint32 NumPendingMaterialsRecompile;
+		uint32 NumPendingMaterialsShaders;
+		GODSCManager->Thread->GetPendingShaderData(bIsConnectedToODSCServer, bHasPendingGlobalShaders, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
+		UE_LOGF(LogODSC, Display, "ODSC host %ls, connected %d, started %d", *GODSCManager->Thread->GetODSCHostIP(), bIsConnectedToODSCServer ? 1 : 0, GODSCManager->IsHandlingRequests() ? 1 : 0);
 #endif
 	}
 
@@ -180,6 +255,30 @@ static FAutoConsoleCommand ODSCLogMissedMaterialsCmd(
 	FConsoleCommandWithArgsDelegate::CreateStatic(&FODSCManagerAccess::ODSCLogMissedMaterials)
 );
 
+static FAutoConsoleCommand ODSCConnectCmd(
+	TEXT("ODSC.Connect"),
+	TEXT("ODSC.Connect <address>: connects to an ODSC server and starts requesting shaders from it. A failed attempt can be repeated, once connected it cannot be used again, and it cannot be used with -odschost. Debug view modes and Nanite visualization still need -odschost at startup"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&FODSCManagerAccess::ODSCConnect)
+);
+
+static FAutoConsoleCommand ODSCStartCmd(
+	TEXT("ODSC.Start"),
+	TEXT("Resumes requesting shaders from the ODSC server after ODSC.Stop, and refreshes the global shaders and all loaded materials"),
+	FConsoleCommandDelegate::CreateStatic(&FODSCManagerAccess::ODSCStart)
+);
+
+static FAutoConsoleCommand ODSCStopCmd(
+	TEXT("ODSC.Stop"),
+	TEXT("Stops requesting shaders from the ODSC server. The connection stays and shaders already received stay in use, they are not reverted to the cooked ones"),
+	FConsoleCommandDelegate::CreateStatic(&FODSCManagerAccess::ODSCStop)
+);
+
+static FAutoConsoleCommand ODSCStatusCmd(
+	TEXT("ODSC.Status"),
+	TEXT("Logs the ODSC server address and whether it is connected and started"),
+	FConsoleCommandDelegate::CreateStatic(&FODSCManagerAccess::ODSCStatus)
+);
+
 namespace ODSCManagerPrivate
 {
 #if WITH_ODSC
@@ -205,60 +304,122 @@ void FODSCManager::ResetCurrentPrimitiveSceneInfo()
 FODSCManager::FODSCManager()
 	: FTSTickerObjectBase(0.0f, FTSBackgroundableTicker::GetCoreTicker())
 {
+	// The same argument as the ODSC server commandlet and the editor server use. The cvar is the setting, this only sets it at startup.
+	FParse::Value(FCommandLine::Get(), TEXT("-odscheartbeat="), GODSCHeartbeatSeconds);
+
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FODSCManager::OnEnginePreExit);
+	OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
+		{
+			// Nothing is shown while stopped or before ODSC.Connect, the manager is idle then.
+			if (IsHandlingRequests() && Thread)
+			{
+				FString LocalErrorMessage;
+				RetrieveErrorMessage(LocalErrorMessage);
+				if (!LocalErrorMessage.IsEmpty())
+				{
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromString(LocalErrorMessage));
+				}
+
+				bool bIsConnectedToODSCServer;
+				bool bHasPendingGlobalShaders;
+				uint32 NumPendingMaterialsRecompile;
+				uint32 NumPendingMaterialsShaders;
+				bool bHasShaderData = Thread->GetPendingShaderData(bIsConnectedToODSCServer, bHasPendingGlobalShaders, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
+				if (bIsConnectedToODSCServer && bHasShaderData)
+				{
+					FString Message = "Recompiling shaders (";
+					if (bHasPendingGlobalShaders)
+					{
+						Message += "global";
+					}
+
+					if (NumPendingMaterialsRecompile > 0)
+					{
+						Message += FString::Printf(TEXT(" %d materials"), NumPendingMaterialsRecompile);
+					}
+
+					if (NumPendingMaterialsShaders > 0)
+					{
+						Message += FString::Printf(TEXT("%d pipelines"), NumPendingMaterialsShaders);
+					}
+
+					Message += ")";
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(Message));
+				}
+				else if (!bIsConnectedToODSCServer)
+				{
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromString(FString::Printf(TEXT("Not connected to %s"), *Thread->GetODSCHostIP())));
+				}
+			}
+		}
+	);
+
+	// With -odschost the thread is created at boot and keeps retrying a lost connection, without it ODSC.Connect does this later.
 	if (IsODSCEnabled())
 	{
 		FString Host;
-		const bool bHostSet = FParse::Value(FCommandLine::Get(), TEXT("-odschost="), Host);
-
-		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FODSCManager::OnEnginePreExit);
-		Thread = new FODSCThread(Host);
-		Thread->StartThread();
-		bAcceptingRequests.store(true, std::memory_order_release);
-		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
-			{
-				if (Thread)
-				{
-					FString LocalErrorMessage;
-					RetrieveErrorMessage(LocalErrorMessage);
-					if (!LocalErrorMessage.IsEmpty())
-					{
-						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromString(LocalErrorMessage));
-					}
-
-					bool bIsConnectedToODSCServer;
-					bool bHasPendingGlobalShaders;
-					uint32 NumPendingMaterialsRecompile;
-					uint32 NumPendingMaterialsShaders;
-					bool bHasShaderData = Thread->GetPendingShaderData(bIsConnectedToODSCServer, bHasPendingGlobalShaders, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
-					if (bIsConnectedToODSCServer && bHasShaderData)
-					{
-						FString Message = "Recompiling shaders (";
-						if (bHasPendingGlobalShaders)
-						{
-							Message += "global";
-						}
-
-						if (NumPendingMaterialsRecompile > 0)
-						{
-							Message += FString::Printf(TEXT(" %d materials"), NumPendingMaterialsRecompile);
-						}
-
-						if (NumPendingMaterialsShaders > 0)
-						{
-							Message += FString::Printf(TEXT("%d pipelines"), NumPendingMaterialsShaders);
-						}
-
-						Message += ")";
-						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(Message));
-					}
-					else if (!bIsConnectedToODSCServer)
-					{
-						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromString(FString::Printf(TEXT("Not connected to %s"), *Thread->GetODSCHostIP())));
-					}
-				}
-			}
-		);
+		FParse::Value(FCommandLine::Get(), TEXT("-odschost="), Host);
+		if (ConnectToHost(Host, false))
+		{
+			bAcceptingRequests.store(true, std::memory_order_release);
+		}
 	}
+}
+
+bool FODSCManager::ConnectToHost(FString const& InHost, bool bRequireConnection)
+{
+	if (Thread)
+	{
+		return false;
+	}
+
+	// The constructor connects before the thread runs, and nothing else can see this object yet.
+	FODSCThread* NewThread = new FODSCThread(InHost);
+	if (bRequireConnection && !NewThread->HasServerConnection())
+	{
+		delete NewThread;
+		return false;
+	}
+
+	NewThread->StartThread();
+	Thread = NewThread;
+	return true;
+}
+
+void FODSCManager::StartRequests()
+{
+	if (!Thread)
+	{
+		UE_LOGF(LogODSC, Warning, "ODSC is not connected, use ODSC.Connect <address> first");
+		return;
+	}
+	if (IsHandlingRequests())
+	{
+		UE_LOGF(LogODSC, Display, "ODSC is already started");
+		return;
+	}
+
+	// The flag comes first because RecompileShaders only sends requests, and TryLoadGlobalShaders asserts, while ODSC is active.
+	bAcceptingRequests.store(true, std::memory_order_release);
+
+	// Everything loaded so far came from the cooked data, so ask the server for the global shaders and for every loaded material.
+	UE_LOGF(LogODSC, Display, "ODSC started, requesting global and changed shaders from %ls", *Thread->GetODSCHostIP());
+#if WITH_ODSC
+	RecompileShaders(TEXT("Global"), *GLog);
+	RecompileShaders(TEXT("Changed"), *GLog);
+#endif
+}
+
+void FODSCManager::StopRequests()
+{
+	if (!IsHandlingRequests())
+	{
+		UE_LOGF(LogODSC, Display, "ODSC is not started");
+		return;
+	}
+
+	bAcceptingRequests.store(false, std::memory_order_release);
+	UE_LOGF(LogODSC, Display, "ODSC stopped, shaders already received stay in use");
 }
 
 FODSCManager::~FODSCManager()
@@ -332,11 +493,27 @@ bool FODSCManager::Tick(float DeltaSeconds)
 			FODSCManagerAccess::RequestMaterialsRecompile(*this, ChangedMaterialPaths);
 		}
 
-		// keep ticking
-		return true;
+		// The connect line is logged once and scrolls away, so repeat the state, which also shows a client that never got connected.
+		const double HeartbeatNow = FPlatformTime::Seconds();
+		if (LastHeartbeatTime == 0.0)
+		{
+			LastHeartbeatTime = HeartbeatNow;
+		}
+		else if (GODSCHeartbeatSeconds > 0.0f && HeartbeatNow - LastHeartbeatTime >= GODSCHeartbeatSeconds)
+		{
+			bool bIsConnectedToODSCServer;
+			bool bHasPendingGlobalShaders;
+			uint32 NumPendingMaterialsRecompile;
+			uint32 NumPendingMaterialsShaders;
+			Thread->GetPendingShaderData(bIsConnectedToODSCServer, bHasPendingGlobalShaders, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
+			UE_LOGF(LogODSC, Display, "ODSC client %ls %ls, pending: global %d, %u material(s), %u pipeline(s)",
+				bIsConnectedToODSCServer ? TEXT("connected to") : TEXT("NOT connected to"), *Thread->GetODSCHostIP(), bHasPendingGlobalShaders ? 1 : 0, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
+			LastHeartbeatTime = HeartbeatNow;
+		}
 	}
-	// stop ticking
-	return false;
+
+	// Keep ticking while stopped or not connected yet, ODSC.Start and ODSC.Connect turn it on later and the ticker is never added again.
+	return true;
 }
 
 void FODSCManager::AddThreadedRequest(

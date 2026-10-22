@@ -3310,10 +3310,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 #if WITH_ODSC
 	check(!GODSCManager);
-	if (FODSCManager::IsODSCEnabled())
-	{
-		GODSCManager = new FODSCManager();
-	}
+	GODSCManager = new FODSCManager();
 #endif
 
 	if (!FPlatformProperties::RequiresCookedData())

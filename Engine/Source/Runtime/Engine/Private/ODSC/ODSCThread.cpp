@@ -28,6 +28,13 @@ static FAutoConsoleVariableRef CVarODSCRequestTimeoutSeconds(
 	TEXT("0 (default) waits indefinitely. A cold server can take minutes to compile global shaders, so only set this when the server is known to be warm.\n")
 );
 
+static float GODSCReconnectIntervalSeconds = 2.0f;
+static FAutoConsoleVariableRef CVarODSCReconnectIntervalSeconds(
+	TEXT("ODSC.ReconnectIntervalSeconds"),
+	GODSCReconnectIntervalSeconds,
+	TEXT("Minimum time in seconds between attempts to connect to the ODSC server while it is not reachable, for example when the client starts before the editor.\n")
+);
+
 /**
  * Waits for a response from the ODSC server in short slices so the thread can still exit, and so a stalled server is visible in the log.
  * Returns false when the wait was abandoned because the thread is exiting or ODSC.RequestTimeoutSeconds elapsed.
@@ -248,19 +255,45 @@ FODSCThread::~FODSCThread()
 	WakeupEvent = nullptr;
 }
 
+bool FODSCThread::HasServerConnection() const
+{
+	// A default connection is what Process treats as connected, and the constructor leaves its own connection null then.
+	return bHasDefaultConnection || (CookOnTheFlyServerConnection != nullptr && CookOnTheFlyServerConnection->IsConnected());
+}
+
 bool FODSCThread::ConnectToODSCHost()
 {
 	// If we don't have a default connection make a specific connection to the HostIP provided.
 	UE::Cook::FCookOnTheFlyHostOptions CookOnTheFlyHostOptions;
 	CookOnTheFlyHostOptions.Hosts.Add(ODSCHostIP);
 	CookOnTheFlyServerConnection = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")).ConnectToServer(CookOnTheFlyHostOptions);
-	if (!CookOnTheFlyServerConnection)
+	if (CookOnTheFlyServerConnection)
 	{
-		UE_LOGF(LogODSC, Warning, "Failed to connect to cook on the fly server.");
-		return false;
+		ListenToServerMessages(*CookOnTheFlyServerConnection);
 	}
-	ListenToServerMessages(*CookOnTheFlyServerConnection);
-	return CookOnTheFlyServerConnection != nullptr && CookOnTheFlyServerConnection->IsConnected();
+
+	if (CookOnTheFlyServerConnection != nullptr && CookOnTheFlyServerConnection->IsConnected())
+	{
+		if (bReportedConnectFailure)
+		{
+			UE_LOGF(LogODSC, Display, "Connected to the ODSC server at %ls", *ODSCHostIP);
+		}
+		bReportedConnectFailure = false;
+		return true;
+	}
+
+	// The server is often not up yet when the client starts, so only the first failure is a warning and the next attempt waits.
+	if (!bReportedConnectFailure)
+	{
+		UE_LOGF(LogODSC, Warning, "Failed to connect to the ODSC server at %ls", *ODSCHostIP);
+		bReportedConnectFailure = true;
+	}
+	else
+	{
+		UE_LOGF(LogODSC, Verbose, "Still no connection to the ODSC server at %ls", *ODSCHostIP);
+	}
+	NextReconnectTime = FPlatformTime::Seconds() + FMath::Max(0.0f, GODSCReconnectIntervalSeconds);
+	return false;
 }
 
 void FODSCThread::ListenToServerMessages(UE::Cook::ICookOnTheFlyServerConnection& Connection)
@@ -325,7 +358,16 @@ bool FODSCThread::CheckODSCConnection()
 			return false;
 		}
 
-		UE_LOGF(LogODSC, Display, "Detected that CookOnTheFlyServerConnection has been lost, trying again");
+		// Waking up once per frame must not mean connecting once per frame.
+		if (FPlatformTime::Seconds() < NextReconnectTime)
+		{
+			return false;
+		}
+
+		if (!bReportedConnectFailure)
+		{
+			UE_LOGF(LogODSC, Display, "Detected that CookOnTheFlyServerConnection has been lost, trying again");
+		}
 		if (!ConnectToODSCHost())
 		{
 			return false;

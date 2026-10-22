@@ -205,6 +205,9 @@ public:
 	bool CheckIfRequestAlreadySent(const TArray<FShaderId>& RequestShaderIds, const FMaterial* Material) const;
 	const FString& GetODSCHostIP() const { return ODSCHostIP; };
 
+	/** Whether the constructor managed to connect. Only valid before StartThread, because the thread replaces the connection when it reconnects. */
+	bool HasServerConnection() const;
+
 	void UnregisterMaterialName(const FMaterial* Material);
 	void RegisterMaterialShaderMaps(const FString& MaterialName, const TArray<TRefCountPtr<FMaterialShaderMap>>& LoadedShaderMaps);
 	FMaterialShaderMap* FindMaterialShaderMap(const FString& MaterialName, const FMaterialShaderMapId& ShaderMapId) const;
@@ -345,6 +348,12 @@ private:
 	TUniquePtr<UE::Cook::ICookOnTheFlyServerConnection> CookOnTheFlyServerConnection;
 
 	FString ODSCHostIP;
+
+	/** No connection attempt is made before this time (FPlatformTime::Seconds). */
+	double NextReconnectTime = 0.0;
+
+	/** Set after a failed attempt is logged as a warning. Cleared once connected. */
+	bool bReportedConnectFailure = false;
 
 	int32 MaxPayloadPerRequests = INT32_MAX;
 

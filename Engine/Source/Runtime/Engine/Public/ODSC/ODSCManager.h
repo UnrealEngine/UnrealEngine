@@ -145,16 +145,31 @@ private:
 	ENGINE_API void OnEnginePreExit();
 	ENGINE_API void StopThread();
 
+	/**
+	 * Creates the thread for this host. With bRequireConnection a failed first connect discards the thread again, so a later call can retry with another host.
+	 * Does nothing and returns false when a thread already exists. Does not start requesting, see StartRequests. Game thread only.
+	 */
+	bool ConnectToHost(FString const& InHost, bool bRequireConnection);
+
+	/** Resumes requesting after StopRequests, then refreshes the global shaders and every loaded material. Game thread only. */
+	void StartRequests();
+
+	/** Stops requesting. The thread and connection stay, and shaders already received stay in use. Game thread only. */
+	void StopRequests();
+
 	bool HasAsyncLoadingInstances();
 	bool ShouldForceRecompileInternal(const FMaterialShaderMap* MaterialShaderMap, const FMaterial* Material);
 
 	void RetrieveErrorMessage(FString& OutErrorMessage);
 	void ClearErrorMessage();
 
-	/** Handles communicating directly with the cook on the fly server. Deleted only by the destructor, after the final render flush. */
+	/**
+	 * Handles communicating directly with the cook on the fly server. Null until -odschost or ODSC.Connect creates it, then never replaced.
+	 * Deleted only by the destructor, after the final render flush.
+	 */
 	FODSCThread* Thread = nullptr;
 
-	/** Cleared before the thread is stopped, so render and task threads stop issuing requests without racing the object's lifetime. */
+	/** Cleared by ODSC.Stop and before the thread is stopped at exit, so render and task threads stop issuing requests without racing the object's lifetime. */
 	std::atomic<bool> bAcceptingRequests = false;
 
 	FDelegateHandle OnScreenMessagesHandle;
@@ -165,6 +180,9 @@ private:
 	FString ErrorMessage;
 
 	FName MaterialNameToRecompile;
+
+	/** FPlatformTime::Seconds of the last heartbeat line, zero until the first tick that handles requests. Game thread only. */
+	double LastHeartbeatTime = 0.0;
 };
 
 struct FODSCPrimitiveSceneInfoScope
