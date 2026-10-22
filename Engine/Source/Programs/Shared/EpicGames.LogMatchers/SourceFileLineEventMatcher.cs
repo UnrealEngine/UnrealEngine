@@ -10,7 +10,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches compile errors and annotates with the source file path and revision
 	/// </summary>
-	partial class SourceFileLineEventMatcher : ILogEventMatcher
+	internal partial class SourceFileLineEventMatcher : ILogEventMatcher
 	{
 		const string SeverityPattern =
 			"(?<severity>ERROR|WARNING)";

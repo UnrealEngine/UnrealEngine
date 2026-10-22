@@ -7,7 +7,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool;
 
-abstract partial class ClangToolChain : ISPCToolChain
+internal abstract partial class ClangToolChain : ISPCToolChain
 {
 	protected partial class ClangToolChainInfo
 	{

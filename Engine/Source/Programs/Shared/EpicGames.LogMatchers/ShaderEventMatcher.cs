@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// Also detects "Failed to compile Material" warnings and extracts the material path
 	/// to enable grouping by material in the issue handler.
 	/// </summary>
-	partial class ShaderEventMatcher : ILogEventMatcher
+	internal partial class ShaderEventMatcher : ILogEventMatcher
 	{
 		const string Prefix = @"^\s*LogShaderCompilers: (?<severity>Error|Warning): ";
 

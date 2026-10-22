@@ -10,7 +10,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for generic Microsoft errors (see https://docs.microsoft.com/en-us/cpp/build/formatting-the-output-of-a-custom-build-step-or-build-event?view=msvc-160)
 	/// </summary>
-	partial class MicrosoftEventMatcher : ILogEventMatcher
+	internal partial class MicrosoftEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(
 			@"(?<severity>(?:error|warning)) " +

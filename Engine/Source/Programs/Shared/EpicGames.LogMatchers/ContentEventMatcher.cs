@@ -10,7 +10,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches compile errors and annotates with the source file path and revision
 	/// </summary>
-	partial class ContentEventMatcher : ILogEventMatcher
+	internal partial class ContentEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex("Error:|Warning:")]
 		private static partial Regex ErrorWarningRegex();

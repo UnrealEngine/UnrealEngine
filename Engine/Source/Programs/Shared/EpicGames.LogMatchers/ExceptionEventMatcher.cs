@@ -9,7 +9,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches a generic C# exception
 	/// </summary>
-	partial class ExceptionEventMatcher : ILogEventMatcher
+	internal partial class ExceptionEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(@"^\s*Unhandled Exception: ")]
 		private static partial Regex UnhandledExceptionRegex();

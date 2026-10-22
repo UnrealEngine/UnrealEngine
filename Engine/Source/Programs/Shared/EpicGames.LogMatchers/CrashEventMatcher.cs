@@ -9,7 +9,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for engine crashes
 	/// </summary>
-	partial class CrashEventMatcher : ILogEventMatcher
+	internal partial class CrashEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(@"ExitCode=(3|139|255)(?!\d)")]
 		private static partial Regex ExitCodeRegex();

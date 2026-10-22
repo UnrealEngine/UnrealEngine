@@ -9,7 +9,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for docker errors
 	/// </summary>
-	partial class DockerEventMatcher : ILogEventMatcher
+	internal partial class DockerEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(": no space left on device$")]
 		private static partial Regex NoSpaceRegex();

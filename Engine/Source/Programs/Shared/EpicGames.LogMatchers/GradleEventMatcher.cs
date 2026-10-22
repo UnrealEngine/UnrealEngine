@@ -9,7 +9,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for Gradle errors
 	/// </summary>
-	partial class GradleEventMatcher : ILogEventMatcher
+	internal partial class GradleEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(@"^\s*FAILURE:")]
 		private static partial Regex FailureRegex();

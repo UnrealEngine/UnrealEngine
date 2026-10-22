@@ -820,7 +820,7 @@ namespace UnrealBuildTool.GDK
 		#endregion
 	}
 
-	partial struct GDKGameConfigGeneratorFactory
+	internal partial struct GDKGameConfigGeneratorFactory
 	{
 		private static readonly Dictionary<UnrealTargetPlatform, Type> s_platformGenerators = [];
 

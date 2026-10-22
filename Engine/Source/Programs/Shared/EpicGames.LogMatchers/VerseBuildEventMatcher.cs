@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// stamps KnownLogEvents.Verse_Build so VerseBuildIssueHandler can produce file-scoped
 	/// Horde issues.
 	/// </summary>
-	partial class VerseBuildEventMatcher : ILogEventMatcher
+	internal partial class VerseBuildEventMatcher : ILogEventMatcher
 	{
 		const string Prefix = @"^\s*LogVerseBuild:\s+(?<severity>Error|Warning):\s+";
 

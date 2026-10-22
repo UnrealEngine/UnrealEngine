@@ -16,7 +16,7 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace UnrealBuildTool
 {
-	partial class UBAExecutor : ActionExecutor
+	internal partial class UBAExecutor : ActionExecutor
 	{
 		public UnrealBuildAcceleratorConfig UBAConfig { get; init; }
 

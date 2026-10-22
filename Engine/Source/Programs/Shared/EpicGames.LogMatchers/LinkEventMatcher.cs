@@ -10,7 +10,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matcher for linker errors
 	/// </summary>
-	partial class LinkEventMatcher : ILogEventMatcher
+	internal partial class LinkEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(
 			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|lld-link|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>")]

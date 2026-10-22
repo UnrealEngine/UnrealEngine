@@ -8,7 +8,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	partial struct UnrealArch
+	public partial struct UnrealArch
 	{
 		private static readonly IReadOnlyDictionary<UnrealArch, string> s_linuxToolchainArchitectures = new Dictionary<UnrealArch, string>()
 		{

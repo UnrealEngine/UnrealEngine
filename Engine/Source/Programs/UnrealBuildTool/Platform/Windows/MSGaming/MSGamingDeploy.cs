@@ -22,7 +22,7 @@ namespace UnrealBuildTool
     ///	    </WindowsPlatform>
 	///
 	/// </summary>
-	partial class MSGamingDeploy : UEDeployWindows
+	internal partial class MSGamingDeploy : UEDeployWindows
 	{
 		/// <summary>
 		/// When pressing F5 in Visual Studio, copy the built executable into the installed MSGameStore (GDK) package, launch the package with the debugger command line from the project, and attach Visual Studio to it.

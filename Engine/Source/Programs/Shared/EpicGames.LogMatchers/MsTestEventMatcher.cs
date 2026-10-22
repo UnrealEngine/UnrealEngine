@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace EpicGames.LogMatchers
 {
-	partial class MsTestEventMatcher : ILogEventMatcher
+	internal partial class MsTestEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(@"^  \s*Failed [A-Za-z0-9_]+ (?:\(.*\) )?\[\d+ (?:s|ms)\]$")]
 		private static partial Regex FailedRegex();

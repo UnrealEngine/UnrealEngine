@@ -12,7 +12,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	partial struct UnrealArch
+	public partial struct UnrealArch
 	{
 		/// <summary>
 		/// Version of Arm64 that can interop with X64 (Emulation Compatible)

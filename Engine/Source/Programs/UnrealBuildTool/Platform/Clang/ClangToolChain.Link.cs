@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
-	abstract partial class ClangToolChain : ISPCToolChain
+	internal abstract partial class ClangToolChain : ISPCToolChain
 	{
 		protected virtual void GetLinkArguments_Optimizations(LinkEnvironment linkEnvironment, List<string> arguments)
 		{

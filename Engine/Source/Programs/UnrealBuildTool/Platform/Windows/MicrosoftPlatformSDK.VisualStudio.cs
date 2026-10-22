@@ -4,7 +4,7 @@ using EpicGames.Core;
 
 namespace UnrealBuildTool
 {
-	partial class MicrosoftPlatformSDK : UEBuildPlatformSDK
+	internal partial class MicrosoftPlatformSDK : UEBuildPlatformSDK
 	{
 		/// <summary>
 		/// The default set of components that should be suggested to be installed for Visual Studio

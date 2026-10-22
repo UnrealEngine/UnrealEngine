@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 		SampleBasedPGO = 1 << 23,
 	}
 
-	abstract partial class ClangToolChain : ISPCToolChain
+	internal abstract partial class ClangToolChain : ISPCToolChain
 	{
 		protected partial class ClangToolChainInfo
 		{

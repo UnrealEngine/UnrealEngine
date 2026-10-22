@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace EpicGames.LogMatchers
 {
-	partial class XoreaxEventMatcher : ILogEventMatcher
+	internal partial class XoreaxEventMatcher : ILogEventMatcher
 	{
 		public const string PropertyName = "name";
 		public const string PropertyAgent = "agent";

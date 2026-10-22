@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace EpicGames.LogMatchers
 {
-	partial class SystemicEventMatcher : ILogEventMatcher
+	internal partial class SystemicEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(@"^\s*LogDerivedDataCache: Warning:")]
 		private static partial Regex DdcRegex();

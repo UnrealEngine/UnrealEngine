@@ -7,7 +7,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	partial class LinuxPlatformSDK : UEBuildPlatformSDK
+	internal partial class LinuxPlatformSDK : UEBuildPlatformSDK
 	{
 		public LinuxPlatformSDK(ILogger logger)
 			: base(logger)

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
-	partial class AndroidPlatformSDK : UEBuildPlatformSDK
+	internal partial class AndroidPlatformSDK : UEBuildPlatformSDK
 	{
 		public AndroidPlatformSDK(ILogger logger)
 			: base(logger)

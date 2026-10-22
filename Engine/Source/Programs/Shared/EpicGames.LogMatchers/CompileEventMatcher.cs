@@ -12,7 +12,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches compile errors and annotates with the source file path and revision
 	/// </summary>
-	partial class CompileEventMatcher : ILogEventMatcher
+	internal partial class CompileEventMatcher : ILogEventMatcher
 	{
 		const string FilePattern =
 			@"(?:(?<file>" +

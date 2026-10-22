@@ -8,7 +8,7 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
-	partial struct UnrealArch
+	public partial struct UnrealArch
 	{
 		// @todo add x64 simulators to run on old macs?
 		/// <summary>

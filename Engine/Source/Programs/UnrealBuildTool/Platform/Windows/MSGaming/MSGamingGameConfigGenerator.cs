@@ -8,7 +8,7 @@ using static UnrealBuildTool.MSGamingExports;
 
 namespace UnrealBuildTool.GDK
 {
-	partial struct GDKGameConfigGeneratorFactory
+	internal partial struct GDKGameConfigGeneratorFactory
 	{
 #pragma warning disable CA1823 // Avoid unused private fields - instantiation is side-effectful, preferable to a static ctor
 #pragma warning disable IDE0052

@@ -9,7 +9,7 @@ namespace EpicGames.LogMatchers
 	/// <summary>
 	/// Matches events formatted as UE log channel output by the localization commandlet
 	/// </summary>
-	partial class LocalizationEventMatcher : ILogEventMatcher
+	internal partial class LocalizationEventMatcher : ILogEventMatcher
 	{
 		[GeneratedRegex(
 			@"^(\s*)" +
