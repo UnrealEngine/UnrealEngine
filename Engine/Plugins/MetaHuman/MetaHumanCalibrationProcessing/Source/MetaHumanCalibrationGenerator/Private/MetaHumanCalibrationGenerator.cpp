@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Async/HelperFunctions.h"
 #include "Async/Future.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 
 #include "IAssetTools.h"
@@ -772,11 +773,10 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 	FMetaHumanCalibrationBoardConfig BoardConfig,
 	FMetaHumanCalibrationGenerateParams Params)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::MetaHuman::CalibrationGeneration;
 
 	check(IsInGameThread());
-
-	UMetaHumanCalibrateAsyncResult* Result = NewObject<UMetaHumanCalibrateAsyncResult>();
 
 	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
 	TOptional<FString> ArgumentError = ValidateCommonArguments(BoardConfig, Params);
@@ -787,25 +787,24 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 
 	if (ArgumentError)
 	{
-		Result->SetError(ArgumentError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanCalibrateAsyncResult>(ArgumentError.GetValue());
 	}
 
 	TValueOrError<FCaptureInfo, FString> CaptureInfo = ValidateCapture(CaptureData);
 	if (CaptureInfo.HasError())
 	{
-		Result->SetError(CaptureInfo.GetError());
-		return Result;
+		return MakeErrorResult<UMetaHumanCalibrateAsyncResult>(CaptureInfo.GetError());
 	}
 
 	if (TOptional<FString> FramesError = ValidateSelectedFrames(Params.SelectedFrames, CaptureInfo.GetValue().SharedFrameCount))
 	{
-		Result->SetError(FramesError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanCalibrateAsyncResult>(FramesError.GetValue());
 	}
 
 	// ValidateCapture rejects a null capture.
 	check(CaptureData);
+
+	UMetaHumanCalibrateAsyncResult* Result = NewObject<UMetaHumanCalibrateAsyncResult>();
 
 	// The same steps as the instance API, on a generator private to this call. UObjects are created on the game
 	// thread and kept alive by the worker until it finishes.

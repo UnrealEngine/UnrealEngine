@@ -16,6 +16,7 @@
 #include "Utils/MetaHumanCalibrationUtils.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Tasks/Task.h"
@@ -353,28 +354,27 @@ UMetaHumanProposeFramesAsyncResult* UMetaHumanCalibrationAutoFrameSelector::Prop
 	FMetaHumanCalibrationBoardConfig BoardConfig,
 	FMetaHumanCalibrationGenerateParams Params)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::MetaHuman::CalibrationGeneration;
 
 	check(IsInGameThread());
 
-	UMetaHumanProposeFramesAsyncResult* Result = NewObject<UMetaHumanProposeFramesAsyncResult>();
-
 	// The Generate-only fields of Params are not checked: this call ignores them.
 	if (TOptional<FString> ArgumentError = ValidateCommonArguments(BoardConfig, Params))
 	{
-		Result->SetError(ArgumentError.GetValue());
-		return Result;
+		return MakeErrorResult<UMetaHumanProposeFramesAsyncResult>(ArgumentError.GetValue());
 	}
 
 	TValueOrError<FCaptureInfo, FString> CaptureInfo = ValidateCapture(CaptureData);
 	if (CaptureInfo.HasError())
 	{
-		Result->SetError(CaptureInfo.GetError());
-		return Result;
+		return MakeErrorResult<UMetaHumanProposeFramesAsyncResult>(CaptureInfo.GetError());
 	}
 
 	// ValidateCapture rejects a null capture.
 	check(CaptureData);
+
+	UMetaHumanProposeFramesAsyncResult* Result = NewObject<UMetaHumanProposeFramesAsyncResult>();
 
 	// UObjects are created on the game thread and kept alive by the worker until it finishes.
 	TStrongObjectPtr<UFootageCaptureData> CaptureRef(CaptureData);
