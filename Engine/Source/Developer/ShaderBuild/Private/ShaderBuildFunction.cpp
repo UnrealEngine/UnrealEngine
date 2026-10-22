@@ -2,11 +2,11 @@
 
 #include "ShaderBuildFunction.h"
 
+#include "Algo/AnyOf.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "Containers/Set.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
@@ -63,23 +63,6 @@ static TSharedPtr<const FParameterStructures> FindOrReadParameterStructures(cons
 	TUniqueLock Lock(Mutex);
 	// Keep the first if a concurrent build added it, so that every build shares one instance.
 	return Cache.FindOrAdd(Hash, MoveTemp(Read));
-}
-
-static bool CheckFormat(const IShaderFormat& ShaderFormat, FName FunctionFormat, FName JobFormat, uint32 HostFormatVersion, FString& OutError)
-{
-	if (JobFormat != FunctionFormat)
-	{
-		OutError = WriteToString<128>("Shader format ", JobFormat, " does not match the format ", FunctionFormat, " of this function.");
-		return false;
-	}
-
-	if (const uint32 FormatVersion = ShaderFormat.GetVersion(FunctionFormat); FormatVersion != HostFormatVersion)
-	{
-		OutError = WriteToString<128>("Mismatched shader version for format ", FunctionFormat,
-			": found version ", FormatVersion, " but expected ", HostFormatVersion, ".");
-		return false;
-	}
-	return true;
 }
 
 static FSharedBuffer FindJobInput(const DerivedData::FBuildContext& Context, FAnsiStringView Key, int32 StageIndex)
@@ -276,14 +259,17 @@ public:
 		GetShaderBuildPipe().Cancel(Context);
 	}
 
+	bool CheckFormat(FName JobFormat, uint32 HostFormatVersion, FString& OutError) const;
+
 protected:
-	FShaderBuildFunctionBase(const IShaderFormat& ShaderFormat, FName Format, EShaderBuildFunction Kind, const FGuid& ModuleVersion);
+	FShaderBuildFunctionBase(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, EShaderBuildFunction Kind, const FGuid& ModuleVersion);
 	void ConfigureBuild(DerivedData::FBuildConfigContext& Context) const;
 
 	virtual void ExecuteBuild(DerivedData::FBuildContext& Context) const = 0;
 
 	const IShaderFormat& ShaderFormat;
 	const FName Format;
+	const uint32 FormatVersion;
 
 private:
 	const FUtf8SharedString Name;
@@ -293,16 +279,18 @@ private:
 FShaderBuildFunctionBase::FShaderBuildFunctionBase(
 	const IShaderFormat& InShaderFormat,
 	FName InFormat,
+	uint32 InFormatVersion,
 	EShaderBuildFunction Kind,
 	const FGuid& ModuleVersion)
 	: ShaderFormat(InShaderFormat)
 	, Format(InFormat)
+	, FormatVersion(InFormatVersion)
 	, Name(MakeShaderBuildFunctionName(InFormat, Kind))
 	, Version(ComposeVersion(
 		Kind == EShaderBuildFunction::Pipeline ? ShaderPipelineBuildFunctionVersion : ShaderSingleBuildFunctionVersion,
 		ModuleVersion,
 		InFormat,
-		InShaderFormat.GetVersion(InFormat)))
+		InFormatVersion))
 {
 }
 
@@ -315,21 +303,38 @@ void FShaderBuildFunctionBase::ConfigureBuild(DerivedData::FBuildConfigContext& 
 	Context.SetCachePolicyMask(~ECachePolicy::Default);
 }
 
+bool FShaderBuildFunctionBase::CheckFormat(FName JobFormat, uint32 HostFormatVersion, FString& OutError) const
+{
+	if (JobFormat != Format)
+	{
+		OutError = WriteToString<128>("Shader format ", JobFormat, " does not match the format ", Format, " of this function.");
+		return false;
+	}
+
+	if (HostFormatVersion != FormatVersion)
+	{
+		OutError = WriteToString<128>("Mismatched shader version for format ", Format, ". "
+			"Function has version ", FormatVersion, " but the job expects version ", HostFormatVersion, ".");
+		return false;
+	}
+	return true;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Compiles one preprocessed shader. */
 class FShaderBuildFunction final : public FShaderBuildFunctionBase
 {
 public:
-	FShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
+	FShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion);
 	void Configure(DerivedData::FBuildConfigContext& Context) const final;
 
 protected:
 	void ExecuteBuild(DerivedData::FBuildContext& Context) const final;
 };
 
-FShaderBuildFunction::FShaderBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
-	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Shader, ModuleVersion)
+FShaderBuildFunction::FShaderBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, uint32 InFormatVersion, const FGuid& ModuleVersion)
+	: FShaderBuildFunctionBase(InShaderFormat, InFormat, InFormatVersion, EShaderBuildFunction::Shader, ModuleVersion)
 {
 }
 
@@ -350,7 +355,7 @@ void FShaderBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) con
 
 	uint32 HostFormatVersion = 0;
 	if (!ReadConstants(Context.FindConstant(ConstantsKey), Job, HostFormatVersion, Error) ||
-		!CheckFormat(ShaderFormat, Format, Job.Input.ShaderFormat, HostFormatVersion, Error))
+		!CheckFormat(Job.Input.ShaderFormat, HostFormatVersion, Error))
 	{
 		Context.AddError(Error);
 		return;
@@ -375,15 +380,15 @@ void FShaderBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) con
 class FShaderPipelineBuildFunction final : public FShaderBuildFunctionBase
 {
 public:
-	FShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
+	FShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion);
 	void Configure(DerivedData::FBuildConfigContext& Context) const final;
 
 protected:
 	void ExecuteBuild(DerivedData::FBuildContext& Context) const final;
 };
 
-FShaderPipelineBuildFunction::FShaderPipelineBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
-	: FShaderBuildFunctionBase(InShaderFormat, InFormat, EShaderBuildFunction::Pipeline, ModuleVersion)
+FShaderPipelineBuildFunction::FShaderPipelineBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, uint32 InFormatVersion, const FGuid& ModuleVersion)
+	: FShaderBuildFunctionBase(InShaderFormat, InFormat, InFormatVersion, EShaderBuildFunction::Pipeline, ModuleVersion)
 {
 }
 
@@ -402,7 +407,7 @@ void FShaderPipelineBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Cont
 	FString Error;
 	uint32 HostFormatVersion = 0;
 	TUniquePtr<FShaderPipelineCompileJob> Job = ReadPipelineConstants(Context.FindConstant(ConstantsKey), PipelineName, HostFormatVersion, Error);
-	if (!Job || !CheckFormat(ShaderFormat, Format, Job->StageJobs[0]->Input.ShaderFormat, HostFormatVersion, Error))
+	if (!Job || !CheckFormat(Job->StageJobs[0]->Input.ShaderFormat, HostFormatVersion, Error))
 	{
 		Context.AddError(Error);
 		return;
@@ -428,11 +433,21 @@ void FShaderPipelineBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Cont
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-/** Names of the functions registered by every FShaderBuildFunctions, to reject formats whose names collide after normalization. */
+/**
+ * Names of the functions registered by every FShaderBuildFunctions.
+ *
+ * A name may have one function for each version of its format, and is rejected for any other format.
+ */
 struct FRegisteredFunctionNames
 {
+	struct FOwner
+	{
+		FName Format;
+		int32 FunctionCount = 0;
+	};
+
 	FMutex Mutex;
-	TSet<FUtf8SharedString> Names;
+	TMap<FUtf8SharedString, FOwner> Names;
 };
 
 static FRegisteredFunctionNames& GetRegisteredFunctionNames()
@@ -450,6 +465,24 @@ FShaderBuildFunctions::~FShaderBuildFunctions()
 
 void FShaderBuildFunctions::Register(TNotNull<const IShaderFormat*> ShaderFormat, const FGuid& ModuleVersion)
 {
+	if (!ShaderFormat->CanCompileBinaryShaders())
+	{
+		return;
+	}
+
+	TArray<FName> SupportedFormats;
+	ShaderFormat->GetSupportedFormats(SupportedFormats);
+	TArray<FShaderBuildFunctionFormat> Formats;
+	Formats.Reserve(SupportedFormats.Num());
+	for (const FName Format : SupportedFormats)
+	{
+		Formats.Add({Format, ShaderFormat->GetVersion(Format)});
+	}
+	Register(ShaderFormat, ModuleVersion, Formats);
+}
+
+void FShaderBuildFunctions::Register(TNotNull<const IShaderFormat*> ShaderFormat, const FGuid& ModuleVersion, TConstArrayView<FShaderBuildFunctionFormat> Formats)
+{
 	using namespace DerivedData;
 
 	if (!ShaderFormat->CanCompileBinaryShaders())
@@ -459,30 +492,47 @@ void FShaderBuildFunctions::Register(TNotNull<const IShaderFormat*> ShaderFormat
 
 	// The name is reserved before the factory is constructed because the factory registers the function on construction.
 	FRegisteredFunctionNames& RegisteredNames = GetRegisteredFunctionNames();
-	auto TryReserveName = [&RegisteredNames](FName Format, EShaderBuildFunction Kind)
+	const auto TryReserveName = [&RegisteredNames](FName Format, EShaderBuildFunction Kind)
 	{
 		const FUtf8SharedString Name = MakeShaderBuildFunctionName(Format, Kind);
-		bool bIsAlreadyRegistered = false;
+		bool bIsOwnedByAnotherFormat = false;
 		{
 			TUniqueLock Lock(RegisteredNames.Mutex);
-			RegisteredNames.Names.Add(Name, &bIsAlreadyRegistered);
+			FRegisteredFunctionNames::FOwner& Owner = RegisteredNames.Names.FindOrAdd(Name);
+			if (Owner.FunctionCount == 0)
+			{
+				Owner.Format = Format;
+			}
+			bIsOwnedByAnotherFormat = Owner.Format != Format;
+			if (!bIsOwnedByAnotherFormat)
+			{
+				++Owner.FunctionCount;
+			}
 		}
-		UE_CLOGF(bIsAlreadyRegistered, LogShaderBuild, Error,
+		UE_CLOGF(bIsOwnedByAnotherFormat, LogShaderBuild, Error,
 			"Build function %ls is already registered. Shader formats must have distinct names after normalization.", *FString(FUtf8StringView(Name)));
-		return !bIsAlreadyRegistered;
+		return !bIsOwnedByAnotherFormat;
 	};
 
-	TArray<FName> Formats;
-	ShaderFormat->GetSupportedFormats(Formats);
-	for (const FName Format : Formats)
+	for (int32 Index = 0; Index < Formats.Num(); ++Index)
 	{
-		if (TryReserveName(Format, EShaderBuildFunction::Shader))
+		const FShaderBuildFunctionFormat& Format = Formats[Index];
+		const bool bIsDuplicate = Algo::AnyOf(Formats.Left(Index), [&Format](const FShaderBuildFunctionFormat& Previous)
 		{
-			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderBuildFunction>>(*ShaderFormat, Format, ModuleVersion));
+			return Previous.Format == Format.Format && Previous.FormatVersion == Format.FormatVersion;
+		});
+		if (bIsDuplicate)
+		{
+			continue;
 		}
-		if (TryReserveName(Format, EShaderBuildFunction::Pipeline))
+
+		if (TryReserveName(Format.Format, EShaderBuildFunction::Shader))
 		{
-			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderPipelineBuildFunction>>(*ShaderFormat, Format, ModuleVersion));
+			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderBuildFunction>>(*ShaderFormat, Format.Format, Format.FormatVersion, ModuleVersion));
+		}
+		if (TryReserveName(Format.Format, EShaderBuildFunction::Pipeline))
+		{
+			Factories.Add(MakeUnique<TBuildFunctionFactory<FShaderPipelineBuildFunction>>(*ShaderFormat, Format.Format, Format.FormatVersion, ModuleVersion));
 		}
 	}
 }
@@ -495,7 +545,11 @@ void FShaderBuildFunctions::Unregister()
 		TUniqueLock Lock(RegisteredNames.Mutex);
 		for (const TUniquePtr<DerivedData::IBuildFunctionFactory>& Factory : Factories)
 		{
-			RegisteredNames.Names.Remove(Factory->GetFunction().GetName());
+			const FUtf8SharedString& Name = Factory->GetFunction().GetName();
+			if (FRegisteredFunctionNames::FOwner* Owner = RegisteredNames.Names.Find(Name); Owner && --Owner->FunctionCount == 0)
+			{
+				RegisteredNames.Names.Remove(Name);
+			}
 		}
 		Factories.Empty();
 	}
@@ -507,16 +561,22 @@ void FShaderBuildFunctions::Unregister()
 
 // Declared in ShaderBuildTests.cpp, which is the only caller, to keep the function types private to this file.
 
-void TestShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
+void TestShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
 {
-	const FShaderBuildFunction Function(ShaderFormat, Format, ModuleVersion);
+	const FShaderBuildFunction Function(ShaderFormat, Format, FormatVersion, ModuleVersion);
 	Visitor(Function);
 }
 
-void TestShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
+void TestShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor)
 {
-	const FShaderPipelineBuildFunction Function(ShaderFormat, Format, ModuleVersion);
+	const FShaderPipelineBuildFunction Function(ShaderFormat, Format, FormatVersion, ModuleVersion);
 	Visitor(Function);
+}
+
+bool TestCheckShaderBuildFunctionFormat(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, FName JobFormat, uint32 HostFormatVersion, FString& OutError)
+{
+	const FShaderBuildFunction Function(ShaderFormat, Format, FormatVersion, FGuid());
+	return Function.CheckFormat(JobFormat, HostFormatVersion, OutError);
 }
 
 FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion)

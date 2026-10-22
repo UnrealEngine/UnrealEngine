@@ -3,10 +3,12 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 #include "Misc/NotNull.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
 
 class IShaderFormat;
 
@@ -14,6 +16,13 @@ namespace UE::DerivedData { class IBuildFunctionFactory; }
 
 namespace UE::ShaderBuild
 {
+
+/** A format and one version of it for which to register a build function. */
+struct FShaderBuildFunctionFormat
+{
+	FName Format;
+	uint32 FormatVersion = 0;
+};
 
 /**
  * Registers the shader and pipeline build functions of every format of one shader format module.
@@ -30,6 +39,7 @@ public:
 	FShaderBuildFunctions& operator=(const FShaderBuildFunctions&) = delete;
 
 	SHADERBUILD_API void Register(TNotNull<const IShaderFormat*> ShaderFormat, const FGuid& ModuleVersion);
+	SHADERBUILD_API void Register(TNotNull<const IShaderFormat*> ShaderFormat, const FGuid& ModuleVersion, TConstArrayView<FShaderBuildFunctionFormat> Formats);
 	SHADERBUILD_API void Unregister();
 
 private:

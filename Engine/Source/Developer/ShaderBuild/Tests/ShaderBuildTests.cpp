@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "DerivedDataBuild.h"
 #include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
+#include "DerivedDataBuildFunctionRegistry.h"
 #include "Features/IModularFeatures.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/IShaderFormat.h"
@@ -25,16 +27,9 @@ namespace UE::ShaderBuild
 {
 
 // Defined in ShaderBuildFunction.cpp, which keeps the function types private.
-void TestShaderBuildFunction(
-	const IShaderFormat& ShaderFormat,
-	FName Format,
-	const FGuid& ModuleVersion,
-	TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
-void TestShaderPipelineBuildFunction(
-	const IShaderFormat& ShaderFormat,
-	FName Format,
-	const FGuid& ModuleVersion,
-	TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
+void TestShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
+void TestShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, TFunctionRef<void (const DerivedData::IBuildFunction&)> Visitor);
+bool TestCheckShaderBuildFunctionFormat(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, FName JobFormat, uint32 HostFormatVersion, FString& OutError);
 FGuid TestComposeShaderBuildFunctionVersion(const FGuid& KindVersion, const FGuid& ModuleVersion, FName Format, uint32 FormatVersion);
 
 } // UE::ShaderBuild
@@ -55,18 +50,39 @@ public:
 	const TCHAR* GetPlatformIncludeDirectory() const final { return TEXT("Fake"); }
 };
 
-/** Returns whether a build function with the name is registered by a factory, which is where the registry discovers it. */
-static bool IsFunctionRegistered(FUtf8StringView Name)
+/** Returns the number of build functions with the name that are registered by a factory, which is where the registry discovers them. */
+static int32 CountRegisteredFunctions(FUtf8StringView Name)
 {
 	using DerivedData::IBuildFunctionFactory;
+	int32 Count = 0;
 	for (IBuildFunctionFactory* Factory : IModularFeatures::Get().GetModularFeatureImplementations<IBuildFunctionFactory>(IBuildFunctionFactory::FeatureName))
 	{
 		if (FUtf8StringView(Factory->GetFunction().GetName()).Equals(Name, ESearchCase::CaseSensitive))
 		{
-			return true;
+			++Count;
 		}
 	}
-	return false;
+	return Count;
+}
+
+static bool IsFunctionRegistered(FUtf8StringView Name)
+{
+	return CountRegisteredFunctions(Name) > 0;
+}
+
+static FGuid GetFunctionVersion(const IShaderFormat& ShaderFormat, FName Format, uint32 FormatVersion, const FGuid& ModuleVersion, EShaderBuildFunction Kind)
+{
+	FGuid Version;
+	auto Visitor = [&Version](const DerivedData::IBuildFunction& Function) { Version = Function.GetVersion(); };
+	if (Kind == EShaderBuildFunction::Pipeline)
+	{
+		TestShaderPipelineBuildFunction(ShaderFormat, Format, FormatVersion, ModuleVersion, Visitor);
+	}
+	else
+	{
+		TestShaderBuildFunction(ShaderFormat, Format, FormatVersion, ModuleVersion, Visitor);
+	}
+	return Version;
 }
 
 TEST_CASE("Shaders::ShaderBuild::ComposeVersion", "[ShaderBuild]")
@@ -120,26 +136,19 @@ TEST_CASE("Shaders::ShaderBuild::FunctionName", "[ShaderBuild]")
 
 TEST_CASE("Shaders::ShaderBuild::Version", "[ShaderBuild]")
 {
+	const FName FakeA(TEXT("FakeA"));
 	FFakeShaderFormat ShaderFormat;
-	ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 1);
-	ShaderFormat.Versions.Add(FName(TEXT("FakeB")), 2);
+	ShaderFormat.Versions.Add(FakeA, 1);
+	ShaderFormat.Versions.Add(FName(TEXT("FakeB")), 1);
 	const FGuid ModuleVersion(1, 2, 3, 4);
 
-	auto GetVersion = [&ShaderFormat](FName Format, const FGuid& FunctionModuleVersion)
-	{
-		FGuid Version;
-		TestShaderBuildFunction(ShaderFormat, Format, FunctionModuleVersion,
-			[&Version](const DerivedData::IBuildFunction& Function) { Version = Function.GetVersion(); });
-		return Version;
-	};
-
-	const FGuid Base = GetVersion(FName(TEXT("FakeA")), ModuleVersion);
+	const FGuid Base = GetFunctionVersion(ShaderFormat, FakeA, 1, ModuleVersion, EShaderBuildFunction::Shader);
 	CHECK(Base.IsValid());
-	CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
+	CHECK(GetFunctionVersion(ShaderFormat, FakeA, 1, ModuleVersion, EShaderBuildFunction::Shader) == Base);
 
 	SECTION("Is named for its format")
 	{
-		TestShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [](const DerivedData::IBuildFunction& Function)
+		TestShaderBuildFunction(ShaderFormat, FakeA, 1, ModuleVersion, [](const DerivedData::IBuildFunction& Function)
 		{
 			CHECK(FUtf8StringView(Function.GetName()) == UTF8TEXTVIEW("CompileFakeAShader"));
 		});
@@ -147,49 +156,62 @@ TEST_CASE("Shaders::ShaderBuild::Version", "[ShaderBuild]")
 
 	SECTION("Differs between the shader and pipeline functions")
 	{
-		TestShaderPipelineBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [&Base](const DerivedData::IBuildFunction& Function)
+		TestShaderPipelineBuildFunction(ShaderFormat, FakeA, 1, ModuleVersion, [&Base](const DerivedData::IBuildFunction& Function)
 		{
 			CHECK(FUtf8StringView(Function.GetName()) == UTF8TEXTVIEW("CompileFakeAShaderPipeline"));
 			CHECK(Function.GetVersion() != Base);
 		});
 	}
 
-	SECTION("Differs between formats of one module")
+	SECTION("Differs between formats with the same version")
 	{
-		CHECK(GetVersion(FName(TEXT("FakeB")), ModuleVersion) != Base);
+		CHECK(GetFunctionVersion(ShaderFormat, FName(TEXT("FakeB")), 1, ModuleVersion, EShaderBuildFunction::Shader) != Base);
 	}
 
-	SECTION("Changes with the version of its format")
+	SECTION("Changes with the format version")
 	{
-		ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 3);
-		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) != Base);
-	}
-
-	SECTION("Does not change with the version of another format")
-	{
-		ShaderFormat.Versions.Add(FName(TEXT("FakeB")), 3);
-		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
-	}
-
-	SECTION("Does not change with the formats of the module")
-	{
-		ShaderFormat.Versions.Add(FName(TEXT("FakeC")), 5);
-		CHECK(GetVersion(FName(TEXT("FakeA")), ModuleVersion) == Base);
+		CHECK(GetFunctionVersion(ShaderFormat, FakeA, 2, ModuleVersion, EShaderBuildFunction::Shader) != Base);
 	}
 
 	SECTION("Changes with the module version")
 	{
-		CHECK(GetVersion(FName(TEXT("FakeA")), FGuid(4, 3, 2, 1)) != Base);
+		CHECK(GetFunctionVersion(ShaderFormat, FakeA, 1, FGuid(4, 3, 2, 1), EShaderBuildFunction::Shader) != Base);
 	}
 
-	SECTION("Is composed once")
+	SECTION("Uses the format version it was constructed with")
 	{
-		TestShaderBuildFunction(ShaderFormat, FName(TEXT("FakeA")), ModuleVersion, [&ShaderFormat, &Base](const DerivedData::IBuildFunction& Function)
+		TestShaderBuildFunction(ShaderFormat, FakeA, 1, ModuleVersion, [&ShaderFormat, &FakeA, &Base](const DerivedData::IBuildFunction& Function)
 		{
-			CHECK(Function.GetVersion() == Base);
-			ShaderFormat.Versions.Add(FName(TEXT("FakeA")), 3);
+			ShaderFormat.Versions.Add(FakeA, 3);
 			CHECK(Function.GetVersion() == Base);
 		});
+		CHECK(GetFunctionVersion(ShaderFormat, FakeA, 1, ModuleVersion, EShaderBuildFunction::Shader) == Base);
+	}
+}
+
+TEST_CASE("Shaders::ShaderBuild::CheckFormat", "[ShaderBuild]")
+{
+	const FName FakeA(TEXT("FakeA"));
+	FFakeShaderFormat ShaderFormat;
+	// Differs from the registered version, as it does on a worker for a function registered with the full Metal version.
+	ShaderFormat.Versions.Add(FakeA, 1);
+	FString Error;
+
+	SECTION("Passes when the host version matches the registered version")
+	{
+		CHECK(TestCheckShaderBuildFunctionFormat(ShaderFormat, FakeA, 2, FakeA, 2, Error));
+	}
+
+	SECTION("Fails when the host version matches only the version of the shader format")
+	{
+		CHECK_FALSE(TestCheckShaderBuildFunctionFormat(ShaderFormat, FakeA, 2, FakeA, 1, Error));
+		CHECK(Error.Contains(TEXT("Mismatched shader version")));
+	}
+
+	SECTION("Fails for a job of another format")
+	{
+		CHECK_FALSE(TestCheckShaderBuildFunctionFormat(ShaderFormat, FakeA, 2, FName(TEXT("FakeB")), 2, Error));
+		CHECK(Error.Contains(TEXT("does not match")));
 	}
 }
 
@@ -255,6 +277,95 @@ TEST_CASE("Shaders::ShaderBuild::Registration", "[ShaderBuild]")
 		// The rejected function did not take the name from the first registration.
 		CHECK(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegAShader")));
 		CHECK_FALSE(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegCShader")));
+	}
+
+	SECTION("Registers a function for every version of a format")
+	{
+		const FName RegA(TEXT("RegA"));
+		const FShaderBuildFunctionFormat Formats[] = { { RegA, 1 }, { RegA, 2 } };
+		Functions.Register(&ShaderFormat, ModuleVersion, Formats);
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShader")) == 2);
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShaderPipeline")) == 2);
+		CHECK_FALSE(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegBShader")));
+
+		const DerivedData::IBuildFunctionRegistry& Registry = DerivedData::GetBuild().GetFunctionRegistry();
+		for (EShaderBuildFunction Kind : { EShaderBuildFunction::Shader, EShaderBuildFunction::Pipeline })
+		{
+			const FUtf8SharedString Name = MakeShaderBuildFunctionName(RegA, Kind);
+			const FGuid Version1 = GetFunctionVersion(ShaderFormat, RegA, 1, ModuleVersion, Kind);
+			const FGuid Version2 = GetFunctionVersion(ShaderFormat, RegA, 2, ModuleVersion, Kind);
+			CHECK(Version1 != Version2);
+
+			const DerivedData::IBuildFunction* Function1 = Registry.FindFunction(FUtf8StringView(Name), Version1);
+			const DerivedData::IBuildFunction* Function2 = Registry.FindFunction(FUtf8StringView(Name), Version2);
+			REQUIRE(Function1);
+			REQUIRE(Function2);
+			CHECK(Function1->GetVersion() == Version1);
+			CHECK(Function2->GetVersion() == Version2);
+
+			// The name is not unique, so a process with both versions cannot create actions for it.
+			CHECK_FALSE(Registry.FindFunction(FUtf8StringView(Name)));
+			CHECK_FALSE(Registry.FindFunctionVersion(FUtf8StringView(Name)).IsValid());
+		}
+	}
+
+	SECTION("Registers equal versions of a format once")
+	{
+		const FShaderBuildFunctionFormat Formats[] = { { FName(TEXT("RegA")), 1 }, { FName(TEXT("RegA")), 1 } };
+		Functions.Register(&ShaderFormat, ModuleVersion, Formats);
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShader")) == 1);
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShaderPipeline")) == 1);
+
+		Functions.Unregister();
+		CHECK_FALSE(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegAShader")));
+	}
+
+	SECTION("Registers the version of every format from the shader format")
+	{
+		Functions.Register(&ShaderFormat, ModuleVersion);
+		const DerivedData::IBuildFunctionRegistry& Registry = DerivedData::GetBuild().GetFunctionRegistry();
+		CHECK(Registry.FindFunctionVersion(UTF8TEXTVIEW("CompileRegBShader")) ==
+			GetFunctionVersion(ShaderFormat, FName(TEXT("RegB")), 2, ModuleVersion, EShaderBuildFunction::Shader));
+	}
+
+	SECTION("Unregisters every version of a format")
+	{
+		const FName RegA(TEXT("RegA"));
+		const FShaderBuildFunctionFormat Formats[] = { { RegA, 1 }, { RegA, 2 } };
+		Functions.Register(&ShaderFormat, ModuleVersion, Formats);
+		Functions.Unregister();
+		CHECK_FALSE(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegAShader")));
+		CHECK_FALSE(IsFunctionRegistered(UTF8TEXTVIEW("CompileRegAShaderPipeline")));
+
+		const DerivedData::IBuildFunctionRegistry& Registry = DerivedData::GetBuild().GetFunctionRegistry();
+		for (uint32 FormatVersion : { 1u, 2u })
+		{
+			const FGuid Version = GetFunctionVersion(ShaderFormat, RegA, FormatVersion, ModuleVersion, EShaderBuildFunction::Shader);
+			CHECK_FALSE(Registry.FindFunction(UTF8TEXTVIEW("CompileRegAShader"), Version));
+		}
+
+		// The name was released with its last function, so another format can take it.
+		FFakeShaderFormat Colliding;
+		Colliding.Versions.Add(FName(TEXT("Reg_A")), 1);
+		FShaderBuildFunctions Other;
+		Other.Register(&Colliding, ModuleVersion);
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShader")) == 1);
+	}
+
+	SECTION("Rejects another version from a format whose name collides with a registered one")
+	{
+		const FShaderBuildFunctionFormat Formats[] = { { FName(TEXT("RegA")), 1 }, { FName(TEXT("RegA")), 2 } };
+		Functions.Register(&ShaderFormat, ModuleVersion, Formats);
+
+		FFakeShaderFormat Colliding;
+		const FShaderBuildFunctionFormat CollidingFormats[] = { { FName(TEXT("Reg_A")), 3 } };
+		FShaderBuildFunctions Other;
+		{
+			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShader is already registered. Shader formats must have distinct names after normalization.");
+			CHECK_LOG_SCOPE(LogShaderBuild, Error, "Build function CompileRegAShaderPipeline is already registered. Shader formats must have distinct names after normalization.");
+			Other.Register(&Colliding, ModuleVersion, CollidingFormats);
+		}
+		CHECK(CountRegisteredFunctions(UTF8TEXTVIEW("CompileRegAShader")) == 2);
 	}
 }
 
