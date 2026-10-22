@@ -93136,6 +93136,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAFLayering/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFSharedAssets/Content/TABC_UAFBrowserExtendedConfig.uasset" Hash="46db043bbdde67a4ae5b295e62177d7cbb0835a9" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFSharedAssets/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/cov_assets_utils.py" Hash="f81ae0ab85468570fc5fb718d52128b369f0ff8f" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_add_blend_by_bool_trait_stack.py" Hash="bd1c9320bd0a4af57f636fcc720ea49c46f88a01" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_add_sequencer_trait_stack.py" Hash="b5ccca96395e093e2ff3a8c5a534f5260586701a" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_add_trait_stack.py" Hash="6f058597dfcf4a55e8eac23dd11901736c119056" />
@@ -93149,6 +93150,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_property_bag_shared_variables.py" Hash="e2a24ade22b32267e7da7cdbb6c3f9308fb53f8f" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_property_bag_variable.py" Hash="703bcd675bd97e7cd2dbf32df2679a6be56a78ee" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/test_rename_variable.py" Hash="5081824be2e4017bc596a5a208c9a39a0a7f6692" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/Python/uaf_test_utils.py" Hash="6197278dd513962b21bfd33c8fd5318cd604437a" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/SkeletalCube_LabelBinding.uasset" Hash="5db14031133897b6370ef94de8050ed5165e12f7" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Content/SkeletalCube_LabelCollection.uasset" Hash="6851851aae7a85c206788add7cae7b3bf5c39cb6" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTestSuites/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
@@ -168489,6 +168491,7 @@
     <Blob Hash="619696c9ed19a39fba4d0bb6e533356f980f1077" Size="12958683" PackHash="eb347aba6e66960a8d2fae8cf735ff5e1d25741b" PackOffset="8" />
     <Blob Hash="6196a027720910f69d7ed7185f10fc065be5136d" Size="108808" PackHash="778399f1cb93a112a2074bd76d48df5bd3e98b6b" PackOffset="1315104" />
     <Blob Hash="6196bbe6a89562c4bf8be47f76a00d47ba1325ae" Size="824" PackHash="428cebf958441d5d3e246f71e09aefe4cc729e86" PackOffset="1209228" />
+    <Blob Hash="6197278dd513962b21bfd33c8fd5318cd604437a" Size="18645" PackHash="94d558b08fe0ff513638edca1a358f77232b19bf" PackOffset="11179" />
     <Blob Hash="6197e33b980db0e5d42fc8303392758163cddc10" Size="13596" PackHash="9f42237bdc0db1deec491e901464fbe71267694d" PackOffset="325780" />
     <Blob Hash="619819af3b86061ac222711128f9beb370265ebc" Size="8654" PackHash="f055639593725a7aaab97eeb3d1963e14230ae59" PackOffset="613428" />
     <Blob Hash="619857ac026ccb6628c1d2b42b2586790e753341" Size="112327" PackHash="6da8b4040ef3f6398f3c081e4161d846aa4a2090" PackOffset="1389364" />
@@ -220789,6 +220792,7 @@
     <Blob Hash="f81a3f7844cf5cdc5b98c221b3d3ed5df53087ee" Size="16656" PackHash="cd744cb8bb85cc107cb4e004dc4b708309c7376e" PackOffset="666328" />
     <Blob Hash="f81a538390783aa6d3be71bfd364ab4045868e72" Size="4331" PackHash="c4b15be0266ba35ace5ba147609548b8c8783ddb" PackOffset="2088676" />
     <Blob Hash="f81a8c265f902fffbcdbb0208b4852a2dd68a009" Size="200" PackHash="345c925745e4085bbe563c6ba70d0f90d8313db0" PackOffset="1538440" />
+    <Blob Hash="f81ae0ab85468570fc5fb718d52128b369f0ff8f" Size="11171" PackHash="94d558b08fe0ff513638edca1a358f77232b19bf" PackOffset="8" />
     <Blob Hash="f81d663db106a47e797cc187dbe2f0c6569a19d3" Size="298" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="542480" />
     <Blob Hash="f81e2b2fd62c56a7503d9670bb1a6f778f0f8d84" Size="855" PackHash="7467a8c6436b8fe85d7e9b8d55c4d76dcfa8ef86" PackOffset="8720" />
     <Blob Hash="f81f2b4d6ebf963f6c28cda8a54161bf12b90660" Size="35728" PackHash="58c52cfdcaa1bb66f078427362270e6cc01a2fef" PackOffset="133838" />
@@ -230432,6 +230436,7 @@
     <Pack Hash="94cd4c260706f3068f8df48ed7cf4778f5f47371" Size="1489069" CompressedSize="233043" RemotePath="UnrealEngine-52587707" />
     <Pack Hash="94d4c2a1af3486093bb767d3c7138480fc7c0d93" Size="1075053" CompressedSize="822629" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="94d532ff1876ba39a5d711350b997ce2dad0539f" Size="39931" CompressedSize="16984" RemotePath="UnrealEngine-55058436" />
+    <Pack Hash="94d558b08fe0ff513638edca1a358f77232b19bf" Size="29824" CompressedSize="9752" RemotePath="UnrealEngine-59588533" />
     <Pack Hash="94dac28245cf032d74a4b18361e4d39132fbd47f" Size="5357" CompressedSize="2639" RemotePath="UnrealEngine-41952026" />
     <Pack Hash="94dde39f26590a5ddbd3bf09e040e2886e738dbf" Size="734949" CompressedSize="389932" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="94e7f68b7acfc603b67ab789fea315ad8b815f1e" Size="2097159" CompressedSize="580223" RemotePath="UnrealEngine-32566973" />

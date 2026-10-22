@@ -11,6 +11,9 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Param/ParamType.h"
 
+// Shared log category for the UAF coverage tests and their helpers.
+DECLARE_LOG_CATEGORY_EXTERN(LogUAFCoverage, Log, All);
+
 class URigVMLibraryNode;
 class URigVMGraph;
 class URigVMVariableNode;

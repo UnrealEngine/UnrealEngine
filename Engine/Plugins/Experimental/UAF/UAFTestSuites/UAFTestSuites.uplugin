@@ -97,6 +97,55 @@
 		{
 			"Name": "UAFControlRig",
 			"Enabled": true
+		},
+		{
+			"Name": "AnimGen",
+			"Enabled": true
+		},
+		{
+			"Name": "AnimDatabase",
+			"Enabled": true
+		},
+		{
+			"Name": "ACLPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "PoseSearch",
+			"Enabled": true
+		},
+		{
+			"Name": "Mover",
+			"Enabled": true
+		},
+		{
+			"Name": "MoverAnimNext",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFACLPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFAnimGen",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFVerseTypeEditor",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "MassGameplay",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFMass",
+			"Enabled": true
+		},
+		{
+			"Name": "HierarchyTable",
+			"Enabled": true
 		}
 	]
 }
