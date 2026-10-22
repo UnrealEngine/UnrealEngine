@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintStaticMeshAdapter.h"
+#include "MeshPaintNaniteFallbackOverride.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "ComponentReregisterContext.h"
@@ -78,6 +79,10 @@ bool FMeshPaintStaticMeshComponentAdapter::Initialize()
 		if (MeshLODIndex < ReferencedStaticMesh->GetNumLODs())
 		{
 			LODModel = &(ReferencedStaticMesh->GetRenderData()->LODResources[MeshLODIndex]);
+
+			// Texture painting always uses LOD 0, vertex painting on other LODs must keep matching the instance vertex colors.
+			GeometryStaticMesh = (MeshLODIndex == 0) ? FMeshPaintNaniteFallbackOverride::FindGeometryMesh(ReferencedStaticMesh) : ReferencedStaticMesh.Get();
+			GeometryLODModel = &(GeometryStaticMesh->GetRenderData()->LODResources[MeshLODIndex]);
 			return FBaseMeshPaintComponentAdapter::Initialize();
 		}
 	}
@@ -88,19 +93,19 @@ bool FMeshPaintStaticMeshComponentAdapter::Initialize()
 bool FMeshPaintStaticMeshComponentAdapter::InitializeVertexData()
 {
 	// Retrieve mesh vertex and index data 
-	const int32 NumVertices = LODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
+	const int32 NumVertices = GeometryLODModel->VertexBuffers.PositionVertexBuffer.GetNumVertices();
 	MeshVertices.Reset();
 	MeshVertices.AddDefaulted(NumVertices);
 	for (int32 Index = 0; Index < NumVertices; Index++)
 	{
-		const FVector& Position = (FVector)LODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(Index);
+		const FVector& Position = (FVector)GeometryLODModel->VertexBuffers.PositionVertexBuffer.VertexPosition(Index);
 		MeshVertices[Index] = Position;
 	}
 
-	const int32 NumIndices = LODModel->IndexBuffer.GetNumIndices();
+	const int32 NumIndices = GeometryLODModel->IndexBuffer.GetNumIndices();
 	MeshIndices.Reset();
 	MeshIndices.AddDefaulted(NumIndices);
-	const FIndexArrayView ArrayView = LODModel->IndexBuffer.GetArrayView();
+	const FIndexArrayView ArrayView = GeometryLODModel->IndexBuffer.GetArrayView();
 	for (int32 Index = 0; Index < NumIndices; Index++)
 	{
 		MeshIndices[Index] = ArrayView[Index];
@@ -168,11 +173,12 @@ void FMeshPaintStaticMeshComponentAdapter::CleanupGlobals()
 void FMeshPaintStaticMeshComponentAdapter::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(ReferencedStaticMesh);
+	Collector.AddReferencedObject(GeometryStaticMesh);
 }
 
 int32 FMeshPaintStaticMeshComponentAdapter::GetNumUVChannels() const
 {
-	return LODModel == nullptr ? 0 : LODModel->GetNumTexCoords();
+	return GeometryLODModel == nullptr ? 0 : GeometryLODModel->GetNumTexCoords();
 }
 
 bool FMeshPaintStaticMeshComponentAdapter::LineTraceComponent(struct FHitResult& OutHit, const FVector Start, const FVector End, const struct FCollisionQueryParams& Params) const
@@ -356,7 +362,7 @@ FMatrix FMeshPaintStaticMeshComponentAdapter::GetComponentToWorldMatrix() const
 
 void FMeshPaintStaticMeshComponentAdapter::GetTextureCoordinate(int32 VertexIndex, int32 ChannelIndex, FVector2D& OutTextureCoordinate) const
 {
-	OutTextureCoordinate = FVector2D(LODModel->VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(VertexIndex, ChannelIndex));
+	OutTextureCoordinate = FVector2D(GeometryLODModel->VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(VertexIndex, ChannelIndex));
 }
 
 

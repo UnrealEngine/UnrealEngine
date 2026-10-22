@@ -6,6 +6,7 @@
 #include "BaseMeshPaintingToolProperties.h"
 #include "MeshPaintingToolsetTypes.h"
 #include "MeshPaintInteractions.h"
+#include "Templates/PimplPtr.h"
 #include "MeshTexturePaintingTool.generated.h"
 
 #define UE_API MESHPAINTINGTOOLSET_API
@@ -13,6 +14,7 @@
 enum class EMeshPaintModeAction : uint8;
 enum class EToolShutdownType : uint8;
 class FMaterialUpdateContext;
+class FMeshPaintNaniteFallbackOverride;
 class FScopedTransaction;
 class IMeshPaintComponentAdapter;
 class UMeshPaintChannelSet;
@@ -67,6 +69,14 @@ public:
 	/** Seam painting flag, True if we should enable dilation to allow the painting of texture seams */
 	UPROPERTY(EditAnywhere, Category = TexturePainting)
 	bool bEnableSeamPainting = false;
+
+	/**
+	 * Paint selected Nanite meshes against a temporary full detail copy.
+	 * Otherwise the fallback mesh is used which may miss some details for painting.
+	 * Note that the first use for each mesh will be slow.
+	 */
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (TransientToolProperty))
+	bool bUseFullDetailNaniteFallback = false;
 
 	/** Optional Texture Brush to which Painting should use */
 	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayThumbnail = "true", TransientToolProperty))
@@ -246,6 +256,9 @@ private:
 
 	/** Hold the transaction while we are painting */
 	TUniquePtr<FScopedTransaction> PaintingTransaction;
+
+	/** Full detail duplicates of the selected Nanite meshes, see bUseFullDetailNaniteFallback */
+	TPimplPtr<FMeshPaintNaniteFallbackOverride> NaniteFallbackOverride;
 
 	double InitialMeshArea = 0;
 	bool bArePainting = false;

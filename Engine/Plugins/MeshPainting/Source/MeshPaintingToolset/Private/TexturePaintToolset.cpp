@@ -12,6 +12,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 
 #include "IMeshPaintComponentAdapter.h"
+#include "MeshPaintNaniteFallbackOverride.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "CanvasTypes.h"
@@ -125,11 +126,12 @@ bool UTexturePaintToolset::GenerateSeamMask(UMeshComponent* MeshComponent, int32
 	check(StaticMeshComponent != nullptr);
 	check(StaticMeshComponent->GetStaticMesh() != nullptr);
 	check(SeamRenderTexture != nullptr);
-	check(StaticMeshComponent->GetStaticMesh()->GetRenderData()->LODResources[PaintingMeshLODIndex].VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() > (uint32)UVSet);
+	UStaticMesh* GeometryStaticMesh = FMeshPaintNaniteFallbackOverride::FindGeometryMesh(StaticMeshComponent->GetStaticMesh());
+	check(GeometryStaticMesh->GetRenderData()->LODResources[PaintingMeshLODIndex].VertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords() > (uint32)UVSet);
 
 	bool RetVal = false;
 
-	FStaticMeshLODResources& LODModel = StaticMeshComponent->GetStaticMesh()->GetRenderData()->LODResources[PaintingMeshLODIndex];
+	FStaticMeshLODResources& LODModel = GeometryStaticMesh->GetRenderData()->LODResources[PaintingMeshLODIndex];
 
 	const uint32 Width = SeamRenderTexture->GetSurfaceWidth();
 	const uint32 Height = SeamRenderTexture->GetSurfaceHeight();
@@ -421,8 +423,10 @@ void UTexturePaintToolset::RetrieveMeshSectionsForMaterialIndices(const UMeshCom
 		if (StaticMesh)
 		{
 			//@TODO: Find a better way to move this generically to the adapter
-			check(StaticMeshComponent->GetStaticMesh()->GetNumLODs() > (int32)LODIndex);
-			const FStaticMeshLODResources& LODModel = StaticMeshComponent->GetStaticMesh()->GetRenderData()->LODResources[LODIndex];
+			UStaticMesh* ComponentStaticMesh = StaticMeshComponent->GetStaticMesh();
+			const UStaticMesh* GeometryStaticMesh = (LODIndex == 0) ? FMeshPaintNaniteFallbackOverride::FindGeometryMesh(ComponentStaticMesh) : ComponentStaticMesh;
+			check(GeometryStaticMesh->GetNumLODs() > (int32)LODIndex);
+			const FStaticMeshLODResources& LODModel = GeometryStaticMesh->GetRenderData()->LODResources[LODIndex];
 			const int32 NumSections = LODModel.Sections.Num();
 
 			FTexturePaintMeshSectionInfo Info;

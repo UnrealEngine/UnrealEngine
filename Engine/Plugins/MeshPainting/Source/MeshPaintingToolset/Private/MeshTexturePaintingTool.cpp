@@ -8,6 +8,7 @@
 #include "CanvasTypes.h"
 #include "Components/MeshComponent.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
 #include "Editor/UnrealEdEngine.h"
@@ -19,6 +20,7 @@
 #include "MaterialShared.h"
 #include "MeshPaintChannelSet.h"
 #include "MeshPaintHelpers.h"
+#include "MeshPaintNaniteFallbackOverride.h"
 #include "MeshVertexPaintingTool.h"
 #include "ObjectCacheContext.h"
 #include "RenderingThread.h"
@@ -94,6 +96,8 @@ void UMeshTexturePaintingTool::Setup()
 	SelectionMechanic = NewObject<UMeshPaintSelectionMechanic>(this);
 	SelectionMechanic->Setup(this);
 
+	NaniteFallbackOverride = MakePimpl<FMeshPaintNaniteFallbackOverride>();
+
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
 		MeshPaintingSubsystem->Refresh();
@@ -110,6 +114,8 @@ void UMeshTexturePaintingTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	PaintTargetData.Empty();
+
+	NaniteFallbackOverride.Reset();
 
 	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
@@ -168,6 +174,11 @@ void UMeshTexturePaintingTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 void UMeshTexturePaintingTool::OnTick(float DeltaTime)
 {
+	if (NaniteFallbackOverride.IsValid())
+	{
+		NaniteFallbackOverride->Tick();
+	}
+
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 	if (MeshPaintingSubsystem)
 	{
@@ -301,6 +312,15 @@ void UMeshTexturePaintingTool::OnPropertyModified(UObject* PropertySet, FPropert
 {
 	Super::OnPropertyModified(PropertySet, Property);
 	bResultValid = false;
+
+	if (Property && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTexturePaintingToolProperties, bUseFullDetailNaniteFallback))
+	{
+		// Rebuilds adapters on the next tick, CacheSelectionData builds or releases the duplicates before they are created.
+		if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+		{
+			MeshPaintingSubsystem->Refresh();
+		}
+	}
 }
 
 
@@ -362,6 +382,24 @@ void UMeshTexturePaintingTool::CacheSelectionData()
 		const int32 PaintLODIndex = 0;
 		//Determine UV channel to use while painting textures
 		const int32 UVChannel = 0;
+
+		// Must run before the adapters are created so they find the duplicates.
+		if (NaniteFallbackOverride.IsValid())
+		{
+			TArray<UStaticMesh*> StaticMeshes;
+			if (TextureProperties && TextureProperties->bUseFullDetailNaniteFallback)
+			{
+				for (UMeshComponent* MeshComponent : MeshPaintingSubsystem->GetSelectedMeshComponents())
+				{
+					UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(MeshComponent);
+					if (StaticMeshComponent && !StaticMeshComponent->HasAnyFlags(RF_Transient) && StaticMeshComponent->GetStaticMesh())
+					{
+						StaticMeshes.AddUnique(StaticMeshComponent->GetStaticMesh());
+					}
+				}
+			}
+			NaniteFallbackOverride->SetOverriddenMeshes(StaticMeshes);
+		}
 
 		MeshPaintingSubsystem->CacheSelectionData(PaintLODIndex, UVChannel);
 	}

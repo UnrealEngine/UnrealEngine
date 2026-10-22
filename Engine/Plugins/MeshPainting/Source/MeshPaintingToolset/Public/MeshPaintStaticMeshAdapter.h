@@ -61,6 +61,10 @@ protected:
 	TObjectPtr<UStaticMesh> ReferencedStaticMesh;
 	/** LOD model (at Mesh LOD Index) containing data to change */
 	FStaticMeshLODResources* LODModel;
+	/** Mesh that painting geometry (positions, indices, UVs) is read from. Usually ReferencedStaticMesh, or a full detail duplicate of it while texture painting Nanite meshes */
+	TObjectPtr<UStaticMesh> GeometryStaticMesh;
+	/** LOD model (at Mesh LOD Index) of GeometryStaticMesh */
+	FStaticMeshLODResources* GeometryLODModel = nullptr;
 	/** LOD Index for which data has to be retrieved / altered*/
 	int32 MeshLODIndex;
 
