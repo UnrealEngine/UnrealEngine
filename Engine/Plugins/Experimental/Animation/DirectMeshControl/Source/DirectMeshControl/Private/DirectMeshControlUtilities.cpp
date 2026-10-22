@@ -22,7 +22,10 @@
 #include "Polygroups/PolygroupUtil.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkinnedAssetCompiler.h"
+#include "SkinWeightsAttributesRef.h"
+#include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "Spatial/PointHashGrid3.h"
 #include "StaticToSkeletalMeshConverter.h"
 #include "Styling/AppStyle.h"
 #include "UObject/Package.h"
@@ -214,8 +217,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	}
 	
 	TArray<int32> ImportedToRenderMap;
-	const uint64 ImportedIndexCount = RenderToImportedMap.IsEmpty() ? 0 : static_cast<uint64>(MaxImportedIndex) + 1;
-	ImportedToRenderMap.Init(INDEX_NONE, static_cast<int32>(FMath::Min(ImportedIndexCount, static_cast<uint64>(Mesh->MaxVertexID()))));
+	ImportedToRenderMap.Init(INDEX_NONE, Mesh->MaxVertexID());
 	for (int32 RenderIndex = RenderToImportedMap.Num() - 1; RenderIndex >= 0; --RenderIndex)
 	{
 		const uint32 ImportedIndex = RenderToImportedMap[RenderIndex];
@@ -226,6 +228,87 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	}
 
 	const FNonManifoldMappingSupport SourceVertexMapping(*Mesh);
+
+	// vertices split from non-manifold ones are never looked up, their original vertex is
+	auto IsUnmappedSourceVertex = [&ImportedToRenderMap, Mesh, &SourceVertexMapping](const int32 ImportedIndex)
+	{
+		return ImportedToRenderMap[ImportedIndex] == INDEX_NONE &&
+			Mesh->IsVertex(ImportedIndex) &&
+			!SourceVertexMapping.IsNonManifoldVertexID(ImportedIndex);
+	};
+
+	bool bHasUnmappedSourceVertex = false;
+	for (int32 ImportedIndex = 0; ImportedIndex < ImportedToRenderMap.Num() && !bHasUnmappedSourceVertex; ++ImportedIndex)
+	{
+		bHasUnmappedSourceVertex = IsUnmappedSourceVertex(ImportedIndex);
+	}
+
+	// the build welds identical coincident vertices, map the dropped ones to the welded render vertex (see SkeletalMeshTools::BuildSkeletalMeshChunks)
+	if (bHasUnmappedSourceVertex)
+	{
+		UE_LOGF(LogDirectMeshControl, Log,
+			"'%ls': some source vertices have no render vertex (INDEX_NONE), building a hash grid to resolve them by position.",
+			*InSkeletalMesh->GetName());
+
+		TArray<FSoftSkinVertex> RenderVertices;
+		LODModel.GetVertices(RenderVertices);
+
+		// welding compares per axis, cover the threshold box diagonal (see PointsEqual in MeshBuild.h)
+		const float ThresholdPosition = LODInfo ? LODInfo->BuildSettings.ThresholdPosition : UE_THRESH_POINTS_ARE_SAME;
+		const float SearchRadius = 2.f * FMath::Max(ThresholdPosition, UE_SMALL_NUMBER);
+
+		TPointHashGrid3f<int32> RenderVertexGrid(SearchRadius, INDEX_NONE);
+		RenderVertexGrid.Reserve(RenderVertices.Num());
+		for (int32 RenderIndex = 0; RenderIndex < RenderVertices.Num(); ++RenderIndex)
+		{
+			RenderVertexGrid.InsertPointUnsafe(RenderIndex, RenderVertices[RenderIndex].Position);
+		}
+
+		// coincident render vertices may be skinned differently, welding requires equal influences (see SkeletalMeshTools::AreSkelMeshVerticesEqual)
+		const FSkeletalMeshConstAttributes SourceAttributes(*InSkeletalMesh->GetMeshDescription(0));
+		const FSkinWeightsVertexAttributesConstRef SourceSkinWeights = SourceAttributes.GetVertexSkinWeights();
+		auto HaveSameSkinWeights = [&SourceSkinWeights](const int32 VertexA, const int32 VertexB)
+		{
+			const FVertexBoneWeightsConst WeightsA = SourceSkinWeights.Get(FVertexID(VertexA));
+			const FVertexBoneWeightsConst WeightsB = SourceSkinWeights.Get(FVertexID(VertexB));
+			if (WeightsA.Num() != WeightsB.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < WeightsA.Num(); ++Index)
+			{
+				if (!(WeightsA[Index] == WeightsB[Index]))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		for (int32 ImportedIndex = 0; ImportedIndex < ImportedToRenderMap.Num(); ++ImportedIndex)
+		{
+			if (IsUnmappedSourceVertex(ImportedIndex))
+			{
+				const FVector3f Position(Mesh->GetVertex(ImportedIndex));
+				auto DistanceSquared = [&RenderVertices, &Position](const int32& RenderIndex)
+				{
+					return FVector3f::DistSquared(RenderVertices[RenderIndex].Position, Position);
+				};
+
+				int32 RenderIndex =
+					RenderVertexGrid.FindNearestInRadius(Position, SearchRadius, DistanceSquared, [&HaveSameSkinWeights, &RenderToImportedMap, ImportedIndex](const int32& Candidate)
+					{
+						return !HaveSameSkinWeights(ImportedIndex, static_cast<int32>(RenderToImportedMap[Candidate]));
+					}).Key;
+
+				if (RenderIndex == INDEX_NONE)
+				{
+					RenderIndex = RenderVertexGrid.FindNearestInRadius(Position, SearchRadius, DistanceSquared).Key;
+				}
+				ImportedToRenderMap[ImportedIndex] = RenderIndex;
+			}
+		}
+	}
 
 	const TArray<FSkeletalMaterial> Materials({Material});
 	const TArray<FName> AttributesToEnableForRender({GetSubToSourceAttrName()});
