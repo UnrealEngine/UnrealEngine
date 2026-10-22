@@ -37,9 +37,41 @@
 #include "HierarchicalLODUtilitiesModule.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "StaticMeshCompiler.h"
+#include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "Streaming/ActorTextureStreamingBuildDataComponent.h"
 #include "Templates/UnrealTemplate.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+#if ENABLE_COOK_STATS
+namespace StaticMeshComponentCookStats
+{
+	static double FinishCompilationTimeSec = 0.0;
+	static int32 FinishCompilationCalls = 0;
+	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		AddStat(TEXT("StaticMeshComponent.CompilationWaits"), FCookStatsManager::CreateKeyValueArray(
+			TEXT("FinishCompilationTimeSec"), FinishCompilationTimeSec,
+			TEXT("FinishCompilationCalls"), FinishCompilationCalls));
+	});
+}
+#endif
+
+namespace StaticMeshComponentCookHelpers
+{
+	// A cook saves what a registered component derives from its mesh (collision, bounds, what a construction script finds in the world), so none of it may depend on whether the mesh's async build has finished. Finishing this one build keeps the other builds asynchronous. Registration is game-thread work, including inside a loading tick, where finishing a build is as legal as the stall any locked mesh property performs.
+	static void FinishCompilationForCook(UStaticMesh* StaticMesh)
+	{
+		if (StaticMesh && StaticMesh->IsCompiling() && IsRunningCookCommandlet())
+		{
+			COOK_STAT(FScopedDurationTimer Timer(StaticMeshComponentCookStats::FinishCompilationTimeSec));
+			COOK_STAT(++StaticMeshComponentCookStats::FinishCompilationCalls);
+			FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
+		}
+	}
+}
 #endif // WITH_EDITOR
 #include "LightMap.h"
 #include "ShadowMap.h"
@@ -834,6 +866,10 @@ void UStaticMeshComponent::OnRegister()
 #endif
 
 	NotifyIfStaticMeshChanged();
+
+#if WITH_EDITOR
+	StaticMeshComponentCookHelpers::FinishCompilationForCook(GetStaticMesh());
+#endif
 
 	// No need to call UpdateCollisionFromStaticMesh if pre-registered as it has already been called
 	if (!IsPreRegistered())
@@ -2458,6 +2494,13 @@ bool UStaticMeshComponent::SetStaticMesh(UStaticMesh* NewMesh)
 			return false;
 		}
 	}
+
+#if WITH_EDITOR
+	if (IsRegistered())
+	{
+		StaticMeshComponentCookHelpers::FinishCompilationForCook(NewMesh);
+	}
+#endif
 
 	SetStaticMeshInternal(NewMesh);
 
