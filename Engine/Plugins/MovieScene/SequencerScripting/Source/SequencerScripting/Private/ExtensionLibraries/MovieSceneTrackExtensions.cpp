@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneTrackExtensions.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "MovieSceneNameableTrack.h"
@@ -153,7 +155,15 @@ void UMovieSceneTrackExtensions::RemoveSection(UMovieSceneTrack* Track, UMovieSc
 	}
 	if (Section->GetOuter() != Track)
 	{
-		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not belong to the given track"));
+		UObject* Decoration = Section->GetOuter();
+		UMovieSceneDecorationContainerObject* Container = Decoration && Cast<IMovieSceneSectionProviderDecoration>(Decoration)
+			? Cast<UMovieSceneDecorationContainerObject>(Decoration->GetOuter()) : nullptr;
+		if (!Container || Section->GetTypedOuter<UMovieSceneTrack>() != Track)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not belong to the given track"));
+			return;
+		}
+		Container->RemoveDecorationSection(*Section);
 		return;
 	}
 	if (!Track->HasSection(*Section))

@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneAnimMixerEditor",
 					"Sequencer",
 					"SequencerScripting",
+					"Slate",
+					"SlateCore",
 					"UAF",
 					"UAFAnimNode",
 					"UnrealEd",

@@ -7,6 +7,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
 #include "Animation/AnimSequenceBase.h"
 #include "SequencerScriptingAccess.h"
 #include "SequencerScriptingFrameConversion.h"
@@ -709,10 +710,24 @@ void UMovieSceneSectionExtensions::SetSectionRowIndex(UMovieSceneSection* Sectio
 		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Row index must be non-negative"));
 		return;
 	}
+	if (Section->GetRowIndex() == RowIndex)
+	{
+		return;
+	}
+	const UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (Track && RowIndex != 0 && !Track->SupportsMultipleRows())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("The owning track does not support multiple rows, so the section cannot move to row %d"), RowIndex));
+		return;
+	}
+
+	Section->Modify();
+	Section->SetRowIndex(RowIndex);
+
+	// A track that keeps state derived from rows puts back a row it cannot take.
 	if (Section->GetRowIndex() != RowIndex)
 	{
-		Section->Modify();
-		Section->SetRowIndex(RowIndex);
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("The owning track does not allow the section on row %d and kept it on row %d"), RowIndex, Section->GetRowIndex()));
 	}
 }
 

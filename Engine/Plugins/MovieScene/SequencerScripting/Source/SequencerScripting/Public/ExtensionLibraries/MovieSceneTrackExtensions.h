@@ -90,6 +90,9 @@ public:
 	 *
 	 * @param Track        The track to remove the section from, if present
 	 * @param Section      A non-null section owned by Track. Removing an already removed section is a no-op.
+	 *                     A section hosted by a decoration under Track, such as one Mask section of an animation
+	 *                     mixer layer, is removed the way deleting it in Sequencer does: the decoration keeps its
+	 *                     other sections, and removing its only section removes the decoration.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveSection(UMovieSceneTrack* Track, UMovieSceneSection* Section);

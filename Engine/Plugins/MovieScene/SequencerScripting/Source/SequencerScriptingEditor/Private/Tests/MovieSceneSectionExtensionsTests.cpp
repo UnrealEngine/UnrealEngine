@@ -712,6 +712,20 @@ void FMovieSceneSectionExtensionsSpec::Define()
 		TestEqual(TEXT("Pre-roll retained"), UMovieSceneSectionExtensions::GetPreRollFrames(FloatSection), 5);
 		TestEqual(TEXT("Post-roll retained"), UMovieSceneSectionExtensions::GetPostRollFrames(FloatSection), 7);
 		TestEqual(TEXT("Row retained"), UMovieSceneSectionExtensions::GetSectionRowIndex(FloatSection), 2);
+
+		UMovieSceneBoolTrack* BoolTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneBoolTrack>();
+		UMovieSceneSection* BoolSection = BoolTrack->CreateNewSection();
+		BoolTrack->AddSection(*BoolSection);
+		if (!TestFalse(TEXT("Bool tracks have a single row"), BoolTrack->SupportsMultipleRows()))
+		{
+			return;
+		}
+		const TArray<FString> SingleRowErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([BoolSection]()
+		{
+			UMovieSceneSectionExtensions::SetSectionRowIndex(BoolSection, 1);
+		});
+		TestTrue(TEXT("A second row on a single-row track raises"), UE::SequencerScripting::Tests::IsSingleError(SingleRowErrors, TEXT("does not support multiple rows")));
+		TestEqual(TEXT("Single-row section stays on row 0"), BoolSection->GetRowIndex(), 0);
 	});
 
 	It("rejects a blend type the section does not support", [this]()

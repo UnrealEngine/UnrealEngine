@@ -237,6 +237,29 @@ namespace UE::MovieSceneAnimMixerScripting::HardeningTests
 		TStrongObjectPtr<UTransBuffer> Buffer;
 		TGuardValue<TObjectPtr<UTransactor>> BufferGuard;
 	};
+
+	/**
+	 * Adds an animation through AddSkeletalAnimationSectionAsync and returns the section it added, or null with OutError
+	 * set to the result's error. The track changes before the call returns, so the section can be checked straight away.
+	 */
+	UMovieSceneSkeletalAnimationSection* AddSkeletalAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, int32 StartFrame,
+		UAnimSequenceBase* Animation, FString& OutError)
+	{
+		const TArray<UMovieSceneSection*> Before = Track ? Track->GetAllSections() : TArray<UMovieSceneSection*>();
+		OutError = UMovieSceneAnimMixerTrackExtensions::AddSkeletalAnimationSectionAsync(Track, LayerIndex, StartFrame, Animation)->Error;
+		if (Track)
+		{
+			for (UMovieSceneSection* Section : Track->GetAllSections())
+			{
+				UMovieSceneSkeletalAnimationSection* AnimationSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+				if (AnimationSection && !Before.Contains(Section))
+				{
+					return AnimationSection;
+				}
+			}
+		}
+		return nullptr;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneAnimMixerAddAnimationHardeningTest,
@@ -266,22 +289,16 @@ bool FMovieSceneAnimMixerAddAnimationHardeningTest::RunTest(const FString& Param
 	}
 
 	UMovieSceneAnimationMixerTrack* Unowned = NewObject<UMovieSceneAnimationMixerTrack>(MovieScene, NAME_None, RF_Transactional);
-	TestErrors(*this, TEXT("Unowned track"), CaptureErrors([this, Unowned, &Animation]()
-	{
-		TestNull(TEXT("A track without a binding is denied"),
-			UMovieSceneAnimMixerTrackExtensions::AddAnimation(Unowned, 0, FFrameNumber(0), Animation.Get()));
-	}), { TEXT("No object binding owns the animation mixer track") });
+	FString Error;
+	TestNull(TEXT("A track without a binding is denied"), AddSkeletalAnimation(Unowned, 0, 0, Animation.Get(), Error));
+	TestTrue(FString::Printf(TEXT("Unowned track: '%s'"), *Error), Error.Contains(TEXT("no object binding owns the animation mixer track")));
 
-	UMovieSceneTrack* Child = UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-		Fixture.Track.Get(), Fixture.Binding, UMovieSceneFloatTrack::StaticClass(), 1);
+	UMovieSceneTrack* Child = Fixture.Track->AddChildTrack(Fixture.Binding, UMovieSceneFloatTrack::StaticClass(), 1);
 	const int32 LayerCountBeforeAdditions = Fixture.Track->GetLayers().Num();
 	if (TestNotNull(TEXT("Child track fixture"), Child))
 	{
-		TestErrors(*this, TEXT("Child-occupied layer"), CaptureErrors([this, &Fixture, &Animation]()
-		{
-			TestNull(TEXT("A layer holding a child track is denied"),
-				UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 1, FFrameNumber(0), Animation.Get()));
-		}), { TEXT("occupied by a child track") });
+		TestNull(TEXT("A layer holding a child track is denied"), AddSkeletalAnimation(Fixture.Track.Get(), 1, 0, Animation.Get(), Error));
+		TestTrue(FString::Printf(TEXT("Child-occupied layer: '%s'"), *Error), Error.Contains(TEXT("holds a child track")));
 	}
 	TestEqual(TEXT("Rejected additions add no sections"), Fixture.Track->GetAllSections().Num(), 0);
 	if (Child)
@@ -290,13 +307,9 @@ bool FMovieSceneAnimMixerAddAnimationHardeningTest::RunTest(const FString& Param
 	}
 	TestEqual(TEXT("Rejected additions add no layers"), Fixture.Track->GetLayers().Num(), LayerCountBeforeAdditions);
 
-	const FFrameNumber StartFrame(15);
-	UMovieSceneSection* Added = nullptr;
-	TestErrors(*this, TEXT("Accepted addition"), CaptureErrors([&Fixture, &Animation, &Added, StartFrame]()
-	{
-		Added = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, StartFrame, Animation.Get());
-	}), {});
-	UMovieSceneSkeletalAnimationSection* AnimationSection = Cast<UMovieSceneSkeletalAnimationSection>(Added);
+	const FFrameNumber StartFrame = FFrameRate::TransformTime(FFrameTime(15), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FloorToFrame();
+	UMovieSceneSkeletalAnimationSection* AnimationSection = AddSkeletalAnimation(Fixture.Track.Get(), 0, 15, Animation.Get(), Error);
+	TestTrue(FString::Printf(TEXT("Accepted addition: '%s'"), *Error), Error.IsEmpty());
 	if (TestNotNull(TEXT("An animation section is added"), AnimationSection))
 	{
 		TestTrue(TEXT("The section is on the track"), Fixture.Track->GetAllSections().Contains(AnimationSection));
@@ -335,11 +348,9 @@ bool FMovieSceneAnimMixerTransientAnimationHardeningTest::RunTest(const FString&
 	{
 		return false;
 	}
-	UMovieSceneSection* Section = nullptr;
-	TestErrors(*this, TEXT("Transient reference"), CaptureErrors([&Fixture, &TransientAnimation, &Section]()
-	{
-		Section = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), TransientAnimation.Get());
-	}), {});
+	FString Error;
+	UMovieSceneSection* Section = AddSkeletalAnimation(Fixture.Track.Get(), 0, 0, TransientAnimation.Get(), Error);
+	TestTrue(FString::Printf(TEXT("Transient reference: '%s'"), *Error), Error.IsEmpty());
 	if (!TestNotNull(TEXT("A persistent sequence accepts a transient animation"), Section))
 	{
 		return false;
@@ -559,8 +570,8 @@ bool FMovieSceneAnimMixerChangeTransitionHardeningTest::RunTest(const FString& P
 		return false;
 	}
 	const int32 Length = Fixture.Sequence->GetMovieScene()->GetTickResolution().AsFrameNumber(Animation->GetPlayLength()).Value;
-	UMovieSceneSection* From = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get());
-	UMovieSceneSection* To = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(Length / 2), Animation.Get());
+	UMovieSceneSection* From = Fixture.Track->AddNewAnimationOnRow(FFrameNumber(0), Animation.Get(), 0);
+	UMovieSceneSection* To = Fixture.Track->AddNewAnimationOnRow(FFrameNumber(Length / 2), Animation.Get(), 0);
 	if (!TestNotNull(TEXT("From section"), From) || !TestNotNull(TEXT("To section"), To))
 	{
 		return false;

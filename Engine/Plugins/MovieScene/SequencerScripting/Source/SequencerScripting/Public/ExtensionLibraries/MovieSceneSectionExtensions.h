@@ -388,7 +388,11 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void SetCompletionMode(UMovieSceneSection* Section, EMovieSceneCompletionMode InCompletionMode);
 
-	/** Set the zero-based track row. A negative row is invalid. */
+	/**
+	 * Set the zero-based track row. A negative row is invalid, and so is any row but 0 on a track that does not support
+	 * multiple rows. The owning track may also refuse a row, for example an animation mixer layer that holds a child
+	 * track; the section then stays where it was and an error is raised.
+	 */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void SetSectionRowIndex(UMovieSceneSection* Section, int32 RowIndex);
 

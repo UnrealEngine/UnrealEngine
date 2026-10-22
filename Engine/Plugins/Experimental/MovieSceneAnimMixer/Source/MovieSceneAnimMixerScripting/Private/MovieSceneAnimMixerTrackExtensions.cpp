@@ -1,28 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneAnimMixerTrackExtensions.h"
+#include "MovieSceneAnimMixerScriptingAsync.h"
 #include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "Animation/AnimSequenceBase.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetScriptingUtils.h"
-#include "Editor/EditorEngine.h"
-#include "IAssetTools.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "MovieScene.h"
 #include "Misc/FrameNumber.h"
-#include "Misc/FrameRate.h"
-#include "Misc/FrameTime.h"
-#include "MovieSceneBinding.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MovieSceneAnimMixerScriptingErrors.h"
 #include "MovieSceneSection.h"
-#include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "ScopedTransaction.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/Class.h"
-#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerTrackExtensions)
 
@@ -124,118 +115,79 @@ void UMovieSceneAnimMixerTrackExtensions::RemoveLayer(UMovieSceneAnimationMixerT
 	Track->RemoveLayer(LayerIndex);
 }
 
-UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, FFrameNumber StartFrame, UAnimSequenceBase* AnimSequence)
+UAsyncFunctionResultVoid* UMovieSceneAnimMixerTrackExtensions::MoveLayerAsync(UMovieSceneAnimationMixerTrack* Track, int32 FromIndex, int32 ToIndex)
 {
 	using namespace UE::MovieSceneAnimMixerScripting::Private;
-	if (!CheckTrackAccess(Track, true) || !Track)
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (FString AccessError; !IsTrackAccessible(Track, true, AccessError))
 	{
-		return nullptr;
+		Result->SetError(AccessError);
+		return Result;
 	}
-	if (!IsValid(AnimSequence))
+	if (!Track->GetLayers().IsValidIndex(FromIndex) || !Track->GetLayers().IsValidIndex(ToIndex))
 	{
-		RaiseScriptError(TEXT("Cannot add a null or invalid animation sequence"));
-		return nullptr;
-	}
-	const UMovieSceneSequence* Sequence = Track->GetTypedOuter<UMovieSceneSequence>();
-	UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>();
-	if (!Sequence || !MovieScene || Sequence->GetMovieScene() != MovieScene)
-	{
-		RaiseScriptError(TEXT("The animation mixer track has no owning sequence"));
-		return nullptr;
-	}
-	if (LayerIndex != INDEX_NONE && (LayerIndex < 0 || LayerIndex > Track->GetLayers().Num()))
-	{
-		RaiseScriptError(TEXT("Animation layer index must be -1 (next free row) or between zero and the layer count"));
-		return nullptr;
-	}
-	const bool bBindingOwnsTrack = static_cast<const UMovieScene*>(MovieScene)->GetBindings().ContainsByPredicate([Track](const FMovieSceneBinding& Binding)
-	{
-		return Binding.GetTracks().Contains(Track);
-	});
-	if (!bBindingOwnsTrack)
-	{
-		RaiseScriptError(TEXT("No object binding owns the animation mixer track"));
-		return nullptr;
-	}
-	if (const UMovieSceneAnimationMixerLayer* Layer = Track->GetLayer(LayerIndex); Layer && Layer->GetChildTrack())
-	{
-		RaiseScriptError(TEXT("The animation mixer layer is occupied by a child track"));
-		return nullptr;
+		Result->SetError(TEXT("MoveLayer: both layer indices must be between zero and the layer count minus one"));
+		return Result;
 	}
 
-	if (AnimSequence->GetOutermost() != GetTransientPackage())
+	if (FromIndex != ToIndex)
 	{
-		if (!AnimSequence->IsAsset())
-		{
-			RaiseScriptError(TEXT("The animation must be an asset"));
-			return nullptr;
-		}
-		const FAssetData AnimationData(AnimSequence);
-		IAssetTools& AssetTools = IAssetTools::Get();
-		if (!AssetTools.IsAssetVisible(AnimationData))
-		{
-			RaiseScriptError(TEXT("The animation asset is not visible in this editor"));
-			return nullptr;
-		}
-		FText FailureReason;
-		if (!AssetScriptingUtils::PassesAssetReferenceFilter(Sequence, AnimationData, &FailureReason))
-		{
-			RaiseScriptError(FString::Printf(TEXT("The animation asset cannot be referenced by this sequence: %s"), *FailureReason.ToString()));
-			return nullptr;
-		}
+		FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "MoveLayer", "Move Animation Mixer Layer"));
+		Track->MoveLayer(FromIndex, ToIndex);
 	}
-
-	Track->Modify();
-	UMovieSceneSection* Section = Track->AddNewAnimationOnRow(StartFrame, AnimSequence, LayerIndex);
-	if (!IsValid(Section))
-	{
-		RaiseScriptError(TEXT("Unable to add an animation section to the mixer track"));
-		return nullptr;
-	}
-	return Section;
+	UE::MovieSceneAnimMixerScripting::CompleteAfterEditorTick(Result);
+	return Result;
 }
 
-UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(
+UMovieSceneAnimMixerSectionAsyncResult* UMovieSceneAnimMixerTrackExtensions::AddSkeletalAnimationSectionAsync(
 	UMovieSceneAnimationMixerTrack* Track,
 	int32 LayerIndex,
 	int32 StartFrame,
 	UAnimSequenceBase* AnimSequence)
 {
-	using namespace UE::MovieSceneAnimMixerScripting::Private;
-	if (!CheckTrackAccess(Track, true) || !Track)
-	{
-		return nullptr;
-	}
-	if (LayerIndex < 0)
-	{
-		RaiseScriptError(TEXT("Animation layer index must be between zero and the layer count"));
-		return nullptr;
-	}
-	const UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>();
-	if (!MovieScene)
-	{
-		RaiseScriptError(TEXT("The animation mixer track has no owning sequence"));
-		return nullptr;
-	}
+	using namespace UE::MovieSceneAnimMixerScripting;
+	FFrameNumber StartTick;
+	return AddToLayerAsync<UMovieSceneAnimMixerSectionAsyncResult, UMovieSceneSection>(TEXT("AddSkeletalAnimationSection"), Track, LayerIndex,
+		EMixerLayerItem::Section, NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "AddAnimation", "Add Animation"),
+		[Track, StartFrame, AnimSequence, &StartTick](FString& OutError)
+		{
+			return FindOwningBinding(Track, OutError).IsValid()
+				&& CanReferenceAsset(Track, AnimSequence, OutError)
+				&& DisplayFrameToTick(Track, StartFrame, AnimSequence->GetPlayLength(), StartTick, OutError);
+		},
+		[Track, LayerIndex, AnimSequence, &StartTick](FString& OutError) -> UMovieSceneSection*
+		{
+			UMovieSceneSection* Section = Track->AddNewAnimationOnRow(StartTick, AnimSequence, LayerIndex);
+			if (!IsValid(Section))
+			{
+				OutError = TEXT("unable to add an animation section to the mixer track");
+				return nullptr;
+			}
+			return Section;
+		});
+}
 
-	// The section is placed at its final tick position in one step so the track computes its
-	// transitions against the sections it actually overlaps there.
-	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-	const FFrameRate TickResolution = MovieScene->GetTickResolution();
-	const double TickStart = DisplayRate.AsSeconds(FFrameTime(StartFrame)) * TickResolution.AsDecimal();
-	double TickEnd = TickStart;
-	if (IsValid(AnimSequence))
-	{
-		TickEnd += AnimSequence->GetPlayLength() * TickResolution.AsDecimal() + 1.0;
-	}
-	if (TickStart < static_cast<double>(MIN_int32) || TickEnd > static_cast<double>(MAX_int32))
-	{
-		RaiseScriptError(TEXT("The animation range is outside the supported frame range"));
-		return nullptr;
-	}
-
-	const FFrameNumber TickStartFrame = FFrameRate::TransformTime(FFrameTime(StartFrame), DisplayRate, TickResolution).FloorToFrame();
-	return AddAnimation(Track, LayerIndex, TickStartFrame, AnimSequence);
+UMovieSceneAnimMixerTrackAsyncResult* UMovieSceneAnimMixerTrackExtensions::AddChildMixerTrackAsync(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex)
+{
+	using namespace UE::MovieSceneAnimMixerScripting;
+	FGuid Binding;
+	return AddToLayerAsync<UMovieSceneAnimMixerTrackAsyncResult, UMovieSceneTrack>(TEXT("AddChildMixerTrack"), Track, LayerIndex,
+		EMixerLayerItem::ChildTrack, NSLOCTEXT("MovieSceneAnimMixerTrackExtensions", "AddChildMixerTrack", "Add Animation Mixer Child Track"),
+		[Track, &Binding](FString& OutError)
+		{
+			Binding = FindOwningBinding(Track, OutError);
+			return Binding.IsValid();
+		},
+		[Track, LayerIndex, &Binding](FString& OutError) -> UMovieSceneTrack*
+		{
+			UMovieSceneTrack* ChildTrack = Track->AddChildTrack(Binding, UMovieSceneAnimationMixerTrack::StaticClass(), LayerIndex);
+			if (!IsValid(ChildTrack))
+			{
+				OutError = TEXT("unable to add an animation mixer child track to the layer");
+				return nullptr;
+			}
+			return ChildTrack;
+		});
 }
 
 TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimMixerTrackExtensions::GetTransitionsForSection(UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* Section)
@@ -274,68 +226,3 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTrackExtensions::GetTr
 	return Transition;
 }
 
-UMovieSceneTrack* UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(UMovieSceneAnimationMixerTrack* Track, FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 LayerIndex)
-{
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
-	{
-		return nullptr;
-	}
-	const UMovieSceneSequence* Sequence = Track->GetTypedOuter<UMovieSceneSequence>();
-	UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>();
-	if (!Sequence || !MovieScene || Sequence->GetMovieScene() != MovieScene)
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The animation mixer track has no owning sequence"));
-		return nullptr;
-	}
-	const FMovieSceneBinding* Binding = ObjectBinding.IsValid() ? MovieScene->FindBinding(ObjectBinding) : nullptr;
-	if (!Binding || !Binding->GetTracks().Contains(Track))
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The object binding does not own the animation mixer track"));
-		return nullptr;
-	}
-	UClass* ChildClass = TrackClass.Get();
-	if (!IsValid(ChildClass) || ChildClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The child track class must be valid and nonabstract"));
-		return nullptr;
-	}
-#if WITH_EDITOR
-	if (!UMovieScene::IsTrackClassAllowed(ChildClass))
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The child track class is not permitted in this movie scene"));
-		return nullptr;
-	}
-#endif
-	if (LayerIndex < 0 || LayerIndex > Track->GetLayers().Num())
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Child track layer index must be between zero and the layer count"));
-		return nullptr;
-	}
-	if (UMovieSceneAnimationMixerLayer* Layer = Track->GetLayer(LayerIndex); Layer && !Layer->IsEmpty())
-	{
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The animation mixer layer is already occupied"));
-		return nullptr;
-	}
-
-	const int32 LayerCountBefore = Track->GetLayers().Num();
-	UMovieSceneTrack* ChildTrack = Track->AddChildTrack(ObjectBinding, TrackClass, LayerIndex);
-	const FMovieSceneBinding* UpdatedBinding = MovieScene->FindBinding(ObjectBinding);
-	if (!IsValid(ChildTrack) || ChildTrack->GetTypedOuter<UMovieScene>() != MovieScene
-		|| !UpdatedBinding || !UpdatedBinding->GetTracks().Contains(ChildTrack)
-		|| Track->GetLayerForChildTrack(ChildTrack) != Track->GetLayer(LayerIndex)
-		|| !Track->GetLayer(LayerIndex) || Track->GetLayer(LayerIndex)->GetChildTrack() != ChildTrack)
-	{
-		if (IsValid(ChildTrack))
-		{
-			Track->RemoveChildTrack(ChildTrack);
-		}
-		// A layer the call appended goes with the child track, so a rejected call leaves the track unchanged.
-		if (Track->GetLayers().Num() > LayerCountBefore)
-		{
-			Track->RemoveLayer(LayerCountBefore);
-		}
-		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Unable to add an owned child track to the animation mixer layer"));
-		return nullptr;
-	}
-	return ChildTrack;
-}

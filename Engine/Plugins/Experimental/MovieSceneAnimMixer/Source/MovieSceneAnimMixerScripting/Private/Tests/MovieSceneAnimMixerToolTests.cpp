@@ -171,7 +171,7 @@ namespace UE::MovieSceneAnimMixerScripting::Tests
 
 		UMovieSceneSection* AddAnimationOnLayer(int32 LayerIndex, int32 StartTick = 0) const
 		{
-			return UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), LayerIndex, FFrameNumber(StartTick), Animation.Get());
+			return Fixture.Track->AddNewAnimationOnRow(FFrameNumber(StartTick), Animation.Get(), LayerIndex);
 		}
 
 		FToolFixture Fixture;
@@ -232,6 +232,43 @@ namespace UE::MovieSceneAnimMixerScripting::Tests
 		UEditorEngine::FOnMakeAssetReferenceFilter Original;
 	};
 
+	/**
+	 * Adds an animation through AddSkeletalAnimationSectionAsync and returns the section it added, or null with OutError
+	 * set to the result's error. The track changes before the call returns, so the section can be checked straight away.
+	 */
+	UMovieSceneSkeletalAnimationSection* AddSkeletalAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, int32 StartFrame,
+		UAnimSequenceBase* Animation, FString& OutError)
+	{
+		const TArray<UMovieSceneSection*> Before = Track ? Track->GetAllSections() : TArray<UMovieSceneSection*>();
+		OutError = UMovieSceneAnimMixerTrackExtensions::AddSkeletalAnimationSectionAsync(Track, LayerIndex, StartFrame, Animation)->Error;
+		if (Track)
+		{
+			for (UMovieSceneSection* Section : Track->GetAllSections())
+			{
+				UMovieSceneSkeletalAnimationSection* AnimationSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+				if (AnimationSection && !Before.Contains(Section))
+				{
+					return AnimationSection;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	/** Adds a child mixer track through AddChildMixerTrackAsync and returns it, or null with OutError set to the result's error. */
+	UMovieSceneTrack* AddChildMixerTrack(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, FString& OutError)
+	{
+		OutError = UMovieSceneAnimMixerTrackExtensions::AddChildMixerTrackAsync(Track, LayerIndex)->Error;
+		const UMovieSceneAnimationMixerLayer* Layer = OutError.IsEmpty() && Track ? Track->GetLayer(LayerIndex) : nullptr;
+		return Layer ? Layer->GetChildTrack() : nullptr;
+	}
+
+	/** The tick frame a display-rate frame of the movie scene starts at. */
+	FFrameNumber DisplayFrameToTick(const UMovieScene* MovieScene, int32 DisplayFrame)
+	{
+		return FFrameRate::TransformTime(FFrameTime(DisplayFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FloorToFrame();
+	}
+
 	void CheckProviderFunctions(FAutomationTestBase& Test, UClass* Provider, const TSet<FName>& ReadNames,
 		const TSet<FName>& WriteNames, const TSet<FName>& PythonOnlyNames, int32 ExpectedCount)
 	{
@@ -269,12 +306,12 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 {
 	using namespace UE::MovieSceneAnimMixerScripting::Tests;
 
-	It("exposes exactly thirty-four reviewed methods across five providers", [this]()
+	It("exposes exactly the reviewed methods of five providers", [this]()
 	{
 		CheckProviderFunctions(*this, UMovieSceneAnimMixerTrackExtensions::StaticClass(),
 			{ "GetLayers", "GetLayerCount", "GetTransitionsForSection", "GetTransitionBetween" },
-			{ "AddLayer", "InsertLayer", "RemoveLayer", "AddAnimation", "AddAnimationAtDisplayFrame", "AddChildTrackToLayer" },
-			{ "RemoveLayer", "AddAnimationAtDisplayFrame" }, 10);
+			{ "AddLayer", "InsertLayer", "RemoveLayer", "MoveLayerAsync", "AddSkeletalAnimationSectionAsync", "AddChildMixerTrackAsync" },
+			{ "RemoveLayer", "MoveLayerAsync", "AddSkeletalAnimationSectionAsync", "AddChildMixerTrackAsync" }, 10);
 		CheckProviderFunctions(*this, UMovieSceneAnimMixerLayerExtensions::StaticClass(),
 			{ "GetDisplayName", "GetLayerIndex", "GetSections", "IsEmpty" }, { "SetDisplayName" }, {}, 5);
 		CheckProviderFunctions(*this, UMovieSceneAnimMixerTransitionExtensions::StaticClass(),
@@ -300,11 +337,8 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 			TestEqual(TEXT("Null layer count"), UMovieSceneAnimMixerTrackExtensions::GetLayerCount(nullptr), 0);
 			TestNull(TEXT("Null add"), UMovieSceneAnimMixerTrackExtensions::AddLayer(nullptr));
 			TestNull(TEXT("Null insert"), UMovieSceneAnimMixerTrackExtensions::InsertLayer(nullptr, 0));
-			TestNull(TEXT("Null animation add"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(nullptr, 0, FFrameNumber(0), nullptr));
-			TestNull(TEXT("Null display-frame add"), UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(nullptr, 0, 0, nullptr));
 			TestTrue(TEXT("Null transition list"), UMovieSceneAnimMixerTrackExtensions::GetTransitionsForSection(nullptr, nullptr).IsEmpty());
 			TestNull(TEXT("Null transition pair"), UMovieSceneAnimMixerTrackExtensions::GetTransitionBetween(nullptr, nullptr, nullptr));
-			TestNull(TEXT("Null child track"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(nullptr, FGuid(), nullptr, 0));
 			TestTrue(TEXT("Null display name"), UMovieSceneAnimMixerLayerExtensions::GetDisplayName(nullptr).IsEmpty());
 			UMovieSceneAnimMixerLayerExtensions::SetDisplayName(nullptr, FText::FromString(TEXT("Ignored")));
 			TestEqual(TEXT("Null layer index"), UMovieSceneAnimMixerLayerExtensions::GetLayerIndex(nullptr), INDEX_NONE);
@@ -316,7 +350,7 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 			TestNull(TEXT("Null transition destination"), UMovieSceneAnimMixerTransitionExtensions::GetToSection(nullptr));
 			TestNull(TEXT("Null transition replacement"), UMovieSceneAnimMixerTransitionExtensions::ChangeTransitionType(nullptr, nullptr));
 		});
-		TestEqual(TEXT("One error per method"), Errors.Num(), 19);
+		TestEqual(TEXT("One error per method"), Errors.Num(), 16);
 		for (const FString& Error : Errors)
 		{
 			TestTrue(FString::Printf(TEXT("Null diagnostic: %s"), *Error), Error.Contains(TEXT("null")));
@@ -415,7 +449,7 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		}
 	});
 
-	It("adds animation at a tick frame to an existing or appended layer", [this]()
+	It("adds a skeletal animation at a display frame to an appended layer and then the same layer", [this]()
 	{
 		FToolFixture Fixture;
 		UMovieScene* MovieScene = Fixture.Sequence->GetMovieScene();
@@ -429,22 +463,19 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		const FFrameNumber StartFrame(137);
-		UMovieSceneSkeletalAnimationSection* First = nullptr;
-		UMovieSceneSection* Second = nullptr;
-		const TArray<FString> Errors = CaptureErrors([&Fixture, &Animation, &First, &Second, StartFrame]()
-		{
-			First = Cast<UMovieSceneSkeletalAnimationSection>(
-				UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, StartFrame, Animation.Get()));
-			Second = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(200), Animation.Get());
-		});
-		TestErrors(*this, TEXT("Valid additions"), Errors, {});
+		const FFrameNumber StartFrame = DisplayFrameToTick(MovieScene, 4);
+		FString FirstError;
+		FString SecondError;
+		UMovieSceneSkeletalAnimationSection* First = AddSkeletalAnimation(Fixture.Track.Get(), 0, 4, Animation.Get(), FirstError);
+		UMovieSceneSection* Second = AddSkeletalAnimation(Fixture.Track.Get(), 0, 6, Animation.Get(), SecondError);
+		TestTrue(FString::Printf(TEXT("First addition: '%s'"), *FirstError), FirstError.IsEmpty());
+		TestTrue(FString::Printf(TEXT("Second addition: '%s'"), *SecondError), SecondError.IsEmpty());
 		if (!TestNotNull(TEXT("Animation section"), First) || !TestNotNull(TEXT("Second animation on existing layer"), Second))
 		{
 			return;
 		}
 		TestEqual(TEXT("One layer appended and then reused"), Fixture.Track->GetLayers().Num(), 1);
-		TestEqual(TEXT("Section starts at the requested tick frame"), First->GetInclusiveStartFrame(), StartFrame);
+		TestEqual(TEXT("Section starts at the requested display frame"), First->GetInclusiveStartFrame(), StartFrame);
 		TestEqual(TEXT("Section spans the animation length"), First->GetExclusiveEndFrame(), ExpectedAnimationEnd(MovieScene, Animation.Get(), StartFrame));
 		TestEqual(TEXT("Animation asset retained"), First->Params.Animation.Get(), static_cast<UAnimSequenceBase*>(Animation.Get()));
 		TestEqual(TEXT("Section belongs to first layer"), Fixture.Track->GetLayer(0)->GetSections()[0].Get(), static_cast<UMovieSceneSection*>(First));
@@ -484,14 +515,11 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return FFrameRate::TransformTime(FFrameTime(DisplayFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FloorToFrame();
 		};
-		UMovieSceneSection* First = nullptr;
-		UMovieSceneSection* Second = nullptr;
-		const TArray<FString> Errors = CaptureErrors([&Fixture, &Animation, &First, &Second]()
-		{
-			First = UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(Fixture.Track.Get(), 0, 300, Animation.Get());
-			Second = UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(Fixture.Track.Get(), 0, 315, Animation.Get());
-		});
-		TestErrors(*this, TEXT("Display-frame additions"), Errors, {});
+		FString Error;
+		UMovieSceneSection* First = AddSkeletalAnimation(Fixture.Track.Get(), 0, 300, Animation.Get(), Error);
+		TestTrue(FString::Printf(TEXT("First display-frame addition: '%s'"), *Error), Error.IsEmpty());
+		UMovieSceneSection* Second = AddSkeletalAnimation(Fixture.Track.Get(), 0, 315, Animation.Get(), Error);
+		TestTrue(FString::Printf(TEXT("Second display-frame addition: '%s'"), *Error), Error.IsEmpty());
 		if (!TestNotNull(TEXT("First display-frame section"), First) || !TestNotNull(TEXT("Second display-frame section"), Second))
 		{
 			return;
@@ -541,17 +569,12 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		UMovieSceneSection* Appended = nullptr;
-		const TArray<FString> Errors = CaptureErrors([this, &Fixture, &Animation, &Appended]()
-		{
-			TestNull(TEXT("Sparse layer denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(
-				Fixture.Track.Get(), 2, 0, Animation.Get()));
-			TestNull(TEXT("Negative layer denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(
-				Fixture.Track.Get(), -1, 0, Animation.Get()));
-			Appended = UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(Fixture.Track.Get(), 1, 0, Animation.Get());
-		});
-		TestErrors(*this, TEXT("Display-frame layer indices"), Errors,
-			{ TEXT("between zero and the layer count"), TEXT("between zero and the layer count") });
+		FString Error;
+		TestNull(TEXT("Sparse layer denied"), AddSkeletalAnimation(Fixture.Track.Get(), 2, 0, Animation.Get(), Error));
+		TestTrue(FString::Printf(TEXT("Sparse layer: '%s'"), *Error), Error.Contains(TEXT("between zero and the layer count")));
+		TestNull(TEXT("Negative layer denied"), AddSkeletalAnimation(Fixture.Track.Get(), -1, 0, Animation.Get(), Error));
+		TestTrue(FString::Printf(TEXT("Negative layer: '%s'"), *Error), Error.Contains(TEXT("between zero and the layer count")));
+		UMovieSceneSection* Appended = AddSkeletalAnimation(Fixture.Track.Get(), 1, 0, Animation.Get(), Error);
 		if (!TestNotNull(TEXT("Layer count index appends"), Appended))
 		{
 			return;
@@ -575,12 +598,9 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		const TArray<FString> Errors = CaptureErrors([this, &Fixture, &Animation]()
-		{
-			TestNull(TEXT("Overflowing start denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(
-				Fixture.Track.Get(), 0, MAX_int32, Animation.Get()));
-		});
-		TestErrors(*this, TEXT("Overflowing display frame"), Errors, { TEXT("outside the supported frame range") });
+		FString Error;
+		TestNull(TEXT("Overflowing start denied"), AddSkeletalAnimation(Fixture.Track.Get(), 0, MAX_int32, Animation.Get(), Error));
+		TestTrue(FString::Printf(TEXT("Overflowing display frame: '%s'"), *Error), Error.Contains(TEXT("outside the supported frame range")));
 		TestTrue(TEXT("No section added"), Fixture.Track->GetAllSections().IsEmpty());
 		TestEqual(TEXT("No layer added"), Fixture.Track->GetLayers().Num(), 0);
 	});
@@ -604,20 +624,18 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		const TArray<FString> Errors = CaptureErrors([this, &Fixture, &Animation, MovieScene]()
+		const auto Denied = [this, &Fixture](const TCHAR* What, int32 LayerIndex, UAnimSequenceBase* InAnimation, const TCHAR* Expected)
 		{
-			TestNull(TEXT("Null animation denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), nullptr));
-			TestNull(TEXT("Negative layer denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), -2, FFrameNumber(0), Animation.Get()));
-			TestNull(TEXT("Sparse layer denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 2, FFrameNumber(0), Animation.Get()));
-			MovieScene->SetReadOnly(true);
-			TestNull(TEXT("Read-only scene denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get()));
-			MovieScene->SetReadOnly(false);
-		});
-		TestErrors(*this, TEXT("Denied additions"), Errors, {
-			TEXT("null or invalid animation"),
-			TEXT("between zero and the layer count"),
-			TEXT("between zero and the layer count"),
-			TEXT("read-only") });
+			FString Error;
+			TestNull(What, AddSkeletalAnimation(Fixture.Track.Get(), LayerIndex, 0, InAnimation, Error));
+			TestTrue(FString::Printf(TEXT("%s: '%s'"), What, *Error), Error.Contains(Expected));
+		};
+		Denied(TEXT("Null animation denied"), 0, nullptr, TEXT("null or invalid"));
+		Denied(TEXT("Negative layer denied"), -2, Animation.Get(), TEXT("between zero and the layer count"));
+		Denied(TEXT("Sparse layer denied"), 2, Animation.Get(), TEXT("between zero and the layer count"));
+		MovieScene->SetReadOnly(true);
+		Denied(TEXT("Read-only scene denied"), 0, Animation.Get(), TEXT("read-only"));
+		MovieScene->SetReadOnly(false);
 		TestEqual(TEXT("No animation section added"), Fixture.Track->GetAllSections().Num(), 0);
 		TestEqual(TEXT("No extra layers added"), Fixture.Track->GetLayers().Num(), 1);
 		TestTrue(TEXT("Original layer stays empty"), EmptyLayer->IsEmpty());
@@ -650,19 +668,14 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		IAssetTools& AssetTools = IAssetTools::Get();
 		TSharedRef<FPathPermissionList> Visibility = AssetTools.GetFolderPermissionList();
 		Visibility->AddDenyListItem(PermissionOwner, BasePath + TEXT("/Animations"));
-		TestErrors(*this, TEXT("Hidden animation"), CaptureErrors([this, &Fixture, &Animation]()
-		{
-			TestNull(TEXT("Hidden animation denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(
-				Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get()));
-		}), { TEXT("not visible") });
+		FString Error;
+		TestNull(TEXT("Hidden animation denied"), AddSkeletalAnimation(Fixture.Track.Get(), 0, 0, Animation.Get(), Error));
+		TestTrue(FString::Printf(TEXT("Hidden animation: '%s'"), *Error), Error.Contains(TEXT("not visible")));
 		Visibility->UnregisterOwner(PermissionOwner);
 		{
 			FScopedRejectAnimationReferences RejectReferences;
-			TestErrors(*this, TEXT("Forbidden reference"), CaptureErrors([this, &Fixture, &Animation]()
-			{
-				TestNull(TEXT("Forbidden animation reference denied"), UMovieSceneAnimMixerTrackExtensions::AddAnimation(
-					Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get()));
-			}), { TEXT("Rejected for mixer test") });
+			TestNull(TEXT("Forbidden animation reference denied"), AddSkeletalAnimation(Fixture.Track.Get(), 0, 0, Animation.Get(), Error));
+			TestTrue(FString::Printf(TEXT("Forbidden reference: '%s'"), *Error), Error.Contains(TEXT("Rejected for mixer test")));
 		}
 		TestEqual(TEXT("No layer appended by rejected calls"), Fixture.Track->GetLayers().Num(), 0);
 		TestTrue(TEXT("No section added by rejected calls"), Fixture.Track->GetAllSections().IsEmpty());
@@ -824,7 +837,7 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		Transition->ToSection = ToSection;
 	});
 
-	It("adds child tracks only to owned empty layers with contiguous indices", [this]()
+	It("adds a child mixer track only to an owned empty layer with a contiguous index", [this]()
 	{
 		FToolFixture Fixture;
 		UMovieScene* MovieScene = Fixture.Sequence->GetMovieScene();
@@ -838,79 +851,40 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		const FGuid OtherBinding = MovieScene->AddPossessable(TEXT("Other test object"), UObject::StaticClass());
-		TArray<FString> ExpectedErrors = {
-			TEXT("does not own the animation mixer track"),
-			TEXT("does not own the animation mixer track"),
-			TEXT("valid and nonabstract"),
-			TEXT("valid and nonabstract"),
-			TEXT("between zero and the layer count"),
-			TEXT("between zero and the layer count"),
-			TEXT("no owning sequence") };
-#if WITH_EDITOR
-		ExpectedErrors.Add(TEXT("not permitted"));
-#endif
-		ExpectedErrors.Add(TEXT("read-only"));
-		TestErrors(*this, TEXT("Preflight"), CaptureErrors([this, &Fixture, MovieScene, Binding, OtherBinding]()
+		const auto Denied = [this](const TCHAR* What, UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, const TCHAR* Expected)
 		{
-			TestNull(TEXT("Unknown binding denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), FGuid::NewGuid(), UMovieSceneFloatTrack::StaticClass(), 0));
-			TestNull(TEXT("Different binding denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), OtherBinding, UMovieSceneFloatTrack::StaticClass(), 0));
-			TestNull(TEXT("Null class denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, nullptr, 0));
-			TestNull(TEXT("Abstract class denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneTrack::StaticClass(), 0));
-			TestNull(TEXT("Negative index denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), -1));
-			TestNull(TEXT("Sparse index denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 2));
-			UMovieSceneAnimationMixerTrack* UnownedTrack = NewObject<UMovieSceneAnimationMixerTrack>(GetTransientPackage());
-			TestNull(TEXT("Track without a sequence denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				UnownedTrack, Binding, UMovieSceneFloatTrack::StaticClass(), 0));
-#if WITH_EDITOR
-			{
-				TGuardValue<UMovieScene::FIsTrackClassAllowedEvent> PermissionGuard(
-					UMovieScene::IsTrackClassAllowedEvent,
-					UMovieScene::FIsTrackClassAllowedEvent::CreateLambda([](UClass* TrackClass)
-					{
-						return TrackClass != UMovieSceneFloatTrack::StaticClass();
-					}));
-				TestNull(TEXT("Disallowed class denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-					Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 0));
-			}
-#endif
-			MovieScene->SetReadOnly(true);
-			TestNull(TEXT("Read-only scene denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 0));
-			MovieScene->SetReadOnly(false);
-		}), ExpectedErrors);
+			FString Error;
+			TestNull(What, AddChildMixerTrack(Track, LayerIndex, Error));
+			TestTrue(FString::Printf(TEXT("%s: '%s'"), What, *Error), Error.Contains(Expected));
+		};
+		Denied(TEXT("Negative index denied"), Fixture.Track.Get(), -1, TEXT("between zero and the layer count"));
+		Denied(TEXT("Sparse index denied"), Fixture.Track.Get(), 2, TEXT("between zero and the layer count"));
+		UMovieSceneAnimationMixerTrack* UnboundTrack = NewObject<UMovieSceneAnimationMixerTrack>(MovieScene, NAME_None, RF_Transactional);
+		Denied(TEXT("Track without a binding denied"), UnboundTrack, 0, TEXT("no object binding owns the animation mixer track"));
+		UMovieSceneAnimationMixerTrack* UnownedTrack = NewObject<UMovieSceneAnimationMixerTrack>(GetTransientPackage());
+		Denied(TEXT("Track without a sequence denied"), UnownedTrack, 0, TEXT("no owning sequence"));
+		MovieScene->SetReadOnly(true);
+		Denied(TEXT("Read-only scene denied"), Fixture.Track.Get(), 0, TEXT("read-only"));
+		MovieScene->SetReadOnly(false);
 		TestEqual(TEXT("No layers inserted by rejected calls"), Fixture.Track->GetLayers().Num(), 1);
 		TestTrue(TEXT("Existing layer still empty"), FirstLayer->IsEmpty());
-		if (const FMovieSceneBinding* BoundTracks = MovieScene->FindBinding(Binding))
-		{
-			TestEqual(TEXT("No child track registered by rejected calls"), BoundTracks->GetTracks().Num(), 1);
-		}
+		TestEqual(TEXT("No child track registered by rejected calls"), CountBindingTracks(MovieScene, Binding), 1);
 
-		UMovieSceneTrack* FirstChild = UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-			Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 0);
-		if (!TestNotNull(TEXT("Child in existing layer"), FirstChild))
+		FString Error;
+		UMovieSceneTrack* FirstChild = AddChildMixerTrack(Fixture.Track.Get(), 0, Error);
+		if (!TestNotNull(FString::Printf(TEXT("Child in existing layer: '%s'"), *Error), FirstChild))
 		{
 			return;
 		}
+		TestTrue(TEXT("The child is an animation mixer track"), FirstChild->IsA<UMovieSceneAnimationMixerTrack>());
 		TestEqual(TEXT("Existing layer owns child"), FirstLayer->GetChildTrack(), FirstChild);
 		TestEqual(TEXT("Core child association"), Fixture.Track->GetLayerForChildTrack(FirstChild), FirstLayer);
 		TestEqual(TEXT("Child registered with binding"), CountBindingTracks(MovieScene, Binding), 2);
 		TestEqual(TEXT("Child outer is movie scene"), FirstChild->GetOuter(), static_cast<UObject*>(MovieScene));
-		TestErrors(*this, TEXT("Occupied layer"), CaptureErrors([this, &Fixture, Binding]()
-		{
-			TestNull(TEXT("Occupied layer denied"), UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 0));
-		}), { TEXT("already occupied") });
+		Denied(TEXT("Occupied layer denied"), Fixture.Track.Get(), 0, TEXT("not empty"));
 
-		UMovieSceneTrack* AppendedChild = UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-			Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 1);
-		if (TestNotNull(TEXT("Child appends one layer"), AppendedChild))
+		UMovieSceneTrack* AppendedChild = AddChildMixerTrack(Fixture.Track.Get(), 1, Error);
+		if (TestNotNull(FString::Printf(TEXT("Child appends one layer: '%s'"), *Error), AppendedChild))
 		{
 			TestEqual(TEXT("Only one layer appended"), Fixture.Track->GetLayers().Num(), 2);
 			TestEqual(TEXT("Appended layer owns child"), Fixture.Track->GetLayer(1)->GetChildTrack(), AppendedChild);
@@ -1145,49 +1119,6 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		}
 	});
 
-	It("places an animation on the next free row when the layer index is -1", [this]()
-	{
-		FToolFixture Fixture;
-		UMovieScene* MovieScene = Fixture.Sequence->GetMovieScene();
-		const FGuid Binding = MovieScene->AddPossessable(TEXT("Animation mixer test object"), UObject::StaticClass());
-		if (!TestTrue(TEXT("Mixer track belongs to binding"), MovieScene->AddGivenTrack(Fixture.Track.Get(), Binding)))
-		{
-			return;
-		}
-		TStrongObjectPtr<UAnimSequence> Animation(MakeTimedAnimation(30));
-		if (!TestNotNull(TEXT("Keyed animation"), Animation.Get()))
-		{
-			return;
-		}
-		UMovieSceneSection* First = nullptr;
-		UMovieSceneSection* Second = nullptr;
-		TestErrors(*this, TEXT("Automatic rows"), CaptureErrors([&Fixture, &Animation, &First, &Second]()
-		{
-			First = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), INDEX_NONE, FFrameNumber(0), Animation.Get());
-			Second = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), INDEX_NONE, FFrameNumber(0), Animation.Get());
-		}), {});
-		if (TestNotNull(TEXT("First section"), First) && TestNotNull(TEXT("Second section"), Second))
-		{
-			TestNotEqual(TEXT("Overlapping sections land on different rows"), First->GetRowIndex(), Second->GetRowIndex());
-			TestEqual(TEXT("Both sections are on the track"), Fixture.Track->GetAllSections().Num(), 2);
-			TestEqual(TEXT("First starts at the requested frame"), First->GetInclusiveStartFrame(), FFrameNumber(0));
-			TestEqual(TEXT("Second starts at the requested frame"), Second->GetInclusiveStartFrame(), FFrameNumber(0));
-			for (const UMovieSceneSection* Section : { First, Second })
-			{
-				const UMovieSceneSkeletalAnimationSection* AnimationSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
-				if (TestNotNull(TEXT("Section is a skeletal animation section"), AnimationSection))
-				{
-					TestEqual(TEXT("Animation asset retained"), AnimationSection->Params.Animation.Get(), static_cast<UAnimSequenceBase*>(Animation.Get()));
-				}
-			}
-		}
-		TestErrors(*this, TEXT("Display-frame wrapper"), CaptureErrors([this, &Fixture, &Animation]()
-		{
-			TestNull(TEXT("The display-frame wrapper rejects a negative layer"),
-				UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFrame(Fixture.Track.Get(), INDEX_NONE, 0, Animation.Get()));
-		}), { TEXT("between zero and the layer count") });
-	});
-
 	It("undoes an added animation, an added child track and a transition replacement", [this]()
 	{
 		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
@@ -1211,7 +1142,8 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		UMovieSceneSection* Added = nullptr;
 		{
 			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerToolTests", "AddAnimation", "Add animation"));
-			Added = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get());
+			FString Error;
+			Added = AddSkeletalAnimation(Fixture.Track.Get(), 0, 0, Animation.Get(), Error);
 		}
 		if (!TestNotNull(TEXT("Added animation"), Added))
 		{
@@ -1240,8 +1172,8 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		UMovieSceneTrack* Child = nullptr;
 		{
 			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneAnimMixerToolTests", "AddChildTrack", "Add child track"));
-			Child = UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(
-				Fixture.Track.Get(), Binding, UMovieSceneFloatTrack::StaticClass(), 0);
+			FString Error;
+			Child = AddChildMixerTrack(Fixture.Track.Get(), 0, Error);
 		}
 		if (!TestNotNull(TEXT("Added child track"), Child))
 		{
@@ -1605,7 +1537,7 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		{
 			return;
 		}
-		UMovieSceneSection* Section = UMovieSceneAnimMixerTrackExtensions::AddAnimation(Fixture.Track.Get(), 0, FFrameNumber(0), Animation.Get());
+		UMovieSceneSection* Section = Fixture.Track->AddNewAnimationOnRow(FFrameNumber(0), Animation.Get(), 0);
 		if (!TestNotNull(TEXT("Animation section"), Section))
 		{
 			return;
@@ -1690,7 +1622,7 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 		UMovieSceneAnimationMixerTrack* Track = Setup.Fixture.Track.Get();
 		UMovieScene* MovieScene = Setup.Fixture.Sequence->GetMovieScene();
 		UMovieSceneSection* Bottom = Setup.AddAnimationOnLayer(0);
-		UMovieSceneTrack* Child = UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(Track, Setup.Binding, UMovieSceneFloatTrack::StaticClass(), 1);
+		UMovieSceneTrack* Child = Track->AddChildTrack(Setup.Binding, UMovieSceneFloatTrack::StaticClass(), 1);
 		if (!TestNotNull(TEXT("Bottom"), Bottom) || !TestNotNull(TEXT("Child track"), Child))
 		{
 			return;

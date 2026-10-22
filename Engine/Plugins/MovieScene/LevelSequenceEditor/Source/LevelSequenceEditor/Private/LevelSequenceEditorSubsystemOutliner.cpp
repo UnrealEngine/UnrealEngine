@@ -285,6 +285,38 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		return true;
 	}
 
+	/**
+	 * Expand or collapse the nodes at Paths, one at a time. Expanding a node can rebuild the view models below it, so a
+	 * node whose view model has gone is looked up again in a fresh tree. Collapsing goes children first, since
+	 * collapsing a parent can remove its children before they are reached.
+	 */
+	void SetExpansionByPaths(const FContext& Context, FNodeTree Tree, const TArray<FString>& Paths, bool bExpanded)
+	{
+		TArray<FString> OrderedPaths = Paths;
+		if (!bExpanded)
+		{
+			OrderedPaths.Sort([&Tree](const FString& A, const FString& B)
+			{
+				const int32* IndexA = Tree.IndexByPath.Find(A);
+				const int32* IndexB = Tree.IndexByPath.Find(B);
+				return (IndexA ? *IndexA : INDEX_NONE) > (IndexB ? *IndexB : INDEX_NONE);
+			});
+		}
+		for (const FString& Path : OrderedPaths)
+		{
+			const int32* Index = Tree.IndexByPath.Find(Path);
+			if (Index && !Tree.Entries[*Index].Node.WeakViewModel.Pin())
+			{
+				Tree = BuildTree(Context);
+				Index = Tree.IndexByPath.Find(Path);
+			}
+			if (Index)
+			{
+				Context.Outliner->SetExpansion({ Tree.Entries[*Index].Node }, bExpanded);
+			}
+		}
+	}
+
 	bool ApplyState(const TArray<FHandle>& Handles, bool bValue, ENodeCapability Capability, FSetNodes Method, bool bRequireWritable = true)
 	{
 		FContext Context;
@@ -352,7 +384,7 @@ int32 ULevelSequenceEditorSubsystem::SetNodesExpandedByPath(const TArray<FString
 	{
 		return 0;
 	}
-	Context.Outliner->SetExpansion(Nodes, bExpanded);
+	SetExpansionByPaths(Context, BuildTree(Context), Paths, bExpanded);
 	return Nodes.Num();
 }
 
@@ -372,13 +404,48 @@ int32 ULevelSequenceEditorSubsystem::ExpandAllOutlinerNodes(bool bExpanded)
 	{
 		return 0;
 	}
-	TArray<FNode> Nodes;
-	for (const FNodeEntry& Entry : BuildTree(Context).Entries)
+	FNodeTree Tree = BuildTree(Context);
+	int32 NumUpdated = 0;
+	if (!bExpanded)
 	{
-		Nodes.Add(Entry.Node);
+		// Rows are listed parents first, so walking backwards collapses every row before the parent that would hide it.
+		// Collapsing a row only rebuilds rows after it, which are already done.
+		for (int32 Index = Tree.Entries.Num() - 1; Index >= 0; --Index)
+		{
+			if (Tree.Entries[Index].Node.WeakViewModel.Pin())
+			{
+				Context.Outliner->SetExpansion({ Tree.Entries[Index].Node }, false);
+				++NumUpdated;
+			}
+		}
+		return NumUpdated;
 	}
-	Context.Outliner->SetExpansion(Nodes, bExpanded);
-	return Nodes.Num();
+
+	// Expanding a row can add the rows below it, so repeat until a pass leaves the row count alone.
+	int32 PreviousNumRows = INDEX_NONE;
+	// Each pass reaches at least one more level of rows; the cap only guards against a row that never settles.
+	constexpr int32 MaxPasses = 16;
+	for (int32 Pass = 0; Pass < MaxPasses && Tree.Entries.Num() != PreviousNumRows; ++Pass)
+	{
+		PreviousNumRows = Tree.Entries.Num();
+		NumUpdated = 0;
+		for (int32 Index = 0; Index < Tree.Entries.Num(); ++Index)
+		{
+			if (!Tree.Entries[Index].Node.WeakViewModel.Pin())
+			{
+				// An earlier row rebuilt the rows below it. Rows are listed parents first, so the rebuilt rows start here.
+				Tree = BuildTree(Context);
+				if (!Tree.Entries.IsValidIndex(Index) || !Tree.Entries[Index].Node.WeakViewModel.Pin())
+				{
+					continue;
+				}
+			}
+			Context.Outliner->SetExpansion({ Tree.Entries[Index].Node }, bExpanded);
+			++NumUpdated;
+		}
+		Tree = BuildTree(Context);
+	}
+	return NumUpdated;
 }
 
 TArray<FLevelSequenceOutlinerTreeNode> ULevelSequenceEditorSubsystem::GetOutlinerTree()
@@ -519,7 +586,25 @@ FString ULevelSequenceEditorSubsystem::GetNodeLabel(const FLevelSequenceOutliner
 bool ULevelSequenceEditorSubsystem::SetNodeExpanded(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bExpanded)
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
-	return ApplyState(Nodes, bExpanded, ENodeCapability::Outliner, &USequencerOutlinerScriptingObject::SetExpansion, false);
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return false;
+	}
+	const FNodeTree Tree = BuildTree(Context);
+	TArray<FNode> Resolved;
+	if (!ResolveNodes(Context, Tree, Nodes, ENodeCapability::Outliner, Resolved))
+	{
+		return false;
+	}
+	TArray<FString> Paths;
+	Paths.Reserve(Nodes.Num());
+	for (const FLevelSequenceOutlinerNodeHandle& Node : Nodes)
+	{
+		Paths.Add(Node.NodePath);
+	}
+	SetExpansionByPaths(Context, Tree, Paths, bExpanded);
+	return true;
 }
 
 bool ULevelSequenceEditorSubsystem::IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Handle)
