@@ -5,6 +5,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimTrace.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_SaveCachedPose)
 
@@ -85,6 +87,8 @@ FCachedPoseScope::~FCachedPoseScope()
 FAnimNode_SaveCachedPose::FAnimNode_SaveCachedPose()
 	: GlobalWeight(0.0f)
 	, NumActiveConsumers(0)
+	, bIsUpdatingSubgraph(false)
+	, bIsEvaluatingSubgraph(false)
 {
 }
 
@@ -119,6 +123,12 @@ void FAnimNode_SaveCachedPose::CacheBones_AnyThread(const FAnimationCacheBonesCo
 
 void FAnimNode_SaveCachedPose::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
+	if (!ensureMsgf(!bIsUpdatingSubgraph, TEXT("Circular cached pose '%s' in AnimInstance [%s]: its subgraph links back to itself. Skipping the re-entrant update."),
+		*CachePoseName.ToString(), *Context.AnimInstanceProxy->GetAnimInstanceName()))
+	{
+		return;
+	}
+
 	FCachedUpdateContext& CachedUpdate = CachedUpdateContexts.AddDefaulted_GetRef();
 
 	// Make a minimal copy of the shared context for cached updates
@@ -137,6 +147,16 @@ void FAnimNode_SaveCachedPose::Update_AnyThread(const FAnimationUpdateContext& C
 void FAnimNode_SaveCachedPose::Evaluate_AnyThread(FPoseContext& Output)
 {
 	using namespace UE::Anim;
+
+	// The FPoseLink re-entrancy check only exists under DO_CHECK, so in shipping this is the only thing that stops the recursion
+	if (!ensureMsgf(!bIsEvaluatingSubgraph, TEXT("Circular cached pose '%s' in AnimInstance [%s]: its subgraph links back to itself. Falling back to the reference pose."),
+		*CachePoseName.ToString(), *Output.AnimInstanceProxy->GetAnimInstanceName()))
+	{
+		Output.ResetToRefPose();
+		return;
+	}
+
+	TGuardValue<bool> EvaluatingSubgraphGuard(bIsEvaluatingSubgraph, true);
 
 	if ((GAnimSaveCachedPoseBypassForSinglyUsedPoses != 0) && (NumActiveConsumers == 1))
 	{
@@ -214,6 +234,7 @@ void FAnimNode_SaveCachedPose::PostGraphUpdate()
 
 		// Update the max weighted pose node
 		{
+			TGuardValue<bool> UpdatingSubgraphGuard(bIsUpdatingSubgraph, true);
 			TRACE_SCOPED_ANIM_NODE(CachedUpdateContexts[MaxWeightIdx].Context);
 			Pose.Update(CachedUpdateContexts[MaxWeightIdx].Context);
 		}
