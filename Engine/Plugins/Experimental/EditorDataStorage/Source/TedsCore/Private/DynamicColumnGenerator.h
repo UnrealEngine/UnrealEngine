@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Class.h"
@@ -109,7 +110,8 @@ namespace UE::Editor::DataStorage
 			}
 		};
 
-		mutable FRWLock RWLock;
+		// Transactionally safe because a flush can check for pending notifications inside an AutoRTFM transaction.
+		mutable FTransactionallySafeRWLock RWLock;
 
 		// Indices into GeneratedColumnData for the columns generated since the last drain. Generation happens
 		// on any thread, while the query store can only be updated from the game thread. Double buffered so

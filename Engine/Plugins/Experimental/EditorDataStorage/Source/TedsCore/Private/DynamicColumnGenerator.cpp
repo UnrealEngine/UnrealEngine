@@ -56,7 +56,7 @@ namespace UE::Editor::DataStorage
 
 		// Hot path: shared read lock. This avoids write contention for already-registered columns.
 		{
-			FReadScopeLock ReadLock(RWLock);
+			UE::TReadScopeLock ReadLock(RWLock);
 			if (const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key))
 			{
 				const FGeneratedColumnRecord& Record = GeneratedColumnData[*GeneratedColumnIndex];
@@ -87,7 +87,7 @@ namespace UE::Editor::DataStorage
 		// GCGuard before the write lock so a GC wait does not stall hot-path readers. The write lock serializes
 		// NewObject, keeping ObjectName unique in the package.
 		FGCScopeGuard GCGuard;
-		FWriteScopeLock WriteLock(RWLock);
+		UE::TWriteScopeLock WriteLock(RWLock);
 
 		// Another thread may have created the column while we waited for either lock.
 		if (const int32* GeneratedColumnIndex = TemplateIdLookup.Find(Key))
@@ -152,7 +152,7 @@ namespace UE::Editor::DataStorage
 		{
 			TArray<int32>* Draining;
 			{
-				FWriteScopeLock WriteLock(RWLock);
+				UE::TWriteScopeLock WriteLock(RWLock);
 				Draining = ActivePendingQueryStoreNotifications;
 				ActivePendingQueryStoreNotifications = (Draining == &PendingQueryStoreNotifications[0])
 					? &PendingQueryStoreNotifications[1]
@@ -165,7 +165,7 @@ namespace UE::Editor::DataStorage
 			TArray<FDynamicColumnGeneratorInfo, TInlineAllocator<16>> ToNotify;
 			ToNotify.Reserve(Draining->Num());
 			{
-				FReadScopeLock ReadLock(RWLock);
+				UE::TReadScopeLock ReadLock(RWLock);
 				for (const int32 Index : *Draining)
 				{
 					const FGeneratedColumnRecord& Record = GeneratedColumnData[Index];
@@ -192,13 +192,13 @@ namespace UE::Editor::DataStorage
 
 	bool FDynamicColumnGenerator::HasPendingQueryStoreNotifications() const
 	{
-		FReadScopeLock ReadLock(RWLock);
+		UE::TReadScopeLock ReadLock(RWLock);
 		return !ActivePendingQueryStoreNotifications->IsEmpty();
 	}
 
 	void FDynamicColumnGenerator::ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const FDynamicColumnGeneratorInfo&)> Callback) const
 	{
-		FReadScopeLock ReadLock(RWLock);
+		UE::TReadScopeLock ReadLock(RWLock);
 
 		for (const FGeneratedColumnRecord& Record : GeneratedColumnData)
 		{
@@ -216,7 +216,7 @@ namespace UE::Editor::DataStorage
 
 	const UScriptStruct* FDynamicColumnGenerator::FindByTemplateId(const UScriptStruct& Template, const FName& Identifier) const
 	{
-		FReadScopeLock ReadLock(RWLock);
+		UE::TReadScopeLock ReadLock(RWLock);
 
 		const int32* IndexPtr = TemplateIdLookup.Find(FTemplateIdKey{
 			.Template = Template,
@@ -231,7 +231,7 @@ namespace UE::Editor::DataStorage
 
 	bool FDynamicColumnGenerator::FindByGeneratedType(const UScriptStruct& GeneratedType, FDynamicColumnGeneratorInfo& Out) const
 	{
-		FReadScopeLock ReadLock(RWLock);
+		UE::TReadScopeLock ReadLock(RWLock);
 
 		const int32* IndexPtr = GeneratedTypeLookup.Find(&GeneratedType);
 		if (IndexPtr)

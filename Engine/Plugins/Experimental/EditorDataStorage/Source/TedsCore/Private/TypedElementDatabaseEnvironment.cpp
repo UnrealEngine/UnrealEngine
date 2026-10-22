@@ -207,7 +207,7 @@ namespace UE::Editor::DataStorage
 
 	void FEnvironment::PushCommands(TConstArrayView<const FEnvironmentCommand> Commands)
 	{
-		TUniqueLock<FMutex> Lock(CommandQueueMutex);
+		TUniqueLock<FTransactionallySafeMutex> Lock(CommandQueueMutex);
 		ActiveCommandQueue->Append(Commands);
 	}
 
@@ -227,7 +227,7 @@ namespace UE::Editor::DataStorage
 
 			TArray<FEnvironmentCommand>* ProcessingQueue;
 			{
-				TUniqueLock<FMutex> Lock(CommandQueueMutex);
+				TUniqueLock<FTransactionallySafeMutex> Lock(CommandQueueMutex);
 				if (!bHasKnownPendingFlushes && ActiveCommandQueue->IsEmpty())
 				{
 					return;

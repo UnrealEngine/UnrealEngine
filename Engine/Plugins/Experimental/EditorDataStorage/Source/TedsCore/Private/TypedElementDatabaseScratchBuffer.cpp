@@ -2,6 +2,7 @@
 
 #include "TypedElementDatabaseScratchBuffer.h"
 
+#include "AutoRTFM.h"
 #include "UObject/Class.h"
 
 namespace UE::Editor::DataStorage
@@ -52,8 +53,12 @@ namespace UE::Editor::DataStorage
 		if ((Type.StructFlags & (STRUCT_IsPlainOldData | STRUCT_NoDestructor)) == 0)
 		{
 			// Registered after the storage so BulkDelete, which releases in reverse order of allocation,
-			// runs the destructor before releasing the memory it operates on.
-			Allocator->Create<Private::FStructDestructor>(Type, Storage);
+			// runs the destructor before releasing the memory it operates on. Linked on commit because the allocator's
+			// destructor list is atomic, so an aborted transaction leaves nothing registered.
+			AutoRTFM::OnCommit([Allocator, &Type, Storage]()
+			{
+				Allocator->Create<Private::FStructDestructor>(Type, Storage);
+			});
 		}
 		return Storage;
 	}

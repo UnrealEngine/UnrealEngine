@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "DynamicColumnGenerator.h"
 #include "Mass/EntityManager.h"
 #include "MassProcessingPhaseManager.h"
@@ -112,7 +112,8 @@ namespace UE::Editor::DataStorage
 		FTedsRelationAdapter RelationAdapter;
 		FTedsHierarchicalRelationManager HierarchicalRelationManager;
 
-		FMutex CommandQueueMutex;
+		// Transactionally safe because TEDS calls, and the flush they trigger, can run inside AutoRTFM transactions.
+		FTransactionallySafeMutex CommandQueueMutex;
 		TArray<FEnvironmentCommand> CommandQueues[2];
 		TArray<FEnvironmentCommand>* ActiveCommandQueue;
 		
