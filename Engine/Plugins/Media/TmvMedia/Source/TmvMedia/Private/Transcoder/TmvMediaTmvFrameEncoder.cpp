@@ -225,7 +225,7 @@ const FTmvMediaEncoderOptions* UTmvMediaTmvFrameEncoder::GetEncoderOptions() con
 	return EncoderOptions.GetPtr();
 }
 
-bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
+bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameSourceInfo& InSourceInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
 {
 	if (!InParentJob)
 	{
@@ -256,6 +256,7 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 
 	EncoderMipInfo.Width = InSourceMipInfo.Width;
 	EncoderMipInfo.Height = InSourceMipInfo.Height;
+	EncoderMipInfo.SourceInfo = InSourceInfo;
 
 	TSharedPtr<FTmvMediaTmvEncoderPool> EncoderPoolRef = EncoderPool;
 
@@ -386,7 +387,7 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaTmvFrameEncoder::Encode);
 		FTmvMediaMessageContext MessageContext;
-		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, AccessUnit, MipRequests, &MessageContext);
+		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, InMips->SourceInfo, AccessUnit, MipRequests, &MessageContext);
 		if (Result != ETmvMediaEncoderResult::Success)
 		{
 			const FText Message = FText::Format(

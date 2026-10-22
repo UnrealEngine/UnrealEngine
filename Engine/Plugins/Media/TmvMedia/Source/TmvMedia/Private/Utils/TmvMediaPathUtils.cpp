@@ -2,6 +2,7 @@
 
 #include "Utils/TmvMediaPathUtils.h"
 
+#include "Containers/Set.h"
 #include "MediaSource.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
@@ -286,5 +287,25 @@ namespace UE::TmvMedia::PathUtils
 			}
 		}
 		return FString();
+	}
+
+	bool IsImageSequenceFrameFile(const FString& InFilename)
+	{
+		// Must match the image media player's frame files (FImgMediaLoader::FindFiles), which can't be queried from here:
+		// ImgMedia depends on TmvMedia.
+		static const TSet<FString> FrameExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+		return FrameExtensions.Contains(FPaths::GetExtension(InFilename).ToLower());
+	}
+
+	FFrameRate GetImageSequenceDefaultFrameRate()
+	{
+		const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/ImgMediaFactory.ImgMediaSettings"));
+		const UObject* Settings = SettingsClass ? SettingsClass->GetDefaultObject() : nullptr;
+		const FStructProperty* FrameRateProperty = Settings ? FindFProperty<FStructProperty>(SettingsClass, TEXT("DefaultFrameRate")) : nullptr;
+		if (FrameRateProperty && FrameRateProperty->Struct == TBaseStructure<FFrameRate>::Get())
+		{
+			return *FrameRateProperty->ContainerPtrToValuePtr<FFrameRate>(Settings);
+		}
+		return FFrameRate(0, 0);
 	}
 }

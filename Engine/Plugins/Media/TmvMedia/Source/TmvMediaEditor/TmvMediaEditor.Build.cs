@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"AsyncFunctionResult",
+					"ContentBrowser",
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
@@ -26,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"TmvMedia",
+					"ToolMenus",
 					"UnrealEd",
 					"WorkspaceMenuStructure",
 				});

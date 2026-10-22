@@ -28,6 +28,7 @@ public:
 
 	virtual ETmvMediaEncoderResult Encode(
 		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		const FTmvMediaFrameSourceInfo& InSourceInfo,
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
 		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 		FTmvMediaMessageContext* OutMessageContext) override;

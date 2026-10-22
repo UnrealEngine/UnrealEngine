@@ -58,6 +58,13 @@ public:
 	void ProcessPendingReadbackRequests(FRHICommandListImmediate& InRHICmdList, const FTmvMediaTranscodeJobTime& InTime);
 
 	/**
+	 * Captures what the media texture currently shows as the frame at InSampleTime, for a sample the player delivered
+	 * but the media texture did not render (a sample without pixels, which leaves the previous frame in place).
+	 * Does nothing if a frame at or after InSampleTime was rendered, or if none was rendered yet.
+	 */
+	void CaptureHeldFrame_RenderThread(const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
+
+	/**
 	 * Returns the last sample time that was rendered by the media texture.
 	 */
 	FTimespan GetLastRenderedSampleTime() const
@@ -130,6 +137,9 @@ private:
 
 	/** Callback for the media texture rendering delegate. */
 	void OnMediaTextureRendered_RenderThread(const FTextureResource* InMediaTextureResource, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> InMediaTextureSample);
+
+	/** Converts and reads back the media texture's current content as the frame at InSampleTime. */
+	void CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
 
 	/** Process the given readback request and dispatch the mips to the next transcoding stage. */
 	void ProcessAndDispatch(TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>&& InReadbackRequest);

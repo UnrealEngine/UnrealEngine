@@ -152,6 +152,7 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::RequestMipInfos(
 
 ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	const FTmvMediaFrameSourceInfo& InSourceInfo,
 	ITmvMediaEncoderAccessUnit& InAccessUnit,
 	TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 	FTmvMediaMessageContext* OutMessageContext)

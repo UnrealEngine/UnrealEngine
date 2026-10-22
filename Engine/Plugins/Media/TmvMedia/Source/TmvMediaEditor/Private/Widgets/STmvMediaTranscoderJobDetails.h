@@ -84,6 +84,9 @@ private:
 	
 	/** Flag indicating the modified items events are coming from the detail panel itself and should be ignored. */
 	bool bIgnoreModifiedItemEvents = false;
+
+	/** True while the encoder options combo is set to mirror the selected job, which is not an edit. */
+	bool bIsMirroringEncoderOptions = false;
 	
 	/** Holds the "Job Settings" details view. */
 	TSharedPtr<IStructureDetailsView> JobDetailsView;

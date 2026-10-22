@@ -7,6 +7,7 @@
 #include "Misc/FrameRate.h"
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "TmvMediaFrameInfo.h"
+#include "TmvMediaFrameSourceInfo.h"
 
 class FArchive;
 class FString;
@@ -112,6 +113,9 @@ struct FTmvMediaEncoderMipInfo
 	 *  Note: Not all encoders can save all the color space info (if any at all).
 	 */
 	FTmvMediaFrameColorInfo ColorInfo;
+
+	/** Where the frame was read from. Encoders may read properties of the source file that the decoded frame doesn't carry. */
+	FTmvMediaFrameSourceInfo SourceInfo;
 };
 
 /**
@@ -144,6 +148,7 @@ public:
 	 * Encode the given mip requests.
 	 * 
 	 * @param InTimeInfo Time information needed by some encoders to encode in the frame.
+	 * @param InSourceInfo Where the frame was read from.
 	 * @param InAccessUnit Access unit for the current frame's encoded stream.
 	 * @param InMipRequests Array of mip encoding requests.
 	 * @param OutMessageContext Optional message context for the given operation.
@@ -151,6 +156,7 @@ public:
 	 */
 	virtual ETmvMediaEncoderResult Encode(
 		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		const FTmvMediaFrameSourceInfo& InSourceInfo,
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
 		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 		FTmvMediaMessageContext* OutMessageContext) = 0;

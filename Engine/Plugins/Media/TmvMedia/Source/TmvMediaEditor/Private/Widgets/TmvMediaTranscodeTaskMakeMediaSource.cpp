@@ -10,6 +10,7 @@
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "TmvMediaEditorLog.h"
+#include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
@@ -191,6 +192,27 @@ namespace UE::TmvMediaEditor::TranscodeTask
 		return EPropertyResult::Failed;
 	}
 
+	/** Copies the "bFillGapsInSequence" property from one media source to another, if both have it. Returns true if the value changed. */
+	bool CopyMediaSourceFillGaps(const UMediaSource* InSource, UMediaSource* InOutTarget)
+	{
+		const FBoolProperty* SourceProperty = InSource ? FindFProperty<FBoolProperty>(InSource->GetClass(), TEXT("bFillGapsInSequence")) : nullptr;
+		const FBoolProperty* TargetProperty = FindFProperty<FBoolProperty>(InOutTarget->GetClass(), TEXT("bFillGapsInSequence"));
+		if (!SourceProperty || !TargetProperty)
+		{
+			return false;
+		}
+		const bool bFillGaps = SourceProperty->GetPropertyValue_InContainer(InSource);
+		if (TargetProperty->GetPropertyValue_InContainer(InOutTarget) == bFillGaps)
+		{
+			return false;
+		}
+		TargetProperty->SetPropertyValue_InContainer(InOutTarget, bFillGaps);
+		FPropertyChangedEvent ChangeEvent(const_cast<FBoolProperty*>(TargetProperty));
+		InOutTarget->PostEditChangeProperty(ChangeEvent);
+		InOutTarget->MarkPackageDirty();
+		return true;
+	}
+
 	/** Save the given media source to file. */
 	bool SaveMediaSourceAsset(UPackage* InPackage, UMediaSource* InMediaSource, const FString& InFullAssetPath)
 	{
@@ -228,10 +250,22 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			FFrameRate FrameRate = InTranscodeJob->Settings.GetInputFramerate();
 
 			// Fetch the frame rate from the frame producer, which is going to be what the media file was.
-			if (UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>())
+			const UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>();
+			if (FrameProducer)
 			{
 				const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();
 				FrameRate = VideoTrackInfo.FrameRate;
+			}
+
+			// Image files read from a media source without a frame rate override play at the image media player's rate
+			// for their format: EXR files at the rate in the file (kept by the encoder) or its default, so the output
+			// asset doesn't override it either; other image files at the project's default rate, which the asset keeps.
+			const UTmvMediaFileSequenceFrameProducer* FileSequenceProducer = Cast<UTmvMediaFileSequenceFrameProducer>(FrameProducer);
+			if (FileSequenceProducer
+				&& InTranscodeJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource
+				&& !InTranscodeJob->Settings.GetMediaSourceFrameRateOverride().IsSet())
+			{
+				FrameRate = FileSequenceProducer->GetSourceFrameRate();
 			}
 
 			// Using the job name as the media source name.
@@ -347,6 +381,13 @@ namespace UE::TmvMediaEditor::TranscodeTask
 				if (SetMediaSourceFrameRate(MediaSource, FrameRate) == EPropertyResult::Done)
 				{
 					bNeedSaveMediaSource = true; // Frame rate was modified, will need saving.
+				}
+
+				// The output plays its frames like the input: with or without gaps for missing frame numbers.
+				const bool bIsMediaSourceInput = InTranscodeJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource;
+				if (CopyMediaSourceFillGaps(bIsMediaSourceInput ? InTranscodeJob->Settings.InputMediaSource.Get() : nullptr, MediaSource))
+				{
+					bNeedSaveMediaSource = true;
 				}
 
 				// Only save the asset if it was created of modified to avoid invoking source control if not needed.

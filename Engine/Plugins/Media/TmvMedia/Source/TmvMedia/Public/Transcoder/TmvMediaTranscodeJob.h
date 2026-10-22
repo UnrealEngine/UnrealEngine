@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
 #include "Misc/Timecode.h"
 #include "Transcoder/TmvMediaTranscodeStage.h"
 #include "UObject/SoftObjectPtr.h"
@@ -91,6 +92,15 @@ struct FTmvMediaTranscodeJobSettings
 	 * @remark will return the frame rate from the media source if specified.
 	 */
 	UE_API FFrameRate GetInputFramerate() const;
+
+	/** Returns the input media source's frame rate override, if the input is a media source that has a valid one. */
+	UE_API TOptional<FFrameRate> GetMediaSourceFrameRateOverride() const;
+
+	/**
+	 * Returns the input media source's Fill Gaps In Sequence setting (image sequence media sources), else true, as the
+	 * image media player fills gaps by default.
+	 */
+	UE_API bool GetMediaSourceFillGapsInSequence() const;
 
 	/** Returns true if the output path is set. */
 	UE_API bool IsOutputPathSet() const;

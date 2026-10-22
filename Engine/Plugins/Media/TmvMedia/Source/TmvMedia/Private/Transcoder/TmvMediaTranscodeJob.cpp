@@ -86,6 +86,41 @@ FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
 	return FrameRate;
 }
 
+TOptional<FFrameRate> FTmvMediaTranscodeJobSettings::GetMediaSourceFrameRateOverride() const
+{
+	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	{
+		if (const UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
+		{
+			const FStructProperty* FrameRateProperty = FindFProperty<FStructProperty>(MediaSource->GetClass(), TEXT("FrameRateOverride"));
+			if (FrameRateProperty && FrameRateProperty->Struct == TBaseStructure<FFrameRate>::Get())
+			{
+				const FFrameRate& FrameRateOverride = *FrameRateProperty->ContainerPtrToValuePtr<FFrameRate>(MediaSource);
+				if (FrameRateOverride.Numerator > 0 && FrameRateOverride.Denominator > 0)
+				{
+					return FrameRateOverride;
+				}
+			}
+		}
+	}
+	return {};
+}
+
+bool FTmvMediaTranscodeJobSettings::GetMediaSourceFillGapsInSequence() const
+{
+	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	{
+		if (const UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
+		{
+			if (const FBoolProperty* FillGapsProperty = FindFProperty<FBoolProperty>(MediaSource->GetClass(), TEXT("bFillGapsInSequence")))
+			{
+				return FillGapsProperty->GetPropertyValue_InContainer(MediaSource);
+			}
+		}
+	}
+	return true;
+}
+
 bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
 {
 	return OutputPath.Path.IsEmpty() == false;

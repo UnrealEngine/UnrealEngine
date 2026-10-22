@@ -392,6 +392,33 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		return;
 	}
 
+	UE_LOGF(LogTmvMedia, Verbose,
+		"Transcode Frame Producer: Render callback Time=%ls Duration=%ls (PrevLast=%ls).",
+		*InMediaTextureSample->GetTime().Time.ToString(),
+		*InMediaTextureSample->GetDuration().ToString(),
+		*LastRenderedSampleTime.load().ToString());
+
+	CaptureMediaTexture_RenderThread(InMediaTextureResource, InMediaTextureSample->GetTime().Time, InMediaTextureSample->GetDuration());
+}
+
+void FTmvMediaPlayerFrameProducerResource::CaptureHeldFrame_RenderThread(const FTimespan& InSampleTime, const FTimespan& InSampleDuration)
+{
+	if (LastRenderedSampleTime.load() == FTimespan::MinValue() || InSampleTime <= LastRenderedSampleTime.load()
+		|| bInsufficientMemoryForFrame.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	if (const FTextureResource* MediaTextureResource = GetMediaTextureResource())
+	{
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Sample Time %ls was not rendered (no pixels); capturing the frame the media texture holds.",
+			*InSampleTime.ToString());
+		CaptureMediaTexture_RenderThread(MediaTextureResource, InSampleTime, InSampleDuration);
+	}
+}
+
+void FTmvMediaPlayerFrameProducerResource::CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration)
+{
 	FRHITexture* MediaTextureRhi = InMediaTextureResource->GetTexture2DRHI();
 	if (!MediaTextureRhi)
 	{
@@ -399,22 +426,16 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		return;
 	}
 
-	UE_LOGF(LogTmvMedia, Verbose,
-		"Transcode Frame Producer: Render callback Time=%ls Duration=%ls (PrevLast=%ls).",
-		*InMediaTextureSample->GetTime().Time.ToString(),
-		*InMediaTextureSample->GetDuration().ToString(),
-		*LastRenderedSampleTime.load().ToString());
-
 	// Avoid re-encoding already rendered samples: only accept a strictly newer time. The player can
 	// re-deliver the same sample at end-of-stream (block-on-range settling on the last frame), so
 	// rejecting equal times too - not just earlier ones - stops the same frame being read back and
 	// encoded twice. LastRenderedSampleTime starts at MinValue, so the first frame (even at time 0)
 	// still passes. Could use a Set instead.
-	if (InMediaTextureSample->GetTime().Time <= LastRenderedSampleTime)
+	if (InSampleTime <= LastRenderedSampleTime)
 	{
 		UE_LOGF(LogTmvMedia, Verbose,
 			"Transcode Frame Producer: Sample Time %ls not newer than last rendered time %ls; skipping to avoid a duplicate.",
-			*InMediaTextureSample->GetTime().Time.ToString(),
+			*InSampleTime.ToString(),
 			*LastRenderedSampleTime.load().ToString());
 		return;
 	}
@@ -422,18 +443,19 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	// Keep track of the first frame to be able to calculate the frame index.
 	if (FirstRenderedSampleTime == FTimespan::MinValue())
 	{
-		FirstRenderedSampleTime = InMediaTextureSample->GetTime().Time;
+		FirstRenderedSampleTime = InSampleTime;
 	}
 	
 	FTmvMediaFrameTimeInfo TimeInfo;
 	TimeInfo.FrameIndex = INDEX_NONE;	// That can be calculated from frame time and duration for fixed rate videos.
-	LastRenderedSampleTime = TimeInfo.FrameTime = InMediaTextureSample->GetTime().Time;
-	LastRenderedSampleDuration = TimeInfo.FrameDuration = InMediaTextureSample->GetDuration();
+	LastRenderedSampleTime = TimeInfo.FrameTime = InSampleTime;
+	LastRenderedSampleDuration = TimeInfo.FrameDuration = InSampleDuration;
 
 	const FFrameRate FrameRate = UE::TmvMedia::TimeUtils::GetOrComputeFrameRate(MediaFrameRate_RenderThread, TimeInfo.FrameDuration);
 	
 	if (FrameRate.IsValid())
 	{
+		TimeInfo.FrameRate = FrameRate;
 		const FTimespan RelativeFrameTime = TimeInfo.FrameTime - FirstRenderedSampleTime;
 		TimeInfo.FrameIndex = UE::TmvMedia::TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
 		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based.
@@ -453,7 +475,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 
 				TargetMipInfo.Reset();
 
-				if (!FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, MediaTextureMipInfo, TargetMipInfo))
+				if (!FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, FTmvMediaFrameSourceInfo(), MediaTextureMipInfo, TargetMipInfo))
 				{
 					return;
 				}
@@ -584,13 +606,13 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		else
 		{
 			UE_LOGF(LogTmvMedia, Error,
-				"Transcode Frame Producer: Failed to make a readback requests for Sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
+				"Transcode Frame Producer: Failed to make a readback requests for Sample Time %ls.", *InSampleTime.ToString());
 		}
 	}
 	else
 	{
 		UE_LOGF(LogTmvMedia, Error,
-			"Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
+			"Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %ls.", *InSampleTime.ToString());
 	}
 
 	GraphBuilder.Execute();

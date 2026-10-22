@@ -192,6 +192,12 @@ public:
 	UE_API void AddIntAttribute(const FString& Name, int32 Value);
 
 	/**
+	 * Call this to store the frame rate in the EXR file (framesPerSecond attribute).
+	 * This MUST be called before CreateOutputFile.
+	 */
+	UE_API void SetFrameRate(const FFrameRate& InFrameRate);
+
+	/**
 	 * Call this to get the number of mipmap levels.
 	 */
 	virtual int32 GetNumberOfMipLevels() { return 0; }

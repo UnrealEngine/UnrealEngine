@@ -522,6 +522,18 @@ void FBaseOutputFile::AddIntAttribute(const FString& Name, int32 Value)
 	}
 }
 
+void FBaseOutputFile::SetFrameRate(const FFrameRate& InFrameRate)
+{
+	if (OutputFile == nullptr)
+	{
+		Imf::addFramesPerSecond(*((Imf::Header*)Header), Imf::Rational(InFrameRate.Numerator, static_cast<unsigned int>(InFrameRate.Denominator)));
+	}
+	else
+	{
+		UE_LOGF(LogOpenEXRWrapper, Error, "Frame rate set after calling CreateOutputFile.");
+	}
+}
+
 
 FTiledRgbaOutputFile::FTiledRgbaOutputFile(
 	const FIntPoint& DisplayWindowMin,
