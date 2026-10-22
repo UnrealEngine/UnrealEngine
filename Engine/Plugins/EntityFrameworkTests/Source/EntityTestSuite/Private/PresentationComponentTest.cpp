@@ -237,9 +237,6 @@ void FEntityReplication_Presentation::Define()
 
 		It("On a parent entity", [this]()
 		{
-			// This test breaks when the dependency optim is enabled
-			SetupNetTests.AddTempCVar(TEXT("Net.Iris.Filtering.UpdateCreationDependenciesOnRelevancyChange"), true);
-
 			// Create a dynamic entity
 			verse::entity* ServerParentEntity = NewObject<verse::entity>(ServerContext.World);
 			ServerParentEntity->CreateComponentNative<verse::test_replication_component>();

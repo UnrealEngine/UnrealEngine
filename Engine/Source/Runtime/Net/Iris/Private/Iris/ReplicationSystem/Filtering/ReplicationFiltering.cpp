@@ -37,9 +37,6 @@ static FAutoConsoleVariableRef CVarRepFilterCullNonRelevant(TEXT("Net.Iris.CullN
 bool bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject = false;
 static FAutoConsoleVariableRef CVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject(TEXT("Net.Iris.Filtering.ValidateNobSubObjectInScopeWithFilteredOutRootObject"), bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject, TEXT("Validate there are no subobjects in scope with a filtered out root object."), ECVF_Default);
 
-bool bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange = true;
-static FAutoConsoleVariableRef CVarRepFilterUpdateCreationDependenciesOnRelevancyChange(TEXT("Net.Iris.Filtering.UpdateCreationDependenciesOnRelevancyChange"), bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange, TEXT("When enabled, only update filtering of objects in creation dependency trees when they change relevancy."), ECVF_Default);
-
 FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 {
 	switch (Filter)
@@ -341,29 +338,20 @@ void FReplicationFiltering::UpdateObjectsInScopeAndCreationDependencies()
 	const FNetBitArrayView ObjectsWithDirtyCreationDependencies = NetRefHandleManager->GetObjectsWithDirtyCreationDependencies();
 	const FNetBitArrayView ObjectsWithCreationDependents = NetRefHandleManager->GetObjectsWithCreationDependents();
 	const uint32* ObjectsWithCreationDependentsData = ObjectsWithCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
-	const FNetBitArrayView ObjectsWithCreationDependencies = NetRefHandleManager->GetObjectsWithCreationDependencies();
 
-	ValidConnections.ForAllSetBits([this, &ObjectsWithDirtyCreationDependencies, &ObjectsWithCreationDependents, ObjectsWithCreationDependentsData, &ObjectsWithCreationDependencies](uint32 ConnectionId)
+	ValidConnections.ForAllSetBits([this, &ObjectsWithDirtyCreationDependencies, &ObjectsWithCreationDependents, ObjectsWithCreationDependentsData](uint32 ConnectionId)
 	{
 		FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 
-		if (bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
-		{
-			UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
+		UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
 
-			// Write the final ObjectsInScope. No hysteresis mask (no dynamic filters).
-			const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
-			const uint32* FilteredOutCreationDependentsData = ConnectionInfo.FilteredOutCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
-			uint32* ObjectsInScopeData = ConnectionInfo.ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
-			for (uint32 WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
-			{
-				ObjectsInScopeData[WordIt] = ObjectsInScopeBeforeDynamicFilteringData[WordIt] & ~FilteredOutCreationDependentsData[WordIt];
-			}
-		}
-		else
+		// Write the final ObjectsInScope. No hysteresis mask (no dynamic filters).
+		const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
+		const uint32* FilteredOutCreationDependentsData = ConnectionInfo.FilteredOutCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
+		uint32* ObjectsInScopeData = ConnectionInfo.ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
+		for (uint32 WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
 		{
-			ConnectionInfo.ObjectsInScope.Copy(ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering);
-			UpdateConnectionCreationDependenciesLegacy(ConnectionInfo, ObjectsWithCreationDependencies);
+			ObjectsInScopeData[WordIt] = ObjectsInScopeBeforeDynamicFilteringData[WordIt] & ~FilteredOutCreationDependentsData[WordIt];
 		}
 	});
 }
@@ -1615,69 +1603,6 @@ void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionI
 	}
 }
 
-void FReplicationFiltering::UpdateConnectionCreationDependenciesLegacy(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependencies) const
-{
-	IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
-	if (ObjectsWithCreationDependencies.IsAnyBitSet())
-	{
-		FNetBitArrayView ConnectionObjectsInScope = MakeNetBitArrayView(ConnectionInfo.ObjectsInScope);
-		FNetBitArray ProcessedObjects(ConnectionInfo.ObjectsInScope.GetNumBits());
-		FNetBitArrayView ProcessedObjectsView = MakeNetBitArrayView(ProcessedObjects);
-
-		FNetBitArrayView::ForAllSetBits(ObjectsWithCreationDependencies, ConnectionObjectsInScope, FNetBitArrayView::AndOp, [&](uint32 ChildIndex)
-		{
-			constexpr bool bIsNotRecursive = false;
-			this->UpdateCreationDependentParent(ChildIndex, ObjectsWithCreationDependencies, ConnectionObjectsInScope, ProcessedObjectsView, bIsNotRecursive);
-		});
-	}
-}
-
-void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bRecursive) const
-{
-	const bool bStartedRelevant = OutConnectionObjectsInScope.IsBitSet(ChildIndex);
-	if (!bStartedRelevant)
-	{
-		// No need to check it's parents, the object must be relevant by itself first.
-		return;
-	}
-
-	const bool bAlreadyProcessed = ProcessedObjects.IsBitSet(ChildIndex);
-	if (bAlreadyProcessed)
-	{
-		return;
-	}
-
-	TConstArrayView<const FInternalNetRefIndex> Parents = NetRefHandleManager->GetCreationDependencies(ChildIndex);
-
-	for (FInternalNetRefIndex ParentIndex : Parents)
-	{
-		const bool bHasCreationDependency = ObjectsWithCreationDependencies.IsBitSet(ParentIndex);
-					
-		// If the parent is a dependent AND relevant check his status first
-		if (bHasCreationDependency && OutConnectionObjectsInScope.IsBitSet(ParentIndex))
-		{
-			constexpr bool bIsRecursiveCall = true;
-			UpdateCreationDependentParent(ParentIndex, ObjectsWithCreationDependencies, OutConnectionObjectsInScope, ProcessedObjects, bIsRecursiveCall);
-		}
-
-		const bool bIsParentRelevant = OutConnectionObjectsInScope.IsBitSet(ParentIndex);
-		OutConnectionObjectsInScope.AndBitValue(ChildIndex, bIsParentRelevant);
-	}
-
-	// Check if we are still relevant, if not clear our subobjects
-	const bool bIsStillRelevant = OutConnectionObjectsInScope.IsBitSet(ChildIndex);
-	if (!bRecursive && !bIsStillRelevant)
-	{
-		for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ChildIndex))
-		{
-			OutConnectionObjectsInScope.ClearBit(SubObjectIndex);
-		}
-	}
-
-	// Mark the object as processed so we don't process it again if it's another object's parent.
-	ProcessedObjects.SetBit(ChildIndex);
-};
-
 /**
  * Per connection we will combine the effects of connection/owner and group filtering before passing
  * the objects with a specific dynamic filter set. The filter can then decide which objects should
@@ -1972,11 +1897,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 		ensure(!bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject || !HasSubObjectInScopeWithFilteredOutRootObject(DynamicFilteredOutObjectsHysteresisAdjusted));
 
-		// New optimized creation dependency path
-		if (bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
-		{
-			UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
-		}
+		UpdateConnectionCreationDependencies(ConnectionInfo, ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
 
 		// Update the entire scope for the connection.
 		{
@@ -1999,13 +1920,6 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			{
 				ConnectionInfo.ObjectsInScope.ClearBit(DependentObjectIndex);
 			}
-		}
-
-		// Update dependent objects that can only be relevant if their parent also is
-		// Old Non-optimized creation dependency path
-		if (!bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange)
-		{
-			UpdateConnectionCreationDependenciesLegacy(ConnectionInfo, ObjectsWithCreationDependencies);
 		}
 
 		// The scope for the connection is now fully updated, apart from disabled dependent objects.

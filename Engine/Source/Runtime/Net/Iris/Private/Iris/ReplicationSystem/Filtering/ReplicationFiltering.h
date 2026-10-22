@@ -284,10 +284,6 @@ private:
 
 	// Optimized per-connection creation dependency update: reevaluates explicitly dirtied objects, then diffs the previous and new in-scope sets to filter creation dependents in/out.
 	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const;
-	// Legacy per-connection creation dependency update: walks ObjectsWithCreationDependencies and updates parents recursively via UpdateCreationDependentParent.
-	void UpdateConnectionCreationDependenciesLegacy(FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependencies) const;
-
-	void UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bIsRecursive) const;
 
 	// Helper to update and reset group exclusion filter effects if objects are removed from a filter or after a filter status change, returns true if the group filter was changed
 	bool ClearGroupExclusionFilterEffectsForObject(uint32 ObjectIndex, uint32 ConnectionId);
