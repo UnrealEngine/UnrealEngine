@@ -36,6 +36,15 @@ namespace Gauntlet
 		// Floor for the window and the span a state stays confirmed after a poll answers: one timed-out query and the polls around it must not read as silence,
 		// and at the floor this leaves two poll intervals to issue a recovery before the hard limit's command-and-poll margin.
 		public const double MinimumWindowSeconds = DeviceCommandTimeoutMs / 1000.0 + 3 * PollIntervalSeconds;
+		// A stall is asked for its diagnostics once a second poll, issued this long after the first stalled one, still reads it stalled: one poll can catch a transient constrain
+		// (a notification holds a title Constrained for a second or two), two a full interval apart cannot. That is well ahead of the half-window recovery, which can clear
+		// what the device is showing; the capture runs off the tick.
+		public const double DiagnosticsAfterStalledSeconds = PollIntervalSeconds;
+		// A capture holds the stall's recovery back while it runs, but no longer than this: a screenshot lands within seconds, and a capture still running past it is on a
+		// device that will not answer, which must not cost the stall its recovery attempt.
+		public const double CaptureHoldSeconds = 2 * PollIntervalSeconds;
+		// A hold is admitted only when its end leaves this much before the recovery's cut-off: two tick periods, so at least one full tick survives timer jitter.
+		private const double TicksReservedAfterHoldSeconds = 2 * TickPeriodMs / 1000.0;
 
 		/// <summary>Names the watched application in log lines, e.g. the package and the device.</summary>
 		protected string AppDescription { get; }
@@ -79,6 +88,10 @@ namespace Gauntlet
 		private DateTime StateSince;
 		private DateTime? StalledSince;
 		private bool bWarnedUnconfirmed;
+		// The capture in flight, if any: a running one blocks the next, so there is never more than one. The owner waits on it before it files the captures.
+		private Task DiagnosticsTask;
+		// When the last capture was issued: a stall that began before it has had its capture, and a later stall gets one only once a window has passed.
+		private DateTime? DiagnosticsIssuedAt;
 		// When each state's recovery was last issued, successful or not; kept across a return to Running, so a flap back gets no second recovery until a window has passed since the last.
 		private readonly Dictionary<EPLMState, DateTime> RecoveryIssuedAt = new Dictionary<EPLMState, DateTime>();
 
@@ -140,6 +153,7 @@ namespace Gauntlet
 			State = EPLMState.Running;
 			StateSince = EnabledSince;
 			StalledSince = null;
+			DiagnosticsIssuedAt = null; // nothing from before the switch-on holds a capture back; a capture still running blocks the next one by itself
 			bWarnedUnconfirmed = false;
 		}
 
@@ -188,6 +202,31 @@ namespace Gauntlet
 
 		/// <summary>Ends the application after the verdict. Called on the tick thread with no lock held, and again every few seconds while the application still runs; false or a throw means it did not take and is logged.</summary>
 		protected abstract bool Terminate();
+
+		/// <summary>
+		/// Records what the device can show about a stall, e.g. its screen, each device command bounded by TimeoutMs. Called once per stall on a task of its own; the stall's
+		/// recovery waits for it for CaptureHoldSeconds at most (see Tick), so it should be one command where it can; a throw is logged. The default records nothing.
+		/// </summary>
+		protected virtual void CaptureDiagnostics(EPLMState StalledState, double SecondsStalled, int TimeoutMs)
+		{
+		}
+
+		/// <summary>Waits up to TimeoutMs for a diagnostics capture still in flight, so the owner can file it with the other artifacts. True when none is running by then.</summary>
+		public bool WaitForDiagnostics(int TimeoutMs)
+		{
+			Task Pending;
+			lock (StateLock)
+			{
+				Pending = DiagnosticsTask;
+			}
+			// The capture task swallows its own exceptions, so Wait cannot throw for a fault.
+			if (Pending != null && !Pending.Wait(TimeoutMs))
+			{
+				Log.Info("A PLM stall diagnostics capture for {App} is still running after {Seconds:0}s; its files may be missing from the artifacts.", AppDescription, TimeoutMs / 1000.0);
+				return false;
+			}
+			return true;
+		}
 
 		private void OnTick(object Unused)
 		{
@@ -384,7 +423,40 @@ namespace Gauntlet
 			bool bRecentlyConfirmed = LastConfirmed.HasValue && (Now - LastConfirmed.Value).TotalSeconds <= 2 * PollIntervalSeconds;
 			bool bPollCanStillAnswer = SecondsStalled + DeviceCommandTimeoutMs / 1000.0 + PollIntervalSeconds <= HardLimitSeconds;
 			bool bRecoveryAllowed = !RecoveryIssuedAt.TryGetValue(State, out DateTime IssuedAt) || (Now - IssuedAt).TotalSeconds > WindowSeconds;
-			if (bRecentlyConfirmed && SecondsStalled > HalfWindowSeconds && bPollCanStillAnswer && State != EPLMState.Suspending && bRecoveryAllowed && RecoveryTask == null)
+
+			// The device records what it can show about the title once a second poll, issued a full interval into the stall, has confirmed it: one capture per stall, and a later stall
+			// gets one only after a window, as with recoveries; none past the window, where the verdict ends the title. On a task of its own, so a slow capture holds the tick
+			// not at all and the recovery for CaptureHoldSeconds at most; the owner files it with the artifacts. The recovery of this stall waits that long for the capture to
+			// return, so what the device showed is on file before the recovery can change it. A stall still sees its recovery first when the capture outlasts its hold, when the
+			// hold would leave the recovery no time (a stall confirmed late in a short window), or when the recovery gate opens before this one does: a later stall held back by
+			// the window rule, or stalled polls slow enough that the half window passes before the second has answered.
+			bool bStallConfirmedAgain = LastConfirmedIssued.HasValue && (LastConfirmedIssued.Value - StalledSince.Value).TotalSeconds >= DiagnosticsAfterStalledSeconds;
+			bool bDiagnosticsAllowed = (DiagnosticsTask == null || DiagnosticsTask.IsCompleted)
+				&& (!DiagnosticsIssuedAt.HasValue || (StalledSince.Value > DiagnosticsIssuedAt.Value && (Now - DiagnosticsIssuedAt.Value).TotalSeconds >= WindowSeconds));
+			if (bRecentlyConfirmed && bStallConfirmedAgain && bDiagnosticsAllowed && SecondsStalled <= WindowSeconds)
+			{
+				DiagnosticsIssuedAt = Now;
+				EPLMState StalledState = State;
+				double StalledForCapture = SecondsStalled;
+				DiagnosticsTask = Task.Run(() =>
+				{
+					try
+					{
+						CaptureDiagnostics(StalledState, StalledForCapture, DeviceCommandTimeoutMs);
+					}
+					catch (Exception Ex)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "PLM stall diagnostics for {App} threw: {Exception}", AppDescription, Ex.Message);
+					}
+				});
+			}
+			// This stall's capture holds the recovery back while it runs, for CaptureHoldSeconds after its issue at most, and only when the end of that hold still leaves the
+			// recovery at least one full tick before its last chance (the hard limit less its own command-and-poll margin), so a hold can delay a recovery but never cost it;
+			// an older stall's capture holds nothing.
+			bool bCapturePending = DiagnosticsTask != null && !DiagnosticsTask.IsCompleted && DiagnosticsIssuedAt.HasValue && DiagnosticsIssuedAt.Value >= StalledSince.Value
+				&& (Now - DiagnosticsIssuedAt.Value).TotalSeconds <= CaptureHoldSeconds
+				&& (DiagnosticsIssuedAt.Value - StalledSince.Value).TotalSeconds + CaptureHoldSeconds + TicksReservedAfterHoldSeconds + DeviceCommandTimeoutMs / 1000.0 + PollIntervalSeconds <= HardLimitSeconds;
+			if (bRecentlyConfirmed && SecondsStalled > HalfWindowSeconds && bPollCanStillAnswer && State != EPLMState.Suspending && bRecoveryAllowed && RecoveryTask == null && !bCapturePending)
 			{
 				Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "{App} has been out of the Running PLM state for {Seconds:0}s ({State} since first seen {StateSeconds:0}s ago). Attempting recovery before giving up.", AppDescription, SecondsStalled, State, SecondsInState);
 				RecoveryIssuedAt[State] = Now;
