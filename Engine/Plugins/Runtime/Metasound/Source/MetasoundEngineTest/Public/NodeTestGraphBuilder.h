@@ -185,9 +185,15 @@ namespace Metasound::Test
 		* 
 		* @param SampleRate			The Sample Rate the generator should render audio at
 		* @param SamplesPerBlock	The number of samples to render per block
+		* @param DataChannel		Optional channel the generator drains parameter updates from while it
+		*							renders. Pass its Queue to an FMetaSoundParameterTransmitter to
+		*							test the transmitter-to-instance path.
 		* @return					A unique pointer to the Metasound Generator created
 		*/
-		UE_API TUniquePtr<FMetasoundGenerator> BuildGenerator(FSampleRate SampleRate = 48000, int32 SamplesPerBlock = 256) const;
+		UE_API TUniquePtr<FMetasoundGenerator> BuildGenerator(
+			FSampleRate SampleRate = 48000,
+			int32 SamplesPerBlock = 256,
+			TSharedPtr<FParameterDataChannel> DataChannel = nullptr) const;
 
 		/** 
 		* Helper that will add a single node, wire up the node's inputs and outputs, and hand back the graph's operator 

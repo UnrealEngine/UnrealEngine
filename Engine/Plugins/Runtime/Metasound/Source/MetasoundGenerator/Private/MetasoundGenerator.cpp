@@ -22,6 +22,7 @@
 #include "Analysis/MetasoundFrontendVertexAnalyzer.h"
 #include "DSP/FloatArrayMath.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "AutoRTFM.h"
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
@@ -43,6 +44,7 @@ namespace Metasound
 		static bool bEnableAsyncMetaSoundGeneratorBuilder = true;
 		static bool bEnableExperimentalAutoCachingForOneShotOperators = false;
 		static bool bEnableExperimentalAutoCachingForAllOperators = false;
+		static bool bEnableParameterQueueSingleConsumerGuard = true;
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 		static bool bEnableMetaSoundGeneratorNonFiniteLogging = false;
 		static bool bEnableMetaSoundGeneratorInvalidSampleValueLogging = false;
@@ -229,6 +231,14 @@ FAutoConsoleVariableRef CVarMetaSoundReleaseGraphDataOnSetGraph(
 	TEXT("Default: true (set false to restore the previous behavior)"),
 	ECVF_Default);
 
+FAutoConsoleVariableRef CVarMetaSoundEnableParameterQueueSingleConsumerGuard(
+	TEXT("au.MetaSound.Parameter.EnableSingleConsumerGuard"),
+	Metasound::ConsoleVariables::bEnableParameterQueueSingleConsumerGuard,
+	TEXT("A generator skips draining a parameter queue that another generator is draining.\n")
+	TEXT("Read when a generator initializes, so a change affects only new generators.\n")
+	TEXT("Default: true"),
+	ECVF_Default);
+
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 
 FAutoConsoleVariableRef CVarMetaSoundEnableGeneratorNonFiniteLogging(
@@ -357,7 +367,8 @@ namespace Metasound
 #endif // if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
 
 		// Data channels
-		ParameterQueue = InInitParams.DataChannel;
+		ParameterChannel = InInitParams.DataChannel;
+		bUseParameterGate = ConsoleVariables::bEnableParameterQueueSingleConsumerGuard;
 
 		// Create the routing for parameter packs
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1056,16 +1067,42 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			};
 
-		// Handle parameters from the FMetasoundParameterTransmitter
-		if (ParameterQueue.IsValid())
-		{
-			TOptional<FMetaSoundParameterTransmitter::FParameter> Parameter;
-			while ((Parameter = ParameterQueue->Dequeue()))
+		auto DrainParameterQueue = [this]()
 			{
-				if (FParameterSetter* Setter = ParameterSetters.Find(Parameter->Name))
+				TOptional<FMetaSoundParameterTransmitter::FParameter> Parameter;
+				while ((Parameter = ParameterChannel->GetQueue().Dequeue()))
 				{
-					Setter->Assign(OperatorSettings, Parameter->Value, Setter->DataReference);
+					if (FParameterSetter* Setter = ParameterSetters.Find(Parameter->Name))
+					{
+						Setter->Assign(OperatorSettings, Parameter->Value, Setter->DataReference);
+					}
 				}
+			};
+
+		// Handle parameters from the FMetasoundParameterTransmitter
+		if (ParameterChannel.IsValid())
+		{
+			FParameterQueueGate& Gate = ParameterChannel->GetGate();
+			if (!bUseParameterGate)
+			{
+				DrainParameterQueue();
+			}
+			else if (Gate.TryEnter())
+			{
+				ON_SCOPE_EXIT
+				{
+					Gate.Exit();
+				};
+
+				DrainParameterQueue();
+			}
+			else if (Gate.TryClaimContentionReport())
+			{
+				UE_LOGF(LogMetaSound, Warning,
+					"MetaSound '%ls' skipped draining a parameter queue that another generator is draining (device %u, instance %llu).",
+					*AssetPath.ToString(),
+					Gate.GetDeviceID(),
+					Gate.GetInstanceID());
 			}
 		}
 

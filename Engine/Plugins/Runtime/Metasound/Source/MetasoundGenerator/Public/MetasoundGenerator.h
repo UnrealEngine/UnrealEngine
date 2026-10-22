@@ -23,6 +23,8 @@
 #include "Containers/SpscQueue.h"
 #include "Sound/SoundGenerator.h"
 
+#include <atomic>
+
 #define UE_API METASOUNDGENERATOR_API
 
 #ifndef ENABLE_METASOUND_GENERATOR_RENDER_TIMING
@@ -111,6 +113,94 @@ namespace Metasound
 		FOperatorSettings OperatorSettings;
 	};
 
+	/**
+	 * Admits one consumer at a time to a parameter queue. Several generators can hold the same queue.
+	 * Reach it through FParameterDataChannel.
+	 */
+	class FParameterQueueGate
+	{
+	public:
+		FParameterQueueGate() = default;
+
+		/** Records the router key the gate was created for, so a skipped drain can name it. */
+		FParameterQueueGate(uint32 InDeviceID, uint64 InInstanceID)
+			: DeviceID(InDeviceID)
+			, InstanceID(InInstanceID)
+		{
+		}
+
+		uint32 GetDeviceID() const
+		{
+			return DeviceID;
+		}
+
+		uint64 GetInstanceID() const
+		{
+			return InstanceID;
+		}
+
+		/** Claims the queue. Returns false when another consumer holds it. Never blocks. */
+		[[nodiscard]] bool TryEnter()
+		{
+			return !bIsConsuming.exchange(true, std::memory_order_acquire);
+		}
+
+		/** Releases the claim from a successful TryEnter. */
+		void Exit()
+		{
+			bIsConsuming.store(false, std::memory_order_release);
+		}
+
+		/** Returns true for the first caller only, so a contended queue is reported once. */
+		[[nodiscard]] bool TryClaimContentionReport()
+		{
+			return !bHasReportedContention.exchange(true, std::memory_order_relaxed);
+		}
+
+	private:
+		const uint32 DeviceID = 0;
+		const uint64 InstanceID = 0;
+		std::atomic<bool> bIsConsuming{ false };
+		std::atomic<bool> bHasReportedContention{ false };
+	};
+
+	/**
+	 * A parameter queue and the gate that admits one consumer to it. One allocation owns both, so they share one lifetime.
+	 * Make one with MakeShared, assign it to FGeneratorInitParams::DataChannel, and give GetTransmitterQueue() to the transmitter.
+	 */
+	class FParameterDataChannel : public TSharedFromThis<FParameterDataChannel>
+	{
+	public:
+		FParameterDataChannel() = default;
+
+		/** The IDs name the channel in the warning a generator logs when it skips a drain. */
+		FParameterDataChannel(uint32 InDeviceID, uint64 InInstanceID)
+			: Gate(InDeviceID, InInstanceID)
+		{
+		}
+
+		/** Returns the queue a FMetaSoundParameterTransmitter writes to. The pointer keeps this whole channel alive. */
+		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> GetTransmitterQueue()
+		{
+			TSharedPtr<FParameterDataChannel> Self = AsShared();
+			return TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>>(Self, &Queue);
+		}
+
+		UE_INTERNAL TSpscQueue<FMetaSoundParameterTransmitter::FParameter>& GetQueue()
+		{
+			return Queue;
+		}
+
+		UE_INTERNAL FParameterQueueGate& GetGate()
+		{
+			return Gate;
+		}
+
+	private:
+		TSpscQueue<FMetaSoundParameterTransmitter::FParameter> Queue;
+		FParameterQueueGate Gate;
+	};
+
 	struct FGeneratorInitParams
 	{
 		FOperatorSettings OperatorSettings;
@@ -121,7 +211,7 @@ namespace Metasound
 		TArray<FVertexName> AudioOutputNames;
 		TArray<FAudioParameter> DefaultParameters;
 		bool bBuildSynchronous = false;
-		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel;
+		TSharedPtr<FParameterDataChannel> DataChannel;
 		TSharedPtr<FGraphRenderCost> GraphRenderCost;
 		FName ClassName;
 		FTopLevelAssetPath AssetPath;
@@ -411,7 +501,8 @@ namespace Metasound
 		FCriticalSection PendingGraphMutex;
 		TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData> PendingGraphData;
 		TUniquePtr<Frontend::FGraphAnalyzer> GraphAnalyzer;
-		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> ParameterQueue;
+		TSharedPtr<FParameterDataChannel> ParameterChannel;
+		bool bUseParameterGate = true;
 
 		// These next items are needed to provide a destination for the FAudioDevice, etc. to
 		// send parameter packs to. Every playing metasound will have a parameter destination

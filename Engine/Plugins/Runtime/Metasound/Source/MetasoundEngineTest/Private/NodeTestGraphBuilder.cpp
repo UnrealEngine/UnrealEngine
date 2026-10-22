@@ -95,7 +95,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return NodeHandle;
 	}
 
-	TUniquePtr<FMetasoundGenerator> FNodeTestGraphBuilder::BuildGenerator(FSampleRate SampleRate, int32 SamplesPerBlock) const
+	TUniquePtr<FMetasoundGenerator> FNodeTestGraphBuilder::BuildGenerator(
+		FSampleRate SampleRate,
+		int32 SamplesPerBlock,
+		TSharedPtr<FParameterDataChannel> DataChannel) const
 	{
 		// Because a generator is tied to the concept of a source, go ahead and add the "OnPlay" input.
 		// Otherwise we get warnings when we run our tests.
@@ -128,6 +131,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				.Environment = Environment,
 				.AudioOutputNames = AudioOutputNames,
 				.bBuildSynchronous = true, // Don't need to wait for latent tasks
+				.DataChannel = MoveTemp(DataChannel),
 				.AssetPath = FTopLevelAssetPath(FName(), "TestMetasound")
 			};
 			return MakeUnique<FMetasoundConstGraphGenerator>(MoveTemp(GeneratorInitParams));

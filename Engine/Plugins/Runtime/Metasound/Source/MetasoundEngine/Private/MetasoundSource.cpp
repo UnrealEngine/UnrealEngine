@@ -142,7 +142,7 @@ namespace Metasound
 		{
 			struct FQueueState
 			{
-				TWeakPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel;
+				TWeakPtr<FParameterDataChannel> DataChannel;
 				bool bWriterAvailable = true;
 			};
 
@@ -150,13 +150,17 @@ namespace Metasound
 
 			using FAudioDeviceIDAndInstanceID = TTuple<Audio::DeviceID, uint64>;
 
-			TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> FindOrCreateDataChannelForReader(Audio::DeviceID InDeviceID, uint64 InstanceID)
+			TSharedPtr<FParameterDataChannel> FindOrCreateDataChannelForReader(
+				Audio::DeviceID InDeviceID,
+				uint64 InstanceID)
 			{
 				constexpr bool bIsForWriter = false;
 				return FindOrCreateDataChannel(InDeviceID, InstanceID, bIsForWriter);
 			}
 
-			TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> FindOrCreateDataChannelForWriter(Audio::DeviceID InDeviceID, uint64 InstanceID)
+			TSharedPtr<FParameterDataChannel> FindOrCreateDataChannelForWriter(
+				Audio::DeviceID InDeviceID,
+				uint64 InstanceID)
 			{
 				constexpr bool bIsForWriter = true;
 				return FindOrCreateDataChannel(InDeviceID, InstanceID, bIsForWriter);
@@ -164,7 +168,10 @@ namespace Metasound
 
 		private:
 
-			TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> FindOrCreateDataChannel(Audio::DeviceID InDeviceID, uint64 InstanceID, bool bIsForWriter)
+			TSharedPtr<FParameterDataChannel> FindOrCreateDataChannel(
+				Audio::DeviceID InDeviceID,
+				uint64 InstanceID,
+				bool bIsForWriter)
 			{
 				FScopeLock Lock(&DataChannelMapCS);
 
@@ -178,7 +185,7 @@ namespace Metasound
 					const bool bIsAvailable = bIsForReader || (State->bWriterAvailable && bIsForWriter);
 					if (bIsAvailable)
 					{
-						TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> Channel = State->DataChannel.Pin();
+						TSharedPtr<FParameterDataChannel> Channel = State->DataChannel.Pin();
 						if (Channel.IsValid())
 						{
 							if (bIsForWriter)
@@ -190,7 +197,8 @@ namespace Metasound
 					}
 				}
 
-				TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> NewChannel = MakeShared<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>>();
+				TSharedPtr<FParameterDataChannel> NewChannel =
+					MakeShared<FParameterDataChannel>(InDeviceID, InstanceID);
 
 				FQueueState NewState;
 				NewState.DataChannel = NewChannel;
@@ -1272,7 +1280,9 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 	NumChannels = ResolvedFormat.NumChannels;
 
 	FParameterRouter& Router = UMetaSoundSource::GetParameterRouter();
-	TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel = Router.FindOrCreateDataChannelForReader(InParams.AudioDeviceID, InParams.InstanceID);
+	TSharedPtr<FParameterDataChannel> DataChannel = Router.FindOrCreateDataChannelForReader(
+		InParams.AudioDeviceID,
+		InParams.InstanceID);
 
 	if (InParams.StartTime > 0.0f)
 	{
@@ -1756,7 +1766,11 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		}
 
 		FParameterRouter& Router = UMetaSoundSource::GetParameterRouter();
-		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel = Router.FindOrCreateDataChannelForWriter(InParams.AudioDeviceID, InParams.InstanceID);
+		TSharedPtr<FParameterDataChannel> DataChannel = Router.FindOrCreateDataChannelForWriter(
+			InParams.AudioDeviceID,
+			InParams.InstanceID);
+
+		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannelQueue = DataChannel->GetTransmitterQueue();
 
 		Metasound::FMetaSoundParameterTransmitter::FInitParams InitParams
 		(
@@ -1764,7 +1778,7 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 			InParams.InstanceID, 
 			MoveTemp(InParams.DefaultParams), 
 			MoveTemp(ValidParameters), 
-			DataChannel
+			DataChannelQueue
 		);
 
 		InitParams.DebugMetaSoundName = this->GetFName();
