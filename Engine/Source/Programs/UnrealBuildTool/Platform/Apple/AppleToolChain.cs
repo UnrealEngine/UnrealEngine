@@ -1103,7 +1103,7 @@ namespace UnrealBuildTool
 		{
 			string oldFormat = "^[0-9,a-f]{40}$";
 			string newFormat = "^[0-9,A-F]{8}-[0-9,A-F]{16}$";
-			if (Regex.Match(id, oldFormat).Success || Regex.Match(id, newFormat).Success)
+			if (Regex.IsMatch(id, oldFormat) || Regex.IsMatch(id, newFormat))
 			{
 				return $"id={id}";
 			}

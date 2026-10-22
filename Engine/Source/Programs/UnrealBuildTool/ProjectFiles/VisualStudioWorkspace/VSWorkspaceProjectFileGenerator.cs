@@ -568,7 +568,7 @@ namespace UnrealBuildTool
 										{
 											foreach (Regex regEx in s_blockedNodesListRegEx)
 											{
-												if (regEx.Match(childNode.Name).Success)
+												if (regEx.IsMatch(childNode.Name))
 												{
 													removedChildNodes.Add(childNode);
 													continue;

@@ -783,6 +783,9 @@ dotnet_diagnostic.CA1870.severity = warning
 # CA1871: Do not pass a nullable struct to 'ArgumentNullException.ThrowIfNull'
 dotnet_diagnostic.CA1871.severity = warning
 
+# CA1874: Use 'Regex.IsMatch'
+dotnet_diagnostic.CA1874.severity = warning
+
 # CA1875: Use 'Regex.Count'
 dotnet_diagnostic.CA1875.severity = warning
 
