@@ -1574,7 +1574,7 @@ void FSlateRHIRenderer::CompositeWindows_RenderThread(FRHICommandListImmediate& 
 			OnBackBufferReadyToPresentDelegate.Broadcast(*Result.Inputs.Window, Result.Outputs.ViewportInfo);
 
 			UE::RenderCore::FPresentViewportRequest Request;
-			Request.Viewport = Result.Outputs.ViewportInfo.IsViewportRHI() ? Result.Outputs.ViewportInfo.GetViewportRHI() : nullptr;
+			Request.Viewport = Result.Outputs.ViewportInfo.IsViewportRHI() ? Result.Outputs.ViewportInfo.GetViewportRHI().GetReference() : nullptr;
 			Request.BackBuffer = Result.Outputs.OutputTextureRHI;
 			Request.bPresent = Result.Inputs.bPresent;
 			Request.bLockToVsync = Result.Inputs.bLockToVsync;
