@@ -168,6 +168,70 @@ UE_NET_TEST_FIXTURE(FTestGroupsFixture, PublicGroupAPI)
 	}
 }
 
+UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupNameLookupLifecycle)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	const FName GroupName("TestGroupNameLookup");
+	UE_NET_ASSERT_FALSE(ReplicationSystem->FindGroup(GroupName).IsValid());
+	UE_NET_ASSERT_FALSE(ReplicationSystem->FindGroup(NAME_None).IsValid());
+
+	const FNetObjectGroupHandle OriginalGroupHandle = ReplicationSystem->CreateGroup(GroupName);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(OriginalGroupHandle));
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(GroupName).GetRawValue(), OriginalGroupHandle.GetRawValue());
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	ReplicationSystem->AddToGroup(OriginalGroupHandle, ServerObject->NetRefHandle);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsInGroup(OriginalGroupHandle, ServerObject->NetRefHandle));
+	ServerGroups->ClearGroup(OriginalGroupHandle);
+	UE_NET_ASSERT_FALSE(ReplicationSystem->IsInGroup(OriginalGroupHandle, ServerObject->NetRefHandle));
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(GroupName).GetRawValue(), OriginalGroupHandle.GetRawValue());
+
+	ReplicationSystem->DestroyGroup(OriginalGroupHandle);
+	UE_NET_ASSERT_FALSE(ReplicationSystem->FindGroup(GroupName).IsValid());
+
+	const FNetObjectGroupHandle ReplacementGroupHandle = ReplicationSystem->CreateGroup(GroupName);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(ReplacementGroupHandle));
+	UE_NET_ASSERT_FALSE(ReplicationSystem->IsValidGroup(OriginalGroupHandle));
+	UE_NET_ASSERT_EQ(ReplacementGroupHandle.GetGroupIndex(), OriginalGroupHandle.GetGroupIndex());
+	UE_NET_ASSERT_NE(ReplacementGroupHandle.GetRawValue(), OriginalGroupHandle.GetRawValue());
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(GroupName).GetRawValue(), ReplacementGroupHandle.GetRawValue());
+
+	// A stale handle must not remove the replacement group's name entry.
+	ServerGroups->DestroyGroup(OriginalGroupHandle);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(ReplacementGroupHandle));
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(GroupName).GetRawValue(), ReplacementGroupHandle.GetRawValue());
+
+	ReplicationSystem->DestroyGroup(ReplacementGroupHandle);
+	UE_NET_ASSERT_FALSE(ReplicationSystem->FindGroup(GroupName).IsValid());
+}
+
+UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupNameLookupRejectsDuplicate)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	const FName GroupName("TestDuplicateGroupName");
+	const FNetObjectGroupHandle OriginalGroupHandle = ReplicationSystem->CreateGroup(GroupName);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(OriginalGroupHandle));
+
+	{
+		FTestEnsureScope SuppressEnsureScope;
+		UE_NET_ASSERT_FALSE(ReplicationSystem->CreateGroup(GroupName).IsValid());
+	}
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(GroupName).GetRawValue(), OriginalGroupHandle.GetRawValue());
+}
+
+UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupNameLookupWithGeneratedNames)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	const FNetObjectGroupHandle FirstGroupHandle = ReplicationSystem->CreateGroup(NAME_None);
+	const FNetObjectGroupHandle SecondGroupHandle = ReplicationSystem->CreateGroup(NAME_None);
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(FirstGroupHandle));
+	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(SecondGroupHandle));
+	UE_NET_ASSERT_NE(ServerGroups->GetGroupName(FirstGroupHandle), ServerGroups->GetGroupName(SecondGroupHandle));
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(ServerGroups->GetGroupName(FirstGroupHandle)).GetRawValue(), FirstGroupHandle.GetRawValue());
+	UE_NET_ASSERT_EQ(ReplicationSystem->FindGroup(ServerGroups->GetGroupName(SecondGroupHandle)).GetRawValue(), SecondGroupHandle.GetRawValue());
+	UE_NET_ASSERT_FALSE(ReplicationSystem->FindGroup(NAME_None).IsValid());
+}
+
 UE_NET_TEST_FIXTURE(FTestGroupsFixture, PublicGroupAPIMemberOfMultipleGroups)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;

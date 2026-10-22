@@ -153,6 +153,7 @@ private:
 
 	// Group usage pattern should not be high frequency so memory layout should not be a major concern
 	TSparseArray<FNetObjectGroup> Groups;
+	TMap<FName, FNetObjectGroupHandle> GroupHandlesByName;
 
 	// Track what groups each internal handle is a member of, we can tighten this up a bit if needed
 	TArray<FNetObjectGroupMembership> GroupMemberships;
@@ -196,16 +197,7 @@ inline bool FNetObjectGroups::IsInclusionFilterGroup(const FNetObjectGroup& Grou
 
 inline FNetObjectGroupHandle FNetObjectGroups::FindGroupHandle(FName InGroupName) const
 {
-	for (const FNetObjectGroup& Group : Groups)
-	{
-		if (Group.GroupName == InGroupName)
-		{
-			const int32 Index = GetIndexFromGroup(&Group);
-			return FNetObjectGroupHandle((FNetObjectGroupHandle::FGroupIndexType)Index, CurrentEpoch, Group.GroupId);
-		}
-	}
-
-	return FNetObjectGroupHandle();
+	return GroupHandlesByName.FindRef(InGroupName);
 }
 
 inline FNetObjectGroupHandle FNetObjectGroups::GetHandleFromIndex(FNetObjectGroupHandle::FGroupIndexType GroupIndex) const

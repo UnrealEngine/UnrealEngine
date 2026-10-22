@@ -118,6 +118,7 @@ FNetObjectGroupHandle FNetObjectGroups::CreateGroup(FName InGroupName)
 	GroupHandle.Index = static_cast<FNetObjectGroupHandle::FGroupIndexType>(Index);
 	GroupHandle.Epoch = CurrentEpoch;
 	GroupHandle.UniqueId = NewGroupId;
+	GroupHandlesByName.Add(InGroupName, GroupHandle);
 
 	ensureMsgf(NextGroupUniqueId != 0, TEXT("We created more than MAX_uint32 unique NetGroups. An Id overflow occured and it may cause conflicts with existing handles."));
 
@@ -132,7 +133,8 @@ void FNetObjectGroups::DestroyGroup(FNetObjectGroupHandle GroupHandle)
 
 		UE_LOGF(LogIrisGroup, Verbose, "Destroyed GroupHandle named: %ls Index: %u Id: %u", *Group.GroupName.ToString(), GroupHandle.Index, Group.GroupId);
 
-		ClearGroup(GroupHandle);		
+		ClearGroup(GroupHandle);
+		GroupHandlesByName.Remove(Group.GroupName);
 		Groups.RemoveAt(GroupHandle.GetGroupIndex());
 	}
 }
