@@ -239,9 +239,7 @@ void FVRestValueProperty::AddCppProperty(FProperty* Property)
 	check(Property);
 	check(!LegacyProperty);
 	LegacyProperty = Property;
-#if WITH_EDITORONLY_DATA
 	bNativeRepresentation = false;
-#endif
 }
 
 FField* FVRestValueProperty::GetInnerFieldByName(const FName& InName)
@@ -319,9 +317,7 @@ void FVRestValueProperty::PostDuplicate(const FField& InField)
 	{
 		LegacyProperty = CastFieldChecked<FProperty>(FField::Duplicate(Source.LegacyProperty, this));
 	}
-#if WITH_EDITORONLY_DATA
 	bNativeRepresentation = Source.bNativeRepresentation;
-#endif
 	Super::PostDuplicate(InField);
 }
 
@@ -507,6 +503,8 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	return false;
 }
 
+#endif // WITH_EDITORONLY_DATA
+
 static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* DefaultsData)
 {
 	EConvertFromTypeResult Result = Property->ConvertFromType(Tag, Slot, Data, DefaultsStruct, (uint8*)DefaultsData);
@@ -631,8 +629,6 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 	return SerializeResult;
 }
-
-#endif
 
 bool FVRestValueProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {

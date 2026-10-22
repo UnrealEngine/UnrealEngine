@@ -1816,9 +1816,7 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, VType* Type, const 
 			return false;
 		}
 
-#if WITH_EDITORONLY_DATA
 		bResults &= ValidateFieldValue(RestValueProperty, RestValueProperty->bNativeRepresentation, false, TEXT("bNativeRepresentation"));
-#endif
 
 		bResults &= ValidateLegacyProperty(RestValueProperty);
 		return bResults;
@@ -1845,9 +1843,7 @@ FProperty* FPropertyGenerator::GenerateProperty(uLang::CUTF8StringView Name, uLa
 		FVRestValueProperty* RestValueProperty;
 		Property = RestValueProperty = Private::CreateProperty<FVRestValueProperty>(Outer, UEVerseName, PropertyFlags);
 		RestValueProperty->Type.Set(Context, Type);
-#if WITH_EDITORONLY_DATA
 		RestValueProperty->bNativeRepresentation = false;
-#endif
 	}
 
 #if WITH_METADATA
