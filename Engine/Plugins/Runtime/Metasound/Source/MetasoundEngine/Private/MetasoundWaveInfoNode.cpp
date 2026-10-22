@@ -32,6 +32,7 @@ namespace Metasound
 		METASOUND_PARAM(ParamDurationSeconds, "Duration", "Duration of the wave asset in seconds");
 		METASOUND_PARAM(OutParamAssetName, "Name", "Name of the wave asset");
 		METASOUND_PARAM(OutParamAssetPath, "Path", "Full path of the wave asset");
+		METASOUND_PARAM(OutParamNumChannels, "Num Channels", "Channel count of the wave asset. 0 if unknown (invalid or procedural wave)");
 
 	} // namespace WaveInfoNodeParameterNames	
 
@@ -58,6 +59,7 @@ namespace Metasound
 		FTimeWriteRef DurationSeconds;
 		FStringWriteRef NameOutput;
 		FStringWriteRef PathOutput;
+		FInt32WriteRef NumChannelsOutput;
 
 		// other
 		TSharedPtr<const FSoundWaveData> SoundWaveData;
@@ -70,6 +72,7 @@ namespace Metasound
 		, DurationSeconds(FTimeWriteRef::CreateNew(0.0f))
 		, NameOutput(FStringWriteRef::CreateNew(TEXT("")))
 		, PathOutput(FStringWriteRef::CreateNew(TEXT("")))
+		, NumChannelsOutput(FInt32WriteRef::CreateNew(0))
 	{
 		Execute();
 	}
@@ -81,14 +84,21 @@ namespace Metasound
 			FNodeClassMetadata Info;
 			Info.ClassName = { Metasound::EngineNodes::Namespace, "Get Wave Duration", " " };
 			Info.MajorVersion = 1;
-			Info.MinorVersion = 0;
+			Info.MinorVersion = 1;
 			Info.DisplayName = METASOUND_LOCTEXT("MetasoundGetWaveInfo_ClassNodeDisplayName", "Get Wave Info");
-			Info.Description = METASOUND_LOCTEXT("GetWaveInfo_NodeDescription", "Returns the Info from the Wave Asset"),
+			Info.Description = METASOUND_LOCTEXT("GetWaveInfo_NodeDescription", "Returns the Info from the Wave Asset, including its channel count"),
 			Info.Author = PluginAuthor;
 			Info.PromptIfMissing = PluginNodeMissingPrompt;
 			Info.DefaultInterface = DeclareVertexInterface();
 			Info.CategoryHierarchy.Emplace(NodeCategories::Debug);
-			Info.Keywords = { METASOUND_LOCTEXT("WaveInfoNode_DurationKeyword", "Duration"), METASOUND_LOCTEXT("WaveInfoNode_NameKeyword", "Name"), METASOUND_LOCTEXT("WaveInfoNode_PathKeyword", "Path") };
+			Info.Keywords =
+			{
+				METASOUND_LOCTEXT("WaveInfoNode_DurationKeyword", "Duration"),
+				METASOUND_LOCTEXT("WaveInfoNode_NameKeyword", "Name"),
+				METASOUND_LOCTEXT("WaveInfoNode_PathKeyword", "Path"),
+				METASOUND_LOCTEXT("WaveInfoNode_ChannelsKeyword", "Channels"),
+				METASOUND_LOCTEXT("WaveInfoNode_ChannelCountKeyword", "Channel Count")
+			};
 			
 			return Info;
 		};
@@ -108,7 +118,8 @@ namespace Metasound
 			FOutputVertexInterface(
 				TOutputDataVertex<FTime>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamDurationSeconds)),
 				TOutputDataVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutParamAssetName)),
-				TOutputDataVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutParamAssetPath))
+				TOutputDataVertex<FString>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutParamAssetPath)),
+				TOutputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA_ADVANCED(OutParamNumChannels))
 			)
 		);
 
@@ -139,6 +150,7 @@ namespace Metasound
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(ParamDurationSeconds), DurationSeconds);
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamAssetName), NameOutput);
 		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamAssetPath), PathOutput);
+		InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutParamNumChannels), NumChannelsOutput);
 	}
 
 	void FWaveInfoNodeOperator::Execute()
@@ -169,12 +181,15 @@ namespace Metasound
 					AssetName.AppendString(FullPath);
 				}
 				*PathOutput = FullPath;
+
+				*NumChannelsOutput = static_cast<int32>(SoundWaveData->GetNumChannels());
 			}
 			else
 			{
 				*DurationSeconds = FTime::FromSeconds(0.0f);
 				*NameOutput = TEXT("");
 				*PathOutput = TEXT("");
+				*NumChannelsOutput = 0;
 			}
 		}
 	}
