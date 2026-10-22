@@ -1645,6 +1645,12 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 
 			bInputHandled = true;
 		}
+		else if (ViewportClient->GetWidgetMode() != UE::Widget::WM_Translate && ViewportClient->GetCurrentWidgetAxis() != EAxisList::None && SelectionState->GetSelectedKeys().Num() == 1)
+		{
+			// Alt-drag only duplicates keys in translate mode. Consume the input so the viewport client doesn't
+			// duplicate and transform the owning actor instead. Nothing changed, so skip the PostEditMove below.
+			return true;
+		}
 	}
 	else
 	{
