@@ -17,6 +17,7 @@
 #include "MovieSceneStitchAnimSection.generated.h"
 
 class UAnimSequence;
+class UPoseSearchDatabase;
 
 namespace UE::PoseSearch
 {
@@ -242,3 +243,22 @@ protected:
 	FColor MixerTintOverride = FColor(20, 70, 120, 200);
 
 };
+
+namespace UE::MovieScene
+{
+	/**
+	 * Adds a world-space Root Motion Settings decoration to Section. Stitch sections always produce world-space root
+	 * motion through motion matching, so an animation mixer needs this to apply the right space compensation.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API void AddDefaultStitchRootMotionDecoration(UMovieSceneStitchAnimSection& Section);
+
+	/** How long a Stitch section added to an animation mixer layer lasts, until its range is changed. */
+	inline constexpr double MixerStitchSectionDurationSeconds = 3.0;
+
+	/**
+	 * Creates a Stitch section for an animation mixer track, set up as the mixer layer's Stitch Animation menu sets it
+	 * up: it stitches from Database, starts at StartFrame, lasts MixerStitchSectionDurationSeconds and has the default
+	 * root motion decoration. The caller places it on a row and adds it to Track.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API UMovieSceneStitchAnimSection* MakeMixerStitchSection(UMovieSceneTrack& Track, UPoseSearchDatabase& Database, FFrameNumber StartFrame);
+}

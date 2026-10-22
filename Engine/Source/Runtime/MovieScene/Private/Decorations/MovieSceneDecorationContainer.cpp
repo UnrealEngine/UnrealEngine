@@ -3,6 +3,9 @@
 #include "Decorations/MovieSceneDecorationContainer.h"
 
 #include "Decorations/IMovieSceneLifetimeDecoration.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
 #include "UObject/PropertyTag.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneDecorationContainer)
@@ -238,6 +241,35 @@ void UMovieSceneDecorationContainerObject::RemoveDecoration(const TSubclassOf<UO
 	{
 		MarkAsChanged();
 	}
+}
+
+bool UMovieSceneDecorationContainerObject::RemoveDecorationSection(UMovieSceneSection& Section)
+{
+	UObject* const Decoration = Section.GetOuter();
+	IMovieSceneSectionProviderDecoration* const SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
+	if (!SectionProvider || Decoration->GetOuter() != this || !SectionProvider->GetSections().Contains(&Section))
+	{
+		return false;
+	}
+
+	SetFlags(RF_Transactional);
+	Modify();
+	if (SectionProvider->SupportsMultipleSections() && SectionProvider->GetSections().Num() > 1)
+	{
+		Decoration->SetFlags(RF_Transactional);
+		Decoration->Modify();
+		SectionProvider->RemoveSection(Section);
+		if (UMovieSceneTrack* OuterTrack = Section.GetTypedOuter<UMovieSceneTrack>())
+		{
+			OuterTrack->Modify();
+			OuterTrack->UpdateEasing();
+		}
+	}
+	else
+	{
+		RemoveDecoration(Decoration->GetClass());
+	}
+	return true;
 }
 
 bool UMovieSceneDecorationContainerObject::IsDecorationMuted(const UObject* const InDecoration) const

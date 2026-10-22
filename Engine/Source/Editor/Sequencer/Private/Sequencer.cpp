@@ -2119,30 +2119,11 @@ void FSequencer::DeleteSections(const TSet<UMovieSceneSection*>& Sections)
 		UObject* SectionOuter = Section->GetOuter();
 
 		// Check if section comes from a decoration that provides sections
-		if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(SectionOuter))
+		if (Cast<IMovieSceneSectionProviderDecoration>(SectionOuter))
 		{
-			// Section is provided by a decoration - remove section if there are more than one, or remove the decoration from its container if it's the last section
-			UMovieSceneDecorationContainerObject* Container = Cast<UMovieSceneDecorationContainerObject>(SectionOuter->GetOuter());
-			if (Container)
+			if (UMovieSceneDecorationContainerObject* Container = Cast<UMovieSceneDecorationContainerObject>(SectionOuter->GetOuter()))
 			{
-				Container->SetFlags(RF_Transactional);
-				Container->Modify();
-				if (SectionProvider->SupportsMultipleSections() && SectionProvider->GetSections().Num() > 1)
-				{
-					SectionOuter->SetFlags(RF_Transactional);
-					SectionOuter->Modify();
-					SectionProvider->RemoveSection(*Section);
-					if (UMovieSceneTrack* OuterTrack = Section->GetTypedOuter<UMovieSceneTrack>())
-					{
-						OuterTrack->Modify();
-						OuterTrack->UpdateEasing();
-					}
-				}
-				else
-				{
-					Container->RemoveDecoration(SectionOuter->GetClass());
-				}
-				bAnythingRemoved = true;
+				bAnythingRemoved |= Container->RemoveDecorationSection(*Section);
 			}
 		}
 		else if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionOuter))

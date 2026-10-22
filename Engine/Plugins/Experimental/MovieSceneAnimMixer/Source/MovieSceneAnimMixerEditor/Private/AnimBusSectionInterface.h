@@ -32,7 +32,8 @@ public:
 
 private:
 	void PopulateChangeBusMenu(FMenuBuilder& MenuBuilder);
-	void ChangeBusName(FName NewBusName);
+	/** Returns false, after notifying the user, when the bus cannot be read without a dependency cycle. */
+	bool ChangeBusName(FName NewBusName);
 
 	UMovieSceneAnimBusSection* GetBusSection() const;
 	UMovieSceneAnimationMixerTrack* GetMixerTrack() const;

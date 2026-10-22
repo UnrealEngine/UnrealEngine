@@ -60,75 +60,15 @@ void FAnimBusSectionMenuProvider::PopulateAddMixerItemMenu(
 			return;
 		}
 
-		// Check for cycles before modifying the track
-		TArray<UMovieSceneAnimationMixerTrack*> TracksForObject = AnimMixerEditorBusUtils::GatherMixerTracksForSameObject(MixTrack, *Seq);
-		if (FAnimMixerBusUtils::WouldBusSectionCreateCycle(InBusName, MixTrack, TracksForObject))
+		FScopedTransaction Transaction(LOCTEXT("AddBusSection", "Add Bus Section"));
+		FText Error;
+		if (!AnimMixerEditorBusUtils::AddBusSection(MixTrack, RowIndex, InBusName, Seq.Get(), &Error))
 		{
-			FNotificationInfo Info(LOCTEXT("BusCycleDetected", "Cannot add bus section: this would create a dependency cycle."));
+			Transaction.Cancel();
+			FNotificationInfo Info(Error);
 			Info.ExpireDuration = 4.0f;
 			FSlateNotificationManager::Get().AddNotification(Info);
 			return;
-		}
-
-		FScopedTransaction Transaction(LOCTEXT("AddBusSection", "Add Bus Section"));
-		MixTrack->Modify();
-
-		UMovieSceneAnimBusSection* NewSection = NewObject<UMovieSceneAnimBusSection>(MixTrack, NAME_None, RF_Transactional);
-		NewSection->BusName = InBusName;
-
-		// Determine the row index for the new section
-		int32 NewRowIndex = RowIndex;
-		if (NewRowIndex == INDEX_NONE)
-		{
-			int32 MaxRowIndex = -1;
-			for (UMovieSceneSection* Section : MixTrack->GetAllSections())
-			{
-				MaxRowIndex = FMath::Max(MaxRowIndex, Section->GetRowIndex());
-			}
-			NewRowIndex = FMath::Max(MaxRowIndex + 1, MixTrack->GetNextChildTrackRowIndex());
-		}
-		NewSection->SetRowIndex(NewRowIndex);
-
-		MixTrack->UMovieSceneTrack::AddSection(*NewSection);
-
-		// Auto-add root motion settings if the bus source has root motion
-		if (TSharedPtr<UE::MovieScene::FSharedPlaybackState> PlaybackState = Seq->FindSharedPlaybackState())
-		{
-			if (UMovieSceneEntitySystemLinker* SeqLinker = PlaybackState->GetLinker())
-			{
-				if (UMovieSceneAnimMixerSystem* MixerSystem = SeqLinker->FindSystem<UMovieSceneAnimMixerSystem>())
-				{
-					FGuid BindingGuid = MixTrack->FindObjectBindingGuid();
-					TArrayView<TWeakObjectPtr<>> BoundObjects = Seq->FindObjectsInCurrentSequence(BindingGuid);
-					for (const TWeakObjectPtr<>& WeakObj : BoundObjects)
-					{
-						if (UObject* BoundObj = WeakObj.Get())
-						{
-							// Resolve to the skeletal mesh component, matching
-							// how the mixer system keys bus storage.
-							UObject* ResolvedObj = BoundObj;
-							if (AActor* Actor = Cast<AActor>(BoundObj))
-							{
-								if (USkeletalMeshComponent* SkelMesh = Actor->FindComponentByClass<USkeletalMeshComponent>())
-								{
-									ResolvedObj = SkelMesh;
-								}
-							}
-							TSharedPtr<FMovieSceneAnimBusData> BusData = MixerSystem->ReadBusData(FObjectKey(ResolvedObj), InBusName);
-							if (BusData && BusData->bHasRootMotion)
-							{
-								auto* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
-									NewSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
-								
-								// Default to world space since buses bake their root motion back to the root bone in world space
-								RootMotionSettings->RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::WorldSpace);
-								NewSection->AddDecoration(RootMotionSettings);
-								break;
-							}
-						}
-					}
-				}
-			}
 		}
 
 		Seq->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
