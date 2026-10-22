@@ -883,7 +883,6 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		TrackedViewDistanceScle = -1.0f;
 	}
 
-	bool bPrevAllowReservedResources = bAllowReservedResources;
 	bool bReservedResourceSupported = CVarGPUSceneUseReservedResources.GetValueOnRenderThread() && GRHIGlobals.ReservedResources.Supported;
 
 	if (bReservedResourceSupported)
@@ -902,41 +901,32 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		bAllowReservedResources = false;
 	}
 
-	if (bAllowReservedResources != bPrevAllowReservedResources)
-	{
-		// If we reallocate the buffer as a reserved resource, we need to re-upload the data
-		bUpdateAllPrimitives = true;
-	}
-
 	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
 	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && bAllowReservedResources;
 	int32 NewTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
-	// if it toggled tiled<->SOA OR the tile size changed, reupload everything 
-	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout)
-	{
-		// reallocate the buffer on switch to/from reserved.
-		// Alywas drop the old buffer - this simplifies the logic here and the tile mode should only be changed as a testing thing anyway, probably make read only before submit.
-		InstanceSceneDataBuffer.SafeRelease();
 
-		// Trigger full upload, the tile size has changed!
-		bUpdateAllPrimitives = true;
-	}
-	
-	// if the tile size changed we need to do a full reupload. 
-	if (bUseTiledInstanceDataLayout && (NewTileSizeLog2 != InstanceDataTileSizeLog2))
+	// if the tile size changed we need to do a full reupload.
+	const bool bTileSizeChanged = bPrevUseTiledInstanceDataLayout && bUseTiledInstanceDataLayout && (NewTileSizeLog2 != InstanceDataTileSizeLog2);
+	if (bTileSizeChanged)
 	{
 		InstanceDataTileSizeLog2 = NewTileSizeLog2;
 		bUpdateAllPrimitives = true;
 	}
 
-	// For the reserved case, we reserve a "max-sized" buffer up front, otherwise leave it to the resize.
-	if (bUseTiledInstanceDataLayout && !InstanceSceneDataBuffer.IsValid())
+	// A layout switch copies the instance data with one pass per contiguous run and array. If that is too many passes, drop the buffer and reupload,
+	// which loses GPU-only instances.
+	bool bReuploadInstanceData = bTileSizeChanged;
+	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout && InstanceSceneDataBuffer.IsValid())
 	{
-		// allocate ~2GB of address space
-		const uint64 MaxSizeInBytes = uint64(2048) << 20;
-		FRDGBufferDesc InstanceDataBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), uint32(MaxSizeInBytes / sizeof(FVector4f)));
-		InstanceDataBufferDesc.Usage |= EBufferUsageFlags::ReservedResource;
-		InstanceSceneDataBuffer = AllocatePooledBuffer(InstanceDataBufferDesc, TEXT("GPUScene.InstanceSceneData"));
+		constexpr uint64 MaxInstanceDataCopyPasses = 1024;
+		const int32 MinTileSizeLog2 = bUseTiledInstanceDataLayout ? FMath::Min(InstanceDataTileSizeLog2, NewTileSizeLog2) : InstanceDataTileSizeLog2;
+		const uint64 NumRuns = FMath::DivideAndRoundUp<uint64>(InstanceSceneDataAllocator.GetMaxSize(), uint64(1) << MinTileSizeLog2);
+		if (NumRuns * FInstanceSceneShaderData::GetDataStrideInFloat4s() > MaxInstanceDataCopyPasses)
+		{
+			InstanceSceneDataBuffer.SafeRelease();
+			bUpdateAllPrimitives = true;
+			bReuploadInstanceData = true;
+		}
 	}
 
 	const bool bFullUpdate = CVarGPUSceneUploadEveryFrame.GetValueOnRenderThread() != 0 || bUpdateAllPrimitives;
@@ -949,13 +939,19 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	if (bFullUpdate)
 	{
 		Filter.IncludeEverything();
-		InstanceRangesToClear.Reset(Scene.GetNumPrimitives());
+		// Keep the ranges already queued: they initialize new GPU-only allocations and clear freed ones.
+		InstanceRangesToClear.Reserve(InstanceRangesToClear.Num() + Scene.GetNumPrimitives());
 
 		// Collect InstanceRangesToClear up-front so AddClearInstancesPass (queued before UploadGeneral)
 		// sees a populated array. Only walked under bFullUpdate; the steady-state path skips this entirely.
 		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 		for (SceneData::FPrimitiveId Id : Scene.PrimitiveData.GetIdView(Filter))
 		{
+			// Existing GPU-only instances are not re-uploaded, so clearing them would lose them. If the instance data is reuploaded anyway, they must be hidden.
+			if (InstanceDataAllocations[Id].bInstanceDataIsGPUOnly && !bReuploadInstanceData)
+			{
+				continue;
+			}
 			InstanceRangesToClear.Add(FInstanceRange{
 				Id,
 				uint32(InstanceDataAllocations[Id].InstanceSceneDataOffset),
@@ -1019,6 +1015,36 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 }
 
+// Converts instance data between tile sizes. The untiled layout is a single tile spanning the whole buffer.
+static void CopyInstanceSceneData(FRDGBuilder& GraphBuilder, FRDGBuffer* DstBuffer, uint32 DstTileSizeLog2, FRDGBuffer* SrcBuffer, uint32 SrcTileSizeLog2, uint32 NumInstances)
+{
+	RDG_EVENT_SCOPE(GraphBuilder, "CopyInstanceSceneData %u", NumInstances);
+
+	const uint64 NumArrays = FInstanceSceneShaderData::GetDataStrideInFloat4s();
+	auto CalcIndex = [NumArrays](uint64 InstanceId, uint64 ArrayIndex, uint32 TileSizeLog2)
+	{
+		const uint64 Index = (((InstanceId >> TileSizeLog2) * NumArrays + ArrayIndex) << TileSizeLog2) + (InstanceId & ((uint64(1) << TileSizeLog2) - 1));
+		checkf(Index <= MAX_uint32, TEXT("Instance %llu array %llu with tile size log2 %u is out of range."), InstanceId, ArrayIndex, TileSizeLog2);
+		return uint32(Index);
+	};
+
+	FRDGBufferUAV* DstUAV = GraphBuilder.CreateUAV(DstBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferSRV* SrcSRV = GraphBuilder.CreateSRV(SrcBuffer);
+
+	const uint64 RunLength = uint64(1) << FMath::Min(DstTileSizeLog2, SrcTileSizeLog2);
+	for (uint64 FirstInstance = 0; FirstInstance < NumInstances; FirstInstance += RunLength)
+	{
+		FMemcpyResourceParams Params;
+		Params.Count = uint32(FMath::Min<uint64>(RunLength, NumInstances - FirstInstance));
+		for (uint64 ArrayIndex = 0; ArrayIndex < NumArrays; ++ArrayIndex)
+		{
+			Params.SrcOffset = CalcIndex(FirstInstance, ArrayIndex, SrcTileSizeLog2);
+			Params.DstOffset = CalcIndex(FirstInstance, ArrayIndex, DstTileSizeLog2);
+			MemcpyResource(GraphBuilder, DstUAV, SrcSRV, Params);
+		}
+	}
+}
+
 FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& GraphBuilder)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
@@ -1029,26 +1055,39 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 
 	const bool bUseReservedResources = bAllowReservedResources;
 
-	auto AllocOrResizeBufferIfNeeded = [bUseReservedResources](FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& Buffer, uint32 NumBytes, const TCHAR* DebugName)
+	auto AllocReservedBuffer = [](const TCHAR* DebugName)
 	{
-		if (Buffer.IsValid())
+		constexpr uint64 ReservedAllocationSize = uint64(2048) << 20;
+		FRDGBufferDesc BufferDescReserved = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), uint32(ReservedAllocationSize / sizeof(FVector4f)));
+		BufferDescReserved.Usage |= EBufferUsageFlags::ReservedResource;
+		return AllocatePooledBuffer(BufferDescReserved, DebugName);
+	};
+
+	// Buffers switching to or from reserved are copied rather than re-uploaded, because GPU-only instance data has no CPU copy.
+	auto AllocOrResizeBufferIfNeeded = [bUseReservedResources, &AllocReservedBuffer](FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& Buffer, uint32 NumBytes, const TCHAR* DebugName)
+	{
+		TRefCountPtr<FRDGPooledBuffer> PrevBuffer;
+		if (Buffer.IsValid() && bUseReservedResources != EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ReservedResource))
 		{
-			bool bBufferIsReservedResource = EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ReservedResource);
-			if (bUseReservedResources != bBufferIsReservedResource)
-			{
-				Buffer.SafeRelease();
-			}
+			PrevBuffer = MoveTemp(Buffer);
 		}
 
 		if (bUseReservedResources && !Buffer.IsValid())
 		{
-			constexpr uint64 ReservedAllocationSize = uint64(2048) << 20;
-			const uint32 BytesPerElement = 16;
-			FRDGBufferDesc BufferDescReserved = FRDGBufferDesc::CreateStructuredDesc(BytesPerElement, uint32(ReservedAllocationSize / uint64(BytesPerElement)));
-			BufferDescReserved.Usage |= EBufferUsageFlags::ReservedResource;
-			Buffer = AllocatePooledBuffer(BufferDescReserved, DebugName);
+			Buffer = AllocReservedBuffer(DebugName);
 		}
-		return ResizeStructuredBufferIfNeeded(GraphBuilder, Buffer, NumBytes, DebugName);
+		FRDGBuffer* NewBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, Buffer, NumBytes, DebugName);
+
+		const uint32 NumElementsToCopy = PrevBuffer.IsValid() ? uint32(FMath::Min<uint64>(PrevBuffer->GetCommittedSize(), NumBytes) / sizeof(FVector4f)) : 0;
+		if (NumElementsToCopy > 0)
+		{
+			FMemcpyResourceParams Params;
+			Params.Count = NumElementsToCopy;
+			Params.SrcOffset = 0;
+			Params.DstOffset = 0;
+			MemcpyResource(GraphBuilder, NewBuffer, GraphBuilder.RegisterExternalBuffer(PrevBuffer), Params);
+		}
+		return NewBuffer;
 	};
 
 
@@ -1057,6 +1096,14 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	
 	// clamped instance count / high watermark (any overflowing will not render!)
 	const uint32 ClampedMaxInstanceId = FMath::Min(MAX_INSTANCE_ID, uint32(FMath::Max(PrevDynamicPrimitiveInstanceMaxSize, FMath::Max(InstanceSceneDataAllocator.GetMaxSize(), InitialBufferSize))));
+
+	// The tiled layout always lives in a reserved buffer. A layout switch gets a new buffer and the contents are converted.
+	const int32 PrevTileSizeLog2 = InstanceDataTileSizeLog2;
+	TRefCountPtr<FRDGPooledBuffer> PrevInstanceSceneDataBuffer;
+	if (InstanceSceneDataBuffer.IsValid() && bUseTiledInstanceDataLayout != EnumHasAnyFlags(InstanceSceneDataBuffer->Desc.Usage, EBufferUsageFlags::ReservedResource))
+	{
+		PrevInstanceSceneDataBuffer = MoveTemp(InstanceSceneDataBuffer);
+	}
 
 	// emulate the old functioning, deriving the stride from the instance count
 	if (!bUseTiledInstanceDataLayout)
@@ -1074,6 +1121,12 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	}
 	else
 	{
+		InstanceDataTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
+		if (!InstanceSceneDataBuffer.IsValid())
+		{
+			InstanceSceneDataBuffer = AllocReservedBuffer(TEXT("GPUScene.InstanceSceneData"));
+		}
+
 		// Figure out the size required for the buffer when rounded to number of tiles.
 		const uint32 TileSizeInBytes = sizeof(FVector4f) * GetInstanceDataTileStride();
 		const uint32 NumTiles = FMath::DivideAndRoundUp(ClampedMaxInstanceId, GetInstanceDataTileSize());
@@ -1082,6 +1135,15 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 		const uint32 AllocationStrideInBytes = 16u << 20;
 		const uint32 InstanceSceneDataSizeReserve = FMath::DivideAndRoundUp(NumTiles * TileSizeInBytes, AllocationStrideInBytes) * AllocationStrideInBytes;
 		BufferState.InstanceSceneDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, InstanceSceneDataBuffer, InstanceSceneDataSizeReserve, TEXT("GPUScene.InstanceSceneData"));
+	}
+
+	if (PrevInstanceSceneDataBuffer.IsValid())
+	{
+		checkf(PrevTileSizeLog2 >= 0, TEXT("GPUScene instance data buffer '%s' exists but its tile size was never set."), PrevInstanceSceneDataBuffer->GetName());
+		const uint64 NumArrays = FInstanceSceneShaderData::GetDataStrideInFloat4s();
+		const uint64 PrevNumTiles = PrevInstanceSceneDataBuffer->GetCommittedSize() / (sizeof(FVector4f) * (NumArrays << PrevTileSizeLog2));
+		const uint32 NumInstances = uint32(FMath::Min<uint64>(PrevNumTiles << PrevTileSizeLog2, InstanceSceneDataAllocator.GetMaxSize()));
+		CopyInstanceSceneData(GraphBuilder, BufferState.InstanceSceneDataBuffer, InstanceDataTileSizeLog2, GraphBuilder.RegisterExternalBuffer(PrevInstanceSceneDataBuffer), PrevTileSizeLog2, NumInstances);
 	}
 
 	const uint32 PayloadFloat4Count = FMath::Max(PrevDynamicPrimitivePayloadMaxSize, FMath::Max(InstancePayloadDataAllocator.GetMaxSize(), InitialBufferSize));
