@@ -8,14 +8,14 @@ using namespace UE::Geometry;
 // explicit instantiations
 namespace PolygonTriangulation
 {
-	template GEOMETRYCORE_API void TriangulateSimplePolygon<float>(const TArray<TVector2<float>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
-	template GEOMETRYCORE_API void TriangulateSimplePolygon<double>(const TArray<TVector2<double>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
+	template GEOMETRYCORE_API void TriangulateSimplePolygon<float>(TConstArrayView<TVector2<float>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
+	template GEOMETRYCORE_API void TriangulateSimplePolygon<double>(TConstArrayView<TVector2<double>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
 
-	template GEOMETRYCORE_API float ComputePolygonPlane<float>(const TArray<TVector<float>>& VertexPositions, TVector<float>& NormalOut, TVector<float>& PlanePointOut);
-	template GEOMETRYCORE_API double ComputePolygonPlane<double>(const TArray<TVector<double>>& VertexPositions, TVector<double>& NormalOut, TVector<double>& PlanePointOut);
+	template GEOMETRYCORE_API float ComputePolygonPlane<float>(TConstArrayView<TVector<float>> VertexPositions, TVector<float>& NormalOut, TVector<float>& PlanePointOut);
+	template GEOMETRYCORE_API double ComputePolygonPlane<double>(TConstArrayView<TVector<double>> VertexPositions, TVector<double>& NormalOut, TVector<double>& PlanePointOut);
 
-	template GEOMETRYCORE_API void TriangulateSimplePolygon<float>(const TArray<TVector<float>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
-	template GEOMETRYCORE_API void TriangulateSimplePolygon<double>(const TArray<TVector<double>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
+	template GEOMETRYCORE_API void TriangulateSimplePolygon<float>(TConstArrayView<TVector<float>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
+	template GEOMETRYCORE_API void TriangulateSimplePolygon<double>(TConstArrayView<TVector<double>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill);
 }
 
 
@@ -26,7 +26,7 @@ namespace PolygonTriangulation
 // This is based on the 3D triangulation code from MeshDescription.cpp, simplified for 2D polygons
 // 
 template<typename T>
-void PolygonTriangulation::TriangulateSimplePolygon(const TArray<TVector2<T>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill)
+void PolygonTriangulation::TriangulateSimplePolygon(TConstArrayView<TVector2<T>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill)
 {
 	struct Local
 	{
@@ -172,7 +172,7 @@ void PolygonTriangulation::TriangulateSimplePolygon(const TArray<TVector2<T>>& V
 
 
 template<typename T>
-T PolygonTriangulation::ComputePolygonPlane(const TArray<TVector<T>>& VertexPositions, TVector<T>& PlaneNormalOut, TVector<T>& PlanePointOut)
+T PolygonTriangulation::ComputePolygonPlane(TConstArrayView<TVector<T>> VertexPositions, TVector<T>& PlaneNormalOut, TVector<T>& PlanePointOut)
 {
 	// NOTE: This polygon plane computation code is partially based on the implementation of "Newell's method" from Real-Time
 	//       Collision Detection by Christer Ericson, published by Morgan Kaufmann Publishers, (c) 2005 Elsevier Inc
@@ -227,7 +227,7 @@ static bool PointInTriangle(const FVector& A, const FVector& B, const FVector& C
 // This is based on the 3D triangulation code from MeshDescription.cpp, simplified for 2D polygons
 // 
 template<typename T>
-void PolygonTriangulation::TriangulateSimplePolygon(const TArray<TVector<T>>& VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill)
+void PolygonTriangulation::TriangulateSimplePolygon(TConstArrayView<TVector<T>> VertexPositions, TArray<FIndex3i>& OutTriangles, bool bOrientAsHoleFill)
 {
 	struct Local3
 	{
@@ -272,7 +272,7 @@ void PolygonTriangulation::TriangulateSimplePolygon(const TArray<TVector<T>>& Ve
 	// First figure out the polygon normal.  We need this to determine which triangles are convex, so that
 	// we can figure out which ears to clip
 	TVector<T> PolygonNormal, PolygonCentroid;
-	ComputePolygonPlane(VertexPositions, PolygonNormal, PolygonCentroid);
+	ComputePolygonPlane<T>(VertexPositions, PolygonNormal, PolygonCentroid);
 
 	// Make a simple linked list array of the previous and next vertex numbers, for each vertex number
 	// in the polygon.  This will just save us having to iterate later on.

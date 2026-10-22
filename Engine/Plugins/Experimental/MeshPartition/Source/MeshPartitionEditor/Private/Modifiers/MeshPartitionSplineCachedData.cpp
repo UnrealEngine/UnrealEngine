@@ -56,11 +56,11 @@ bool BuildMeshedLoop(FSplineCachedSurfaceData& CachedData, const TArray<FVector3
 	using namespace Geometry;
 
 	// Closed-spline polylines end with a copy of their first point
-	const TArray<FVector3d> LoopPoints(WorldLoopPoints.GetData(), WorldLoopPoints.Num() - 1);
-	if (LoopPoints.Num() < 3)
+	if (WorldLoopPoints.Num() < 4)
 	{
 		return false;
 	}
+	const TConstArrayView<FVector3d> LoopPoints(WorldLoopPoints.GetData(), WorldLoopPoints.Num() - 1);
 
 	TArray<FIndex3i> Tris;
 	PolygonTriangulation::TriangulateSimplePolygon<double>(LoopPoints, Tris);
