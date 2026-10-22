@@ -46,6 +46,8 @@ namespace verse
 		COMPONENT_API sound_component();
 		COMPONENT_API virtual ~sound_component();
 
+		COMPONENT_API virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
+
 		// component interface
 		COMPONENT_API virtual void OnInitializedInternal() override;
 		COMPONENT_API virtual void OnUninitializingInternal() override;

@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "EntityReplicationUtil.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/GameStateBase.h"
@@ -62,6 +63,13 @@ namespace verse
 
 	sound_component::sound_component() = default;
 	sound_component::~sound_component() = default;
+
+	void sound_component::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+	{
+		Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+		UE::Net::EntityReplicationUtil::MakeLifetimePropertiesPushBased(*this, *StaticClass(), OutLifetimeProps);
+	}
 
 	sound_component::EPresentation sound_component::DecidePresentation() const
 	{
@@ -334,6 +342,7 @@ namespace verse
 		}
 
 		Enabled.Set(true, this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 
 		OnRep_Enabled();
 
@@ -351,6 +360,7 @@ namespace verse
 		}
 
 		Enabled.Set(false, this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 		Stop();
 
 		OnRep_Enabled();
@@ -715,6 +725,7 @@ namespace verse
 	void sound_component::SetWantsImplementation(bool bWants)
 	{
 		bWantsImplementation = bWants;
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &bWantsImplementation);
 	}
 
 	void sound_component::OnRep_StartCounter()
@@ -733,6 +744,7 @@ namespace verse
 		if (!VersePredicts().IsClientObject(this))
 		{
 			StartCounter = bPlaying.GetEpoch();
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &StartCounter);
 		}
 
 		OnStartCounterChanged().Broadcast(bPlaying.GetEpoch());
@@ -789,6 +801,7 @@ namespace verse
 	void sound_component::DebugSetAutoPlay(const bool bInAutoPlay)
 	{
 		AutoPlay.Set(bInAutoPlay, this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &AutoPlay);
 	}
 
 	void sound_component::DebugSetFloatParameter(const FName InParameterName, const float InValue)
