@@ -493,6 +493,13 @@ namespace verse {
 		// TODO add rigid body as well once that is not a UObject
 	}
 
+	void mesh_component::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+	{
+		Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+		UE::Net::EntityReplicationUtil::MakeLifetimePropertiesPushBased(*this, *StaticClass(), OutLifetimeProps);
+	}
+
 	void mesh_component::OnPredictsClientSetObjectID()
 	{
 		Super::OnPredictsClientSetObjectID();
@@ -621,6 +628,7 @@ namespace verse {
 		if (!Enabled.Get())
 		{
 			Enabled = true;
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 			OnEnableChanged();
 		}
 	}
@@ -630,6 +638,7 @@ namespace verse {
 		if (Enabled.Get())
 		{
 			Enabled = false;
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 			OnEnableChanged();
 		}
 	}
@@ -764,6 +773,7 @@ namespace verse {
 	void mesh_component::SetWantsImplementation(bool bWants)
 	{
 		bWantsImplementation = bWants;
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &bWantsImplementation);
 	}
 
 	void mesh_component::SetMaterial(const TObjectPtr<material>& InMaterial, int32 Index)
@@ -898,6 +908,7 @@ namespace verse {
 		if (CollidableInternal.Get() != bInCollidable)
 		{
 			CollidableInternal.Set(bInCollidable, this);
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &CollidableInternal);
 
 			if (IsValid(RigidBodyImpl))
 			{
@@ -913,8 +924,18 @@ namespace verse {
 		if (VisibleInternal.Get() != bInVisible)
 		{
 			VisibleInternal.Set(bInVisible, this);
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &VisibleInternal);
 
 			OnVisualPropertyChanged();
+		}
+	}
+
+	void mesh_component::SetVisible(Eaccessor, bool bInVisible)
+	{
+		if (VisibleInternal.Get() != bInVisible)
+		{
+			VisibleInternal.Set(bInVisible, this);
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &VisibleInternal);
 		}
 	}
 
@@ -923,6 +944,7 @@ namespace verse {
 		if (QueryableInternal.Get() != bInQueryable)
 		{
 			QueryableInternal.Set(bInQueryable, this);
+			UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &QueryableInternal);
 
 			if (IsValid(RigidBodyImpl))
 			{

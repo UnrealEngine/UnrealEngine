@@ -92,6 +92,7 @@ namespace verse {
 		UE_API virtual void OnBeginSimulationInternal() override;
 		UE_API virtual void OnEndSimulationInternal() override;
 		UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+		UE_API virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
 		UE_API virtual void OnPredictsClientSetObjectID() override;
 
 		//~Begin IPhysicsBodyInstanceOwnerResolver
@@ -160,6 +161,9 @@ namespace verse {
 		}
 
 		UE_API void SetIsVisible(Eaccessor, bool bInVisible);
+
+		// Verse setter for Visible; unlike SetIsVisible, it does not call OnVisualPropertyChanged.
+		UE_API void SetVisible(Eaccessor, bool bInVisible);
 
 		inline bool CanAffectNavigation() const
 		{

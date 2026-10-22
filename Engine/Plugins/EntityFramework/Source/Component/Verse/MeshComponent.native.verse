@@ -152,9 +152,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     GetVisible<private>(:accessor)<transacts>:logic =
         VisibleInternal
 
-    SetVisible<private>(:accessor, NewVisible:logic)<transacts>:void =
-        if(VisibleInternal <> NewVisible):
-            set VisibleInternal = NewVisible
+    SetVisible<private><native>(:accessor, NewVisible:logic)<transacts>:void
 
     OnRep_VisibleInternal<private><native>()<transacts>:void
     # End Visible implementation
