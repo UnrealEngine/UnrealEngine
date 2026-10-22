@@ -2072,9 +2072,12 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 	if (BrushEditBehavior.IsValid())
 	{
 		// todo: Handle Kelvinlet brush props better. At the moment we are just disabling strength editing for Kelvinlet brush ops.
+		// The Move brush ignores Strength entirely, so disable strength editing for it as well.
 		auto PropertySetSupportsStrength = [this]()
 		{
-			return PrimaryBrushOp->PropertySet.IsValid() && Cast<UBaseKelvinletBrushOpProps>(PrimaryBrushOp->PropertySet.Get()) == nullptr;
+			return PrimaryBrushOp->PropertySet.IsValid()
+				&& Cast<UBaseKelvinletBrushOpProps>(PrimaryBrushOp->PropertySet.Get()) == nullptr
+				&& Cast<UMoveBrushOpProps>(PrimaryBrushOp->PropertySet.Get()) == nullptr;
 		};
 	
 		if (PropertySetSupportsStrength())

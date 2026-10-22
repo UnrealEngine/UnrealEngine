@@ -17,18 +17,19 @@ class UMoveBrushOpProps : public UMeshSculptBrushOpProps
 {
 	GENERATED_BODY()
 public:
-	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit, ModelingQuickSettings = 200))
+	/** Strength of the Brush. Hidden because the Move brush does not use Strength. */
+	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "false", EditConditionHides))
 	float Strength = 1.0;
 
 	/** Amount of falloff to apply */
 	UPROPERTY(EditAnywhere, Category = MoveBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float Falloff = 0.5;
 
-	virtual float GetStrength() override { return Strength; }
-	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
+	// The Move brush does not use Strength so report a constant and ignore edits from the strength hotkeys / gestures.
+	virtual float GetStrength() override { return 1.0f; }
+	virtual void SetStrength(float NewStrength) override { }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool SupportsStrengthPressure() override { return true; }
+	virtual bool SupportsStrengthPressure() override { return false; }
 
 	/** Axis filters restrict mesh movement to World X/Y/Z axes */
 	UPROPERTY(EditAnywhere, Category = MoveBrush)
